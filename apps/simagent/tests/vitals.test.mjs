@@ -277,7 +277,27 @@ test('내보내는 관절 온도는 계약 범위 (1~150 °C) 에서 자른다 �
   assert.equal(v.jointTempsC()[RL_HIP], 150);
   run(v, 120, zeros, zeros); // 식히기는 잘리지 않은 모형 값에서: 156.5 → 25 + 131.5·e^(−0.5) ≈ 104.8
   const cooled = v.jointTempsC()[RL_HIP];
-  assert.ok(cooled > 100 && cooled < 110, `${cooled}`);
+  assert.ok(Math.abs(cooled - 104.8) < 2, `${cooled}`); // 모형을 150 에서 잘랐다면 25 + 125·e^(−0.5) ≈ 100.8
   const cold = createVitals({ ambientC: -30 });
   assert.ok(cold.jointTempsC().every((c) => c === 1), `${cold.jointTempsC()}`);
+});
+
+// reviewer 11/29 살아남은 뮤테이션 (W1 · W4 · 폭) 을 잡는 시험. 코드 동작은 그대로.
+test('약한 관절에는 개체 발열 배율을 곱하지 않는다 (W1) · 다른 관절에는 곱한다', () => {
+  const tau = zeros(); tau[6] = 4; tau[9] = 4; // MuJoCo 6 = RL 엉덩이 (약한 관절) · 9 = RR 엉덩이
+  const hot = createVitals({ ambientC: 25, heatScale: 1.15, weak: 'warn' }), cold = createVitals({ ambientC: 25, heatScale: 0.85, weak: 'warn' });
+  run(hot, 600, () => tau, zeros); run(cold, 600, () => tau, zeros);
+  assert.equal(hot.jointTempsC()[RL_HIP], cold.jointTempsC()[RL_HIP]);
+  assert.ok(hot.jointTempsC()[6] - cold.jointTempsC()[6] > 0.5, `RR 엉덩이 ${hot.jointTempsC()[6]} · ${cold.jointTempsC()[6]}`); // SDK 6 = RR 엉덩이
+});
+
+test('관절 종류별 맞춤: 명목 몸 임무 걸음 2 시간 엉덩이 · 허벅지 · 종아리 최고 (W4)', () => {
+  const t = walk({ ambientC: 25 }, MISSION, [7200]).at[7200];
+  const kind = (p) => Math.max(...[0, 3, 6, 9].map((l) => t[l + p]));
+  [39.24, 34.95, 30.95].forEach((want, p) => assert.ok(Math.abs(kind(p) - want) < 1.5, `종류 ${p}: ${kind(p)} vs ${want}`));
+});
+
+test('개체 차이가 온도에 보인다: 8 대 임무 걸음 2 시간 엉덩이 최고 폭 4 °C 이상', () => {
+  const hips = IDS.map((id) => { const t = walk(individualThermal(id), MISSION, [7200]).at[7200]; return Math.max(t[0], t[3], t[6], t[9]); });
+  assert.ok(Math.max(...hips) - Math.min(...hips) >= 4, `${Math.min(...hips)}~${Math.max(...hips)}`);
 });

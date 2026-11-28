@@ -82,3 +82,13 @@ def test_sim_setup_checks_weak_joints_first(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as error:
         local_up.sim_setup(local_up.REPOSITORY, {'FH_SIM_SRC': str(src), 'FH_ORG_ID': str(uuid4())}, tmp_path / 'data')
     assert 'FH_SIM_WEAK_JOINTS' in str(error.value) and not (tmp_path / 'data').exists()
+
+
+def test_weak_joints_setting_reaches_simmgr_environment():
+    """W10: FH_SIM_WEAK_JOINTS 는 POLICY_KEYS 로 simmgr 환경까지 간다 (없으면 키도 없음)."""
+    assert 'FH_SIM_WEAK_JOINTS' in local_up.POLICY_KEYS
+    values = {'FH_SIM_PORT': '9441', 'FH_API_PORT': '8830'}
+    sim = {'FH_SIM_CATALOG': '/c', 'FH_SIM_AUTH_FILE': '/a', 'FH_SIM_SRC': '/s', 'SIM_RUN_DIR': '/r'}
+    env = local_up.simmgr_env(local_up.REPOSITORY, values, {**sim, 'FH_SIM_WEAK_JOINTS': f'{A}:warn'})
+    assert env['FH_SIM_WEAK_JOINTS'] == f'{A}:warn'
+    assert 'FH_SIM_WEAK_JOINTS' not in local_up.simmgr_env(local_up.REPOSITORY, values, sim)
