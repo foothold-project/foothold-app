@@ -240,6 +240,14 @@ def pending(factory, org_id, robot_id, after, clock=time.time):
         return [dict(t='phone.revoke',seq=r.id,items=r.items) for r in rows]
 
 
+def unconfirmed(factory, org_id, robot_id, clock=time.time):
+    """에이전트가 아직 확인 (ACK) 하지 않은 살아 있는 취소 수."""
+    with factory() as db:
+        return db.scalar(select(func.count()).select_from(PhoneRevocation).where(
+            PhoneRevocation.org_id == org_id, PhoneRevocation.robot_id == UUID(robot_id),
+            PhoneRevocation.acked_at.is_(None), PhoneRevocation.until > int(clock()) - ROBOT_CLOCK_GRACE))
+
+
 def acknowledge(factory, org_id, robot_id, seq):
     with factory.begin() as db:
         # A batch ACK confirms every contained JTI atomically, only for this robot.

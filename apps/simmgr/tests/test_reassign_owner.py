@@ -39,3 +39,19 @@ def test_reassign_changes_only_owner_and_checks_previous_and_generation():
             await manager.reassign(str(uuid4()), 1, old, new)
         assert error.value.code == 'SIM_SLOT_NOT_FOUND'
     asyncio.run(run())
+
+
+def test_reassign_repeated_after_lost_reply_is_accepted():
+    """답을 잃은 서버가 같은 바꾸기를 다시 보내면 이미 바뀐 것으로 받는다 (Codex f3b7e8c4 P1)."""
+    async def run():
+        cfg = settings(); manager = Manager(cfg, FakeLauncher())
+        slot = next(iter(cfg.slots.values()))
+        old, new = str(uuid4()), str(uuid4())
+        await manager.add('a', slot.robot_id, old, slot.org_id, 'x' * 32, 3)
+        await manager.reassign(slot.robot_id, 3, old, new)
+        again = await manager.reassign(slot.robot_id, 3, old, new)
+        assert again['owner_id'] == new
+        with pytest.raises(SimError) as error:
+            await manager.reassign(slot.robot_id, 2, old, new)
+        assert error.value.code == 'SIM_GENERATION_MISMATCH'
+    asyncio.run(run())
