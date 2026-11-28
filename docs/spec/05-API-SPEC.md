@@ -1701,6 +1701,7 @@ Core 잠금·출력 0을 확인한 때 `STOP_REQUEST_APPLIED` 사건을 서버�
 | 필드 | 뜻 |
 |---|---|
 | `last_state_received_at` | 이 서버가 마지막으로 유효한 로봇 state를 받은 UTC. 아직 못 받았거나 서버 재시작 후 모르면 null |
+| `status_since` | 서버가 지금 `status` 값을 이 에이전트 연결에서 처음 받은 UTC(서버 시계). 같은 status가 이어지면 그대로, 바뀌면 그 state를 받은 시각. 재연결 뒤에는 다시 붙은 뒤 첫 state부터 새로 센다(끊긴 동안은 채우지 않음). `status`가 비는 경우(state가 신선하지 않음·가려짐)는 null |
 | `state_stale` | 연결이 없거나 마지막 state가 3초보다 오래됐으면 true. 요약만 허용된 다른 담당자의 로봇은 null |
 | `controller`, `controller_device`, `controller_connected` | 신선한 폰/에이전트 보고의 사용자·기기·연결 상태. 오래되거나 가려진 경우 null |
 | `lease` | 연결된 폰 조종자·시각을 사용. 자리 예약은 사용자·기기만 보이고 lease는 null. 폰 보고가 없는 시뮬만 옛 서버 조종권을 대체 근거로 사용 |

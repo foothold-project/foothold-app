@@ -2555,7 +2555,13 @@ class Realtime:
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
                 if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
-        peer.state['status'] = 'STOP_LATCHED' if msg.latched else 'PAUSED' if run and run['status'] == 'PAUSED' else 'RUNNING' if msg.mode == 'RUN' else 'TELEOP' if msg.mode == 'USER' else 'IDLE'
+        received = now()
+        status = 'STOP_LATCHED' if msg.latched else 'PAUSED' if run and run['status'] == 'PAUSED' else 'RUNNING' if msg.mode == 'RUN' else 'TELEOP' if msg.mode == 'USER' else 'IDLE'
+        # Server receipt time of this peer's first report of the current status.
+        # A reconnect starts a new peer.state, so the gap is never back-filled.
+        if peer.state.get('status') != status:
+            peer.state['status_since'] = received
+        peer.state['status'] = status
         if msg.devices_changed is not None:
             peer.state['devices'] = data['devices_changed']
         peer.state.update({k: data[k] for k in ('controller', 'controller_device',
@@ -2563,7 +2569,7 @@ class Realtime:
         peer.state['phone_reported'] = 'reported_run' in msg.model_fields_set
         peer.state_received_at = self.clock()
         self.note_latch(rid, msg)
-        self.last_state_received[rid] = now()
+        self.last_state_received[rid] = received
         pending = self.arbiter.robot(rid).transfer
         if pending and pending.actor:
             try:

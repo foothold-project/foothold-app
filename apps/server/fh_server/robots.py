@@ -207,6 +207,7 @@ def robot_objects(db, robots, user, realtime):
             phone_relay=phone_relay(realtime, str(robot.id)) if full else None,
             owner=C.Person(id=owner.id, display_name=owner.display_name) if owner else None,
             connection=('ONLINE' if online else 'OFFLINE') if full else 'UNKNOWN', status=state.get('status'),
+            status_since=state.get('status_since') if full else None,
             battery=state.get('battery'), location=state.get('location'), lease=lease,
             last_state_received_at=getattr(realtime, 'last_state_received', {}).get(str(robot.id)) if full else None,
             state_stale=(not bool(state)) if full else None,

@@ -2108,6 +2108,8 @@ export interface RobotSummary {
   robot_info?: Go2RobotInfo | null;
   phone_relay?: PhoneRelayState | null;
   last_state_received_at?: string | null;
+  /** 서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. 재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다. */
+  status_since?: string | null;
   state_stale?: boolean | null;
   controller?: Person | null;
   controller_device?: string | null;
