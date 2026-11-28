@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
-import { createVitals } from './vitals.mjs';
+import { createVitals, sdkOrder } from './vitals.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -65,6 +65,9 @@ function emit() {
     body_still: Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05,
     cmd_applied: applied.slice(), cmd_age_s: Number.isFinite(cmdAt) ? +(now() - cmdAt).toFixed(3) : null, ttl_s: CMD_TTL_S, ttl_expired: ttlExpired,
     battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
+    // 관절 각 rad, SDK 순서 (실기 LowState motor_state[i].q 와 같은 칸 · 같은 0 점). qpos 7~18 = 자유관절 7 칸 뒤 MJ_J 순서 (sim.js physStep 과 같음).
+    // 1e-4 rad (0.006°) 로 줄여 보낸다: 그림에는 차이 없고 줄 길이만 준다.
+    joint_q: sdkOrder(q.subarray(7, 19)).map((v) => +v.toFixed(4)),
     roll: Math.atan2(2 * (q[3] * q[4] + q[5] * q[6]), 1 - 2 * (q[4] * q[4] + q[5] * q[5])), // 몸 사원수 (w,x,y,z) 의 ZYX roll · pitch (rad), 실기 IMU rpy 와 같은 뜻
     pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (q[3] * q[5] - q[6] * q[4])))),
     source: 'mujoco', plugin_mode: 'REALTIME',

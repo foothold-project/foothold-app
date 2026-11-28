@@ -33,6 +33,8 @@ export const POWER_WINDOW_S = 60;
 // (FR · FL · RR · RL × hip · thigh · calf, 계약 Go2Temperature.joints 와 웹 go2model JOINTS 순서).
 const MJ_LEGS = ['FL', 'FR', 'RL', 'RR'], SDK_LEGS = ['FR', 'FL', 'RR', 'RL'];
 export const SDK_FROM_MJ = SDK_LEGS.flatMap((leg) => [0, 1, 2].map((part) => MJ_LEGS.indexOf(leg) * 3 + part));
+/** MuJoCo 순서 12 값 → SDK 순서 12 값 (관절 온도 · 관절 각이 같이 쓴다) */
+export const sdkOrder = (mj) => SDK_FROM_MJ.map((i) => mj[i]);
 const KIND = ['hip', 'thigh', 'calf'];
 
 export function createVitals({ socStart = 100, ambientC = AMBIENT_C } = {}) {
@@ -63,6 +65,6 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C } = {}) {
     /** 마지막 물리 걸음의 배터리 전력 (W) */
     powerW() { return powerW; },
     /** 관절 모터 온도 °C, SDK 순서 12 개 */
-    jointTempsC() { return SDK_FROM_MJ.map((i) => temp[i]); },
+    jointTempsC() { return sdkOrder(temp); },
   };
 }

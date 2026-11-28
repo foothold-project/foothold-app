@@ -46,6 +46,7 @@
 | `battery_minutes_left` | 남은 분 (정수, 내림) = 남은 에너지 ÷ 최근 평균 전력 (지수 평균 시정수 60 s). 물리 걸음 전에는 `null` |
 | `roll` · `pitch` | 몸 사원수에서 낸 rad (실기 IMU rpy 와 같은 뜻). 에이전트가 `robot_info.attitude` 로 보낸다 |
 | `joint_temp_c` | 관절 모터 온도 °C 12 개, 실기 SDK 순서 (FR · FL · RR · RL × 엉덩이 · 허벅지 · 종아리). MuJoCo 관절 토크로 1 차 열 모형 (`vitals.mjs`) 을 적분 |
+| `joint_q` | 관절 각 rad 12 개 (소수 넷째 자리), 같은 SDK 순서. MuJoCo qpos 그대로 (실기 `motor_state[i].q` 와 같은 0 점). 에이전트가 `robot_info.joints.positions` 로 보내고 관제 타일이 몸을 그린다 |
 | `source` · `plugin_mode` | `"mujoco"` · `"REALTIME"` |
 
 부모 쪽에서 읽을 수 없는 줄 · 1 s 넘는 침묵 · 자식 종료는 모두 RosSink hold (0 · STOP, 새 STOP 확인과 새 unlock 전까지 움직임 없음) 이다. 자식 종료는 에이전트 종료로 이어진다.

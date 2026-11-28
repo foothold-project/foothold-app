@@ -1,7 +1,8 @@
 // 시뮬 배터리 · 관절 온도 모형 (vitals.mjs). 물리 없이 토크 · 속도 입력만으로 잰다. FH_SIM_SRC 필요 없음.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BATTERY, THERMAL, SDK_FROM_MJ, POWER_WINDOW_S, createVitals } from '../vitals.mjs';
+import { BATTERY, THERMAL, SDK_FROM_MJ, POWER_WINDOW_S, createVitals, sdkOrder } from '../vitals.mjs';
+import { MJ_J } from '../../../mobile/sim/sim.js';
 
 const DT = 0.005; // 시뮬 물리 주기 (start 정책 200 Hz)
 const STAND_TAU = [0.1, 0.8, -4.5, -0.1, 0.8, -4.5, 0.1, 1.0, -4.5, -0.1, 1.0, -4.5]; // 서 있을 때 실기 tau_est 크기 (N·m)
@@ -108,4 +109,11 @@ test('남은 분: 다 쓰면 0', () => {
   const v = createVitals({ socStart: 1 });
   run(v, 3600, () => STAND_TAU, zeros);
   assert.equal(v.minutesLeft(), 0);
+});
+
+test('sdkOrder: MuJoCo 관절 순서 (MJ_J) 를 SDK 순서 (FR · FL · RR · RL × hip · thigh · calf) 로', () => {
+  const sdk = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}_joint`));
+  assert.deepEqual(sdkOrder(MJ_J), sdk);
+  // 값으로도: MuJoCo 순서 자리 i 에 i 를 넣으면 SDK 순서로 FR(1) · FL(0) · RR(3) · RL(2) 다리 묶음
+  assert.deepEqual(sdkOrder(Float64Array.from({ length: 12 }, (_, i) => i)), [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8]);
 });

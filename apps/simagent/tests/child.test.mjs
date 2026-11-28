@@ -141,3 +141,18 @@ test('시뮬 배터리 · 관절 온도는 MuJoCo 토크 · 속도를 적분한 
     assert.equal(b.fallen, false);
   } finally { c.p.kill(); }
 });
+
+test('joint_q: 관절 각 12 개 rad, SDK 순서 · 시작 줄은 정책 기본 자세 그대로 · 걸음마다 바뀐다', { skip, timeout: 60000 }, async () => {
+  const c = startChild();
+  try {
+    // 첫 줄 (sim_t 0) 은 물리 걸음 전이라 qpos = sim.reset 의 기본 자세 (start-demo-adapter defaults) 그대로: 알려진 자세.
+    // 엉덩이 왼쪽 +0.1 · 오른쪽 -0.1, 허벅지 앞 0.8 · 뒤 1.0, 종아리 -1.5. SDK 순서 FR · FL · RR · RL 이면 아래와 같고,
+    // MuJoCo 순서 (FL · FR · RL · RR) 로 남으면 엉덩이 부호 · 앞뒤 허벅지가 어긋난다.
+    const first = await c.until((s) => s.sim_t === 0);
+    assert.deepEqual(first.joint_q, [-0.1, 0.8, -1.5, 0.1, 0.8, -1.5, -0.1, 1, -1.5, 0.1, 1, -1.5]);
+    // 살아 있는 값: 물리가 돌면 기본 자세에서 벗어난다 (고정값 아님). 부하에 따라 상태가 느릴 수 있어 sim_t 로 기다린다.
+    const later = await c.until((s) => s.sim_t >= 0.3, 30000);
+    assert.ok(later.joint_q.length === 12 && later.joint_q.every((v) => Number.isFinite(v) && v === +v.toFixed(4)), `joint_q ${later.joint_q}`);
+    assert.ok(later.joint_q.some((v, i) => Math.abs(v - first.joint_q[i]) > 1e-3), `움직임 없음 ${later.joint_q}`);
+  } finally { c.p.kill(); }
+});
