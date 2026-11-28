@@ -8,6 +8,13 @@ from typing import Callable
 from uuid import uuid4
 
 MAX_SAFE_INTEGER = 2**53 - 1
+# Normal handovers (owner 11/28 19:24): the agent zeroes and stands, never latches; the same set as
+# foothold_agent.safety.lock_log.HOLD_CAUSES. A latch is only a STOP button, a fall, a fault or a
+# lost link (lease_expired · screen_disconnected · agent_* ...), and only a person clears it.
+HOLD_CAUSES = frozenset({
+    'lease_release', 'lease_take', 'lease_transfer', 'run_takeover', 'transfer_canceled',
+    'run_finished', 'scheduled_run', 'run_paused',
+})
 
 
 class LeaseError(Exception):
@@ -51,6 +58,7 @@ class Transfer:
     deadline: float
     stop_ref: int
     request: Request | None = None
+    hold: bool = False  # our own STOP was a handover: the agent confirms with zero output, not a latch
 
 
 @dataclass(frozen=True)
@@ -157,7 +165,7 @@ class Arbiter:
                 effects += [self.effect(actor.connection, robot, t='lease.result', request_id=None,
                                         result='CANCELED', error='STOP_REF_EXHAUSTED')]
             return effects
-        r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req)
+        r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES)
         return effects
 
     def take(self, robot, actor):
@@ -251,7 +259,8 @@ class Arbiter:
             return []
         r.stop_gen, r.latched = max(r.stop_gen, stop_gen), latched
         tr = r.transfer
-        if not tr or self.clock() >= tr.deadline or not latched or applied != [0, 0, 0] or stop_ref != tr.stop_ref:
+        if (not tr or self.clock() >= tr.deadline or not (latched or tr.hold) or applied != [0, 0, 0]
+                or stop_ref != tr.stop_ref):
             return []
         at = self.clock()
         r.transfer = None

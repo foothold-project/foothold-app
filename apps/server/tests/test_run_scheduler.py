@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession, sessionmaker
 
 from apps.server.fh_server import scheduler as S
+from apps.server.fh_server.leases import HOLD_CAUSES
 from apps.server.fh_server.models import Event, Robot, ScheduleSlot
 from apps.server.fh_server.security import digest
 from .test_realtime import app_token, hello, receive, reply, screen, send
@@ -38,11 +39,13 @@ def frames(ws, timeout=.05):
 
 
 class FakeAgent:
-    """Answers like the demo Observer: STOP confirm, unlock, run.start result, run progress."""
+    """Answers like the demo Observer: STOP confirm, unlock, run.start result, run progress.
+
+    A handover STOP (HOLD_CAUSES, owner 11/28 19:24) is confirmed with zero output and never latches.
+    Any other STOP latches until an unlock."""
     def __init__(self, ws, *, result='OK', answer=True, latched=False, stop_ref=0, extra=None):
-        # latched=False: the robot is unlatched at slot time. NOTE: the real server STOPs (latches) every
-        # agent on connect and on every lease release, so today nothing reaches this state; the fake skips
-        # the connect STOP to stand for «a person cleared the latch» (S1 open question in the PR).
+        # latched=False: the robot is unlatched at slot time. The real server STOPs (latches) every agent on
+        # connect; the fake skips that connect STOP to stand for «a person cleared the latch once».
         self.ws, self.result, self.answer = ws, result, answer
         self.cleared = not latched
         self.latched, self.gen, self.stop_ref = latched, 1, stop_ref
@@ -52,7 +55,7 @@ class FakeAgent:
     def state(self):
         body = dict(t='state', pose={'floor_id': None, 'x': None, 'y': None, 'yaw': None, 'confidence': None},
                     speed=None, battery={'soc': None}, latched=self.latched, stop_gen=self.gen,
-                    stop_ref=self.stop_ref if self.latched else 0, applied=[0, 0, 0], mode='FREE',
+                    stop_ref=self.stop_ref, applied=[0, 0, 0], mode='FREE',
                     reported_run=self.run, **self.extra)
         if self.run_result is not None:
             body['run_result'] = self.run_result
@@ -64,14 +67,17 @@ class FakeAgent:
             t = f.get('t')
             if t == 'stop' and self.cleared and f.get('cause') == 'agent_connected':
                 self.stop_ref = f['stop_ref']  # stands for a person's later unlock (see __init__)
+            elif t == 'stop' and f.get('cause') in HOLD_CAUSES:
+                self.stop_ref = f['stop_ref']  # zero and stand, no latch
             elif t == 'stop':
                 self.latched, self.stop_ref = True, f['stop_ref']
                 self.gen += 1
             elif t == 'unlock' and self.answer:
                 self.latched = False
             elif t == 'lease' and f.get('lease_id') is None and self.run and self.run['status'] == 'MOVING':
-                self.run = {**self.run, 'status': 'PAUSED', 'wait_reason': 'LINK_LOST'}  # relay lets go of the Hub
-                self.latched = True
+                self.run = {**self.run, 'status': 'PAUSED', 'wait_reason': None}  # relay lets go of the Hub
+                if f.get('cause') not in HOLD_CAUSES:
+                    self.latched = True
             elif t == 'run.control' and f['op'] == 'resume' and self.run:
                 self.run_result = dict(request_id=f['request_id'], op='resume', run_id=f['run_id'],
                                        status='SUCCEEDED', code='OK')
@@ -101,7 +107,7 @@ def demo(client, seeded):
     clock = [T0]
     app = client.app
     sched = S.Scheduler(app.state.realtime, sessionmaker(app.state.engine, expire_on_commit=False),
-                        seeded['org'], clock=lambda: clock[0], pre_unlock=True)
+                        seeded['org'], clock=lambda: clock[0])
     return client, sched, clock
 
 
@@ -180,8 +186,7 @@ def test_due_slot_starts_run_then_done_and_notes_battery_swap(demo, seeded):
                                              good['map_version_id'])
         lease = next(f for f in agent.seen if f.get('t') == 'lease' and f.get('lease_id'))
         assert lease['holder_type'] == 'RUN:' + str(row['run_id']) and start['lease_id'] == lease['lease_id']
-        unlock = next(f for f in agent.seen if f.get('t') == 'unlock')
-        assert unlock['lease_id'] == lease['lease_id'] and unlock['user_id'] == str(seeded['users']['one'])
+        assert sent(agent, 'unlock') == []  # the scheduler's own STOP is a handover: nothing to unlock
         assert agent.kinds().count('run.start') == 1
         agent.run = {**agent.run, 'status': 'COMPLETED', 'progress': {'done': 1, 'total': 1}}
         assert run_ticks(client, sched, agent, 20, until=lambda: slot_row(seeded, slot_id)['state'] == 'DONE')
@@ -293,13 +298,13 @@ def test_start_timeout_fails_and_releases(demo, seeded):
     clock[0] = T0 + timedelta(minutes=3)
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
-        agent = FakeAgent(ws, answer=False)  # never unlocks, never answers run.start
+        agent = FakeAgent(ws, answer=False)  # never answers run.start
         run_ticks(client, sched, agent, 15)
         clock[0] += timedelta(seconds=S.START_TIMEOUT_S + 1)
         assert run_ticks(client, sched, agent, 10, until=lambda: slot_row(seeded, slot_id)['state'] == 'FAILED')
         assert slot_row(seeded, slot_id)['code'] == 'START_TIMEOUT'
         assert client.app.state.realtime.arbiter.robot(str(seeded['robots']['mine'])).holder is None
-        assert 'run.start' not in agent.kinds()
+        assert agent.kinds().count('run.start') == 1 and 'unlock' not in agent.kinds()  # sent once, unanswered
 
 
 def test_same_slot_never_starts_twice_across_workers_and_restart(demo, seeded):
@@ -356,8 +361,8 @@ def test_slot_view_shows_run_state(demo, seeded):
 
 
 def test_pause_releases_run_lease_then_person_resumes_with_own_lease(demo, seeded):
-    """11/28 lease rule (web #542): pause -> PAUSED, RUN lease released (relay lets go, zero, latched);
-    a person then takes a USER lease and resumes with it (#537). The RUN lease is never taken again."""
+    """11/28 lease rule (web #542): pause -> PAUSED, RUN lease released (relay lets go, zero, no latch since
+    19:24); a person then takes a USER lease and resumes with it (#537) without an unlock."""
     client, sched, clock = demo
     rid = str(seeded['robots']['mine'])
     slot_id = add_slot(seeded, synthetic_assignment(seeded))
@@ -393,8 +398,8 @@ def test_pause_releases_run_lease_then_person_resumes_with_own_lease(demo, seede
                     break
             assert holder.holder_type == 'USER'
             lease = receive(sc, 'lease', predicate=lambda m: m.get('lease_id'))['lease_id']
-            assert reply(sc, send(sc, 'unlock', rid, lease_id=lease, stop_gen=agent.gen))['ok']
-            agent.pump(); agent.pump()
+            assert not agent.latched and 'unlock' not in agent.kinds()  # handovers never latched it
+            agent.pump()
             resume = send(sc, 'run.control', rid, lease_id=lease, run_id=run_id, screen_id=str(uuid4()), op='resume')
             assert reply(sc, resume)['ok'], 'resume'
             agent.pump()
@@ -516,7 +521,7 @@ def test_latched_robot_is_skipped_and_never_unlocked(demo, seeded, case):
 
 
 def test_person_stop_during_start_is_never_unlocked(demo, seeded):
-    """A person's STOP after the scheduler's own STOP/unlock but before run.start: no second unlock,
+    """A person's STOP after the scheduler's own handover STOP and grant but before run.start: no unlock,
     no run.start, SKIPPED STOP_LATCHED."""
     client, sched, clock = demo
     rid = str(seeded['robots']['mine'])
@@ -525,19 +530,25 @@ def test_person_stop_during_start_is_never_unlocked(demo, seeded):
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
         agent = FakeAgent(ws)
-        assert run_ticks(client, sched, agent, 20, until=lambda: sent(agent, 'unlock'))
+        assert run_ticks(client, sched, agent, 20, until=lambda: run_granted(client, seeded))
         assert sent(agent, 'run.start') == []
         with screen(client, app_token(client)) as sc:
             assert reply(sc, send(sc, 'stop', rid))['ok']
             agent.pump()
             run_ticks(client, sched, agent, 5)
         assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
-        assert len(sent(agent, 'unlock')) == 1 and sent(agent, 'run.start') == [] and agent.latched
+        assert sent(agent, 'unlock') == [] and sent(agent, 'run.start') == [] and agent.latched
+
+
+def run_granted(client, seeded):
+    holder = client.app.state.realtime.arbiter.robot(str(seeded['robots']['mine'])).holder
+    return holder is not None and holder.holder_type == 'RUN'
 
 
 def start_until_unlock(client, sched, seeded, agent, slot_id):
-    assert run_ticks(client, sched, agent, 20, until=lambda: sent(agent, 'unlock'))
-    assert sent(agent, 'run.start') == [] and not agent.latched
+    # Granted and one tick on: the next tick is the one that sends run.start.
+    assert run_ticks(client, sched, agent, 20, until=lambda: (sched.pending.get(slot_id) or {}).get('phase') == 'START')
+    assert sent(agent, 'run.start') == [] and not agent.latched and sent(agent, 'unlock') == []
     rt = client.app.state.realtime
     rid = str(seeded['robots']['mine'])
     holder = rt.arbiter.robot(rid).holder
@@ -631,10 +642,10 @@ def test_owner_pauses_run_lease_without_lease_id_and_audit_names_them(demo, seed
             ok = reply(sc, send(sc, 'run.control', rid, run_id=run_id, screen_id=str(uuid4()), op='pause'))
             assert ok['ok'], ok
             agent.pump()
-            assert rt.arbiter.robot(rid).holder is None and agent.latched and agent.run['status'] == 'PAUSED'
+            assert rt.arbiter.robot(rid).holder is None and agent.run['status'] == 'PAUSED'
             run_ticks(client, sched, agent, 3)
-            assert sent(agent, 'unlock')[-1:] == sent(agent, 'unlock')[:1]  # only the scheduler's own, once
-        assert agent.latched  # the latch stays: pause never clears it
+            assert sent(agent, 'unlock') == []
+        assert not agent.latched  # a pause is a handover (run_paused): the robot stands, no latch
     rows = events(seeded, 'RUN_PAUSE_REQUESTED')
     assert [(str(u), d['run_id'], d['holder_type']) for u, d in rows] == [(str(seeded['users']['one']), run_id, 'RUN')]
 
@@ -670,10 +681,10 @@ def test_user_lease_pause_only_by_holder_and_audited(demo, seeded):
     assert [(str(u), d['run_id'], d['holder_type']) for u, d in rows] == [(str(seeded['users']['one']), run_id, 'USER')]
 
 
-# -- (1) confirming a slot counts as pressing unlock in advance: simulation only (10:58) --
+# -- handovers never latch (owner 11/28 19:24): no «pre-unlock» needed any more --
 
-def person_unlocks_then_releases(client, seeded, agent):
-    """A person takes control, unlocks, then lets go: the server's release STOP latches the robot again."""
+def person_takes_then_releases(client, seeded, agent, *, unlock=False):
+    """A person takes control (unlocking first if the robot was latched), then lets go: the robot stands."""
     rt = client.app.state.realtime
     rid = str(seeded['robots']['mine'])
     with screen(client, app_token(client)) as sc:
@@ -683,67 +694,41 @@ def person_unlocks_then_releases(client, seeded, agent):
             if rt.arbiter.robot(rid).holder:
                 break
         lease = rt.arbiter.robot(rid).holder.lease_id
-        assert reply(sc, send(sc, 'unlock', rid, lease_id=lease, stop_gen=agent.gen))['ok']
-        agent.pump(); agent.pump()
+        if unlock:
+            assert reply(sc, send(sc, 'unlock', rid, lease_id=lease, stop_gen=agent.gen))['ok']
+            agent.pump(); agent.pump()
         assert not agent.latched
         assert reply(sc, send(sc, 'lease.release', rid))['ok']
         agent.pump(); agent.pump()
-    assert agent.latched and rt.arbiter.robot(rid).holder is None
+    assert not agent.latched and rt.arbiter.robot(rid).holder is None
 
 
-def test_confirmed_slot_pre_unlocks_a_release_latch_on_the_demo_robot(demo, seeded):
+def test_released_robot_starts_the_next_slot_without_any_unlock(demo, seeded):
     client, sched, clock = demo
     slot_id = add_slot(seeded, synthetic_assignment(seeded))
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
         agent = FakeAgent(ws, latched=True)  # the real connect STOP latches it
         agent.pump()
-        person_unlocks_then_releases(client, seeded, agent)
+        person_takes_then_releases(client, seeded, agent, unlock=True)  # the one unlock after connect
+        unlocks = len(sent(agent, 'unlock'))
         clock[0] = T0 + timedelta(minutes=3)
         assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
-        start = sent(agent, 'run.start')[-1]
-        assert start['user_id'] == str(seeded['users']['one'])  # the confirmer
-    rows = events(seeded, 'SCHEDULE_PRE_UNLOCK')
-    assert [(str(u), d['slot_id']) for u, d in rows] == [(str(seeded['users']['one']), str(slot_id))]
-
-
-def test_pre_unlock_switch_off_by_default_skips_and_sends_no_unlock(demo, seeded):
-    """Local integration 11/28 (Codex #633 review): schedule pre-unlock is off unless FH_SCHEDULE_PRE_UNLOCK=1.
-    The same release latch that the switched-on scheduler pre-unlocks is SKIPPED STOP_LATCHED, the server
-    sends no unlock and no run.start, and no SCHEDULE_PRE_UNLOCK event is written."""
-    client, _, clock = demo
-    assert S.Scheduler.__init__.__kwdefaults__['pre_unlock'] is False
-    off = S.Scheduler(client.app.state.realtime, sessionmaker(client.app.state.engine, expire_on_commit=False),
-                      seeded['org'], clock=lambda: clock[0])
-    slot_id = add_slot(seeded, synthetic_assignment(seeded))
-    with agent_ws(client, seeded) as ws:
-        ws.send_json(hello())
-        agent = FakeAgent(ws, latched=True)
-        agent.pump()
-        person_unlocks_then_releases(client, seeded, agent)
-        before = len(sent(agent, 'unlock', 'run.start'))
-        clock[0] = T0 + timedelta(minutes=3)
-        run_ticks(client, off, agent, 6)
-        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
-        assert len(sent(agent, 'unlock', 'run.start')) == before and agent.latched
+        assert sent(agent, 'run.start')[-1]['user_id'] == str(seeded['users']['one'])  # the confirmer
+        assert len(sent(agent, 'unlock')) == unlocks  # the server never unlocks
     assert events(seeded, 'SCHEDULE_PRE_UNLOCK') == []
 
 
-def test_settings_pre_unlock_switch_reads_env(monkeypatch):
+def test_pre_unlock_switch_is_gone():
     from apps.server.fh_server import api
-    monkeypatch.setenv('FH_DATABASE_URL', 'postgresql+psycopg://u@127.0.0.1/x')
-    monkeypatch.setenv('FH_ORG_ID', '00000000-0000-0000-0000-000000000001')
-    monkeypatch.delenv('FH_SCHEDULE_PRE_UNLOCK', raising=False)
-    assert api.Settings.from_env().schedule_pre_unlock is False
-    monkeypatch.setenv('FH_SCHEDULE_PRE_UNLOCK', '1')
-    assert api.Settings.from_env().schedule_pre_unlock is True
+    assert 'pre_unlock' not in (S.Scheduler.__init__.__kwdefaults__ or {})
+    assert 'schedule_pre_unlock' not in api.Settings.__dataclass_fields__
 
 
 @pytest.mark.parametrize('case', ['connect_only', 'person_stop', 'agent_stop', 'safety'])
-def test_pre_unlock_never_clears_a_persons_or_restart_latch(demo, seeded, case):
-    """Only a latch made by the server releasing control (after a person had unlocked) is pre-unlocked.
-    Connect/restart latch (SF-02), a person's STOP, a STOP the agent took itself (phone · sim stop) or a
-    safety latch stay: SKIPPED STOP_LATCHED, no unlock, no run.start."""
+def test_a_real_latch_still_skips_and_is_never_cleared(demo, seeded, case):
+    """Connect/restart latch (SF-02), a person's STOP, a STOP the agent took itself (fall · fault · phone)
+    or a safety latch: SKIPPED STOP_LATCHED, no unlock, no run.start."""
     client, sched, clock = demo
     rid = str(seeded['robots']['mine'])
     slot_id = add_slot(seeded, synthetic_assignment(seeded))
@@ -752,38 +737,84 @@ def test_pre_unlock_never_clears_a_persons_or_restart_latch(demo, seeded, case):
         agent = FakeAgent(ws, latched=True)
         agent.pump()
         if case != 'connect_only':
-            person_unlocks_then_releases(client, seeded, agent)
+            person_takes_then_releases(client, seeded, agent, unlock=True)
         if case == 'person_stop':
             with screen(client, app_token(client)) as sc:
                 assert reply(sc, send(sc, 'stop', rid))['ok']
                 agent.pump()
         elif case == 'agent_stop':
-            agent.gen += 1  # the Hub latched again by itself (phone STOP / sim stop); the server sent nothing
+            agent.latched, agent.gen = True, agent.gen + 1  # latched by itself; the server sent nothing
         elif case == 'safety':
-            agent.extra = {'safety_reason': 'OUTPUT_STALLED'}
+            agent.latched, agent.extra = True, {'safety_reason': 'OUTPUT_STALLED'}
         before = len(sent(agent, 'unlock'))
         clock[0] = T0 + timedelta(minutes=3)
         run_ticks(client, sched, agent, 5)
         assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
         assert len(sent(agent, 'unlock')) == before and sent(agent, 'run.start') == [] and agent.latched
-    assert events(seeded, 'SCHEDULE_PRE_UNLOCK') == []
+
+
+def test_latch_after_the_grant_skips_without_unlock(demo, seeded):
+    """The handover STOP was confirmed, then the robot latched (fall · fault · an old agent that latches on
+    every STOP): SKIPPED STOP_LATCHED, never an unlock or run.start."""
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        assert run_ticks(client, sched, agent, 20, until=lambda: run_granted(client, seeded))
+        agent.latched = True
+        agent.pump()
+        run_ticks(client, sched, agent, 5)
+        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
+        assert sent(agent, 'unlock') == [] and sent(agent, 'run.start') == []
+
+
+@pytest.mark.parametrize('when', ['after_grant', 'while_running'])
+def test_phone_stop_under_the_run_lease_is_never_cleared(demo, seeded, when):
+    """A person's STOP (phone · screen button) the agent took by itself after the RUN grant: same server
+    stop_ref, newer stop_gen, latched. Neither the schedule start nor a later resume ever unlocks it."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        if when == 'after_grant':
+            assert run_ticks(client, sched, agent, 20, until=lambda: run_granted(client, seeded))
+        else:
+            scheduled_moving(client, sched, seeded, agent, slot_id)
+        agent.latched, agent.gen = True, agent.gen + 1  # the Hub's own phone STOP; the server sent nothing
+        if agent.run:
+            agent.run = {**agent.run, 'status': 'PAUSED', 'wait_reason': 'STOPPED_BY_USER'}
+        agent.pump()
+        run_ticks(client, sched, agent, 6)
+        if when == 'after_grant':
+            assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
+            assert sent(agent, 'run.start') == []
+        with screen(client, app_token(client)) as sc:
+            for op in ('pause', 'resume'):
+                send(sc, 'run.control', rid, lease_id=str(uuid4()), run_id=str(S.run_id_for(slot_id)),
+                     screen_id=str(uuid4()), op=op)
+            run_ticks(client, sched, agent, 3)
+        assert sent(agent, 'unlock') == [] and agent.latched
+        assert not any(f.get('t') == 'run.control' and f.get('op') == 'resume' for f in agent.seen)
 
 
 @pytest.mark.parametrize('case', ['no_confirmer', 'not_owner', 'locked'])
-def test_pre_unlock_needs_the_confirmers_authority_now(demo, seeded, case):
+def test_slot_needs_the_confirmers_authority_now(demo, seeded, case):
     client, sched, clock = demo
     confirmer = dict(no_confirmer=None, not_owner='two', locked='locked')[case]
     slot_id = add_slot(seeded, synthetic_assignment(seeded), confirmer=confirmer)
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
-        agent = FakeAgent(ws, latched=True)
+        agent = FakeAgent(ws)
         agent.pump()
-        person_unlocks_then_releases(client, seeded, agent)
-        before = len(sent(agent, 'unlock'))
         clock[0] = T0 + timedelta(minutes=3)
         run_ticks(client, sched, agent, 5)
         assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'CONFIRMER_NOT_ALLOWED')
-        assert len(sent(agent, 'unlock')) == before and sent(agent, 'run.start') == []
+        assert sent(agent, 'unlock') == [] and sent(agent, 'run.start') == []
 
 
 def test_confirmed_by_follows_who_made_the_slot_confirmed(maps, seeded):

@@ -43,7 +43,9 @@ def test_take_and_transfer_require_fresh_stop_ack_order(rig):
     assert agent == [{'t': 'lease', 'lease_id': None, 'holder_type': None},
                      {'t': 'stop', 'by_user_id': other.user, 'stop_ref': 2}]
     assert a.robot('r').holder is None
-    for state in [(False, [0, 0, 0], 2), (True, [0.1, 0, 0], 2), (True, [0, 0, 0], 1)]:
+    # A transfer is a normal handover (11/28 19:24): an unlatched zero confirm also grants
+    # (test_lease_handover_hold.py). Motion or an old reference never does.
+    for state in [(True, [0.1, 0, 0], 2), (False, [0.1, 0, 0], 2), (True, [0, 0, 0], 1)]:
         assert a.state('r', *state, stop_ref=state[-1]) == []
         assert a.robot('r').holder is None
     effects = a.state('r', True, [0, 0, 0], 2, stop_ref=2)
