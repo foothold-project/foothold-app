@@ -82,8 +82,8 @@ function SimView({ admin }: { admin: boolean }) {
       const k = sim.get().link?.welcome, on: TeleopKey[] = [];
       if (!old) held.current.forEach((_, c) => { const t = KEYMAP[keyCode(c)]; if (t) on.push(t); });
       const a = k ? keyAxes(on, k) : [0, 0, 0] as [number, number, number];   // 공용 식 teleop keyStick(직결 시뮬 · 서버 경유와 같은 자리)
-      sim.axes(a);
-      const v = k ? velocity(a, k) : null, vx = v?.vx ?? 0, note = blockNote(a, allowed(k ?? null), v);
+      sim.axes(a, true);
+      const v = k ? velocity(a, k, true) : null, vx = v?.vx ?? 0, note = blockNote(a, allowed(k ?? null), v);
       setOut((o) => o.vx === vx && o.note === note ? o : { vx, note });
     };
     const down = (e: KeyboardEvent) => {

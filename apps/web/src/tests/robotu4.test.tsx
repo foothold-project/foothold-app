@@ -163,7 +163,11 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
     expect($$('.views .vsel span').map(text)).toEqual(['카메라', '지도', '라이다', '깊이']);   // 숫자 키 차례(팀장 05:24 D10)
-    expect(text($('.views .small .cl'))).toBe('앞 카메라');
+    // 팀장 05:24 D7: 처음 열면 앞 카메라가 큰 칸, 지도는 작은 칸(폰 u1_2 와 같은 차례)
+    expect($('[data-u4-big="rgb"]')).not.toBeNull();
+    expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
+    expect(text($('.views .small .cl'))).toBe('지도');
+    expect($('.views .small [data-u4-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
     expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지1~4화면Shift1~4모드');   // 팀장 05:24 D10 글   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
     expect($$('.ctl .keys > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
@@ -171,9 +175,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
-    click($$('.views .vsel span')[0]);   // 첫 칸 = 카메라(숫자 키 차례)
-    expect($('[data-u4-big="rgb"]')).not.toBeNull();
-    expect(text($('.views .small .cl'))).toBe('지도');
+    click($$('.views .vsel span')[1]);   // 지도를 크게 → 작은 칸은 앞 카메라
+    expect($('[data-u4-big]')).toBeNull();
+    expect(text($('.views .small .cl'))).toBe('앞 카메라');
   });
 
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
@@ -326,7 +330,7 @@ describe('점검 탭 값 = 시안 u4_4 짧은 꼴', () => {
     expect(checkShort('wifi', 'none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.', r)).toBe('서버 값 없음');
     expect(checkShort('sensors', 'none', '카메라 · 라이다 목록을 받지 못했습니다.', r)).toBe('목록 없음');
     expect(checkShort('body', 'none', '로봇이 연결되어 있지 않아 지금 값이 없습니다.', r)).toBe('지금 값 없음');
-    expect(checkShort('power', 'none', '배터리 72 % · 관절 값 없음 · …', r)).toBe('72 % · 최고 관절 온도 48 °C');
+    expect(checkShort('power', 'none', '배터리 72 % · 관절 값 없음 · …', r)).toBe('71 % · 최고 관절 온도 48 °C');
   });
 });
 
@@ -357,7 +361,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   it('보기만 하는 로봇: 카메라 작은 칸 · 라이다 · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
     mount('u-park'); serve('r7', 'r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
     expect($('[data-u4-simtag]')).toBeNull();
     click($('[data-view="lidar"]')!);
     expect(text($('[data-u4-big="lidar"]'))).toContain('라이다 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
@@ -404,8 +408,8 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.assignments).mock.calls.map((x) => x[0])).toEqual(['r7']);
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
-    expect(text($('[data-u4-simtag]'))).toBe('앞 카메라');   // 실기 로봇 = 「앞 카메라」(팀장 05:24 D8: 시뮬만 「시뮬 시점」)
-    expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
+    expect(text($('[data-u4-simtag]'))).toBe('시뮬 시점');   // 실기 로봇이라도 RGB 없이 3D 대체 그림이면 「시뮬 시점」(Codex P2-5)
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
   });
 
   it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 바닥 표시는 가용 판정(충전 · 점검) 그대로', async () => {
@@ -646,7 +650,7 @@ describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 
   it('수정 키 없을 때만 · Shift+1~4 는 모드 · 입력 칸에서는 무시 · 키 줄에 「1~4 화면」', () => {
     mount('u-park'); serve('r7');
     const big = () => $('.vsel [data-view].on')!.getAttribute('data-view');
-    expect(big()).toBe('map');
+    expect(big()).toBe('rgb');   // 처음 = 앞 카메라 큰 칸(팀장 05:24 D7)
     key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 지도(팀장 05:24 D10)
     key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('lidar');
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('depth');

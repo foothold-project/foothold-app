@@ -9,7 +9,7 @@ import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u2.css';
 import './u2.app.css';
-import { STATUS_NAME, ownerName, type Robot, type User } from '../fake';
+import { STATUS_NAME, ownerName, type Robot, type User, batPct } from '../fake';
 import { useTheme } from '../theme';
 import { ScanStart } from './scanentry';
 
@@ -86,7 +86,7 @@ export function PairDone({ name, again, robot, user, scan, toMine, close }: { na
     <div className="g kv2" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 18px', borderRadius: '22px' }} aria-label="연결한 로봇">
       <Row ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online ? '' : '노트북 연결 뒤'} />
       {robot.status && <Row ic={IC.robot} k="로봇" v={STATUS_NAME[robot.status]} />}
-      {robot.battery != null && <Row ic={IC.battery} k="배터리" v={`${robot.battery} %`} />}
+      {robot.battery != null && <Row ic={IC.battery} k="배터리" v={`${batPct(robot.battery)} %`} />}
       <Row ic={IC.owner} k="담당" v={ownerName(robot)} em={user && robot.owner === user.id ? '연결한 사람' : ''} />
     </div>
   </section>;

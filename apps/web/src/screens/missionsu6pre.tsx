@@ -87,7 +87,7 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
   return <>
     <div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="실제 로봇 시작 전 점검" style={{ left: '560px', top: '120px', width: '800px', padding: '28px 32px 26px' }} data-preflight-box>
-      <div style={{ display: 'flex', alignItems: 'flex-start' }}><div><h2>{robot.name} {robot.sim ? '시뮬 로봇' : '실제 로봇'}으로 시작</h2><div className="sb">{sub}</div></div>
+      <div style={{ display: 'flex', alignItems: 'flex-start' }}><div><h2><span translate="no">{robot.name}</span> {robot.sim ? '시뮬 로봇' : '실제 로봇'}으로 시작</h2><div className="sb">{sub}</div></div>
         <button type="button" aria-label="닫기" onClick={close} data-preflight-x style={{ marginLeft: 'auto', width: '40px', height: '40px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.06)' }}><Ic d={IC.x} /></button></div>
       <div style={{ marginTop: '16px' }}>
         {g.rows.map((r, i) => <div key={r.key} className="ck" data-ck={r.key} data-ok={r.ok} style={i === g.rows.length - 1 ? { border: '0' } : undefined}>

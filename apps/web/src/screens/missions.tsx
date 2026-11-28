@@ -530,7 +530,7 @@ function MissionForm({ value, set, bad, robots, user, cancel }: { value: Mission
   return <>
     <h3>작업 단계</h3>
     {set && <label className="fh-field"><span>장치 확인할 로봇(고르면 그 로봇이 못 하는 작업은 회색)</span>
-      <select className="inp" value={robot} onChange={(e) => setRobot(e.target.value)}><option value="">고르지 않음</option>{mineRobots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>}
+      <select className="inp" value={robot} onChange={(e) => setRobot(e.target.value)}><option value="">고르지 않음</option>{mineRobots.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select></label>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">작업 목록을 받지 못했습니다. {err} 받기 전에는 작업을 추가하거나 장치를 고를 수 없습니다.</p><button type="button" className="btn" onClick={again}>다시 받기</button></div>}
     <ol className="fh-form" style={LIST} aria-label="작업 단계">{steps.map((s, i) => {
       const a = actOf(s.action), p = s.params ?? {}, opt = a?.options.find((o) => o.value === p[o.param]), sb = bad.filter((b) => b.at === `steps.${i}`);
@@ -849,7 +849,7 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
   const morePick = moreSlot && mapPick && createPortal(<>{mapPick}<hr /></>, moreSlot);
   // 실행 확인할 로봇(고르면 그 로봇이 못 하는 지점에 ⚠ — 화면 상태만, 저장 안 됨)
   const robotField = set && <label className="fh-field"><span>실행 확인할 로봇</span><select className="inp" value={robot} onChange={(ev) => { pane.robot = ev.target.value; setRobot(ev.target.value); }}>
-    <option value="">고르지 않음</option>{mineRobots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
+    <option value="">고르지 않음</option>{mineRobots.map((x) => <option key={x.id} value={x.id} translate="no">{x.name}</option>)}</select></label>;
   const where = (p: ScenarioPoint) => `${p.floor_id === cur ? '' : `${floorName(p.floor_id)} · `}${p.waypoint_ref ? `«${refName(p)}»` : `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) m`}`;
   // SCEN-LIFECYCLE-EDITOR: 시뮬 탭이면 지점마다 scenarioTree 로 한 번 더 — 거절(운영자 확인·센서 기록·120 s 넘는 대기·옛 판)이면 그 이유를 노드에 «시뮬에서 실행 못 함»
   const noSim = (p: ScenarioWaypoint) => { if (!web || !missions) return undefined; const r = scenarioTree({ ...value, waypoints: [p], finish: undefined }, missions);

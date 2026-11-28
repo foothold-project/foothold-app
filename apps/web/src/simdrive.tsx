@@ -13,7 +13,7 @@ import { RestartAskBox, useRestartAsk } from './robotact';
 import { inputGen, metaCut } from './rt';
 import { Chip, inApp } from './screens';
 import { typing, useStopPress } from './App';
-import { simName, type Tone } from './fake';
+import { simName, type Tone, batPct } from './fake';
 import { SimMap, useFloorMap } from './simmap';
 import { SimPick } from './simstart';
 import { TakeoverAsk } from './screens/takeover';
@@ -316,14 +316,15 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
   /** 왼쪽 = 전후·옆, 오른쪽 = 회전. 막힌 방향은 limits 가 0 으로 자르고(phone.ts) 여기서는 이유만 안내 */
   /** 지금 세대 — 시뮬 값은 저장소에서 바로(rt 로봇이 아니므로 id '' = 빈 항목, 숨김은 inputGen 이 본다) */
   const sync = () => { const g = sim.get(), k = g.link; return gen.sync('', [keyRef.current.live, canDrive(), k?.lease, k?.st?.latched, k?.st?.stop_gen, k?.welcome, g.stop]); };
-  const put = (i: 0 | 1 | 2, v: number) => { input.current[i] = v; push(); };
+  const keyF = useRef(false);   // 전후 축이 키에서 왔나(데드존 없이 · Codex P2-4)
+  const put = (i: 0 | 1 | 2, v: number, key = false) => { input.current[i] = v; if (i === 0) keyF.current = key && v !== 0; push(); };
   /** 지금 세대 입력만 보낸다. 앞 세대 키·손가락이 남아 있으면 0 */
   const push = () => {
     const n = sync(), old = [...held.current.values(), ...sg.current].some((x) => x != null && x !== n);
-    const [f, t, y] = old ? [0, 0, 0] : input.current, out = w && velocity([f, t, y], w);
+    const [f, t, y] = old ? [0, 0, 0] : input.current, out = w && velocity([f, t, y], w, keyF.current);
     setUnsupported(blockNote([f, t, y], can, out, w ? tuned(w).dead : DEAD));
     if (out) setVx(out.vx);
-    sim.axes([f, t, y]);
+    sim.axes([f, t, y], keyF.current);
   };
   // 컴퓨터 키(PC 는 조이스틱을 숨김 — drive.css): PC «시뮬» 탭(SimView)과 같은 키 표·규칙. 움직일 수 있을 때만 받고 반복 keydown 은 무시,
   // 뗌·창 초점 잃음·탭 숨김 = 0. 수정키 조합·입력칸은 조종 아님. Space = STOP 은 App 공통 층
@@ -334,7 +335,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
       const k = sim.get().link?.welcome, on: TeleopKey[] = [];
       held.current.forEach((_, c) => { const t = KEYMAP[keyCode(c)]; if (t) on.push(t); });
       const a = k ? keyAxes(on, k) : [0, 0, 0];
-      input.current[1] = a[1]; input.current[2] = a[2]; keyRef.current.put(0, a[0]);
+      input.current[1] = a[1]; input.current[2] = a[2]; keyRef.current.put(0, a[0], true);
     };
     const down = (e: KeyboardEvent) => {
       if (held.current.size && (metaCut(e) || e.key === 'Control' || e.key === 'Alt')) return zero();   // 단축키 시작 — macOS 는 Cmd 뒤 keyup 이 안 올 수 있음(RV-429 ③)
@@ -452,7 +453,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
           <h2>{short(r.robot_id)}</h2><Chip tone="off" text="시뮬" /><span className="lbl">{worldName(s, r.world_id)}</span>
           {runtimeLeft !== null && <span className="mono">남은 시간 {minutes(runtimeLeft)}</span>}
           {who && <span>{who}</span>}
-          {soc != null && <span className="mono">{Math.round(soc)}%</span>}
+          {soc != null && <span className="mono">{batPct(soc)}%</span>}
           {l.rtt != null && open && <span className="mono">지연 {l.rtt} ms</span>}
           {w && <span className="lbl">정책 {w.policy.name} {w.policy.version}</span>}
           {st?.sim_wall_delta_s != null && <span className="lbl" title="참고용">시뮬 시계 차 {st.sim_wall_delta_s.toFixed(1)} s</span>}

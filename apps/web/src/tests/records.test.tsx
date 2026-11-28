@@ -7,6 +7,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import { setLang, syncLang } from '../lang';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { MarkModal } from '../screens/historyu8';
 import type { HistoryCtx } from '../screens/history';
@@ -504,6 +505,19 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     await click($('[data-run-export]', report()!));
     expect(Object.fromEntries(sent('GET', '/events/export.csv')[0].q)).toEqual({ run_id: RUN });
     expect($('[data-run-export-note]', report()!)!.textContent).toMatch(/^내려받음 · foothold-기록-실행-/);
+  });
+  it('영어판 내보내기 파일 이름은 영어(foothold-history-run-…) · 한국어판은 그대로', async () => {
+    URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    await openRun({ 'GET /events/export.csv': { status: 200, body: 'id\n' } });
+    const rep = report()!;   // 보고서 칸 이름(aria-label)도 영어로 바뀌므로 먼저 잡아 둔다
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await click($('[data-run-export]', rep));
+      expect(names).toEqual([`foothold-history-run-${RUN}.csv`]);
+      expect($('[data-run-export-note]', rep)!.textContent).toBe(`Downloaded · foothold-history-run-${RUN}.csv · 6 B`);
+    } finally { act(() => setLang('ko')); off(); }
   });
   it('닫기 = 보고서 닫고 초점은 누른 「실행 기록 보기」 단추로', async () => {
     await openRun();

@@ -19,6 +19,14 @@ const hangul = (el: Element) => {
 };
 
 describe('사전 · 규칙', () => {
+  it('그림 대체 글(alt)도 영어로 · 한국어로 되돌림', async () => {
+    box = document.createElement('div'); document.body.append(box); stop = syncLang(box);
+    act(() => { root = createRoot(box); root.render(<img alt="찍은 사진" />); });
+    act(() => setLang('en')); await flush();
+    expect(box.querySelector('img')!.getAttribute('alt')).toBe('Photos');
+    act(() => setLang('ko')); await flush();
+    expect(box.querySelector('img')!.getAttribute('alt')).toBe('찍은 사진');
+  });
   it('글 그대로 · 앞뒤 빈칸 유지 · 값이 섞인 글은 규칙 · 모르는 글과 한글 없는 글은 null', () => {
     expect(en('설정')).toBe('Settings');
     expect(en(' 모두 정지 ')).toBe(' Stop all ');
