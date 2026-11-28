@@ -3811,6 +3811,18 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
     expect(location.hash).toBe('#/drive/r1');
   });
+  it('오른쪽 노치 가로 폰(오른쪽 안전 여백 0 · 44 px)에서도 알림 창 오른쪽 끝이 여백 + 8 px 안쪽(Codex 2 차 P2)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const right = (b: string) => { let v = ''; for (const m of b.matchAll(/(?:^|;)\s*right:([^;]+)/g)) v = m[1].trim(); return v; };
+    /** calc(Apx ± env(safe-area-inset-right,0px)) · Apx 만 지원 */
+    const val = (v: string, ir: number) => { const m = /^(?:calc\()?(-?\d+)px(?: ([+-]) env\(safe-area-inset-right,0px\)\))?$/.exec(v); if (!m) return NaN; return +m[1] + (m[2] === '+' ? ir : m[2] === '-' ? -ir : 0); };
+    for (const ir of [0, 44]) {
+      const bell = val(right(body('.fh-head[data-u1] .u1-bell')), ir), card = val(right(body('.fh-head[data-u1] .u1-bell .card')), ir);
+      expect(bell).toBe(118 + ir);
+      expect(bell + card).toBe(8 + ir);   // 창 오른쪽 끝 = 화면 오른쪽에서 여백 + 8
+    }
+  });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
