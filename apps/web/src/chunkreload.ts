@@ -15,7 +15,11 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>;
 export const DEFER_MS = 1000;
 type Gate = { held: () => boolean };
 /** 잡은 동안 앱 오류 안내(session Broken)가 대신 보일 길: 정지(머리줄 STOP 과 같은 함수) · 나가기(입력 0, 반납 확인, 연결 화면 · 확인되면 true) */
-export type HeldActions = { stop: () => void; leave: () => Promise<boolean> };
+export type HeldActions = { stop: () => void; leave: () => Promise<boolean>;
+  /** 정지 결과 한 줄(안 눌렀으면 '') · 바뀌면 watch 가 알림 */
+  stopText?: () => string; watch?: (f: () => void) => () => void };
+/** 앱 전체 오류 안내(session Broken)가 떠 있음: App 이 내려가며 직결 연결을 닫지 않게(그 연결로 STOP · 나가기 · Codex P1) */
+export const appDown = { on: false };
 const holds = new Map<() => boolean, HeldActions | undefined>();
 /** 새로 고침을 미룰 까닭(조종 화면 열림 · 조종권). act = 앱이 깨져도 그 조종을 멈추고 빠져나갈 길(모듈 값이라 저절로 안 풀리는 것). 끄는 함수를 돌려줌 */
 export const holdReload = (f: () => boolean, act?: HeldActions) => { holds.set(f, act); return () => { holds.delete(f); }; };

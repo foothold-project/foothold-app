@@ -8,7 +8,7 @@ import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
 import { useTheme } from './theme';
-import { heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
+import { appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -163,7 +163,8 @@ function LgStage({ fh, label, children }: { fh: string; label: string; children:
 export class AppGuard extends Component<{ children: ReactNode }, { broken: boolean }> {
   static reload = () => location.reload();
   state = { broken: false };
-  static getDerivedStateFromError() { return { broken: true }; }
+  // 조종 중이면 App 이 내려가기 전에 표시: App 의 정리가 직결 연결을 닫지 않게(안내 화면의 STOP · 나가기가 그 연결을 씀 · Codex P1). 누른 입력은 조종 화면이 내려가며 0
+  static getDerivedStateFromError() { appDown.on = reloadHeld(); return { broken: true }; }
   render() { return this.state.broken ? <Broken /> : this.props.children; }
 }
 function Broken() {
@@ -181,11 +182,24 @@ function Broken() {
 /** 앱이 깨진 채 조종이 잡혀 있을 때(폰 직결은 모듈 값이라 저절로 안 풀림 · reviewer 11-29): 그 조종의 정지(머리줄 STOP 과 같은 함수) · 나가기.
  *  나가기가 반납을 확인하면 새로 고침, 못 하면 남고 안내(입력 0) */
 function HeldWays() {
-  const [ways] = useState(heldActions), [st, setSt] = useState<'' | 'wait' | 'fail'>('');
+  const [ways] = useState(heldActions), [st, setSt] = useState<'' | 'wait' | 'fail'>(''), [, tick] = useState(0), [pressed, setPressed] = useState(false);
+  const stop = () => { setPressed(true); ways.forEach((w) => w.stop()); };
+  // 정지 결과가 바뀌면 다시 그림(보냄 → 로봇이 잠금을 알림 · Codex P2)
+  useEffect(() => { const offs = ways.map((w) => w.watch?.(() => tick((n) => n + 1))); return () => offs.forEach((f) => f?.()); }, [ways]);
+  // 앱의 Space = STOP 이 이 화면에서도(포커스가 어디든 · 단추를 누르지 않음 · Codex P2). Space 는 STOP 만
+  useEffect(() => {
+    if (!ways.length) return;
+    const down = (e: KeyboardEvent) => { if (e.code !== 'Space') return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) stop(); };
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); } };
+    addEventListener('keydown', down, true); addEventListener('keyup', up, true);
+    return () => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); };
+  }, [ways]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!ways.length) return null;
+  const said = ways.map((w) => w.stopText?.() ?? '').filter(Boolean).join(' · ') || (pressed ? '정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요' : '');
   const leave = async () => { setSt('wait'); const ok = (await Promise.all(ways.map((w) => w.leave()))).every(Boolean); if (ok) AppGuard.reload(); else setSt('fail'); };
   return <>{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
-    <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={() => ways.forEach((w) => w.stop())}>STOP</button>
+    {said && <p className="lg-sub" role="status" data-held-stop-state>{said}</p>}
+    <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={stop}>STOP</button>
       <button type="button" className="mbtn sec" data-held-leave disabled={st === 'wait'} onClick={() => { void leave(); }}>나가기</button></div></>;
 }
 

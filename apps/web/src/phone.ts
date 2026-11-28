@@ -85,7 +85,17 @@ function seeRun(r: RunSnapshot | null) {
 const subs = new Set<() => void>();
 const emit = () => { S = { ...S }; subs.forEach((f) => f()); };
 // 폰 · PC 시뮬 조종 화면이거나 조종권이 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
-holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop(), leave: () => sim.leave() });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
+holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop(), leave: () => sim.leave(),
+  stopText: () => stopText(), watch: (f) => sim.subscribe(f) });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
+/** 앱 오류 안내 화면의 정지 결과(Codex P2): 보냄 · 로봇이 잠금을 알림 · 보낼 길 없음 · 슬롯 정리 요청. 연결이 바뀌면 확인 못 함 */
+export function stopText() {
+  const p = S.stop;
+  if (!p) return '';
+  if (p.via === 'none') return '로봇에 정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요';
+  if (p.via === 'cleanup') return '연결이 없어 시뮬 로봇 정리를 요청했습니다 · 정리 확인 전입니다';
+  if (p.latched && p.conn === gen) return '로봇이 정지 · 잠금을 알렸습니다';
+  return p.conn === gen && S.link?.at === 'open' ? '정지를 보냈습니다 · 로봇 확인을 기다리는 중' : '정지를 보냈지만 연결이 끊겨 확인하지 못했습니다 · 현장에서 확인하세요';
+}   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };
 const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0, lease: null, why: '', code: 0, notice: '', busy: '', giving: false, clipped: false, rtt: null, cam: 'wait', img: '', ask: null, exp: 0, run: null, arrived: '', navOff: false, held: null });
@@ -196,13 +206,15 @@ export function closeText(code: number) {
   return `${t.replace(/\.$/, '')} (${code}). 로봇은 입력이 끊기면 스스로 멈춥니다.`;   // «끊겼습니다 (1006). 로봇은 …»
 }
 
-function send(m: Record<string, unknown>, wait?: (ok: boolean, r?: PhoneReply) => void) {
+function send(m: Record<string, unknown>, wait?: (ok: boolean, r?: PhoneReply) => void): string | false {
   if (!ws || ws.readyState !== 1 || !S.robot) return false;
   const id = `p${++ids}`;
   if (wait) replies.set(id, wait);
   ws.send(JSON.stringify({ t: m.t, id, robot: S.robot.robot_id, ...m }));
-  return true;
+  return id;   // 보낸 요청 id(참 값) · 못 보내면 false
 }
+/** 답을 기다리는 「조종 시작」(lease.take) 의 요청 id */
+let takeId = '';
 /** 연속 모드 전후·옆 조이스틱 데드존(입력 비율 — 속도 값이 아님) */
 export const DEAD = 0.1;
 /** 시뮬 눌린 데드존 wz: 에이전트 회전 문턱(±0.5 rad/s) 훨씬 아래라 돌지 않고, 정확한 0 이 아니라 손 뗌으로 보지 않음 */
@@ -369,7 +381,10 @@ function onMsg(raw: string) {
   } else if (m.t === 'reply') {
     const r = m as unknown as PhoneReply, f = replies.get(r.id);
     replies.delete(r.id);
-    setLink({ busy: '', ...(r.lease_id ? { lease: r.lease_id } : {}), ...(r.error?.code === 'LEASE_HELD' ? { held: r.holder_type ?? null } : {}), ...(r.ok ? {} : { notice: r.error?.code === 'LEASE_HELD' ? heldText(r) : ERR[r.error?.code ?? ''] ?? `요청을 처리하지 못했습니다(${r.error?.code}).` }) });
+    // 「조종 시작」 을 기다리는 중에 온 다른 답(1 s ping 답 등)은 그 기다림을 끝내지 않는다 · 그 요청의 답(id)만(Codex P2 · 나가기가 늦은 취득을 놓치지 않게)
+    const other = l.busy === 'take' && !!takeId && r.id !== takeId;
+    if (r.id === takeId) takeId = '';
+    setLink({ busy: other ? 'take' : '', ...(r.lease_id ? { lease: r.lease_id } : {}), ...(r.error?.code === 'LEASE_HELD' ? { held: r.holder_type ?? null } : {}), ...(r.ok ? {} : { notice: r.error?.code === 'LEASE_HELD' ? heldText(r) : ERR[r.error?.code ?? ''] ?? `요청을 처리하지 못했습니다(${r.error?.code}).` }) });
     f?.(r.ok, r);   // 안내를 고쳐 쓸 수 있게 기본 안내 뒤에 부른다
   } else if (m.t === 'cmd.ack') {
     if (!!m.clipped !== l.clipped) setLink({ clipped: !!m.clipped });
@@ -576,7 +591,7 @@ export const sim = {
   },
   /** 연결만 닫음(로봇은 입력이 끊겨 스스로 0) */
   close() { gen++; if (ws || cam || timer) drop(1000); },
-  take() { if (send({ t: 'lease.take' })) setLink({ busy: 'take', giving: false, notice: '', held: null }); },
+  take() { const id = send({ t: 'lease.take' }); if (id) { takeId = id; setLink({ busy: 'take', giving: false, notice: '', held: null }); } },
   /** 명시 해제(현재 stop_gen). 성공 답은 해제 확인이 아니다 — state.latched=false 를 본다 */
   unlock() { const l = S.link; if (l?.lease && l.st && send({ t: 'unlock', lease_id: l.lease, stop_gen: l.st.stop_gen })) setLink({ busy: 'unlock', notice: '' }); },
   /** 0 + 반납(보기는 남음). 보내면서 lease 를 먼저 비운다(옛 lease 로 cmd 를 더 보내지 않음). 답을 기다릴 수 있게 Promise */

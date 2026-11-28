@@ -7,15 +7,16 @@ import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../cont
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
-import { DEAD, NUDGE, allowed, sim, velocity, type Axes } from '../phone';
+import { DEAD, NUDGE, allowed, sim, useSim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
 import { newer } from '../simmap';
-import { reloadHeld } from '../chunkreload';
+import { appDown, reloadHeld } from '../chunkreload';
+import { AppGuard } from '../session';
 import driveCss from '../drive.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // 조종 화면(SimDrive)이 깨지는 경우를 App 안에서 시험(Codex 재검토 · 조각을 못 받은 것과 같은 Guard 길). 평소엔 그대로
-const boom = vi.hoisted(() => ({ on: false }));
+const boom = vi.hoisted(() => ({ on: false, app: false }));
 vi.mock('../simdrive', async (orig) => {
   const m = await orig<typeof import('../simdrive')>();
   return { ...m, SimDrive: (p: Parameters<typeof m.SimDrive>[0]) => { if (boom.on) throw new Error('chunk'); return m.SimDrive(p); } };
@@ -68,7 +69,7 @@ async function mount(pc = false) {
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
 }
-afterEach(() => { boom.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { boom.on = false; boom.app = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 /** Gazebo 띄우기 = PC «띄우기» 단추와 같은 sim.start(첫 월드). 폰에는 단추가 없어(10-29) 폰 조종 화면 흐름은 이것으로 띄운다 */
 const start = async () => { act(() => { void sim.start(sim.get().catalog!.worlds[0].id, 'u-lee'); }); await flush(); };
 
@@ -1776,5 +1777,82 @@ describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)
     expect(a.of('lease.release')).toHaveLength(1);
     expect(done).toBe(true);
     expect(sim.get().step).not.toBe('drive');
+  });
+  it('조종 시작 답을 기다리는 중에 온 다른 답(ping 답)으로는 끝내지 않음 · 그 요청의 답까지(Codex P2)', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    const take = a.of('lease.take')[0];
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    await recv(a, { t: 'reply', id: 'p-ping-1', ok: true });   // 1 s ping 의 답(다른 id)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(sim.get().link?.busy).toBe('take');
+    expect(done).toBeUndefined();
+    expect(agents()[0].readyState).toBe(1);   // 늦게 올 취득을 놓치고 끊지 않음
+    await recv(a, { t: 'reply', id: take.id, ok: true, lease_id: LEASE });
+    await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(a.of('lease.release')).toHaveLength(1);
+    expect(done).toBe(true);
+  });
+});
+
+// Codex P1 · P2(11-29): 앱 전체가 깨져(AppGuard) App 이 내려가도 직결 연결은 남아 안내 화면의 STOP(단추 · Space) 이 로봇에 닿고 결과를 보임
+describe('앱 전체 오류 안내 화면의 STOP', () => {
+  const Crash = () => { useSim(); if (boom.app) throw new Error('app'); return null; };   // 상태가 바뀔 때 다시 그려져 깨짐
+  async function mountGuarded() {
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/drive';
+    localStorage.setItem('fh.simEngine', 'gazebo');
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<AppGuard><Crash /><App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} /></AppGuard>); });
+    await flush();
+  }
+  async function crashWhileDriving() {
+    serve(); await mountGuarded(); await start();
+    const a = agents()[0]; a.auto = agentAuto;
+    act(() => a.open()); await flush();
+    await recv(a, welcome());
+    await drive(a);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    act(() => { sim.axes([1, 0]); }); await act(async () => { await new Promise((r) => setTimeout(r, 80)); });   // 앞으로 누른 채
+    expect((a.of('cmd').slice(-1)[0] as unknown as { vx: number }).vx).toBeGreaterThan(0);
+    boom.app = true;
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 1, speed: 0.01 }));
+    return { a, err };
+  }
+  it('App 이 내려가도 연결이 남고 STOP 단추가 에이전트에 stop · 로봇이 잠금을 알리면 그 결과를 보임', async () => {
+    const { a, err } = await crashWhileDriving();
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.readyState).toBe(1);
+    expect(sim.get().link?.lease).toBe(LEASE);
+    await click(box.querySelector('[data-held-stop]'));
+    expect(a.of('stop')).toHaveLength(1);
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('정지를 보냈습니다 · 로봇 확인을 기다리는 중');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2 }));
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('로봇이 정지 · 잠금을 알렸습니다');
+    err.mockRestore();
+  });
+  it('Space 는 포커스가 나가기 단추에 있어도 STOP 만(나가기를 누르지 않음)', async () => {
+    const { a, err } = await crashWhileDriving();
+    const out = box.querySelector<HTMLButtonElement>('[data-held-leave]')!;
+    out.focus();
+    act(() => { out.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    const up = new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    act(() => { out.dispatchEvent(up); }); await flush();
+    expect(a.of('stop')).toHaveLength(1);
+    expect(up.defaultPrevented).toBe(true);   // 단추의 Space 누름(keyup) 을 막음
+    expect(a.of('lease.release')).toHaveLength(0);
+    err.mockRestore();
+  });
+  it('깨진 순간 누른 채인 입력은 0(조종 화면이 내려가며 · 조종권 · 연결은 그대로)', async () => {
+    const { a, err } = await crashWhileDriving();
+    const n = a.of('cmd').length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); }); await flush();
+    const after = a.of('cmd').slice(n) as unknown as { vx: number; vy: number; wz: number }[];
+    expect(after.length).toBeGreaterThan(0);
+    for (const c of after) expect([c.vx, c.vy, c.wz]).toEqual([0, 0, 0]);
+    err.mockRestore();
   });
 });
