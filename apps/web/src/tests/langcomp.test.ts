@@ -99,6 +99,14 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: 로봇 연결 정보 변경 · 이동 잠김'))
       .toBe('▲ Could not send stop to K-01. Stop it on site directly. Reason: Robot link info changed · motion latched');
   });
+  it('지도 탭 D13 · D15 틀 글(지도 가지 합치기 전 · 규칙만)', () => {
+    expect(en('본동 에 층')).toBe('Floor in 본동');
+    expect(en('«새 공장 1층» 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added «새 공장 1층». Press [Map scan] to make its map.');
+    expect(en('격자 맞춤 (0.25 m)')).toBe('Snap to grid (0.25 m)'); expect(en('격자 0.1 m')).toBe('Grid 0.1 m');
+    expect(en('넓이 1,234 m² · 둘레 3.4 m')).toBe('Area 1,234 m² · Perimeter 3.4 m'); expect(en('길이 2.0 m')).toBe('Length 2.0 m');
+    expect(en('편집한 내용을 모두 버리고 원본(v2)으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.')).toBe('Discard all edits and revert to the original (v2)? You can still undo it with Ctrl+Z.');
+    expect(en('앞 카메라 · 멈춤')).toBe('Front camera · Paused');
+  });
   it('조종 칸 D8 글(W2 9806f48c 합친 뒤)', () => {
     expect(en('보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이')).toBe('Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth');
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
