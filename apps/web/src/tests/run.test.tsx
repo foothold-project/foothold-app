@@ -374,6 +374,18 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     err.mockRestore();
   });
+  it('일시정지 거절 뒤 잠겼지만 출력이 아직 0 이 아니면 「STOP 을 쓰세요」 는 남음(reviewer L3)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code: 'NOT_CONTROLLER', message: 'x', detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    await click(box.querySelector('[data-held-stop]'));
+    const said = () => box.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    await recv(a, phoneState({ ...held, latched: true, stop_gen: 9, applied: [0.3, 0, 0], run: runOf(run_id, { step: 1 }) }));
+    expect(said()).toBe('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요 · ▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+    err.mockRestore();
+  });
   it('일시정지 거절 뒤 실행이 더 움직이지 않으면(PAUSED) 「STOP 을 쓰세요」 를 거둠', async () => {
     const a = await launch('phone', undefined, true, true);
     const { run_id } = await startPhone(a) as unknown as { run_id: string };

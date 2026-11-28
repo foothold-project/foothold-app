@@ -758,6 +758,26 @@ describe('시뮬 직결 실패', () => {
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`/simulation/robots/${S1}`]);
   });
 
+  it('STOP 확인 → 끊김 → 다시 연결 → 다시 시도도 실패: 확인은 「마지막으로 받은 보고」 로 남고 「확인 전에 끊김」 이 아님 (Codex dca55a3b)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    const ok = '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.', hist = `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${ok}`;
+    expect(simStopText(sim.get())).toBe(ok);
+    act(() => a.drop(1006)); await flush();
+    expect(simStopText(sim.get())).toBe(hist);
+    await click(btn('다시 연결'));   // fresh() 로 link 가 새로 바뀜
+    const b = agents().slice(-1)[0];
+    expect(b).not.toBe(a);
+    expect(sim.get().link?.st ?? null).toBeNull();
+    expect(simStopText(sim.get())).toBe(hist);
+    act(() => b.drop(1006)); await flush();   // 다시 시도 실패
+    expect(simStopText(sim.get())).toBe(hist);
+    expect(heldStopText()).toBe(hist);
+    expect(box.textContent).toContain(hist);
+    expect(box.textContent).not.toContain('로봇 확인 전에 연결이 끊겼습니다');
+  });
   it('STOP 을 보낸 연결과 보고를 보낸 연결이 같아야 확인: 다시 연결한 새 연결의 잠금은 옛 STOP 의 확인이 아님(reviewer 9ea2b5e9)', async () => {
     const a = await launch();
     await drive(a);
