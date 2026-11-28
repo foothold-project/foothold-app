@@ -146,7 +146,8 @@
             "v5_building",
             "plant_a",
             "warehouse",
-            "factory_site"
+            "factory_site",
+            "obstacle_arena"
           ],
           "title": "World Id",
           "type": "string"

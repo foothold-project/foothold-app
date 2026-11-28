@@ -1024,6 +1024,35 @@
         "model": "4f64a33ad364c55a633ccc4fb49ab61dc60c7acb6e1dca759f89e3bbae535b08"
       },
       "mesh_sha256": {}
+    },
+    "obstacle_arena/f1": {
+      "world_id": "obstacle_arena",
+      "floor_id": "f1",
+      "building_id": "obstacle_arena",
+      "name": "장애물 경기장",
+      "floor_name": "경기장 전체",
+      "level": 1,
+      "description": "학습 지형 39 종 판 (L5) 을 놓은 127 x 90 m 경기장. MuJoCo 높이장 월드는 FH_SIM_MAPS_DIR (Git 밖).",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        63.5,
+        -83.0,
+        1.5708
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "obstacle_arena.json spawn (지도 y 뒤집음)",
+      "gt_map": "obstacle_arena/maps/f1.yaml",
+      "map_metadata": "obstacle_arena/maps/metadata.json",
+      "ledger_key": "obstacle_arena/f1",
+      "height_source": "arena_tiles.npz heightfield",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용 (apps/simmgr/tools/import_arena.py). 격자는 8830 REAL 「경기장 전체」 판과 같은 0.1 m · origin [0, -90].",
+      "sha256": {
+        "map": "9457dbadf7e50af975f81fba0639a6953d0fc1386613ecc03977f1dec45377b5",
+        "metadata": "b54581d4c4ddc6f9218a60d5a593f3d190e818a10a03c5aa9eb2a5ffc68a6539"
+      },
+      "mesh_sha256": {}
     }
   }
 }

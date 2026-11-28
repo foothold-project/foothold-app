@@ -1,0 +1,38 @@
+{
+  "generator_version": "import_arena/1",
+  "resolution": 0.1,
+  "origin": [
+    0.0,
+    -90.0,
+    0.0
+  ],
+  "size_pixels": [
+    1270,
+    900
+  ],
+  "size_m": [
+    127.0,
+    90.0
+  ],
+  "occupied_rule": "0.1 m 칸을 덮는 0.05 m 높이장 꼭짓점 3 x 3 의 높이 차 > 0.2 m, 또는 금지 구역",
+  "pixel_values": {
+    "occupied": 0,
+    "free": 254,
+    "unknown": 205
+  },
+  "pixel_to_world": "x=xmin+(column+0.5)*resolution; y=ymin+(height-row-0.5)*resolution",
+  "floors": {
+    "f1": {
+      "floor_z": 0.0,
+      "image": "f1.png",
+      "yaml": "f1.yaml",
+      "image_sha256": "3d290cd63346778646b30cbb629abad6be9bfc3f5dd58c81f5bd4635676053cd",
+      "counts": {
+        "occupied": 27419,
+        "free": 1115581,
+        "unknown": 0
+      }
+    }
+  },
+  "upstream_revision": "obstacle_arena.json c09057eb578f · arena_tiles.npz e52d76dbb3f8"
+}

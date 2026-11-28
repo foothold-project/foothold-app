@@ -3,7 +3,8 @@
 사용: python -m apps.simmgr.tools.import_arena [--src <obstacle_arena/out>] [--out <지도 폴더>]
   기본 --src /home/jay/data/foothold-app-final/assets/maps_v2/obstacle_arena/out
   기본 --out /home/jay/data/foothold/sim_worlds/obstacle_arena   (FH_SIM_MAPS_DIR 로 넘김. 높이장 약 5 MB 라 Git 밖)
-만드는 것: <out>/maps.json · <out>/obstacle-arena/{obstacle-arena.xml, map.json, oa-NN.bin x 39, probes.json, metadata.json}
+만드는 것: <out>/maps.json · <out>/fleet-spawns.json · <out>/obstacle-arena/{obstacle-arena.xml, map.json, oa-NN.bin x 39, probes.json, metadata.json}
+  그리고 저장소 SIM 월드 (--repo, 기본 apps/simmgr/worlds): obstacle_arena/maps/{f1.png, f1.yaml, metadata.json} · worlds.json 항목
 
 좌표: 경기장 json 은 원점 북서 · x 동 · y 남 (지도 아래). 시뮬 (MuJoCo, 8830 지도 판 origin [0, -90]) 은
   세계 x = 지도 x, 세계 y = -지도 y, z = 높이. 방향도 뒤집혀 출발 yaw -pi/2 (지도 북쪽) -> +pi/2.
@@ -34,6 +35,11 @@ RIM = 10.0  # 경기장 밖 바닥 상자 폭 m (가장자리에서 떨어지지
 WINDOW = 8  # 이 칸 수 이하 삼각형은 한꺼번에 굽는다
 FLAT = 0.06  # probes: 이 반경 안이 평평한 점만
 TOLERANCE = 0.002  # probes 허용 차 m
+STEP = 0.2  # 0.1 m 칸 안 높이 차가 이보다 크면 막힌 칸 (벽 · 높은 단 · 구덩이 가장자리). 계단 0.12 m 는 빈 칸
+WORLDS = Path(__file__).resolve().parents[1] / 'worlds'  # 저장소 SIM 월드 (서버 sim_maps 시드 · simmgr 시작 자리 검사)
+WORLD_ID, FLOOR = 'obstacle_arena', 'f1'
+FLEET = 8  # 로봇마다 출발 자리 (FH_SIM_SLOTS 최대)
+FLEET_GAP = 2.0  # 출발 자리 사이 m (1.5 m 이상)
 EPS = 1e-9
 CEILING = ('crawl',)  # 위에 걸친 천장이 있는 판 종류 (높이장 + 상자)
 
@@ -137,7 +143,7 @@ def hfield_bin(path, grid):
         f.write(rows.astype('<f4').tobytes())
 
 
-def build(src, out, *, log=print):
+def build(src, out, *, repo=None, fleet_count=FLEET, log=print):
     site = json.loads((src / 'obstacle_arena.json').read_text())
     tiles = np.load(src / 'arena_tiles.npz', allow_pickle=False)
     x0, y0, width, depth = site['extent_m']
@@ -237,13 +243,13 @@ def build(src, out, *, log=print):
         '  </worldbody>\n</mujoco>\n')
 
     # map.json: 0.1 m 격자 (8830 지도 판과 같은 origin). 헤드리스 시뮬은 출발 자리 · floor_z 만 쓴다.
-    gw, gh = round(width / GRID_RES), round(depth / GRID_RES)
-    px = np.full((gh, gw), 254, np.uint8)  # 행 0 = 위 (지도 y 0 = 북쪽)
-    for nogo in site['nogo']:
-        nx, ny, nw, nh = nogo['rect_m']
-        px[int(ny / GRID_RES):int(math.ceil((ny + nh) / GRID_RES)), int(nx / GRID_RES):int(math.ceil((nx + nw) / GRID_RES))] = 0
+    px = occupancy(grid, site['nogo'], width, depth)
+    gh, gw = px.shape
     sx, sy, syaw = site['spawn']['xyyaw']
+    # 출발 방향: 지도 틀 (x 동, y 남) yaw -pi/2 = -y 쪽 = 북쪽 = 판들 (모두 지도 y <= 75 < 출발 y 83) 쪽.
+    # 세계 틀 (x 동, y 북) 에서 북쪽은 +pi/2 라 부호를 뒤집는다 (make_arena.py 가 round(-pi/2, 4) 로 적음).
     spawn = [float(sx), -float(sy), -float(syaw)]
+    fleet = fleet_spawns(spawn, px, [b['rect_m'] for b in site['bays']] + [n['rect_m'] for n in site['nogo']], fleet_count)
     write_json(folder / 'map.json', dict(res=GRID_RES, origin=[0.0, -float(depth), 0.0], w=gw, h=gh, floor_z=0.0,
                                          spawn_xyyaw=spawn, spawn_z=0.4, physics_assets=files,
                                          px=base64.b64encode(px.tobytes()).decode()))
@@ -260,16 +266,92 @@ def build(src, out, *, log=print):
         hfield=dict(res_m=RES, base_m=BASE, z_min=lo, z_max=hi, tiles=hfields),
         spawn_xyyaw=spawn, overhang_vertices=int(overhang.sum()), ceilings=ceilings, bays=bays, probes_missing=missing))
     write_json(out / 'maps.json', [dict(id=MOBILE_ID, name=NAME)])
-    log(f'썼음 {out}')
-    return dict(grid=grid, points=points, bays=bays, overhang=int(overhang.sum()))
+    write_json(out / 'fleet-spawns.json', dict(world=f'{WORLD_ID}/{FLOOR}', spawns=fleet))
+    if repo is not None:
+        repo_world(repo, px, spawn, src)
+    log(f'썼음 {out}' + ('' if repo is None else f' · 저장소 월드 {repo}'))
+    return dict(grid=grid, points=points, bays=bays, overhang=int(overhang.sum()), px=px, fleet=fleet)
+
+
+def occupancy(grid, nogo, width, depth):
+    """0.1 m 칸 (행 0 = 지도 y 0 = 북쪽): 칸을 덮는 0.05 m 꼭짓점 3 x 3 의 높이 차가 STEP 넘으면 막힘 (0), 금지 구역도 막힘,
+    나머지 빈 칸 (254). 8830 「경기장 전체」 판과 같은 0.1 m · 1270 x 900."""
+    k = round(GRID_RES / RES)
+    gh, gw = round(depth / GRID_RES), round(width / GRID_RES)
+    lo = np.full((gh, gw), np.inf)
+    hi = np.full((gh, gw), -np.inf)
+    for dj in range(k + 1):
+        for di in range(k + 1):
+            part = grid[dj:dj + gh * k:k, di:di + gw * k:k][:gh, :gw]
+            lo, hi = np.minimum(lo, part), np.maximum(hi, part)
+    px = np.where(hi - lo > STEP, 0, 254).astype(np.uint8)
+    for n in nogo:
+        nx, ny, nw, nh = n['rect_m']
+        px[int(ny / GRID_RES):int(math.ceil((ny + nh) / GRID_RES)), int(nx / GRID_RES):int(math.ceil((nx + nw) / GRID_RES))] = 0
+    return px
+
+
+def fleet_spawns(spawn, px, rects, count=FLEET, gap=FLEET_GAP):
+    """출발점 줄 (같은 y · 같은 방향) 에 gap 간격으로 count 자리, 출발점에서 가까운 순. 자리마다 0.5 m 안이 모두 빈 칸이고
+    판 · 금지 구역 rect 에서 1.5 m 넘게 떨어져야 한다 (못 지키면 멈춤)."""
+    x0, y0, yaw = spawn
+    out = []
+    for k in range(count):
+        x = x0 + gap * ((k + 1) // 2) * (1 if k % 2 else -1)
+        if k == 0:
+            x = x0
+        my = -y0
+        r = round(0.5 / GRID_RES)
+        c, w = int(x / GRID_RES), int(my / GRID_RES)
+        if (px[w - r:w + r + 1, c - r:c + r + 1] != 254).any() or any(
+                math.hypot(max(rx - x, 0, x - rx - rw), max(ry - my, 0, my - ry - rh)) < 1.5 for rx, ry, rw, rh in rects):
+            raise SystemExit(f'출발 자리 ({x}, {y0}) 가 막힘 또는 판 · 금지 구역 1.5 m 안')
+        out.append([round(x, 4), y0, yaw])
+    return out
+
+
+def repo_world(repo, px, spawn, src):
+    """저장소 SIM 월드: maps/f1.png · f1.yaml · metadata.json 과 worlds.json 항목 (서버 sim_maps 시드가 SIM 현장에 올림)."""
+    from apps.server.fh_server.map_files import gray_png
+    gh, gw = px.shape
+    maps = repo / WORLD_ID / 'maps'
+    maps.mkdir(parents=True, exist_ok=True)
+    png = gray_png(gw, gh, px.tobytes())
+    (maps / 'f1.png').write_bytes(png)
+    (maps / 'f1.yaml').write_text(f'image: f1.png\nmode: trinary\nresolution: {GRID_RES}\norigin: [0.0, -{float(gh * GRID_RES)}, 0.0]\n'
+                                  'negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n')
+    counts = dict(occupied=int((px == 0).sum()), free=int((px == 254).sum()), unknown=int((px == 205).sum()))
+    meta = {'generator_version': 'import_arena/1', 'resolution': GRID_RES, 'origin': [0.0, -float(gh * GRID_RES), 0.0],
+            'size_pixels': [gw, gh], 'size_m': [gw * GRID_RES, gh * GRID_RES],
+            'occupied_rule': f'0.1 m 칸을 덮는 0.05 m 높이장 꼭짓점 3 x 3 의 높이 차 > {STEP} m, 또는 금지 구역',
+            'pixel_values': {'occupied': 0, 'free': 254, 'unknown': 205},
+            'pixel_to_world': 'x=xmin+(column+0.5)*resolution; y=ymin+(height-row-0.5)*resolution',
+            'floors': {FLOOR: {'floor_z': 0.0, 'image': 'f1.png', 'yaml': 'f1.yaml',
+                               'image_sha256': hashlib.sha256(png).hexdigest(), 'counts': counts}},
+            'upstream_revision': f"obstacle_arena.json {sha(src / 'obstacle_arena.json')[:12]} · arena_tiles.npz {sha(src / 'arena_tiles.npz')[:12]}"}
+    (maps / 'metadata.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n')
+    catalog_file = repo / 'worlds.json'
+    catalog = json.loads(catalog_file.read_text())
+    catalog['worlds'][f'{WORLD_ID}/{FLOOR}'] = {
+        'world_id': WORLD_ID, 'floor_id': FLOOR, 'building_id': WORLD_ID, 'name': NAME, 'floor_name': '경기장 전체', 'level': 1,
+        'description': '학습 지형 39 종 판 (L5) 을 놓은 127 x 90 m 경기장. MuJoCo 높이장 월드는 FH_SIM_MAPS_DIR (Git 밖).',
+        'floor_z': 0.0, 'spawn_xyyaw': spawn, 'spawn_z': 0.4, 'spawn_source': 'obstacle_arena.json spawn (지도 y 뒤집음)',
+        'gt_map': f'{WORLD_ID}/maps/f1.yaml', 'map_metadata': f'{WORLD_ID}/maps/metadata.json', 'ledger_key': f'{WORLD_ID}/{FLOOR}',
+        'height_source': 'arena_tiles.npz heightfield', 'readiness': 'offline_prepared', 'native_supported': False,
+        'notes': 'MuJoCo 로컬 전용 (apps/simmgr/tools/import_arena.py). 격자는 8830 REAL 「경기장 전체」 판과 같은 0.1 m · origin [0, -90].',
+        'sha256': {'map': hashlib.sha256((maps / 'f1.yaml').read_bytes()).hexdigest(),
+                   'metadata': hashlib.sha256((maps / 'metadata.json').read_bytes()).hexdigest()},
+        'mesh_sha256': {}}
+    catalog_file.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + '\n')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--src', type=Path, default=SRC)
     parser.add_argument('--out', type=Path, default=OUT)
+    parser.add_argument('--repo', type=Path, default=WORLDS, help='저장소 SIM 월드 폴더 (worlds.json 이 있는 곳)')
     args = parser.parse_args()
-    build(args.src, args.out)
+    build(args.src, args.out, repo=args.repo)
 
 
 if __name__ == '__main__':

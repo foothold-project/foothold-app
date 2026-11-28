@@ -42,24 +42,25 @@ def test_build_flips_y_and_yaw_and_writes_a_listed_map(tmp_path):
     v, f = box(1.0, 1.0, 2.0, 2.0, -0.5, 0.25)
     np.savez(src / 'arena_tiles.npz', **{'t-1_v': v, 't-1_f': f})
     (src / 'obstacle_arena.json').write_text(json.dumps({
-        'extent_m': [0, 0, 4.0, 3.0], 'frame': {'size_m': [4.0, 3.0]}, 'spawn': {'xyyaw': [3.0, 2.5, -1.5708]},
+        'extent_m': [0, 0, 6.0, 4.0], 'frame': {'size_m': [6.0, 4.0]}, 'spawn': {'xyyaw': [5.0, 3.0, -1.5708]},
         'nogo': [{'id': 'n', 'rect_m': [0.0, 0.0, 0.5, 0.5]}],
         'bays': [{'id': 't-1', 'kind': 'box', 'rect_m': [1.0, 1.0, 1.0, 1.0]}]}))
-    result = build(src, out, log=lambda *_: None)
+    result = build(src, out, repo=None, fleet_count=1, log=lambda *_: None)
     assert json.loads((out / 'maps.json').read_text()) == [{'id': 'obstacle-arena', 'name': '장애물 경기장'}]
     folder = out / 'obstacle-arena'
     m = json.loads((folder / 'map.json').read_text())
-    assert m['spawn_xyyaw'] == [3.0, -2.5, 1.5708] and m['origin'] == [0.0, -3.0, 0.0]
-    assert (m['w'], m['h'], m['physics_assets']) == (40, 30, ['t-1.bin'])
+    assert m['spawn_xyyaw'] == [5.0, -3.0, 1.5708] and m['origin'] == [0.0, -4.0, 0.0]
+    assert (m['w'], m['h'], m['physics_assets']) == (60, 40, ['t-1.bin'])
     assert result['grid'][30, 30] == pytest.approx(0.25) and result['grid'][0, 0] == 0.0  # 판 위 · 판 밖 바닥
     xml = (folder / 'obstacle-arena.xml').read_text()
     # 판 자리 1 x 1 m 높이장 (판 안 최저 0.25 = 윗면만 · 평평해 높이 폭 1 mm) · 세계 y = -지도 y
     assert 'file="t-1.bin" size="0.5 0.5 0.00100' in xml and 'pos="1.5 -1.5 0.25"' in xml
-    assert xml.count('type="box"') == len(floor_boxes([[1.0, 1.0, 1.0, 1.0]], 4.0, 3.0, 10.0))
+    assert xml.count('type="box"') == len(floor_boxes([[1.0, 1.0, 1.0, 1.0]], 6.0, 4.0, 10.0))
     probes = json.loads((folder / 'probes.json').read_text())['points']
     tile = [p for p in probes if p['id'] == 't-1']
     assert tile and all(-2.0 <= p['y'] <= -1.0 and p['z'] == pytest.approx(0.25) for p in tile)  # 세계 y = -지도 y
     assert json.loads((folder / 'metadata.json').read_text())['hfield']['tiles'][0]['nrow'] == 21
+    assert json.loads((out / 'fleet-spawns.json').read_text())['spawns'] == [[5.0, -3.0, 1.5708]]
 
 
 def test_floor_boxes_cover_everything_but_the_tiles():
@@ -71,3 +72,24 @@ def test_floor_boxes_cover_everything_but_the_tiles():
         assert not any(ax < x < bx and ay < y < by for ax, bx, ay, by in boxes)
     for x, y in ((0.2, 0.2), (2.2, 2.9), (-0.5, 3.5)):     # 판 밖 · 둘레는 상자 하나
         assert sum(ax < x < bx and ay < y < by for ax, bx, ay, by in boxes) == 1
+
+
+def test_occupancy_marks_steps_over_the_limit_and_nogo():
+    from apps.simmgr.tools.import_arena import occupancy
+    grid = np.zeros((21, 41))          # 2 x 1 m 를 0.05 m 꼭짓점으로
+    grid[:, 10:] = 0.12                # 계단 한 단 (막지 않음)
+    grid[:, 30:] = 0.5                 # 0.38 m 단 (막음)
+    px = occupancy(grid, [{'rect_m': [0.0, 0.0, 0.2, 0.2]}], 2.0, 1.0)
+    assert px.shape == (10, 20)
+    assert px[5, 4] == 254 and px[5, 14] == 0 and px[5, 17] == 254   # 계단 줄 빈 칸 · 높은 단 줄 막힘 · 단 위 빈 칸
+    assert px[0, 0] == 0 and px[1, 1] == 0 and px[3, 3] == 254       # 금지 구역 (행 0 = 북쪽)
+
+
+def test_fleet_spawns_keep_their_gap_and_refuse_a_spot_near_a_tile():
+    from apps.simmgr.tools.import_arena import fleet_spawns
+    px = np.full((40, 100), 254, np.uint8)  # 10 x 4 m
+    spots = fleet_spawns([5.0, -2.0, 1.5708], px, [], 4, 2.0)
+    assert [p[0] for p in spots] == [5.0, 7.0, 3.0, 9.0]
+    with pytest.raises(SystemExit):
+        fleet_spawns([5.0, -2.0, 1.5708], px, [[5.5, 0.0, 1.0, 1.0]], 1)   # 판에서 1.0 m
+
