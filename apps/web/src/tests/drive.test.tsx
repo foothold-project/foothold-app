@@ -148,6 +148,19 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
+  it('카메라 소켓이 열린 채 판이 멈추면 새 판 · 상태가 없어도 2 초 뒤 «마지막 그림» 으로 바뀐다(PC 와 같은 신선도 시계)', () => {
+    mount(true, 'u-kim', '#/drive');
+    serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!);
+    const rgb = media('rgb')!;
+    const auto = w.auto!; w.auto = (m) => { if (m.t !== 'ping') auto(m); };   // ping 답(1 초마다 다시 그림)에 기대지 않는다
+    act(() => { rgb.open(); rgb.recv(video()); });
+    expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라');
+    expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
+    tick(2600);   // 소켓은 열린 채 · 다른 메시지 0 (상태 연결 끊김 판정 3 초 전)
+    expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
+    expect($('.dv-stage [data-feed-held]').textContent).toContain('2초 넘게 새 자료가 없습니다');
+  });
   it('서버 경유가 아닌 로봇은 영상 연결을 열지 않는다', () => {
     mount(true, 'u-kim', '#/drive', ROBOTS);
     serve(KIM, 'r3', 'r7', 'r1');
