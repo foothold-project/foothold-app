@@ -8,6 +8,7 @@ import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, state, type Msg } from './fakeWs';
 import { NO_RELAY_MS, sim } from '../phone';
 import { rt } from '../rt';
+import { setLang, syncLang } from '../lang';
 import { realTarget, type Found } from '../nearby';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -433,6 +434,20 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     const g = $('[data-stop-group="failed"]')!;
     expect(g.textContent).toBe('▲ Go2-3 · Go2-1 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: Go2-3 권한 없음 · Go2-1 로봇 없음');
     expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(1);
+  });
+
+  it('영어판 묶음 실패 줄: 이름(빈칸 · 「 · 」 · 사전 글이 든 이름도)은 그대로, 알려진 사유만 영어로 · 모르는 사유는 그대로(Codex 4 차 P2)', async () => {
+    serve();
+    const named = ROBOTS.map((r) => (r.id === 'r3' ? { ...r, name: '고르지 않음 · K-01' } : r.id === 'r1' ? { ...r, name: 'Site Robot' } : r));
+    await home(named);
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await cut();
+      stopReply = { r3: { status: 403, message: '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.' }, r1: { status: 404, message: '알 수 없는 서버 글' } };
+      await click($('[data-stop]'));
+      await wait(50);
+      expect($('[data-stop-group="failed"]')!.textContent).toBe('▲ Could not send stop to 고르지 않음 · K-01 · Site Robot. Stop it on site directly. Reason: 고르지 않음 · K-01 You do not have permission to drive this robot. Ask an admin. · Site Robot 알 수 없는 서버 글');
+    } finally { act(() => setLang('ko')); off(); }
   });
 
   it('보내는 중(대체 경로 답 전) → «■ Go2-3 · Go2-1 정지 요청을 보내는 중입니다.» 한 줄', async () => {

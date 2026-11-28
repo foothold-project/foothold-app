@@ -3,7 +3,7 @@
 // 머리줄 오른쪽 묶음(연결 점 · 알림 · 사용자 · STOP)은 모든 화면에서 같다. 사용자·로봇 목록은 받은 값(session.tsx 가 서버에서),
 // 로봇 연결·상태·조종권·STOP 은 실시간 연결(rt.ts), 알림 종은 GET /notifications(screens/history.tsx), 지도는 /sites·/map-versions(screens/maps.tsx),
 // 결재는 /approvals(screens/approvals.tsx — 탭 배지는 /dashboard approvals_pending), 나머지는 가짜.
-import { useLang } from './lang';
+import { en, useLang } from './lang';
 import { setRobotNames } from './lang.en';
 import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
@@ -50,13 +50,15 @@ function Ago({ at }: { at: number }) {
 
 /** 서버 끊김 폰 STOP(d2) 결과를 같은 결과끼리 한 줄로(로봇 이름만 나열 · 폰 말풍선 줄이기). 사유가 같으면 한 번, 다르면 로봇별로 짧게 뒤에.
  *  대체 경로로 접수됐지만 보낼 때 끊겨 있던 로봇(off)은 관제와 같은 «아직 닿지 않음 · 상태 모름» 줄. 로봇이 정지 뒤 상태를 알린 로봇은 기존 한 줄(stopText) */
-function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now: (r: Robot) => Robot) {
+function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now: (r: Robot) => Robot, lang: 'ko' | 'en' = 'ko') {
   const of = (p: string) => rs.filter((r) => live(r.id).stop?.phase === p);
   const names = (l: Robot[]) => l.map((r) => r.name).join(' · ');
+  // 영어판: 사유만 사전으로 옮기고 이름은 그대로 끼운다(이름에 빈칸 · 「 · 」 · 사전 글이 들어도 · 02 F-COM-02). 줄은 translate=no 로 다시 옮기지 않음
+  const tr = (x: string) => (lang === 'en' ? en(x) ?? x : x), lead = lang === 'en' ? ' Reason: ' : ' 사유: ';
   const why = (l: Robot[]) => { const w = l.map((r) => (live(r.id).stop?.why ?? '').trim());
-    if (w.every((x) => !x)) return ''; if (w.every((x) => x === w[0])) return ` 사유: ${w[0]}`;
-    return ` 사유: ${l.map((r, i) => (w[i] ? `${r.name} ${w[i]}` : '')).filter(Boolean).join(' · ')}`; };
-  const line = (k: string, t: string) => <span key={`stop-g-${k}`} data-stop-band data-stop-group={k}>{t}</span>;
+    if (w.every((x) => !x)) return ''; if (w.every((x) => x === w[0])) return `${lead}${tr(w[0])}`;
+    return `${lead}${l.map((r, i) => (w[i] ? `${r.name} ${tr(w[i])}` : '')).filter(Boolean).join(' · ')}`; };
+  const line = (k: string, t: string, fixed = false) => <span key={`stop-g-${k}`} data-stop-band data-stop-group={k} translate={fixed ? 'no' : undefined}>{t}</span>;
   const sending = of('sending'), failed = of('failed'), unsure = of('unsure');
   // 대체 경로 접수인데 로봇 확인 전: 보낼 때 끊겨 있었으면 «아직 닿지 않음», 아니면 «정지 요청됨(대체 경로)»
   const fb = of('fallback').filter((r) => { const l = live(r.id); return !(l.state && l.stateAt > (l.stop?.at ?? 0)); });
@@ -65,8 +67,8 @@ function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now:
   const done = new Set([...sending, ...failed, ...unsure, ...fb].map((r) => r.id));
   return [
     sending.length && line('sending', `■ ${names(sending)} 정지 요청을 보내는 중입니다.`),
-    failed.length && line('failed', `▲ ${names(failed)} 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요.${why(failed)}`),
-    unsure.length && line('unsure', `▲ ${names(unsure)} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요.${why(unsure)}`),
+    failed.length && (lang === 'en' ? line('failed', `▲ Could not send stop to ${names(failed)}. Stop it on site directly.${why(failed)}`, true) : line('failed', `▲ ${names(failed)} 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요.${why(failed)}`)),
+    unsure.length && (lang === 'en' ? line('unsure', `▲ Stop sent to ${names(unsure)} but the server did not confirm it. Stop it on site directly.${why(unsure)}`, true) : line('unsure', `▲ ${names(unsure)} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요.${why(unsure)}`)),
     lostOnes.length && <span key="stop-g-lost" data-stop-band data-stop-group="lost" data-stop-lost={lostOnes.map((r) => r.id).join(' ')}>▲ {lostSent({ ...lostOnes[0], name: names(lostOnes) })}</span>,
     unknown.length && <span key="stop-g-unknown" data-stop-band data-stop-group="unknown" data-stop-unsure={unknown.map((r) => r.id).join(' ')}>▲ {names(unknown)} 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.</span>,
     fbOk.length && line('fallback', `■ ${names(fbOk)} 정지 요청됨(대체 경로) · 다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.`),
@@ -426,7 +428,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       noWay === 'down' && <span key="none" data-stop-none>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.</span>,
       noWay === 'back' && <span key="none" data-stop-none data-stop-none-back>▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요. <button type="button" className="btn" onClick={() => setNoWay('')}>닫기</button></span>,
       // A2: 관제에서 보낸 정지(한 대 · 모두)가 보낼 때 붙지 않은 로봇이고 서버가 받았으면(sent) «아직 닿지 않음 · 상태 모름». 보내는 중 · 대체 경로 · 실패 · 불확실, 정지 뒤 끊김은 기존 글 그대로
-      ...(grouped ? groupStops(stopped, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r) : []),
+      ...(grouped ? groupStops(stopped, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r, lang) : []),
       ...(grouped ? [] : stopped).map((r) => { const s = rt.get(r.id).stop, now = pool.find((x) => x.id === r.id) ?? r;
         if (relatch.includes(r.id) && now.online) return <span key={`stop-${r.id}`} data-stop-band data-stop-relatched={r.id}>■ <span translate="no">{r.name}</span> 다시 연결 · 잠긴 채 시작</span>;
         return ctlOff.includes(r.id) && s?.phase === 'sent' ? lost(now) || now.online ? <span key={`stop-${r.id}`} data-stop-band data-stop-lost={r.id}>▲ {lostSent(r)}</span>
