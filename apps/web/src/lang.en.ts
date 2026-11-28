@@ -1789,6 +1789,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^기본값 ([^\s·]+)$/, (m) => `Default ${m[1] === '일' ? 'days' : m[1] === '초' ? 's' : part(m[1])}`],
   [/^«(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `«${part(m[1])}» cannot run in sim.`],
   [/^대기 (.+?)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Wait ${m[1]} s · sim waits up to ${m[2]} s at a time.`],
+  // 지도 가지(W1 · D13 지하 층 이름 · u7_9 차이 목록 단추 · 지도 탭 → 임무 탭 임무 없음 안내)
+  [/^차이 목록 보기 \((\d+)\)$/, (m) => `Show changes (${m[1]})`],
+  [/^지하 (\d+)층$/, (m) => `Basement ${m[1]}`],
+  [/^(.+) 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요$/, (m) => `${part(m[1])} has no missions · Make a mission, then simulate`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],

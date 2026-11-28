@@ -99,6 +99,12 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: 로봇 연결 정보 변경 · 이동 잠김'))
       .toBe('▲ Could not send stop to K-01. Stop it on site directly. Reason: Robot link info changed · motion latched');
   });
+  it('지도 가지 새 틀 글(차이 목록 단추 · 지하 층 이름 · 지도 탭 → 임무 없음 안내)', () => {
+    expect(en('차이 목록 보기 (4)')).toBe('Show changes (4)');
+    expect(en('지하 1층')).toBe('Basement 1'); expect(en('지하 12층')).toBe('Basement 12');
+    expect(en('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Floor 1 has no missions · Make a mission, then simulate');
+    expect(en('지하 2층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Basement 2 has no missions · Make a mission, then simulate');
+  });
   it('조종 칸 D8 글(W2 9806f48c 합친 뒤)', () => {
     expect(en('보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이')).toBe('Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth');
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
