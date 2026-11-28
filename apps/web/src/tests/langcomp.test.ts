@@ -36,13 +36,22 @@ describe('컴포넌트 글 사전', () => {
 });
 
 describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
+  it('reviewer 낱말(05:13): 다시 시작 = Resume · 힘 빼기 = Damp · 수평 속도 = horizontal speed', () => {
+    expect(en('다시 시작')).toBe('Resume');
+    expect(en('다시 시작 확인')).toBe('Confirm resume');
+    expect(en('힘 빼기')).toBe('Damp · go limp');
+    expect(en('한 번 더 누르면 엎드려 힘을 뺍니다')).toBe('Press again to lie down and damp (go limp)');
+    expect(en('수평 속도')).toBe('Horizontal speed');
+    expect(en('먼저 «다시 시작»을 누르세요.')).toBe('Press «Resume» first.');
+    expect(en('조종 → 다시 시작 뒤 키보드로 움직입니다')).not.toMatch(/Restart/);
+  });
   it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
     const want: Record<string, string> = {
       '조종권을 받았습니다. 잠금 해제 후 조종하세요.': 'You have control. Release the latch, then drive.',
       '정지 요청 실패 — 현장 확인': 'Stop request failed · check on site',
-      '로봇 정지 확인 — 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · ground speed 0',
+      '로봇 정지 확인 — 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · horizontal speed 0',
       '현장에서 로봇을 직접 멈추세요.': 'Stop the robot directly on site.',
-      '조종하는 사람 없음': 'No one driving', '조종 중(나)': 'Driving (me)', '엎드려 힘 빼기': 'Lie down and go limp',
+      '조종하는 사람 없음': 'No one driving', '조종 중(나)': 'Driving (me)', '엎드려 힘 빼기': 'Lie down · damp (go limp)',
       '일시정지하고 조종': 'Pause and drive',
     };
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
