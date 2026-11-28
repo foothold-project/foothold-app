@@ -1,6 +1,6 @@
 // 로그인·세션(05 API §2). 열 때 GET /auth/session 으로 CSRF 를 다시 받아 세션을 잇고, 401 이면 로그인 화면.
 // 로그인되면 역할은 /me, 로봇 목록은 /robots?scope=<listScope>(운영 관리자는 내게 배정된 로봇만, 총괄은 전체 — ADR-003 결정 2) → App.
-import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
 import { STAGE_H, STAGE_W, usePhone, useStage } from './stage';
 import './login.css';
@@ -14,7 +14,7 @@ import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
 // 받는 동안은 «불러오는 중» 화면(Wait) 그대로
 type Mod = typeof import('./App');
-let mod: Mod | null = null, failed: unknown = null, wait: Promise<unknown> | null = null;
+let mod: Mod | null = null, failed: unknown = null, wait: Promise<unknown> | null = null, retried = false;
 /** 앱 틀 받기(한 번). 시험은 session 바로 뒤에 App 을 가져와 둔다.
  *  글 맵시 차례: 한 묶음이던 때는 앱 틀 css 가 먼저, 그 뒤에 이 첫 묶음 css(login · frame · brand · shell)였다. 받은 앱 틀 css 를
  *  그때 있던 첫 묶음 css 앞으로 옮겨 그 차례를 지킨다(같은 선택자 겹침의 이김이 바뀌지 않게) */
@@ -32,10 +32,12 @@ export const loadApp = () => (wait ??= (() => {
     mod = m;
   }, (e) => { failed = e; wait = null; });
 })());
-/** 받았으면 바로 그리고, 받는 중이면 Suspense(«불러오는 중»)에 맡긴다. 못 받았으면 오류를 던져 다음 그림에서 다시 받기 */
+/** 받았으면 바로 그리고, 받는 중이면 Suspense(«불러오는 중»)에 맡긴다. 못 받았으면 오류를 던져 AppGuard 안내(다시 시도) */
 function need(): Mod {
   if (mod) return mod;
-  if (failed) { const e = failed; failed = null; throw e; }
+  // 앞서 (로그인 화면 뒤에서) 못 받았으면 그림에서 한 번만 다시 받는다. 그것도 못 받으면 오류를 남겨 두고 던진다
+  // (지우면 React 가 오류 뒤 한 번 더 그릴 때 또 받기 → 실패 → 고리 · 그 뒤는 AppGuard 의 다시 시도 = 새로 고침)
+  if (failed) { if (retried) throw failed; retried = true; failed = null; }
   throw loadApp();
 }
 function App(p: Parameters<Mod['App']>[0]) { const { App: A } = need(); return <A {...p} />; }
@@ -114,7 +116,7 @@ export function Root() {
   const setMe = (u: ApiUser) => setSt((s) => { if (s.at !== 'app' || s.user.id !== u.id) return s; const user = toUser(u); setServerData(user, s.robots); return { ...s, user }; });
   // 로봇을 등록·바꿈·지움, 구독 회수 → 바로 목록 다시 받기(실패하면 이전 목록 그대로, 401 은 로그인 화면)
   const refresh = () => { reload(st.user, `${st.user.id}-${st.n}`, st.cancel).catch(() => {}); };
-  return <Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense>;
+  return <AppGuard><Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense></AppGuard>;
 }
 
 function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter: () => Promise<void> }) {
@@ -131,7 +133,7 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     catch (err) { setBad((err as ApiFail).status === 401 ? 'both' : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login)
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
-  if (phone) return <Suspense fallback={<Wait />}><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense>;
+  if (phone) return <AppGuard><Suspense fallback={<Wait />}><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 제목 · 「총괄 · 운영자 계정으로 로그인합니다」. 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
   return <LgStage fh={fh} label="로그인">
     <form className="lg-card" onSubmit={submit} noValidate>
@@ -155,6 +157,24 @@ function LgStage({ fh, label, children }: { fh: string; label: string; children:
 }
 
 /** 첫 확인(세션 · 로봇 목록 받는 중) = 시안 밖 · 새로 그림: 로그인과 같은 바탕 · 같은 카드 자리에 FOOTHOLD 글자 · 「불러오는 중…」 · 시안 u11 .tbar 결 진행 줄 */
+/** 앱 틀 조각을 끝내 못 받으면(자동 새로 고침 한 번 뒤 · 저장소 못 씀) 빈 화면 대신 안내 + 다시 시도(Codex P2-7 · 11-29).
+ *  첫 묶음(이 파일)에 있어 App 을 못 받아도 그린다. 이때는 App 이 없어 조종 중일 수 없으니 다시 시도 = 새로 고침(새 index.html) */
+export class AppGuard extends Component<{ children: ReactNode }, { broken: boolean }> {
+  static reload = () => location.reload();
+  state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  render() { return this.state.broken ? <Broken /> : this.props.children; }
+}
+function Broken() {
+  const fh = useTheme()[1] ? 'fh light' : 'fh';
+  return <LgStage fh={fh} label="화면 오류">
+    <div className="lg-card" data-wait role="alert"><div className="lg-logo">FOOTHOLD</div>
+      <p className="lg-sub" style={{ marginTop: 26 }}>화면을 불러오지 못했습니다</p>
+      <p className="lg-sub">망 연결을 확인한 뒤 다시 시도하세요.</p>
+      <div className="lg-mbtns"><button type="button" className="mbtn pri" data-retry onClick={() => AppGuard.reload()}>다시 시도</button></div></div>
+  </LgStage>;
+}
+
 function Wait() {
   const fh = useTheme()[1] ? 'fh light' : 'fh';
   return <LgStage fh={fh} label="불러오는 중">
