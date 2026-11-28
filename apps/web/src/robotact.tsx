@@ -45,6 +45,13 @@ export function actWhy(name: ScreenAction['action'], lowlevel: boolean) {
   return '';
 }
 
+/** 동작을 화면이 먼저 막는 까닭(lead 06:57 · PC 로봇 탭 · 폰 조종 같은 글 · 같은 차례: 조종권 → 연결 → 자세 → 동작별).
+ *  자세: 엎드림이면 일어서기만, 바뀌는 중 · UNKNOWN 이면 모두. 보고가 없으면(null) 막지 않고 서버가 판단 */
+export const ACT_NEED_LEASE = '조종 시작 후 사용할 수 있습니다.', ACT_OFFLINE = '로봇과 서버 연결을 확인하세요.';
+export const ACT_LYING = '엎드린 자세라 일어서기만 할 수 있습니다.', ACT_POSE_UNKNOWN = '자세가 바뀌는 중이거나 알 수 없어 동작을 막았습니다.';
+export const postureWhy = (name: ScreenAction['action'], posture: string | null | undefined) =>
+  posture === 'LYING' && name !== 'StandUp' ? ACT_LYING : posture === 'UNKNOWN' || posture === 'TRANSITIONING' ? ACT_POSE_UNKNOWN : '';
+
 /** 「다시 시작」 확인 창 글(시안 u4_10 · 폰 실기 조종 u1 도 같은 글). 일어서기 = 잠금 해제(rt.unlock) 한 번 */
 export const RESTART_ASK = (name: string) => `${name} 을 일으킬까요?`;
 export const RESTART_TEXT = '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';

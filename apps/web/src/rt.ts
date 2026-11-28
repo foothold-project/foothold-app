@@ -344,7 +344,7 @@ function onRequested(m: ScreenLeaseRequested) {
   const left = Date.parse(m.expires_at) - Date.now();
   // ponytail: 벽시계 차로 남은 시간을 얻는다. 시계가 크게 어긋나면(0 이하·30 s 초과) 기본 10 s — 판정은 서버가 한다
   // 시계가 어긋나도 서버 기다림(최대 30 s)보다 먼저 닫지 않게 범위 밖은 자른다(D11 검토 중간). 날짜를 못 읽으면 기본값
-  const ms = Number.isNaN(left) ? REQUEST_S * 1000 : Math.max(0, Math.min(left, 30_000));
+  const ms = left > 0 && left <= 30_000 ? left : 30_000;   // (0, 30 s] 밖(시계 어긋남 · 못 읽음)은 받은 순간부터 30 s · 닫는 판단은 서버 lease.result(lead 06:57)
   const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
   set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }

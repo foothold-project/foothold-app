@@ -3591,13 +3591,14 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
   const actBtn = (t: string) => acts().find((b) => b.dataset.act === t)!;
   const says = () => $('.u1d [data-act-msg]')?.textContent ?? '';
 
-  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
+  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 · 조종권 전은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     expect(acts().map((b) => b.textContent)).toEqual(ACTS.map(([n, t]) => t + (actWhy(n, false) ? '순정 확인 전' : '')));
     expect(acts().map((b) => b.dataset.act)).toEqual(ACTS.map(([n]) => n));
     expect(actBtn('Greet').classList.contains('na')).toBe(true);
-    expect(actBtn('Sit').classList.contains('na')).toBe(false);
+    expect(actBtn('Sit').classList.contains('na')).toBe(true);           // 조종권 전이면 화면이 먼저 막음(lead 06:57)
+    expect(actBtn('Sit').title).toBe('조종 시작 후 사용할 수 있습니다.');
   });
 
   it('조종권 없으면 보내지 않고 까닭 · 조종 중이면 rt.action 한 번(confirmed false) · 입력 0 · 결과는 로봇 보고로', () => {
@@ -3619,9 +3620,10 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
+    expect(actBtn('Greet').disabled).toBe(true);                       // 순정 확인 전 = disabled(누름 없음) · 까닭은 설명(lead 06:57)
+    expect(actBtn('Greet').title).toBe(actWhy('Greet', false));
     click(actBtn('Greet'));
     expect(w.of('action')).toHaveLength(0);
-    expect(says()).toBe(actWhy('Greet', false));
     act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
     expect(actBtn('StandUp').classList.contains('na')).toBe(true);
     click(actBtn('StandUp'));

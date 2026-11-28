@@ -20,7 +20,7 @@ import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './dri
 import { LidarMap } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
-import { ACTS, RESTART_ASK, RESTART_TEXT, actOff, actWhy, stickTok, useRestartAsk } from './robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, RESTART_ASK, RESTART_TEXT, actOff, actWhy, postureWhy, stickTok, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -354,9 +354,9 @@ function Screen(c: Ctx) {
   // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(robotact 막음 → rt.action). 결과는 로봇 보고(state.action_result)
   const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
   const doAct = (name: (typeof ACTS)[number][0]) => {
-    if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
+    if (!mine) return say(ACT_NEED_LEASE);
     const no = actWhy(name, lowlevel); if (no) return say(no);
-    if (!online) return say('로봇과 서버 연결을 확인하세요.');
+    if (!online) return say(ACT_OFFLINE);
     neutral(); say('서버 접수를 기다리고 있습니다.');
     rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
@@ -488,7 +488,9 @@ function Screen(c: Ctx) {
     {/* 아래 동작 줄(시안 u1_2 .act 일곱): 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */}
     <div className="act" aria-label="동작">{ACTS.map(([name, t, em, ic]) => {
       const off = actOff(name, lowlevel), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
-      return <button key={name} type="button" className={off ? 'na' : running === name ? 'run' : undefined} data-act={name} onClick={() => doAct(name)}>
+      // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
+      const dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : postureWhy(name, l.state?.posture?.state) || actWhy(name, lowlevel);
+      return <button key={name} type="button" className={why ? 'na' : running === name ? 'run' : undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
         <span><Ic s={17}>{ic}</Ic></span>{t}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
     })}</div>
     {/* 시나리오가 쥔 로봇 «조종 시작» 확인(시안 .scrim + .dlg · 가림막은 손가락을 막지 않음) */}

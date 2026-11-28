@@ -171,3 +171,28 @@ describe('D11 검토 뒤따름(REVIEW-web-lease-d11 · 중간 1 · 낮음 4)', (
     expect($('[data-takeover-ask]')).not.toBeNull();
   });
 });
+
+describe('허가 창 시계(lead 06:57): (0, 30 s] 면 그 값, 0 이하 · 30 s 초과면 받은 순간부터 30 s · 닫는 판단은 서버 결과', () => {
+  beforeEach(() => { reply = () => ({ ok: true }); });
+  const askAt = (secs: number) => ({ t: 'lease.requested', robot: 'r7', request_id: 'qc', route: 'OWNER', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + secs * 1000).toISOString() });
+  const open = () => !!$('[data-takeover-ask]');
+  it('빠른 시계(이미 지난 마감)여도 30 s 동안 창', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askAt(-5)); });
+    expect(open()).toBe(true);
+    tick(25_000); expect(open()).toBe(true);
+    tick(6_000); expect(open()).toBe(false);
+  });
+  it('정상 20 s 는 20 s · 서버 결과가 오면 바로 닫힘', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askAt(20)); });
+    tick(19_000); expect(open()).toBe(true);
+    tick(2_000); expect(open()).toBe(false);
+    act(() => { w.recv(askAt(20)); });
+    expect(open()).toBe(true);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'qc', result: 'TIMEOUT' }); });
+    expect(open()).toBe(false);
+  });
+});
