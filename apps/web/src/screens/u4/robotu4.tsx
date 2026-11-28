@@ -13,6 +13,7 @@ import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
+import { LiveMetrics } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
@@ -558,6 +559,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
       {offTag ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-offline>{offTag}</div>
         : stopTag ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-stopped>{stopTag}</div>
         : d.stopLine ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: d.stopLine.tone === 'bad' ? '#ff4d4f' : d.stopLine.tone === 'ok' ? '#00c389' : '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-sd-stop-phase data-tone={d.stopLine.tone}>{d.stopLine.text}</div> : null}
+      <LiveMetrics s={online ? s : null} top={(line ? 92 : 24) + (offTag || stopTag || d.stopLine ? 46 : 0)} />{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{hotTag && <span data-u4-hotbub>{hotBub(jointName(JOINTS[temps!.hot]), hotJ!)}<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small></span>}{d.notes}</div>
       {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 50 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('bad') }}>경고 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
       : sim ? <div className="foot" data-u4-simfoot><span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{`시뮬 · ${place || '현장 모름'}`}</span>
