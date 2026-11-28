@@ -156,8 +156,8 @@ def screen_cmd_axes_ok(axes, *, simulation, settings=None):
     robot gets, and a lowered cap binds a cmd sent outside the web too (real: within_caps). Others keep -1..1."""
     if not simulation:
         return not any(abs(axis) > 1 for axis in axes)
-    from apps.contracts.teleop import teleop_caps, within_sim_ceiling
-    c = teleop_caps(settings if settings is not None else {}, simulation=True)
+    from apps.contracts.teleop import SERVER_SIM_POLICY, effective_settings, teleop_caps, within_sim_ceiling
+    c = teleop_caps(effective_settings(settings, SERVER_SIM_POLICY), simulation=True)
     vx, vy, wz = axes
     return (within_sim_ceiling(axes) and -c['max_vx_back'] <= vx <= c['max_vx']
             and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz'])
@@ -343,6 +343,8 @@ class Realtime:
         self.stop_cache_lock = threading.RLock()
         self.stop_cache_epoch = 0
         self.stop_changes = deque(maxlen=1024)
+        # Screen policy snapshots older than a committed simulation cap change cannot admit a sim cmd.
+        self.sim_settings_changed_at = float('-inf')
         self.stop_cache_ttl = .25
         self.stop_listeners = []
         self.policy_peers = {}
@@ -1244,6 +1246,11 @@ class Realtime:
             return False
         return True
 
+    def simulation_settings_changed(self, org_id):
+        # After the settings commit, on the owning loop (as real_settings_changed_at).
+        if org_id == self.settings.org_id:
+            self.sim_settings_changed_at = self.clock()
+
     def stop_fast_server_drives(self, org_id, actor, *, settings=None):
         # Agent admission is organization-scoped. Run only on the owning loop,
         # after the settings transaction committed, without waiting on SQL.
@@ -1689,6 +1696,8 @@ class Realtime:
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)
+                            elif self.agents[rid].simulation and peer.policy.checked < self.sim_settings_changed_at:
+                                raise LeaseError('POLICY_STALE', '조직 시뮬 속도 상한 확인을 기다리고 있습니다.', 503)
                             elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation,
                                                         settings=settings):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')

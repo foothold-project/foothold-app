@@ -30,6 +30,19 @@ KEYMAP = {'KeyW': 'forward', 'ArrowUp': 'forward', 'KeyS': 'back', 'ArrowDown': 
 def _number(value, default):
     return float(value) if type(value) in (int, float) and math.isfinite(value) and value >= 0 else default
 
+# 서버가 띄우는 시뮬 몸은 START 정책 하나로 돈다: mujoco_bridge/__main__.py policy_name start-m15500 ·
+# simagent/world.mjs POLICY_MODES.start. 설정의 모델 칸 이름은 start-demo (web screens/settings.tsx SIM_MODELS).
+SERVER_SIM_POLICY = 'start-demo'
+
+
+def effective_settings(settings, model):
+    """공통 값 위에 그 모델의 덮어쓴 칸을 합친 실효값 (contracts README · web phone.ts effectiveSettings)."""
+    if settings is None:
+        return {}
+    base = settings if isinstance(settings, dict) else getattr(settings, 'model_dump', lambda: vars(settings))()
+    over = (base.get('model_overrides') or {}).get(model)
+    return {**base, **over} if isinstance(over, dict) else base
+
 
 def teleop_caps(settings, *, simulation):
     """조직 설정 (모델별 덮어쓰기를 합친 실효값, dict 또는 OrgSettings) → 축별 상한.
