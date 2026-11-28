@@ -23,6 +23,7 @@ import { clearPlans, keptPlan } from '../screens/missions';
 import { TERRAIN_REASON } from '../simstart';
 import raw from './mapcases.json?raw';
 import mapscenCss from '../screens/mapscen.css?raw';
+import u7Css from '../screens/u7/u7.css?raw';
 import { FakeWS } from './fakeWs';
 import { keptMission } from '../screens/missiontab';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
@@ -192,7 +193,7 @@ describe('지도 탭 — 장소 나무', () => {
     serve(signedIn(KIM));
     await open('#/map');
     expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('true');
-    expect($$('[data-floor]').map((b) => b.textContent)).toEqual(['1층', '2층']);
+    expect($$('[data-floor]').map((b) => b.textContent)).toEqual(['2층', '1층']);   // D14: 위층부터 계단식
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
     expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
     expect($('[data-stop]')).not.toBeNull();   // 총괄도 실기 STOP(11/28 · 서버 #544)
@@ -2089,50 +2090,48 @@ describe('지도 탭 — 층 레이어(10-30 «전체·1층·2층»)', () => {
     // F2 픽셀 (10,40) = 그림 +x 1 m = 지도 +y 1 m(90° 회전)
     at(10, 40).forEach((n, i) => expect(n).toBeCloseTo(toPixel(V2, 0, 1)[i]));
   });
-  it('2층 이상 건물: «전체 · 1층 · 2층» — 전체는 층마다 색 겹침 + 범례, 보기만(편집·올리기 없음), 층을 고르면 편집 가능', async () => {
-    serve(two());
+  it('D14 층 단추: 지붕 → 2층 → 1층 위에서 아래로 계단식 · 「전체 층 겹쳐 보기」 없음 · 고르면 그 층(편집 가능)', async () => {
+    serve(two({ 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0],
+      floors: [floor('f1', '1층', 1, 'v2'), floor('f3', '지붕', 3, null), floor('f2', '2층', 2, 'w1')] }] }] } },
+      'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
-    expect(btn('전체 층 겹쳐 보기', layers())).toBeTruthy();
+    const g = layers().querySelector('[data-floors]')!;
+    const rows = [...g.querySelectorAll<HTMLButtonElement>('[data-floor]')];
+    expect(rows.map((b) => b.textContent)).toEqual(['지붕', '2층', '1층']);
+    expect(rows.map((b) => b.dataset.step)).toEqual(['0', '1', '2']);                           // 계단: 아래로 갈수록 한 칸씩 안쪽
+    expect(rows.map((b) => b.style.marginLeft)).toEqual(['0px', '12px', '24px']);
+    expect(g.getAttribute('aria-orientation')).toBe('vertical');
+    expect(btn('전체 층 겹쳐 보기')).toBeUndefined(); expect($('[data-layers]')).toBeNull();
     expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('true');
-    await click(btn('전체 층 겹쳐 보기', layers()));
-    const all = $('[data-all-floors]')!;
-    expect(btn('전체 층 겹쳐 보기', layers())!.getAttribute('aria-pressed')).toBe('true');
-    expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('false');
-    const imgs = [...all.querySelectorAll('svg image')];
-    expect(imgs.map((i) => i.getAttribute('href'))).toEqual(['/api/v1/map-versions/v2/image', '/api/v1/map-versions/w1/image']);
-    expect(imgs[1].getAttribute('transform')).toBe(`matrix(${pixelTo(F2, V2).join(' ')})`);
-    expect(all.querySelectorAll('filter feFlood')).toHaveLength(2);                      // 층마다 벽 한 색(빈 곳·미확인 투명)
-    expect([...all.querySelectorAll('[data-legend] li')].map((l) => l.textContent)).toEqual(['1층', '2층']);
-    expect(btn('편집', all)).toBeUndefined(); expect($('[aria-label="보기·편집"]')).toBeNull(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    expect(all.textContent).toContain('보기만 합니다');
     await click(floorBtn('2층'));
-    expect($('[data-all-floors]')).toBeNull();
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 2층');
-    expect(btn('편집', card('보기·편집'))).toBeTruthy();
     expect(writes()).toEqual([]);
   });
-  it('지도 없는 층은 범례에 «지도 없음», 한 층 건물은 토글 없음', async () => {
-    serve(signedIn(KIM));
+  it('D14 글 잘림: 왼쪽 정보는 본문만 굴러가고 아래 글 · 단추와 겹치지 않음 · 값은 줄바꿈 · 버전 기록 이유는 두 줄 뒤 말줄임(전체는 title) · 목록 굴림', async () => {
+    const long = '천장 배관 아래 통로를 다시 스캔해 접근 금지 구역 셋과 감속 구역 둘을 새로 그리고 계단 연결점을 옮김'.repeat(2);
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200, body: { items: [V2, { ...V1, reason: long }], next_cursor: null } } }));
     await open('#/map');
-    await click(btn('전체 층 겹쳐 보기', layers()));
-    expect([...$('[data-all-floors]')!.querySelectorAll('[data-legend] li')].map((l) => l.textContent)).toEqual(['1층', '2층지도 없음']);
-    act(() => root?.unmount()); box.remove();
+    const side = $('[data-map-side]')!;
+    expect(side.querySelector('[data-side-body] .kv')).not.toBeNull();
+    expect(side.querySelector('[data-side-body] [data-open-u79]')).toBeNull(); expect(side.querySelector('[data-side-foot] [data-open-u79]')).not.toBeNull();
+    expect(u7Css).toContain('.u7 .kv b{font-weight:700;min-width:0;overflow-wrap:anywhere}');
+    expect(u7Css).toContain('.u7 [data-side-body]{flex:1;min-height:0;overflow-y:auto');
+    await click($('[data-open-u79]'));
+    const row = $('[data-u7="u7_9_history"] [data-save="v1"] b.u7-clamp')!;
+    expect(row.getAttribute('title')).toBe(long);
+    expect($('[data-u7="u7_9_history"] [aria-label="저장 기록 목록"]')!.hasAttribute('data-u7-scroll')).toBe(true);
+    expect(u7Css).toContain('.u7 .u7-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}');
+    expect(u7Css).toMatch(/\.u7 \.frow \.meta\{[^}]*flex-wrap:wrap/);
+  });
+  it('한 층 건물은 층 단추 없음 · 저장 안 한 편집 중(u7_5)에도 「전체」 단추 없음', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v2')] }] }] } } }));
     await open('#/map');
-    expect($('[data-layers]')).toBeNull();
-  });
-  it('저장 안 한 편집 중(u7_5)엔 «전체» 단추 없음 · ‹ 확인(계속 편집이면 그 층에 머묾, 버리고 나가기면 층 보기 → «전체»)', async () => {
-    serve(editSrv());   // 본동 = 1층·2층(2층 지도 없음)
+    expect($('[data-floors]')).toBeNull(); expect($('[data-layers]')).toBeNull();
+    act(() => root?.unmount()); box.remove();
+    serve(editSrv());
     await startEdit();
     await tool('연결점'); await tap(1, 1);
-    expect($('[data-layers]')).toBeNull();
-    await click($('[data-u7-back]'));
-    await click(btn('계속 편집', card('확인')));
-    expect($('[data-all-floors]')).toBeNull(); expect(canvas()).toBeTruthy();
-    await click($('[data-u7-back]'));
-    await click(btn('버리고 나가기', card('확인')));
-    await click(btn('전체 층 겹쳐 보기', layers()));
-    expect($('[data-all-floors]')).toBeTruthy();
+    expect($('[data-layers]')).toBeNull(); expect(btn('전체 층 겹쳐 보기')).toBeUndefined();
     expect(writes()).toEqual([]);
   });
 });

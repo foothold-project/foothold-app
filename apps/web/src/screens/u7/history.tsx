@@ -44,16 +44,16 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
   const ch = d?.changes ?? [];
   const can = real && !!a && a.status === 'SUPERSEDED';   // 한때 승인된 판만 되돌림(서버 ROLLBACK_NOT_APPROVED)
   const cell = (k: string, color: string, title: string, sub: string) => <div key={k} className="row" style={{ flex: '1', gap: '14px', padding: '0 22px', borderRight: '1px solid var(--line)' }} data-u7-change={k}>
-    <i className="sw2" style={{ width: '14px', height: '14px', background: color }} /><div style={{ minWidth: '0' }}><b style={{ fontSize: '15px' }}>{title}</b>
-      <div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px', fontWeight: '600' }}>{sub}</div></div></div>;
+    <i className="sw2" style={{ width: '14px', height: '14px', background: color }} /><div style={{ minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '15px' }} title={title}>{title}</b>
+      <div className="mu2 u7-clamp" style={{ fontSize: '12.5px', marginTop: '4px', fontWeight: '600' }} title={sub}>{sub}</div></div></div>;
   const count = (c: keyof typeof CH) => ch.filter((x) => x.change === c).length;
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="버전 기록" data-u7="u7_9_history">
     <div className="pane side"><span className="ttl">버전 기록</span><p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 14px' }}>두 버전을 골라 비교합니다.</p>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="저장 기록 목록">{list.map((x) => {
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="저장 기록 목록" data-u7-scroll>{list.map((x) => {
         const on = x.id === a?.id || x.id === b.id, who = names(x.created_by);
         return <div key={x.id} className={`frow${on ? ' on' : ''}`} style={{ padding: '14px' }} role="button" tabIndex={0} aria-pressed={on} data-save={x.id} onClick={() => pick(x)}>
           <span className={`tag${x.id === now.id ? ' m' : ''}`} style={{ height: '28px', fontSize: '13px' }}>{vn(x)}</span>
-          <div style={{ flex: '1', minWidth: '0' }}><b style={{ fontSize: '14.5px' }}>{x.reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span>{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
+          <div style={{ flex: '1', minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '14.5px' }} title={x.reason}>{x.reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span>{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
           {x.id === now.id && <span className="mu2" style={{ fontSize: '12px' }}>현재 버전</span>}</div>;
       })}</div>
       {form ? <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '13px' }} data-u7-restore-form>{form}</div>
