@@ -194,13 +194,40 @@
     },
     "MapZone": {
       "additionalProperties": false,
-      "if": {
-        "properties": {
-          "type": {
-            "const": "NO_GO"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NO_GO"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AREA"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
           }
         }
-      },
+      ],
       "properties": {
         "id": {
           "maxLength": 128,
@@ -252,7 +279,8 @@
         "type": {
           "enum": [
             "NO_GO",
-            "SLOW"
+            "SLOW",
+            "AREA"
           ],
           "title": "Type",
           "type": "string"
@@ -264,13 +292,6 @@
         "name",
         "polygon"
       ],
-      "then": {
-        "not": {
-          "required": [
-            "max_speed_mps"
-          ]
-        }
-      },
       "title": "MapZone",
       "type": "object"
     },
@@ -747,6 +768,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "area_m2": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Area M2"
+    },
     "base_version_id": {
       "anyOf": [
         {
@@ -758,6 +791,19 @@
         }
       ],
       "title": "Base Version Id"
+    },
+    "captured_on": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Captured On"
     },
     "copied_from_id": {
       "anyOf": [
@@ -802,6 +848,18 @@
     "image_sha256": {
       "title": "Image Sha256",
       "type": "string"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Label"
     },
     "model_floor_z": {
       "anyOf": [
@@ -848,6 +906,35 @@
       ],
       "title": "Origin",
       "type": "array"
+    },
+    "origin_kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "FIELD_SCAN",
+            "IMPORTED",
+            "TEST_TERRAIN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Origin Kind"
+    },
+    "point_count": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Point Count"
     },
     "provenance": {
       "default": "HUMAN",

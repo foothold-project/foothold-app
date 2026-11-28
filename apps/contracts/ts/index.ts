@@ -43,6 +43,7 @@ export interface AgentAction {
 export interface AgentBattery {
   soc: number | null;
   voltage?: number | null;
+  minutes_left?: number | null;
 }
 
 export interface AgentCmdAck {
@@ -53,10 +54,12 @@ export interface AgentCmdAck {
 }
 
 export interface AgentCommand {
+  user_id?: string | null;
+  display_name?: string | null;
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[];
+  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
   t_server: string;
 }
 
@@ -103,7 +106,7 @@ export interface AgentInput {
 }
 
 export interface AgentLease {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | null;
   t: "lease";
   lease_id: string | null;
   holder_type: "USER" | string | null;
@@ -204,6 +207,7 @@ export interface AgentRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface AgentRunStart {
@@ -260,6 +264,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
+  features?: "metrics"[] | null;
 }
 
 export interface AgentState {
@@ -267,6 +272,7 @@ export interface AgentState {
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -282,6 +288,8 @@ export interface AgentState {
   speed: number | null;
   battery: AgentBattery;
   latched: boolean;
+  /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
+  latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
@@ -293,7 +301,7 @@ export interface AgentState {
 }
 
 export interface AgentStop {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | null;
   t: "stop";
   by_user_id: string | null;
   stop_ref: number;
@@ -388,6 +396,22 @@ export interface ApprovalReject {
   reason: string;
 }
 
+export interface ArchivedRobot {
+  id: string;
+  name: string;
+  model: string;
+  simulation: boolean;
+  demo: boolean;
+  robot_serial: string | null;
+  /** 보관 때 담당. 그 사람이 잠겼거나 보관됐으면 null. */
+  owner: Person | null;
+  archived_at: string;
+}
+
+export interface ArchivedRobotList {
+  items: ArchivedRobot[];
+}
+
 export interface Assignment {
   scenario_id: string | null;
   scenario_version: number | null;
@@ -420,6 +444,7 @@ export interface AssignmentList {
 export interface Battery {
   soc: number;
   updated_at: string;
+  minutes_left?: number | null;
 }
 
 export interface BusyHour {
@@ -428,6 +453,12 @@ export interface BusyHour {
   /** 같은 날 start 보다 늦은 HH:MM. 자정을 넘는 구간은 두 줄로 나눈다. */
   end: string;
   label: string;
+}
+
+export interface BusyOverlap {
+  label: string;
+  start: string;
+  end: string;
 }
 
 export interface CameraFrame {
@@ -528,15 +559,20 @@ export interface Estimate {
   margin_s: number | null;
   end_battery_pct: number | null;
   estimate_source: "MEASURED" | "TABLE_UNMEASURED";
+  /** 예상 구간과 겹치는 현장 혼잡 시간 (11/29 D17). 비면 겹침 없음. 막지 않고 알리기만 한다. */
+  busy_overlaps?: BusyOverlap[];
 }
 
 export interface EstimateRequest {
   scenario_id: string;
   scenario_version?: number | null;
   robot_id: string;
-  gait: "classic" | "sport" | "start" | "ame2";
+  /** 생략하면 로봇 default_gait. 둘 다 없으면 400. */
+  gait?: "classic" | "sport" | "start" | "ame2" | null;
   start?: string | null;
   exclude_slot_id?: string | null;
+  /** 혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대. */
+  tz?: string;
 }
 
 export interface Event {
@@ -704,7 +740,7 @@ export interface FloorContext {
   run_id: string;
   epoch: number;
   floor_rev: number;
-  world_id: "v5_building" | "plant_a" | "warehouse";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site";
   building_id: string;
   spawn_floor_id: "l1" | "l2" | "l3" | "f1";
   current_floor_id: "l1" | "l2" | "l3" | "f1" | null;
@@ -839,6 +875,23 @@ export interface Lease {
   holder_type: "USER" | "RUN";
   user: Person | null;
   since: string;
+  /** 조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. 조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false */
+  driving: boolean;
+}
+
+export interface LiveMetrics {
+  rtt_ms?: number | null;
+  cam_latency_ms?: number | null;
+  /** 앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다. */
+  cam_fps?: number | null;
+  lidar_hz?: number | null;
+  /** D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null). */
+  depth_fps?: number | null;
+  imu_hz?: number | null;
+  policy_hz?: number | null;
+  gait_mode?: "classic" | "sport" | "start" | "ame2" | null;
+  link?: "wifi" | "lte" | "wired" | null;
+  body_temp_c?: number | null;
 }
 
 export interface Location {
@@ -879,6 +932,7 @@ export interface MapBuilding {
   site_id: string;
   name: string;
   floors: MapFloor[];
+  demo: boolean;
 }
 
 export interface MapConnector {
@@ -952,10 +1006,14 @@ export interface MapSimulationTwin {
 
 export interface MapSite {
   archived_at?: string | null;
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
   id: string;
   name: string;
   purpose: "SIM" | "REAL";
   buildings: MapBuilding[];
+  demo: boolean;
 }
 
 export interface MapUpdateReason {
@@ -972,6 +1030,11 @@ export interface MapVersion {
   slam_bundle?: MappingBundleLink | null;
   voxel_map?: VoxelMapSummary | null;
   provenance?: "HUMAN" | "SIMULATION";
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
   terrain_spec?: TerrainSpec | null;
   model_sha256?: string | null;
   model_floor_z?: number | null;
@@ -999,11 +1062,24 @@ export interface MapVersionCreate {
   image: string;
   features: MapFeatures;
   reason: string;
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
 }
 
 export interface MapVersionList {
   items: MapVersion[];
   next_cursor: string | null;
+}
+
+export interface MapVersionMetaPatch {
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
 }
 
 export interface MapWaypoint {
@@ -1016,7 +1092,7 @@ export interface MapWaypoint {
 
 export interface MapZone {
   id: string;
-  type: "NO_GO" | "SLOW";
+  type: "NO_GO" | "SLOW" | "AREA";
   name: string;
   polygon: [number, number][];
   max_speed_mps?: number | null;
@@ -1440,6 +1516,8 @@ export interface OrgSettings {
   show_demo_label?: boolean;
   /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. */
   busy_hours?: BusyHour[];
+  /** 현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음. */
+  networks?: SiteNetwork[];
   /** 같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다. */
   dup_inspect_min?: number;
   /** 클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다. */
@@ -1469,6 +1547,7 @@ export interface OrgSettingsPatch {
   model_overrides?: Record<string, Record<string, number | boolean | null>>;
   show_demo_label?: boolean;
   busy_hours?: BusyHour[];
+  networks?: SiteNetwork[];
   dup_inspect_min?: number;
   clip_retention_days?: number;
 }
@@ -1781,6 +1860,8 @@ export interface PhoneRunControl {
   screen_id?: string;
   /** 같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다. */
   resume_token?: string;
+  /** 재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만. */
+  resume_from?: number;
 }
 
 export interface PhoneRunStart {
@@ -1833,6 +1914,7 @@ export interface PhoneState {
   posture: PhonePosture;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -1848,6 +1930,8 @@ export interface PhoneState {
   speed: number | null;
   battery: AgentBattery;
   latched: boolean;
+  /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
+  latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
@@ -2050,7 +2134,7 @@ export interface RefreshRequest {
 export interface RobotAvailability {
   robot_id: string;
   robot_name: string;
-  state: "FREE" | "BUSY" | "CHARGING" | "OFFLINE";
+  state: "FREE" | "BUSY" | "CHARGING" | "OFFLINE" | "MAINTENANCE";
   busy_until: string | null;
   busy_slot_id: string | null;
   busy_label: string | null;
@@ -2114,6 +2198,12 @@ export interface RobotPatch {
   name?: string;
   /** 실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다. */
   owner_user_id?: string | null;
+  /** 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION. */
+  demo?: boolean;
+  /** 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음. */
+  equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움. */
+  default_gait?: "classic" | "sport" | "start" | "ame2" | null;
 }
 
 export interface RobotResponseHealth {
@@ -2131,11 +2221,23 @@ export interface RobotSummary {
   robot_info?: Go2RobotInfo | null;
   phone_relay?: PhoneRelayState | null;
   last_state_received_at?: string | null;
+  /** 서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. 재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다. */
+  status_since?: string | null;
+  /** 정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. 잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용. */
+  latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   state_stale?: boolean | null;
   controller?: Person | null;
   controller_device?: string | null;
   controller_connected?: boolean | null;
   simulation: boolean;
+  /** 하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false. */
+  demo?: boolean;
+  /** 장비 등급 (11/28 15:04). 정하지 않으면 null. */
+  equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
+  default_gait?: "classic" | "sport" | "start" | "ame2" | null;
+  /** 시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null. */
+  disconnected_at?: string | null;
   server_drive_allowed: boolean;
   /** 표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. FIELD_GATE_CLOSED: 서버 쪽 이유가 없는데 에이전트 현장 승인 관문이 닫혀 앱 정지가 로봇에 가지 않는다(허용 값과 함께 올 수 있음). */
   server_drive_blocked?: ("SWITCH_OFF" | "NO_OWNER" | "NO_SERIAL" | "AGENT_OFFLINE" | "FIELD_GATE_CLOSED")[] | null;
@@ -2151,6 +2253,8 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
+  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. */
+  lease_actions?: "none" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
   devices: Device[];
   attention: string[];
@@ -2329,6 +2433,22 @@ export interface RunWaypointRecorded {
   results: RunDisplayResults | RunExecutedResults;
 }
 
+export interface RunWaypointSkipped {
+  run_id: string;
+  idx: number;
+  waypoint_ref: string | null;
+  mission_id: string;
+  mission_version: number;
+  mission_name: string;
+  floor_id: string;
+  map_version_id: string;
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED";
+  pose: AgentPose | null;
+  agent_instance_id: string;
+  report_seq: number;
+  monotonic_s: number;
+}
+
 export interface Scenario {
   name: string;
   waypoints: ScenarioWaypoint[];
@@ -2413,6 +2533,7 @@ export interface ScheduleDay {
 }
 
 export interface ScheduleSlot {
+  busy_label?: string | null;
   id: string;
   robot_id: string;
   scenario_id: string | null;
@@ -2420,7 +2541,7 @@ export interface ScheduleSlot {
   gait: "classic" | "sport" | "start" | "ame2" | null;
   start: string;
   end: string;
-  kind: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP";
+  kind: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
   assignment_id: string | null;
   memo: string;
   created_by: string;
@@ -2438,17 +2559,19 @@ export interface ScheduleSlotCreate {
   gait?: "classic" | "sport" | "start" | "ame2" | null;
   start: string;
   end: string;
-  kind: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP";
+  kind: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
   assignment_id?: string | null;
   memo?: string;
+  busy_label?: string | null;
 }
 
 export interface ScheduleSlotPatch {
   robot_id?: string;
   start?: string;
   end?: string;
-  kind?: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP";
+  kind?: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
   gait?: "classic" | "sport" | "start" | "ame2";
+  busy_label?: string | null;
 }
 
 export interface ScreenAction {
@@ -2471,7 +2594,7 @@ export interface ScreenCmd {
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[] | [-1.5, 0.0, 0.0] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, -0.5] | [1.5, 0.0, 0.0] | [1.5, 0.0, 0.5] | [1.5, 0.0, 2.5];
+  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
 }
 
 export interface ScreenEnvelope {
@@ -2495,7 +2618,7 @@ export interface ScreenLease {
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
   proto?: "fh-rt/1";
   robot: string;
-  t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop";
+  t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
 }
 
 export interface ScreenLeaseRequested {
@@ -2504,6 +2627,7 @@ export interface ScreenLeaseRequested {
   request_id: string;
   requester: Record<string, string>;
   expires_at: string;
+  route: "OWNER" | "ADMIN";
 }
 
 export interface ScreenLeaseResult {
@@ -2520,6 +2644,8 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
+  cause?: "admin_takeover" | "owner_takeover" | null;
+  lease_actions?: "none" | "request" | "cancel" | "recall" | "return" | null;
 }
 
 export interface ScreenPing {
@@ -2574,6 +2700,7 @@ export interface ScreenRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface ScreenRunStart {
@@ -2618,9 +2745,13 @@ export interface ScreenState {
   location: Location | null;
   devices: Device[];
   speed: number | null;
+  /** 서버가 잰 에이전트 왕복 ms. metrics.rtt_ms 와 같은 값 (옛 화면 호환으로 둔다). */
   latency_ms: number | null;
+  metrics?: LiveMetrics | null;
   latched: boolean | null;
   safety_reason?: "OUTPUT_STALLED" | null;
+  /** RobotSummary.latch_reason 과 같은 값. */
+  latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */
   field_gate?: "OPEN" | "CLOSED" | null;
   /** 에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. 상태 없음·오래됨·이 로봇에 보낸 STOP 없음은 null. 사람 STOP 확인은 이 값이 true일 때만. */
@@ -2712,7 +2843,7 @@ export interface SimFailureDetail {
 }
 
 export interface SimMapBinding {
-  world_id: "v5_building" | "plant_a" | "warehouse";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site";
   building_id: string;
   ros_building_id: string;
   ros_floor_id: "l1" | "l2" | "l3" | "f1";
@@ -2728,11 +2859,21 @@ export interface SimMapBinding {
   source: "SIMULATION";
 }
 
+export interface SimOwnerChange {
+  generation: number;
+  previous_owner_id: string;
+  owner_id: string;
+}
+
 export interface SimProvision {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
   robot_id: string;
+  /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
+  demo?: boolean;
   map_bindings?: SimMapBinding[];
+  /** 같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값. */
+  vitals?: SimVitalsStart | null;
   generation: number;
   owner_id: string;
   org_id: string;
@@ -2782,6 +2923,14 @@ export interface SimStartRequest {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
   robot_id: string;
+  /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
+  demo?: boolean;
+}
+
+export interface SimVitalsStart {
+  battery_soc?: number | null;
+  joint_temp_c?: (number | null)[] | null;
+  rest_s: number;
 }
 
 export interface SimWorld {
@@ -2809,6 +2958,27 @@ export interface SimWorldStart {
 export interface SiteCreate {
   name: string;
   purpose?: "SIM" | "REAL";
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
+}
+
+export interface SiteNetwork {
+  kind: "WIFI" | "LTE" | "ETHERNET";
+  /** WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다. */
+  ssid: string | null;
+  /** LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다. */
+  apn: string | null;
+  /** 작을수록 먼저. */
+  priority: number;
+  note: string;
+}
+
+export interface SitePatch {
+  name?: string;
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
 }
 
 export interface SiteTree {
@@ -3097,6 +3267,7 @@ export interface ZoneOverlaps {
   scenarios: ZoneOverlapScenario[];
 }
 
+export type RobotDemoErrorCode = "DEMO_REQUIRES_SIMULATION";
 export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENARIO_NO_ASSIGN" | "SCENARIO_MIXED_PURPOSE";
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
 export type RunRecordStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
@@ -3116,8 +3287,8 @@ export type MediaSource = "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" |
 export type ExecutionCapabilityKey = "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery";
 export type GaitName = "classic" | "sport" | "start" | "ame2";
 export type GaitRejectCode = "GAIT_MOVING" | "GAIT_NOT_STANDING" | "GAIT_NOT_READY" | "GAIT_LATCHED" | "GAIT_BUSY" | "GAIT_UNSUPPORTED" | "GAIT_CANCELLED" | "GAIT_LEASE_LOST" | "GAIT_TIMEOUT" | "GAIT_SDK_ERROR" | "GAIT_NOT_ALLOWED";
-export type ScheduleKind = "CONFIRMED" | "DRAFT" | "BATTERY_SWAP";
-export type AvailabilityState = "FREE" | "BUSY" | "CHARGING" | "OFFLINE";
+export type ScheduleKind = "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
+export type AvailabilityState = "FREE" | "BUSY" | "CHARGING" | "OFFLINE" | "MAINTENANCE";
 export type EstimateSource = "MEASURED" | "TABLE_UNMEASURED";
 export type LowlevelAction = "Sit" | "RiseSit" | "StandDown" | "Stretch" | "Hello" | "Heart" | "Damp" | "Greet";
 export type ControlMode = "FACTORY" | "LOWLEVEL";

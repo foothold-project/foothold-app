@@ -202,12 +202,30 @@
               "type": "array"
             },
             {
+              "items": false,
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1.5,
+                  "minimum": -1.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 0.5,
+                  "minimum": -0.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1.2,
+                  "minimum": -1.2,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
               "enum": [
-                [
-                  -1.5,
-                  0.0,
-                  0.0
-                ],
                 [
                   0.0,
                   0.0,
@@ -222,21 +240,6 @@
                   1.5,
                   0.0,
                   -2.5
-                ],
-                [
-                  1.5,
-                  0.0,
-                  -0.5
-                ],
-                [
-                  1.5,
-                  0.0,
-                  0.0
-                ],
-                [
-                  1.5,
-                  0.0,
-                  0.5
                 ],
                 [
                   1.5,
@@ -392,7 +395,9 @@
             "lease.release",
             "lease.cancel",
             "hidden",
-            "stop"
+            "stop",
+            "lease.recall",
+            "lease.return"
           ],
           "title": "T",
           "type": "string"
@@ -563,6 +568,20 @@
           "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
           "title": "Proto",
           "type": "string"
+        },
+        "resume_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume From"
         },
         "robot": {
           "format": "uuid",
@@ -788,9 +807,11 @@
       "gait": "#/$defs/ScreenGait",
       "hidden": "#/$defs/ScreenLease",
       "lease.cancel": "#/$defs/ScreenLease",
+      "lease.recall": "#/$defs/ScreenLease",
       "lease.release": "#/$defs/ScreenLease",
       "lease.request": "#/$defs/ScreenLease",
       "lease.respond": "#/$defs/ScreenRespond",
+      "lease.return": "#/$defs/ScreenLease",
       "lease.take": "#/$defs/ScreenLease",
       "ping": "#/$defs/ScreenPing",
       "posture": "#/$defs/ScreenPosture",
