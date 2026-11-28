@@ -39,7 +39,9 @@ import { EmptyRobots, PcAsk } from './proto/u11';
 
 /** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
  *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
-export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝낸 뒤 알림에서 여세요';
+export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다';
+/** 조종을 끝낸 뒤 로봇 연결 화면 한 줄(미뤄 둔 알림 하나 · 마지막에 고른 것) */
+export const BELL_LATER = '조종 중 고른 알림이 있습니다';
 export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
 export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean): { go?: string; why?: string } {
   const [path, q = ''] = link.replace(/^#\/?/, '').split('?'), p = new URLSearchParams(q), id = p.get('robot_id') ?? '';
@@ -223,6 +225,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
+  const [later, setLater] = useState<string | null>(null);   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)
   const [stopped, setStopped] = useState<Robot[]>([]), [ctlOff, setCtlOff] = useState<string[]>([]), [relatch, setRelatch] = useState<string[]>([]), [simStop, setSimStop] = useState(false), [, light] = useTheme();   // stopped = 마지막으로 STOP 한 로봇(관제 «모두 정지»면 여러 대)
   // STOP 대상(F-COM-01) = 지금 화면이 가리키는 로봇: 폰은 조종 화면의 로봇(내 로봇이 한 대뿐이면 어느 화면이든 그 로봇), PC 는 로봇 탭에서 고른 로봇.
   // 그 밖(로봇 연결·시나리오·기록 등)은 대상이 없어 STOP 이 «로봇 고르기»를 펼친다 — 내 조종권 로봇이 기본, 다시 누르면 그 로봇 정지
@@ -508,13 +511,16 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div></div>;
   }
   setStage(null);
+  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true));   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
+  /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
+  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen); if (to.why === BELL_HELD) setLater(link); return to; };
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
         {/* 시안 u1_2: 알림 종(PC 머리줄과 같은 Bell · 안 읽은 수) · 상태 줄 Wi-Fi(로봇 연결) · 구름(서버 연결) · 설정(⋯ 메뉴) */}
         <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`}
-          route={(link) => phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, (id) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)))} /></Guard></div>
+          route={bellRoute} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone
@@ -538,6 +544,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}
     {bandEl}
+    {phone && !open && !simOpen && later && <div className="fh-pick" role="status" data-bell-later><span>{BELL_LATER}</span>
+      <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen); setLater(null); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>
+      <button type="button" className="btn" onClick={() => setLater(null)}>닫기</button></div>}
     <div className="fh-body">
       {!phone && <nav className="fh-nav" aria-label="주 메뉴">{PC_TABS.filter((t) => !t.hidden).map((t) => link(t, 'nav'))}<span className="fh-grow" /><ThemeNav />{link(PC_BOTTOM, 'nav')}</nav>}
       {mainEl}

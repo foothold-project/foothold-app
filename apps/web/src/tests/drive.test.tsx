@@ -3823,6 +3823,24 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
       expect(bell + card).toBe(8 + ir);   // 창 오른쪽 끝 = 화면 오른쪽에서 여백 + 8
     }
   });
+  it('조종 중 못 연 알림은 기억 · 조종을 끝낸 로봇 연결 화면에서 「알림에서 고른 곳으로 가기」 · 조종권은 대신 놓지 않음(Codex 2 차 P2 · F-COM-03)', async () => {
+    const items = [{ id: 'stop1', title: 'stop1', body: '', link: '#/drive?robot_id=r1&stop_request_id=s2', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    expect(location.hash).toBe('#/drive/r7');   // 조종 중이라 남음
+    expect(w.of('lease.release')).toHaveLength(0);
+    expect(box.querySelector('[data-bell-later]')).toBeNull();   // 조종 화면에서는 줄 없음
+    click(btn('조종 끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 로봇 연결
+    expect(location.hash).toBe('#/drive');
+    const line = $('[data-bell-later]');
+    expect(line.textContent).toContain('조종 중 고른 알림이 있습니다');
+    click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
+    expect(location.hash).toBe('#/drive/r1');
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
