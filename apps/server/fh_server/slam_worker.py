@@ -1,0 +1,385 @@
+"""SLAM post-processing worker: GLIM offline → 2D top view → 3D points → 3DGS.
+
+Run as a separate process (the API never imports NumPy):
+
+    python -m apps.server.fh_server.slam_worker <files_root>
+
+It takes ``<files_root>/slam-post/.worker.lock`` and processes every QUEUED
+job, then exits. External tools are configured, never guessed:
+
+    FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
+                         (template: apps/server/slam/run_glim.sh)
+    FH_SLAM_GLIM_CONFIG  GLIM config folder (default apps/server/slam/glim_go2_l2)
+    FH_SLAM_SPLAT_CMD    argv prefix; called as  <cmd> <bag_dir> <dump_dir> <out_ply>
+                         (template: apps/server/slam/train_splat.py). Unset → SPLAT SKIPPED (미구현)
+    FH_SLAM_GLIM_TIMEOUT_S / FH_SLAM_SPLAT_TIMEOUT_S  defaults 3600 / 5400
+"""
+import fcntl
+import json
+import os
+import shlex
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from . import slam_post_job as J
+from .map_files import gray_png
+
+REPO = Path(__file__).resolve().parents[3]
+DEFAULT_GLIM_CONFIG = REPO / 'apps' / 'server' / 'slam' / 'glim_go2_l2'
+RESOLUTION = 0.05
+MAX_POINTS = 500_000
+MAX_GRID = 4096
+# ROS map_server trinary PNG values: occupied black, free white, unknown grey.
+OCCUPIED, FREE, UNKNOWN = 0, 254, 205
+
+
+class StageError(Exception):
+    def __init__(self, code, reason):
+        super().__init__(reason)
+        self.code, self.reason = code, reason
+
+
+# ---------- GLIM dump ----------
+
+def _matrix(lines, label):
+    i = next((k for k, line in enumerate(lines) if line.strip().startswith(label)), None)
+    if i is None:
+        raise StageError('GLIM_DUMP_INVALID', f'data.txt 에 {label} 이 없습니다.')
+    rows = [list(map(float, lines[i + 1 + r].split())) for r in range(4)]
+    m = np.array(rows)
+    if m.shape != (4, 4) or not np.isfinite(m).all():
+        raise StageError('GLIM_DUMP_INVALID', f'{label} 행렬이 올바르지 않습니다.')
+    return m
+
+
+def load_dump(dump):
+    """World-frame points of every submap (T_world_origin applied) and the optimized IMU path."""
+    dump = Path(dump)
+    try:
+        header = (dump / 'graph.txt').read_text().splitlines()
+        count = int(header[0].split(':')[1])
+    except (OSError, IndexError, ValueError):
+        raise StageError('GLIM_DUMP_INVALID', 'GLIM 결과의 graph.txt 를 읽을 수 없습니다.') from None
+    clouds = []
+    for index in range(count):
+        folder = dump / f'{index:06d}'
+        try:
+            T = _matrix((folder / 'data.txt').read_text().splitlines(), 'T_world_origin')
+            local = np.fromfile(folder / 'points_compact.bin', dtype='<f4')
+        except OSError:
+            raise StageError('GLIM_DUMP_INVALID', f'submap {index} 이 빠졌습니다.') from None
+        if local.size % 3:
+            raise StageError('GLIM_DUMP_INVALID', f'submap {index} 점 파일이 잘렸습니다.')
+        local = local.reshape(-1, 3)
+        local = local[np.isfinite(local).all(1)]
+        clouds.append(local @ T[:3, :3].T + T[:3, 3])
+    if not clouds:
+        raise StageError('GLIM_DUMP_EMPTY', 'GLIM 결과에 submap 이 없습니다.')
+    try:
+        traj = np.loadtxt(dump / 'traj_imu.txt', ndmin=2)
+    except (OSError, ValueError):
+        traj = np.zeros((0, 8))
+    return np.concatenate(clouds).astype(np.float64), traj
+
+
+# ---------- 2D top view ----------
+
+def level(points, traj, tries=2000, band=0.03, max_tilt_deg=25):
+    """Rotate so the dominant floor plane under the path is z-up.
+
+    GLIM's world frame comes from its gravity estimate; on the 11/19 Go2 X bag it
+    was 4.1 deg off the floor, which smeared the floor over 0.4 m in the top view.
+    """
+    below = points[points[:, 2] < (np.median(traj[:, 3]) if len(traj) else np.median(points[:, 2]))]
+    if len(below) < 100:
+        return points, traj, 0.0
+    rng = np.random.default_rng(0)
+    sample = below[rng.choice(len(below), min(len(below), 200_000), replace=False)]
+    best, min_z = (0, None), np.cos(np.radians(max_tilt_deg))
+    for _ in range(tries):
+        a, b, c = sample[rng.choice(len(sample), 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        norm = np.linalg.norm(n)
+        if norm < 1e-9:
+            continue
+        n = n / norm * (1 if n[2] >= 0 else -1)
+        if n[2] < min_z:
+            continue
+        hits = int((np.abs((sample - a) @ n) < band).sum())
+        if hits > best[0]:
+            best = (hits, n)
+    n = best[1]
+    if n is None:
+        return points, traj, 0.0
+    axis = np.cross(n, [0, 0, 1.0])
+    s, c = np.linalg.norm(axis), n[2]
+    if s < 1e-9:
+        return points, traj, 0.0
+    k = axis / s
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) + s * K + (1 - c) * K @ K
+    traj = traj.copy()
+    if len(traj):
+        traj[:, 1:4] = traj[:, 1:4] @ R.T
+    return points @ R.T, traj, float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+
+def floor_height(points, traj):
+    """Densest 2 cm z bin below the robot path (the floor seen under the legs)."""
+    z = points[:, 2]
+    ceiling = np.median(traj[:, 3]) if len(traj) else np.percentile(z, 50)
+    below = z[z < ceiling]
+    if below.size < 100:
+        below = z
+    lo, hi = np.percentile(below, 1), np.percentile(below, 99)
+    if hi - lo < 0.04:
+        return float(np.median(below))
+    hist, edges = np.histogram(below, bins=max(2, int((hi - lo) / 0.02)), range=(lo, hi))
+    k = int(np.argmax(hist))
+    return float((edges[k] + edges[k + 1]) / 2)
+
+
+def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2):
+    floor = floor_height(points, traj)
+    rel = points[:, 2] - floor
+    keep = (rel > -floor_band) & (rel < obstacle[1])
+    xy, rel = points[keep, :2], rel[keep]
+    if xy.size == 0:
+        raise StageError('TOPVIEW_EMPTY', '바닥 높이 근처에 점이 없습니다.')
+    lo = np.floor(xy.min(0) / resolution) * resolution - resolution
+    size = np.floor((xy.max(0) - lo) / resolution).astype(int) + 2
+    if (size > MAX_GRID).any():
+        # Keep the cells around the path; a stray far return must not shrink everything else.
+        centre = traj[:, 1:3].mean(0) if len(traj) else np.median(xy, 0)
+        half = MAX_GRID * resolution / 2 - resolution
+        inside = (np.abs(xy - centre) < half).all(1)
+        xy, rel = xy[inside], rel[inside]
+        lo = np.floor((centre - half) / resolution) * resolution
+        size = np.array([MAX_GRID, MAX_GRID])
+    w, h = int(size[0]), int(size[1])
+    ij = np.floor((xy - lo) / resolution).astype(int)
+    ij = np.clip(ij, 0, [w - 1, h - 1])
+    flat = ij[:, 1] * w + ij[:, 0]
+    is_floor = np.abs(rel) <= floor_band
+    is_obstacle = (rel >= obstacle[0]) & (rel < obstacle[1])
+    free = np.bincount(flat[is_floor], minlength=w * h) > 0
+    occupied = np.bincount(flat[is_obstacle], minlength=w * h) >= min_hits
+    grid = np.full(w * h, UNKNOWN, np.uint8)
+    grid[free] = FREE
+    grid[occupied] = OCCUPIED
+    image = grid.reshape(h, w)[::-1]  # PNG top row = largest y
+    meta = dict(resolution=resolution, origin=[float(lo[0]), float(lo[1]), 0.0], width=w, height=h,
+        floor_z=round(floor, 4), frame_id='glim_map_leveled', occupied_cells=int(occupied.sum()),
+        free_cells=int((free & ~occupied).sum()), png_values=dict(occupied=OCCUPIED, free=FREE, unknown=UNKNOWN),
+        obstacle_band_m=list(obstacle), path=[[round(float(x), 3), round(float(y), 3)] for x, y in traj[::10, 1:3]])
+    return gray_png(w, h, image.tobytes()), meta
+
+
+# ---------- 3D points ----------
+
+def decimate(points, voxel=RESOLUTION, limit=MAX_POINTS):
+    while True:
+        keys = np.floor(points / voxel).astype(np.int64)
+        _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+        inverse = inverse.reshape(-1)
+        if len(counts) <= limit:
+            sums = np.zeros((len(counts), 3))
+            np.add.at(sums, inverse, points)
+            return (sums / counts[:, None]).astype(np.float32)
+        voxel *= 1.5
+
+
+def height_colors(points, floor):
+    t = np.clip((points[:, 2] - floor) / 2.0, 0, 1)
+    # Low = deep teal, high = warm sand: readable on both light and dark map tabs.
+    low, high = np.array([32, 96, 112]), np.array([232, 200, 150])
+    return (low + (high - low) * t[:, None]).astype(np.uint8)
+
+
+def write_ply(path, points, colors):
+    header = ('ply\nformat binary_little_endian 1.0\n'
+              f'element vertex {len(points)}\n'
+              'property float x\nproperty float y\nproperty float z\n'
+              'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n').encode()
+    rows = np.zeros(len(points), dtype=[('p', '<f4', 3), ('c', 'u1', 3)])
+    rows['p'], rows['c'] = points, colors
+    Path(path).write_bytes(header + rows.tobytes())
+
+
+def glb_points(points, colors):
+    """glTF 2 POINTS primitive. glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
+    pos = np.ascontiguousarray(np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1), dtype='<f4')
+    col = np.ascontiguousarray(np.concatenate([colors, np.full((len(colors), 1), 255, np.uint8)], 1))
+    blob = pos.tobytes() + col.tobytes()
+    gltf = {
+        'asset': {'version': '2.0', 'generator': 'foothold slam_worker'},
+        'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': 'slam_points'}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}],
+        'buffers': [{'byteLength': len(blob)}],
+        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': pos.nbytes},
+                        {'buffer': 0, 'byteOffset': pos.nbytes, 'byteLength': col.nbytes}],
+        'accessors': [
+            {'bufferView': 0, 'componentType': 5126, 'count': len(pos), 'type': 'VEC3',
+             'min': pos.min(0).tolist(), 'max': pos.max(0).tolist()},
+            {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(col), 'type': 'VEC4'}],
+    }
+    text = json.dumps(gltf, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    blob += b'\0' * (-len(blob) % 4)
+    total = 12 + 8 + len(text) + 8 + len(blob)
+    return (b'glTF' + struct.pack('<II', 2, total) + struct.pack('<II', len(text), 0x4E4F534A) + text
+            + struct.pack('<II', len(blob), 0x004E4942) + blob)
+
+
+# ---------- job runner ----------
+
+def _command(name):
+    value = os.environ.get(name, '').strip()
+    return shlex.split(value) if value else None
+
+
+def _run(argv, log, timeout, code):
+    with open(log, 'ab') as out:
+        try:
+            result = subprocess.run(argv, stdout=out, stderr=subprocess.STDOUT, timeout=timeout,
+                                    start_new_session=True)
+        except subprocess.TimeoutExpired:
+            raise StageError(code + '_TIMEOUT', f'{timeout} 초 안에 끝나지 않았습니다.') from None
+        except OSError as exc:
+            raise StageError(code + '_UNAVAILABLE', f'실행할 수 없습니다: {exc.strerror}') from None
+    if result.returncode != 0:
+        raise StageError(code + '_FAILED', f'종료 코드 {result.returncode}')
+
+
+def _save(folder, job):
+    J.write_json(Path(folder) / 'job.json', job)
+
+
+def stage_glim(folder, job):
+    raw, dump = folder / 'raw', folder / 'work' / 'dump'
+    if job['input_kind'] == 'glim_dump':
+        return raw, 'SKIPPED'
+    cmd = _command('FH_SLAM_GLIM_CMD')
+    if cmd is None:
+        raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
+    if dump.exists():
+        dump.rename(folder / 'work' / f'dump.old.{job["attempts"]}')
+    dump.parent.mkdir(parents=True, exist_ok=True)
+    config = os.environ.get('FH_SLAM_GLIM_CONFIG') or str(DEFAULT_GLIM_CONFIG)
+    _run(cmd + [str(raw), config, str(dump)], folder / 'worker.log',
+         int(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600)), 'GLIM')
+    if not (dump / 'graph.txt').is_file():
+        raise StageError('GLIM_DUMP_EMPTY', 'GLIM 이 결과 폴더를 만들지 않았습니다.')
+    return dump, 'DONE'
+
+
+def stage_splat(folder, job, dump):
+    cmd = _command('FH_SLAM_SPLAT_CMD')
+    if cmd is None:
+        return 'SKIPPED', dict(status='미구현', reason='3DGS 학습 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_SPLAT_CMD).')
+    if job['input_kind'] != 'rosbag':
+        return 'SKIPPED', dict(status='SKIPPED', reason='카메라 영상이 든 녹화가 있어야 3DGS 를 만듭니다.')
+    out = folder / 'out' / 'splat.ply'
+    _run(cmd + [str(folder / 'raw'), str(dump), str(out)], folder / 'worker.log',
+         int(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400)), 'SPLAT')
+    if not out.is_file():
+        raise StageError('SPLAT_EMPTY', '3DGS 결과 파일이 없습니다.')
+    report = folder / 'out' / 'splat.json'
+    detail = json.loads(report.read_text()) if report.is_file() else {}
+    return 'DONE', dict(status='DONE', **detail)
+
+
+def process(folder):
+    folder = Path(folder)
+    job = J.read(folder)
+    J.transition(job, 'RUNNING', attempts=job['attempts'] + 1)
+    _save(folder, job)
+    (folder / 'out').mkdir(exist_ok=True)
+
+    def step(stage, result=None):
+        job['stage'] = stage
+        if result:
+            job['stages'][stage] = result
+        _save(folder, job)
+
+    try:
+        step('GLIM')
+        dump, result = stage_glim(folder, job)
+        step('GLIM', result)
+        points, traj = load_dump(dump)
+
+        step('TOPVIEW')
+        points, traj, tilt = level(points, traj)
+        png, meta = topview(points, traj)
+        meta['leveled_deg'] = round(tilt, 3)
+        (folder / 'out' / 'topview.png').write_bytes(png)
+        J.write_json(folder / 'out' / 'topview.json', meta)
+        job['outputs'].update({'topview.png': True, 'topview.json': True})
+        step('TOPVIEW', 'DONE')
+
+        step('POINTS')
+        small = decimate(points)
+        colors = height_colors(small, meta['floor_z'])
+        write_ply(folder / 'out' / 'points.ply', small, colors)
+        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors))
+        job['outputs'].update({'points.ply': True, 'points.glb': True})
+        job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
+            floor_z=meta['floor_z'], leveled_deg=meta['leveled_deg'], grid=[meta['width'], meta['height']], resolution=meta['resolution'],
+            path_length_m=round(float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum()), 3) if len(traj) > 1 else 0.0)
+        step('POINTS', 'DONE')
+    except StageError as exc:
+        job['stages'][job['stage']] = 'FAILED'
+        J.transition(job, 'FAILED', error_code=exc.code, reason=exc.reason)
+        _save(folder, job)
+        return job
+    except Exception as exc:  # keep the job inspectable; the log holds the trace
+        with open(folder / 'worker.log', 'a') as log:
+            log.write(f'{type(exc).__name__}: {exc}\n')
+        job['stages'][job['stage']] = 'FAILED'
+        J.transition(job, 'FAILED', error_code='SLAM_POST_INTERNAL', reason='후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+        _save(folder, job)
+        return job
+
+    # 3DGS is an extra: its failure leaves the map products DONE.
+    step('SPLAT')
+    try:
+        result, job['splat'] = stage_splat(folder, job, dump)
+        if result == 'DONE':
+            job['outputs']['splat.ply'] = True
+    except StageError as exc:
+        result, job['splat'] = 'FAILED', dict(status='FAILED', code=exc.code, reason=exc.reason)
+    job['stages']['SPLAT'] = result
+    J.transition(job, 'DONE', stage=None)
+    _save(folder, job)
+    return job
+
+
+def run_all(files_root):
+    root = Path(files_root) / 'slam-post'
+    root.mkdir(parents=True, exist_ok=True)
+    with open(root / '.worker.lock', 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0  # another worker drains the queue
+        handled = 0
+        # A RUNNING job seen while we hold the only lock lost its worker.
+        for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+            job = J.read(folder)
+            if job and job['state'] == 'RUNNING':
+                J.transition(job, 'FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.')
+                _save(folder, job)
+        while True:
+            queued = [p for p in sorted(root.iterdir()) if p.is_dir() and (J.read(p) or {}).get('state') == 'QUEUED']
+            if not queued:
+                return handled
+            process(queued[0])
+            handled += 1
+
+
+if __name__ == '__main__':
+    sys.exit(0 if run_all(sys.argv[1]) >= 0 else 1)

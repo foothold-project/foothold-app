@@ -225,6 +225,13 @@ def test_old_files_preserved_and_configured_topics(recorder):
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
     assert lane.calls[-1][0][-2:]==['/custom/cloud','/custom/imu']
+    rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS=' /cam/image/compressed, /cam/info ,')
+    rec.start(str(uuid4()))
+    wait_for(lambda:lane.calls[-1][0][-1]=='/cam/info')
+    assert lane.calls[-1][0][-4:]==['/custom/cloud','/custom/imu','/cam/image/compressed','/cam/info']
+    rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS='/bad topic')
+    rec.start(str(uuid4()))
+    wait_for(lambda:rec.snapshot()['status']=='SKIPPED')
 
 
 def test_replacement_waits_for_sigint_flush_and_stop_loop_remains_responsive(recorder):

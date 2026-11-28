@@ -1,0 +1,203 @@
+"""SLAM post-processing job folder: raw upload, state machine and outputs (stdlib only).
+
+One folder per mapping session under ``<files_root>/slam-post/<session_id>/``:
+
+    job.json   state (written atomically, read by the API and the worker)
+    raw/       uploaded input: a ROS 2 bag (metadata.yaml + *.db3/*.mcap) or a GLIM dump
+    work/      GLIM dump and worker scratch
+    out/       topview.png · topview.json · points.ply · points.glb · splat.ply
+    worker.log worker stdout/stderr
+
+The server process only validates uploads, flips QUEUED and serves files. The
+numeric work runs in ``slam_worker`` (separate process, NumPy) so the API keeps
+its dependency set and never blocks on GLIM or 3DGS.
+"""
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATES = ('WAITING_UPLOAD', 'QUEUED', 'RUNNING', 'DONE', 'FAILED')
+STAGES = ('GLIM', 'TOPVIEW', 'POINTS', 'SPLAT')
+# Stage results: DONE, SKIPPED (input already processed or tool not installed), FAILED.
+TRANSITIONS = {
+    'WAITING_UPLOAD': ('QUEUED', 'FAILED'),
+    'QUEUED': ('RUNNING', 'FAILED'),
+    'RUNNING': ('DONE', 'FAILED'),
+    'FAILED': ('QUEUED',),  # retry keeps the uploaded raw files
+    'DONE': ('QUEUED',),  # reprocess, e.g. after a 3DGS tool is installed
+}
+INPUT_KINDS = ('rosbag', 'glim_dump')
+OUTPUTS = {
+    'topview.png': 'image/png',
+    'topview.json': 'application/json',
+    'points.ply': 'application/octet-stream',
+    'points.glb': 'model/gltf-binary',
+    'splat.ply': 'application/octet-stream',
+}
+MAX_RAW_BYTES = 4_000_000_000      # one session; the robot recorder caps itself at 2 GB
+MAX_CHUNK_BYTES = 16 * 1024 * 1024
+MAX_FILES = 4096                   # a GLIM dump has ~10 files per submap
+NAME = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$')
+
+
+class JobError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def job_dir(files_root, session_id):
+    return Path(files_root) / 'slam-post' / str(session_id)
+
+
+def safe_name(name):
+    """Relative upload path: at most one folder level, no dot segments, no absolute paths."""
+    if not isinstance(name, str) or not NAME.fullmatch(name) or '..' in name:
+        raise JobError('SLAM_RAW_NAME_INVALID', '올릴 파일 이름이 올바르지 않습니다.')
+    return name
+
+
+def write_json(path, body):
+    path = Path(path)
+    tmp = path.with_name(path.name + f'.{os.getpid()}.tmp')
+    tmp.write_text(json.dumps(body, ensure_ascii=False, sort_keys=True))
+    os.replace(tmp, path)
+
+
+def read(folder):
+    path = Path(folder) / 'job.json'
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def new(session_id, robot_id):
+    return dict(session_id=str(session_id), robot_id=str(robot_id), state='WAITING_UPLOAD',
+        stage=None, stages={stage: 'PENDING' for stage in STAGES}, input_kind=None,
+        files=[], outputs={}, error_code=None, reason=None, attempts=0,
+        created_at=utc(), updated_at=utc(), splat=None)
+
+
+def ensure(folder, session_id, robot_id):
+    folder = Path(folder)
+    (folder / 'raw').mkdir(parents=True, exist_ok=True)
+    job = read(folder)
+    if job is None:
+        job = new(session_id, robot_id)
+        write_json(folder / 'job.json', job)
+    return job
+
+
+def transition(job, state, **changes):
+    if state not in TRANSITIONS[job['state']]:
+        raise JobError('SLAM_POST_STATE_CONFLICT', f'{job["state"]} 에서 {state} 로 바꿀 수 없습니다.')
+    job.update(changes, state=state, updated_at=utc())
+    return job
+
+
+def raw_sizes(folder):
+    raw = Path(folder) / 'raw'
+    sizes = {}
+    if raw.is_dir():
+        for path in sorted(raw.rglob('*')):
+            if path.is_file() and not path.is_symlink() and not path.name.endswith('.part'):
+                sizes[path.relative_to(raw).as_posix()] = path.stat().st_size
+    return sizes
+
+
+def append_chunk(folder, name, offset, data):
+    """Append-only resumable upload; offset must equal the bytes already stored."""
+    name = safe_name(name)
+    job = read(folder)
+    if job is None or job['state'] != 'WAITING_UPLOAD':
+        raise JobError('SLAM_POST_STATE_CONFLICT', '이미 받은 원본입니다. 처리 상태를 확인해 주세요.')
+    if len(data) > MAX_CHUNK_BYTES:
+        raise JobError('UPLOAD_TOO_LARGE', '한 번에 16 MiB 까지 올려 주세요.')
+    sizes = raw_sizes(folder)
+    if name not in sizes and len(sizes) >= MAX_FILES:
+        raise JobError('UPLOAD_TOO_LARGE', '파일 수가 너무 많습니다.')
+    if sum(sizes.values()) + len(data) > MAX_RAW_BYTES:
+        raise JobError('UPLOAD_TOO_LARGE', '원본은 한 지도에 4 GB 까지 받습니다.')
+    path = Path(folder) / 'raw' / name
+    current = sizes.get(name, 0)
+    if offset != current:
+        raise JobError('SLAM_RAW_OFFSET_CONFLICT', f'이어 올릴 위치가 다릅니다 (받은 크기 {current}).')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.is_symlink() or path.is_symlink():
+        raise JobError('SLAM_RAW_NAME_INVALID', '올릴 파일 이름이 올바르지 않습니다.')
+    with path.open('ab') as handle:
+        handle.write(data)
+    return current + len(data)
+
+
+def classify(names):
+    if 'metadata.yaml' in names and any(n.endswith(('.db3', '.mcap')) and '/' not in n for n in names):
+        return 'rosbag'
+    if 'graph.txt' in names and 'traj_imu.txt' in names and any(n.endswith('/points_compact.bin') for n in names):
+        return 'glim_dump'
+    return None
+
+
+def complete(folder, manifest, sha256_of):
+    """Freeze the upload: every declared file must exist with that size and digest."""
+    job = read(folder)
+    if job is None:
+        raise JobError('SLAM_POST_STATE_CONFLICT', '먼저 원본을 올려 주세요.')
+    if job['state'] in ('QUEUED', 'RUNNING', 'DONE'):
+        return job  # idempotent retry of the same completion
+    if job['state'] != 'WAITING_UPLOAD':
+        raise JobError('SLAM_POST_STATE_CONFLICT', '처리 상태를 확인해 주세요.')
+    sizes = raw_sizes(folder)
+    declared = {}
+    for item in manifest:
+        name = safe_name(item['name'])
+        if name in declared:
+            raise JobError('SLAM_RAW_MANIFEST_MISMATCH', '같은 파일이 두 번 적혀 있습니다.')
+        declared[name] = item
+    if set(declared) != set(sizes):
+        raise JobError('SLAM_RAW_MANIFEST_MISMATCH', '올린 파일 목록이 다릅니다.')
+    for name, item in declared.items():
+        if sizes[name] != item['size']:
+            raise JobError('SLAM_RAW_MANIFEST_MISMATCH', f'{name} 크기가 다릅니다.')
+        if sha256_of(Path(folder) / 'raw' / name) != item['sha256'].lower():
+            raise JobError('SLAM_RAW_MANIFEST_MISMATCH', f'{name} 내용이 다릅니다.')
+    kind = classify(set(sizes))
+    if kind is None:
+        raise JobError('SLAM_RAW_KIND_UNKNOWN', 'ROS 2 녹화나 GLIM 결과 폴더가 아닙니다.')
+    transition(job, 'QUEUED', input_kind=kind,
+        files=[dict(name=n, size=sizes[n]) for n in sorted(sizes)])
+    write_json(Path(folder) / 'job.json', job)
+    return job
+
+
+def retry(folder):
+    job = read(folder)
+    if job is None:
+        raise JobError('SLAM_POST_NOT_FOUND', '처리할 원본이 없습니다.')
+    transition(job, 'QUEUED', stage=None, error_code=None, reason=None,
+        stages={stage: 'PENDING' for stage in STAGES}, outputs={})
+    write_json(Path(folder) / 'job.json', job)
+    return job
+
+
+def public(job, base_url):
+    """API view: only output names that exist, with their download path."""
+    if job is None:
+        return None
+    done = [s for s in STAGES if job['stages'].get(s) in ('DONE', 'SKIPPED')]
+    return dict(
+        session_id=job['session_id'], state=job['state'], stage=job['stage'],
+        stages=job['stages'], input_kind=job['input_kind'],
+        progress=round(len(done) / len(STAGES), 2) if job['state'] != 'DONE' else 1.0,
+        received_bytes=sum(f['size'] for f in job['files']) if job['files'] else None,
+        outputs={name: f'{base_url}/{name}' for name in job.get('outputs', {}) if name in OUTPUTS},
+        summary=job.get('summary'), splat=job.get('splat'),
+        error_code=job['error_code'], reason=job['reason'], attempts=job['attempts'],
+        created_at=job['created_at'], updated_at=job['updated_at'])
