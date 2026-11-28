@@ -81,3 +81,20 @@ describe('[P3 9dde7358] 첫 그림과 칸 등록 사이에 온 metrics 만 바�
     act(() => r.unmount());
   });
 });
+
+describe('[reviewer V3] 같은 로봇 칸 둘 · 하나를 내려도 남은 칸은 metrics 만 바뀐 state 를 그림(붙은 곳 수)', () => {
+  afterEach(() => { rt.disconnect(); vi.unstubAllGlobals(); });
+  it('둘 붙임 → 하나 내림 → cam_fps 30 → 1: 남은 칸 1 fps', () => {
+    FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS);
+    rt.connect(['r1']);
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { metrics: { cam_fps: 30 } } as never)); });
+    const View = () => { const l = useLive('r1'); return <LiveMetrics s={l.state as never} robot="r1" top={24} />; };
+    const a = createRoot(document.createElement('div')), bx = document.createElement('div'), b = createRoot(bx);
+    act(() => { a.render(<View />); b.render(<View />); });
+    act(() => a.unmount());
+    act(() => { w.recv(state('r1', { metrics: { cam_fps: 1 } } as never)); });
+    expect(bx.querySelector('[data-metric="cam_fps"]')!.textContent).toBe('카메라 1 fps');
+    act(() => b.unmount());
+  });
+});
