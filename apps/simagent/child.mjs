@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { createVitals, sdkOrder } from './vitals.mjs';
-import { createPosture } from './posture.mjs';
+import { createPosture, reportedCmd } from './posture.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -70,9 +70,8 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
-  // 물리에 넣는 명령: 받은 cmd (다음 물리 걸음을 기다리지 않는다, c92dde5a 와 같음) · 짧은 누름을 이어 걷는 중이면 그 값.
-  // 정책이 걷지 않거나 STOP · 리셋 · 끊김이면 0
-  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : posture.replaying ? lastApplied : cmd;
+  // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
+  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired, policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).

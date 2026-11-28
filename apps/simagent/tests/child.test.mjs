@@ -106,15 +106,17 @@ test('cmd 가 0.5 s 넘게 안 오면 (부모 늦음) 0 으로', { skip, timeout
 test('cmd_applied 는 받은 cmd (TTL 안 · STOP 아님 · 정책 걸음): 다음 물리 걸음을 기다리지 않는다 (f46daf04 회귀, 11/29 06:54)', { skip, timeout: 60000 }, async () => {
   // 부하가 크면 한 루프 (최대 10 걸음) 가 수 초 걸린다. 받은 cmd 를 마지막 물리 걸음 값으로 보이면 TTL 안의 줄도 0 이 된다.
   const c = startChild();
+  let keep = null;
   try {
     await c.until(() => true);
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false);
-    const keep = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
-    const fresh = await c.until((s) => s.stop_requested === false && s.ttl_expired === false && s.policy_running === true, 45000);
-    clearInterval(keep);
+    keep = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    // sim_t < 0.9: 출발 뒤 이동 명령 0 이 1 s 이어지기 전이라 반듯이 서기 · 넘기기 (0 이 맞는 때) 와 섞이지 않는다.
+    // 걸음이 입력을 읽은 뒤 온 cmd 의 시점은 posture.test 의 reportedCmd 시험이 정해서 본다.
+    const fresh = await c.until((s) => s.stop_requested === false && s.ttl_expired === false && s.policy_running === true && s.sim_t < 0.9, 45000);
     assert.deepEqual(fresh.cmd_applied, [0.6, 0, 0], `TTL 안 줄 (sim_t ${fresh.sim_t}) 의 cmd_applied`);
-  } finally { c.p.kill(); }
+  } finally { clearInterval(keep); c.p.kill(); }
 });
 
 test('부모가 사라지면 (stdin 닫힘) 자식도 1 s 안에 끝난다', { skip, timeout: 30000 }, async () => {

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld } from '../world.mjs';
-import { createPosture, STAND_SDK } from '../posture.mjs';
+import { createPosture, STAND_SDK, reportedCmd } from '../posture.mjs';
 import { createVitals, sdkOrder, SDK_FROM_MJ } from '../vitals.mjs';
 
 const skip = process.env.FH_SIM_SRC ? false : 'FH_SIM_SRC 없음';
@@ -260,4 +260,44 @@ test('반듯이 서다 곧추섬 0.95 아래면 곧바로 정책 (P2) · 적분 
     await drive(w, p, [0, 0, 0], 0.9); // IDLE_S 안: 다시 반듯이 서기 전
     assert.ok(p.policy && w.upright() > 0.9 && w.baseHeight() > 0.25, `돌려준 뒤 곧추섬 ${w.upright()}`);
   } finally { w.dispose(); }
+});
+
+// MuJoCo 없이 (물리 걸음은 비움) 자세 상태 기계 · 보고 값만 본다. 리뷰 3848bfe3 (Codex 11/29 07:11) P2 · P3.
+function stubPosture() {
+  const d = { qpos: new Float64Array(19), qvel: new Float64Array(18), ctrl: new Float64Array(12) };
+  const sim = { d, I2M: Array.from({ length: 12 }, (_, i) => i), t: 0, hold() {}, clearPolicyState() {}, cancelPolicyStep() {}, linB: [0, 0], angB: [0, 0, 0] };
+  return { d, p: createPosture({ mj_step() {} }, sim) };
+}
+
+test('이어 걷기 마지막 걸음도 cmd_applied 는 되풀이한 명령 (P2): 남은 누름이 비어도 그 걸음이 쓴 값', () => {
+  const { d, p } = stubPosture();
+  p.request('stand_down'); while (p.state !== 'LYING') p.tick();
+  p.request('stand_up'); while (p.state !== 'STANDING') p.tick();
+  d.qvel[6] = 1; // 관절이 아직 떨림: 넘기기를 기다린다
+  assert.deepEqual(p.command([0.5, 0, 0]), [0, 0, 0]);
+  assert.equal(p.policy, false);
+  d.qvel[6] = 0; p.tick(); // 멈춤 → 정책에 넘김
+  assert.equal(p.policy, true);
+  const used = p.command([0, 0, 0]); // 손 뗌: 한 걸음 남은 누름을 되풀이하고 바닥남
+  assert.deepEqual(used, [0.5, 0, 0]);
+  assert.equal(p.replayed, true, '이번 걸음은 되풀이한 명령');
+  assert.deepEqual(reportedCmd({ blocked: false, policy: p.policy, replayed: p.replayed, cmd: [0, 0, 0], lastApplied: used }), [0.5, 0, 0]);
+  const next = p.command([0, 0, 0]);
+  assert.equal(p.replayed, false);
+  assert.deepEqual(reportedCmd({ blocked: false, policy: p.policy, replayed: p.replayed, cmd: [0, 0, 0], lastApplied: next }), [0, 0, 0]);
+});
+
+test('cmd_applied 시점 (P3): 걸음이 입력 A 를 읽은 뒤 B 가 오면 다음 상태는 B · 서기 → 걷기 넘기는 동안은 0', () => {
+  const A = [0.6, 0, 0], B = [0.3, 0, 0.2];
+  // 정책 걸음이 A 를 읽음 (lastApplied = A) → 그 걸음이 끝나기 전에 B 를 받음 → emit
+  assert.deepEqual(reportedCmd({ blocked: false, policy: true, replayed: false, cmd: B, lastApplied: A }), B);
+  assert.deepEqual(reportedCmd({ blocked: true, policy: true, replayed: false, cmd: B, lastApplied: A }), [0, 0, 0], 'STOP · 리셋 · 끊김');
+  // 넘기는 동안 (정책이 아직 걷지 않음) 은 받은 cmd 가 있어도 0 이 맞다
+  const { d, p } = stubPosture();
+  p.request('stand_down'); while (p.state !== 'LYING') p.tick();
+  p.request('stand_up'); while (p.state !== 'STANDING') p.tick();
+  d.qvel[6] = 1;
+  const used = p.command(B);
+  assert.equal(p.policy, false);
+  assert.deepEqual(reportedCmd({ blocked: false, policy: p.policy, replayed: p.replayed, cmd: B, lastApplied: used }), [0, 0, 0]);
 });
