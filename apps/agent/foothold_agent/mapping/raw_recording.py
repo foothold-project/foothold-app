@@ -43,6 +43,7 @@ class RawRecorder:
         self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
         self.uploads = {}
         self.finished = {}  # session -> Event set once record() for it returned (child reaped)
+        self.picked = set()  # sessions the worker took (under lock); others never had a recorder
         self.popen = popen or subprocess.Popen
         self.disk_usage, self.size, self.killpg = disk_usage, size, killpg
         self.poll_interval = poll_interval
@@ -91,7 +92,13 @@ class RawRecorder:
             session = self.state['session_id']
             upload = (cause == 'save_requested' and self.uploader is not None and session is not None
                       and session not in self.uploads and self.state['status'] not in ('DISABLED', 'SKIPPED'))
-            if upload:
+            if upload and session not in self.picked:
+                # Saved before the worker took this session (e.g. the previous bag still
+                # flushing): nothing was recorded, so there is nothing to wait for.
+                self.uploads[session] = 'NO_RECORDING'
+                upload = False
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING cause=not_started', session)
+            elif upload:
                 self.uploads[session] = 'WAITING'
                 self.finished.setdefault(session, threading.Event())
         self.wake.set()
@@ -168,6 +175,8 @@ class RawRecorder:
             self.wake.clear()
             with self.lock:
                 job, closed = self.desired, self.closed
+                if job is not None and job != previous and not closed:
+                    self.picked.add(job[0])
             if closed:
                 return
             if job is None or job == previous:

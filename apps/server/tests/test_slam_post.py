@@ -349,9 +349,10 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
         assert con.execute('SELECT * FROM schema').fetchall() == [(3, 'humble')]
         assert con.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall() == [('timestamp_idx',)]
     assert first >= t0 + 8_400_000_000 and counts[1] == 130 - 84 and names == ['/utlidar/robot_odom', '/utlidar/imu']
-    meta = (bag / 'metadata.yaml').read_text()
-    assert f'message_count: {counts[1] + counts[2]}' in meta and 'path: bag_0.db3' in meta
-    assert f'nanoseconds_since_epoch: {first}' in meta and '"- history: 1"' in meta
+    meta = json.loads((bag / 'metadata.yaml').read_text())['rosbag2_bagfile_information']
+    assert meta['message_count'] == counts[1] + counts[2] and meta['relative_file_paths'] == ['bag_0.db3']
+    assert meta['starting_time']['nanoseconds_since_epoch'] == first
+    assert meta['topics_with_message_count'][0]['topic_metadata']['offered_qos_profiles'] == '- history: 1'
     assert (folder / 'raw' / 'bag_0.db3').exists()  # the upload itself is never modified
 
     monkeypatch.setenv('FH_SLAM_GLIM_SETTLE_S', '1.0')
@@ -429,7 +430,8 @@ def test_rosbag_must_be_one_sqlite_file_and_tools_never_read_uploaded_metadata(t
     for text in (seen.read_text(), splat_seen.read_text()):
         bag_dir, meta = text.split('\n', 1)
         assert Path(bag_dir).parent == folder / 'work' and 'passwd' not in meta
-        assert '    - bag_0.db3' in meta and 'message_count: 80' in meta  # 30 odom + 50 imu rows
+        info = json.loads(meta)['rosbag2_bagfile_information']
+        assert info['relative_file_paths'] == ['bag_0.db3'] and info['message_count'] == 80  # 30 odom + 50 imu rows
         assert sorted(p.name for p in Path(bag_dir).iterdir()) == ['bag_0.db3', 'metadata.yaml']
 
 
@@ -627,3 +629,59 @@ def test_standup_is_a_quick_rise_in_place_not_a_ramp(tmp_path):
     # Slow 4 s rise in place (lift, not a stand-up) is not cut either.
     slow = [(0, 0, .05)] * 20 + [(0, 0, .05 + .0065 * k) for k in range(1, 41)] + [(0, 0, .31)] * 20
     assert W.standup_cut(rows(slow), 1.5) is None
+
+
+# ---------- Codex re-review 5be45f91 ----------
+
+def test_bag_metadata_is_structured_even_with_hostile_topic_strings(tmp_path):
+    """P1: topic strings from the uploaded db stay scalars; the only file listed is bag_0.db3."""
+    import sqlite3
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    raw = tmp_path / 'job' / 'raw'
+    _sqlite_bag(raw, [0.3] * 30)
+    hostile = '/x\n  relative_file_paths:\n    - /etc/passwd\n  files:\n    - path: ../../etc/shadow'
+    with sqlite3.connect(raw / 'bag_0.db3') as con:
+        con.execute("UPDATE topics SET name = ?, type = ?, serialization_format = ? WHERE id = 2",
+                    (hostile, 'a: [b', 'cdr" \n x: 1'))
+    out = W.link_bag(raw, tmp_path / 'job' / 'work' / 'bag')
+    meta = json.loads((out / 'metadata.yaml').read_text())  # JSON is YAML 1.2; no string can escape it
+    info = meta['rosbag2_bagfile_information']
+    assert info['relative_file_paths'] == ['bag_0.db3'] and [f['path'] for f in info['files']] == ['bag_0.db3']
+    names = [t['topic_metadata']['name'] for t in info['topics_with_message_count']]
+    assert hostile in names and info['message_count'] == 80
+
+
+def test_null_psnr_from_the_bundled_trainer_is_kept(tmp_path, monkeypatch):
+    """P2: fewer than 8 matched frames -> no holdout -> psnr_test null; the splat is still DONE."""
+    from apps.server.fh_server import slam_worker as W
+    _splat_job(tmp_path, monkeypatch, """
+        import json, sys
+        from pathlib import Path
+        out = Path(sys.argv[3]); out.write_bytes(b'ply\\n')
+        (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 3, 'psnr_train': 20.5, 'psnr_test': None, 'test_frames': 0}))
+    """)
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['stages']['SPLAT'] == 'DONE' and 'splat.ply' in job['outputs']
+    assert job['splat'] == {'status': 'DONE', 'gaussians': 3, 'psnr_train': 20.5, 'psnr_test': None, 'test_frames': 0}
+
+
+def test_a_brief_height_spike_is_not_a_standup(tmp_path):
+    """P2: the height must stay up after the rise."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    rows = lambda zs: [(1_000_000_000_000 + i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    assert W.standup_cut(rows([.05] * 30 + [.30] + [.05] * 60), 1.5) is None
+    assert W.standup_cut(rows([.05] * 30 + [.30, .30, .30] + [.05] * 60), 1.5) is None
+
+
+def test_worker_unit_has_per_tool_deadlines_and_a_writable_ros_log():
+    """P1/P2: GLIM needs a writable ROS log dir; no queue-wide start timeout kills a healthy second job."""
+    unit = (Path(__file__).resolve().parents[3] / 'deploy' / 'foothold-slam-worker.service').read_text()
+    lines = [l.strip() for l in unit.splitlines() if l.strip() and not l.lstrip().startswith('#')]
+    assert 'TimeoutStartSec=infinity' in lines
+    assert 'LogsDirectory=foothold-slam' in lines
+    env = ' '.join(l for l in lines if l.startswith('Environment='))
+    assert 'ROS_LOG_DIR=/var/log/foothold-slam' in env and 'ROS_HOME=/var/log/foothold-slam/ros' in env

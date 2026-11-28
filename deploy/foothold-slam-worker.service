@@ -13,8 +13,13 @@ Group=foothold
 WorkingDirectory=/opt/foothold/current
 EnvironmentFile=/etc/foothold/slam-worker.env
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/foothold/current
+# ROS 2 logs to $HOME/.ros by default; home is read-only here, so GLIM gets this writable folder.
+LogsDirectory=foothold-slam
+Environment=ROS_LOG_DIR=/var/log/foothold-slam ROS_HOME=/var/log/foothold-slam/ros
 ExecStart=/bin/sh -c 'exec "$FH_SLAM_PYTHON" -m apps.server.fh_server.slam_worker /var/lib/foothold/files'
-TimeoutStartSec=4h
+# One activation drains the whole queue; deadlines are per tool and per job
+# (FH_SLAM_GLIM_TIMEOUT_S, FH_SLAM_SPLAT_TIMEOUT_S kill the tool's process group), not per drain.
+TimeoutStartSec=infinity
 KillMode=control-group
 UMask=0077
 Nice=5

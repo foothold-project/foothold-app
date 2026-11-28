@@ -503,3 +503,20 @@ def test_upload_waits_for_the_saved_bag_even_when_a_new_session_starts(recorder)
     lane.processes[0].release.set()          # SIGINT flush completes, child reaped
     wait_for(lambda: seen == [first])
     assert rec.uploads[first] == 'UPLOADED'
+
+
+def test_save_before_the_recorder_picked_the_session_resolves_at_once(recorder):
+    """Codex P3: nothing was recording, so do not wait 15 minutes for a flush."""
+    rec, lane, _ = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append(session)
+    lane.hold_flush = True
+    first = str(uuid4())
+    rec.start(first)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('session_ended')                # first bag is still flushing: the worker is busy
+    second = str(uuid4())
+    rec.start(second)
+    rec.stop('save_requested')               # saved before the worker could pick it up
+    assert rec.uploads[second] == 'NO_RECORDING' and not seen
+    lane.processes[0].release.set()

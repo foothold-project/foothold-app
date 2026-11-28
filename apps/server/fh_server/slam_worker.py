@@ -355,6 +355,8 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
         if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
             continue
         top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
+        if top - z[i] < rise:
+            continue  # a spike that falls back is not a stand-up: the height must stay up
         low = i + int(np.argmax(z[i:] >= z[i] + 0.1 * (top - z[i])))
         up = i + int(np.argmax(z[i:] >= z[i] + 0.9 * (top - z[i])))
         if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
@@ -364,18 +366,26 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
 
 
 def _yaml_metadata(bag_name, topics, counts, first, last):
-    lines = ['rosbag2_bagfile_information:', '  version: 5', '  storage_identifier: sqlite3',
-             '  duration:', f'    nanoseconds: {last - first}', '  starting_time:',
-             f'    nanoseconds_since_epoch: {first}', f'  message_count: {sum(counts.values())}',
-             '  topics_with_message_count:']
-    for tid, name, kind, fmt, qos in topics:
-        lines += ['    - topic_metadata:', f'        name: {name}', f'        type: {kind}',
-                  f'        serialization_format: {fmt}', f'        offered_qos_profiles: {json.dumps(qos or "")}',
-                  f'      message_count: {counts.get(tid, 0)}']
-    lines += ['  compression_format: ""', '  compression_mode: ""', '  relative_file_paths:', f'    - {bag_name}',
-              '  files:', f'    - path: {bag_name}', '      starting_time:', f'        nanoseconds_since_epoch: {first}',
-              '      duration:', f'        nanoseconds: {last - first}', f'      message_count: {sum(counts.values())}', '']
-    return '\n'.join(lines)
+    """rosbag2 metadata.yaml written as JSON (valid YAML 1.2, read by yaml-cpp).
+
+    Topic strings come from the uploaded db; serialising a structure keeps every one of them a
+    scalar, so none can add files or keys to the document GLIM and the 3DGS trainer read."""
+    total = int(sum(counts.values()))
+    duration = {'nanoseconds': int(last - first)}
+    start = {'nanoseconds_since_epoch': int(first)}
+    info = {
+        'version': 5, 'storage_identifier': 'sqlite3', 'duration': duration, 'starting_time': start,
+        'message_count': total,
+        'topics_with_message_count': [
+            {'topic_metadata': {'name': str(name), 'type': str(kind), 'serialization_format': str(fmt),
+                                'offered_qos_profiles': str(qos or '')},
+             'message_count': int(counts.get(tid, 0))}
+            for tid, name, kind, fmt, qos in topics],
+        'compression_format': '', 'compression_mode': '',
+        'relative_file_paths': [bag_name],
+        'files': [{'path': bag_name, 'starting_time': start, 'duration': duration, 'message_count': total}],
+    }
+    return json.dumps({'rosbag2_bagfile_information': info}, ensure_ascii=True, indent=1) + '\n'
 
 
 def _bag_db(raw):
@@ -524,6 +534,9 @@ def splat_report(detail):
     for key in SPLAT_FLOATS:
         if key in detail:
             value = detail[key]
+            if value is None:  # e.g. psnr_test with no holdout frames; the contract allows null
+                out[key] = None
+                continue
             if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
                     or (key in ('seconds', 'gpu_peak_mib') and value < 0)):
                 raise StageError('SPLAT_REPORT_INVALID', f'3DGS 결과 보고의 {key} 값이 올바르지 않습니다.')
