@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from foothold_agent.link.session import Session, MotionCommand, Effects, MAX_BUFFER
 from foothold_agent.safety.core import Z, STATE_STALE, quantize, quantize_phone
+from foothold_agent.safety.lock_log import HOLD_CAUSES
 from foothold_agent.policy_ranges import velocity_input
 from .protocol import (PROTO, LIMITS, SIMULATION_LIMITS, MAX_SEQ, frame,
                        project_velocity, simulation_velocity)
@@ -138,7 +139,16 @@ class Hub:
                    Effects((), tuple(self.session.pop_history(MAX_BUFFER - 1))))
         self._emit(effects)
 
+    def hold(self):
+        """Normal handover (owner 11/28 19:24): zero and stand, never latch, never clear a latch.
+        Runs are paused by whoever owned them (handover()), not here: a server handover elsewhere
+        must not pause a phone's own run."""
+        self.session.core._void()
+        self._emit(self.session.tick())
+
     def stop(self, *, cause=None):
+        if cause in HOLD_CAUSES:
+            cause = None  # stop() always latches; a handover goes through hold()
         try:
             self.runs.stopped()
         finally:
@@ -197,13 +207,18 @@ class Hub:
         self._audit('PHONE_LEASE_' + result, request_id=request['id'],
                     user_id=request['identity'][0], device_id=request['identity'][1])
 
-    def _drop(self, peer, *, reserve=False, reason='RELEASED', cancel_request=True):
+    def _drop(self, peer, *, reserve=False, reason='RELEASED', cancel_request=True, hold=False):
         if self.owner != peer:
             return
         p = self.peers[peer]
         try:
-            self._emit(self.session.receive({'t': 'lease', 'lease_id': None, 'holder_type': None}))
-            self.stop()  # STOP/zero/latch before authority is cleared or handed over
+            if hold:  # release · transfer · takeover: zero and stand, no latch
+                self._emit(self.session.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
+                                                 'cause': 'lease_release'}))
+                self.hold()
+            else:
+                self._emit(self.session.receive({'t': 'lease', 'lease_id': None, 'holder_type': None}))
+                self.stop()  # STOP/zero/latch before authority is cleared or handed over
         finally:
             self.owner = None
             self.reservation = None
@@ -213,11 +228,26 @@ class Hub:
             self._request_result('CANCELED')
         self._audit('PHONE_LEASE_RELEASED', user_id=p.user, device_id=p.device, reason=reason)
 
-    def release(self, peer):
-        self.runs.lost(peer)
-        self._drop(peer)
+    def release(self, peer, *, hold=True):
+        """hold: the person lets go (lease.release · view), a normal handover. A forced release by a gate
+        (pc mode no longer allowed) stays a STOP with a latch."""
+        if hold:
+            self.runs.handover(peer)
+        else:
+            self.runs.lost(peer)
+        self._drop(peer, hold=hold)
         if self.pending is not None and self.pending['peer'] == peer:
             self._request_result('CANCELED', self_cancel=True)
+
+    def let_go(self, peer):
+        """A peer leaves by a normal handover (the server relay's lease ended): its run pauses, no latch."""
+        self.runs.handover(peer)
+        try:
+            self._drop(peer, hold=True)
+            if self.pending is not None and self.pending['peer'] == peer:
+                self._request_result('CANCELED', self_cancel=False)
+        finally:
+            self.peers.pop(peer, None)
 
     def disconnect(self, peer, *, reserve=True, requester_withdrawal=True):
         self.runs.lost(peer)
@@ -298,11 +328,10 @@ class Hub:
         return {'code': code, 'message': code, 'detail': {'status': status}}
 
     def _grant(self, peer):
-        self.stop()
+        self.hold()  # a take is a handover: zero, no latch; an existing latch stays for its own unlock
         if not self.runs.cancel_confirmed():
             return False
-        state = self.session._state()
-        if not (state['latched'] and state['applied'] == list(Z) and state['stop_ref'] == self.stop_ref):
+        if self.session._state()['applied'] != list(Z):
             return False
         lease = str(uuid4())
         self._emit(self.session.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'}))
@@ -373,7 +402,7 @@ class Hub:
         zero_cmd = kind == 'cmd' and (f['vx'], f['vy'], f['wz']) == Z
         if pc_mode_denied:
             if not zero_cmd:
-                self.release(peer)
+                self.release(peer, hold=False)
             # A valid neutral command still follows normal lease/sequence checks;
             # release it immediately after applying zero, before acknowledging.
             if not zero_cmd and kind not in ('stop', 'ping', 'lease.release', 'lease.cancel', 'view'):
@@ -387,7 +416,12 @@ class Hub:
             elif detail is not None:
                 reply['detail'] = detail
             return reply
-        if kind in ('lease.take', 'lease.request', 'lease.respond') and self.runs.active:
+        if (kind == 'lease.take' and self.runs.active and p.purpose == 'control'
+                and self.owner is not None and self.owner != peer and self.owner is self.runs.current['peer']):
+            # A person takes control of a running mission (owner 11/28 19:24): the run pauses, the robot
+            # stands, no latch. Resume stays with the run's owner (ScenarioRun.owns).
+            self.runs.handover(self.owner)
+        if kind in ('lease.request', 'lease.respond') and self.runs.active:
             c = self.runs.current
             if c['status'] != 'PAUSED':
                 reply.update(ok=False, error=self.error('RUN_ACTIVE'))
@@ -469,7 +503,7 @@ class Hub:
                 except PhoneError:
                     reply.update(ok=False, error=self.error('LEASE_REQUEST_EXPIRED'))
                     return reply
-                self._drop(peer, cancel_request=False, reason='TRANSFERRED')
+                self._drop(peer, cancel_request=False, reason='TRANSFERRED', hold=True)
                 if self._grant(target):
                     self._request_result('ACCEPTED')
                 else:
@@ -503,7 +537,7 @@ class Hub:
             core_axes = list(axes)
             self._emit(self.session.receive({'t': 'cmd', 'lease_id': f['lease_id'], 'seq': f['seq'], 'axes': core_axes}))
             if pc_mode_denied:
-                self.release(peer)
+                self.release(peer, hold=False)
             return {'t': 'cmd.ack', 'id': f['id'], 'seq': f['seq'], 'applied': list(self.session.core.out),
                     'clipped': clipped, 'reason': self.session.core.reason or None}
         return reply

@@ -119,8 +119,8 @@ def test_fixed_plan_and_display_events(r):
     assert 'RUN_STARTED' in codes and 'RUN_WAYPOINT_ARRIVED' in codes and 'RUN_WAYPOINT_RECORDED' in codes
     assert next(m for m in reports if m.get('code') == 'RUN_WAYPOINT_RECORDED')['data']['results'] == {'mode': 'DISPLAY_ONLY'}
     assert [m['report_seq'] for m in reports] == list(range(1, len(reports)+1))
-    assert r.hub.owner is None and r.hub.session.holder_type is None and r.hub.session.core.latch
-    assert r.outputs[-1].velocity == Z
+    assert r.hub.owner is None and r.hub.session.holder_type is None and not r.hub.session.core.latch
+    assert r.outputs[-1].velocity == Z  # a finished run stands, no latch (11/28 19:24)
 
 
 @pytest.mark.parametrize('field,value,code', [('number', 2, 'PLAN_UNAVAILABLE'), ('floor_id', 'other', 'FLOOR_TRANSITION_UNSUPPORTED'), ('map_version_id', 'other', 'MAP_VERSION_MISMATCH')])
@@ -193,7 +193,7 @@ def test_uncanceled_goal_blocks_manual_and_resume(r):
     pause(r)
     assert not r.take(r.peer)['ok']
     assert not resume(r)['ok']
-    assert r.hub.session.core.latch
+    assert r.hub.owner is None and r.outputs[-1].velocity == Z
 
 
 def test_same_screen_resume_requires_fresh_gates_rotates_token(r):
@@ -351,7 +351,7 @@ def test_terminal_cancel_waits_for_cancel_ack_before_new_user_lease(r):
     assert r.send(r.peer, 'run.control', run_id=r.start['run_id'], op='abort')['ok']
     assert not r.runs.active
     assert not r.take(r.peer)['ok']
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert r.hub.owner is None and r.outputs[-1].velocity == Z
     r.actions.canceled = True
     assert r.take(r.peer)['ok']
 

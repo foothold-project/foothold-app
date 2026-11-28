@@ -90,6 +90,9 @@ class Harness:
                          seq=self.sequence, vx=vx, vy=vy, wz=wz, **extra)
 
     def unlock(self, peer):
+        if not self.hub.session.core.latch:
+            self.state(False)  # fresh feedback, as the unlock path gives
+            return  # a handover left it standing unlatched (11/28 19:24): nothing to unlock
         self.state(True)
         result = self.send(peer, 'unlock', lease_id=self.hub.session.lease_id,
                            stop_gen=self.hub.session.core.stop_gen)
@@ -375,7 +378,7 @@ def test_phone_handoff_blocks_old_input_and_requires_explicit_unlock(h):
     assert h.hub.drain(a)[0]['request_id'] == request
     before = len(h.outputs)
     assert h.send(a, 'lease.respond', request_id=request, accept=True)['ok']
-    assert h.hub.owner == b and h.hub.session.core.latch
+    assert h.hub.owner == b and not h.hub.session.core.latch  # a transfer stands, no latch (11/28 19:24)
     assert all(m.kind != 'apply' or m.velocity == Z for m in h.outputs[before:])
     assert not h.cmd(a)['ok']
     assert h.hub.drain(b)[0]['result'] == 'ACCEPTED'
@@ -410,7 +413,7 @@ def test_phone_release_view_and_request_cancel(h):
     h.send(b, 'lease.cancel')
     assert h.hub.pending is None and h.hub.owner == a
     h.send(a, 'view')
-    assert h.hub.owner is None and h.hub.reservation is None and h.hub.session.core.latch
+    assert h.hub.owner is None and h.hub.reservation is None and not h.hub.session.core.latch
     assert h.take(b)['ok']
     h.send(b, 'lease.release')
     assert h.hub.owner is None and h.hub.reservation is None
@@ -419,7 +422,8 @@ def test_phone_release_view_and_request_cancel(h):
 def test_phone_stop_confirmation_failure_never_grants(h, monkeypatch):
     a, _, _ = h.connect()
     original = h.hub.session._state
-    monkeypatch.setattr(h.hub.session, '_state', lambda: {**original(), 'stop_ref': -1})
+    # The handover's zero is not confirmed (11/28 19:24: no latch, the zero output is the confirm).
+    monkeypatch.setattr(h.hub.session, '_state', lambda: {**original(), 'applied': [.6, 0., 0.]})
     reply = h.take(a)
     assert not reply['ok'] and reply['error']['code'] == 'STOP_CONFIRM_FAILED'
     assert h.hub.owner is None

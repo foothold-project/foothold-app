@@ -553,7 +553,8 @@ class Session:
                     and (self.core.latch or hold) and self.core.applied() == Z
                     and self.core.stop_gen <= MAX_SEQ):
                 self.stop_ref = ref
-            actions = () if hold else (MotionCommand("stop"),)
+            # A handover adds no robot STOP; a robot already latched keeps getting its STOP refreshed.
+            actions = () if hold and not self.core.latch else (MotionCommand("stop"),)
         elif kind == "unlock":
             gen = frame.get("stop_gen")
             self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)

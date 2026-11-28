@@ -159,13 +159,18 @@ class ScenarioRun:
             c['pause_deadline'] = None
         self._publish({'t': 'run.update', **self.snapshot()})
 
-    def _halt(self, status, reason=None, *, report=True):
+    def _halt(self, status, reason=None, *, report=True, hold=False):
         # Block output before requesting asynchronous cancel. Invalidate binding
         # before any late action callback can be considered by tick().
+        # hold: a normal handover or end (pause · person takes over · completed · abort, owner 11/28 19:24)
+        # zeroes and stands without a latch. Faults, a lost link and a STOP keep the latch.
         if reason == 'NAV_GOAL_REJECTED' and self.nav is not None and self.nav.first_rejection is not None:
             self.current['failure_detail'] = deepcopy(self.nav.first_rejection)
         s = self.hub.session
-        s.core.stop(reason or status)
+        if hold:
+            s.core._void()
+        else:
+            s.core.stop(reason or status)
         s.run = None
         binding, self.binding = self.binding, None
         self.hub.owner = self.hub.reservation = None
@@ -173,7 +178,9 @@ class ScenarioRun:
         self.next_goal_pending = False
         self.success_at = None
         try:
-            self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None}))
+            self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
+                                      **({'cause': 'run_finished' if status == 'COMPLETED' else 'run_paused'}
+                                         if hold else {})}))
         finally:
             if binding is not None:
                 self.cancel_binding = binding
@@ -214,6 +221,11 @@ class ScenarioRun:
     def lost(self, peer):
         if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')
+
+    def handover(self, peer):
+        """The run's owner lets go or a person takes control: PAUSED, robot stands, no latch."""
+        if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
+            self._halt('PAUSED', hold=True)
 
     def stopped(self):
         if self.active and self.current['status'] != 'PAUSED':
@@ -293,7 +305,7 @@ class ScenarioRun:
                      else peer is c['peer'] and self.identity(h.peers[peer]) == c['identity'])
             if not owner and not (c['status'] == 'PAUSED' and h.peers[peer].run_cancel):
                 return 'FORBIDDEN', None
-            self._halt('CANCELED', 'OPERATOR_ABORT')
+            self._halt('CANCELED', 'OPERATOR_ABORT', hold=True)
             return None, None
         if not self.owns(peer, f, token=op == 'resume'):
             return 'RUN_OWNER_MISMATCH', None
@@ -302,7 +314,7 @@ class ScenarioRun:
                 return None, None
             if h.owner is not peer or f['lease_id'] != h.session.lease_id:
                 return 'NOT_CONTROLLER', None
-            self._halt('PAUSED')
+            self._halt('PAUSED', hold=True)
             return None, None
         if c['status'] != 'PAUSED':
             return 'RUN_STATE_CONFLICT', None
@@ -478,7 +490,7 @@ class ScenarioRun:
             self.binding = None
             self.nav.revoke('ARRIVED')
             if c['ending']:
-                self._halt('COMPLETED')
+                self._halt('COMPLETED', hold=True)
                 return
             self._status('AT_WAYPOINT')
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
@@ -574,4 +586,4 @@ class ScenarioRun:
             c['ending'] = True
             self._goal()
         else:
-            self._halt('COMPLETED')
+            self._halt('COMPLETED', hold=True)

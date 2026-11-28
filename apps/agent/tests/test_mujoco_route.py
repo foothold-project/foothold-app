@@ -114,7 +114,7 @@ def test_three_waypoints_through_a_door_complete(r):
     # Never inside the wall band except through the door.
     assert all(not (4.9 <= x <= 5.1) or 2.4 <= y <= 3.6 for _, x, y, _ in sim.trace)
     assert all(abs(v[0]) <= .6 and abs(v[2]) <= .5 for *_, v in sim.trace)
-    assert r.hub.session.core.latch and r.hub.session.core.out == Z  # run end latches, as on Nav2
+    assert not r.hub.session.core.latch and r.hub.session.core.out == Z  # run end stands, no latch (11/28 19:24)
 
 
 def test_stop_mid_route_latches_and_nothing_moves_after(r):

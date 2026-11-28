@@ -88,18 +88,15 @@ def test_server_lease_runs_demo_hub_start_pause_resume_abort(cloud):
 
     got = send_run(r, 'run.control', op='pause')
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
-    assert r.runs.snapshot()['status'] == 'PAUSED' and r.hub.session.core.latch
-    # Latched: resume is refused until a fresh unlock.
-    got = send_run(r, 'run.control', op='resume')
-    assert got['status'] == 'REJECTED'
-    server_control(r)
+    # A pause is a handover (11/28 19:24): the robot stands unlatched and resume needs no unlock.
+    assert r.runs.snapshot()['status'] == 'PAUSED' and not r.hub.session.core.latch
     got = send_run(r, 'run.control', op='resume')
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
     assert r.runs.snapshot()['status'] == 'MOVING' and len(r.actions.goals) == 2
 
     got = send_run(r, 'run.control', op='abort')
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
-    assert r.runs.snapshot()['status'] == 'CANCELED' and r.hub.session.core.latch
+    assert r.runs.snapshot()['status'] == 'CANCELED' and not r.hub.session.core.latch
 
 
 def test_current_lease_owner_other_user_may_resume(cloud):
@@ -224,7 +221,7 @@ def test_unlock_without_server_user_or_lease_does_nothing(cloud):
     r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'USER'})
     r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': 0})
     r.observer.receive({'t': 'unlock', 'lease_id': uid(), 'stop_gen': 0, 'user_id': r.user})
-    assert r.hub.owner is None and r.hub.session.core.latch
+    assert r.hub.owner is None and not r.hub.session.core.latch  # the phone's release left it unlatched
 
 
 def test_server_drive_session_without_run_machine_reports_unsupported():
