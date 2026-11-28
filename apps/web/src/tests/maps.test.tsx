@@ -2636,6 +2636,11 @@ describe('지도 탭 · 시안 u7', () => {
     const ed = card('장소 · 건물 · 층 편집');
     expect(ed.querySelector('[aria-label="장소 본관"]')).toBeTruthy();
     expect(ed.querySelector('[data-manage-floor="f1"]')!.textContent).toContain('10/20 · v2');   // 시안 u7_2 층 줄: 그림 · 이름 · 꼬리표 · 날짜 · 판
+    // ② 층 줄 작은 그림: 지도 있는 층 = 그 판 그림(칸 높이 그대로) · 지도 없는 층 = 「지도 없음」 그림표
+    expect(ed.querySelector('[data-manage-floor="f1"] .th [data-thumb="v2"]')).toBeTruthy();
+    expect(u7Css).toContain('.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}');
+    const none = ed.querySelector('[data-manage-floor="f2"] .th')!;
+    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('[data-thumb-none] svg')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
     await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 이름 바꾸기 칸
     expect(card('층 이름 바꾸기 · 2층')).toBeTruthy();
     await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 확인 칸 뒤에만 지움

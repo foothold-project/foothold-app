@@ -28,6 +28,8 @@ const DOTS = <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><c
 const BAN = <><circle cx="12" cy="12" r="10" /><path d="M4.929 4.929 19.07 19.071" /></>;
 export const HIST = <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></>;
 export const EDIT = <><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></>;
+/** 지도 없음(관리 층 줄 작은 그림 자리): 접힌 지도 + 빗금 */
+const MAP_OFF = <><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" /><path d="m2 2 20 20" /></>;
 const TRASH = <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></>;
 const MOUNT = <path d="m8 3 4 8 5-5 5 15H2L8 3z" />;
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
@@ -315,7 +317,8 @@ function Manage({ t, vers, ed, make }: { t: ReturnType<typeof useTree>; vers: Re
             <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{b.floors.length} 층</span>{add('＋ 층', () => ed.add('floors', b))}{tool('buildings', b)}</div>
           {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
             return <div key={f.id} className="row" style={{ height: '46px', gap: '10px', padding: '0 12px 0 44px', fontSize: '13.5px', fontWeight: 600, borderBottom: '1px solid var(--line)' }} data-manage-floor={f.id}>
-              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }}><Thumb id={f.approved_version_id} v={x} /></span>{f.name}
+              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 없음'}>
+                {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} top /> : <span className="th-none" data-thumb-none aria-hidden="true">{ic(18, MAP_OFF)}</span>}</span>{f.name}
               {x ? <span className={tagOf(x)[0]} style={{ marginLeft: '6px' }}>{tagOf(x)[1]}</span> : <span className="tag" style={{ marginLeft: '6px' }}>지도 없음</span>}
               {x && <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{md(x.created_at)} · v{x.number}</span>}{tool('floors', f)}</div>; })}
           {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}

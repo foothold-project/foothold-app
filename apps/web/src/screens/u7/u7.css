@@ -134,3 +134,7 @@
 .u7 .u7-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .u7[data-u7="u7_9_history"] .side{display:flex;flex-direction:column}
 .u7[data-u7="u7_9_history"] [data-u7-scroll]{flex:1;min-height:0;overflow-y:auto;padding-bottom:76px}
+/* u7_2 관리 층 줄 작은 그림(54×34): 판 그림은 칸 높이 그대로(기본 .mx-thumb 200 px 이라 가운데만 보여 빈 칸 같던 것) · 지도 없는 층은 그림표 */
+.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}
+.u7 [data-manage-floor] .th .th-none{display:flex;width:100%;height:100%;align-items:center;justify-content:center;color:var(--mu2)}
+.proto.light .u7 [data-manage-floor] .th{background:#F6F7F6!important;border-color:#DCE0DE!important}
