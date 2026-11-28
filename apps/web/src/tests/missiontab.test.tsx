@@ -305,9 +305,12 @@ describe('임무 탭(W2)', () => {
     const q = last(calls.filter((c) => c.path === '/robots/availability'))!.q;
     expect(new Date(q.get('end')!).getTime() - new Date(q.get('start')!).getTime()).toBeGreaterThan(0);
     const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2']);   // D17: 두 대씩 · 옆으로 넘기기
+    expect($('[data-u6-pager="로봇"] .lab')!.textContent).toBe('1 / 2');
     expect(row('r1').disabled).toBe(false); expect(row('r1').textContent).toContain('비어 있음'); expect(row('r1').textContent).toContain('86 %');
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
+    await click($('[aria-label="로봇 다음 쪽"]'));
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
     expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
