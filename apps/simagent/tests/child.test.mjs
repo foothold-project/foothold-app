@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { BATTERY } from '../vitals.mjs';
+import { BATTERY, AMBIENT_C, THERMAL, WEAK, individualThermal } from '../vitals.mjs';
 
 const simSrc = process.env.FH_SIM_SRC;
 const skip = simSrc ? false : 'FH_SIM_SRC 없음';
@@ -167,4 +167,27 @@ test('같은 몸 다시 띄우기: --joint-temp-start · --rest-s 로 마지막 
     assert.ok(Math.abs(a.joint_temp_c[0] - hip0) < 0.2, `FR_hip ${a.joint_temp_c[0]} vs ${hip0}`);
     assert.ok(a.joint_temp_c[11] < 26, `모르는 관절은 주변 온도 ${a.joint_temp_c[11]}`);
   } finally { c.p.kill(); }
+});
+
+test('관절 주변 온도: robot id 별 개체 값 · 명시한 --ambient-c 가 이김 · --vitals-spread off 면 25', { skip, timeout: 60000 }, async () => {
+  const first = async (args) => { const c = startChild(args); try { return (await c.until(() => true)).joint_temp_c; } finally { c.p.kill(); } };
+  const id = '842943c0-5580-5ef1-9ab1-860d9bbaab11', own = individualThermal(id).ambientC;
+  assert.notEqual(own, AMBIENT_C);
+  for (const t of await first(['--robot-id', id])) assert.equal(t, own);
+  for (const t of await first(['--robot-id', id, '--ambient-c', '30'])) assert.equal(t, 30);
+  for (const t of await first(['--robot-id', id, '--vitals-spread', 'off'])) assert.equal(t, AMBIENT_C);
+  for (const t of await first([])) assert.equal(t, individualThermal('seed:0').ambientC); // robot id 없으면 seed
+  const bad = startChild(['--vitals-spread', 'maybe']);
+  assert.notEqual((await bad.exited).code, 0);
+});
+
+test('--weak-joint: 고른 단계의 약한 관절 (RL 엉덩이) 만 그 시정수로 식는다 · 없으면 없음 · 잘못된 값은 끝남', { skip, timeout: 60000 }, async () => {
+  const first = async (args) => { const c = startChild(args); try { return (await c.until(() => true)).joint_temp_c; } finally { c.p.kill(); } };
+  const base = ['--ambient-c', '25', '--joint-temp-start', new Array(12).fill(60).join(','), '--rest-s', '600'];
+  const hip = 25 + 35 * Math.exp(-600 / THERMAL.hip.tauS), weakHip = 25 + 35 * Math.exp(-600 / WEAK.warn.tauS);
+  const warn = await first([...base, '--weak-joint', 'warn']), plain = await first(base);
+  assert.ok(Math.abs(warn[9] - weakHip) < 0.02, `RL 엉덩이 ${warn[9]} vs ${weakHip}`); // SDK 9 = RL hip
+  assert.ok(Math.abs(warn[6] - hip) < 0.02 && Math.abs(plain[9] - hip) < 0.02, `RR ${warn[6]} · 설정 없음 RL ${plain[9]}`);
+  const bad = startChild(['--weak-joint', 'danger']);
+  assert.notEqual((await bad.exited).code, 0);
 });

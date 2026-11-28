@@ -159,7 +159,8 @@ def extra_sim_robot_id(org_id, number):
 
 
 # Read from the shell (or .env) only for --sim mujoco; never reaches the API server.
-POLICY_KEYS = ('FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR', 'FH_SIM_MAX_PER_OWNER', 'FH_SIM_STEP_STATS', 'FH_SIM_RUNTIME_SECONDS')
+POLICY_KEYS = ('FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR', 'FH_SIM_MAX_PER_OWNER', 'FH_SIM_STEP_STATS', 'FH_SIM_RUNTIME_SECONDS',
+               'FH_SIM_WEAK_JOINTS')  # demo weak joint 'robot_id:warn,robot_id:caution' (simmgr mujoco_launcher)
 
 
 def slot_spawns(path, robots, worlds):
@@ -194,6 +195,17 @@ def catalog_slots(org, robots, spawns):
              'port': 9449 - i, **({'spawns': spawns[robot]} if robot in spawns else {})} for i, robot in enumerate(robots)]
 
 
+def check_weak_joints(values):
+    """FH_SIM_WEAK_JOINTS (shell, else .env) with simmgr's own parser, before any service starts:
+    a typo would otherwise kill simmgr before its port opens while the API still comes up."""
+    sys.path[:0] = [p for p in (str(REPOSITORY), str(REPOSITORY / 'apps/agent')) if p not in sys.path]
+    from apps.simmgr.mujoco_launcher import weak_joints
+    try:
+        return weak_joints(os.environ.get('FH_SIM_WEAK_JOINTS') or values.get('FH_SIM_WEAK_JOINTS'))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+
+
 def sim_setup(repository, values, data):
     """Private files for simmgr with the local MuJoCo backend.
 
@@ -201,6 +213,7 @@ def sim_setup(repository, values, data):
     world (plant_a: the server sends its approved map bindings) and FH_SIM_SLOTS 1..8 adds slots."""
     if not (Path(repository) / 'apps/simmgr/mujoco_launcher.py').exists():
         raise SystemExit('--sim mujoco 는 simmgr 로컬 MuJoCo 백엔드 (#594) 가 들어간 저장소에서만 됩니다')
+    check_weak_joints(values)
     if values.get('FH_SIM_SRC'):
         source = Path(values['FH_SIM_SRC']).expanduser()
         if not source.is_dir():

@@ -59,3 +59,36 @@ def test_catalog_slots_carry_spawns_only_when_given(tmp_path, monkeypatch):
     slots = local_up.catalog_slots('org', [A, B], {A: {'factory_site/f1': [1.0, 1.0, 0.0]}})
     assert slots[0]['spawns'] == {'factory_site/f1': [1.0, 1.0, 0.0]} and 'spawns' not in slots[1]
     assert [s['port'] for s in slots] == [9449, 9448]
+
+
+def test_weak_joints_typo_stops_before_any_service(tmp_path, monkeypatch):
+    """11/29 Codex P2: a bad FH_SIM_WEAK_JOINTS (robot_id:warning) must end local_up before simmgr or the API start."""
+    monkeypatch.setenv('FH_SIM_WEAK_JOINTS', f'{A}:warning')
+    with pytest.raises(SystemExit) as error:
+        local_up.check_weak_joints({})
+    assert 'FH_SIM_WEAK_JOINTS' in str(error.value)
+    monkeypatch.setenv('FH_SIM_WEAK_JOINTS', f'{A}:warn,{B}:caution')
+    assert local_up.check_weak_joints({}) == {A: 'warn', B: 'caution'}
+    monkeypatch.delenv('FH_SIM_WEAK_JOINTS')
+    assert local_up.check_weak_joints({}) == {}
+    with pytest.raises(SystemExit):
+        local_up.check_weak_joints({'FH_SIM_WEAK_JOINTS': f'{A}:hot'})  # .env value is checked too
+
+
+def test_sim_setup_checks_weak_joints_first(tmp_path, monkeypatch):
+    monkeypatch.setenv('FH_SIM_WEAK_JOINTS', f'{A}:warning')
+    src = tmp_path / 'src'
+    src.mkdir()
+    with pytest.raises(SystemExit) as error:
+        local_up.sim_setup(local_up.REPOSITORY, {'FH_SIM_SRC': str(src), 'FH_ORG_ID': str(uuid4())}, tmp_path / 'data')
+    assert 'FH_SIM_WEAK_JOINTS' in str(error.value) and not (tmp_path / 'data').exists()
+
+
+def test_weak_joints_setting_reaches_simmgr_environment():
+    """W10: FH_SIM_WEAK_JOINTS 는 POLICY_KEYS 로 simmgr 환경까지 간다 (없으면 키도 없음)."""
+    assert 'FH_SIM_WEAK_JOINTS' in local_up.POLICY_KEYS
+    values = {'FH_SIM_PORT': '9441', 'FH_API_PORT': '8830'}
+    sim = {'FH_SIM_CATALOG': '/c', 'FH_SIM_AUTH_FILE': '/a', 'FH_SIM_SRC': '/s', 'SIM_RUN_DIR': '/r'}
+    env = local_up.simmgr_env(local_up.REPOSITORY, values, {**sim, 'FH_SIM_WEAK_JOINTS': f'{A}:warn'})
+    assert env['FH_SIM_WEAK_JOINTS'] == f'{A}:warn'
+    assert 'FH_SIM_WEAK_JOINTS' not in local_up.simmgr_env(local_up.REPOSITORY, values, sim)

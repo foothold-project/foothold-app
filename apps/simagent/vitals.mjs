@@ -15,14 +15,54 @@ export const BATTERY = {
 };
 
 // 관절 모터 1 차 열 모형: dT/dt = heatKps·τ² − (T − 주변) / tauS. 정상 상태 T = 주변 + heatKps·tauS·τ².
-// [실측] 같은 기록을 20 s 칸으로 나눠 관절 종류별로 ΔT/Δt = a·mean(τ²) − b·T + c 최소제곱 (2.7 만 표본): heatKps = a, tauS = 1/b.
+// tauS: [실측] 같은 기록을 20 s 칸으로 나눠 관절 종류별로 ΔT/Δt = a·mean(τ²) − b·T + c 최소제곱 (2.7 만 표본) 의 1/b 그대로.
+// heatKps (11/29 다시 잡음): 그 최소제곱의 a (엉덩이 1.0e-3 · 허벅지 6.2e-4 · 종아리 1.57e-4) 를 시뮬 임무에 쓰면
+//   8830 데모 임무 몸 (주변 25 · 배율 1) 이 정상 상태에서 뒷 고관절 66~69 · 허벅지 46 °C 로, 실기 분포보다 높다 (11/29 04:00 관제).
+//   실기 기록의 연속 걷기는 길어야 2.6 분이라 a 는 긴 걷기의 정상 상태를 재지 못했다. 그래서 a 대신 실기 온도 분포에 맞췄다:
+//   명목 몸이 8830 임무를 계속 걸을 때 가장 뜨거운 관절의 정상 상태 = 실기 걷기 관절 온도 (네 다리 평균) p50 과 p90 의 가운데.
+//   [실측 · 목표] 실기 걷기 p50 / p90 (runs/joint_temp_real_1129/summary.md): 엉덩이 37.8 / 45.5 · 허벅지 31.8 / 38.8 · 종아리 33.3 / 39.8 °C
+//                 → 가운데 41.6 · 35.3 · 36.5, 주변 25 에서 오름 16.6 · 10.3 · 11.5.
+//   [실측 · 짐] 8830 임무 몸의 가장 뜨거운 관절 τ² (옛 계수 정상 상태에서 거꾸로 (T − 25)/(a·tauS)): RL 엉덩이 14.3 · RL 허벅지 15.3 · RL 종아리 65.4 N²m².
+//                 (같은 정의의 실기 걷기 τ² 평균: 엉덩이 9.8~11.0 · 허벅지 14.7~23.1 · 종아리 60~73, 36.6 만 줄)
+//   → heatKps·tauS = 16.6/14.3 · 10.3/15.3 · 11.5/65.4. 엉덩이는 트롯 시험 입력 (τ² 18) 에서도 개체 끝값 (주변 28 · 배율 1.15) 이
+//     2 시간 뒤 주의 50 °C 아래에 들게 1.16 → 1.10 으로 낮췄다. 옛 a 에 견주면 엉덩이 ×0.36 · 허벅지 ×0.48 · 종아리 ×0.61.
 // 종아리는 감속비가 커 같은 토크에 전류 (발열) 가 작다.
 export const THERMAL = {
-  hip: { heatKps: 1.0e-3, tauS: 3050 },
-  thigh: { heatKps: 6.2e-4, tauS: 2260 },
-  calf: { heatKps: 1.57e-4, tauS: 1850 },
+  hip: { heatKps: 3.6e-4, tauS: 3050 },
+  thigh: { heatKps: 3.0e-4, tauS: 2260 },
+  calf: { heatKps: 9.5e-5, tauS: 1850 },
 };
+// 약한 관절 (팀장 11/29 03:14 「오래 걷지 않았는데 문제로 표현되는 로봇」): 설정으로 고른 데모 시뮬 로봇의 RL 엉덩이 하나만
+// 발열이 크고 시정수가 짧다 (식힘 나쁨 · 열 용량 작음을 흉내). 온도는 여전히 그 관절의 시뮬 토크 τ² 를 적분한 값이다.
+//   [실측] 실기에서 가장 뜨거웠던 관절이 RL 엉덩이 (최대 74 °C, summary.md 5 절) 라 그 자리를 쓴다.
+//   [가정] 계수는 잰 값이 아니고 시연용: 8830 임무 τ² 14.3 에서 정상 상태 오름 warn 41 · caution 30 °C
+//          (주변 22~28 이면 warn 63~69 = 경고 · caution 52~58 = 주의), tauS 240 s 라 걷기 시작 7~11 분에 그 문턱에 닿는다.
+//          개체 발열 배율 (heatScale) 은 곱하지 않는다 (단계가 흔들리지 않게). 짐이 임무보다 크게 늘면 (돌기 많은 길 등) 더 오른다.
+//   웹 문턱 (preview apps/web/src/proto/u5.tsx tempLevel): 주의 ≥ 50 · 경고 ≥ 60 · 위험 ≥ 70 °C.
+export const WEAK = {
+  joint: 'RL_hip',
+  warn: { heatKps: 1.2e-2, tauS: 240 },
+  caution: { heatKps: 8.7e-3, tauS: 240 },
+};
+export const TEMP_MIN_C = 1, TEMP_MAX_C = 150; // apps/contracts/models.py Go2TemperatureReading 범위
 export const AMBIENT_C = 25; // 주변 온도 기본값 (시뮬 시작 설정)
+
+// 개체 차이 (팀장 11/29 02:00 「약간 랜덤성」): 같은 계수 · 같은 주변 온도면 같은 걸음의 시뮬 로봇이 모두 같은 온도로 모인다.
+// 로봇마다 주변 온도와 발열 배율 (heatKps 에 곱함) 을 열쇠 (robot id, 없으면 seed) 의 해시로 정한다. 같은 열쇠면 늘 같은 값.
+//   주변 22~28 °C: [실측] 긴 쉼 뒤 첫 관절 온도 19~28 °C (/home/jay/data/foothold/demo-day-8820/runs/joint_temp_real_1129/summary.md).
+//   발열 ×0.85~1.15: [가정] 기체 사이 차이는 재지 않았다. 실측은 한 기체 안 관절 차이 (앞 고관절 평균 34 · 뒤 41.6 °C) 뿐.
+export const SPREAD = { ambientC: [22, 28], heatScale: [0.85, 1.15] };
+function unit(key, salt) { // FNV-1a 32 비트 + murmur3 마무리 섞기 → [0, 1)
+  let h = 0x811c9dc5;
+  for (const ch of `${salt}|${key}`) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
+}
+export function individualThermal(key) {
+  if (typeof key !== 'string' || !key) throw new Error('individualThermal 열쇠 (robot id · seed)');
+  const pick = ([lo, hi], salt, digits) => +(lo + (hi - lo) * unit(key, salt)).toFixed(digits);
+  return { ambientC: pick(SPREAD.ambientC, 'ambient', 1), heatScale: pick(SPREAD.heatScale, 'heat', 3) };
+}
 
 // 남은 분 = 남은 에너지 ÷ 최근 평균 전력. 평균은 지수 평균, 시정수 60 s (시뮬 시각).
 // 근거: 실기 걷기 전력은 걸음마다 크게 흔들린다 ([실측] 걷기 줄 p25~p75 59~160 W, 한 걸음 약 0.5 s).
@@ -36,21 +76,29 @@ export const SDK_FROM_MJ = SDK_LEGS.flatMap((leg) => [0, 1, 2].map((part) => MJ_
 /** MuJoCo 순서 12 값 → SDK 순서 12 값 (관절 온도 · 관절 각이 같이 쓴다) */
 export const sdkOrder = (mj) => SDK_FROM_MJ.map((i) => mj[i]);
 const KIND = ['hip', 'thigh', 'calf'];
+const WEAK_MJ = MJ_LEGS.indexOf(WEAK.joint.split('_')[0]) * 3 + KIND.indexOf(WEAK.joint.split('_')[1]); // MuJoCo 순서 자리
 
 // jointStartC: 같은 몸을 다시 띄울 때 서버가 마지막으로 받은 관절 온도 (SDK 순서 12 개, 모르면 null).
 // restS: 그 보고 뒤 꺼져 있던 초. 꺼진 동안은 토크 0 이라 위 모형의 해 T = 주변 + (T0 − 주변)·e^(−restS/tauS) 로 식힌다.
-export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC = null, restS = 0 } = {}) {
+// 주변은 ambientC 하나 (child 는 개체 값 individualThermal 을 넘긴다) 라 식히는 목표도 그 로봇의 주변 온도다.
+// weak: null (기본, 약한 관절 없음) · 'warn' · 'caution' (WEAK). 실기에는 이 모듈이 쓰이지 않는다 (시뮬 child 만).
+export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale = 1, jointStartC = null, restS = 0, weak = null } = {}) {
+  if (!(weak === null || weak === 'warn' || weak === 'caution')) throw new Error("weak: null · 'warn' · 'caution'");
+  if (!(Number.isFinite(heatScale) && heatScale > 0 && heatScale < 2)) throw new Error('heatScale (0, 2)');
   if (!(Number.isFinite(socStart) && socStart >= 0 && socStart <= 100)) throw new Error('socStart 0~100');
   if (!(Number.isFinite(ambientC) && ambientC > -40 && ambientC < 80)) throw new Error('ambientC (-40, 80)');
   if (!(Number.isFinite(restS) && restS >= 0)) throw new Error('restS >= 0');
   if (jointStartC !== null && (!Array.isArray(jointStartC) || jointStartC.length !== 12
       || !jointStartC.every((c) => c === null || (Number.isFinite(c) && c > -40 && c <= 150)))) throw new Error('jointStartC 12 개 (SDK 순서, °C 또는 null)');
   let energyWh = BATTERY.capacityWh * socStart / 100, powerW = BATTERY.standbyW, meanW = null;
+  // 관절마다 계수 (MuJoCo 순서): 종류별 THERMAL × 개체 발열 배율, 약한 관절만 WEAK 값 그대로.
+  const P = Array.from({ length: 12 }, (_, i) => (weak && i === WEAK_MJ ? WEAK[weak]
+    : { heatKps: THERMAL[KIND[i % 3]].heatKps * heatScale, tauS: THERMAL[KIND[i % 3]].tauS }));
   const temp = new Array(12).fill(ambientC);
   if (jointStartC !== null) {
     SDK_FROM_MJ.forEach((mj, sdk) => {
       const c = jointStartC[sdk];
-      if (c !== null) temp[mj] = ambientC + (c - ambientC) * Math.exp(-restS / THERMAL[KIND[mj % 3]].tauS);
+      if (c !== null) temp[mj] = ambientC + (c - ambientC) * Math.exp(-restS / P[mj].tauS);
     });
   }
   return {
@@ -62,8 +110,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC
         const t = tau[i], w = omega[i];
         if (!Number.isFinite(t) || !Number.isFinite(w)) throw new Error('vitals.add 유한값 아님');
         mech += Math.abs(t * w);
-        const p = THERMAL[KIND[i % 3]];
-        temp[i] += (p.heatKps * t * t - (temp[i] - ambientC) / p.tauS) * dt;
+        temp[i] += (P[i].heatKps * t * t - (temp[i] - ambientC) / P[i].tauS) * dt;
       }
       powerW = BATTERY.standbyW + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);
@@ -75,7 +122,8 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC
     minutesLeft() { return meanW === null ? null : Math.floor(energyWh / meanW * 60); },
     /** 마지막 물리 걸음의 배터리 전력 (W) */
     powerW() { return powerW; },
-    /** 관절 모터 온도 °C, SDK 순서 12 개 */
-    jointTempsC() { return sdkOrder(temp); },
+    /** 관절 모터 온도 °C, SDK 순서 12 개. 계약 Go2TemperatureReading (1~150 °C 정수, 밖이면 null) 에서 관절이 사라지지 않게
+     *  내보내는 값만 그 범위로 자른다 (표현 한계). 모형 안의 값 (temp) 은 자르지 않아 식히기도 모형 값에서 이어진다. */
+    jointTempsC() { return sdkOrder(temp).map((c) => Math.min(TEMP_MAX_C, Math.max(TEMP_MIN_C, c))); },
   };
 }
