@@ -206,6 +206,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row = db.get(Robot, body.robot_id)
         if row is not None and (row.org_id != user.org_id or not row.simulation or row.archived_at):
             fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
+        world_key = body.world_id.split('/')[0]
+        resumed = False  # same owner re-attaches after a manager restart: owner/demo stay
         if row is not None and row.owner_user_id is not None:
             if row.sim_state == 'STARTING':
                 fail(409, 'SIM_SLOT_BUSY', '시뮬 슬롯의 시작 상태를 확인·정리 중입니다. 계속되면 관리자 확인이 필요합니다.',
@@ -219,14 +221,41 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             db.commit()
             current = C.SimRobotList.model_validate(call('GET', '/v1/robots?' + urlencode({'org_id': str(user.org_id)})))
             found = next((r for r in current.items if r.robot_id == body.robot_id), None)
-            lock_organization(db, user.org_id)
-            db.refresh(row)
-            if (row.sim_generation != generation or row.sim_state != 'ACTIVE' or found is None
-                    or found.generation != generation or found.world_id != body.world_id or found.owner_id != user.id
-                    or found.spawn_floor_id != body.spawn_floor_id):
-                fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 사용 중입니다.', {'reason': 'slot_busy'})
-            return found
-        world_key = body.world_id.split('/')[0]
+            previous_manager = row.sim_manager_instance_id
+            if (found is None and current.manager_error is None and row.sim_world_id == world_key
+                    and previous_manager is not None and catalogue.manager_instance_id is not None
+                    and catalogue.manager_instance_id != previous_manager):
+                # Restart re-attach (not the user DELETE path): a DIFFERENT manager
+                # must fence this generation with the same absence receipt DELETE
+                # recovery requires. Any doubt keeps the slot exactly as it was.
+                db.commit()
+                nonce = uuid4()
+                try:
+                    receipt = C.SimRemoval.model_validate(app.state.simmgr.request('DELETE', '/v1/robots/' + rid,
+                        {'generation': generation, 'request_nonce': str(nonce)}))
+                    proven = (receipt.robot_id == body.robot_id and receipt.generation == generation
+                              and receipt.request_nonce == nonce and receipt.absent and receipt.startup_clean
+                              and receipt.manager_instance_id == catalogue.manager_instance_id)
+                except (RelayError, ValueError, TypeError):
+                    proven = False
+                lock_organization(db, user.org_id)
+                db.refresh(row)
+                if (not proven or row.sim_generation != generation or row.sim_state != 'ACTIVE'
+                        or row.owner_user_id != user.id or row.sim_manager_instance_id != previous_manager):
+                    fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 사용 중입니다.', {'reason': 'slot_busy'})
+                phone_pass.revoke(db, row.org_id, robot_id=row.id, clock=issuer.clock)  # old generation passes
+                event(db, user.org_id, 'SIM_ROBOT_RESUMED', user.id, {'robot_id': rid,
+                      'previous_generation': generation, 'previous_manager_instance_id': str(previous_manager),
+                      'manager_instance_id': str(catalogue.manager_instance_id)}, category='LINK')
+                resumed = True
+            else:
+                lock_organization(db, user.org_id)
+                db.refresh(row)
+                if (row.sim_generation != generation or row.sim_state != 'ACTIVE' or found is None
+                        or found.generation != generation or found.world_id != body.world_id or found.owner_id != user.id
+                        or found.spawn_floor_id != body.spawn_floor_id):
+                    fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 사용 중입니다.', {'reason': 'slot_busy'})
+                return found
         building = db.scalar(select(Building).where(Building.org_id == user.org_id,
             Building.sim_world_id == world_key))
         if building is not None and (building.archived_at is not None or db.scalar(select(Floor.id).where(
@@ -246,7 +275,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 simulation=True, sim_generation=0, agent_token_hash=digest(raw))
             db.add(row)
         row.owner_user_id = user.id
-        row.demo = body.demo
+        if not resumed:  # contract: an owned slot keeps its demo flag
+            row.demo = body.demo
         row.sim_generation += 1
         row.sim_world_id = body.world_id.split('/')[0]
         row.sim_state = 'STARTING'

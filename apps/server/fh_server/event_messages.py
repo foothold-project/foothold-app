@@ -75,6 +75,7 @@ TEMPLATES = {
     'SIM_ROBOT_REMOVE_FAILED': '{person}님의 시뮬 로봇 종료 요청을 처리하지 못했습니다.',
     'SIM_ROBOT_REQUESTED': '{person}님이 시뮬 로봇 시작을 요청했습니다.',
     'SIM_ROBOT_REGISTERED': '{person}님이 시뮬 로봇을 등록했습니다.',
+    'SIM_ROBOT_RESUMED': '{person}님이 시뮬 관리자 재시작 뒤 같은 시뮬 로봇을 다시 붙였습니다.',
     'SIM_ROBOT_REMOVED': '{person}님이 시뮬 로봇을 종료했습니다.',
     'PHONE_PASS_ISSUED': '{person}님의 폰 출입증을 발급했습니다.',
     'PHONE_PASS_DENIED': '폰 출입증 발급을 거절했습니다.',
