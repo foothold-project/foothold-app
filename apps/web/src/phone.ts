@@ -36,7 +36,7 @@ export type Link = {
 export type Sim = {
   step: Step; catalog: SimCatalog | null; worldsOk: boolean; mine: SimRobot[]; listed: boolean; err: string; robot: SimRobot | null; since: number; link: Link | null;
   /** STOP: agent = 에이전트에 직접 보냄, cleanup = 로봇에 연결 전이라 명령 없이 그 슬롯을 정리(서버 STOP 경로는 쓰지 않음 — ADR-002 §5) */
-  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 에 맞는(STOP 연결 = 보고 연결) 마지막 보고 글 · 다시 연결(fresh) · 실패한 다시 시도에도 남는다 */ seen?: string } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
+  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 의 확인(STOP 연결 = 보고 연결 · 잠금 · 출력 0) 글과 그 시각. 다시 연결(fresh) · 실패한 다시 시도에도 남는 이력. 로봇이 풀리거나 출력이 다시 나면 지움 */ seen?: { text: string; at: string } } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
   /** 이 시각(단조) 전에는 다시 연결하지 않는다(1013 뒤 늘리는 간격·출입증 429 retry_after) */
   retryAt: number;
   /** 관리자 remaining_s를 받은 뒤의 단조 시계 기한(폰 UTC 시계와 무관). */
@@ -107,8 +107,9 @@ export function simStopText(s: Sim) {
   const t = stopBase(s), p = s.stop;
   if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;
   // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
-  const last = reportedIn(s) ? t : p.seen;   // 다시 연결로 link 가 새로 바뀌어도 이 STOP 의 확인은 이력으로(Codex dca55a3b)
-  return last ? `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${last}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.';
+  // 같은 연결의 보고면 그것이 가장 새 보고. 다시 연결로 link 가 바뀌었으면 이 STOP 의 확인은 시각을 단 이력으로만(Codex dca55a3b · 3374f5a7)
+  if (reportedIn(s)) return `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${t}`;
+  return p.seen ? `지금 상태는 알 수 없습니다(연결 끊김) · STOP 확인 ${p.seen.at}: ${p.seen.text}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.';
 }
 function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!p) return '';
@@ -439,7 +440,12 @@ function onMsg(raw: string) {
     setLink({ st, stAt: now(), stConn: gen, lease: l.busy === 'release' ? null : st.lease_id, ...(l.giving && st.lease_id !== l.lease && { giving: false }),   // 넘김 끝 = 보고의 lease 가 바뀜
       rtt: fresh ? Date.now() - echo.client_time_ms : l.rtt,
       run: st.run === undefined ? l.run : seeRun(st.run) });   // run 이 없는 옛 에이전트면 그대로
-    if (S.stop && reportedIn(S)) { const seen = stopBase(S); if (seen !== S.stop.seen) set({ stop: { ...S.stop, seen } }); }
+    const zero = !!st.applied?.length && st.applied.every((v) => v === 0);
+    // 확인한 STOP 뒤 한 연결에서 잠김 → 풀림을 봄(사람이 풂 · 어느 연결이든): 이 STOP 은 끝 · 옛 확인을 마지막 보고처럼 내지 않음.
+    // 새 연결의 첫 보고가 풀림인 것만으로는 지우지 않는다(옛 소켓 잠금으로 STOP 을 지우지 않음 · stopNote)
+    if (S.stop?.seen && st.latched === false && l.st?.latched === true) set({ stop: null });
+    else if (S.stop?.seen && !zero) set({ stop: { ...S.stop, seen: undefined } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님
+    if (S.stop && reportedIn(S) && st.latched && zero && !S.stop.seen) set({ stop: { ...S.stop, seen: { text: stopBase(S), at: new Date().toTimeString().slice(0, 8) } } });
     guardRun();
     // 같은 연결에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다. 옛 세대·옛 연결의 보고로는 지우지 않는다
     const p = S.stop;
