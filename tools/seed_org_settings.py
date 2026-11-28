@@ -8,6 +8,7 @@
   FH_SEED_PASSWORD=... python3 tools/seed_org_settings.py --base http://<서버>:8830 --user <총괄 아이디> [--dry-run]
   --proto-dir 기본값: 환경 변수 FH_PROTO_U9_DIR, 없으면 ./u9
 비밀번호는 환경변수 FH_SEED_PASSWORD 또는 입력 창으로만 받는다 (명령줄 인자로 받지 않음).
+원격 서버는 https 만 받는다. http 는 같은 기기 (127.0.0.1 · localhost · ::1) 일 때만 쓴다.
 """
 import argparse
 import getpass
@@ -17,6 +18,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -89,11 +91,19 @@ def from_proto(proto_dir):
             'clip_retention_days': int(keep[1])}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise SystemExit(f'{req.full_url} 가 {code} 로 다른 주소를 가리킵니다. 비밀번호 · 토큰을 실은 요청이라 따라가지 않습니다. --base 를 최종 주소로 주세요.')
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def http(base, method, path, body=None, token=None):
     request = urllib.request.Request(base.rstrip('/') + path, method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + token} if token else {})})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with _OPENER.open(request, timeout=15) as response:
         raw = response.read()
         return response.status, json.loads(raw) if raw else None
 
@@ -114,13 +124,26 @@ def seed(send, username, password, payload):
         send('POST', '/api/v1/auth/logout', None, token)
 
 
+LOOPBACK = {'127.0.0.1', 'localhost', '::1'}
+
+
+def check_base(base):
+    """비밀번호를 보내기 전에 주소를 본다. 원격 주소는 https 만 (05-API-SPEC 19 줄)."""
+    u = urllib.parse.urlsplit(base)
+    if u.scheme == 'https' or (u.scheme == 'http' and u.hostname in LOOPBACK):
+        return
+    raise SystemExit(f'주소 {u.scheme}://{u.hostname} 거절: 원격 서버는 https 로만 (http 는 같은 기기에서만)')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--base', required=True, help='서버 주소 (예: http://<서버>:8830)')
+    ap.add_argument('--base', required=True, help='서버 주소 (예: https://<서버>, 같은 기기면 http://127.0.0.1:8830)')
     ap.add_argument('--user', required=True, help='총괄 계정 아이디')
     ap.add_argument('--proto-dir', type=Path, default=PROTO_DIR)
     ap.add_argument('--dry-run', action='store_true', help='보낼 값만 출력하고 보내지 않는다')
     args = ap.parse_args(argv)
+    if not args.dry_run:
+        check_base(args.base)
     payload = from_proto(args.proto_dir)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     if args.dry_run:

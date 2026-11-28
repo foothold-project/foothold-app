@@ -7,9 +7,10 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalDetail, MapVersion, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { when } from '../screens/history';
 import { FakeWS } from './fakeWs';
-import { adminNoStop } from './adminStop';
+import { setLang, syncLang } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -112,10 +113,9 @@ const detail = () => card('결재 내용');
 const pick = (id: string) => click(row(id));
 /** STOP 이 머리줄 맨 끝에 있고 누를 수 있다 + 실제로 눌러 정지 요청이 실시간 연결로 나간다 */
 const stopSends = async () => {
-  if (adminNoStop(box)) return;
   const s = $<HTMLButtonElement>('[data-stop]')!;
   expect(s.disabled).toBe(false);
-  expect($('header')!.lastElementChild).toBe(s);
+  expect($('header, .bar .rt')!.lastElementChild).toBe(s);
   act(() => FakeWS.last.open());
   await click(s);
   const sel = $<HTMLSelectElement>('[aria-label="정지할 로봇"]');
@@ -135,7 +135,7 @@ describe('결재함(총괄)·내 요청(운영 관리자) 목록', () => {
     const q = sent('GET', '/approvals');
     expect(q).toHaveLength(1); expect(q[0].q.get('status')).toBe('PENDING'); expect(q[0].q.get('limit')).toBe('20');
     expect(rows().map((b) => b.textContent)).toEqual([`▲대기지도 수정1층 · 판 2 → 판 3이운영 · ${when('2026-10-20T03:00:00Z')}`, `▲대기지도 되돌리기1층 · 판 2 → 판 4이운영 · ${when('2026-10-20T04:00:00Z')}`]);
-    expect($('nav a[href="#/approval"]')).toBeNull();   // 10-27 결재 탭은 메뉴에서 숨김(주소로는 열림) — 배지 자리도 없음
+    expect($('[aria-label="주 메뉴"] [data-href="#/approval"]')).toBeNull();   // 10-27 결재 탭은 메뉴에서 숨김(주소로는 열림) — 배지 자리도 없음
     await stopSends();
   });
   it('«더 보기» = next_cursor 로 이어 받기, «전체» = status 없이(끝난 것 포함) — STALE 은 «적용 불가(지도가 바뀜)»', async () => {
@@ -161,7 +161,7 @@ describe('결재함(총괄)·내 요청(운영 관리자) 목록', () => {
     expect(sent('GET', '/approvals')[0].q.has('status')).toBe(false);
     expect(rows().map((b) => b.dataset.approval)).toEqual(['a1', 'a2']);
     expect(rows()[0].textContent).not.toContain('이운영');
-    expect($('nav a[href="#/approval"]')).toBeNull();
+    expect($('[aria-label="주 메뉴"] [data-href="#/approval"]')).toBeNull();
     await pick('a2');
     expect(detail().textContent).toContain('반려 이유구역이 너무 넓음');
     expect(detail().textContent).toContain('처리김총괄');
@@ -285,6 +285,22 @@ describe('시나리오 배정 결재(W6b)', () => {
     expect(btn('승인', detail())).toBeUndefined();
     await click(btn('요청 취소', detail()));
     expect(writes()).toEqual(['POST /approvals/g4/cancel']);
+  });
+});
+
+describe('영어판 미리보기(Codex 4 차 P2)', () => {
+  it('지도 첫 판 · 판 바꿈 · 배정 미리보기가 일반 화살표 규칙에 먹히지 않고 문장 그대로 영어로', async () => {
+    serve(KIM, [ap('a1', 3), ap('a2', 1, { base_ref: null, preview: { floor_id: 'f2', floor_name: 'B1', target_version_number: 1, base_version_number: null } }),
+      ap('a3', 2, { kind: 'SCENARIO_ASSIGNMENT', target: { type: 'assignment', id: 'as-1' }, base_ref: null,
+        preview: { scenario_id: 'sc1', scenario_name: 'Night patrol', scenario_version: 2, robot_id: 'r-a', robot_name: 'Go2-A' } })]);
+    await open('#/approval');
+    const list = rows();   // 목록 칸 이름(aria-label)도 영어로 바뀌므로 먼저 잡아 둔다
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await flush();
+      const lines = list.map((r) => r.querySelector('.fh-wide')!.textContent);
+      expect(lines).toEqual(expect.arrayContaining(['1층 · v2 → v3', 'B1 · empty map → v1', '«Night patrol» v2 → Go2-A']));
+    } finally { act(() => setLang('ko')); off(); }
   });
 });
 
@@ -560,9 +576,9 @@ describe('PR #36 검토 — 다시 받는 동안 잠금·늦은 응답·목록 �
     await open('#/approval');
     await pick('a1');
     await click(btn('승인', detail()));
-    expect($('nav a[href="#/approval"] .fh-badge')).toBeNull();               // 처리 뒤 답: 대기 0
+    expect($('[aria-label="주 메뉴"] [data-href="#/approval"] .fh-badge')).toBeNull();               // 처리 뒤 답: 대기 0
     late({ status: 200, body: { robots_total: 1, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 5, operators: [] } }); await flush();
-    expect($('nav a[href="#/approval"] .fh-badge')).toBeNull();
+    expect($('[aria-label="주 메뉴"] [data-href="#/approval"] .fh-badge')).toBeNull();
   });
 });
 

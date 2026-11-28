@@ -11,7 +11,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
-import { isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
+import { isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, useDriveFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
@@ -92,35 +92,65 @@ describe('서버 경유 시험 조종 패널', () => {
     expect(toRobot({ id: 'x', simulation: false, server_drive_allowed: true } as never).serverDrive).toBe(true);
     expect(toRobot({ id: 'x', simulation: false, server_drive: true } as never).serverDrive).toBe(false);   // 옛 가정 이름은 아님
     expect(toRobot({ id: 'x', simulation: false } as never).serverDrive).toBe(false);
-    mount('u-park', ON, false); serve('r7'); click(row('Go2-7'));   // 로봇 탭 = 세 칸 조종 화면(pcdrive)
-    expect($('[data-server-drive]')!.textContent).toContain(TRIAL);
+    mount('u-park', ON, false); serve('r7'); click(row('Go2-7'));   // PC 로봇 탭(시안 u4)에 조종이 붙음(옛 세 칸 화면 자리)
+    expect($('[data-u4-can]')).not.toBeNull();
     expect($('[data-sd-stop]')).not.toBeNull();
     unmount();
     const k = FakeWS.all.length;
     mount('u-park', ROBOTS); serve('r7'); click(row('Go2-7'));   // 서버가 켜지 않음 → 보기만(카메라·라이다 연결도 없음)
-    expect($('[data-server-drive]')).toBeNull();
+    expect($('[data-u4-can]')).toBeNull(); expect($('[data-server-drive]')).toBeNull();
     expect(FakeWS.all.slice(k).some((x) => x.url.includes('drive-media'))).toBe(false);
     unmount();
-    mount('u-kim'); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 총괄 → 보기만
-    expect($('[data-server-drive]')).toBeNull();
+    mount('u-kim', ON, false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 총괄 = 모든 권한(#547 · 11/28): 서버가 허용한 실기면 로봇 탭에 조종이 붙음
+    expect($('[data-u4-can]')).not.toBeNull();
   });
 
-  it('키: 화살표 = 이동, A/D = 제자리 회전, ↑+A/D — 표의 SI 값 그대로, 그 밖 조합·W 는 0', () => {
+  it('키(11-28 17:25): W·↑ 전진 · S·↓ 후진 · ← / → 옆걸음 · A / D 제자리 회전 · Q · E 없음, ↑+A/D · 표의 SI 값 그대로, 그 밖 조합은 0', () => {
     ready();
     expect(document.body.textContent).toContain('누르고 있으면 2초에 걸쳐 최고 속도까지 올라가고, 떼면 바로(약 0.3초) 멈춥니다');   // 앞뒤·옆·회전 공통 안내(11-20)
-    expect(hold(['ArrowUp'])).toBe('1.5,0,0');
-    expect(hold(['ArrowDown'])).toBe('-1.5,0,0');
-    expect(hold(['ArrowLeft'])).toBe('0,1,0');
-    expect(hold(['ArrowRight'])).toBe('0,-1,0');
+    for (const k of ['ArrowUp', 'KeyW']) expect(hold([k])).toBe('1.5,0,0');
+    for (const k of ['ArrowDown', 'KeyS']) expect(hold([k])).toBe('-1.5,0,0');
     expect(hold(['KeyA'])).toBe('0,0,2.5');
     expect(hold(['KeyD'])).toBe('0,0,-2.5');
+    expect(hold(['ArrowLeft'])).toBe('0,1,0');
+    expect(hold(['ArrowRight'])).toBe('0,-1,0');
     expect(hold(['ArrowUp', 'KeyA'])).toBe('1.5,0,2.5');
+    expect(hold(['KeyW', 'KeyA'])).toBe('1.5,0,2.5');
     expect(hold(['KeyD', 'ArrowUp'])).toBe('1.5,0,-2.5');
-    for (const k of [['ArrowDown', 'KeyA'], ['ArrowLeft', 'ArrowUp'], ['KeyA', 'KeyD'], ['KeyW'], ['KeyS'], ['KeyQ']]) expect(hold(k)).toBe('0,0,0');
+    for (const k of [['KeyQ'], ['KeyE'], ['KeyQ', 'KeyE']]) expect(hold(k)).toBe('0,0,0');   // Q · E 는 뺌: 아무 동작 없음
+    for (const k of [['ArrowDown', 'KeyA'], ['ArrowLeft', 'ArrowUp'], ['KeyA', 'KeyD'], ['ArrowLeft', 'ArrowRight'], ['KeyZ']]) expect(hold(k)).toBe('0,0,0');
     expect(lastAxes()).toBe('0,0,0');
     expect(axes().every((a) => ALLOWED.has(a))).toBe(true);
   });
-
+  it('표에 없는 키 조합(W+← · A+← · W+S · ←+→)은 0 + 까닭 한 줄, 표에 있는 키를 새로 누르면 사라짐', () => {
+    ready();
+    for (const ks of [['KeyW', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyW', 'KeyS'], ['ArrowLeft', 'ArrowRight']]) {
+      ks.forEach((k) => key('keydown', k)); tick(60);
+      expect(lastAxes()).toBe('0,0,0');
+      expect($('[data-sd-why]')!.textContent).toBe('이 키 조합은 함께 보낼 수 없어 입력을 0으로 보냅니다.');   // 멈춤 확인 아님(입력 0 만)
+      [...ks].reverse().forEach((k) => key('keyup', k));
+    }
+    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    expect($('[data-sd-why]')).toBeNull();
+    key('keyup', 'KeyW');
+  });
+  it('옆걸음(← / →): 조직 옆 상한(real_max_vy)이 표 값 1 을 허락하지 않으면 0 + 까닭 한 줄, 단추는 흐림 · 글 입력칸·창 밖이면 0', () => {
+    ready(); view();
+    expect($('[data-sd-move="left"]')!.textContent).toContain('←');
+    expect($('[data-sd-move="right"]')!.textContent).toContain('→');
+    key('keydown', 'ArrowLeft'); tick(60); expect(lastAxes()).toBe('0,1,0');
+    act(() => { window.dispatchEvent(new Event('blur')); }); tick(60); expect(lastAxes()).toBe('0,0,0');
+    key('keyup', 'ArrowLeft');
+    const input = document.createElement('input'); document.body.append(input); input.focus();
+    const typed = (type: string) => act(() => { input.dispatchEvent(new KeyboardEvent(type, { code: 'ArrowRight', bubbles: true, cancelable: true })); });
+    typed('keydown'); tick(60); expect(lastAxes()).toBe('0,0,0');
+    typed('keyup'); input.remove();
+    act(() => simTune({ ...ORG, real_max_vy: 0 }));
+    expect($('[data-sd-move="left"]')!.getAttribute('aria-disabled')).toBe('true');
+    key('keydown', 'ArrowLeft'); tick(60); expect(lastAxes()).toBe('0,0,0');
+    expect($('[data-sd-why]')!.textContent).toBe(SIDE_BLOCK);
+    key('keyup', 'ArrowLeft');
+  });
   it('조직 상한을 넘는 단추·키는 0, 저장으로 낮추면 즉시 0이며 올려도 자동 재개 없음', () => {
     ready(); view();
     expect($('[data-sd-move="left"]')!.getAttribute('aria-disabled')).toBe('false');
@@ -241,6 +271,28 @@ describe('서버 경유 시험 조종 패널', () => {
     key('keyup', 'ArrowUp');
   });
 
+  it('조이스틱(gamepad.ts 의 Pad 키)은 키보드와 같은 표 · 같은 막힘', () => {
+    ready();
+    expect(hold(['PadUp'])).toBe('1.5,0,0');
+    expect(hold(['PadDown'])).toBe('-1.5,0,0');
+    expect(hold(['PadRotL'])).toBe('0,0,2.5');
+    expect(hold(['PadRight'])).toBe('0,-1,0');
+    expect(hold(['PadUp', 'PadRotR'])).toBe('1.5,0,-2.5');
+    expect(hold(['PadLeft', 'PadUp'])).toBe('0,0,0');   // 표 밖 조합 = 0(키 ←+↑ 과 같음)
+    expect(axes().every((a) => ALLOWED.has(a))).toBe(true);
+  });
+  it('조이스틱도 STOP 뒤에는 가운데로 돌렸다 다시 밀어야 움직임', () => {
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => (m.t === 'stop' ? { ok: true } : auto(m));
+    key('keydown', 'PadUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    key('keydown', 'Space'); tick(200);
+    expect(lastAxes()).toBe('0,0,0');
+    key('keyup', 'Space'); tick(200);
+    expect(lastAxes()).toBe('0,0,0');   // 밀고 있어도 0
+    key('keyup', 'PadUp'); key('keydown', 'PadUp'); tick(60);
+    expect(w.of('stop').length).toBe(1);
+  });
   it('Space(머리줄 STOP)도 입력을 바로 0 으로', () => {
     ready();
     const auto = w.auto!;
@@ -330,7 +382,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     posture('STANDING');
     act(() => push('r7', { latched: true }));
     result('q1', 'stand_up', status, 'STOOD_NOT_WALKABLE');
-    expect(msg()).toBe(`${POSE.up.fail} — 로봇은 섰지만 걷기 허용 상태가 아닙니다. 현장에서 로봇 상태를 확인하세요.`);
+    expect(msg()).toBe(`${POSE.up.fail} · 로봇은 섰지만 걷기 허용 상태가 아닙니다. 현장에서 로봇 상태를 확인하세요.`);
     expect(locked()).toBe('false,false');
     expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
     expect(hold(['ArrowUp'])).toBe('0,0,0');
@@ -345,14 +397,14 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     const base = w.auto!;
     w.auto = (m) => (m.t === 'posture' ? fail('X', '로봇에 닿지 않았습니다.') : base(m));
     click(pose('up'));   // 서버가 거부
-    expect(msg()).toBe(`${POSE.up.fail} — 로봇에 닿지 않았습니다.`);
+    expect(msg()).toBe(`${POSE.up.fail} · 로봇에 닿지 않았습니다.`);
     expect(locked()).toBe('false,false');
     w.auto = base;
     click(pose('up')); result('q1', 'stand_up', 'REJECTED', 'MOVING');   // 로봇이 거부
-    expect(msg()).toBe(`${POSE.up.fail} — ${poseWhy('MOVING')}`);
+    expect(msg()).toBe(`${POSE.up.fail} · ${poseWhy('MOVING')}`);
     expect(locked()).toBe('false,false');
     click(pose('down')); result('q2', 'stand_down', 'FAILED', 'SOMETHING_NEW');   // 모르는 사유
-    expect(msg()).toBe(`${POSE.down.fail} — ${poseWhy('SOMETHING_NEW')}`);
+    expect(msg()).toBe(`${POSE.down.fail} · ${poseWhy('SOMETHING_NEW')}`);
     expect(msg()).not.toMatch(/[A-Z]{3}|stand|mode/);
     click(pose('up'));
     expect(msg()).toBe(POSE.up.doing);
@@ -368,7 +420,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     tick(POSE_WAIT_MS - 1000);
     expect(msg()).toBe(POSE.up.doing); expect(locked()).toBe('true,true');
     tick(2000);
-    expect(msg()).toBe(`${POSE.up.fail} — ${POSE_LOST}`); expect(locked()).toBe('false,false');
+    expect(msg()).toBe(`${POSE.up.fail} · ${POSE_LOST}`); expect(locked()).toBe('false,false');
     expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true); expect(hold(['ArrowUp'])).toBe('0,0,0');   // 엎드려 있으니 이동은 잠금
     expect(($('[data-sd-stop="full"]') as HTMLButtonElement).disabled).toBe(false);
     click(pose('up'));   // 다시 누를 수 있고, 새 요청의 결과는 읽는다
@@ -379,7 +431,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     result('q3', 'stand_down', 'RUNNING', 'STARTED');
     expect(locked()).toBe('true,true'); expect(msg()).toBe(POSE.down.doing);
     tick(POSE_WAIT_MS + 500);
-    expect(locked()).toBe('false,false'); expect(msg()).toBe(`${POSE.down.fail} — ${POSE_LOST}`);
+    expect(locked()).toBe('false,false'); expect(msg()).toBe(`${POSE.down.fail} · ${POSE_LOST}`);
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');   // 서 있다고 보고 중이면 이동은 된다
   });
 
@@ -391,6 +443,16 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect($('[data-sd-pose-unknown]')).not.toBeNull(); expect(hold(['ArrowUp'])).toBe('0,0,0'); expect(locked()).toBe('false,false');
     posture('TRANSITIONING');   // 리모컨 등 다른 곳에서 바꾸는 중
     expect(msg()).toBe('자세를 바꾸는 중…'); expect(locked()).toBe('true,true'); expect(hold(['ArrowUp'])).toBe('0,0,0');
+  });
+
+  it('바꾸는 도중 STOP · 실패로 붙잡히면(TRANSITIONING 그대로 + 결과 STOPPED · FAILED) 글은 «자세 멈춤» · 이동 잠금은 그대로(app-lx 03:48)', () => {
+    ready(); view();
+    posture('TRANSITIONING'); act(() => push('r7', { posture_result: { request_id: 'x1', action: 'stand_up', status: 'STOPPED' as 'FAILED', code: 'ESTOP', sdk_code: null } }));
+    expect(msg()).toBe('자세 멈춤 · 일어서기나 엎드리기로 다시'); expect($('[data-sd-pose-halted]')).not.toBeNull();
+    expect($('[data-sd-full-head]')?.textContent ?? '').not.toContain('자세 바꾸는 중');
+    expect(hold(['ArrowUp'])).toBe('0,0,0');
+    result('x2', 'stand_down', 'FAILED', 'SDK'); expect(msg()).toBe('자세 멈춤 · 일어서기나 엎드리기로 다시');
+    posture('STANDING'); expect(msg()).not.toContain('자세 멈춤');
   });
 });
 
@@ -803,17 +865,17 @@ describe('서버 경유 카메라·라이다', () => {
 // UIUX-1101 1·2·4: STOP 단계 구분(확인 없이 «멈췄습니다» 금지)·잠금 해제 대기/미확인·전체화면 모달(상태·초점 가두기·배경 inert)
 describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
   const phase = () => $('[data-sd-stop-phase]')?.textContent ?? '';
-  it('STOP 요청이 거절되면 «정지 요청 실패 — 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
+  it('STOP 요청이 거절되면 «정지 요청 실패 · 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
     ready();
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? fail('ROBOT_OFFLINE', '거절') : auto(m));
     act(() => push('r7', { speed: 1.5, latched: false, applied: [1.5, 0, 0] }));
     click($('[data-sd-stop]')!); tick(100);
-    expect(phase()).toContain('정지 요청 실패 — 현장 확인');
+    expect(phase()).toContain('정지 요청 실패 · 현장 확인');
     expect(box.textContent).not.toContain('멈췄습니다');
     view();
     const st = $('[data-sd-full] [data-sd-full-state]')!;
-    expect(st.textContent).toContain('정지 요청 실패 — 현장 확인');
+    expect(st.textContent).toContain('정지 요청 실패 · 현장 확인');
     expect(box.textContent).not.toContain('멈췄습니다');
   });
 
@@ -822,7 +884,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? { ok: true } : auto(m));   // 서버 접수만, 로봇 보고 아직
     click($('[data-sd-stop]')!); tick(10);
-    expect(phase()).toContain('정지 요청 접수 — 로봇 정지 확인 대기');
+    expect(phase()).toContain('정지 요청 접수 · 로봇 정지 확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.3, 0, 0], speed: 0.4 })); tick(10);   // 잠겼지만 아직 움직임
     expect(phase()).toContain('확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); tick(10);
@@ -842,9 +904,9 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect($('[data-sd-unlock]')!.getAttribute('data-sd-unlock')).toBe('wait');
     expect($('[data-sd-unlock]')!.textContent).toContain('해제 대기');
     tick(UNLOCK_WAIT_MS);
-    expect($('[data-sd-unlock]')!.textContent).toContain('미확인 — 로봇이 정지 확인을 못 해');
+    expect($('[data-sd-unlock]')!.textContent).toContain('미확인 · 로봇이 정지 확인을 못 해');
     act(() => push('r7', { unlock_refused: { reason: 'STILL_MOVING', at: '2026-11-01T00:00:00Z', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } })); tick(300);
-    expect($('[data-sd-unlock]')!.textContent).toContain('거절 사유: STILL_MOVING — vz 0.12 m/s > 기준 0.05 m/s');
+    expect($('[data-sd-unlock]')!.textContent).toContain('거절 사유: STILL_MOVING · vz 0.12 m/s > 기준 0.05 m/s');
     act(() => push('r7', { latched: false })); tick(10);
     expect($('[data-sd-unlock]')).toBeNull();
   });
@@ -881,7 +943,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     const full = $('[data-sd-full]')!, stop = () => full.querySelector<HTMLElement>('[data-sd-stop="full"]')!;
     click(stop()); tick(100);
     click(full.querySelector('[data-sd-lock] button')!); tick(UNLOCK_WAIT_MS);
-    expect(full.textContent).toContain('미확인 — 로봇이 정지 확인을 못 해');
+    expect(full.textContent).toContain('미확인 · 로봇이 정지 확인을 못 해');
     const body = full.querySelector<HTMLElement>('[data-sd-full-body]')!;
     expect(body.style.overflowY).toBe('auto');
     expect(full.style.overflow).toBe('hidden');   // 모달 통째 스크롤 금지(800×600 에서 STOP 이 y<0 으로 나갔음)
@@ -967,8 +1029,8 @@ describe('서버 경유 뎁스', () => {
 
   it('로봇 관측 칸에 «뎁스» 보기 — 받는 연결 없이 «뎁스 카메라 신호 없음»', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
-    click($('[data-view="depth"]')!);
-    expect($('[data-no-signal="depth"]')!.textContent).toContain(NO_SIGNAL.depth);
+    click($('.u4 .views .vsel [data-view="depth"]')!);   // PC 로봇 탭(시안 u4) 보기 고르기
+    expect($('[data-u4-big="depth"]')!.textContent).toContain(NO_SIGNAL.depth);
     expect(has()).toBe(false);
   });
 });

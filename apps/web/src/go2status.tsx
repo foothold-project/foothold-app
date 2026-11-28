@@ -2,6 +2,7 @@
 // 폰 앱(mobile/ Go2Status.java)이 1 s 마다 GET(3 s 제한, Wi-Fi 망에 묶음)해 'fh-go2' 이벤트로 넣는다. 이 화면은 window.fhGo2Status={seq,url,code} 를 둘 뿐(JS → 네이티브 호출 0).
 // 읽기만: 조종 화면·서버 등록·조종권으로 넘어가지 않고 STOP 도 없다. 현장 코드는 메모리에만(URL·로그·저장 0), 401 이면 버리고 다시 받는다.
 import { useEffect, useState } from 'react';
+import { batPct } from './fake';
 import type { Go2RobotInfo } from '../../contracts/ts';
 import type { Robot, Tone } from './fake';
 import { Chip, Line } from './screens';
@@ -27,8 +28,8 @@ const CHIP: Record<Conn, Record<'phone' | 'robot', string>> = {
   ONLINE: { phone: '온라인 · 상태 전용', robot: '온라인 · 상태 전용' },
   STALE: { phone: '늦음 · 폰↔노트북 2초 넘게 응답 없음', robot: '늦음 · 노트북↔로봇 자료 끊김' },
   OFFLINE: { phone: '오프라인 · 폰↔노트북 응답 없음', robot: '오프라인 · 노트북↔로봇 자료 끊김' } };
-const CUT_NOTE = { phone: { STALE: '마지막 값 — 폰 Wi-Fi·노트북 전원을 확인하세요', OFFLINE: '10초 넘게 응답 없음 — 값 지움. 폰 Wi-Fi·노트북 전원을 확인하세요' },
-  robot: { STALE: '노트북은 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 «—») — 노트북↔Go2 유선·DDS 를 확인하세요', OFFLINE: '노트북은 답하지만 로봇 자료가 끊겼습니다 — 노트북↔Go2 유선·DDS 를 확인하세요' } } as const;
+const CUT_NOTE = { phone: { STALE: '마지막 값 · 폰 Wi-Fi·노트북 전원을 확인하세요', OFFLINE: '10초 넘게 응답 없음 · 값 지움. 폰 Wi-Fi·노트북 전원을 확인하세요' },
+  robot: { STALE: '노트북은 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 «없음») · 노트북↔Go2 유선·DDS 를 확인하세요', OFFLINE: '노트북은 답하지만 로봇 자료가 끊겼습니다 · 노트북↔Go2 유선·DDS 를 확인하세요' } } as const;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -52,7 +53,7 @@ export function cut(server: Conn | undefined, ageMs: number | null): [Conn, Cut]
   return [local, local === 'ONLINE' ? null : 'phone'];
 }
 
-const dash = (v: number | null, f: (x: number) => string) => (v == null ? '—' : f(v));
+const dash = (v: number | null, f: (x: number) => string) => (v == null ? '없음' : f(v));
 export const deg = (rad: number | null) => dash(rad, (x) => `${((x * 180) / Math.PI).toFixed(1)}°`);
 
 /** 부호 붙인 도(«+1.2°»·«-0.4°»), 없으면 null */
@@ -132,8 +133,8 @@ export function Go2View({ name, url, close }: { name: string; url: string; close
       <button type="submit" className="btn pri" disabled={!/^\d{8}$/.test(draft)}>상태 보기</button>
     </form> : <>
       <div className="fh-row" data-go2-cut={where ?? undefined}><Chip tone={TONE[c]} text={CHIP[c][where ?? 'phone']} />{last && c !== 'ONLINE' && where && <span className="lbl">{CUT_NOTE[where][c]}</span>}</div>
-      {!heard && old ? <p className="fh-why" data-go2-old>이 앱 판은 상태 전용을 지원하지 않습니다 — FOOTHOLD 앱을 1.2.3-dev 이상으로 업데이트하세요.</p> : !last && !why && <p className="lv-note" role="status">읽는 중…</p>}
-      <Line k="배터리"><span className="mono">{dash(g?.soc ?? null, (x) => `${Math.round(x)}%`)} · {dash(g?.voltage ?? null, (x) => `${x.toFixed(1)} V`)}</span></Line>
+      {!heard && old ? <p className="fh-why" data-go2-old>이 앱 판은 상태 전용을 지원하지 않습니다 · FOOTHOLD 앱을 1.2.3-dev 이상으로 업데이트하세요.</p> : !last && !why && <p className="lv-note" role="status">읽는 중…</p>}
+      <Line k="배터리"><span className="mono">{dash(g?.soc ?? null, (x) => `${batPct(x)}%`)} · {dash(g?.voltage ?? null, (x) => `${x.toFixed(1)} V`)}</span></Line>
       <RobotInfo v={g ? { roll: g.roll, pitch: g.pitch, code: g.error, fallen: g.fallen } : null} why={last ? '모름(끊김)' : '모름'} />
       {last && <Line k="로봇 자료"><span data-go2-src>{where === 'phone' ? '모름(폰↔노트북 끊김)' : (Object.keys(TOPICS) as (keyof Src)[]).map((k) => { const t = last.go2.sources[k];
         return `${TOPICS[k]} ${t.fresh ? '받는 중' : t.fresh === false ? `끊김${t.age == null ? '(받은 적 없음)' : `(${t.age.toFixed(1)}초 전)`}` : '모름'}`; }).join(' · ')}</span>

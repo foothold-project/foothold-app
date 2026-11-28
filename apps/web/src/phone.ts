@@ -2,6 +2,7 @@
 // 띄우기·정리·출입증은 관제 서버 REST(api.ts), 조종·STOP·영상은 그 로봇 에이전트 폰 포트에 직접 WS — 서버 실시간(rt.ts) 조종 경로를 쓰지 않는다.
 // 조종권·잠금·deadman 판정은 에이전트. 폰은 요청만 보내고 state 로 확인한다: 자동 취득·자동 해제·자동 재연결 없음.
 import { useSyncExternalStore } from 'react';
+import { stickVelocity, type TeleopCaps } from '../../contracts/teleop';
 import type { OrgSettings, PhoneReply, PhoneState, PhoneWelcome, RunSnapshot, Scenario, SimCatalog, SimCleanupSlot, SimFailureDetail, SimProvision, SimRobot, SimRobotList, SimWorldFloor } from '../../contracts/ts';
 import { ApiFail, api, authMark } from './api';
 import { media } from './media';
@@ -27,6 +28,8 @@ export type Link = {
   exp: number;
   /** 시나리오 실행(05 §13.10) — 에이전트가 알린 마지막 상태(state.run·run.update), 지점 도착 한 줄, NAV_UNAVAILABLE 로 시작을 거절받음 */
   run: RunSnapshot | null; arrived: string; navOff: boolean;
+  /** 마지막 lease.take 가 LEASE_HELD 였으면 그 조종자 종류(#537 reply.holder_type). 다시 조종 시작을 누르면 비움 */
+  held: 'USER' | 'RUN' | null;
 };
 export type Sim = {
   step: Step; catalog: SimCatalog | null; worldsOk: boolean; mine: SimRobot[]; listed: boolean; err: string; robot: SimRobot | null; since: number; link: Link | null;
@@ -57,8 +60,9 @@ const runtimeUntil = (r: SimRobot) => typeof r.remaining_s === 'number' && Numbe
 const REJECTED = new Set(['400 SIM_VALIDATION', '400 SIM_IDENTITY_INVALID', '400 SIM_CREDENTIAL_INVALID', '404 SIM_WORLD_NOT_FOUND', '404 SIM_SLOT_NOT_FOUND',
   '409 SIM_WORLD_BUSY', '409 SIM_OWNER_LIMIT', '409 SIM_NATIVE_SINGLE_ONLY', '409 SIM_ROBOT_LIMIT']);
 // gen = 연결 세대(close 마다), epoch = 화면 세션(clear 마다), cancel = 띄우는 중 STOP(POST 답이 오면 바로 정리), me = 내 사용자 id(총괄 목록은 조직 전체라 owner 로 내 것 판정)
-let S = blank(), lastEcho = '', ws: WebSocket | null = null, cam: WebSocket | null = null, timer = 0, tick = 0, lastSimPing = -Infinity, seq = 0, ids = 0, backoff = 0, gen = 0, epoch = 0, cancel = false, me = '';
+let S = blank(), lastEcho = '', ws: WebSocket | null = null, cam: WebSocket | null = null, timer = 0, tick = 0, lastSimPing = -Infinity, seq = 0, ids = 0, backoff = 0, gen = 0, epoch = 0, cancel = false, me = '', myName = '';   // myName = 로그인한 사람 이름(hello.display_name · 1~64 자, App 이 sim.as 로 넣음)
 let axes: Axes = [0, 0];   // [전후, 회전, 옆] -1..1, 조종 화면이 넣는다
+let axesKeyF = false;   // 지금 전후 축이 키에서 왔나(P2-4)
 let lastCmd = Infinity;   // 마지막 cmd 를 보낸 때(단조) — 명령 틱 공백 검사
 let surface: 'pc' | undefined;   // PC «시뮬» 탭이 열려 있으면 'pc' — 출입증 요청에 싣는다(ADR-003 §6.2, 폰은 보내지 않음)
 const replies = new Map<string, (ok: boolean, r?: PhoneReply) => void>();
@@ -81,16 +85,16 @@ const subs = new Set<() => void>();
 const emit = () => { S = { ...S }; subs.forEach((f) => f()); };
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };
-const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0, lease: null, why: '', code: 0, notice: '', busy: '', giving: false, clipped: false, rtt: null, cam: 'wait', img: '', ask: null, exp: 0, run: null, arrived: '', navOff: false });
+const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0, lease: null, why: '', code: 0, notice: '', busy: '', giving: false, clipped: false, rtt: null, cam: 'wait', img: '', ask: null, exp: 0, run: null, arrived: '', navOff: false, held: null });
 
 // 실기 중계 통로: 화면이 window.fhGo2Link={seq,host,port} 를 두면 앱 0.5 s 읽기가 보고 중계를 열어 'fh-go2-link' {seq,port} 또는 {seq,why} 로 알린다(JS → 네이티브 호출 0).
 // 지우면 중계와 그 위 연결을 모두 닫는다 — 앱이 가려졌다 돌아오면 새 포트로 다시 알린다
 type W = Window & { fhGo2Link?: { seq: string; host: string; port: number } };
 let relaySeq = 0, heard = 0, nonce = '';   // heard = 앱이 답한 마지막 seq(옛 앱 판정), nonce = 앱이 이번 중계에만 준 일회 값(한 번 쓰면 비움)
 const RELAY_WHY: Record<string, string> = {
-  'wifi-off': '폰이 로봇 Wi-Fi 에 연결되어 있지 않습니다 — 로봇 Wi-Fi(또는 Go2 핫스팟)에 연결한 뒤 다시 연결하세요.',
-  'other-subnet': '폰 Wi-Fi 와 로봇 주소의 망이 달라 연결하지 않았습니다 — 로봇과 같은 Wi-Fi 에 연결하세요.',
-  'not-found': '앱이 찾은 로봇 목록에 이 주소가 없습니다 — 로봇을 다시 찾은 뒤 연결하세요.',
+  'wifi-off': '폰이 로봇 Wi-Fi 에 연결되어 있지 않습니다 · 로봇 Wi-Fi(또는 Go2 핫스팟)에 연결한 뒤 다시 연결하세요.',
+  'other-subnet': '폰 Wi-Fi 와 로봇 주소의 망이 달라 연결하지 않았습니다 · 로봇과 같은 Wi-Fi 에 연결하세요.',
+  'not-found': '앱이 찾은 로봇 목록에 이 주소가 없습니다 · 로봇을 다시 찾은 뒤 연결하세요.',
 };
 const relayUrl = () => (S.relay && nonce ? `ws://127.0.0.1:${S.relay}/phone/ws?fh=${nonce}` : null);
 /** 앱 중계는 한 번만 받는다(첫 수락 뒤 닫힘, nonce 맞아야 로봇에) — 포트는 연결을 기다리는 중이고 화면이 보일 때만 바로 쓴다.
@@ -116,7 +120,7 @@ function abandon(why: string) {
 }
 /** 연결 중에 앱이 가려지면 진행 중 중계·출입증 요청을 버린다(돌아와도 자동 연결 0) */
 function onRealHide() {
-  if (document.visibilityState === 'hidden' && S.real && S.link?.at === 'connecting') abandon('앱이 가려져 연결을 멈췄습니다 — 다시 연결하세요.');
+  if (document.visibilityState === 'hidden' && S.real && S.link?.at === 'connecting') abandon('앱이 가려져 연결을 멈췄습니다 · 다시 연결하세요.');
 }
 function arm(t: Real | null) {
   const w = window as W;
@@ -129,15 +133,15 @@ function arm(t: Real | null) {
   document.addEventListener('visibilitychange', onRealHide);
   set({ relay: 0 });
   const k = relaySeq;
-  setTimeout(() => { if (S.real && relaySeq === k && heard !== k) setLink({ at: 'closed', why: '이 앱 판은 실기 직접 연결을 지원하지 않습니다 — FOOTHOLD 앱을 업데이트하세요.' }); }, NO_RELAY_MS);
+  setTimeout(() => { if (S.real && relaySeq === k && heard !== k) setLink({ at: 'closed', why: '이 앱 판은 실기 직접 연결을 지원하지 않습니다 · FOOTHOLD 앱을 업데이트하세요.' }); }, NO_RELAY_MS);
 }
 /** 실기 출입증 거절 → 쉬운 말(서버 문구는 «발급하지 못했습니다» 하나라 code 로 나눈다) */
 const REAL_PASS: Record<string, string> = {
-  NOT_FOUND: '서버에 이 로봇이 등록되어 있지 않거나 내 담당 로봇이 아닙니다 — 총괄 관리자에게 등록·배정을 요청하세요.',
-  PASS_KEY_MISSING: '서버에 이 로봇의 출입증 열쇠가 아직 없습니다 — 총괄 관리자에게 실기 연결 설정을 요청하세요.',
-  PASS_OTHER_ROBOT: '다른 로봇(시뮬 포함)의 조종 출입증이 아직 살아 있습니다 — 그 연결을 끝내고 몇 분 뒤 다시 하세요.',
-  NETWORK: '서버에 닿지 않아 출입증을 받지 못했습니다 — 모바일 데이터(LTE)를 켜세요. 로봇 Wi-Fi 에는 인터넷이 없습니다.',
-  TIMEOUT: '서버 응답이 늦어 출입증을 받지 못했습니다 — 모바일 데이터(LTE)를 확인하세요.',
+  NOT_FOUND: '서버에 이 로봇이 등록되어 있지 않거나 내 담당 로봇이 아닙니다 · 총괄 관리자에게 등록·배정을 요청하세요.',
+  PASS_KEY_MISSING: '서버에 이 로봇의 출입증 열쇠가 아직 없습니다 · 총괄 관리자에게 실기 연결 설정을 요청하세요.',
+  PASS_OTHER_ROBOT: '다른 로봇(시뮬 포함)의 조종 출입증이 아직 살아 있습니다 · 그 연결을 끝내고 몇 분 뒤 다시 하세요.',
+  NETWORK: '서버에 닿지 않아 출입증을 받지 못했습니다 · 모바일 데이터(LTE)를 켜세요. 로봇 Wi-Fi 에는 인터넷이 없습니다.',
+  TIMEOUT: '서버 응답이 늦어 출입증을 받지 못했습니다 · 모바일 데이터(LTE)를 확인하세요.',
 };
 
 /** 설치 단위 기기 UUID(§13.2 — 탭마다 만들지 않음). 저장소를 못 쓰면 이 창에서만 */
@@ -158,13 +162,26 @@ const ERR: Record<string, string> = {
   RUN_ACTIVE: '시나리오 실행 중에는 수동 조종·새 실행이 막혀 있습니다. 먼저 «일시정지»하세요.', RUN_CONFLICT: '같은 실행 요청이 다른 내용으로 와서 거절됐습니다.',
   RUN_NOT_FOUND: '이 실행을 찾지 못했습니다. 이미 끝났을 수 있습니다.', RUN_STATE_CONFLICT: '지금 실행 상태에서는 할 수 없습니다.',
   RUN_OWNER_MISMATCH: '다른 화면에서 건 실행입니다. 일시정지·이어서·조종 전환은 그 화면에서만 할 수 있습니다.',
-  RESUME_REJECTED: '아직 이어갈 수 없습니다. 로봇의 목표 취소 확인을 기다렸다가 «조종 시작» → «잠금 해제» → 손을 뗀 뒤 다시 누르세요.',
+  RESUME_REJECTED: '아직 이어갈 수 없습니다. 로봇의 목표 취소 확인을 기다렸다가 «조종» → «다시 시작» → 손을 뗀 뒤 다시 누르세요.',
   UNSUPPORTED_OPERATION: '아직 지원하지 않는 동작입니다.', RECORDING_UNAVAILABLE: '실행 기록 장애로 시작·이어서를 막았습니다. 시뮬을 «끝내기» 한 뒤 다시 띄우면(에이전트 재시작) 새로 실행할 수 있습니다.',
   NAV_UNAVAILABLE: '이 로봇에는 자율 이동(내비게이션)이 준비되지 않아 시나리오를 실행할 수 없습니다.',
   MAP_VERSION_MISMATCH: '시나리오의 지도 판이 로봇 지도와 달라 실행하지 않았습니다.', FLOOR_TRANSITION_UNSUPPORTED: '여러 층을 지나는 시나리오는 아직 실행할 수 없습니다.',
-  PLAN_UNAVAILABLE: '시나리오 자료를 받지 못해 실행하지 않았습니다.', MAP_PROOF_UNAVAILABLE: '이 지도로는 시나리오를 실행할 수 없습니다 — 지도 원본을 증명할 수 없는 판입니다(사람이 고친 판 등).',
+  PLAN_UNAVAILABLE: '시나리오 자료를 받지 못해 실행하지 않았습니다.', MAP_PROOF_UNAVAILABLE: '이 지도로는 시나리오를 실행할 수 없습니다 · 지도 원본을 증명할 수 없는 판입니다(사람이 고친 판 등).',
 };
-const RESULT: Record<string, string> = { ACCEPTED: '조종권을 넘겼습니다.', DECLINED: '조종권 요청을 거절했습니다.', TIMEOUT: '조종권 요청이 시간이 지나 거절됐습니다.', CANCELED: '조종권 요청이 취소됐습니다.' };
+/** 조종권 거절 중 안전 글(등급 2 · 결정 1-4): 정지 확인 실패 · 다른 사람 조종 중. 알림 칸에서 접지 않는다(검수 #548 R1) */
+export const SAFE_NOTICE = [ERR.STOP_CONFIRM_FAILED, ERR.LEASE_HELD];
+/** 예약 실행(RUN)이 시뮬 Hub 를 쥠(#537 state.holder_type). 이때 lease.take 는 에이전트가 늘 LEASE_HELD 로 거절한다(agent phone/hub.py lease.take · owner 가 다른 peer) */
+/** 예약 실행이 쥐어 «조종» 이 막힌 까닭(LEASE_HELD + RUN 답과 시뮬 탭 · 폰 HeldRun 이 같은 말) */
+export const HELD_RUN = '예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.';
+export const runHolds = (l: Link | null | undefined) => l?.st?.holder_type === 'RUN';
+/** LEASE_HELD 거절의 조종자(#537 holder_type · holder_name, 그 reply 에만 실림). 이름은 표시용 · 모르면 이름 없이 한 줄 */
+function heldText(r: PhoneReply) {
+  const who = r.holder_name?.trim();
+  if (r.holder_type === 'RUN') return HELD_RUN;
+  if (r.holder_type === 'USER') return `${who ? `${who} 님이` : '다른 사람이'} 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.`;   // 어느 화면(관제 · 폰 · 시뮬 탭)인지는 계약에 없음
+  return ERR.LEASE_HELD;
+}
+export const RESULT: Record<string, string> = { ACCEPTED: '조종권을 넘겼습니다.', DECLINED: '조종권 요청을 거절했습니다.', TIMEOUT: '조종권 요청이 시간이 지나 거절됐습니다.', CANCELED: '조종권 요청이 취소됐습니다.' };
 /** 닫기 코드(§13.6) → 문구. 4401·4403 은 새 출입증 전 자동 재연결하지 않는다 */
 export function closeText(code: number) {
   const t = code === 4401 ? '출입증이 만료됐거나 로봇이 연결을 확인하지 못했습니다.'
@@ -173,7 +190,7 @@ export function closeText(code: number) {
     : code === 1013 ? '로봇이 지금 연결을 받을 수 없습니다. 잠시 뒤 다시 연결하세요.'
     : code === 1012 || code === 1007 || code === 1003 || code === 1009 ? '로봇이 잘못된 메시지로 보고 연결을 닫았습니다.'
     : '로봇 연결이 끊겼습니다.';
-  return `${t}(${code}) 로봇은 입력이 끊기면 스스로 멈춥니다.`;
+  return `${t.replace(/\.$/, '')} (${code}). 로봇은 입력이 끊기면 스스로 멈춥니다.`;   // «끊겼습니다 (1006). 로봇은 …»
 }
 
 function send(m: Record<string, unknown>, wait?: (ok: boolean, r?: PhoneReply) => void) {
@@ -185,10 +202,6 @@ function send(m: Record<string, unknown>, wait?: (ok: boolean, r?: PhoneReply) =
 }
 /** 연속 모드 전후·옆 조이스틱 데드존(입력 비율 — 속도 값이 아님) */
 export const DEAD = 0.1;
-/** 왼쪽 조이스틱 축 고정: 작은 축이 큰 축의 이 비율 미만이면 0 — 10-25 실폰 앞 밀기 옆 흔들림 |옆| ≤ 0.25(vy ≤ 0.05)·|전후| ≥ 0.5 */
-export const AXIS_LOCK = 0.5;
-/** 시뮬 회전 문턱: 에이전트가 wz 를 0·±wz_max 로만 받아(simulation_velocity) 이 기울기 넘으면 ±wz_max, 아니면 0 */
-export const TURN_ON = 0.5;
 /** 시뮬 눌린 데드존 wz: 에이전트 회전 문턱(±0.5 rad/s) 훨씬 아래라 돌지 않고, 정확한 0 이 아니라 손 뗌으로 보지 않음 */
 export const NUDGE = 0.001;
 /** 조직 시뮬 조작값(05 §8 OrgSettings sim_*·stick_deadzone, 설정 › 시뮬)의 계약 범위(apps/contracts/models.py OrgSettings) */
@@ -243,32 +256,45 @@ export function tuned(w: PhoneWelcome) {
   const tune = simulationTune(w.policy?.name);
   const L = w.limits, { sim_max_vx: vx, sim_min_vx: lo, sim_max_vy: vy, sim_max_wz: wz } = tune;
   const vx_max = vx == null ? L.vx_max : Math.min(L.vx_max, vx);
-  return { L: { ...L, vx_max, ...(lo != null && { vx_min_moving: Math.min(lo, vx_max) }),
+  // 후진도 앞과 같은 조직 상한 sim_max_vx(계약 teleopCaps: 시뮬 max_vx_back = sim_max_vx · Codex 16a04452 P2-3)
+  const vx_min = vx == null ? L.vx_min : Math.max(L.vx_min, -vx);
+  return { L: { ...L, vx_max, vx_min, ...(lo != null && { vx_min_moving: Math.min(lo, vx_max) }),
     ...(vy != null && { vy_max: Math.min(L.vy_max, vy), vy_min: Math.max(L.vy_min, -vy) }),
     ...(wz != null && { wz_max: Math.min(L.wz_max, wz), wz_min: Math.max(L.wz_min, -wz) }) },
     dead: tune.stick_deadzone ?? DEAD, key: tune.sim_key_vx };
 }
 /** [전후, 회전, 옆(왼쪽 +)] -1..1. 옆은 없으면 0 */
 export type Axes = [number, number, number?];
-/** 조이스틱(-1..1)을 로봇이 준 허용 범위로 자른다(ADR §3.3). 후진·옆은 범위가 0 이면 0(실기).
- *  연속 모드(시뮬 limits.vx_mode)는 데드존 밖 앞 기울기 t 를 vx_min_moving + (vx_max − vx_min_moving)·t 로(02 F-TO-05),
- *  뒤(vx_min < 0 일 때만)도 같은 식으로 vx_min 까지. 옆은 데드존 밖 기울기에 비례해 vy_max·vy_min 까지.
- *  옆 범위가 있을 때만 축 고정(AXIS_LOCK), 연속 모드 회전은 TURN_ON 넘으면 ±wz_max — 실기 limits 는 식 그대로 */
-export function velocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome) {
+/** 왼쪽 조이스틱 축 고정(실기 직결만): 작은 축이 큰 축의 이 비율 미만이면 0 — 10-25 실폰 앞 밀기 옆 흔들림 |옆| ≤ 0.25(vy ≤ 0.05)·|전후| ≥ 0.5 */
+export const AXIS_LOCK = 0.5;
+/** 실기 직결(simulation 아님) = 옛 식 그대로(로봇 limits 비례 · 옆 데드존 밖 비례 · 축 고정). 실기 고정 명령표(serverdrive command)처럼 teleop 로 바꾸지 않음(a388a36c · 6de6ae9f 와 같은 선) */
+function realVelocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome) {
   const s = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v >= 0 ? v * hi : -v * lo));
-  const { L, dead } = tuned(w), lo = L.vx_min_moving ?? L.vx_min, side = L.vy_max > 0 || L.vy_min < 0;
+  const { L, dead } = tuned(w), side = L.vy_max > 0 || L.vy_min < 0;
   const f = side && Math.abs(f0) < AXIS_LOCK * Math.abs(y0) ? 0 : f0, y = side && Math.abs(y0) < AXIS_LOCK * Math.abs(f0) ? 0 : y0;
-  const turn = L.vx_mode !== 'continuous' ? s(t, L.wz_min, L.wz_max) : t >= TURN_ON ? L.wz_max : t <= -TURN_ON ? L.wz_min : 0;
-  const past = (v: number) => (Math.abs(v) - dead) / (1 - dead);   // 데드존 밖 비율(데드존 밖에서만 부름)
-  const ramp = (v: number, hi: number) => { const m = Math.min(lo, hi); return m + (hi - m) * past(v); };
-  const vx = L.vx_mode !== 'continuous' ? s(f, L.vx_min, L.vx_max)
-    : f > dead ? ramp(f, L.vx_max) : f < -dead && L.vx_min < 0 ? -ramp(f, -L.vx_min) : 0;
-  const vy = y > dead ? L.vy_max * past(y) : y < -dead ? L.vy_min * past(y) : 0;
+  const past = (v: number) => (Math.abs(v) - dead) / (1 - dead);
+  const vx = s(f, L.vx_min, L.vx_max), vy = y > dead ? L.vy_max * past(y) : y < -dead ? L.vy_min * past(y) : 0, turn = s(t, L.wz_min, L.wz_max);
+  const spin = allowed(w).spin, wz = vx === 0 && vy === 0 && !spin ? 0 : turn;
+  return { vx, vy, wz };
+}
+/** 연결 limits(조직 값으로 좁힌 tuned L) → 공용 식 축 상한(teleop). 뒤 = |vx_min| · 옆 · 돌기는 양쪽 중 큰 쪽(뒤에서 L 범위로 다시 자름) */
+export function limitCaps(L: PhoneWelcome['limits']): TeleopCaps {
+  return { max_vx: Math.max(0, L.vx_max), max_vx_back: Math.max(0, -L.vx_min), max_vy: Math.max(0, L.vy_max, -L.vy_min), max_wz: Math.max(0, L.wz_max, -L.wz_min) };
+}
+/** 조이스틱(-1..1) → 명령 = 공용 식 contracts/teleop stickVelocity(키보드 · 화면 손잡이 · 서버 경유 시뮬 · 에이전트 · 리모컨과 같은 식):
+ *  문턱 = 데드존(설정 stick_deadzone), 전후 s·|s| × (앞 vx_max · 뒤 |vx_min|), 옆 · 돌기 직선. 그 뒤 로봇 limits 범위로 자른다(후진 · 옆이 0 이면 0 · 실기).
+ *  시뮬 옛 식(vx_min_moving 에서 시작하는 직선 ramp · 회전 문턱 ±wz_max · AXIS_LOCK)은 팀장 11-28 23:08 한 식 지시로 뺐다. 실기 직결은 realVelocity */
+export function velocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome, keyF = false) {
+  if (w.simulation !== true) return realVelocity([f0, t, y0], w);
+  const { L, dead } = tuned(w), clip = (v: number, lo: number, hi: number) => Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), v)) + 0;
+  // 데드존은 손잡이(아날로그)에만. 키 전후 자리는 sim_key_vx 가 되는 자리라 문턱 없이 같은 식으로(Codex 16a04452 P2-4)
+  const [a0, b, c] = stickVelocity([f0, y0, t], limitCaps(L), dead), a = keyF ? stickVelocity([f0, 0, 0], limitCaps(L), 0)[0] : a0;
+  const vx = clip(a, L.vx_min, L.vx_max), vy = clip(b, L.vy_min, L.vy_max), turn = clip(c, L.wz_min, L.wz_max);
   // 제자리 회전(전후·옆 0)은 turn_in_place 허가가 있을 때만 — 없으면 wz 0 을 보낸다(안내는 화면)
   const spin = allowed(w).spin, wz = vx === 0 && vy === 0 && !spin ? 0 : turn;
   // 시뮬(제자리 회전 허가)은 스틱이 눌려 있으면 정확한 0 을 보내지 않는다 — 에이전트는 정확한 0 만 새 중립으로 받아(simulation_velocity) deadman 뒤 손 뗌 관문이 풀린다.
-  // 움직이지 않는 입력은 에이전트가 0 + 이유로 자르는 작은 wz 로: 문턱 아래 단독 회전은 원래 값, 데드존은 NUDGE. 허가 없는 limits 는 wz 를 보내지 않는다(PR #88 B1, 기존대로)
-  if (w.simulation === true && L.vx_mode === 'continuous' && spin && vx === 0 && vy === 0 && wz === 0 && (f0 || t || y0)) return { vx, vy, wz: s(t, L.wz_min, L.wz_max) || NUDGE };
+  // 데드존 안 누름은 돌지 않는 아주 작은 wz(NUDGE). 허가 없는 limits 는 wz 를 보내지 않는다(PR #88 B1, 기존대로)
+  if (w.simulation === true && L.vx_mode === 'continuous' && spin && vx === 0 && vy === 0 && wz === 0 && (f0 || t || y0)) return { vx, vy, wz: NUDGE };
   return { vx, vy, wz };
 }
 /** limits 가 허용하는 방향(화면은 이 값만 본다 — 숫자를 박지 않음). 제자리 회전은 시뮬 limits.experimental 에 turn_in_place 가 있을 때만 */
@@ -287,7 +313,7 @@ function beat() {
     // 기준은 실제로 보낸 cmd 만(보내지 못하면 그대로, RV-430 ①). 넘기는 중·받는 중·반납 중이면 0(서버 경유 rt.cmd 의 busy === 'give' 와 같게, RV-430 ②)
     const at = now(); if (at - lastCmd > GAP_MS) { axes = [0, 0]; bumpInputs(); }
     const hold = l.giving || l.busy === 'take' || l.busy === 'release';
-    if (send({ t: 'cmd', lease_id: l.lease, seq: ++seq, ...velocity(l.st?.latched === false && !stopping() && !hold ? axes : [0, 0], l.welcome) })) lastCmd = at;
+    if (send({ t: 'cmd', lease_id: l.lease, seq: ++seq, ...velocity(l.st?.latched === false && !stopping() && !hold ? axes : [0, 0], l.welcome, axesKeyF) })) lastCmd = at;
   }
   if (l.welcome.simulation === true) simPing();
   else if (tick++ % (PING_MS / CMD_MS) === 0) send({ t: 'ping', client_time_ms: Date.now() });
@@ -343,7 +369,7 @@ function onMsg(raw: string) {
   } else if (m.t === 'reply') {
     const r = m as unknown as PhoneReply, f = replies.get(r.id);
     replies.delete(r.id);
-    setLink({ busy: '', ...(r.lease_id ? { lease: r.lease_id } : {}), ...(r.ok ? {} : { notice: ERR[r.error?.code ?? ''] ?? `요청을 처리하지 못했습니다(${r.error?.code}).` }) });
+    setLink({ busy: '', ...(r.lease_id ? { lease: r.lease_id } : {}), ...(r.error?.code === 'LEASE_HELD' ? { held: r.holder_type ?? null } : {}), ...(r.ok ? {} : { notice: r.error?.code === 'LEASE_HELD' ? heldText(r) : ERR[r.error?.code ?? ''] ?? `요청을 처리하지 못했습니다(${r.error?.code}).` }) });
     f?.(r.ok, r);   // 안내를 고쳐 쓸 수 있게 기본 안내 뒤에 부른다
   } else if (m.t === 'cmd.ack') {
     if (!!m.clipped !== l.clipped) setLink({ clipped: !!m.clipped });
@@ -365,7 +391,7 @@ function onMsg(raw: string) {
   } else if (m.t === 'event' && (m.code === 'RUN_WAYPOINT_ARRIVED' || m.code === 'RUN_WAYPOINT_RECORDED')) {
     const d = m.data as { run_id?: string; idx?: number; mission_name?: string } | undefined;
     if (d && d.run_id === l.run?.run_id && typeof d.idx === 'number')
-      setLink({ arrived: `지점 ${d.idx + 1} 도착 · ${d.mission_name ?? '임무'}${m.code === 'RUN_WAYPOINT_RECORDED' ? ' — 표시·기록만 했습니다(실제 작업 없음)' : ''}` });
+      setLink({ arrived: `지점 ${d.idx + 1} 도착 · ${d.mission_name ?? '임무'}${m.code === 'RUN_WAYPOINT_RECORDED' ? ' · 표시·기록만 했습니다(실제 작업 없음)' : ''}` });
   } else if (m.t === 'lease.requested') {
     setLink({ ask: { id: m.request_id as string, until: now() + 10_000 } });
   } else if (m.t === 'lease.result') {
@@ -421,7 +447,8 @@ export const sim = {
   get: () => S,
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
   /** 조종 화면 조이스틱 값. 손을 떼면 [0,0] */
-  axes(v: Axes) { axes = v; },
+  /** keyF = 전후 축이 키에서 왔음(데드존 없이 · P2-4) */
+  axes(v: Axes, keyF = false) { axes = v; axesKeyF = keyF; },
   /** PC «시뮬» 탭이 열고 닫을 때 — 다음 출입증 요청부터 surface 를 싣는다 */
   pc(on: boolean) { surface = on ? 'pc' : undefined; },
   /** 월드·내 시뮬 로봇 목록. 내 로봇 목록을 이번에 받았으면 true */
@@ -435,7 +462,7 @@ export const sim = {
       sim.close();
       set({ ...blank(), catalog: c.status === 'fulfilled' ? c.value : S.catalog, worldsOk: c.status === 'fulfilled',
         mine: r.status === 'fulfilled' ? r.value.items : [], listed: true,
-        err: '시간이 다 되어 시뮬을 끝냈습니다 — 다시 띄우기' });
+        err: '시간이 다 되어 시뮬을 끝냈습니다 · 다시 띄우기' });
       return true;
     }
     const managerError = r.status === 'fulfilled' ? r.value.manager_error ?? null : 'SIM_UNAVAILABLE';
@@ -494,12 +521,14 @@ export const sim = {
     const cleanup = S.cleanup.find((x) => x.robot_id === slot && (!me || x.owner_id === me));
     if (it && cancel) return sim.end(it);
     if (cleanup && cancel) return sim.cleanupSlot(cleanup);
-    if (cleanup) { set({ step: 'pick', robot: null, slotBusy: false, stop: null, err: '이전 시뮬이 정리되지 않았습니다 — 아래 정리를 누르세요.' }); return; }
+    if (cleanup) { set({ step: 'pick', robot: null, slotBusy: false, stop: null, err: '이전 시뮬이 정리되지 않았습니다 · 아래 정리를 누르세요.' }); return; }
     const taken = [...S.taken, slot], more = S.catalog?.slots.some((x) => !taken.includes(x));
     set(it ? { step: 'pick', robot: null, slotBusy: false, stop: null, err: '이 슬롯은 이미 내 시뮬 로봇입니다. 위에서 연결하거나 끝내세요.' }
       : { step: 'pick', robot: null, slotBusy: false, stop: null, taken, err: `${S.busyWhy} ${more ? '띄우기를 다시 누르면 다른 슬롯을 시도합니다.' : '사용이 끝난 뒤 다시 누르세요.'}` });
   },
   /** 이미 떠 있는 내 시뮬 로봇에 다시 붙기 */
+  /** 내 이름(PhoneHello.display_name, 계약 1~64 자). 비면 hello 에 넣지 않는다 */
+  as(name: string) { myName = Array.from(name.trim()).slice(0, 64).join(''); },
   attach(r: SimRobot) { set({ robot: r, runtimeUntil: runtimeUntil(r), err: '', stop: null }); return sim.connect(); },
   /** 실기 연결(주변 찾기 «연결»): 앱 중계를 열고, 포트가 오면 출입증 → 직접 hello(connect). 1폰 1대 — 다른 로봇이 걸려 있으면 하지 않는다 */
   real(t: Real, robotId: string) {
@@ -529,7 +558,7 @@ export const sim = {
       if (ra > 0) S.retryAt = now() + ra * 1000;
       // 403 WEB_SIM_ONLY = 서버가 이 로봇에 웹 시뮬 출입증을 주지 않음(simulation 꺼짐). 서버 문구 그대로, 화면은 «다시 연결»을 내지 않는다(code 403)
       if (e instanceof ApiFail && e.status === 403 && e.code === 'WEB_SIM_ONLY') return setLink({ at: 'closed', code: 403, why: e.message });
-      const plain = S.real && e instanceof ApiFail ? e.code === 'ADMIN_NO_REAL_CONTROL' ? e.message : ra > 0 ? `요청이 많습니다 — ${Math.ceil(ra)}초 뒤 다시 연결하세요.` : REAL_PASS[e.code] : undefined;
+      const plain = S.real && e instanceof ApiFail ? ra > 0 ? `요청이 많습니다. ${Math.ceil(ra)}초 뒤 다시 연결하세요.` : REAL_PASS[e.code] : undefined;
       setLink({ at: 'closed', why: plain ?? `출입증을 받지 못했습니다. ${message(e)}` });
       return;
     }
@@ -539,7 +568,7 @@ export const sim = {
     ws = w; seq = 0; tick = 0; lastSimPing = -Infinity; lastCmd = Infinity;
     w.onopen = () => {
       if (ws !== w) return;
-      w.send(JSON.stringify({ t: 'hello', id: `p${++ids}`, robot: r.robot_id, proto: 'fh-phone/1', device: deviceId(), ticket }));
+      w.send(JSON.stringify({ t: 'hello', id: `p${++ids}`, robot: r.robot_id, proto: 'fh-phone/1', device: deviceId(), ticket, ...(myName && { display_name: myName }) }));
       timer = window.setInterval(beat, CMD_MS);
       document.addEventListener('visibilitychange', onHide);
     };
@@ -548,7 +577,7 @@ export const sim = {
   },
   /** 연결만 닫음(로봇은 입력이 끊겨 스스로 0) */
   close() { gen++; if (ws || cam || timer) drop(1000); },
-  take() { if (send({ t: 'lease.take' })) setLink({ busy: 'take', giving: false, notice: '' }); },
+  take() { if (send({ t: 'lease.take' })) setLink({ busy: 'take', giving: false, notice: '', held: null }); },
   /** 명시 해제(현재 stop_gen). 성공 답은 해제 확인이 아니다 — state.latched=false 를 본다 */
   unlock() { const l = S.link; if (l?.lease && l.st && send({ t: 'unlock', lease_id: l.lease, stop_gen: l.st.stop_gen })) setLink({ busy: 'unlock', notice: '' }); },
   /** 0 + 반납(보기는 남음). 보내면서 lease 를 먼저 비운다(옛 lease 로 cmd 를 더 보내지 않음). 답을 기다릴 수 있게 Promise */

@@ -37,7 +37,7 @@ describe('본문·신선도·표시', () => {
     expect(cut('ONLINE', 10001)).toEqual(['OFFLINE', 'phone']);
   });
   it('각도·주소', () => {
-    expect(deg(null)).toBe('—');
+    expect(deg(null)).toBe('없음');
     expect(deg(Math.PI / 2)).toBe('90.0°');
     expect(manualUrl(' 192.168.12.18 ')).toBe(URL);
     expect(manualUrl('10.0.0.300')).toBeNull();
