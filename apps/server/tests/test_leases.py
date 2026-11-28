@@ -69,11 +69,13 @@ def test_transfer_timeout_free_and_late_ack_cannot_grant(rig, late):
     assert a.state('r', True, [0, 0, 0], 3, stop_ref=3) == []
 
 
-def test_timeout_at_ten_seconds_and_thirty_second_cooldown(rig):
+def test_timeout_at_thirty_seconds_and_thirty_second_cooldown(rig):
+    # 11/29 D11: 30 초 안 답이 없으면 거절 (이전 10 초).
     c, a, owner, other = held(rig)
     a.request('r', other)
-    c.step(9.999)
+    c.step(29.999)
     c.wall -= 86_400  # NTP wall-clock correction cannot move a safety deadline.
+    a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat) while asked
     assert a.tick() == []
     c.step(.001)
     effects = a.tick()
@@ -85,7 +87,7 @@ def test_timeout_at_ten_seconds_and_thirty_second_cooldown(rig):
     with pytest.raises(LeaseError) as error:
         a.request('r', other)
     assert (error.value.status, error.value.code) == (429, 'LEASE_REQUEST_COOLDOWN')
-    c.at = 40
+    c.at = 60
     a.request('r', other)
     assert a.robot('r').request is not None
 
@@ -135,12 +137,14 @@ def test_cancel_and_expiry_emit_one_terminal_result_per_recipient(rig, cancel_fi
     c, a, owner, other = held(rig)
     a.request('r', other)
     if cancel_first:
-        c.at = 9.999
+        c.at = 29.999
         effects = a.cancel('r', other)
-        c.at = 10
+        c.at = 30
+        a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat)
         effects += a.tick()
     else:
-        c.at = 10
+        c.at = 30
+        a.robot('r').holder.heartbeat = c.at
         effects = a.tick()
         with pytest.raises(LeaseError) as error:
             a.cancel('r', other)

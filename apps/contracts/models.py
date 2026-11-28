@@ -250,6 +250,15 @@ class Location(Contract):
     updated_at: UTCDateTime
 
 
+# 조종권 단추 (팀장 11/29 05:24 D11). 서버가 보는 사람마다 정해 주고, 화면은 정책을 계산하지 않는다.
+# none: 누를 것 없음 (담당자 본인 · 지금 쥔 사람 · 비어 있는 로봇의 총괄은 바로 조종)
+# request: 남의 로봇 → lease.request (담당자에게, 담당자가 접속해 있지 않으면 총괄에게. 30 초 안 답 없으면 거절)
+# cancel: 내 요청이 기다리는 중 → lease.cancel
+# recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
+# return: 총괄이 회수해 쥔 중 → lease.return (원래 쥔 사람에게, 없으면 비움)
+LeaseAction = Literal['none', 'request', 'cancel', 'recall', 'return']
+
+
 class Lease(Contract):
     holder_type: Literal['USER', 'RUN']
     user: Person | None
@@ -467,7 +476,8 @@ EquipmentTier = Literal['STANDARD', 'UPPER']
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
-        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier'))
+        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
+        'lease_actions'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -500,6 +510,8 @@ class RobotSummary(Contract):
     battery: Battery | None
     location: Location | None
     lease: Lease | None
+    lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
+        'none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.')
     current_run: CurrentRun | None
     devices: list[Device]
     attention: list[str]
@@ -732,7 +744,7 @@ class OrgSettings(Contract):
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
     deviation_m: float = Field(default=1.5, ge=0.5, le=5, strict=True)
-    lease_request_timeout_s: int = Field(default=10, ge=5, le=30, strict=True)
+    lease_request_timeout_s: int = Field(default=30, ge=5, le=30, strict=True)
     link_loss_wait_s: int = Field(default=30, ge=0, le=30, strict=True)
     sim_max_vx: float = Field(default=1.5, ge=0.2, le=1.5, strict=True)
     sim_min_vx: float = Field(default=0.2, ge=0.0, le=0.5, strict=True)
@@ -899,7 +911,9 @@ class ScreenSub(ScreenEnvelope):
 
 
 class ScreenLease(ScreenRobot):
-    t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop']
+    # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
+    t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
+               'lease.recall', 'lease.return']
 
 
 class ScreenRespond(ScreenRobot):
@@ -1891,8 +1905,11 @@ class ScreenLeaseUpdate(Contract):
     holder: dict[str, Any] | None
     lease_id: UUID | None = None
     since: UTCDateTime | None
-    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28).
-    cause: Literal['admin_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28) or to the
+    # robot's assignee taking it back (owner_takeover, 11/29).
+    cause: Literal['admin_takeover', 'owner_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
+    lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ScreenLeaseRequested(Contract):
@@ -1901,6 +1918,8 @@ class ScreenLeaseRequested(Contract):
     request_id: UUID
     requester: dict[str, str]
     expires_at: UTCDateTime
+    # OWNER: 이 화면이 그 로봇 담당자 · ADMIN: 담당자가 접속해 있지 않아 총괄에게 옴 (11/29 D11)
+    route: Literal['OWNER', 'ADMIN'] = 'OWNER'
 
 
 class ScreenLeaseResult(Contract):

@@ -6,7 +6,10 @@
     "cause": {
       "anyOf": [
         {
-          "const": "admin_takeover",
+          "enum": [
+            "admin_takeover",
+            "owner_takeover"
+          ],
           "type": "string"
         },
         {
@@ -27,6 +30,25 @@
         }
       ],
       "title": "Holder"
+    },
+    "lease_actions": {
+      "anyOf": [
+        {
+          "enum": [
+            "none",
+            "request",
+            "cancel",
+            "recall",
+            "return"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Actions"
     },
     "lease_id": {
       "anyOf": [

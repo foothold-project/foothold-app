@@ -395,7 +395,9 @@
             "lease.release",
             "lease.cancel",
             "hidden",
-            "stop"
+            "stop",
+            "lease.recall",
+            "lease.return"
           ],
           "title": "T",
           "type": "string"
@@ -805,9 +807,11 @@
       "gait": "#/$defs/ScreenGait",
       "hidden": "#/$defs/ScreenLease",
       "lease.cancel": "#/$defs/ScreenLease",
+      "lease.recall": "#/$defs/ScreenLease",
       "lease.release": "#/$defs/ScreenLease",
       "lease.request": "#/$defs/ScreenLease",
       "lease.respond": "#/$defs/ScreenRespond",
+      "lease.return": "#/$defs/ScreenLease",
       "lease.take": "#/$defs/ScreenLease",
       "ping": "#/$defs/ScreenPing",
       "posture": "#/$defs/ScreenPosture",

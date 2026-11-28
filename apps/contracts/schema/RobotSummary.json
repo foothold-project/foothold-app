@@ -1129,6 +1129,19 @@
         }
       ]
     },
+    "lease_actions": {
+      "default": "none",
+      "description": "이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.",
+      "enum": [
+        "none",
+        "request",
+        "cancel",
+        "recall",
+        "return"
+      ],
+      "title": "Lease Actions",
+      "type": "string"
+    },
     "location": {
       "anyOf": [
         {

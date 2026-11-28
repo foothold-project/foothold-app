@@ -2199,6 +2199,8 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
+  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. */
+  lease_actions?: "none" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
   devices: Device[];
   attention: string[];
@@ -2562,7 +2564,7 @@ export interface ScreenLease {
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
   proto?: "fh-rt/1";
   robot: string;
-  t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop";
+  t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
 }
 
 export interface ScreenLeaseRequested {
@@ -2571,6 +2573,7 @@ export interface ScreenLeaseRequested {
   request_id: string;
   requester: Record<string, string>;
   expires_at: string;
+  route: "OWNER" | "ADMIN";
 }
 
 export interface ScreenLeaseResult {
@@ -2587,7 +2590,8 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | null;
+  cause?: "admin_takeover" | "owner_takeover" | null;
+  lease_actions?: "none" | "request" | "cancel" | "recall" | "return" | null;
 }
 
 export interface ScreenPing {

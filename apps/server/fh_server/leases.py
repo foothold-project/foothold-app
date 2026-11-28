@@ -20,6 +20,10 @@ HOLD_CAUSES = frozenset({
 # 이 초 안에 서버를 지났을 때만. 화면은 20 Hz 로 보내므로 2 초는 40 프레임, 주행 중 짧은 손 뗌 · 망 끊김은
 # 덮고, 조종권 유지용 0 입력 (데모 유지 스크립트 등) 은 세지 않는다. 0 입력도 heartbeat 라 15 초 만료와는 별개.
 DRIVING_WINDOW_S = 2.0
+# 조종권 새 규칙 (팀장 11/29 05:24, REQ-lead-1129-0524 D11): 남의 로봇 요청은 담당자에게, 담당자가 접속해 있지
+# 않으면 총괄에게. 30 초 안 답이 없으면 거절 (TIMEOUT). 화면 단추는 lease_actions 로만 정한다.
+REQUEST_TIMEOUT_S = 30
+LEASE_ACTIONS = ('none', 'request', 'cancel', 'recall', 'return')
 
 
 class LeaseError(Exception):
@@ -54,9 +58,11 @@ class Holder:
 class Request:
     id: str
     actor: Actor
-    holder: Actor
+    holder: Actor | None  # whoever held when asked; None when the robot was free
     deadline: float
-    approver: Actor | None = None  # ORG_ADMIN who answered instead of the holder (11/28)
+    approver: Actor | None = None  # who answered (the assignee, or ORG_ADMIN when routed there)
+    approvers: tuple[str, ...] = ()  # connections that may answer; the only ones asked
+    route: str = 'OWNER'  # OWNER: the robot's assignee · ADMIN: assignee not connected (or none)
 
 
 @dataclass
@@ -85,6 +91,9 @@ class RobotLease:
     stop_gen: int = 0
     stop_ref: int = 0  # causal server STOP reference; never wrap or reuse for grants
     latched: bool = True
+    # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None). lease.return
+    # hands the lease back to that actor through the same safe handover.
+    recall: tuple[Actor, Actor | None] | None = None
 
 
 class Arbiter:
@@ -122,7 +131,8 @@ class Arbiter:
         body = dict(t='lease.result', request_id=req.id, result=result)
         if error:
             body['error'] = error
-        return [self.effect(c, robot, **body) for c in {req.actor.connection, req.holder.connection}]
+        targets = dict.fromkeys([req.actor.connection, *req.approvers])
+        return [self.effect(c, robot, **body) for c in targets]
 
     def cancel_request(self, robot):
         r = self.robot(robot)
@@ -141,11 +151,14 @@ class Arbiter:
             return self.revoke(robot, actor, cause='transfer_canceled')
         raise LeaseError('LEASE_REQUEST_STALE', '현재 연결의 요청이 끝났습니다.')
 
-    def revoke(self, robot, actor=None, op='RELEASE', *, cause=None):
+    def revoke(self, robot, actor=None, op='RELEASE', *, cause=None, notice=None):
         cause = cause or ('lease_expired' if op == 'EXPIRE' else 'lease_release')
+        notice = notice or ('admin_takeover' if cause == 'admin_takeover' else None)
         r = self.robot(robot)
         h, tr = r.holder, r.transfer
         r.holder = r.transfer = None
+        if r.recall and ((h and h.actor == r.recall[0]) or (tr and tr.actor == r.recall[0])):
+            r.recall = None  # the recalling admin let go (release, expiry, a new handover)
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         # Safety ordering is contractual: lease null reaches the agent before stop.
         effects = [self.effect('agent', robot, t='lease', lease_id=None, holder_type=None, cause=cause),
@@ -153,8 +166,8 @@ class Arbiter:
                    self.announce(robot), *self.cancel_request(robot)]
         if h and h.actor:
             body = self.announce(robot).body
-            if cause == 'admin_takeover':
-                body = {**body, 'cause': cause}  # screen body field; Effect.cause is agent-only metadata
+            if notice:
+                body = {**body, 'cause': notice}  # screen body field; Effect.cause is agent-only metadata
             effects += [Effect(h.actor.connection, robot, body)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
@@ -166,10 +179,10 @@ class Arbiter:
                                    actor if cause == 'admin_takeover' else None)]
         return effects
 
-    def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take'):
+    def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None):
         r = self.robot(robot)
         exhausted = r.stop_ref >= MAX_SAFE_INTEGER
-        effects = self.revoke(robot, actor, op=op, cause=cause)
+        effects = self.revoke(robot, actor, op=op, cause=cause, notice=notice)
         if exhausted:
             # Safety STOP still goes out, but an exhausted reference may never
             # confirm another grant. Restart/reconciliation requires a new link.
@@ -182,50 +195,124 @@ class Arbiter:
         r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES)
         return effects
 
-    def take(self, robot, actor, *, force=False):
+    def take(self, robot, actor, *, force=False, owner=None):
         """force: the caller is ORG_ADMIN (팀장 결정 11/28). It takes a USER holder or an
-        in-flight handover without asking. The handover stays the safe one: lease null, STOP,
+        in-flight handover without asking (회수, 11/29). The handover stays the safe one: lease null, STOP,
         a fresh zero confirmation on the same stop_ref. Like every handover (HOLD_CAUSES) the agent
         only stands, so the admin drives at once; a robot a person already STOPped stays latched.
-        Nothing here unlocks."""
+        Nothing here unlocks.
+
+        owner (11/29 D11): True when the caller is the robot's assignee, False for anyone else. The
+        assignee needs no approval: it takes a free robot, and takes back from another (non-admin)
+        user it had granted, through the same handover. A non-assignee must request. An admin's lease
+        (a recall) is not taken back by the assignee; the admin returns it. None keeps the old
+        caller-checked behaviour (no takeover) for callers that gate O_OWN themselves."""
         r = self.robot(robot)
+        if owner is False and not force:
+            raise LeaseError('LEASE_REQUEST_REQUIRED', '담당 로봇이 아닙니다. 조종권을 요청하세요.', 403)
         if r.holder and r.holder.holder_type == 'RUN' and not r.transfer:
+            r.recall = None
             effects = self.begin(robot, actor, op=None, cause='run_takeover')
             return effects + [self.audit(robot, 'RUN_PAUSE_TAKEOVER', actor)]
         mine = (r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor)
+        other = r.holder.actor if r.holder else r.transfer.actor if r.transfer else None
         if force and (r.holder or r.transfer) and not mine:
-            return self.begin(robot, actor, cause='admin_takeover')
+            # Remember whom to return to. Recalling from another recalling admin keeps the original.
+            previous = r.recall
+            original = (previous[1] if previous and other == previous[0]
+                        else other if other is not None and other.user != actor.user else None)
+            effects = self.begin(robot, actor, cause='admin_takeover')
+            r.recall = (actor, original)
+            return effects
+        if (owner and not force and other is not None and other.user != actor.user
+                and other.role != 'ORG_ADMIN' and not (r.recall and other == r.recall[0])):
+            return self.begin(robot, actor, cause='lease_take', notice='owner_takeover')
         if r.holder or r.transfer:
             raise LeaseError('LEASE_HELD', '다른 연결이 조종 중입니다.')
+        r.recall = None
         return self.begin(robot, actor)
 
-    def request(self, robot, actor, timeout=10):
+    def recall(self, robot, actor):
+        """ORG_ADMIN 「조종권 회수」 (11/29): the force take. Zero and STOP first, the lease only after
+        the agent confirms zero on that stop_ref; remembered for lease.return."""
+        return self.take(robot, actor, force=True)
+
+    def return_(self, robot, actor, *, reachable=lambda actor: True):
+        """ORG_ADMIN 「돌려주기」: hand a recalled lease back to the user it was taken from, through the
+        same handover (lease null, STOP, zero confirmation). If that user is gone, the lease is freed
+        and the assignee takes it without asking."""
+        r = self.robot(robot)
+        self.owned(r, actor)
+        rec = r.recall
+        if not rec or rec[0] != actor:
+            raise LeaseError('LEASE_NOT_RECALLED', '회수한 조종권이 아닙니다.')
+        r.recall = None
+        original = rec[1]
+        if original is None or not reachable(original):
+            return self.revoke(robot, actor, cause='lease_release')
+        return self.begin(robot, original, cause='lease_transfer')
+
+    def lease_actions(self, robot, user, *, owner, admin):
+        """The one lease button a viewer may see (11/29 D11). The web never computes this policy.
+        none: nothing to press (assignee, current holder, or a free robot for an admin).
+        request: someone else's robot. cancel: own request is pending.
+        recall: ORG_ADMIN, someone else holds. return: ORG_ADMIN holds by a recall."""
+        r = self.robots.get(robot)
+        h = r.holder if r else None
+        tr = r.transfer if r else None
+        def others(slot):
+            return slot is not None and (slot.actor is None or slot.actor.user != user)
+        if admin:
+            if others(h) or others(tr):
+                return 'recall'
+            if h and r.recall and r.recall[0].user == user and h.actor == r.recall[0]:
+                return 'return'
+            return 'none'
+        if owner:
+            return 'none'
+        if r and r.request and r.request.actor.user == user:
+            return 'cancel'
+        if (h and h.actor and h.actor.user == user) or (tr and tr.actor and tr.actor.user == user):
+            return 'none'
+        return 'request'
+
+    def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route='OWNER'):
+        """A non-assignee asks for someone else's robot (11/29 D11), free or held. approvers: the
+        connections asked, chosen by the transport: the assignee's screens, or ORG_ADMIN screens when the
+        assignee is not connected (route ADMIN). Only they may answer. None keeps the old holder-asks rule."""
         r = self.robot(robot)
         if self.clock() < r.cooldown.get(actor.user, float('-inf')):
             raise LeaseError('LEASE_REQUEST_COOLDOWN', '30초 뒤 다시 요청하세요.', 429)
         if r.transfer:
             raise LeaseError('LEASE_FREE', '조종권을 넘기고 있습니다.')
-        if not r.holder or not r.holder.actor:
-            raise LeaseError('LEASE_FREE', '조종권 상태가 바뀌었습니다.')
-        if r.holder.actor == actor or r.holder.actor.user == actor.user or r.request:
+        holder = r.holder.actor if r.holder else None
+        if r.holder and holder is None:
+            raise LeaseError('LEASE_HELD', '예약 실행이 조종 중입니다.')
+        if approvers is None:
+            if holder is None:
+                raise LeaseError('LEASE_FREE', '조종권 상태가 바뀌었습니다.')
+            approvers = [holder.connection]
+        if (holder and (holder == actor or holder.user == actor.user)) or r.request:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
-        req = Request(self.ids(), actor, r.holder.actor, self.clock() + timeout)
+        approvers = tuple(dict.fromkeys(c for c in approvers if c != actor.connection))
+        if not approvers:
+            raise LeaseError('LEASE_NO_APPROVER', '허가할 담당자 · 총괄이 접속해 있지 않습니다.')
+        req = Request(self.ids(), actor, holder, self.clock() + timeout, approvers=approvers, route=route)
         r.request = req
-        body = dict(t='lease.requested', request_id=req.id,
+        body = dict(t='lease.requested', request_id=req.id, route=route,
                     requester={'display_name': actor.display_name, 'role': actor.role}, expires_in=timeout)
-        # 'admins': every ORG_ADMIN screen on this robot may approve too; the transport skips these two.
-        return [self.effect(req.holder.connection, robot, **body),
-                self.effect('admins', robot, **body, skip=[req.holder.connection, actor.connection]),
-                self.audit(robot, 'REQUEST', actor, req.holder)]
+        return [*(self.effect(c, robot, **body) for c in approvers),
+                self.audit(robot, 'REQUEST', actor, holder)]
 
-    def respond(self, robot, actor, request_id, accept, *, approver=False):
-        """The holder answers; an ORG_ADMIN (approver=True) may answer instead (팀장 결정 11/28)."""
+    def respond(self, robot, actor, request_id, accept):
+        """Only a connection the request was sent to answers (11/29 D11: the assignee, or ORG_ADMIN
+        when the assignee was not connected). An admin recalls instead of answering the assignee's."""
         r = self.robot(robot)
-        if not approver:
-            self.owned(r, actor)
         req = r.request
         if not req or req.id != request_id or self.clock() >= req.deadline:
             raise LeaseError('LEASE_REQUEST_STALE', '요청이 끝났습니다.')
+        if actor.connection not in req.approvers:
+            raise LeaseError('LEASE_NOT_APPROVER', '이 요청을 허가할 수 없습니다.', 403)
         r.request = None
         if not (r.holder and r.holder.actor == actor):
             req.approver = actor
@@ -314,6 +401,8 @@ class Arbiter:
         for robot, r in self.robots.items():
             if r.transfer and at >= r.transfer.deadline:
                 tr, r.transfer = r.transfer, None
+                if r.recall and tr.actor == r.recall[0]:
+                    r.recall = None
                 effects += [self.announce(robot), self.audit(robot, 'STOP_CONFIRM_FAILED', tr.actor, severity='ERROR')]
                 if tr.request:
                     effects += self.result(robot, tr.request, 'CANCELED', 'STOP_CONFIRM_FAILED')

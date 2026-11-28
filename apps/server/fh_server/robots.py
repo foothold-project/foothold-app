@@ -254,6 +254,8 @@ def robot_objects(db, robots, user, realtime):
             status_since=state.get('status_since') if full else None,
             latch_reason=state.get('latch_reason') if full else None,
             battery=state.get('battery'), location=state.get('location'), lease=lease,
+            lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
+                owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN'),
             last_state_received_at=getattr(realtime, 'last_state_received', {}).get(str(robot.id)) if full else None,
             state_stale=(not bool(state)) if full else None,
             controller=C.Person(id=controller.id, display_name=controller.display_name) if controller else None,

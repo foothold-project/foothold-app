@@ -25,6 +25,15 @@
       "title": "Robot",
       "type": "string"
     },
+    "route": {
+      "default": "OWNER",
+      "enum": [
+        "OWNER",
+        "ADMIN"
+      ],
+      "title": "Route",
+      "type": "string"
+    },
     "t": {
       "const": "lease.requested",
       "default": "lease.requested",
@@ -37,7 +46,8 @@
     "robot",
     "request_id",
     "requester",
-    "expires_at"
+    "expires_at",
+    "route"
   ],
   "title": "ScreenLeaseRequested",
   "type": "object"
