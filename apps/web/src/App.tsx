@@ -47,6 +47,23 @@ export { PhoneLogin } from './screens/phonelogin';
 // 로그인 화면이 되면 남겨 둔 지도 · 임무 편집 · 저장 요청도 비운다(session.tsx 가 부름)
 loginResets.push(() => { kept.d = null; kept.job = null; clearPlans(); });
 
+/** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
+ *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
+export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다';
+/** 조종을 끝낸 뒤 로봇 연결 화면 한 줄(미뤄 둔 알림 하나 · 마지막에 고른 것) */
+export const BELL_LATER = '조종 중 고른 알림이 있습니다';
+export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
+export const BELL_GONE = '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다';
+/** can = 그 로봇 폰 조종 화면을 열 수 있음(실기 · 데모) · known = 내 목록에 있음(데모 아닌 시뮬은 목록에서 직결) */
+export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean, known: (id: string) => boolean = can): { go?: string; why?: string } {
+  const [path, q = ''] = link.replace(/^#\/?/, '').split('?'), p = new URLSearchParams(q), id = p.get('robot_id') ?? '';
+  if (path === 'drive' && id && id === here) return {};
+  if (path === 'approvals') return { why: BELL_NO_APPROVAL };
+  if (holding) return { why: BELL_HELD };
+  if (path === 'drive') return !id ? { go: '#/drive' } : can(id) ? { go: `#/drive/${encodeURIComponent(id)}` } : known(id) ? { go: '#/drive' } : { why: BELL_GONE };
+  return link.startsWith('#/') ? { go: link } : {};
+}
+
 /** 그 단계가 된 뒤 지난 초(1 초마다 다시 그림 · rt 단조 시계) */
 function Ago({ at }: { at: number }) {
   const [, tick] = useState(0);
@@ -207,6 +224,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
+  const [later, setLater] = useState<string | null>(null), [laterWhy, setLaterWhy] = useState('');   // laterWhy = 미룬 곳을 열 수 없게 된 까닭   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)
   const [stopped, setStopped] = useState<Robot[]>([]), [ctlOff, setCtlOff] = useState<string[]>([]), [relatch, setRelatch] = useState<string[]>([]), [simStop, setSimStop] = useState(false), [, light] = useTheme();   // stopped = 마지막으로 STOP 한 로봇(관제 «모두 정지»면 여러 대)
   // STOP 대상(F-COM-01) = 지금 화면이 가리키는 로봇: 폰은 조종 화면의 로봇(내 로봇이 한 대뿐이면 어느 화면이든 그 로봇), PC 는 로봇 탭에서 고른 로봇.
   // 그 밖(로봇 연결·시나리오·기록 등)은 대상이 없어 STOP 이 «로봇 고르기»를 펼친다 — 내 조종권 로봇이 기본, 다시 누르면 그 로봇 정지
@@ -413,7 +431,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       gone && <span key="revoked" data-revoked>▲ {gone} <button type="button" className="btn" onClick={() => setGone('')}>닫기</button></span>,
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
-      !u1 && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band>   /* 폰 실기 조종(u1)은 조종 판 띠 하나(「서버 연결 안 됨 · 다시 연결」 · 시안 u1_8) */▲ {net.why} 로봇 상태를 알 수 없습니다.{net.at === 'lost' ? ' 연결 재시도 중입니다.' : ''}
+      !u1 && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band>{/* 폰 실기 조종(u1)은 조종 판 띠 하나(「서버 연결 안 됨 · 다시 연결」 · 시안 u1_8) */}▲ {net.why} 로봇 상태를 알 수 없습니다.{net.at === 'lost' ? ' 연결 재시도 중입니다.' : ''}
         {' '}<button type="button" className="btn" onClick={() => rt.reconnect()}>다시 연결</button></span>,
       noWay === 'down' && <span key="none" data-stop-none>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.</span>,
       noWay === 'back' && <span key="none" data-stop-none data-stop-none-back>▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요. <button type="button" className="btn" onClick={() => setNoWay('')}>닫기</button></span>,
@@ -492,12 +510,16 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div></div>;
   }
   setStage(null);
+  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)), inPool = (id: string) => pool.some((r) => r.id === id);   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
+  /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
+  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen, inPool); if (to.why === BELL_HELD) { setLater(link); setLaterWhy(''); } else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
         {/* 시안 u1_2: 알림 종(PC 머리줄과 같은 Bell · 안 읽은 수) · 상태 줄 Wi-Fi(로봇 연결) · 구름(서버 연결) · 설정(⋯ 메뉴) */}
-        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard></div>
+        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`}
+          route={bellRoute} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone
@@ -521,6 +543,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}
     {bandEl}
+    {phone && !open && !simOpen && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>
+      {later && <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen, inPool); setLater(null); setLaterWhy(to.why ?? ''); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>}
+      <button type="button" className="btn" onClick={() => { setLater(null); setLaterWhy(''); }}>닫기</button></div>}
     <div className="fh-body">
       {!phone && <nav className="fh-nav" aria-label="주 메뉴">{PC_TABS.filter((t) => !t.hidden).map((t) => link(t, 'nav'))}<span className="fh-grow" /><ThemeNav />{link(PC_BOTTOM, 'nav')}</nav>}
       {mainEl}

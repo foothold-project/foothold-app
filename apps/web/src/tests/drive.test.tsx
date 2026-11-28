@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import type { ScreenState } from '../../../contracts/ts';
-import { App, PHONE_Q } from '../App';
+import { App, BELL_GONE, BELL_HELD, PHONE_Q, phoneBellRoute } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
@@ -14,11 +14,14 @@ import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, 
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
 import { driveBlock } from '../fake';
-import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, stopLine } from '../serverdrive';
+import { EN } from '../lang.en';
+import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
-import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL, demoCaps } from '../drive';
+import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
+import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
 import { ACTS, STANDUP_WHY, actWhy } from '../robotact';
+import driveSrc from '../drive.tsx?raw';
 import driveCss from '../drive.css?raw';
 import frameCss from '../frame.css?raw';
 import u1AppCss from '../screens/u1.app.css?raw';
@@ -145,6 +148,19 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
+  it('카메라 소켓이 열린 채 판이 멈추면 새 판 · 상태가 없어도 2 초 뒤 «마지막 그림» 으로 바뀐다(PC 와 같은 신선도 시계)', () => {
+    mount(true, 'u-kim', '#/drive');
+    serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!);
+    const rgb = media('rgb')!;
+    const auto = w.auto!; w.auto = (m) => { if (m.t !== 'ping') auto(m); };   // ping 답(1 초마다 다시 그림)에 기대지 않는다
+    act(() => { rgb.open(); rgb.recv(video()); });
+    expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라');
+    expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
+    tick(2600);   // 소켓은 열린 채 · 다른 메시지 0 (상태 연결 끊김 판정 3 초 전)
+    expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
+    expect($('.dv-stage [data-feed-held]').textContent).toContain('2초 넘게 새 자료가 없습니다');
+  });
   it('서버 경유가 아닌 로봇은 영상 연결을 열지 않는다', () => {
     mount(true, 'u-kim', '#/drive', ROBOTS);
     serve(KIM, 'r3', 'r7', 'r1');
@@ -220,11 +236,56 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     ready();
     const talk = $<HTMLButtonElement>('[data-u1-talk]');
     expect(talk.textContent).toBe('말하기');
-    expect(talk.style.right).toBe('24px'); expect(talk.style.top).toBe('252px');
+    expect(talk.style.right).toBe('24px');
+    expect(talk.closest('.u1d')).not.toBeNull();
     const n = w.sent.length;
     click(talk);
     expect($('[data-act-msg]').textContent).toBe('말하기는 아직 서버에 없습니다');
     expect(w.sent.length).toBe(n);
+  });
+  it('높이 320 화면에서도 말하기가 STOP 과 겹치지 않음 · 둘 다 아래 안전 영역 기준(Codex P2 drive.tsx)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    const talk = $<HTMLButtonElement>('[data-u1-talk]');
+    expect(talk.style.top).toBe('');   // 위 기준(top 252)이면 낮은 화면에서 STOP 자리로 내려간다
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const num = (b: string, prop: string) => { const m = new RegExp(`(?:^|;)\\s*${prop}:calc\\((\\d+)px \\+ env\\(safe-area-inset-bottom`).exec(b) ?? new RegExp(`(?:^|;)\\s*${prop}:(\\d+)px`).exec(b); return m ? +m[1] : NaN; };
+    const stop = body('.fh-head[data-u1] .fh-stop'), tb = body('.u1d .u1-talk');
+    const stopTop = num(stop, 'bottom') + num(stop, 'height'), talkBottom = num(tb, 'bottom');
+    expect(stopTop).toBe(80);
+    expect(talkBottom).toBeGreaterThanOrEqual(stopTop + 8);   // 둘 다 아래 기준이라 어떤 높이(320 포함)에서도 틈 8 px 넘게
+    for (const h of [320, 390]) expect(h - talkBottom).toBeLessThanOrEqual(h - stopTop - 8);
+  });
+  it('높이 320 화면: 오른쪽 열 아래 끝 < 말하기 위 끝 (걷기 모드 칸을 접음 · 정책 시트로 그대로 열림)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const h = 320, talkTop = h - 94 - 44;   // 말하기 = bottom 94 · 높이 44(위 시험)
+    const short = [...css.matchAll(/@media \(max-height:(\d+)px\)\{([^@]*?)\}\}/g)].filter((m) => +m[1] >= h && `${m[2]}}`.includes('.u1d .u1-col .u1-mode{display:none}'));
+    expect(short.length).toBe(1);
+    const lim = +short[0][1];
+    const px = (re: RegExp) => +(re.exec(css)?.[1] ?? NaN);
+    const top = px(/\.u1d \.u1-col\{top:calc\((\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = px(/\.u1d \.u1-views\{position:relative;height:(\d+)px/), go = 44;
+    // 접는 높이(lim) 아래: 보기 줄 + 조종(또는 임무 단추 둘) · 위: 걷기 모드까지 셋 — 어느 쪽이든 말하기 위 8 px 넘게 비움
+    expect(top + views + gap + go).toBeLessThan(talkTop - 8);
+    expect(top + go + gap + go).toBeLessThan(talkTop - 8);
+    expect(top + mode + gap + views + gap + go).toBeLessThan(lim + 1 - 94 - 44 - 8);
+    // 걷기 모드는 아래 줄 「정책」 시트로 그대로 열린다
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    expect(btn('정책')).toBeTruthy();
+  });
+  it('아래 안전 여백(0 · 21 px)이 있어도 높이 320 에서 말하기 · 조종 끝내기 · STOP 누르는 자리가 안 겹침 · 여백은 한 번만(Codex 2 차 P2)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    // 조종 화면 무대(.u1d)는 .fh.phone 의 아래 padding(안전 여백) 안쪽 — 무대 기준 값에 여백을 또 더하면 두 번 빠진다
+    expect(frameCss).toMatch(/\.fh\.phone\{[^}]*padding:0 env\(safe-area-inset-right,0px\) env\(safe-area-inset-bottom,0px\)/);
+    const talk = /\.u1d \.u1-talk\{bottom:([^;}]+)/.exec(css)![1];
+    expect(talk).toBe('94px');
+    const h = 320, col = 56 + 44 + 8 + 44;   // 접힌 오른쪽 열(보기 줄 + 조종 끝내기) 아래 끝(무대 기준 = 화면 기준)
+    for (const inset of [0, 21]) {
+      const stage = h - inset, talkTop = stage - 94 - 44, talkBottom = stage - 94;
+      const stopTop = h - inset - 12 - 68;   // 머리줄 STOP = 화면 아래 12 + 여백(머리줄은 padding 밖까지)
+      expect(talkTop - col).toBeGreaterThanOrEqual(8);
+      expect(stopTop - talkBottom).toBeGreaterThanOrEqual(8);
+    }
   });
   it('정지 잠금(「다시 시작」 자리)이면 말하기 숨김 · 조종 전에도 보임', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -2031,6 +2092,18 @@ describe('폰 조종 앱 틀', () => {
     expect(w.of('stop')).toHaveLength(2);
   });
 
+  it('걷기 모드 확인 뒤 결과 · 거절 글은 시트가 닫혀도 조종 화면 띠에 보인다(Codex P2 drive.tsx)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'sport', 'start', 'ame2'] }, applied: [0.5, 0, 0] } as never));   // 로봇이 0 아닌 명령을 적용 중 = 움직이는 중
+    click(btn('정책'));
+    click($('[data-sheet] [data-gait="sport"]'));
+    expect(box.querySelector('[data-sheet]')).toBeNull();   // 확인 창 전에 시트는 닫힘
+    click(btn('바꾸기'));
+    expect(w.of('gait')).toHaveLength(0);
+    expect($('[data-gait-out]').textContent).toBe('로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.');
+  });
   it('배치(시안 A): 시트·조이스틱은 영상 칸 안 절대 위치, 왼쪽 = 전후·오른쪽 = 회전, 머리줄은 위에 붙고 시트보다 위', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
@@ -2614,6 +2687,66 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d .dv-run')).not.toBeNull();
   });
 
+  it('임무 화면 오른쪽 줄은 시안 u1_1 대로 걷기 모드 · 조종 · 일시정지(보기 줄 없음 · 왼쪽 지도 시점이 대신) · 말하기와 겹치지 않음', async () => {
+    await open(RUN);
+    expect($('.u1d .u1-col .u1-views')).toBeNull();
+    expect($('.u1d .u1-vcol')).not.toBeNull();
+    expect($('[data-u1-talk]')).not.toBeNull();
+  });
+  it('시안 u1_1 「일시정지」 = 이미 있는 「일시정지하고 조종」 창(조종권 받기 · 서버가 임무를 멈춤). 창 전에는 보냄 0', async () => {
+    await open(RUN);
+    const pause = $<HTMLButtonElement>('[data-u1-pause]');
+    expect(pause.textContent).toBe('일시정지');
+    const n = w.sent.length;
+    click(pause);
+    expect($('.dv-ask[role="dialog"]')!.textContent).toContain('일시정지하고 조종');
+    expect(w.sent.length).toBe(n);
+    click(btn('일시정지하고 조종'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('run.control')).toHaveLength(0);   // 조종권 없는 run.control 길은 쓰지 않음
+  });
+  it('시안 u1_11 일시정지된 임무(조종권 쥔 사람 없음) 받기 단추 = 조종권 받기부터(조종과 같은 길) · run.control 은 아직 0 · 실기 글 「조종 받기」 (65d8fae1 짚을 것 1)', async () => {
+    await open({ ...RUN, status: 'PAUSED' });
+    recv(lease('r7', null));
+    expect($('[data-u1-pause]')).toBeNull();
+    expect($('[data-u1-resume-take]')!.textContent).toBe('조종 받기');   // 실기: 받은 뒤에도 화면에서 임무를 잇지 못함(띠 까닭) → 하는 일 그대로
+    expect(EN['조종 받기']).toBe('Take control');
+    click($('[data-u1-resume-take]'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('run.control')).toHaveLength(0);
+  });
+  it('데모 · 일시정지된 임무(조종권 쥔 사람 없음) 받기 단추 글은 「이어 가기」 그대로 · 하는 일은 조종권 받기', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    recv(lease('r7', { id: null, name: '', type: 'RUN' })); act(() => push('r7', { run: { ...RUN, status: 'PAUSED' }, latched: false } as never));
+    recv(lease('r7', null));
+    await act(async () => {});
+    expect($('[data-u1-resume-take]')!.textContent).toBe('이어 가기');
+    click($('[data-u1-resume-take]'));
+    expect(w.of('lease.take')).toHaveLength(1); expect(w.of('run.control')).toHaveLength(0);
+  });
+  it('내 조종권 · 내 임무가 일시정지 · 잠금 풀림 · 시뮬(데모)이면 띠 「이어 가기」 = run.control resume 한 번 (PC RunCtl 과 같은 조건)', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
+    expect($('[data-u1-runctl]')!.textContent).toContain('「다시 시작」 뒤');   // 잠겨 있으면 단추 대신 까닭
+    expect($('[data-u1-runctl] button')).toBeNull();
+    unlock(); tick(100);
+    click($('[data-u1-runctl] button')!);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
+    act(() => push('r7', { run: RUN } as never));
+    expect($('[data-u1-runctl] button')!.textContent).toBe('일시정지');
+  });
+  it('실기는 내 조종권이어도 띠에 단추 없이 까닭(RunCtl 과 같음)', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    click(btn('조종')); unlock(); tick(100);
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
+    expect($('[data-u1-runctl]')!.textContent).toContain('실기는 아직 화면에서 임무를 이어 갈 수 없습니다');
+    expect($('[data-u1-runctl] button')).toBeNull();
+  });
+
   it('위 띠: 다른 사람이 쥐면(임무 아님) u1-who 띠는 그대로', async () => {
     await open(null);
     recv(lease('r7', LEE, null));
@@ -2711,54 +2844,102 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   const lstick = (el: Element, f: number, s = 0) => { ptr(el, 'pointerdown', 60 - s * 60, 60 - f * 60); tick(200); const a = lastAxes() as number[]; ptr(el, 'pointerup'); tick(100); return a; };
   const rstick = (el: Element, t: number) => { ptr(el, 'pointerdown', 60 - t * 60, 60); tick(200); const a = lastAxes() as number[]; ptr(el, 'pointerup'); tick(100); return a; };
 
-  it('웹 상한 축마다 min(조직 · 로봇 한계): 키 앞 1.5 · 돌기 0.5 · 옆 0.3 · 뒤 -0.3 — 실기 상한(real_*)은 쓰지 않음', () => {
-    open(true, { ...ORG, real_max_vx: 0.5, real_max_wz: 0.3, real_max_vy: 0 });
+  it('공용 식(contracts teleop): 조직 sim_* 칸이 없으면 시뮬 천장 앞 1.5 · 뒤 1.5 · 옆 0.5 · 돌기 1.2 — 실기 상한(real_*)은 쓰지 않음', () => {
+    open(true, { ...ORG, real_max_vx: 0.5, real_max_wz: 0.3, real_max_vy: 0, real_max_vx_back: 0.1 });
     ready();
     expect(press('KeyW')).toEqual([1.5, 0, 0]);
-    expect(press('KeyA')).toEqual([0, 0, 0.5]);
-    expect(press('KeyD')).toEqual([0, 0, -0.5]);
-    expect(press('ArrowLeft')).toEqual([0, 0.3, 0]);
-    expect(press('KeyS')).toEqual([-0.3, 0, 0]);
+    expect(press('KeyS')).toEqual([-1.5, 0, 0]);
+    expect(press('KeyA')).toEqual([0, 0, 1.2]);
+    expect(press('KeyD')).toEqual([0, 0, -1.2]);
+    expect(press('ArrowLeft')).toEqual([0, 0.5, 0]);
+    expect(press('ArrowRight')).toEqual([0, -0.5, 0]);
   });
 
-  it('웹 상한: 조직 값이 로봇 한계보다 작으면 조직 값(sim_max_vx · sim_max_wz · sim_max_vy) · 키는 손잡이 끝까지와 같은 입력(sim_key_vx 안 씀)', () => {
+  it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
     ready();
-    expect(press('KeyW')).toEqual([1.0, 0, 0]);
-    expect(lstick(sticks().fwd, 1)).toEqual([1.0, 0, 0]);
+    expect(press('KeyW')).toEqual([0.8, 0, 0]);
+    expect(press('KeyS')).toEqual([-0.8, 0, 0]);
+    const { fwd, turn } = sticks();
+    expect(lstick(fwd, 1)).toEqual([1.0, 0, 0]);
+    expect(lstick(fwd, -1)).toEqual([-1.0, 0, 0]);
+    expect(rstick(turn, 1)).toEqual([0, 0, 0.3]);
     expect(press('KeyA')).toEqual([0, 0, 0.3]);
     expect(press('ArrowRight')).toEqual([0, -0.2, 0]);
-    act(() => root!.unmount()); root = null; box.remove();
-    open(true, { ...ORG, sim_max_vx: 0.6 });
-    ready();
-    expect(press('KeyW')).toEqual([0.6, 0, 0]);
   });
 
-  it('웹 상한 · 손잡이 비례: 앞은 [0.2, 상한] · 0 < vx < 0.2 는 나가지 않음 · 뒤는 [-0.3, -0.2] · 문턱 0.1', () => {
+  it('공용 식 손잡이: 전후 s·|s| · 옆 · 돌기 직선 · 문턱 0.1 안은 0 · 최소값 없음 · 이동 손잡이는 두 축 함께', () => {
     open(true);
     ready();
     const { fwd, turn } = sticks();
-    expect(lstick(fwd, 0.05)).toEqual([0, 0, 0]);                      // 문턱 0.1 안
-    const a = lstick(fwd, 0.12)!;
-    expect(a[0]).toBeGreaterThanOrEqual(0.2); expect(a[0]).toBeLessThan(0.3);
-    expect(lstick(fwd, 1)).toEqual([1.5, 0, 0]);
-    const mid = lstick(fwd, 0.55)!;
-    expect(mid[0]).toBeCloseTo(0.2 + (0.45 / 0.9) * 1.3, 5);
-    for (const f of [0.02, 0.05, 0.09, 0.11, 0.2, 0.4, 0.7]) { const v = lstick(fwd, f)![0]; expect(v === 0 || v >= 0.2).toBe(true); }
-    const b = lstick(fwd, -0.12)!;
-    expect(b[0]).toBeLessThanOrEqual(-0.2); expect(b[0]).toBeGreaterThanOrEqual(-0.3);
-    expect(lstick(fwd, -1)).toEqual([-0.3, 0, 0]);
-    expect(cmds().every((m) => (m.axes as number[])[0] >= -0.3)).toBe(true);
-    expect(lstick(fwd, 0, 1)).toEqual([0, 0.3, 0]);
-    expect(rstick(turn, -1)).toEqual([0, 0, -0.5]);
+    expect(lstick(fwd, 0.05)).toEqual([0, 0, 0]);
+    expect(lstick(fwd, 0.55)[0]).toBeCloseTo(0.55 * 0.55 * 1.5, 6);
+    expect(lstick(fwd, 0.12)[0]).toBeCloseTo(0.12 * 0.12 * 1.5, 6);
+    expect(lstick(fwd, -0.5)[0]).toBeCloseTo(-0.375, 6);
+    expect(lstick(fwd, 0, 1)).toEqual([0, 0.5, 0]);
+    const both = lstick(fwd, 0.5, 0.5);
+    expect(both[0]).toBeCloseTo(0.375, 6); expect(both[1]).toBeCloseTo(0.25, 6);
+    expect(rstick(turn, 0.5)).toEqual([0, 0, 0.6]);
+    expect(rstick(turn, -1)).toEqual([0, 0, -1.2]);
   });
 
-  it('웹 상한 · 문턱은 조직 stick_deadzone(없으면 0.1)', () => {
+  it('공용 식 문턱은 조직 stick_deadzone', () => {
     open(true, { ...ORG, stick_deadzone: 0.2 });
     ready();
     const { fwd } = sticks();
     expect(lstick(fwd, 0.15)).toEqual([0, 0, 0]);
-    expect(lstick(fwd, 0.25)![0]).toBeGreaterThanOrEqual(0.2);
+    expect(lstick(fwd, 0.25)[0]).toBeCloseTo(0.25 * 0.25 * 1.5, 6);
+  });
+
+  it('데모 명령 = 로봇 탭과 같은 serverdrive axesOf 하나 (teleop stickVelocity(손잡이 + keyStick, teleopCaps(설정, 시뮬), deadzone(설정)))', () => {
+    const o = { ...ORG, sim_max_vx: 1.2, sim_max_vy: 0.4, sim_max_wz: 0.9, sim_key_vx: 0.6, stick_deadzone: 0.15 } as never;
+    const caps = teleopCaps(o, true), dz = deadzone(o);
+    for (const an of [[0.3, -0.2, 0.7], [-0.9, 0.1, -0.16], [1, 1, 1], [0.14, 0, 0]] as [number, number, number][]) {
+      const want = stickVelocity(an, caps, dz).map((v) => Math.round(v * 1e6) / 1e6 || 0);
+      expect(axesOf([], o, true, an)).toEqual(want);
+    }
+    expect(axesOf(['up'], o, true)).toEqual([0.6, 0, 0]);
+    expect(driveSrc).not.toMatch(/export function demoAxes|demoPermitted|demoKeyStick/);   // 폰 데모 전용 식 없음
+    expect(driveSrc).toContain('axesOf(keyToks(input.current.keys), settingsRef.current, true');
+  });
+
+  it('데모는 표에 없는 키 조합(옆 + 돌기 · 앞 + 옆)도 막지 않음 · 까닭 줄 없음 (fe299a01 규칙 · 로봇 탭과 같음)', () => {
+    open(true);
+    ready();
+    key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(100);
+    const o = { ...ORG } as never;
+    expect(lastAxes()).toEqual(axesOf(['left', 'rotl'], o, true));
+    const [, vy, wz] = lastAxes() as number[]; expect(vy).not.toBe(0); expect(wz).not.toBe(0);
+    expect(text()).not.toContain(COMBO_BLOCK);
+    key('keyup', 'KeyA'); key('keyup', 'ArrowLeft');
+    key('keydown', 'KeyW'); key('keydown', 'ArrowRight'); tick(100);
+    expect(lastAxes()).toEqual(axesOf(['up', 'right'], o, true));
+    expect(text()).not.toContain(COMBO_BLOCK);
+  });
+
+  it('데모 손잡이 표 밖 조합(왼쪽 판 옆 + 오른쪽 판 왼 돌기)도 COMBO_BLOCK 줄 없이 값을 보냄 · 옆 키에 SIDE_BLOCK 띠 없음 (e6cec841 D1 · D4 · 실기는 위 「손잡이」 · 「표에 없는 키 조합」 시험이 0 + COMBO_BLOCK)', () => {
+    open(true);
+    ready();
+    const { fwd, turn } = sticks();
+    ptr(turn, 'pointerdown', 0, 60); ptr(fwd, 'pointerdown', 0, 60); tick(200);   // 오른쪽 판 왼 끝 = 왼 돌기 · 왼쪽 판 왼 끝 = 왼 옆
+    const [, vy, wz] = lastAxes() as number[]; expect(vy).toBeGreaterThan(0); expect(wz).toBeGreaterThan(0);
+    expect(text()).not.toContain(COMBO_BLOCK);
+    expect($('[data-stick-why]')).toBeNull();
+    ptr(fwd, 'pointerup'); ptr(turn, 'pointerup'); tick(100);
+    // 옆 막힘 띠 판단(cmdOf)도 데모 식: 옆 키는 시뮬 상한 안 값이라 SIDE_BLOCK 띠 없음 (e6cec841 D4)
+    key('keydown', 'ArrowLeft'); tick(200); expect((lastAxes() as number[])[1]).toBeGreaterThan(0);
+    expect($('[data-side-block]')).toBeNull(); expect(text()).not.toContain(SIDE_BLOCK);
+    key('keyup', 'ArrowLeft'); tick(100);
+  });
+
+  it('키를 누르면 손잡이는 keyStick 자리(sim_key_vx 1.5 의 1/4 이면 앞 반) · 떼면 가운데', () => {
+    open(true, { ...ORG, sim_key_vx: 0.375 });
+    ready();
+    const knob = (label: string) => ($(`[aria-label="${label} 조이스틱"] i`) as HTMLElement).style.transform;
+    key('keydown', 'KeyW'); tick(100);
+    expect(knob('이동')).toBe('translate(0px, -18px)');
+    key('keyup', 'KeyW'); tick(100);
+    expect(knob('이동')).toBe('translate(0px, 0px)');
   });
 
   it('후진 · 옆걸음은 「시험 기능」 표시', () => {
@@ -2782,23 +2963,6 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(lstick(fwd, 1)).toEqual([1.5, 0, 0]);
     expect(rstick(turn, 0.5)).toEqual([0, 0, MAX_TURN_RATE]);
     expect(press('KeyW')).toEqual([1.5, 0, 0]);
-  });
-
-  it('웹 상한 · 0.2 아래 앞 입력은 0: 손잡이 앞은 0 아니면 0.2 이상', () => {
-    open(true);
-    ready();
-    const { fwd } = sticks();
-    for (const f of [0.101, 0.105, 0.11, 0.15]) { const v = lstick(fwd, f)[0]; expect(v === 0 || v >= 0.2).toBe(true); }
-    expect(cmds().every((m) => { const v = (m.axes as number[])[0]; return v <= 0 || v >= 0.2; })).toBe(true);
-  });
-
-  it('웹 상한 · 후진 -0.3 은 로봇 한계로 잘림 — 조직 설정에는 시뮬 뒤 상한 칸이 없고 실기 real_max_vx_back 은 데모에 쓰지 않음', () => {
-    open(true, { ...ORG, real_max_vx_back: 0.1, sim_max_vx: 1.5 });
-    ready();
-    expect(press('KeyS')).toEqual([-0.3, 0, 0]);
-    const { fwd } = sticks();
-    expect(lstick(fwd, -1)).toEqual([-0.3, 0, 0]);
-    expect(cmds().every((m) => (m.axes as number[])[0] >= -0.3)).toBe(true);
   });
 
   it('웹 상한 합친 뒤에도 실기는 real_* 로 잡힘: real_max_vx 1 · real_max_wz 1 · real_max_vx_back 0 이면 표 값이 막혀 0', () => {
@@ -2834,10 +2998,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(knob('회전')).toBe('translate(0px, 0px)');
   });
 
-  it('상한 표 출처 · 「시험 기능」 은 상수 한 곳(DEMO_RULE)에서 바뀜: 기본 = min(조직, 로봇 한계) · 후진 -0.3 · 표시 / org = 조직 값만 · 후진도 sim_max_vx', () => {
-    expect(DEMO_RULE).toEqual({ caps: 'min', mark: true });
-    expect(demoCaps(ORG as never)).toMatchObject({ fwd: 1.5, back: 0.3, side: 0.3, turn: 0.5 });
-    expect(demoCaps({ ...ORG, sim_max_vx: 1.2 } as never, { caps: 'org', mark: false })).toMatchObject({ fwd: 1.2, back: 1.2, side: 0.5, turn: 1.2 });
+  it('DEMO_RULE 은 「시험 기능」 표시만 · 상한은 공용 식(teleopCaps)', () => {
+    expect(DEMO_RULE).toEqual({ mark: true });
   });
 
   it('곡선은 인자: 같은 문턱 · 최소값에 곡선만 바꿔 끼움(기본 직선)', () => {
@@ -3613,6 +3775,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     const bell = $('.fh-head[data-u1] .u1-bell');
     expect(bell.querySelector('[data-bell] summary')!.getAttribute('aria-label')).toBe('알림 안 읽음 2건');
     expect(bell.querySelector('.badge')!.textContent).toBe('2');
+    expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.u1-bell \.ic\{[^}]*fill:none;stroke:currentColor/);   // 머리줄은 .proto 밖이라 종 선을 따로(사진 01:15 종 안 보임)
     expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.u1-bell\{[^}]*right:calc\(118px \+ env\(safe-area-inset-right,0px\)\)/);
     const top = $('.u1-top');
     expect(top.querySelector('[data-u1-robot-link]')!.getAttribute('title')).toBe('로봇 연결');
@@ -3622,11 +3785,200 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(more.getAttribute('aria-label')).toBe('설정 · 더 보기');
     expect(more.textContent).not.toContain('⋯');
   });
+  it('알림 누름(Codex P2): 조종 중 STOP · 결재 · 기록 알림은 조종 화면에 남고 조종권을 놓지 않는다 · 까닭 한 줄. 조종 전이면 폰 경로로', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('stop1', '#/drive?robot_id=r1&stop_request_id=s2'), n('appr', '#/approvals?approval_id=a1'), n('ev', '#/history?event_id=5')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 4, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    const note = () => box.querySelector('.u1-bell [data-bell-why]')?.textContent ?? '';
+    for (const [id, why] of [['stop7', ''], ['stop1', '조종 중'], ['appr', 'PC'], ['ev', '조종 중']] as const) {
+      click(item(id)); tick(50);
+      expect(location.hash).toBe('#/drive/r7');
+      expect(w.of('lease.release').length).toBe(0);
+      expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
+      if (why) { expect(note()).toContain(why); expect(item(id).closest('li')!.querySelector('[data-bell-why]')!.textContent).toContain(why); }   // 까닭은 누른 줄 바로 아래(창을 내려 눌러도 보임 · Codex 2 차 P3)
+    }
+  });
+  it('알림 누름: 조종권이 없으면 STOP 알림은 그 로봇 폰 조종 경로(#/drive/<id>)로 · 쿼리 id 그대로 가지 않는다', async () => {
+    const items = [{ id: 'stop1', title: 'stop1', body: '', link: '#/drive?robot_id=r1&stop_request_id=s2', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1');
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    expect(location.hash).toBe('#/drive/r1');
+  });
+  it('오른쪽 노치 가로 폰(오른쪽 안전 여백 0 · 44 px)에서도 알림 창 오른쪽 끝이 여백 + 8 px 안쪽(Codex 2 차 P2)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const right = (b: string) => { let v = ''; for (const m of b.matchAll(/(?:^|;)\s*right:([^;]+)/g)) v = m[1].trim(); return v; };
+    /** calc(Apx ± env(safe-area-inset-right,0px)) · Apx 만 지원 */
+    const val = (v: string, ir: number) => { const m = /^(?:calc\()?(-?\d+)px(?: ([+-]) env\(safe-area-inset-right,0px\)\))?$/.exec(v); if (!m) return NaN; return +m[1] + (m[2] === '+' ? ir : m[2] === '-' ? -ir : 0); };
+    for (const ir of [0, 44]) {
+      const bell = val(right(body('.fh-head[data-u1] .u1-bell')), ir), card = val(right(body('.fh-head[data-u1] .u1-bell .card')), ir);
+      expect(bell).toBe(118 + ir);
+      expect(bell + card).toBe(8 + ir);   // 창 오른쪽 끝 = 화면 오른쪽에서 여백 + 8
+    }
+  });
+  it('조종 중 못 연 알림은 기억 · 조종을 끝낸 로봇 연결 화면에서 「알림에서 고른 곳으로 가기」 · 조종권은 대신 놓지 않음(Codex 2 차 P2 · F-COM-03)', async () => {
+    const items = [{ id: 'stop1', title: 'stop1', body: '', link: '#/drive?robot_id=r1&stop_request_id=s2', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    expect(location.hash).toBe('#/drive/r7');   // 조종 중이라 남음
+    expect(w.of('lease.release')).toHaveLength(0);
+    expect(box.querySelector('[data-bell-later]')).toBeNull();   // 조종 화면에서는 줄 없음
+    click(btn('조종 끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 로봇 연결
+    expect(location.hash).toBe('#/drive');
+    const line = $('[data-bell-later]');
+    expect(line.textContent).toContain('조종 중 고른 알림이 있습니다');
+    click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
+    expect(location.hash).toBe('#/drive/r1');
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
+  it('막힌 알림 까닭은 고를 때 한 번만 스크롤 · 그 뒤 실시간 갱신으로 다시 그려도 끌려가지 않음(Codex 3 차 P2)', async () => {
+    const seen = vi.fn(); Element.prototype.scrollIntoView = seen;   // jsdom 에는 없음
+    onTestFinished(() => { delete (Element.prototype as Partial<Element>).scrollIntoView; });
+    const items = [{ id: 'appr', title: 'appr', body: '', link: '#/approvals?approval_id=a1', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!);
+    await act(async () => {});
+    expect(seen).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) { act(() => push('r7', { battery: { soc: 60 + i } } as never)); tick(300); }   // 상태 · 화면이 여러 번 다시 그림
+    await act(async () => {});
+    expect($('.u1-bell [data-bell-why]')).not.toBeNull();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+  it('미룬 알림의 로봇을 열 수 없게 되면(지워짐 · 남의 로봇) 연결 화면 줄이 까닭을 남김 · 종에서 직접 열면 미룬 것 비움(Codex 3 차)', async () => {
+    const items = [{ id: 'stop9', title: 'stop9', body: '', link: '#/drive?robot_id=r-gone&stop_request_id=s9', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    click(btn('조종 끝내기')); tick(500);
+    const line = $('[data-bell-later]');
+    click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
+    expect(location.hash).toBe('#/drive');
+    expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
+  });
+  it('미룬 알림을 조종 화면 종에서 직접 열면 미룬 것은 비운다(Codex 3 차 P3)', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('ev', '#/history?event_id=5')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    click(item('ev')); tick(50);   // 미룸
+    click(btn('조종 끝내기')); tick(500);
+    expect($('[data-bell-later]')).not.toBeNull();
+    // 다시 r7 조종 화면을 열고 종에서 직접 연다 → 미룬 것은 비움
+    act(() => { location.hash = '#/drive/r7'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
+    await act(async () => {});
+    click(item('ev')); tick(50);   // 조종권 없이 보는 중 → 기록으로 바로 감
+    expect(location.hash).toBe('#/history?event_id=5');
+    act(() => { location.hash = '#/drive'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
+  it('갈 곳 규칙(reviewer B2 · B6): 지금 조종 화면 로봇 STOP 은 조종 중에도 그 자리 · 열 수 없는 목록 로봇(데모 아닌 시뮬)은 #/drive 목록 · 목록에 없으면 까닭', () => {
+    const can = (id: string) => id === 'r7' || id === 'r1', known = (id: string) => can(id) || id === 's9';
+    expect(phoneBellRoute('#/drive?robot_id=r7&stop_request_id=s1', 'r7', true, can, known)).toEqual({});   // B2: 까닭 없음(later 에도 안 남음)
+    expect(phoneBellRoute('#/drive?robot_id=r1&stop_request_id=s1', 'r7', true, can, known)).toEqual({ why: BELL_HELD });
+    expect(phoneBellRoute('#/drive?robot_id=s9&stop_request_id=s1', undefined, false, can, known)).toEqual({ go: '#/drive' });   // B6
+    expect(phoneBellRoute('#/drive?robot_id=r-gone&stop_request_id=s1', undefined, false, can, known)).toEqual({ why: BELL_GONE });
+    expect(phoneBellRoute('#/drive?robot_id=r1&stop_request_id=s1', undefined, false, can, known)).toEqual({ go: '#/drive/r1' });
+  });
+  it('조종 중 지금 로봇 STOP 알림: 까닭 줄 없음 · 창 닫힘 · 끝낸 뒤 미룬 줄 없음(B2) · 막힌 알림은 창을 연 채(B7)', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('appr', '#/approvals?approval_id=a1')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 2, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const bell = () => $<HTMLDetailsElement>('.u1-bell [data-bell]');
+    const item = (t: string) => [...bell().querySelectorAll<HTMLButtonElement>('li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    act(() => { bell().open = true; });
+    click(item('appr')); tick(50);
+    expect(bell().querySelector('[data-bell-why]')).not.toBeNull();
+    expect(bell().open).toBe(true);   // B7: 까닭이 있으면 창을 연 채
+    click(item('stop7')); tick(50);
+    expect(bell().querySelector('[data-bell-why]')).toBeNull();   // B2
+    expect(bell().open).toBe(false);
+    click(btn('조종 끝내기')); tick(500);
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
+  it('새 알림을 미루면 옛 「열 수 없음」 글은 비우고 새 줄 · 단추로(Codex 마지막 판 P3)', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('gone', '#/drive?robot_id=r-gone&stop_request_id=s9'), n('ev', '#/history?event_id=5')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 2, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    const go = () => [...$('[data-bell-later]').querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기');
+    click(item('gone')); tick(50);
+    click(btn('조종 끝내기')); tick(500);
+    click(go()!); tick(50);
+    expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
+    act(() => { location.hash = '#/drive/r7'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
+    click(btn('조종')); tick(100);
+    expect(rt.get('r7').lease).toBeTruthy();
+    await act(async () => {});
+    click(item('ev')); tick(50);   // 조종 중 새로 미룸
+    click(btn('조종 끝내기')); tick(500);
+    expect($('[data-bell-later]').textContent).toContain('조종 중 고른 알림이 있습니다');
+    expect($('[data-bell-later]').textContent).not.toContain('열 수 없습니다');
+    expect(go()).toBeTruthy();
+  });
+  it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const px = (v: string | undefined, vw: number) => {   // 이 시험이 쓰는 꼴만: Npx · calc(Npx - env(..)) · min(Apx,calc(100vw - Bpx ...)) · Nvw
+      if (!v) return NaN;
+      const mn = /^min\((\d+)px,\s*calc\(100vw - (\d+)px/.exec(v); if (mn) return Math.min(+mn[1], vw - +mn[2]);
+      const c = /^calc\((-?\d+)px/.exec(v); if (c) return +c[1];
+      const n = /^(-?\d+)px$|^0$/.exec(v); if (n) return +(n[1] ?? 0);
+      return NaN;
+    };
+    const get = (body: string, prop: string) => { let v: string | undefined; for (const m of body.matchAll(new RegExp(`(?:^|;)\\s*${prop}:([^;!]+)`, 'g'))) v = m[1].trim(); return v; };
+    const card = rule('.fh-head[data-u1] .u1-bell .card'), vw = 360;
+    const bellRight = px(get(rule('.fh-head[data-u1] .u1-bell'), 'right'), vw);
+    const cardRight = px(get(card, 'right'), vw);
+    const width = get(card, 'width') ? px(get(card, 'width'), vw) : Math.min(360, 0.8 * vw);   // css 가 없으면 종 부품 기본(min(360px, 80vw))
+    expect(bellRight).toBe(118);
+    const left = vw - bellRight - cardRight - width, right = vw - bellRight - cardRight;
+    expect(left).toBeGreaterThanOrEqual(8);
+    expect(right).toBeLessThanOrEqual(vw - 8);
+    // 펼친 창에 붙는 .fh(색 변수용)는 min-height:100vh 라 max-height(60vh)를 이겨 화면 아래로 넘침(사진 04:27 · 640 높이에 697) → 0 으로
+    expect(get(card, 'min-height')).toBe('0');
+  });
   it('로봇이 끊기면 Wi-Fi 칸이 빗금 · 글 「로봇 연결 끊김」', async () => {
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
     act(() => push('r7', { connection: 'OFFLINE' }));
     expect($('.u1-top [data-u1-robot-link]')!.getAttribute('title')).toBe('로봇 연결 끊김');
     expect($('.u1-top [data-u1-robot-link]')!.className).toContain('bad');
+  });
+});
+
+describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 ring-0402 · 04:49)', () => {
+  it('로봇 연결 화면 · PC 로봇 탭 끊김 띠 글에 「/*」 · 「*/」 없음', () => {
+    for (const [phone, hash] of [[true, '#/drive'], [false, '#/fleet']] as const) {
+      mount(phone, 'u-kim', hash); serve(KIM, 'r3', 'r7', 'r1');
+      act(() => w.drop(1006)); tick(100);
+      const band = $('[data-link-band]');
+      expect(band.textContent).toContain('로봇 상태를 알 수 없습니다');
+      expect(band.textContent).not.toMatch(/\/\*|\*\//);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
   });
 });
 

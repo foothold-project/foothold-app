@@ -7,8 +7,10 @@ import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
-import { SIDE_BLOCK, canDrive } from '../serverdrive';
-import { barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder } from '../screens/u4/robotu4';
+import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
+import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
+import { keyAxes } from '../simdrive';
+import { barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
 import { rt } from '../rt';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
@@ -233,6 +235,25 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('action').filter((m) => m.action === 'Damp')).toHaveLength(0);
     click($('[data-u4-damp]')!);
     expect(w.of('action').filter((m) => m.action === 'Damp')).toHaveLength(1);
+  });
+
+  it('Damping: 한 번 누른 뒤 엎드림 · 조종권 잃음으로 단추가 사라졌다가 3 초 안에 다시 나타나도 첫 누름은 안내만 (검토 00:47)', () => {
+    const damps = () => w.of('action').filter((m) => m.action === 'Damp').length;
+    mount('u-park'); serve('r7'); drive();
+    click($('.views .vstop')!);
+    tick(4000);
+    click($('[data-u4-damp]')!); expect(damps()).toBe(0);
+    act(() => { push('r7', { posture: { state: 'LYING' } } as unknown as Partial<ScreenState>); });
+    expect($('[data-u4-damp]')).toBeNull();
+    act(() => { push('r7', { posture: { state: 'STANDING' } } as unknown as Partial<ScreenState>); });
+    tick(300);
+    click($('[data-u4-damp]')!); expect(damps()).toBe(0);   // 엎드림으로 사라졌다 나타남 → 안내만
+    act(() => { w.recv(lease('r7', null)); });
+    expect($('[data-u4-damp]')).toBeNull();
+    act(() => { w.recv(lease('r7', PARK, 'L-again')); });   // 정지 잠금(latched)은 그대로 · 조종권만 다시
+    expect($('[data-u4-damp]')).not.toBeNull();
+    click($('[data-u4-damp]')!); expect(damps()).toBe(0);   // 조종권 잃음으로 사라졌다 나타남 → 안내만
+    click($('[data-u4-damp]')!); expect(damps()).toBe(1);
   });
 
   it('동작 단추: 조종 전이면 까닭만 · 조종 중이면 서버로 그 동작 하나 · START 중 일어서기는 시안 까닭', () => {
@@ -958,3 +979,82 @@ describe('어두운 판 지도 (리드 사진 00:30)', () => {
   });
 });
 
+describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
+  const ORG = { sim_max_vx: 1.0, sim_max_vy: 0.4, sim_max_wz: 1.0, sim_key_vx: 0.6, stick_deadzone: 0.1 } as never;
+  it('서버 경유 시뮬: 키 = keyStick 자리 → stickVelocity · 실기는 고정 명령표 그대로', () => {
+    const caps = teleopCaps(ORG, true), want = (k: Parameters<typeof keyStick>[0]) => stickVelocity(keyStick(k, caps, 0.6), caps, deadzone(ORG)).map((v) => Math.round(v * 1e6) / 1e6 || 0);
+    expect(axesOf(['up'], ORG, true)).toEqual(want(['forward']));
+    expect(axesOf(['up'], ORG, true)[0]).toBeCloseTo(0.6, 6);   // 앞 키 = sim_key_vx
+    expect(axesOf(['down'], ORG, true)[0]).toBeCloseTo(-0.6, 6);
+    expect(axesOf(['left'], ORG, true)).toEqual([0, 0.4, 0]);
+    expect(axesOf(['rotr', 'up'], ORG, true)).toEqual(want(['forward', 'turn_right']));
+    expect(axesOf(['up', 'down'], ORG, true)).toEqual([0, 0, 0]);   // 반대 키 = 0 (keyStick)
+    // 시뮬 · 데모는 표에 없는 조합도 막지 않음(팀장 결정 · 조합은 정책 몫): 옆 + 돌기 · 앞 + 옆 · 뒤 + 돌기
+    expect(axesOf(['left', 'rotl'], ORG, true)).toEqual([0, 0.4, 1]);
+    expect(axesOf(['up', 'right'], ORG, true)).toEqual([want(['forward'])[0], -0.4, 0]);
+    expect(axesOf(['down', 'rotr'], ORG, true)[2]).toBe(-1);
+    expect(axesOf(['left', 'rotl'], ORG, false)).toEqual([0, 0, 0]);   // 실기 = 표에 없는 조합 0 그대로
+    expect(axesOf(['up'], ORG, false)).toEqual([1.5, 0, 0]);   // 실기 = 표 값
+    // 화면 손잡이 기울기(비례): 민 축은 그 기울기 · 키보드와 같은 식
+    expect(axesOf(['up'], ORG, true, [0.5, 0, 0])[0]).toBeCloseTo(0.25, 6);
+    expect(tokStick(['up', 'rotl'], ORG, true)).toEqual(keyStick(['forward', 'turn_left'], caps, 0.6));
+    expect(tokStick(['up', 'rotl'], ORG, false)).toEqual([1, 0, 1]);
+  });
+  it('표 밖 조합 옆 + 돌기(키 ← + A · 손잡이 왼 + 왼 돌기): 서버 경유 시뮬 · 데모는 COMBO_BLOCK 줄 없이 값을 보냄 · 실기는 0 + COMBO_BLOCK (fe299a01 M2 · M3)', () => {
+    const box1 = (el: HTMLElement) => { el.getBoundingClientRect = () => ({ left: 100, top: 100, width: 150, height: 150, right: 250, bottom: 250, x: 100, y: 100, toJSON() {} }) as DOMRect; };
+    const pp = (el: Element, type: string, x: number, y: number, pointerId: number) => act(() => { el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }), { pointerId })); });
+    for (const kind of ['real', 'sim', 'demo'] as const) {
+      const r7 = ROBOTS.find((r) => r.id === 'r7')!;
+      mount('u-park', ROBOTS.map((r) => (r.id === 'r7' ? { ...r7, serverDrive: true, ...(kind === 'real' ? {} : { sim: true, demo: kind === 'demo' }) } : r))); serve('r7'); drive();
+      const real = kind === 'real', why = () => text($('[data-u4-why]'));
+      // 키: ← (왼 옆) + A (왼 돌기)
+      key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(60);
+      if (real) { expect(lastAxes(), kind).toBe('0,0,0'); expect(why(), kind).toBe(COMBO_BLOCK); }
+      else { const [, vy, wz] = lastAxes()!.split(',').map(Number); expect(vy, kind).toBeGreaterThan(0); expect(wz, kind).toBeGreaterThan(0); expect(why(), kind).not.toContain(COMBO_BLOCK); }
+      key('keyup', 'KeyA'); key('keyup', 'ArrowLeft'); tick(60);
+      // 손잡이: 왼쪽 판 왼(옆) + 오른쪽 판 왼(돌기)
+      const L = $('[data-u4-stick="L"]')!, R = $('[data-u4-stick="R"]')!; box1(L); box1(R);
+      pp(R, 'pointerdown', 135, 175, 2); pp(L, 'pointerdown', 135, 175, 1); tick(60);
+      if (real) { expect(lastAxes(), kind).toBe('0,0,0'); expect(why(), kind).toBe(COMBO_BLOCK); }
+      else { const [, vy, wz] = lastAxes()!.split(',').map(Number); expect(vy, kind).toBeGreaterThan(0); expect(wz, kind).toBeGreaterThan(0); expect(why(), kind).not.toContain(COMBO_BLOCK); }
+      pp(L, 'pointerup', 135, 175, 1); pp(R, 'pointerup', 135, 175, 2); tick(60);
+      act(() => root!.unmount()); root = null; box.remove();
+    }
+  });
+  it('직결 시뮬(simdrive · PC 시뮬 탭) 키 = 같은 keyStick 자리 · 실기 직결은 끝까지', () => {
+    const L = { vx_mode: 'continuous', vx_min: -0.5, vx_max: 1.0, vy_min: -0.3, vy_max: 0.3, wz_min: -0.5, wz_max: 0.5, commands: [], experimental: [] };
+    const w = { simulation: true, limits: L, policy: { name: 'x' } } as never;
+    const [f, t, y] = keyAxes(['forward', 'turn_left', 'left'], w);
+    expect(f).toBeCloseTo(Math.sqrt(0.6 / 1.0), 9); expect(t).toBe(1); expect(y).toBe(1);
+    expect(keyAxes(['forward'], { ...(w as object), simulation: false } as never)[0]).toBe(1);
+  });
+  it('시뮬 손잡이: 방향 토큰 문턱 없이 기울기 그대로 → 문턱은 teleop 데드존 하나 (검토 00:53)', () => {
+    expect(simTok([0.15, 0, 0])).toEqual(['up']); expect(simTok([0, -0.12, 0])).toEqual(['right']); expect(simTok([0, 0, 0.2])).toEqual(['rotl']); expect(simTok([0, 0, 0])).toEqual([]);
+    // 0.3 아래 기울기도 나감: 전진 0.2 → 0.2·0.2 × sim_max_vx 1.0 = 0.04 · 데드존(0.1) 안 0.05 → 0
+    expect(axesOf(simTok([0.2, 0, 0]), ORG, true, [0.2, 0, 0])[0]).toBeCloseTo(0.04, 6);
+    expect(axesOf(simTok([0, 0, 0.2]), ORG, true, [0, 0, 0.2])[2]).toBeCloseTo(0.2, 6);
+    expect(axesOf(simTok([0.05, 0, 0]), ORG, true, [0.05, 0, 0])).toEqual([0, 0, 0]);
+    expect(u4src).toContain('put(e.pointerId, el, sim ? simTok(an) : stickTok(side, x, y), an);');
+  });
+  it('키를 누르면 로봇 탭 화면 손잡이도 그 자리로 (보내는 식과 같은 자리)', () => {
+    expect(u4src).toContain("keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim)");
+    expect(u4src).toContain('<Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />');
+  });
+});
+
+
+describe('확대 PC 보기 · 정지 잠금 때 말하기가 다시 시작을 가리지 않음 (Codex P2 u4.css)', () => {
+  /** 마지막에 맞는 규칙 값(같은 고르개 · 뒤가 이김) */
+  const val = (sel: string, prop: string) => {
+    let v: string | null = null;
+    for (const m of u4css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].split(',').map((s) => s.trim()).includes(sel)) { const g = new RegExp(`(?:^|;)\\s*${prop}:([^;]+)`).exec(m[2]); if (g) v = g[1].trim(); }
+    return v;
+  };
+  it('잠금(ctl.dim) 이면 확대 조작 칸 단추가 눌리지 않고, 말하기는 다시 시작 · 엎드려 힘 빼기 칸 위로 비켜 선다', () => {
+    expect(val('.u4 .right[data-u4-zoom] .ctl.dim>*', 'pointer-events')).toBe('none');
+    const slotTop = 24 + 52 + 8 + 96;   // 확대 vslot bottom 24 + 다시 시작(vgo 52) + 틈 8 + 힘 빼기(stop 96)
+    const b = val('.u4 .right[data-u4-zoom] .ctl.dim .talk', 'bottom');
+    expect(b).toMatch(/^\d+px$/);
+    expect(parseInt(b!, 10)).toBeGreaterThan(slotTop);
+  });
+});
