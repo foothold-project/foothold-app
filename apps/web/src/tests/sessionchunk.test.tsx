@@ -61,3 +61,38 @@ it('조종 중(reloadHeld)에 앱 오류 → 단추 대신 멈추라는 안내 �
     expect(reload).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); off(); err.mockRestore(); }
 });
+
+it('조종 중 앱 전체가 깨지면(폰 직결) 안내 화면에 STOP(그 정지 길 그대로) · 나가기(반납 확인 뒤 새로 고침) · 못 나가면 그대로', async () => {
+  vi.resetModules();
+  vi.doMock('../App', () => { throw new Error('render fail'); });
+  const { Root, AppGuard } = await import('../session');
+  const { api } = await import('../api');
+  const { holdReload } = await import('../chunkreload');
+  vi.spyOn(api, 'session').mockResolvedValue({} as never);
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'u1', display_name: '가', role: 'OPERATOR' } as never);
+  vi.spyOn(api, 'robots').mockResolvedValue([] as never);
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const reload = vi.fn(), stop = vi.fn();
+  let ok = false;
+  const leave = vi.fn(async () => ok);
+  AppGuard.reload = reload;
+  const off = holdReload(() => true, { stop, leave });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box!); root.render(<Root />); });
+    await flush();
+    const stopBtn = box.querySelector<HTMLButtonElement>('button[data-held-stop]')!;
+    expect(stopBtn.textContent).toBe('STOP');
+    act(() => { stopBtn.click(); });
+    expect(stop).toHaveBeenCalledTimes(1);
+    const out = box.querySelector<HTMLButtonElement>('button[data-held-leave]')!;
+    expect(out.textContent).toBe('나가기');
+    await act(async () => { out.click(); }); await flush();
+    expect(leave).toHaveBeenCalledTimes(1); expect(reload).not.toHaveBeenCalled();
+    expect(box.textContent).toContain('조종권 반납을 확인하지 못했습니다');
+    ok = true;
+    await act(async () => { out.click(); }); await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally { off(); err.mockRestore(); }
+});

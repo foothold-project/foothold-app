@@ -1,6 +1,6 @@
 // 배포 중 조각 못 받음 → 한 번만 새로 고침(sessionStorage 표시로 고리 막기). 실패는 받기마다 나눈다(Codex P1-1 · 재검토 11-29)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFER_MS, RELOAD_KEY, RETRY_MS, askReload, cssFail, holdReload, onChunkFail, ownChunkFail, reloadHeld } from '../chunkreload';
+import { DEFER_MS, RELOAD_KEY, RETRY_MS, askReload, cssFail, heldActions, holdReload, onChunkFail, ownChunkFail, reloadHeld, reloadSafely } from '../chunkreload';
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
 const ev = (payload: unknown = new TypeError('Failed to fetch dynamically imported module: /assets/x.js')) =>
@@ -60,6 +60,21 @@ describe('받기마다 나누기 · 조종 중 미룸', () => {
     held.v = false; vi.advanceTimersByTime(DEFER_MS);
     expect(r).toHaveBeenCalledTimes(1); expect(s.getItem(RELOAD_KEY)).not.toBeNull();
     vi.advanceTimersByTime(DEFER_MS * 5); expect(r).toHaveBeenCalledTimes(1);
+  });
+  it('조종 중 줄 세운 사람의 다시 시도는 뒤에 온 자동 요청(고리 막기 · 저장소 없음으로 못 고침)에 덮이지 않음', () => {
+    const r = vi.fn(), held = { v: true }, g = { held: () => held.v }, a = new TypeError('a');
+    expect(reloadSafely(r, g)).toBe('later');
+    onChunkFail(ev(a), null, vi.fn(), g); vi.advanceTimersByTime(10);   // 저장소 없는 자동 요청 = 아무것도 못 함
+    held.v = false; vi.advanceTimersByTime(DEFER_MS);
+    expect(r).toHaveBeenCalledTimes(1);
+  });
+  it('heldActions: 지금 잡고 있는 것의 정지 · 나가기만', () => {
+    let on = true;
+    const act = { stop: vi.fn(), leave: vi.fn(async () => true) };
+    const off = holdReload(() => on, act), off2 = holdReload(() => true);
+    expect(heldActions()).toEqual([act]);
+    on = false; expect(heldActions()).toEqual([]);
+    off(); off2();
   });
   it('cssFail: vite 맵시 실패 글만', () => {
     expect(cssFail(new Error('Unable to preload CSS for /assets/maps.css'))).toBe(true);

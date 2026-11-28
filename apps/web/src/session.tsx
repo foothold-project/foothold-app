@@ -8,7 +8,7 @@ import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
 import { useTheme } from './theme';
-import { ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
+import { heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -173,9 +173,20 @@ function Broken() {
     <div className="lg-card" data-wait role="alert"><div className="lg-logo">FOOTHOLD</div>
       <p className="lg-sub" style={{ marginTop: 26 }}>화면을 불러오지 못했습니다</p>
       <p className="lg-sub">망 연결을 확인한 뒤 다시 시도하세요.</p>
-      {held ? <p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p>
+      {held ? <><p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p><HeldWays /></>
         : <div className="lg-mbtns"><button type="button" className="mbtn pri" data-retry onClick={() => reloadSafely(AppGuard.reload)}>다시 시도</button></div>}</div>
   </LgStage>;
+}
+
+/** 앱이 깨진 채 조종이 잡혀 있을 때(폰 직결은 모듈 값이라 저절로 안 풀림 · reviewer 11-29): 그 조종의 정지(머리줄 STOP 과 같은 함수) · 나가기.
+ *  나가기가 반납을 확인하면 새로 고침, 못 하면 남고 안내(입력 0) */
+function HeldWays() {
+  const [ways] = useState(heldActions), [st, setSt] = useState<'' | 'wait' | 'fail'>('');
+  if (!ways.length) return null;
+  const leave = async () => { setSt('wait'); const ok = (await Promise.all(ways.map((w) => w.leave()))).every(Boolean); if (ok) AppGuard.reload(); else setSt('fail'); };
+  return <>{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
+    <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={() => ways.forEach((w) => w.stop())}>STOP</button>
+      <button type="button" className="mbtn sec" data-held-leave disabled={st === 'wait'} onClick={() => { void leave(); }}>나가기</button></div></>;
 }
 
 function Wait() {

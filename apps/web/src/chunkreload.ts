@@ -14,10 +14,14 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>;
 // 새로 고칠 때 조종 화면이 열렸거나 조종권을 쥐었으면(holdReload) 미루고 오류는 그대로(화면 Guard 안내) → 조종이 끝나면 한 번
 export const DEFER_MS = 1000;
 type Gate = { held: () => boolean };
-const holds = new Set<() => boolean>();
-/** 새로 고침을 미룰 까닭(조종 화면 열림 · 조종권). 끄는 함수를 돌려줌 */
-export const holdReload = (f: () => boolean) => { holds.add(f); return () => { holds.delete(f); }; };
-export const reloadHeld = () => [...holds].some((f) => f());
+/** 잡은 동안 앱 오류 안내(session Broken)가 대신 보일 길: 정지(머리줄 STOP 과 같은 함수) · 나가기(입력 0, 반납 확인, 연결 화면 · 확인되면 true) */
+export type HeldActions = { stop: () => void; leave: () => Promise<boolean> };
+const holds = new Map<() => boolean, HeldActions | undefined>();
+/** 새로 고침을 미룰 까닭(조종 화면 열림 · 조종권). act = 앱이 깨져도 그 조종을 멈추고 빠져나갈 길(모듈 값이라 저절로 안 풀리는 것). 끄는 함수를 돌려줌 */
+export const holdReload = (f: () => boolean, act?: HeldActions) => { holds.set(f, act); return () => { holds.delete(f); }; };
+export const reloadHeld = () => [...holds.keys()].some((f) => f());
+/** 지금 잡고 있는 것 가운데 정지 · 나가기 길이 있는 것 */
+export const heldActions = () => [...holds].filter(([f, a]) => a && f()).map(([, a]) => a!);
 const gate: Gate = { held: reloadHeld };
 const seen = new WeakSet<object>(), owned = new WeakSet<object>();
 const obj = (x: unknown): x is object => typeof x === 'object' && x !== null;
@@ -55,19 +59,20 @@ function tryReload(store: Store | null, reload: () => void, now: number) {
 }
 let deferred: ReturnType<typeof setInterval> | null = null;
 /** 조종이 끝나면(held 가 풀리면) go 를 한 번. 미룬 것은 하나만 */
-let deferredGo: () => void = () => {};
-function defer(go: () => void, g: Gate) {
-  deferredGo = go;   // 나중에 온 것(사람이 누른 다시 시도)이 이김
+let deferredGo: () => void = () => {}, byHand = false;
+/** human = 사람이 누른 다시 시도. 줄 선 사람 요청은 뒤에 온 자동 요청(고리 막기 · 저장소 없음으로 못 할 수 있음)에 덮이지 않는다(Codex 재검토) */
+function defer(go: () => void, g: Gate, human = false) {
+  if (human || !byHand) { deferredGo = go; byHand = human; }
   if (deferred) return;
   deferred = setInterval(() => {
     if (g.held()) return;
-    clearInterval(deferred!); deferred = null;
+    clearInterval(deferred!); deferred = null; byHand = false;
     deferredGo();
   }, DEFER_MS);
 }
 /** 사람이 누른 새로 고침(오류 안내의 다시 시도): 조종 중이면 미루고 'later', 아니면 바로 'now'. 고리 막기 표시는 보지 않는다(사람이 눌렀으므로) */
 export function reloadSafely(reload: () => void = () => location.reload(), g: Gate = gate): 'now' | 'later' {
-  if (g.held()) { defer(reload, g); return 'later'; }
+  if (g.held()) { defer(reload, g, true); return 'later'; }
   reload();
   return 'now';
 }

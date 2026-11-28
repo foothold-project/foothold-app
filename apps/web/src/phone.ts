@@ -85,7 +85,7 @@ function seeRun(r: RunSnapshot | null) {
 const subs = new Set<() => void>();
 const emit = () => { S = { ...S }; subs.forEach((f) => f()); };
 // 폰 · PC 시뮬 조종 화면이거나 조종권이 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
-holdReload(() => S.step === 'drive' || !!S.link?.lease);
+holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop(), leave: () => sim.leave() });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };
 const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0, lease: null, why: '', code: 0, notice: '', busy: '', giving: false, clipped: false, rtt: null, cam: 'wait', img: '', ask: null, exp: 0, run: null, arrived: '', navOff: false, held: null });
@@ -584,9 +584,14 @@ export const sim = {
    *  로봇 연결 화면으로(reset). 못 하면 false(남음 · 입력 0). 끊긴 연결 = 로봇이 이미 0 · 잠금 · 조종권 비움(RealDrive 나가기와 같은 판정) */
   async leave() {
     axes = [0, 0];
+    // 「조종 시작」 답을 기다리는 중이면 그 답까지(2 s) 기다린다: 늦게 온 취득이 조종권을 남기지 않게(SimDrive 나가기와 같은 길 · Codex 재검토)
+    if (S.link?.busy === 'take') await new Promise<void>((f) => {
+      const t = setTimeout(() => { off(); f(); }, 2000), off = sim.subscribe(() => { if (S.link?.busy !== 'take') { clearTimeout(t); off(); f(); } });
+    });
     const k = S.link;
+    // 조종권 없음 = 반납할 것 없음. 서버가 아직 내 것이라 알리거나 반납 · 취득 답을 기다리는 중이면 확인 못 함 → 연결을 남김. 끊긴 연결은 로봇이 이미 0 · 잠금
     const ok = k?.lease ? await Promise.race([sim.release(), new Promise<boolean>((f) => setTimeout(() => f(false), 2000))])
-      : k?.at === 'closed' || !k?.st?.lease_id && k?.busy !== 'release';
+      : k?.at === 'closed' || !k?.st?.lease_id && k?.busy !== 'release' && k?.busy !== 'take';
     if (ok) sim.reset();
     return ok;
   },

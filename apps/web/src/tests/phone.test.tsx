@@ -14,6 +14,12 @@ import { reloadHeld } from '../chunkreload';
 import driveCss from '../drive.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// 조종 화면(SimDrive)이 깨지는 경우를 App 안에서 시험(Codex 재검토 · 조각을 못 받은 것과 같은 Guard 길). 평소엔 그대로
+const boom = vi.hoisted(() => ({ on: false }));
+vi.mock('../simdrive', async (orig) => {
+  const m = await orig<typeof import('../simdrive')>();
+  return { ...m, SimDrive: (p: Parameters<typeof m.SimDrive>[0]) => { if (boom.on) throw new Error('chunk'); return m.SimDrive(p); } };
+});
 
 const S1 = '11111111-1111-4111-8111-111111111111', S2 = '22222222-2222-4222-8222-222222222222', LEASE = '33333333-3333-4333-8333-333333333333';
 const AGENT = 'ws://127.0.0.1:9481/phone/ws';
@@ -62,7 +68,7 @@ async function mount(pc = false) {
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { boom.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 /** Gazebo 띄우기 = PC «띄우기» 단추와 같은 sim.start(첫 월드). 폰에는 단추가 없어(10-29) 폰 조종 화면 흐름은 이것으로 띄운다 */
 const start = async () => { act(() => { void sim.start(sim.get().catalog!.worlds[0].id, 'u-lee'); }); await flush(); };
 
@@ -1721,24 +1727,54 @@ describe('시뮬 직결 조종 중 새로 고침 미룸', () => {
 });
 
 describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)', () => {
-  it('직결 조종 중 그 화면이 깨지면 안내 + 나가기 · 누르면 반납 뒤 로봇 연결 화면 · 머리줄 STOP 은 그대로', async () => {
+  const card = () => box.querySelector('[role="alert"][aria-label="화면 오류"]');
+  const breakDrive = async (a: FakeWS) => { boom.on = true; const err = vi.spyOn(console, 'error').mockImplementation(() => {}); await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 1, speed: 0.01 })); return err; };
+  it('App 안 직결 조종 화면이 깨지면 안내 + 나가기 · 반납 뒤 로봇 연결 화면(오류 카드 없이) · 머리줄 STOP 은 그대로', async () => {
     const a = await launch();
     await drive(a);
-    const { Guard } = await import('../App');
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const Boom = () => { throw new Error('chunk'); };
-    const b2 = document.createElement('div'); document.body.append(b2);
-    const r2 = createRoot(b2);
-    act(() => { r2.render(<Guard exit={sim.leave}><Boom /></Guard>); });
-    await flush();
-    expect(b2.querySelector('[role="alert"]')?.textContent).toContain('이 화면을 그리지 못했습니다');
+    const err = await breakDrive(a);
+    expect(card()?.textContent).toContain('이 화면을 그리지 못했습니다');
+    expect(box.querySelector('[data-guard-exit]')).not.toBeNull();
+    expect(btn('STOP') ?? box.querySelector('[data-stop-press], .stop')).toBeTruthy();
     expect(reloadHeld()).toBe(true);
     a.auto = ((m: Msg) => (m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
-    await click(b2.querySelector('[data-guard-exit]'));
+    boom.on = false;
+    await click(box.querySelector('[data-guard-exit]'));
     await flush();
-    expect(a.sent.some((m) => m.t === 'lease.release')).toBe(true);
+    expect(a.of('lease.release')).toHaveLength(1);
     expect(sim.get().step).not.toBe('drive');
+    expect(card()).toBeNull();   // 조종 화면 모드가 바뀌면 Guard 도 새로(key) · 새로 고침 없이 연결 화면
     expect(reloadHeld()).toBe(false);
-    act(() => r2.unmount()); b2.remove(); err.mockRestore();
+    err.mockRestore();
+  });
+  it('반납 답이 2 s 안에 안 오면 나가지 않음(연결 · 조종 화면 그대로 · 입력 0 · 다시 반납 안내)', async () => {
+    const a = await launch();
+    await drive(a);
+    const err = await breakDrive(a);
+    a.auto = ((m: Msg) => (m.t === 'lease.release' ? null : agentAuto!(m))) as FakeWS['auto'];
+    await click(box.querySelector('[data-guard-exit]'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); }); await flush();
+    expect(sim.get().step).toBe('drive');
+    expect(agents()[0].readyState).toBe(1);
+    expect(box.textContent).toContain('조종권 반납을 확인하지 못했습니다');
+    expect(reloadHeld()).toBe(true);
+    err.mockRestore();
+  });
+  it('조종 시작 답을 기다리는 중이면 그 답까지 기다린 뒤 받은 조종권을 반납하고 나감', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    const take = a.of('lease.take')[0];
+    expect(take).toBeTruthy();
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    expect(done).toBeUndefined();   // 답 전에는 끊지 않음
+    expect(a.of('lease.release')).toHaveLength(0);
+    await recv(a, { t: 'reply', id: take.id, ok: true, lease_id: LEASE });
+    await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(a.of('lease.release')).toHaveLength(1);
+    expect(done).toBe(true);
+    expect(sim.get().step).not.toBe('drive');
   });
 });
