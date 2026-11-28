@@ -76,3 +76,24 @@ def test_malformed_or_foreign_record_is_never_used(context, seeded):
     disconnected(client, seeded, seeded['robots']['mine'], ago_s=30, data={'sim_vitals': {
         'battery_soc': 50.0, 'joint_temp_c': [40] * 12, 'state_age_s': 0}})
     assert start(client, cfg, rid) is None
+
+
+def test_user_delete_ends_the_body_history(context, seeded):
+    """Review R3: after the user releases the slot (DELETE), a new start does not inherit the old body's vitals."""
+    client, cfg, rid = context
+    launcher = Capture()
+    with TestClient(manager_app(cfg, launcher), client=('127.0.0.1', 9438)) as sim:
+        client.app.state.simmgr = LocalRelay(sim, cfg.secret)
+        one = csrf(client, 'one')
+        assert client.post('/api/v1/simulation/robots', headers=one, json=dict(world_id='test', robot_id=rid)).status_code == 201
+        disconnected(client, seeded, rid, ago_s=5, data={'sim_vitals': {
+            'battery_soc': 40.0, 'joint_temp_c': [60] * 12, 'state_age_s': 0}})
+        assert client.delete(f'/api/v1/simulation/robots/{rid}', headers=one).status_code == 204
+    # the deleted body's own link record can land after the release (audit queue): still the old body
+    disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
+        'battery_soc': 39.0, 'joint_temp_c': [59] * 12, 'state_age_s': 0}})
+    assert start(client, cfg, rid) is None
+    # the new body's own report after that start is used again
+    disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
+        'battery_soc': 88.0, 'joint_temp_c': [33] * 12, 'state_age_s': 0}})
+    assert start(client, cfg, rid)['battery_soc'] == 88.0

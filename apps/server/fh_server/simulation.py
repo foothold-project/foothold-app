@@ -113,8 +113,20 @@ def last_vitals(db, org_id, robot_id):
     The only source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data). The
     time since that report goes as rest_s; the simulator cools the joints with its own model.
     """
+    after = 0
+    # A user DELETE ends that body's history (review R3). Its own link record can still land after
+    # the release, so only a link of a start requested after the release counts.
+    released = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
+        Event.data['robot_id'].astext == str(robot_id), Event.data['reason'].astext == 'requested')
+        .order_by(Event.id.desc()).limit(1))
+    if released is not None:
+        after = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
+            Event.data['robot_id'].astext == str(robot_id), Event.id > released).order_by(Event.id).limit(1))
+        if after is None:
+            return None  # this start is the first one after the release
     record = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
-        Event.code == 'AGENT_DISCONNECTED', Event.data.has_key('sim_vitals')).order_by(Event.id.desc()).limit(1))
+        Event.code == 'AGENT_DISCONNECTED', Event.data.has_key('sim_vitals'), Event.id > after)
+        .order_by(Event.id.desc()).limit(1))
     if record is None:
         return None
     try:
