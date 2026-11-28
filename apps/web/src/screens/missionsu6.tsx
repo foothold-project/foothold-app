@@ -287,7 +287,7 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
       {avail.slice(page * ROBOTS_PER, page * ROBOTS_PER + ROBOTS_PER).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
         return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
           onClick={() => p.setRid(on ? '' : a.robot_id)}>
-          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} />{a.robot_name}
+          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{a.robot_name}</span>
           <small>{a.sim ? '시뮬' : '실제'} · {stateText(a, robots)}</small>
           {free ? <span className="r num">{a.battery_pct == null ? '없음' : `${Math.round(a.battery_pct)} %`}</span>
             : <span className="r mu2"><Ic d={IC.clock} /></span>}</button>; })}
@@ -497,7 +497,7 @@ function Setup({ robots, places, cancel, p, close, make }: { robots: Robot[]; pl
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {avail.slice(rp * 6, rp * 6 + 6).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = robot === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
-            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}>{a.robot_name}<small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
+            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />
             <span className="r"><span style={{ height: '24px', padding: '0 9px', borderRadius: '8px', fontSize: '12px', fontWeight: '800', display: 'flex', alignItems: 'center', ...(a.sim ? { border: '1.5px dashed #4c9bff', color: '#4c9bff' } : { border: '1.5px solid #00c389', color: '#00c389' }) }}>{a.sim ? '시뮬' : '실제'}</span></span></button>; })}
         {p.avail && !avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
