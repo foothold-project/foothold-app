@@ -108,3 +108,27 @@ test('멈춤 (halt): 옮기는 도중 그 자리 관절 각을 붙잡고 (TRANSI
     assert.ok(w.baseHeight() > 0.25 && w.upright() > 0.95);
   } finally { w.dispose(); }
 });
+
+test('일어서기 끝 = 정책이 넘겨받는 순간: 관절은 정책 기본 자세 ±0.15 rad · 관절 속도 |dq| < 0.2 rad/s · 그 뒤 정책이 돈다', { skip, timeout: 600000 }, async () => {
+  // 정책은 기본 자세 · 속도 0 에서 시작하도록 학습됐다 (sim.reset 과 같은 출발). SETTLE_S 가 이를 지킨다 (검토 J2).
+  // 11/29 잼: SETTLE_S 0.5 → 기본 자세와 0.114 rad (몸무게로 PD 가 처짐) · |dq| 0.067. SETTLE_S 0 → 0.240 rad · 1.33 rad/s.
+  const { POLICY_MODES } = await import('../../../mobile/sim/policy-modes.js');
+  const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
+  try {
+    const sim = w.sim, p = createPosture(w.mj, sim);
+    const stand = Array.from({ length: 12 }, (_, i) => POLICY_MODES.start.action.defaultPose[sim.I2M[i]]);
+    await w.run(0.5, [0, 0, 0]);
+    p.request('stand_down');
+    while (p.state !== 'LYING') p.tick();
+    for (let k = 0; k < 25; k++) p.tick();
+    p.request('stand_up');
+    while (!p.policy) p.tick();
+    const qErr = Math.max(...stand.map((g, i) => Math.abs(sim.d.qpos[7 + i] - g)));
+    const dq = Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs));
+    console.log(JSON.stringify({ handover_q_err_rad: +qErr.toFixed(4), handover_max_dq: +dq.toFixed(4) }));
+    assert.ok(qErr < 0.15, `기본 자세와 ${qErr.toFixed(3)} rad`);
+    assert.ok(dq < 0.2, `관절 속도 ${dq.toFixed(3)} rad/s`);
+    await w.run(1, [0, 0, 0]); // 정책이 넘겨받아 선다
+    assert.ok(p.policy && w.baseHeight() > 0.25 && w.upright() > 0.95, `넘겨받은 뒤 높이 ${w.baseHeight()}`);
+  } finally { w.dispose(); }
+});
