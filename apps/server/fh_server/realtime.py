@@ -48,6 +48,9 @@ MAX_FRAME = 4096
 DB_RETRY_GRACE = 5.0
 HELLO_TIMEOUT = 3.0
 CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
+# A simulation body whose link dropped abnormally alerts only if it has not reconnected by then
+# (11/29 02:33 on 8830: load while eight bodies started gave 1013 / no-code drops that came back in 3~13 s).
+SIM_RECONNECT_GRACE_S = 30.0
 DB_READ_TIMEOUT = 2.0
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
@@ -173,6 +176,7 @@ class Peer:
     state: dict = field(default_factory=dict)
     run: dict | None = None
     closing: bool = False
+    close_reason: str | None = None  # why the server itself closed this link (AGENT_DISCONNECTED data)
     simulation: bool = False
     server_drive: bool = False
     server_drive_axes: tuple = (0, 0, 0)
@@ -295,6 +299,8 @@ class Realtime:
         self.inventory = InventoryWriter(settings, self.clock, lambda rid, error: self.note_audit(rid,
             {'op': 'AGENT_INVENTORY_FAILED', 'severity': 'WARN', 'data': {'error_type': error}}))
         self.tasks = []
+        self.agent_connected_at = {}  # rid -> clock() of the latest registered agent link
+        self.deferred_alerts = set()
         self.failed = False
         self.owner_connection = None
         self.starts = 0
@@ -472,7 +478,7 @@ class Realtime:
         if hasattr(self, 'drive_media'):
             await self.drive_media.close()
         await self.inventory.close()
-        for task in self.tasks + list(self.archive_closers):
+        for task in self.tasks + list(self.archive_closers) + list(self.deferred_alerts):
             task.cancel()
         await asyncio.gather(*self.tasks, *self.archive_closers, return_exceptions=True)
         await asyncio.gather(*(p.close() for p in set(self.policy_pipelines.values()) | set(self.policy_loads.values())))
@@ -2332,6 +2338,7 @@ class Realtime:
             # old socket's finally runs after this peer has replaced it.
             self.inventory.forget(rid)
             self.agents[rid] = peer
+            self.agent_connected_at[rid] = self.clock()
             # Every real-agent connection needs a new field confirmation;
             # persisted approval was cleared before publishing this peer.
             self.field_approvals.pop(rid, None)
@@ -2472,17 +2479,21 @@ class Realtime:
                     await asyncio.sleep(0)
                 # ping, cmd.ack, media are validated no-op extension points.
         except self.api_error:
+            peer.close_reason = peer.close_reason or 'auth'
             self.retire_agent(rid, peer)
             await ws.close(code=4403)
         except asyncio.TimeoutError:
+            peer.close_reason = peer.close_reason or ('operation_timeout' if hello_done else 'hello_timeout')
             self.retire_agent(rid, peer)
             await ws.close(code=1013, reason='AGENT_OPERATION_TIMEOUT' if hello_done else 'HELLO_TIMEOUT')
         except ValidationError:
+            peer.close_reason = peer.close_reason or 'validation'
             self.retire_agent(rid, peer)
             await ws.close(code=1011, reason='INTERNAL_VALIDATION')
         except WebSocketDisconnect as closed:
             close_code = closed.code
         except Exception:
+            peer.close_reason = peer.close_reason or 'error'
             log.warning('Agent connection failed; closing safely')
             with suppress(Exception):
                 self.retire_agent(rid, peer)
@@ -2492,7 +2503,12 @@ class Realtime:
                 self.agents.pop(rid, None)
                 self.inventory.forget(rid)
                 self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_disconnected'))
-                self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED', 'data': self.disconnect_data(peer, close_code)})])
+                data = self.disconnect_data(peer, close_code)
+                self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED', 'data': data})])
+                if data['notify'] == 'deferred':
+                    task = asyncio.create_task(self.deferred_link_alert(rid, data['disconnect_id'], self.clock()))
+                    self.deferred_alerts.add(task)
+                    task.add_done_callback(self.deferred_alerts.discard)
             peer.closing = True
             for task in list(peer.run_tasks):
                 task.cancel()  # a run.start re-reading its assignment never leaves a closed agent link
@@ -2513,8 +2529,12 @@ class Realtime:
         simulation body also leaves its last reported battery and joint temperatures, the only
         source the next start of the same body may resume from (simulation.last_vitals).
         """
-        data = {'close_code': close_code,
-                'notify': not (peer.simulation and close_code in CLEAN_CLOSE_CODES)}
+        data = {'close_code': close_code, 'close_reason': peer.close_reason, 'notify': True}
+        if peer.simulation and close_code in CLEAN_CLOSE_CODES and peer.close_reason is None:
+            data['notify'] = False
+        elif peer.simulation:
+            # Abnormal drop of a simulation body: recorded now, alert only if it stays gone.
+            data.update(notify='deferred', disconnect_id=str(uuid4()), grace_s=SIM_RECONNECT_GRACE_S)
         if peer.simulation:
             battery = peer.state.get('battery') or {}
             temperature = (peer.state.get('robot_info') or {}).get('temperature') or {}
@@ -2523,6 +2543,23 @@ class Realtime:
                 data['sim_vitals'] = {'battery_soc': battery.get('soc'), 'joint_temp_c': joints,
                     'state_age_s': round(max(0.0, self.clock() - peer.state_received_at), 3)}
         return data
+
+    async def deferred_link_alert(self, rid, disconnect_id, since):
+        await asyncio.sleep(SIM_RECONNECT_GRACE_S)
+        if self.agent_connected_at.get(rid, float('-inf')) > since:
+            return  # came back: the record stays, nobody is paged
+        def write():
+            with self.run_factory.begin() as db:
+                ev = db.scalar(select(Event).where(Event.robot_id == UUID(rid), Event.code == 'AGENT_DISCONNECTED',
+                    Event.data['disconnect_id'].astext == disconnect_id))
+                if ev is None:
+                    log.warning('deferred link alert: disconnect record not found')
+                    return
+                append_for_event(db, ev)
+        try:
+            await self.read(write)
+        except Exception:
+            log.warning('deferred link alert unavailable')
 
     def agent_ping(self, peer):
         at = self.clock()
@@ -2645,6 +2682,7 @@ class Realtime:
                     self.put(peer, C.AgentFieldApproval(expires_at=None).model_dump(mode='json'))
                 if at - peer.last_rx >= 3 and not peer.closing and not peer.audit_waiting:
                     peer.closing = True
+                    peer.close_reason = 'agent_silent'
                     self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_silent'))
                     asyncio.create_task(peer.socket.close(code=1013))
                 elif at - peer.last_ping >= 1 and not peer.closing:
@@ -2676,7 +2714,7 @@ class Realtime:
             render(db, ev, agent=op == 'AGENT_EVENT', other_user_id=body.get('other_user_id'))
             db.add(ev)
             # Only the server's own disconnect record can be quiet; robot-sent data never can.
-            quiet = op == 'AGENT_DISCONNECTED' and ev.data.get('notify') is False
+            quiet = op == 'AGENT_DISCONNECTED' and ev.data.get('notify') in (False, 'deferred')
             if (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
                 append_for_event(db, ev, other_user_id=body.get('other_user_id'))
             db.flush()

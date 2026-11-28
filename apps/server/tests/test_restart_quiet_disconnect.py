@@ -72,13 +72,74 @@ def test_simulation_clean_close_records_without_notification(client, seeded, rt,
     assert 0 <= vitals['state_age_s'] < 5
 
 
-def test_simulation_abnormal_close_still_notifies(client, seeded, rt):
+def wait_notes(seeded, at_least=1, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        events, notes = disconnects(seeded)
+        if notes >= at_least:
+            return events, notes
+        time.sleep(.05)
+    return disconnects(seeded)
+
+
+@pytest.fixture
+def short_grace(monkeypatch):
+    monkeypatch.setattr('apps.server.fh_server.realtime.SIM_RECONNECT_GRACE_S', .5)
+
+
+def test_simulation_abnormal_close_notifies_when_it_does_not_come_back(client, seeded, rt, short_grace):
     with agent(client, seeded) as ws:
         report(ws)
         ws.close(code=1006)
     events, notes = wait_disconnect(seeded)
-    assert notes > 0 and events[-1]['notify'] is True
+    assert notes == 0 and events[-1]['notify'] == 'deferred'  # recorded at once, alert waits for the grace
     assert events[-1]['sim_vitals']['battery_soc'] == 73.25  # the last report is kept either way
+    assert wait_notes(seeded)[1] > 0
+
+
+def test_simulation_drop_that_reconnects_within_grace_is_not_an_alert(client, seeded, rt, monkeypatch):
+    # 11/29 02:33 (8830, load while 8 bodies started): 1013 / no-code drops reconnected within 3~13 s.
+    monkeypatch.setattr('apps.server.fh_server.realtime.SIM_RECONNECT_GRACE_S', 1.5)
+    with agent(client, seeded) as ws:
+        report(ws)
+        ws.close(code=1006)
+    wait_disconnect(seeded)
+    with agent(client, seeded) as ws:
+        report(ws)
+        time.sleep(2)  # past the grace while connected again
+        assert disconnects(seeded)[1] == 0
+        ws.close(code=1000)
+    assert wait_disconnect(seeded, 2)[1] == 0
+
+
+def test_server_silence_close_is_named_and_alerts_only_without_reconnect(client, seeded, rt, short_grace):
+    from starlette.websockets import WebSocketDisconnect
+    with agent(client, seeded) as ws:
+        report(ws)
+        # nothing more is sent: the server closes the silent link itself (1013), the client sees the close
+        with pytest.raises(WebSocketDisconnect):
+            receive(ws, predicate=lambda frame: False, timeout=8)
+    events, _ = wait_disconnect(seeded)
+    assert events[-1]['close_reason'] == 'agent_silent' and events[-1]['notify'] == 'deferred'
+    assert wait_notes(seeded)[1] > 0
+
+
+def record(client, seeded, op, **body):
+    from apps.server.fh_server.leases import Effect
+    from apps.server.fh_server.models import now
+    return client.app.state.realtime.record(Effect('audit', str(seeded['robots']['mine']), {'op': op, 'at': now(), **body}))
+
+
+@pytest.mark.parametrize('code', ['BATTERY_LOW', 'LINK_LOST'])
+def test_robot_sent_event_cannot_silence_its_alert(client, seeded, code):
+    """Review R1: only the server's own AGENT_DISCONNECTED can be quiet; robot-sent data never."""
+    record(client, seeded, 'AGENT_EVENT', code=code, severity='WARN', data={'notify': False})
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        event = db.scalar(select(Event).where(Event.code == code).order_by(Event.id.desc()))
+        assert event.data.get('notify') is False
+        assert db.scalar(select(Notification.id).where(Notification.event_id == event.id)) is not None
+    engine.dispose()
 
 
 @pytest.mark.parametrize('code', [1000, 1012])
