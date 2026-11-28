@@ -273,6 +273,20 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
     expect(btn('정책')).toBeTruthy();
   });
+  it('아래 안전 여백(0 · 21 px)이 있어도 높이 320 에서 말하기 · 조종 끝내기 · STOP 누르는 자리가 안 겹침 · 여백은 한 번만(Codex 2 차 P2)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    // 조종 화면 무대(.u1d)는 .fh.phone 의 아래 padding(안전 여백) 안쪽 — 무대 기준 값에 여백을 또 더하면 두 번 빠진다
+    expect(frameCss).toMatch(/\.fh\.phone\{[^}]*padding:0 env\(safe-area-inset-right,0px\) env\(safe-area-inset-bottom,0px\)/);
+    const talk = /\.u1d \.u1-talk\{bottom:([^;}]+)/.exec(css)![1];
+    expect(talk).toBe('94px');
+    const h = 320, col = 56 + 44 + 8 + 44;   // 접힌 오른쪽 열(보기 줄 + 조종 끝내기) 아래 끝(무대 기준 = 화면 기준)
+    for (const inset of [0, 21]) {
+      const stage = h - inset, talkTop = stage - 94 - 44, talkBottom = stage - 94;
+      const stopTop = h - inset - 12 - 68;   // 머리줄 STOP = 화면 아래 12 + 여백(머리줄은 padding 밖까지)
+      expect(talkTop - col).toBeGreaterThanOrEqual(8);
+      expect(stopTop - talkBottom).toBeGreaterThanOrEqual(8);
+    }
+  });
   it('정지 잠금(「다시 시작」 자리)이면 말하기 숨김 · 조종 전에도 보임', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
