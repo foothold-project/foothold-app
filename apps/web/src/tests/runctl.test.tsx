@@ -378,3 +378,42 @@ describe('[P2 e7c6d551 2 · 3] 조종권 안내: 받음 안내는 조종권과 �
     expect(say).toBe(FAIL_TEXT);
   });
 });
+
+describe('[P2 e7c6d551 2] 받음 안내는 lease 프레임으로 조종권이 끝나도 지워짐(소켓 끊김 없이)', () => {
+  for (const [name, holder] of [['다른 사람', { id: 'u-park', name: '박OO' }], ['비었음', null]] as const) {
+    it(`잡기 → 받음 안내 → 조종권자 ${name}: 안내 없음`, () => {
+      const w = mount();
+      click('조종권 잡기');
+      act(() => { w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, LEASE)); });
+      expect(rt.get('r1').notice).toBe(GRANT_TEXT);
+      act(() => { w.recv(lease('r1', holder)); });
+      expect(rt.get('r1').lease).toBeNull();
+      expect(rt.get('r1').notice).toBeUndefined();
+      expect($('[data-run-ctl]')!.textContent).not.toContain(GRANT_TEXT);
+    });
+  }
+});
+
+describe('[P2 98d1936b] 가장 새 실패가 앞: 회수 정지 확인 실패 뒤 배정 실패면 say 는 배정 실패와 그 할 일', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('회수 실패 → 배정 없음 → 배정 실패: say = 배정 실패 글', async () => {
+    rt.connect(['r1']);
+    let say = '', label = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; label = g.act?.label ?? ''; run = g.act?.run; return null; };
+    let done: (l: Assignment[]) => void = () => {};
+    vi.spyOn(api, 'assignments').mockImplementation(() => new Promise((ok) => { done = ok; }) as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다. 임무를 다시 저장한 뒤 배정하세요.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { done([]); });
+    expect(label).toBe('이 로봇에 배정');
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. 임무를 다시 저장한 뒤 배정하세요. (MAP_STALE)');
+  });
+});

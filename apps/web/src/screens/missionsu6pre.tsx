@@ -76,8 +76,8 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
   const control = (op: RunReq['op']) => { if (robot && own) rt.run(robot.id, op, { run_id: own.run_id }); };
-  // 조종권 실패(회수 정지 확인 실패 등)는 앞 실행 거절보다 나중 일이라 먼저(명세 02 · Codex e7c6d551). 실패는 새 조종권을 받으면 지워짐
-  const say = l.failed && l.notice ? l.notice : q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : err;
+  // 가장 새 실패가 앞(03 U8 · Codex 98d1936b): 지금 누른 배정의 실패 → 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) → 앞 실행 거절
+  const say = err || (l.failed && l.notice ? l.notice : q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '');
   return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;
