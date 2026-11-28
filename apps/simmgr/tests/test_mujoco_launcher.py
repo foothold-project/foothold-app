@@ -459,3 +459,44 @@ def test_factory_site_bindings_and_single_floor_reach_the_mujoco_agent(tmp_path,
         assert json.loads(seen['FH_SIM_MAP_BINDINGS']) == bindings
         assert seen['FH_SIM_SPAWN_FLOOR'] == 'f1'
     asyncio.run(run())
+
+
+def vitals_env(tmp_path, monkeypatch, vitals, base=None):
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        if base:
+            launch.base_env = {**launch.base_env, **base}
+        seen, original = {}, subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        slot = next(iter(cfg.slots.values()))
+        try:
+            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1,
+                              vitals=vitals)
+        finally:
+            await manager.close()
+        return seen
+    return asyncio.run(run())
+
+
+def test_same_body_restart_vitals_reach_the_child_environment(tmp_path, monkeypatch):
+    """11/29 재기동: 서버가 보낸 마지막 배터리 · 관절 온도 · 쉰 시간이 그 몸의 환경으로만 간다."""
+    joints = [52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, None]
+    seen = vitals_env(tmp_path, monkeypatch, {'battery_soc': 73.25, 'joint_temp_c': joints, 'rest_s': 600.5},
+                      base={'FH_SIM_BATTERY_START': '100'})
+    assert seen['FH_SIM_BATTERY_START'] == '73.25'
+    assert seen['FH_SIM_JOINT_TEMP_START'] == '52,51,50,49,48,47,46,45,44,43,42,'
+    assert seen['FH_SIM_REST_S'] == '600.5'
+
+
+def test_no_vitals_keeps_the_configured_start(tmp_path, monkeypatch):
+    seen = vitals_env(tmp_path, monkeypatch, None, base={'FH_SIM_BATTERY_START': '90'})
+    assert seen['FH_SIM_BATTERY_START'] == '90'
+    assert 'FH_SIM_JOINT_TEMP_START' not in seen and 'FH_SIM_REST_S' not in seen
+    # battery unknown, joints known: battery stays the configured start, never invented
+    (tmp_path / 'b').mkdir()
+    seen = vitals_env(tmp_path / 'b', monkeypatch, {'battery_soc': None, 'joint_temp_c': [40] * 12, 'rest_s': 0})
+    assert 'FH_SIM_BATTERY_START' not in seen and seen['FH_SIM_JOINT_TEMP_START'] == ','.join(['40'] * 12)

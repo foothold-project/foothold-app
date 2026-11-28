@@ -12,6 +12,7 @@ from datetime import timedelta
 import json
 import hmac
 import logging
+import math
 import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
@@ -2508,10 +2509,19 @@ class Realtime:
         """Planned restarts stay in history without paging people (11/29: 28 alerts per restart).
 
         Only a simulation body that closed its link normally (1000 · 1001, or the server's own
-        restart close 1012) is quiet. Real robots and abnormal closes notify as before.
+        restart close 1012) is quiet. Real robots and abnormal closes notify as before. A
+        simulation body also leaves its last reported battery and joint temperatures, the only
+        source the next start of the same body may resume from (simulation.last_vitals).
         """
         data = {'close_code': close_code,
                 'notify': not (peer.simulation and close_code in CLEAN_CLOSE_CODES)}
+        if peer.simulation:
+            battery = peer.state.get('battery') or {}
+            temperature = (peer.state.get('robot_info') or {}).get('temperature') or {}
+            joints = temperature.get('joints')
+            if (battery.get('soc') is not None or joints) and math.isfinite(peer.state_received_at):
+                data['sim_vitals'] = {'battery_soc': battery.get('soc'), 'joint_temp_c': joints,
+                    'state_age_s': round(max(0.0, self.clock() - peer.state_received_at), 3)}
         return data
 
     def agent_ping(self, peer):

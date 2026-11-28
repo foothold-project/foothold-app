@@ -2,6 +2,7 @@
 
 시뮬 몸이 정상 종료 (WS close 1000 · 1001 · 서버 재시작 1012) 로 끊기면 사건은 남기되 알림은 내지 않는다.
 시뮬 몸의 비정상 끊김 (1006) 과 실기 로봇의 끊김은 지금처럼 알린다.
+시뮬 몸이 끊길 때 마지막 배터리 · 관절 온도를 사건에 남긴다 (재시작 때 그 값으로 시작, test_sim_vitals_resume).
 """
 import time
 
@@ -66,6 +67,9 @@ def test_simulation_clean_close_records_without_notification(client, seeded, rt,
     assert notes == 0
     data = events[-1]
     assert data['close_code'] == code and data['notify'] is False
+    vitals = data['sim_vitals']
+    assert vitals['battery_soc'] == 73.25 and vitals['joint_temp_c'] == TEMPS
+    assert 0 <= vitals['state_age_s'] < 5
 
 
 def test_simulation_abnormal_close_still_notifies(client, seeded, rt):
@@ -74,6 +78,7 @@ def test_simulation_abnormal_close_still_notifies(client, seeded, rt):
         ws.close(code=1006)
     events, notes = wait_disconnect(seeded)
     assert notes > 0 and events[-1]['notify'] is True
+    assert events[-1]['sim_vitals']['battery_soc'] == 73.25  # the last report is kept either way
 
 
 @pytest.mark.parametrize('code', [1000, 1012])
@@ -83,3 +88,4 @@ def test_real_robot_disconnect_still_notifies(client, seeded, rt, code):
         ws.close(code=code)
     events, notes = wait_disconnect(seeded)
     assert notes > 0 and events[-1]['notify'] is True
+    assert 'sim_vitals' not in events[-1]

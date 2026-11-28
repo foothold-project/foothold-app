@@ -129,6 +129,14 @@ class MujocoLauncher:
                'FH_SIM_MAP': mujoco_map(self.world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
+        vitals = credentials.get('vitals')
+        if vitals:
+            # Same body restart: the server's last received report (SimVitalsStart), never a made-up value.
+            if vitals.get('battery_soc') is not None:
+                env['FH_SIM_BATTERY_START'] = repr(float(vitals['battery_soc']))
+            if vitals.get('joint_temp_c') is not None:
+                env['FH_SIM_JOINT_TEMP_START'] = ','.join('' if c is None else str(int(c)) for c in vitals['joint_temp_c'])
+            env['FH_SIM_REST_S'] = repr(float(vitals.get('rest_s') or 0))
         if env.get('FH_SIM_STEP_STATS') == '1':
             env['FH_SIM_STEP_STATS'] = str(folder / 'step-stats.jsonl')  # measurement tap, slot folder only
         else:

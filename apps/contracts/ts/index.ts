@@ -2802,6 +2802,8 @@ export interface SimProvision {
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
   map_bindings?: SimMapBinding[];
+  /** 같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값. */
+  vitals?: SimVitalsStart | null;
   generation: number;
   owner_id: string;
   org_id: string;
@@ -2853,6 +2855,12 @@ export interface SimStartRequest {
   robot_id: string;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
+}
+
+export interface SimVitalsStart {
+  battery_soc?: number | null;
+  joint_temp_c?: (number | null)[] | null;
+  rest_s: number;
 }
 
 export interface SimWorld {

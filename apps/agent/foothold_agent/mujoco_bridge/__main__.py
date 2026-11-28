@@ -5,6 +5,7 @@ Environment (fail-closed, no defaults for credentials):
   FH_SIM_SRC                                   MuJoCo wasm / policy / Go2 assets for the child
   FH_SIM_MAP (collapsed-house-v2), FH_SIM_SEED (0), FH_SIM_NODE (node)
   FH_SIM_BATTERY_START (100, start SoC %), FH_SIM_AMBIENT_C (25, joint motor ambient degC).
+  FH_SIM_JOINT_TEMP_START (12 SDK-order degC, '' unknown) and FH_SIM_REST_S: same body restart (simmgr).
   Battery and joint temperatures are integrated by the child from MuJoCo torques (apps/simagent/vitals.mjs).
   FH_SIM_STATE_LOG (optional JSON-lines tap of child states for validation tools)
   FH_SIM_READY_FILE (optional; simmgr MujocoLauncher) gets this pid once the server WS opened
@@ -43,10 +44,15 @@ def child_command(env):
         if len(values) != 3 or not all(math.isfinite(v) for v in values):
             raise ValueError('FH_SIM_SPAWN must be x,y,yaw')
         spawn = ['--spawn', env['FH_SIM_SPAWN']]
+    resume = []  # same body restart (simmgr from the server's last report); the child checks the shape
+    if env.get('FH_SIM_JOINT_TEMP_START'):
+        resume += ['--joint-temp-start', env['FH_SIM_JOINT_TEMP_START']]
+    if env.get('FH_SIM_REST_S'):
+        resume += ['--rest-s', env['FH_SIM_REST_S']]
     return [node, str(CHILD), '--map', env.get('FH_SIM_MAP', 'collapsed-house-v2'),
             '--seed', env.get('FH_SIM_SEED', '0'),
             '--battery-start', env.get('FH_SIM_BATTERY_START', '100'),
-            '--ambient-c', env.get('FH_SIM_AMBIENT_C', '25'), *spawn]
+            '--ambient-c', env.get('FH_SIM_AMBIENT_C', '25'), *spawn, *resume]
 
 
 UNAVAILABLE = 'MuJoCo bridge has no scenario step executor yet'

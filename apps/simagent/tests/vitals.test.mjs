@@ -117,3 +117,26 @@ test('sdkOrder: MuJoCo 관절 순서 (MJ_J) 를 SDK 순서 (FR · FL · RR · RL
   // 값으로도: MuJoCo 순서 자리 i 에 i 를 넣으면 SDK 순서로 FR(1) · FL(0) · RR(3) · RL(2) 다리 묶음
   assert.deepEqual(sdkOrder(Float64Array.from({ length: 12 }, (_, i) => i)), [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8]);
 });
+
+// 11/29 재기동 이어 가기: 서버가 마지막으로 받은 관절 온도 (SDK 순서) 로 시작하고, 꺼져 있던 시간 restS 만큼
+// 같은 1 차 열 모형으로 식힌다 (토크 0 이면 dT/dt = -(T - 주변) / tauS 의 해, 주변으로 지수 감쇠).
+test('관절 시작 온도 · 쉰 시간: 같은 열 모형으로 주변 쪽으로 식은 값에서 시작', () => {
+  const start = [52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41]; // SDK 순서
+  const same = createVitals({ ambientC: 25, jointStartC: start });
+  assert.deepEqual(same.jointTempsC(), start); // 쉰 시간 0: 받은 값 그대로, SDK 순서 유지
+  const restS = 600, v = createVitals({ ambientC: 25, jointStartC: start, restS });
+  const kinds = ['hip', 'thigh', 'calf'];
+  v.jointTempsC().forEach((t, i) => {
+    const expected = 25 + (start[i] - 25) * Math.exp(-restS / THERMAL[kinds[i % 3]].tauS);
+    assert.ok(Math.abs(t - expected) < 1e-9, `${i}: ${t} vs ${expected}`);
+  });
+  // 적분으로 식힌 것과 같다 (토크 0 으로 600 s): 모형이 한 벌임을 확인
+  const integrated = createVitals({ ambientC: 25, jointStartC: start });
+  run(integrated, restS, zeros, zeros);
+  integrated.jointTempsC().forEach((t, i) => assert.ok(Math.abs(t - v.jointTempsC()[i]) < 0.01, `${i}: ${t}`));
+  // 모르는 관절 (null) 은 주변 온도에서 시작 (지어내지 않음)
+  assert.deepEqual(createVitals({ ambientC: 25, jointStartC: [null, ...start.slice(1)] }).jointTempsC()[0], 25);
+  assert.throws(() => createVitals({ jointStartC: start.slice(1) }));
+  assert.throws(() => createVitals({ jointStartC: start, restS: -1 }));
+  assert.throws(() => createVitals({ jointStartC: [200, ...start.slice(1)] }));
+});

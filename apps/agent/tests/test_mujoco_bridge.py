@@ -314,6 +314,19 @@ def test_child_command_has_no_fixed_drain_and_passes_ambient():
     assert default[default.index('--ambient-c') + 1] == '25'
 
 
+def test_child_command_passes_same_body_restart_vitals():
+    """11/29 재기동: simmgr 가 넣은 마지막 관절 온도 · 쉰 시간이 자식 인자로 (없으면 인자 없음)."""
+    from foothold_agent.mujoco_bridge.__main__ import child_command
+    base = {'FH_SIM_SRC': '/x', 'FH_SIM_NODE': sys.executable}
+    cmd = child_command({**base, 'FH_SIM_BATTERY_START': '73.25', 'FH_SIM_JOINT_TEMP_START': ',51' + ',40' * 10,
+                         'FH_SIM_REST_S': '600.5'})
+    assert cmd[cmd.index('--battery-start') + 1] == '73.25'
+    assert cmd[cmd.index('--joint-temp-start') + 1] == ',51' + ',40' * 10
+    assert cmd[cmd.index('--rest-s') + 1] == '600.5'
+    plain = child_command(base)
+    assert '--joint-temp-start' not in plain and '--rest-s' not in plain
+
+
 def test_sim_gait_attitude_fallen_and_minutes_left_reach_agent_state(tmp_path):
     """11/28 14:45: 걸음 이름 · 자세 · 넘어짐 · 남은 분도 실기와 같은 칸으로."""
     from apps.contracts.models import AgentState

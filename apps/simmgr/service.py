@@ -189,7 +189,8 @@ class Manager:
         return [{k: v for k, v in row.items() if k != 'org_id'}
                 for row in self.expired.values() if row['org_id'] == org_id]
 
-    async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=()):
+    async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=(),
+                  vitals=None):
         async with self.lock:
             await self.healthy()
             world_id, spawn_floor_id, _ = self.selection(world_id, spawn_floor_id)
@@ -224,7 +225,7 @@ class Manager:
             self.robots[robot_id] = row
             try:
                 await self.launcher.add(slot, {'agent_token': agent_token, 'generation': generation,
-                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.world_bindings})
+                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.world_bindings, 'vitals': vitals})
             except BaseException:
                 row.state = 'ERROR'
                 # Retain ownership and capacity until confirmed cleanup; never reuse.

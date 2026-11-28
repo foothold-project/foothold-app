@@ -37,11 +37,22 @@ export const SDK_FROM_MJ = SDK_LEGS.flatMap((leg) => [0, 1, 2].map((part) => MJ_
 export const sdkOrder = (mj) => SDK_FROM_MJ.map((i) => mj[i]);
 const KIND = ['hip', 'thigh', 'calf'];
 
-export function createVitals({ socStart = 100, ambientC = AMBIENT_C } = {}) {
+// jointStartC: 같은 몸을 다시 띄울 때 서버가 마지막으로 받은 관절 온도 (SDK 순서 12 개, 모르면 null).
+// restS: 그 보고 뒤 꺼져 있던 초. 꺼진 동안은 토크 0 이라 위 모형의 해 T = 주변 + (T0 − 주변)·e^(−restS/tauS) 로 식힌다.
+export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC = null, restS = 0 } = {}) {
   if (!(Number.isFinite(socStart) && socStart >= 0 && socStart <= 100)) throw new Error('socStart 0~100');
   if (!(Number.isFinite(ambientC) && ambientC > -40 && ambientC < 80)) throw new Error('ambientC (-40, 80)');
+  if (!(Number.isFinite(restS) && restS >= 0)) throw new Error('restS >= 0');
+  if (jointStartC !== null && (!Array.isArray(jointStartC) || jointStartC.length !== 12
+      || !jointStartC.every((c) => c === null || (Number.isFinite(c) && c > -40 && c <= 150)))) throw new Error('jointStartC 12 개 (SDK 순서, °C 또는 null)');
   let energyWh = BATTERY.capacityWh * socStart / 100, powerW = BATTERY.standbyW, meanW = null;
   const temp = new Array(12).fill(ambientC);
+  if (jointStartC !== null) {
+    SDK_FROM_MJ.forEach((mj, sdk) => {
+      const c = jointStartC[sdk];
+      if (c !== null) temp[mj] = ambientC + (c - ambientC) * Math.exp(-restS / THERMAL[KIND[mj % 3]].tauS);
+    });
+  }
   return {
     /** 물리 한 걸음: tau · omega = MuJoCo 순서 12 관절 (N·m · rad/s), dt = 시뮬 초 */
     add(tau, omega, dt) {

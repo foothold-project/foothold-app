@@ -14,9 +14,13 @@ const { values: a } = parseArgs({ options: {
   spawn: { type: 'string' }, // 'x,y,yaw' (월드 m · rad). 없으면 지도 기본 출발 자리
   'battery-start': { type: 'string', default: '100' }, // 시작 SoC % (배터리는 vitals.mjs 가 토크 · 속도로 줄인다)
   'ambient-c': { type: 'string', default: '25' }, // 관절 모터 주변 온도 °C
+  // 같은 몸 다시 띄우기 (11/29): 서버가 마지막으로 받은 관절 온도 SDK 순서 12 개 ('' = 모름) 와 그 뒤 꺼져 있던 초.
+  'joint-temp-start': { type: 'string' }, 'rest-s': { type: 'string', default: '0' },
 } });
-const seed = Number(a.seed), socStart = Number(a['battery-start']), ambientC = Number(a['ambient-c']);
+const seed = Number(a.seed), socStart = Number(a['battery-start']), ambientC = Number(a['ambient-c']), restS = Number(a['rest-s']);
 if (!Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100) || !(ambientC > -40 && ambientC < 80)) throw new Error('--seed 정수 · --battery-start 0~100 · --ambient-c (-40, 80)');
+const jointStartC = a['joint-temp-start'] === undefined ? null
+  : a['joint-temp-start'].split(',').map((v) => (v.trim() === '' ? null : Number(v))); // 모양 검사는 createVitals
 
 const SCHEMA = 'v2_live/state/1', STATE_S = 0.05, CMD_TTL_S = 0.5, Z = [0, 0, 0];
 const LIMIT = [1.5, 1.0, 2.0]; // |vx| m/s · |vy| m/s · |wz| rad/s 밖이면 잘못된 줄
@@ -26,7 +30,7 @@ const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, se
 const sim = world.sim;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
-const vitals = createVitals({ socStart, ambientC });
+const vitals = createVitals({ socStart, ambientC, jointStartC, restS });
 const physStep = sim.physStep, physDt = sim.m.opt.timestep;
 sim.physStep = () => {
   physStep();

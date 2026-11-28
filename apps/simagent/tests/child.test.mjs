@@ -156,3 +156,15 @@ test('joint_q: 관절 각 12 개 rad, SDK 순서 · 시작 줄은 정책 기본 
     assert.ok(later.joint_q.some((v, i) => Math.abs(v - first.joint_q[i]) > 1e-3), `움직임 없음 ${later.joint_q}`);
   } finally { c.p.kill(); }
 });
+
+test('같은 몸 다시 띄우기: --joint-temp-start · --rest-s 로 마지막 관절 온도에서 식은 값부터', { skip, timeout: 30000 }, async () => {
+  const start = '52,51,50,49,48,47,46,45,44,43,42,';
+  const c = startChild(['--battery-start', '73', '--ambient-c', '25', '--joint-temp-start', start, '--rest-s', '600']);
+  try {
+    const a = await c.until(() => true);
+    assert.ok(a.battery_soc <= 73 && a.battery_soc > 72.9, `시작 ${a.battery_soc}`);
+    const hip0 = 25 + 27 * Math.exp(-600 / 3050);
+    assert.ok(Math.abs(a.joint_temp_c[0] - hip0) < 0.2, `FR_hip ${a.joint_temp_c[0]} vs ${hip0}`);
+    assert.ok(a.joint_temp_c[11] < 26, `모르는 관절은 주변 온도 ${a.joint_temp_c[11]}`);
+  } finally { c.p.kill(); }
+});

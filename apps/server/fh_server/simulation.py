@@ -15,7 +15,7 @@ from sqlalchemy import select
 from .floor_maps import approved_bindings
 from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
-from .models import Building, Floor, Robot
+from .models import Building, Event, Floor, Robot, now
 from . import phone_pass
 from .security import digest, token
 
@@ -105,6 +105,25 @@ class Relay:
             # Transport, status, body and decoder failures are all uncertain.
             # BaseException (interrupts, cancellation, exit) deliberately escapes.
             raise RelayError() from None
+
+
+def last_vitals(db, org_id, robot_id):
+    """Same body restart: the server's last received battery/joint report for this robot, or None.
+
+    The only source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data). The
+    time since that report goes as rest_s; the simulator cools the joints with its own model.
+    """
+    record = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
+        Event.code == 'AGENT_DISCONNECTED', Event.data.has_key('sim_vitals')).order_by(Event.id.desc()).limit(1))
+    if record is None:
+        return None
+    try:
+        saved = record.data['sim_vitals']
+        rest_s = max(0.0, (now() - record.at).total_seconds()) + float(saved.get('state_age_s') or 0)
+        return C.SimVitalsStart(battery_soc=saved.get('battery_soc'), joint_temp_c=saved.get('joint_temp_c'),
+                                rest_s=round(rest_s, 3)).model_dump(mode='json')
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None  # never start from a value the server did not cleanly record
 
 
 def parse_robot_list(payload):
@@ -269,6 +288,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                     db, user.org_id, body.world_id.split('/')[0])]
             except (ValueError, KeyError, TypeError):
                 fail(409, 'SIM_MAP_BINDING_INVALID', '양 층 승인 지도 등록을 확인하세요.')
+        vitals = last_vitals(db, user.org_id, body.robot_id)
         raw = token()
         if row is None:
             row = Robot(id=body.robot_id, org_id=user.org_id, name='시뮬 ' + rid[:8], model='unitree_go2',
@@ -306,7 +326,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         try:
             result = app.state.simmgr.request('POST', '/v1/robots', dict(world_id=body.world_id,
                 robot_id=rid, owner_id=str(user.id), org_id=str(user.org_id), agent_token=raw, generation=generation,
-                spawn_floor_id=body.spawn_floor_id, map_bindings=bindings))
+                spawn_floor_id=body.spawn_floor_id, map_bindings=bindings,
+                **({'vitals': vitals} if vitals is not None else {})))  # an older simmgr forbids the key
         except RelayError as error:
             if (error.status, error.code) in START_REJECTIONS or start_not_created(error):
                 start_rejected(error)

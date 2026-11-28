@@ -3870,8 +3870,21 @@ class SimMapBinding(Contract):
         return self
 
 
+class SimVitalsStart(Contract):
+    """Same body restart (11/29): the server's last received state report, never invented.
+
+    joint_temp_c is the SDK order of Go2Temperature.joints (null = not reported). rest_s is the time
+    since that report; the simulator cools the joints over it with its own thermal model.
+    """
+    battery_soc: float | None = Field(default=None, ge=0, le=100)
+    joint_temp_c: list[Annotated[int, Field(ge=1, le=150)] | None] | None = Field(
+        default=None, min_length=12, max_length=12)
+    rest_s: float = Field(ge=0, le=10 * 365 * 86400)
+
+
 class SimProvision(SimStartRequest):
     map_bindings: list[SimMapBinding] = Field(default_factory=list, max_length=3)
+    vitals: SimVitalsStart | None = Field(default=None, description='같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값.')
     generation: int = Field(ge=1, le=9223372036854775807)
     owner_id: UUID
     org_id: UUID
@@ -4091,7 +4104,7 @@ TOP = {name: value for name, value in list(globals().items())
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
-REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimRemove})
+REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})
 
