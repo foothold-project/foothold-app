@@ -222,6 +222,23 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { robot_info: { temperature: { body: [66] } } } as never); });
     expect(body()).toBe('66 °C');
   });
+  it('실시간 정보: 보이는 글 · 색이 같으면 다시 그리지 않음(4.8 → 4.9 fps), 색만 바뀌어도 다시 그림(Codex)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { metrics: { cam_fps: 4.8 } } as never); });
+    let n = 0; const off = rt.subscribe(() => { n++; });
+    act(() => { push('r7', { metrics: { cam_fps: 4.9 } } as never); });
+    expect(n).toBe(0);
+    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 5 fps');
+    act(() => { push('r7', { metrics: { cam_fps: 4.2 } } as never); });   // 「5」 → 「4」 글이 바뀜
+    expect(n).toBeGreaterThan(0);
+    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 4 fps');
+    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip');   // 4 초과라 색 없음
+    n = 0;
+    act(() => { push('r7', { metrics: { cam_fps: 3.9 } } as never); });   // 글은 「4 fps」 그대로 · 색만 주의로
+    expect(n).toBeGreaterThan(0);
+    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip warn');
+    off();
+  });
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
     mount('u-park'); serve('r7');
     expect($('.views .vstop')).not.toBeNull();

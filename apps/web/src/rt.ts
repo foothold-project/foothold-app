@@ -271,6 +271,9 @@ const shown = (s: ScreenState) => {
   return JSON.stringify([l && [l.x?.toFixed(1), l.y?.toFixed(1), l.updated_at.slice(0, 19)], s.devices, info(s.robot_info),
     relay && [relay.source, relay.battery, relay.speed, relay.devices, Math.floor(relay.age_s), Math.floor(relay.valid_for_s), info(relay.robot_info)]]);
 };
+/** 실시간 정보 칸이 보일 글 · 색(screens/u4/metrics 가 불러질 때 넣음 · 이 파일이 화면 조각을 끌어오지 않게). 없으면 metrics 로는 다시 그리지 않음(값은 늘 저장) */
+let metricsKey: ((s: ScreenState) => string) | null = null;
+export const showMetrics = (f: (s: ScreenState) => string) => { metricsKey = f; };
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
 function onState(s: ScreenState) {
   const l = get(s.robot);
@@ -282,9 +285,8 @@ function onState(s: ScreenState) {
     && (p.safety_reason ?? null) === (s.safety_reason ?? null) && (p.stop_applied ?? null) === (s.stop_applied ?? null) && (p.field_gate ?? null) === (s.field_gate ?? null)
     && (p.control ?? null) === (s.control ?? null)   // 순정 · 저수준 (단추 끄기 · contracts ControlMode)
     && p.latency_ms === s.latency_ms
-    // 실시간 정보(S5 metrics · 계약 생성물이 오기 전이라 선택 칸으로 읽음)와 대체 본체 온도(robot_info.temperature.body). fps 만 떨어져도 다시 그림(Codex 재검토)
-    && JSON.stringify((p as { metrics?: unknown }).metrics ?? null) === JSON.stringify((s as { metrics?: unknown }).metrics ?? null)
-    && JSON.stringify(p.robot_info?.temperature?.body ?? null) === JSON.stringify(s.robot_info?.temperature?.body ?? null)
+    // 실시간 정보(S5 metrics · 대체 본체 온도): 화면에 보이는 글 · 색이 바뀔 때만(4.8 → 4.9 fps 는 둘 다 「5 fps」 라 그리지 않음 · Codex). 보이는 칸이 없으면 보지 않음
+    && (!metricsKey || metricsKey(p) === metricsKey(s))
     && ((p as { latch_reason?: string | null }).latch_reason ?? null) === ((s as { latch_reason?: string | null }).latch_reason ?? null)   // 잠금 까닭(서버 latch_reason · 계약 생성물에 오기 전이라 선택 칸)
     && mins(p) === mins(s)   // 배터리 남은 시간(battery.minutes_left · 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음)
     && JSON.stringify(p.response_health ?? null) === JSON.stringify(s.response_health ?? null)

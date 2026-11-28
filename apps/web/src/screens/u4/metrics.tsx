@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { tempLevel } from '../../proto/u5';
 import { GAITS } from '../../gait';
+import { showMetrics } from '../../rt';
 
 /** 계약 LiveMetrics(contracts/ts) 와 같은 칸 · 웹에서 읽는 데 쓰는 꼴(gait_mode · link 는 모르는 값도 그대로 보이게 넓게) */
 export type Metrics = { rtt_ms?: number | null; cam_latency_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null;
@@ -48,6 +49,8 @@ export function metricRows(s: St): { chips: Row[]; rest: Row[] } {
   ];
   return { chips, rest };
 }
+// rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
+showMetrics((s) => JSON.stringify(metricRows(s as St)));
 const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">없음</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
 export function LiveMetrics({ s, top }: { s: St; top: number }) {
