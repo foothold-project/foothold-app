@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, RunSnapshot, Scenario, SimRobot } from '../../../contracts/ts';
 import { api } from '../api';
 import { sim } from '../phone';
-import { FAIL_TEXT, rt, runSay } from '../rt';
+import { FAIL_TEXT, GRANT_TEXT, rt, runSay } from '../rt';
 import { useRunGate } from '../screens/missionsu6pre';
 import { HeldRun, short } from '../simdrive';
 import { RunCtl } from '../screens/missionrun';
@@ -333,5 +333,48 @@ describe('[P2 b316d98a] 회수의 정지 확인 실패 글이 임무 단추 자�
     act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
     recallFail(w);
     expect(why).toContain(FAIL_TEXT);
+  });
+});
+
+describe('[P2 e7c6d551 2 · 3] 조종권 안내: 받음 안내는 조종권과 함께 끝남 · 실패는 남음 · 최신 조종권 실패가 앞 실행 거절보다 앞', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('잡기 → 받음 안내 → 소켓 끊김: 잠금 해제 안내가 「조종권이 있어야」 옆에 남지 않음', () => {
+    const w = mount();
+    click('조종권 잡기');
+    act(() => { w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, LEASE)); });
+    expect(rt.get('r1').notice).toBe(GRANT_TEXT);
+    act(() => { w.drop(1006); });
+    expect(rt.get('r1').notice).toBeUndefined();
+    expect($('[data-run-ctl]')!.textContent).not.toContain(GRANT_TEXT);
+  });
+  it('회수 정지 확인 실패 글은 끊김 뒤에도 남음(할 일이 있는 실패)', () => {
+    rt.connect(['r1']);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<RunCtl robot={R} scen={SC} assign={AS} watch user={ADMIN} />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    act(() => { w.drop(1006); });
+    expect(rt.get('r1').notice).toBe(FAIL_TEXT);
+  });
+  it('useRunGate: 앞 실행이 거절된 뒤 회수 정지 확인 실패 → say 는 회수 실패 글', () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; return <button type="button" onClick={() => g.act?.run()}>{g.act?.label}</button>; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    w.auto = (m: Msg) => (m.t === 'run.start' ? fail('RUN_MOVING') : { ok: true });
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    act(() => { rt.run('r1', 'start', { run_id: 'x1', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('rejected');
+    expect(say).not.toBe('');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
   });
 });

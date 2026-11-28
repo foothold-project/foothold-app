@@ -12,6 +12,10 @@ export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, 
 export const STOP_WS_MS = 2000, STOP_HTTP_MS = 5000, STEADY_MS = 3000;
 /** 반납: 이 안에 서버 답이 없으면 «확인 못함»(늦은 성공은 그래도 받는다) */
 export const RELEASE_MS = 3000;
+/** 조종권을 받은 안내(조종권과 함께 끝남 · 실패 글은 남김 · 명세 02 지금 상태 대 마지막 상태) */
+export const GRANT_TEXT = '조종권을 받았습니다. 잠금 해제 후 조종하세요.';
+const LATE_GRANT = '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.';
+const granted = (n?: string) => n === GRANT_TEXT || n === LATE_GRANT;
 export const FAIL_TEXT = '로봇 정지 확인 실패. 조종권은 비어 있고 로봇은 정지 요청 상태입니다. 현장을 확인한 뒤 다시 조종 시작하세요.';
 export const FREE_TEXT = '조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.';
 const LINK_LOST = '서버 연결이 끊겼습니다.';
@@ -230,7 +234,7 @@ function probe() {
 function closed(code: number, upMs: number) {
   sock = null;
   // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
-  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null });
+  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
   if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
   const fail = [...waiting.values()]; waiting.clear();
   fail.forEach((f) => f({ t: 'reply', id: '', ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }));
@@ -335,9 +339,9 @@ function onLease(m: ScreenLeaseUpdate) {
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease && lease !== l.lease) Object.assign(p, {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
-    notice: l.busy === 'take' || l.outgoing ? '조종권을 받았습니다. 잠금 해제 후 조종하세요.' : undefined,
+    notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
   });
-  if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
+  if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null, ...(granted(l.notice) && !p.notice ? { notice: undefined } : {}) });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
   // 내가 요청한 로봇의 조종권이 비면 넘김이 시작된 것 — 수락이면 곧 내 lease, 아니면 CANCELED 결과가 뒤따른다.
   // 정지 확인 중(최대 2 s)에도 서버가 취소를 받으므로 요청(outgoing)은 확정(내 lease)·결과까지 남긴다
   if (!holder && l.outgoing && !lease) p.busy = 'take';
@@ -435,6 +439,7 @@ export const rt = {
   follow(ids: string[], at = 0) {
     for (const [id, t] of revoked) if (t < at) revoked.delete(id);
     ids = ids.filter((id) => !revoked.has(id));
+    for (const id of [...lent]) if (ids.includes(id)) lent.delete(id);   // 빌리던 로봇이 목록(영구 권한)에 들어옴 = 더는 빌림 아님(끊김 정리에서 빼지 않게 · Codex e7c6d551)
     for (const id of lent) if (!ids.includes(id) && !revoked.has(id)) ids = [...ids, id];   // 허가로 쥔 로봇은 목록 갱신에도 놓지 않음
     if (ids.join() === robots.join()) return;
     for (const id of robots) if (!ids.includes(id)) { leave(id); live.delete(id); last.delete(id); gens.delete(id); }
@@ -472,7 +477,7 @@ export const rt = {
     set(id, { outgoing: { ...o, canceling: true } });
     send({ t: 'lease.cancel', robot: id }, (r) => {
       const left = get(id).outgoing;
-      if (!r.ok && !left && get(id).lease) return set(id, { notice: '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.' });
+      if (!r.ok && !left && get(id).lease) return set(id, { notice: LATE_GRANT });
       if (r.ok || !left) return;   // 요청이 이미 다른 결과로 끝났으면 그 안내를 둔다
       set(id, { outgoing: { until: left.until }, notice: say(r.error) });
     });

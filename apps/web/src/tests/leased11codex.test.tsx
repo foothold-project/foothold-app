@@ -322,3 +322,18 @@ describe('[P2 b316d98a] 회수 뒤 돌려줌: 빌린 사람이 그 로봇 화면
     expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
   });
 });
+
+describe('[P2 e7c6d551 1] 빌리던 로봇을 담당으로 받으면 빌림 표시를 지움 · 끊김 뒤에도 구독', () => {
+  it('빌림 r7 → 목록에 r7(배정) → drop 1006 → 다시 연결: sub 에 r7', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    act(() => { rt.follow(['r3', 'r1', 'r7'], Date.now()); });
+    act(() => { w.drop(1006); });
+    tick(1500);
+    serve('r3', 'r1');
+    expect(w.of('sub').pop()!.robots).toContain('r7');
+  });
+});
