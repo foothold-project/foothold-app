@@ -274,6 +274,13 @@ const shown = (s: ScreenState) => {
 /** 실시간 정보 칸이 보일 글 · 색(screens/u4/metrics 가 불러질 때 넣음 · 이 파일이 화면 조각을 끌어오지 않게). 없으면 metrics 로는 다시 그리지 않음(값은 늘 저장) */
 let metricsKey: ((s: ScreenState) => string) | null = null;
 export const showMetrics = (f: (s: ScreenState) => string) => { metricsKey = f; };
+/** 실시간 정보 칸이 붙은 로봇(붙은 곳 수). 그 밖의 로봇은 칸 글을 만들어 비교하지 않는다(날 state 는 그대로 담음 · Codex P3) */
+const metricsOn = new Map<string, number>();
+export const mountMetrics = (id: string) => {
+  metricsOn.set(id, (metricsOn.get(id) ?? 0) + 1);
+  if (live.get(id)?.state) emit();   // 첫 그림과 등록 사이에 비교 없이 담긴 state 가 있을 수 있어 한 번 다시 그림(Codex P3 9dde7358)
+  return () => { const k = (metricsOn.get(id) ?? 1) - 1; if (k > 0) metricsOn.set(id, k); else metricsOn.delete(id); };
+};
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
 function onState(s: ScreenState) {
   const l = get(s.robot);
@@ -286,7 +293,7 @@ function onState(s: ScreenState) {
     && (p.control ?? null) === (s.control ?? null)   // 순정 · 저수준 (단추 끄기 · contracts ControlMode)
     && p.latency_ms === s.latency_ms
     // 실시간 정보(S5 metrics · 대체 본체 온도): 화면에 보이는 글 · 색이 바뀔 때만(4.8 → 4.9 fps 는 둘 다 「5 fps」 라 그리지 않음 · Codex). 보이는 칸이 없으면 보지 않음
-    && (!metricsKey || metricsKey(p) === metricsKey(s))
+    && (!metricsKey || !metricsOn.has(s.robot) || metricsKey(p) === metricsKey(s))
     && ((p as { latch_reason?: string | null }).latch_reason ?? null) === ((s as { latch_reason?: string | null }).latch_reason ?? null)   // 잠금 까닭(서버 latch_reason · 계약 생성물에 오기 전이라 선택 칸)
     && mins(p) === mins(s)   // 배터리 남은 시간(battery.minutes_left · 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음)
     && JSON.stringify(p.response_health ?? null) === JSON.stringify(s.response_health ?? null)
