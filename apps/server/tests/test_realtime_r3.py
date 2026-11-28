@@ -406,7 +406,8 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 newer = (await read(two, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']
                 await until(lambda: session.lease_id == newer)
                 assert newer != lease and session.stop_ref > first_ref
-                assert session.core.latch and session.core.out == (0, 0, 0)
+                # A transfer is a handover (owner 11/28 19:24): zero and stand, no latch. The STOP below latches.
+                assert not session.core.latch and session.core.out == (0, 0, 0)
                 transfer_ref = session.stop_ref
                 await reply(two, await send(two, 'stop', robot=rid))
                 await until(lambda: session.stop_ref > transfer_ref)
