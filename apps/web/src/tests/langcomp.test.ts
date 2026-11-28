@@ -17,6 +17,18 @@ describe('컴포넌트 글 사전', () => {
     expect(en('큰 공장 · 초안')).toBe('큰 공장 · draft');   // 지도 이름은 그대로
     expect(en('창고 위에서 본 모습 · 눌러 시작 위치 고르기')).toBe('창고 top view · tap to pick a start point');
     expect(en('박OO(운영 관리자)')).toBe('박OO (Operator)');
+    expect(en('큰 공장 1층 · 마당과 배관 · 지도 2026-11-28')).toBe('큰 공장 1층 · 마당과 배관 · map 2026-11-28');
+    expect(en('할 일 43 / 50 · 이동 중')).toBe('Task 43 / 50 · Moving');
+    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m')).toBe('Task 2 / 4 · Heading to Point 3 · About 330 m straight-line left');
+    expect(en('K-02 · 가스 점검 11/30 중')).toBe('K-02 · 가스 점검 11/30 running');
+    expect(en('시뮬 · 공정 순찰 A 46/50 중')).toBe('Sim · 공정 순찰 A 46/50 running');
+    expect(en('시뮬 · 큰 공장 1층')).toBe('Sim · 큰 공장 1층');
+    expect(en('핫스팟으로 바꾸기')).toBe('Switch to hotspot');
+    expect(en('시뮬 로봇 5')).toBe('Sim robot 5');
+    expect(en('로봇 연결 모름')).toBe('Robot link unknown');
+    expect(en('충전소 1 (정비동 옆) (마지막 위치)')).toBe('충전소 1 (정비동 옆) (last known)');
+    expect(en('정비동 점검대 2 · 다시 연결 중')).toBe('정비동 점검대 2 · Reconnecting');
+    expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
   });
   it('새 영어 글에 긴 줄표 없음', () => {
     for (const k of ['조종 화면 열기 — 카메라·라이다·조작부', '— 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) expect(en(k), k).not.toContain('—');
