@@ -312,3 +312,18 @@ def test_agent_own_locks_cancel_and_halt_the_posture():
     s = _running(clock, sent)
     s.posture_handler.cancel('CLOSED')
     assert s.posture_handler.result['code'] == 'CLOSED' and sent[-1] == 'halt'
+
+
+def test_fall_halts_at_once_on_the_child_state_line_not_at_the_next_state_emit():
+    """Review P5 (kept): the _posture_watch right after Core.on_state sends halt as soon as the child state
+    line shows the fall or a new episode, without waiting for the next state emission."""
+    from foothold_agent.safety.core import SCHEMA
+    state = {'schema': SCHEMA, 'episode': 0, 'sim_t': 1., 'stop_requested': True, 'reset_in_progress': False,
+             'policy_running': False, 'fallen': False, 'body_still': True}
+    for change in ({'fallen': True}, {'episode': 1}):
+        clock, sent = Clock(), []
+        s = _running(clock, sent)
+        s.on_robot_state(state)
+        s.on_robot_state({**state, 'sim_t': 1.1, **change})  # no s._state() call
+        assert sent == ['stand_down', 'halt'] and not s.posture_handler.busy, change
+        assert s.posture_handler.result['code'] == 'STOPPED'
