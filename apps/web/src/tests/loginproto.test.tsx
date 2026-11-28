@@ -3,8 +3,6 @@
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { ACCOUNT_ASK } from '../loginform';
 import { Root } from '../session';
 
@@ -63,12 +61,14 @@ describe('시안 로그인 카드 (u10_1)', () => {
 // 팀장 11-28 23:53: 로그인 바탕 그림은 저장소 밖(/proto-assets) 이 아니라 앱 public 우리 자리(/login/)에서 · 자리는 시안 u10_1 · u13_1 그대로
 import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
+/** 앱 public/login 에 실제로 있는 파일(빌드가 내보내는 주소 /login/…) */
+const PUBLIC_LOGIN = Object.keys(import.meta.glob('../../public/login/*', { query: '?url', eager: true })).map((k) => k.replace('../../public', ''));
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
   // Codex P2(11-29): public/login 에 그림이 아직 없다(시안 그림 · 넣을지 팀장 결정 대기). 없는 그림을 부르지 않고 지금 있는 바탕 · 색으로
   it('로그인 CSS 가 부르는 /login/ 그림은 앱 public 에 있는 것만 · /proto-assets 안 씀', () => {
     for (const css of [loginCss, u13AppCss]) {
       expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('/proto-assets/');
-      for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/url\((\/login\/[^)]+)\)/g)) expect(existsSync(fileURLToPath(new URL(`../../public${m[1]}`, import.meta.url))), m[1]).toBe(true);
+      for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/url\((\/login\/[^)]+)\)/g)) expect(PUBLIC_LOGIN, m[1]).toContain(m[1]);
     }
   });
   it('그림이 없는 동안: PC 는 어둠 그러데이션 + 바탕색 · 밝은 판은 #F6F7F6 · 폰은 시안 u13 바탕색(그림 끔)', () => {
