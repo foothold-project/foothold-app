@@ -6,6 +6,8 @@ import type { Action, Assignment, AssignmentCreate, ApiError, Approval, Approval
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
 import type { ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
 import type { GaitName } from '../../contracts/ts';
+/** GET /robots/archived 한 줄(계약 ts 에 아직 없음 · W4 계약 메모 그대로) */
+export type ArchivedRobot = { id: string; name: string; model: string; simulation: boolean; demo: boolean; robot_serial: string | null; owner: { id: string; display_name: string } | null; archived_at: string };
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
@@ -124,6 +126,10 @@ export const api = {
   saveRobot: (id: string, p: RobotPatch & { default_gait?: GaitName | null }, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
   /** 담당 넘기기 대상(담당 운영, 실기): 같은 조직의 잠기지 않은 다른 운영 관리자, 이름순(05 §3) */
   ownerCandidates: (id: string, cancel?: AbortSignal) => pages<RobotOwnerCandidate>(`/robots/${encodeURIComponent(id)}/owner-candidates`, cancel),
+  /** 보관한 로봇(지운 로봇 · archived_at) · 서버 local/robot-admin-1129 새 길(W4 계약 메모) */
+  archivedRobots: (cancel?: AbortSignal) => call<{ items: ArchivedRobot[] }>('GET', '/robots/archived', undefined, { cancel }),
+  /** 되살리기 · 409 ROBOT_NAME_TAKEN · ROBOT_SERIAL_TAKEN */
+  restoreRobot: (id: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/robots/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   deleteRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}`, undefined, { cancel }),
   // 실기 연결(05 §3.1, 운영만). claim = 노트북 화면의 6자리 코드 → 기체번호, confirm = 이름 → 로봇(연결 키는 노트북 연결 프로그램만 받는다)
   claimPairing: (code: string, cancel?: AbortSignal) => call<PairingClaimed>('POST', '/pairing/claim', { code }, { cancel }),
