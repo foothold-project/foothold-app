@@ -87,6 +87,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     get policy() { return walking; },
     /** policy_running 로 알릴 값: 서 있으면 (걷기 · 반듯이 서기 · 그 사이) 이동 명령을 받을 수 있다 */
     get ready() { return state === 'STANDING'; },
+    /** 넘기는 동안 눌린 짧은 누름을 손 뗀 뒤 이어 걷는 중 (물리에 넣는 명령이 받은 cmd 와 다를 수 있음) */
+    get replaying() { return walking && tap !== null; },
     /** 반듯한 서기 자세를 붙잡고 있음 */
     get still() { return still; },
     /** 붙잡는 동안 쌓인 처짐 적분의 가장 큰 크기 (N·m, 시험용 읽기) */

@@ -239,7 +239,9 @@ test('반듯이 서기 → 짧은 누름 0.2 s: 정책에 넘어가고 몸 위�
       let waited = 0.04;
       while (!p.policy) { p.tick(); waited += 0.02; if (!p.policy) p.command([0, 0, 0], w.upright(), live); }
       assert.ok(waited <= 0.3 + 0.04 + 1e-9, `기다림 ${waited}`);
+      assert.equal(p.replaying, live, '이어 걸을 누름이 남음 (live 일 때만)');
       assert.deepEqual(p.command([0, 0, 0], w.upright(), live), live ? [0.5, 0, 0] : [0, 0, 0], live ? '누른 만큼 이어 걷기' : 'STOP 이면 버림');
+      assert.equal(p.replaying, false, '이어 걷기 끝');
       await drive(w, p, [0, 0, 0], 0.5);
     }
   } finally { w.dispose(); }
