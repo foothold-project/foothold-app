@@ -6,7 +6,7 @@
 
 실행 (먼저 --dry-run 으로 보낼 값만 본다):
   FH_SEED_PASSWORD=... python3 tools/seed_org_settings.py --base http://<서버>:8830 --user <총괄 아이디> [--dry-run]
-  --proto-dir 기본값: /home/jay/data/foothold-app-final/u9
+  --proto-dir 기본값: 환경 변수 FH_PROTO_U9_DIR, 없으면 ./u9
 비밀번호는 환경변수 FH_SEED_PASSWORD 또는 입력 창으로만 받는다 (명령줄 인자로 받지 않음).
 """
 import argparse
@@ -20,14 +20,15 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-PROTO_DIR = Path('/home/jay/data/foothold-app-final/u9')
+PROTO_DIR = Path(os.environ.get('FH_PROTO_U9_DIR', 'u9'))
 DAYS = {'월': 'mon', '화': 'tue', '수': 'wed', '목': 'thu', '금': 'fri', '토': 'sat', '일': 'sun'}
 # 시안 gen.py: hx = (h - 6) / 16 * W, W = 1400 (06:00~22:00)
 DAY_START_H, SPAN_H, WIDTH_PX = 6, 16, 1400
 
 
 def clock(px):
-    minutes = round((DAY_START_H + px / WIDTH_PX * SPAN_H) * 60)
+    # 시안 막대는 px 자리뿐이라 30 분 단위로 맞춘다 (app-design-lx 11/28 23:46: 09:12 → 09:00)
+    minutes = round((DAY_START_H + px / WIDTH_PX * SPAN_H) * 2) * 30
     return f'{minutes // 60:02d}:{minutes % 60:02d}'
 
 

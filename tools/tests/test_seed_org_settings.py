@@ -30,7 +30,7 @@ def write(tmp_path, crowd=CROWD, display=DISPLAY, clips=CLIPS):
 def test_reads_bars_as_clock_times_switch_and_hours(tmp_path):
     payload = seed.from_proto(write(tmp_path))
     assert payload == {'show_demo_label': True, 'dup_inspect_min': 240, 'clip_retention_days': 30, 'busy_hours': [
-        {'day': 'mon', 'start': '08:30', 'end': '09:12', 'label': '출근'},
+        {'day': 'mon', 'start': '08:30', 'end': '09:00', 'label': '출근'},
         {'day': 'mon', 'start': '12:00', 'end': '13:00', 'label': '점심'}]}
     C.OrgSettingsPatch.model_validate(payload)
 
