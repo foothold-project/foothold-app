@@ -103,7 +103,8 @@ def test_unowned_real_robot_has_no_transfer_picker(client, seeded, username):
     assert client.get(path(seeded)).status_code == 403
 
 
-@pytest.mark.parametrize('username,status', [('one', 403), ('two', 403), ('admin', 409)])
+# 11/29 데모 = 실기: 시뮬 담당 후보도 총괄에게 열린다 (예전 409 SIM_ROBOT_MANAGED). 운영자는 그대로 403.
+@pytest.mark.parametrize('username,status', [('one', 403), ('two', 403), ('admin', 200)])
 def test_simulation_keeps_existing_write_then_managed_error(client, seeded, username, status):
     with Session(client.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
@@ -111,7 +112,10 @@ def test_simulation_keeps_existing_write_then_managed_error(client, seeded, user
     assert login(client, username).status_code == 200
     response = client.get(path(seeded))
     assert response.status_code == status
-    assert response.json()['error']['code'] == ('SIM_ROBOT_MANAGED' if status == 409 else 'FORBIDDEN')
+    if status == 200:
+        assert 'items' in response.json()
+    else:
+        assert response.json()['error']['code'] == 'FORBIDDEN'
 
 
 @pytest.mark.parametrize('kind', ['missing', 'foreign', 'archived'])

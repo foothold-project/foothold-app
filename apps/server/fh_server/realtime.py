@@ -1069,6 +1069,23 @@ class Realtime:
                 self.revoke_robot_peer(peer, rid, 'ROBOT_DELETED' if deleted else 'ACCESS_REVOKED',
                     force=actor == peer.actor)
 
+    def robot_restored(self, rid):
+        """보관한 로봇을 되살렸다 (api.restore_robot, 11/29). 삭제 유예가 끝나기 전이어도 지금 지운다.
+
+        정리 고리 (deleted_at 유예 뒤) 와 같은 것을 지우되 옛 것은 되살리지 않는다: 조종권 기록 · 실행은 버리고,
+        화면 전달 세대는 0 으로 되돌리지 않고 올려 옛 프레임을 막고, 거둔 표시 (revoked_robots) 는 남겨
+        다시 보려면 구독을 DB 로 새로 확인하게 한다. 옛 에이전트 소켓이 아직 있으면 거짓 (부른 쪽이 다시 시도)."""
+        if rid in self.agents:
+            return False
+        self.deleted_robots.discard(rid)
+        self.deleted_at.pop(rid, None)
+        self.arbiter.robots.pop(rid, None)
+        self.runs.pop(rid, None)
+        self.last_state_received.pop(rid, None)
+        for screen in self.screens.values():
+            screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
+        return True
+
     def cached_access(self, peer, robots, permission, *, safety=False):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
@@ -1300,6 +1317,10 @@ class Realtime:
                        if hmac.compare_digest(robot.agent_token_hash or b'\x00' * 32, candidate)]
             if len(matches) != 1:
                 raise self.api_error(403, 'FORBIDDEN', '에이전트 인증을 확인하세요.')
+            if matches[0].disconnected_at is not None:
+                # 「연결 끊기」 한 시뮬 · 데모 로봇 (11/29): 다시 연결할 때까지 받지 않는다. 4403 은 에이전트가 영구 포기하므로
+                # 부르는 쪽은 이것을 1013 (나중에 다시) 으로 닫아 「다시 연결」 뒤 같은 연결 키로 돌아오게 한다.
+                raise self.api_error(503, 'ROBOT_DISCONNECTED', '연결을 끊은 로봇입니다. 다시 연결을 기다립니다.')
             return str(matches[0].id), matches[0].simulation is True
 
     def put(self, peer, body):
@@ -2423,6 +2444,9 @@ class Realtime:
             auth_started = self.clock()
             rid = await self.read(self.agent_identity, ws.headers)
         except self.api_error as exc:
+            if exc.code == 'ROBOT_DISCONNECTED':
+                await self.retry_later(ws)
+                return
             await self.reject_upgrade(ws, 4401 if exc.status == 401 else 4403)
             return
         except TRANSIENT_DB:
@@ -2619,10 +2643,14 @@ class Realtime:
                         return
                     await asyncio.sleep(0)
                 # ping, cmd.ack, media are validated no-op extension points.
-        except self.api_error:
+        except self.api_error as exc:
             peer.close_reason = peer.close_reason or 'auth'
             self.retire_agent(rid, peer)
-            await ws.close(code=4403)
+            # 끊기 표시는 영구 거절이 아니다: 1013 으로 닫아 에이전트가 다시 시도하게 한다.
+            if exc.code == 'ROBOT_DISCONNECTED':
+                await ws.close(code=1013, reason='ROBOT_DISCONNECTED')
+            else:
+                await ws.close(code=4403)
         except asyncio.TimeoutError:
             peer.close_reason = peer.close_reason or ('operation_timeout' if hello_done else 'hello_timeout')
             self.retire_agent(rid, peer)

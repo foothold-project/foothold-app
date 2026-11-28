@@ -47,6 +47,7 @@ TEMPLATES = {
     'FIELD_APPROVAL_REVOKED': '{robot} 현장 안전 확인을 해제했습니다.',
     'FIELD_APPROVAL_EXPIRED': '{robot} 현장 안전 확인 시간이 끝났습니다.',
     'ROBOT_DISCONNECTED': '{robot} 연결 키를 폐기하고 연결을 끊었습니다.',
+    'ROBOT_RECONNECTED': '{person}님이 {robot} 연결을 다시 열었습니다.',
     'ROBOT_REPAIRED': '{robot} 연결 프로그램을 다시 연결하고 이전 연결 키를 폐기했습니다.',
     'FIELD_APPROVAL_REQUIRED': '{robot} 현장 안전 확인이 필요합니다.',
     'STOP_REQUEST_RECEIVED': '{robot} 정지 요청을 폰에서 받았습니다. 실제 정지 확인 아님.',
@@ -237,6 +238,8 @@ def render(db, ev, *, agent=False, other_user_id=None):
         template = '{person}님이 시나리오 {place} {number}판을 지도 구역 변경으로 자동 갱신했습니다.'
     if ev.code == 'APPROVAL_STALE' and ev.data.get('approval_kind') == 'SCENARIO_ASSIGNMENT':
         template = '{other}님의 시나리오 배정 {number}판 요청 이후 대상이 바뀌어 승인을 막았습니다. 배정을 다시 요청하세요.'
+    if not agent and ev.code == 'ROBOT_DISCONNECTED' and (ev.data or {}).get('simulation') is True:
+        template = '{robot} 연결을 끊었습니다. 다시 연결할 때까지 서버가 이 시뮬 로봇의 연결을 받지 않습니다.'
     if template is None:
         template = TEMPLATES['AGENT_EVENT']
     if agent and ev.code in AGENT_CODES and ev.code == 'HISTORY_STORAGE_BLOCKED':

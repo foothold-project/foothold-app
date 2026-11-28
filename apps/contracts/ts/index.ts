@@ -1499,6 +1499,8 @@ export interface OrgSettings {
   show_demo_label?: boolean;
   /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. */
   busy_hours?: BusyHour[];
+  /** 현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음. */
+  networks?: SiteNetwork[];
   /** 같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다. */
   dup_inspect_min?: number;
   /** 클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다. */
@@ -1528,6 +1530,7 @@ export interface OrgSettingsPatch {
   model_overrides?: Record<string, Record<string, number | boolean | null>>;
   show_demo_label?: boolean;
   busy_hours?: BusyHour[];
+  networks?: SiteNetwork[];
   dup_inspect_min?: number;
   clip_retention_days?: number;
 }
@@ -2215,6 +2218,8 @@ export interface RobotSummary {
   equipment_tier?: "STANDARD" | "UPPER" | null;
   /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
   default_gait?: "classic" | "sport" | "start" | "ame2" | null;
+  /** 시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null. */
+  disconnected_at?: string | null;
   server_drive_allowed: boolean;
   /** 표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. FIELD_GATE_CLOSED: 서버 쪽 이유가 없는데 에이전트 현장 승인 관문이 닫혀 앱 정지가 로봇에 가지 않는다(허용 값과 함께 올 수 있음). */
   server_drive_blocked?: ("SWITCH_OFF" | "NO_OWNER" | "NO_SERIAL" | "AGENT_OFFLINE" | "FIELD_GATE_CLOSED")[] | null;
@@ -2832,6 +2837,12 @@ export interface SimMapBinding {
   source: "SIMULATION";
 }
 
+export interface SimOwnerChange {
+  generation: number;
+  previous_owner_id: string;
+  owner_id: string;
+}
+
 export interface SimProvision {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
@@ -2928,6 +2939,17 @@ export interface SiteCreate {
   region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
   scan_plan?: string | null;
   sort_order?: number | null;
+}
+
+export interface SiteNetwork {
+  kind: "WIFI" | "LTE" | "ETHERNET";
+  /** WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다. */
+  ssid: string | null;
+  /** LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다. */
+  apn: string | null;
+  /** 작을수록 먼저. */
+  priority: number;
+  note: string;
 }
 
 export interface SitePatch {

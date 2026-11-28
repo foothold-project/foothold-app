@@ -479,7 +479,7 @@ class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait'))
+        'lease_actions', 'default_gait', 'disconnected_at'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -499,6 +499,9 @@ class RobotSummary(Contract):
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+    disconnected_at: UTCDateTime | None = Field(default=None, description=(
+        '시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. '
+        'POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.'))
     server_drive_allowed: bool = False
     server_drive_blocked: list[Literal['SWITCH_OFF', 'NO_OWNER', 'NO_SERIAL', 'AGENT_OFFLINE', 'FIELD_GATE_CLOSED']] | None = Field(
         default=None, description='표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. '
@@ -738,13 +741,42 @@ class BusyHour(Contract):
 BusyHours = Annotated[list[BusyHour], Field(max_length=64)]
 
 
+class SiteNetwork(Contract):
+    """현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.
+
+    비밀번호 칸은 없다: 받지도 저장하지도 응답에 싣지도 않는다 (모르는 칸은 계약이 거부)."""
+    kind: Literal['WIFI', 'LTE', 'ETHERNET']
+    ssid: str | None = Field(min_length=1, max_length=32, description='WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다.')
+    apn: str | None = Field(min_length=1, max_length=64, description='LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다.')
+    priority: int = Field(ge=1, le=99, strict=True, description='작을수록 먼저.')
+    note: str = Field(max_length=64)
+
+    @model_validator(mode='after')
+    def shape(self):
+        if (self.kind == 'WIFI') != (self.ssid is not None):
+            raise ValueError('Wi-Fi 는 ssid 가 있어야 하고, 다른 종류는 ssid 를 쓰지 않습니다.')
+        if (self.kind == 'LTE') != (self.apn is not None):
+            raise ValueError('LTE 는 apn 이 있어야 하고, 다른 종류는 apn 을 쓰지 않습니다.')
+        return self
+
+
+def unique_networks(value):
+    keys = [(n.kind, n.ssid, n.apn) for n in value]
+    if len(set(keys)) != len(keys):
+        raise ValueError('같은 네트워크를 두 번 넣을 수 없습니다.')
+    return value
+
+
+SiteNetworks = Annotated[list[SiteNetwork], Field(max_length=32), AfterValidator(unique_networks)]
+
+
 class OrgSettings(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx',
         'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m',
         'real_no_fast_server_drive', 'real_max_vx', 'real_max_vx_back',
         'real_max_vy', 'real_max_wz', 'model_overrides',
-        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days'))
+        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
@@ -768,6 +800,7 @@ class OrgSettings(Contract):
     model_overrides: dict[str, dict[str, SettingValue]] = Field(default_factory=dict)
     show_demo_label: bool = Field(default=True, strict=True, description="데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다.")
     busy_hours: BusyHours = Field(default_factory=list, description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.")
+    networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
 
@@ -830,6 +863,7 @@ class OrgSettingsPatch(Contract):
     model_overrides: dict[str, dict[str, SettingValue | None]] = omitted()
     show_demo_label: bool = omitted(strict=True)
     busy_hours: BusyHours = omitted()
+    networks: SiteNetworks = omitted()
     dup_inspect_min: int = omitted(ge=30, le=1440, strict=True)
     # Range lives on OrgSettings: out-of-range is a merged-settings 422, not a 400 body error.
     clip_retention_days: int = omitted(strict=True)
@@ -3910,6 +3944,13 @@ class SimWorldStart(Contract):
 class SimStartRequest(SimWorldStart):
     robot_id: UUID
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
+
+
+class SimOwnerChange(Contract):
+    """서버 → 시뮬 관리자: 띄운 몸의 담당만 바꾼다 (몸 · 세대 · 연결 키는 그대로). 11/29 시뮬 담당 바꾸기."""
+    generation: int = Field(ge=1, le=9223372036854775807)
+    previous_owner_id: UUID
+    owner_id: UUID
 
 
 class SimRemove(Contract):

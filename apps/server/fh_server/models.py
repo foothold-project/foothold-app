@@ -77,6 +77,7 @@ class Robot(Tenant, Base):
     demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     equipment_tier: Mapped[str | None] = mapped_column(Text)  # 'STANDARD' | 'UPPER' | null, admin-set display attribute
     default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
+    disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
     sim_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.

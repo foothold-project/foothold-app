@@ -42,6 +42,70 @@
       ],
       "title": "BusyHour",
       "type": "object"
+    },
+    "SiteNetwork": {
+      "additionalProperties": false,
+      "description": "현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.\n\n비밀번호 칸은 없다: 받지도 저장하지도 응답에 싣지도 않는다 (모르는 칸은 계약이 거부).",
+      "properties": {
+        "apn": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Apn"
+        },
+        "kind": {
+          "enum": [
+            "WIFI",
+            "LTE",
+            "ETHERNET"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 64,
+          "title": "Note",
+          "type": "string"
+        },
+        "priority": {
+          "description": "작을수록 먼저.",
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "ssid": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Ssid"
+        }
+      },
+      "required": [
+        "kind",
+        "ssid",
+        "apn",
+        "priority",
+        "note"
+      ],
+      "title": "SiteNetwork",
+      "type": "object"
     }
   },
   "$id": "fh-app/1/OrgSettings",
@@ -127,6 +191,15 @@
       },
       "title": "Model Overrides",
       "type": "object"
+    },
+    "networks": {
+      "description": "현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.",
+      "items": {
+        "$ref": "#/$defs/SiteNetwork"
+      },
+      "maxItems": 32,
+      "title": "Networks",
+      "type": "array"
     },
     "real_max_vx": {
       "default": 1.5,

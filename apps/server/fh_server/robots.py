@@ -43,6 +43,13 @@ LATCH_REASONS = {
 }
 
 
+def mac_placeholder_serial(serial):
+    """MAC 으로 만든 임시 기체번호 (앞 10 자리 0xFFFF0000..0xFFFFFFFF, 11 번째 '-'). 몸을 가리지 않으므로 겹쳐도 된다.
+    0031 의 robots_active_serial 부분 유일 색인 조건과 글자 그대로 같다 (pairing 도 같은 범위)."""
+    return (serial is not None and len(serial) >= 12 and serial[10] == '-'
+            and '4294901760' <= serial[:10] <= '4294967295')
+
+
 def latch_reason(cause):
     """Fold the agent's validated lock cause name; unknown names are OTHER, none is null."""
     return None if cause is None else LATCH_REASONS.get(cause, 'OTHER')
@@ -244,6 +251,7 @@ def robot_objects(db, robots, user, realtime):
                 if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, equipment_tier=robot.equipment_tier, default_gait=robot.default_gait,
+            disconnected_at=robot.disconnected_at,
             server_drive_allowed=server_drive,
             server_drive_blocked=server_drive_blocked,
             robot_serial=robot.serial, field_approval_expires_at=approval,
