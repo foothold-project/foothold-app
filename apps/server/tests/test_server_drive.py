@@ -73,8 +73,26 @@ def test_trial_relay_lease_cmd_stop_admin_and_two_connections(trial, seeded):
             denied = reply(second, send(second, 'cmd', rid, lease_id=lease, seq=2, axes=[1,0,0]))
             assert denied['error']['code'] == 'LEASE_MISMATCH'
             assert reply(second, send(second, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
-            # 팀장 결정 2026-11-28 22:22: 총괄은 강제로 가져온다. 그 경로는 test_lease_admin_take 가 본다.
-            # 여기서는 다른 화면의 운영자 take 만 LEASE_HELD 로 남는다 (위).
+            # 팀장 결정 2026-11-28 22:22: 총괄은 실기 server_drive 로봇도 강제로 가져온다. 넘김 불변 그대로:
+            # lease null 이 STOP 보다 먼저, 같은 stop_ref 의 잠김 · 0 확인 전에는 아무도 쥐지 않고, 잠금은 풀지 않는다.
+            assert reply(tower, send(tower, 'lease.take', rid))['ok']
+            dropped = receive(ag, 'lease')
+            assert dropped['lease_id'] is None and dropped['cause'] == 'admin_takeover'
+            takeover = receive(ag, 'stop')
+            assert takeover['cause'] == 'admin_takeover'
+            assert receive(ws, 'lease', predicate=lambda m: m.get('cause') == 'admin_takeover')['holder'] is None
+            assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=2, axes=[1,0,0]))['error']['code'] == 'LEASE_MISMATCH'
+            rt = client.app.state.realtime
+            moving = state(4, stop_ref=takeover['stop_ref'])
+            moving['latched'] = False
+            ag.send_json(moving)
+            assert reply(tower, send(tower, 'ping'))['ok']
+            assert rt.arbiter.robot(str(rid)).holder is None  # unlatched report never confirms the handover
+            ag.send_json(state(4, stop_ref=takeover['stop_ref']))
+            granted = receive(ag, 'lease')['lease_id']
+            assert granted is not None and granted != lease
+            assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])
+            assert reply(second, send(second, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
             for kind, fields in [('cmd', dict(lease_id=lease, seq=2, axes=[1,0,0])),
                     ('unlock', dict(lease_id=lease, stop_gen=3))]:
                 assert reply(tower, send(tower, kind, rid, **fields))['error']['code'] == 'LEASE_MISMATCH'

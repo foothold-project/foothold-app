@@ -309,3 +309,48 @@ def test_wire_admin_take_from_same_account_other_screen(client, seeded, rt):
         assert new and new != old
         assert receive(web, 'lease', predicate=lambda m: m.get('lease_id') == new)
         assert reply(tool, send(tool, 'cmd', rid, lease_id=old, seq=0, axes=[0, 0, 0]))['error']['code'] == 'LEASE_MISMATCH'
+
+
+def test_wire_lease_requested_reaches_only_admin_screens(client, seeded, rt):
+    """검토 L6: 'admins' 알림은 총괄 화면에만. 같은 로봇을 구독한 담당 운영자의 다른 화면은 받지 않는다."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as boss, \
+            screen(client, app_token(client)) as asker, screen(client, app_token(client)) as watcher, \
+            screen(client, app_token(client, 'admin')) as tower:
+        take(boss, ag, rid)
+        sub(watcher, rid)
+        sub(tower, rid)
+        assert reply(asker, send(asker, 'lease.request', rid))['ok']
+        assert receive(tower, 'lease.requested')['request_id']
+        assert reply(boss, send(boss, 'lease.release', rid))['ok']
+        seen = []
+        while True:  # 같은 큐: 요청 창이 왔다면 반납 뒤의 lease 알림보다 먼저 와 있다
+            frame = receive(watcher)
+            seen.append(frame['t'])
+            if frame['t'] == 'lease' and frame['holder'] is None:
+                break
+        assert 'lease.requested' not in seen, seen
+
+
+def test_wire_real_robot_without_field_approval_admin_cannot_force(trial, seeded):
+    """검토 H1: 현장 승인이 없는 실기는 총괄도 강제로 가져오지 못한다. 넘김은 시작되지 않는다."""
+    client, rid = trial, seeded['robots']['mine']
+    rt = client.app.state.realtime
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease')
+        receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
+            take(one, ag, rid)
+            rt.field_approvals[str(rid)] = None  # 현장 승인 소실
+            denied = reply(boss, send(boss, 'lease.take', rid))
+            assert denied['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
+            record = rt.arbiter.robot(str(rid))
+            assert record.transfer is None and record.holder is None
+            frame = receive(ag, 'lease')
+            assert frame['lease_id'] is None and frame['cause'] == 'field_approval_revoked'
+            receive(ag, 'stop')
+            # 다시 눌러도 같은 관문. 확인 대기 넘김도, 총괄 조종권도 생기지 않는다.
+            assert reply(boss, send(boss, 'lease.take', rid))['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
+            assert rt.arbiter.robot(str(rid)).transfer is None
