@@ -488,7 +488,7 @@ function Controls() {
         <div>START Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
       <div className="rw"><span className="keys"><kbd>Shift</kbd><kbd>4</kbd></span>
         <div>AME-2 Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
-      <div style={{marginTop:"22px",padding:"18px 20px",borderRadius:"14px",background:"rgba(255,255,255,.04)",border:"1px solid var(--line)"}}>
+      <div style={{marginTop:"12px",padding:"12px 20px",borderRadius:"14px",background:"rgba(255,255,255,.04)",border:"1px solid var(--line)"}} data-u9-clash>{/* D23: 키 줄 아홉 + 이 칸이 키보드 칸(896) 밖으로 9 px 넘치던 것 · 위 여백 · 안 여백을 줄임 */}
         <div className="row" style={{gap:"10px",fontSize:"15px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>입력이 겹치면</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.7}}>정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.</div></div></div></div>
   <div className="pane" style={{left:"1232px",top:"160px",width:"664px",height:"282px"}} aria-label="조이스틱">
