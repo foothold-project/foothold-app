@@ -62,6 +62,7 @@ const REJECTED = new Set(['400 SIM_VALIDATION', '400 SIM_IDENTITY_INVALID', '400
 // gen = 연결 세대(close 마다), epoch = 화면 세션(clear 마다), cancel = 띄우는 중 STOP(POST 답이 오면 바로 정리), me = 내 사용자 id(총괄 목록은 조직 전체라 owner 로 내 것 판정)
 let S = blank(), lastEcho = '', ws: WebSocket | null = null, cam: WebSocket | null = null, timer = 0, tick = 0, lastSimPing = -Infinity, seq = 0, ids = 0, backoff = 0, gen = 0, epoch = 0, cancel = false, me = '', myName = '';   // myName = 로그인한 사람 이름(hello.display_name · 1~64 자, App 이 sim.as 로 넣음)
 let axes: Axes = [0, 0];   // [전후, 회전, 옆] -1..1, 조종 화면이 넣는다
+let axesKeyF = false;   // 지금 전후 축이 키에서 왔나(P2-4)
 let lastCmd = Infinity;   // 마지막 cmd 를 보낸 때(단조) — 명령 틱 공백 검사
 let surface: 'pc' | undefined;   // PC «시뮬» 탭이 열려 있으면 'pc' — 출입증 요청에 싣는다(ADR-003 §6.2, 폰은 보내지 않음)
 const replies = new Map<string, (ok: boolean, r?: PhoneReply) => void>();
@@ -255,7 +256,9 @@ export function tuned(w: PhoneWelcome) {
   const tune = simulationTune(w.policy?.name);
   const L = w.limits, { sim_max_vx: vx, sim_min_vx: lo, sim_max_vy: vy, sim_max_wz: wz } = tune;
   const vx_max = vx == null ? L.vx_max : Math.min(L.vx_max, vx);
-  return { L: { ...L, vx_max, ...(lo != null && { vx_min_moving: Math.min(lo, vx_max) }),
+  // 후진도 앞과 같은 조직 상한 sim_max_vx(계약 teleopCaps: 시뮬 max_vx_back = sim_max_vx · Codex 16a04452 P2-3)
+  const vx_min = vx == null ? L.vx_min : Math.max(L.vx_min, -vx);
+  return { L: { ...L, vx_max, vx_min, ...(lo != null && { vx_min_moving: Math.min(lo, vx_max) }),
     ...(vy != null && { vy_max: Math.min(L.vy_max, vy), vy_min: Math.max(L.vy_min, -vy) }),
     ...(wz != null && { wz_max: Math.min(L.wz_max, wz), wz_min: Math.max(L.wz_min, -wz) }) },
     dead: tune.stick_deadzone ?? DEAD, key: tune.sim_key_vx };
@@ -281,10 +284,11 @@ export function limitCaps(L: PhoneWelcome['limits']): TeleopCaps {
 /** 조이스틱(-1..1) → 명령 = 공용 식 contracts/teleop stickVelocity(키보드 · 화면 손잡이 · 서버 경유 시뮬 · 에이전트 · 리모컨과 같은 식):
  *  문턱 = 데드존(설정 stick_deadzone), 전후 s·|s| × (앞 vx_max · 뒤 |vx_min|), 옆 · 돌기 직선. 그 뒤 로봇 limits 범위로 자른다(후진 · 옆이 0 이면 0 · 실기).
  *  시뮬 옛 식(vx_min_moving 에서 시작하는 직선 ramp · 회전 문턱 ±wz_max · AXIS_LOCK)은 팀장 11-28 23:08 한 식 지시로 뺐다. 실기 직결은 realVelocity */
-export function velocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome) {
+export function velocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome, keyF = false) {
   if (w.simulation !== true) return realVelocity([f0, t, y0], w);
   const { L, dead } = tuned(w), clip = (v: number, lo: number, hi: number) => Math.max(Math.min(0, lo), Math.min(Math.max(0, hi), v)) + 0;
-  const [a, b, c] = stickVelocity([f0, y0, t], limitCaps(L), dead);
+  // 데드존은 손잡이(아날로그)에만. 키 전후 자리는 sim_key_vx 가 되는 자리라 문턱 없이 같은 식으로(Codex 16a04452 P2-4)
+  const [a0, b, c] = stickVelocity([f0, y0, t], limitCaps(L), dead), a = keyF ? stickVelocity([f0, 0, 0], limitCaps(L), 0)[0] : a0;
   const vx = clip(a, L.vx_min, L.vx_max), vy = clip(b, L.vy_min, L.vy_max), turn = clip(c, L.wz_min, L.wz_max);
   // 제자리 회전(전후·옆 0)은 turn_in_place 허가가 있을 때만 — 없으면 wz 0 을 보낸다(안내는 화면)
   const spin = allowed(w).spin, wz = vx === 0 && vy === 0 && !spin ? 0 : turn;
@@ -309,7 +313,7 @@ function beat() {
     // 기준은 실제로 보낸 cmd 만(보내지 못하면 그대로, RV-430 ①). 넘기는 중·받는 중·반납 중이면 0(서버 경유 rt.cmd 의 busy === 'give' 와 같게, RV-430 ②)
     const at = now(); if (at - lastCmd > GAP_MS) { axes = [0, 0]; bumpInputs(); }
     const hold = l.giving || l.busy === 'take' || l.busy === 'release';
-    if (send({ t: 'cmd', lease_id: l.lease, seq: ++seq, ...velocity(l.st?.latched === false && !stopping() && !hold ? axes : [0, 0], l.welcome) })) lastCmd = at;
+    if (send({ t: 'cmd', lease_id: l.lease, seq: ++seq, ...velocity(l.st?.latched === false && !stopping() && !hold ? axes : [0, 0], l.welcome, axesKeyF) })) lastCmd = at;
   }
   if (l.welcome.simulation === true) simPing();
   else if (tick++ % (PING_MS / CMD_MS) === 0) send({ t: 'ping', client_time_ms: Date.now() });
@@ -443,7 +447,8 @@ export const sim = {
   get: () => S,
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
   /** 조종 화면 조이스틱 값. 손을 떼면 [0,0] */
-  axes(v: Axes) { axes = v; },
+  /** keyF = 전후 축이 키에서 왔음(데드존 없이 · P2-4) */
+  axes(v: Axes, keyF = false) { axes = v; axesKeyF = keyF; },
   /** PC «시뮬» 탭이 열고 닫을 때 — 다음 출입증 요청부터 surface 를 싣는다 */
   pc(on: boolean) { surface = on ? 'pc' : undefined; },
   /** 월드·내 시뮬 로봇 목록. 내 로봇 목록을 이번에 받았으면 true */
