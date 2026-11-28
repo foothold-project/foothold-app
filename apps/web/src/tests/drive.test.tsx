@@ -3857,6 +3857,19 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect($('.u1-bell [data-bell-why]')).not.toBeNull();
     expect(seen).toHaveBeenCalledTimes(1);
   });
+  it('미룬 알림의 로봇을 열 수 없게 되면(지워짐 · 남의 로봇) 연결 화면 줄이 까닭을 남김 · 종에서 직접 열면 미룬 것 비움(Codex 3 차)', async () => {
+    const items = [{ id: 'stop9', title: 'stop9', body: '', link: '#/drive?robot_id=r-gone&stop_request_id=s9', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    click(btn('조종 끝내기')); tick(500);
+    const line = $('[data-bell-later]');
+    click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
+    expect(location.hash).toBe('#/drive');
+    expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
+  });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
