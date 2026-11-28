@@ -30,6 +30,19 @@ KEYMAP = {'KeyW': 'forward', 'ArrowUp': 'forward', 'KeyS': 'back', 'ArrowDown': 
 def _number(value, default):
     return float(value) if type(value) in (int, float) and math.isfinite(value) and value >= 0 else default
 
+# 서버가 띄우는 시뮬 몸은 START 정책 하나로 돈다: mujoco_bridge/__main__.py policy_name start-m15500 ·
+# simagent/world.mjs POLICY_MODES.start. 설정의 모델 칸 이름은 start-demo (web screens/settings.tsx SIM_MODELS).
+SERVER_SIM_POLICY = 'start-demo'
+
+
+def effective_settings(settings, model):
+    """공통 값 위에 그 모델의 덮어쓴 칸을 합친 실효값 (contracts README · web phone.ts effectiveSettings)."""
+    if settings is None:
+        return {}
+    base = settings if isinstance(settings, dict) else getattr(settings, 'model_dump', lambda: vars(settings))()
+    over = (base.get('model_overrides') or {}).get(model)
+    return {**base, **over} if isinstance(over, dict) else base
+
 
 def teleop_caps(settings, *, simulation):
     """조직 설정 (모델별 덮어쓰기를 합친 실효값, dict 또는 OrgSettings) → 축별 상한.
@@ -71,9 +84,26 @@ def key_stick(keys, caps, key_vx):
 
     전후 키 하나 = 속도가 key_vx (상한 안) 가 되는 막대 위치 (제곱 곡선을 거꾸로 푼 값). 옆 · 돌기 키 = 끝까지.
     반대 키를 함께 누르면 그 축은 0.
+    키 축에는 데드존을 적용하지 않는다: 이 위치는 stick_velocity(stick, caps, 0) 으로 속도를 낸다
+    (느린 키 위치가 조직 문턱 stick_deadzone 보다 작을 수 있다).
     """
     keys = set(keys)
     f = ('forward' in keys) - ('back' in keys)
     top = caps['max_vx'] if f > 0 else caps['max_vx_back']
     stick_f = 0.0 if f == 0 or top <= 0 else f * math.sqrt(min(_number(key_vx, top), top) / top)
     return (stick_f + 0.0, float(('left' in keys) - ('right' in keys)), float(('turn_left' in keys) - ('turn_right' in keys)))
+
+
+def sim_box():
+    """The simulation SI box as per-axis (low, high), from SIM_CEILING (schema and check share it)."""
+    c = SIM_CEILING
+    return ((-c['max_vx_back'], c['max_vx']), (-c['max_vy'], c['max_vy']), (-c['max_wz'], c['max_wz']))
+
+
+def within_sim_ceiling(axes):
+    """SI (vx, vy, wz) inside the simulation ceiling: what a screen may send a simulation robot (11/29).
+    The server checks this; the simulation agent still clips to its own SIMULATION_LIMITS."""
+    if not isinstance(axes, (list, tuple)) or len(axes) != 3 or not all(
+            type(v) in (int, float) and math.isfinite(v) for v in axes):
+        return False
+    return all(lo <= v <= hi for v, (lo, hi) in zip(axes, sim_box()))

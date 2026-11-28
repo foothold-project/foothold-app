@@ -3,6 +3,20 @@
     "Battery": {
       "additionalProperties": false,
       "properties": {
+        "minutes_left": {
+          "anyOf": [
+            {
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minutes Left"
+        },
         "soc": {
           "maximum": 100,
           "minimum": 0,
@@ -310,7 +324,8 @@
           "enum": [
             "v5_building",
             "plant_a",
-            "warehouse"
+            "warehouse",
+            "factory_site"
           ],
           "title": "World Id",
           "type": "string"
@@ -378,6 +393,7 @@
     },
     "Go2Joints": {
       "additionalProperties": false,
+      "description": "Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.\nSenders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo).",
       "properties": {
         "age_s": {
           "minimum": 0,
@@ -409,6 +425,8 @@
         },
         "positions": {
           "items": {
+            "maximum": 6.283185307179586,
+            "minimum": -6.283185307179586,
             "type": "number"
           },
           "maxItems": 12,
@@ -685,6 +703,12 @@
     "Lease": {
       "additionalProperties": false,
       "properties": {
+        "driving": {
+          "default": false,
+          "description": "조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. 조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false",
+          "title": "Driving",
+          "type": "boolean"
+        },
         "holder_type": {
           "enum": [
             "USER",
@@ -712,7 +736,8 @@
       "required": [
         "holder_type",
         "user",
-        "since"
+        "since",
+        "driving"
       ],
       "title": "Lease",
       "type": "object"
@@ -1009,12 +1034,68 @@
         }
       ]
     },
+    "default_gait": {
+      "anyOf": [
+        {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.",
+      "title": "Default Gait"
+    },
+    "demo": {
+      "default": false,
+      "description": "하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.",
+      "title": "Demo",
+      "type": "boolean"
+    },
     "devices": {
       "items": {
         "$ref": "#/$defs/Device"
       },
       "title": "Devices",
       "type": "array"
+    },
+    "disconnected_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.",
+      "title": "Disconnected At"
+    },
+    "equipment_tier": {
+      "anyOf": [
+        {
+          "enum": [
+            "STANDARD",
+            "UPPER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "장비 등급 (11/28 15:04). 정하지 않으면 null.",
+      "title": "Equipment Tier"
     },
     "field_approval_expires_at": {
       "anyOf": [
@@ -1048,6 +1129,29 @@
       "default": null,
       "title": "Last State Received At"
     },
+    "latch_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BOOT",
+            "USER_STOP",
+            "FALL",
+            "LINK_LOST",
+            "DEVICE_FAULT",
+            "POLICY",
+            "LEASE_END",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. 잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용.",
+      "title": "Latch Reason"
+    },
     "lease": {
       "anyOf": [
         {
@@ -1057,6 +1161,19 @@
           "type": "null"
         }
       ]
+    },
+    "lease_actions": {
+      "default": "none",
+      "description": "이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.",
+      "enum": [
+        "none",
+        "request",
+        "cancel",
+        "recall",
+        "return"
+      ],
+      "title": "Lease Actions",
+      "type": "string"
     },
     "location": {
       "anyOf": [
@@ -1183,6 +1300,20 @@
         }
       ],
       "title": "Status"
+    },
+    "status_since": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. 재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다.",
+      "title": "Status Since"
     }
   },
   "required": [

@@ -5,14 +5,17 @@ import binascii
 import math
 import struct
 import unicodedata
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
+from .teleop import sim_box, within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
+# 걷기 모드 이름 (#525). 로봇 기본 걷기 (RobotSummary.default_gait) 와 실시간 gait 명령이 같은 목록을 쓴다.
+GaitName = Literal['classic', 'sport', 'start', 'ame2']
 
 
 def omitted(**constraints):
@@ -23,12 +26,18 @@ def omitted(**constraints):
 SIM_MAP_REQUIRES_SIM_ROBOT = 'SIM_MAP_REQUIRES_SIM_ROBOT'
 SIM_SCENARIO_NO_ASSIGN = 'SIM_SCENARIO_NO_ASSIGN'
 SCENARIO_MIXED_PURPOSE = 'SCENARIO_MIXED_PURPOSE'
+# 409: demo is a simulation robot role; real robots stay demo=false.
+DEMO_REQUIRES_SIMULATION = 'DEMO_REQUIRES_SIMULATION'
 
 SitePurpose = Literal['SIM', 'REAL']
 
 Role = Literal['ORG_ADMIN', 'OPERATOR']
 Category = Literal['RUN', 'ROUTE', 'LINK', 'LEASE', 'APPROVAL', 'SAFETY', 'ACCOUNT']
 SafetyReason = Literal['OUTPUT_STALLED']
+# Why the current STOP latch was first set, folded by the server from the agent's
+# lock cause name (AgentState.latch_cause). Display only: no lock or unlock
+# decision reads it. null: not latched, not reported (old agent) or stale state.
+LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY', 'LEASE_END', 'OTHER']
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
@@ -171,13 +180,23 @@ class Person(Contract):
     display_name: str
 
 
+# 배터리 남은 분 (11/28): 정수 분, 모르면 null. 표시용이라 틀린 값은 null 로 바꾸고 상태 프레임은 버리지 않는다.
+# 실기는 모형이 없어 null, 시뮬은 남은 에너지 ÷ 최근 평균 전력 (apps/simagent/vitals.mjs).
+MinutesLeft = Annotated[
+    Annotated[int, Field(ge=0, le=1440, strict=True)] | None,
+    BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= 1440 else None),
+]
+
+
 class Battery(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('minutes_left'))
     soc: float = Field(ge=0, le=100)
     updated_at: UTCDateTime
+    minutes_left: MinutesLeft = None
 
 
 # Sim worlds whose observations carry a floor context; the only world-to-floor table.
-SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',)}
+SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',)}
 
 
 class FloorContext(Contract):
@@ -191,7 +210,7 @@ class FloorContext(Contract):
     run_id: str = Field(min_length=1, max_length=128)
     epoch: int = Field(ge=0, strict=True)
     floor_rev: int = Field(ge=0, strict=True)
-    world_id: Literal['v5_building', 'plant_a', 'warehouse']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site']
     building_id: UUID
     spawn_floor_id: Literal['l1', 'l2', 'l3', 'f1']
     current_floor_id: Literal['l1', 'l2', 'l3', 'f1'] | None
@@ -233,10 +252,21 @@ class Location(Contract):
     updated_at: UTCDateTime
 
 
+# 조종권 단추 (팀장 11/29 05:24 D11). 서버가 보는 사람마다 정해 주고, 화면은 정책을 계산하지 않는다.
+# none: 누를 것 없음 (담당자 본인 · 지금 쥔 사람 · 비어 있는 로봇의 총괄은 바로 조종)
+# request: 남의 로봇 → lease.request (담당자에게, 담당자가 접속해 있지 않으면 총괄에게. 30 초 안 답 없으면 거절)
+# cancel: 내 요청이 기다리는 중 → lease.cancel
+# recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
+# return: 총괄이 회수해 쥔 중 → lease.return (원래 쥔 사람에게, 없으면 비움)
+LeaseAction = Literal['none', 'request', 'cancel', 'recall', 'return']
+
+
 class Lease(Contract):
     holder_type: Literal['USER', 'RUN']
     user: Person | None
     since: UTCDateTime
+    driving: bool = Field(default=False, description='조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. '
+                          '조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false')
 
 
 class Progress(Contract):
@@ -324,11 +354,17 @@ Go2JointName = Literal['FR_hip_joint', 'FR_thigh_joint', 'FR_calf_joint',
                        'RL_hip_joint', 'RL_thigh_joint', 'RL_calf_joint']
 
 
+# 관절 각 한 바퀴 (rad) 안만 받는다: 도 (deg) 로 잘못 보낸 값 · 엔코더 원값을 거른다. Go2 관절 범위 (뒷다리 허벅지 최대 약 4.54) 는 다 들어간다.
+Go2JointPosition = Annotated[float, Field(ge=-2 * math.pi, le=2 * math.pi)]
+
+
 class Go2Joints(Contract):
+    """Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.
+    Senders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo)."""
     received_at: UTCDateTime
     age_s: float = Field(ge=0)
     names: list[Go2JointName] = Field(min_length=12, max_length=12)
-    positions: list[float] = Field(min_length=12, max_length=12)
+    positions: list[Go2JointPosition] = Field(min_length=12, max_length=12)
 
     @model_validator(mode='after')
     def unique_names(self):
@@ -435,18 +471,37 @@ class PhoneRelayState(Contract):
     valid_for_s: float = Field(ge=0, le=3)
 
 
+# 로봇 장비 등급 (11/28 15:04): 총괄이 정하는 속성. 로봇 동작 · 권한 판단에는 쓰지 않는다.
+EquipmentTier = Literal['STANDARD', 'UPPER']
+
+
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
-        'last_state_received_at', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
-        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked'))
+        'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
+        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
+        'lease_actions', 'default_gait', 'disconnected_at'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
+    status_since: UTCDateTime | None = Field(default=None,
+        description='서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. '
+                    '재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다.')
+    latch_reason: LatchReason | None = Field(default=None,
+        description='정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. '
+                    '잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용.')
     state_stale: bool | None = True
     controller: Person | None = None
     controller_device: UUID | None = None
     controller_connected: bool | None = None
     simulation: bool = False
+    demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
+    equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
+    default_gait: GaitName | None = Field(default=None, description=(
+        '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
+        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+    disconnected_at: UTCDateTime | None = Field(default=None, description=(
+        '시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. '
+        'POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.'))
     server_drive_allowed: bool = False
     server_drive_blocked: list[Literal['SWITCH_OFF', 'NO_OWNER', 'NO_SERIAL', 'AGENT_OFFLINE', 'FIELD_GATE_CLOSED']] | None = Field(
         default=None, description='표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. '
@@ -463,6 +518,8 @@ class RobotSummary(Contract):
     battery: Battery | None
     location: Location | None
     lease: Lease | None
+    lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
+        'none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.')
     current_run: CurrentRun | None
     devices: list[Device]
     attention: list[str]
@@ -684,18 +741,47 @@ class BusyHour(Contract):
 BusyHours = Annotated[list[BusyHour], Field(max_length=64)]
 
 
+class SiteNetwork(Contract):
+    """현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.
+
+    비밀번호 칸은 없다: 받지도 저장하지도 응답에 싣지도 않는다 (모르는 칸은 계약이 거부)."""
+    kind: Literal['WIFI', 'LTE', 'ETHERNET']
+    ssid: str | None = Field(min_length=1, max_length=32, description='WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다.')
+    apn: str | None = Field(min_length=1, max_length=64, description='LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다.')
+    priority: int = Field(ge=1, le=99, strict=True, description='작을수록 먼저.')
+    note: str = Field(max_length=64)
+
+    @model_validator(mode='after')
+    def shape(self):
+        if (self.kind == 'WIFI') != (self.ssid is not None):
+            raise ValueError('Wi-Fi 는 ssid 가 있어야 하고, 다른 종류는 ssid 를 쓰지 않습니다.')
+        if (self.kind == 'LTE') != (self.apn is not None):
+            raise ValueError('LTE 는 apn 이 있어야 하고, 다른 종류는 apn 을 쓰지 않습니다.')
+        return self
+
+
+def unique_networks(value):
+    keys = [(n.kind, n.ssid, n.apn) for n in value]
+    if len(set(keys)) != len(keys):
+        raise ValueError('같은 네트워크를 두 번 넣을 수 없습니다.')
+    return value
+
+
+SiteNetworks = Annotated[list[SiteNetwork], Field(max_length=32), AfterValidator(unique_networks)]
+
+
 class OrgSettings(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx',
         'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m',
         'real_no_fast_server_drive', 'real_max_vx', 'real_max_vx_back',
         'real_max_vy', 'real_max_wz', 'model_overrides',
-        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days'))
+        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
     deviation_m: float = Field(default=1.5, ge=0.5, le=5, strict=True)
-    lease_request_timeout_s: int = Field(default=10, ge=5, le=30, strict=True)
+    lease_request_timeout_s: int = Field(default=30, ge=5, le=30, strict=True)
     link_loss_wait_s: int = Field(default=30, ge=0, le=30, strict=True)
     sim_max_vx: float = Field(default=1.5, ge=0.2, le=1.5, strict=True)
     sim_min_vx: float = Field(default=0.2, ge=0.0, le=0.5, strict=True)
@@ -714,6 +800,7 @@ class OrgSettings(Contract):
     model_overrides: dict[str, dict[str, SettingValue]] = Field(default_factory=dict)
     show_demo_label: bool = Field(default=True, strict=True, description="데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다.")
     busy_hours: BusyHours = Field(default_factory=list, description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.")
+    networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
 
@@ -776,6 +863,7 @@ class OrgSettingsPatch(Contract):
     model_overrides: dict[str, dict[str, SettingValue | None]] = omitted()
     show_demo_label: bool = omitted(strict=True)
     busy_hours: BusyHours = omitted()
+    networks: SiteNetworks = omitted()
     dup_inspect_min: int = omitted(ge=30, le=1440, strict=True)
     # Range lives on OrgSettings: out-of-range is a merged-settings 422, not a 400 body error.
     clip_retention_days: int = omitted(strict=True)
@@ -817,12 +905,29 @@ Axes = Annotated[list[Axis], Field(min_length=3, max_length=3)]
 TranslationAxis = Annotated[float, Field(ge=-1.5, le=1.5, strict=True)]
 TurnAxis = Annotated[float, Field(ge=-MAX_TURN_RATE, le=MAX_TURN_RATE, strict=True)]
 ScreenAxisTuple = tuple[TranslationAxis, TranslationAxis, TurnAxis]
+def command_axes_ok(axes):
+    """One rule for screen and agent cmd axes (schema below says the same): normalized -1..1, the
+    simulation SI box (teleop SIM_CEILING, 11/29) or an exact server-drive trial command."""
+    return (all(abs(axis) <= 1 for axis in axes) or within_sim_ceiling(axes)
+            or tuple(axes) in SERVER_DRIVE_ALLOWED)
+
+
+def _command_axes(axes):
+    if not command_axes_ok(axes):
+        raise ValueError('normalized axes, simulation SI or exact server trial command required')
+    return axes
+
+
+_SIM_BOX = sim_box()
 ScreenCommandAxes = Annotated[list[float],
     BeforeValidator(TypeAdapter(ScreenAxisTuple).validate_python, json_schema_input_type=ScreenAxisTuple),
+    AfterValidator(_command_axes),
     Field(json_schema_extra={'anyOf': [
         {'type':'array','minItems':3,'maxItems':3,'items':{'type':'number','minimum':-1,'maximum':1}},
+        {'type':'array','minItems':3,'maxItems':3,'items':False,
+         'prefixItems':[{'type':'number','minimum':lo,'maximum':hi} for lo, hi in _SIM_BOX]},
         {'type':'array','enum':[list(value) for value in sorted(SERVER_DRIVE_ALLOWED)
-                              if any(abs(axis)>1 for axis in value)]}]})]
+                              if any(abs(axis)>1 for axis in value) and not within_sim_ceiling(value)]}]})]
 Vector3 = Annotated[list[float], Field(min_length=3, max_length=3)]
 MAX_SAFE_INTEGER = 2**53 - 1
 Sequence = Annotated[int, Field(ge=0, le=MAX_SAFE_INTEGER, strict=True)]
@@ -845,7 +950,9 @@ class ScreenSub(ScreenEnvelope):
 
 
 class ScreenLease(ScreenRobot):
-    t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop']
+    # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
+    t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
+               'lease.recall', 'lease.return']
 
 
 class ScreenRespond(ScreenRobot):
@@ -860,11 +967,7 @@ class ScreenCmd(ScreenRobot):
     seq: Sequence
     axes: ScreenCommandAxes
 
-    @model_validator(mode='after')
-    def normalized_or_exact_trial_axes(self):
-        if any(abs(axis)>1 for axis in self.axes) and tuple(self.axes) not in SERVER_DRIVE_ALLOWED:
-            raise ValueError('normalized axes or exact server trial command required')
-        return self
+    # 시뮬 로봇에는 화면 SI 를 시뮬 천장 안에서 그대로 (11/29 조종 길 통일). 축 규칙은 ScreenCommandAxes 한 곳.
 
 
 class ScreenUnlock(ScreenRobot):
@@ -946,7 +1049,7 @@ class ScreenPosture(ScreenRobot):
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
-GaitName = Literal['classic', 'sport', 'start', 'ame2']
+# GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.
 GAIT_ORDER = ('classic', 'sport', 'start', 'ame2')
 GaitRejectCode = Literal['GAIT_MOVING', 'GAIT_NOT_STANDING', 'GAIT_NOT_READY', 'GAIT_LATCHED', 'GAIT_BUSY',
                          'GAIT_UNSUPPORTED', 'GAIT_CANCELLED', 'GAIT_LEASE_LOST', 'GAIT_TIMEOUT', 'GAIT_SDK_ERROR',
@@ -1013,11 +1116,17 @@ class ScreenRunControl(ScreenRobot):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
+    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
+    resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
 
     @model_validator(mode='after')
     def lease_unless_pause(self):
         if self.lease_id is None and self.op != 'pause':
             raise ValueError('lease_id is required except for pause')
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
         return self
 
 
@@ -1118,6 +1227,7 @@ class AgentPose(AgentInput):
 class AgentBattery(AgentInput):
     soc: Annotated[float, Field(ge=0, le=100)] | None
     voltage: float | None = None
+    minutes_left: MinutesLeft = None
 
 
 class PostureState(Contract):
@@ -1190,11 +1300,52 @@ class ActionResult(Contract):
     enabled: StrictBool | None
 
 
+def _display_number(lo, hi):
+    """보기 전용 수: 틀리면 None (거절하면 그 칸이 든 상태 프레임 전체가 버려진다)."""
+    def keep(v):
+        # 범위를 먼저 본다: float 로 못 바꾸는 큰 정수도 비교는 된다 · nan 은 비교가 거짓
+        return float(v) if type(v) in (int, float) and lo <= v <= hi else None
+    return Annotated[Annotated[float, Field(ge=lo, le=hi)] | None, BeforeValidator(keep)]
+
+
+def _display_choice(*allowed):
+    return Annotated[Literal[allowed] | None,
+                     BeforeValidator(lambda v: v if type(v) is str and v in allowed else None)]
+
+
+DisplayMs = _display_number(0, 600_000)
+DisplayHz = _display_number(0, 100_000)
+
+
+class LiveMetrics(Contract):
+    """D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.
+
+    모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다). 범위 · 형이 틀린 값도 null 로
+    떨어뜨린다 (거절하지 않음): 이 칸 하나로 latched · stop_gen 이 든 상태가 버려지면 안 된다.
+    rtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.
+    에이전트는 서버 ping 의 features 에 'metrics' 가 있는 연결에서만 보낸다 (옛 서버는 모르는 칸을 거절).
+    """
+    model_config = ConfigDict(json_schema_extra=optional_response_fields(
+        'rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
+        'gait_mode', 'link', 'body_temp_c'))
+    rtt_ms: DisplayMs = None
+    cam_latency_ms: DisplayMs = None
+    cam_fps: DisplayHz = Field(default=None, description='앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다.')
+    lidar_hz: DisplayHz = None
+    depth_fps: DisplayHz = Field(default=None, description='D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null).')
+    imu_hz: DisplayHz = None
+    policy_hz: DisplayHz = None
+    gait_mode: _display_choice(*get_args(GaitName)) = None
+    link: _display_choice('wifi', 'lte', 'wired') = None
+    body_temp_c: _display_number(-40, 150) = None
+
+
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
+    metrics: LiveMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     gait_result: GaitResult | None = Field(default=None, exclude_if=lambda value: value is None)
     run_result: RunCommandResult | None = Field(default=None, exclude_if=lambda value: value is None)
     action_result: ActionResult | None = None
@@ -1205,11 +1356,30 @@ class AgentState(AgentInput):
     controller_connected: bool = False
     controller_since: UTCDateTime | None = None
     reported_run: 'RunSnapshot | None' = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_bad_metrics(cls, value):
+        """보기 전용 metrics 가 틀리면 (형 · 모르는 칸 · NUL · 깊은 중첩) 그 칸만 None.
+        Contract.reject_nul 의 재귀 검사보다 먼저 돌아 상태 (latched · stop_gen) 전체를 버리지 않는다.
+        나머지 칸은 그대로 reject_nul · 칸 검사를 받는다."""
+        if isinstance(value, dict) and value.get('metrics') is not None:
+            try:
+                # 검증한 객체를 그대로 넘긴다: 원래 값을 두면 바깥 재귀 검사가 한 단 더 들어가 거절한다
+                metrics = LiveMetrics.model_validate(value['metrics'])
+            except (ValidationError, ValueError, RecursionError):
+                metrics = None
+            value = {**value, 'metrics': metrics}
+        return value
+
     t: Literal['state']
     pose: AgentPose
     speed: float | None
     battery: AgentBattery
     latched: bool = Field(strict=True)
+    # Robot-supplied, untrusted: a bounded lock cause name only, never free text.
+    latch_cause: str | None = Field(default=None, max_length=64, pattern=r'^[a-z][a-z0-9_]*$',
+        description='지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다.')
     safety_reason: SafetyReason | None = None
     field_gate: FieldGate | None = None
     unlock_refused: UnlockRefused | None = None
@@ -1249,14 +1419,14 @@ class AgentEvent(AgentInput):
         identity = {'agent_instance_id', 'report_seq', 'monotonic_s'} & self.model_fields_set
         if identity and len(identity) != 3:
             raise ValueError('report identity and monotonic time must be supplied together')
-        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
+        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             if len(identity) != 3:
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
-        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
-            payload = (RunWaypointArrived if self.code == 'RUN_WAYPOINT_ARRIVED'
-                       else RunWaypointRecorded).model_validate(self.data)
+        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+            payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
+                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped}[self.code].model_validate(self.data)
             if (payload.agent_instance_id != self.agent_instance_id
                     or payload.report_seq != self.report_seq
                     or payload.monotonic_s != self.monotonic_s):
@@ -1683,6 +1853,7 @@ AgentLockCause = Literal[
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
+    'scheduled_run', 'run_paused', 'admin_takeover',
 ]
 
 
@@ -1695,10 +1866,14 @@ class AgentLease(Contract):
 
 
 class AgentCommand(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name"))
+    # 시뮬 로봇에만 (11/29): 서버가 확인한 조종권 주인. 데모 Hub 중계기가 이 사람으로 Hub 를 잡는다 (AgentUnlock 과 같음).
+    user_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    display_name: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
     t: Literal['cmd'] = 'cmd'
     lease_id: UUID
     seq: Sequence
-    axes: Axes
+    axes: ScreenCommandAxes  # the screen's value unchanged: normalized, simulation SI or the trial table
     t_server: UTCDateTime
 
 
@@ -1722,9 +1897,12 @@ class AgentUnlock(Contract):
 
 
 class AgentServerPing(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('features'))
     t: Literal['ping'] = 'ping'
     t_server: UTCDateTime
     ping_id: str | None = Field(default=None, max_length=64)
+    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics. 옛 에이전트는 모르는 칸을 읽지 않는다.
+    features: list[Literal['metrics']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
 
 
 class AgentStreams(Contract):
@@ -1776,6 +1954,7 @@ class AgentRunStart(Contract):
 
 
 class AgentRunControl(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("resume_from"))
     t: Literal['run.control'] = 'run.control'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -1783,6 +1962,16 @@ class AgentRunControl(Contract):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
+    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
+    resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
+
+    @model_validator(mode='after')
+    def resume_only(self):
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
+        return self
 
 
 ServerAgentMessage = Annotated[
@@ -1815,6 +2004,11 @@ class ScreenLeaseUpdate(Contract):
     holder: dict[str, Any] | None
     lease_id: UUID | None = None
     since: UTCDateTime | None
+    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28) or to the
+    # robot's assignee taking it back (owner_takeover, 11/29).
+    cause: Literal['admin_takeover', 'owner_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
+    lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ScreenLeaseRequested(Contract):
@@ -1823,6 +2017,8 @@ class ScreenLeaseRequested(Contract):
     request_id: UUID
     requester: dict[str, str]
     expires_at: UTCDateTime
+    # OWNER: 이 화면이 그 로봇 담당자 · ADMIN: 담당자가 접속해 있지 않아 총괄에게 옴 (11/29 D11)
+    route: Literal['OWNER', 'ADMIN'] = 'OWNER'
 
 
 class ScreenLeaseResult(Contract):
@@ -1837,7 +2033,7 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics'))
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
@@ -1857,9 +2053,11 @@ class ScreenState(Contract):
     location: Location | None
     devices: list[Device]
     speed: float | None
-    latency_ms: float | None
+    latency_ms: float | None = Field(description='서버가 잰 에이전트 왕복 ms. metrics.rtt_ms 와 같은 값 (옛 화면 호환으로 둔다).')
+    metrics: LiveMetrics | None = None
     latched: bool | None
     safety_reason: SafetyReason | None = None
+    latch_reason: LatchReason | None = Field(default=None, description='RobotSummary.latch_reason 과 같은 값.')
     field_gate: FieldGate | None = Field(default=None, description=(
         'CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.'))
     stop_applied: bool | None = Field(default=None, description=(
@@ -1880,6 +2078,25 @@ class RobotPatch(Contract):
     owner_user_id: UUID | None = omitted(description=(
         '실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 '
         '같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다.'))
+    demo: bool = omitted(description='시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
+    equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
+    default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
+
+
+class ArchivedRobot(Contract):
+    """보관한 로봇 (로봇 설정 「삭제」, 11/29 D22). 지우지 않고 archived_at 만 찍는다. 되살리기는 POST /robots/{id}/restore."""
+    id: UUID
+    name: str
+    model: str
+    simulation: bool
+    demo: bool
+    robot_serial: str | None
+    owner: Person | None = Field(description='보관 때 담당. 그 사람이 잠겼거나 보관됐으면 null.')
+    archived_at: UTCDateTime
+
+
+class ArchivedRobotList(Contract):
+    items: list[ArchivedRobot]
 
 
 class RobotCreated(Contract):
@@ -1926,8 +2143,26 @@ class MapName(Contract):
     name: MapNameText = Field(min_length=1, max_length=128, pattern=r'\S')
 
 
+# Map tab display fields (u7_1). All optional; null = not shown. /sites orders by
+# sort_order ascending (null last), then name.
+SiteRegion = Literal['DOMESTIC', 'OVERSEAS', 'TEST']
+SiteScanPlan = Annotated[str, Field(min_length=1, max_length=64, pattern=r'\S'), AfterValidator(map_name)]
+SiteSortOrder = Annotated[int, Field(strict=True, ge=0, le=100_000)]
+
+
 class SiteCreate(MapName):
     purpose: SitePurpose = 'REAL'
+    region: SiteRegion | None = None
+    scan_plan: SiteScanPlan | None = None
+    sort_order: SiteSortOrder | None = None
+
+
+class SitePatch(Contract):
+    # name cannot be null; region · scan_plan · sort_order take null to clear.
+    name: MapNameText = omitted(min_length=1, max_length=128, pattern=r'\S')
+    region: SiteRegion | None = omitted()
+    scan_plan: SiteScanPlan | None = omitted()
+    sort_order: SiteSortOrder | None = omitted()
 
 
 TerrainNumber = Annotated[float, Field(strict=True)]
@@ -2078,15 +2313,21 @@ class MapBuilding(Contract):
     site_id: UUID
     name: str
     floors: list[MapFloor] = Field(default_factory=list)
+    demo: bool = False  # this building's sim world has a demo robot; REAL buildings stay false
 
 
 class MapSite(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('archived_at'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('archived_at', 'region', 'scan_plan', 'sort_order'))
     archived_at: UTCDateTime | None = None
+    region: SiteRegion | None = None
+    scan_plan: str | None = None
+    sort_order: int | None = None
     id: UUID
     name: str
     purpose: SitePurpose
     buildings: list[MapBuilding] = Field(default_factory=list)
+    # SIM site whose world has a demo robot (Robot.demo); REAL sites are always false.
+    demo: bool = False
 
 
 class SiteTree(Contract):
@@ -2098,11 +2339,12 @@ MapCoordinate = Annotated[float, Field(strict=True)]
 
 
 class MapZone(Contract):
-    model_config = ConfigDict(json_schema_serialization_defaults_required=False, json_schema_extra={
-        'if': {'properties': {'type': {'const': 'NO_GO'}}},
-        'then': {'not': {'required': ['max_speed_mps']}}})
+    # AREA = a named place only (location label). No movement rule, so no speed value.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False, json_schema_extra={'allOf': [
+        {'if': {'properties': {'type': {'const': kind}}}, 'then': {'not': {'required': ['max_speed_mps']}}}
+        for kind in ('NO_GO', 'AREA')]})
     id: str = Field(min_length=1, max_length=128, pattern=r'\S')
-    type: Literal['NO_GO', 'SLOW']
+    type: Literal['NO_GO', 'SLOW', 'AREA']
     name: str = Field(min_length=1, max_length=128, pattern=r'\S')
     polygon: list[tuple[MapCoordinate, MapCoordinate]] = Field(min_length=3, max_length=256)
     max_speed_mps: Annotated[float, Field(strict=True, ge=0.3, le=1.5)] | None = Field(
@@ -2110,8 +2352,8 @@ class MapZone(Contract):
 
     @model_validator(mode='after')
     def slow_speed_only(self):
-        if self.type == 'NO_GO' and 'max_speed_mps' in self.model_fields_set:
-            raise ValueError('NO_GO cannot specify max_speed_mps')
+        if self.type in ('NO_GO', 'AREA') and 'max_speed_mps' in self.model_fields_set:
+            raise ValueError(f'{self.type} cannot specify max_speed_mps')
         return self
 
 
@@ -2213,11 +2455,35 @@ def approval_text(value):
 ApprovalText = Annotated[str, AfterValidator(approval_text)]
 
 
+# Map version display facts (u7_1). Display only, not part of the immutable
+# snapshot content: PATCH /map-versions/{id}/meta may set or clear them later.
+# origin_kind: FIELD_SCAN (현장 스캔) · IMPORTED (가져온 지도) · TEST_TERRAIN (시험 지형).
+MapOriginKind = Literal['FIELD_SCAN', 'IMPORTED', 'TEST_TERRAIN']
+MapPointCount = Annotated[int, Field(strict=True, ge=0, le=10**12)]
+MapArea = Annotated[float, Field(strict=True, gt=0, le=1e8, allow_inf_nan=False)]
+MapVersionLabel = Annotated[str, Field(min_length=1, max_length=32, pattern=r'\S'), AfterValidator(map_name)]
+MAP_VERSION_META = ('point_count', 'area_m2', 'origin_kind', 'label', 'captured_on')
+
+
 class MapVersionCreate(Contract):
     base_version_id: UUID | None
     image: UUID
     features: MapFeatures
     reason: ApprovalText = Field(min_length=1, max_length=2000, pattern=r'\S')
+    point_count: MapPointCount | None = None
+    area_m2: MapArea | None = None
+    origin_kind: MapOriginKind | None = None
+    label: MapVersionLabel | None = None
+    captured_on: date | None = None
+
+
+class MapVersionMetaPatch(Contract):
+    # Omitted keeps, null clears.
+    point_count: MapPointCount | None = omitted()
+    area_m2: MapArea | None = omitted()
+    origin_kind: MapOriginKind | None = omitted()
+    label: MapVersionLabel | None = omitted()
+    captured_on: date | None = omitted()
 
 
 class MappingBundleLink(Contract):
@@ -2235,8 +2501,14 @@ class MappingBundleLink(Contract):
 class MapVersion(Contract):
     slam_bundle: MappingBundleLink | None = Field(default=None, exclude_if=lambda value: value is None)
     voxel_map: VoxelMapSummary | None = Field(default=None, exclude_if=lambda value: value is None)
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z', *MAP_VERSION_META))
     provenance: Literal['HUMAN', 'SIMULATION'] = 'HUMAN'
+    # Display facts; null = unknown. See MapVersionCreate.
+    point_count: int | None = None
+    area_m2: float | None = None
+    origin_kind: MapOriginKind | None = None
+    label: str | None = None
+    captured_on: date | None = None
     terrain_spec: TerrainSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     # One indoor 3D model (GLB) of this version's floor, served by GET .../model
     # with ETag = this hex sha256. null: no 3D, clients show the 2D map only.
@@ -2722,6 +2994,25 @@ class RunWaypointArrived(Contract):
     monotonic_s: float = Field(ge=0, strict=True)
 
 
+class RunWaypointSkipped(Contract):
+    """재개가 건너뛴 지점 (팀장 11/28 19:24). MANUAL_CONTROL: 사람이 조종하는 동안 그 지점의 도착 조건
+    (같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.
+    pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다."""
+    run_id: UUID
+    idx: int = Field(ge=0, le=199, strict=True)
+    waypoint_ref: str | None = Field(min_length=1, max_length=128)
+    mission_id: UUID
+    mission_version: int = Field(ge=1, strict=True)
+    mission_name: str
+    floor_id: UUID
+    map_version_id: UUID
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED']
+    pose: AgentPose | None
+    agent_instance_id: UUID
+    report_seq: Sequence
+    monotonic_s: float = Field(ge=0, strict=True)
+
+
 class RunDisplayResults(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     mode: Literal['DISPLAY_ONLY'] = 'DISPLAY_ONLY'
@@ -2867,7 +3158,11 @@ class AssignmentList(Contract):
 
 
 # 일정 · 가용 · 예상 (app-design-lx 11/28 합의). 구간은 [start, end) 반열린 구간이다.
-ScheduleKind = Literal['CONFIRMED', 'DRAFT', 'BATTERY_SWAP']
+# MAINTENANCE (11/28 15:04): 정비 칸. 일정 표시뿐이라 로봇에 아무것도 보내지 않고, BATTERY_SWAP 처럼 시나리오 없이 만든다.
+ScheduleKind = Literal['CONFIRMED', 'DRAFT', 'BATTERY_SWAP', 'MAINTENANCE']
+SCENARIOLESS_KINDS = ('BATTERY_SWAP', 'MAINTENANCE')
+# 칸 표시 이름 (가용 busy_label 로 나감). 비우면 서버 기본 이름 (배터리 교체 · 정비 · 시나리오 이름).
+SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 # 예약 실행 상태. STARTING 은 서버가 칸을 잡고 시작 중 (다시 켜면 MISSED SCHEDULER_RESTARTED).
 # SKIPPED 까닭: LEASE_HELD · RUN_ACTIVE · NO_ASSIGNMENT · ASSIGNMENT_INVALID ·
 #   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
@@ -2875,7 +3170,9 @@ ScheduleKind = Literal['CONFIRMED', 'DRAFT', 'BATTERY_SWAP']
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
 #   RUN_REPORT_LOST (end_at + 60 초 넘게 보고 없음, 늦은 보고는 SCHEDULE_RUN_LATE_REPORT 사건만).
 ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', 'MISSED']
-AvailabilityState = Literal['FREE', 'BUSY', 'CHARGING', 'OFFLINE']
+# MAINTENANCE: 정비 칸이 걸린 동안. CHARGING: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸이 걸린 동안만 (11/29).
+# 실기 · 사용자 시뮬에는 내지 않는다 (배터리가 실제로 오르는 신호가 없음, 11/28 15:03).
+AvailabilityState = Literal['FREE', 'BUSY', 'CHARGING', 'OFFLINE', 'MAINTENANCE']
 EstimateSource = Literal['MEASURED', 'TABLE_UNMEASURED']
 
 
@@ -2889,6 +3186,7 @@ class ScheduleSlotCreate(Contract):
     kind: ScheduleKind
     assignment_id: UUID | None = None
     memo: ApprovalText = Field(default='', max_length=2000)
+    busy_label: SlotLabel | None = None
 
     @model_validator(mode='after')
     def slot_shape(self):
@@ -2896,12 +3194,14 @@ class ScheduleSlotCreate(Contract):
             raise ValueError('end must be after start')
         if (self.scenario_id is None) != (self.scenario_version is None):
             raise ValueError('scenario_id and scenario_version go together')
-        if self.scenario_id is None and self.kind != 'BATTERY_SWAP':
-            raise ValueError('only BATTERY_SWAP may omit scenario')
+        if self.scenario_id is None and self.kind not in SCENARIOLESS_KINDS:
+            raise ValueError('only BATTERY_SWAP or MAINTENANCE may omit scenario')
         return self
 
 
 class ScheduleSlot(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('busy_label'))
+    busy_label: str | None = None
     id: UUID
     robot_id: UUID
     scenario_id: UUID | None
@@ -2929,6 +3229,7 @@ class ScheduleSlotPatch(Contract):
     end: UTCDateTime = omitted()
     kind: ScheduleKind = omitted()
     gait: GaitName = omitted()
+    busy_label: SlotLabel | None = omitted()  # null = 지움 (기본 이름으로)
 
 
 class ScheduleDay(Contract):
@@ -2958,13 +3259,23 @@ class EstimateRequest(Contract):
     scenario_id: UUID
     scenario_version: int | None = Field(default=None, ge=1, le=2147483647)
     robot_id: UUID
-    gait: GaitName
+    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait. 둘 다 없으면 400.')
     start: UTCDateTime | None = None
     # 이미 넣은 칸을 다시 예상할 때 그 칸 자신은 「다음 칸」 에서 뺀다.
     exclude_slot_id: UUID | None = None
+    tz: str = Field(default='Asia/Seoul', min_length=1, max_length=64,
+                    description='혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대.')
+
+
+class BusyOverlap(Contract):
+    """예상 [start, eta] 와 겹치는 현장 혼잡 시간 한 구간 (UTC 로 바꾼 값)."""
+    label: str
+    start: UTCDateTime
+    end: UTCDateTime
 
 
 class Estimate(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('busy_overlaps'))
     length_m: float = Field(ge=0)
     walk_s: float = Field(ge=0)
     task_s: float = Field(ge=0)
@@ -2972,6 +3283,8 @@ class Estimate(Contract):
     margin_s: float | None
     end_battery_pct: float | None
     estimate_source: EstimateSource
+    busy_overlaps: list[BusyOverlap] = Field(default_factory=list, description=(
+        '예상 구간과 겹치는 현장 혼잡 시간 (11/29 D17). 비면 겹침 없음. 막지 않고 알리기만 한다.'))
 
 
 # FH-SPEC-05 §13: phone -> robot, never routed through the control server.
@@ -3064,6 +3377,8 @@ class PhoneRunControl(PhoneEnvelope):
     screen_id: UUID = omitted()
     resume_token: str = omitted(min_length=1, repr=False,
                                 description='같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다.')
+    resume_from: int = omitted(ge=0, le=200, strict=True,
+                               description='재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만.')
 
     @model_validator(mode='after')
     def controller_proof(self):
@@ -3071,6 +3386,8 @@ class PhoneRunControl(PhoneEnvelope):
             raise ValueError('pause/resume require lease_id and screen_id')
         if self.op == 'resume' and self.resume_token is None:
             raise ValueError('resume requires same-screen proof')
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
         return self
 
 
@@ -3690,6 +4007,14 @@ class SimWorldStart(Contract):
 
 class SimStartRequest(SimWorldStart):
     robot_id: UUID
+    demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
+
+
+class SimOwnerChange(Contract):
+    """서버 → 시뮬 관리자: 띄운 몸의 담당만 바꾼다 (몸 · 세대 · 연결 키는 그대로). 11/29 시뮬 담당 바꾸기."""
+    generation: int = Field(ge=1, le=9223372036854775807)
+    previous_owner_id: UUID
+    owner_id: UUID
 
 
 class SimRemove(Contract):
@@ -3699,7 +4024,7 @@ class SimRemove(Contract):
 
 class SimMapBinding(Contract):
     """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
-    world_id: Literal['v5_building', 'plant_a', 'warehouse']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site']
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']
@@ -3721,8 +4046,21 @@ class SimMapBinding(Contract):
         return self
 
 
+class SimVitalsStart(Contract):
+    """Same body restart (11/29): the server's last received state report, never invented.
+
+    joint_temp_c is the SDK order of Go2Temperature.joints (null = not reported). rest_s is the time
+    since that report; the simulator cools the joints over it with its own thermal model.
+    """
+    battery_soc: float | None = Field(default=None, ge=0, le=100)
+    joint_temp_c: list[Annotated[int, Field(ge=1, le=150)] | None] | None = Field(
+        default=None, min_length=12, max_length=12)
+    rest_s: float = Field(ge=0, le=10 * 365 * 86400)
+
+
 class SimProvision(SimStartRequest):
     map_bindings: list[SimMapBinding] = Field(default_factory=list, max_length=3)
+    vitals: SimVitalsStart | None = Field(default=None, description='같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값.')
     generation: int = Field(ge=1, le=9223372036854775807)
     owner_id: UUID
     org_id: UUID
@@ -3732,7 +4070,7 @@ class SimProvision(SimStartRequest):
 class SimCatalog(Contract):
     worlds: list[SimWorld]
     slots: list[UUID]
-    max_robots: int = Field(ge=1, le=4)  # MuJoCo local up to 4; native Gazebo stays 1..2 in simmgr config
+    max_robots: int = Field(ge=1, le=8)  # MuJoCo local up to 8; native Gazebo stays 1..2 in simmgr config
     launcher: Literal['fake', 'native-single', 'mujoco-local']
     manager_instance_id: UUID | None = None
 
@@ -3768,7 +4106,7 @@ class SimRobot(Contract):
     command_topic: str
     launcher: Literal['fake', 'native-single', 'mujoco-local']
     expires_at: UTCDateTime | None = None
-    remaining_s: int | None = Field(default=None, ge=0, le=3600,
+    remaining_s: int | None = Field(default=None, ge=0, le=86400,
                                   description='Manager monotonic runtime remaining at this response, in seconds.')
 
 
@@ -3941,10 +4279,12 @@ TOP = {name: value for name, value in list(globals().items())
 
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
-REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimRemove})
+REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})
 
+TOP['RobotDemoErrorCode'] = Literal['DEMO_REQUIRES_SIMULATION']
 TOP['ScenarioTargetErrorCode'] = Literal['SIM_MAP_REQUIRES_SIM_ROBOT', 'SIM_SCENARIO_NO_ASSIGN', 'SCENARIO_MIXED_PURPOSE']
 TOP.update(RunStatus=RunStatus, RunRecordStatus=RunRecordStatus, RunWaitReason=RunWaitReason,
            RunFailCode=RunFailCode, RunRejectCode=RunRejectCode,
@@ -3953,7 +4293,7 @@ TOP.update(ScreenMessage=ScreenMessage, AgentMessage=AgentMessage, PhoneMessage=
            ServerAgentMessage=ServerAgentMessage)
 REQUEST_MODELS.update({PhoneHello, PhoneLease, PhoneRespond, PhoneCommand, PhoneUnlock, PhonePing, PhoneMessage, PhoneEnvelope})
 REQUEST_MODELS.update({PhoneRunStart, PhoneRunControl, PhoneRunConfirm})
-REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded})
+REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped})
 REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenUnlock, ScreenPing,
                        AgentHello, AgentState, AgentPing, AgentEvent, AgentRunUpdate, AgentCmdAck, AgentMedia, ScreenMessage, AgentMessage})
 # Nested input models must have the same mode as their enclosing input union.

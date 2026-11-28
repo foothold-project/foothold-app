@@ -27,7 +27,9 @@
         "lease.release",
         "lease.cancel",
         "hidden",
-        "stop"
+        "stop",
+        "lease.recall",
+        "lease.return"
       ],
       "title": "T",
       "type": "string"

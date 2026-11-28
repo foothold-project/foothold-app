@@ -273,7 +273,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const other = robot('r-b', 'Go2-B', 'o2', '박운영');
-      serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영'), { ...other, lease: { holder_type: 'USER', user: { id: 'o2', display_name: '박운영' }, since: '2026-10-19T00:00:00Z' } }], {
+      serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영'), { ...other, lease: { holder_type: 'USER', user: { id: 'o2', display_name: '박운영' }, since: '2026-10-19T00:00:00Z', driving: false } }], {
         // 상세는 지금 목록에 있는 값 그대로(조종 화면이 총괄 웹에서 빠져 조종권자는 로봇 상세에서 본다)
         'GET /robots/r-b': () => ({ status: 200, body: (routes['GET /robots'] as { body: { items: RobotSummary[] } }).body.items.find((x) => x.id === 'r-b') }),
       }));

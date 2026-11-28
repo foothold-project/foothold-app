@@ -23,8 +23,14 @@ export { keptMission };
 /** 걷기 모드 넷(화면 이름 → 계약 값). 예상 · 일정 본문에만 쓰고 로봇에는 보내지 않는다(#525 전) */
 export const MODES = [['Classic', 'classic'], ['Sport', 'sport'], ['START', 'start'], ['AME-2', 'ame2']] as const;
 export type Gait = (typeof MODES)[number][1];
-export const KIND: Record<ScheduleSlot['kind'], string> = { CONFIRMED: '확정', DRAFT: '작성 중', BATTERY_SWAP: '배터리 교체' };
-export const STATE: Record<RobotAvailability['state'], string> = { FREE: '비어 있음', BUSY: '다른 일정', CHARGING: '충전 중', OFFLINE: '연결 끊김' };
+export const KIND: Record<ScheduleSlot['kind'] | 'MAINTENANCE', string> = { CONFIRMED: '확정', DRAFT: '작성 중', BATTERY_SWAP: '배터리 교체', MAINTENANCE: '점검' };
+/** 일정 칸 글: 배터리 교체 · 점검은 그 이름, 임무 칸은 임무 이름(없으면 「임무」) */
+export const slotLabel = (x: ScheduleSlot, names: (id: string) => string | undefined) => {
+  const k = x.kind as keyof typeof KIND;
+  return k === 'BATTERY_SWAP' || k === 'MAINTENANCE' ? KIND[k] : (x.scenario_id && names(x.scenario_id)) || '임무';
+};
+// MAINTENANCE: 다시 띄울 서버 계약(lead 08:22)이 더함 · 생성물이 오기 전에도 뒤에도 같은 표(관제 타일 「점검」 과 같은 말)
+export const STATE: Record<RobotAvailability['state'] | 'MAINTENANCE', string> = { FREE: '비어 있음', BUSY: '다른 일정', CHARGING: '충전 중', OFFLINE: '연결 끊김', MAINTENANCE: '점검' };
 export const two = (n: number) => String(n).padStart(2, '0');
 /** 오늘(이 브라우저 시간대) YYYY-MM-DD · 시간대 이름 */
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
@@ -283,7 +289,7 @@ export type Plan = ReturnType<typeof usePlan>;
 function Side({ x, robots, p, run }: { x?: Scenario; robots: Robot[]; p: Plan; run?: ReactNode }) {
   const state = (a: RobotAvailability) => {
     if (a.state === 'BUSY') return `${a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`;
-    if (a.state !== 'OFFLINE') return STATE[a.state];
+    if (a.state !== 'OFFLINE') return STATE[a.state] ?? a.state;   // 모르는 state 는 값 그대로(빈 칸 아님)
     const r = robots.find((y) => y.id === a.robot_id);   // 연결 전 / 끊김은 관제 칩과 같은 판정(robotStatus)
     return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
   };
@@ -376,7 +382,7 @@ export function Runs({ x, robots, user, cancel }: { x?: Scenario; robots: Robot[
       {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} data-assign-msg>{msg.text}</p>}
     </div>
     <p className="lbl">지금 실행</p>
-    {mine.map((a) => <RunCtl key={a.id} robot={robots.find((r) => r.id === a.robot_id)!} scen={x} assign={a} watch />)}
+    {mine.map((a) => <RunCtl key={a.id} robot={robots.find((r) => r.id === a.robot_id)!} scen={x} assign={a} watch user={user} />)}
     {waiting.map((a) => <p key={a.id} className="lv-note" data-assign-wait>{robots.find((r) => r.id === a.robot_id)?.name} · 배정 결재를 기다립니다.</p>)}
     {all && !mine.length && !waiting.length && <p className="lv-note">이 임무가 배정된 로봇이 없습니다. 위에서 로봇에 배정하면 여기서 실행합니다.</p>}
     {!all && !err && <p className="lv-note" role="status">배정을 불러오는 중…</p>}
@@ -397,12 +403,12 @@ function Day({ robots, p, names }: { robots: Robot[]; p: Plan; names: (id: strin
   const rows = [...robots.map((r) => ({ id: r.id, name: r.name })), ...[...new Set(slots.map((x) => x.robot_id))].filter((id) => !robots.some((r) => r.id === id))
     .map((id) => ({ id, name: p.avail?.find((a) => a.robot_id === id)?.robot_name ?? '다른 로봇' }))];
   const bar = (x: ScheduleSlot) => { const a = pos(x.start), b = Math.max(a, pos(x.end));
-    const label = x.kind === 'BATTERY_SWAP' ? KIND.BATTERY_SWAP : (x.scenario_id && names(x.scenario_id)) || '임무';
-    return <span key={x.id} className="mt-bar" data-slot={x.id} data-kind={x.kind} data-conflict={p.clash.includes(x.id) || undefined}
+    const label = slotLabel(x, names);
+    return <span key={x.id} className={`mt-bar${(x.kind as string) === 'MAINTENANCE' ? ' mt-maint' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={p.clash.includes(x.id) || undefined}
       style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%` }} title={`${label} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}>{label}</span>; };
   return <section className="mt-card mt-day" aria-label="오늘 일정">
     <div className="mt-head"><h2>오늘 일정</h2><span className="lbl">로봇 {rows.length}대 · <span data-day-count>일정 {slots.length}건</span></span><span className="fh-grow" />
-      <span className="mt-legend" data-legend>{(Object.keys(KIND) as ScheduleSlot['kind'][]).map((k) => <span key={k}><i data-kind={k} aria-hidden="true" />{KIND[k]}</span>)}</span></div>
+      <span className="mt-legend" data-legend>{(['CONFIRMED', 'DRAFT', 'BATTERY_SWAP', 'MAINTENANCE'] as const).map((k) => <span key={k}><i data-kind={k} aria-hidden="true" />{KIND[k]}</span>)}</span></div>
     <div className="mt-grid">
       <div className="mt-axis" aria-hidden="true"><span /><div className="mt-track">{HOURS.map((x, i) => <span key={x} style={{ left: `${(i / (HOURS.length - 1)) * 100}%` }}>{two(x)}</span>)}</div></div>
       {rows.map((r) => <div key={r.id} className="mt-line" data-day-robot={r.id}><b>{r.name}</b><div className="mt-track">{HOURS.map((x, i) => <i key={x} style={{ left: `${(i / (HOURS.length - 1)) * 100}%` }} />)}

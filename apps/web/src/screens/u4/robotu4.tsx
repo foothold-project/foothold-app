@@ -7,7 +7,7 @@ import { useLang } from '../../lang';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api } from '../../api';
-import { rt, useLive, useRt } from '../../rt';
+import { leaseNow, leaseParty, rt, shownDriveBlocked, useLive, useRt, type LeaseAction } from '../../rt';
 import { useStopPress } from '../../App';
 import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -27,14 +27,14 @@ import { field } from '../../simdrive';
 import { LidarMap } from '../../lidarmap';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, jointName } from '../../go2model';
 import { actionResultText } from '../actiontrial';
-import { ACTS, STANDUP_WHY, actOff, actWhy, stickTok, useRestartAsk } from '../../robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, postureWhy, stickTok, useRestartAsk } from '../../robotact';
 import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { checks, hotJoint } from '../readycheck';
 import { robotFail } from '../settings';
-import { Guide, RealView, prepSteps } from '../fleet';
+import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { legMode, mapPose, mount, type Go2Api, type MapPose, type PadKind } from './go2view';
 import { WALK_MIN_SPEED } from '../../proto/u5';
@@ -326,6 +326,8 @@ function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el:
 type Tab = 'drive' | 'check' | 'settings';
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
 /** 보기 고르개 차례 = 숫자 키(팀장 05:24 D10 확대 조종 글 「1 카메라 · 2 지도 · 3 라이다 · 4 깊이」) */
+/** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
+const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 export const VIEWS: [View, string][] = [['rgb', '카메라'], ['map', '지도'], ['lidar', '라이다'], ['depth', '깊이']];
 /** 숫자 줄 물리 키(e.code) → 메인 칸 */
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' };
@@ -349,13 +351,29 @@ export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
-function Driven({ c, r }: { c: Ctx; r: Robot }) { return <Body c={c} r={r} d={useServerDrive(c, r)} can />; }
+export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
+/** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
+const lentBlocked = (r: Robot) => {
+  const b = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((x) => DRIVE_BLOCKED[x]);
+  return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
+};
+function Driven({ c, r, lent = false }: { c: Ctx; r: Robot; lent?: boolean }) {
+  const d = useServerDrive(c, r, undefined, lent), z = useRef(d.zero); z.current = d.zero;
+  useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
+  return <Body c={c} r={r} d={d} can />;
+}
 function Viewed({ c, r }: { c: Ctx; r: Robot }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
   return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: null, take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} />;
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
-  return keepDrive(c, r) ? <Driven c={c} r={r} /> : <Viewed c={c} r={r} />;
+  // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
+  // 조종권이 끝나면(돌려줌 · 회수 · 시간 끝) 신호가 꺼져 조각이 떨어진다(떨어질 때 입력 0 · Driven)
+  useLive(r.id);
+  const borrower = !c.phone && r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN';   // 담당자 · 총괄은 옛 관문(keepDrive) 그대로
+  // 빌린 사람: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a)
+  useEffect(() => (borrower ? rt.watch(r.id) : undefined), [r.id, borrower]);
+  return keepDrive(c, r) ? <Driven c={c} r={r} /> : borrower && leaseParty(r.id) ? <Driven c={c} r={r} lent /> : <Viewed c={c} r={r} />;
 }
 /** 조종 못 하는 까닭(서버 허용 · 담당 · 총괄 실기) */
 const noDrive = (c: Ctx, r: Robot) => r.sim === true ? (r.owner !== c.user.id ? '내 담당 시뮬 로봇만 조종할 수 있습니다.' : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
@@ -566,6 +584,19 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
     rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
+  // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
+  const posture = s?.posture?.state;
+  const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : '';
+  const actBlock = (name: ScreenAction['action']) => actCommon
+    || postureWhy(name, posture)
+    || actWhy(name, lowlevel);
+  // D11 A 요청자(담당 아닌 운영자): 폰과 같은 요청 줄 + 서버 결과 글을 조종 시작 옆 한 줄에(조종 중이어도 · 남은 초는 250 ms 마다)
+  const borrower = r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN', [, setTickN] = useState(0);
+  const ticking = borrower && (!!l.outgoing || l.cooldown > now);
+  useEffect(() => { if (!ticking) return; const t = setInterval(() => setTickN((n) => n + 1), 250); return () => clearInterval(t); }, [ticking]);
+  const askLine = borrower ? [requestLine(l, now), l.notice].filter(Boolean).join(' · ') : '';
+  const lentWhy = borrower && mine && !r.sim ? lentBlocked(r) : '';   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
+  const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : !can ? noDrive(c, r) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || '');
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
   const map = <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} />;
@@ -618,22 +649,32 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
     </div>
       <div className={`ctl${latched ? ' dim' : ''}`}>
-        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy)) || undefined}
+        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy)) || undefined} title={driveWhy || undefined}
           onClick={() => { if (!can) say(noDrive(c, r)); else if (mine) { d.zero(); rt.release(r.id); } else if (d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (d.takeWhy) say(d.takeWhy); else d.take(); }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine, asking: !!l.outgoing || line?.at === 'ask', otherHolds: holder?.type === 'USER' && holder.id !== c.user.id })}</div>
+        {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
+          const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
+          const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)
+          if (!a || !t) return null;
+          const go = () => { if (a === 'request') rt.request(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); if (a === 'recall') rt.recall(r.id); else rt.giveBack(r.id); } };
+          return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} aria-disabled={held || undefined} onClick={held ? undefined : go} onKeyDown={(e) => { if (e.key === 'Enter' && !held) go(); }}>{t}</div>;
+        })()}
         <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} onClick={() => say('말하기는 아직 서버에 없습니다')}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>말하기</div>
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
-        <div className="g dk keys" data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div>
+        {driveWhy ? <div className="g dk keys dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>   /* 못 누르는 까닭 = 단추 옆 한 줄(키 안내 자리) */
+          : <div className="g dk keys" data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div>}
       </div>
       <div className={`deck joybig${latched ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
         <div className="act">{ACTS.map(([name, t, em, ic]) => {
-          const off = offAct(name);
-          return <div key={name} className={off ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={0} data-u4-act={name} onClick={() => act(name)}>
+          const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
+          return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
+            aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>
             <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}<em>{name === 'StandUp' && !lowlevel ? 'L2+A' : name === 'StandUp' ? em : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg}</div>
+        {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}
       </div>
     </div>}
     {modeNow && <><div className="veil" onClick={closeMode} />

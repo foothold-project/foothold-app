@@ -217,9 +217,9 @@ describe('지도 탭 — 장소 나무', () => {
   });
   it('층 번호 1이 없으면 가장 낮은 층으로 열고, 층 없는 건물은 카드 없음·1층짜리는 층 단추 없음', async () => {
     const t: SiteTree = { items: [{ ...TREE.items[0], buildings: [
-      { id: 'b1', site_id: 's1', name: '본동', floors: [floor('f3', '3층', 3, null), floor('f4', '지하', -1, null)] },
-      { id: 'b2', site_id: 's1', name: '빈 건물', floors: [] },
-      { id: 'b3', site_id: 's1', name: '작은 동', floors: [floor('f1', '1층', 1, 'v2', 'b3')] }] }], next_cursor: null };
+      { id: 'b1', site_id: 's1', name: '본동', demo: false, floors: [floor('f3', '3층', 3, null), floor('f4', '지하', -1, null)] },
+      { id: 'b2', site_id: 's1', name: '빈 건물', demo: false, floors: [] },
+      { id: 'b3', site_id: 's1', name: '작은 동', demo: false, floors: [floor('f1', '1층', 1, 'v2', 'b3')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } }, 'GET /floors/f4/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');   // 시안 u7_1: 지도가 있는 건물(작은 동)이 위 묶음 · 지도 0 개 실제 현장(본동)은 「아직 스캔 전」 묶음이라 본동을 골라 연다
     await click($('[data-to-chooser]')); await click($('[data-building="b1"]'));
@@ -233,7 +233,7 @@ describe('지도 탭 — 장소 나무', () => {
   });
   it('카드 위 작은 지도(SIM-CARDS-WIDE): 승인 판 그림, 1층 그림 / 지도 없는 건물·그림 실패는 같은 칸 «지도 없음»', async () => {
     const t: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0],
-      { id: 'b3', site_id: 's1', name: '빈 동', floors: [floor('f3', '1층', 1, null, 'b3')] }] }], next_cursor: null };
+      { id: 'b3', site_id: 's1', name: '빈 동', demo: false, floors: [floor('f3', '1층', 1, null, 'b3')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
     await click($('[data-to-chooser]'));
@@ -874,13 +874,13 @@ describe('관제 지도 칸 — 층 고르기(FL-03)', () => {
     expect(card('지도').textContent).toContain('등록된 층이 없습니다.');
   });
   it('여러 건물이면 단추에 건물 이름도', async () => {
-    const two: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0], { id: 'b2', site_id: 's1', name: '신동', floors: [floor('f9', '1층', 1, null, 'b2')] }] }], next_cursor: null };
+    const two: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0], { id: 'b2', site_id: 's1', name: '신동', demo: false, floors: [floor('f9', '1층', 1, null, 'b2')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: two } }));
     await open('#/fleet');
     expect([...card('층').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['본동 1층', '본동 2층', '신동 1층']);
   });
   it('층이 4개 넘으면 단추 대신 고르기 칸 하나(11-11 fleet polish) — 고르면 그 층', async () => {
-    const four: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0], { id: 'b2', site_id: 's1', name: '신동', floors: [floor('f8', '1층', 1, null, 'b2'), floor('f9', '2층', 2, null, 'b2')] }] }], next_cursor: null };
+    const four: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0], { id: 'b2', site_id: 's1', name: '신동', demo: false, floors: [floor('f8', '1층', 1, null, 'b2'), floor('f9', '2층', 2, null, 'b2')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: four } }));
     await open('#/fleet');
     const pick = card('지도').querySelector<HTMLSelectElement>('select[data-floor-pick]')!;
@@ -2617,7 +2617,7 @@ describe('지도 탭 · 시안 u7', () => {
 // 시안 u7_1: 처음 고른 건물 = 왼쪽 첫 줄(지도 있는 현장) · 썸네일 선 그림 거름(어둠 · 밝음)이 화면에 있음
 describe('지도 탭 고르기 첫 줄 · 썸네일 거름', () => {
   it('서버 순서 첫 건물이 스캔 전(REAL · 판 0)이어도 처음 고른 건물 = 지도 있는 첫 줄 · 거름 둘이 있음', async () => {
-    const t: SiteTree = { items: [{ ...TREE.items[0], id: 'sa', name: '가 학교', buildings: [{ id: 'ba', site_id: 'sa', name: '가 학교', floors: [floor('fa', '1층', 1, null, 'ba')] }] }, ...TREE.items], next_cursor: null };
+    const t: SiteTree = { items: [{ ...TREE.items[0], id: 'sa', name: '가 학교', buildings: [{ id: 'ba', site_id: 'sa', name: '가 학교', demo: false, floors: [floor('fa', '1층', 1, null, 'ba')] }] }, ...TREE.items], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /floors/fa/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     location.hash = '#/map'; box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<Root />); }); await flush();

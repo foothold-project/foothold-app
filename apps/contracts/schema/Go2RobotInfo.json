@@ -40,6 +40,7 @@
     },
     "Go2Joints": {
       "additionalProperties": false,
+      "description": "Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.\nSenders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo).",
       "properties": {
         "age_s": {
           "minimum": 0,
@@ -71,6 +72,8 @@
         },
         "positions": {
           "items": {
+            "maximum": 6.283185307179586,
+            "minimum": -6.283185307179586,
             "type": "number"
           },
           "maxItems": 12,

@@ -349,6 +349,13 @@
           "title": "Proto",
           "type": "string"
         },
+        "resume_from": {
+          "description": "재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만.",
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Resume From",
+          "type": "integer"
+        },
         "resume_token": {
           "description": "같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다.",
           "minLength": 1,

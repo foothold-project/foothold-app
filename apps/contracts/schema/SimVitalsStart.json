@@ -1,0 +1,59 @@
+{
+  "$id": "fh-app/1/SimVitalsStart",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Same body restart (11/29): the server's last received state report, never invented.\n\njoint_temp_c is the SDK order of Go2Temperature.joints (null = not reported). rest_s is the time\nsince that report; the simulator cools the joints over it with its own thermal model.",
+  "properties": {
+    "battery_soc": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Battery Soc"
+    },
+    "joint_temp_c": {
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "maximum": 150,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Joint Temp C"
+    },
+    "rest_s": {
+      "maximum": 315360000,
+      "minimum": 0,
+      "title": "Rest S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "rest_s"
+  ],
+  "title": "SimVitalsStart",
+  "type": "object"
+}

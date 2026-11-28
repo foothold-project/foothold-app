@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, RunSnapshot, Scenario, SimRobot } from '../../../contracts/ts';
 import { api } from '../api';
 import { sim } from '../phone';
-import { rt, runSay } from '../rt';
+import { FAIL_TEXT, GRANT_TEXT, rt, runSay } from '../rt';
+import { useRunGate } from '../screens/missionsu6pre';
 import { HeldRun, short } from '../simdrive';
 import { RunCtl } from '../screens/missionrun';
 import type { Robot } from '../fake';
@@ -301,5 +302,241 @@ describe('시뮬 탭 RUN 이 쥐면 «조종 시작» 회색의 까닭 한 줄 (
     act(() => { a.recv({ t: 'reply', id: st.id, ok: true, detail: { run_id: st.run_id, resume_token: 'tok' } }); });
     act(() => { a.recv({ t: 'state', robot: SIM_ID, latched: false, stop_gen: 1, applied: [0, 0, 0], lease_id: null, holder_type: 'RUN', holder_name: null, run: { ...run('MOVING'), run_id: st.run_id } }); });
     expect(said()).toBe('');
+  });
+});
+
+describe('[P2 b316d98a] 회수의 정지 확인 실패 글이 임무 단추 자리에도 보임', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  const recallFail = (w: FakeWS) => {
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    expect(w.sent.filter((m) => m.t === 'lease.recall').length).toBe(1);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+  };
+  it('RunCtl: 조종권 줄에 실패 글', () => {
+    rt.connect(['r1']);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<RunCtl robot={R} scen={SC} assign={AS} watch user={ADMIN} />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    recallFail(w);
+    expect($('[data-run-ctl]')!.textContent).toContain(FAIL_TEXT);
+  });
+  it('useRunGate(점검 창 · 리허설): why 에 실패 글', () => {
+    rt.connect(['r1']);
+    let why = '';
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); why = g.why; return <button type="button" onClick={() => g.act?.run()}>{g.act?.label}</button>; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    recallFail(w);
+    expect(why).toContain(FAIL_TEXT);
+  });
+});
+
+describe('[P2 e7c6d551 2 · 3] 조종권 안내: 받음 안내는 조종권과 함께 끝남 · 실패는 남음 · 최신 조종권 실패가 앞 실행 거절보다 앞', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('잡기 → 받음 안내 → 소켓 끊김: 잠금 해제 안내가 「조종권이 있어야」 옆에 남지 않음', () => {
+    const w = mount();
+    click('조종권 잡기');
+    act(() => { w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, LEASE)); });
+    expect(rt.get('r1').notice).toBe(GRANT_TEXT);
+    act(() => { w.drop(1006); });
+    expect(rt.get('r1').notice).toBeUndefined();
+    expect($('[data-run-ctl]')!.textContent).not.toContain(GRANT_TEXT);
+  });
+  it('회수 정지 확인 실패 글은 끊김 뒤에도 남음(할 일이 있는 실패)', () => {
+    rt.connect(['r1']);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<RunCtl robot={R} scen={SC} assign={AS} watch user={ADMIN} />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    act(() => { w.drop(1006); });
+    expect(rt.get('r1').notice).toBe(FAIL_TEXT);
+  });
+  it('useRunGate: 앞 실행이 거절된 뒤 회수 정지 확인 실패 → say 는 회수 실패 글', () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; return <button type="button" onClick={() => g.act?.run()}>{g.act?.label}</button>; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    w.auto = (m: Msg) => (m.t === 'run.start' ? fail('RUN_MOVING') : { ok: true });
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    act(() => { rt.run('r1', 'start', { run_id: 'x1', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('rejected');
+    expect(say).not.toBe('');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+  });
+});
+
+describe('[P2 e7c6d551 2] 받음 안내는 lease 프레임으로 조종권이 끝나도 지워짐(소켓 끊김 없이)', () => {
+  for (const [name, holder] of [['다른 사람', { id: 'u-park', name: '박OO' }], ['비었음', null]] as const) {
+    it(`잡기 → 받음 안내 → 조종권자 ${name}: 안내 없음`, () => {
+      const w = mount();
+      click('조종권 잡기');
+      act(() => { w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, LEASE)); });
+      expect(rt.get('r1').notice).toBe(GRANT_TEXT);
+      act(() => { w.recv(lease('r1', holder)); });
+      expect(rt.get('r1').lease).toBeNull();
+      expect(rt.get('r1').notice).toBeUndefined();
+      expect($('[data-run-ctl]')!.textContent).not.toContain(GRANT_TEXT);
+    });
+  }
+});
+
+describe('[P2 98d1936b] 가장 새 실패가 앞: 회수 정지 확인 실패 뒤 배정 실패면 say 는 배정 실패와 그 할 일', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('회수 실패 → 배정 없음 → 배정 실패: say = 배정 실패 글', async () => {
+    rt.connect(['r1']);
+    let say = '', label = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; label = g.act?.label ?? ''; run = g.act?.run; return null; };
+    let done: (l: Assignment[]) => void = () => {};
+    vi.spyOn(api, 'assignments').mockImplementation(() => new Promise((ok) => { done = ok; }) as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다. 임무를 다시 저장한 뒤 배정하세요.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { done([]); });
+    expect(label).toBe('이 로봇에 배정');
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. 임무를 다시 저장한 뒤 배정하세요. (MAP_STALE)');
+  });
+});
+
+describe('[P2 51141c0c] 실패 셋에 차례를 두고 가장 새 것: 배정 실패 뒤 새 조종권 실패면 조종권 실패', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('배정 실패 → 회수 정지 확인 실패: say = 회수 실패 글', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+  });
+});
+
+describe('[51141c0c 뒤따름] 같은 실패가 다시 오면 다시 가장 새 것: 배정 실패 A → 조종권 실패 B → 같은 배정 실패 A', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('say = A', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    const A = '배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)';
+    await act(async () => { run!(); });
+    expect(say).toBe(A);
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { run!(); });
+    expect(say).toBe(A);
+  });
+});
+
+describe('[P2 8318bde6] 실패 차례는 rt 가 담을 때 매김: 점검 창을 닫았다 열어도 가장 새 실패', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('실행 거절 → 회수 정지 확인 실패 → 내렸다 다시 붙임(소켓 그대로): say = 회수 실패', async () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { say = useRunGate(R, SC, ADMIN).say; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    w.auto = (m: Msg) => (m.t === 'run.start' ? fail('RUN_MOVING') : { ok: true });
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    act(() => { rt.run('r1', 'start', { run_id: 'x1', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('rejected');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    act(() => root!.unmount());
+    root = createRoot(box);
+    await act(async () => { root!.render(<Probe />); });
+    expect(say).toBe(FAIL_TEXT);
+  });
+});
+
+describe('[P2 31401128] 조종권 실패는 글과 차례를 한 값으로: 정지 확인 실패 → 배정 거절 → 허가 응답 거절 = 허가 거절 글', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('say = 허가 응답 거절 글', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)');
+    w.auto = (m: Msg) => (m.t === 'lease.respond' ? fail('LEASE_REQUEST_EXPIRED', '요청이 이미 끝났습니다.') : { ok: true });
+    act(() => { w.recv({ t: 'lease.requested', robot: 'r1', request_id: 'qa', route: 'ADMIN', requester: { id: 'u-park', display_name: '박OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 30000).toISOString() } as never); });
+    expect(rt.get('r1').incoming).not.toBeNull();
+    act(() => { rt.respond('r1', false); });
+    const n = rt.get('r1').notice!;
+    expect(n).toBeTruthy();
+    expect(n).not.toBe(FAIL_TEXT);
+    expect(say).toBe(n);
+  });
+});
+
+describe('[P2 702e285e] 허가 응답 거절 글은 다음 응답이 나가면 지움', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('응답 거절 → 다음 요청 거절(응답 성공) → 실행 접수: say 비어 「시작」 안내 자리', async () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { say = useRunGate(R, SC, ADMIN).say; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    const ask = (id: string) => act(() => { w.recv({ t: 'lease.requested', robot: 'r1', request_id: id, route: 'ADMIN', requester: { id: 'u-park', display_name: '박OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 30000).toISOString() } as never); });
+    w.auto = (m: Msg) => (m.t === 'lease.respond' ? fail('LEASE_REQUEST_EXPIRED', '요청이 이미 끝났습니다.') : { ok: true });
+    ask('qa'); act(() => { rt.respond('r1', false); });
+    expect(say).toBe('요청이 이미 끝났습니다.');
+    w.auto = () => ({ ok: true });
+    ask('qb'); act(() => { rt.respond('r1', false); });
+    expect(say).toBe('');
+    act(() => { rt.run('r1', 'start', { run_id: 'x2', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('sent');
+    expect(say).toBe('');
   });
 });

@@ -40,6 +40,7 @@
 .u6 .bk.kd{border-color:rgba(255,255,255,.14);color:rgba(255,255,255,.48)}
 .u6 .bk.kr{background:rgba(18,184,134,.42);border-color:#12b886;color:#fff}
 .u6 .bk.k2{border:1px dashed #12b886;color:#5ef0bf;background:rgba(18,184,134,.06)}
+.u6 .bk.k5, .u6 .leg i[data-leg="k5"]{border:1px solid rgba(255,255,255,.12);border-left:3px solid var(--warn);background:rgba(255,255,255,.04)}   /* 점검(MAINTENANCE): 배터리 교체 빗금과 다른 왼쪽 띠 */
 .u6 .bk.k3{border-color:rgba(255,255,255,.10);color:rgba(255,255,255,.40);background:repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 6px,transparent 6px 12px)}
 .u6 .bk.k4{border:1px dashed #4c9bff;color:#4c9bff;background:rgba(159,182,255,.08)}
 .u6 .bk.kw{background:rgba(240,160,40,.14);border-color:#f0a028;color:rgba(255,255,255,.95)}

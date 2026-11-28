@@ -45,7 +45,10 @@
             "archive_blocked",
             "drive_command_rejected",
             "drive_frame_invalid",
-            "drive_settings_changed"
+            "drive_settings_changed",
+            "scheduled_run",
+            "run_paused",
+            "admin_takeover"
           ],
           "type": "string"
         },

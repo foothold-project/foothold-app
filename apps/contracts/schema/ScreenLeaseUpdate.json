@@ -3,6 +3,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "cause": {
+      "anyOf": [
+        {
+          "enum": [
+            "admin_takeover",
+            "owner_takeover"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cause"
+    },
     "holder": {
       "anyOf": [
         {
@@ -14,6 +30,25 @@
         }
       ],
       "title": "Holder"
+    },
+    "lease_actions": {
+      "anyOf": [
+        {
+          "enum": [
+            "none",
+            "request",
+            "cancel",
+            "recall",
+            "return"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Actions"
     },
     "lease_id": {
       "anyOf": [
