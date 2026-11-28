@@ -51,6 +51,8 @@ const S3 = scen('s3', '지난 임무', [wp(0, 0)], { archived_at: '2026-11-27T00
 const ALL = [S1, S2, S3];
 /** 둥근 차림 시험이 더하는 임무(다른 시험은 M1 만) */
 let moreJobs: Mission[] = [];
+/** GET /sites 늦추기(ms · 시험이 바꿈) */
+let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
 
@@ -84,6 +86,7 @@ function serve() {
       const x = { ...body, id: 'new1', scenario_version: body.scenario_version ?? null, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null } as ScheduleSlot;
       srv.slots = [...srv.slots, x]; return new Response(JSON.stringify(x), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }
+    if (path === '/sites' && sitesLate) await new Promise((r) => setTimeout(r, sitesLate));   // 층 목록이 임무 목록보다 늦게 오는 때
     if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null });
     if (path === '/map-versions/v9') return ok({ ...V1, id: 'v9', number: 9, status: 'PENDING', upload_id: 'up-v9' });   // D16: 지도 탭에서 보던 판(승인 판이 아님)
     if (path === '/map-versions/v1') return ok(model3 ? { ...V1, model_sha256: 'cd'.repeat(32), model_floor_z: 0 } : V1);
@@ -651,7 +654,15 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions'); await flush();
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('main');
     expect($('[data-no-scen]')!.textContent).toContain('에는 임무가 없습니다');
-  });  it('D16: 지도 탭에서 보던 판(승인 판 v1 이 아닌 v9)을 모의 실행 지도에 그대로', async () => {
+  });  it('지도 탭에서 넘긴 층에 임무가 없고 층 목록이 늦게 와도 안내 줄은 그 층 이름(「그 층」 아님)', async () => {
+    const all = ALL.splice(0); sitesLate = 30;
+    try {
+      keptMission.rehearse = { floor: 'f1', version: 'v1' };
+      await mount('#/missions'); await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); await flush();
+      expect($('[data-no-scen]')!.textContent).toBe('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요');
+    } finally { ALL.push(...all); sitesLate = 0; }
+  });
+  it('D16: 지도 탭에서 보던 판(승인 판 v1 이 아닌 v9)을 모의 실행 지도에 그대로', async () => {
     keptMission.rehearse = { floor: 'f1', version: 'v9' };
     await mount('#/missions'); await flush(); await flush();
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');

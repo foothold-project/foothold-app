@@ -47,10 +47,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     const req = keptMission.rehearse; if (!req || !m.all) return;
     keptMission.rehearse = null;
     const fl = req.floor, x = m.all.find((y) => y.floor_ids.includes(fl));
-    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else setNoScen(places.find((p) => p.floor.id === fl)?.floor.name ?? '그 층');
+    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else setNoScen(fl);   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
-    {view.at === 'main' && noScen && <div className="g toast" role="status" data-no-scen onClick={() => setNoScen('')}>{floorName(noScen)} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요</div>}
+    {view.at === 'main' && noScen && <div className="g toast" role="status" data-no-scen onClick={() => setNoScen('')}>{floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층')} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요</div>}
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
     {view.at === 'setup' && <Setup robots={c.robots} places={places} cancel={c.cancel} p={plan} close={main}
