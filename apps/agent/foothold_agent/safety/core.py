@@ -226,6 +226,14 @@ class Core:
             self.lock_log.emit("release", cause, source)
             self.ev('warn', f'조종권 해제 · {why} → 명령 0 · STOP 잠금')
 
+    def release(self, cid, why, *, cause, source="agent"):
+        """정상 넘김 (팀장 11/28 19:24): 조종권만 놓는다. 0 · 입력 폐기 · 다음 비영은 새 손 뗌 뒤. 잠그지 않고,
+        이미 있던 잠금 (STOP · 넘어짐 · 고장 · 끊김) 은 그대로 둔다."""
+        if self.controller == cid:
+            self.controller = None; self._void()
+            self.lock_log.emit("release", cause, source)
+            self.ev('ok', f'조종권 넘김 · {why} → 명령 0 · 잠금 없음')
+
     def cmd(self, cid, axes):
         """axes = valid_axes() 결과. None(형식 오류)이면 그 요청은 0 + 무효화."""
         if cid != self.controller:

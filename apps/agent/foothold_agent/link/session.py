@@ -7,7 +7,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 """
 
 from .history import History
-from foothold_agent.safety.lock_log import server_cause
+from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
@@ -469,7 +469,10 @@ class Session:
             lease, holder, run_id = None, None, None
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
-            if self.core.controller is not None:
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
+                self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
+                                  source="server" if self.server_link else "agent")
+            elif self.core.controller is not None:
                 self.core.drop(self.core.controller, "server lease",
                                cause=server_cause(frame) if self.server_link else "lease_changed",
                                source="server" if self.server_link else "agent")
@@ -501,7 +504,11 @@ class Session:
                 return self._finish()
         urgent_stop = (self.connected and not self.reconnect_required
                        and isinstance(frame, dict) and frame.get('t') == 'stop')
-        if urgent_stop:
+        # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
+        hold = urgent_stop and server_cause(frame) in HOLD_CAUSES
+        if hold:
+            self.core._void()
+        elif urgent_stop:
             # A legacy server STOP has no cause and keeps emergency priority.
             # Local Hub watchdog/lease stops omit cause; operator stops set it.
             if ((self.server_link or frame.get('cause') is not None)
@@ -540,13 +547,13 @@ class Session:
         if kind == "lease":
             self._lease(frame)
         elif kind == "stop":
-            self._pause("STOP")
+            self._pause("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
             if (type(ref) is int and 0 < ref <= MAX_SEQ
-                    and self.core.latch and self.core.applied() == Z
+                    and (self.core.latch or hold) and self.core.applied() == Z
                     and self.core.stop_gen <= MAX_SEQ):
                 self.stop_ref = ref
-            actions = (MotionCommand("stop"),)
+            actions = () if hold else (MotionCommand("stop"),)
         elif kind == "unlock":
             gen = frame.get("stop_gen")
             self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)

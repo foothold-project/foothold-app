@@ -1667,6 +1667,7 @@ AgentLockCause = Literal[
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
+    'scheduled_run', 'run_paused',
 ]
 
 
