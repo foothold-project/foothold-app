@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
-import { createPosture } from './posture.mjs';
+import { createPosture, reportedCmd } from './posture.mjs';
 import { createRate } from './rate.mjs';
 
 const { values: a } = parseArgs({ options: {
@@ -81,8 +81,8 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
-  // 물리에 들어간 명령 (정책이 걷지 않으면 0 · 짧은 누름을 이어 걷는 중이면 그 값). STOP · 리셋 · 끊김은 곧바로 0
-  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : lastApplied;
+  // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
+  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired, policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).

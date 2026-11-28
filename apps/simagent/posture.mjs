@@ -45,6 +45,14 @@ export const STILL_ENTER_UPRIGHT = 0.98, STILL_EXIT_UPRIGHT = 0.95;
 // 0.1 s 안팎에 처짐을 지우는 크기 · 관절마다 ±STILL_I_MAX N·m 로 막는다. 토크는 실제 물리 값 그대로 열 · 배터리에 들어간다.
 export const STILL_KI = 100, STILL_I_MAX = 8;
 
+/**
+ * 상태 줄 cmd_applied: 받은 cmd (다음 물리 걸음을 기다리지 않는다, c92dde5a 와 같음) · 이번 걸음이 짧은 누름을 되풀이했으면 그 값.
+ * 정책이 걷지 않거나 (넘기는 중 · 반듯이 서기 · 엎드림) blocked (STOP · 리셋 · 끊김) 이면 0.
+ */
+export function reportedCmd({ blocked, policy, replayed, cmd, lastApplied }) {
+  return blocked || !policy ? [0, 0, 0] : (replayed ? lastApplied : cmd).slice();
+}
+
 const fromSdk = (sdk) => { const out = new Array(12); SDK_FROM_MJ.forEach((mj, i) => { out[mj] = sdk[i]; }); return out; };
 const LIE_MJ = fromSdk(LIE_SDK), STAND_MJ = fromSdk(STAND_SDK);
 
@@ -58,7 +66,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   // walking: 정책이 관절을 낸다 (STANDING 안에서만) · job: { then: 'LYING'|'STILL'|'POLICY', from, goal, settle, t }
   // still: 반듯한 서기 자세를 붙잡음 · held: halt 로 붙잡은 관절 각 · quiet: 걸으며 이동 명령 0 이 이어진 시뮬 초
   // tap: 반듯한 서기에서 걷기로 옮기는 동안 눌린 이동 명령 { v: 마지막 값, s: 눌린 초 }. 넘겨받은 뒤 손이 떨어졌으면 그만큼 정책에 준다
-  let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null;
+  let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null, replayed = false;
   const integral = new Float64Array(12);
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
   const calm = () => Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) < WALK_DQ;
@@ -87,6 +95,10 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     get policy() { return walking; },
     /** policy_running 로 알릴 값: 서 있으면 (걷기 · 반듯이 서기 · 그 사이) 이동 명령을 받을 수 있다 */
     get ready() { return state === 'STANDING'; },
+    /** 넘기는 동안 눌린 짧은 누름을 손 뗀 뒤 이어 걷는 중 (물리에 넣는 명령이 받은 cmd 와 다를 수 있음) */
+    get replaying() { return walking && tap !== null; },
+    /** 마지막 command() 가 짧은 누름을 되풀이한 값을 돌려줬음 (남은 누름이 이번에 바닥났어도 true) */
+    get replayed() { return replayed; },
     /** 반듯한 서기 자세를 붙잡고 있음 */
     get still() { return still; },
     /** 붙잡는 동안 쌓인 처짐 적분의 가장 큰 크기 (N·m, 시험용 읽기) */
@@ -114,6 +126,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
      */
     command(cmd, upright = 1, live = true) {
       const moving = cmd.some((v) => v !== 0);
+      replayed = false;
       if (!live) tap = null;
       this.update(moving, upright);
       if (!walking) {
@@ -122,7 +135,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
       if (moving) { if (tap) tap.v = cmd.slice(); return cmd.slice(); } // 아직 누름: 지금 값 (넘기며 먹힌 시간은 tap.s 로 남김)
       if (!tap) return cmd.slice();
-      const v = tap.v; tap.s -= policyDt;
+      const v = tap.v; tap.s -= policyDt; replayed = true;
       if (tap.s <= 1e-9) tap = null;
       return v.slice();
     },
@@ -165,6 +178,6 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
     },
     /** sim.reset (출발 자리, 정책 기본 자세) 뒤 */
-    reset() { state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; integral.fill(0); },
+    reset() { state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
   };
 }
