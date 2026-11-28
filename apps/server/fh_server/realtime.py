@@ -2139,7 +2139,10 @@ class Realtime:
                         continue
                 if (isinstance(identity, self.api_error) and identity.code == 'ROBOT_DISCONNECTED'
                         and rid in self.robot_changes):
-                    continue  # 끊기 처리기가 폰 통행 취소 확인 뒤 직접 닫는다
+                    # 끊기 처리기가 폰 통행 취소 확인 뒤 직접 닫는다. 연결 키는 이 스냅숏에서 맞았으므로 인증 나이는
+                    # 새로 두어, 확인을 기다리는 동안 「인증 낡음」 으로 먼저 닫히지 않게 한다.
+                    peer.auth_checked = max(peer.auth_checked, started)
+                    continue
                 if isinstance(identity, self.api_error):
                     raise identity
                 if self.agents.get(rid) is not peer or peer.closing:
