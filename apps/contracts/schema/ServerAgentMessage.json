@@ -236,7 +236,8 @@
                 "archive_blocked",
                 "drive_command_rejected",
                 "drive_frame_invalid",
-                "drive_settings_changed"
+                "drive_settings_changed",
+                "admin_takeover"
               ],
               "type": "string"
             },
@@ -699,7 +700,8 @@
                 "archive_blocked",
                 "drive_command_rejected",
                 "drive_frame_invalid",
-                "drive_settings_changed"
+                "drive_settings_changed",
+                "admin_takeover"
               ],
               "type": "string"
             },

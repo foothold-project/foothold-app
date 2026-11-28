@@ -73,8 +73,8 @@ def test_trial_relay_lease_cmd_stop_admin_and_two_connections(trial, seeded):
             denied = reply(second, send(second, 'cmd', rid, lease_id=lease, seq=2, axes=[1,0,0]))
             assert denied['error']['code'] == 'LEASE_MISMATCH'
             assert reply(second, send(second, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
-            # 운영 결정 2026-11-28: 총괄도 소유 관문을 지나지만 조종권 단일 보유 관문은 그대로다.
-            assert reply(tower, send(tower, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
+            # 팀장 결정 2026-11-28 22:22: 총괄은 강제로 가져온다. 그 경로는 test_lease_admin_take 가 본다.
+            # 여기서는 다른 화면의 운영자 take 만 LEASE_HELD 로 남는다 (위).
             for kind, fields in [('cmd', dict(lease_id=lease, seq=2, axes=[1,0,0])),
                     ('unlock', dict(lease_id=lease, stop_gen=3))]:
                 assert reply(tower, send(tower, kind, rid, **fields))['error']['code'] == 'LEASE_MISMATCH'

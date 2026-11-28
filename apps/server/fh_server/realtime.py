@@ -224,7 +224,7 @@ def policy_rights(authorize, api_error, user_values, robot_values):
         robot = SimpleNamespace(**dict(zip(
             ('id', 'org_id', 'archived_at', 'owner_user_id', 'agent_token_hash', 'simulation'), values)))
         allowed = set()
-        for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP'):
+        for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A'):
             try:
                 authorize(user, permission, robot)
                 allowed.add(permission)
@@ -691,7 +691,7 @@ class Realtime:
             for robot in db.scalars(select(Robot).where(Robot.org_id == self.settings.org_id,
                                                         Robot.archived_at.is_(None))):
                 allowed = set()
-                for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP'):
+                for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A'):
                     try:
                         self.authorize(user, permission, robot)
                         allowed.add(permission)
@@ -1309,6 +1309,7 @@ class Realtime:
                     self.note_audit(rid, body)
                 else:
                     body['robot'] = rid
+                    skip = body.pop('skip', ())
                     if body['t'] == 'lease':
                         owner = body.pop('connection')
                         since = body.get('since')
@@ -1317,9 +1318,14 @@ class Realtime:
                         owner = None
                     if 'expires_in' in body:
                         body['expires_at'] = (now() + timedelta(seconds=body.pop('expires_in'))).isoformat().replace('+00:00', 'Z')
-                    recipients = list(self.screens.items()) if target == 'screens' else [(target, self.screens.get(target))]
+                    recipients = (list(self.screens.items()) if target in ('screens', 'admins')
+                                  else [(target, self.screens.get(target))])
                     for cid, peer in recipients:
                         if not peer or (target == 'screens' and rid not in peer.subscriptions and cid != owner):
+                            continue
+                        # 'admins': ORG_ADMIN screens watching this robot, from the latest policy snapshot.
+                        if target == 'admins' and (cid in skip or rid not in peer.subscriptions
+                                or peer.policy is None or 'A' not in peer.policy.rights.get(rid, ())):
                             continue
                         outgoing = dict(body)
                         if body['t'] == 'lease' and cid != owner:
@@ -1631,8 +1637,10 @@ class Realtime:
                             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
                         if self.clock() - self.agents[rid].auth_checked > 0.5:
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
+                        # ORG_ADMIN takes any holder and may answer any request (팀장 결정 11/28).
+                        admin = 'A' in peer.policy.rights.get(rid, ())
                         if msg.t == 'lease.take':
-                            self.apply(self.arbiter.take(rid, actor))
+                            self.apply(self.arbiter.take(rid, actor, force=admin))
                         elif msg.t == 'lease.request':
                             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s))
                         elif msg.t == 'lease.respond':
@@ -1646,7 +1654,8 @@ class Realtime:
                                     self.apply(self.arbiter.cancel_request(rid))
                                     raise LeaseError('LEASE_REQUEST_STALE', '요청자의 조종 권한이 바뀌었습니다.')
                                 self.apply(self.arbiter.tick())
-                            self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept))
+                            self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept,
+                                                            approver=admin))
                         elif msg.t == 'cmd':
                             if self.agents[rid].server_drive and not self.agents[rid].simulation:
                                 from apps.contracts.server_drive import ALLOWED, within_caps

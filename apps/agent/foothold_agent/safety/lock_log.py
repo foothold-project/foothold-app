@@ -12,6 +12,7 @@ SERVER_CAUSES = frozenset({
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
+    'admin_takeover',
 })
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
