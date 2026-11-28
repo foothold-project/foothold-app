@@ -4,13 +4,12 @@
 저장하지 않은 조직 (새 기본값 30 을 읽음) 은 그대로 둔다. 되돌리기는 30 을 10 으로 되돌리지 않는다 (사람이 고른
 30 과 가를 수 없음).
 
-번호: 이 가지 (local/bundle-1129-g 기준) 의 머리는 0042 다. 다른 가지가 0043 을 먼저 쓰면 합칠 때 번호와
-down_revision 을 한 줄 바꾼다 (머리 둘 방지).
+번호: S2 (local/robot-admin-1129) 의 0043_robot_default_gait 다음 자리 (합치는 순서 S2 → S1, 조정 세션 11/29 06:18).
 """
 from alembic import op
 
-revision = '0043'
-down_revision = '0042'
+revision = '0044'
+down_revision = '0043'
 branch_labels = None
 depends_on = None
 

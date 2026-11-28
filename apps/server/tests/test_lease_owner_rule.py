@@ -450,11 +450,11 @@ def test_migration_lifts_stored_old_default_only(seeded):
     import importlib.util
     from pathlib import Path
     from sqlalchemy import create_engine, text
-    path = Path(__file__).resolve().parents[1] / 'migrations/versions/0043_lease_request_timeout_30.py'
-    spec = importlib.util.spec_from_file_location('m0043', path)
+    path = Path(__file__).resolve().parents[1] / 'migrations/versions/0044_lease_request_timeout_30.py'
+    spec = importlib.util.spec_from_file_location('m0044', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert (mod.revision, mod.down_revision) == ('0043', '0042')
+    assert (mod.revision, mod.down_revision) == ('0044', '0043')
     engine = create_engine(seeded['urls']['migrate'])
     try:
         with engine.begin() as conn:
