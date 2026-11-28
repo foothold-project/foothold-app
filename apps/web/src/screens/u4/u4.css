@@ -196,3 +196,8 @@
 .proto .bat.low .bat-n{color:var(--red)}
 .proto .bat-bolt{width:7px;height:10px;fill:currentColor}
 .proto .bat-nub{width:2.5px;height:7px;border-radius:0 2px 2px 0;background:currentColor;opacity:.6}
+/* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 몸 뒤에 가려지면 라벨은 흐리게 · 선은 점선으로 남김 */
+.u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:3}
+.u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
+.u4 .jpin[data-behind] .tag{opacity:.35}
+.u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}

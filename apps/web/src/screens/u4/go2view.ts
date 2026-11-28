@@ -10,6 +10,16 @@ import { LIGHT_FLOOR, feetUp, greyPadBody, lightFloor, lightRobot, padBodyCol, s
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
 const SIM = 0x4c9bff;
 const HOT: Record<string, number> = { warn: 0xf2b705, hot: 0xff4d4f, ok: 0x00c389 };
+/** 부위 색: 이름(warn · hot · ok) 또는 색 번호 글(로봇 탭은 jointheat heatPaint 로 단계 색을 줌 · D4) */
+const hotHex = (lvl: string) => HOT[lvl] ?? Number(lvl);
+/** 관절 자리(세계 좌표) → 캔버스 px(왼쪽 위 기준) · 카메라 앞인지. 라벨이 매 틀 관절을 따라가게 */
+export function spot(w: THREE.Vector3, cam: THREE.Camera, W: number, H: number) {
+  const p = w.clone().project(cam);
+  return { x: ((p.x + 1) / 2) * W, y: ((1 - p.y) / 2) * H, front: p.z > -1 && p.z < 1 };
+}
+/** 맞은 물체가 그 관절 마디 아래(자기 몸)인지. 다른 부위가 먼저 맞으면 관절이 몸 뒤에 가려진 것 */
+export const under = (o: THREE.Object3D | null, node: THREE.Object3D) => { for (let x = o; x; x = x.parent) if (x === node) return true; return false; };
+
 /** go2model JOINTS 순서(FR FL RR RL × hip thigh calf) → glb 마디 이름. 시안의 서 있는 자세(Isaac 기본값)와의 차만큼 돌린다 */
 const ORDER = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`));
 export const STAND = ORDER.map((n) => (n.endsWith('hip') ? (n[1] === 'R' ? -0.1 : 0.1) : n.endsWith('thigh') ? (n[0] === 'F' ? 0.8 : 1) : -1.5));
@@ -65,6 +75,7 @@ function cyberMat() {
 export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
+  /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
 /** 맞은 물체에서 위로 올라가며 처음 만나는 관절 이름(FR_hip · FR_thigh · FR_calf) · 몸통이면 null */
@@ -76,7 +87,7 @@ export function jointOf(o: THREE.Object3D | null): string | null {
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, setHot, pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -142,18 +153,30 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       root.updateMatrixWorld(true); ground(root); posed = true;
     }
     if (opt.cyber) { root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; }); lit = null; }
-    else setHot(hotNow);
+    setHot(hotNow);   // 시뮬도 같은 열 색(D4)
   }, undefined, () => {})).catch(() => {});
 
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함
+  // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
+  const cyberHot = new Map<number, THREE.ShaderMaterial>();
+  const heatCyber = (hex: number) => { let m = cyberHot.get(hex); if (!m) { m = cm.clone(); m.uniforms = { col: { value: new THREE.Color(hex) }, t: cm.uniforms.t }; m.blending = cm.blending; cyberHot.set(hex, m); } return m; };
+  const ownMesh = (n: THREE.Object3D, m: THREE.Mesh) => m.parent === n || m === n || !/_(hip|thigh|calf)$/.test(m.parent?.name || '');
   function setHot(map: Record<string, string>) {
     hotNow = map;
-    if (!root || opt.cyber) return;
+    if (!root) return;
+    if (opt.cyber) {
+      root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; });
+      for (const [name, lvl] of Object.entries(map)) {
+        const n = root.getObjectByName(name); if (!n) continue;
+        n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) m.material = heatCyber(hotHex(lvl)); });
+      }
+      return;
+    }
     root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(!!api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
     for (const [name, lvl] of Object.entries(map)) {
       const n = root.getObjectByName(name); if (!n) continue;
-      n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.parent === n || m === n || !/_(hip|thigh|calf)$/.test(m.parent?.name || ''))) {
-        const mt = m.material as THREE.MeshStandardMaterial; mt.color.setHex(HOT[lvl] ?? Number(lvl)); if (mt.emissive) { mt.emissive.setHex(HOT[lvl] ?? Number(lvl)); mt.emissiveIntensity = 0.25; } } });
+      n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) {
+        const mt = m.material as THREE.MeshStandardMaterial; mt.color.setHex(hotHex(lvl)); if (mt.emissive) { mt.emissive.setHex(hotHex(lvl)); mt.emissiveIntensity = 0.25; } } });
     }
   }
 
@@ -175,12 +198,27 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const sl = simLook(l);
     grid.traverse((o) => { const m = (o as THREE.Points).material as THREE.ShaderMaterial | undefined; if (!m?.uniforms?.col) return;
       m.blending = opt.cyber ? sl.blend : l ? THREE.NormalBlending : dark.blend; m.uniforms.col.value.copy(opt.cyber ? new THREE.Color(sl.col) : l ? mint : dark.col); m.needsUpdate = true; });
-    if (opt.cyber) { cm.blending = sl.blend; cm.uniforms.col.value.setHex(sl.col); cm.needsUpdate = true; }
+    if (opt.cyber) { cm.blending = sl.blend; cm.uniforms.col.value.setHex(sl.col); cm.needsUpdate = true; cyberHot.forEach((m) => { m.blending = sl.blend; m.needsUpdate = true; }); }
     pools.forEach((o) => { o.visible = !l; });
     const k = lightRobot(l, hemi, key, rims); r.toneMappingExposure = k.exp;   // 판마다 나눈 로봇 라이팅(어둠 = 옛 값)
     (floor.material as THREE.ShaderMaterial).uniforms.op.value = l ? LIGHT_FLOOR.op : 0;   // 밝은 판 점 아래 회색 바닥
     padNow = null;   // 판이 바뀌면 바닥 표시 색도 다시
   };
+  // 라벨이 관절을 따라감(D4): 관절 자리를 화면에 투영, 카메라에서 관절로 쏜 빛이 다른 부위에 먼저 맞으면 몸 뒤 → data-behind(흐리게 · 선만)
+  const tray = new THREE.Raycaster(), wp = new THREE.Vector3(), dir = new THREE.Vector3();
+  function track() {
+    const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H || !root) return;
+    root.updateMatrixWorld();
+    api.tags.forEach((el, name) => {
+      const n = joints[name]?.o ?? root!.getObjectByName(name); if (!n) return;
+      n.getWorldPosition(wp);
+      const at = spot(wp, cam, W, H), d = wp.distanceTo(cam.position);
+      tray.set(cam.position, dir.copy(wp).sub(cam.position).normalize()); tray.far = d;
+      const hit = tray.intersectObject(root!, true)[0], behind = !at.front || (!!hit && hit.distance < d - 0.01 && !under(hit.object, n));
+      el.style.left = `${at.x.toFixed(1)}px`; el.style.top = `${at.y.toFixed(1)}px`;
+      if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
+    });
+  }
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
   function frame() {
     tone();
@@ -203,6 +241,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       if (want !== lastQ && root && !posed) { applyQ(root, joints, want); lastQ = want; }
     }
     ctl?.update();
+    if (api.tags.size && root) track();
     r.render(scene, cam);
     raf = requestAnimationFrame(frame);
   }
@@ -216,7 +255,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const fit = () => { const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H) return; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); };
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); ro?.observe(canvas);
   api.dispose = () => {
-    live = false; cancelAnimationFrame(raf); ro?.disconnect(); ctl?.dispose();
+    live = false; cancelAnimationFrame(raf); ro?.disconnect(); ctl?.dispose(); api.tags.clear(); cyberHot.forEach((m) => m.dispose());
     scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose()); });
     r.dispose(); r.forceContextLoss();
   };
