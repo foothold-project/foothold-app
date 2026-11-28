@@ -164,3 +164,8 @@
 .fh-head[data-u1] .u1-top .u1-link .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fh.phone.light .fh-head[data-u1] .u1-bell{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
 .fh-head[data-u1] .u1-bell .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* 세로 폰(시안 밖 · 새로 그림): 위 띠 줄이 작은 지도(왼 12~152)와 오른쪽 열(286~378) 사이 110 px 칸에 갇혀 세로 알약이 되던 것(W2 사진 05:18).
+   세로면 둘 아래(작은 지도 아래 끝 160 · 오른쪽 열 아래 끝 214)에서 폭 전체 띠로. 가로는 위 규칙 그대로 */
+@media (orientation:portrait){
+.u1d .u1-says{left:12px;right:12px;top:222px}
+}

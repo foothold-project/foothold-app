@@ -39,3 +39,18 @@
 .u33 .u33-empty h2{font-size:15px;font-weight:800}
 .u33 .u33-empty p{font-size:11.5px;font-weight:600;color:var(--mu);line-height:1.45}
 .u33 .u33-empty a{height:36px;padding:0 14px;border-radius:11px;display:flex;align-items:center;font-size:12.5px;font-weight:800;text-decoration:none;margin-top:4px}
+/* 어둠 테마(시안 밖 · 새로 그림): 시안 u3_3 은 밝은 판뿐. 어둠이면 판은 어둠 유리(.g.dk · phonehistory.tsx), 바탕 · 글은 DESIGN.md 어둠 토큰(바탕 #000 · 글 #FFF · 흐린 글 #9AA19D) */
+.proto.pv.u33:not(.light){background:#000;color:#fff;--ink:#fff;--mu:#9aa19d}
+.u33:not(.light) .bg{filter:blur(3px) saturate(.6) brightness(.3)}
+.u33:not(.light) .seg button.on{background:#fff;color:#000}
+.u33:not(.light) .sbtn{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16);color:#fff}
+/* 세로 폰(시안 밖 · 새로 그림): 시안 u3_3 은 가로 844 · 목록 404 + 오른쪽 칸이라 390 에서 오른쪽이 잘림. 세로면 등급 칸은 둘째 줄(넘치면 칸 안 가로 스크롤),
+   목록은 폭 전체 · 고른 알림 칸은 그 아래 폭 전체. 화면 가로 넘침 0 */
+@media (orientation:portrait){
+.u33 .seg{left:12px;right:12px;top:64px;overflow-x:auto;scrollbar-width:none}
+.u33 .seg::-webkit-scrollbar{display:none}
+.u33 .seg button{flex:none}
+.u33 .list{left:12px;right:12px;width:auto;top:116px}
+.u33:has(>.det) .list{bottom:calc(42% + 6px)}
+.u33 .det{left:12px;right:12px;top:auto;height:calc(42% - 6px)}
+}

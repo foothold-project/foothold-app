@@ -28,6 +28,8 @@ const TONE = {
 const toneOf = (e: Ev) => { const t = sevOf(e)[0]; return t === 'bad' || t === 'warn' ? t : 'info'; };
 /** 고른 타일 테(시안 첫 타일) */
 const PICKED = '0 0 0 2px rgba(22,25,31,.75),0 6px 16px rgba(20,30,50,.12)';
+/** 어둠 테마의 고른 타일 테(시안 밖 · 어둠 바탕에서 보이게 흰 테) */
+const PICKED_DK = '0 0 0 2px rgba(255,255,255,.8),0 6px 16px rgba(0,0,0,.4)';
 /** 분류 아이콘(lucide ISC 선, 시안 .ic 17 px 꼴): 임무 = 시안 r-route 의 route · 이탈 triangle-alert · 연결 wifi · 조종권 key-round · 결재 file-check · 안전 shield · 계정 user · 기타 info */
 const PATH: Record<string, JSX.Element> = {
   RUN: <><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></>,
@@ -65,15 +67,16 @@ export function PhoneHistory(c: HistoryCtx) {
   const [pick, setPick] = useState<string | null>(c.focus ?? null);
   const shown = ev.items.find((e) => e.id === pick) ?? (focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
   const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
+  const g2 = light ? 'g' : 'g dk';   // 어둠 테마 = 어둠 유리(ui.pv.css .g.dk) · 시안 u3_3 은 밝은 판뿐이라 시안 밖
   const count = (k: Grade) => `${k ? all.items.filter((e) => e.severity === k).length : all.items.length}${all.next ? '+' : ''}`;
   return <div className={`proto pv u33${light ? ' light' : ''}`} aria-label="기록" data-u33>
     <div className="bg" />
-    <div className="g top"><button type="button" className="bk" aria-label="조종 화면으로" onClick={() => c.go('drive')}><Ic s={18}><path d="M15 6l-6 6 6 6" /></Ic></button><b style={{ fontSize: '15px', fontWeight: 800 }}>알림</b></div>
-    <div className="g seg" role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
+    <div className={`${g2} top`}><button type="button" className="bk" aria-label="조종 화면으로" onClick={() => c.go('drive')}><Ic s={18}><path d="M15 6l-6 6 6 6" /></Ic></button><b style={{ fontSize: '15px', fontWeight: 800 }}>알림</b></div>
+    <div className={`${g2} seg`} role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
       <button key={name} type="button" className={g === k ? 'on' : undefined} aria-pressed={g === k} onClick={() => setG(k)}>{dot && <i style={{ background: dot }} />}{name}<small>{all.busy ? '' : count(k)}</small></button>)}</div>
-    <div className="g list" aria-label="사건">
+    <div className={`${g2} list`} aria-label="사건">
       {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = [n.who(e), KIND_NAME[e.category] ?? '기타'].filter(Boolean).join(' · ');
-        return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: PICKED } : {}) }}>
+        return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: light ? PICKED : PICKED_DK } : {}) }}>
           <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{PATH[e.category] ?? OTHER}</Ic></span>
           <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{said(e)}</b><p data-tile-sub>{sub}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
       {ev.busy && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
@@ -85,7 +88,7 @@ export function PhoneHistory(c: HistoryCtx) {
           <a className="pbtn" href="#/drive">조종 화면으로</a></div>)}
       {!ev.busy && (ev.next || ev.err) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}
     </div>
-    {(shown || focusErr) && <div className="g det" aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
+    {(shown || focusErr) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
       {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} />
         : <div className="ln" role="alert">{focusErr}</div>}
     </div>}

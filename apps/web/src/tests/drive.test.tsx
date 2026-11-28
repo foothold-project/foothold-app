@@ -4012,3 +4012,18 @@ describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
     expect($('.u1-top [data-cloud-off]')).toBeNull();
   });
 });
+
+describe('폰 조종 세로: 위 띠 줄이 좁은 칸에 갇히지 않음 (W2 사진 phone-b46372a5 p03 · 05:18)', () => {
+  it('세로 화면에서 .u1-says 는 왼 12 · 오른 12 폭 전체 · 작은 지도(위 64 + 높이 96) 와 오른쪽 열(위 56 + 44 × 3 + 틈 8 × 2) 아래 · 가로는 그대로', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const m = /@media \(orientation:portrait\)\{([^@]*?\})\s*\}/.exec(css);
+    expect(m).not.toBeNull();
+    const says = /\.u1d \.u1-says\{([^}]*)\}/.exec(m![1])?.[1] ?? '';
+    expect(says).toMatch(/left:12px/); expect(says).toMatch(/right:12px/);
+    const top = +(/top:(\d+)px/.exec(says)?.[1] ?? NaN);
+    expect(top).toBeGreaterThanOrEqual(64 + 96 + 8);
+    expect(top).toBeGreaterThanOrEqual(56 + 44 * 3 + 8 * 2 + 8);
+    // 가로(기본) 규칙은 작은 지도와 오른쪽 열 사이 그대로
+    expect(css).toMatch(/\.u1d \.u1-says\{position:absolute;left:164px;right:116px;top:64px/);
+  });
+});
