@@ -3,6 +3,7 @@ import asyncio
 import base64
 from contextlib import asynccontextmanager, suppress
 import json
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -901,9 +902,19 @@ def create_app(settings: Settings | None = None):
                     if moved:
                         with suppress(Exception):
                             await asyncio.to_thread(db.rollback)
-                        with suppress(Exception):
+                        try:
+                            # 관리자는 옛 담당 자리를 잡아 두므로 한도에 막히지 않는다 (Codex f2cb2c9d P2).
                             await asyncio.to_thread(sim_owner, rid, generation, new_owner, old_owner)
+                        except Exception as error:
+                            # 조용히 넘기지 않는다: 두 곳이 다르면 목록은 이 칸을 정리 대상으로만 보인다.
+                            logging.getLogger(__name__).warning(
+                                'Sim owner rollback failed robot=%s code=%s; manager may keep the new owner',
+                                rid, getattr(error, 'code', type(error).__name__))
                     raise
+                if moved:
+                    # commit 됐다: 같은 바꾸기를 한 번 더 보내 관리자가 잡아 둔 옛 담당 자리를 푼다 (못 풀면 기한에 풀림).
+                    with suppress(Exception):
+                        await asyncio.to_thread(sim_owner, rid, generation, old_owner, new_owner)
                 if old_owner != row.owner_user_id:
                     rt.set_field_approval(rid, None)
                     rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)

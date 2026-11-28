@@ -73,8 +73,10 @@ async def confirm_revocations(rt, org_id, rid, wait=None):
         try:
             left = await asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock)
         except Exception:
-            break  # 셀 수 없으면 「확인 못 함」. 선은 그래도 닫는다 (Codex b383132e P2)
-        if not left:
+            # 한 번 못 센 것은 일시 장애일 수 있다. 선이 붙어 있는 동안 전달은 계속되므로 기한 안에서 다시 센다.
+            # 기한까지 못 세면 「확인 못 함」 으로 보고 선은 그래도 닫는다 (Codex b383132e · f2cb2c9d P2).
+            left = None
+        if left == 0:
             return True
         if loop.time() >= deadline:
             break
