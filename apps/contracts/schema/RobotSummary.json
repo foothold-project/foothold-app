@@ -1066,6 +1066,20 @@
       "title": "Devices",
       "type": "array"
     },
+    "disconnected_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.",
+      "title": "Disconnected At"
+    },
     "equipment_tier": {
       "anyOf": [
         {

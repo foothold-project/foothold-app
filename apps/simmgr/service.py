@@ -235,6 +235,31 @@ class Manager:
             row.state = 'RUNNING' if self.launcher.real or self.live else 'PREPARED'
             return self.describe(row)
 
+    async def reassign(self, robot_id, generation, previous_owner, owner):
+        """띄운 몸의 담당만 바꾼다 (11/29). 몸 · 세대 · 연결 키 · 월드는 그대로, 서버 DB 가 원본이다.
+
+        서버가 아는 옛 담당 · 세대가 이 기억과 같을 때만 바꾼다. 다르면 아무것도 바꾸지 않는다."""
+        async with self.lock:
+            await self.healthy()
+            for value in (robot_id, previous_owner, owner):
+                try:
+                    canonical = str(UUID(value)) == value
+                except ValueError:
+                    canonical = False
+                if not canonical:
+                    raise SimError('SIM_IDENTITY_INVALID', 400)
+            row = self.robots.get(robot_id)
+            if row is None:
+                raise SimError('SIM_SLOT_NOT_FOUND', 404)
+            if row.generation != generation:
+                raise SimError('SIM_GENERATION_MISMATCH')
+            if row.owner != previous_owner or row.state in ('STARTING', 'STOPPING', 'ERROR'):
+                raise SimError('SIM_SLOT_BUSY')
+            if owner != row.owner and sum(r.owner == owner for r in self.robots.values()) >= self.settings.max_per_owner:
+                raise SimError('SIM_OWNER_LIMIT')
+            row.owner = owner
+            return self.describe(row)
+
     async def remove(self, robot_id, generation):
         async with self.lock:
             return await self._remove(robot_id, generation)

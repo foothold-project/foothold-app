@@ -138,6 +138,22 @@ def zone_of(tz, fail):
 WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
 
 
+def wall_to_utc(naive, zone, *, latest):
+    """현장 벽시계 시각 → UTC. 서머타임 규칙 (Codex 3447b19b P2):
+    없는 시각 (봄 건너뜀) 은 전환 순간 (그 뒤 첫 시각), 겹치는 시각 (가을 되풀이) 은 시작이면 먼저 오는 쪽,
+    끝이면 나중 쪽을 쓴다. 그래서 구간은 뒤집히지 않고, 되풀이되는 시간은 두 번 다 덮는다."""
+    fold0 = naive.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+    fold1 = naive.replace(tzinfo=zone, fold=1).astimezone(timezone.utc)
+    real = [t for t in (fold0, fold1) if t.astimezone(zone).replace(tzinfo=None) == naive]
+    if real:
+        return max(real) if latest else min(real)
+    # 없는 시각: 두 해석 사이에서 벽시계가 naive 를 처음 넘는 분 (실제 전환은 분 단위).
+    t = min(fold0, fold1)
+    while t.astimezone(zone).replace(tzinfo=None) < naive:
+        t += timedelta(minutes=1)
+    return t
+
+
 def busy_overlaps(busy_hours, start, end, zone):
     """현장 혼잡 시간 (요일 · 벽시계 HH:MM, OrgSettings.busy_hours) 중 [start, end] 와 겹치는 구간을 UTC 로.
 
@@ -151,8 +167,10 @@ def busy_overlaps(busy_hours, start, end, zone):
             if WEEKDAYS[day.weekday()] != item.day:
                 continue
             (sh, sm), (eh, em) = (map(int, item.start.split(':')), map(int, item.end.split(':')))
-            lo = datetime(day.year, day.month, day.day, sh, sm, tzinfo=zone).astimezone(timezone.utc)
-            hi = datetime(day.year, day.month, day.day, eh, em, tzinfo=zone).astimezone(timezone.utc)
+            lo = wall_to_utc(datetime(day.year, day.month, day.day, sh, sm), zone, latest=False)
+            hi = wall_to_utc(datetime(day.year, day.month, day.day, eh, em), zone, latest=True)
+            if lo >= hi:
+                continue  # 구간 전체가 서머타임으로 없는 시각인 날
             if lo <= end and hi >= start:
                 result.append(C.BusyOverlap(label=item.label, start=lo, end=hi))
         day += timedelta(days=1)

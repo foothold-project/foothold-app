@@ -56,7 +56,7 @@ def revoke_on_agent_connect(factory, org_id, rid, token_hash):
     return True
 
 
-async def close_connection(rt, rid):
+async def close_connection(rt, rid, retry=False):
     peer = rt.agents.get(rid)
     if peer is None:
         return
@@ -69,7 +69,11 @@ async def close_connection(rt, rid):
                                   'stop_ref': rt.arbiter.robot(rid).stop_ref})
     peer.closing = True
     with suppress(WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
-        await peer.socket.close(code=4403)
+        # retry: 시뮬 「연결 끊기」. 4403 은 에이전트가 영구 포기하므로 1013 으로 닫아 「다시 연결」 뒤 돌아오게 한다.
+        if retry:
+            await peer.socket.close(code=1013, reason='ROBOT_DISCONNECTED')
+        else:
+            await peer.socket.close(code=4403)
 
 
 def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_event, issuer):
@@ -342,22 +346,40 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         user = operator(auth)
         row = await asyncio.to_thread(find_robot, db, user, robot_id)
         authorize(user, 'ROBOT_WRITE', row)
-        if row.simulation:
-            fail(409, 'SIM_TOKEN_MANAGED', '시뮬 관리자에서 연결을 관리합니다.')
         rt, rid = app.state.realtime, str(robot_id)
         rt.begin_robot_change(rid)
         try:
             rt.set_field_approval(rid, None)
             def write():
-                row.agent_token_hash = digest(token())
+                if row.simulation:
+                    # 시뮬 · 데모: 연결 키는 시뮬 관리자 몫이라 바꾸지 않고, 다시 연결할 때까지 그 몸의 연결을 받지 않는다.
+                    # 몸 (시뮬 관리자 슬롯) · 담당 · 세대는 그대로 둔다 (11/29 데모 = 실기).
+                    row.disconnected_at = row.disconnected_at or now()
+                else:
+                    row.agent_token_hash = digest(token())
                 if row.field_approval_expires_at is not None:
                     robot_event(db, user, row, 'FIELD_APPROVAL_REVOKED', {'reason': 'DISCONNECTED'})
                 row.field_approval_expires_at = None
                 phone_pass.revoke(db, user.org_id, robot_id=row.id, clock=issuer.clock)
-                robot_event(db, user, row, 'ROBOT_DISCONNECTED', {})
+                robot_event(db, user, row, 'ROBOT_DISCONNECTED', {'simulation': True} if row.simulation else {})
                 db.commit()
             await asyncio.to_thread(write)
             rt.set_field_approval(rid, None)
-            await close_connection(rt, rid)
+            await close_connection(rt, rid, retry=row.simulation is True)
         finally:
             rt.end_robot_change(rid)
+
+    @app.post(prefix + '/robots/{robot_id}/connection', status_code=204)
+    def reconnect(robot_id: UUID, auth: Identity, db: DB):
+        # 「다시 연결」: 시뮬 · 데모는 끊기 표시만 지우면 그 몸의 에이전트가 같은 연결 키로 다시 붙는다.
+        # 실기는 끊을 때 연결 키를 폐기했으므로 연결 코드 (pairing) 로만 다시 붙는다.
+        user = operator(auth)
+        row = find_robot(db, user, robot_id)
+        authorize(user, 'ROBOT_WRITE', row)
+        if not row.simulation:
+            fail(409, 'PAIRING_REQUIRED', '실기 로봇은 연결 코드로 다시 연결하세요.')
+        if row.disconnected_at is None:
+            return
+        row.disconnected_at = None
+        robot_event(db, user, row, 'ROBOT_RECONNECTED', {})
+        db.commit()

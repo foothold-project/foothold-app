@@ -453,6 +453,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
               'recovered_absent': recovered_absent, 'reason': 'time_limit' if expired else 'requested'}, category='LINK')
         return Response(status_code=204)
 
+    # 로봇 설정 「삭제 (보관)」 이 시뮬 · 데모 몸을 같은 증명 길로 먼저 내린다 (api.delete_robot, 11/29).
+    app.state.sim_remove_slot = remove_slot
+
     def reconcile_starting(db, org_id, result):
         # A missing list entry alone is NEVER evidence. In particular, do not
         # cancel an in-flight start in the same manager. Only a different

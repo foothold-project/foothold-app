@@ -1,7 +1,7 @@
 """REST scope only: authentication, accounts, robot summaries, organization settings."""
 import asyncio
 import base64
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import json
 import os
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ from starlette.exceptions import HTTPException
 from apps.contracts import models as C
 from .models import Event, Organization, Robot, RobotDevice, Session, User, now
 from .security import digest, hash_password, token, verify_password, web_csrf
-from .robots import attention, device_error, is_running, live_state, robot_object, robot_objects
+from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
 from . import approvals, assignments, phone_pass, trash
@@ -673,21 +673,34 @@ def create_app(settings: Settings | None = None):
                 display_name=people[r.owner_user_id].display_name)) for r in rows])
 
     @app.post(prefix + '/robots/{robot_id}/restore', response_model=C.RobotSummary)
-    def restore_robot(robot_id: UUID, auth: Identity, db: DB):
+    async def restore_robot(robot_id: UUID, auth: Identity, db: DB):
         user = auth[0]
         authorize(user, 'O')
+        rt, rid = app.state.realtime, str(robot_id)
+        if rid in rt.agents:
+            # 보관 때 닫은 옛 에이전트 소켓이 아직 정리 중이다. 옛 세션을 되살리지 않게 잠시 뒤 다시.
+            fail(409, 'ROBOT_CHANGE_PENDING', '보관 정리가 끝나지 않았습니다. 잠시 뒤 다시 되살리세요.')
+        rt.begin_robot_change(rid)
+        try:
+            row = await asyncio.to_thread(restore_write, db, user, robot_id)
+            # 커밋 뒤, 실시간 고리에서: 보관 유예 중이던 삭제 상태를 지운다 (Codex 3447b19b P1).
+            rt.robot_restored(rid)
+            return await asyncio.to_thread(robot_object, db, row, user, rt)
+        finally:
+            rt.end_robot_change(rid)
+
+    def restore_write(db, user, robot_id):
         row = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
             Robot.archived_at.is_not(None)).with_for_update())
         # 남의 보관 로봇은 있는지도 알리지 않는다 (ROBOT_READ 와 같은 가림).
         if row is None or (user.role != 'ORG_ADMIN' and row.owner_user_id != user.id):
             fail(404, 'NOT_FOUND', '보관한 로봇을 찾을 수 없습니다.')
-        if row.simulation:
-            fail(409, 'SIM_ROBOT_MANAGED', '시뮬 로봇은 시뮬 관리자에서 다시 띄웁니다.')
+        # 시뮬 · 데모는 보관 때 몸을 내렸으므로 쉬는 슬롯 (IDLE · 담당 없음) 으로 돌아온다. 다시 띄우면 띄운 사람이 담당.
         active = select(Robot.id).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
         if db.scalar(active.where(Robot.name == row.name).limit(1)):
             fail(409, 'ROBOT_NAME_TAKEN', '같은 이름의 로봇이 있습니다. 그 로봇 이름을 먼저 바꾸세요.')
-        if row.serial and db.scalar(select(Robot.id).where(Robot.serial == row.serial,
-                Robot.archived_at.is_(None)).limit(1)):
+        if (row.serial and not mac_placeholder_serial(row.serial) and db.scalar(select(Robot.id).where(
+                Robot.serial == row.serial, Robot.archived_at.is_(None)).limit(1))):
             fail(409, 'ROBOT_SERIAL_TAKEN', '같은 기체번호로 연결된 로봇이 있습니다.')
         if gone_owner(db, row):
             row.owner_user_id = None
@@ -695,7 +708,7 @@ def create_app(settings: Settings | None = None):
         row.archived_at = None
         robot_event(db, user, row, 'ROBOT_RESTORED', {})
         db.commit()
-        return robot_object(db, row, user, app.state.realtime)
+        return row
 
     @app.get(prefix + '/robots', response_model=C.RobotList)
     def robots(auth: Identity, db: DB, scope: Literal['mine', 'all'] | None = None,
@@ -733,8 +746,6 @@ def create_app(settings: Settings | None = None):
         user = auth[0]
         row = find_robot(db, user, robot_id)
         authorize(user, 'ROBOT_WRITE', row)
-        if row.simulation:
-            fail(409, 'SIM_ROBOT_MANAGED', '시뮬 관리자에서만 담당자를 관리합니다.')
         query = select(User).where(User.org_id == user.org_id, User.archived_at.is_(None),
             User.locked.is_(False), User.role == 'OPERATOR', User.id != user.id)
         return page(db, query, User, limit, cursor,
@@ -772,14 +783,30 @@ def create_app(settings: Settings | None = None):
     def create_robot(body: C.RobotCreate, auth: Identity, db: DB, response: Response):
         fail(403, 'PAIRING_REQUIRED', '실기 로봇은 담당 운영자가 연결 코드로 등록하세요.')
 
+    sim_moved, sim_previous = {}, {}
+
+    def sim_owner(row, previous, owner):
+        from .simulation import RelayError
+        relay = app.state.simmgr
+        if relay is None:
+            fail(503, 'SIM_DISABLED', '시뮬 관리자가 연결되지 않았습니다.', {'reason': 'manager_unreachable'})
+        try:
+            relay.request('PATCH', '/v1/robots/' + str(row.id) + '/owner', {'generation': row.sim_generation,
+                'previous_owner_id': str(previous), 'owner_id': str(owner)})
+        except RelayError as error:
+            fail(error.status, error.code, '시뮬 관리자가 담당 바꾸기를 받지 않았습니다.', error.detail)
+        sim_moved[str(row.id)], sim_previous[str(row.id)] = True, previous
+
     @app.patch(prefix + '/robots/{robot_id}', response_model=C.RobotSummary)
     async def patch_robot(robot_id: UUID, body: C.RobotPatch, auth: Identity, db: DB):
         user = auth[0]
         rt, rid = app.state.realtime, str(robot_id)
         row = await asyncio.to_thread(find_robot, db, user, robot_id)
         authorize(user, 'ROBOT_WRITE', row)
-        if row.simulation and 'owner_user_id' in body.model_fields_set:
-            fail(409, 'SIM_ROBOT_MANAGED', '시뮬 관리자에서만 담당자를 관리합니다.')
+        if (row.simulation and 'owner_user_id' in body.model_fields_set
+                and body.owner_user_id != row.owner_user_id and row.sim_state != 'ACTIVE'):
+            # 쉬는 시뮬 슬롯은 담당이 없는 것이 규칙이다 (띄운 사람이 담당). 띄운 뒤에 담당을 바꾼다.
+            fail(409, 'SIM_ROBOT_IDLE', '시뮬 로봇을 띄운 뒤에 담당을 바꿀 수 있습니다.')
         if 'equipment_tier' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
@@ -797,10 +824,13 @@ def create_app(settings: Settings | None = None):
                     fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
                 # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.
                 if 'owner_user_id' in values:
-                    if not row.simulation and values['owner_user_id'] is None:
+                    if values['owner_user_id'] is None:
                         fail(400, 'VALIDATION', '담당 운영자를 선택하세요.')
                     check_owner(db, user, values['owner_user_id'])
                 old_owner = row.owner_user_id
+                if changing_owner and row.simulation:
+                    # 시뮬 관리자의 기억 (목록의 owner_id) 을 먼저 바꾼다. 거절 · 끊김이면 DB 도 그대로 둔다.
+                    sim_owner(row, old_owner, values['owner_user_id'])
                 if changing_owner and old_owner is not None:
                     phone_pass.revoke(db, user.org_id, user_id=old_owner, robot_id=row.id,clock=issuer.clock)
                 if changing_owner:
@@ -818,7 +848,15 @@ def create_app(settings: Settings | None = None):
                      **({'default_gait': row.default_gait} if 'default_gait' in values else {})})
                 db.commit()
                 return row, old_owner
-            row, old_owner = await asyncio.to_thread(write)
+            try:
+                row, old_owner = await asyncio.to_thread(write)
+            except Exception:
+                # DB 쓰기가 실패했으면 시뮬 관리자 담당을 되돌린다 (되돌리기 실패는 목록이 숨기는 쪽, 조종권은 늘지 않음).
+                if changing_owner and row.simulation and sim_moved.pop(rid, None):
+                    with suppress(Exception):
+                        await asyncio.to_thread(sim_owner, row, body.owner_user_id, sim_previous.pop(rid))
+                raise
+            sim_moved.pop(rid, None); sim_previous.pop(rid, None)
             if old_owner != row.owner_user_id:
                 rt.set_field_approval(rid, None)
                 rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
@@ -836,14 +874,17 @@ def create_app(settings: Settings | None = None):
         rt.begin_robot_change(rid)
         try:
             row = await asyncio.to_thread(find_robot, db, user, robot_id)
-            if row.simulation:
-                fail(409, 'SIM_ROBOT_MANAGED', '시뮬 관리자에서만 제거합니다.')
+            if row.simulation and row.sim_state not in ('IDLE', 'ACTIVE'):
+                fail(409, 'SIM_SLOT_BUSY', '시뮬 슬롯이 시작 · 정리 중입니다. 끝난 뒤 다시 보관하세요.', {'reason': 'slot_busy'})
             await asyncio.to_thread(phone_pass.revoke, db, user.org_id, robot_id=row.id,clock=issuer.clock)
             record = rt.arbiter.robots.get(rid)
             run = rt.runs.get(rid)
             active_run = run and run.get('status') not in ('COMPLETED', 'FAILED', 'ABORTED')
             if (record and (record.holder or record.transfer)) or active_run:
                 fail(409, 'VERSION_CONFLICT', '실행·조종을 끝낸 뒤 해제하세요.')
+            if row.simulation and row.sim_state != 'IDLE':
+                # 몸을 시뮬 관리자의 같은 증명 길 (DELETE · 세대 · 영수증) 로 먼저 내린다. 실패하면 보관하지 않는다.
+                await asyncio.to_thread(app.state.sim_remove_slot, row, user.id, db)
             def write():
                 row.archived_at = now()
                 row.agent_token_hash = digest(token())

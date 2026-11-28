@@ -125,6 +125,10 @@ def create_app(settings, launcher=None):
                                  [b.model_dump(mode='json') for b in body.map_bindings],
                                  vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None)
 
+    @app.patch('/v1/robots/{robot_id}/owner', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def reassign(robot_id: UUID, body: C.SimOwnerChange):
+        return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id))
+
     @app.delete('/v1/robots/{robot_id}', dependencies=[Depends(authenticate)])
     async def remove(robot_id: UUID, body: C.SimRemove):
         absent = await manager.remove(str(robot_id), body.generation)
