@@ -2900,6 +2900,9 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click(e.querySelector('[data-scan-start]'));
     expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
     expect(e.querySelector('[data-empty-act]')!.textContent).toBe('파일 올리기');
+    // ① 알림 줄은 머리 줄(.head · 88~144 px) 안 흐름 칸: 카드 위 테두리(160 px)를 덮지 않음
+    const note = $('[data-u7-note]')!;
+    expect(note.parentElement!.classList.contains('head')).toBe(true); expect(note.style.position).toBe('static'); expect(note.style.top).toBe('');
   });
   it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
