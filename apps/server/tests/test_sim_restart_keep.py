@@ -4,6 +4,7 @@ simmgr 가 새로 떠 (다른 manager_instance_id) 몸이 없는데 서버 DB �
 같은 주인이 같은 세계로 다시 POST 하면 사용자 DELETE 없이 새 세대로 붙는다. 데모 · 주인 · 이름은 그대로.
 사용자 DELETE 의 뜻 (IDLE · 주인 없음 · 데모 끔) 은 그대로다.
 """
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -117,3 +118,56 @@ def test_unproven_fence_keeps_slot_as_is(simulation_context, seeded):
         assert start(client, one, rid).status_code == 409
         assert row_of(client, rid) == before
         assert not restarted.app.state.manager.robots
+
+
+@pytest.fixture
+def two_world_context(client, seeded):
+    from pathlib import Path
+    from uuid import uuid4
+    from apps.simmgr.config import Settings as ManagerSettings, Slot, World
+    rid = str(uuid4())
+    cfg = ManagerSettings({'test': World('test', Path('unused.sdf'), Path('unused.yaml')),
+                           'other': World('other', Path('unused2.sdf'), Path('unused2.yaml'))},
+                          {rid: Slot(rid, str(seeded['org']), 'unused', 'unused.sqlite', 9433)}, 'x' * 32)
+    launcher = FakeLauncher()
+    with TestClient(manager_app(cfg, launcher), client=('127.0.0.1', 9438)) as sim:
+        client.app.state.simmgr = LocalRelay(sim, cfg.secret)
+        client.app.state.phone_pass_issuer.keys[rid] = ('test', {'test': b'x' * 32})
+        yield client, sim, cfg, rid, launcher
+
+
+def test_other_world_never_reattaches(two_world_context, seeded):
+    """Review R2: the restart re-attach keeps the world it had; another world needs the user's DELETE first."""
+    client, sim, cfg, rid, launcher = two_world_context
+    one = csrf(client, 'one')
+    assert start(client, one, rid, demo=True).status_code == 201
+    before = row_of(client, rid)
+    with restart_manager(two_world_context) as restarted:
+        client.app.state.simmgr = LocalRelay(restarted, cfg.secret)
+        moved = client.post('/api/v1/simulation/robots', headers=one, json=dict(world_id='other', robot_id=rid))
+        assert moved.status_code == 409
+        assert row_of(client, rid) == before and not restarted.app.state.manager.robots
+        assert 'SIM_ROBOT_RESUMED' not in codes(client, rid)
+
+
+@pytest.mark.parametrize('field', ['request_nonce', 'generation', 'manager_instance_id', 'absent'])
+def test_fence_receipt_must_be_this_request(simulation_context, seeded, field):
+    """Review R2: a receipt for another request, generation or manager never proves the fence."""
+    client, sim, cfg, rid, launcher = simulation_context
+    one = csrf(client, 'one')
+    assert start(client, one, rid, demo=True).status_code == 201
+    before = row_of(client, rid)
+    with restart_manager(simulation_context) as restarted:
+        relay = LocalRelay(restarted, cfg.secret)
+        original = relay.request
+        def forged(method, path, body=None):
+            result = original(method, path, body)
+            if method == 'DELETE':
+                from uuid import uuid4
+                result[field] = {'request_nonce': str(uuid4()), 'generation': result['generation'] + 1,
+                                 'manager_instance_id': str(uuid4()), 'absent': False}[field]
+            return result
+        relay.request = forged
+        client.app.state.simmgr = relay
+        assert start(client, one, rid).status_code == 409
+        assert row_of(client, rid) == before and not restarted.app.state.manager.robots
