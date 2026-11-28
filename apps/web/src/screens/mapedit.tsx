@@ -242,7 +242,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     api.version(fl.approved_version_id, cancel).then(shape(isVersion)).then((x) => setPairs((o) => ({ ...o, [fl.id]: x.features.connectors.filter((k) => k.pair_floor_id === p.floor.id) })), () => {});
   }, [pairFloor]);
 
-  /** 편집 하나 — rec = 되돌리기 단계로 남김(끌기는 첫 움직임만) */
+  /** 편집 하나 · rec = 되돌리기 단계로 남김(끌기는 첫 움직임만) */
   const put = (n: MapFeatures, rec = true) => { if (lock) return; if (rec) setHist((h) => ({ past: [...h.past, f].slice(-100), future: [] })); setF(n); setDirty(JSON.stringify(n) !== base0); setBad(null); setMsg(null); setStale(false); };
   /** 되돌리기 · 다시: 그 단계의 요소로 · 없어진 요소를 고르고 있었으면 고르기 풂 */
   const step1 = (back: boolean) => {
