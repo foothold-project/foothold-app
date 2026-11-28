@@ -282,9 +282,10 @@ class MujocoNode:
                 if measured is not None:
                     self.inputs.mailbox.put(posture=(*measured, received))
                 if isinstance(raw, dict) and type(raw.get('policy_running')) is bool:
-                    hz = raw.get('policy_hz')  # 자식이 잰 정책 걸음 주기 (없거나 이상하면 모름)
-                    self.inputs.mailbox.put(policy=(raw['policy_running'], received,
-                                                    float(hz) if finite(hz) and 0 <= hz <= 1000 else None))
+                    # 자식이 잰 정책 걸음 주기. 형 · 범위를 먼저 본다 (큰 정수를 float 로 바꾸면 OverflowError)
+                    hz = raw.get('policy_hz')
+                    hz = float(hz) if type(hz) in (int, float) and 0 <= hz <= 1000 else None
+                    self.inputs.mailbox.put(policy=(raw['policy_running'], received, hz))
                 temperature = joint_temperatures(raw)
                 if temperature is not None:
                     self.inputs.mailbox.put(temperature=(temperature, received))

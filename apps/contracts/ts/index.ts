@@ -264,6 +264,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
+  features?: "metrics"[] | null;
 }
 
 export interface AgentState {

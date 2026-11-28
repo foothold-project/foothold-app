@@ -5,7 +5,7 @@ import binascii
 import math
 import struct
 import unicodedata
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
@@ -1247,25 +1247,44 @@ class ActionResult(Contract):
     enabled: StrictBool | None
 
 
+def _display_number(lo, hi):
+    """보기 전용 수: 틀리면 None (거절하면 그 칸이 든 상태 프레임 전체가 버려진다)."""
+    def keep(v):
+        # 범위를 먼저 본다: float 로 못 바꾸는 큰 정수도 비교는 된다 · nan 은 비교가 거짓
+        return float(v) if type(v) in (int, float) and lo <= v <= hi else None
+    return Annotated[Annotated[float, Field(ge=lo, le=hi)] | None, BeforeValidator(keep)]
+
+
+def _display_choice(*allowed):
+    return Annotated[Literal[allowed] | None,
+                     BeforeValidator(lambda v: v if type(v) is str and v in allowed else None)]
+
+
+DisplayMs = _display_number(0, 600_000)
+DisplayHz = _display_number(0, 100_000)
+
+
 class LiveMetrics(Contract):
     """D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.
 
-    모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다).
+    모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다). 범위 · 형이 틀린 값도 null 로
+    떨어뜨린다 (거절하지 않음): 이 칸 하나로 latched · stop_gen 이 든 상태가 버려지면 안 된다.
     rtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.
+    에이전트는 서버 ping 의 features 에 'metrics' 가 있는 연결에서만 보낸다 (옛 서버는 모르는 칸을 거절).
     """
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
         'gait_mode', 'link', 'body_temp_c'))
-    rtt_ms: Annotated[float, Field(ge=0)] | None = None
-    cam_latency_ms: Annotated[float, Field(ge=0)] | None = None
-    cam_fps: Annotated[float, Field(ge=0, strict=True)] | None = None
-    lidar_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
-    depth_fps: Annotated[float, Field(ge=0, strict=True)] | None = None
-    imu_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
-    policy_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
-    gait_mode: GaitName | None = None
-    link: Literal['wifi', 'lte', 'wired'] | None = None
-    body_temp_c: Annotated[float, Field(ge=-40, le=150)] | None = None
+    rtt_ms: DisplayMs = None
+    cam_latency_ms: DisplayMs = None
+    cam_fps: DisplayHz = None
+    lidar_hz: DisplayHz = None
+    depth_fps: DisplayHz = None
+    imu_hz: DisplayHz = None
+    policy_hz: DisplayHz = None
+    gait_mode: _display_choice(*get_args(GaitName)) = None
+    link: _display_choice('wifi', 'lte', 'wired') = None
+    body_temp_c: _display_number(-40, 150) = None
 
 
 class AgentState(AgentInput):
@@ -1809,9 +1828,12 @@ class AgentUnlock(Contract):
 
 
 class AgentServerPing(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('features'))
     t: Literal['ping'] = 'ping'
     t_server: UTCDateTime
     ping_id: str | None = Field(default=None, max_length=64)
+    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics. 옛 에이전트는 모르는 칸을 읽지 않는다.
+    features: list[Literal['metrics']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
 
 
 class AgentStreams(Contract):

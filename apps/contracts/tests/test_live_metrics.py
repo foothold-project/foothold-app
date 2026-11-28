@@ -25,10 +25,24 @@ def test_round_trip_full_and_empty():
 
 
 @pytest.mark.parametrize('bad', [dict(cam_fps=-1), dict(link='5g'), dict(gait_mode='trot'),
-                                 dict(rtt_ms=float('inf')), dict(extra=1), dict(imu_hz='500')])
-def test_bounded(bad):
+                                 dict(rtt_ms=float('inf')), dict(imu_hz='500'), dict(body_temp_c=255),
+                                 dict(body_temp_c=-41), dict(lidar_hz=10 ** 400), dict(policy_hz=True),
+                                 dict(cam_latency_ms=[1]), dict(depth_fps=float('nan'))])
+def test_invalid_display_values_become_null_not_rejected(bad):
+    """보기 전용 칸: 틀린 값은 None (거절하면 latched · stop_gen 이 든 상태 전체가 버려진다)."""
+    (key, _), = bad.items()
+    assert getattr(LiveMetrics.model_validate(bad), key) is None
+
+
+def test_unknown_key_is_still_rejected():
     with pytest.raises(ValidationError):
-        LiveMetrics.model_validate(bad)
+        LiveMetrics.model_validate(dict(extra=1))
+
+
+def test_agent_state_survives_bad_body_temperature():
+    state = AgentState.model_validate(agent_state(metrics=dict(body_temp_c=255, imu_hz=500)))
+    assert state.latched is True and state.stop_gen == 0
+    assert state.metrics.body_temp_c is None and state.metrics.imu_hz == 500
 
 
 def test_agent_state_metrics_optional_and_omitted_when_absent():

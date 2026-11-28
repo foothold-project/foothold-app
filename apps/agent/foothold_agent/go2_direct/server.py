@@ -4,7 +4,6 @@ import time
 import logging
 
 from foothold_agent.link.client import Client
-from foothold_agent.link.metrics import live_metrics
 from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT
 from foothold_agent.phone.tickets import json_object
 from . import sdk
@@ -162,7 +161,6 @@ class DriveSession(Session):
             result['control'] = 'LOWLEVEL' if start_active() else 'FACTORY'
             result['gait'] = self.posture_sink.gait.state()
             result['gait_result'] = self.posture_sink.gait_result
-        result['metrics'] = live_metrics(result)  # D6: 위에서 바뀐 gait · robot_info 로 다시
         # A zero request is not a measured stop. Arbiter grants wait for DDS.
         if not (self.core.st and self.core.st.get('stop_requested') is True
                 and self.feedback.sample() is not None):

@@ -2595,7 +2595,7 @@ class Realtime:
                                 if 0 <= at-sent < 3}
         token = str(uuid4())
         peer.ping_challenges[token] = at
-        return C.AgentServerPing(t_server=now(), ping_id=token).model_dump(mode='json')
+        return C.AgentServerPing(t_server=now(), ping_id=token, features=['metrics']).model_dump(mode='json')
 
     def accept_ping(self, peer, token):
         sent = peer.ping_challenges.pop(token, None)

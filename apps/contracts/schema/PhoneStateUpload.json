@@ -1285,7 +1285,7 @@
     },
     "LiveMetrics": {
       "additionalProperties": false,
-      "description": "D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.\n\n모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다).\nrtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.",
+      "description": "D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.\n\n모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다). 범위 · 형이 틀린 값도 null 로\n떨어뜨린다 (거절하지 않음): 이 칸 하나로 latched · stop_gen 이 든 상태가 버려지면 안 된다.\nrtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.\n에이전트는 서버 ping 의 features 에 'metrics' 가 있는 연결에서만 보낸다 (옛 서버는 모르는 칸을 거절).",
       "properties": {
         "body_temp_c": {
           "anyOf": [
@@ -1304,6 +1304,7 @@
         "cam_fps": {
           "anyOf": [
             {
+              "maximum": 100000,
               "minimum": 0,
               "type": "number"
             },
@@ -1317,6 +1318,7 @@
         "cam_latency_ms": {
           "anyOf": [
             {
+              "maximum": 600000,
               "minimum": 0,
               "type": "number"
             },
@@ -1330,6 +1332,7 @@
         "depth_fps": {
           "anyOf": [
             {
+              "maximum": 100000,
               "minimum": 0,
               "type": "number"
             },
@@ -1361,6 +1364,7 @@
         "imu_hz": {
           "anyOf": [
             {
+              "maximum": 100000,
               "minimum": 0,
               "type": "number"
             },
@@ -1374,6 +1378,7 @@
         "lidar_hz": {
           "anyOf": [
             {
+              "maximum": 100000,
               "minimum": 0,
               "type": "number"
             },
@@ -1404,6 +1409,7 @@
         "policy_hz": {
           "anyOf": [
             {
+              "maximum": 100000,
               "minimum": 0,
               "type": "number"
             },
@@ -1417,6 +1423,7 @@
         "rtt_ms": {
           "anyOf": [
             {
+              "maximum": 600000,
               "minimum": 0,
               "type": "number"
             },

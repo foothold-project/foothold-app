@@ -137,8 +137,7 @@ const loop = setInterval(async () => {
       if (!posture.policy) { sim.cmd = Z.slice(); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
       sim.cmd = use.slice(); lastApplied = use;
       const t0 = performance.now();
-      await sim.step();
-      policyRate.add(now());
+      if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
       if (stats) stats.add(performance.now() - t0);
     }
     if (stats) stats.flush();

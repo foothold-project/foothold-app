@@ -721,6 +721,23 @@
     "AgentServerPing": {
       "additionalProperties": false,
       "properties": {
+        "features": {
+          "anyOf": [
+            {
+              "items": {
+                "const": "metrics",
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Features"
+        },
         "ping_id": {
           "anyOf": [
             {

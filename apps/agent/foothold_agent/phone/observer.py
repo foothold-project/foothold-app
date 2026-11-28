@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
+from foothold_agent.link.metrics import advertised, attach
 from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
@@ -37,6 +38,7 @@ class Observer:
         self.connected = self.protocol_rejected = self.reconnect_required = self.link_lost = False
         self.last_report = float('-inf')
         self.last_ping = self.now()
+        self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self._replay = []
         self.server_stop_ref = 0
         self._rgb_unavailable_since = None
@@ -81,10 +83,15 @@ class Observer:
                 'controller_since': self._controller_since,
                 'reported_run': self.phone.runs.snapshot(), 'run_result': self.run_result}
 
+    def _report(self):
+        """서버로 가는 상태: 하위 클래스 (ReadOnlyObserver) 가 robot_info 를 붙인 뒤에 metrics."""
+        state = self._state()
+        return attach(state, self.phone.session._produced_metrics, self.server_metrics)
+
     def _finish(self):
         messages = ()
         if self.connected and self.now() - self.last_report >= .1:
-            messages = (self._state(),)
+            messages = (self._report(),)
             if self._cmd_ack is not None:
                 messages, self._cmd_ack = (*messages, self._cmd_ack), None
             self.last_report = self.now()
@@ -117,6 +124,7 @@ class Observer:
 
     def connect(self):
         self.connected = True
+        self.server_metrics = False  # 새 연결은 다시 알릴 때까지 싣지 않는다
         self.protocol_rejected = self.reconnect_required = self.link_lost = False
         self.last_ping = self.now()
         self.server_stop_ref = 0
@@ -215,6 +223,7 @@ class Observer:
                 self._server_cmd(f)
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
+                self.server_metrics = advertised(f)
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
         return self.tick()  # lease/unlock/cmd/run.* reach the Hub only via the relay (simulation)

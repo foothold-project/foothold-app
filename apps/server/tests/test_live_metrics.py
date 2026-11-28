@@ -38,3 +38,12 @@ def test_no_metrics_from_old_agent_stale_or_offline():
     assert Realtime.accept_state(runtime, rid, peer, C.AgentState.model_validate(state(metrics=MEASURED)))
     peer.closing = True
     assert Realtime.screen_state(runtime, rid)['metrics'] is None
+
+
+def test_server_ping_advertises_metrics_support():
+    """에이전트는 이 알림을 받은 연결에서만 metrics 를 싣는다 (옛 서버는 알리지 않음)."""
+    runtime, peer, rid = rig()
+    frame = Realtime.agent_ping(runtime, peer)
+    assert frame['features'] == ['metrics']
+    assert C.AgentServerPing.model_validate(frame).features == ['metrics']
+    assert 'features' not in C.AgentServerPing(t_server='2026-11-29T06:50:00Z').model_dump(mode='json')

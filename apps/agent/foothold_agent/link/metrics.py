@@ -6,6 +6,7 @@
   depth depth/source.py Source.run               D435i 깊이 프레임 도착
   imu   go2_direct/feedback.py Feedback.lowstate 받아들인 LowState (IMU 가 함께 온다)
 정책 주기는 이 과정에서 돌지 않는다: 시뮬 자식이 잰 값 (snapshot metrics) 만 쓴다. rtt 는 서버가 잰다.
+옛 서버는 모르는 칸이 든 상태 프레임 전체를 거절한다: 서버가 ping 으로 알린 연결에서만 싣는다 (attach).
 """
 from collections import deque
 import math
@@ -18,6 +19,7 @@ KEYS = ('rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz'
         'gait_mode', 'link', 'body_temp_c')
 RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'depth': 'depth_fps', 'imu': 'imu_hz'}
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
+FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
 
 
 def finite(value):
@@ -67,6 +69,19 @@ def live_metrics(state, rates=RATES):
         out['gait_mode'] = gait['gait']
     temperature = (state.get('robot_info') or {}).get('temperature')
     body = temperature.get('body') if isinstance(temperature, dict) else None
-    readings = [v for v in body if type(v) is int] if isinstance(body, list) else []
+    readings = [v for v in body if type(v) is int and 1 <= v <= 150] if isinstance(body, list) else []
     out['body_temp_c'] = max(readings) if readings else None
     return out
+
+
+def advertised(frame):
+    """서버 ping 이 metrics 를 받는다고 알렸는지 (목록 안의 이름만 믿는다)."""
+    features = frame.get('features') if isinstance(frame, dict) else None
+    return isinstance(features, list) and FEATURE in features
+
+
+def attach(state, produced, supported, rates=RATES):
+    """보낼 상태에 metrics 를 붙인다. 하위 클래스가 robot_info 를 붙인 뒤 (마지막 상태) 에 부른다."""
+    if supported:
+        state['metrics'] = live_metrics({**state, 'metrics': produced}, rates)
+    return state
