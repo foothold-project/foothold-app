@@ -93,6 +93,7 @@ def test_user_delete_ends_the_body_history(context, seeded):
     disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
         'battery_soc': 39.0, 'joint_temp_c': [59] * 12, 'state_age_s': 0}})
     assert start(client, cfg, rid) is None
+    assert start(client, cfg, rid) is None  # a later restart still finds only the old body's records
     # the new body's own report after that start is used again
     disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
         'battery_soc': 88.0, 'joint_temp_c': [33] * 12, 'state_age_s': 0}})
