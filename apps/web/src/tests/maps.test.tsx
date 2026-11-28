@@ -1893,9 +1893,20 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(floods.every((c) => c === 'var(--u7-same)')).toBe(true);
     expect($('[data-diff-list-toggle]')!.getAttribute('aria-expanded')).toBe('false');
     expect($('[aria-label="차이 목록"]')).toBeNull();
-    expect($('[data-diff-float]')!.hasAttribute('data-off-proto')).toBe(true);
+    // 지도 모서리에 떠 있는 칸 없음: 목록 단추는 아래 「바뀐 것」 줄 끝 · 펼치면 지도 칸 오른쪽 세로 칸(지도가 그만큼 좁아짐 · 겹치지 않음)
+    expect($('[data-diff-float]')).toBeNull();
+    expect(card('바뀐 것').contains($('[data-diff-list-toggle]'))).toBe(true);
+    expect(diffSvg().style.width).toBe('100%');
     await unfold();
     expect(rows()).toHaveLength(4);
+    const side = $('[data-diff-side]')!;
+    expect(card('기록 비교').contains(side)).toBe(true); expect(side.hasAttribute('data-off-proto')).toBe(true);
+    expect(side.contains($('[aria-label="차이 목록"]'))).toBe(true);
+    expect(side.getAttribute('style')).toContain('width: 320px'); expect(side.getAttribute('style')).toContain('top: 70px');
+    expect(diffSvg().style.width).toBe('calc(100% - 360px)');
+    expect($('[data-diff-list-toggle]')!.getAttribute('aria-expanded')).toBe('true');
+    await click($('[data-diff-list-toggle]'));
+    expect($('[data-diff-side]')).toBeNull(); expect(diffSvg().style.width).toBe('100%');
   });
 
   it('추가·삭제·바뀜·순서 바뀜을 색으로 구분해 그리고, 차이 목록을 누르면 그 요소만 강조', async () => {

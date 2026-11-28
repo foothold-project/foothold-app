@@ -31,9 +31,11 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     setPair([two[1].id, two[0].id]);
   };
   const [d, setD] = useState<MapDiff | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+  // 차이 목록(시안 밖): 단추는 아래 「바뀐 것」 줄 끝, 펼치면 지도 칸 오른쪽 세로 칸 · 처음과 비교를 바꿀 때는 접힘
+  const [diffList, setDiffList] = useState(false);
   useEffect(() => {
     let live = true;
-    setD(null); setErr('');
+    setD(null); setErr(''); setDiffList(false);
     api.diff(b.id, a?.id ?? null, cancel).then(shape(isDiff)).then((x) => { if (live) startTransition(() => setD(x)); }, (e: ApiFail) => {
       if (!live || e.code === 'CANCELED') return;
       setErr(e.status === 404 ? GONE : diffFail(e));   // 404 = 판이 지워짐 · 「다시 시도」 가 목록을 다시 받는다(저절로 되풀이하지 않음)
@@ -68,7 +70,7 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
         {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
         <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div></div>
     <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '740px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
-      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 />
+      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 list={diffList} />
         : <p className="mu2" role={err ? 'alert' : 'status'} style={{ padding: '80px 24px', textAlign: 'center' }}>{err || '두 기록을 비교하는 중'}
           {err && <> · <span role="button" tabIndex={0} style={{ textDecoration: 'underline' }} onClick={() => (err === GONE ? gone() : setN(n + 1))}>다시 시도</span></>}</p>}</div>
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
@@ -81,6 +83,7 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
         {ch.length ? ch.slice(0, 2).map((c, i) => cell(`c${i}`, CH[c.change].color, says(c), i === 1 && ch.length > 2 ? `그 밖 ${ch.length - 2} 개 · 지도 위 색으로` : `추가 ${count('added')} · 지워짐 ${count('removed')} · 바뀜 ${count('changed')}`))
           : [cell('none', SAME, '구역 · 지점 · 연결점 · 선', '바뀌지 않음')]}
         {cell('img', d.image_changed ? CH.changed.color : SAME, '지도 그림', d.image_changed ? '바뀜 · 두 그림을 겹쳐 봄' : '바뀌지 않음')}
+        {ch.length > 0 && <button type="button" className="u7-link" style={{ flex: 'none', padding: '0 22px', fontSize: '13px', fontWeight: 700 }} aria-expanded={diffList} data-diff-list-toggle data-off-proto onClick={() => setDiffList(!diffList)}>{diffList ? '목록 닫기' : `차이 목록 보기 (${ch.length})`}</button>}
       </>}
     </div>
   </div>;
