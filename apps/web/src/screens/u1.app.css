@@ -164,3 +164,8 @@
 .fh-head[data-u1] .u1-top .u1-link .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fh.phone.light .fh-head[data-u1] .u1-bell{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
 .fh-head[data-u1] .u1-bell .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* 큰 보기 표지(D9 · 시안 밖 · 새로 그림): 가로 = 위 가운데(왼쪽 칩 · 오른쪽 종 사이), 세로 = 작은 지도 아래 왼쪽(위 줄에 자리 없음) */
+.u1d .u1-vtag{left:50%;top:18px;transform:translateX(-50%);height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}
+@media (orientation:portrait){
+.u1d .u1-vtag{left:12px;top:168px;transform:none}
+}
