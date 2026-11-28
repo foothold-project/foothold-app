@@ -63,4 +63,18 @@ describe('서버 경유 시뮬 상한 = 서버와 같은 start-demo 덮어쓰기
       }
     }
   });
+  it('부동소수 경계 상한(Codex e5ad94c0 P2): 0.20002999999999999 처럼 ×1e6 내림이 상한보다 커지는 값에서도 끝값 ≤ 상한 · 0 아님 (vx · vy · wz · 양 · 음)', () => {
+    const B = 0.20002999999999999;
+    expect(Math.floor(B * 1e6) / 1e6).toBeGreaterThan(B);   // 이 값이 경계인지 먼저 확인
+    for (const o of [as({ sim_max_vx: B, sim_max_vy: B, sim_max_wz: B }),
+                     as({ ...common, model_overrides: { 'start-demo': { sim_max_vx: B, sim_max_vy: B, sim_max_wz: B } } })]) {
+      const c = serverCaps(o as Record<string, unknown>);
+      for (const an of FULL) {
+        const a = axesOf([], o, true, an);
+        expect(a[0] <= c.max_vx && a[0] >= -c.max_vx_back && Math.abs(a[1]) <= c.max_vy && Math.abs(a[2]) <= c.max_wz, `${an} → ${a}`).toBe(true);
+        expect(allowedAxes(a, o, true), `${an}`).toBe(true);
+        an.forEach((v, i) => { if (v) expect(Math.abs(a[i]), `${an} 축 ${i}`).toBeGreaterThan(0); });
+      }
+    }
+  });
 });
