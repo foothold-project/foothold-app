@@ -15,7 +15,7 @@ const PHASES: Stop['phase'][] = ['sending', 'sent', 'fallback', 'unsure', 'faile
 const R = { id: 'r1', name: 'K-01', online: true, status: 'IDLE', seenAt: '14:00:00', battery: 80, owner: 'u', ownerName: 'X' } as unknown as Robot;
 const st = (x: Partial<ScreenState>) => ({ connection: 'ONLINE', latched: true, applied: [0, 0], speed: 0, stop_applied: true, field_gate: 'OPEN', ...x }) as unknown as ScreenState;
 const STATES: (ScreenState | null)[] = [null, st({}), st({ latched: false }), st({ applied: [] }), st({ applied: [0.3] }), st({ connection: 'OFFLINE' }),
-  st({ phone_relay: true, latched: null } as Partial<ScreenState>), st({ field_gate: 'CLOSED', stop_applied: false } as Partial<ScreenState>), st({ speed: 0.4 })];
+  st({ phone_relay: {}, latched: null } as unknown as Partial<ScreenState>), st({ field_gate: 'CLOSED', stop_applied: false } as unknown as Partial<ScreenState>), st({ speed: 0.4 })];
 
 /** 영어로 못 바뀌거나 한글이 남는 줄(이름 K-01 은 라틴) */
 const bad = (lines: string[]) => [...new Set(lines.filter(Boolean))].filter((t) => { const o = en(t); return o == null || /[가-힣]/.test(o); });
