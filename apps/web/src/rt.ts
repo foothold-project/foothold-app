@@ -282,7 +282,7 @@ function onState(s: ScreenState) {
     && (p.safety_reason ?? null) === (s.safety_reason ?? null) && (p.stop_applied ?? null) === (s.stop_applied ?? null) && (p.field_gate ?? null) === (s.field_gate ?? null)
     && (p.control ?? null) === (s.control ?? null)   // 순정 · 저수준 (단추 끄기 · contracts ControlMode)
     && p.latency_ms === s.latency_ms
-    // 실시간 정보(S5 metrics · 계약 생성물이 오기 전이라 선택 칸으로 읽음)와 대체 본체 온도(robot_info.temperature.body) — fps 만 떨어져도 다시 그림(Codex 재검토)
+    // 실시간 정보(S5 metrics · 계약 생성물이 오기 전이라 선택 칸으로 읽음)와 대체 본체 온도(robot_info.temperature.body). fps 만 떨어져도 다시 그림(Codex 재검토)
     && JSON.stringify((p as { metrics?: unknown }).metrics ?? null) === JSON.stringify((s as { metrics?: unknown }).metrics ?? null)
     && JSON.stringify(p.robot_info?.temperature?.body ?? null) === JSON.stringify(s.robot_info?.temperature?.body ?? null)
     && ((p as { latch_reason?: string | null }).latch_reason ?? null) === ((s as { latch_reason?: string | null }).latch_reason ?? null)   // 잠금 까닭(서버 latch_reason · 계약 생성물에 오기 전이라 선택 칸)
