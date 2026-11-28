@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root as R } from 'react-dom/client';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { api } from '../api';
 import loginCss from '../login.css?raw';
 

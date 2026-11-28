@@ -1,17 +1,30 @@
 // 로그인·세션(05 API §2). 열 때 GET /auth/session 으로 CSRF 를 다시 받아 세션을 잇고, 401 이면 로그인 화면.
 // 로그인되면 역할은 /me, 로봇 목록은 /robots?scope=<listScope>(운영 관리자는 내게 배정된 로봇만, 총괄은 전체 — ADR-003 결정 2) → App.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
-import { App, STAGE_H, STAGE_W, usePhone, useStage } from './App';
+import { STAGE_H, STAGE_W, usePhone, useStage } from './stage';
 import './login.css';
 import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
-import { kept } from './screens/mapedit';
-import { clearPlans } from './screens/missions';
 import { useTheme } from './theme';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 import { PhoneLogin } from './screens/phonelogin';
+
+// 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
+// 받는 동안은 «불러오는 중» 화면(Wait) 그대로
+type AppT = typeof import('./App').App;
+let Loaded: AppT | null = null, failed: unknown = null, wait: Promise<unknown> | null = null;
+/** 앱 틀 받기(한 번). 시험 준비(tests/setup.ts)도 이것으로 미리 받아 둔다 */
+export const loadApp = () => (wait ??= import('./App').then((m) => { Loaded = m.App; }, (e) => { failed = e; wait = null; }));
+/** 받았으면 바로 그리고, 받는 중이면 Suspense(«불러오는 중»)에 맡긴다. 못 받았으면 오류를 던져 다음 그림에서 다시 받기 */
+function App(p: Parameters<AppT>[0]) {
+  if (Loaded) return <Loaded {...p} />;
+  if (failed) { const e = failed; failed = null; throw e; }
+  throw loadApp();
+}
+/** 로그인 화면이 되면 비울 것(남겨 둔 지도 · 임무 편집 등) — 그 화면 모듈을 실은 App 이 넣는다. 아직 안 실렸으면 비울 것도 없다 */
+export const loginResets: (() => void)[] = [];
 
 const ENDED = '로그인이 끝났습니다. 다시 로그인하세요.';
 /** 운영 관리자의 로봇 목록(새로 배정된 로봇·목록 요약)을 다시 받는 간격 */
@@ -30,7 +43,7 @@ export function Root() {
   const toLogin = (note?: string, fail = false) => { live.current?.abort(); live.current = null; setSt({ at: 'login', note }); setFailed(fail); };
   // 로그인 화면이 되면(로그아웃·401·세션 없음) 이전 사용자·로봇을 비운다. 실시간 연결·조종권은 App 이 내려가며 돌려주고 닫는다.
   // 조직 기준값은 설정 화면 상태라 App 이 내려가며 같이 사라진다
-  useEffect(() => { if (st.at === 'login') { clearServerData(); kept.d = null; kept.job = null; clearPlans(); } }, [st.at]);   // 남겨 둔 지도·임무 편집·저장 요청도
+  useEffect(() => { if (st.at === 'login') { clearServerData(); loginResets.forEach((f) => f()); } }, [st.at]);   // 남겨 둔 지도·임무 편집·저장 요청도
   const enter = async () => {
     const me = toUser(await api.me());
     const fresh = now(), robots = toRobots(await api.robots(listScope(me)));
@@ -70,6 +83,7 @@ export function Root() {
     return () => { clearInterval(i); gone.abort(); };
   }, [session]);
   useEffect(() => {
+    void loadApp();   // 세션 확인과 함께 받기 시작 · 못 받으면 App 을 그릴 때 다시
     onAuthLost((why) => toLogin(why ?? ENDED));
     api.session().then(enter).catch((e: ApiFail) => toLogin(e.status === 401 ? undefined : e.message, e.status !== 401));   // 401 밖(연결 실패 · 500)은 오류 띠
   }, []);
@@ -82,7 +96,7 @@ export function Root() {
   const setMe = (u: ApiUser) => setSt((s) => { if (s.at !== 'app' || s.user.id !== u.id) return s; const user = toUser(u); setServerData(user, s.robots); return { ...s, user }; });
   // 로봇을 등록·바꿈·지움, 구독 회수 → 바로 목록 다시 받기(실패하면 이전 목록 그대로, 401 은 로그인 화면)
   const refresh = () => { reload(st.user, `${st.user.id}-${st.n}`, st.cancel).catch(() => {}); };
-  return <App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} />;
+  return <Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense>;
 }
 
 function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter: () => Promise<void> }) {
