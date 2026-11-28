@@ -142,6 +142,8 @@ export const api = {
   installerInfo: (cancel?: AbortSignal) => call<RobotInstallerInfo>('GET', '/robot-installer/info', undefined, { cancel, ms: 15_000 }),
   /** 연결 끊기: 연결 키·폰 출입증 폐기, 진행 중 조종 STOP·잠금(204) */
   disconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
+  /** 다시 연결(시뮬 · 데모만 · 204, 서버 f3b7e8c4). 실기는 409 PAIRING_REQUIRED(연결 코드로) */
+  reconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('POST', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */
   saveMe: (p: MePatch, cancel?: AbortSignal) => call<User>('PATCH', '/me', p, { cancel }),

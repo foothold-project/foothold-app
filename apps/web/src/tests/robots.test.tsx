@@ -530,6 +530,36 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
   });
 
+  it('다시 연결(W4 07:24): 끊은 시뮬 · 데모만 단추 · POST /robots/{id}/connection 204 면 목록 다시 · 409 는 쉬운 글', async () => {
+    const CUT = robot('s-1', '창고 시뮬', LEE, { simulation: true, disconnected_at: AT } as Partial<RobotSummary>);
+    let code = 204, why = '';
+    serve(signedIn(LEE, [CUT], { 'POST /robots/s-1/connection': () => (code === 204 ? { status: 204 } : { status: code, body: { error: { code: why, message: `server ${why}`, detail: {} } } }) }));
+    await open('#/fleet');
+    const s = await settings();
+    const b = s.querySelector<HTMLElement>('[data-u4-reconnect]')!;
+    expect(b.textContent).toBe('다시 연결');
+    const n0 = lists();
+    await click(b);
+    expect(sent('POST', '/robots/s-1/connection')).toHaveLength(1);
+    expect(s.textContent).toContain('다시 연결했습니다.');
+    expect(lists()).toBeGreaterThan(n0);   // 204 → 목록 다시 받기
+    code = 409; why = 'SIM_SLOT_BUSY';
+    await click(s.querySelector('[data-u4-reconnect]'));
+    expect(s.textContent).toContain('시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.');
+    expect(s.textContent).not.toContain('server SIM_SLOT_BUSY');
+    why = 'PAIRING_REQUIRED';
+    await click(s.querySelector('[data-u4-reconnect]'));
+    expect(s.textContent).toContain('노트북 화면의 연결 코드가 필요합니다');
+  });
+  it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
+    serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));
+    await open('#/fleet');
+    expect((await settings()).querySelector('[data-u4-reconnect]')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(signedIn(LEE, [{ ...RA, disconnected_at: AT } as RobotSummary]));
+    await open('#/fleet');
+    expect((await settings()).querySelector('[data-u4-reconnect]')).toBeNull();
+  });
   it('null 은 null 대로: 칩 배터리 「없음」, 위치 「위치 없음」, 장치 「장치 정보 없음」, 설정 창 담당 없음 · 담당 지정', async () => {
     const bare = robot('r-n', 'Go2-N', null, { connection: 'ONLINE' });
     serve(signedIn(KIM, [bare]));

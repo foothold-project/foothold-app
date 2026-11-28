@@ -15,7 +15,8 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
 export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
-  /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
+  /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
+  /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
   /** 서버 요약 current_run 그대로(임무 이름 · 진행) · 없으면 null */
   run?: CurrentRun | null;
   /** 서버 status_since(그 status 를 서버가 처음 받은 시각 · ISO)와 그 값이 붙은 status. 서버가 안 주면(null · 칸 없음) null */
@@ -111,6 +112,7 @@ export const robotName = (r: Pick<RobotSummary, 'id' | 'name' | 'simulation'>, s
 export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
+  disconnectedAt: (r as { disconnected_at?: string | null }).disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
   mission: r.current_run ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,
   holder: r.lease && { type: r.lease.holder_type === 'RUN' ? 'RUN' : 'USER', id: r.lease.user?.id ?? null, name: r.lease.user?.display_name ?? '', driving: (r.lease as { driving?: boolean }).driving === true },   // driving: 계약 생성물에 오기 전이라 선택 칸으로 읽음

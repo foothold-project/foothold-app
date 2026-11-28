@@ -169,6 +169,8 @@ export const EN: Record<string, string> = {
   'LTE APN 을 넣으세요.': 'Enter the LTE APN.', 'LTE APN 은 64 자까지입니다.': 'The LTE APN can be up to 64 characters.',
   '우선순위는 1 ~ 99 사이 정수로 넣으세요.': 'Enter a whole number from 1 to 99 for priority.', '메모는 64 자까지입니다.': 'The note can be up to 64 characters.',
   '같은 네트워크가 이미 있습니다.': 'This network is already in the list.',
+  // 다시 연결(W4 07:24)
+  '다시 연결': 'Reconnect', '다시 연결했습니다.': 'Reconnected.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
