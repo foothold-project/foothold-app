@@ -12,7 +12,12 @@ const ALL = [...Object.values(SRC), ...Object.values(SIM)].join('\n');
 const found = (k: string) => ALL.includes(k) || k.split(/ · |(?<=[.?]) |(?=\()|(?<=\))/).map((x) => x.trim()).filter(Boolean).every((x) => ALL.includes(x));
 export const missing = () => Object.keys(EN).filter((k) => !found(k));
 
+/** 다른 가지에서 들어올 화면 글의 키(그 가지가 합쳐지면 이 목록에서 빼고, 그때부터는 위 시험이 본다) */
+const PENDING = [   // W2 조종 칸 D8(feature/web-pc-drive-d8-1129)
+  '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', '↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드', '↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드',
+];
+
 describe('영어 사전 키', () => {
   it('「—」 든 키가 없다(화면 글은 「·」)', () => { expect(Object.keys(EN).filter((k) => k.includes('—'))).toEqual([]); });
-  it('키가 화면 코드에 있다(지금 목록 밖으로 새로 어긋난 키가 없음)', () => { expect(missing().filter((k) => !OUTSIDE.includes(k))).toEqual([]); });
+  it('키가 화면 코드에 있다(지금 목록 밖으로 새로 어긋난 키가 없음)', () => { expect(missing().filter((k) => !OUTSIDE.includes(k) && !PENDING.includes(k))).toEqual([]); });
 });
