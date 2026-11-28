@@ -252,33 +252,66 @@ def _in_job_group():
     return os.getpgrp() == os.getpid() and os.environ.get('FH_SLAM_JOB_CHILD') == '1'
 
 
-def _sweep_group():
-    """SIGTERM everything tools left in this job's process group. This process ignores it for the
-    moment (an ignored signal is discarded, not queued); what ignores it too is SIGKILLed by the
-    supervisor when the job child ends."""
+def _group_members():
+    """Live processes in this job's process group other than this one (zombies cannot write)."""
+    me, group, out = os.getpid(), os.getpgrp(), []
+    for entry in os.listdir('/proc'):
+        if not entry.isdigit() or int(entry) == me:
+            continue
+        try:
+            stat = Path(f'/proc/{entry}/stat').read_text()
+        except OSError:
+            continue
+        fields = stat[stat.rindex(')') + 2:].split()      # state ppid pgrp ...
+        if fields[0] != 'Z' and int(fields[2]) == group:
+            out.append(int(entry))
+    return out
+
+
+def _sweep_group(grace_s=2.0):
+    """Stop everything tools left in this job's process group before their outputs are read:
+    SIGTERM, a short wait, SIGKILL, then confirm the group holds only this process. Signals go to
+    each process, never to this one, so this process's own signal handling is untouched."""
+    import time
     if not _in_job_group():
         return
-    old = signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    try:
-        os.killpg(os.getpgrp(), signal.SIGTERM)
-    finally:
-        signal.signal(signal.SIGTERM, old)
+    for sig, wait in ((signal.SIGTERM, grace_s), (signal.SIGKILL, 5.0)):
+        members = _group_members()
+        for pid in members:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        end = time.monotonic() + wait
+        while members and time.monotonic() < end:
+            time.sleep(0.05)
+            members = _group_members()
+        if not members:
+            return
+    raise StageError('SLAM_POST_TOOL_STUCK', '도구 프로세스가 멈추지 않습니다.')
+
+
+PDEATH_SIGNAL = signal.SIGUSR1   # not SIGTERM, so nothing that handles SIGTERM can disable it
 
 
 def _on_term(signum, frame):
-    """Job child: a SIGTERM from the supervisor (deadline) or from the kernel (supervisor died,
-    PR_SET_PDEATHSIG) ends the whole job group, tools included."""
+    """Job child: SIGTERM from the supervisor (deadline) or PDEATH_SIGNAL from the kernel
+    (supervisor died) ends the whole job group, tools included."""
     os.killpg(os.getpgrp(), signal.SIGKILL)
 
 
 def _stop_tool(process, grace_s=10):
-    """Tool deadline: SIGTERM the group's tools (ros2 run starts GLIM as a grandchild), then SIGKILL the tool."""
-    _sweep_group()
-    if not _in_job_group():
-        process.terminate()
+    """Tool deadline: stop the tool and everything it started (ros2 run starts GLIM as a grandchild)."""
     try:
-        process.wait(timeout=grace_s)
-    except subprocess.TimeoutExpired:
+        if _in_job_group():
+            _sweep_group(grace_s)
+        else:
+            process.terminate()
+            try:
+                process.wait(timeout=grace_s)
+            except subprocess.TimeoutExpired:
+                pass
+    finally:
         process.kill()
         process.wait()
 
@@ -368,20 +401,22 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
         j_end = int(np.searchsorted(t, t[i] + int(STANDUP_MAX_S * 1e9), side='right'))
         above = z[i:j_end] - z[i] >= rise
         # Every crossing from this baseline, not only the first: a spike that falls back is
-        # skipped and the real stand-up after it is still found. The rise of an accepted crossing
-        # is measured only after the last rejected one, so a spike never stands in for its 10 % or
-        # 90 % point.
+        # skipped and the real stand-up after it is still found. After a rejected transient that
+        # came back near the baseline (below half the rise), the next rise is measured only from
+        # there, so the spike never stands in for its 10 % or 90 % point. A dip that stays high
+        # is part of one continuous lift and keeps the earlier start (a slow lift stays slow).
         starts = np.flatnonzero(above & ~np.r_[False, above[:-1]])
         ends = np.flatnonzero(above & ~np.r_[above[1:], False]) + 1
-        floor = i
+        floor, rejected = i, None
         for j, after in zip(i + starts, i + ends):
             j, after = int(j), int(after)
+            if rejected is not None and z[rejected:j].min() < z[i] + rise / 2:
+                floor = rejected
+            rejected = after
             if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
-                floor = after
                 continue
             top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
             if top - z[i] < rise:
-                floor = after
                 continue  # the height must stay up
             ten, ninety = z[i] + 0.1 * (top - z[i]), z[i] + 0.9 * (top - z[i])
             low = j
@@ -389,7 +424,6 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
                 low -= 1      # start of this rise, not earlier than the last rejected crossing
             up = low + int(np.argmax(z[low:] >= ninety))
             if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
-                floor = after
                 continue
             return int(t[up] + settle_s * 1e9)
     return None
@@ -753,9 +787,10 @@ def run_job(folder, timeout, lock_fd):
 
 def _job_child(folder, supervisor_pid):
     signal.signal(signal.SIGTERM, _on_term)
+    signal.signal(PDEATH_SIGNAL, _on_term)
     try:
         import ctypes
-        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+        ctypes.CDLL(None, use_errno=True).prctl(1, PDEATH_SIGNAL)  # PR_SET_PDEATHSIG
     except (OSError, AttributeError):
         pass
     if os.getppid() != supervisor_pid:

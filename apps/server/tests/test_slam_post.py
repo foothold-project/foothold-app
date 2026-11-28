@@ -891,3 +891,95 @@ def test_relative_files_root_from_another_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert W.run_all('files') == 1
     assert J.read(folder)['state'] == 'DONE', J.read(folder)
+
+
+# ---------- Codex 5th review c6585954 ----------
+
+def test_slow_lift_with_a_brief_dip_is_not_a_standup():
+    """P2: 0.05 -> 0.171 slowly, a dip to 0.165, slowly on to 0.28: one slow lift, not trimmed."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    for zs in ([.05] * 50 + [.05 + .006 * k for k in range(1, 20)] + [.171] + [.165] * 6
+               + [.165 + .006 * k for k in range(1, 20)] + [.28] * 60,
+               [.05] * 50 + [.05 + .006 * k for k in range(1, 20)] + [.171] + [.165] * 6
+               + [.165 + .007 * k for k in range(1, 17)] + [.277] * 60):
+        rows = [(i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+        assert W.standup_cut(rows, 1.5) is None
+
+
+LINGER = """
+import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+flag, root = sys.argv[1], sys.argv[2]
+Path(flag + '.pid').write_text(str(os.getpid()))
+end = time.time() + 30
+while time.time() < end:
+    if list(Path(root).glob('slam-post/*/out/topview.png')):
+        Path(flag).write_text('alive after the map was read')
+        break
+    time.sleep(.002)
+"""
+
+
+def _lingering_tool(tmp_path, flag):
+    """A GLIM stand-in that copies the fixture dump and exits after 0.3 s, leaving a descendant
+    that ignores SIGTERM and notes whether it is still alive once the top view is published."""
+    (tmp_path / 'linger_child.py').write_text(LINGER)
+    return tool(tmp_path, 'linger.py', f"""
+        import shutil, subprocess, sys, time
+        shutil.copytree({str(tmp_path / 'fixture')!r}, sys.argv[3])
+        subprocess.Popen([sys.executable, {str(tmp_path / 'linger_child.py')!r}, {str(flag)!r}, {str(tmp_path)!r}])
+        time.sleep(.3)
+    """)
+
+
+def test_tool_descendants_are_gone_before_outputs_are_read(tmp_path, monkeypatch):
+    """P2: a launcher exits while a descendant (ignoring SIGTERM) still runs: the worker stops it
+    before load_dump() reads the map inputs."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    write_dump(tmp_path / 'fixture', np)
+    flag = tmp_path / 'flag'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', _lingering_tool(tmp_path, flag))
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    assert W.run_all(tmp_path) == 1
+    assert J.read(folder)['state'] == 'DONE', J.read(folder)
+    assert not flag.exists(), flag.read_text()
+
+
+def test_supervisor_death_during_the_sweep_still_ends_the_job(tmp_path, monkeypatch):
+    """P2: the supervisor dies while the job child is stopping a tool's descendants; the job ends
+    at once (the parent-death signal is not the swept SIGTERM) and the lock is released."""
+    import fcntl
+    import os
+    import subprocess
+    import sys
+    import time
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    write_dump(tmp_path / 'fixture', np)
+    flag = tmp_path / 'flag'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', _lingering_tool(tmp_path, flag))
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    sup = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', str(tmp_path)],
+                           cwd=W.REPO, env={**os.environ, 'PYTHONPATH': str(W.REPO)})
+    pid_file = tmp_path / 'flag.pid'
+    end = time.time() + 30
+    while not pid_file.is_file() and time.time() < end:
+        time.sleep(.01)
+    time.sleep(.6)                                   # the launcher has exited: the sweep is on
+    sup.kill()
+    sup.wait()
+    assert _gone(int(pid_file.read_text()), 3), 'descendant survived the supervisor'
+    with open(tmp_path / 'slam-post' / '.worker.lock', 'w') as lock:
+        end = time.time() + 3
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                assert time.time() < end, 'lock still held'
+                time.sleep(.05)
+    assert J.read(folder)['state'] == 'RUNNING'      # stopped mid-job, not run on unsupervised
+    assert not (folder / 'out' / 'topview.png').exists()
