@@ -459,3 +459,37 @@ def test_factory_site_bindings_and_single_floor_reach_the_mujoco_agent(tmp_path,
         assert json.loads(seen['FH_SIM_MAP_BINDINGS']) == bindings
         assert seen['FH_SIM_SPAWN_FLOOR'] == 'f1'
     asyncio.run(run())
+
+
+def test_same_world_slots_share_one_peer_folder_and_remove_clears_own_pose(tmp_path, monkeypatch):
+    """같은 세계 다른 로봇 보이기 (apps/simagent/peers.mjs): 슬롯마다 같은 세계 폴더 · 자기 id · 몸 수 (슬롯 수 − 1)."""
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        seen = []
+        original = subprocess.Popen
+        def spy(cmd, **kw):
+            seen.append(dict(kw['env']))
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        a, b = list(cfg.slots.values())
+        await manager.add('collapsed-house-v2', a.robot_id, str(uuid4()), a.org_id, 'x' * 32, 1)
+        await manager.add('collapsed-house-v2', b.robot_id, str(uuid4()), b.org_id, 'x' * 32, 1)
+        folder = Path(seen[0]['FH_SIM_PEERS_DIR'])
+        assert folder == Path(seen[1]['FH_SIM_PEERS_DIR']) and folder.is_dir()
+        assert folder.stat().st_mode & 0o777 == 0o700
+        assert [e['FH_SIM_PEER_ID'] for e in seen] == [a.robot_id, b.robot_id]
+        assert [e['FH_SIM_PEER_BODIES'] for e in seen] == ['1', '1']
+        (folder / f'{a.robot_id}.json').write_text('{}')  # the child's own pose file
+        await manager.remove(a.robot_id, 1)
+        assert not (folder / f'{a.robot_id}.json').exists()
+        await manager.close()
+        return folder
+    folder = asyncio.run(run())
+    assert 'collapsed-house-v2' in folder.name
+
+
+def test_peer_folder_is_per_world(tmp_path):
+    cfg, launch = launcher(tmp_path, 'ready')
+    assert launch.peers_dir(World('plant_a/l1', Path('/x'), Path('/y'))) != launch.peers_dir(World('plant_a/l2', Path('/x'), Path('/y')))
+    assert launch.peers_dir(World('a_b/c', Path('/x'), Path('/y'))) != launch.peers_dir(World('a/b_c', Path('/x'), Path('/y')))

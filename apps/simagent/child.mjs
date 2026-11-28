@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { createVitals } from './vitals.mjs';
+import { createPeers } from './peers.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -22,7 +23,10 @@ const SCHEMA = 'v2_live/state/1', STATE_S = 0.05, CMD_TTL_S = 0.5, Z = [0, 0, 0]
 const LIMIT = [1.5, 1.0, 2.0]; // |vx| m/s · |vy| m/s · |wz| rad/s 밖이면 잘못된 줄
 const spawnXyYaw = a.spawn === undefined ? null : a.spawn.split(',').map(Number);
 if (spawnXyYaw && (spawnXyYaw.length !== 3 || !spawnXyYaw.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
-const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw });
+// 같은 세계 다른 로봇 (peers.mjs): simmgr 가 세계별 폴더 · 자기 id · 몸 수를 넘길 때만. 없으면 예전과 같다
+const peerBodies = process.env.FH_SIM_PEERS_DIR ? Number(process.env.FH_SIM_PEER_BODIES ?? '0') : 0;
+if (!(Number.isInteger(peerBodies) && peerBodies >= 0)) throw new Error('FH_SIM_PEER_BODIES 는 0 이상 정수');
+const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw, peerBodies });
 const sim = world.sim;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
@@ -36,6 +40,7 @@ let resetPending = false, episode = 0, stopRequested = true, resetting = false, 
 
 const now = () => performance.now() / 1000;
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
+const peers = createPeers({ mj: world.mj, sim, dir: process.env.FH_SIM_PEERS_DIR, self: process.env.FH_SIM_PEER_ID, bodies: peerBodies, warn: warn });
 const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); };
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
@@ -68,11 +73,12 @@ function emit() {
     roll: Math.atan2(2 * (q[3] * q[4] + q[5] * q[6]), 1 - 2 * (q[4] * q[4] + q[5] * q[5])), // 몸 사원수 (w,x,y,z) 의 ZYX roll · pitch (rad), 실기 IMU rpy 와 같은 뜻
     pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (q[3] * q[5] - q[6] * q[4])))),
     source: 'mujoco', plugin_mode: 'REALTIME',
+    ...(peers ? { peers_shown: peers.shown } : {}), // 지금 이 장면에 보이는 같은 세계 다른 로봇 수
   };
   process.stdout.write(JSON.stringify(s) + '\n');
 }
 
-createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); world.dispose(); process.exit(0); });
+createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); peers?.close(); world.dispose(); process.exit(0); });
 process.stdout.on('error', () => { stop(); process.exit(0); }); // 부모 쪽 파이프가 닫힘
 
 // 벽시계를 따라 정책 주기 (50 Hz) 로 진행, 상태는 20 Hz. 밀리면 최대 0.2 s 만 따라잡는다.
@@ -106,6 +112,7 @@ const loop = setInterval(async () => {
       if (stats) stats.add(performance.now() - t0);
     }
     if (stats) stats.flush();
+    peers?.tick(); // 0.1 s 마다 자기 자세 쓰기 · 다른 로봇 몸 옮기기 (다음 물리 걸음에 반영)
     if (now() - start >= nextState) { nextState += STATE_S; emit(); }
   } catch (error) { warn('policy_failed', String(error).slice(0, 120)); process.exit(1); }
   finally { busy = false; }

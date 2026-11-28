@@ -9,6 +9,7 @@ import { createSim, ISAAC_LIKE } from '../../mobile/sim/sim.js';
 import { decodeMap } from '../../mobile/sim/lidar.js';
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js';
+import { peerXml } from './peers.mjs';
 
 // 결과 서버 시뮬은 실기와 같은 START m15500 만 쓴다 (팀장 11/28 11:50). policy_v2 (nvidia-demo) 는 쓰지 않는다.
 // 입력 · 출력 계약은 m13000 과 같다 (contract.json 대조): start-demo-adapter.js 의 관측 조립을 그대로 쓰고 파일만 바꾼다.
@@ -38,7 +39,7 @@ function rng(seed) {
 }
 
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
-  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null }) {
+  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, peerBodies = 0 }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
   const pick = START_M15500[startMap];
   if (!pick) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction 중 하나: ${startMap}`);
@@ -56,7 +57,8 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const map = decodeMap(JSON.parse(read(`assets/${mapId}/map.json`)));
   for (const f of map.physics_assets ?? []) { const b = read(`assets/${mapId}/${f}`); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
   mj.FS.writeFile('/go2/world.xml', read(`assets/${mapId}/${mapId}.xml`));
-  mj.FS.writeFile('/go2/scene.xml', '<mujoco><include file="go2.xml"/><include file="world.xml"/></mujoco>');
+  // peerBodies: 같은 세계 다른 로봇을 보이기만 하는 mocap 몸 (peers.mjs). Go2 · 월드 뒤에 붙어 기존 몸 · geom 번호는 그대로
+  mj.FS.writeFile('/go2/scene.xml', `<mujoco><include file="go2.xml"/><include file="world.xml"/>${peerXml(peerBodies)}</mujoco>`);
 
   const model = readFileSync(join(policyDir, pick.file));
   const sha = createHash('sha256').update(model).digest('hex');

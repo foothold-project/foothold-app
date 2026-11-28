@@ -19,6 +19,7 @@ import signal
 import json
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 from .environment import BASE_KEYS
 from .native_catalogue import WorldValidationError
@@ -30,6 +31,7 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             'FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR',
             'FH_SIM_STEP_STATS')  # START m15500 policy (world.mjs)
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
+PEER_MAX = 7  # apps/simagent/peers.mjs PEER_MAX (FH_SIM_SLOTS 8 - self)
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
 
 
@@ -106,12 +108,20 @@ class MujocoLauncher:
             raise WorldValidationError('MuJoCo map id required', 'SIM_WORLD_INVALID')
         self.world = world
 
-    def _folder(self, slot):
+    def _base(self):
         base = Path(self.settings.run_dir) if self.settings.run_dir else Path(tempfile.gettempdir()) / f'fh-mujoco-{os.getuid()}'
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder = base / slot.robot_id
+        return base
+
+    def _folder(self, slot):
+        folder = self._base() / slot.robot_id
         folder.mkdir(mode=0o700, exist_ok=True)
         return folder
+
+    def peers_dir(self, world):
+        # Same-world robots see each other (apps/simagent/peers.mjs): one folder per world id, quoted so
+        # 'a_b/c' and 'a/b_c' never share it. Each child writes only <its robot id>.json there.
+        return self._base() / 'peers' / quote(world.id, safe='')
 
     async def add(self, slot, credentials):
         if slot.robot_id in self.children or self.world is None:
@@ -129,6 +139,11 @@ class MujocoLauncher:
                'FH_SIM_MAP': mujoco_map(self.world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
+        bodies = min(PEER_MAX, len(self.settings.slots) - 1)  # every other provisioned slot, hidden until it moves
+        if bodies > 0:
+            peers = self.peers_dir(self.world)
+            peers.mkdir(mode=0o700, parents=True, exist_ok=True)
+            env.update({'FH_SIM_PEERS_DIR': str(peers), 'FH_SIM_PEER_ID': slot.robot_id, 'FH_SIM_PEER_BODIES': str(bodies)})
         if env.get('FH_SIM_STEP_STATS') == '1':
             env['FH_SIM_STEP_STATS'] = str(folder / 'step-stats.jsonl')  # measurement tap, slot folder only
         else:
@@ -204,6 +219,8 @@ class MujocoLauncher:
         await self._terminate(slot)
         self.children.pop(slot.robot_id, None)
         (self._folder(slot) / 'ready').unlink(missing_ok=True)
+        if self.world is not None:  # a killed child leaves its pose; others would hide it after 1 s anyway
+            (self.peers_dir(self.world) / f'{slot.robot_id}.json').unlink(missing_ok=True)
 
     async def close_world(self):
         if self.children:

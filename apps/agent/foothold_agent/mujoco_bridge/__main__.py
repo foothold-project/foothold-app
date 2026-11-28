@@ -8,6 +8,8 @@ Environment (fail-closed, no defaults for credentials):
   Battery and joint temperatures are integrated by the child from MuJoCo torques (apps/simagent/vitals.mjs).
   FH_SIM_STATE_LOG (optional JSON-lines tap of child states for validation tools)
   FH_SIM_READY_FILE (optional; simmgr MujocoLauncher) gets this pid once the server WS opened
+  FH_SIM_PEERS_DIR, FH_SIM_PEER_ID, FH_SIM_PEER_BODIES (optional; simmgr) reach the child unchanged:
+  same-world robots shown as collision-free bodies (apps/simagent/peers.mjs)
   Scenario runs (server run.start, 11/28): all of FH_SIM_ROBOT_ID, FH_SIM_ORG_ID, FH_SIM_MAP_BINDINGS
   (the server's SimMapBinding list, passed by simmgr), FOOTHOLD_SCENARIO_DATA_ORIGIN and
   FOOTHOLD_RUN_OUTBOX_PATH (FH_SIM_SPAWN_FLOOR, default l1, picks the binding for AgentState.pose). Then the phone Hub's ScenarioRun owns runs exactly as on the

@@ -47,6 +47,7 @@
 | `roll` · `pitch` | 몸 사원수에서 낸 rad (실기 IMU rpy 와 같은 뜻). 에이전트가 `robot_info.attitude` 로 보낸다 |
 | `joint_temp_c` | 관절 모터 온도 °C 12 개, 실기 SDK 순서 (FR · FL · RR · RL × 엉덩이 · 허벅지 · 종아리). MuJoCo 관절 토크로 1 차 열 모형 (`vitals.mjs`) 을 적분 |
 | `source` · `plugin_mode` | `"mujoco"` · `"REALTIME"` |
+| `peers_shown` | 이 장면에 지금 보이는 같은 세계 다른 로봇 수. `FH_SIM_PEERS_DIR` 이 있을 때만 있는 칸 |
 
 부모 쪽에서 읽을 수 없는 줄 · 1 s 넘는 침묵 · 자식 종료는 모두 RosSink hold (0 · STOP, 새 STOP 확인과 새 unlock 전까지 움직임 없음) 이다. 자식 종료는 에이전트 종료로 이어진다.
 
@@ -57,6 +58,8 @@ FH_SIM_SRC=<자산> node apps/simagent/run.mjs --seconds 5                # 자�
 FH_SIM_SRC=<자산> FOOTHOLD_AGENT_WS_URL=ws://127.0.0.1:8812/api/v1/agent/ws FOOTHOLD_AGENT_TOKEN=<시뮬 로봇 토큰> \
   PYTHONPATH=apps/agent python -m foothold_agent.mujoco_bridge           # 서버에 시뮬 로봇으로 붙음
 ```
+
+같은 세계 다른 로봇 (`peers.mjs`, 팀장 11/28 22:22): simmgr 가 `FH_SIM_PEERS_DIR` (세계마다 폴더 하나) · `FH_SIM_PEER_ID` (자기 로봇 id) · `FH_SIM_PEER_BODIES` (슬롯 수 − 1, 최대 7) 를 넘기면, 자식은 0.1 s 마다 자기 몸 자세를 `<id>.json` 에 쓰고 다른 파일 (1 s 안에 쓴 것만) 을 읽어 미리 넣어 둔 mocap 몸 (Go2 크기 상자 둘, 충돌 끔) 에 옮긴다. 물리 · 정책 입력은 그대로 (정책 주사는 월드 몸 0 geom 만 본다). 몸 거르기 없는 장면 광선에는 잡힌다. 안 쓰는 몸은 바닥 아래 (z −50) 에 숨긴다.
 
 선택: `FH_SIM_MAP` (collapsed-house-v2) · `FH_SIM_SEED` · `FH_SIM_NODE` · `FH_SIM_BATTERY_START` (시작 SoC, 100) · `FH_SIM_AMBIENT_C` (관절 주변 온도, 25). 예전 `FH_SIM_BATTERY_DRAIN` (고정 감소율) 은 없앴다 (읽지 않음). 에이전트 토큰은 자식 환경에 넘기지 않는다.
 
