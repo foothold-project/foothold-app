@@ -1,6 +1,8 @@
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rt, useLive } from '../rt';
+import { FakeWS, state } from './fakeWs';
 import { LiveMetrics, metricRows, tone } from '../screens/u4/metrics';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 
@@ -59,5 +61,23 @@ describe('3D 칸 실시간 정보(D6)', () => {
   it('rtt_ms · body_temp_c 가 없으면 latency_ms · robot_info 로(같은 값)', () => {
     expect(vals({ latency_ms: 160, metrics: { cam_fps: 30 }, robot_info: { temperature: { body: [41, 63] } } }).filter(([k]) => k === 'rtt' || k === 'body'))
       .toEqual([['rtt', '160', 'warn'], ['body', '63', 'bad']]);
+  });
+});
+
+describe('[P3 9dde7358] 첫 그림과 칸 등록 사이에 온 metrics 만 바뀐 state 도 보임', () => {
+  afterEach(() => { rt.disconnect(); vi.unstubAllGlobals(); });
+  it('첫 그림 뒤 · 등록 전 cam_fps 30 → 1: 등록하면 1 fps · 빨강', () => {
+    FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS);
+    rt.connect(['r1']);
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { metrics: { cam_fps: 30 } } as never)); });
+    const View = () => { const l = useLive('r1'); return <LiveMetrics s={l.state as never} robot="r1" top={24} />; };
+    const Late = () => { useLayoutEffect(() => { w.recv(state('r1', { metrics: { cam_fps: 1 } } as never)); }, []); return null; };   // 칸 useEffect 보다 먼저
+    const box = document.createElement('div'), r = createRoot(box);
+    act(() => r.render(<><View /><Late /></>));
+    const cam = box.querySelector('[data-metric="cam_fps"]')!;
+    expect(cam.textContent).toBe('카메라 1 fps');
+    expect(cam.className).toBe('lchip bad');
+    act(() => r.unmount());
   });
 });

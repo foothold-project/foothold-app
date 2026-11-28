@@ -278,6 +278,7 @@ export const showMetrics = (f: (s: ScreenState) => string) => { metricsKey = f; 
 const metricsOn = new Map<string, number>();
 export const mountMetrics = (id: string) => {
   metricsOn.set(id, (metricsOn.get(id) ?? 0) + 1);
+  if (live.get(id)?.state) emit();   // 첫 그림과 등록 사이에 비교 없이 담긴 state 가 있을 수 있어 한 번 다시 그림(Codex P3 9dde7358)
   return () => { const k = (metricsOn.get(id) ?? 1) - 1; if (k > 0) metricsOn.set(id, k); else metricsOn.delete(id); };
 };
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
