@@ -2,6 +2,7 @@
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값(GET /events · export.csv · records 클립 · 관절 기록 · mark-now)으로 바꾸고,
  *  서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄(시안 결 · historyu8.app.css 의 .u8-why).
  *  화면: 목록 u8_1 · 거르기 칩 u8_3 · 사건 자세히 u8_2(클립) · u8_5(모의 실행 클립) · u8_4(기록만) · 내보내기 창 u8_6 → 내려받은 줄 u8_7 · 지금 장면 저장 창 u8_8 · 빈 기록 u11_8 */
+import { langPref } from '../lang';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
@@ -115,7 +116,9 @@ async function download(q: URLSearchParams, name: string, cancel?: AbortSignal) 
 const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const mmdd = (d: string) => d.slice(5).replace('-', '');
 /** 파일 이름(시안 u8_7 「foothold-기록-1120-1126」 꼴) */
-const fileName = (from: string, to: string) => `foothold-기록-${from || to ? `${from ? mmdd(from) : '처음'}-${to ? mmdd(to) : '지금'}` : new Date().toLocaleDateString('sv')}.csv`;
+/** 내려받는 파일 이름 앞: 영어판은 영어(파일 이름은 화면 글이 아니라 사전이 옮기지 못함 · 06:00 조정), 한국어판은 그대로 */
+const FILE = () => (langPref() === 'en' ? { log: 'history', ev: 'event', run: 'run', from: 'start', to: 'now' } : { log: '기록', ev: '사건', run: '실행', from: '처음', to: '지금' });
+const fileName = (from: string, to: string) => { const w = FILE(); return `foothold-${w.log}-${from || to ? `${from ? mmdd(from) : w.from}-${to ? mmdd(to) : w.to}` : new Date().toLocaleDateString('sv')}.csv`; };
 type Got = { name: string; size: number };
 
 type View = { at: 'list' } | { at: 'event'; e: Ev };
@@ -274,14 +277,14 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
     const q = new URLSearchParams({ from: e.at, to: e.at, category: e.category, severity: e.severity });
     if (e.robot_id) q.set('robot_id', e.robot_id);
     setBusy(true); setErr('');
-    try { setGot(await download(q, `foothold-기록-사건-${e.id}.csv`, c.cancel)); } catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setErr((x as Error).message); } finally { setBusy(false); }
+    try { setGot(await download(q, `foothold-${FILE().log}-${FILE().ev}-${e.id}.csv`, c.cancel)); } catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setErr((x as Error).message); } finally { setBusy(false); }
   };
   // u15_3 「내보내기」: 이 실행의 사건 CSV(GET /events/export.csv?run_id)
   const [runBusy, setRunBusy] = useState(false), [runNote, setRunNote] = useState('');
   const runCsv = async () => {
     if (!e.run_id) return;
     setRunBusy(true); setRunNote('');
-    try { const g = await download(new URLSearchParams({ run_id: e.run_id }), `foothold-기록-실행-${e.run_id}.csv`, c.cancel); setRunNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
+    try { const g = await download(new URLSearchParams({ run_id: e.run_id }), `foothold-${FILE().log}-${FILE().run}-${e.run_id}.csv`, c.cancel); setRunNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRunNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRunBusy(false); }
   };
   const d = dayOf(stamp(e)), runBtn = useRef<HTMLButtonElement>(null);
