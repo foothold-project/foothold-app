@@ -253,7 +253,10 @@ function SimCam({ v, pose }: { v: MapVersion; pose: { x: number; y: number; yaw:
 /** 카메라 칸: 받은 영상(지금 · 마지막 그림)이 먼저. 영상이 없으면 서버 위치 · 지도판 3D 로 시뮬 시점, 그것도 없으면 신호 없음 + 까닭 */
 function Cam({ fs, big, can, b }: { fs: Feeds; big: boolean; can: boolean; b: Board }) {
   const f = fs.rgb, l = b.loc;
-  if (can && (!driveFeedText(f, 'rgb') || driveFeedHeld(f))) return <><DriveView f={f} ch="rgb" big={big} /><span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span></>;
+  // 멈춰 마지막 그림이면 배지 자체로 실시간이 아님을(Codex b5b87a70 P2). 경고 글은 큰 칸 위 가운데(u4.css) — 지도 작은 창에 가리지 않게
+  const held = can && !!driveFeedHeld(f);
+  if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} />
+    <span className={`g dk tag simtag${held ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held ? '' : undefined}>{held ? '앞 카메라 · 멈춤' : '앞 카메라'}</span></>;
   const why = !l || l.x == null || l.y == null ? '서버 위치 없음' : l.yaw == null ? '서버 방향 값 없음' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 없음')
     : !siteKey(b.v) ? '이 지도판에 3D 현장이 없습니다' : '';
   if (!why) return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} />;

@@ -12,6 +12,7 @@ import { simTune } from '../phone';
 import { api } from '../api';
 import { SD_NOTE } from '../serverdrive';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL } from '../drivemedia';
+import u4css from '../screens/u4/u4.css?raw';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -321,6 +322,19 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     view('lidar'); expect(open()).toBe(1);
     view('rgb'); expect(open()).toBe(0);
     view('lidar'); expect(open()).toBe(1);
+  });
+
+  it('카메라가 멈춰 마지막 그림이면 배지가 「앞 카메라 · 멈춤」 · 경고는 지도 작은 창에 가리지 않는 큰 칸 위 가운데(Codex b5b87a70 P2)', () => {
+    mount('u-park'); serve('r7');
+    const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;
+    act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
+    expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
+    expect($('[data-u4-big="rgb"] [data-feed-held]')).toBeNull();
+    tick(3100);
+    expect($('[data-u4-big="rgb"] [data-feed-held]')?.textContent).toContain('마지막 그림');
+    expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라 · 멈춤');
+    expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.getAttribute('data-u4-held')).toBe('');
+    expect(u4css.replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.u4 .mapv[data-u4-big] [data-feed-held]{left:50%;right:auto;top:48px;bottom:auto;transform:translateX(-50%);max-width:420px;text-align:center;z-index:3}');
   });
 
   it('라이다 칸의 «마지막 그림 · N초 전»은 칸 안에, 로봇 지도 고르기 · 자료 연결은 없다', () => {
