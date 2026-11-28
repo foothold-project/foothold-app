@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import { around, useWalls, type Box } from '../mapframe';
+import { useLang, webFloor } from '../lang';
 
 export type Place = { site: MapSite; building: MapBuilding; floor: MapFloor };
 /** 시뮬 층 이름이 ROS 층 ID 그대로(서버가 floor_name 없이 넣은 창고 «f1» 등)면 사람이 읽는 이름으로 */
 const FLOOR = new Map([['l1', '1층'], ['l2', '2층'], ['f1', '1층']]);   // Map — «__proto__»·«constructor» 같은 상속 키는 이름 그대로(검토 PR #85 B1)
-export const floorName = (n: string) => FLOOR.get(n) ?? n;
+export const floorName = (n: string) => { const k = FLOOR.get(n); return k == null ? n : webFloor(k); };
 const named = (t: SiteTree): SiteTree => ({ ...t, items: t.items.map((s) => ({ ...s, buildings: s.buildings.map((b) => ({ ...b,
   floors: b.floors.map((f) => (f.provenance === 'SIMULATION' ? { ...f, name: floorName(f.name) } : f)) })) })) });
 export const floorsOf = (t: SiteTree | null): Place[] => (t ? t.items.flatMap((site) => site.buildings.flatMap((building) => building.floors.map((floor) => ({ site, building, floor })))) : []);
@@ -96,10 +97,11 @@ export function useTree(cancel?: AbortSignal) {
   const [tree, setTree] = useState<SiteTree | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
-    api.sites(cancel).then(shape(isTree)).then((t) => { if (live) { setTree(named(t)); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
+    api.sites(cancel).then(shape(isTree)).then((t) => { if (live) { setTree(t); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
     return () => { live = false; };
   }, [n]);
-  return { tree, err, again: () => setN((x) => x + 1) };
+  const lang = useLang(), shown = useMemo(() => (tree ? named(tree) : null), [tree, lang]);   // 기본 층 이름은 언어를 바꾸면 다시
+  return { tree: shown, err, again: () => setN((x) => x + 1) };
 }
 
 /** 장소 쓰임(SIM-REAL-SPLIT 11-09): 지도 탭 = REAL(실기 SLAM 지도), 시뮬 탭 = SIM. 서버가 purpose 를 아직 안 주면 SIM — 이관 뒤 옛 장소는 모두 SIM */

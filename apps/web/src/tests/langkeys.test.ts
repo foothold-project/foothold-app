@@ -2,7 +2,8 @@
 // 키는 원본의 따옴표 글 · 틀 글 조각 · JSX 글 어딘가에 그대로 들어 있어야 한다. 규칙 조각 · 서버 오류 글처럼 원본 밖에서 오는 키는 OUTSIDE 에 까닭과 함께
 import { describe, expect, it } from 'vitest';
 import { EN } from '../lang.en';
-import { en } from '../lang';
+import { en, setLang } from '../lang';
+import { floorName } from '../screens/mapbase';
 import OUTSIDE from './langkeys.outside.json';   // 11/29 06:0x 지금 원본에 그대로 없는 키(틀 글로 만들어지는 aria · 규칙 문장 조각 · 옛 글 후보). 새로 늘면 실패
 
 const SRC = import.meta.glob<string>(['../**/*.tsx', '../**/*.ts', '!../tests/**', '!../**/*.test.*', '!../lang.en.ts', '!../lang.tsx'], { eager: true, query: '?raw', import: 'default' });
@@ -48,5 +49,23 @@ describe('영어 훑기 11/29 자리', () => {
   it('할 일 목록 aria 의 임무 이름도 보이는 글과 같은 규칙(「· 초안」 → 「· draft」)', () => {
     expect(en('큰 공장 짧은 한 바퀴 · 초안 할 일')).toBe('큰 공장 짧은 한 바퀴 · draft tasks');
     expect(en('창고 순찰 할 일')).toBe('창고 순찰 tasks');
+  });
+});
+
+// 층 이름(11/29 08:25 lead 결정): 서버가 준 이름(floor.name)은 번역하지 않는다. 화면이 스스로 만드는 기본 층 이름만 영어로
+describe('층 이름 · 서버 이름 그대로 · 화면 기본 이름만 영어', () => {
+  it('서버 층 이름 「1층」 「2층」 · 이은 글도 사전이 바꾸지 않는다', () => {
+    expect(en('1층')).toBeNull();
+    expect(en('2층')).toBeNull();
+    expect(en('1층 · 2층')).toBeNull();
+  });
+  it('화면 기본 이름(ROS 층 ID → 이름)은 고른 언어로', () => {
+    try {
+      setLang('en');
+      expect(['l1', 'l2', 'f1'].map(floorName)).toEqual(['Floor 1', 'Floor 2', 'Floor 1']);
+      expect(floorName('1층')).toBe('1층');   // 서버 이름은 그대로
+      setLang('ko');
+      expect(['l1', 'l2', 'f1'].map(floorName)).toEqual(['1층', '2층', '1층']);
+    } finally { setLang('ko'); }
   });
 });

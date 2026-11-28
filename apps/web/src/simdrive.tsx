@@ -18,6 +18,7 @@ import { SimMap, useFloorMap } from './simmap';
 import { SimPick } from './simstart';
 import { TakeoverAsk } from './screens/takeover';
 import { keyCode } from './padkeys';
+import { webFloor } from './lang';
 
 /** 키 → [축(0 전후·1 회전·2 옆), 방향]. 모든 조종 화면 한 배치(d5 · 11-28): W/↑ 전진, S/↓ 후진, ← / → 옆걸음, A / D 제자리 회전, Space 정지(App). Q · E 는 없음(11-28 17:25).
  *  실기 서버 경유(serverdrive.tsx·drive.tsx)와 같다. 옆걸음은 limits 가 vy 를 허락할 때만 나가고(phone.ts velocity), 아니면 0 + blockNote.
@@ -178,7 +179,7 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
   const gz = worlds.length > 0 && s.worldsOk && !s.managerError, app = only || engine === 'mujoco' || !gz;
   // 시작 층: 고른 월드가 두 층 이상에서 띄울 수 있을 때만(하나뿐이면 표시·전송 0)
   const w0 = worlds.find((w) => w.id === world), spawns = w0?.spawn_floor_ids ?? [], from = spawns.length > 1 ? spawns.includes(spawn) ? spawn : spawns[0] : undefined;
-  const floorName = (f: SpawnFloor) => w0?.floors?.find((x) => x.ros_floor_id === f)?.name ?? (f === 'l1' ? '1층' : f === 'l2' ? '2층' : '3층');
+  const floorName = (f: SpawnFloor) => w0?.floors?.find((x) => x.ros_floor_id === f)?.name ?? webFloor(f === 'l1' ? '1층' : f === 'l2' ? '2층' : '3층');
   const l = s.link, wait = Math.max(0, Math.ceil((s.retryAt - performance.now()) / 1000));
   useTick(!!wait);
   const msg = s.err && <p className="fh-why" role="status" data-sim-msg style={{ wordBreak: 'keep-all' }}>{s.err}</p>;

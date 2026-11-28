@@ -3,7 +3,7 @@
 // 원래 글은 마디마다 기억해 한국어로 돌아갈 때 되돌리고, React 가 글을 바꾸면 MutationObserver 가 그리기 전에 다시 바꾼다.
 // translate="no" 안(시안 언어 보기 칸처럼 일부러 한 언어로 둔 곳)과 사전에 없는 글(서버 값 · 이름)은 건드리지 않는다. 숫자와 단위는 그대로.
 import { useSyncExternalStore } from 'react';
-import { EN, EN_RULES } from './lang.en';
+import { EN, EN_RULES, FLOOR_EN } from './lang.en';
 
 export type Lang = 'ko' | 'en';
 const KEY = 'fh.lang';
@@ -22,6 +22,8 @@ export function setLang(l: Lang) {
 }
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export const useLang = () => useSyncExternalStore(subscribe, langPref);
+/** 화면이 만든 기본 층 이름(「1층」)을 고른 언어로. 서버 층 이름에는 쓰지 않는다 */
+export const webFloor = (ko: string) => (langPref() === 'en' ? FLOOR_EN[ko] ?? ko : ko);
 
 /** 한 줄 바꾸기: 앞뒤 빈칸은 그대로 두고 가운데 글을 사전 → 규칙 순으로. 없으면 null(그대로) */
 export function en(s: string): string | null {
