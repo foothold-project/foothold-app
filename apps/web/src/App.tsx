@@ -514,7 +514,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   setStage(null);
   const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true));   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
   /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
-  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen); if (to.why === BELL_HELD) setLater(link); return to; };
+  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen); if (to.why === BELL_HELD) setLater(link); else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
