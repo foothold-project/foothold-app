@@ -19,6 +19,8 @@ import heapq
 import math
 import time
 
+from foothold_agent.safety.core import STATE_STALE
+
 FREE, OCCUPIED = 0, 1
 
 
@@ -156,7 +158,9 @@ class Follower:
 class LocalNav:
     """Spins on the Hub loop (same thread as hub.tick). pose() -> (episode, x, y, yaw, received_monotonic) or None."""
 
-    def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=.2):
+    # Same bound as the sim state link (STATE_STALE): on a loaded host (load 40~46, demo 11/28)
+    # poses arrived ~0.5 s late and the old 0.2 s bound failed runs as LOCALIZATION_LOST.
+    def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=STATE_STALE):
         self.nav, self.actions, self.pose, self.now = nav, nav.actions, pose, now
         self.grids = grids if grids is not None else {}  # map sha256 -> Grid; no grid -> straight line
         self.follower = follower or Follower()

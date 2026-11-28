@@ -35,7 +35,7 @@ while True:
         'roll': 0.01, 'pitch': -0.02, 'source': 'mujoco', 'plugin_mode': 'REALTIME'}), flush=True)
     time.sleep(.02)
 '''
-POSE_MAX_AGE = .2  # LocalNav.fresh_pose: an older pose makes actions.ready() False
+POSE_MAX_AGE = .2  # reader health target, tighter than LocalNav's STATE_STALE pose bound (11/28 load fix)
 # This test's own asyncio sampling loop also stalls on a loaded host (review G2, load ~50), so the pose
 # bound gets slack. The fix itself is judged by no 'stale' reject and the reader gap below STATE_STALE.
 LOOP_SLACK = .3

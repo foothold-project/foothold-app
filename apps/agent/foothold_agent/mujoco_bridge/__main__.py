@@ -135,8 +135,22 @@ def build_hub(cfg, sink, settings, pose, now):
 
     def context(request, plan):
         proof = plan.map_proof
-        return (local.actions.ready() and (proof['world_id'], request['floor_id'], proof['image_sha256']) in maps
-                and versions.get(proof['image_sha256']) == request['map_version_id'])
+        context.failure = None
+        valid = (local.actions.ready() and (proof['world_id'], request['floor_id'], proof['image_sha256']) in maps
+                 and versions.get(proof['image_sha256']) == request['map_version_id'])
+        if not valid:
+            try:  # diagnostic only: read after the decision, never changes it (ScenarioRun reads it after _halt)
+                p = local.pose()
+                context.failure = dict(nav_ready=local.actions.ready(), pose_present=p is not None,
+                    pose_age_s=round(local.now() - p[4], 3) if p is not None else None,
+                    pose_max_age_s=local.pose_max_age_s,
+                    map_bound=(proof.get('world_id'), request.get('floor_id'), proof.get('image_sha256')) in maps,
+                    map_version_match=versions.get(proof.get('image_sha256')) == request.get('map_version_id'))
+            except Exception as exc:
+                context.failure = dict(diagnostics_error=type(exc).__name__)
+        return valid
+    context.failure = None
+    context.failure_diagnostics = lambda: dict(context.failure) if context.failure is not None else None
 
     def arrival(b, goal):
         p = pose()
