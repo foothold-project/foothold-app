@@ -3916,6 +3916,29 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(btn('조종 끝내기')); tick(500);
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
+  it('새 알림을 미루면 옛 「열 수 없음」 글은 비우고 새 줄 · 단추로(Codex 마지막 판 P3)', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('gone', '#/drive?robot_id=r-gone&stop_request_id=s9'), n('ev', '#/history?event_id=5')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 2, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    const go = () => [...$('[data-bell-later]').querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기');
+    click(item('gone')); tick(50);
+    click(btn('조종 끝내기')); tick(500);
+    click(go()!); tick(50);
+    expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
+    act(() => { location.hash = '#/drive/r7'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
+    click(btn('조종')); tick(100);
+    expect(rt.get('r7').lease).toBeTruthy();
+    await act(async () => {});
+    click(item('ev')); tick(50);   // 조종 중 새로 미룸
+    click(btn('조종 끝내기')); tick(500);
+    expect($('[data-bell-later]').textContent).toContain('조종 중 고른 알림이 있습니다');
+    expect($('[data-bell-later]').textContent).not.toContain('열 수 없습니다');
+    expect(go()).toBeTruthy();
+  });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
