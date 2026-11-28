@@ -3,17 +3,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadWorld } from '../world.mjs';
-import { createPosture } from '../posture.mjs';
-import { createVitals, sdkOrder } from '../vitals.mjs';
+import { createPosture, STAND_SDK } from '../posture.mjs';
+import { createVitals, sdkOrder, SDK_FROM_MJ } from '../vitals.mjs';
 
 const skip = process.env.FH_SIM_SRC ? false : 'FH_SIM_SRC 없음';
+const sdkToMj = (sdk) => { const out = new Array(12); SDK_FROM_MJ.forEach((mj, i) => { out[mj] = sdk[i]; }); return out; };
 
 // 부모 루프 (child.mjs) 와 같은 순서: 주기마다 이동 명령을 알리고, 정책이 걸으면 정책 · 아니면 자세 tick.
 async function drive(w, p, cmd, seconds) {
   const t0 = w.sim.t, moving = cmd.some((v) => v !== 0);
   while (w.sim.t - t0 < seconds - 1e-9) {
-    p.command(moving, w.upright());
-    if (p.policy) { w.sim.cmd = cmd.slice(); await w.sim.step(); } else p.tick();
+    const use = p.command(cmd, w.upright());
+    if (p.policy) { w.sim.cmd = use; await w.sim.step(); } else p.tick();
   }
 }
 
@@ -35,7 +36,7 @@ async function body(w, lie, seconds) {
     const t0 = sim.t;
     while (sim.t - t0 < seconds - 1e-9) {
       measure = sim.t - t0 >= 2; // 옮기는 1 s 와 가라앉는 1 s 뒤
-      p.command(false, w.upright()); // 서 있는 몸은 이동 명령 0 이 이어지면 반듯이 선다 (지금 데모 · 시뮬이 서 있는 모습)
+      p.command([0, 0, 0], w.upright()); // 서 있는 몸은 이동 명령 0 이 이어지면 반듯이 선다 (지금 데모 · 시뮬이 서 있는 모습)
       if (p.policy) await sim.step(); else p.tick();
     }
     return { stand, state: p.state, z: sim.d.qpos[2], h: w.baseHeight(), upright: w.upright(), tau: tau / n, temps: v.jointTempsC() };
@@ -120,14 +121,14 @@ test('멈춤 (halt): 옮기는 도중 그 자리 관절 각을 붙잡고 (TRANSI
   } finally { w.dispose(); }
 });
 
-test('일어서기 끝 = 정책이 넘겨받는 순간: 관절은 정책 기본 자세 ±0.15 rad · 관절 속도 |dq| < 0.2 rad/s · 그 뒤 정책이 돈다', { skip, timeout: 600000 }, async () => {
-  // 정책은 기본 자세 · 속도 0 에서 시작하도록 학습됐다 (sim.reset 과 같은 출발). SETTLE_S 가 이를 지킨다 (검토 J2).
-  // 11/29 잼: SETTLE_S 0.5 → 기본 자세와 0.114 rad (몸무게로 PD 가 처짐) · |dq| 0.067. SETTLE_S 0 → 0.240 rad · 1.33 rad/s.
-  const { POLICY_MODES } = await import('../../../mobile/sim/policy-modes.js');
+test('일어서기 끝 → 이동 명령 = 정책이 넘겨받는 순간: 관절은 SDK 서기 자세 ±0.15 rad · 관절 속도 |dq| < 0.2 rad/s · 그 뒤 정책이 넘어지지 않고 선다', { skip, timeout: 600000 }, async () => {
+  // 검토 J2 (2618eea7) 는 정책 기본 자세 ±0.15 에서 넘겼다. 리뷰 0aee3633 중간 (누르면 곧 움직임) 뒤로는 반듯한 서기 자세에서
+  // 관절이 멈추면 바로 넘긴다 (posture.mjs WALK_DQ): 기본 자세와는 약 0.33~0.39 rad 차이. 관절 속도 조건 · 넘어지지 않음은 그대로.
+
   const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
   try {
     const sim = w.sim, p = createPosture(w.mj, sim);
-    const stand = Array.from({ length: 12 }, (_, i) => POLICY_MODES.start.action.defaultPose[sim.I2M[i]]);
+    const stand = sdkToMj(STAND_SDK);
     await w.run(0.5, [0, 0, 0]);
     p.request('stand_down');
     while (p.state !== 'LYING') p.tick();
@@ -135,11 +136,11 @@ test('일어서기 끝 = 정책이 넘겨받는 순간: 관절은 정책 기본 
     p.request('stand_up');
     while (p.state !== 'STANDING') p.tick(); // 반듯한 서기 자세
     for (let k = 0; k < 25; k++) p.tick();
-    while (!p.policy) { p.command(true, w.upright()); p.tick(); } // 이동 명령 → 기본 자세 · 버팀 → 정책
+    while (!p.policy) { p.command([0.5, 0, 0], w.upright()); if (!p.policy) p.tick(); } // 이동 명령 → 관절이 멈추면 정책
     const qErr = Math.max(...stand.map((g, i) => Math.abs(sim.d.qpos[7 + i] - g)));
     const dq = Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs));
     console.log(JSON.stringify({ handover_q_err_rad: +qErr.toFixed(4), handover_max_dq: +dq.toFixed(4) }));
-    assert.ok(qErr < 0.15, `기본 자세와 ${qErr.toFixed(3)} rad`);
+    assert.ok(qErr < 0.15, `서기 자세와 ${qErr.toFixed(3)} rad`);
     assert.ok(dq < 0.2, `관절 속도 ${dq.toFixed(3)} rad/s`);
     await w.run(1, [0, 0, 0]); // 정책이 넘겨받아 선다
     assert.ok(p.policy && w.baseHeight() > 0.25 && w.upright() > 0.95, `넘겨받은 뒤 높이 ${w.baseHeight()}`);
@@ -178,5 +179,83 @@ test('반듯이 서기: 평평한 바닥에서 이동 명령 0 이 1 s 이어지
     assert.equal(p.policy, true);
     assert.ok(Math.hypot(w.sim.d.qpos[0] - x0, w.sim.d.qpos[1] - y0) > 0.5 && w.upright() > 0.8, '다시 걷는다');
     assert.equal(p.request('stand_down'), true); // 서 있으면 (걷기 · 반듯이) 엎드리기를 받는다
+  } finally { w.dispose(); }
+});
+
+// 출발 자리 (평평) 에서 이동 명령 0 으로 반듯이 서게 한다
+async function stillAtStart(w, p) {
+  const t0 = w.sim.t;
+  while (!p.still && w.sim.t - t0 < 6) await drive(w, p, [0, 0, 0], 0.1);
+  assert.equal(p.still, true, '6 s 안에 반듯이 서지 않음');
+  await drive(w, p, [0, 0, 0], 0.5);
+}
+// 주기마다 부모처럼: 누르는 동안 cmd, 그 뒤 0. 정책이 넘겨받는 첫 순간의 관절 · 속도를 잰다
+async function press(w, p, cmd, pressS, totalS) {
+  const sim = w.sim, t0 = sim.t, x0 = sim.d.qpos[0], y0 = sim.d.qpos[1];
+  const stand = sdkToMj(STAND_SDK);
+  let handover = null;
+  while (sim.t - t0 < totalS - 1e-9) {
+    const c = sim.t - t0 < pressS - 1e-9 ? cmd : [0, 0, 0];
+    const use = p.command(c, w.upright());
+    if (p.policy) {
+      if (!handover) handover = { s: sim.t - t0, qErr: Math.max(...stand.map((g, i) => Math.abs(sim.d.qpos[7 + i] - g))),
+        dq: Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) };
+      sim.cmd = use; await sim.step();
+    } else p.tick();
+  }
+  return { handover, moved: Math.hypot(sim.d.qpos[0] - x0, sim.d.qpos[1] - y0), upright: w.upright() };
+}
+
+test('반듯이 서기 → 걷기 (리뷰 0aee3633 중간): vx 0.5 에 0.3 s 안에 정책 · 1 s 안에 몸이 앞으로 · 넘겨받을 때 |dq| < 0.2', { skip, timeout: 600000 }, async () => {
+  const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
+  try {
+    const p = createPosture(w.mj, w.sim);
+    await stillAtStart(w, p);
+    const r = await press(w, p, [0.5, 0, 0], 1, 1);
+    assert.ok(r.handover && r.handover.s <= 0.3 + 1e-9, `넘겨받기 ${r.handover?.s} s`);
+    console.log(JSON.stringify({ walk_handover_s: +r.handover.s.toFixed(3), q_err: +r.handover.qErr.toFixed(4), dq: +r.handover.dq.toFixed(4), moved_1s: +r.moved.toFixed(3) }));
+    assert.ok(r.handover.dq < 0.2 && r.handover.qErr < 0.15, `넘겨받을 때 |dq| ${r.handover.dq} · 서기 자세와 ${r.handover.qErr}`);
+    assert.ok(r.moved > 0.1 && r.upright > 0.9, `1 s 에 ${r.moved} m`);
+  } finally { w.dispose(); }
+});
+
+test('반듯이 서기 → 짧은 누름 0.2 s: 정책에 넘어가고 몸 위치가 바뀐다 (관절만 아님)', { skip, timeout: 600000 }, async () => {
+  const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
+  try {
+    const p = createPosture(w.mj, w.sim);
+    await stillAtStart(w, p);
+    const r = await press(w, p, [0.5, 0, 0], 0.2, 1.5);
+    console.log(JSON.stringify({ short_handover_s: r.handover && +r.handover.s.toFixed(3), short_moved: +r.moved.toFixed(3) }));
+    assert.ok(r.handover && r.handover.s <= 0.2, `짧은 누름 넘겨받기 ${r.handover?.s} s`);
+    assert.ok(r.moved > 0.03 && r.upright > 0.9, `짧은 누름에 몸 ${r.moved} m`);
+    // 관절이 아직 떨리는 (일어선 직후) 몸은 멈출 때까지 (길어야 0.3 s) 기다렸다 넘기고, 그동안 눌린 시간만큼 넘긴 뒤 걷는다.
+    // STOP · 끊김 (live=false) 이면 그 누름은 버린다.
+    for (const live of [true, false]) {
+      p.request('stand_down'); while (p.state !== 'LYING') p.tick();
+      p.request('stand_up'); while (p.state !== 'STANDING') p.tick();
+      assert.deepEqual(p.command([0.5, 0, 0], w.upright()), [0, 0, 0], '떨리는 관절: 아직 넘기기 전');
+      p.tick();
+      p.command([0, 0, 0], w.upright(), live); // 손 뗌 (또는 STOP)
+      let waited = 0.04;
+      while (!p.policy) { p.tick(); waited += 0.02; if (!p.policy) p.command([0, 0, 0], w.upright(), live); }
+      assert.ok(waited <= 0.3 + 0.04 + 1e-9, `기다림 ${waited}`);
+      assert.deepEqual(p.command([0, 0, 0], w.upright(), live), live ? [0.5, 0, 0] : [0, 0, 0], live ? '누른 만큼 이어 걷기' : 'STOP 이면 버림');
+      await drive(w, p, [0, 0, 0], 0.5);
+    }
+  } finally { w.dispose(); }
+});
+
+test('반듯이 서다 곧추섬 0.95 아래면 곧바로 정책 (P2) · 적분 0 · 기다림 없이 넘겨도 1 s 서 있음', { skip, timeout: 600000 }, async () => {
+  const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
+  try {
+    const p = createPosture(w.mj, w.sim);
+    await stillAtStart(w, p);
+    assert.ok(p.integralAbsMax() > 0, '붙잡는 동안 적분이 쌓인다');
+    p.command([0, 0, 0], 0.94); // 기운 것으로 알림 (몸 자체는 평평한 바닥)
+    assert.equal(p.policy, true);
+    assert.equal(p.still, false);
+    assert.equal(p.integralAbsMax(), 0);
+    await drive(w, p, [0, 0, 0], 0.9); // IDLE_S 안: 다시 반듯이 서기 전
+    assert.ok(p.policy && w.upright() > 0.9 && w.baseHeight() > 0.25, `돌려준 뒤 곧추섬 ${w.upright()}`);
   } finally { w.dispose(); }
 });
