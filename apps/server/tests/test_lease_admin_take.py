@@ -205,12 +205,13 @@ def test_wire_admin_force_take_from_operator_drives_without_unlock(client, seede
 
 
 def test_wire_request_while_admin_holds_goes_to_that_admin(client, seeded, rt):
-    """11/29 D11: 담당자 · 총괄은 요청하지 않는다. 총괄이 쥐고 (회수) 있으면 요청은 그 총괄에게만 간다."""
+    """11/29 D11: 총괄이 쥐고 (회수) 있으면 요청은 그 총괄에게만 간다."""
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as holder, \
             screen(client, app_token(client)) as one, screen(client, app_token(client, 'two')) as two:
         take(holder, ag, rid)
-        assert reply(one, send(one, 'lease.request', rid))['error']['code'] == 'LEASE_REQUEST_NOT_NEEDED'
+        # 옛 웹 호환: 담당자의 lease.request 는 잡기. 총괄이 쥐었으니 LEASE_HELD.
+        assert reply(one, send(one, 'lease.request', rid))['error']['code'] == 'LEASE_HELD'
         assert reply(two, send(two, 'lease.request', rid))['ok']
         asked = receive(holder, 'lease.requested')
         assert asked['route'] == 'ADMIN'
@@ -322,8 +323,8 @@ def test_wire_admin_take_from_same_account_other_screen(client, seeded, rt):
     with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as tool, \
             screen(client, app_token(client, 'admin')) as web:
         old = take(tool, ag, rid)
-        assert reply(web, send(web, 'lease.request', rid))['error']['code'] == 'LEASE_REQUEST_NOT_NEEDED'
-        assert reply(web, send(web, 'lease.take', rid))['ok']
+        # 옛 웹 호환 (11/29): 총괄의 lease.request 는 회수 (강제 가져오기) 로 처리한다.
+        assert reply(web, send(web, 'lease.request', rid))['ok']
         assert receive(tool, 'lease', predicate=lambda m: m.get('cause') == 'admin_takeover')['holder'] is None
         assert receive(ag, 'lease')['cause'] == 'admin_takeover'
         stop = receive(ag, 'stop')

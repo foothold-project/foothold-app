@@ -36,8 +36,8 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    own, admin = app_token(client), app_token(client, 'admin')
-    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, admin) as requester, screen(client, admin) as other_tab:
+    own, other = app_token(client), app_token(client, 'two')  # 11/29 D11: 요청자는 비담당 운영자
+    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, screen(client, other) as other_tab:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')
@@ -79,7 +79,7 @@ def test_request_cancel_survives_archive_admission_closed(client, seeded, rt, mo
         db.commit()
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as holder, \
-            screen(client, app_token(client, 'admin')) as requester:
+            screen(client, app_token(client, 'two')) as requester:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')

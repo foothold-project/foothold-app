@@ -52,6 +52,7 @@ class Holder:
     last_cmd: float = float('-inf')
     tokens: float = 3.0
     last_drive: float = float('-inf')  # last accepted non-zero cmd (DRIVING_WINDOW_S)
+    granted: bool = False  # reached through an approved request (or its return): lends rights (11/29 D11)
 
 
 @dataclass
@@ -72,6 +73,7 @@ class Transfer:
     stop_ref: int
     request: Request | None = None
     hold: bool = False  # our own STOP was a handover: the agent confirms with zero output, not a latch
+    granted: bool = False  # see Holder.granted
 
 
 @dataclass(frozen=True)
@@ -91,9 +93,9 @@ class RobotLease:
     stop_gen: int = 0
     stop_ref: int = 0  # causal server STOP reference; never wrap or reuse for grants
     latched: bool = True
-    # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None). lease.return
-    # hands the lease back to that actor through the same safe handover.
-    recall: tuple[Actor, Actor | None] | None = None
+    # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
+    # actor's lease was granted). lease.return hands the lease back through the same safe handover.
+    recall: tuple[Actor, Actor | None, bool] | None = None
 
 
 class Arbiter:
@@ -132,7 +134,15 @@ class Arbiter:
         if error:
             body['error'] = error
         targets = dict.fromkeys([req.actor.connection, *req.approvers])
-        return [self.effect(c, robot, **body) for c in targets]
+        effects = [self.effect(c, robot, **body) for c in targets]
+        if result != 'ACCEPTED':
+            effects += [self.notify(robot, req.actor)]  # the requester's button goes back (lease_actions)
+        return effects
+
+    def notify(self, robot, actor):
+        """A lease frame for one connection only, so its lease_actions follow a request starting or ending
+        (11/29 Codex P2). The transport adds lease_actions per recipient; lease_id only for the holder."""
+        return Effect(actor.connection, robot, self.announce(robot).body)
 
     def cancel_request(self, robot):
         r = self.robot(robot)
@@ -179,7 +189,7 @@ class Arbiter:
                                    actor if cause == 'admin_takeover' else None)]
         return effects
 
-    def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None):
+    def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None, granted=None):
         r = self.robot(robot)
         exhausted = r.stop_ref >= MAX_SAFE_INTEGER
         effects = self.revoke(robot, actor, op=op, cause=cause, notice=notice)
@@ -192,7 +202,8 @@ class Arbiter:
                 effects += [self.effect(actor.connection, robot, t='lease.result', request_id=None,
                                         result='CANCELED', error='STOP_REF_EXHAUSTED')]
             return effects
-        r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES)
+        r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES,
+                              granted=req is not None if granted is None else granted)
         return effects
 
     def take(self, robot, actor, *, force=False, owner=None):
@@ -217,12 +228,19 @@ class Arbiter:
         mine = (r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor)
         other = r.holder.actor if r.holder else r.transfer.actor if r.transfer else None
         if force and (r.holder or r.transfer) and not mine:
-            # Remember whom to return to. Recalling from another recalling admin keeps the original.
+            # Remember whom to return to: only a user who actually held. A handover still waiting for its
+            # zero confirmation names someone who never drove (Codex P2), so return frees the lease then.
+            # Recalling from another recalling admin keeps that admin's original.
             previous = r.recall
-            original = (previous[1] if previous and other == previous[0]
-                        else other if other is not None and other.user != actor.user else None)
+            held = r.holder.actor if r.holder else None
+            if previous and other == previous[0]:
+                original, granted = previous[1], previous[2]
+            elif held is not None and held.user != actor.user:
+                original, granted = held, r.holder.granted
+            else:
+                original, granted = None, False
             effects = self.begin(robot, actor, cause='admin_takeover')
-            r.recall = (actor, original)
+            r.recall = (actor, original, granted)
             return effects
         if (owner and not force and other is not None and other.user != actor.user
                 and other.role != 'ORG_ADMIN' and not (r.recall and other == r.recall[0])):
@@ -237,7 +255,7 @@ class Arbiter:
         the agent confirms zero on that stop_ref; remembered for lease.return."""
         return self.take(robot, actor, force=True)
 
-    def return_(self, robot, actor, *, reachable=lambda actor: True):
+    def return_(self, robot, actor, *, reachable=lambda actor, granted: True):
         """ORG_ADMIN 「돌려주기」: hand a recalled lease back to the user it was taken from, through the
         same handover (lease null, STOP, zero confirmation). If that user is gone, the lease is freed
         and the assignee takes it without asking."""
@@ -247,10 +265,10 @@ class Arbiter:
         if not rec or rec[0] != actor:
             raise LeaseError('LEASE_NOT_RECALLED', '회수한 조종권이 아닙니다.')
         r.recall = None
-        original = rec[1]
-        if original is None or not reachable(original):
+        original, granted = rec[1], rec[2]
+        if original is None or not reachable(original, granted):
             return self.revoke(robot, actor, cause='lease_release')
-        return self.begin(robot, original, cause='lease_transfer')
+        return self.begin(robot, original, cause='lease_transfer', granted=granted)
 
     def lease_actions(self, robot, user, *, owner, admin):
         """The one lease button a viewer may see (11/29 D11). The web never computes this policy.
@@ -301,7 +319,7 @@ class Arbiter:
         r.request = req
         body = dict(t='lease.requested', request_id=req.id, route=route,
                     requester={'display_name': actor.display_name, 'role': actor.role}, expires_in=timeout)
-        return [*(self.effect(c, robot, **body) for c in approvers),
+        return [*(self.effect(c, robot, **body) for c in approvers), self.notify(robot, actor),
                 self.audit(robot, 'REQUEST', actor, holder)]
 
     def respond(self, robot, actor, request_id, accept):
@@ -388,7 +406,7 @@ class Arbiter:
             return []
         at = self.clock()
         r.transfer = None
-        r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN')
+        r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted)
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
         if tr.request:

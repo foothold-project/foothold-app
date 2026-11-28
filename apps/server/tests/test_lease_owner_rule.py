@@ -172,7 +172,7 @@ def test_admin_recall_zeroes_and_stops_first_then_returns_to_original(arb):
         a.take('r', owner, owner=True)
     assert error.value.code == 'LEASE_HELD'
     assert actions(a, admin, admin=True) == 'return'
-    effects = a.return_('r', admin, reachable=lambda actor: True)
+    effects = a.return_('r', admin, reachable=lambda actor, granted: True)
     assert [(e.body['t'], e.cause) for e in effects if e.target == 'agent'] == [
         ('lease', 'lease_transfer'), ('stop', 'lease_transfer')]
     assert confirm(a).actor == owner
@@ -184,7 +184,7 @@ def test_return_to_a_gone_holder_frees_the_lease(arb):
     grant(a, owner, owner=True)
     a.recall('r', admin)
     confirm(a)
-    effects = a.return_('r', admin, reachable=lambda actor: False)
+    effects = a.return_('r', admin, reachable=lambda actor, granted: False)
     assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
     assert a.robot('r').holder is None and a.robot('r').transfer is None
 
@@ -313,3 +313,158 @@ def test_rest_lease_actions_per_viewer(client, seeded, rt):
         seen = {name: client.get(f'/api/v1/robots/{rid}', headers=app_token(client, name)).json()['lease_actions']
                 for name in ('one', 'two', 'admin')}
         assert seen == {'one': 'none', 'two': 'request', 'admin': 'recall'}
+
+
+# --- 77a4adbe 검토 (Codex P1 3 · P2 3, reviewer 조건) ---
+
+def test_recall_during_unconfirmed_grant_records_no_original(arb):
+    """P2: 허가 뒤 0 확인 전에 회수하면 아직 쥐지 않은 요청자는 돌려받을 사람이 아니다. return 은 비운다."""
+    _, a, owner, admin, other = arb
+    grant(a, owner, owner=True)
+    a.request('r', other, approvers=[owner.connection], route='OWNER')
+    a.respond('r', owner, a.robot('r').request.id, True)
+    assert a.robot('r').transfer.actor == other
+    a.recall('r', admin)
+    assert a.robot('r').recall == (admin, None, False)
+    confirm(a)
+    a.return_('r', admin, reachable=lambda actor, granted: True)
+    assert a.robot('r').holder is None and a.robot('r').transfer is None
+
+
+def test_request_start_and_end_tell_the_requester_its_button(arb):
+    """P2: 요청 시작 (request → cancel) 과 끝 (거절 · 시간 초과 · 취소) 에 요청자에게 lease 프레임을 보낸다."""
+    clock, a, owner, _, other = arb
+    def frames(effects):
+        return [e for e in effects if e.target == other.connection and e.body['t'] == 'lease']
+    assert frames(a.request('r', other, approvers=[owner.connection], route='OWNER'))
+    assert frames(a.respond('r', owner, a.robot('r').request.id, False))
+    clock.at += 31
+    a.request('r', other, approvers=[owner.connection], route='OWNER')
+    clock.at += 30
+    assert frames(a.tick())
+    clock.at += 31
+    a.request('r', other, approvers=[owner.connection], route='OWNER')
+    assert frames(a.cancel('r', other))
+
+
+def test_wire_requester_hears_decline_without_robot_read(client, seeded, rt):
+    """P1: 거절 · 취소 결과는 ROBOT_READ 없는 요청자에게도 간다 (원격 측정은 주지 않는다)."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'two')) as two:
+        take(one, ag, rid)
+        ident, seen = send(two, 'lease.request', rid), {}
+        while len(seen) < 2:  # 답과 단추 프레임은 다른 큐라 순서가 정해지지 않는다
+            frame = receive(two, predicate=lambda m: m['t'] == 'lease' or m.get('id') == ident)
+            seen[frame['t']] = frame
+        assert seen['reply']['ok'] and seen['lease']['lease_actions'] == 'cancel'
+        asked = receive(one, 'lease.requested')
+        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=False))['ok']
+        assert receive(two, 'lease.result')['result'] == 'DECLINED'
+        assert receive(two, 'lease')['lease_actions'] == 'request'
+        # 원격 측정은 주지 않는다: 결과만 받은 요청자의 구독은 여전히 막힌다.
+        from starlette.websockets import WebSocketDisconnect
+        send(two, 'sub', robots=[str(rid)], streams=['state'])
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive(two, 'reply')
+        assert closed.value.code == 4403
+
+
+def test_wire_return_reaches_holder_whose_borrowed_view_was_revoked(client, seeded, rt):
+    """P1: 빌린 ROBOT_READ 로 구독한 비담당자가 회수로 구독 취소된 뒤에도, 돌려준 새 lease 프레임은 받는다."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
+        assert reply(two, send(two, 'lease.request', rid))['ok']
+        asked = receive(one, 'lease.requested')
+        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        receive(ag, 'lease')
+        stop = receive(ag, 'stop')
+        ag.send_json(state(4, stop_ref=stop['stop_ref']))
+        old = receive(ag, 'lease')['lease_id']
+        receive(two, 'lease', predicate=lambda m: m.get('lease_id') == old)
+        assert reply(two, send(two, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        assert reply(boss, send(boss, 'lease.recall', rid))['ok']
+        receive(ag, 'lease')
+        stop = receive(ag, 'stop')
+        loose = state(5, stop_ref=stop['stop_ref'])
+        loose['latched'] = False
+        ag.send_json(loose)
+        receive(ag, 'lease')
+        receive(two, 'subscription.revoked')
+        # 회수 뒤 늦게 온 옛 cmd 는 막힌다.
+        assert reply(two, send(two, 'cmd', rid, lease_id=old, seq=1, axes=[0.2, 0, 0]))['error']['code'] == 'NOT_ROBOT_OWNER'
+        assert reply(boss, send(boss, 'lease.return', rid))['ok']
+        receive(ag, 'lease')
+        stop = receive(ag, 'stop')
+        loose = state(6, stop_ref=stop['stop_ref'])
+        loose['latched'] = False
+        ag.send_json(loose)
+        back = receive(ag, 'lease')['lease_id']
+        assert receive(two, 'lease', predicate=lambda m: m.get('lease_id') == back)['lease_actions'] == 'none'
+        assert reply(two, send(two, 'cmd', rid, lease_id=back, seq=2, axes=[0, 0, 0]))['ok']
+
+
+def test_wire_old_clients_request_is_take_for_assignee_and_recall_for_admin(client, seeded, rt):
+    """P1 호환: 지금 웹은 남이 쥐면 담당자 · 총괄도 lease.request 를 보낸다. 담당자는 요청 없이 잡기, 총괄은 회수로 처리."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
+        assert reply(two, send(two, 'lease.request', rid))['ok']
+        asked = receive(one, 'lease.requested')
+        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        receive(ag, 'lease')
+        stop = receive(ag, 'stop')
+        ag.send_json(state(4, stop_ref=stop['stop_ref']))
+        receive(ag, 'lease')
+        assert reply(one, send(one, 'lease.request', rid))['ok']  # 옛 웹: 담당자의 요청 = 잡기
+        frame = receive(ag, 'lease')
+        assert frame['lease_id'] is None and frame['cause'] == 'lease_take'
+        stop = receive(ag, 'stop')
+        ag.send_json(state(5, stop_ref=stop['stop_ref']))
+        receive(ag, 'lease')
+        assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['one'])
+        assert reply(boss, send(boss, 'lease.request', rid))['ok']  # 옛 웹: 총괄의 요청 = 회수
+        assert receive(ag, 'lease')['cause'] == 'admin_takeover'
+        assert rt.arbiter.robot(str(rid)).recall[0].user == str(seeded['users']['admin'])
+
+
+def test_wire_owner_change_cancels_request_old_owner_cannot_grant(client, seeded, rt):
+    """reviewer: 담당이 바뀌면 걸린 요청은 옛 담당이 허가하지 못한다 (api 의 담당 변경 길과 같은 호출)."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'two')) as two:
+        assert reply(two, send(two, 'lease.request', rid))['ok']
+        asked = receive(one, 'lease.requested')
+        def change():
+            rt.robot_changed(str(rid), old_owner=str(seeded['users']['one']))
+        client.portal.call(change)
+        assert receive(two, 'lease.result')['result'] == 'CANCELED'
+        late = reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
+        assert not late['ok']
+        assert rt.arbiter.robot(str(rid)).transfer is None
+
+
+def test_migration_lifts_stored_old_default_only(seeded):
+    """reviewer: 저장된 옛 기본값 10 만 30 으로. 사람이 고른 다른 값은 그대로."""
+    import importlib.util
+    from pathlib import Path
+    from sqlalchemy import create_engine, text
+    path = Path(__file__).resolve().parents[1] / 'migrations/versions/0043_lease_request_timeout_30.py'
+    spec = importlib.util.spec_from_file_location('m0043', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert (mod.revision, mod.down_revision) == ('0043', '0042')
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with engine.begin() as conn:
+            orgs = [row[0] for row in conn.execute(text('SELECT id FROM organizations ORDER BY id'))]
+            assert len(orgs) >= 2
+            conn.execute(text("UPDATE organizations SET settings = '{\"lease_request_timeout_s\": 10, \"battery_low_pct\": 25}'::jsonb WHERE id = :i"), {'i': orgs[0]})
+            conn.execute(text("UPDATE organizations SET settings = '{\"lease_request_timeout_s\": 7}'::jsonb WHERE id = :i"), {'i': orgs[1]})
+            conn.execute(text(mod.UPGRADE_SQL))
+            got = {row[0]: row[1] for row in conn.execute(text('SELECT id, settings FROM organizations'))}
+        assert got[orgs[0]] == {'lease_request_timeout_s': 30, 'battery_low_pct': 25}
+        assert got[orgs[1]] == {'lease_request_timeout_s': 7}
+    finally:
+        engine.dispose()

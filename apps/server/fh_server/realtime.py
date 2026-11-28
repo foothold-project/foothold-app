@@ -176,6 +176,9 @@ def run_assignment_valid(factory, org_id, rid, msg):
                 and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids)
 
 
+NOTICE_FRAMES = ('lease', 'lease.result', 'lease.requested')
+
+
 @dataclass
 class Peer:
     socket: WebSocket
@@ -853,12 +856,14 @@ class Realtime:
         peer.policy = cached
 
     def lease_party(self, rid, actor, *, holding=False):
-        """A non-assignee's only path to motion (11/29 D11): it holds, is being handed, or (unless holding)
-        has requested this robot's lease. Approval made it so; the arbiter keeps one lease per robot."""
+        """A non-assignee's only path to motion (11/29 D11): it holds or is being handed a lease that an
+        approval granted, or (unless holding) has requested one. A lease taken as assignee lends nothing,
+        so losing the assignment still revokes it."""
         r = self.arbiter.robots.get(rid)
         if r is None or actor is None:
             return False
-        return bool((r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor)
+        return bool((r.holder and r.holder.actor == actor and r.holder.granted)
+                    or (r.transfer and r.transfer.actor == actor and r.transfer.granted)
                     or (not holding and r.request and r.request.actor == actor))
 
     def rights(self, peer, rid, policy=None):
@@ -895,11 +900,27 @@ class Realtime:
             (owners if owner else admins if admin else []).append(cid)
         return (owners, 'OWNER') if owners else (admins, 'ADMIN')
 
-    def can_receive(self, actor, rid):
-        """lease.return target check: that exact connection is still open and still sees the robot."""
+    def notice_allowed(self, peer, body):
+        """Final check for a '_notice' frame: open screen, live session, the robot still exists and is in this
+        user's organization view (ROBOT_SUMMARY). A frame carrying a lease_id goes only while that exact
+        connection still holds that lease, so a verified new grant arrives after an old subscription was
+        revoked, and a stale one never does."""
+        rid, policy = str(body.get('robot')), peer.policy
+        if (peer.closing or policy is None or policy.expires_at <= now() or rid in self.deleted_robots
+                or 'ROBOT_SUMMARY' not in policy.rights.get(rid, ())):
+            return False
+        if body.get('lease_id'):
+            r = self.arbiter.robots.get(rid)
+            h = r.holder if r else None
+            return bool(h and h.actor == peer.actor and h.lease_id == str(body['lease_id']))
+        return True
+
+    def can_receive(self, actor, rid, granted=True):
+        """lease.return target check: that exact connection is still open and still sees the robot; a lease
+        it held as assignee goes back only while it is still the assignee (O_OWN)."""
         peer = self.screens.get(actor.connection)
         return bool(peer and not peer.closing and peer.actor == actor and peer.policy is not None
-                    and 'ROBOT_SUMMARY' in peer.policy.rights.get(rid, ()))
+                    and ('ROBOT_SUMMARY' if granted else 'O_OWN') in peer.policy.rights.get(rid, ()))
 
     def subscribe(self, peer, msg):
         robots = [str(rid) for rid in msg.robots]
@@ -1009,7 +1030,7 @@ class Realtime:
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()
-            payload = item.get('_delivery', item.get('_revocation', item))
+            payload = item.get('_delivery', item.get('_revocation', item.get('_notice', item)))
             if str(payload.get('robot')) != rid:
                 retained.append(item)
         for item in retained:
@@ -1037,7 +1058,10 @@ class Realtime:
         actor = r.holder.actor if r and r.holder else r.transfer.actor if r and r.transfer else None
         if actor and (deleted or actor.user == old_owner):
             self.apply(self.arbiter.revoke(rid, actor, cause='robot_changed'))
-        elif r and r.request and (deleted or r.request.actor.user == old_owner):
+        elif r and r.request and (deleted or r.request.actor.user == old_owner
+                                  or (old_owner is not None and r.request.route == 'OWNER')):
+            # 담당이 바뀌면 옛 담당에게 간 요청은 거둔다 (reviewer 11/29): 옛 담당이 허가하지 못하고,
+            # 요청자는 새 담당 (또는 총괄) 에게 다시 요청한다.
             self.apply(self.arbiter.cancel_request(rid))
         for peer in list(self.screens.values()):
             if deleted or (old_owner is not None and peer.actor.user == old_owner):
@@ -1419,7 +1443,12 @@ class Realtime:
                             # Publish the confirming STOP generation before the
                             # owner can enable unlock from its new lease.
                             self.put(peer, self.screen_state(rid))
-                        self.put(peer, {'_delivery': outgoing})
+                        if body['t'] in NOTICE_FRAMES and (target not in ('screens', 'admins') or cid == owner):
+                            # Lease control to a recorded participant (requester, approver, holder): delivered
+                            # on robot-summary access, not telemetry access (Codex P1, 11/29).
+                            self.put(peer, {'_notice': outgoing})
+                        else:
+                            self.put(peer, {'_delivery': outgoing})
         finally:
             self.effect_depth -= 1
             self.finish_effects()
@@ -1525,6 +1554,10 @@ class Realtime:
         try:
             while True:
                 queued = await peer.queue.get()
+                if '_notice' in queued:
+                    if self.notice_allowed(peer, queued['_notice']):
+                        await self.send_body(peer, queued['_notice'])
+                    continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)
@@ -1738,10 +1771,14 @@ class Realtime:
                         elif msg.t == 'lease.recall':
                             self.apply(self.arbiter.recall(rid, actor))
                         elif msg.t == 'lease.return':
-                            self.apply(self.arbiter.return_(rid, actor, reachable=lambda a: self.can_receive(a, rid)))
+                            self.apply(self.arbiter.return_(rid, actor, reachable=lambda a, granted: self.can_receive(a, rid, granted)))
+                        elif msg.t == 'lease.request' and admin:
+                            # 지금 웹 호환 (Codex P1): 남이 쥐면 lease.request 를 보낸다. 총괄의 요청은 회수.
+                            self.apply(self.arbiter.recall(rid, actor))
+                        elif msg.t == 'lease.request' and owner:
+                            # 담당자의 요청은 요청 없이 잡기 (총괄이 쥐었으면 LEASE_HELD 그대로).
+                            self.apply(self.arbiter.take(rid, actor, owner=True))
                         elif msg.t == 'lease.request':
-                            if owner or admin:
-                                raise LeaseError('LEASE_REQUEST_NOT_NEEDED', '담당 로봇 · 총괄은 요청 없이 조종합니다.')
                             approvers, route = self.lease_approvers(rid, actor)
                             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s,
                                                             approvers=approvers, route=route))

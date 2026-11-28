@@ -417,24 +417,29 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
     with DBSession(client.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
-    headers, admin = app_token(client), app_token(client, 'admin')
+    # 11/29 D11: 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 담당자 (one). 시한 30 초.
+    headers, other = app_token(client), app_token(client, 'two')
     rid = seeded['robots']['mine']
     clock = Clock()
     rt.arbiter.clock = clock
-    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, admin) as requester:
+    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, other) as requester:
         lease = take(ws, ag, rid)
         ident = send(requester, 'lease.request', rid)
         assert reply(requester, ident)['ok']
         req = receive(ws, 'lease.requested')
         assert req['expires_at'].endswith('Z')
-        clock.at = 10
+        for at, seq in ((10, 0), (20, 1)):  # 쥔 사람은 계속 조종한다 (15 초 heartbeat)
+            clock.at = at
+            assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))['ok']
+            receive(ag, 'cmd')
+        clock.at = 30
         result = receive(requester, 'lease.result')
         assert result['result'] == 'TIMEOUT'
         ident = send(requester, 'lease.request', rid)
         limited = reply(requester, ident)
         assert limited['error']['code'] == 'LEASE_REQUEST_COOLDOWN'
         assert limited['error']['detail']['status'] == 429
-        for at, seq in ((10, 0), (20, 1), (30, 2), (40, 3)):
+        for at, seq in ((30, 2), (40, 3), (50, 4), (60, 5)):
             clock.at = at
             ident = send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0])
             assert reply(ws, ident)['ok']
