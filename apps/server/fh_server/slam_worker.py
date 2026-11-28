@@ -13,6 +13,7 @@ job, then exits. External tools are configured, never guessed:
     FH_SLAM_SPLAT_CMD    argv prefix; called as  <cmd> <bag_dir> <dump_dir> <out_ply>
                          (template: apps/server/slam/train_splat.py). Unset → SPLAT SKIPPED (미구현)
     FH_SLAM_GLIM_TIMEOUT_S / FH_SLAM_SPLAT_TIMEOUT_S  defaults 3600 / 5400
+    FH_SLAM_JOB_TIMEOUT_S  whole job, default GLIM + SPLAT + 1800
 """
 import fcntl
 import json
@@ -270,6 +271,10 @@ def _run(argv, log, timeout, code):
             process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         except OSError as exc:
             raise StageError(code + '_UNAVAILABLE', f'실행할 수 없습니다: {exc.strerror}') from None
+        # The job supervisor (run_all) stops this group too if the per-job deadline passes.
+        pgid_file = Path(log).parent / 'work' / 'tool.pgid'
+        pgid_file.parent.mkdir(parents=True, exist_ok=True)
+        pgid_file.write_text(str(process.pid))
         try:
             returncode = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -283,6 +288,7 @@ def _run(argv, log, timeout, code):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        pgid_file.unlink(missing_ok=True)
     if returncode != 0:
         raise StageError(code + '_FAILED', f'종료 코드 {returncode}')
 
@@ -348,20 +354,24 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
         if np.ptp(before) > 0.02:
             continue
         j_end = int(np.searchsorted(t, t[i] + int(STANDUP_MAX_S * 1e9), side='right'))
-        hits = np.flatnonzero(z[i:j_end] - z[i] >= rise)
-        if not len(hits):
-            continue
-        j = i + int(hits[0])
-        if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
-            continue
-        top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
-        if top - z[i] < rise:
-            continue  # a spike that falls back is not a stand-up: the height must stay up
-        low = i + int(np.argmax(z[i:] >= z[i] + 0.1 * (top - z[i])))
-        up = i + int(np.argmax(z[i:] >= z[i] + 0.9 * (top - z[i])))
-        if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
-            continue
-        return int(t[up] + settle_s * 1e9)
+        above = z[i:j_end] - z[i] >= rise
+        # Every crossing from this baseline, not only the first: a spike that falls back is
+        # skipped and the real stand-up after it is still found.
+        for j in i + np.flatnonzero(above & ~np.r_[False, above[:-1]]):
+            j = int(j)
+            if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
+                continue
+            top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
+            if top - z[i] < rise:
+                continue  # the height must stay up
+            ten, ninety = z[i] + 0.1 * (top - z[i]), z[i] + 0.9 * (top - z[i])
+            low = j
+            while low > i and z[low - 1] >= ten:
+                low -= 1      # start of this rise, measured from the crossing that passed
+            up = low + int(np.argmax(z[low:] >= ninety))
+            if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
+                continue
+            return int(t[up] + settle_s * 1e9)
     return None
 
 
@@ -655,9 +665,68 @@ def pending(root):
     return [p for p in sorted(root.iterdir()) if p.is_dir() and (J.read(p) or {}).get('state') == 'QUEUED']
 
 
+def _kill_group(pgid, sig):
+    try:
+        os.killpg(pgid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def run_job(folder, timeout):
+    """Process one job in a child process with a deadline covering everything it does (bag
+    reading, GLIM, map building, 3DGS). Past the deadline the child and its current tool's
+    process group are stopped and only this job is marked FAILED; the queue goes on."""
+    child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder)],
+                             cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL,
+                             env={**os.environ, 'PYTHONPATH': str(REPO)})
+    try:
+        child.wait(timeout=timeout)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    except BaseException:
+        timed_out = True
+        raise
+    finally:
+        if child.poll() is None:
+            pgid_file = Path(folder) / 'work' / 'tool.pgid'
+            tool_pgid = int(pgid_file.read_text()) if pgid_file.is_file() else None
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                _kill_group(child.pid, sig)
+                if tool_pgid:
+                    _kill_group(tool_pgid, sig)
+                try:
+                    child.wait(timeout=10)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if tool_pgid:
+                _kill_group(tool_pgid, signal.SIGKILL)
+            pgid_file.unlink(missing_ok=True)
+    job = J.read(folder)
+    if job and job['state'] in ('QUEUED', 'RUNNING'):
+        if job['stage']:
+            job['stages'][job['stage']] = 'FAILED'
+        if timed_out:
+            J.transition(job, 'FAILED', error_code='SLAM_POST_JOB_TIMEOUT',
+                         reason=f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
+        else:
+            J.transition(job, 'FAILED', error_code='SLAM_POST_INTERNAL', reason='후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+        _save(folder, job)
+
+
+def job_timeout():
+    """Per job: both tool limits plus 30 min for reading, levelling and map building."""
+    glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
+    splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
+    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + splat + 1800))
+
+
 def run_all(files_root):
-    """Drain the queue under one lock. After releasing it, look again: a job queued between the last
-    empty scan and the release would otherwise be left with no worker (its own wake-up lost the lock)."""
+    """Drain the queue under one lock, one child process per job (per-job deadline, no queue-wide
+    one). After releasing the lock, look again: a job queued between the last empty scan and the
+    release would otherwise be left with no worker (its own wake-up lost the lock)."""
     root = Path(files_root) / 'slam-post'
     root.mkdir(parents=True, exist_ok=True)
     handled = 0
@@ -677,11 +746,14 @@ def run_all(files_root):
                 queued = pending(root)
                 if not queued:
                     break
-                process(queued[0])
+                run_job(queued[0], job_timeout())
                 handled += 1
         if not pending(root):
             return handled
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--job':
+        process(sys.argv[2])
+        sys.exit(0)
     sys.exit(0 if run_all(sys.argv[1]) >= 0 else 1)

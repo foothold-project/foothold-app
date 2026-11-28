@@ -685,3 +685,72 @@ def test_worker_unit_has_per_tool_deadlines_and_a_writable_ros_log():
     assert 'LogsDirectory=foothold-slam' in lines
     env = ' '.join(l for l in lines if l.startswith('Environment='))
     assert 'ROS_LOG_DIR=/var/log/foothold-slam' in env and 'ROS_HOME=/var/log/foothold-slam/ros' in env
+
+
+# ---------- Codex 3rd review d7fc4ca5 ----------
+
+def test_standup_is_found_after_a_spike_from_the_same_baseline():
+    """P2: a one-sample odom spike just before the real stand-up must not hide it (10 Hz)."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    zs = [.05] * 55 + [.30] + [.05] * 4 + [.05 + .026 * k for k in range(1, 11)] + [.31] * 60
+    rows = [(1_000_000_000_000 + i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    # Same stand-up as test_glim_starts_after_standup_settle: 90 % at 6.9 s, + 1.5 s settle.
+    assert W.standup_cut(rows, 1.5) == 1_000_000_000_000 + 8_400_000_000
+
+
+def test_job_deadline_covers_work_outside_tools_and_frees_the_queue(tmp_path, monkeypatch):
+    """P2: a job stuck reading its input (not in GLIM/3DGS) fails alone; the next job still runs."""
+    import os
+    import time
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    stuck = queued_job(tmp_path, dump_files(tmp_path, np))           # session sess-1
+    fifo = stuck / 'raw' / '000000' / 'points_compact.bin'
+    fifo.unlink()
+    os.mkfifo(fifo)                                                   # reading it blocks forever
+    later = J.job_dir(tmp_path, 'sess-2')
+    J.ensure(later, 'sess-2', 'robot-1')
+    for name, data in dump_files(tmp_path / 'b', np).items():
+        J.append_chunk(later, name, 0, data)
+    J.complete(later, manifest(later), sha)
+    monkeypatch.setenv('FH_SLAM_JOB_TIMEOUT_S', '3')
+    started = time.time()
+    assert W.run_all(tmp_path) == 2
+    assert time.time() - started < 60
+    job = J.read(stuck)
+    assert job['state'] == 'FAILED' and job['error_code'] == 'SLAM_POST_JOB_TIMEOUT'
+    assert J.read(later)['state'] == 'DONE'
+    assert J.retry(stuck)['state'] == 'QUEUED'                        # the owner can try again
+
+
+def test_job_deadline_also_stops_the_running_tool(tmp_path, monkeypatch):
+    """P2: when the job deadline passes inside GLIM, GLIM's process group is stopped too."""
+    import os
+    import time
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pid_file = tmp_path / 'child.pid'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'hang2.py', f"""
+        import subprocess, sys, time
+        from pathlib import Path
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        Path({str(pid_file)!r}).write_text(str(child.pid))
+        time.sleep(60)
+    """))
+    monkeypatch.setenv('FH_SLAM_GLIM_TIMEOUT_S', '600')
+    monkeypatch.setenv('FH_SLAM_JOB_TIMEOUT_S', '3')
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert J.read(folder)['error_code'] == 'SLAM_POST_JOB_TIMEOUT'
+    pid = int(pid_file.read_text())
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail('GLIM grandchild survived the job deadline')
