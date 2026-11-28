@@ -771,7 +771,7 @@ describe('시뮬 직결 실패', () => {
     const b = agents().slice(-1)[0];
     expect(b).not.toBe(a);
     expect(sim.get().link?.st ?? null).toBeNull();
-    const histRe = /^지금 상태는 알 수 없습니다\(연결 끊김\) · STOP 확인 \d\d:\d\d:\d\d: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/;
+    const histRe = /^지금 상태는 알 수 없습니다\(연결 끊김\) · 이력 \d\d:\d\d:\d\d STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/;
     expect(simStopText(sim.get())).toMatch(histRe);
     act(() => b.drop(1006)); await flush();   // 다시 시도 실패
     expect(simStopText(sim.get())).toMatch(histRe);
@@ -800,6 +800,25 @@ describe('시뮬 직결 실패', () => {
     expect(box.textContent).not.toContain('STOP 확인');
     expect(box.textContent).not.toContain('정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다');
   });
+  it('STOP 확인 → 끊김 → 새 연결의 첫 보고가 풀림 → 끊김: 마지막 보고는 풀림 · STOP 은 시각 단 이력 · 지금 확인이라 쓰지 않음 (app-lx 08:44)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: null, latched: false, stop_gen: 0, applied: [0, 0, 0] }));   // 새 연결 첫 보고가 풀림(STOP 은 남음)
+    act(() => b.drop(1006)); await flush();
+    expect(sim.get().stop).not.toBeNull();
+    const t = simStopText(sim.get());
+    expect(t).toMatch(/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고\(새 연결\): 로봇 풀림 · 출력 0 · 이력 \d\d:\d\d:\d\d STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/);
+    expect(t).not.toContain('마지막으로 받은 보고: ■');   // 옛 확인을 마지막 보고로 쓰지 않음
+    expect(heldStopText()).toBe(t);
+    expect(box.textContent).toContain(t);
+  });
   it('STOP 확인 뒤 출력이 다시 나면(잠긴 채) 옛 확인 이력은 지움', async () => {
     const a = await launch();
     await drive(a);
@@ -826,8 +845,8 @@ describe('시뮬 직결 실패', () => {
     expect(simStopText(sim.get())).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
     expect(simStopText(sim.get())).not.toContain('알렸습니다');
     act(() => b.drop(1006)); await flush();   // 새 연결도 끊김: 그 연결의 보고는 이 STOP 의 「마지막 보고」 가 아님(reviewer 14239f0e)
-    expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
-    expect(heldStopText()).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요. · 마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0');   // 새 연결의 가장 새 보고는 보이되 옛 STOP 의 확인은 아님(app-lx 08:44)
+    expect(heldStopText()).toBe(simStopText(sim.get()));
   });
   it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 «연결 전 · 명령 없음», 201 이 오면 바로 DELETE 1·연결 0', async () => {
     let answer!: (r: Reply) => void;

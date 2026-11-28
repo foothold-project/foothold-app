@@ -107,9 +107,13 @@ export function simStopText(s: Sim) {
   const t = stopBase(s), p = s.stop;
   if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;
   // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
-  // 같은 연결의 보고면 그것이 가장 새 보고. 다시 연결로 link 가 바뀌었으면 이 STOP 의 확인은 시각을 단 이력으로만(Codex dca55a3b · 3374f5a7)
+  // 같은 연결의 보고면 그것이 가장 새 보고. 다시 연결로 link 가 바뀌었으면 새 연결의 가장 새 보고를 「마지막으로 받은 보고」 로(이 STOP 의 확인은 아님),
+  // 이 STOP 의 확인은 시각을 단 이력으로만(Codex dca55a3b · 3374f5a7 · app-lx 08:44)
   if (reportedIn(s)) return `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${t}`;
-  return p.seen ? `지금 상태는 알 수 없습니다(연결 끊김) · STOP 확인 ${p.seen.at}: ${p.seen.text}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.';
+  const st = s.link?.st, other = st && s.link!.stConn !== p.conn
+    ? ` · 마지막으로 받은 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '';
+  return p.seen ? `지금 상태는 알 수 없습니다(연결 끊김)${other} · 이력 ${p.seen.at} STOP 확인: ${p.seen.text}`
+    : `■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.${other}`;
 }
 function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!p) return '';
