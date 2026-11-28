@@ -540,3 +540,24 @@ describe('[P2 702e285e] 허가 응답 거절 글은 다음 응답이 나가면 �
     expect(say).toBe('');
   });
 });
+
+describe('[reviewer X2] 새 요청을 보내면 앞 조종권 실패를 점검 창에 남기지 않음(fail.text === notice 일 때만 실패)', () => {
+  it('요청 거절 → 다시 요청: say 빈 칸', async () => {
+    rt.connect(['r1']);
+    let say = '';
+    const OP = { id: 'u-park', name: '박OO', role: 'OPERATOR' as const };
+    const Probe = () => { say = useRunGate(R, SC, OP).say; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-lee', name: '이OO' })); });
+    w.auto = (m: Msg) => (m.t === 'lease.request' ? fail('LEASE_REQUEST_PENDING', '이미 요청이 있습니다.') : { ok: true });
+    act(() => { rt.request('r1'); });
+    expect(rt.get('r1').fail?.text).toBeTruthy();
+    expect(say).toBe(rt.get('r1').fail!.text);
+    w.auto = () => ({ ok: true });
+    act(() => { rt.request('r1'); });
+    expect(say).toBe('');
+  });
+});
