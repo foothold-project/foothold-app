@@ -16,6 +16,7 @@ const { values: a } = parseArgs({ options: {
   'ambient-c': { type: 'string' }, // 관절 모터 주변 온도 °C. 주면 이 값, 없으면 개체 값 (아래)
   'robot-id': { type: 'string' }, // 개체 열 계수 열쇠. 없으면 seed
   'vitals-spread': { type: 'string', default: 'on' }, // off: 개체 차이 없이 주변 25 °C · 발열 배율 1
+  'weak-joint': { type: 'string' }, // 시연용 약한 관절 (vitals.mjs WEAK): warn · caution. 없으면 없음 (simmgr 가 고른 로봇만 받는다)
   // 같은 몸 다시 띄우기 (11/29): 서버가 마지막으로 받은 관절 온도 SDK 순서 12 개 ('' = 모름) 와 그 뒤 꺼져 있던 초.
   'joint-temp-start': { type: 'string' }, 'rest-s': { type: 'string', default: '0' },
 } });
@@ -25,6 +26,8 @@ if (!Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100) || !['on', 'o
 const unit = spreadOn ? individualThermal(a['robot-id'] || `seed:${seed}`) : { ambientC: AMBIENT_C, heatScale: 1 };
 const ambientC = a['ambient-c'] === undefined ? unit.ambientC : Number(a['ambient-c']), heatScale = unit.heatScale;
 if (!(ambientC > -40 && ambientC < 80)) throw new Error('--ambient-c (-40, 80)');
+const weak = a['weak-joint'] ?? null;
+if (!(weak === null || weak === 'warn' || weak === 'caution')) throw new Error('--weak-joint warn|caution');
 const jointStartC = a['joint-temp-start'] === undefined ? null
   : a['joint-temp-start'].split(',').map((v) => (v.trim() === '' ? null : Number(v))); // 모양 검사는 createVitals
 
@@ -36,7 +39,7 @@ const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, se
 const sim = world.sim;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
-const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS });
+const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak });
 const physStep = sim.physStep, physDt = sim.m.opt.timestep;
 sim.physStep = () => {
   physStep();

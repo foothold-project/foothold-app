@@ -1,7 +1,7 @@
 // 시뮬 배터리 · 관절 온도 모형 (vitals.mjs). 물리 없이 토크 · 속도 입력만으로 잰다. FH_SIM_SRC 필요 없음.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BATTERY, THERMAL, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
+import { BATTERY, THERMAL, WEAK, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
 import { MJ_J } from '../../../mobile/sim/sim.js';
 
 const DT = 0.005; // 시뮬 물리 주기 (start 정책 200 Hz)
@@ -175,17 +175,88 @@ test('발열 배율은 heatKps 에 곱해진다 · 범위 밖은 거부', () => 
   assert.throws(() => createVitals({ heatScale: NaN }));
 });
 
-test('같은 τ² 로 30 분 걸어도 8 대가 모두 주의 (50 °C 넘음) 로 가지 않는다', () => {
-  // 명목 (주변 25 °C · 배율 1) 이면 30 분 뒤 고관절 약 52.5 °C 로 8 대 모두 주의가 되는 입력 (11/29 02:00 관제 모습).
-  const tau = new Array(12).fill(4.5), seconds = 1800;
-  const hipMax = (v) => Math.max(...[0, 3, 6, 9].map((i) => v.jointTempsC()[i])); // SDK 순서 엉덩이
-  const flat = IDS.map(() => { const v = createVitals({ ambientC: AMBIENT_C }); run(v, seconds, () => tau, zeros); return hipMax(v); });
-  assert.ok(flat.every((t) => t > 50 && Math.abs(t - flat[0]) < 1e-9), `명목 ${flat}`);
-  const rows = IDS.map((id) => { const k = individualThermal(id), v = createVitals(k); run(v, seconds, () => tau, zeros); return { id: id.slice(0, 8), ...k, hip: +hipMax(v).toFixed(2) }; });
-  const over = rows.filter((r) => r.hip > 50).length, hips = rows.map((r) => r.hip);
-  if (process.env.FH_VITALS_TABLE) console.log(JSON.stringify({ flat: +flat[0].toFixed(2), over, rows }));
-  assert.ok(over < IDS.length, `50 넘은 대수 ${over}/${IDS.length}`);
-  assert.ok(Math.max(...hips) - Math.min(...hips) > 4, `고관절 폭 ${Math.min(...hips)}~${Math.max(...hips)}`);
+// 11/29 열 계수 다시 잡기 (vitals.mjs THERMAL 주석). 웹 문턱 주의 50 · 경고 60 · 위험 70 °C.
+// 트롯 입력: 위 배터리 시험과 같은 2 Hz 흔들림, 진폭 6 N·m (엉덩이 τ² 약 18). 임무 입력: 진폭 5.35 N·m 라
+// 뒷 엉덩이 τ² 0.01 + 5.35²/2 = 14.3 · 뒷 허벅지 15.3 으로 8830 데모 임무 몸에서 거꾸로 잰 짐 (RL 엉덩이 14.3 · 허벅지 15.3) 과 같다.
+const trot = (amp) => [(k) => STAND_TAU.map((t, i) => t + amp * Math.sin(2 * Math.PI * 2 * k * DT + i)),
+  (k) => STAND_TAU.map((_, i) => 3 * Math.cos(2 * Math.PI * 2 * k * DT + i))];
+const TROT = trot(6), MISSION = trot(5.35);
+const RL_HIP = 9; // SDK 순서 자리 (FR · FL · RR · RL × hip · thigh · calf)
+/** marks (초) 마다 관절 12 개 (SDK 순서) 를 찍고, 최고 관절이 문턱에 처음 닿은 분을 잰다 */
+function walk(opts, [tau, dq], marks) {
+  const v = createVitals(opts), at = {}, first = {};
+  let k = 0;
+  for (const m of marks) {
+    for (const n = Math.round(m / DT); k < n; k++) {
+      v.add(tau(k), dq(k), DT);
+      if (k % 200 === 0) { const hi = Math.max(...v.jointTempsC()); for (const th of [50, 60, 70]) if (hi >= th && !(th in first)) first[th] = k * DT / 60; }
+    }
+    at[m] = v.jointTempsC();
+  }
+  return { at, first };
+}
+const median = (xs) => { const s = [...xs].sort((p, q) => p - q); return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2; };
+const K03 = 'b239246d-e119-5e47-991c-8f9d6fd75404', K05 = 'ac8eeb65-18d0-566f-81f8-8fe8c38f2503'; // runs/fleet8.json
+
+test('정상 개체: 트롯으로 2 시간 걸어도 주의 (50 °C) 아래 · 임무 걸음의 대수 중앙값은 실기 걷기 34~42 °C 안', () => {
+  const extremes = [{ ambientC: SPREAD.ambientC[1], heatScale: SPREAD.heatScale[1] }, { ambientC: SPREAD.ambientC[0], heatScale: SPREAD.heatScale[0] }];
+  for (const opts of [...IDS.map(individualThermal), ...extremes]) {
+    const hi = Math.max(...walk(opts, TROT, [7200]).at[7200]);
+    assert.ok(hi < 50, `${JSON.stringify(opts)} 2 시간 ${hi}`);
+  }
+  const rows = IDS.map((id) => walk(individualThermal(id), MISSION, [1800, 7200]).at);
+  const m30 = median(rows.map((r) => Math.max(...r[1800]))), m120 = median(rows.map((r) => Math.max(...r[7200])));
+  if (process.env.FH_VITALS_TABLE) console.log(JSON.stringify({ m30, m120 }));
+  assert.ok(m30 >= 28 && m30 <= 42, `30 분 중앙값 ${m30}`);
+  assert.ok(m120 >= 34 && m120 <= 42, `2 시간 중앙값 ${m120}`);
+  // 옛 계수 (엉덩이 a = 1.0e-3) 였다면 같은 임무 걸음 2 시간에 뒷 엉덩이가 주의를 넘었다: 바뀐 것은 계수뿐
+  assert.ok(25 + 1.0e-3 * THERMAL.hip.tauS * 14.3 * (1 - Math.exp(-7200 / THERMAL.hip.tauS)) > 50);
+});
+
+test('약한 관절: 경고 개체 (K-03) 는 임무 걸음 11 분 안에 경고 60 · 2 시간 동안 위험 70 아래 · RL 엉덩이만', () => {
+  const own = individualThermal(K03), { at, first } = walk({ ...own, weak: 'warn' }, MISSION, [600, 7200]);
+  assert.ok(first[60] <= 11, `경고까지 ${first[60]} 분`);
+  assert.ok(Math.max(...at[7200]) < 70, `2 시간 ${Math.max(...at[7200])}`);
+  const plain = walk(own, MISSION, [600, 7200]).at;
+  at[7200].forEach((t, i) => { if (i !== RL_HIP) assert.equal(t, plain[7200][i], `관절 ${i} 는 그대로`); });
+  assert.equal(at[7200].indexOf(Math.max(...at[7200])), RL_HIP);
+});
+
+test('약한 관절: 주의 개체 (K-05) 는 임무 걸음 10 분 안에 주의 50 · 2 시간 동안 경고 60 아래', () => {
+  const { at, first } = walk({ ...individualThermal(K05), weak: 'caution' }, MISSION, [600, 7200]);
+  assert.ok(first[50] <= 10, `주의까지 ${first[50]} 분`);
+  assert.ok(!(60 in first) && Math.max(...at[7200]) < 60, `2 시간 ${Math.max(...at[7200])}`);
+});
+
+test('약한 관절: 개체 주변 끝값 (22 · 28 °C) 에서도 단계가 그대로 · 서 있으면 식는다', () => {
+  for (const ambientC of SPREAD.ambientC) {
+    const warn = Math.max(...walk({ ambientC, weak: 'warn' }, MISSION, [7200]).at[7200]);
+    const caution = Math.max(...walk({ ambientC, weak: 'caution' }, MISSION, [7200]).at[7200]);
+    assert.ok(warn >= 60 && warn < 70, `warn @${ambientC}: ${warn}`);
+    assert.ok(caution >= 50 && caution < 60, `caution @${ambientC}: ${caution}`);
+  }
+  // 걸은 뒤 서 있기만 하면 (엉덩이 τ² 0.01) 그 관절은 시정수 240 s 로 주변 쪽으로 내려온다: 화면 값은 늘 토크 적분
+  const v = createVitals({ ambientC: 25, weak: 'warn' });
+  run(v, 1800, ...MISSION);
+  const hot = v.jointTempsC()[RL_HIP];
+  run(v, 1200, () => STAND_TAU, zeros);
+  assert.ok(hot >= 60 && v.jointTempsC()[RL_HIP] < 30, `${hot} → ${v.jointTempsC()[RL_HIP]}`);
+});
+
+test('약한 관절: 기본은 없음 · 같은 robot id 와 설정이면 같은 결과 (결정적) · 잘못된 값 거부', () => {
+  const own = individualThermal(K03);
+  const a = walk({ ...own, weak: 'warn' }, MISSION, [900]).at[900], b = walk({ ...own, weak: 'warn' }, MISSION, [900]).at[900];
+  assert.deepEqual(a, b);
+  assert.deepEqual(walk(own, MISSION, [900]).at[900], walk({ ...own, weak: null }, MISSION, [900]).at[900]);
+  assert.equal(WEAK.joint, 'RL_hip');
+  for (const bad of ['', 'danger', 'WARN', 1]) assert.throws(() => createVitals({ weak: bad }));
+});
+
+test('약한 관절 재기동: 받은 온도에서 그 관절의 짧은 시정수로 식힌다', () => {
+  const start = new Array(12).fill(60), restS = 600, v = createVitals({ ambientC: 25, weak: 'warn', jointStartC: start, restS });
+  const t = v.jointTempsC();
+  assert.ok(Math.abs(t[RL_HIP] - (25 + 35 * Math.exp(-restS / WEAK.warn.tauS))) < 1e-9, `RL 엉덩이 ${t[RL_HIP]}`);
+  assert.ok(Math.abs(t[6] - (25 + 35 * Math.exp(-restS / THERMAL.hip.tauS))) < 1e-9, `RR 엉덩이 ${t[6]}`);
 });
 
 test('재기동 식히기는 그 로봇의 개체 주변 온도를 향한다 (restart-keep × 개체 차이)', () => {

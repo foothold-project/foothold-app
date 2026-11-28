@@ -75,6 +75,18 @@ def spawn_arg(world, xyyaw):
     return f'{x!r},{y!r},{yaw!r}'  # repr: no rounding of the catalogue value
 
 
+def weak_joints(value):
+    """FH_SIM_WEAK_JOINTS 'robot_id:warn,robot_id:caution' -> {robot_id: tier} (apps/simagent/vitals.mjs WEAK).
+    Demo only: unset or '' means no robot gets one. Malformed, unknown tier or a robot named twice: refused."""
+    out = {}
+    for item in filter(None, (part.strip() for part in (value or '').split(','))):
+        robot, sep, tier = item.rpartition(':')
+        if not sep or not robot or tier not in ('warn', 'caution') or robot in out:
+            raise ValueError(f'FH_SIM_WEAK_JOINTS: robot_id:warn|caution, each robot once ({item!r})')
+        out[robot] = tier
+    return out
+
+
 class MujocoLauncher:
     real = False   # not the native Gazebo episode; Manager keeps its non-native rules
     live = True    # but rows are live processes, so RUNNING/ERROR instead of PREPARED
@@ -88,6 +100,7 @@ class MujocoLauncher:
         self.command = list(command or [settings.agent_python, '-m', 'foothold_agent.mujoco_bridge'])
         self.base_env = {k: source[k] for k in (*BASE_KEYS, *SIM_KEYS) if k in source}
         self.base_env.setdefault('PATH', os.defpath)
+        self.weak = weak_joints(source.get('FH_SIM_WEAK_JOINTS'))  # never in base_env: only the named slot gets its tier
         self.ready_timeout, self.stop_timeout = ready_timeout, stop_timeout
         self.children = {}
         self.world = None
@@ -131,6 +144,8 @@ class MujocoLauncher:
             env['FH_SIM_SPAWN'] = spawn
         # Per-robot thermal spread key (child.mjs --robot-id), for every slot: without it all slots share seed:0.
         env['FH_SIM_ROBOT_ID'] = slot.robot_id
+        if slot.robot_id in self.weak:
+            env['FH_SIM_WEAK_JOINT'] = self.weak[slot.robot_id]  # demo weak joint (child.mjs --weak-joint)
         vitals = credentials.get('vitals')
         if vitals:
             # Same body restart: the server's last received report (SimVitalsStart), never a made-up value.

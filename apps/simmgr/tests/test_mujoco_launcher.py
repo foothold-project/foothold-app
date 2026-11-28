@@ -402,6 +402,52 @@ def test_slot_without_map_bindings_still_gets_its_robot_id(tmp_path, monkeypatch
     assert seen['FH_SIM_ROBOT_ID'] and seen['FH_SIM_ROBOT_ID'] != seen.get('FH_SIM_ORG_ID')
 
 
+def weak_env(tmp_path, monkeypatch, setting):
+    """One slot started with FH_SIM_WEAK_JOINTS = setting(robot id of that slot)."""
+    from apps.simmgr.mujoco_launcher import weak_joints
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        slot = next(iter(cfg.slots.values()))
+        launch.weak = weak_joints(setting(slot.robot_id))
+        seen, original = {}, subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        try:
+            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+        finally:
+            await manager.close()
+        return slot.robot_id, seen
+    return asyncio.run(run())
+
+
+def test_weak_joint_only_for_the_named_robot(tmp_path, monkeypatch):
+    """11/29 demo weak joint: FH_SIM_WEAK_JOINTS names robots; only that slot's child gets FH_SIM_WEAK_JOINT."""
+    from apps.simmgr.mujoco_launcher import weak_joints
+    for name, setting, want in (('none', lambda r: None, None), ('named', lambda r: f'{r}:warn,other-robot:caution', 'warn'),
+                                ('caution', lambda r: f'other-robot:warn,{r}:caution', 'caution'),
+                                ('other', lambda r: 'other-robot:warn', None)):
+        (tmp_path / name).mkdir()
+        robot, seen = weak_env(tmp_path / name, monkeypatch, setting)
+        assert seen['FH_SIM_ROBOT_ID'] == robot and seen.get('FH_SIM_WEAK_JOINT') == want, name
+        assert 'FH_SIM_WEAK_JOINTS' not in seen
+    assert weak_joints(None) == {} and weak_joints('') == {}
+    assert weak_joints(' a:warn , b:caution ') == {'a': 'warn', 'b': 'caution'}
+    for bad in ('a', 'a:danger', ':warn', 'a:warn,a:caution', 'a:WARN'):
+        with pytest.raises(ValueError):
+            weak_joints(bad)
+
+
+def test_weak_joints_setting_is_read_from_the_simmgr_environment(tmp_path):
+    from apps.simmgr.mujoco_launcher import MujocoLauncher
+    cfg = settings(tmp_path)
+    assert MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path), 'FH_SIM_WEAK_JOINTS': 'r1:caution'}).weak == {'r1': 'caution'}
+    with pytest.raises(ValueError):
+        MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path), 'FH_SIM_WEAK_JOINTS': 'r1:hot'})
+
+
 def test_slot_spawn_reaches_the_child_environment(tmp_path, monkeypatch):
     seen = spawn_env(tmp_path, monkeypatch, {'collapsed-house-v2': (0.25, 0.25, 1.5)})
     assert seen['FH_SIM_SPAWN'] == '0.25,0.25,1.5'

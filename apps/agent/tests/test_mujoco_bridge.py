@@ -321,6 +321,9 @@ def test_child_command_passes_robot_id_for_per_robot_thermal_spread():
     assert cmd[cmd.index('--robot-id') + 1] == 'r-1' and '--ambient-c' not in cmd
     off = child_command({**env, 'FH_SIM_VITALS_SPREAD': 'off'})
     assert off[off.index('--vitals-spread') + 1] == 'off'
+    assert '--weak-joint' not in cmd  # no weak joint unless simmgr named this robot
+    weak = child_command({**env, 'FH_SIM_WEAK_JOINT': 'warn'})
+    assert weak[weak.index('--weak-joint') + 1] == 'warn'
 
 
 def test_child_command_passes_same_body_restart_vitals():

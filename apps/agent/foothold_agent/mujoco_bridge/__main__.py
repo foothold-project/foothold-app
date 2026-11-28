@@ -7,6 +7,7 @@ Environment (fail-closed, no defaults for credentials):
   FH_SIM_BATTERY_START (100, start SoC %), FH_SIM_AMBIENT_C (unset: per-robot 22~28 degC from FH_SIM_ROBOT_ID,
   else from the seed; set: that joint motor ambient degC), FH_SIM_VITALS_SPREAD (on; off = 25 degC and nominal heat for all).
   FH_SIM_JOINT_TEMP_START (12 SDK-order degC, '' unknown) and FH_SIM_REST_S: same body restart (simmgr).
+  FH_SIM_WEAK_JOINT (warn | caution, unset = none): demo weak joint, set by simmgr only for robots in FH_SIM_WEAK_JOINTS.
   Battery and joint temperatures are integrated by the child from MuJoCo torques (apps/simagent/vitals.mjs).
   FH_SIM_STATE_LOG (optional JSON-lines tap of child states for validation tools)
   FH_SIM_READY_FILE (optional; simmgr MujocoLauncher) gets this pid once the server WS opened
@@ -53,7 +54,8 @@ def child_command(env):
     # Per-robot thermal spread (child.mjs --robot-id): only an explicit FH_SIM_AMBIENT_C fixes the ambient.
     unit = [*(['--robot-id', env['FH_SIM_ROBOT_ID']] if env.get('FH_SIM_ROBOT_ID') else []),
             *(['--ambient-c', env['FH_SIM_AMBIENT_C']] if env.get('FH_SIM_AMBIENT_C') else []),
-            *(['--vitals-spread', env['FH_SIM_VITALS_SPREAD']] if env.get('FH_SIM_VITALS_SPREAD') else [])]
+            *(['--vitals-spread', env['FH_SIM_VITALS_SPREAD']] if env.get('FH_SIM_VITALS_SPREAD') else []),
+            *(['--weak-joint', env['FH_SIM_WEAK_JOINT']] if env.get('FH_SIM_WEAK_JOINT') else [])]
     return [node, str(CHILD), '--map', env.get('FH_SIM_MAP', 'collapsed-house-v2'),
             '--seed', env.get('FH_SIM_SEED', '0'),
             '--battery-start', env.get('FH_SIM_BATTERY_START', '100'), *unit, *spawn, *resume]
