@@ -10,6 +10,8 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect([tone('rtt', 80), tone('rtt', 150), tone('rtt', 320), tone('rtt', null)]).toEqual([null, 'warn', 'bad', null]);
     // cam_fps 4 / 2 (가정 · 11-29): 실기 서버가 0.2 s 마다 읽어 5 Hz 안팎이 정상 · 팀장 결정 전 임시
     expect([tone('cam_fps', 5), tone('cam_fps', 4), tone('cam_fps', 2)]).toEqual([null, 'warn', 'bad']);
+    // depth_fps 도 임시 4 / 2 (app-lx 06:58: 지금 서버는 최대 5 · 센서 도착 주기로 고친 뒤 D435i 약 20 → 15 / 8 로 되돌림)
+    expect([tone('depth_fps', 5), tone('depth_fps', 4), tone('depth_fps', 2)]).toEqual([null, 'warn', 'bad']);
     expect([tone('policy_hz', 50), tone('policy_hz', 45), tone('policy_hz', 10)]).toEqual([null, 'warn', 'bad']);
   });
   it('오늘 서버(latency_ms 만): 칩 셋 = 왕복 값 · 카메라 · LiDAR 「없음」, 표 나머지도 「없음」(지어내지 않음)', () => {

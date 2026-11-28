@@ -16,7 +16,8 @@ export type Tone = 'warn' | 'bad' | null;
  *  cam_fps 4 / 2 는 임시(가정): 실기 서버가 앞 카메라를 0.2 s 마다 읽어 5 Hz 안팎이 정상이라 15 / 8 이면 늘 빨강 · 팀장 결정 전 */
 export const RULES = {
   rtt: { hi: [150, 300] }, cam_lat: { hi: [200, 400] }, cam_fps: { lo: [4, 2] }, lidar_hz: { lo: [8, 5] },
-  depth_fps: { lo: [15, 8] }, imu_hz: { lo: [200, 100] }, policy_hz: { lo: [45, 30] },
+  depth_fps: { lo: [4, 2] },   // 임시(app-lx 11-29 06:58): 지금 서버 판은 최대 5 · 센서 도착 주기로 고친 판이 오면 15 / 8 로 되돌림
+  imu_hz: { lo: [200, 100] }, policy_hz: { lo: [45, 30] },
 } as const satisfies Record<string, { hi?: readonly [number, number]; lo?: readonly [number, number] }>;
 export function tone(k: keyof typeof RULES, v: number | null | undefined): Tone {
   if (v == null || !Number.isFinite(v)) return null;
