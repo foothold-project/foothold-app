@@ -1201,6 +1201,10 @@ export const EN: Record<string, string> = {
   '바닥 가로·세로는 각각 4~30 m여야 합니다': 'Floor width and length must each be 4~30 m', '물체 목록은 60개 이하여야 합니다': 'Up to 60 objects are allowed', 'id는 영문 소문자·숫자·- 1~32자여야 합니다': 'id must be 1~32 lowercase letters, digits or -',
   '지형 schema는 fh_custom_terrain/1이어야 합니다': 'Terrain schema must be fh_custom_terrain/1', '시작 위치 x·y·yaw는 유한한 숫자여야 합니다': 'Start position x · y · yaw must be finite numbers',
   '단 높이가 0.17 m를 넘습니다 (AME-2 학습 최대 근처)': 'Step height is over 0.17 m (near the AME-2 training max)', '틈 길이가 0.6 m를 넘습니다': 'Gap length is over 0.6 m', '경사가 20°를 넘습니다': 'Slope is over 20°',
+  // 로봇 탭 목록 상태 묶음(D1 · 11-29)
+  '대기 · 연결 끊김': 'Idle · offline', '상태 골라 보기': 'Filter by status', '이 상태인 로봇이 없습니다': 'No robots in this status',
+  '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
+  '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

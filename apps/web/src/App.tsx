@@ -32,22 +32,22 @@ export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
 import { EmptyRobots, PcAsk } from './proto/u11';
 import { Toasts } from './proto/toasts';
-import { later, preloadLater } from './later';
+import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
 export { PhoneLogin } from './screens/phonelogin';
 
 // 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). 관제 첫 묶음 = 머리줄 · 관제 · 조종 · 시뮬 창. 로그인 때 비우는 편집 상태는 각 화면이 loginResets 에 넣는다
-const RobotTab = later(() => import('./screens/u4/robotu4').then((m) => m?.RobotTab));
-const RealDrive = later(() => import('./realdrive').then((m) => m?.RealDrive));
-const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals));
-const Maps = later(() => import('./screens/maps').then((m) => m?.Maps));
-const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab));
-const MissionsU6 = later(() => import('./screens/missionsu6').then((m) => m?.MissionsU6));
-const Settings = later(() => import('./screens/settings').then((m) => m?.Settings));
-const SettingsU9 = later(() => import('./screens/settingsu9').then((m) => m?.SettingsU9));
-const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab));
-const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain));
-const Trash = later(() => import('./screens/trash').then((m) => m?.Trash));
+const RobotTab = later(() => import('./screens/u4/robotu4').then((m) => m?.RobotTab), ['fleet']);
+const RealDrive = later(() => import('./realdrive').then((m) => m?.RealDrive), ['drive']);
+const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals), ['approval']);
+const Maps = later(() => import('./screens/maps').then((m) => m?.Maps), ['map']);
+const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab), ['missions']);
+const MissionsU6 = later(() => import('./screens/missionsu6').then((m) => m?.MissionsU6), ['missions']);
+const Settings = later(() => import('./screens/settings').then((m) => m?.Settings), ['settings']);
+const SettingsU9 = later(() => import('./screens/settingsu9').then((m) => m?.SettingsU9), ['settings']);
+const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab), ['sim']);
+const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain), ['terrain']);
+const Trash = later(() => import('./screens/trash').then((m) => m?.Trash), ['trash']);
 
 /** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
  *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
@@ -200,8 +200,14 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
-  // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx)
-  useEffect(() => { const t = setTimeout(() => { void preloadLater(); }, 1500); return () => clearTimeout(t); }, []);
+  // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx). 탭에 마우스를 올리거나 누르면 그 탭 화면을 먼저,
+  // 데이터 절약 · 느린 망이면 시간 맞춘 미리 받기 없이 그때만(11-29 빈 칸 측정 뒤)
+  useEffect(() => {
+    const tabOf = (h: string) => tabFromHash(h, false), off = watchTabs(tabOf), nav = () => wantTab(tabOf(location.hash));
+    addEventListener('hashchange', nav);
+    const t = slowNet() ? null : setTimeout(() => { void preloadLater(); }, 1500);
+    return () => { off(); removeEventListener('hashchange', nav); if (t) clearTimeout(t); };
+  }, []);
   const robots = listed.map(withLive), net = rt.link();
   // 상태 구독은 볼 수 있는 로봇만: 총괄 전체, 운영 관리자는 담당 로봇(남의 로봇은 목록 요약만 — 구독하면 서버가 연결을 닫는다)
   const mine = listed.filter((r) => user.role === 'ORG_ADMIN' || r.owner === user.id).map((r) => r.id).join();

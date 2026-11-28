@@ -214,7 +214,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   it('조종하는 사람 칩 = 나 · 동작 단추는 조종 중에만 보냄(그 전엔 까닭)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { posture: { state: 'STANDING', mode: 1 }, battery: { soc: 64, updated_at: '2026-11-19T00:00:00Z' }, applied: [1.5, 0, 0.5] }));
-    expect($('[data-cell="battery"]')!.textContent).toMatch(/^64 %/);
+    expect($('[data-cell="battery"] .bat')!.getAttribute('data-bat')).toBe('64');
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
     expect($('[data-cell="holder"]')!.textContent).toMatch(/^나/);
