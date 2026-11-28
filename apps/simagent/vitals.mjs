@@ -44,6 +44,7 @@ export const WEAK = {
   warn: { heatKps: 1.2e-2, tauS: 240 },
   caution: { heatKps: 8.7e-3, tauS: 240 },
 };
+export const TEMP_MIN_C = 1, TEMP_MAX_C = 150; // apps/contracts/models.py Go2TemperatureReading 범위
 export const AMBIENT_C = 25; // 주변 온도 기본값 (시뮬 시작 설정)
 
 // 개체 차이 (팀장 11/29 02:00 「약간 랜덤성」): 같은 계수 · 같은 주변 온도면 같은 걸음의 시뮬 로봇이 모두 같은 온도로 모인다.
@@ -121,7 +122,8 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     minutesLeft() { return meanW === null ? null : Math.floor(energyWh / meanW * 60); },
     /** 마지막 물리 걸음의 배터리 전력 (W) */
     powerW() { return powerW; },
-    /** 관절 모터 온도 °C, SDK 순서 12 개 */
-    jointTempsC() { return sdkOrder(temp); },
+    /** 관절 모터 온도 °C, SDK 순서 12 개. 계약 Go2TemperatureReading (1~150 °C 정수, 밖이면 null) 에서 관절이 사라지지 않게
+     *  내보내는 값만 그 범위로 자른다 (표현 한계). 모형 안의 값 (temp) 은 자르지 않아 식히기도 모형 값에서 이어진다. */
+    jointTempsC() { return sdkOrder(temp).map((c) => Math.min(TEMP_MAX_C, Math.max(TEMP_MIN_C, c))); },
   };
 }

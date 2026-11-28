@@ -268,3 +268,16 @@ test('재기동 식히기는 그 로봇의 개체 주변 온도를 향한다 (re
     assert.ok(Math.abs(short - (k.ambientC + (60 - k.ambientC) * Math.exp(-600 / THERMAL.hip.tauS))) < 1e-9, `짧게 쉼 ${short}`);
   }
 });
+
+test('내보내는 관절 온도는 계약 범위 (1~150 °C) 에서 자른다 · 모형 값은 그대로 이어진다', () => {
+  // Codex 11/29: warn 약한 관절에 8 N·m 5 분이면 모형 156.5 °C. 계약 Go2TemperatureReading 은 150 넘으면 null 이라 관절이 사라졌다.
+  const v = createVitals({ ambientC: 25, weak: 'warn' }), tau = zeros();
+  tau[6] = 8; // MuJoCo 6 = RL 엉덩이
+  run(v, 300, () => tau, zeros);
+  assert.equal(v.jointTempsC()[RL_HIP], 150);
+  run(v, 120, zeros, zeros); // 식히기는 잘리지 않은 모형 값에서: 156.5 → 25 + 131.5·e^(−0.5) ≈ 104.8
+  const cooled = v.jointTempsC()[RL_HIP];
+  assert.ok(cooled > 100 && cooled < 110, `${cooled}`);
+  const cold = createVitals({ ambientC: -30 });
+  assert.ok(cold.jointTempsC().every((c) => c === 1), `${cold.jointTempsC()}`);
+});
