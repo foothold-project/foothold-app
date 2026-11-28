@@ -26,9 +26,9 @@ def hold(rt, rid, actor):
 def record_revokes(rt, monkeypatch):
     causes = []
     original = rt.arbiter.revoke
-    def revoke(robot, actor=None, op='RELEASE', *, cause=None):
+    def revoke(robot, actor=None, op='RELEASE', *, cause=None, **kw):  # kw: notice (11/29 D11)
         causes.append(cause)
-        return original(robot, actor, op, cause=cause)
+        return original(robot, actor, op, cause=cause, **kw)
     monkeypatch.setattr(rt.arbiter, 'revoke', revoke)
     return causes
 
