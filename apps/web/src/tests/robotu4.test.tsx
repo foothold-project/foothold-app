@@ -76,7 +76,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-7', 'Go2-3', 'Go2-1']);
     expect(rows.map((r) => r.className)).toEqual(['rcard on', 'rcard ', 'rcard ']);
     expect(rows.map((r) => text(r.querySelector('small')))).toEqual(['실제 · 대기', '실제 · 2층 순찰 3/5 중', '실제 · 정지 잠금']);
-    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['80 %', '82 %', '없음']);
+    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['80', '82', '없음']);   // D2: 아이폰식 그림 안 숫자(정수 %)
+    expect(rows.map((r) => r.querySelector('.bat')?.getAttribute('aria-label') ?? null)).toEqual(['배터리 80 %', '배터리 82 %', null]);
     click(rows[1]); expect($('.rail .rcard.on')!.getAttribute('data-r')).toBe('Go2-3');
     // 옛 집계 칸 · 담당/상태 고르기 · 경보 묶음은 없다
     expect(rail.querySelector('select')).toBeNull();
@@ -114,7 +115,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('[data-cell="mode"]'))).toMatch(/^없음/);   // 걷기 모드 보고(state.gait) 전 = 모름
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
-    expect(text($('[data-cell="battery"]'))).toMatch(/^80 %/);
+    expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
+    expect($('[data-cell="battery"] .bat')!.getAttribute('data-bat')).toBe('80');
     expect(text($('[data-cell="holder"]'))).toMatch(/^없음/);
     expect($$('.hdr .seg2 span').map(text)).toEqual(['조종', '점검', '로봇 설정']);
     act(() => { push('r7', { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
