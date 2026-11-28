@@ -3919,6 +3919,19 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
   });
 });
 
+describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 ring-0402 · 04:49)', () => {
+  it('로봇 연결 화면 · PC 로봇 탭 끊김 띠 글에 「/*」 · 「*/」 없음', () => {
+    for (const [phone, hash] of [[true, '#/drive'], [false, '#/fleet']] as const) {
+      mount(phone, 'u-kim', hash); serve(KIM, 'r3', 'r7', 'r1');
+      act(() => w.drop(1006)); tick(100);
+      const band = $('[data-link-band]');
+      expect(band.textContent).toContain('로봇 상태를 알 수 없습니다');
+      expect(band.textContent).not.toMatch(/\/\*|\*\//);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+});
+
 describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
   const down = () => { mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready(); act(() => w.drop(1006)); tick(100); };
   it('상태 칩 「리모컨만」 · 띠는 「서버 연결 안 됨 · 다시 연결」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 그대로 빨강', () => {
