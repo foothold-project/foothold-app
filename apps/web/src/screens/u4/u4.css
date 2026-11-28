@@ -190,3 +190,42 @@
 .u4 .right[data-u4-zoom] .deck .act{left:50%;right:auto;transform:translate(-50%,-50%);justify-content:center;gap:22px}
 .u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]{left:72px!important}
 .u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:236px!important}
+/* 왼쪽 목록 상태 묶음(D1 · 11-29): 「로봇 9」 수 · 골라 보기 칩 · 묶음 머리. 색은 시안 변수만 */
+.u4 .rail{display:flex;flex-direction:column}
+.u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
+.u4 .rchips{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px 10px}
+.u4 .rchips>span{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px;border-radius:9px;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
+.u4 .rchips>span b{font-weight:800}
+.u4 .rchips>span.on{background:var(--pr);border-color:var(--pr);color:#fff}
+.u4 .rlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.u4 .rgrp{display:flex;flex-direction:column;gap:5px}
+.u4 .rhead{display:flex;align-items:center;gap:6px;padding:0 8px;font-size:12px;font-weight:700;color:var(--mu2)}
+.u4 .rhead b{font-weight:800}
+.u4 .rnone{margin:0;padding:6px 8px;font-size:12px;color:var(--mu2)}
+/* 아이폰식 배터리(D2 · 11-29): 전지 그림 안 숫자 + 게이지. 20 % 아래 빨강(--red) · 충전 중 초록(--pr) + 번개. 색은 시안 변수만 */
+.proto .bat{display:inline-flex;align-items:center;gap:1px;vertical-align:middle;color:inherit}
+.proto .bat-body{position:relative;width:36px;height:18px;border-radius:5px;border:1.5px solid currentColor;overflow:hidden;box-sizing:border-box}
+.proto .bat-fill{position:absolute;left:0;top:0;bottom:0;background:currentColor;opacity:.28}
+.proto .bat.low .bat-fill{background:var(--red);opacity:.9}
+.proto .bat.chg .bat-fill{background:var(--pr);opacity:.75}
+.proto .bat-n{position:relative;display:flex;align-items:center;justify-content:center;gap:1px;height:100%;font-size:10.5px;font-weight:800;line-height:1;letter-spacing:-.2px}
+.proto .bat.low .bat-n{color:var(--red)}
+.proto .bat-bolt{width:7px;height:10px;fill:currentColor}
+.proto .bat-nub{width:2.5px;height:7px;border-radius:0 2px 2px 0;background:currentColor;opacity:.6}
+/* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 몸 뒤에 가려지면 라벨은 흐리게 · 선은 점선으로 남김 */
+.u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:3}
+.u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
+.u4 .jpin[data-behind] .tag{opacity:.35}
+.u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}
+/* 3D 칸 왼쪽 위 실시간 정보(D6 · 11-29): 칩 = 관제 타일 칩(.u5 .chip)과 같은 크기 · 투명 바탕, 기준 넘은 값만 색(관제 --u5-amb · --u5-red 값, .u4 밖이라 값으로) */
+.u4 .lmx{position:absolute;left:24px;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.u4 .lmx-row{display:flex;gap:6px;padding:0;margin:0;border:0;background:none;cursor:pointer;font:inherit}
+.u4 .lchip{height:21px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);white-space:nowrap}
+.u4 .lchip b{font-weight:800}.u4 .lchip small,.u4 .lmx-tab small{font-size:10px;font-weight:600;opacity:.8}
+.u4 .lchip .none,.u4 .lmx-tab .none{font-weight:600;opacity:.7}
+.u4 .lchip.warn{color:#f2b705;border-color:#f2b705}.u4 .lchip.bad{color:#ff4d4f;border-color:#ff4d4f}
+.u4 .lmx-tab{border-collapse:collapse;font-size:11px;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);border-radius:6px;backdrop-filter:blur(6px)}
+.u4 .lmx-tab th{font-weight:600;text-align:left;padding:3px 10px 3px 8px;white-space:nowrap}.u4 .lmx-tab td{padding:3px 8px;text-align:right;white-space:nowrap}
+.u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
+.proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
+.proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
