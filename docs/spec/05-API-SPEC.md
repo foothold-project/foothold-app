@@ -1701,7 +1701,7 @@ Core 잠금·출력 0을 확인한 때 `STOP_REQUEST_APPLIED` 사건을 서버�
 | 필드 | 뜻 |
 |---|---|
 | `last_state_received_at` | 이 서버가 마지막으로 유효한 로봇 state를 받은 UTC. 아직 못 받았거나 서버 재시작 후 모르면 null |
-| `status_since` | 서버가 지금 `status` 값을 이 에이전트 연결에서 처음 받은 UTC(서버 시계). 같은 status가 이어지면 그대로, 바뀌면 그 state를 받은 시각. 재연결 뒤에는 다시 붙은 뒤 첫 state부터 새로 센다(끊긴 동안은 채우지 않음). `status`가 비는 경우(state가 신선하지 않음·가려짐)는 null |
+| `status_since` | 서버가 지금 `status` 값을 이 에이전트 연결에서 처음 받은 UTC(서버 시계). 같은 status가 이어지면 그대로, 바뀌면 그 state를 받은 시각. 재연결 뒤에는 다시 붙은 뒤 첫 state부터 새로 센다(끊긴 동안은 채우지 않음). `status`가 비는 경우(state가 신선하지 않음·가려짐)는 null. 연결은 유지된 채 state만 3초 넘게 끊겼다가 같은 status로 돌아오면 끊기기 전 시각이 그대로 다시 나온다(그 사이 API 값은 null) |
 | `latch_reason` | 정지 잠금을 처음 건 까닭. 에이전트 state의 `latch_cause`(잠근 원인 이름, 소문자·숫자·`_` 64자 이하, 풀리면 null)를 서버가 `BOOT`·`USER_STOP`·`FALL`·`LINK_LOST`·`DEVICE_FAULT`·`POLICY`·`LEASE_END`·`OTHER` 로 바꾼다(표: `apps/server/fh_server/robots.py` `LATCH_REASONS`, 모르는 이름은 `OTHER`). 화면 소켓 `state` 에도 같은 값. `latched` 가 아니거나 옛 에이전트(이름 없음)·state가 신선하지 않음·가려짐은 null. 표시 전용이며 잠금·풀기 판정에 쓰지 않는다 |
 | `state_stale` | 연결이 없거나 마지막 state가 3초보다 오래됐으면 true. 요약만 허용된 다른 담당자의 로봇은 null |
 | `controller`, `controller_device`, `controller_connected` | 신선한 폰/에이전트 보고의 사용자·기기·연결 상태. 오래되거나 가려진 경우 null |
