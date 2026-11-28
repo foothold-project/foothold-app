@@ -2062,6 +2062,18 @@ describe('폰 조종 앱 틀', () => {
     expect(w.of('stop')).toHaveLength(2);
   });
 
+  it('걷기 모드 확인 뒤 결과 · 거절 글은 시트가 닫혀도 조종 화면 띠에 보인다(Codex P2 drive.tsx)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'sport', 'start', 'ame2'] }, applied: [0.5, 0, 0] } as never));   // 로봇이 0 아닌 명령을 적용 중 = 움직이는 중
+    click(btn('정책'));
+    click($('[data-sheet] [data-gait="sport"]'));
+    expect(box.querySelector('[data-sheet]')).toBeNull();   // 확인 창 전에 시트는 닫힘
+    click(btn('바꾸기'));
+    expect(w.of('gait')).toHaveLength(0);
+    expect($('[data-gait-out]').textContent).toBe('로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.');
+  });
   it('배치(시안 A): 시트·조이스틱은 영상 칸 안 절대 위치, 왼쪽 = 전후·오른쪽 = 회전, 머리줄은 위에 붙고 시트보다 위', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
