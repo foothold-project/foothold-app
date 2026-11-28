@@ -170,6 +170,9 @@ class ScenarioRun:
         if reason == 'NAV_GOAL_REJECTED' and self.nav is not None and self.nav.first_rejection is not None:
             self.current['failure_detail'] = deepcopy(self.nav.first_rejection)
         s = self.hub.session
+        # Simulation robot (owner 11/28 23:08): only a person's STOP latches. A lost owner, a failure,
+        # a timeout or a recording fault stands the robot at zero; a latch already there stays.
+        hold = hold or (getattr(self.hub, 'simulation', None) is True and reason != 'STOPPED_BY_USER')
         if hold:
             s.core._void()
         else:

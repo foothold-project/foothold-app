@@ -179,8 +179,8 @@ def test_server_authority_loss_pauses_relay_run(cloud, loss):
         r.hub.tick()
     snap = r.runs.snapshot()
     assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'LINK_LOST')
-    # A server restart is not a latch reason on a simulation robot (owner 11/28 20:45): it stands.
-    assert r.hub.session.core.latch == (loss != 'disconnect') and r.hub.owner is None
+    # Losing the server or its lease is not a latch reason on a simulation robot (owner 11/28 20:45, 23:08): it stands.
+    assert not r.hub.session.core.latch and r.hub.owner is None
     assert r.outputs[-1].velocity == (0, 0, 0)
 
 
@@ -315,7 +315,7 @@ def test_schedule_run_paused_by_lease_loss_resumes_with_person_lease(cloud):
     r.state(False)
     assert send_run(r, 'run.start')['code'] == 'OK' and wait_moving(r) == 'MOVING'
     r.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None})
-    assert r.hub.owner is None and r.hub.session.core.latch and not any(r.hub.session.core.out)
+    assert r.hub.owner is None and not r.hub.session.core.latch and not any(r.hub.session.core.out)
     assert r.runs.snapshot()['status'] == 'PAUSED'
     person = uid()
     server_control(r, person)

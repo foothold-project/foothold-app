@@ -81,7 +81,7 @@ def test_40ms_delivery_delay_reproduces_1hz_gap_but_not_5hz(tmp_path, r, caplog,
         assert 'floor_context.present' in detail['map_failures']
         assert detail['telemetry']['state_floor_sim_delta_s'] == pytest.approx(1.02)
         assert detail['telemetry']['floor_receipt_age_s'] == pytest.approx(.98)
-        assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+        assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
         assert binding in r.actions.cancels and r.hub.session.lease_id is None
         r.hub.tick()
         assert len([x for x in caplog.records if x.message.startswith('LOCALIZATION_LOST context=')]) == 1
@@ -120,7 +120,7 @@ def test_5hz_never_masks_stopped_future_or_mismatched_sources(tmp_path, r, fault
     assert 2. <= r.clock() <= 3.
     assert r.runs.snapshot()['status'] == 'FAILED'
     assert r.runs.snapshot()['fail_code'] == 'LOCALIZATION_LOST'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert binding in r.actions.cancels and r.hub.session.lease_id is None
 
 
@@ -188,7 +188,7 @@ def test_both_failure_paths_log_local_detail_once(r, pending, caplog):
     assert len(logs) == 1 and 'grid.sha256' in logs[0].message
     assert r.runs.current['failure_detail']['context']['nav_ready'] is False
     assert r.runs.snapshot()['fail_code'] == 'LOCALIZATION_LOST'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert binding in r.actions.cancels
 
 
@@ -227,7 +227,7 @@ def test_blocked_context_log_cannot_delay_halt(r, pending, monkeypatch):
         assert entered.wait(2.), errors
         assert worker.is_alive()  # the log write is still blocked
         assert halted.is_set()
-        assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+        assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
         assert binding in r.actions.cancels and r.hub.session.lease_id is None
         assert r.runs.snapshot()['status'] == 'FAILED'
         assert r.runs.snapshot()['fail_code'] == 'LOCALIZATION_LOST'
@@ -250,7 +250,7 @@ def test_context_failure_diagnostic_exception_cannot_suppress_halt(r, pending, c
     r.runs.cancel_wait_started = r.clock()
     r.hub.tick()
     assert r.runs.snapshot()['fail_code'] == 'LOCALIZATION_LOST'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert binding in r.actions.cancels
     assert 'private payload' not in caplog.text
 

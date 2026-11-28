@@ -135,11 +135,11 @@ def test_phone_stop_after_the_run_lease_is_never_cleared_by_the_server(cloud):
     assert latched(r)
 
 
-def test_a_fault_still_latches(r):
+def test_a_fault_stands_a_simulation_robot_without_a_latch(r):
     start(r)
-    r.advance(r.runs.nav_timeout + .5)  # Nav2 never finished the goal: a fault, not a handover
+    r.advance(r.runs.nav_timeout + .5)  # Nav2 never finished the goal: a fault, zero and stand (owner 11/28 23:08)
     assert r.runs.snapshot()['status'] == 'FAILED' and r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
-    assert latched(r) and r.outputs[-1].velocity == (0, 0, 0)
+    assert not latched(r) and r.outputs[-1].velocity == (0, 0, 0)
 
 
 def test_hub_stop_always_latches_even_with_a_handover_cause(r):

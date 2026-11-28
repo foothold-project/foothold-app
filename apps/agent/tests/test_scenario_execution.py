@@ -178,7 +178,7 @@ def test_every_step_interrupts_without_waiting_for_io(r, action, interruption):
         r.hub.disconnect(r.peer)
     assert time.monotonic() - before < .05
     assert r.runs.current['status'] == ('CANCELED' if interruption == 'abort' else 'PAUSED')
-    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch == (interruption != 'abort')  # abort: no latch
+    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch == (interruption == 'stop')  # simulation: only a STOP latches (owner 11/28 23:08)
     if r.uploads.jobs:
         r.uploads.jobs[0].set_result(r.uploads.receipt())
     r.hub.tick()
