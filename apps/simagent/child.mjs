@@ -9,6 +9,7 @@ import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture } from './posture.mjs';
+import { createRate } from './rate.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -50,9 +51,10 @@ const addVitals = () => vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18
 sim.physStep = () => { physStep(); addVitals(); };
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
-let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0;
+let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
 
 const now = () => performance.now() / 1000;
+const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
 const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); };
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
@@ -79,7 +81,8 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
-  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : cmd; // 정책이 걷지 않으면 물리에 들어간 명령은 0
+  // 물리에 들어간 명령 (정책이 걷지 않으면 0 · 짧은 누름을 이어 걷는 중이면 그 값). STOP · 리셋 · 끊김은 곧바로 0
+  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : lastApplied;
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
@@ -95,6 +98,7 @@ function emit() {
     joint_q: sdkOrder(q.subarray(7, 19)).map((v) => +v.toFixed(4)),
     roll: Math.atan2(2 * (q[3] * q[4] + q[5] * q[6]), 1 - 2 * (q[4] * q[4] + q[5] * q[5])), // 몸 사원수 (w,x,y,z) 의 ZYX roll · pitch (rad), 실기 IMU rpy 와 같은 뜻
     pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (q[3] * q[5] - q[6] * q[4])))),
+    policy_hz: policyRate.hz(now()), // 걸음이 1 s 넘게 없으면 (엎드림 · 반듯이 서기) null
     source: 'mujoco', plugin_mode: 'REALTIME',
   };
   process.stdout.write(JSON.stringify(s) + '\n');
@@ -127,12 +131,13 @@ const loop = setInterval(async () => {
     if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); episode++; resetting = false; }
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      const applied = stopRequested || resetting || now() - cmdAt > CMD_TTL_S ? Z : cmd;
-      posture.command(applied.some((v) => v !== 0), world.upright()); // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로
-      if (!posture.policy) { sim.cmd = Z.slice(); posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
-      sim.cmd = applied.slice();
+      const live = !(stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
+      // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다
+      const use = posture.command(applied, world.upright(), live);
+      if (!posture.policy) { sim.cmd = Z.slice(); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
+      sim.cmd = use.slice(); lastApplied = use;
       const t0 = performance.now();
-      await sim.step();
+      if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
       if (stats) stats.add(performance.now() - t0);
     }
     if (stats) stats.flush();

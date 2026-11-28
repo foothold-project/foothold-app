@@ -264,6 +264,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
+  features?: "metrics"[] | null;
 }
 
 export interface AgentState {
@@ -271,6 +272,7 @@ export interface AgentState {
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -875,6 +877,21 @@ export interface Lease {
   since: string;
   /** 조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. 조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false */
   driving: boolean;
+}
+
+export interface LiveMetrics {
+  rtt_ms?: number | null;
+  cam_latency_ms?: number | null;
+  /** 앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다. */
+  cam_fps?: number | null;
+  lidar_hz?: number | null;
+  /** D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null). */
+  depth_fps?: number | null;
+  imu_hz?: number | null;
+  policy_hz?: number | null;
+  gait_mode?: "classic" | "sport" | "start" | "ame2" | null;
+  link?: "wifi" | "lte" | "wired" | null;
+  body_temp_c?: number | null;
 }
 
 export interface Location {
@@ -1897,6 +1914,7 @@ export interface PhoneState {
   posture: PhonePosture;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -2727,7 +2745,9 @@ export interface ScreenState {
   location: Location | null;
   devices: Device[];
   speed: number | null;
+  /** 서버가 잰 에이전트 왕복 ms. metrics.rtt_ms 와 같은 값 (옛 화면 호환으로 둔다). */
   latency_ms: number | null;
+  metrics?: LiveMetrics | null;
   latched: boolean | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   /** RobotSummary.latch_reason 과 같은 값. */

@@ -79,7 +79,7 @@ class SimTelemetry(Telemetry):
     temperature = None  # (12 int degC SDK order, received_monotonic_s)
     joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
-    policy = None  # (policy_running bool, received_monotonic_s)
+    policy = None  # (policy_running bool, received_monotonic_s, policy_hz float | None)
     posture = None  # (state, body_still bool | None, received_monotonic_s)
 
     def _fresh(self, sample, at):
@@ -101,6 +101,8 @@ class SimTelemetry(Telemetry):
             snapshot['posture_sample'] = self.posture
         if self._fresh(self.policy, 1):
             snapshot['gait'] = {'gait': 'start' if self.policy[0] else None, 'available': []}
+            if len(self.policy) > 2 and self.policy[2] is not None:
+                snapshot['metrics'] = {'policy_hz': self.policy[2]}  # D6 · 나머지 주기는 시뮬이 재지 않는다
         temperature, pose = self._fresh(self.temperature, 1), self._fresh(self.attitude, 2)
         joints = self._fresh(self.joints, 1)
         if temperature or pose or joints:
@@ -280,7 +282,10 @@ class MujocoNode:
                 if measured is not None:
                     self.inputs.mailbox.put(posture=(*measured, received))
                 if isinstance(raw, dict) and type(raw.get('policy_running')) is bool:
-                    self.inputs.mailbox.put(policy=(raw['policy_running'], received))
+                    # 자식이 잰 정책 걸음 주기. 형 · 범위를 먼저 본다 (큰 정수를 float 로 바꾸면 OverflowError)
+                    hz = raw.get('policy_hz')
+                    hz = float(hz) if type(hz) in (int, float) and 0 <= hz <= 1000 else None
+                    self.inputs.mailbox.put(policy=(raw['policy_running'], received, hz))
                 temperature = joint_temperatures(raw)
                 if temperature is not None:
                     self.inputs.mailbox.put(temperature=(temperature, received))

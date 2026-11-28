@@ -3,7 +3,8 @@
 //   엎드리기 → 엎드린 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다 (HOLD_PD)
 //   일어서기 · 서서 이동 명령이 IDLE_S 동안 0 → 반듯한 서기 자세로 옮겨 붙잡는다 (팀장 11/29 03:44: 걷기 정책이 잡은 서기는
 //     다리마다 관절이 달라 비뚤어 보인다. 실기 Go2 X 는 반듯이 선다). 상태는 STANDING 그대로
-//   서 있는데 0 이 아닌 이동 명령 → 정책 기본 자세로 옮기고 SETTLE_S 버틴 뒤 정책에 넘긴다 (그동안 적용 명령 0)
+//   서 있는데 0 이 아닌 이동 명령 → 그 자리 관절을 붙잡고 관절이 멈추는 대로 (길어야 WALK_WAIT_S) 정책에 넘긴다 (그동안 적용 명령 0,
+//     그 사이 눌린 짧은 누름은 넘긴 뒤 그만큼 걷는다)
 // 엎드리는 중 · 엎드림 · 일어서는 중 · 붙잡힘은 이동 명령을 받지 않는다 (부모 쪽 Core 도 policy_running=false 를
 // «정책 미실행» 으로 보고 cmd 를 0 으로 버린다. 실기 DriveSession._command_input 이 엎드림 중 입력을 0 으로 보는 것과 같은 결과).
 // 수락 · 거절 (조종권 · 움직이는 중 · 지금 자세) 판단은 파이썬 쪽 (mujoco_bridge/posture.py) 이 한다.
@@ -29,8 +30,12 @@ export const HOLD_PD = { kp: 0, kd: POLICY_MODES.start.action.kd };
 // 옮길 때와 같은 PD (MOVE_PD) 로 붙잡는다. 상태는 TRANSITIONING (붙잡힘) 이고, 거기서 일어서기 · 엎드리기 둘 다 받는다
 // (실기 sink._posture_start_allowed 가 관절 잠금 standing_locked 에서 둘 다 받는 것과 같은 뜻).
 // 이름을 가까운 자세로 붙이지 않는다: 반쯤 접힌 몸은 서 있지도 엎드리지도 않았다.
-// 정책에 넘기기 전 기본 자세로 버티는 시간. 정책은 기본 자세 · 0 속도에서 시작하는 것을 전제로 학습됐다.
-export const SETTLE_S = 0.5;
+// 반듯한 서기 → 걷기 (리뷰 0aee3633 중간: 키보드 = 조이스틱 = 실기처럼 누르면 곧 움직여야 한다): 이동 명령이 오면
+// 그 자리 관절 각을 붙잡고 관절 속도 |dq| 가 WALK_DQ 아래가 되는 대로 (길어야 WALK_WAIT_S) 정책에 바로 넘긴다.
+// 정책 기본 자세로 옮기지 않는다: 11/29 잼, Kp 60 으로 0.1~0.25 s 옮기면 넘겨받을 때 |dq| 0.7~1.0 rad/s 로 멈추지 못하고
+// (Kp 120 · Kd 8 은 6 rad/s 로 떨림), 서기 자세에서 바로 넘기면 |dq| 0.17 · 기본 자세와 0.39 rad 차이로 넘어지지 않고 1 s 에 0.41 m 걷는다.
+// 우리 제어 선택 (SDK 값 아님). 정책 기억은 넘길 때 지운다 (clearPolicyState).
+export const WALK_DQ = 0.2, WALK_WAIT_S = 0.3;
 // 서서 이동 명령이 이만큼 0 이면 반듯한 서기 자세로 (app-lx 11/29 03:45 제안 값, SDK 값 아님).
 export const IDLE_S = 1.0;
 // 반듯한 서기는 평평한 바닥에서만: 정책이 세운 몸이 이만큼 곧추서 있을 때 들어가고 (약 11°), 붙잡은 뒤 이보다 기울면
@@ -52,13 +57,17 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   const standMj = Array.from({ length: 12 }, (_, i) => mode.action.defaultPose[sim.I2M[i]]);
   // walking: 정책이 관절을 낸다 (STANDING 안에서만) · job: { then: 'LYING'|'STILL'|'POLICY', from, goal, settle, t }
   // still: 반듯한 서기 자세를 붙잡음 · held: halt 로 붙잡은 관절 각 · quiet: 걸으며 이동 명령 0 이 이어진 시뮬 초
-  let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0;
+  // tap: 반듯한 서기에서 걷기로 옮기는 동안 눌린 이동 명령 { v: 마지막 값, s: 눌린 초 }. 넘겨받은 뒤 손이 떨어졌으면 그만큼 정책에 준다
+  let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null;
   const integral = new Float64Array(12);
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
-  const start = (goal, then, settle = 0) => {
+  const calm = () => Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) < WALK_DQ;
+  // 정책에 넘긴다: 정책 기억 · 이전 행동 · 목표를 기본 자세로 지우고 걷기
+  const handOver = () => { job = null; still = false; held = null; integral.fill(0); sim.clearPolicyState(); state = 'STANDING'; walking = true; quiet = 0; };
+  const start = (goal, then, settle = 0, dur = MOVE_S) => {
     if (walking) sim.cancelPolicyStep(); // 돌던 추론 결과는 버린다
     walking = false; still = false; held = null; integral.fill(0);
-    job = { then, from: q(), goal, settle, t: 0 };
+    job = { then, from: q(), goal, settle, dur, t: 0 };
   };
 
   function physics(goal, from, frac, pd, ki = 0) {
@@ -80,6 +89,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     get ready() { return state === 'STANDING'; },
     /** 반듯한 서기 자세를 붙잡고 있음 */
     get still() { return still; },
+    /** 붙잡는 동안 쌓인 처짐 적분의 가장 큰 크기 (N·m, 시험용 읽기) */
+    integralAbsMax() { return Math.max(...Array.from(integral, Math.abs)); },
     /** 'stand_down' · 'stand_up'. 지금 자세에서 할 수 없으면 false (아무것도 안 함) */
     request(action) {
       if (action === 'stand_down' && (state === 'STANDING' || held)) start(LIE_MJ, 'LYING');
@@ -95,21 +106,42 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       return true;
     },
     /**
-     * 정책 한 주기마다 (부모 루프). moving = 이번 주기에 물리에 넣을 이동 명령이 0 이 아님,
-     * upright = 몸 곧추섬. 서 있을 때만 반듯한 서기 ↔ 걷기를 오간다. 넘어질 듯 기운 몸은 정책에 맡긴다.
+     * 정책 한 주기마다 (부모 루프). cmd = 이번 주기에 물리에 넣을 이동 명령 (STOP · 리셋 · 끊김이면 부모가 이미 0),
+     * live = STOP · 리셋 · 끊김이 아님 (false 면 넘겨받는 동안 눌린 명령도 버린다), upright = 몸 곧추섬.
+     * 돌려주는 값 = 정책이 걸으면 물리에 넣을 명령 (아니면 0). 서 있을 때만 반듯한 서기 ↔ 걷기를 오간다.
+     * 짧은 누름 (리뷰 0aee3633): 넘겨받는 동안 눌린 시간만큼은 넘겨받은 뒤 손이 떨어졌어도 그 명령으로 걷는다
+     * (넘겨받기 시간만큼 늦을 뿐 누른 만큼 움직인다. 실기도 누른 키 길이만큼 걷는다). STOP 이면 버린다.
      */
-    command(moving, upright = 1) {
+    command(cmd, upright = 1, live = true) {
+      const moving = cmd.some((v) => v !== 0);
+      if (!live) tap = null;
+      this.update(moving, upright);
+      if (!walking) {
+        if (job?.then === 'POLICY' && moving) tap = { v: cmd.slice(), s: (tap?.s ?? 0) + policyDt };
+        return [0, 0, 0];
+      }
+      if (moving) { if (tap) tap.v = cmd.slice(); return cmd.slice(); } // 아직 누름: 지금 값 (넘기며 먹힌 시간은 tap.s 로 남김)
+      if (!tap) return cmd.slice();
+      const v = tap.v; tap.s -= policyDt;
+      if (tap.s <= 1e-9) tap = null;
+      return v.slice();
+    },
+    update(moving, upright) {
       if (state !== 'STANDING') { quiet = 0; return; }
       if (moving) {
         quiet = 0;
-        if (!walking && job?.then !== 'POLICY') start(standMj, 'POLICY', SETTLE_S);
+        if (!walking && job?.then !== 'POLICY') {
+          if (still && calm()) handOver(); // 반듯이 서서 관절이 멈춰 있으면 바로
+          else if (still) { still = false; job = { then: 'POLICY', from: null, goal: STAND_MJ, settle: WALK_WAIT_S, dur: 0, ki: STILL_KI, t: 0 }; } // 적분 그대로 붙잡고 기다림
+          else start(q(), 'POLICY', WALK_WAIT_S, 0); // 서기 자세로 옮기던 중이면 그 자리
+        }
       } else if (walking) {
         quiet += policyDt;
         const settled = Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05;
         if (quiet >= IDLE_S - 1e-9 && settled && upright > STILL_ENTER_UPRIGHT) { quiet = 0; start(STAND_MJ, 'STILL'); }
       } else if (upright < STILL_EXIT_UPRIGHT && (still || job?.then === 'STILL')) {
         // 반듯이 서다 기울면 기다리지 않고 정책이 균형을 잡는다 (안전 쪽: 넘어지는 것보다 기본 자세 넘겨받기 조건을 놓는다)
-        job = null; still = false; integral.fill(0); sim.clearPolicyState(); walking = true; quiet = 0;
+        handOver();
       }
     },
     /** 정책 없이 한 정책 주기 (policyDt). policy 가 true 면 부르지 않는다 */
@@ -117,22 +149,22 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       for (let k = 0; k < decimation; k++) {
         if (job) {
           job.t += physicsDt;
-          physics(job.goal, job.from, Math.min(1, job.t / MOVE_S), MOVE_PD);
+          physics(job.goal, job.dur > 0 ? job.from : null, job.dur > 0 ? Math.min(1, job.t / job.dur) : 1, MOVE_PD, job.ki ?? 0);
         } else if (held) physics(held, null, 1, MOVE_PD);
         else if (still) physics(STAND_MJ, null, 1, MOVE_PD, STILL_KI);
         else physics(LIE_MJ, null, 1, HOLD_PD);
       }
       sim.t += policyDt;
       sim.hold(0); // 물리 걸음 없이 몸 속도 · 중력 방향만 다시 읽는다
-      if (job && job.t >= MOVE_S + job.settle - 1e-9) {
+      if (job && (job.t >= job.dur + job.settle - 1e-9 || (job.then === 'POLICY' && calm()))) {
         const then = job.then;
         job = null;
         if (then === 'LYING') state = 'LYING';
         else if (then === 'STILL') { state = 'STANDING'; still = true; }
-        else { sim.clearPolicyState(); state = 'STANDING'; walking = true; quiet = 0; } // 정책 기억 · 이전 행동 · 목표를 기본 자세로
+        else handOver();
       }
     },
     /** sim.reset (출발 자리, 정책 기본 자세) 뒤 */
-    reset() { state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; integral.fill(0); },
+    reset() { state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; integral.fill(0); },
   };
 }

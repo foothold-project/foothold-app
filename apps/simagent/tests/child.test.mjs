@@ -92,7 +92,7 @@ test('cmd 가 0.5 s 넘게 안 오면 (부모 늦음) 0 으로', { skip, timeout
     await c.until(() => true);
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false);
-    // 서 있던 몸은 반듯한 서기에서 걷기 자세로 1.5 s 옮긴 뒤 명령을 물리에 넣는다: 걷기가 시작될 때까지 보낸다.
+    // 반듯이 서 있던 몸은 관절이 멈추는 대로 (길어야 0.3 s) 정책에 넘긴 뒤 명령을 물리에 넣는다: 걷기가 시작될 때까지 보낸다.
     const keep = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
     await c.until((s) => s.cmd_applied[0] === 0.6, 30000);
     clearInterval(keep);
@@ -231,7 +231,7 @@ test('자세: stand_down 은 정책을 멈추고 엎드림 (몸이 내려가고 
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false, 30000);
     const go = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
-    // 반듯이 서 있던 몸: 걷기 자세로 1.5 s 옮긴 뒤 2 s 걷는다
+    // 반듯이 서 있던 몸: 정책에 넘긴 뒤 (길어야 0.3 s) 걷는다
     const walked = await c.until((s) => s.sim_t >= tall.sim_t + 3.5, 90000);
     clearInterval(go);
     assert.ok(Math.hypot(walked.x - tall.x, walked.y - tall.y) > 0.4, `일어선 뒤 걸음 ${Math.hypot(walked.x - tall.x, walked.y - tall.y).toFixed(2)} m`);
@@ -275,5 +275,20 @@ test('자세 멈춤: 일어서는 도중 {"t":"posture","action":"halt"} 면 몇
     const up = await c.until((s) => s.posture === 'STANDING', 60000);
     assert.equal(up.policy_running, true);
     assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('policy_hz: 정책이 도는 동안 유한한 양수 · 엎드리면 null (정확한 값은 rate.test.mjs 의 정한 시각으로)', { skip, timeout: 60000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    // 시작 자세 (STOP 상태 서기) 에서도 정책이 돈다. 부하가 큰 기계에서는 벽시계 걸음이 50 Hz 보다 적다 (11/29 load 35: 10 Hz 안팎) · 그 값 그대로.
+    // 첫 값은 두 걸음으로 낼 수 있어 따라잡기 걸음이면 50 을 넘을 수 있다: 위 끝은 보지 않는다
+    const running = await c.until((s) => s.policy_hz !== null, 15000);
+    assert.ok(Number.isFinite(running.policy_hz) && running.policy_hz > 0, `policy_hz ${running.policy_hz}`);
+    c.send({ t: 'posture', action: 'stand_down' });
+    await c.until((s) => s.posture === 'LYING', 30000);
+    const lying = await c.until((s) => s.posture === 'LYING' && s.policy_hz === null, 5000);
+    assert.equal(lying.policy_hz, null, '정책이 돌지 않으면 null (0 이 아님)');
   } finally { c.p.kill(); }
 });

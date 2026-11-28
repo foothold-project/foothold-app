@@ -1250,6 +1250,17 @@
           "title": "Latched",
           "type": "boolean"
         },
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "mode": {
           "maxLength": 64,
           "title": "Mode",
@@ -2184,6 +2195,164 @@
       "type": "object"
     },
     "JsonValue": {},
+    "LiveMetrics": {
+      "additionalProperties": false,
+      "description": "D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.\n\n모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다). 범위 · 형이 틀린 값도 null 로\n떨어뜨린다 (거절하지 않음): 이 칸 하나로 latched · stop_gen 이 든 상태가 버려지면 안 된다.\nrtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.\n에이전트는 서버 ping 의 features 에 'metrics' 가 있는 연결에서만 보낸다 (옛 서버는 모르는 칸을 거절).",
+      "properties": {
+        "body_temp_c": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Temp C"
+        },
+        "cam_fps": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다.",
+          "title": "Cam Fps"
+        },
+        "cam_latency_ms": {
+          "anyOf": [
+            {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cam Latency Ms"
+        },
+        "depth_fps": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null).",
+          "title": "Depth Fps"
+        },
+        "gait_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "classic",
+                "sport",
+                "start",
+                "ame2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gait Mode"
+        },
+        "imu_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Imu Hz"
+        },
+        "lidar_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lidar Hz"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "enum": [
+                "wifi",
+                "lte",
+                "wired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "policy_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Hz"
+        },
+        "rtt_ms": {
+          "anyOf": [
+            {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rtt Ms"
+        }
+      },
+      "required": [],
+      "title": "LiveMetrics",
+      "type": "object"
+    },
     "MappingGlimPreview": {
       "additionalProperties": false,
       "description": "Independent coarse cumulative snapshot, never final-save evidence or Point-LIO cells.",

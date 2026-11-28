@@ -12,6 +12,7 @@ import threading
 import time
 
 from foothold_agent.go2_readonly.state import State, attitude, integer, number
+from foothold_agent.link.metrics import RATES
 from foothold_agent.safety.core import SCHEMA
 from .remote import RemoteActivity, REMOTE_MOTION_STATES
 from .sink import FEEDBACK_MAX_AGE_S
@@ -137,6 +138,7 @@ class Feedback:
                              still=gyro is not None and dq is not None and
                              all(abs(x) <= .05 for x in gyro) and all(abs(x) <= .10 for x in dq))
             self.lock_evidence['low'] = self._low
+            RATES.tick('imu')  # D6 보기 전용
             if not self._fault:
                 self.remote.observe(getattr(message, 'wireless_remote', None), received)
             self.state.lowstate(message)
