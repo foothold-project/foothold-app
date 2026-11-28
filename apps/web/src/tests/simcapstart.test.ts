@@ -50,4 +50,17 @@ describe('서버 경유 시뮬 상한 = 서버와 같은 start-demo 덮어쓰기
     expect(axesOf(['up'], o, true)[0]).toBeCloseTo(0.4, 6);   // 키 전진 = start-demo sim_key_vx
     expect(tokStick(['up'], o, false)).toEqual([1, 0, 0]);
   });
+
+  it('반올림이 상한을 넘기지 않음(Codex P2): 소수 7 자리 상한에서 끝값 양 · 음 방향 모두 서버 엄격 비교 안 · 0 이 아님', () => {
+    for (const o of [as({ sim_max_vx: 0.8000007, sim_max_vy: 0.2000006, sim_max_wz: 0.5000008 }),
+                     as({ ...common, model_overrides: { 'start-demo': { sim_max_vx: 0.6000005, sim_max_vy: 0.2000006, sim_max_wz: 0.9000009 } } })]) {
+      const c = serverCaps(o as Record<string, unknown>);
+      for (const an of FULL) {
+        const a = axesOf([], o, true, an);
+        expect(a[0] <= c.max_vx && a[0] >= -c.max_vx_back && Math.abs(a[1]) <= c.max_vy && Math.abs(a[2]) <= c.max_wz, `${an} → ${a}`).toBe(true);
+        expect(allowedAxes(a, o, true), `${an}`).toBe(true);
+        an.forEach((v, i) => { if (v) expect(Math.abs(a[i])).toBeGreaterThan(c[(['max_vx', 'max_vy', 'max_wz'] as const)[i]] - 2e-6); });
+      }
+    }
+  });
 });

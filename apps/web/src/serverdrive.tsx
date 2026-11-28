@@ -81,7 +81,10 @@ export function axesOf(held: Iterable<Tok>, o: Partial<OrgSettings> | null, sim:
   if (!sim) return command(held);
   // 시뮬 · 데모는 표에 없는 조합(옆 + 돌기 · 앞 + 옆 …)도 막지 않음 — 팀장 결정: 축을 앱이 막지 않고 조합은 정책 몫(반대 키는 keyStick 이 0)
   const k = tokStick(held, o, true), m: TeleStick = an ? [an[0] || k[0], an[1] || k[1], an[2] || k[2]] : k;   // 손잡이가 민 축은 그 기울기(비례), 아니면 키 자리
-  return stickVelocity(m, teleopCaps(simRec(o), true), deadzone(simRec(o))).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
+  const c = teleopCaps(simRec(o), true), down = (x: number) => Math.floor(x * 1e6) / 1e6;
+  // 소수 6 자리로 반올림한 뒤 상한(소수 6 자리로 내림) 안으로 자름: 상한이 0.2000006 이면 반올림 0.200001 이 서버 엄격 비교에서 거절되던 것(Codex P2)
+  const hi = [down(c.max_vx), down(c.max_vy), down(c.max_wz)], lo = [down(c.max_vx_back), down(c.max_vy), down(c.max_wz)];
+  return stickVelocity(m, c, deadzone(simRec(o))).map((v, i) => Math.min(hi[i], Math.max(-lo[i], Math.round(v * 1e6) / 1e6)) || 0) as [number, number, number];
 }
 /** 상한 검사: 시뮬 = teleopCaps 안 · 실기 = permitted(조직 real_* · 빠른 조종 끔) */
 export function allowedAxes(a: [number, number, number], o: Partial<OrgSettings> | null, sim: boolean) {
