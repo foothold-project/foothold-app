@@ -19,6 +19,10 @@ from .scenario import plan_from_data
 from .steps import ExecutionSupport, StepRunner
 
 TERMINAL = {'COMPLETED', 'FAILED', 'CANCELED'}
+# Per-goal time: nav_timeout_s fits a designed leg (simmgr import_site VIA_M 40 m). A goal farther
+# from the robot's measured pose (a run restarted mid-route or after finishing at the dock, 8830
+# 11/28 23:39 K-01 286 m away) gets 4 s per straight metre (0.25 m/s), at most an hour.
+GOAL_S_PER_M, GOAL_MAX_S = 4.0, 3600.0
 # Core latch causes the simulation side raised by itself (#640): the sim reported STOP while the
 # app was not latched (bridge hold on stale/invalid state, sim reset) or its episode changed.
 SIM_SELF_STOPS = frozenset({'robot_stop', 'episode_changed'})
@@ -433,6 +437,7 @@ class ScenarioRun:
                                c['plan'].map_proof['world_id'], c['request']['floor_id'],
                                c['plan'].map_proof['image_sha256'])
         self.goal_started = self.hub.now()
+        self.goal_timeout = self._goal_budget(goal)
         try:
             self.nav.begin(self.binding, deepcopy(goal))
             # Explicit human start/resume already passed neutral. Never invent
@@ -443,6 +448,14 @@ class ScenarioRun:
             c['failure_detail'] = dict(kind='BEGIN_EXCEPTION', exception_type=type(exc).__name__)
             logging.getLogger(__name__).warning('NAV_FAILURE run_id=%s kind=BEGIN_EXCEPTION exception_type=%s', c['run_id'], type(exc).__name__)
             self._halt('FAILED', 'NAV_GOAL_REJECTED')
+
+    def _goal_budget(self, goal):
+        try:
+            pose = self.arrival(self.binding, goal)['pose']
+            far = math.hypot(pose['x'] - goal['x'], pose['y'] - goal['y']) * GOAL_S_PER_M
+        except Exception:  # no measured pose: the plain budget
+            return self.nav_timeout
+        return min(GOAL_MAX_S, far) if math.isfinite(far) and far > self.nav_timeout else self.nav_timeout
 
     def expire(self):
         if (self.active and self.current['status'] == 'PAUSED'
@@ -528,7 +541,7 @@ class ScenarioRun:
         if (s.run is None or s.run['status'] != 'RUNNING'
                 or (not succeeded and self.nav.source_expired())
                 or (succeeded and h.now() - self.nav.result_at >= self.arrival_wait_s)
-                or h.now() - self.goal_started >= self.nav_timeout):
+                or h.now() - self.goal_started >= self.goal_timeout):
             self._halt('FAILED', 'NAV_TIMEOUT')
             return
         if not self.context(c['request'], c['plan']):
