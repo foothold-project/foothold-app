@@ -150,6 +150,60 @@ export const EN: Record<string, string> = {
   '알림 닫기': 'Dismiss alert', '접기': 'Collapse', '현장에서 로봇 전원과 통신을 확인하세요.': 'Check the robot’s power and network on site.',
   '조종권 요청': 'Control request', '넘겨주시겠습니까?': 'Hand over control?', '계속 조종': 'Keep driving', '넘기기': 'Hand over', '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.': 'Handing over stops and latches the robot where it is, then passes control.',
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
+  // 4 차(11/29 W1): 로봇 탭(u4 · 상세 · 조종) · 폰 조종(u1) 칩 · 띠 · 지도 탭 · 기록 탭 배지 · 칩 · 머리
+  '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.': 'Once deleted, no commands can be sent to this robot until it is reconnected. History is kept.', '연결을 끊었습니다. 연결 키를 폐기했습니다.': 'Disconnected. The connection key was revoked.', 'Shift + 1 ~ 4 로도 바꿉니다. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Shift + 1 ~ 4 also switches. Driving pauses about 1 s while switching. Only switches when the robot is stopped.', '운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다.': 'Robots show here once an operator connects a real robot or launches one from «Open Sim tab».', '연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.': 'Register a real robot with a connection code or ask an admin to assign one. Launch sim robots from «Open Sim tab».',
+  '지도 스캔': 'Map scan', '시뮬 열기': 'Open sim', '기본 위치로': 'Default position', '+ 로봇 연결하기': '+ Connect a robot', '시뮬 지도': 'Sim map', '도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.': 'Try routes and schedules before rollout, or test terrain adaptation on our maps and arenas. Always marked «Sim».', '시뮬 월드 목록을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.': 'Could not load the sim world list · check the server connection and reopen.', '폰 안에서 도는 시뮬, 서버 필요 없음': 'Sim runs inside the phone, no server needed', '공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.': 'Share → «Add to Home Screen» opens it full-width without the address bar.', '시작 위치: 기본 시작 지점(흰 고리) · 지도를 눌러 바꿀 수 있습니다': 'Start: default start point (white ring) · tap the map to change it',
+  '요청 보냄': 'Request sent', '지도 없음': 'No map', '보기만 하는 로봇이라 영상을 받지 않습니다': 'View-only robot · no video', '뎁스 카메라': 'Depth camera', '이 브라우저는 3D 를 그리지 못합니다': 'This browser cannot draw 3D',
+  '현장 3D 를 받지 못했습니다': 'Could not load the site 3D', '서버 위치 없음': 'No server location', '서버 방향 값 없음': 'No server heading', '지도판 받는 중': 'Loading map board', '지도판 없음': 'No map board',
+  '이 지도판에 3D 현장이 없습니다': 'This map board has no 3D site', '내 담당 시뮬 로봇만 조종할 수 있습니다.': 'You can only drive sim robots you own.', '시뮬 로봇이 서버에 연결되어 있지 않습니다.': 'The sim robot is not connected to the server.',
+  '내 담당 로봇만 조종할 수 있습니다.': 'You can only drive robots you own.', '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.': 'The server has not allowed web driving for this robot.', '목록 없음': 'No list', '지금 값 없음': 'No current value',
+  '서버 값 없음': 'No server value', '연결됨': 'Connected', '켜짐 · 상태 받는 중': 'On · receiving status', '넘어지지 않음': 'Not fallen', '넘어짐 의심': 'Possible fall', '배터리 값 없음': 'No battery value', '걷기 정책': 'Walking policy', '몸통': 'Body',
+  '센서': 'Sensors', '배터리 · 관절': 'Battery · joints', '로봇 이름을 넣으세요.': 'Enter a robot name.', '담당 없는 실기는 아래에서 담당을 지정합니다.': 'Assign an owner below for real robots without one.',
+  '내 담당 로봇만 설정을 바꿀 수 있습니다.': 'You can only change settings of robots you own.', '시뮬 로봇은 담당을 넘기지 않습니다.': 'Sim robots are not handed over.', '내 로봇 관리': 'Manage my robot', '로봇 이름': 'Robot name', '기체번호': 'Serial',
+  '담당': 'Owner', '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '확인': 'OK', '로봇을 지웠습니다.': 'Robot deleted.', '지우기': 'Delete', '순서 점검': 'Step check', '점검 보기': 'View check', '상세': 'Details', '모두 통과': 'All passed',
+  '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
+  '걷기 보고 없음': 'No walking report', '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use',
+  '경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」': 'Warning above 60 °C · keeps walking · to rest, «Sit»', '주의 50 °C': 'Caution 50 °C', '경고 60 °C': 'Warning 60 °C',
+  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '현장 모름': 'Site unknown',
+  '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
+  '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back', '일어섭니다': 'Standing up',
+  '말하기는 아직 서버에 없습니다': 'Talk is not on the server yet', '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '앞으로 걷기': 'Walk forward', '뒤로 걷기': 'Walk back', '제자리 돌기': 'Turn in place',
+  '↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': 'Hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
+  '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
+  '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
+  '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주거나 6 자리 코드를 입력합니다.': 'Show the QR on your phone to the robot’s front camera, or enter the 6-digit code.', '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
+  '상태 번호 모름': 'Status code unknown', '상태 번호 0(정상 범위)': 'Status code 0 (normal)', '상태 번호': 'Status code', '로봇 상세': 'Robot details', '잠금': 'Latch', '장치 문제:': 'Device issues:', '자세': 'Pose', '폰 경유': 'Via phone',
+  '장치': 'Devices', '장치 정보 없음': 'No device info', '일어서는 중…': 'Standing up…', '일어섰습니다.': 'Stood up.', '일어서지 못했습니다': 'Could not stand up', '엎드리는 중…': 'Lying down…',
+  '엎드렸습니다. 이제 전원을 꺼도 됩니다.': 'Lying down. You can power off now.', '엎드리지 못했습니다': 'Could not lie down', '로봇 응답 느림. 잠시 뒤 다시 누르세요.': 'Robot is slow to respond. Try again shortly.',
+  '로봇이 움직이고 있습니다. 멈춘 뒤 다시 누르세요.': 'The robot is moving. Press again after it stops.', '다른 자세 동작을 하는 중입니다. 끝난 뒤 다시 누르세요.': 'Another pose action is running. Press again after it ends.',
+  '로봇이 자세를 알려 주지 않습니다. 현장에서 로봇을 확인하세요.': 'The robot is not reporting its pose. Check the robot on site.', '시간 안에 끝나지 않았습니다. 현장에서 로봇을 확인하세요.': 'Did not finish in time. Check the robot on site.',
+  '로봇이 동작을 받지 않았습니다. 잠시 뒤 다시 누르세요.': 'The robot did not accept the action. Try again shortly.', '로봇은 섰지만 걷기 허용 상태가 아닙니다. 현장에서 로봇 상태를 확인하세요.': 'The robot stood up but is not allowed to walk. Check it on site.',
+  '저수준 (START) 제어 중에는 엎드리기만 쓸 수 있습니다.': 'Only Lie down works during low-level (START) control.', 'START 실행기와 아직 연결되지 않았습니다. 리모컨 L2+A 로 엎드리세요.': 'Not connected to the START runner yet. Lie down with remote L2+A.',
+  'START 실행기에 보내지 못했습니다. 리모컨 L2+A 로 엎드리세요.': 'Could not send to the START runner. Lie down with remote L2+A.', '로봇에서 결과를 받지 못했습니다. 현장에서 로봇을 확인하세요.': 'No result from the robot. Check the robot on site.',
+  '로봇이 동작을 하지 못했습니다. 현장에서 로봇을 확인하세요.': 'The robot could not do the action. Check the robot on site.', '로봇이 엎드려 있습니다. «일어서기»를 누르면 걸을 수 있습니다.': 'The robot is lying down. Press «Stand up» to walk.',
+  '전원을 끄기 전에 엎드리게 하세요.': 'Lie the robot down before powering off.', 'START 실행기에 보냈습니다. 현장에서 로봇을 확인하세요.': 'Sent to the START runner. Check the robot on site.', '측정 대기': 'Waiting to measure', '0.1초 넘음': 'over 0.1 s',
+  '시간 초과 포함': 'incl. timeouts', '로봇 응답:': 'Robot response:', '상자': 'Box', '뎁스 색 범례': 'Depth color legend', '가까움': 'Near', '멀리': 'Far', '거리 모름': 'Distance unknown', '뎁스': 'Depth', '엎드려 있음': 'Lying down',
+  '자세 바꾸는 중': 'Changing pose', '자세 모름': 'Pose unknown', '움직일 수 있음': 'Ready to move', '수평 속도': 'Ground speed', '마지막 응답': 'Last response', '로봇 자세': 'Robot pose', '자세를 바꾸는 중…': 'Changing pose…', '전체화면': 'Full screen',
+  '작게 보기(Esc)': 'Shrink (Esc)', '카메라(마지막 그림)': 'Camera (last frame)', '조종 화면 열기 — 카메라·라이다·조작부': 'Open drive screen · camera · LiDAR · controls', '서버 경유 시험 조종': 'Server-routed test drive',
+  '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.': 'The robot is lying down. After [Start driving], press «Stand up» to walk.', '— 가까움 빨강, 멀리 파랑, 검정은 거리 모름': '· near red, far blue, black = unknown distance',
+  '앞+왼쪽 회전 최대': 'Fwd + left turn max', '앞 1.5': 'Fwd 1.5', '앞+오른쪽 회전 최대': 'Fwd + right turn max', '옆 왼쪽 1': 'Side left 1', '뒤 1.5': 'Back 1.5', '옆 오른쪽 1': 'Side right 1', '제자리 왼쪽 최대': 'Turn left max',
+  '제자리 오른쪽 최대': 'Turn right max', '실기 · 서버 경유 시험 · 미검증': 'Real · server-routed test · unverified', '시나리오 실행 중': 'Scenario running', '리모컨만': 'Remote only', '안 멈춤': 'Not stopped', '리모컨 조종': 'Remote control',
+  '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '3D 지도 준비 중': '3D map not ready', '로봇 상태': 'Robot status', '기체번호 없음': 'No serial', '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
+  '조종 메뉴': 'Drive menu', '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '다시 연결': 'Reconnect', '· 걷기는 계속됩니다': '· keeps walking', '회전': 'Turn', '동작': 'Actions', '저수준 중 안 됨': 'Not during low-level',
+  '지금 모드는 모릅니다.': 'Current mode unknown.', '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Driving pauses about 1 s while switching. Only switches when the robot is stopped.',
+  '실기 영상 준비 중(미연결)': 'Real video not ready (not connected)', '뎁스 영상 없음 · 기능 준비 중': 'No depth video · coming soon', '지도·라이다 자료 없음 · 기능 준비 중': 'No map · LiDAR data · coming soon', '뎁스 영상': 'Depth video',
+  'RGB 영상': 'RGB video', '지도·라이다 없음': 'No map · LiDAR', '시험 기능 · 후진과 옆걸음은 시뮬에서 시험 중입니다.': 'Test feature · reverse and strafe are being tested in sim.',
+  '실기는 손잡이를 30 % 넘게 밀면 정해진 속도로 움직입니다. 한 손잡이는 큰 쪽 한 방향만 보냅니다.': 'Real robot moves at a set speed when a stick is pushed past 30 %. Each stick sends only its larger direction.',
+  '설정 확인 중 · 입력 0': 'Checking settings · input 0', '준비 중입니다.': 'Coming soon.', '지도 위에 목표를 찍어 보내는 기능은 다음 단계에서 열립니다.': 'Sending a goal by tapping the map comes in a later step.',
+  '조종 시작 뒤 걷기 모드를 바꿀 수 있습니다.': 'You can change walking mode after starting to drive.', '이동 조이스틱': 'Move joystick', '회전 조이스틱': 'Turn joystick', '설정 · 더 보기': 'Settings · more',
+  '라이다로 그린 지도 · 위에서 본 그림': 'LiDAR map · top view', '시나리오': 'Scenario', '지도·목표': 'Map · goal', '정책': 'Policy', '조종 끝내기': 'End driving', '끝내기': 'End', '국내 · 해외 · 시험': 'Domestic · overseas · test',
+  '실제 현장 · 아직 스캔 전': 'Real sites · not scanned yet', '지도 고침': 'Map edits', '층 겹친 그림': 'Stacked floors',
+  '3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기': '3D indoor · drag to rotate, right-drag to pan, wheel to zoom, click then arrows to move', '기타 사건': 'Other event', '남김': 'Kept', '안 남김': 'Not kept',
+  '골라서 · 안 남김': 'Selective · not kept', '클립 없음': 'No clip', '사진 저장 실패': 'Photo save failed', '필터': 'Filter', '거르기 풀기': 'Clear filter', '필터 모두 풀기': 'Clear all filters', '자세히': 'Details', '사진': 'Photo', '사건 목록': 'Events',
+  '목록으로': 'Back to list', '알림에서 연 기록': 'Opened from alert', '더 보기': 'More', '이름 모름': 'Unknown name', '시뮬 시각': 'Sim time', '로봇 시각': 'Robot time', '서버가 받은 시각': 'Server received', '일어난 곳': 'Where',
+  '몸 기울기 최대': 'Max body tilt', '사건 전 속도': 'Speed before', '클립 범위': 'Clip range', '만든 곳': 'Made by', '무엇이 있었나': 'What happened', '찍은 사진': 'Photos', '기록 코드': 'Record code', '진행 순서': 'Sequence', '사람': 'People',
+  '같은 시간대': 'Same time', '그날 사건': 'Events that day', '기록 내보내기': 'Export history', '내보낼 묶음': 'Groups to export', '내보낼 등급': 'Levels to export', '형식': 'Format', '메모': 'Memo', '남는 것': 'Kept items', '남기기': 'Keep',
+  '재생': 'Play', '재생 속도': 'Playback speed', '반복': 'Repeat', '3D 관절 재현': '3D joint replay',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -162,6 +216,12 @@ const PART: Record<string, string> = { 고관절: 'hip', 허벅지: 'thigh', 무
 /** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
 const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
 
+/** 「 · 」 로 이은 글(맨 끝 규칙) */
+const JOIN = /^[^·]+(?: · [^·]+)+$/;
+/** 규칙 조각: 사전 → 규칙(이은 글 규칙 빼고) · 없으면 그대로 */
+const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { if (re === JOIN) continue; const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
+/** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
+const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
@@ -215,5 +275,28 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 건 모두 보기$/, (m) => `Show all ${m[1]}`],
   [/^(.+) 연결이 끊겼습니다\. 마지막 확인: (.+)\((.*)\)\. 지금 상태는 알 수 없습니다\.$/, (m) => `${m[1]} disconnected. Last seen: ${EN[m[2]] ?? m[2]} (${m[3]}). Current status unknown.`],
   [/^(위험|경고|주의) · (.+)$/, (m) => (EN[m[2]] ? `${LV[m[1]]} · ${EN[m[2]]}` : `${LV[m[1]]} · ${m[2]}`)],
+  // 4 차(11/29 W1) 로봇 탭 · 폰 · 지도 · 기록 값 글
+  [/^(.+) 연결을 끊을까요\? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다\. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다\.$/, (m) => `Disconnect ${m[1]}? The connection key is revoked and any driving in progress is stopped and latched. To use it again, reconnect via «Add new robot».`],
+  [/^(.+) 로봇을 지울까요\? 연결 키가 폐기되고 되돌릴 수 없습니다\. 기록은 남습니다\.$/, (m) => `Delete robot ${m[1]}? The connection key is revoked and this cannot be undone. History is kept.`],
+  [/^([^가-힣]+) 외 (\d+) 대 조종 중$/, (m) => `${m[1]} + ${m[2]} more driving`],
+  [/^([^()]+)\((총괄|운영 관리자|운영자)\)$/, (m) => `${m[1]} (${({ 총괄: 'Admin', '운영 관리자': 'Operator', 운영자: 'Operator' } as Record<string, string>)[m[2]]})`],   // 이름(역할)
+  [/^(.+) · 초안$/, (m) => `${m[1]} · draft`],   // 시뮬 월드 목록(이름은 그대로)
+  [/^(.+) 위에서 본 모습 · 눌러 시작 위치 고르기$/, (m) => `${m[1]} top view · tap to pick a start point`],
+  [/^시작 위치: 고른 곳 \(x (-?[\d.]+) m, y (-?[\d.]+) m\) · 흰 고리 = 기본 시작 지점$/, (m) => `Start: picked point (x ${m[1]} m, y ${m[2]} m) · white ring = default start`],
+  [/^(.+?)[이가] 온도가 높습니다 · (\d+) °C$/, (m) => `${joint(m[1])} is hot · ${m[2]} °C`],
+  [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`], [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`],
+  [/^남은 직선 약 (\d+) m( · 다른 층 지점 더)?$/, (m) => `About ${m[1]} m left (straight)${m[2] ? ' · more points on another floor' : ''}`],
+  [/^(.+) 온도 보고 없음$/, (m) => `${joint(m[1])} no temperature report`],
+  [/^(\d+) 곳 막힘$/, (m) => `${m[1]} blocked`], [/^(\d+) 곳 확인 전$/, (m) => `${m[1]} not checked`],
+  [/^걷는 중 · ([\d.]+) m\/s (앞으로|뒤로|옆으로)$/, (m) => `Walking · ${m[1]} m/s ${({ 앞으로: 'forward', 뒤로: 'backward', 옆으로: 'sideways' } as Record<string, string>)[m[2]]}`],
+  [/^걷기 모드를 (.+) 로 바꿀까요\?$/, (m) => `Switch walking mode to ${part(m[1])}?`], [/^(.+) 로 바꾸기$/, (m) => `Switch to ${part(m[1])}`],
+  [/^([^가-힣]+) 리모컨 우선$/, (m) => `${m[1]} remote has priority`], [/^([^가-힣]+) 보기 전용$/, (m) => `${m[1]} view only`],
+  [/^(실제|시뮬|데모) · (.+) 중$/, (m) => `${part(m[1])} · ${m[2]} running`],
+  [/^(.+): 기타 사건$/, (m) => `${m[1]}: Other event`], [/^(\d\d:\d\d:\d\d) (.+): 기타 사건 자세히$/, (m) => `${m[1]} ${m[2]}: Other event · details`],
+  [/^(\d+(?:\.\d+)?) 만 m²$/, (m) => `${(+m[1] * 10000).toLocaleString('en-US')} m²`],
+  [/^(국내|해외|시험) · (\d+) (층|구간)$/, (m) => `${({ 국내: 'Domestic', 해외: 'Overseas', 시험: 'Test' } as Record<string, string>)[m[1]]} · ${m[2]} ${m[3] === '층' ? 'floors' : 'sections'}`],
+  [/^최근 (\d+)회 중앙값$/, (m) => `median of last ${m[1]}`],
+  [/^(\d+) ms 전$/, (m) => `${m[1]} ms ago`],
+  [JOIN, (m) => join(m[0])],
 ];
 
