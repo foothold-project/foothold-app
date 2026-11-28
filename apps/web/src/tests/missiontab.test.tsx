@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { App } from '../App';
+import { setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
 import { keptMission } from '../screens/missiontab';
@@ -292,6 +293,33 @@ describe('임무 탭(W2)', () => {
     act(() => { location.hash = '#/mission/s2'; window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: 'http://x/#/missions', newURL: 'http://x/#/mission/s2' })); });
     await flush(); await flush();
     expect(picked()).toEqual(['s2']);
+  });
+
+  it('영어판 임무 짜기 로봇 단추: 로봇 이름(「고르지 않음」 같은 사전 글이어도)은 그대로(Codex 4 차 P2)', async () => {
+    fresh();
+    srv.avail = [AV('r1', '고르지 않음', 'FREE', 86)];
+    await mount('#/missions');
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await flush();
+      const b = $<HTMLButtonElement>('[data-robot="r1"]')!;
+      expect(b.querySelector('[translate="no"]')!.textContent).toBe('고르지 않음');
+      expect(b.textContent!.startsWith('고르지 않음')).toBe(true);
+    } finally { act(() => setLang('ko')); off(); }
+  });
+
+  it('영어판 새 임무 준비 로봇 단추(missionsu6 500 줄): 로봇 이름은 그대로', async () => {
+    fresh();
+    srv.avail = [AV('r1', '고르지 않음', 'FREE', 86)];
+    await mount('#/missions');
+    await click($('[data-new-mission]'));
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await flush();
+      const b = $<HTMLButtonElement>('[data-setup-robot="r1"]')!;
+      expect(b).not.toBeNull();
+      expect(b.querySelector('[translate="no"]')!.textContent).toBe('고르지 않음');
+    } finally { act(() => setLang('ko')); off(); }
   });
 
   it('가용(GET /robots/availability · 고른 시작~마감): 서버 상태 그대로 · 바쁨은 까닭 + 못 고름 · 연결 전/끊김은 관제와 같은 판정 · 충전 중도 그림', async () => {

@@ -55,7 +55,7 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, names, close, 
         onChange={(ev) => body && put({ ...body, name: ev.target.value })} style={{ fontSize: '26px', marginRight: '6px', background: 'none', border: '0', color: 'inherit', outline: 'none', width: `${Math.max(4, (body?.name ?? '').length + 1)}em`, maxWidth: '420px', padding: 0 }} />
       <span className="lab" style={{ marginRight: '8px' }}>{e.view ? `${e.view.number}번째 저장 · 보기만` : e.archived ? '휴지통' : !id ? '작성 중' : e.dirty ? '고치는 중' : '저장됨'}</span>
       <span className="g dk chip"><Ic d={IC.map} />{place ? floorName(place.floor.name) : '층 고르지 않음'}<small>{route.v ? `판 ${route.v.number}` : ''}</small></span>
-      <span className="g dk chip"><Ic d={IC.robot} />{r ? r.name : '로봇 고르지 않음'}<small>{r ? (r.sim ? '시뮬' : '실제') : ''}</small></span>
+      <span className="g dk chip"><Ic d={IC.robot} />{r ? <span translate="no">{r.name}</span> : '로봇 고르지 않음'}<small>{r ? (r.sim ? '시뮬' : '실제') : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 없음'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>

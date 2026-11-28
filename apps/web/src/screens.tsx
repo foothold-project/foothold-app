@@ -1,6 +1,6 @@
 // 탭 본문 — 03 UX §5 배치 뼈대 수준. 관제 요약·로봇 목록·상세는 서버 값(설정 탭은 screens/settings.tsx, 기록 탭은 screens/history.tsx, 지도 탭·관제 지도 칸은 screens/maps.tsx, 결재 탭은 screens/approvals.tsx, 임무 탭은 screens/missions.tsx), 폰 시나리오 시트는 이 층 시나리오 고르기(screens/missions.tsx ScenarioPick).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ADMIN_LATER, driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User } from './fake';
+import { ADMIN_LATER, driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User, batPct } from './fake';
 import type { Dashboard, Device, RobotSummary, User as ApiUser } from '../../contracts/ts';
 import { api, type ApiFail } from './api';
 import { Drive, holderText } from './drive';
@@ -50,7 +50,7 @@ export const Chip = ({ tone, text }: { tone: Tone; text: string }) => <span clas
 // FOOTHOLD Android 앱(mobile/ 껍데기)의 WebView 는 UA 끝에 FootholdApp/<판> 을 붙인다 — 앱에선 전체화면 단추·홈 화면 안내·파일 내려받기가 맞지 않음
 export const inApp = () => /\bFootholdApp\//.test(navigator.userAgent);
 export const soon = { disabled: true, 'aria-describedby': 'fh-soon' } as const;
-export const pct = (b: number | null) => (b == null ? '없음' : `${b}%`);
+export const pct = (b: number | null) => (b == null ? '없음' : `${batPct(b)}%`);
 
 /** 조종 단추: 못 하면 비활성 + 이유를 글로 함께(title 에만 두지 않음). wait = 권한은 있지만 지금 기다려야 하는 이유 */
 export function DriveButton({ c, r, label, onClick, wait }: { c: Pick<Ctx, 'user'>; r: Robot; label: string; onClick: () => void; wait?: string }) {
@@ -209,7 +209,7 @@ export function Detail({ close, solo, ...c }: Ctx & { close?: () => void; solo?:
   </>;
   useRelayExpiry(r.phoneRelay, r.phoneRelayAt);   // 폰 경유 값이 새 state 없이 낡아도 아래 묶음을 다시 고른다
   const info = pickInfo(r);   // 실기 Go2 자세·상태 번호·넘어짐 추정(표시만) — 배터리 옆, 시뮬은 숨김
-  const battery = <><Line k="배터리"><span className="mono">{hidden ? '확인 안 됨' : r.battery == null ? '측정 안 됨' : `${r.battery}%`}</span></Line>{info && <RobotInfo {...info} />}</>;
+  const battery = <><Line k="배터리"><span className="mono">{hidden ? '확인 안 됨' : r.battery == null ? '측정 안 됨' : `${batPct(r.battery)}%`}</span></Line>{info && <RobotInfo {...info} />}</>;
   const mission = solo ? <Line k="임무"><span data-mission className="fh-grow">{r.mission ? `${r.mission}${run ? ` · ${run}` : ''}` : '진행 중인 임무가 없습니다'}</span></Line>
     : r.mission && <Line k="임무"><span>{r.mission}</span></Line>;
   const events = (c.user.role === 'ORG_ADMIN' || c.robot.owner === c.user.id) && <RecentEvents robot={r.id} cancel={c.cancel} />;

@@ -13,7 +13,7 @@ import { RestartAskBox, useRestartAsk } from './robotact';
 import { inputGen, metaCut } from './rt';
 import { Chip, inApp } from './screens';
 import { typing, useStopPress } from './App';
-import { simName, type Tone } from './fake';
+import { simName, type Tone, batPct } from './fake';
 import { SimMap, useFloorMap } from './simmap';
 import { SimPick } from './simstart';
 import { TakeoverAsk } from './screens/takeover';
@@ -452,7 +452,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
           <h2>{short(r.robot_id)}</h2><Chip tone="off" text="시뮬" /><span className="lbl">{worldName(s, r.world_id)}</span>
           {runtimeLeft !== null && <span className="mono">남은 시간 {minutes(runtimeLeft)}</span>}
           {who && <span>{who}</span>}
-          {soc != null && <span className="mono">{Math.round(soc)}%</span>}
+          {soc != null && <span className="mono">{batPct(soc)}%</span>}
           {l.rtt != null && open && <span className="mono">지연 {l.rtt} ms</span>}
           {w && <span className="lbl">정책 {w.policy.name} {w.policy.version}</span>}
           {st?.sim_wall_delta_s != null && <span className="lbl" title="참고용">시뮬 시계 차 {st.sim_wall_delta_s.toFixed(1)} s</span>}

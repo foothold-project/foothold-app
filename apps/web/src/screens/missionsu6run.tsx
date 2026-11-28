@@ -116,7 +116,7 @@ function Row({ r, name, now, own }: { r: Robot; name: string; now: number; own: 
   const l = useLive(r.id), cur = l.state?.run, other = !!cur && cur.run_id !== own && !DONE.includes(cur.status), run = cur && cur.run_id === own ? cur : null, seen = useRef<{ id: string; at: number } | null>(null);
   if (run && seen.current?.id !== run.run_id) seen.current = { id: run.run_id, at: now };
   const f = run && run.progress.total ? run.progress.done / run.progress.total : 0, s = seen.current ? Math.round((now - seen.current.at) / 1000) : 0;
-  return <div className="row" style={{ height: '30px', gap: '14px' }} data-progress={r.id}><span style={{ width: '64px', fontSize: '13.5px', fontWeight: '800' }}>{r.name}</span>
+  return <div className="row" style={{ height: '30px', gap: '14px' }} data-progress={r.id}><span style={{ width: '64px', fontSize: '13.5px', fontWeight: '800' }} translate="no">{r.name}</span>
     <span style={{ position: 'relative', flex: '1', height: '20px', borderRadius: '6px', background: 'rgba(255,255,255,.04)' }}>
       <i style={{ position: 'absolute', left: 0, width: '100%', top: 0, bottom: 0, borderRadius: '6px', border: '1.5px dashed #4c9bff', background: 'rgba(159,182,255,.12)' }} />
       <i style={{ position: 'absolute', left: 0, width: `${f * 100}%`, top: 0, bottom: 0, borderRadius: '6px', background: 'rgba(159,182,255,.35)' }} /></span>

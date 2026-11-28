@@ -12,7 +12,7 @@ import './missionsu6.app.css';
 import type { BusyHour, Estimate, MapVersion, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
-import { robotStatus, type Robot } from '../fake';
+import { robotStatus, type Robot, batPct } from '../fake';
 import type { Ctx } from '../screens';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { rt, useLive } from '../rt';
@@ -287,7 +287,7 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
       {avail.slice(page * ROBOTS_PER, page * ROBOTS_PER + ROBOTS_PER).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
         return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
           onClick={() => p.setRid(on ? '' : a.robot_id)}>
-          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} />{a.robot_name}
+          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{a.robot_name}</span>
           <small>{a.sim ? '시뮬' : '실제'} · {stateText(a, robots)}</small>
           {free ? <span className="r num">{a.battery_pct == null ? '없음' : `${Math.round(a.battery_pct)} %`}</span>
             : <span className="r mu2"><Ic d={IC.clock} /></span>}</button>; })}
@@ -361,7 +361,7 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
     <div className="tlg">
       {HOURS.map((h, i) => <div key={h} style={{ position: 'absolute', left: X(i / span), top: '0', bottom: '0', borderLeft: '1px solid rgba(255,255,255,.06)', fontSize: '12px', color: '#9aa19d', paddingLeft: '5px' }} className="num u6-hour">{Math.abs(i / span - at) * span < 0.45 ? '' : two(h)}</div>)}
       {rows.map((r, k) => <div key={r.id} data-day-robot={r.id} style={{ display: 'contents' }}>
-        <div style={{ position: 'absolute', left: '0', top: `${34 + k * 46}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}>{r.name}{r.bad && <Ic d={IC.warn} s={15} />}</div>
+        <div style={{ position: 'absolute', left: '0', top: `${34 + k * 46}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}><span translate="no">{r.name}</span>{r.bad && <Ic d={IC.warn} s={15} />}</div>
         {slots.filter((x) => x.robot_id === r.id).map((x) => bar(x, 30 + k * 46))}
         {plans.filter((x) => x.robot_id === r.id).map((x) => <div key={x.id} className="bk k4" data-fix-plan={x.id} style={{ left: X(f(x.start)), width: W(Math.max(0, f(x.end) - f(x.start))), top: `${30 + k * 46}px` }}>{(x.scenario_id && names(x.scenario_id)) || '임무'}</div>)}
       </div>)}
@@ -422,21 +422,21 @@ function useReassign(robots: Robot[], p: Plan, cancel?: AbortSignal) {
 }
 
 /** 오른쪽 고장 칸(u6_9): 고장 로봇 · 남은 일 · 받을 로봇 · 끝 배터리 · 직접 고르기 · 바꾸기 */
-function Fix({ f, close, names, rehearse }: { f: Fix; close: () => void; names: (id: string) => string | undefined; rehearse: (scenario: string) => void }) {
+export function Fix({ f, close, names, rehearse }: { f: Fix; close: () => void; names: (id: string) => string | undefined; rehearse: (scenario: string) => void }) {
   const [hand, setHand] = useState(false);
   const r = f.bad.find((b) => f.items.some((i) => i.slot.robot_id === b.id)) ?? f.bad[0];
   return <div className="pane" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label="남은 일 다시 배정" data-fix>
-    <div className="row" style={{ gap: '8px', color: '#ff4d4f', fontSize: '13.5px', fontWeight: '800' }}><Ic d={IC.wrench} s={17} />{r.name} 고장{r.seenAt ? ` · ${r.seenAt.slice(0, 5)}` : ''}</div>
+    <div className="row" style={{ gap: '8px', color: '#ff4d4f', fontSize: '13.5px', fontWeight: '800' }}><Ic d={IC.wrench} s={17} /><span translate="no">{r.name}</span> 고장{r.seenAt ? ` · ${r.seenAt.slice(0, 5)}` : ''}</div>
     <div className="ttl" style={{ marginTop: '6px' }}>남은 일 {f.items.length} 건 다시 배정</div>
     <div className="lab" style={{ marginTop: '6px', lineHeight: '1.5' }}>{robotStatus(r).text} 상태로 멈췄습니다. 오늘 남은 일을 그 시간에 비어 있는 로봇에게 나눠 맡깁니다.</div>
     {f.items.slice(0, 3).map((i) => { const to = i.free.find((a) => a.robot_id === i.to);
       return <div key={i.slot.id} style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.05)' }} data-fix-item={i.slot.id}>
         <div className="row" style={{ justifyContent: 'space-between' }}><b style={{ fontSize: '15px' }}>{(i.slot.scenario_id && names(i.slot.scenario_id)) || '임무'}</b><span className="num lab">{hm(i.slot.start)} ~ {hm(i.slot.end)}</span></div>
-        <div className="row" style={{ gap: '8px', marginTop: '8px', fontSize: '14px', fontWeight: '700' }}><span className="mu2" style={{ textDecoration: 'line-through' }}>{r.name}</span><Ic d={IC.arrow} />
+        <div className="row" style={{ gap: '8px', marginTop: '8px', fontSize: '14px', fontWeight: '700' }}><span className="mu2" style={{ textDecoration: 'line-through' }} translate="no">{r.name}</span><Ic d={IC.arrow} />
           {hand ? <select className="u6-select" aria-label="받을 로봇" value={i.to} onChange={(e) => f.pick(i.slot.id, e.target.value)}>
-            <option value="">고르지 않음</option>{i.free.map((a) => <option key={a.robot_id} value={a.robot_id}>{a.robot_name}</option>)}</select>
-            : <span style={{ color: '#4c9bff' }} data-fix-to>{to?.robot_name ?? '비어 있는 로봇 없음'}</span>}
-          <span className="lab" style={{ marginLeft: 'auto' }}>{i.battery != null ? `끝에 배터리 ${Math.round(i.battery)} %` : i.slot.gait ? '' : '걷기 모드 없는 칸 · 예상 없음'}</span></div></div>; })}
+            <option value="">고르지 않음</option>{i.free.map((a) => <option key={a.robot_id} value={a.robot_id} translate="no">{a.robot_name}</option>)}</select>
+            : <span style={{ color: '#4c9bff' }} data-fix-to>{to ? <span translate="no">{to.robot_name}</span> : '비어 있는 로봇 없음'}</span>}
+          <span className="lab" style={{ marginLeft: 'auto' }}>{i.battery != null ? `끝에 배터리 ${batPct(i.battery)} %` : i.slot.gait ? '' : '걷기 모드 없는 칸 · 예상 없음'}</span></div></div>; })}
     {f.items.length > 3 && <Why>그 밖 {f.items.length - 3} 건은 바꾸기를 누르면 같은 방식으로 함께 바뀝니다.</Why>}
     {f.msg && <Why alert={!f.msg.ok} data-fix-msg>{f.msg.text}</Why>}
     <div className="row" style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', gap: '8px' }}>
@@ -497,7 +497,7 @@ function Setup({ robots, places, cancel, p, close, make }: { robots: Robot[]; pl
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {avail.slice(rp * 6, rp * 6 + 6).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = robot === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
-            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}>{a.robot_name}<small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
+            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />
             <span className="r"><span style={{ height: '24px', padding: '0 9px', borderRadius: '8px', fontSize: '12px', fontWeight: '800', display: 'flex', alignItems: 'center', ...(a.sim ? { border: '1.5px dashed #4c9bff', color: '#4c9bff' } : { border: '1.5px solid #00c389', color: '#00c389' }) }}>{a.sim ? '시뮬' : '실제'}</span></span></button>; })}
         {p.avail && !avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
@@ -522,7 +522,7 @@ function Setup({ robots, places, cancel, p, close, make }: { robots: Robot[]; pl
     </div>
     <div className="pane" style={{ left: '24px', right: '24px', bottom: '24px', height: '80px', display: 'flex', alignItems: 'center', gap: '18px', padding: '0 24px' }} aria-label="고른 것">
       <span className="row" style={{ gap: '10px', fontSize: '15px', fontWeight: '700' }}><Ic d={IC.map} s={18} />{first ? floorName(first.floor.name) : '지도 없음'}<span className="mu2">·</span>
-        <Ic d={IC.robot} s={18} />{r ? `${r.robot_name} ${r.sim ? '시뮬' : '실제'}` : '로봇 고르지 않음'}<span className="mu2">·</span><Ic d={IC.mount} s={18} />{MODE[gait][0]}</span>
+        <Ic d={IC.robot} s={18} />{r ? <><span translate="no">{r.robot_name}</span> {r.sim ? '시뮬' : '실제'}</> : '로봇 고르지 않음'}<span className="mu2">·</span><Ic d={IC.mount} s={18} />{MODE[gait][0]}</span>
       <span className="lab row" style={{ gap: '6px' }}><Ic d={IC.cube} />물리 계산 MuJoCo</span>
       <button type="button" className="btns" style={{ marginLeft: 'auto', width: '120px', height: '50px', fontSize: '14.5px' }} onClick={close} data-setup-close>닫기</button>
       <button type="button" className="btnp start" style={{ width: '220px', height: '50px', fontSize: '15.5px' }} disabled={!first} data-setup-make onClick={() => make(f, robot, gait)}>임무 만들기<Ic d={IC.arrow} s={17} /></button>

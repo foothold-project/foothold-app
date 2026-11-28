@@ -326,7 +326,7 @@ describe('점검 탭 값 = 시안 u4_4 짧은 꼴', () => {
     expect(checkShort('wifi', 'none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.', r)).toBe('서버 값 없음');
     expect(checkShort('sensors', 'none', '카메라 · 라이다 목록을 받지 못했습니다.', r)).toBe('목록 없음');
     expect(checkShort('body', 'none', '로봇이 연결되어 있지 않아 지금 값이 없습니다.', r)).toBe('지금 값 없음');
-    expect(checkShort('power', 'none', '배터리 72 % · 관절 값 없음 · …', r)).toBe('72 % · 최고 관절 온도 48 °C');
+    expect(checkShort('power', 'none', '배터리 72 % · 관절 값 없음 · …', r)).toBe('71 % · 최고 관절 온도 48 °C');
   });
 });
 

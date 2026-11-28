@@ -406,7 +406,7 @@ describe('관제 탭', () => {
     expect(ov.textContent).toBe('최고 관절 온도 41 °C'); expect(ov.style.color).toBe('');
     expect(small('g3', 'temp')).toBe('보통');
     const row = $('[aria-label="최근 경고"] [data-alert="g3"]');
-    expect([...row.querySelector('div')!.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')).toBe('K-04 정지 잠금 · 까닭 미상');
+    expect([...row.querySelector('div')!.childNodes].filter((n) => n.nodeType === 3 || (n as Element).getAttribute?.('translate') === 'no').map((n) => n.textContent).join('')).toBe('K-04 정지 잠금 · 까닭 미상');
     const T = temp([40, 41, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]);
     const W = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', OTHER: '기타' };
     const E = { BOOT: 'boot latch', USER_STOP: 'stopped by a person', FALL: 'fall', LINK_LOST: 'link lost', DEVICE_FAULT: 'device fault', POLICY: 'permission check late', LEASE_END: 'control ended', OTHER: 'other' };
@@ -793,7 +793,7 @@ describe('관제 탭', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     const al = $$('[aria-label="최근 경고"] [data-alert]');
     expect(al.map((e) => e.dataset.alert)).toEqual(['g9', 'g15']);
-    expect([...al[1].querySelector('div')!.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')).toBe('K-16 연결 끊김');
+    expect([...al[1].querySelector('div')!.childNodes].filter((n) => n.nodeType === 3 || (n as Element).getAttribute?.('translate') === 'no').map((n) => n.textContent).join('')).toBe('K-16 연결 끊김');
     expect(al[1].querySelector('small')!.textContent).toBe('다시 연결 중');
     const at = al[0].querySelector('[data-alert-at]')!;   // 화면을 열 때 이미 경고였던 로봇 = 받은 시각이 아니라 «이어진 상태»(로그인 시각을 경고 시각처럼 보이지 않게)
     expect(at.textContent).toBe('이어진 상태');

@@ -148,7 +148,7 @@ function Tile({ x, sel, front, sim, pick, open, flip }: { x: Robot; sel: boolean
       {front && hot != null && <span className="ct-badge ct-temp" data-temp-badge>최고 관절 온도 {Math.round(hot)}°C</span>}   {/* 관절 온도는 값이 있을 때만 */}
     </div>
     <div className="ct-head">
-      <button type="button" className="ct-name" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); pick(); }}><b>{x.name}</b></button>
+      <button type="button" className="ct-name" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); pick(); }}><b translate="no">{x.name}</b></button>
       {sim && <span className="ct-tag" data-sim-tag>시뮬</span>}
       <FallChip x={x} />
       <span className="fh-grow" /><Chip {...st} />
@@ -206,7 +206,7 @@ function Marked({ id, title, robots, sel, cancel, big }: { id: string; title: st
         return <g key={x.id} data-robot-dot={x.id} data-sel={me || undefined}>
           {me && <circle cx={px} cy={py} r={r * 2.2} style={{ fill: 'none', stroke: 'var(--text)' }} strokeWidth={r * 0.35} />}
           <circle cx={px} cy={py} r={r} style={{ fill: c, stroke: 'var(--bg)' }} strokeWidth={r * 0.3} />
-          {(me || big) && <text x={px} y={py - r * 2.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}>{x.name}</text>}
+          {(me || big) && <text x={px} y={py - r * 2.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }} {...({ translate: 'no' } as object)}>{x.name}</text>}
         </g>;
       })}
     </MapFrame>
@@ -276,7 +276,7 @@ export function Control(c: Ctx) {
         </section>
           : <section className="lv-card ct-list" aria-label="로봇 목록(지도 보기)"><ul className="fh-list">{tiles.map((x) => <li key={x.id}>
             <button type="button" aria-pressed={x.id === sel} onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
-              <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="fh-grow lbl">{x.mission ?? '임무 없음'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
+              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{x.mission ?? '임무 없음'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
         {top && <section className="lv-card ct-alarm" aria-label="경보" data-tone={robotStatus(top).tone === 'bad' ? 'bad' : 'warn'}>
           <h2><Icon d={<path d="M12 4l9 16H3zM12 10v4M12 17v.5" />} />{robotStatus(top).tone === 'bad' ? '경고' : '주의'} · {top.name} {why(top)}</h2>
           <p className="lv-note">담당 {ownerName(top)}{alerts.length > 1 ? ` · 다른 경고 ${alerts.length - 1}건` : ''}</p>
@@ -288,7 +288,7 @@ export function Control(c: Ctx) {
           {!alerts.length ? <p className="lv-note">주의가 필요한 로봇이 없습니다.</p>
             : alerts.length === 1 ? <p className="lv-note">다른 경고가 없습니다.</p>
             : <ul className="fh-list">{alerts.slice(1).map((x) => <li key={x.id} data-alert={x.id}><button type="button" onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
-              <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="fh-grow lbl">{why(x)}</span>{x.seenAt && <span className="lbl mono" data-alert-at>받은 시각 {x.seenAt}</span>}</button></li>)}</ul>}
+              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{why(x)}</span>{x.seenAt && <span className="lbl mono" data-alert-at>받은 시각 {x.seenAt}</span>}</button></li>)}</ul>}
         </section>
       </aside>
     </div>

@@ -10,6 +10,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { when } from '../screens/history';
 import { FakeWS } from './fakeWs';
+import { setLang, syncLang } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -284,6 +285,22 @@ describe('시나리오 배정 결재(W6b)', () => {
     expect(btn('승인', detail())).toBeUndefined();
     await click(btn('요청 취소', detail()));
     expect(writes()).toEqual(['POST /approvals/g4/cancel']);
+  });
+});
+
+describe('영어판 미리보기(Codex 4 차 P2)', () => {
+  it('지도 첫 판 · 판 바꿈 · 배정 미리보기가 일반 화살표 규칙에 먹히지 않고 문장 그대로 영어로', async () => {
+    serve(KIM, [ap('a1', 3), ap('a2', 1, { base_ref: null, preview: { floor_id: 'f2', floor_name: 'B1', target_version_number: 1, base_version_number: null } }),
+      ap('a3', 2, { kind: 'SCENARIO_ASSIGNMENT', target: { type: 'assignment', id: 'as-1' }, base_ref: null,
+        preview: { scenario_id: 'sc1', scenario_name: 'Night patrol', scenario_version: 2, robot_id: 'r-a', robot_name: 'Go2-A' } })]);
+    await open('#/approval');
+    const list = rows();   // 목록 칸 이름(aria-label)도 영어로 바뀌므로 먼저 잡아 둔다
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await flush();
+      const lines = list.map((r) => r.querySelector('.fh-wide')!.textContent);
+      expect(lines).toEqual(expect.arrayContaining(['1층 · v2 → v3', 'B1 · empty map → v1', '«Night patrol» v2 → Go2-A']));
+    } finally { act(() => setLang('ko')); off(); }
   });
 });
 

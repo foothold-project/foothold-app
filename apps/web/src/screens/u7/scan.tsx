@@ -2,6 +2,7 @@
 // 모드 칩 = 로봇 실시간 state.gait(계약 GaitState) · 처리 화면 GLIM 칸 = 진행 glim_preview(0.25 m 칸).
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 카메라 사진 · 3DGS · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」.
 import { useMemo } from 'react';
+import { batPct } from '../../fake';
 import type { MapVersion, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
 import { ServerDrive } from '../../serverdrive';
@@ -154,7 +155,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <small>지도 만드는 로봇</small></span>
       {chip('mode', I.mode, mode, '모드')}
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : NOPE, 'Point-LIO', lio === 'bad')}
-      {chip('bat', I.bat, robot?.battery != null ? `${Math.round(robot.battery)} %` : NOPE, `남은 시간 ${NOPE}`)}</div>
+      {chip('bat', I.bat, robot?.battery != null ? `${batPct(robot.battery)} %` : NOPE, `남은 시간 ${NOPE}`)}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
       {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty="아직 받은 지도가 없습니다." />}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
