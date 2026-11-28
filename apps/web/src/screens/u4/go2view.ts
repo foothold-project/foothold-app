@@ -262,7 +262,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     if (padG) padTick(padG, t);
     lightRobot(!!lit, hemi, key, rims); greyPadBody(!!api.pad && !opt.cyber, hemi, rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌 · 관제 타일과 같은 값)   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
-    const frozen = !!api.pose && poseAge(api.poseAt, t * 1000) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기
+    const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
     const P = api.pose;
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 뒤 · 로봇 방향에 붙어 같은 각도로

@@ -207,6 +207,21 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
     fake.remove(); inp.remove();
   });
+  it('실시간 정보: metrics 나 본체 온도만 바뀌어도 다시 그림(Codex 재검토 · rt onState 바뀜 검사)', () => {
+    mount('u-park'); serve('r7');
+    const cam = () => text($('[data-metric="cam_fps"]'));
+    act(() => { push('r7', { metrics: { cam_fps: 30 } } as never); });
+    expect(cam()).toBe('카메라 30 fps');
+    act(() => { push('r7', { metrics: { cam_fps: 1 } } as never); });
+    expect(cam()).toBe('카메라 1 fps');
+    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip bad');
+    act(() => { ($('.lmx-row') as HTMLButtonElement).click(); });
+    act(() => { push('r7', { robot_info: { temperature: { body: [40] } } } as never); });
+    const body = () => text($('[data-metric-row="body"] td'));
+    expect(body()).toBe('40 °C');
+    act(() => { push('r7', { robot_info: { temperature: { body: [66] } } } as never); });
+    expect(body()).toBe('66 °C');
+  });
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
     mount('u-park'); serve('r7');
     expect($('.views .vstop')).not.toBeNull();

@@ -47,7 +47,8 @@ describe('매치무브(D5)', () => {
     expect(POSE_STALE_MS).toBe(2000);
   });
   it('자세가 묵으면 걸음 꼴을 쓰지 않음(서기) · 로봇 탭은 updated_at 을 넘김', () => {
-    expect(viewSrc).toMatch(/const frozen = !!api\.pose && poseAge\(api\.poseAt, t \* 1000\) > POSE_STALE_MS;/);
+    expect(viewSrc).toMatch(/const frozen = !!api\.pose && poseAge\(api\.poseAt, performance\.now\(\)\) > POSE_STALE_MS;/);   // 실제 시계(Codex 재검토): 틀 시계 t 는 한 틀 50 ms 까지만 늘어 느린 화면에서 덜 셈
+    expect(viewSrc).not.toMatch(/poseAge\(api\.poseAt, t/);
     expect(viewSrc).toMatch(/legMode\(q, api\.down, api\.walk && !frozen\) === 'walk'/);
     expect(u4src).toMatch(/g\.current\.poseAt = atAt \?\? null;/);
     expect(u4src).toMatch(/atAt=\{online \? s\?\.location\?\.updated_at \?\? null : null\}/);
