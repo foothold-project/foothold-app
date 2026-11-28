@@ -1187,6 +1187,16 @@ export const EN: Record<string, string> = {
   '시뮬을 열지 못했습니다 · 닫고 다시 열어 주세요': 'Could not open the sim · close it and open it again', '크기 조절': 'Resize', '끌어서 크기 조절': 'Drag to resize',
   // 5 차(11/29 W1) 안전 글 전체 훑기: 정지 · 잠금 · 조종권 · 임무 제어
   '로봇 연결 정보 변경 · 이동 잠김': 'Robot link info changed · motion latched',
+  // 5 차(11/29 W1) 전체 훑기: 지도 · 임무 · 설정 · 결재 · 휴지통 · 기록 · 짝 맺기 · 로그인 · 시뮬
+  '시나리오 편집 칸': 'Scenario editor', '남은 시간 확인 안 됨': 'Time left unconfirmed', '이 장소를 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.': 'This place was not found. It may have been removed, so the list is reloaded.',
+  '장소를 만들었습니다.': 'Place created.', '지형 이름이 필요합니다': 'Terrain name is required', '물체 전체가 바닥 안에 있어야 합니다': 'The whole object must be inside the floor', '위치·방향은 유한한 숫자여야 합니다': 'Position and heading must be finite numbers',
+  '크기·높이는 양의 유한한 숫자여야 합니다': 'Size and height must be positive finite numbers', '알 수 없는 물체 종류입니다': 'Unknown object type', '계단 단 높이는 0.02~0.25 m여야 합니다': 'Stair step height must be 0.02~0.25 m',
+  '계단 단 깊이는 0.15 m 이상이어야 합니다': 'Stair step depth must be at least 0.15 m', '시작 위치는 바닥 안쪽 가장자리에서 0.45 m 떨어져야 합니다': 'The start position must be 0.45 m inside the floor edge',
+  '시작 위치는 물체·틈에서 0.45 m 떨어져야 합니다': 'The start position must be 0.45 m away from objects and gaps', '계단 수는 1 이상의 정수여야 합니다': 'Step count must be an integer of 1 or more',
+  '높이는 1.0 m 이하여야 합니다': 'Height must be 1.0 m or less', '계단 전체 높이는 1.0 m 이하여야 합니다': 'Total stair height must be 1.0 m or less', '경사는 30° 이하여야 합니다': 'Ramp slope must be 30° or less',
+  '바닥 가로·세로는 각각 4~30 m여야 합니다': 'Floor width and length must each be 4~30 m', '물체 목록은 60개 이하여야 합니다': 'Up to 60 objects are allowed', 'id는 영문 소문자·숫자·- 1~32자여야 합니다': 'id must be 1~32 lowercase letters, digits or -',
+  '지형 schema는 fh_custom_terrain/1이어야 합니다': 'Terrain schema must be fh_custom_terrain/1', '시작 위치 x·y·yaw는 유한한 숫자여야 합니다': 'Start position x · y · yaw must be finite numbers',
+  '단 높이가 0.17 m를 넘습니다 (AME-2 학습 최대 근처)': 'Step height is over 0.17 m (near the AME-2 training max)', '틈 길이가 0.6 m를 넘습니다': 'Gap length is over 0.6 m', '경사가 20°를 넘습니다': 'Slope is over 20°',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1212,6 +1222,26 @@ const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.t
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 5 차(11/29 W1) 값 글 전체 훑기 · 앞서야 하는 규칙(2 차)
+  [/^(\d+)번 지점 지우기$/, (m) => `Remove point ${m[1]}`],
+  [/^(\d+)번 지점 편집$/, (m) => `Edit point ${m[1]}`],
+  [/^(\d+)번 지점 · (.+)$/, (m) => `Point ${m[1]} · ${m[2].split(' · ').map((s) => part(s)).join(' · ')}`],
+  [/^로봇 로봇이 지워져 목록에서 뺍니다\.( 조종 화면을 닫았습니다\.)?$/, (m) => `A robot was deleted and removed from the list.${m[1] ? ' Drive screen closed.' : ''}`],
+  [/^로봇 로봇의 담당이 바뀌어 이제 조종할 수 없습니다\.( 조종 화면을 닫았습니다\.)? 필요하면 총괄 운영 관리자에게 문의하세요\.$/, (m) => `A robot was reassigned and you can no longer drive it.${m[1] ? ' Drive screen closed.' : ''} Ask the Admin if needed.`],
+  [/^(바뀜|순서 바뀜) · ([\s\S]+)$/, (m) => `${m[1] === '바뀜' ? 'Changed' : 'Reordered'} · ${m[2].split(' · ').map((s) => part(s)).join(' · ')}`],
+  [/^순서도 바뀜 \((\d+)번째 → (\d+)번째\)$/, (m) => `also reordered (#${m[1]} → #${m[2]})`],
+  [/^(.+) \((\d+)번째 → (\d+)번째\)$/, (m) => `${part(m[1])} (#${m[2]} → #${m[3]})`],
+  [/^방향 (-?\d+°) → (-?\d+°)$/, (m) => `Heading ${m[1]} → ${m[2]}`],
+  [/^너비 (-?[\d.]+ m) → (-?[\d.]+ m)$/, (m) => `Width ${m[1]} → ${m[2]}`],
+  [/^· 다른 경고 (\d+)건$/, (m) => `· ${m[1]} other warnings`],
+  [/^(\d\d:\d\d) 칸을 바꾸지 못했습니다\. (.+)$/, (m) => `Could not change the ${m[1]} slot. ${part(m[2])}`],
+  [/^(\d+)번 요소 지우기$/, (m) => `Delete element ${m[1]}`],
+  [/^지도: (.+) \(잠김 · (.+)\)$/, (m) => `Map: ${m[1]} (locked · ${part(m[2])})`],
+  [/^빈 지도와 (\S+) 비교$/, (m) => `Compare an empty map with ${m[1]}`],
+  [/^(\S+) 와 (\S+) 비교$/, (m) => `Compare ${m[1]} with ${m[2]}`],
+  [/^(\d+)번 (상자|계단|경사|틈) 지우기$/, (m) => `Delete ${({'상자':'box','계단':'stairs','경사':'ramp','틈':'gap'})[m[2]]} ${m[1]}`],
+  [/^([^·→]+?) (켬|끔|기본값(?: [^\s·]+)?|-?[\d.]+(?: [^\s·]+)?) → (켬|끔|공통 값|기본값(?: [^\s·]+)?|-?[\d.]+(?: [^\s·]+)?)$/, (m) => `${part(m[1])} ${part(m[2])} → ${part(m[3])}`],
+  [/^([^·→]+ → [^·→]+(?: · [^·→]+ → [^·→]+)+)$/, (m) => `${m[1].split(' · ').map((s) => part(s)).join(' · ')}`],
   // 5 차(11/29 W1) 안전 값 글 전체 훑기 · 앞서야 하는 규칙(2 차)
   [/^조종하는 사람 님에게 조종권을 요청했습니다$/, (m) => `Requested control from the driver`],
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
@@ -1519,6 +1549,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^장소 (.+)$/, (m) => `Place ${m[1]}`],
   [/^(.+) 에 새 (장소|건물|층)$/, (m) => `New ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} in ${m[1]}`],
   [/^([^·]+) 층$/, (m) => `${m[1]} floors`],
+  [/^(\d+) 구간$/, (m) => `${m[1]} segment${m[1] === '1' ? '' : 's'}`],   // 지도 고르기 줄의 구간 수(u7 pick unitOf)
   [/^이름 바꾸기 · 삭제 · (.+)$/, (m) => `Rename · delete · ${m[1]}`],
   [/^저장 기록을 받지 못했습니다\. ([\s\S]+)$/, (m) => `Could not load the save history. ${part(m[1])}`],
   [/^v(\d+) 로 저장됨 · ([\s\S]+)$/, (m) => `Saved as v${m[1]} · ${part(m[2])}`],
@@ -1735,6 +1766,20 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 지도$/, (m) => `${part(m[1])} map`],
   // 5 차(11/29 W1) 안전 값 글 전체 훑기
 
+  // 5 차(11/29 W1) 값 글 전체 훑기
+  [/^(.+) · 이 지점 대기 (\d+)초$/, (m) => `${part(m[1])} · wait ${m[2]} s here`],
+  [/^(?:(국내|해외|시험) · )?(.+?) · (\d+) (층|구간)( · 지도 없음)?$/, (m) => `${m[1] ? part(m[1]) + ' · ' : ''}${part(m[2])} · ${part(m[3] + ' ' + m[4])}${m[5] ? ' · ' + part('지도 없음') : ''}`],
+  [/^(.+) · 스캔 예정 (.+)$/, (m) => `${m[1].split(' · ').map((s) => part(s)).join(' · ')} · Scan planned ${m[2]}`],
+  [/^roll (\S+) · pitch (\S+) · (.+)$/, (m) => `roll ${part(m[1])} · pitch ${part(m[2])} · ${m[3].split(' · ').map((s) => part(s)).join(' · ')}`],
+  [/^(처음|\d{4}-\d\d-\d\d) ~ (지금|\d{4}-\d\d-\d\d)$/, (m) => `${m[1] === '처음' ? 'Start' : m[1]} ~ ${m[2] === '지금' ? 'Now' : m[2]}`],
+  [/^«(.+)» (장소를|건물을|층을|시나리오를) (완전히 지웠습니다|복원했습니다)\.$/, (m) => `${m[3] === '복원했습니다' ? 'Restored' : 'Permanently deleted'} ${m[2] === '장소를' ? 'site' : m[2] === '건물을' ? 'building' : m[2] === '층을' ? 'floor' : 'scenario'} «${m[1]}».`],
+  [/^([^·]+?)(?<![는던하된인]) 중$/, (m) => `On ${m[1]}`],
+  [/^«(.*)» 장소를 휴지통으로 옮겼습니다\.$/, (m) => `Moved place «${m[1]}» to the trash.`],
+  [/^«(.*)» 장소를 되돌렸습니다\.$/, (m) => `Restored place «${m[1]}».`],
+  [/^([✕▲]) ((?:(?! · )[\s\S])+)$/, (m) => `${m[1]} ${part(m[2])}`],
+  [/^기본값 ([^\s·]+)$/, (m) => `Default ${m[1] === '일' ? 'days' : m[1] === '초' ? 's' : part(m[1])}`],
+  [/^«(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `«${part(m[1])}» cannot run in sim.`],
+  [/^대기 (.+?)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Wait ${m[1]} s · sim waits up to ${m[2]} s at a time.`],
   [JOIN, (m) => join(m[0])],
 ];
 
