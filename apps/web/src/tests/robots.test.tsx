@@ -504,6 +504,32 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).toContain('B42D40000P61');
   });
 
+  it('W4 ② 기본 걷기 모드: 담당은 골라 PATCH default_gait(정하지 않음 = null) · 남의 로봇은 보기만 · 옛 서버(칸 없음)는 「서버에 값 없음」', async () => {
+    const mine = { ...RA, default_gait: 'classic' } as RobotSummary;
+    serve(signedIn(LEE, [mine], { 'PATCH /robots/r-a': { status: 200, body: { ...mine, default_gait: 'start' } } }));
+    await open('#/fleet');
+    let s = await settings();
+    const sel = s.querySelector<HTMLSelectElement>('select[data-u4-gait]')!;
+    expect(sel.value).toBe('classic');
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['정하지 않음', 'Classic', 'Sport', 'START', 'AME-2']);
+    setVal(sel, 'start'); await flush();
+    expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ default_gait: 'start' }]);
+    expect(s.textContent).toContain('기본 걷기 모드를 바꿨습니다.');
+    setVal(s.querySelector<HTMLSelectElement>('select[data-u4-gait]')!, ''); await flush();
+    expect(sent('PATCH', '/robots/r-a').map((c) => c.body)[1]).toEqual({ default_gait: null });
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(signedIn(KIM, [mine, RB]));
+    await open('#/fleet');
+    s = await settings();
+    expect(s.querySelector('select[data-u4-gait]')).toBeNull();
+    expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('Classic');
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(signedIn(LEE, [RA]));
+    await open('#/fleet');
+    s = await settings();
+    expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
+  });
+
   it('null 은 null 대로: 칩 배터리 「없음」, 위치 「위치 없음」, 장치 「장치 정보 없음」, 설정 창 담당 없음 · 담당 지정', async () => {
     const bare = robot('r-n', 'Go2-N', null, { connection: 'ONLINE' });
     serve(signedIn(KIM, [bare]));

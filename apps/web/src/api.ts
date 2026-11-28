@@ -5,6 +5,7 @@ import type { Action, Assignment, AssignmentCreate, ApiError, Approval, Approval
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
 import type { ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
+import type { GaitName } from '../../contracts/ts';
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
@@ -119,7 +120,8 @@ export const api = {
   /** 관제 요약(05 §4) — 총괄 조직 전체, 운영 관리자는 담당 범위 */
   dashboard: (cancel?: AbortSignal) => call<Dashboard>('GET', '/dashboard', undefined, { cancel }),
   // 로봇 바꾸기·지우기(05 §3): 실기는 담당 운영(총괄은 담당 없는 실기의 owner_user_id 지정만), 시뮬 이름은 총괄. 실기 직접 등록·토큰 발급은 서버가 막았다(PAIRING_REQUIRED)
-  saveRobot: (id: string, p: RobotPatch, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
+  /** default_gait: 서버 local/robot-admin-1129 의 새 칸(계약 ts 에 아직 없음 · W4 계약 메모) */
+  saveRobot: (id: string, p: RobotPatch & { default_gait?: GaitName | null }, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
   /** 담당 넘기기 대상(담당 운영, 실기): 같은 조직의 잠기지 않은 다른 운영 관리자, 이름순(05 §3) */
   ownerCandidates: (id: string, cancel?: AbortSignal) => pages<RobotOwnerCandidate>(`/robots/${encodeURIComponent(id)}/owner-candidates`, cancel),
   deleteRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}`, undefined, { cancel }),
