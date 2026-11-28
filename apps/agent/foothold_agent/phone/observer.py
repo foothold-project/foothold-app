@@ -48,10 +48,12 @@ class Observer:
         self.relay_device = str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(phone.robot)))
 
     def _hold(self, f):
-        """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24), or on a
-        simulation robot the server's reconnect revoke (agent_connected, owner 11/28 20:45)."""
+        """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24). On a
+        simulation robot every named server cause but a person's STOP (owner 11/28 23:08: a screen login
+        running out, a lost screen, a revoke): zero and stand, no latch. user_stop and a cause-less
+        (legacy) STOP still latch. A real robot keeps its latches."""
         cause = server_cause(f)
-        return cause in HOLD_CAUSES or (cause == 'agent_connected' and self.phone.simulation is True)
+        return cause in HOLD_CAUSES or (self.phone.simulation is True and cause not in ('user_stop', 'unknown'))
 
     @property
     def run(self):

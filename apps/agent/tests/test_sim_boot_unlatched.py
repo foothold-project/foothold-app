@@ -233,3 +233,76 @@ def test_a_lost_server_link_latches_a_real_robot_and_only_stands_a_simulation_ro
     hello = sim.observer.connect().messages[0]
     assert hello['latched'] is (not simulation)
 
+
+
+# Owner 11/28 23:08: on a simulation robot only a person's STOP latches. Everything else (a screen's login
+# running out, a lost owner, a run that fails or times out, the server's other revokes) stands the robot at
+# zero without a latch. 8830 evidence: K-01/02/05/07 22:41:58 run PAUSED LINK_LOST + screen_auth_revoked latch
+# (the 900 s screen token ran out), then CANCELED PAUSE_TIMEOUT and FAILED NAV_TIMEOUT latches.
+
+SERVER_REVOKES = ('screen_auth_revoked', 'screen_disconnected', 'screen_policy_stale', 'lease_expired',
+                  'access_revoked', 'screen_hidden', 'robot_changed', 'agent_silent', 'agent_disconnected',
+                  'audit_unavailable', 'transfer_access_lost', 'field_approval_revoked')
+
+
+def stands(h):
+    return not h.hub.session.core.latch and h.observer._state()['latched'] is False and not any(h.hub.session.core.out)
+
+
+@pytest.mark.parametrize('cause', SERVER_REVOKES)
+def test_a_server_revoke_stands_a_simulation_robot_without_a_latch(sim, cause):
+    server_stop(sim, cause, 1)
+    assert stands(sim)
+
+
+def test_a_screen_login_running_out_pauses_a_simulation_run_without_a_latch(sim):
+    assert schedule_slot(sim, 1)['status'] == 'SUCCEEDED' and sim.runs.snapshot()['status'] == 'MOVING'
+    server_stop(sim, 'screen_auth_revoked', 2)
+    assert stands(sim) and sim.runs.snapshot()['status'] == 'PAUSED'
+    assert sim.outputs[-1].velocity == (0, 0, 0)
+    sim.clock.t += sim.runs.pause_timeout + 1  # nobody resumes: CANCELED PAUSE_TIMEOUT, still no latch
+    sim.hub.tick()
+    assert (sim.runs.snapshot()['status'], sim.runs.snapshot()['fail_code']) == ('CANCELED', 'PAUSE_TIMEOUT')
+    assert stands(sim)
+
+
+def test_a_failed_simulation_run_stands_without_a_latch(sim):
+    assert schedule_slot(sim, 1)['status'] == 'SUCCEEDED'
+    sim.runs._halt('FAILED', 'NAV_TIMEOUT')
+    assert sim.runs.snapshot()['status'] == 'FAILED' and stands(sim)
+    assert sim.hub.owner is None  # no one drives it until a new lease (and a fresh neutral) arrives
+
+
+def test_a_persons_stop_still_latches_a_simulation_run(sim):
+    assert schedule_slot(sim, 1)['status'] == 'SUCCEEDED'
+    sim.observer.receive({'t': 'stop', 'by_user_id': uid(), 'stop_ref': 2, 'cause': 'user_stop'})  # leases.stop
+    assert sim.hub.session.core.latch
+    assert (sim.runs.snapshot()['status'], sim.runs.snapshot()['wait_reason']) == ('PAUSED', 'STOPPED_BY_USER')
+
+
+def test_a_server_stop_without_a_cause_still_latches_a_simulation_robot(sim):
+    sim.observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1})
+    assert sim.hub.session.core.latch
+
+
+def test_a_real_robot_still_latches_on_a_screen_login_running_out(real):
+    peer, _, _ = real.connect()
+    assert real.take(peer)['ok']
+    real.unlock(peer)
+    server_stop(real, 'screen_auth_revoked', 1)
+    assert real.hub.session.core.latch
+
+
+
+def test_an_unknown_kind_robot_latches_like_a_real_one():
+    # simulation 을 모르면 (None) 실기처럼 잠근다 (검토 11/28 23:45 · `is True` 를 `is not False` 로 바꾸는 변이를 잡음)
+    h = booted(simulation=None)
+    sim_up(h)
+    try:
+        peer, _, _ = h.connect()
+        assert h.take(peer)['ok']
+        h.unlock(peer)
+        server_stop(h, 'screen_auth_revoked', 1)
+        assert h.hub.session.core.latch
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()

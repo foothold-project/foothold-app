@@ -82,7 +82,7 @@ def test_zero_cmd_does_not_stall_run_or_refresh_nav_source(r):
     r.clock.t=.400001
     r.cmd(other,0)
     assert r.runs.snapshot()['fail_code']=='NAV_TIMEOUT'
-    assert r.outputs[-1].velocity==Z and r.hub.session.core.latch
+    assert r.outputs[-1].velocity==Z and not r.hub.session.core.latch
 
 
 @pytest.mark.parametrize('distance,age,arrived',[(.5,1.,True),(.500001,1.,False),(.5,1.000001,False),(.499999,.999999,True)])
@@ -136,7 +136,7 @@ def test_success_pose_wait_is_bounded_and_stop_still_wins(r):
     r.state(False)
     r.hub.tick()
     assert r.runs.snapshot()['fail_code']=='NAV_TIMEOUT'
-    assert b in r.actions.cancels and r.hub.session.core.latch
+    assert b in r.actions.cancels and not r.hub.session.core.latch
 
 
 def test_stop_during_success_wait_preserves_reason_after_grant(r):
@@ -242,7 +242,7 @@ def test_missing_retry_leading_record_blocks_run_without_deleting(r):
     first=out.replay()[0]
     observer.receive(rejected(first,disposition='RETRY',code='RUN_REPORT_SEQUENCE',expected_report_seq=0))
     assert r.runs.snapshot()['wait_reason']=='RECORDING_UNAVAILABLE'
-    assert r.hub.session.core.latch and out.replay()[0]==first
+    assert not r.hub.session.core.latch and out.replay()[0]==first
 
 
 def test_quarantine_moves_original_and_fails_current_run(r,tmp_path):
@@ -260,7 +260,7 @@ def test_quarantine_moves_original_and_fails_current_run(r,tmp_path):
     observer.receive(frame)
     assert r.runs.snapshot()['status']=='FAILED'
     assert r.runs.snapshot()['fail_code']=='RECORDING_REJECTED'
-    assert b in r.actions.cancels and r.hub.session.core.latch and r.outputs[-1].velocity==Z
+    assert b in r.actions.cancels and not r.hub.session.core.latch and r.outputs[-1].velocity==Z
     drain(out)
     assert original not in out.replay()
     archived=out.quarantine.execute('SELECT body,rejection FROM rejected').fetchone()
@@ -307,7 +307,7 @@ def test_archive_commit_failure_keeps_raw_outbox(r):
     r.hub.tick()
     assert out.entries[key]==original
     assert r.runs.snapshot()['wait_reason']=='RECORDING_UNAVAILABLE'
-    assert r.hub.session.core.latch
+    assert not r.hub.session.core.latch
 
 
 def test_interrupted_archive_move_recovery_keeps_archive_and_suppresses_replay(tmp_path):
@@ -463,7 +463,7 @@ def test_wait_deadline_on_tick_alone_precedes_ack_and_has_no_reentrant_output(r,
     # No state feedback before this tick; the run deadline itself must win.
     r.hub.tick()
     assert r.runs.snapshot()['fail_code']=='NAV_TIMEOUT'
-    assert r.hub.session.core.latch and len(r.actions.goals)==1
+    assert not r.hub.session.core.latch and len(r.actions.goals)==1
 
 
 def test_episode_cleanup_does_not_delete_durable_outbox(tmp_path):

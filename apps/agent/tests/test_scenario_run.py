@@ -141,7 +141,7 @@ def test_link_three_seconds_and_old_success(r):
     r.hub.tick()
     assert r.runs.snapshot()['wait_reason'] == 'LINK_LOST'
     assert r.runs.snapshot()['status'] == 'PAUSED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert binding in r.actions.cancels
     assert not r.runs.nav.feedback(binding, 'SUCCEEDED')
     assert r.runs.snapshot()['progress']['done'] == 0
@@ -342,7 +342,7 @@ def test_storage_failure_zero_lock_and_blocks_start(r):
     r.runs.journal.error = OSError('injected disk failure')
     r.hub.tick()
     assert r.runs.snapshot()['wait_reason'] == 'RECORDING_UNAVAILABLE'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
 
 
 def test_terminal_cancel_waits_for_cancel_ack_before_new_user_lease(r):
@@ -364,7 +364,7 @@ def test_source_deadman_and_nav_timeout_zero_lock(r):
     r.clock.t = .300001
     r.hub.tick()
     assert r.runs.snapshot()['status'] == 'FAILED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert not r.runs.nav.intent(binding, (.6, 0., 0.))
 
 
@@ -576,7 +576,7 @@ def test_source_deadman_blocks_robot_feedback_before_watchdog(r):
     before = len(r.outputs)
     r.state(False)  # no watchdog tick
     assert r.outputs[before:] and all(c.velocity == Z for c in r.outputs[before:])
-    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch
+    assert r.outputs[-1].velocity == Z and not r.hub.session.core.latch
     assert r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
     assert binding in r.actions.cancels
 

@@ -50,7 +50,7 @@ def test_first_invalid_input_fails_latched_with_one_original_diagnostic(r, veloc
     r.hub.tick()
     assert r.runs.snapshot()['status'] == 'FAILED'
     assert r.runs.snapshot()['fail_code'] == 'NAV_GOAL_REJECTED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     detail = deepcopy(r.runs.nav.first_rejection)
     assert detail['policy_version'] == 'nav2-simulation-si/3'
     assert detail['reason'] in ('INVALID_VELOCITY', 'UNSUPPORTED_VELOCITY')
