@@ -973,7 +973,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect($('[data-u7="u7_5_edit"]')).toBeTruthy();   // 편집 = 시안 u7_5 화면
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
     expect($('[data-history]')).toBeNull(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽']);   // «지점»·«지우개» 도구 없음(11-04)
+    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽', '되돌리기', '다시', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
     expect(canvas().querySelectorAll('[data-zone], [data-waypoint], [data-connector], [data-edit]')).toHaveLength(4);   // 지금 판 요소 그대로(벽 선 포함)
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기…')).toBe(true);
@@ -1391,6 +1391,113 @@ describe('지도 편집 — 저장', () => {
     expect(alertText()).toContain('서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 저장하세요.');
     await save();
     expect(alertText()).toContain('권한이 없습니다.');
+  });
+});
+
+describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · 원본으로 · 꼭짓점 끌기 · 격자 맞춤 · 길이 넓이 · 겹 · 저장 = 새 버전', () => {
+  const key = (k: string, more: KeyboardEventInit = {}, on: EventTarget = window) => act(() => { on.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })); });
+  const wpx = () => canvas().querySelector('[data-waypoint] circle')!.getAttribute('cx');
+  const wp = () => canvas().querySelector('[data-waypoint]')!;
+  const tools = () => card('편집 도구');
+  const moveWp = async (x: number, y: number) => { await ptr('pointerdown', 1.5, 0, wp()); await ptr('pointermove', 2, 0.5); await ptr('pointermove', x, y); await ptr('pointerup', x, y); };
+  it('Ctrl+Z · Ctrl+Shift+Z(· 단추): 끌기 한 번 = 한 단계 · 되돌리고 다시 · 입력 칸 안에서는 그 칸 몫', async () => {
+    serve(editSrv()); await startEdit();
+    expect(btn('되돌리기', tools())!.disabled).toBe(true); expect(btn('다시', tools())!.disabled).toBe(true);
+    expect(btn('되돌리기', tools())!.title).toBe('되돌리기 (Ctrl+Z)'); expect(btn('다시', tools())!.title).toBe('다시 (Ctrl+Shift+Z)');
+    expect(wpx()).toBe('50');
+    await moveWp(2.5, 0.5);
+    expect(wpx()).toBe('70');
+    key('z', { ctrlKey: true }); await flush();
+    expect(wpx()).toBe('50');                                                   // 두 번 움직였어도 한 끌기 = 한 단계
+    key('z', { ctrlKey: true, shiftKey: true }); await flush();
+    expect(wpx()).toBe('70');
+    await click(btn('되돌리기', tools())); expect(wpx()).toBe('50');
+    await click(btn('다시', tools())); expect(wpx()).toBe('70');
+    key('z', { metaKey: true }); await flush(); expect(wpx()).toBe('50');     // 맥 Cmd 도 같음
+    key('y', { ctrlKey: true }); await flush(); expect(wpx()).toBe('70');     // Ctrl+Y = 다시
+    key('z', { ctrlKey: true }, field('바꾼 이유', card('지도 저장'))); await flush();
+    expect(wpx()).toBe('70');                                                   // 이유 칸 안 Ctrl+Z 는 글자 되돌리기
+    expect(writes()).toEqual([]);
+  });
+  it('Delete(· Backspace): 고른 요소를 지움 · Ctrl+Z 로 돌아옴 · 안 고르면 아무것도 안 함', async () => {
+    serve(editSrv()); await startEdit();
+    key('Delete'); await flush();
+    expect(canvas().querySelectorAll('[data-waypoint]')).toHaveLength(1);
+    await ptr('pointerdown', 1.5, 0, wp()); await ptr('pointerup', 1.5, 0, wp());
+    key('Delete'); await flush();
+    expect(canvas().querySelector('[data-waypoint]')).toBeNull();
+    key('z', { ctrlKey: true }); await flush();
+    expect(canvas().querySelectorAll('[data-waypoint]')).toHaveLength(1);
+    await ptr('pointerdown', 0, 0, canvas().querySelector('[data-connector]')!); await ptr('pointerup', 0, 0, canvas().querySelector('[data-connector]')!);
+    key('Backspace'); await flush();
+    expect(canvas().querySelector('[data-connector]')).toBeNull();
+  });
+  it('원본으로 되돌리기: 확인 뒤 편집 시작 판 그대로(바뀐 요소 0) · Ctrl+Z 로 다시 편집한 것', async () => {
+    serve(editSrv()); await startEdit();
+    expect(btn('원본으로', tools())!.disabled).toBe(true);
+    await moveWp(2.5, 0.5);
+    await click(btn('원본으로', tools()));
+    expect(card('확인').textContent).toContain('편집한 내용을 모두 버리고 원본(v2)으로 되돌릴까요?');
+    await click(btn('원본으로 되돌리기', card('확인')));
+    expect(wpx()).toBe('50'); expect($('[data-changed]')!.textContent).toBe('바뀐 요소 0');
+    key('z', { ctrlKey: true }); await flush();
+    expect(wpx()).toBe('70');
+  });
+  it('꼭짓점 끌기: 고른 구역 · 벽의 꼭짓점 손잡이를 끌면 그 점만 옮김(한 단계)', async () => {
+    serve(editSrv()); await startEdit();
+    const z = () => canvas().querySelector('[data-zone]')!;
+    expect(canvas().querySelector('[data-vertex]')).toBeNull();
+    await ptr('pointerdown', -0.8, -1.9, z()); await ptr('pointerup', -0.8, -1.9, z());
+    const hs = canvas().querySelectorAll('[data-vertex]');
+    expect([...hs].map((h) => h.getAttribute('data-vertex'))).toEqual(['zones.0:0', 'zones.0:1', 'zones.0:2']);
+    await ptr('pointerdown', 0, -2, hs[1]); await ptr('pointermove', 0.5, -2); await ptr('pointerup', 0.5, -2);
+    expect(z().getAttribute('points')).toBe('0,80 30,80 20,60');
+    key('z', { ctrlKey: true }); await flush();
+    expect(z().getAttribute('points')).toBe('0,80 20,80 20,60');
+    const w = () => canvas().querySelector('[data-edit="WALL"]')!;
+    await ptr('pointerdown', 0.5, 0, w()); await ptr('pointerup', 0.5, 0, w());
+    await ptr('pointerdown', 1, 0, canvas().querySelector('[data-vertex="edits.0:1"]')!); await ptr('pointermove', 1, 1); await ptr('pointerup', 1, 1);
+    expect(w().getAttribute('points')).toBe('20,40 40,20');
+  });
+  it('격자 맞춤: 켜면 격자가 보이고 끌기 · 꼭짓점 · 놓기가 격자 점에 맞음 · 끄면 그대로', async () => {
+    serve(editSrv()); await startEdit();
+    expect(canvas().querySelector('[data-grid]')).toBeNull();
+    await click(btn('격자 맞춤', tools()));
+    expect(btn('격자 맞춤', tools())!.getAttribute('aria-pressed')).toBe('true');
+    expect(canvas().querySelector('[data-grid]')!.getAttribute('data-grid')).toBe('0.1');
+    expect($('[data-grid-step]')!.textContent).toBe('격자 0.1 m');
+    await moveWp(2.03, 0.47);
+    expect(wpx()).toBe('60'); expect(canvas().querySelector('[data-waypoint] circle')!.getAttribute('cy')).toBe('30');
+    await click(btn('격자 맞춤', tools()));
+    expect(canvas().querySelector('[data-grid]')).toBeNull();
+    await ptr('pointerdown', 2, 0.5, wp()); await ptr('pointermove', 2.0125, 0.5); await ptr('pointerup', 2.0125, 0.5);
+    expect(wpx()).not.toBe('60');                                              // 격자 끔 = 끈 자리 그대로
+  });
+  it('길이 · 넓이: 고른 구역 = 넓이 · 둘레, 고른 벽 = 길이, 그리는 선 = 지금 길이', async () => {
+    serve(editSrv()); await startEdit();
+    await ptr('pointerdown', -0.8, -1.9, canvas().querySelector('[data-zone]')!); await ptr('pointerup', -0.8, -1.9);
+    expect(card('고른 요소').querySelector('[data-measure]')!.textContent).toBe('넓이 0.5 m² · 둘레 3.4 m');
+    await click($('[aria-label="요소 목록으로"]'));
+    await ptr('pointerdown', 0.5, 0, canvas().querySelector('[data-edit="WALL"]')!); await ptr('pointerup', 0.5, 0);
+    expect(card('고른 요소').querySelector('[data-measure]')!.textContent).toBe('길이 1.0 m');
+    await tool('벽'); await tap(0, 1); await tap(2, 1);
+    expect(card('그리기').querySelector('[data-measure]')!.textContent).toBe('길이 2.0 m');
+  });
+  it('겹 켜고 끄기(구역 · 지점 · 연결점 · 벽 · 지형): 숨기면 지도에서 빠지고 못 고름 · 저장에는 그대로(새 버전)', async () => {
+    serve(editSrv(saved201)); await startEdit();
+    const g = card('겹');
+    expect([...g.querySelectorAll('label')].map((l) => l.textContent)).toEqual(['구역', '지점', '연결점', '벽', '지형']);
+    const sw = (t: string) => [...g.querySelectorAll('label')].find((l) => l.textContent === t)!.querySelector('input')!;
+    expect(canvas().querySelector('image')).not.toBeNull();
+    await click(sw('지점')); await click(sw('지형')); await click(sw('벽'));
+    expect(canvas().querySelector('[data-waypoint]')).toBeNull(); expect(canvas().querySelector('image')).toBeNull(); expect(canvas().querySelector('[data-edit]')).toBeNull();
+    expect(canvas().querySelector('[data-zone]')).not.toBeNull(); expect(canvas().querySelector('[data-connector]')).not.toBeNull();
+    await ptr('pointerdown', -0.8, -1.9, canvas().querySelector('[data-zone]')!); await ptr('pointermove', -0.3, -1.4); await ptr('pointerup', -0.3, -1.4);
+    await save('구역 옮김');
+    expect(writes()).toEqual(['POST /floors/f1/map-versions']);
+    const b = sent('POST', '/floors/f1/map-versions')[0].body as { base_version_id: string; features: MapFeatures };
+    expect(b.base_version_id).toBe('v2');
+    expect(b.features.waypoints).toHaveLength(1); expect(b.features.edits).toHaveLength(1); expect(b.features.connectors).toHaveLength(1);
   });
 });
 
