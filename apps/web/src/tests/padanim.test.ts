@@ -75,10 +75,10 @@ describe('바닥 표시 오르는 층', () => {
     padTick(g, 12.5 * b, false); expect(shown(g)).toBe(0);
   });
 
-  it('밝은 판 색 = 밝음 1 (충전 #18A07E · 점검 #5E6662) · 오른 층도 그 색에서 회색 쪽', () => {
+  it('밝은 판 색 = 밝음 1 (충전 #18A07E · 점검 #5E6662) · 오른 층은 짙은 회색 #5E6662', () => {
     const col = (g: THREE.Object3D) => ((g.children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).color.getHex();
     expect(col(padGroup('charge', true))).toBe(0x18a07e); expect(col(padGroup('check', true))).toBe(0x5e6662); expect(col(padGroup('check'))).toBe(0xa9b8c6);
-    expect(col(layers(padGroup('check', true))[0])).not.toBe(0x5e6662);
+    expect(col(layers(padGroup('charge', true))[0])).toBe(0x5e6662);   // 04:46: 밝은 판 오르는 줄은 점검 색과 같은 짙은 회색
   });
 
   it('움직임 줄이기면 바닥 꼴만(오른 층 없음 · 바닥 둘은 그대로)', () => {
@@ -107,5 +107,9 @@ describe('바닥 표시 오르는 층', () => {
     expect((g.children[0] as THREE.LineLoop).isLineLoop).toBe(true);
     expect((layers(padGroup('check'))[0].children[0] as THREE.LineLoop).isLineLoop).toBe(true);
     expect(tileSrc).toContain('PAD_LINE_PX.tile'); expect(go2Src).not.toContain('PAD_LINE_PX');
+  });
+  it('밝은 판 오르는 줄은 #5E6662 · 어둠 판은 #8D9590 (04:46)', () => {
+    const c = (l: boolean) => ((layers(padGroup('charge', l))[0].children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).color.getHex();
+    expect(c(true)).toBe(0x5e6662); expect(c(false)).toBe(0x8d9590);
   });
 });
