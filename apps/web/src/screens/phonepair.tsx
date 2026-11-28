@@ -29,9 +29,9 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, re
   return <section className={`proto pv u2 u22${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="name">
     <div className="bgcam" />
     <div className="g dk top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={2} /></div>
-    <div className="g pill" style={{ left: '50%', top: '17px', transform: 'translateX(-50%)', color: 'var(--ink)' }}>{OK(16, 'var(--pr)')}코드를 확인했습니다</div>
+    <div className="g pill" data-pair-pill style={{ left: '50%', top: '17px', transform: 'translateX(-50%)', color: 'var(--ink)' }}>{OK(16, 'var(--pr)')}코드를 확인했습니다</div>
     <form className="u2-form" noValidate onSubmit={submit}>
-      <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
+      <div className="g" data-pair-card="check" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
         <div style={{ display: 'flex', gap: '18px' }}>
           <div style={{ width: '104px', height: '104px', borderRadius: '18px', background: 'linear-gradient(180deg,#f4f6f8,#e3e7ec)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink)', flex: 'none', boxShadow: 'inset 0 1px 0 #fff' }}>
             <img src={ASSET} alt="" style={{ width: '96px', height: '96px', objectFit: 'contain', filter: 'drop-shadow(0 6px 8px rgba(20,30,50,.18))' }} /></div>
@@ -44,7 +44,7 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, re
           <div className="ok">{OK(16)}서버가 코드를 확인함<small>{until && `${until} 까지 등록`}</small></div>
         </div>
       </div>
-      <div className="g" style={{ right: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
+      <div className="g" data-pair-card="name" style={{ right: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
         <div className="h">이름</div>
         <div className="sub">관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.</div>
         <input className="field" style={{ marginTop: '14px' }} name="name" aria-label="로봇 이름" value={name} maxLength={128} autoComplete="off" onChange={(e) => setName(e.target.value)} />
@@ -71,7 +71,7 @@ export function PairDone({ name, again, robot, user, scan, toMine, close }: { na
   return <section className={`proto pv u2 u23${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="done">
     <div className="bgmap" />
     <div className="g top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={3} /></div>
-    <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '22px', borderRadius: '22px' }}>
+    <div className="g" data-pair-card="done" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '22px', borderRadius: '22px' }}>
       <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: 'linear-gradient(180deg,#18a07e,#0e7f63)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 8px 18px rgba(14,127,99,.35)' }}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px', strokeWidth: 2.4 }} aria-hidden="true"><path d="M6 12.5l4 4L18 8" /></svg></div>
       <div role="status" data-pair-done>
@@ -83,7 +83,7 @@ export function PairDone({ name, again, robot, user, scan, toMine, close }: { na
         icon: <svg className="ic" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }} aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></svg> }} />}
       <button type="button" className="prim" style={{ left: '22px', right: '22px', bottom: '22px', height: '52px' }} onClick={toMine}>내 로봇 보기</button>
     </div>
-    <div className="g kv2" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 18px', borderRadius: '22px' }} aria-label="연결한 로봇">
+    <div className="g kv2" data-pair-card="robot" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 18px', borderRadius: '22px' }} aria-label="연결한 로봇">
       <Row ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online ? '' : '노트북 연결 뒤'} />
       {robot.status && <Row ic={IC.robot} k="로봇" v={STATUS_NAME[robot.status]} />}
       {robot.battery != null && <Row ic={IC.battery} k="배터리" v={`${batPct(robot.battery)} %`} />}

@@ -176,3 +176,9 @@
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 아래 시트(지도 · 목표 등 · drive.css .fh-sheet 좌우 · 아래 8)가 오른쪽 아래 정지(오른 12 · 아래 12 · 92 × 68)에 글이 가리던 것(폰 단추 점검 11/29).
+   가로: 시트 오른쪽 끝을 정지 왼쪽 틈 8 로(위로 올리면 오른쪽 열 «조종 끝내기» 를 덮음). 세로: 폭은 그대로, 아래 끝을 정지 위 틈 8 로 */
+.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}
+@media (orientation:portrait){
+.dv-stage:has(>.u1d)>.fh-sheet{right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))}
+}

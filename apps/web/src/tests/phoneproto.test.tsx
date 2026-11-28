@@ -269,6 +269,11 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['sec:처음으로', 'prim:연결하기']);
     expect(s.querySelector('.lv-card, .btn, .fh-field, .fh-msg, .pair-check')).toBeNull();
     expect(s.textContent).not.toContain('기종');   // claim 답에 없음
+    // 세로 폰 쌓기(u2.app.css)가 잡는 표지: 알약 · 확인 칸(기체번호가 든 칸) · 이름 칸(form 안 두 칸 순서 그대로)
+    expect(s.querySelector('[data-pair-pill]')).toBe(s.querySelector('.g.pill'));
+    expect([...s.querySelectorAll('form > .g')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['check', 'name']);
+    expect(s.querySelector('[data-pair-card="check"] [data-pair-serial]')).not.toBeNull();
+    expect(s.querySelector('[data-pair-card="name"] input.field')).not.toBeNull();
   });
 
   it('완료(u2_3): 연결하기 → 시안 DOM(.bgmap · 3/3 · data-pair-done · .scanb 지도 스캔 · .prim 내 로봇 보기 · .kv2 받은 값), 스캔 단추는 ScanStart 그대로', async () => {
@@ -287,6 +292,53 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect(rows).toEqual(['서버', '배터리', '담당']);
     expect(s.querySelector('.g.kv2')!.textContent).toContain('71 %');
     expect(s.querySelector('.lv-card, .btn, .fh-msg')).toBeNull();
+    expect([...s.querySelectorAll(':scope > .g:not(.top)')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['done', 'robot']);
+    expect(s.querySelector('[data-pair-card="done"] [data-pair-done]')).not.toBeNull();
+    expect(s.querySelector('[data-pair-card="robot"]')).toBe(s.querySelector('.g.kv2'));
   });
   // PC 로봇 추가는 로봇 탭 u4_6 → u2 흐름 시험이 맡음 (옛 카드 없음)
 });
+
+/** W1 폰 단추 점검 11/29 문제 1 · 2 · 3: 세로 390 × 844 에서 시안(가로 폰) 칸이 잘리거나 겹치던 것. 값은 css 글로 본다(jsdom 은 배치를 재지 않음) */
+describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정지 위', () => {
+  const portrait = (css: string) => [...css.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+  const rule = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+  it('u2 확인(2/3): 세로면 두 칸을 화면 폭(좌우 12)으로 펴서 위아래로 쌓고, 알약은 위 줄 아래로. 가로 규칙은 그대로', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default, p = portrait(css);
+    for (const sel of ['.u22 [data-pair-card]', '.u23 [data-pair-card]']) expect(rule(p, sel)).toBe('left:12px!important;right:12px!important;width:auto!important');
+    expect(rule(p, '.u2 [data-pair-pill]')).toBe('left:12px!important;top:64px!important;transform:none!important');
+    const check = rule(p, '.u22 [data-pair-card="check"]')!, name = rule(p, '.u22 [data-pair-card="name"]')!;
+    const top = (r: string) => Number(/top:(\d+)px/.exec(r)![1]), h = (r: string) => Number(/height:(\d+)px/.exec(r)![1]);
+    expect(check).toContain('bottom:auto!important');
+    expect(top(name)).toBe(top(check) + h(check) + 12);   // 겹치지 않음 · 틈 = 시안 칸 틈 12
+    expect(top(check)).toBeGreaterThanOrEqual(64 + 34 + 10);   // 알약(높이 34) 아래
+    // 가로(시안 값)에는 손대지 않음: 세로 블록 밖에 data-pair-card 규칙 없음
+    expect(css.replace(/@media \(orientation:portrait\)\{[\s\S]*?\n\}/g, '')).not.toContain('data-pair-card');
+  });
+  it('u2 완료(3/3): 세로면 완료 칸 · 로봇 칸(시안 left 428 = 화면 밖)을 위아래로', async () => {
+    const p = portrait((await import('../screens/u2.app.css?raw')).default);
+    const done = rule(p, '.u23 [data-pair-card="done"]')!, robot = rule(p, '.u23 [data-pair-card="robot"]')!;
+    expect(done).toContain('bottom:auto!important');
+    expect(Number(/top:(\d+)px/.exec(robot)![1])).toBe(68 + Number(/height:(\d+)px/.exec(done)![1]) + 12);
+    expect(robot).toContain('bottom:auto!important');
+  });
+  it('u2 어둠 판: 사진 바탕이 없을 때 흰 바탕이 아니라 브랜드 바탕 토큰(--paper) · 밝은 판은 시안 흰 바탕 그대로', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default;
+    expect(css).toContain('.proto.pv.u2{background:#fff;color:#000}');
+    expect(css).toMatch(/\.proto\.pv\.u2:not\(\.light\)\{background:var\(--paper\)\}/);
+  });
+  it('u1 조종 화면 시트(지도 · 목표 등): 정지 단추(오른 12 · 아래 12 · 92 × 68)를 비킴 · 가로는 왼쪽으로, 세로는 위로', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default;
+    expect(css).toMatch(/\.fh-head\[data-u1\] \.fh-stop\{[^}]*bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\);width:92px;height:68px/);
+    // 가로: 오른쪽 끝을 정지 왼쪽으로(아래로 두어 오른쪽 열을 덮지 않음) · 세로: 아래 끝을 정지 위로(폭은 좌우 8 그대로)
+    expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
+    expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
+  });
+  it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
+    const src = (await import('../drive.tsx?raw')).default;
+    expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);
+    expect(src).toContain("const u1 = <div className={`proto pv u1d");
+    expect(src).toContain('<section className="fh-sheet"');
+  });
+});
+

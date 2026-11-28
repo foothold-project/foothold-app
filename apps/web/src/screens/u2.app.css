@@ -3,6 +3,8 @@
 .proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}
 /* 앱 껍데기가 읽는 PC 틀(proto/pc.pv.css .proto 1920×1080 · 어둠 바탕 · 흰 글)이 폰 화면에 번지지 않게: 시안 폰 body 값(바탕 없음 · 기본 글색) */
 .proto.pv.u2{background:#fff;color:#000}
+/* 어둠 판에서 사진 바탕(.bgcam · .bgmap)이 없을 때 흰 바탕이 비치지 않게 브랜드 바탕 토큰(어둠 #12161d). 밝은 판은 위 시안 흰 바탕 그대로 */
+.proto.pv.u2:not(.light){background:var(--paper)}
 /* 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
 .fh:has(.u2){height:100dvh;min-height:0}
 .fh.phone:has(.u2) .fh-main{overflow:hidden;padding:0}
@@ -24,3 +26,15 @@
 .u23 .scanb{bottom:22px!important;right:calc(50% + 4px)!important;height:52px!important}
 .u23 .prim{left:calc(50% + 4px)!important}
 .u23 .u2-no{bottom:22px;right:calc(50% + 4px)}
+/* 세로 폰(시안 밖 · 새로 그림 · 폰 단추 점검 11/29): 시안 u2 는 가로 폰(844 × 390)이라 두 칸이 404 px 씩 나란히 선다.
+   세로 390 에서는 칸이 화면보다 넓어 왼쪽이 26 px 잘리고, 확인 칸이 이름 칸 뒤에 깔리고, 완료 오른쪽 칸(left 428)은 화면 밖이었다.
+   세로면 칸을 화면 폭(좌우 12 = 시안 여백)으로 펴서 위아래로 쌓는다: 알약 = 위 줄(12~56) 아래, 첫 칸 = 고정 높이, 둘째 칸 = 틈 12 아래. 가로는 시안 값 그대로 */
+@media (orientation:portrait){
+.u2 [data-pair-pill]{left:12px!important;top:64px!important;transform:none!important}
+.u22 [data-pair-card]{left:12px!important;right:12px!important;width:auto!important}
+.u22 [data-pair-card="check"]{top:108px!important;bottom:auto!important;height:268px}
+.u22 [data-pair-card="name"]{top:388px!important}
+.u23 [data-pair-card]{left:12px!important;right:12px!important;width:auto!important}
+.u23 [data-pair-card="done"]{bottom:auto!important;height:292px}
+.u23 [data-pair-card="robot"]{top:372px!important;bottom:auto!important}
+}
