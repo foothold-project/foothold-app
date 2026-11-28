@@ -33,7 +33,7 @@ Point-LIO 패키지는 [dfloreaa/point_lio_ros2](https://github.com/dfloreaa/poi
 | 시간 · `/utlidar/cloud` | 머리 시각 = 스캔 시작. 수신 − 머리 = −0.0205 s → 같은 로봇 시계 |
 | Point-LIO 정지 62 s 동안 위치 변화 | 끝 5.2 cm · 최대 13.1 cm (발산 없음) |
 | Point-LIO 전체 140.7 s | 시작-끝 5.06 m (Go2 odom 1.145 m), 길이 28.4 m (Go2 odom 5.22 m) → 걷는 구간 표류 큼 |
-| GLIM (같은 녹화, 후처리) | 시작-끝 1.43 m (Go2 odom 1.148 m), 정지 62 s 동안 끝 2.1 cm · 최대 7.2 cm, 단 64~101 s 정지 구간에서 1.35 m 튐 |
+| GLIM (같은 녹화, 후처리) | 시작-끝 1.43 m (Go2 odom 1.148 m), 정지 62 s 동안 끝 2.1 cm · 최대 7.2 cm, 단 64~101 s 정지 구간에서 0.5~1.9 m 흐름 (63 s 에 일어선 직후 과도 상태 · 서버가 일어선 뒤 1.5 s 부터 자르면 0.12 m) |
 | Point-LIO CPU · 메모리 (이 PC i7 재생) | CPU 33.9 s / 140 s, 최대 RSS 255 MB |
 
 `use_imu_as_input` 를 기본값 (true) 으로 두면 같은 녹화에서 64 초 만에 8.7 km 로 발산했다. 그래서 예제 launch 가 덮어쓰던 실행 값을 YAML 에 고정했다. `init_map_size 20000` 은 첫 50 초 출력이 없어 걷기 구간을 놓쳤고 나아지지 않아 10 으로 둔다.
