@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api } from '../../api';
-import { rt, useLive, useRt, type LeaseAction } from '../../rt';
+import { leaseNow, rt, useLive, useRt, type LeaseAction } from '../../rt';
 import { useStopPress } from '../../App';
 import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -623,10 +623,10 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
           onClick={() => { if (!can) say(noDrive(c, r)); else if (mine) { d.zero(); rt.release(r.id); } else if (d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (d.takeWhy) say(d.takeWhy); else d.take(); }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine, asking: !!l.outgoing || line?.at === 'ask', otherHolds: holder?.type === 'USER' && holder.id !== c.user.id })}</div>
         {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
-          const a = rt.get(r.id).actions, t = a && LEASE_LABEL[a];
+          const a = leaseNow(r), recalling = a === 'recall' && rt.get(r.id).busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);
           if (!a || !t) return null;
           const go = () => { if (a === 'request') rt.request(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); if (a === 'recall') rt.recall(r.id); else rt.giveBack(r.id); } };
-          return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{t}</div>;
+          return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} aria-disabled={recalling || undefined} onClick={recalling ? undefined : go} onKeyDown={(e) => { if (e.key === 'Enter' && !recalling) go(); }}>{t}</div>;
         })()}
         <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} onClick={() => say('말하기는 아직 서버에 없습니다')}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>말하기</div>

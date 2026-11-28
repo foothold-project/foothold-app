@@ -3,7 +3,7 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone } from './fake';
-import { CMD_MS, inputGen, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CMD_MS, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -100,10 +100,10 @@ const BUSY_TEXT = { take: '로봇 정지를 확인한 뒤 조종권을 받습니
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
 export const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 /** 단추 하나 = 서버가 준 동작 하나. 회수 · 돌려주기 전에는 내 입력 0(조종권이 내게 있을 때) */
-export function leaseGo(id: string, a: LeaseAction) {
+export function leaseGo(id: string, a: LeaseAction, neutral?: () => void) {
   if (a === 'request') return rt.request(id);
   if (a === 'cancel') return rt.cancel(id);
-  if (rt.get(id).lease) rt.cmd(id, [0, 0]);
+  if (rt.get(id).lease) { neutral?.(); rt.cmd(id, [0, 0]); }   // 누르던 손잡이 · 키도 버림(다시 눌러야 · PC d.zero 와 같음 · Codex P2)
   if (a === 'recall') rt.recall(id); else if (a === 'return') rt.giveBack(id);
 }
 export function endDrive(id: string, go: Ctx['go']) {
@@ -332,12 +332,15 @@ function Screen(c: Ctx) {
     return () => clearInterval(i);
   }, [mine, r.id]);
 
+  const la = leaseNow(r), recalling = la === 'recall' && l.busy === 'take';   // D11: lease 프레임 → 없으면 목록 값 · 회수는 정지 확인까지 진행 중
   const start = (pauseRun = false) => {
     setAsk(false);
     if (rt.get(r.id).releasing) return;   // 반납 확인 전에는 요청·받기를 보내지 않는다(내게 요청하게 됨)
     if (l.holder?.type === 'RUN' && !pauseRun) return setAsk(true);
-    if (l.holder?.type === 'USER') rt.request(r.id);
-    else rt.take(r.id);
+    // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
+    const assignee = r.owner === c.user.id && c.user.role !== 'ORG_ADMIN';
+    if (l.holder?.type === 'USER' && !assignee) rt.request(r.id);
+    else rt.take(r.id, !assignee);
   };
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
     : l.releasing ? (l.releasing.why ? '반납 확인 못함 · [다시 시도]' : '반납 확인 중')   // 자세한 이유는 머리줄 아래 한 곳(320 에서 보기 단추를 밀지 않게 짧게)
@@ -438,8 +441,8 @@ function Screen(c: Ctx) {
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
-      {l.actions && LEASE_LABEL[l.actions] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={l.actions}
-        onClick={() => leaseGo(r.id, l.actions!)}>{LEASE_LABEL[l.actions]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
+      {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la}
+        disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
       {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-pause>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>

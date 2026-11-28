@@ -40,7 +40,7 @@ afterEach(() => { pcBoard.on = false; });
 let root: Root | null = null, box: HTMLDivElement;
 /** 예전 «총괄 김OO가 아무 로봇이나 조종» 시험은 세 로봇을 모두 맡은 운영 관리자 김OO 로 그대로 본다(이름·id 같음, 10-25 때 나눔 · 11/28 총괄도 실기 조종).
  *  진짜 총괄은 ADMIN */
-const ADMIN = 'admin';
+const ADMIN = 'admin';   // 담당 아닌 요청자(D11: 담당자는 남이 쥐어도 요청 없이 lease.take · 폰 운영자 목록은 담당 로봇만이라 폰 요청자 시험은 총괄로)
 const as = (user: string, robots: Robot[] = ROBOTS) => {
   const kim = user === 'u-kim', me = user === ADMIN ? USERS[0] : kim ? { ...USERS[0], role: 'OPERATOR' as const } : USERS.find((u) => u.id === user);
   return { user: me, robots: kim ? robots.map((r) => ({ ...r, owner: 'u-kim', ownerName: '김OO' })) : robots };
@@ -649,7 +649,7 @@ describe('조종 화면', () => {
   });
 
   it(`요청자: 남은 ${REQUEST_S}초 → 자동 거절 → ${COOLDOWN_S}초 재요청 제한 → 다시 가능, 서버 제한 오류는 문구로`, () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));
@@ -674,7 +674,7 @@ describe('조종 화면', () => {
   });
 
   it('요청자: 수락 → «정지 확인 뒤 받습니다» → 내 lease 는 잠금 상태로 시작', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
@@ -691,7 +691,7 @@ describe('조종 화면', () => {
   });
 
   it('넘김 실패(정지 확인 실패): «정지 잠금»이 아니라 «정지 확인 실패» + 할 일', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
@@ -704,7 +704,7 @@ describe('조종 화면', () => {
   });
 
   it('조종권 비워짐 알림이 요청자 화면에', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));
@@ -919,7 +919,7 @@ describe('실시간 연결(05 §9)', () => {
 // ── PR #7 검토 B 재현·조정 결정 R2 중 화면 쪽 규칙(판정 규칙은 서버 중재기 시험이 맡는다)
 describe('화면 안전 규칙', () => {
   it('[B3] 요청자 화면이 숨겨진 뒤 넘겨받은 조종권은 바로 반납', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));
@@ -931,7 +931,7 @@ describe('화면 안전 규칙', () => {
     expect(cmds()).toHaveLength(0);
   });
   it('떠난 화면(탭 이동)에 늦게 온 조종권도 바로 반납', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));
@@ -1364,7 +1364,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
   const stopOn = () => { const s = $<HTMLButtonElement>('[data-stop]'); expect(s.disabled).toBe(false); expect(s.hidden).toBe(false); };
 
   it('요청자: 서버 답 전에도 [요청 취소] → lease.cancel, CANCELED 로 대기 표시가 닫힘. 화면이 30 s 를 따로 세지 않고 서버 제한 응답을 안내', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     w.auto = (m) => (m.t === 'lease.request' ? undefined : { ok: true });   // 요청의 답이 아직 안 옴
@@ -1401,7 +1401,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
   });
 
   it('취소가 늦음(LEASE_REQUEST_STALE) → 쉬운 문구, 서버 문장·코드는 그대로 안 보임', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     w.auto = (m) => (m.t === 'lease.cancel' ? fail('LEASE_REQUEST_STALE', '현재 연결의 요청이 끝났습니다.') : { ok: true });
@@ -1481,7 +1481,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
   });
 
   it('요청자: 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 «조종권이 비었습니다»', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));
@@ -1512,7 +1512,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
   });
 
   it('취소가 확정보다 늦음: 내 lease 를 받은 뒤 STALE → «이미 받았습니다·조종 끝내기» 안내, 취소 단추 없음', () => {
-    mount(true, 'u-kim', '#/drive/r7');
+    mount(true, ADMIN, '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', PARK));
     click(btn('조종'));

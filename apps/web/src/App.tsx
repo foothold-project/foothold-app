@@ -561,6 +561,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 서버 경유 실기 조종 중(open)이면 크게 보기는 막는다 — 실기 조종권을 반납하지 않은 채 화면을 바꾸지 않게. STOP·Space 대상은 위 규칙 그대로(실기 조종 화면 = 그 로봇) */}
     {simUp && small && <Guard quiet><SimPip cam={small} held={open} big={() => { setSmall(null); go('drive'); }} /></Guard>}
     {/* 브라우저 시뮬 창(RB-WEBSIM-PIP): PC 웹만 — 폰 틀·앱 안은 옛 그대로 페이지 이동(simwin.tsx) */}
+    {/* 담당자 · 총괄 경로 허가 요청(D11 Codex P2): 폰도 어느 화면에서나 창. 그 로봇 조종 화면이 열려 있으면 그 화면 창(askShown)이 그린다 */}
+    <Guard quiet><PcAsk robots={pool} phone={phone} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div>;
 }
