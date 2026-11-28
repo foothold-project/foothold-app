@@ -34,7 +34,7 @@ LATCH_REASONS = {
     **_names('LEASE_END', 'lease_changed lease_release lease_expired lease_take lease_transfer '
                           'run_takeover transfer_canceled run_finished screen_hidden robot_changed '
                           # fix/latch-handover-resume-1128 server causes (handover holds, rarely a latch)
-                          'scheduled_run run_paused'),
+                          'scheduled_run run_paused admin_takeover'),
     **_names('OTHER', 'unknown other_stop lock_transition shutdown generation_exhausted '
                       'action_requested posture_requested command_outside_table robot_stop '
                       'episode_changed reset_requested reset_finished sim_busy input_invalid '

@@ -12,7 +12,7 @@ SERVER_CAUSES = frozenset({
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
-    'scheduled_run', 'run_paused',
+    'scheduled_run', 'run_paused', 'admin_takeover',
 })
 # Normal handovers (owner 11/28 19:24): zero and stand, never latch. A latch is only for a STOP button,
 # a fall, a fault or a lost link; those stay until a person unlocks. A handover never clears one.

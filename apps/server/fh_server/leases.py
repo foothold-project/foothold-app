@@ -50,6 +50,7 @@ class Request:
     actor: Actor
     holder: Actor
     deadline: float
+    approver: Actor | None = None  # ORG_ADMIN who answered instead of the holder (11/28)
 
 
 @dataclass
@@ -145,11 +146,18 @@ class Arbiter:
                    self.effect('agent', robot, t='stop', by_user_id=actor.user if actor else None, stop_ref=r.stop_ref, cause=cause),
                    self.announce(robot), *self.cancel_request(robot)]
         if h and h.actor:
-            effects += [self.effect(h.actor.connection, robot, **self.announce(robot).body)]
+            body = self.announce(robot).body
+            if cause == 'admin_takeover':
+                body = {**body, 'cause': cause}  # screen body field; Effect.cause is agent-only metadata
+            effects += [Effect(h.actor.connection, robot, body)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
+        elif tr and tr.actor and cause == 'admin_takeover':
+            effects += [self.effect(tr.actor.connection, robot, t='lease.result', request_id=None, result='CANCELED')]
         if op is not None and (h or tr):
-            effects += [self.audit(robot, op, h.actor if h else tr.actor)]
+            # A forced take names the ORG_ADMIN who took it as the other party.
+            effects += [self.audit(robot, op, h.actor if h else tr.actor,
+                                   actor if cause == 'admin_takeover' else None)]
         return effects
 
     def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take'):
@@ -168,11 +176,17 @@ class Arbiter:
         r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES)
         return effects
 
-    def take(self, robot, actor):
+    def take(self, robot, actor, *, force=False):
+        """force: the caller is ORG_ADMIN (팀장 결정 11/28). It takes a USER holder or an
+        in-flight handover without asking. The handover stays the safe one: lease null, STOP,
+        fresh latched zero confirmation, the new holder starts latched. Nothing here unlocks."""
         r = self.robot(robot)
         if r.holder and r.holder.holder_type == 'RUN' and not r.transfer:
             effects = self.begin(robot, actor, op=None, cause='run_takeover')
             return effects + [self.audit(robot, 'RUN_PAUSE_TAKEOVER', actor)]
+        mine = (r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor)
+        if force and (r.holder or r.transfer) and not mine:
+            return self.begin(robot, actor, cause='admin_takeover')
         if r.holder or r.transfer:
             raise LeaseError('LEASE_HELD', '다른 연결이 조종 중입니다.')
         return self.begin(robot, actor)
@@ -189,17 +203,24 @@ class Arbiter:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
         req = Request(self.ids(), actor, r.holder.actor, self.clock() + timeout)
         r.request = req
-        return [self.effect(req.holder.connection, robot, t='lease.requested', request_id=req.id,
-                            requester={'display_name': actor.display_name, 'role': actor.role},
-                            expires_in=timeout), self.audit(robot, 'REQUEST', actor, req.holder)]
+        body = dict(t='lease.requested', request_id=req.id,
+                    requester={'display_name': actor.display_name, 'role': actor.role}, expires_in=timeout)
+        # 'admins': every ORG_ADMIN screen on this robot may approve too; the transport skips these two.
+        return [self.effect(req.holder.connection, robot, **body),
+                self.effect('admins', robot, **body, skip=[req.holder.connection, actor.connection]),
+                self.audit(robot, 'REQUEST', actor, req.holder)]
 
-    def respond(self, robot, actor, request_id, accept):
+    def respond(self, robot, actor, request_id, accept, *, approver=False):
+        """The holder answers; an ORG_ADMIN (approver=True) may answer instead (팀장 결정 11/28)."""
         r = self.robot(robot)
-        self.owned(r, actor)
+        if not approver:
+            self.owned(r, actor)
         req = r.request
         if not req or req.id != request_id or self.clock() >= req.deadline:
             raise LeaseError('LEASE_REQUEST_STALE', '요청이 끝났습니다.')
         r.request = None
+        if not (r.holder and r.holder.actor == actor):
+            req.approver = actor
         if not accept:
             r.cooldown[req.actor.user] = self.clock() + 30
             return [*self.result(robot, req, 'DECLINED'), self.audit(robot, 'DECLINE', actor, req.actor)]
@@ -269,7 +290,7 @@ class Arbiter:
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
         if tr.request:
             effects += [*self.result(robot, tr.request, 'ACCEPTED'),
-                        self.audit(robot, 'ACCEPT', tr.request.holder, tr.actor)]
+                        self.audit(robot, 'ACCEPT', tr.request.approver or tr.request.holder, tr.actor)]
         return effects
 
     def tick(self):

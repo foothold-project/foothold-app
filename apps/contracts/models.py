@@ -1686,7 +1686,7 @@ AgentLockCause = Literal[
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
-    'scheduled_run', 'run_paused',
+    'scheduled_run', 'run_paused', 'admin_takeover',
 ]
 
 
@@ -1830,6 +1830,8 @@ class ScreenLeaseUpdate(Contract):
     holder: dict[str, Any] | None
     lease_id: UUID | None = None
     since: UTCDateTime | None
+    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28).
+    cause: Literal['admin_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ScreenLeaseRequested(Contract):

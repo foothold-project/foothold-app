@@ -1,0 +1,356 @@
+"""팀장 결정 2026-11-28 22:22: 총괄(ORG_ADMIN)은 모든 로봇의 조종권을 강제로 가져온다. 운영자는 담당 로봇만,
+다른 사람이 쥔 조종권은 요청으로 받고, 쥔 사람 또는 총괄이 승인한다. 넘김은 늘 lease null → STOP →
+잠김 · 0 확인 뒤이고, 강제 가져오기도 잠금을 풀지 않는다."""
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session as DBSession
+
+from apps.contracts import models as C
+from apps.server.fh_server.api import Settings, create_app
+from apps.server.fh_server.leases import Actor, Arbiter, Holder, LeaseError
+from apps.server.fh_server.models import Robot, User, now
+from apps.server.fh_server.security import digest
+from .test_leases import Clock
+from .test_realtime import agent, app_token, hello, receive, reply, rt, screen, send, state, take
+
+
+@pytest.fixture
+def arb():
+    clock = Clock()
+    ids = iter(range(10**6))
+    arbiter = Arbiter(clock, lambda: str(next(ids)))
+    owner = Actor('one', 's1', 'c1', 'one', 'OPERATOR')
+    admin = Actor('boss', 's9', 'c9', 'boss', 'ORG_ADMIN')
+    other = Actor('two', 's2', 'c2', 'two', 'OPERATOR')
+    return clock, arbiter, owner, admin, other
+
+
+def grant(a, actor, gen=1):
+    a.take('r', actor)
+    ref = a.robot('r').stop_ref
+    a.state('r', True, [0, 0, 0], gen, stop_ref=ref)
+    assert a.robot('r').holder.actor == actor
+
+
+def test_admin_force_takes_user_holder_through_the_safe_handover(arb):
+    c, a, owner, admin, _ = arb
+    grant(a, owner)
+    effects = a.take('r', admin, force=True)
+    agent_frames = [(e.body, e.cause) for e in effects if e.target == 'agent']
+    # 넘김 순서 그대로: lease null 이 먼저, 그다음 STOP. 둘 다 까닭 admin_takeover.
+    assert agent_frames == [({'t': 'lease', 'lease_id': None, 'holder_type': None}, 'admin_takeover'),
+                            ({'t': 'stop', 'by_user_id': admin.user, 'stop_ref': 2}, 'admin_takeover')]
+    lost = [e.body for e in effects if e.target == owner.connection]
+    assert lost == [{'t': 'lease', 'holder': None, 'lease_id': None, 'connection': None, 'since': None,
+                     'cause': 'admin_takeover'}]
+    audit = [e.body for e in effects if e.target == 'audit']
+    assert audit == [{'op': 'RELEASE', 'user_id': owner.user, 'session_id': owner.session,
+                      'other_user_id': admin.user}]
+    assert a.robot('r').holder is None and a.robot('r').transfer.actor == admin
+    # 풀린 상태 · 움직이는 상태 · 옛 stop_ref 로는 넘어오지 않는다.
+    for latched, applied, ref in [(False, [0, 0, 0], 2), (True, [.2, 0, 0], 2), (True, [0, 0, 0], 1)]:
+        assert a.state('r', latched, applied, 2, stop_ref=ref) == []
+        assert a.robot('r').holder is None
+    effects = a.state('r', True, [0, 0, 0], 2, stop_ref=2)
+    assert a.robot('r').holder.actor == admin
+    assert a.robot('r').latched is True
+    assert not any(e.body.get('t') == 'unlock' for e in effects)
+
+
+def test_operator_cannot_force_and_admin_keeps_what_it_holds(arb):
+    c, a, owner, admin, other = arb
+    grant(a, owner)
+    with pytest.raises(LeaseError) as error:
+        a.take('r', other)
+    assert error.value.code == 'LEASE_HELD'
+    a.take('r', admin, force=True)
+    a.state('r', True, [0, 0, 0], 2, stop_ref=2)
+    for actor in (owner, other):
+        with pytest.raises(LeaseError) as error:
+            a.take('r', actor)
+        assert error.value.code == 'LEASE_HELD'
+    # 이미 쥔 총괄이 다시 take 해도 스스로 넘기지 않는다.
+    before = a.robot('r').stop_ref
+    with pytest.raises(LeaseError):
+        a.take('r', admin, force=True)
+    assert a.robot('r').stop_ref == before and a.robot('r').holder.actor == admin
+
+
+def test_admin_force_keeps_run_takeover_and_cancels_a_handover_in_flight(arb):
+    c, a, owner, admin, other = arb
+    a.robot('r').holder = Holder(None, 'run', 0, 0, 'RUN')
+    effects = a.take('r', admin, force=True)
+    assert {e.cause for e in effects if e.target == 'agent'} == {'run_takeover'}
+    a.robot('r').transfer = None
+    grant(a, owner, gen=2)
+    a.request('r', other)
+    a.respond('r', owner, a.robot('r').request.id, True)
+    effects = a.take('r', admin, force=True)
+    results = [e for e in effects if e.body.get('t') == 'lease.result']
+    assert {e.target for e in results} == {owner.connection, other.connection}
+    assert {e.body['result'] for e in results} == {'CANCELED'}
+    assert a.robot('r').transfer.actor == admin
+    # 사람 take 가 확인 대기 중이어도 총괄이 가져오고 그 사람에게 CANCELED 를 알린다.
+    a.robot('r').transfer = None
+    a.take('r', other)
+    effects = a.take('r', admin, force=True)
+    assert [e.body['result'] for e in effects if e.target == other.connection and e.body['t'] == 'lease.result'] == ['CANCELED']
+
+
+def test_admin_answers_a_request_instead_of_the_holder(arb):
+    c, a, owner, admin, other = arb
+    grant(a, other)
+    effects = a.request('r', owner)
+    notify = [e for e in effects if e.target == 'admins']
+    assert len(notify) == 1 and notify[0].body['skip'] == [other.connection, owner.connection]
+    assert notify[0].body['t'] == 'lease.requested'
+    req = a.robot('r').request
+    # 쥔 사람도 총괄도 아닌 연결은 답할 수 없다.
+    stranger = Actor('three', 's3', 'c3', 'three', 'OPERATOR')
+    with pytest.raises(LeaseError) as error:
+        a.respond('r', stranger, req.id, True)
+    assert error.value.code == 'LEASE_MISMATCH'
+    effects = a.respond('r', admin, req.id, True, approver=True)
+    assert [e.cause for e in effects if e.target == 'agent'] == ['lease_transfer', 'lease_transfer']
+    effects = a.state('r', True, [0, 0, 0], 2, stop_ref=a.robot('r').stop_ref)
+    assert a.robot('r').holder.actor == owner
+    accept = [e.body for e in effects if e.target == 'audit' and e.body['op'] == 'ACCEPT']
+    assert accept[0]['user_id'] == admin.user and accept[0]['other_user_id'] == owner.user
+
+
+def test_admin_decline_sets_the_requester_cooldown(arb):
+    c, a, owner, admin, other = arb
+    grant(a, other)
+    a.request('r', owner)
+    effects = a.respond('r', admin, a.robot('r').request.id, False, approver=True)
+    assert [e.body['result'] for e in effects if e.body.get('t') == 'lease.result'] == ['DECLINED', 'DECLINED']
+    assert a.robot('r').holder.actor == other
+    with pytest.raises(LeaseError) as error:
+        a.request('r', owner)
+    assert error.value.code == 'LEASE_REQUEST_COOLDOWN'
+
+
+def test_admin_takeover_is_a_registered_cause():
+    from apps.agent.foothold_agent.safety.lock_log import SERVER_CAUSES
+    from apps.server.fh_server.robots import LATCH_REASONS
+    assert 'admin_takeover' in C.AgentLockCause.__args__
+    assert 'admin_takeover' in SERVER_CAUSES
+    assert LATCH_REASONS['admin_takeover'] == 'LEASE_END'
+    # 예약 미리 풀기는 반납 잠금만 푼다. 빼앗긴 넘김의 잠금은 사람이 푼다.
+    from apps.server.fh_server.realtime import Realtime
+    assert 'admin_takeover' not in Realtime.RELEASE_CAUSES
+    C.ScreenLeaseUpdate.model_validate({'t': 'lease', 'robot': str(uuid4()), 'holder': None, 'since': None,
+                                        'cause': 'admin_takeover'})
+
+
+# --- 실시간 경로 (임시 Postgres) ---
+
+def sub(ws, rid):
+    assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+
+
+def test_wire_admin_force_take_from_operator_keeps_latch(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'admin')) as boss:
+        lease = take(one, ag, rid)
+        assert reply(boss, send(boss, 'lease.take', rid))['ok']
+        lost = receive(one, 'lease', predicate=lambda m: m.get('cause') == 'admin_takeover')
+        assert lost['holder'] is None and lost.get('lease_id') is None
+        frame = receive(ag, 'lease')
+        assert frame['lease_id'] is None and frame['cause'] == 'admin_takeover'
+        stop = receive(ag, 'stop')
+        assert stop['cause'] == 'admin_takeover'
+        # 옛 조종권은 바로 죽는다.
+        assert reply(one, send(one, 'cmd', rid, lease_id=lease, seq=0, axes=[0, 0, 0]))['error']['code'] == 'LEASE_MISMATCH'
+        # 잠기지 않은 상태 보고로는 넘어오지 않는다: 넘김이 잠금을 풀지 않는다.
+        loose = state(4, stop_ref=stop['stop_ref'])
+        loose['latched'] = False
+        ag.send_json(loose)
+        assert reply(boss, send(boss, 'ping'))['ok']
+        assert rt.arbiter.robot(str(rid)).holder is None
+        ag.send_json(state(4, stop_ref=stop['stop_ref']))
+        new = receive(ag, 'lease')['lease_id']
+        assert new and new != lease
+        assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])
+        # 운영자는 총괄이 쥔 로봇을 take 할 수 없다.
+        held = reply(one, send(one, 'lease.take', rid))
+        assert held['error']['code'] == 'LEASE_HELD'
+
+
+def test_wire_admin_approves_owner_request_held_by_someone_else(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    with DBSession(client.app.state.engine) as db:
+        db.get(User, seeded['users']['two']).role = 'ORG_ADMIN'  # 두 번째 총괄이 쥐고 있다
+        db.commit()
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'two')) as holder, \
+            screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
+        take(holder, ag, rid)
+        sub(boss, rid)
+        assert reply(one, send(one, 'lease.request', rid))['ok']
+        asked = receive(boss, 'lease.requested')
+        receive(holder, 'lease.requested')
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        frame = receive(ag, 'lease')
+        assert frame['lease_id'] is None and frame['cause'] == 'lease_transfer'
+        stop = receive(ag, 'stop')
+        ag.send_json(state(4, stop_ref=stop['stop_ref']))
+        assert receive(ag, 'lease')['lease_id'] is not None
+        assert receive(one, 'lease.result')['result'] == 'ACCEPTED'
+        assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['one'])
+
+
+def test_wire_operator_cannot_answer_or_request_outside_its_robots(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+            screen(client, app_token(client, 'admin')) as boss, screen(client, app_token(client, 'two')) as two:
+        take(boss, ag, rid)
+        assert reply(one, send(one, 'lease.request', rid))['ok']
+        req = receive(boss, 'lease.requested')
+        # 담당이 아닌 운영자: 요청도 답도 지금 규칙(O_OWN)에서 막힌다. 강제로 가져올 길도 없다.
+        for kind, fields in [('lease.take', {}), ('lease.request', {}),
+                             ('lease.respond', dict(request_id=req['request_id'], accept=True))]:
+            assert reply(two, send(two, kind, rid, **fields))['error']['code'] == 'NOT_ROBOT_OWNER'
+        # 담당 운영자도 총괄의 조종권을 강제로 가져오지 못한다.
+        assert reply(one, send(one, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
+        assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])
+
+
+@pytest.fixture
+def trial(seeded):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for index, rid in enumerate(seeded['robots'].values()):
+            row = db.get(Robot, rid)
+            row.simulation = False
+            row.serial = f'1234-{index}'
+            row.field_approval_expires_at = now() + timedelta(minutes=30)
+            row.agent_token_hash = digest('fake-test-' + str(rid))
+        db.commit()
+    engine.dispose()
+    app = create_app(Settings(seeded['urls']['app'], seeded['org'],
+                              server_drive_robots=frozenset({seeded['robots']['mine']})))
+    with TestClient(app, base_url='https://testserver') as client:
+        yield client
+    app.state.engine.dispose()
+
+
+def test_wire_real_robot_same_rule_behind_field_approval(trial, seeded):
+    client, rid = trial, seeded['robots']['mine']
+    rt = client.app.state.realtime
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease')
+        receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
+            lease = take(one, ag, rid)
+            assert reply(one, send(one, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
+            receive(ag, 'unlock')
+            # 실기도 같은 넘김: lease null · STOP (admin_takeover), 새 조종권은 잠김 확인 뒤.
+            assert reply(boss, send(boss, 'lease.take', rid))['ok']
+            assert receive(ag, 'lease')['cause'] == 'admin_takeover'
+            stop = receive(ag, 'stop')
+            assert stop['cause'] == 'admin_takeover'
+            ag.send_json(state(4, stop_ref=stop['stop_ref']))
+            assert receive(ag, 'lease')['lease_id'] is not None
+            assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])
+            assert reply(boss, send(boss, 'lease.release', rid))['ok']
+            receive(ag, 'lease')
+            receive(ag, 'stop')
+            take(one, ag, rid, gen=5)
+            # 현장 승인이 없으면 총괄의 강제 가져오기도 그 관문에서 거절된다. 넘김은 시작되지 않는다.
+            rt.field_approvals[str(rid)] = None
+            assert reply(boss, send(boss, 'lease.take', rid))['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
+            assert rt.arbiter.robot(str(rid)).transfer is None
+            frame = receive(ag, 'lease')
+            assert frame['lease_id'] is None and frame['cause'] == 'field_approval_revoked'
+
+
+def test_admin_force_takes_from_its_own_other_connection(arb):
+    """22:36 실제 사례: 데모 임무 유지 도구가 같은 총괄 계정의 다른 연결로 쥐고 있다."""
+    c, a, owner, admin, other = arb
+    tool = Actor(admin.user, 's-tool', 'c-tool', 'boss', 'ORG_ADMIN')
+    grant(a, tool)
+    with pytest.raises(LeaseError) as error:
+        a.request('r', admin)
+    assert error.value.code == 'LEASE_REQUEST_PENDING'  # 요청 길은 같은 계정이라 막힌다 (그대로)
+    effects = a.take('r', admin, force=True)
+    assert [e.cause for e in effects if e.target == 'agent'] == ['admin_takeover', 'admin_takeover']
+    assert [e.body.get('cause') for e in effects if e.target == tool.connection] == ['admin_takeover']
+    a.state('r', True, [0, 0, 0], 2, stop_ref=a.robot('r').stop_ref)
+    assert a.robot('r').holder.actor == admin
+    # 같은 계정의 운영자는 지금 규칙대로 다른 화면의 자기 조종권을 take 로 가져오지 못한다.
+    a2 = Arbiter(Clock())
+    one_b = Actor(owner.user, 's1b', 'c1b', 'one', 'OPERATOR')
+    a2.take('r', owner)
+    a2.state('r', True, [0, 0, 0], 1, stop_ref=1)
+    with pytest.raises(LeaseError) as error:
+        a2.take('r', one_b)
+    assert error.value.code == 'LEASE_HELD'
+
+
+def test_wire_admin_take_from_same_account_other_screen(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as tool, \
+            screen(client, app_token(client, 'admin')) as web:
+        old = take(tool, ag, rid)
+        assert reply(web, send(web, 'lease.request', rid))['error']['code'] == 'LEASE_REQUEST_PENDING'
+        assert reply(web, send(web, 'lease.take', rid))['ok']
+        assert receive(tool, 'lease', predicate=lambda m: m.get('cause') == 'admin_takeover')['holder'] is None
+        assert receive(ag, 'lease')['cause'] == 'admin_takeover'
+        stop = receive(ag, 'stop')
+        ag.send_json(state(4, stop_ref=stop['stop_ref']))
+        new = receive(ag, 'lease')['lease_id']
+        assert new and new != old
+        assert receive(web, 'lease', predicate=lambda m: m.get('lease_id') == new)
+        assert reply(tool, send(tool, 'cmd', rid, lease_id=old, seq=0, axes=[0, 0, 0]))['error']['code'] == 'LEASE_MISMATCH'
+
+
+def test_wire_lease_requested_reaches_only_admin_screens(client, seeded, rt):
+    """검토 L6: 'admins' 알림은 총괄 화면에만. 같은 로봇을 구독한 담당 운영자의 다른 화면은 받지 않는다."""
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as boss, \
+            screen(client, app_token(client)) as asker, screen(client, app_token(client)) as watcher, \
+            screen(client, app_token(client, 'admin')) as tower:
+        take(boss, ag, rid)
+        sub(watcher, rid)
+        sub(tower, rid)
+        assert reply(asker, send(asker, 'lease.request', rid))['ok']
+        assert receive(tower, 'lease.requested')['request_id']
+        assert reply(boss, send(boss, 'lease.release', rid))['ok']
+        seen = []
+        while True:  # 같은 큐: 요청 창이 왔다면 반납 뒤의 lease 알림보다 먼저 와 있다
+            frame = receive(watcher)
+            seen.append(frame['t'])
+            if frame['t'] == 'lease' and frame['holder'] is None:
+                break
+        assert 'lease.requested' not in seen, seen
+
+
+def test_wire_real_robot_without_field_approval_admin_cannot_force(trial, seeded):
+    """검토 H1: 현장 승인이 없는 실기는 총괄도 강제로 가져오지 못한다. 넘김은 시작되지 않는다."""
+    client, rid = trial, seeded['robots']['mine']
+    rt = client.app.state.realtime
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease')
+        receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
+            take(one, ag, rid)
+            rt.field_approvals[str(rid)] = None  # 현장 승인 소실
+            denied = reply(boss, send(boss, 'lease.take', rid))
+            assert denied['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
+            record = rt.arbiter.robot(str(rid))
+            assert record.transfer is None and record.holder is None
+            frame = receive(ag, 'lease')
+            assert frame['lease_id'] is None and frame['cause'] == 'field_approval_revoked'
+            receive(ag, 'stop')
+            # 다시 눌러도 같은 관문. 확인 대기 넘김도, 총괄 조종권도 생기지 않는다.
+            assert reply(boss, send(boss, 'lease.take', rid))['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
+            assert rt.arbiter.robot(str(rid)).transfer is None

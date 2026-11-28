@@ -494,9 +494,9 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | t | 본문 | 설명 | 권한 |
 |---|---|---|---|
 | `sub` | `{robots:[id], streams:["state","rgb","depth","lidar","map"]}` | 구독 설정(덮어쓰기). 영상은 구독이 있을 때만 로봇이 보냄 | 볼 수 있는 로봇 |
-| `lease.take` | `{robot}` | 조종권 잡기. 비어 있으면 받음, 아니면 `LEASE_HELD` | A, O(내) |
+| `lease.take` | `{robot}` | 조종권 잡기. 비어 있으면 받음, 아니면 `LEASE_HELD`. 총괄(A)은 사람이 쥐고 있어도 가져온다(팀장 결정 11/28 22:22, 넘김 순서 그대로 · 잠금은 풀지 않음 · cause `admin_takeover`). 총괄이 이미 쥐고 있으면 그 사람 말고는 `LEASE_HELD` | A, O(내) |
 | `lease.request` | `{robot}` | 조종권 요청(조종권자에게 창) | A, O(내) |
-| `lease.respond` | `{robot, request_id, accept: bool}` | 조종권자의 응답 | 조종권자 |
+| `lease.respond` | `{robot, request_id, accept: bool}` | 조종권자의 응답. 총괄도 쥔 사람 대신 답할 수 있다 (같은 frame, 11/28) | 조종권자, A |
 | `lease.release` | `{robot}` | 조종 끝내기(0 명령 + 잠금 + 반납) | 조종권자 |
 | `cmd` | `{robot, lease_id, seq, axes:[fx, fy, fw]}` | 조종 입력, 50 ms 마다(0 포함). 각 축 -1..1 | 조종권자 |
 | `unlock` | `{robot, lease_id, stop_gen}` | 잠금 해제(지금 `resume` 의 CAS 규칙 유지) | 조종권자 |
@@ -509,8 +509,8 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | t | 본문 | 빈도 |
 |---|---|---|
 | `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied`, `field_gate`(`OPEN`\|`CLOSED`\|`null`, 에이전트 값 그대로. 옛 에이전트·오래된 상태는 `null`) | 구독 로봇마다 10 Hz |
-| `lease` | `{robot, holder, lease_id(조종권자 연결에만), since}` | 바뀔 때 |
-| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at}` | 조종권자에게 |
+| `lease` | `{robot, holder, lease_id(조종권자 연결에만), since, cause?}`. `cause:"admin_takeover"` 는 총괄에게 빼앗긴 앞 조종권자 연결에 가는 한 frame 에만 붙는다 | 바뀔 때 |
+| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at}` | 조종권자에게, 그 로봇을 구독한 총괄 화면에도 (요청자 · 조종권자 연결 빼고) |
 | `lease.result` | `{robot, request_id, result: "ACCEPTED"|"DECLINED"|"TIMEOUT"|"CANCELED", error?}`. 정지 확인 실패([02 F-TO-04](02-FUNCTIONAL-SPEC.md#f-to-04-조종권-요청-sf-05sf-08--확정--제안-보완) 넘김 순서 4)는 `CANCELED` + `error:"STOP_CONFIRM_FAILED"` | 요청자·조종권자에게 |
 | `run` | `{run_id, robot, status, progress, current_step, wait: null|"FLOOR_CONFIRM"|"OPERATOR_CONFIRM"}` | 바뀔 때 |
 | `event` | 사건 객체(§8) | 생길 때(권한 범위만) |
@@ -626,6 +626,7 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 ## 12. 변경 이력
 | 판 | 날짜 | 내용 |
 |---|---|---|
+| 0.28 | 2026-11-28 | 팀장 22:22: 총괄 강제 가져오기 (`lease.take`, cause `admin_takeover`, 앞 조종권자 `lease.cause`), 총괄도 `lease.respond` 로 승인 · 거절, `lease.requested` 를 총괄 화면에도 (§9.2 · §9.3) |
 | 0.27 | 2026-11-28 | 19:24 팀장: 정상 넘김 STOP 은 잠그지 않음 (`HOLD_CAUSES`, 계약 `AgentLockCause` 에 `scheduled_run` · `run_paused`), 넘김 확인은 잠김 대신 0 출력, 예약 미리 풀기 (`FH_SCHEDULE_PRE_UNLOCK`) 지움. `run.control` resume 에 `resume_from` (선택, 재개 지점 순번) · 사건 `RUN_WAYPOINT_SKIPPED` (`MANUAL_CONTROL` · `OPERATOR_SELECTED`), 건너뛴 단계는 SKIPPED. 자세한 것은 `apps/contracts/README.md` «일정» · PRD SF-02 · SF-07 |
 | 0.26 | 2026-11-28 | Codex 검토 (#537): `run.*` reply 는 보낸 뒤 · `RUN_NOT_DELIVERED`, 보내기 앞 배정 재확인, 데모 화면 끊김 즉시 회수, 늦은 unlock 의 `stop_gen` 확인 (§6.5) |
 | 0.25 | 2026-11-28 | 10:58: 실기 칸 예약 실행 안 함 (`REAL_ROBOT_SCHEDULE_DISABLED`, 설정 하나 기본 꺼짐), 시뮬은 확정한 사람이 잠금 해제를 미리 누른 것으로 봄 (조종권을 놓으며 생긴 잠금만, `SCHEDULE_PRE_UNLOCK`). 자세한 것은 `apps/contracts/README.md` «일정» |

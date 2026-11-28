@@ -35,7 +35,8 @@
             "drive_frame_invalid",
             "drive_settings_changed",
             "scheduled_run",
-            "run_paused"
+            "run_paused",
+            "admin_takeover"
           ],
           "type": "string"
         },

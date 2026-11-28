@@ -120,7 +120,8 @@ def test_cancel_counts_as_request_and_cooldown_follows_user(rig, accepted):
         with pytest.raises(LeaseError) as error:
             effects += a.request('r', actor)
         assert (error.value.code, error.value.status) == ('LEASE_REQUEST_COOLDOWN', 429)
-    assert sum(e.body.get('t') == 'lease.requested' for e in effects) == 1
+    # One dialog for the holder; the ORG_ADMIN copy ('admins', 11/28) is the same single request.
+    assert sum(e.body.get('t') == 'lease.requested' and e.target != 'admins' for e in effects) == 1
     c.at = 32.999
     with pytest.raises(LeaseError, match='30초'):
         a.request('r', other)

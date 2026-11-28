@@ -1,6 +1,6 @@
 # 조종 정지·잠금·조종권 해제 원인 지도
 
-기준: `origin/dev` 3591441(#391 포함) 이후 RB-LOCK-CAUSES 계측 추가본. **코드 87개(서버 27, 에이전트 60)**, 아래 별도 관문 8개. 모의 표본과 소스에서 확인했으며 과거 r4~r10의 실제 원인을 확정하는 자료는 아니다. 실기·DDS·Jetson·원격 서버·운영 DB는 접촉하지 않았다.
+기준: `origin/dev` 3591441(#391 포함) 이후 RB-LOCK-CAUSES 계측 추가본. **코드 88개(서버 28, 에이전트 60)** (11/28 `admin_takeover` 더함), 아래 별도 관문 8개. 모의 표본과 소스에서 확인했으며 과거 r4~r10의 실제 원인을 확정하는 자료는 아니다. 실기·DDS·Jetson·원격 서버·운영 DB는 접촉하지 않았다.
 
 `a` = 명령 0/STOP, `b` = 잠금(명시적인 잠금 해제 필요), `c` = 조종권 해제(조종 시작부터 필요). `(c)`는 당시 실제 controller가 있었을 때만 해제 사건이 남는다는 뜻이다. STOP 요청/명령 0은 실측 정지의 증거가 아니다.
 
@@ -21,6 +21,7 @@
 | `lease_take` | 조종권 받기 직전 lease-null → STOP; 확인 전에는 새 권한 없음. [apps/server/fh_server/leases.py:146](../apps/server/fh_server/leases.py#L146) | a/b/(c) | 2 s 안의 실제 정지 확인 후 잠금 해제 | 로봇 정지를 확인한 뒤 조종권을 받습니다. |
 | `lease_transfer` | 넘김 수락 직전 기존 권한 반납 → STOP. [apps/server/fh_server/leases.py:197](../apps/server/fh_server/leases.py#L197) | a/b/c | 새 조종자가 정지 확인 후 잠금 해제 | 정지 잠금 / 조종권이 비었습니다. |
 | `run_takeover` | RUN 조종권에서 사용자 조종으로 전환하기 전 STOP. [apps/server/fh_server/leases.py:165](../apps/server/fh_server/leases.py#L165) | a/b/c | 연결·권한 확인 후 조종 시작 → 잠금 해제 → 손 뗌 | 일시정지하고 조종 / 정지 잠금 |
+| `admin_takeover` | 총괄(ORG_ADMIN)이 사람이 쥔 조종권 또는 확인 대기 중인 넘김을 강제로 가져오기 직전 lease-null → STOP (팀장 결정 11/28 22:22). 앞 조종권자 화면 `lease` 에 같은 cause. [apps/server/fh_server/leases.py](../apps/server/fh_server/leases.py) `take(force=True)` | a/b/c | 총괄이 정지 확인 후 잠금 해제; 앞 조종권자는 조종권 요청 | 총괄이 조종권을 가져갔습니다. / 정지 잠금 |
 | `transfer_canceled` | 수락과 경합한 넘겨받기 취소; 30 s 재요청 제한은 그대로. [apps/server/fh_server/leases.py:125](../apps/server/fh_server/leases.py#L125) | a/b/c | 현재 조종권 확인; 제한이 끝난 뒤 조종 시작 | 정지 잠금 / 조종권이 비었습니다. |
 | `screen_hidden` | 조종 화면 떠남·숨김·pagehide가 hidden 전송. [apps/server/fh_server/leases.py:203](../apps/server/fh_server/leases.py#L203) | a/b/c | 연결·권한 확인 후 조종 시작 → 잠금 해제 → 손 뗌 | 정지 잠금; 숨긴 화면에는 새 안내 없음 |
 | `access_revoked` | 로봇 읽기/조종 권한 소실. [apps/server/fh_server/realtime.py:900](../apps/server/fh_server/realtime.py#L900) | a/b/c | 담당자에게 접근 권한 확인 후 화면 다시 열기 | 로봇 접근 권한이 없습니다. |
