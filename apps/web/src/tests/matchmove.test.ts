@@ -2,7 +2,7 @@
 // D5 매치무브: 지도 자세로 로봇을 세계에서 옮기고 돌림 · 카메라는 뒤 2 · 높이 0.55 · 보는 높이 0.35 · 바닥 점은 세계에 붙음
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHASE, GRID_STEP, UNIT, chase, gridLock, gridPoint, mapPose } from '../screens/u4/go2view';
+import { CHASE, GRID_STEP, POSE_STALE_MS, UNIT, chase, gridLock, gridPoint, mapPose, poseClock } from '../screens/u4/go2view';
 import viewSrc from '../screens/u4/go2view.ts?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 
@@ -36,5 +36,20 @@ describe('매치무브(D5)', () => {
     expect(viewSrc).toMatch(/\} else \{[\s\S]{0,600}if \(d\) \{ gpos = flow\(gpos, d, dt\)/);
     expect(viewSrc).toMatch(/if \(!seen\) ctl\?\.update\(\);/);
     expect(u4src).toMatch(/at=\{mapPose\(online \? s\?\.location : null\)\}/);
+  });
+  // reviewer 낮음(11-29): 자세가 묵으면(updated_at 이 2 s 동안 안 바뀜 · 가정 값) 마지막 자리에 두고 걸음을 멈춤
+  it('poseClock: updated_at 이 바뀐 화면 시각부터 잼 · 같은 값이면 나이가 늚 · 없으면 0', () => {
+    const c = poseClock();
+    expect(c('2026-11-29T06:00:00Z', 1000)).toBe(0);
+    expect(c('2026-11-29T06:00:00Z', 1000 + POSE_STALE_MS + 1)).toBe(POSE_STALE_MS + 1);
+    expect(c('2026-11-29T06:00:01Z', 5000)).toBe(0);   // 새 값 = 다시 0
+    expect(c(null, 9000)).toBe(0);
+    expect(POSE_STALE_MS).toBe(2000);
+  });
+  it('자세가 묵으면 걸음 꼴을 쓰지 않음(서기) · 로봇 탭은 updated_at 을 넘김', () => {
+    expect(viewSrc).toMatch(/const frozen = !!api\.pose && poseAge\(api\.poseAt, t \* 1000\) > POSE_STALE_MS;/);
+    expect(viewSrc).toMatch(/legMode\(q, api\.down, api\.walk && !frozen\) === 'walk'/);
+    expect(u4src).toMatch(/g\.current\.poseAt = atAt \?\? null;/);
+    expect(u4src).toMatch(/atAt=\{online \? s\?\.location\?\.updated_at \?\? null : null\}/);
   });
 });

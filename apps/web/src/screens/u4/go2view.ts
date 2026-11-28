@@ -59,6 +59,13 @@ export type MapPose = { x: number; y: number; yaw: number };
 /** 서버 state.location → 지도 자세 · x · y · yaw 가운데 하나라도 없으면 null(바닥 흐름으로) */
 export const mapPose = (l: { x: number | null; y: number | null; yaw: number | null } | null | undefined): MapPose | null =>
   l && l.x != null && l.y != null && l.yaw != null && Number.isFinite(l.x + l.y + l.yaw) ? { x: l.x, y: l.y, yaw: l.yaw } : null;
+/** 자세가 묵음(reviewer 11-29): state.location.updated_at 이 이만큼 바뀌지 않으면 로봇을 마지막 자리에 두고 걸음을 멈춘다(멈춰 보이게).
+ *  2 s 는 가정 값(서버 state 는 초마다 오므로 두 번 빠지면 묵음). 서버 · 화면 시계 차이를 타지 않게 「값이 마지막으로 바뀐 화면 시각」 으로 잰다 */
+export const POSE_STALE_MS = 2000;
+export function poseClock() {
+  let last: string | null = null, since = 0;
+  return (at: string | null, now: number) => { if (at !== last) { last = at; since = now; } return at == null ? 0 : now - since; };
+}
 export const CHASE = { back: 2, height: 0.55, look: 0.35, fov: 30 } as const;
 export function chase(p: MapPose) {
   const at = new THREE.Vector3(p.x * UNIT, 0, -p.y * UNIT), rot = p.yaw + Math.PI / 2;
@@ -94,6 +101,7 @@ export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: b
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
   /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 뒤를 따라감(끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
@@ -106,7 +114,7 @@ export function jointOf(o: THREE.Object3D | null): string | null {
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -240,6 +248,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     });
   }
   let seen = false; const look = new THREE.Vector3(0, CHASE.look, 0);
+  const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
   function frame() {
     tone();
@@ -253,6 +262,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     if (padG) padTick(padG, t);
     lightRobot(!!lit, hemi, key, rims); greyPadBody(!!api.pad && !opt.cyber, hemi, rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌 · 관제 타일과 같은 값)   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
+    const frozen = !!api.pose && poseAge(api.poseAt, t * 1000) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기
     const P = api.pose;
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 뒤 · 로봇 방향에 붙어 같은 각도로
@@ -272,7 +282,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     }
     const q = api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
-    if (root && !posed && gait && legMode(q, api.down, api.walk) === 'walk') { walkPose(root, joints, gait, t); lastQ = null; }
+    if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { walkPose(root, joints, gait, t); lastQ = null; }
     else {
       const want = poseQ(q, api.down);
       if (want !== lastQ && root && !posed) { applyQ(root, joints, want); lastQ = want; }
