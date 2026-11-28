@@ -169,7 +169,7 @@ export const EN: Record<string, string> = {
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '현장 모름': 'Site unknown',
   '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back', '일어섭니다': 'Standing up',
-  '말하기는 아직 서버에 없습니다': 'Talk is not on the server yet', '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '앞으로 걷기': 'Walk forward', '뒤로 걷기': 'Walk back', '제자리 돌기': 'Turn in place',
+  '말하기는 아직 서버에 없습니다': 'Talk is not on the server yet', '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
   '↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': 'Hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',

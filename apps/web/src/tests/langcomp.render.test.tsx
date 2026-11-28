@@ -6,6 +6,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { Control } from '../screens/control';
 import { Fix } from '../screens/missionsu6';
+import { Hint, KEY_HINT, KEY_HINT_ZOOM } from '../screens/u4/robotu4';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
@@ -118,6 +119,13 @@ describe('영어판 화면에 남는 한글', () => {
     expect(box.querySelector('[data-fix-to]')!.textContent).toBe('고르지 않음');
     click(box.querySelector<HTMLElement>('[data-fix-hand]')!); await act(async () => {});
     expect([...box.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
+  });
+  it('조종 칸 단축키 줄(D8): 낱말마다 영어 · 확대 칸 「2 지도」 는 한 칸 표지라 Map(lead 06:12)', async () => {
+    box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
+    act(() => { root = createRoot(box); root.render(<><p data-k="s"><Hint h={KEY_HINT} /></p><p data-k="z"><Hint h={KEY_HINT_ZOOM} /></p></>); });
+    await act(async () => {});
+    expect(box.querySelector('[data-k="s"]')!.textContent).toBe('↑↓←→MoveADTurnSpaceStop1~4ViewShift1~4Mode');
+    expect(box.querySelector('[data-k="z"]')!.textContent).toBe('↑↓←→MoveADTurn1Camera2Map3LiDAR4DepthShift1~4Mode');
   });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     seen.clear();

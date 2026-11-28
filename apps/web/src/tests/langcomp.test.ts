@@ -99,6 +99,14 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: 로봇 연결 정보 변경 · 이동 잠김'))
       .toBe('▲ Could not send stop to K-01. Stop it on site directly. Reason: Robot link info changed · motion latched');
   });
+  it('조종 칸 D8 글(W2 9806f48c 합친 뒤)', () => {
+    expect(en('보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이')).toBe('Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth');
+    expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
+    expect(en('↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('Hold ↑ with A or D to turn while moving forward');
+    expect(en('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode');
+    expect(en('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode');
+    for (const k of ['이동', '회전', '앞 카메라', '제자리 돌기']) expect(en(k), k).not.toBeNull();
+  });
   it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {
     expect(en('3번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요.')).toBe('Point 3: old mission version · pick the tasks again and save.');
     expect(en('3번 지점 지우기')).toBe('Remove point 3');
