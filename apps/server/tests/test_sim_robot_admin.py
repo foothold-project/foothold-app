@@ -176,3 +176,371 @@ def test_sim_disconnect_closes_live_agent_with_retry_code(simulation_context, se
             while True:
                 ws.receive_json()
     assert (closed.value.code, closed.value.reason) == (1013, 'ROBOT_DISCONNECTED')
+
+
+# f3b7e8c4 Codex 지적 (07:02) 고침의 시험. 지적마다 고치기 전에 실패하는 것을 먼저 확인했다.
+
+def wrap_relay(client, hook):
+    """시뮬 관리자 부르기 하나를 가로챈다. hook(real, method, path, body) 가 결과를 낸다."""
+    relay = client.app.state.simmgr
+    real = relay.request
+    relay.request = lambda method, path, body=None, **kw: hook(real, method, path, body)
+    return lambda: delattr(relay, 'request')
+
+
+def wait_closed(ws, timeout=3):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+    from .test_realtime import receive
+    with pytest.raises(WebSocketDisconnect) as closed:
+        receive(ws, 'never-sent', timeout=timeout)
+    return closed.value
+
+
+def test_owner_change_reconciles_lost_manager_reply(simulation_context, seeded):
+    """P1 api.py:794: 관리자는 바꿨는데 답을 잃으면 관리자 기억으로 맞춘다. 같은 요청 되풀이도 받는다."""
+    from apps.server.fh_server.simulation import RelayError
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    two = str(seeded['users']['two'])
+
+    def lost(real, method, path, body):
+        out = real(method, path, body)
+        if method == 'PATCH':
+            raise RelayError()  # 관리자는 받아 바꿨고, 답만 사라졌다
+        return out
+    undo = wrap_relay(client, lost)
+    try:
+        changed = client.patch(f'{P}/robots/{rid}', headers=admin, json={'owner_user_id': two})
+    finally:
+        undo()
+    assert changed.status_code == 200, changed.text
+    assert manager_owner(sim, rid) == two
+    with DBSession(client.app.state.engine) as db:
+        assert str(db.get(Robot, rid).owner_user_id) == two
+    assert listed(client, admin, rid)['owner_id'] == two
+
+
+def test_owner_change_releases_org_write_lock_during_manager_call(simulation_context, seeded):
+    """P1 api.py:831: 시뮬 관리자를 부르는 동안 조직 쓰기 잠금을 쥐지 않는다 (05-API-SPEC 관리자 호출 규칙)."""
+    from sqlalchemy import create_engine, text
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    seen = []
+
+    def probe(real, method, path, body):
+        if method == 'PATCH':
+            engine = create_engine(seeded['urls']['app'])
+            try:
+                with engine.connect() as conn:
+                    conn.execute(text("SET lock_timeout = '300ms'"))
+                    conn.execute(text('SELECT id FROM organizations WHERE id = :o FOR NO KEY UPDATE'),
+                                 {'o': seeded['org']})
+                    conn.rollback()
+                seen.append('free')
+            except Exception as error:
+                seen.append(type(error).__name__)
+            finally:
+                engine.dispose()
+        return real(method, path, body)
+    undo = wrap_relay(client, probe)
+    try:
+        changed = client.patch(f'{P}/robots/{rid}', headers=admin, json={'owner_user_id': str(seeded['users']['two'])})
+    finally:
+        undo()
+    assert seen == ['free']
+    assert changed.status_code == 200, changed.text
+
+
+def test_owner_change_compensates_manager_when_db_write_fails(simulation_context, seeded):
+    """P1 api.py:853: 담당과 이름을 같이 바꾸다 이름이 겹쳐 DB 가 실패해도 관리자 담당을 되돌린다."""
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    with DBSession(client.app.state.engine) as db:
+        taken = db.get(Robot, seeded['robots']['mine']).name
+    clash = client.patch(f'{P}/robots/{rid}', headers=admin,
+                         json={'owner_user_id': str(seeded['users']['two']), 'name': taken})
+    assert clash.status_code == 409, clash.text
+    one = str(seeded['users']['one'])
+    assert manager_owner(sim, rid) == one
+    with DBSession(client.app.state.engine) as db:
+        assert str(db.get(Robot, rid).owner_user_id) == one
+    assert listed(client, admin, rid)['owner_id'] == one
+
+
+def test_sim_disconnect_delivers_phone_revocations_before_closing(simulation_context, seeded):
+    """P1 pairing.py:363: 폰 통행 취소를 에이전트가 받아 확인한 뒤에 선을 닫는다."""
+    import threading
+    from uuid import uuid4
+    from apps.server.fh_server.models import PhoneRevocation
+    from .test_realtime import hello, receive
+    client, sim, cfg, rid, launcher = simulation_context
+    result, one = start_slot(simulation_context, 'one')
+    assert result.status_code == 201
+    issued = client.post(f'{P}/robots/{rid}/phone-pass', headers=one, json=dict(device=str(uuid4()), purpose='view'))
+    assert issued.status_code == 200, issued.text
+    admin = csrf(client, 'admin')
+    box = {}
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
+        ws.send_json(hello())
+        receive(ws, 'lease')
+        cut = threading.Thread(target=lambda: box.setdefault(
+            'r', client.delete(f'{P}/robots/{rid}/connection', headers=admin)))
+        cut.start()
+        frame = receive(ws, 'phone.revoke', timeout=5)
+        ws.send_json({'t': 'phone.revoke.ack', 'seq': frame['seq']})
+        closed = wait_closed(ws, timeout=8)
+        cut.join(10)
+    assert box['r'].status_code == 204, box['r'].text
+    assert (closed.code, closed.reason) == (1013, 'ROBOT_DISCONNECTED')
+    with DBSession(client.app.state.engine) as db:
+        rows = list(db.scalars(select(PhoneRevocation).where(PhoneRevocation.robot_id == rid)))
+    assert rows and all(r.acked_at is not None for r in rows)
+
+
+def test_established_sim_agent_is_closed_when_flag_lands_late(simulation_context, seeded):
+    """P2 realtime.py:1245: 이미 붙은 소켓도 주기 확인에서 끊기 표시를 보고 1013 으로 닫는다."""
+    from datetime import datetime, timezone
+    from .test_realtime import hello, receive
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
+        ws.send_json(hello())
+        receive(ws, 'lease')
+        # 끊기 처리기가 등록된 소켓을 못 본 채 끝난 경우: 표시만 DB 에 남는다.
+        with DBSession(client.app.state.engine) as db:
+            db.get(Robot, rid).disconnected_at = datetime.now(timezone.utc)
+            db.commit()
+        closed = wait_closed(ws, timeout=4)
+    assert (closed.code, closed.reason) == (1013, 'ROBOT_DISCONNECTED')
+
+
+def test_stale_handshake_snapshot_is_refused(simulation_context, seeded):
+    """P2 realtime.py:1245: hello 뒤 인증 읽기 도중 로봇 변경 (끊기 등) 이 지나가면 그 읽기를 믿지 않는다."""
+    from .test_realtime import hello
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    rt = client.app.state.realtime
+    real, calls = rt.agent_auth, []
+
+    def racing(headers):
+        out = real(headers)
+        calls.append(1)
+        if len(calls) == 2:  # hello 뒤 다시 읽기: 그 사이 끊기 처리기가 시작하고 끝났다
+            rt.begin_robot_change(rid)
+            rt.end_robot_change(rid)
+        return out
+    rt.agent_auth = racing
+    try:
+        with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
+            ws.send_json(hello())
+            closed = wait_closed(ws)
+    finally:
+        del rt.agent_auth
+    assert (closed.code, closed.reason) == (1013, 'ROBOT_CHANGE_PENDING')
+    assert rid not in rt.agents
+
+
+def test_new_generation_does_not_inherit_disconnect_flag(simulation_context, seeded):
+    """P2 pairing.py:354: 끊긴 채 끝낸 몸의 표시가 새 세대에 남지 않는다."""
+    client, sim, cfg, rid, launcher = simulation_context
+    result, one = start_slot(simulation_context, 'one')
+    assert result.status_code == 201
+    assert client.delete(f'{P}/robots/{rid}/connection', headers=csrf(client, 'admin')).status_code == 204
+    assert client.delete(f'{P}/simulation/robots/{rid}', headers=csrf(client, 'one')).status_code == 204
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, rid).disconnected_at is None
+    again, _ = start_slot(simulation_context, 'two')
+    assert again.status_code == 201, again.text
+    rt = client.app.state.realtime
+    assert rt.agent_auth({'authorization': 'Bearer ' + launcher.token}) == (rid, True)
+
+
+def test_archived_sim_slot_is_hidden_from_start_catalog(simulation_context, seeded):
+    """P2 api.py:885: 보관한 시뮬 칸은 시작 목록에 없다가, 되살리면 돌아온다."""
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    assert client.delete(f'{P}/robots/{rid}', headers=admin).status_code == 204
+    slots = client.get(P + '/simulation/worlds', headers=csrf(client, 'one')).json()['slots']
+    assert rid not in slots
+    assert client.post(f'{P}/robots/{rid}/restore', headers=csrf(client, 'admin')).status_code == 200
+    assert rid in client.get(P + '/simulation/worlds', headers=csrf(client, 'one')).json()['slots']
+
+
+def test_restore_checks_eligibility_before_live_agent(simulation_context, seeded):
+    """P3 api.py:679: 보관되지 않은 로봇 · 남의 로봇은 살아 있는 에이전트가 있어도 404 로 가린다."""
+    from types import SimpleNamespace
+    client, sim, cfg, rid, launcher = simulation_context
+    rt = client.app.state.realtime
+    mine, theirs = str(seeded['robots']['mine']), str(seeded['robots']['theirs'])
+    rt.agents[mine] = rt.agents[theirs] = SimpleNamespace(closing=False)
+    try:
+        active = client.post(f'{P}/robots/{mine}/restore', headers=csrf(client, 'admin'))
+        assert active.status_code == 404, active.text
+        with DBSession(client.app.state.engine) as db:
+            db.get(Robot, seeded['robots']['theirs']).archived_at = db.get(Robot, seeded['robots']['theirs']).created_at
+            db.commit()
+        hidden = client.post(f'{P}/robots/{theirs}/restore', headers=csrf(client, 'one'))
+        assert hidden.status_code == 404, hidden.text
+    finally:
+        rt.agents.pop(mine, None); rt.agents.pop(theirs, None)
+
+
+# b383132e Codex 재검토 (07:50) 고침의 시험. 고치기 전에 실패하는 것을 먼저 확인했다.
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize('loss', ['demote', 'revoke'])
+def test_owner_change_rechecks_caller_after_manager_call(simulation_context, seeded, loss):
+    """P1 api.py:860: 관리자를 부르는 사이 부른 사람이 권한 · 세션을 잃으면 쓰지 않고 관리자 담당을 되돌린다."""
+    from sqlalchemy import create_engine, update
+    from apps.server.fh_server.models import Session, User
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    admin_id = seeded['users']['admin']
+
+    def strip(real, method, path, body):
+        out = real(method, path, body)
+        if method == 'PATCH' and body['owner_id'] != str(seeded['users']['one']):
+            engine = create_engine(seeded['urls']['app'])
+            with engine.begin() as conn:
+                if loss == 'demote':
+                    conn.execute(update(User).where(User.id == admin_id).values(role='OPERATOR'))
+                else:
+                    conn.execute(update(Session).where(Session.user_id == admin_id).values(revoked_at=Session.created_at))
+            engine.dispose()
+        return out
+    undo = wrap_relay(client, strip)
+    try:
+        refused = client.patch(f'{P}/robots/{rid}', headers=admin, json={'owner_user_id': str(seeded['users']['two'])})
+    finally:
+        undo()
+    assert refused.status_code == (403 if loss == 'demote' else 401), refused.text
+    one = str(seeded['users']['one'])
+    assert manager_owner(sim, rid) == one
+    with DBSession(client.app.state.engine) as db:
+        assert str(db.get(Robot, rid).owner_user_id) == one
+
+
+def test_canceled_owner_change_settles_before_releasing_guard(simulation_context, seeded):
+    """P2 api.py:887: 요청이 취소돼도 관리자 RPC · DB 쓰기가 끝날 때까지 가드를 쥐고, 결과로 맞춘다."""
+    import asyncio
+    import time
+    from uuid import UUID
+    from fastapi.routing import APIRoute
+    from apps.contracts import models as C
+    from apps.server.fh_server.models import Session
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    csrf(client, 'admin')
+    rt = client.app.state.realtime
+    endpoint = next(r.endpoint for r in client.app.routes if isinstance(r, APIRoute)
+                    and r.path == P + '/robots/{robot_id}' and 'PATCH' in r.methods)
+    two = str(seeded['users']['two'])
+
+    def slow(real, method, path, body):
+        if method == 'PATCH':
+            time.sleep(.4)  # 요청이 취소된 뒤에 관리자가 끝낸다
+        return real(method, path, body)
+    undo = wrap_relay(client, slow)
+    db = DBSession(client.app.state.engine)
+    try:
+        session = db.scalar(select(Session).where(Session.user_id == seeded['users']['admin'],
+                                                  Session.revoked_at.is_(None)).order_by(Session.created_at.desc()).limit(1))
+        user = db.get(__import__('apps.server.fh_server.models', fromlist=['User']).User, seeded['users']['admin'])
+
+        async def scenario():
+            task = asyncio.ensure_future(endpoint(robot_id=UUID(rid), body=C.RobotPatch(owner_user_id=two),
+                                                  auth=(user, session), db=db))
+            await asyncio.sleep(.1)
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            # 취소가 끝난 그때 가드를 놓았다면 안의 일도 끝나 있어야 한다.
+            return rid in rt.robot_changes, manager_owner(sim, rid)
+        guarded, seen = client.portal.call(scenario)
+        time.sleep(.8)
+    finally:
+        undo()
+        db.close()
+    assert guarded is False
+    with DBSession(client.app.state.engine) as check:
+        stored = str(check.get(Robot, rid).owner_user_id)
+    assert seen == manager_owner(sim, rid) == stored
+
+
+def test_late_flag_closes_agent_even_with_screen_attached(simulation_context, seeded):
+    """P2 realtime.py:2065: 화면이 붙어 화면 정책 스냅숏이 쓰여도 끊기 표시로 닫는다."""
+    from datetime import datetime, timezone
+    from .test_realtime import app_token, hello, receive, screen
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
+        ws.send_json(hello())
+        receive(ws, 'lease')
+        with screen(client, app_token(client, 'one')), screen(client, app_token(client, 'admin')):
+            # 정책 스냅숏만 보게: 전용 에이전트 스냅숏은 오래된 것으로 둔다.
+            rt = client.app.state.realtime
+            rt.load_agent_batch = lambda: __import__('time').sleep(30)
+            with DBSession(client.app.state.engine) as db:
+                db.get(Robot, rid).disconnected_at = datetime.now(timezone.utc)
+                db.commit()
+            closed = wait_closed(ws, timeout=4)
+            del rt.load_agent_batch
+    assert (closed.code, closed.reason) == (1013, 'ROBOT_DISCONNECTED')
+
+
+def test_disconnect_still_closes_when_revocation_count_fails(simulation_context, seeded, monkeypatch):
+    """P2 pairing.py:391: 취소 수 조회가 실패해도 「확인 못 함」 으로 보고 선은 닫는다."""
+    from apps.server.fh_server import phone_pass
+    from .test_realtime import hello, receive
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+
+    def broken(*args, **kwargs):
+        raise TimeoutError('pool timeout')
+    monkeypatch.setattr(phone_pass, 'unconfirmed', broken)
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
+        ws.send_json(hello())
+        receive(ws, 'lease')
+        cut = client.delete(f'{P}/robots/{rid}/connection', headers=admin)
+        assert cut.status_code == 204, cut.text
+        closed = wait_closed(ws)
+    assert (closed.code, closed.reason) == (1013, 'ROBOT_DISCONNECTED')
+
+
+def test_owner_change_refuses_when_only_generation_moved(simulation_context, seeded):
+    """reviewer 07:53: 관리자를 부르는 사이 세대만 바뀌고 담당 · 상태는 같아도 409 와 관리자 되돌림."""
+    from sqlalchemy import create_engine, update
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+
+    def bump(real, method, path, body):
+        out = real(method, path, body)
+        if method == 'PATCH' and body['owner_id'] != str(seeded['users']['one']):
+            engine = create_engine(seeded['urls']['app'])
+            with engine.begin() as conn:
+                conn.execute(update(Robot).where(Robot.id == rid).values(sim_generation=Robot.sim_generation + 1))
+            engine.dispose()
+        return out
+    undo = wrap_relay(client, bump)
+    try:
+        refused = client.patch(f'{P}/robots/{rid}', headers=admin, json={'owner_user_id': str(seeded['users']['two'])})
+    finally:
+        undo()
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'SIM_GENERATION_MISMATCH', refused.text
+    one = str(seeded['users']['one'])
+    assert manager_owner(sim, rid) == one
+    with DBSession(client.app.state.engine) as db:
+        row = db.get(Robot, rid)
+        assert str(row.owner_user_id) == one and row.sim_state == 'ACTIVE'

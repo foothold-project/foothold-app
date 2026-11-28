@@ -174,6 +174,10 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                     Floor.archived_at.is_not(None)).limit(1)):
                 hidden_worlds.add(building.sim_world_id)
         catalogue.worlds = [w for w in catalogue.worlds if w.id.split('/')[0] not in hidden_worlds]
+        # 보관한 시뮬 칸은 되살릴 때까지 시작 목록에서 뺀다. 폰은 첫 칸부터 고른다 (Codex f3b7e8c4 P2).
+        archived = set(db.scalars(select(Robot.id).where(Robot.org_id == user.org_id,
+            Robot.simulation.is_(True), Robot.archived_at.is_not(None))))
+        catalogue.slots = [slot for slot in catalogue.slots if slot not in archived]
         for world in catalogue.worlds:
             for building in buildings:
                 floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id,
@@ -309,6 +313,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row.owner_user_id = user.id
         if not resumed:  # contract: an owned slot keeps its demo flag
             row.demo = body.demo
+            # 새 몸은 옛 몸의 「연결 끊기」 를 물려받지 않는다. 같은 몸 재개는 그대로 둔다 (Codex f3b7e8c4 P2).
+            row.disconnected_at = None
         row.sim_generation += 1
         row.sim_world_id = body.world_id.split('/')[0]
         row.sim_state = 'STARTING'
@@ -446,6 +452,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row.sim_state = 'IDLE'
         row.owner_user_id = None
         row.demo = False
+        row.disconnected_at = None  # 세대를 놓으면 끊기 표시도 놓는다
         row.agent_token_hash = digest(token())
         # Keep identity, provenance and pass/revocation history; no archive/reuse shortcut.
         event(db, org_id, 'SIM_ROBOT_REMOVED', actor_id, {'robot_id': str(robot_id),
@@ -508,6 +515,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 row.sim_state = 'IDLE'
                 row.owner_user_id = None
                 row.demo = False
+                row.disconnected_at = None
                 row.agent_token_hash = digest(token())
                 event(db, org_id, 'SIM_ROBOT_REMOVED', owner_id, {'robot_id': str(robot_id),
                       'generation': generation, 'manager_instance_id': str(receipt.manager_instance_id),

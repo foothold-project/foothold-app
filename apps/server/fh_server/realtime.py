@@ -754,7 +754,7 @@ class Realtime:
                 Session.org_id == self.settings.org_id)).all()
             robots = db.execute(select(Robot.id, Robot.org_id, Robot.archived_at,
                 Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation,
-                Robot.field_approval_expires_at, Robot.serial).where(Robot.org_id == self.settings.org_id,
+                Robot.field_approval_expires_at, Robot.serial, Robot.disconnected_at).where(Robot.org_id == self.settings.org_id,
                                                      Robot.archived_at.is_(None))).all()
             rows = {str(row.session_id): row for row in rows}
             result = PolicyBatch()
@@ -964,6 +964,9 @@ class Realtime:
         if self.owner_connection is None or self.owner_uncertain or rid in self.robot_changes:
             raise self.api_error(503, 'SERVER_BUSY', '실시간 중재기를 확인하세요.')
         self.robot_changes.add(rid)
+        # 붙기 중인 에이전트가 이 변경 전에 읽은 인증을 믿지 않게 세어 둔다 (Codex f3b7e8c4 P2).
+        epochs = self.__dict__.setdefault('robot_change_epochs', {})
+        epochs[rid] = epochs.get(rid, 0) + 1
 
     def end_robot_change(self, rid):
         self.robot_changes.discard(rid)
@@ -2199,7 +2202,9 @@ class Realtime:
             result.field_approvals[rid] = (owner, peer)
             raw = peer.socket.headers.get('authorization', '')
             if robot and hmac.compare_digest(robot.agent_token_hash or b'\x00' * 32, digest(raw[7:])):
-                result[rid] = (rid, peer)
+                # 이미 붙은 소켓도 「연결 끊기」 표시를 본다. 1013 으로 닫는다 (Codex f3b7e8c4 P2).
+                result[rid] = (rid if getattr(robot, 'disconnected_at', None) is None else self.api_error(
+                    503, 'ROBOT_DISCONNECTED', '연결을 끊은 로봇입니다. 다시 연결을 기다립니다.'), peer)
             else:
                 result[rid] = (self.api_error(403, 'FORBIDDEN', '에이전트 인증을 확인하세요.'), peer)
         return result
@@ -2209,7 +2214,7 @@ class Realtime:
         with self.agent_factory() as db:
             robots = {str(r.id): r for r in db.execute(select(Robot.id, Robot.org_id,
                 Robot.archived_at, Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation, Robot.sim_generation,
-                Robot.field_approval_expires_at, Robot.serial).where(
+                Robot.field_approval_expires_at, Robot.serial, Robot.disconnected_at).where(
                 Robot.id.in_([UUID(rid) for rid, _ in peers]), Robot.org_id == self.settings.org_id,
                 Robot.archived_at.is_(None)))}
             batch = self.verify_agents(peers, robots)
@@ -2271,6 +2276,9 @@ class Realtime:
                     identity, bound_peer = identity
                     if bound_peer is not peer:
                         continue
+                if (isinstance(identity, self.api_error) and identity.code == 'ROBOT_DISCONNECTED'
+                        and rid in self.robot_changes):
+                    continue  # 끊기 처리기가 폰 통행 취소 확인 뒤 직접 닫는다
                 if isinstance(identity, self.api_error):
                     raise identity
                 if self.agents.get(rid) is not peer or peer.closing:
@@ -2295,10 +2303,13 @@ class Realtime:
                     continue
                 await peer.socket.close(code=1013)
                 return
-            except self.api_error:
+            except self.api_error as error:
                 if self.agents.get(rid) is peer:
                     self.retire_agent(rid, peer)
-                    await peer.socket.close(code=4403)
+                    if error.code == 'ROBOT_DISCONNECTED':
+                        await peer.socket.close(code=1013, reason='ROBOT_DISCONNECTED')
+                    else:
+                        await peer.socket.close(code=4403)
                 return
             except Exception:
                 log.warning('Agent authorization refresh failed; closing safely')
@@ -2509,13 +2520,16 @@ class Realtime:
             # Metadata writes can wait behind a row/audit lock. Revalidate the
             # token before publishing a connected peer or granting authority.
             auth_started = self.clock()
+            change_epoch = self.__dict__.get('robot_change_epochs', {}).get(rid, 0)
             _, peer.simulation = await self.read(self.agent_auth, ws.headers)
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.auth_checked = auth_started
             if rid in self.deleted_robots:
                 await ws.close(code=4403)
                 return
-            if rid in self.robot_changes:
+            if (rid in self.robot_changes
+                    or self.__dict__.get('robot_change_epochs', {}).get(rid, 0) != change_epoch):
+                # 읽는 사이 변경 (끊기 · 담당 · 보관) 이 시작됐거나 지나갔다. 그 읽기는 옛 값일 수 있다.
                 await ws.close(code=1013, reason='ROBOT_CHANGE_PENDING')
                 return
             if not peer.simulation:

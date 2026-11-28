@@ -23,6 +23,7 @@ TTL = timedelta(minutes=10)
 OFFER_TTL = timedelta(minutes=5)
 OPEN_OFFER = ('WAITING', 'READ')
 MAX_PENDING = 100
+REVOKE_CONFIRM_WAIT = 5.0  # 시뮬 끊기: 폰 통행 취소 확인을 기다리는 최대 초
 
 
 class NoStorePairing:
@@ -54,6 +55,32 @@ def revoke_on_agent_connect(factory, org_id, rid, token_hash):
             db.add(render(db, Event(org_id=org_id, robot_id=robot.id, category='SAFETY',
                 code='FIELD_APPROVAL_REVOKED', severity='INFO', data={'reason': 'AGENT_RECONNECTED'})))
     return True
+
+
+async def confirm_revocations(rt, org_id, rid, wait=None):
+    """선을 닫기 전에, 붙은 에이전트가 이 로봇의 폰 통행 취소를 받아 확인했는지 기다린다.
+
+    시뮬은 끊어도 몸이 살아 있고, 폰이 몸에 바로 붙을 수 있다. 취소가 닿기 전에 하나뿐인 전달 선을 닫으면
+    옛 폰 출입증이 만료까지 통한다 (Codex f3b7e8c4 P1, 05-API-SPEC 폰 출입증 회수). 참이면 다 확인됐다."""
+    import logging
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + (REVOKE_CONFIRM_WAIT if wait is None else wait)
+    clock = rt.phone_pass_clock
+    while True:
+        peer = rt.agents.get(rid)
+        if peer is None or peer.closing:
+            break  # 선이 이미 없다: 남은 취소는 다음 연결의 첫 전달로 간다
+        try:
+            left = await asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock)
+        except Exception:
+            break  # 셀 수 없으면 「확인 못 함」. 선은 그래도 닫는다 (Codex b383132e P2)
+        if not left:
+            return True
+        if loop.time() >= deadline:
+            break
+        await asyncio.sleep(.05)
+    logging.getLogger(__name__).warning('Phone revocations unconfirmed before managed disconnect robot=%s', rid)
+    return False
 
 
 async def close_connection(rt, rid, retry=False):
@@ -363,9 +390,12 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 phone_pass.revoke(db, user.org_id, robot_id=row.id, clock=issuer.clock)
                 robot_event(db, user, row, 'ROBOT_DISCONNECTED', {'simulation': True} if row.simulation else {})
                 db.commit()
+            simulation = row.simulation is True
             await asyncio.to_thread(write)
             rt.set_field_approval(rid, None)
-            await close_connection(rt, rid, retry=row.simulation is True)
+            if simulation:
+                await confirm_revocations(rt, user.org_id, rid)
+            await close_connection(rt, rid, retry=simulation)
         finally:
             rt.end_robot_change(rid)
 

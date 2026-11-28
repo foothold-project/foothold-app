@@ -253,6 +253,9 @@ class Manager:
                 raise SimError('SIM_SLOT_NOT_FOUND', 404)
             if row.generation != generation:
                 raise SimError('SIM_GENERATION_MISMATCH')
+            if row.owner == owner and row.state not in ('STARTING', 'STOPPING', 'ERROR'):
+                # 답을 잃은 서버가 같은 바꾸기를 다시 보냈다: 이미 그 담당이다 (Codex f3b7e8c4 P1).
+                return self.describe(row)
             if row.owner != previous_owner or row.state in ('STARTING', 'STOPPING', 'ERROR'):
                 raise SimError('SIM_SLOT_BUSY')
             if owner != row.owner and sum(r.owner == owner for r in self.robots.values()) >= self.settings.max_per_owner:

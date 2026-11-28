@@ -677,6 +677,8 @@ def create_app(settings: Settings | None = None):
         user = auth[0]
         authorize(user, 'O')
         rt, rid = app.state.realtime, str(robot_id)
+        # 자격 (보관됨 · 보이는 사람) 을 먼저 본다. 아니면 살아 있는 소켓 여부도 알리지 않는다 (Codex f3b7e8c4 P3).
+        await asyncio.to_thread(restorable, db, user, robot_id)
         if rid in rt.agents:
             # 보관 때 닫은 옛 에이전트 소켓이 아직 정리 중이다. 옛 세션을 되살리지 않게 잠시 뒤 다시.
             fail(409, 'ROBOT_CHANGE_PENDING', '보관 정리가 끝나지 않았습니다. 잠시 뒤 다시 되살리세요.')
@@ -689,12 +691,17 @@ def create_app(settings: Settings | None = None):
         finally:
             rt.end_robot_change(rid)
 
-    def restore_write(db, user, robot_id):
-        row = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
-            Robot.archived_at.is_not(None)).with_for_update())
+    def restorable(db, user, robot_id, lock=False):
+        query = select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
+            Robot.archived_at.is_not(None))
+        row = db.scalar(query.with_for_update() if lock else query)
         # 남의 보관 로봇은 있는지도 알리지 않는다 (ROBOT_READ 와 같은 가림).
         if row is None or (user.role != 'ORG_ADMIN' and row.owner_user_id != user.id):
             fail(404, 'NOT_FOUND', '보관한 로봇을 찾을 수 없습니다.')
+        return row
+
+    def restore_write(db, user, robot_id):
+        row = restorable(db, user, robot_id, lock=True)
         # 시뮬 · 데모는 보관 때 몸을 내렸으므로 쉬는 슬롯 (IDLE · 담당 없음) 으로 돌아온다. 다시 띄우면 띄운 사람이 담당.
         active = select(Robot.id).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
         if db.scalar(active.where(Robot.name == row.name).limit(1)):
@@ -783,19 +790,31 @@ def create_app(settings: Settings | None = None):
     def create_robot(body: C.RobotCreate, auth: Identity, db: DB, response: Response):
         fail(403, 'PAIRING_REQUIRED', '실기 로봇은 담당 운영자가 연결 코드로 등록하세요.')
 
-    sim_moved, sim_previous = {}, {}
+    def sim_owner(rid, generation, previous, owner):
+        """시뮬 관리자 기억의 담당을 바꾼다. 부르는 쪽은 조직 쓰기 잠금 · DB 거래 없이 부른다 (05-API-SPEC).
 
-    def sim_owner(row, previous, owner):
+        답을 잃으면 (관리자가 바꿨는지 모름) 관리자 목록으로 맞춰 본다. 관리자는 같은 바꾸기 되풀이를 받는다."""
+        from urllib.parse import urlencode
         from .simulation import RelayError
         relay = app.state.simmgr
         if relay is None:
             fail(503, 'SIM_DISABLED', '시뮬 관리자가 연결되지 않았습니다.', {'reason': 'manager_unreachable'})
         try:
-            relay.request('PATCH', '/v1/robots/' + str(row.id) + '/owner', {'generation': row.sim_generation,
+            relay.request('PATCH', '/v1/robots/' + rid + '/owner', {'generation': generation,
                 'previous_owner_id': str(previous), 'owner_id': str(owner)})
+            return
         except RelayError as error:
-            fail(error.status, error.code, '시뮬 관리자가 담당 바꾸기를 받지 않았습니다.', error.detail)
-        sim_moved[str(row.id)], sim_previous[str(row.id)] = True, previous
+            refused = error
+        if refused.status != 503 or refused.code != 'SIM_UNAVAILABLE':
+            fail(refused.status, refused.code, '시뮬 관리자가 담당 바꾸기를 받지 않았습니다.', refused.detail)
+        try:
+            listing = relay.request('GET', '/v1/robots?' + urlencode({'org_id': str(settings.org_id)}))
+            seen = next((r for r in listing.get('items', []) if r.get('robot_id') == rid), None)
+        except (RelayError, AttributeError, TypeError, ValueError):
+            seen = None
+        if seen is not None and seen.get('generation') == generation and seen.get('owner_id') == str(owner):
+            return  # 관리자는 바꿨고 답만 잃었다
+        fail(refused.status, refused.code, '시뮬 관리자가 담당 바꾸기를 받지 않았습니다.', refused.detail)
 
     @app.patch(prefix + '/robots/{robot_id}', response_model=C.RobotSummary)
     async def patch_robot(robot_id: UUID, body: C.RobotPatch, auth: Identity, db: DB):
@@ -813,53 +832,95 @@ def create_app(settings: Settings | None = None):
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
         changing_owner = ('owner_user_id' in body.model_fields_set
                           and body.owner_user_id != row.owner_user_id)
+        values = body.model_dump(exclude_unset=True)
+        if 'name' in values and values['name'] is None:
+            fail(400, 'VALIDATION', '이름을 입력하세요.')
+        if 'demo' in values and values['demo'] is None:
+            fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
+        # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.
+        if 'owner_user_id' in values and values['owner_user_id'] is None:
+            fail(400, 'VALIDATION', '담당 운영자를 선택하세요.')
+        # 되돌림에 쓰는 값은 ORM 행 밖에 둔다. 실패한 flush 뒤 행을 읽으면 PendingRollbackError (Codex f3b7e8c4 P1).
+        relay_sim = changing_owner and row.simulation is True
+        generation, old_owner, new_owner = row.sim_generation, row.owner_user_id, values.get('owner_user_id')
         if changing_owner:
             rt.begin_robot_change(rid)
         try:
-            def write():
-                values = body.model_dump(exclude_unset=True)
-                if 'name' in values and values['name'] is None:
-                    fail(400, 'VALIDATION', '이름을 입력하세요.')
-                if 'demo' in values and values['demo'] is None:
-                    fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
-                # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.
-                if 'owner_user_id' in values:
-                    if values['owner_user_id'] is None:
-                        fail(400, 'VALIDATION', '담당 운영자를 선택하세요.')
-                    check_owner(db, user, values['owner_user_id'])
-                old_owner = row.owner_user_id
-                if changing_owner and row.simulation:
-                    # 시뮬 관리자의 기억 (목록의 owner_id) 을 먼저 바꾼다. 거절 · 끊김이면 DB 도 그대로 둔다.
-                    sim_owner(row, old_owner, values['owner_user_id'])
-                if changing_owner and old_owner is not None:
-                    phone_pass.revoke(db, user.org_id, user_id=old_owner, robot_id=row.id,clock=issuer.clock)
-                if changing_owner:
-                    # 총괄도 실기 조종 출입증을 받는다(운영 결정 2026-11-28). 담당이 바뀌면 누구의 것이든
-                    # 이 로봇의 조종 출입증을 거둔다. 회수 묶음은 에이전트에 phone.revoke 로 간다.
-                    phone_pass.revoke(db, user.org_id, robot_id=row.id, purpose='control', clock=issuer.clock)
-                for key, value in values.items():
-                    setattr(row, key, value)
-                if changing_owner:
-                    if row.field_approval_expires_at is not None:
-                        robot_event(db, user, row, 'FIELD_APPROVAL_REVOKED', {'reason': 'OWNER_CHANGED'})
-                    row.field_approval_expires_at = None
-                robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'old_owner_user_id': str(old_owner) if old_owner else None,
-                     'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
-                     **({'default_gait': row.default_gait} if 'default_gait' in values else {})})
-                db.commit()
-                return row, old_owner
+            async def settle():
+                nonlocal row
+                moved = False
+                if relay_sim:
+                    await asyncio.to_thread(check_owner, db, user, new_owner)
+                    # 조직 쓰기 잠금 (Identity) 과 행 잠금을 풀고 관리자를 부른다. 관리자가 몸을 띄우는 중이면
+                    # 180 초까지 기다릴 수 있어, 잠금을 쥐면 조직의 다른 쓰기가 다 멈춘다 (Codex f3b7e8c4 P1).
+                    await asyncio.to_thread(db.commit)
+                    await asyncio.to_thread(sim_owner, rid, generation, old_owner, new_owner)
+                    moved = True
+
+                def write():
+                    nonlocal row
+                    if relay_sim:
+                        # 잠금을 다시 잡고, 그 사이 세대 · 담당 · 상태가 그대로인지 다시 본다.
+                        lock_organization(db, user.org_id)
+                        row = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
+                            Robot.archived_at.is_(None)).with_for_update().execution_options(populate_existing=True))
+                        if (row is None or row.sim_generation != generation or row.owner_user_id != old_owner
+                                or row.sim_state != 'ACTIVE'):
+                            fail(409, 'SIM_GENERATION_MISMATCH', '시뮬 슬롯이 그 사이 바뀌었습니다. 다시 확인하세요.')
+                        # 잠금이 풀린 사이 부른 사람이 권한 · 세션을 잃었을 수 있다. 다시 읽고 다시 본다 (Codex b383132e P1).
+                        session = db.get(Session, auth[1].id, populate_existing=True)
+                        caller = db.get(User, user.id, populate_existing=True)
+                        if (session is None or session.revoked_at is not None or session.expires_at <= now()
+                                or caller is None or caller.locked or caller.archived_at is not None):
+                            fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
+                        authorize(caller, 'ROBOT_WRITE', row)
+                    if 'owner_user_id' in values:
+                        check_owner(db, user, values['owner_user_id'])
+                    if changing_owner and old_owner is not None:
+                        phone_pass.revoke(db, user.org_id, user_id=old_owner, robot_id=row.id,clock=issuer.clock)
+                    if changing_owner:
+                        # 총괄도 실기 조종 출입증을 받는다(운영 결정 2026-11-28). 담당이 바뀌면 누구의 것이든
+                        # 이 로봇의 조종 출입증을 거둔다. 회수 묶음은 에이전트에 phone.revoke 로 간다.
+                        phone_pass.revoke(db, user.org_id, robot_id=row.id, purpose='control', clock=issuer.clock)
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                    if changing_owner:
+                        if row.field_approval_expires_at is not None:
+                            robot_event(db, user, row, 'FIELD_APPROVAL_REVOKED', {'reason': 'OWNER_CHANGED'})
+                        row.field_approval_expires_at = None
+                    robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'old_owner_user_id': str(old_owner) if old_owner else None,
+                         'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
+                         **({'default_gait': row.default_gait} if 'default_gait' in values else {})})
+                    db.commit()
+                    return row
+                try:
+                    row = await asyncio.to_thread(write)
+                except Exception:
+                    # DB 쓰기가 실제로 실패했으면 시뮬 관리자 담당을 되돌린다. 행이 아니라 미리 잡아 둔 값으로 (되돌리기
+                    # 실패는 목록이 숨기는 쪽이고 조종권은 늘지 않는다. 같은 바꾸기 되풀이로 맞출 수 있다).
+                    if moved:
+                        with suppress(Exception):
+                            await asyncio.to_thread(db.rollback)
+                        with suppress(Exception):
+                            await asyncio.to_thread(sim_owner, rid, generation, new_owner, old_owner)
+                    raise
+                if old_owner != row.owner_user_id:
+                    rt.set_field_approval(rid, None)
+                    rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
+                return row
+
+            # 관리자 RPC · DB 쓰기 · 되돌림은 요청이 취소돼도 끝까지 간다. 되돌림은 취소가 아니라 실제 결과
+            # (관리자가 바꿨는지 · commit 됐는지) 로 정하고, 끝날 때까지 로봇별 가드를 쥔다 (Codex b383132e P2).
+            work = asyncio.ensure_future(settle())
             try:
-                row, old_owner = await asyncio.to_thread(write)
-            except Exception:
-                # DB 쓰기가 실패했으면 시뮬 관리자 담당을 되돌린다 (되돌리기 실패는 목록이 숨기는 쪽, 조종권은 늘지 않음).
-                if changing_owner and row.simulation and sim_moved.pop(rid, None):
-                    with suppress(Exception):
-                        await asyncio.to_thread(sim_owner, row, body.owner_user_id, sim_previous.pop(rid))
+                row = await asyncio.shield(work)
+            except asyncio.CancelledError:
+                while not work.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.shield(work)
+                if not work.cancelled():
+                    work.exception()  # 결과를 본 것으로 둔다
                 raise
-            sim_moved.pop(rid, None); sim_previous.pop(rid, None)
-            if old_owner != row.owner_user_id:
-                rt.set_field_approval(rid, None)
-                rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
             return await asyncio.to_thread(robot_object, db, row, user, rt)
         finally:
             if changing_owner:
