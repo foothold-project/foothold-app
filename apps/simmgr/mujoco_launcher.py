@@ -118,10 +118,11 @@ class MujocoLauncher:
         folder.mkdir(mode=0o700, exist_ok=True)
         return folder
 
-    def peers_dir(self, world):
-        # Same-world robots see each other (apps/simagent/peers.mjs): one folder per world id, quoted so
-        # 'a_b/c' and 'a/b_c' never share it. Each child writes only <its robot id>.json there.
-        return self._base() / 'peers' / quote(world.id, safe='')
+    def peers_dir(self, world, org_id):
+        # Same-world robots of one organisation see each other (apps/simagent/peers.mjs): one folder per
+        # (org, world id), quoted so 'a_b/c' and 'a/b_c' never share it; another org on the same world never
+        # sees these poses (review 00:24). Each child writes only <its robot id>.json there.
+        return self._base() / 'peers' / quote(str(org_id), safe='') / quote(world.id, safe='')
 
     async def add(self, slot, credentials):
         if slot.robot_id in self.children or self.world is None:
@@ -141,7 +142,7 @@ class MujocoLauncher:
             env['FH_SIM_SPAWN'] = spawn
         bodies = min(PEER_MAX, len(self.settings.slots) - 1)  # every other provisioned slot, hidden until it moves
         if bodies > 0:
-            peers = self.peers_dir(self.world)
+            peers = self.peers_dir(self.world, slot.org_id)
             peers.mkdir(mode=0o700, parents=True, exist_ok=True)
             env.update({'FH_SIM_PEERS_DIR': str(peers), 'FH_SIM_PEER_ID': slot.robot_id, 'FH_SIM_PEER_BODIES': str(bodies)})
         if env.get('FH_SIM_STEP_STATS') == '1':
@@ -220,7 +221,7 @@ class MujocoLauncher:
         self.children.pop(slot.robot_id, None)
         (self._folder(slot) / 'ready').unlink(missing_ok=True)
         if self.world is not None:  # a killed child leaves its pose; others would hide it after 1 s anyway
-            (self.peers_dir(self.world) / f'{slot.robot_id}.json').unlink(missing_ok=True)
+            (self.peers_dir(self.world, slot.org_id) / f'{slot.robot_id}.json').unlink(missing_ok=True)
 
     async def close_world(self):
         if self.children:

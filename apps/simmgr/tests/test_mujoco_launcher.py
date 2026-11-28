@@ -491,5 +491,8 @@ def test_same_world_slots_share_one_peer_folder_and_remove_clears_own_pose(tmp_p
 
 def test_peer_folder_is_per_world(tmp_path):
     cfg, launch = launcher(tmp_path, 'ready')
-    assert launch.peers_dir(World('plant_a/l1', Path('/x'), Path('/y'))) != launch.peers_dir(World('plant_a/l2', Path('/x'), Path('/y')))
-    assert launch.peers_dir(World('a_b/c', Path('/x'), Path('/y'))) != launch.peers_dir(World('a/b_c', Path('/x'), Path('/y')))
+    w = lambda i: World(i, Path('/x'), Path('/y'))
+    assert launch.peers_dir(w('plant_a/l1'), 'o1') != launch.peers_dir(w('plant_a/l2'), 'o1')
+    assert launch.peers_dir(w('a_b/c'), 'o1') != launch.peers_dir(w('a/b_c'), 'o1')
+    assert launch.peers_dir(w('plant_a/l1'), 'o1') != launch.peers_dir(w('plant_a/l1'), 'o2')  # another org never shares
+    assert launch.peers_dir(w('x'), 'a/b') != launch.peers_dir(w('b/x'), 'a')

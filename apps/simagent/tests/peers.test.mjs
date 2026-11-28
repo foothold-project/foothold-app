@@ -38,6 +38,16 @@ test('읽기: 자기 · 오래된 것 · 형식 틀린 것 · 임시 파일은 �
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test('몸 배정 고정: 폴더 순서와 상관없이 id 순, 몸이 모자라면 앞 id 부터', () => {
+  const dir = folder();
+  try {
+    const ids = ['K-07', 'K-03', 'K-05', 'K-01', 'K-06', 'K-02', 'K-04', 'K-10', 'K-09', 'K-08'];
+    ids.forEach((id, i) => writeSelf(dir, id, qpos(i, 0, .3, 0), 100));
+    assert.deepEqual(readPeers(dir, 'K-05', 100).map((p) => p.id), ['K-01', 'K-02', 'K-03', 'K-04', 'K-06', 'K-07', 'K-08']);
+    assert.deepEqual(readPeers(dir, 'K-05', 100, 2).map((p) => p.id), ['K-01', 'K-02']);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
 test('다른 세계 폴더의 로봇은 읽지 않음', () => {
   const a = folder(), b = folder();
   try {
