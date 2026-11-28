@@ -7,7 +7,7 @@ import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../cont
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
-import { DEAD, NUDGE, allowed, heldStopText, sim, useSim, velocity, type Axes } from '../phone';
+import { DEAD, NUDGE, allowed, heldStopText, sim, simStopText, useSim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
 import { newer } from '../simmap';
 import { appDown, reloadHeld } from '../chunkreload';
@@ -758,6 +758,21 @@ describe('시뮬 직결 실패', () => {
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`/simulation/robots/${S1}`]);
   });
 
+  it('STOP 을 보낸 연결과 보고를 보낸 연결이 같아야 확인: 다시 연결한 새 연결의 잠금은 옛 STOP 의 확인이 아님(reviewer 9ea2b5e9)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    expect(a.of('stop')).toHaveLength(1);
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    expect(b).not.toBe(a);
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 9, applied: [0, 0, 0] }));   // 새 연결은 잠금으로 시작(세대도 큼)
+    expect(simStopText(sim.get())).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    expect(simStopText(sim.get())).not.toContain('알렸습니다');
+  });
   it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 «연결 전 · 명령 없음», 201 이 오면 바로 DELETE 1·연결 0', async () => {
     let answer!: (r: Reply) => void;
     serve({ 'POST /simulation/robots': () => new Promise<Reply>((f) => { answer = f; }) });
@@ -1857,8 +1872,10 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     expect(said()).toBe('▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.');
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
     expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
-    act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 마지막으로 받은 보고
-    expect(said()).toBe('연결이 끊겨 마지막으로 받은 보고입니다 · ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 확인은 마지막 보고로 · 지금은 모름
+    expect(said()).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    act(() => { sim.close(); }); await flush();   // 안드로이드 중계가 닫혀 화면이 닫음(gen 이 바뀜 · 알림 없음이라 글은 직접) · 받은 확인은 STOP 연결 = 보고 연결로 맞대 그대로(Codex 9ea2b5e9)
+    expect(heldStopText()).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     err.mockRestore();
   });
   it('STOP 뒤 보고 전에 연결이 끊기면 「마지막 보고」 가 아니라 확인 못 함(F-COM-02)', async () => {

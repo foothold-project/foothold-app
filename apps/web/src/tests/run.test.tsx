@@ -53,7 +53,7 @@ function serve(owner: string) {
 let root: Root | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
-afterEach(() => { crash.on = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
+afterEach(() => { crash_.on = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); act(() => { (el as HTMLElement).click(); }); await flush(); };
@@ -70,8 +70,8 @@ const auto = ((m: Msg) => m.t === 'lease.take' ? { lease_id: LEASE }
   : ['hello', 'cmd', 'ping', 'stop'].includes(m.t) ? undefined : {}) as FakeWS['auto'];
 
 /** phone = 운영 관리자 폰 조종 화면, pc = PC «시뮬» 탭 */
-const crash = { on: false };
-const Crash = () => { useSim(); if (crash.on) throw new Error('app'); return null; };
+const crash_ = { on: false };
+const Crash = () => { useSim(); if (crash_.on) throw new Error('app'); return null; };
 async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' : 'u-kim', cap = true, guard = false) {
   serve(uid);
   window.matchMedia = ((q: string) => ({ matches: frame === 'phone', media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -284,7 +284,7 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
     expect(a.of('run.control')).toHaveLength(0);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    crash.on = true;
+    crash_.on = true;
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));
     expect(box.querySelector('[data-held-stop]')).not.toBeNull();
     expect(a.of('run.control')).toHaveLength(1);
@@ -292,19 +292,44 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(a.readyState).toBe(1);
     err.mockRestore();
   });
-  it('시작 답 · 첫 움직이는 보고 전에 깨져도 뒤에 움직이는 보고가 오면 일시정지(Codex 7ca28676)', async () => {
-    const a = await launch('phone', undefined, true, true);
-    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+  // Codex 9ea2b5e9: 시작 · 이어서 답을 붙잡아 깨진 뒤에 보낸다(busy === 'run' · 비밀값 없음 길을 실제로 탐)
+  const holdReplies = (a: FakeWS, hold: (m: Msg) => boolean) => { a.auto = ((m: Msg) => (hold(m) ? null : auto!(m))) as FakeWS['auto']; };
+  const isStart = (m: Msg) => m.t === 'run.start', isResume = (m: Msg) => m.t === 'run.control' && m.op === 'resume';
+  const ops = (a: FakeWS) => a.of('run.control').map((m) => m.op);
+  async function crash(a: FakeWS, run: object | null = null) {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    crash.on = true;
-    await recv(a, phoneState({ ...held, latched: false }));   // 아직 실행 보고 없음(시작 요청만 감)
+    crash_.on = true;
+    await recv(a, phoneState({ ...held, latched: false, ...(run ? { run } : {}) }));
     expect(box.querySelector('[data-held-stop]')).not.toBeNull();
-    expect(a.of('run.control')).toHaveLength(0);
-    await recv(a, { t: 'run.update', ...runOf(run_id) });   // 에이전트가 시작을 받아 움직임
-    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause']);
+    return err;
+  }
+  async function startHeld(a: FakeWS) {
+    await ready(a); await pickPhone();
+    holdReplies(a, isStart);
+    await click(btn('실행'));
+    return a.of('run.start')[0];
+  }
+  it('시작 답 전에 깨지고 움직이는 보고가 답보다 먼저 와도: 답이 오면 바로 일시정지(Codex 7ca28676 · 9ea2b5e9)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const st = await startHeld(a), run_id = st.run_id as string;
+    const err = await crash(a);
+    await recv(a, { t: 'run.update', ...runOf(run_id) });   // 답보다 먼저 움직임 · 아직 이 화면의 실행 아님(비밀값 없음 · busy run)
+    expect(ops(a)).toEqual([]);
+    await recv(a, { t: 'reply', id: st.id, ok: true, detail: { run_id, screen_id: st.screen_id, resume_token: TOKEN } });
+    expect(ops(a)).toEqual(['pause']);
     err.mockRestore();
   });
-  it('이어서 요청 뒤 · 움직이는 보고 전에 깨져도 뒤에 움직이면 일시정지(Codex 7ca28676)', async () => {
+  it('시작 답이 깨진 뒤 · 움직이기 전에 오면: 움직이는 보고가 올 때 일시정지', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const st = await startHeld(a), run_id = st.run_id as string;
+    const err = await crash(a);
+    await recv(a, { t: 'reply', id: st.id, ok: true, detail: { run_id, screen_id: st.screen_id, resume_token: TOKEN } });
+    expect(ops(a)).toEqual([]);
+    await recv(a, { t: 'run.update', ...runOf(run_id) });
+    expect(ops(a)).toEqual(['pause']);
+    err.mockRestore();
+  });
+  it('이어서 답 전에 깨지고 움직이는 보고가 먼저 와도: 답이 오면 일시정지', async () => {
     const a = await launch('phone', undefined, true, true);
     const { run_id } = await startPhone(a) as unknown as { run_id: string };
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
@@ -313,15 +338,40 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     await recv(a, { t: 'run.update', ...paused });
     await recv(a, phoneState({ run: paused }));
     await ready(a, paused);
+    holdReplies(a, isResume);
     await click(btn('이어서'));
-    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume']);
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    crash.on = true;
-    await recv(a, phoneState({ ...held, latched: false, run: paused }));   // 깨진 순간은 아직 PAUSED
-    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
-    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume']);
-    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));   // 이어서가 받아들여져 움직임
-    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume', 'pause']);
+    const rs = a.of('run.control').find(isResume)!;
+    const err = await crash(a, paused);
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));   // 답보다 먼저 움직임(busy run)
+    expect(ops(a)).toEqual(['pause', 'resume']);
+    await recv(a, { t: 'reply', id: rs.id, ok: true, detail: { run_id, screen_id: rs.screen_id, resume_token: TOKEN2 } });
+    expect(ops(a)).toEqual(['pause', 'resume', 'pause']);
+    err.mockRestore();
+  });
+  it('조종권이 바뀌거나 끝나면 일시정지를 되풀이하지 않고 안내 한 줄(app-lx 08:01)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    expect(ops(a)).toEqual(['pause']);
+    await recv(a, phoneState({ ...held, lease_id: null, controller: null, latched: false, run: runOf(run_id, { step: 2 }) }));   // 회수 · 반납
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    await recv(a, phoneState({ ...held, lease_id: null, controller: null, latched: false, run: runOf(run_id, { step: 2 }) }));
+    expect(ops(a)).toEqual(['pause']);
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toContain('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요');
+    err.mockRestore();
+  });
+  for (const code of ['NOT_CONTROLLER', 'RUN_OWNER_MISMATCH']) it(`일시정지가 ${code} 로 거절되면 되풀이하지 않고 안내 한 줄`, async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code, message: code, detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    expect(ops(a)).toEqual(['pause']);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 2 }) }));
+    expect(ops(a)).toEqual(['pause']);
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toContain('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요');
     err.mockRestore();
   });
   it('일시정지 → STOPPED_BY_USER·남은 자동 취소 시간 → 조종 시작·잠금 해제 → «이어서»(같은 화면 비밀값, 새 비밀값으로 바뀜)', async () => {
