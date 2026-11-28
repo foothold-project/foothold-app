@@ -173,6 +173,52 @@ def test_simulation_cmd_obeys_a_lowered_organization_cap(client, seeded, rt):
         assert receive(ag,'cmd')['axes']==[1.0,0,0]
 
 
+
+# 서버 시뮬 몸 (mujoco_bridge · simagent) 은 START 정책으로 돈다. 그 모델별 덮어쓰기가 공통 값을 이긴다
+# (contracts README: 모델별 실효값 = 공통 값 + 덮어쓴 칸). 다른 모델의 덮어쓰기는 상관없다.
+@pytest.mark.parametrize('patch,over,under', [
+    ({'model_overrides': {'start-demo': {'sim_max_vx': 1.0, 'sim_key_vx': 1.0}}}, [1.5, 0, 0], [1.0, 0, 0]),
+    ({'model_overrides': {'start-demo': {'sim_max_wz': .6}}}, [0, 0, 1.2], [0, 0, .6]),
+    ({'sim_max_vx': 1.0, 'sim_key_vx': 1.0, 'model_overrides': {'start-demo': {'sim_max_vx': 1.5, 'sim_key_vx': 1.5}}},
+     None, [1.5, 0, 0]),
+    ({'model_overrides': {'nvidia-demo': {'sim_max_vx': 1.0, 'sim_key_vx': 1.0}}}, None, [1.5, 0, 0]),
+])
+def test_simulation_cmd_uses_the_start_policy_override(client, seeded, rt, patch, over, under):
+    assert client.patch('/api/v1/org/settings', headers=app_token(client, 'admin'), json=patch).status_code == 200
+    rid=seeded['robots']['mine']
+    with agent(client,seeded) as ag, screen(client,app_token(client)) as ws:
+        lease=take(ws,ag,rid)
+        if over is not None:
+            rejected=reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=1,axes=over))
+            assert rejected['error']['code']=='VALIDATION'
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=under))['ok']
+        assert receive(ag,'cmd')['axes']==under
+
+
+# 조종권을 쥔 열린 소켓: 관리자가 시뮬 상한을 낮추면 커밋 뒤 첫 cmd 부터 옛 상한으로 통과하지 않는다
+# (실기 상한의 real_settings_changed_at 과 같은 방식).
+@pytest.mark.parametrize('patch', [{'sim_max_vx': 1.0, 'sim_key_vx': 1.0},
+                                   {'model_overrides': {'start-demo': {'sim_max_vx': 1.0, 'sim_key_vx': 1.0}}}])
+def test_lowering_simulation_caps_binds_an_open_controller_socket(client, seeded, rt, patch):
+    rid=seeded['robots']['mine']
+    admin=app_token(client,'admin')
+    with agent(client,seeded) as ag, screen(client,app_token(client)) as ws:
+        lease=take(ws,ag,rid)
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=1,axes=[1.5,0,0]))['ok']
+        assert receive(ag,'cmd')['axes']==[1.5,0,0]
+        assert client.patch('/api/v1/org/settings', headers=admin, json=patch).status_code == 200
+        stale=reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=[1.5,0,0]))
+        assert not stale['ok'] and stale['error']['code'] in ('POLICY_STALE','VALIDATION'), stale
+        async def refreshed():
+            async with asyncio.timeout(2):
+                while any(p.policy.checked < client.app.state.realtime.sim_settings_changed_at
+                          for p in client.app.state.realtime.screens.values()):
+                    await asyncio.sleep(0.01)
+        client.portal.call(refreshed)
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=3,axes=[1.5,0,0]))['error']['code']=='VALIDATION'
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=4,axes=[1.0,0,0]))['ok']
+        assert receive(ag,'cmd')['axes']==[1.0,0,0]
+
 @pytest.mark.parametrize('no_fast', [False, True])
 def test_org_fast_drive_restriction_only_narrows_existing_table(trial, seeded, no_fast):
     rid = seeded['robots']['mine']

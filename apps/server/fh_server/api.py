@@ -844,6 +844,8 @@ def create_app(settings: Settings | None = None):
     async def patch_settings(body: C.OrgSettingsPatch, auth: Identity, db: DB):
         result, enabled = await asyncio.to_thread(save_settings, body, auth, db)
         caps_changed = bool(body.model_fields_set & (C.REAL_SETTING_FIELDS - {'real_no_fast_server_drive'}))
+        if body.model_fields_set & {'sim_max_vx', 'sim_max_vy', 'sim_max_wz', 'model_overrides'}:
+            app.state.realtime.simulation_settings_changed(auth[0].org_id)
         if enabled or caps_changed:
             from .leases import Actor
             user, session = auth
