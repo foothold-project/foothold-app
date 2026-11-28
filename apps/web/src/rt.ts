@@ -153,6 +153,8 @@ const get = (id: string) => live.get(id) ?? EMPTY;
 const set = (id: string, p: Partial<Live>) => { live.set(id, { ...get(id), ...p }); emit(); };
 /** 조종권 실패 한 곳: 안내 글과 실패 차례를 같이 담는다(모든 조종권 오류 길) */
 const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
+/** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
+const leaseClear = (id: string, p: Partial<Live> = {}) => set(id, { ...p, ...(get(id).fail ? { notice: undefined, fail: null } : {}) });
 const setLink = (l: Link) => { link = l; emit(); };
 const hiddenPage = () => document.visibilityState === 'hidden';
 
@@ -493,7 +495,7 @@ export const rt = {
     const q = get(id).incoming;
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
     if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
-    set(id, { incoming: null, busy: accept ? 'give' : null });
+    leaseClear(id, { incoming: null, busy: accept ? 'give' : null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
     send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { busy: null }); });
   },
   /** 총괄 조종권 회수(D11 · 서버가 먼저 0 입력 · 정지 확인). 결과는 lease 프레임으로 */

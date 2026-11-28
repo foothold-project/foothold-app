@@ -54,6 +54,7 @@
 .proto.light.u6 .bk.kr{background:rgba(24,160,126,.22);border-color:#18A07E;color:#0E7F63}
 .proto.light.u6 .bk.k2{border-color:#18A07E;color:#0E7F63;background:rgba(24,160,126,.06)}
 .proto.light.u6 .bk.k3{border-color:#DCE0DE;color:#8A918D}
+.proto.light.u6 .bk.k5, .proto.light.u6 .leg i[data-leg="k5"]{border-top-color:#DCE0DE;border-right-color:#DCE0DE;border-bottom-color:#DCE0DE;color:#8A918D}   /* 점검 띠(--warn)는 그대로 */
 .proto.light.u6 .mseg button.on,.proto.light.u6 .mseg span.on{background:#FFFFFF;color:#1F2421;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .proto.light.u6 .stat .lab,.proto.light.u6 .stat small{color:rgba(255,255,255,.75)}
 .proto.light.u6 .u6-hour{border-left-color:#E4E7E5!important;color:#5E6662!important}

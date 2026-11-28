@@ -1,6 +1,7 @@
 // 임무 탭(W2 · U6-01 · U6-03 · U6-05): 탭 열림 · 옛 주소 → 임무 탭에서 그 임무 고름 · 계약 없는 칸은 «준비 중»(숫자 없음) · 금지 구역 겹침 · 미리 확인 · 편집(목록 ↔ 노드) · 편집 중 떠날 때 확인
 import { cardMeta } from '../screens/missionsu6';
 import { act } from 'react';
+import u6css from '../screens/missionsu6.css?raw';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
@@ -557,6 +558,19 @@ describe('임무 탭(W2)', () => {
     for (const t of ['Classic', 'Sport', 'START']) expect($<HTMLButtonElement>(`[data-mode="${t}"]`)!.disabled).toBe(false);
   });
 
+  it('점검(MAINTENANCE) 칸: 배터리 교체와 다른 표지(k5) · 좁아도 글 대신 표지 · 범례에 「점검」 (Codex 702e285e)', async () => {
+    fresh(); srv.slots = [...srv.slots, slot('sl4', 'r2', 'MAINTENANCE' as ScheduleSlot['kind'], 16, 0, 16, 10, null)];   // 다른 시험의 srv 를 바꾸지 않게 새로
+    await mount('#/missions');
+    const m = $('[data-slot="sl4"]')!, b = $('[data-slot="sl3"]')!;
+    expect(m.className).toBe('bk k5');
+    expect(b.className).toBe('bk k3');
+    expect(m.getAttribute('aria-label')).toBe('점검');
+    const leg = [...$('[data-legend]')!.querySelectorAll('.leg')];
+    expect(leg.map((x) => x.textContent)).toContain('점검');
+    const sw = leg.find((x) => x.textContent === '점검')!.querySelector('i')!;
+    expect(sw.getAttribute('data-leg')).toBe('k5');
+    expect(u6css).toMatch(/\.u6 \.bk\.k5,\s*\.u6 \.leg i\[data-leg="k5"\]\{[^}]*var\(--warn\)/);   // 기존 토큰(--warn) 띠 · 막대와 범례가 같은 규칙
+  });
   it('오늘 일정(GET /schedule?day=&tz=): 로봇 줄마다 막대 · kind 별 모양 · 범례 한 줄 · 막대 이름은 임무 이름(배터리 교체는 그 말)', async () => {
     await mount('#/missions');
     const q = calls.find((c) => c.path === '/schedule')!.q;
@@ -569,7 +583,7 @@ describe('임무 탭(W2)', () => {
     expect([bar('sl1').dataset.kind, bar('sl2').dataset.kind, bar('sl3').dataset.kind]).toEqual(['CONFIRMED', 'DRAFT', 'BATTERY_SWAP']);
     expect(bar('sl1').textContent).toBe('가스 점검'); expect(bar('sl3').textContent).toBe(''); expect(bar('sl3').getAttribute('aria-label')).toBe('배터리 교체');   // 시안: 배터리 교체 칸은 빗금만 · 이름은 aria-label
     expect(Number(bar('sl1').dataset.x) * 100).toBeCloseTo((1 / 12) * 100, 1);   // 09:00 = 08~20 눈금의 1/12
-    expect($('[data-legend]')!.textContent).toBe('끝남진행 중예정작성 중배터리 교체');   // 시안 범례(확정은 지금 시각으로 끝남 · 진행 중 · 예정)
+    expect($('[data-legend]')!.textContent).toBe('끝남진행 중예정작성 중배터리 교체점검');   // 점검(MAINTENANCE) 도 범례에(Codex 702e285e)   // 시안 범례(확정은 지금 시각으로 끝남 · 진행 중 · 예정)
     // 확정 칸 모양은 지금 시각(08:05) 기준: 09:00~10:00 = 예정 · 작성 중 = k2 · 배터리 교체 = k3
     expect([bar('sl1').className, bar('sl2').className, bar('sl3').className]).toEqual(['bk kp', 'bk k2', 'bk k3']);
   });

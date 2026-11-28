@@ -404,11 +404,11 @@ function Day({ robots, p, names }: { robots: Robot[]; p: Plan; names: (id: strin
     .map((id) => ({ id, name: p.avail?.find((a) => a.robot_id === id)?.robot_name ?? '다른 로봇' }))];
   const bar = (x: ScheduleSlot) => { const a = pos(x.start), b = Math.max(a, pos(x.end));
     const label = slotLabel(x, names);
-    return <span key={x.id} className="mt-bar" data-slot={x.id} data-kind={x.kind} data-conflict={p.clash.includes(x.id) || undefined}
+    return <span key={x.id} className={`mt-bar${(x.kind as string) === 'MAINTENANCE' ? ' mt-maint' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={p.clash.includes(x.id) || undefined}
       style={{ left: `${a * 100}%`, width: `${(b - a) * 100}%` }} title={`${label} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}>{label}</span>; };
   return <section className="mt-card mt-day" aria-label="오늘 일정">
     <div className="mt-head"><h2>오늘 일정</h2><span className="lbl">로봇 {rows.length}대 · <span data-day-count>일정 {slots.length}건</span></span><span className="fh-grow" />
-      <span className="mt-legend" data-legend>{(['CONFIRMED', 'DRAFT', 'BATTERY_SWAP'] as const).map((k) => <span key={k}><i data-kind={k} aria-hidden="true" />{KIND[k]}</span>)}</span></div>
+      <span className="mt-legend" data-legend>{(['CONFIRMED', 'DRAFT', 'BATTERY_SWAP', 'MAINTENANCE'] as const).map((k) => <span key={k}><i data-kind={k} aria-hidden="true" />{KIND[k]}</span>)}</span></div>
     <div className="mt-grid">
       <div className="mt-axis" aria-hidden="true"><span /><div className="mt-track">{HOURS.map((x, i) => <span key={x} style={{ left: `${(i / (HOURS.length - 1)) * 100}%` }}>{two(x)}</span>)}</div></div>
       {rows.map((r) => <div key={r.id} className="mt-line" data-day-robot={r.id}><b>{r.name}</b><div className="mt-track">{HOURS.map((x, i) => <i key={x} style={{ left: `${(i / (HOURS.length - 1)) * 100}%` }} />)}

@@ -516,3 +516,27 @@ describe('[P2 31401128] 조종권 실패는 글과 차례를 한 값으로: 정�
     expect(say).toBe(n);
   });
 });
+
+describe('[P2 702e285e] 허가 응답 거절 글은 다음 응답이 나가면 지움', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('응답 거절 → 다음 요청 거절(응답 성공) → 실행 접수: say 비어 「시작」 안내 자리', async () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { say = useRunGate(R, SC, ADMIN).say; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    const ask = (id: string) => act(() => { w.recv({ t: 'lease.requested', robot: 'r1', request_id: id, route: 'ADMIN', requester: { id: 'u-park', display_name: '박OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 30000).toISOString() } as never); });
+    w.auto = (m: Msg) => (m.t === 'lease.respond' ? fail('LEASE_REQUEST_EXPIRED', '요청이 이미 끝났습니다.') : { ok: true });
+    ask('qa'); act(() => { rt.respond('r1', false); });
+    expect(say).toBe('요청이 이미 끝났습니다.');
+    w.auto = () => ({ ok: true });
+    ask('qb'); act(() => { rt.respond('r1', false); });
+    expect(say).toBe('');
+    act(() => { rt.run('r1', 'start', { run_id: 'x2', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('sent');
+    expect(say).toBe('');
+  });
+});
