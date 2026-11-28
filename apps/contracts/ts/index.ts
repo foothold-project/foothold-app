@@ -54,6 +54,8 @@ export interface AgentCmdAck {
 }
 
 export interface AgentCommand {
+  user_id?: string | null;
+  display_name?: string | null;
   t: "cmd";
   lease_id: string;
   seq: number;

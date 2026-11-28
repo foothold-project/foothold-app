@@ -201,11 +201,13 @@ class Observer:
                 self._server_lease(f)
             elif f.get('t') == 'unlock' and self.connected:
                 self._server_unlock(f)
+            elif f.get('t') == 'cmd' and self.connected:
+                self._server_cmd(f)
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
-        return self.tick()  # cmd never reaches the Hub; lease/unlock/run.* only via the relay (simulation)
+        return self.tick()  # lease/unlock/cmd/run.* reach the Hub only via the relay (simulation)
 
     # ---- Server path (11/28 05:09): the server's USER lease is a Hub controller ----
     # Only on a simulation Hub. A physical Hub never gets a server-driven unlock; its
@@ -293,6 +295,39 @@ class Observer:
             # Checked above against the screen's stop_gen. A newer generation here is only the relay's own
             # lease.take STOP in this same call (nothing else runs in between), so it is ours to clear.
             self._hub('unlock', lease_id=h.session.lease_id, stop_gen=h.session.core.stop_gen)
+        except PhoneError:
+            pass
+
+    def _server_cmd(self, f):
+        """A person's server USER-lease input on a simulation Hub (11/29). Before this every server cmd was
+        dropped here, so a sim body with no run never moved under a screen's lease. The relay takes the
+        free Hub (a handover: zero, no latch) and sends the SAME Hub cmd a phone sends, so every Hub and
+        Core gate stays: owner · lease · seq · RUN_ACTIVE · latch · fresh neutral · deadman. Screen axes
+        are -1..1 (05 §9) and scale to the simulation SI limits. A phone that holds the Hub wins; a
+        physical Hub and a schedule run's RUN lease never get here."""
+        import math
+        from .hub import PhoneError
+        from .protocol import SIMULATION_LIMITS
+        h = self.phone
+        user, axes = f.get('user_id'), f.get('axes')
+        try:
+            if (h.simulation is not True or self.server_lease is None or self.server_run is not None
+                    or f.get('lease_id') != self.server_lease or uuid(user) != user):
+                return
+        except ValueError:
+            return
+        if not (isinstance(axes, list) and len(axes) == 3 and all(
+                type(a) in (int, float) and math.isfinite(a) and -1 <= a <= 1 for a in axes)):
+            return  # the server validates -1..1; anything else is never motion
+        name = f.get('display_name')
+        p = self._relay_peer(user, name if isinstance(name, str) and 1 <= len(name) <= 64 else None)
+        p.run_holder = False
+        if self._relay_control() is not None:
+            return
+        vx, vy, wz = (a * SIMULATION_LIMITS[k + '_max'] if a >= 0 else -a * SIMULATION_LIMITS[k + '_min']
+                      for a, k in zip(axes, ('vx', 'vy', 'wz')))
+        try:
+            self._hub('cmd', lease_id=h.session.lease_id, seq=h.session.last_seq + 1, vx=vx, vy=vy, wz=wz)
         except PhoneError:
             pass
 

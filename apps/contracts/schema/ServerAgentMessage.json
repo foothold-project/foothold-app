@@ -101,6 +101,20 @@
           "title": "Axes",
           "type": "array"
         },
+        "display_name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
         "lease_id": {
           "format": "uuid",
           "title": "Lease Id",
@@ -122,6 +136,19 @@
           "format": "date-time",
           "title": "T Server",
           "type": "string"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Id"
         }
       },
       "required": [

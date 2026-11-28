@@ -1264,7 +1264,9 @@ class Realtime:
                 if target == 'agent':
                     if effect.cause is not None:
                         body['cause'] = effect.cause
-                    if body['t'] == 'unlock':
+                    # A simulation cmd names the holder too (11/29): the demo Hub's relay takes the Hub for
+                    # that person (agent observer._server_cmd). A real agent's cmd keeps its exact shape.
+                    if body['t'] == 'unlock' or (body['t'] == 'cmd' and getattr(self.agents.get(rid), 'simulation', False)):
                         record = self.arbiter.robots.get(rid)
                         if record is not None and record.holder is not None and record.holder.actor is not None:
                             body['user_id'] = record.holder.actor.user  # names the server-path relay

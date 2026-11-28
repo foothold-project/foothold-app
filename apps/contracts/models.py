@@ -1742,6 +1742,10 @@ class AgentLease(Contract):
 
 
 class AgentCommand(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name"))
+    # 시뮬 로봇에만 (11/29): 서버가 확인한 조종권 주인. 데모 Hub 중계기가 이 사람으로 Hub 를 잡는다 (AgentUnlock 과 같음).
+    user_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    display_name: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
     t: Literal['cmd'] = 'cmd'
     lease_id: UUID
     seq: Sequence
