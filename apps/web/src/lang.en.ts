@@ -205,6 +205,8 @@ export const EN: Record<string, string> = {
   '같은 시간대': 'Same time', '그날 사건': 'Events that day', '기록 내보내기': 'Export history', '내보낼 묶음': 'Groups to export', '내보낼 등급': 'Levels to export', '형식': 'Format', '메모': 'Memo', '남는 것': 'Kept items', '남기기': 'Keep',
   '재생': 'Play', '재생 속도': 'Playback speed', '반복': 'Repeat', '3D 관절 재현': '3D joint replay',
   // 4 차(11/29 W1) 안전 글: 정지 · 조종권 · 임무 제어(로봇 탭 · 폰 조종)
+  // 정지 · 조종 요청 사유(api.ts · rt.ts 오류 글)
+  '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.': 'Someone else is driving or control is being handed over. Try again shortly.', '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.': 'A request is already in progress. Try again shortly.', '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.': 'The request has already ended (being taken over, refused or timed out). Check the current control status.', '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.': 'Access to this robot must be checked again. Reload the list, then reopen the robot screen.', '조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed. Start again from [Start driving].', '정지 상태가 바뀌었습니다. [잠금 해제]를 다시 누르세요.': 'The stop state changed. Press [Release latch] again.', '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.': 'The robot is disconnected, cannot drive. Check the robot power and link on site.', '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking the robot connection. Try again shortly.', '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking permissions. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 누르세요.': 'The server is busy. Try again shortly.', '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'You do not have permission to drive this robot. Ask an admin.', '로그인이 필요합니다. 다시 로그인하세요.': 'Login required. Log in again.', '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'No permission. Ask an admin.', '요청이 많습니다. 잠시 뒤 다시 시도하세요.': 'Too many requests. Try again shortly.', '서버가 제시간에 답하지 않았습니다.': 'The server did not respond in time.', '서버 응답을 끝까지 읽지 못했습니다. 처리됐을 수 있으니 목록을 다시 확인하세요.': 'Could not read the full server response. It may have been processed, so check the list again.', '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.': 'Could not process the request. Try again shortly.',
   '현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요': 'Site approval is closed, so the stop does not reach the robot · stop it with the remote', '지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.': 'No way to reach the robot right now. Stop it with the remote or on site.',
   '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.': 'Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.',
   '정지 요청 접수 — 로봇 정지 확인 대기': 'Stop request accepted by server · waiting for robot stop confirmation', '정지 요청 접수(대체 경로) — 로봇 정지 확인 대기': 'Stop request accepted by server (fallback path) · waiting for robot stop confirmation',
@@ -264,6 +266,8 @@ const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SID
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
 /** 규칙 조각: 사전 → 규칙(이은 글 규칙 빼고) · 없으면 그대로 */
 const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { if (re === JOIN) continue; const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
+/** 정지 띠 사유: 알려진 글은 옮기고, 「이름 사유 · 이름 사유」 꼴은 이름을 두고 사유만, 모르는 서버 글은 그대로 */
+const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const g = /^(\S+) (.+)$/.exec(k); return g ? `${g[1]} ${part(g[2])}` : k; }).join(' · ');
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
@@ -323,11 +327,11 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^▲ (.+) 정지 요청됨 — 폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다\. 현장을 확인하세요\.$/, (m) => `▲ Stop requested for ${m[1]} · phone relay data arrived, but the robot did not confirm the stop directly. Check on site.`],
   [/^▲ (.+) 지금 로봇으로 보낼 길이 없습니다\. 리모컨이나 현장에서 멈추세요\.$/, (m) => `▲ No way to reach ${m[1]} right now. Stop it with the remote or on site.`],
   [/^■ (.+) 정지 요청을 보내는 중입니다\.$/, (m) => `■ Sending stop to ${m[1]}.`],
-  [/^▲ (.+) 정지 요청을 보내지 못했습니다\. ([\s\S]*)현장에서 (?:로봇을 )?직접 멈추세요\.(.*)$/, (m) => `▲ Could not send stop to ${m[1]}. ${m[2]}Stop it on site directly.${m[3].replace(' 사유:', ' Reason:')}`],
-  [/^▲ (.+) 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다\. ([\s\S]*)현장에서 (?:로봇을 )?직접 멈추세요\.(.*)$/, (m) => `▲ Stop sent to ${m[1]} but the server did not confirm it. ${m[2]}Stop it on site directly.${m[3].replace(' 사유:', ' Reason:')}`],
+  [/^▲ (.+) 정지 요청을 보내지 못했습니다\. ([\s\S]*)현장에서 (?:로봇을 )?직접 멈추세요\.(.*)$/, (m) => `▲ Could not send stop to ${m[1]}. ${m[2].trim() ? `${reason(m[2].trim())} ` : ''}Stop it on site directly.${m[3] ? ` Reason: ${reason(m[3].replace(/^ 사유: /, ''))}` : ''}`],
+  [/^▲ (.+) 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다\. ([\s\S]*)현장에서 (?:로봇을 )?직접 멈추세요\.(.*)$/, (m) => `▲ Stop sent to ${m[1]} but the server did not confirm it. ${m[2].trim() ? `${reason(m[2].trim())} ` : ''}Stop it on site directly.${m[3] ? ` Reason: ${reason(m[3].replace(/^ 사유: /, ''))}` : ''}`],
   [/^■ (.+) 정지 요청됨 — 서버가 받았습니다\. 로봇 확인을 기다립니다\.$/, (m) => `■ Stop requested for ${m[1]} · the server received it. Waiting for robot confirmation.`],
   [/^■ (.+) 정지 요청됨\(대체 경로\)(?: — | · )(.+)$/, (m) => `■ Stop requested for ${m[1]} (fallback path) · ${en0(m[2])}`],
-  [/^▲ (.+) 정지 요청 뒤 로봇 연결이 끊겼습니다\. 지금 상태는 알 수 없습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} disconnected after the stop. Current status unknown. Check on site.`],
+  [/^▲ (.+) 정지 요청 뒤 로봇 연결이 끊겼습니다\. 지금 상태는 알 수 없습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} disconnected after the stop request. Current status unknown. Check on site.`],
   [/^■ (.+) 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/, (m) => `■ ${m[1]} stop latched · the robot reported latch and zero output.`],
   [/^▲ (.+) 정지 잠금 · 출력이 아직 멈추지 않았습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} stop latched · output has not stopped yet. Check on site.`],
   [/^▲ (.+) 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 \(현장 승인이 닫혀 있을 수 있음\)\. 리모컨이나 현장에서 멈추세요\.$/, (m) => `▲ ${m[1]} stop latched · zero output not confirmed (site approval may be closed). Stop it with the remote or on site.`],

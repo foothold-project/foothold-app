@@ -59,6 +59,13 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 거절 사유: moving — vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm stop, so the latch stays. Rejection reason: moving · vx 0.2 m/s > limit 0.05 m/s');
     expect(en('해제 대기 — 로봇이 정지를 확인하면 풀립니다. 거절 사유: moving')).toBe('Waiting to release · unlocks once the robot confirms stop. Rejection reason: moving');
   });
+  it('정지 띠의 알려진 사유를 옮기고 이름 · 모르는 서버 글은 그대로 · 요청 뒤 끊김은 「stop request」(Codex 2 차)', () => {
+    expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 서버가 제시간에 답하지 않았습니다. 현장에서 직접 멈추세요.')).toBe('▲ Could not send stop to K-01. The server did not respond in time. Stop it on site directly.');
+    expect(en('▲ K-01 · K-02 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: K-01 권한이 없습니다. 총괄 운영 관리자에게 문의하세요. · K-02 이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.'))
+      .toBe('▲ Could not send stop to K-01 · K-02. Stop it on site directly. Reason: K-01 No permission. Ask an admin. · K-02 You do not have permission to drive this robot. Ask an admin.');
+    expect(en('▲ K-01 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요. 사유: 알 수 없는 서버 글')).toBe('▲ Stop sent to K-01 but the server did not confirm it. Stop it on site directly. Reason: 알 수 없는 서버 글');
+    expect(en('▲ K-01 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.')).toBe('▲ K-01 disconnected after the stop request. Current status unknown. Check on site.');
+  });
   it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
     const want: Record<string, string> = {
       '조종권을 받았습니다. 잠금 해제 후 조종하세요.': 'You have control. Release the latch, then drive.',
