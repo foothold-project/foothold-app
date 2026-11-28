@@ -139,7 +139,11 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
     expect($$('.views .vsel span').map(text)).toEqual(['카메라', '지도', '라이다', '깊이']);   // 숫자 키 차례(팀장 05:24 D10)
-    expect(text($('.views .small .cl'))).toBe('앞 카메라');
+    // 팀장 05:24 D7: 처음 열면 앞 카메라가 큰 칸, 지도는 작은 칸(폰 u1_2 와 같은 차례)
+    expect($('[data-u4-big="rgb"]')).not.toBeNull();
+    expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
+    expect(text($('.views .small .cl'))).toBe('지도');
+    expect($('.views .small [data-u4-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
     expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지1~4화면Shift1~4모드');   // 팀장 05:24 D10 글   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
     expect($$('.ctl .keys > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
@@ -147,9 +151,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
-    click($$('.views .vsel span')[0]);   // 첫 칸 = 카메라(숫자 키 차례)
-    expect($('[data-u4-big="rgb"]')).not.toBeNull();
-    expect(text($('.views .small .cl'))).toBe('지도');
+    click($$('.views .vsel span')[1]);   // 지도를 크게 → 작은 칸은 앞 카메라
+    expect($('[data-u4-big]')).toBeNull();
+    expect(text($('.views .small .cl'))).toBe('앞 카메라');
   });
 
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
