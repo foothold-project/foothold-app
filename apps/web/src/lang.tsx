@@ -1,5 +1,5 @@
 // 화면 언어(시안 u9_6 「언어」 · 한국어 / English). 이 기기에만 기억(localStorage fh.lang, theme.tsx 와 같은 방식 · 사용자별 서버 값은 계약에 없음).
-// 화면 코드는 한국어 글 그대로 두고, 그려진 글(글 마디 · aria-label · title · placeholder)을 사전(lang.en.ts)으로 바꿔 끼운다.
+// 화면 코드는 한국어 글 그대로 두고, 그려진 글(글 마디 · aria-label · title · placeholder · alt)을 사전(lang.en.ts)으로 바꿔 끼운다.
 // 원래 글은 마디마다 기억해 한국어로 돌아갈 때 되돌리고, React 가 글을 바꾸면 MutationObserver 가 그리기 전에 다시 바꾼다.
 // translate="no" 안(시안 언어 보기 칸처럼 일부러 한 언어로 둔 곳)과 사전에 없는 글(서버 값 · 이름)은 건드리지 않는다. 숫자와 단위는 그대로.
 import { useSyncExternalStore } from 'react';
@@ -32,7 +32,7 @@ export function en(s: string): string | null {
   return out == null ? null : m[1] + out + m[3];
 }
 
-const ATTRS = ['aria-label', 'title', 'placeholder'] as const;
+const ATTRS = ['aria-label', 'title', 'placeholder', 'alt'] as const;
 type Pair = { ko: string; en: string };
 const texts = new WeakMap<Text, Pair>();
 const attrs = new WeakMap<Element, Map<string, Pair>>();
