@@ -49,9 +49,10 @@ export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net,
 }
 
 /** 시안 알림 종(svg 20px · 빨간 수 17px) · 안 읽은 수가 0 이면 수 칸을 그리지 않는다 */
-export function BellFace({ unread }: { unread: number }) {
+/** round = 폰 조종 화면(시안 u1_2 .badge): 17 px 동그라미 · 흰 테 1.5 px · 10 이상은 「9+」. PC 머리줄(관제 · 다른 탭)은 그대로 알약 「99+」 */
+export function BellFace({ unread, round }: { unread: number; round?: boolean }) {
   return <span style={{ position: 'relative', display: 'flex', padding: '7px 8px 0 0', marginTop: '-7px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
-    {unread > 0 && <span className="badge" style={{ position: 'absolute', right: '0', top: '0', minWidth: '17px', height: '17px', borderRadius: '9px', background: '#ff4d4f', color: '#fff', fontSize: '10px', fontWeight: '800', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{unread > 99 ? '99+' : unread}</span>}</span>;
+    {unread > 0 && <span className="badge" style={{ position: 'absolute', right: '0', top: '0', minWidth: '17px', height: '17px', borderRadius: '9px', background: '#ff4d4f', color: '#fff', fontSize: '10px', fontWeight: '800', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px', ...(round ? { width: '17px', minWidth: 0, padding: 0, boxSizing: 'border-box', borderRadius: '50%', border: '1.5px solid #fff', fontSize: '9.5px' } : {}) }}>{round ? (unread > 9 ? '9+' : unread) : unread > 99 ? '99+' : unread}</span>}</span>;
 }
 
 /** 시안 «모두 정지» 단추 겉모양(속은 App 의 STOP 처리) */

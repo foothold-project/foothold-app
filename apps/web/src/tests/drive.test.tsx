@@ -21,6 +21,7 @@ import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
 import { ACTS, STANDUP_WHY, actWhy } from '../robotact';
+import appSrc from '../App.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import driveCss from '../drive.css?raw';
 import frameCss from '../frame.css?raw';
@@ -4025,5 +4026,25 @@ describe('폰 조종 세로: 위 띠 줄이 좁은 칸에 갇히지 않음 (W2 �
     expect(top).toBeGreaterThanOrEqual(56 + 44 * 3 + 8 * 2 + 8);
     // 가로(기본) 규칙은 작은 지도와 오른쪽 열 사이 그대로
     expect(css).toMatch(/\.u1d \.u1-says\{position:absolute;left:164px;right:116px;top:64px/);
+  });
+});
+
+describe('폰 조종 u1_2 (팀장 05:24 D9): 「앞 카메라」 표지 · 알림 배지 동그라미', () => {
+  it('실기 · 데모 큰 보기 RGB 면 위에 「앞 카메라」 · 지도 보기로 바꾸면 사라짐', () => {
+    for (const demo of [false, true]) {
+      mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...(demo ? { sim: true, demo: true } : {}) } : r))); serve(PARK, 'r7');
+      expect($('[data-u1-vtag]')?.textContent, `demo ${demo}`).toBe('앞 카메라');
+      click(box.querySelector<HTMLButtonElement>('.u1-views button:last-child')!);   // 지도
+      expect($('[data-u1-vtag]')).toBeNull();
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('폰 종 배지는 17 px 동그라미 · 10 이상은 「9+」 · PC 머리줄 배지(관제)는 그대로 「99+」', async () => {
+    const { BellFace } = await import('../proto/bar');
+    const draw = (el: JSX.Element) => { const d = document.createElement('div'); document.body.append(d); const r = createRoot(d); act(() => r.render(el)); const b = d.querySelector<HTMLElement>('.badge'); const out = { t: b?.textContent, w: b?.style.width, h: b?.style.height }; act(() => r.unmount()); d.remove(); return out; };
+    expect(draw(<BellFace unread={150} round />)).toEqual({ t: '9+', w: '17px', h: '17px' });
+    expect(draw(<BellFace unread={3} round />)).toEqual({ t: '3', w: '17px', h: '17px' });
+    expect(draw(<BellFace unread={150} />).t).toBe('99+');
+    expect(appSrc).toContain('face={(n) => <BellFace unread={n} round />}');
   });
 });
