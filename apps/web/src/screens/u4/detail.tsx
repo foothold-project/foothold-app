@@ -53,7 +53,7 @@ export function Detail({ c, r: r0 }: { c: Ctx; r: Robot }) {
     {hidden ? row('장치', '장치', '확인 안 됨') : !devices.length ? row('장치', '장치', '장치 정보 없음')
       : <div aria-label="장치" data-line="장치">{devices.map((x) => <div className="r" key={x.key} data-device={x.key}>{x.label}
         <small>{KIND[x.kind] ?? KIND.OTHER} · <Chip {...(DEVICE[x.state] ?? DEVICE.ERROR)} />{codeText(x)}</small></div>)}</div>}
-    {(c.user.role === 'ORG_ADMIN' || r0.owner === c.user.id) && <div className="u4-events"><RecentEvents robot={r.id} cancel={c.cancel} /></div>}
+    {(c.user.role === 'ORG_ADMIN' || r0.owner === c.user.id) && <div className="u4-events"><RecentEvents robot={r.id} cancel={c.cancel} open code />   {/* D20: 최근 5 건 펼친 채 + 사건 코드 */}</div>}
     {err && <p className="fh-msg" role="alert">{err}</p>}
   </section>;
 }

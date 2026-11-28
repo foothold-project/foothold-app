@@ -152,6 +152,10 @@ export const EN: Record<string, string> = {
   '알림 닫기': 'Dismiss alert', '접기': 'Collapse', '현장에서 로봇 전원과 통신을 확인하세요.': 'Check the robot’s power and network on site.',
   '조종권 요청': 'Control request', '넘겨주시겠습니까?': 'Hand over control?', '계속 조종': 'Keep driving', '넘기기': 'Hand over', '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.': 'Handing over stops and latches the robot where it is, then passes control.',
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
+  // 로봇 탭 목록 상태 묶음(D1 · 11-29)
+  '대기 · 연결 끊김': 'Idle · offline', '상태 골라 보기': 'Filter by status', '이 상태인 로봇이 없습니다': 'No robots in this status',
+  '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
+  '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '정책': 'Policy', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   '정한 혼잡 시간이 없습니다': 'No busy hours set', '고치기는 PC 설정 「현장 혼잡 시간」 에서 총괄이 합니다.': 'The admin edits these in PC settings, Site busy hours.', '기본 걷기 모드': 'Default gait', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
 };
 

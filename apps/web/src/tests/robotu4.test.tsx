@@ -70,17 +70,40 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(top.className).toBe('proto u4');
     expect(top.querySelector('.bar')).toBeNull();
     const rail = $('.pane.rail')!;
-    expect(text(rail.querySelector('.ttl'))).toBe('로봇');
+    expect(text(rail.querySelector('.ttl'))).toBe('로봇 3');   // D1: 전체 수
     expect(text(rail.querySelector('.btns.addbtn'))).toBe('로봇 추가');
     const rows = $$('.rail .rcard');
     expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-7', 'Go2-3', 'Go2-1']);
     expect(rows.map((r) => r.className)).toEqual(['rcard on', 'rcard ', 'rcard ']);
     expect(rows.map((r) => text(r.querySelector('small')))).toEqual(['실제 · 대기', '실제 · 2층 순찰 3/5 중', '실제 · 정지 잠금']);
-    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['80 %', '82 %', '없음']);
+    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['80', '82', '없음']);   // D2: 아이폰식 그림 안 숫자(정수 %)
+    expect(rows.map((r) => r.querySelector('.bat')?.getAttribute('aria-label') ?? null)).toEqual(['배터리 80 %', '배터리 82 %', null]);
     click(rows[1]); expect($('.rail .rcard.on')!.getAttribute('data-r')).toBe('Go2-3');
     // 옛 집계 칸 · 담당/상태 고르기 · 경보 묶음은 없다
     expect(rail.querySelector('select')).toBeNull();
     expect(rail.querySelectorAll('.rcard').length + 2).toBe(rail.querySelectorAll('.ttl, .addbtn, .rcard').length);
+  });
+
+  it('D1 상태 묶음: 관제 배지와 같은 판정으로 임무 · 충전 · 점검 · 대기 묶음, 빈 묶음은 숨김, 칩으로 골라 보기 · 칩 수 = 묶음 수', async () => {
+    const av = vi.spyOn(api, 'availability').mockImplementation(() => Promise.resolve({ items: [
+      { robot_id: 'r3', state: 'CHARGING', demo: false, location_label: null, busy_slot_id: null, busy_label: null },
+      { robot_id: 'r7', state: 'MAINTENANCE', demo: false, location_label: null, busy_slot_id: null, busy_label: '정비' },
+    ] }) as never);
+    mount('u-kim'); serve('r7', 'r3');   // 총괄 = 모든 로봇 상태를 받음(남의 로봇 요약만인 운영자는 상태 모름 = 대기 묶음)
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    const grp = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-group'), text(g.querySelector('.rhead')), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    // 끊긴 Go2-1(정지 잠금)은 관제처럼 «연결 끊김» = 넷째 묶음에 남음
+    expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']], ['maint', '점검 중 1', ['Go2-7']], ['idle', '대기 · 연결 끊김 1', ['Go2-1']]]);
+    expect($$('.rchips [role="tab"]').map(text)).toEqual(['전체 3', '임무 0', '충전 1', '점검 1', '대기 1']);
+    click($('[data-rail-chip="maint"]')!);
+    expect(grp()).toEqual([['maint', '점검 중 1', ['Go2-7']]]);
+    expect($('[data-rail-chip="maint"]')!.getAttribute('aria-selected')).toBe('true');
+    click($('[data-rail-chip="run"]')!);
+    expect(grp()).toEqual([['run', '임무 중 0', []]]);
+    expect(text($('.rail .rnone'))).toBe('이 상태인 로봇이 없습니다');
+    click($('[data-rail-chip="all"]')!);
+    expect($$('.rail .rcard').length).toBe(3);   // 어떤 로봇도 사라지지 않음
+    av.mockRestore();
   });
 
   it('머리: 이름 · 칩 다섯(연결 · 모드 · 배터리 · 온도 · 조종자) 순서 · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
@@ -92,7 +115,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('[data-cell="mode"]'))).toMatch(/^없음/);   // 걷기 모드 보고(state.gait) 전 = 모름
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
-    expect(text($('[data-cell="battery"]'))).toMatch(/^80 %/);
+    expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
+    expect($('[data-cell="battery"] .bat')!.getAttribute('data-bat')).toBe('80');
     expect(text($('[data-cell="holder"]'))).toMatch(/^없음/);
     expect($$('.hdr .seg2 span').map(text)).toEqual(['조종', '점검', '로봇 설정']);
     act(() => { push('r7', { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
@@ -138,16 +162,16 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['q', '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중']);
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
-    expect($$('.views .vsel span').map(text)).toEqual(['지도', '카메라', '라이다', '깊이']);
+    expect($$('.views .vsel span').map(text)).toEqual(['카메라', '지도', '라이다', '깊이']);   // 숫자 키 차례(팀장 05:24 D10)
     expect(text($('.views .small .cl'))).toBe('앞 카메라');
     expect(text($('.views .vstop'))).toBe('정지Space');
-    expect($('.ctl .keys')!.textContent).toBe('↑앞↓뒤←→옆AD돌기↑AD돌며 앞Space정지1~4화면⇧1~4모드');   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
-    expect($$('.ctl .keys > span').map((x) => x.title)).toEqual(['앞으로 걷기', '뒤로 걷기', '옆걸음', '제자리 돌기', '↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '정지', '보기 칸 바꾸기', 'Shift + 1 ~ 4 걷기 모드']);   // 팀장 11-28 17:25 키 배치(시안 Q E 줄은 바뀜)
-    expect($$('.ctl .keys kbd').map(text)).toEqual(['↑', '↓', '←', '→', 'A', 'D', '↑', 'A', 'D', 'Space', '1', '4', '⇧', '1', '4']);
+    expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지1~4화면Shift1~4모드');   // 팀장 05:24 D10 글   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
+    expect($$('.ctl .keys > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
+    expect($$('.ctl .keys kbd').map(text)).toEqual(['↑', '↓', '←', '→', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
-    click($$('.views .vsel span')[1]);
+    click($$('.views .vsel span')[0]);   // 첫 칸 = 카메라(숫자 키 차례)
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
     expect(text($('.views .small .cl'))).toBe('지도');
   });
@@ -380,7 +404,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.assignments).mock.calls.map((x) => x[0])).toEqual(['r7']);
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
-    expect(text($('[data-u4-simtag]'))).toBe('시뮬 시점');
+    expect(text($('[data-u4-simtag]'))).toBe('앞 카메라');   // 실기 로봇 = 「앞 카메라」(팀장 05:24 D8: 시뮬만 「시뮬 시점」)
     expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
   });
 
@@ -623,10 +647,10 @@ describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 
     mount('u-park'); serve('r7');
     const big = () => $('.vsel [data-view].on')!.getAttribute('data-view');
     expect(big()).toBe('map');
-    key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('rgb');
+    key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 지도(팀장 05:24 D10)
     key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('lidar');
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('depth');
-    key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('map');
+    key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('map');
     for (const m of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey']) {
       act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', [m]: true, bubbles: true, cancelable: true })); });
       expect(big()).toBe('map');
@@ -648,8 +672,8 @@ describe('메인 칸 더블클릭 = 무대 안 확대(시안 밖 · 새로 그�
     expect($('[data-u4-zback]')!.textContent).toContain('돌아가기');
     expect($('.right .vstop[data-sd-stop="u4"]')).not.toBeNull();
     expect($$('.right [data-u4-stick]').length).toBe(2);
-    expect(text($('.right .keys'))).toBe('이동↑↓←→');   // 확대 중 키 안내 = 「이동」 + 방향키 그림만(팀장 11-28 23:48)
-    key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
+    expect(text($('.right .keys'))).toBe('↑↓←→이동AD회전1카메라2지도3라이다4깊이Shift1~4모드');   // 확대도 같은 틀(팀장 05:24 D10)
+    key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'Escape'); expect(on()).toBe(false);
     dbl(views()); expect(on()).toBe(true);
@@ -915,8 +939,8 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
     expect(text($('.right .keys'))).toContain('Space정지');
     dbl($('.right .views')!);
     const k = $('.right .keys')!;
-    expect(text(k)).toBe('이동↑↓←→');   // 설명 글 없음 · 키 그림만
-    expect([...k.querySelectorAll('kbd')].map((x) => x.getAttribute('aria-label'))).toEqual(['위', '아래', '왼쪽', '오른쪽']);
+    expect(text(k)).toBe('↑↓←→이동AD회전1카메라2지도3라이다4깊이Shift1~4모드');   // 팀장 05:24 D10 확대 글
+    expect([...k.querySelectorAll('kbd')].slice(0, 4).map((x) => x.getAttribute('aria-label'))).toEqual(['위', '아래', '왼쪽', '오른쪽']);
     expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:88px;bottom:auto;justify-content:center;pointer-events:none}');   // transform 없음(말하기 fixed 기준이 바뀌지 않게)
   });
   it('자리: 손잡이 아래 양끝(오른쪽은 정지 왼쪽) · 정지 오른쪽 아래 · 말하기는 정지 바로 위 · 판 바탕 없음 · 임무 카드 자리 그대로 · 돌아가기 오른쪽 여백', () => {
