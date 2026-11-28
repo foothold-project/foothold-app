@@ -10,6 +10,7 @@ import { simTune } from '../phone';
 import { api } from '../api';
 import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
 import { leaseGate } from '../screens/missionrun';
+import { LENT_BLOCKED } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -217,10 +218,13 @@ describe('D11 A(lead 07:31 · 07:32): 담당 아닌 운영자 요청 → 허가 
     expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
     act(() => { push('r7', { latched: false }); });
     tick(200);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });   // 누른 채로 조종권이 끝남
+    tick(200);
+    expect(w.of('cmd').some((m) => (m.axes as number[]).some((x) => x !== 0))).toBe(true);   // 실제로 움직이는 cmd 가 나가고 있었다
     const before = w.of('cmd').length;
     act(() => { w.recv(leaseA('r7', KIM, null, 'request')); });            // 회수 · 돌려줌 · 시간 끝 = 내 lease 없음
     tick(300);
-    expect(w.of('cmd').length).toBe(before);                           // 끝난 뒤 cmd 없음
+    expect(w.of('cmd').length).toBe(before);                           // 끝난 뒤 cmd 없음(누른 키가 남아 있어도)
     expect($('.right[data-u4-can]')).toBeNull();                       // 조각을 뗌
     expect(w.of('sub').pop()!.robots).not.toContain('r7');
   });
@@ -245,5 +249,76 @@ describe('임무 화면 조종권 단추(lead 07:28): 담당자 take · 담당 �
     expect(leaseGate(L({ holder: USER, actions: 'recall', busy: 'take' }), R, KM)).toMatchObject({ op: 'recall', busy: true });
     expect(leaseGate(L({ holder: USER, actions: 'none' }), R, KM)).toBeNull();
     expect(leaseGate(L({ holder: null }), R, KM)).toMatchObject({ op: 'take' });
+  });
+});
+
+describe('D11 A 허가로 쥔 사람 · 실기 기체 관문 닫힘(server_drive_allowed false): 패널은 열고 까닭은 패널 안(lead 07:52)', () => {
+  const grant = (extra: Partial<Robot>) => {
+    mount('u-lee', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false, leaseActions: 'request', ...extra } : r)));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+  };
+  it('서버가 까닭 목록을 주면 그 글', () => {
+    grant({ serverDriveBlocked: ['SWITCH_OFF'] });
+    expect($('.right[data-u4-can]')).not.toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
+    expect($('[data-u4-drive-why]')?.textContent).toContain('서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)');
+  });
+  it('까닭 목록이 없으면(담당 아닌 사람에게 서버가 주지 않음) 한 줄 일반 글', () => {
+    grant({ serverDriveBlocked: null });
+    expect($('.right[data-u4-can]')).not.toBeNull();
+    expect($('[data-u4-drive-why]')?.textContent).toContain(LENT_BLOCKED);
+  });
+  it('관문이 열려 있으면 까닭 없음', () => {
+    grant({ serverDrive: true });
+    expect($('[data-u4-drive-why]')?.textContent ?? '').not.toContain(LENT_BLOCKED);
+  });
+});
+
+describe('[P1 b316d98a] 빌린 로봇 조종 중 소켓 끊김: 새 소켓은 영구 권한 로봇만 구독(4403 방지) · 연결의 lease_actions 비움', () => {
+  it('빌림 → 끊김 → 다시 연결: sub 에 빌린 로봇 없음 · 단추는 목록 값(request)', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    expect(w.of('sub').pop()!.robots).toContain('r7');
+    act(() => { w.drop(1006); });
+    expect(rt.get('r7').actions).toBeNull();
+    tick(1500);
+    serve('r3', 'r1');
+    const subs = w.of('sub');
+    expect(subs.length).toBeGreaterThan(0);
+    for (const s of subs) expect(s.robots).not.toContain('r7');
+    expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
+  });
+});
+
+describe('[P2 b316d98a] 회수 뒤 돌려줌: 빌린 사람이 그 로봇 화면에 남아 있으면 돌려받은 조종권을 지킴', () => {
+  it('허가 → 총괄 회수(내 lease 없음 · 조각 뗌) → 돌려줌(내 lease_id) = hidden 없음 · 다시 조종 조각', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    act(() => { w.recv(leaseA('r7', KIM, null, 'request')); });
+    expect($('.right[data-u4-can]')).toBeNull();
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee2', 'none')); });
+    expect(w.of('hidden')).toEqual([]);
+    expect(rt.get('r7').lease).toBe('L-lee2');
+    expect($('.right[data-u4-can]')).not.toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
+  });
+  it('다른 로봇으로 옮기면 그때는 돌려줌(화면을 떠남)', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    const other = [...box.querySelectorAll('.rail .rcard')].map((x) => x.getAttribute('data-r')).find((n) => n && n !== 'Go2-7')!;
+    pick(other);
+    expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
   });
 });

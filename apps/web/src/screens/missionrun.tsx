@@ -81,9 +81,10 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   if (!robot.sim) gate = <span>실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.</span>;
   else if (!l.lease) {
     const g = leaseGate(l, robot, user), b = g && <button type="button" className={`btn${g.op === 'take' && !l.holder ? ' pri' : ''}`} disabled={g.busy} onClick={() => gateGo(robot.id, g)} data-run-lease={g.op}>{g.busy && g.op === 'recall' ? '회수 중…' : g.label}</button>;
-    gate = l.holder && l.holder.type === 'USER' ? <><span>{l.holder.name} 님이 조종 중입니다.</span>{b}</>
-      : l.holder ? <span>다른 실행이 조종권을 쥐고 있습니다. 끝나거나 멈춘 뒤 다시 보세요.</span>
-      : <><span>실행 단추는 조종권이 있어야 보냅니다.</span>{b}</>;
+    const said = l.notice ? <span role="status" data-run-lease-note> {l.notice}</span> : null;   // 조종권 결과(회수 정지 확인 실패 등 · Codex P2 b316d98a)
+    gate = l.holder && l.holder.type === 'USER' ? <><span>{l.holder.name} 님이 조종 중입니다.</span>{said}{b}</>
+      : l.holder ? <><span>다른 실행이 조종권을 쥐고 있습니다. 끝나거나 멈춘 뒤 다시 보세요.</span>{said}</>
+      : <><span>실행 단추는 조종권이 있어야 보냅니다.</span>{said}{b}</>;
   }
   else if (l.state?.latched) gate = <><span>로봇이 정지 잠금 상태입니다.</span><button type="button" className="btn pri" onClick={restart.open}>다시 시작</button></>;
   else if (!on && assign === null) gate = <span>이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.</span>;

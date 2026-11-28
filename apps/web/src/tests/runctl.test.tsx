@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, RunSnapshot, Scenario, SimRobot } from '../../../contracts/ts';
 import { api } from '../api';
 import { sim } from '../phone';
-import { rt, runSay } from '../rt';
+import { FAIL_TEXT, rt, runSay } from '../rt';
+import { useRunGate } from '../screens/missionsu6pre';
 import { HeldRun, short } from '../simdrive';
 import { RunCtl } from '../screens/missionrun';
 import type { Robot } from '../fake';
@@ -301,5 +302,36 @@ describe('시뮬 탭 RUN 이 쥐면 «조종 시작» 회색의 까닭 한 줄 (
     act(() => { a.recv({ t: 'reply', id: st.id, ok: true, detail: { run_id: st.run_id, resume_token: 'tok' } }); });
     act(() => { a.recv({ t: 'state', robot: SIM_ID, latched: false, stop_gen: 1, applied: [0, 0, 0], lease_id: null, holder_type: 'RUN', holder_name: null, run: { ...run('MOVING'), run_id: st.run_id } }); });
     expect(said()).toBe('');
+  });
+});
+
+describe('[P2 b316d98a] 회수의 정지 확인 실패 글이 임무 단추 자리에도 보임', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  const recallFail = (w: FakeWS) => {
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    click('조종권 회수');
+    expect(w.sent.filter((m) => m.t === 'lease.recall').length).toBe(1);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+  };
+  it('RunCtl: 조종권 줄에 실패 글', () => {
+    rt.connect(['r1']);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<RunCtl robot={R} scen={SC} assign={AS} watch user={ADMIN} />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    recallFail(w);
+    expect($('[data-run-ctl]')!.textContent).toContain(FAIL_TEXT);
+  });
+  it('useRunGate(점검 창 · 리허설): why 에 실패 글', () => {
+    rt.connect(['r1']);
+    let why = '';
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); why = g.why; return <button type="button" onClick={() => g.act?.run()}>{g.act?.label}</button>; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    recallFail(w);
+    expect(why).toContain(FAIL_TEXT);
   });
 });

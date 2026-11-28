@@ -120,7 +120,7 @@ const live = new Map<string, Live>();
 const last = new Map<string, { status: Status | null; battery: number | null; at: string }>();   // 마지막 ONLINE 상태(끊김 문구용)
 /** 마지막으로 본 stop_gen(끊김 state 는 null 이라 덮지 않음). 끊긴 로봇 STOP 의 g0 = 끊기기 전 세대 (Codex #535 H2 · 조정 11:09) */
 const gens = new Map<string, number>();
-const active = new Set<string>();   // 조종 화면이 열린 로봇 — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
+const active = new Map<string, number>();   // 조종 화면이 열린 로봇(여는 곳 수 · 로봇 화면과 조종 조각이 같이 열 수 있음) — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
 // 담당 아닌 사람이 허가로 쥔(또는 넘겨받는 중인) 로봇(D11 A · lead 07:31/07:32): 서버가 그동안 ROBOT_READ 를 빌려준다 — 목록 구독에 더하고, 조종권이 끝나면 뺀다
 const lent = new Set<string>();
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
@@ -229,7 +229,9 @@ function probe() {
 /** 연결이 끝남(upMs = 열려 있던 시간, -1 = 수락 전): 조종권·요청은 연결에 묶여 있어 모두 비운다(서버도 이 연결의 lease 를 쓰지 못하게 한다) */
 function closed(code: number, upMs: number) {
   sock = null;
-  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false });
+  // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
+  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null });
+  if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
   const fail = [...waiting.values()]; waiting.clear();
   fail.forEach((f) => f({ t: 'reply', id: '', ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }));
   if (code === 4401 || code === 4403) return deny(code === 4401 ? 401 : 403);
@@ -347,7 +349,7 @@ function onLease(m: ScreenLeaseUpdate) {
   set(m.robot, p);
   if (lease && !robots.includes(m.robot)) { lent.add(m.robot); robots = [...robots, m.robot]; subscribe(); }   // 허가로 쥠 = 상태를 받음(서버가 ROBOT_READ 를 빌려줌)
   else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); subscribe(); }
-  if (lease && (!active.has(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
+  if (lease && (!active.get(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
 }
 
 function onRequested(m: ScreenLeaseRequested) {
@@ -443,7 +445,10 @@ export const rt = {
   /** 끊김·거부 뒤 [다시 연결] */
   reconnect() { if (!want) { want = true; startBeat(); } tries = 0; open(); },
   /** 조종 화면이 이 로봇을 연 동안. 닫으면 조종권을 돌려준다 */
-  watch(id: string) { active.add(id); return () => { active.delete(id); leave(id); }; },
+  watch(id: string) {
+    active.set(id, (active.get(id) ?? 0) + 1);
+    return () => { const k = (active.get(id) ?? 1) - 1; if (k > 0) { active.set(id, k); return; } active.delete(id); leave(id); };   // 마지막으로 닫는 곳이 돌려준다
+  },
 
   /** ask=false: 담당자(D11 · 서버가 정지 확인 넘김으로 되찾음) — LEASE_HELD 여도 요청으로 바꾸지 않음 */
   take(id: string, ask = true) {
