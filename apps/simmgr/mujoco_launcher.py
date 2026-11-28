@@ -29,7 +29,8 @@ WORLDS = ROOT / 'apps/simmgr/worlds'  # repository world catalogue: the spawn ch
 # Only these sim knobs reach the agent; never DB URLs, service keys or pass keys.
 SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 'FH_SIM_BATTERY_DRAIN',
             'FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR',
-            'FH_SIM_STEP_STATS')  # START m15500 policy (world.mjs)
+            'FH_SIM_STEP_STATS',  # START m15500 policy (world.mjs)
+            'FH_SIM_MAPS_DIR')  # maps outside the repository (world.mjs): maps.json + <id>/, e.g. obstacle-arena
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
 PEER_MAX = 7  # apps/simagent/peers.mjs PEER_MAX (FH_SIM_SLOTS 8 - self)
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
@@ -40,6 +41,16 @@ def mujoco_maps():
         return {item['id'] for item in json.loads((ROOT / 'mobile/sim/maps.json').read_text())}
     except (OSError, ValueError, KeyError, TypeError):
         return set()  # no list: refuse every world rather than start an unknown map
+
+
+def extra_maps(folder):
+    """Map ids of FH_SIM_MAPS_DIR/maps.json (large heightfields stay out of Git); none without that folder."""
+    if not folder:
+        return set()
+    try:
+        return {item['id'] for item in json.loads((Path(folder) / 'maps.json').read_text())}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
 
 
 def mujoco_map(world_id):
@@ -104,7 +115,8 @@ class MujocoLauncher:
 
     async def start_world(self, world):
         # The world id is the MuJoCo map id (mobile/sim/maps.json); the child checks the list itself.
-        if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in mujoco_maps():
+        known = mujoco_maps() | extra_maps(self.base_env.get('FH_SIM_MAPS_DIR'))
+        if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in known:
             raise WorldValidationError('MuJoCo map id required', 'SIM_WORLD_INVALID')
         self.world = world
 

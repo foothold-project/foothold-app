@@ -29,6 +29,23 @@ export function mujocoEntry(simSrc) {
 
 const SIM = new URL('../../mobile/sim/', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, SIM));
+const listed = (list, id) => JSON.parse(list).some((m) => m.id === id);
+
+// 지도 파일 읽개. 저장소 mobile/sim/maps.json 지도가 먼저 (밖 폴더가 같은 이름을 가로채지 못함), 다음 FH_SIM_MAPS_DIR
+// (저장소 밖: maps.json + <id>/map.json · <id>.xml · physics_assets). 큰 높이장 (장애물 경기장) 은 Git 에 넣지 않는다.
+export function mapSource(mapId, mapsDir = process.env.FH_SIM_MAPS_DIR) {
+  const safe = /^[a-z0-9-]+$/.test(mapId);
+  let from = null;
+  if (safe && listed(read('maps.json'), mapId)) from = (rel) => read(`assets/${mapId}/${rel}`);
+  else if (safe && mapsDir && existsSync(join(mapsDir, 'maps.json')) && listed(readFileSync(join(mapsDir, 'maps.json')), mapId)) {
+    from = (rel) => readFileSync(join(mapsDir, mapId, rel));
+  }
+  if (!from) throw new Error(`목록에 없는 지도: ${mapId}`);
+  return (rel) => {
+    if (!/^[A-Za-z0-9._-]+$/.test(rel) || rel.startsWith('.')) throw new Error(`지도 파일 이름: ${rel}`);
+    return from(rel);
+  };
+}
 const FEET = ['FL', 'FR', 'RL', 'RR'];
 let mujoco; // wasm 모듈은 한 번만 불러 같은 프로세스에서 여러 월드가 나눠 쓴다
 
@@ -39,12 +56,13 @@ function rng(seed) {
 }
 
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
-  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, peerBodies = 0 }) {
+  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, peerBodies = 0,
+  mapsDir = process.env.FH_SIM_MAPS_DIR }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
   const pick = START_M15500[startMap];
   if (!pick) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction 중 하나: ${startMap}`);
   if (!ortNode) throw new Error('FH_SIM_ORT_NODE (onnxruntime-node 입구 파일) 필요');
-  if (!/^[a-z0-9-]+$/.test(mapId) || !JSON.parse(read('maps.json')).some((m) => m.id === mapId)) throw new Error(`목록에 없는 지도: ${mapId}`);
+  const mapFile = mapSource(mapId, mapsDir);
   if (!mujoco) {
     const { default: load } = await import(pathToFileURL(mujocoEntry(simSrc)));
     mujoco = await load();
@@ -54,9 +72,9 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
     mujoco.FS.writeFile('/go2/go2.xml', readFileSync(join(simSrc, 'assets/unitree_go2/go2.xml')));
   }
   const mj = mujoco;
-  const map = decodeMap(JSON.parse(read(`assets/${mapId}/map.json`)));
-  for (const f of map.physics_assets ?? []) { const b = read(`assets/${mapId}/${f}`); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
-  mj.FS.writeFile('/go2/world.xml', read(`assets/${mapId}/${mapId}.xml`));
+  const map = decodeMap(JSON.parse(mapFile('map.json')));
+  for (const f of map.physics_assets ?? []) { const b = mapFile(f); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
+  mj.FS.writeFile('/go2/world.xml', mapFile(`${mapId}.xml`));
   // peerBodies: 같은 세계 다른 로봇을 보이기만 하는 mocap 몸 (peers.mjs). Go2 · 월드 뒤에 붙어 기존 몸 · geom 번호는 그대로
   mj.FS.writeFile('/go2/scene.xml', `<mujoco><include file="go2.xml"/><include file="world.xml"/>${peerXml(peerBodies)}</mujoco>`);
 

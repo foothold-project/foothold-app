@@ -496,3 +496,43 @@ def test_peer_folder_is_per_world(tmp_path):
     assert launch.peers_dir(w('a_b/c'), 'o1') != launch.peers_dir(w('a/b_c'), 'o1')
     assert launch.peers_dir(w('plant_a/l1'), 'o1') != launch.peers_dir(w('plant_a/l1'), 'o2')  # another org never shares
     assert launch.peers_dir(w('x'), 'a/b') != launch.peers_dir(w('b/x'), 'a')
+
+
+def test_maps_dir_outside_the_repository_lists_its_maps_and_reaches_the_child(tmp_path, monkeypatch):
+    """장애물 경기장 (11/29): 큰 높이장은 저장소 밖 FH_SIM_MAPS_DIR (maps.json + <id>/) 에 둔다. 그 목록의 지도만
+    더 받아들이고, 값은 아이 환경으로 그대로 간다. 목록에 없는 이름 · 그 폴더 없이는 예전처럼 거절."""
+    extra = tmp_path / 'sim_worlds'
+    extra.mkdir()
+    (extra / 'maps.json').write_text(json.dumps([{'id': 'obstacle-arena', 'name': '장애물 경기장'}]))
+
+    async def run(env_extra, key):
+        folder = tmp_path / key.replace('/', '_')
+        folder.mkdir(exist_ok=True)
+        cfg, launch = launcher(folder, 'ready')
+        launch = MujocoLauncher(cfg, command=launch.command, env={'FH_SIM_SRC': str(tmp_path), **env_extra},
+                                ready_timeout=5, stop_timeout=1)
+        cfg = replace(cfg, worlds={key: World(key, Path('/nonexistent/mujoco'), Path('/nonexistent/mujoco'))})
+        launch.settings = cfg
+        seen = {}
+        original = subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        slot = next(iter(cfg.slots.values()))
+        try:
+            await manager.add(key, slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+        finally:
+            await manager.close()
+        return seen
+
+    seen = asyncio.run(run({'FH_SIM_MAPS_DIR': str(extra)}, 'obstacle_arena'))
+    assert seen['FH_SIM_MAP'] == 'obstacle-arena' and seen['FH_SIM_MAPS_DIR'] == str(extra)
+    for env_extra, key in (({}, 'obstacle_arena'), ({'FH_SIM_MAPS_DIR': str(extra)}, 'obstacle_arena_x'),
+                           ({'FH_SIM_MAPS_DIR': str(tmp_path / 'missing')}, 'obstacle_arena')):
+        with pytest.raises(SimError) as error:
+            asyncio.run(run(env_extra, key))
+        assert error.value.code == 'SIM_WORLD_INVALID'
+    # 저장소 목록 지도는 그 폴더가 있어도 그대로
+    assert asyncio.run(run({'FH_SIM_MAPS_DIR': str(extra)}, 'factory_site/f1'))['FH_SIM_MAP'] == 'factory-site'
