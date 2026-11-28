@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { BATTERY } from '../vitals.mjs';
+import { BATTERY, AMBIENT_C, individualThermal } from '../vitals.mjs';
 
 const simSrc = process.env.FH_SIM_SRC;
 const skip = simSrc ? false : 'FH_SIM_SRC 없음';
@@ -167,4 +167,16 @@ test('같은 몸 다시 띄우기: --joint-temp-start · --rest-s 로 마지막 
     assert.ok(Math.abs(a.joint_temp_c[0] - hip0) < 0.2, `FR_hip ${a.joint_temp_c[0]} vs ${hip0}`);
     assert.ok(a.joint_temp_c[11] < 26, `모르는 관절은 주변 온도 ${a.joint_temp_c[11]}`);
   } finally { c.p.kill(); }
+});
+
+test('관절 주변 온도: robot id 별 개체 값 · 명시한 --ambient-c 가 이김 · --vitals-spread off 면 25', { skip, timeout: 60000 }, async () => {
+  const first = async (args) => { const c = startChild(args); try { return (await c.until(() => true)).joint_temp_c; } finally { c.p.kill(); } };
+  const id = '842943c0-5580-5ef1-9ab1-860d9bbaab11', own = individualThermal(id).ambientC;
+  assert.notEqual(own, AMBIENT_C);
+  for (const t of await first(['--robot-id', id])) assert.equal(t, own);
+  for (const t of await first(['--robot-id', id, '--ambient-c', '30'])) assert.equal(t, 30);
+  for (const t of await first(['--robot-id', id, '--vitals-spread', 'off'])) assert.equal(t, AMBIENT_C);
+  for (const t of await first([])) assert.equal(t, individualThermal('seed:0').ambientC); // robot id 없으면 seed
+  const bad = startChild(['--vitals-spread', 'maybe']);
+  assert.notEqual((await bad.exited).code, 0);
 });

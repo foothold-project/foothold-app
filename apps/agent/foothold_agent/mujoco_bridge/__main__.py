@@ -4,7 +4,8 @@ Environment (fail-closed, no defaults for credentials):
   FOOTHOLD_AGENT_WS_URL, FOOTHOLD_AGENT_TOKEN  same as every agent (link.client.Settings)
   FH_SIM_SRC                                   MuJoCo wasm / policy / Go2 assets for the child
   FH_SIM_MAP (collapsed-house-v2), FH_SIM_SEED (0), FH_SIM_NODE (node)
-  FH_SIM_BATTERY_START (100, start SoC %), FH_SIM_AMBIENT_C (25, joint motor ambient degC).
+  FH_SIM_BATTERY_START (100, start SoC %), FH_SIM_AMBIENT_C (unset: per-robot 22~28 degC from FH_SIM_ROBOT_ID,
+  else from the seed; set: that joint motor ambient degC), FH_SIM_VITALS_SPREAD (on; off = 25 degC and nominal heat for all).
   FH_SIM_JOINT_TEMP_START (12 SDK-order degC, '' unknown) and FH_SIM_REST_S: same body restart (simmgr).
   Battery and joint temperatures are integrated by the child from MuJoCo torques (apps/simagent/vitals.mjs).
   FH_SIM_STATE_LOG (optional JSON-lines tap of child states for validation tools)
@@ -49,10 +50,13 @@ def child_command(env):
         resume += ['--joint-temp-start', env['FH_SIM_JOINT_TEMP_START']]
     if env.get('FH_SIM_REST_S'):
         resume += ['--rest-s', env['FH_SIM_REST_S']]
+    # Per-robot thermal spread (child.mjs --robot-id): only an explicit FH_SIM_AMBIENT_C fixes the ambient.
+    unit = [*(['--robot-id', env['FH_SIM_ROBOT_ID']] if env.get('FH_SIM_ROBOT_ID') else []),
+            *(['--ambient-c', env['FH_SIM_AMBIENT_C']] if env.get('FH_SIM_AMBIENT_C') else []),
+            *(['--vitals-spread', env['FH_SIM_VITALS_SPREAD']] if env.get('FH_SIM_VITALS_SPREAD') else [])]
     return [node, str(CHILD), '--map', env.get('FH_SIM_MAP', 'collapsed-house-v2'),
             '--seed', env.get('FH_SIM_SEED', '0'),
-            '--battery-start', env.get('FH_SIM_BATTERY_START', '100'),
-            '--ambient-c', env.get('FH_SIM_AMBIENT_C', '25'), *spawn, *resume]
+            '--battery-start', env.get('FH_SIM_BATTERY_START', '100'), *unit, *spawn, *resume]
 
 
 UNAVAILABLE = 'MuJoCo bridge has no scenario step executor yet'
@@ -69,7 +73,7 @@ def identity(now):
 def run_config(env):
     keys = ('FH_SIM_ROBOT_ID', 'FH_SIM_ORG_ID', 'FH_SIM_MAP_BINDINGS', 'FOOTHOLD_SCENARIO_DATA_ORIGIN',
             'FOOTHOLD_RUN_OUTBOX_PATH')
-    if not any(env.get(k) for k in keys):
+    if not any(env.get(k) for k in keys[1:]):  # FH_SIM_ROBOT_ID alone is the thermal key (simmgr sets it always)
         return None
     if not all(env.get(k) for k in keys) or env['FOOTHOLD_RUN_OUTBOX_PATH'] == ':memory:':
         raise ValueError('scenario runs need all of ' + ', '.join(keys) + ' (durable outbox)')

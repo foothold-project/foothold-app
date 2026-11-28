@@ -7,18 +7,24 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
-import { createVitals, sdkOrder } from './vitals.mjs';
+import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
   spawn: { type: 'string' }, // 'x,y,yaw' (월드 m · rad). 없으면 지도 기본 출발 자리
   'battery-start': { type: 'string', default: '100' }, // 시작 SoC % (배터리는 vitals.mjs 가 토크 · 속도로 줄인다)
-  'ambient-c': { type: 'string', default: '25' }, // 관절 모터 주변 온도 °C
+  'ambient-c': { type: 'string' }, // 관절 모터 주변 온도 °C. 주면 이 값, 없으면 개체 값 (아래)
+  'robot-id': { type: 'string' }, // 개체 열 계수 열쇠. 없으면 seed
+  'vitals-spread': { type: 'string', default: 'on' }, // off: 개체 차이 없이 주변 25 °C · 발열 배율 1
   // 같은 몸 다시 띄우기 (11/29): 서버가 마지막으로 받은 관절 온도 SDK 순서 12 개 ('' = 모름) 와 그 뒤 꺼져 있던 초.
   'joint-temp-start': { type: 'string' }, 'rest-s': { type: 'string', default: '0' },
 } });
-const seed = Number(a.seed), socStart = Number(a['battery-start']), ambientC = Number(a['ambient-c']), restS = Number(a['rest-s']);
-if (!Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100) || !(ambientC > -40 && ambientC < 80)) throw new Error('--seed 정수 · --battery-start 0~100 · --ambient-c (-40, 80)');
+const seed = Number(a.seed), socStart = Number(a['battery-start']), spreadOn = a['vitals-spread'] === 'on', restS = Number(a['rest-s']);
+if (!Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100) || !['on', 'off'].includes(a['vitals-spread'])) throw new Error('--seed 정수 · --battery-start 0~100 · --vitals-spread on|off');
+// 로봇마다 다른 주변 온도 · 발열 배율 (vitals.mjs SPREAD, 같은 robot id 면 재기동해도 같음). 명시한 --ambient-c 가 이긴다.
+const unit = spreadOn ? individualThermal(a['robot-id'] || `seed:${seed}`) : { ambientC: AMBIENT_C, heatScale: 1 };
+const ambientC = a['ambient-c'] === undefined ? unit.ambientC : Number(a['ambient-c']), heatScale = unit.heatScale;
+if (!(ambientC > -40 && ambientC < 80)) throw new Error('--ambient-c (-40, 80)');
 const jointStartC = a['joint-temp-start'] === undefined ? null
   : a['joint-temp-start'].split(',').map((v) => (v.trim() === '' ? null : Number(v))); // 모양 검사는 createVitals
 
@@ -30,7 +36,7 @@ const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, se
 const sim = world.sim;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
-const vitals = createVitals({ socStart, ambientC, jointStartC, restS });
+const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS });
 const physStep = sim.physStep, physDt = sim.m.opt.timestep;
 sim.physStep = () => {
   physStep();

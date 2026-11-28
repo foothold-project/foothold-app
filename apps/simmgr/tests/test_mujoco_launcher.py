@@ -395,6 +395,13 @@ def test_slot_without_spawn_keeps_the_world_spawn(tmp_path, monkeypatch):
     assert 'FH_SIM_SPAWN' not in spawn_env(tmp_path, monkeypatch, None)
 
 
+def test_slot_without_map_bindings_still_gets_its_robot_id(tmp_path, monkeypatch):
+    """11/29: robot id is the per-robot thermal key; without it every slot would share seed:0."""
+    seen = spawn_env(tmp_path, monkeypatch, None)
+    assert 'FH_SIM_MAP_BINDINGS' not in seen
+    assert seen['FH_SIM_ROBOT_ID'] and seen['FH_SIM_ROBOT_ID'] != seen.get('FH_SIM_ORG_ID')
+
+
 def test_slot_spawn_reaches_the_child_environment(tmp_path, monkeypatch):
     seen = spawn_env(tmp_path, monkeypatch, {'collapsed-house-v2': (0.25, 0.25, 1.5)})
     assert seen['FH_SIM_SPAWN'] == '0.25,0.25,1.5'

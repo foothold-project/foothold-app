@@ -24,6 +24,23 @@ export const THERMAL = {
 };
 export const AMBIENT_C = 25; // 주변 온도 기본값 (시뮬 시작 설정)
 
+// 개체 차이 (팀장 11/29 02:00 「약간 랜덤성」): 같은 계수 · 같은 주변 온도면 같은 걸음의 시뮬 로봇이 모두 같은 온도로 모인다.
+// 로봇마다 주변 온도와 발열 배율 (heatKps 에 곱함) 을 열쇠 (robot id, 없으면 seed) 의 해시로 정한다. 같은 열쇠면 늘 같은 값.
+//   주변 22~28 °C: [실측] 긴 쉼 뒤 첫 관절 온도 19~28 °C (/home/jay/data/foothold/demo-day-8820/runs/joint_temp_real_1129/summary.md).
+//   발열 ×0.85~1.15: [가정] 기체 사이 차이는 재지 않았다. 실측은 한 기체 안 관절 차이 (앞 고관절 평균 34 · 뒤 41.6 °C) 뿐.
+export const SPREAD = { ambientC: [22, 28], heatScale: [0.85, 1.15] };
+function unit(key, salt) { // FNV-1a 32 비트 + murmur3 마무리 섞기 → [0, 1)
+  let h = 0x811c9dc5;
+  for (const ch of `${salt}|${key}`) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
+}
+export function individualThermal(key) {
+  if (typeof key !== 'string' || !key) throw new Error('individualThermal 열쇠 (robot id · seed)');
+  const pick = ([lo, hi], salt, digits) => +(lo + (hi - lo) * unit(key, salt)).toFixed(digits);
+  return { ambientC: pick(SPREAD.ambientC, 'ambient', 1), heatScale: pick(SPREAD.heatScale, 'heat', 3) };
+}
+
 // 남은 분 = 남은 에너지 ÷ 최근 평균 전력. 평균은 지수 평균, 시정수 60 s (시뮬 시각).
 // 근거: 실기 걷기 전력은 걸음마다 크게 흔들린다 ([실측] 걷기 줄 p25~p75 59~160 W, 한 걸음 약 0.5 s).
 // 60 s 면 100 걸음 넘게 고르게 하면서 서기 · 걷기 전환은 1 분 안에 따라간다.
@@ -39,7 +56,9 @@ const KIND = ['hip', 'thigh', 'calf'];
 
 // jointStartC: 같은 몸을 다시 띄울 때 서버가 마지막으로 받은 관절 온도 (SDK 순서 12 개, 모르면 null).
 // restS: 그 보고 뒤 꺼져 있던 초. 꺼진 동안은 토크 0 이라 위 모형의 해 T = 주변 + (T0 − 주변)·e^(−restS/tauS) 로 식힌다.
-export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC = null, restS = 0 } = {}) {
+// 주변은 ambientC 하나 (child 는 개체 값 individualThermal 을 넘긴다) 라 식히는 목표도 그 로봇의 주변 온도다.
+export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale = 1, jointStartC = null, restS = 0 } = {}) {
+  if (!(Number.isFinite(heatScale) && heatScale > 0 && heatScale < 2)) throw new Error('heatScale (0, 2)');
   if (!(Number.isFinite(socStart) && socStart >= 0 && socStart <= 100)) throw new Error('socStart 0~100');
   if (!(Number.isFinite(ambientC) && ambientC > -40 && ambientC < 80)) throw new Error('ambientC (-40, 80)');
   if (!(Number.isFinite(restS) && restS >= 0)) throw new Error('restS >= 0');
@@ -63,7 +82,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC
         if (!Number.isFinite(t) || !Number.isFinite(w)) throw new Error('vitals.add 유한값 아님');
         mech += Math.abs(t * w);
         const p = THERMAL[KIND[i % 3]];
-        temp[i] += (p.heatKps * t * t - (temp[i] - ambientC) / p.tauS) * dt;
+        temp[i] += (p.heatKps * heatScale * t * t - (temp[i] - ambientC) / p.tauS) * dt;
       }
       powerW = BATTERY.standbyW + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);

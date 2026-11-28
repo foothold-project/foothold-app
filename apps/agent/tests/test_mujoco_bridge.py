@@ -311,7 +311,16 @@ def test_child_command_has_no_fixed_drain_and_passes_ambient():
     assert '--battery-drain' not in cmd
     assert cmd[cmd.index('--ambient-c') + 1] == '18'
     default = child_command({'FH_SIM_SRC': '/x', 'FH_SIM_NODE': sys.executable})
-    assert default[default.index('--ambient-c') + 1] == '25'
+    assert '--ambient-c' not in default and '--robot-id' not in default  # child picks the per-robot (else per-seed) ambient
+
+
+def test_child_command_passes_robot_id_for_per_robot_thermal_spread():
+    from foothold_agent.mujoco_bridge.__main__ import child_command
+    env = {'FH_SIM_SRC': '/x', 'FH_SIM_NODE': sys.executable, 'FH_SIM_ROBOT_ID': 'r-1'}
+    cmd = child_command(env)
+    assert cmd[cmd.index('--robot-id') + 1] == 'r-1' and '--ambient-c' not in cmd
+    off = child_command({**env, 'FH_SIM_VITALS_SPREAD': 'off'})
+    assert off[off.index('--vitals-spread') + 1] == 'off'
 
 
 def test_child_command_passes_same_body_restart_vitals():
@@ -379,3 +388,11 @@ def test_child_command_passes_slot_spawn_only_when_set():
     for bad in ('1,2', '1,2,nan', 'a,b,c', '1,2,3,4'):
         with pytest.raises(ValueError):
             child_command({**base, 'FH_SIM_SPAWN': bad})
+
+
+def test_robot_id_alone_is_not_a_scenario_run_config():
+    """simmgr gives every slot FH_SIM_ROBOT_ID (thermal key); runs still need all the run keys, fail-closed."""
+    from foothold_agent.mujoco_bridge.__main__ import run_config
+    assert run_config({'FH_SIM_ROBOT_ID': 'r-1'}) is None
+    with pytest.raises(ValueError):
+        run_config({'FH_SIM_ROBOT_ID': 'r-1', 'FH_SIM_ORG_ID': 'o-1'})

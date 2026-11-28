@@ -1,7 +1,7 @@
 // 시뮬 배터리 · 관절 온도 모형 (vitals.mjs). 물리 없이 토크 · 속도 입력만으로 잰다. FH_SIM_SRC 필요 없음.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BATTERY, THERMAL, SDK_FROM_MJ, POWER_WINDOW_S, createVitals, sdkOrder } from '../vitals.mjs';
+import { BATTERY, THERMAL, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
 import { MJ_J } from '../../../mobile/sim/sim.js';
 
 const DT = 0.005; // 시뮬 물리 주기 (start 정책 200 Hz)
@@ -139,4 +139,61 @@ test('관절 시작 온도 · 쉰 시간: 같은 열 모형으로 주변 쪽으�
   assert.throws(() => createVitals({ jointStartC: start.slice(1) }));
   assert.throws(() => createVitals({ jointStartC: start, restS: -1 }));
   assert.throws(() => createVitals({ jointStartC: [200, ...start.slice(1)] }));
+});
+
+// 개체 차이 (팀장 11/29 02:00): 같은 걸음이면 모든 시뮬 로봇이 같은 온도로 모이던 것을 로봇마다 다르게.
+const IDS = ['3fd5a7d0-6b5e-5c2a-9719-56de1b331748', '4dbdb296-c77f-58f7-826e-f5b9bf388590', '62b8a817-d136-5cc2-9648-c38c5224de65',
+  '842943c0-5580-5ef1-9ab1-860d9bbaab11', 'a538a961-6021-5b1f-a58b-7ddeb96c9f64', 'ac8eeb65-18d0-566f-81f8-8fe8c38f2503',
+  'ada508fd-951c-5fd8-be39-3f86df66e9ad', 'b239246d-e119-5e47-991c-8f9d6fd75404']; // 11/29 02:00 떠 있던 시뮬 로봇 8 대
+
+test('개체 열 계수: 같은 열쇠면 늘 같은 값 (재기동해도 같음)', () => {
+  for (const key of [...IDS, 'seed:0', 'seed:7']) assert.deepEqual(individualThermal(key), individualThermal(key));
+  assert.throws(() => individualThermal(''));
+  assert.throws(() => individualThermal(undefined));
+});
+
+test('개체 열 계수: 서로 다른 열쇠 여럿은 범위 안이고 서로 다르다', () => {
+  const keys = [...IDS, ...Array.from({ length: 24 }, (_, i) => `seed:${i}`)];
+  const got = keys.map(individualThermal);
+  for (const g of got) {
+    assert.ok(g.ambientC >= SPREAD.ambientC[0] && g.ambientC <= SPREAD.ambientC[1], `주변 ${g.ambientC}`);
+    assert.ok(g.heatScale >= SPREAD.heatScale[0] && g.heatScale <= SPREAD.heatScale[1], `발열 ${g.heatScale}`);
+  }
+  assert.ok(new Set(got.map((g) => `${g.ambientC}/${g.heatScale}`)).size === keys.length, '겹친 쌍 있음');
+  const amb = got.map((g) => g.ambientC), heat = got.map((g) => g.heatScale);
+  assert.ok(Math.max(...amb) - Math.min(...amb) > 3, `주변 폭 ${Math.min(...amb)}~${Math.max(...amb)}`); // 한쪽에 몰리지 않음
+  assert.ok(Math.max(...heat) - Math.min(...heat) > 0.15, `발열 폭 ${Math.min(...heat)}~${Math.max(...heat)}`);
+});
+
+test('발열 배율은 heatKps 에 곱해진다 · 범위 밖은 거부', () => {
+  const tau = new Array(12).fill(3);
+  const a = createVitals({ ambientC: 20, heatScale: 1 }), b = createVitals({ ambientC: 20, heatScale: 1.1 });
+  run(a, 10 * 3600, () => tau, zeros); run(b, 10 * 3600, () => tau, zeros);
+  const ta = a.jointTempsC(), tb = b.jointTempsC();
+  for (let i = 0; i < 12; i++) assert.ok(Math.abs((tb[i] - 20) - 1.1 * (ta[i] - 20)) < 0.05, `관절 ${i}: ${ta[i]} · ${tb[i]}`);
+  assert.throws(() => createVitals({ heatScale: 0 }));
+  assert.throws(() => createVitals({ heatScale: NaN }));
+});
+
+test('같은 τ² 로 30 분 걸어도 8 대가 모두 주의 (50 °C 넘음) 로 가지 않는다', () => {
+  // 명목 (주변 25 °C · 배율 1) 이면 30 분 뒤 고관절 약 52.5 °C 로 8 대 모두 주의가 되는 입력 (11/29 02:00 관제 모습).
+  const tau = new Array(12).fill(4.5), seconds = 1800;
+  const hipMax = (v) => Math.max(...[0, 3, 6, 9].map((i) => v.jointTempsC()[i])); // SDK 순서 엉덩이
+  const flat = IDS.map(() => { const v = createVitals({ ambientC: AMBIENT_C }); run(v, seconds, () => tau, zeros); return hipMax(v); });
+  assert.ok(flat.every((t) => t > 50 && Math.abs(t - flat[0]) < 1e-9), `명목 ${flat}`);
+  const rows = IDS.map((id) => { const k = individualThermal(id), v = createVitals(k); run(v, seconds, () => tau, zeros); return { id: id.slice(0, 8), ...k, hip: +hipMax(v).toFixed(2) }; });
+  const over = rows.filter((r) => r.hip > 50).length, hips = rows.map((r) => r.hip);
+  if (process.env.FH_VITALS_TABLE) console.log(JSON.stringify({ flat: +flat[0].toFixed(2), over, rows }));
+  assert.ok(over < IDS.length, `50 넘은 대수 ${over}/${IDS.length}`);
+  assert.ok(Math.max(...hips) - Math.min(...hips) > 4, `고관절 폭 ${Math.min(...hips)}~${Math.max(...hips)}`);
+});
+
+test('재기동 식히기는 그 로봇의 개체 주변 온도를 향한다 (restart-keep × 개체 차이)', () => {
+  const start = new Array(12).fill(60), restS = 4 * 3600; // 시정수 (최대 약 3000 s) 의 넷 배 넘게 꺼져 있었음
+  for (const id of IDS.slice(0, 3)) {
+    const k = individualThermal(id), v = createVitals({ ...k, jointStartC: start, restS });
+    for (const t of v.jointTempsC()) assert.ok(Math.abs(t - k.ambientC) < 0.6, `${id.slice(0, 8)}: ${t} vs 주변 ${k.ambientC}`);
+    const short = createVitals({ ...k, jointStartC: start, restS: 600 }).jointTempsC()[0]; // SDK 0 = FR 엉덩이
+    assert.ok(Math.abs(short - (k.ambientC + (60 - k.ambientC) * Math.exp(-600 / THERMAL.hip.tauS))) < 1e-9, `짧게 쉼 ${short}`);
+  }
 });

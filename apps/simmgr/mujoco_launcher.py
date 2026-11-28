@@ -129,6 +129,8 @@ class MujocoLauncher:
                'FH_SIM_MAP': mujoco_map(self.world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
+        # Per-robot thermal spread key (child.mjs --robot-id), for every slot: without it all slots share seed:0.
+        env['FH_SIM_ROBOT_ID'] = slot.robot_id
         vitals = credentials.get('vitals')
         if vitals:
             # Same body restart: the server's last received report (SimVitalsStart), never a made-up value.
@@ -147,7 +149,7 @@ class MujocoLauncher:
             import json
             from urllib.parse import urlsplit
             url = urlsplit(self.settings.agent_ws_url)
-            env.update({'FH_SIM_ROBOT_ID': slot.robot_id, 'FH_SIM_ORG_ID': slot.org_id,
+            env.update({'FH_SIM_ORG_ID': slot.org_id,
                         'FH_SIM_MAP_BINDINGS': json.dumps(list(bindings)),
                         'FOOTHOLD_SCENARIO_DATA_ORIGIN': ('https' if url.scheme == 'wss' else 'http') + '://' + url.netloc,
                         'FOOTHOLD_RUN_OUTBOX_PATH': str(folder / 'run-outbox.sqlite')})
