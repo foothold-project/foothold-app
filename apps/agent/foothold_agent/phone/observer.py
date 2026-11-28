@@ -43,6 +43,9 @@ class Observer:
         self.run_result = None
         self.relay = None  # ServerRelay key, registered in the Hub only when the server path is used
         self.relay_seq = 0
+        self.server_seq = -1  # last accepted server cmd seq for seq_lease
+        self.seq_lease = None  # last lease UUID seen: a reconnect clears authority, not the seq (rule 10)
+        self._cmd_ack = None  # latest relayed cmd outcome, sent with the next state (05 §10 cmd.ack)
         self.server_lease = self.relay_lease = self.server_run = None
         from uuid import uuid5, NAMESPACE_URL
         self.relay_device = str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(phone.robot)))
@@ -82,6 +85,8 @@ class Observer:
         messages = ()
         if self.connected and self.now() - self.last_report >= .1:
             messages = (self._state(),)
+            if self._cmd_ack is not None:
+                messages, self._cmd_ack = (*messages, self._cmd_ack), None
             self.last_report = self.now()
         self.link_lost = self.connected and self.now() - self.last_ping >= 3
         support = self.phone.runs.support
@@ -135,6 +140,7 @@ class Observer:
         # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
         self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
         self.server_lease = self.relay_lease = self.server_run = None
+        self._cmd_ack = None
         self.phone.runs.execution_disconnected()
         self.connected = False
         return Effects(())
@@ -205,11 +211,13 @@ class Observer:
                 self._server_unlock(f)
             elif f.get('t') == 'posture' and self.connected:
                 self._posture(f)
+            elif f.get('t') == 'cmd' and self.connected:
+                self._server_cmd(f)
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
-        return self.tick()  # cmd never reaches the Hub; lease/unlock/run.* only via the relay (simulation)
+        return self.tick()  # lease/unlock/cmd/run.* reach the Hub only via the relay (simulation)
 
     # ---- Server path (11/28 05:09): the server's USER lease is a Hub controller ----
     # Only on a simulation Hub. A physical Hub never gets a server-driven unlock; its
@@ -267,13 +275,25 @@ class Observer:
         kind = f.get('holder_type')
         run = kind[4:] if isinstance(kind, str) and kind.startswith('RUN:') else None
         lease = f.get('lease_id') if kind == 'USER' or run else None
-        self.server_lease = lease if isinstance(lease, str) else None
+        try:  # 05 §10.3 rule 1: a malformed lease (empty, not a UUID) is no authority, never a grant
+            malformed = lease is not None and uuid(lease) != lease
+        except (ValueError, TypeError, AttributeError):
+            malformed = True
+        if malformed:
+            self._event('LEASE_INVALID')
+            lease = run = None
+        if lease is not None and lease != self.seq_lease:
+            self.seq_lease, self.server_seq = lease, -1  # a different lease counts from the start (rule 10)
+        if lease is None or lease != self.server_lease:
+            self._cmd_ack = None  # an ack carries no lease: never report it under another authority
+        self.server_lease = lease
         self.server_run = run if self.server_lease else None
         if self.phone.session.posture_handler is not None and self.server_lease != self.relay_lease:
             self.phone.session.posture_handler.cancel('LEASE_CHANGED')
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
             if self.server_lease is None or lease != self.relay_lease:
-                self._relay_release(hold=self._hold(f))
+                # A malformed lease is the lease-loss path (STOP, latch), not a normal handover.
+                self._relay_release(hold=not malformed and self._hold(f))
         self.relay_lease = self.server_lease
 
     def _server_unlock(self, f):
@@ -315,6 +335,59 @@ class Observer:
                       and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
         driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
         h._emit(h.session.posture(f, authorized, busy=driving))
+
+    def _server_cmd(self, f):
+        """A person's server USER-lease input on a simulation Hub (11/29). Before this every server cmd was
+        dropped here, so a sim body with no run never moved under a screen's lease. The relay takes the
+        free Hub (a handover: zero, no latch) and sends the SAME Hub cmd a phone sends, so every Hub and
+        Core gate stays: owner · lease · seq · RUN_ACTIVE · latch · fresh neutral · deadman.
+
+        Units (조종 길 통일, 11/29 review): the screen sends SI (teleop stick_velocity), as a real
+        server-drive agent gets; the server checks the simulation ceiling. This Hub takes the value
+        unchanged and only clips it to SIMULATION_LIMITS, never scales it again.
+        05 §10.3: while the local executor owns motion, server cmd is ignored (rule 3); a bad or replayed
+        seq (rule 10) or malformed axes (rule 8) zero and void only the relay's input. A phone that holds
+        the Hub wins; a physical Hub and a schedule run's RUN lease never get here."""
+        import math
+        from .hub import PhoneError
+        from .protocol import SIMULATION_LIMITS as L
+        h = self.phone
+        user, axes, seq = f.get('user_id'), f.get('axes'), f.get('seq')
+        try:
+            if (h.simulation is not True or self.server_lease is None or self.server_run is not None
+                    or f.get('lease_id') != self.server_lease or uuid(user) != user):
+                return
+        except ValueError:
+            return
+        if h.runs.active and h.runs.current['status'] != 'PAUSED':
+            return  # the run's executor owns motion; a zero heartbeat must not overwrite it
+        if h.owner is not None and h.owner is not self.relay:
+            return  # a phone holds the Hub: nothing of this frame touches it
+        ok_seq = sequence(seq)
+        # Bound ints before any float math: a huge JSON int would overflow math.isfinite (Codex 2 차).
+        valid = (ok_seq and seq > self.server_seq and isinstance(axes, list) and len(axes) == 3
+                 and all((type(a) is int and -10 <= a <= 10) or (type(a) is float and math.isfinite(a))
+                         for a in axes))
+        if not valid:
+            if h.owner is self.relay:
+                h.hold()  # zero now and a fresh neutral before the next motion (no latch)
+            if ok_seq and seq > self.server_seq:
+                self.server_seq = seq
+            return
+        self.server_seq = seq
+        name = f.get('display_name')
+        p = self._relay_peer(user, name if isinstance(name, str) and 1 <= len(name) <= 64 else None)
+        p.run_holder = False
+        if self._relay_control() is not None:
+            return
+        vx, vy, wz = (min(L[k + '_max'], max(L[k + '_min'], float(a))) + 0.0
+                      for a, k in zip(axes, ('vx', 'vy', 'wz')))
+        try:
+            reply = self._hub('cmd', lease_id=h.session.lease_id, seq=h.session.last_seq + 1, vx=vx, vy=vy, wz=wz)
+        except PhoneError:
+            return
+        if reply.get('t') == 'cmd.ack':
+            self._cmd_ack = {'t': 'cmd.ack', 'seq': seq, 'applied': reply['applied'], 'reason': reply['reason']}
 
     def _relay_run(self, f):
         """Server run.* -> the phone frame -> the SAME Hub.receive -> ScenarioRun.handle."""

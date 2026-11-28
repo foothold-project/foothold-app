@@ -91,15 +91,85 @@
       "additionalProperties": false,
       "properties": {
         "axes": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 1,
+                "minimum": -1,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "items": false,
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1.5,
+                  "minimum": -1.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 0.5,
+                  "minimum": -0.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1.2,
+                  "minimum": -1.2,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "enum": [
+                [
+                  0.0,
+                  0.0,
+                  -2.5
+                ],
+                [
+                  0.0,
+                  0.0,
+                  2.5
+                ],
+                [
+                  1.5,
+                  0.0,
+                  -2.5
+                ],
+                [
+                  1.5,
+                  0.0,
+                  2.5
+                ]
+              ],
+              "type": "array"
+            }
+          ],
           "items": {
-            "maximum": 1,
-            "minimum": -1,
             "type": "number"
           },
-          "maxItems": 3,
-          "minItems": 3,
           "title": "Axes",
           "type": "array"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
         },
         "lease_id": {
           "format": "uuid",
@@ -122,6 +192,19 @@
           "format": "date-time",
           "title": "T Server",
           "type": "string"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Id"
         }
       },
       "required": [

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
+from .teleop import sim_box, within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
@@ -853,12 +854,29 @@ Axes = Annotated[list[Axis], Field(min_length=3, max_length=3)]
 TranslationAxis = Annotated[float, Field(ge=-1.5, le=1.5, strict=True)]
 TurnAxis = Annotated[float, Field(ge=-MAX_TURN_RATE, le=MAX_TURN_RATE, strict=True)]
 ScreenAxisTuple = tuple[TranslationAxis, TranslationAxis, TurnAxis]
+def command_axes_ok(axes):
+    """One rule for screen and agent cmd axes (schema below says the same): normalized -1..1, the
+    simulation SI box (teleop SIM_CEILING, 11/29) or an exact server-drive trial command."""
+    return (all(abs(axis) <= 1 for axis in axes) or within_sim_ceiling(axes)
+            or tuple(axes) in SERVER_DRIVE_ALLOWED)
+
+
+def _command_axes(axes):
+    if not command_axes_ok(axes):
+        raise ValueError('normalized axes, simulation SI or exact server trial command required')
+    return axes
+
+
+_SIM_BOX = sim_box()
 ScreenCommandAxes = Annotated[list[float],
     BeforeValidator(TypeAdapter(ScreenAxisTuple).validate_python, json_schema_input_type=ScreenAxisTuple),
+    AfterValidator(_command_axes),
     Field(json_schema_extra={'anyOf': [
         {'type':'array','minItems':3,'maxItems':3,'items':{'type':'number','minimum':-1,'maximum':1}},
+        {'type':'array','minItems':3,'maxItems':3,'items':False,
+         'prefixItems':[{'type':'number','minimum':lo,'maximum':hi} for lo, hi in _SIM_BOX]},
         {'type':'array','enum':[list(value) for value in sorted(SERVER_DRIVE_ALLOWED)
-                              if any(abs(axis)>1 for axis in value)]}]})]
+                              if any(abs(axis)>1 for axis in value) and not within_sim_ceiling(value)]}]})]
 Vector3 = Annotated[list[float], Field(min_length=3, max_length=3)]
 MAX_SAFE_INTEGER = 2**53 - 1
 Sequence = Annotated[int, Field(ge=0, le=MAX_SAFE_INTEGER, strict=True)]
@@ -896,11 +914,7 @@ class ScreenCmd(ScreenRobot):
     seq: Sequence
     axes: ScreenCommandAxes
 
-    @model_validator(mode='after')
-    def normalized_or_exact_trial_axes(self):
-        if any(abs(axis)>1 for axis in self.axes) and tuple(self.axes) not in SERVER_DRIVE_ALLOWED:
-            raise ValueError('normalized axes or exact server trial command required')
-        return self
+    # 시뮬 로봇에는 화면 SI 를 시뮬 천장 안에서 그대로 (11/29 조종 길 통일). 축 규칙은 ScreenCommandAxes 한 곳.
 
 
 class ScreenUnlock(ScreenRobot):
@@ -1742,10 +1756,14 @@ class AgentLease(Contract):
 
 
 class AgentCommand(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name"))
+    # 시뮬 로봇에만 (11/29): 서버가 확인한 조종권 주인. 데모 Hub 중계기가 이 사람으로 Hub 를 잡는다 (AgentUnlock 과 같음).
+    user_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    display_name: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
     t: Literal['cmd'] = 'cmd'
     lease_id: UUID
     seq: Sequence
-    axes: Axes
+    axes: ScreenCommandAxes  # the screen's value unchanged: normalized, simulation SI or the trial table
     t_server: UTCDateTime
 
 

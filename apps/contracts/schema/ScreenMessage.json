@@ -202,12 +202,30 @@
               "type": "array"
             },
             {
+              "items": false,
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1.5,
+                  "minimum": -1.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 0.5,
+                  "minimum": -0.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1.2,
+                  "minimum": -1.2,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
               "enum": [
-                [
-                  -1.5,
-                  0.0,
-                  0.0
-                ],
                 [
                   0.0,
                   0.0,
@@ -222,21 +240,6 @@
                   1.5,
                   0.0,
                   -2.5
-                ],
-                [
-                  1.5,
-                  0.0,
-                  -0.5
-                ],
-                [
-                  1.5,
-                  0.0,
-                  0.0
-                ],
-                [
-                  1.5,
-                  0.0,
-                  0.5
                 ],
                 [
                   1.5,

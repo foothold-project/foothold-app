@@ -149,6 +149,20 @@ class ReadAhead:
         await asyncio.gather(self.task, return_exceptions=True)
 
 
+def screen_cmd_axes_ok(axes, *, simulation, settings=None):
+    """A screen cmd's axes for a non-trial agent. A simulation robot takes the screen SI unchanged within
+    the organization's simulation caps (apps/contracts/teleop.py teleop_caps: sim_max_vx · vy · wz, never
+    past SIM_CEILING). 11/29 조종 길 통일: the web sends teleop stick_velocity SI, as a real server-drive
+    robot gets, and a lowered cap binds a cmd sent outside the web too (real: within_caps). Others keep -1..1."""
+    if not simulation:
+        return not any(abs(axis) > 1 for axis in axes)
+    from apps.contracts.teleop import teleop_caps, within_sim_ceiling
+    c = teleop_caps(settings if settings is not None else {}, simulation=True)
+    vx, vy, wz = axes
+    return (within_sim_ceiling(axes) and -c['max_vx_back'] <= vx <= c['max_vx']
+            and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz'])
+
+
 def run_assignment_valid(factory, org_id, rid, msg):
     """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
     with factory() as db:
@@ -1270,7 +1284,9 @@ class Realtime:
                 if target == 'agent':
                     if effect.cause is not None:
                         body['cause'] = effect.cause
-                    if body['t'] == 'unlock':
+                    # A simulation cmd names the holder too (11/29): the demo Hub's relay takes the Hub for
+                    # that person (agent observer._server_cmd). A real agent's cmd keeps its exact shape.
+                    if body['t'] == 'unlock' or (body['t'] == 'cmd' and getattr(self.agents.get(rid), 'simulation', False)):
                         record = self.arbiter.robots.get(rid)
                         if record is not None and record.holder is not None and record.holder.actor is not None:
                             body['user_id'] = record.holder.actor.user  # names the server-path relay
@@ -1673,7 +1689,8 @@ class Realtime:
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)
-                            elif any(abs(axis)>1 for axis in msg.axes):
+                            elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation,
+                                                        settings=settings):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')
                             self.apply(self.arbiter.cmd(rid, actor, str(msg.lease_id), msg.seq, msg.axes))
                         elif msg.t == 'action':

@@ -54,10 +54,12 @@ export interface AgentCmdAck {
 }
 
 export interface AgentCommand {
+  user_id?: string | null;
+  display_name?: string | null;
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[];
+  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
   t_server: string;
 }
 
@@ -2536,7 +2538,7 @@ export interface ScreenCmd {
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[] | [-1.5, 0.0, 0.0] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, -0.5] | [1.5, 0.0, 0.0] | [1.5, 0.0, 0.5] | [1.5, 0.0, 2.5];
+  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
 }
 
 export interface ScreenEnvelope {

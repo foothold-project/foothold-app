@@ -148,14 +148,29 @@ def test_outside_exact_table_is_stopped_and_rejected(trial,seeded,bad):
             receive(ag,'stop')
 
 
-def test_simulation_keeps_normalized_axis_bounds(client, seeded, rt):
+def test_simulation_takes_screen_si_within_the_ceiling(client, seeded, rt):
+    # 11/29 조종 길 통일: a sim robot gets the screen's teleop SI unchanged (W at full = 1.5 m/s),
+    # bounded by SIM_CEILING (vx ±1.5 · vy ±0.5 · wz ±1.2), not by -1..1 any more.
+    rid=seeded['robots']['mine']
+    with agent(client,seeded) as ag, screen(client,app_token(client)) as ws:
+        lease=take(ws,ag,rid)
+        rejected=reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=1,axes=[0,.6,0]))
+        assert rejected['error']['code']=='VALIDATION'
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=[1.5,0,0]))['ok']
+        assert receive(ag,'cmd')['axes']==[1.5,0,0]
+
+
+def test_simulation_cmd_obeys_a_lowered_organization_cap(client, seeded, rt):
+    # An admin's lower sim_max_vx binds any cmd to a sim robot (not only the web's own stick math).
+    assert client.patch('/api/v1/org/settings', headers=app_token(client, 'admin'),
+                        json={'sim_max_vx': 1.0, 'sim_key_vx': 1.0}).status_code == 200
     rid=seeded['robots']['mine']
     with agent(client,seeded) as ag, screen(client,app_token(client)) as ws:
         lease=take(ws,ag,rid)
         rejected=reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=1,axes=[1.5,0,0]))
         assert rejected['error']['code']=='VALIDATION'
-        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=[1,0,0]))['ok']
-        assert receive(ag,'cmd')['axes']==[1,0,0]
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=[1.0,0,0]))['ok']
+        assert receive(ag,'cmd')['axes']==[1.0,0,0]
 
 
 @pytest.mark.parametrize('no_fast', [False, True])
@@ -312,7 +327,9 @@ def test_browser_org_caps_do_not_change_physical_server_drive_alphabet(trial, se
                 assert ack['ok'], (axes, ack)
                 assert receive(ag, 'cmd')['axes'] == list(axes)
             result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=len(ALLOWED)+1, axes=[0, 0, 1.2]))
-            assert result['error']['code'] == 'VALIDATION'  # Rejected at the unchanged wire schema.
+            # A real trial robot still refuses it and STOPs: the screen schema now admits simulation SI
+            # (11/29), so the refusal comes from the trial table instead of the schema.
+            assert result['error']['code'] == 'SERVER_DRIVE_COMMAND'
             receive(ag, 'stop')
 
 
