@@ -7,6 +7,34 @@
       "title": "Floor Z",
       "type": "number"
     },
+    "glim_skip_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "standup",
+            "no_standup",
+            "no_odom"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Glim Skip Reason"
+    },
+    "glim_skip_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Glim Skip S"
+    },
     "grid": {
       "maxItems": 2,
       "minItems": 2,
@@ -61,7 +89,9 @@
     "leveled_deg",
     "grid",
     "resolution",
-    "path_length_m"
+    "path_length_m",
+    "glim_skip_s",
+    "glim_skip_reason"
   ],
   "title": "MappingPostSummary",
   "type": "object"

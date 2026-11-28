@@ -81,7 +81,7 @@ def test_start_and_sigint_reap_keep_files_and_log_identity(recorder, caplog):
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
     args, kwargs = lane.calls[0]
     assert args[:8] == ['taskset','--cpu-list','0-3','nice','-n','10','ros2','bag']
-    assert args[-2:] == ['/utlidar/cloud', '/utlidar/imu']
+    assert args[-3:] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom']
     assert kwargs['start_new_session'] is True and kwargs['stdin'] == subprocess.DEVNULL
     assert kwargs['stderr'] == subprocess.STDOUT
     rec.stop('save_requested')
@@ -224,11 +224,11 @@ def test_old_files_preserved_and_configured_topics(recorder):
     rec.env.update(FH_MAPPING_RAW_CLOUD_TOPIC='/custom/cloud', FH_MAPPING_RAW_IMU_TOPIC='/custom/imu')
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
-    assert lane.calls[-1][0][-2:]==['/custom/cloud','/custom/imu']
+    assert lane.calls[-1][0][-3:]==['/custom/cloud','/custom/imu','/utlidar/robot_odom']
     rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS=' /cam/image/compressed, /cam/info ,')
     rec.start(str(uuid4()))
     wait_for(lambda:lane.calls[-1][0][-1]=='/cam/info')
-    assert lane.calls[-1][0][-4:]==['/custom/cloud','/custom/imu','/cam/image/compressed','/cam/info']
+    assert lane.calls[-1][0][-5:]==['/custom/cloud','/custom/imu','/utlidar/robot_odom','/cam/image/compressed','/cam/info']
     rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS='/bad topic')
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='SKIPPED')

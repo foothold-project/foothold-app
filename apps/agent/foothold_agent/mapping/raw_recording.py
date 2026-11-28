@@ -193,7 +193,9 @@ class RawRecorder:
         try:
             topics = tuple(self.env.get(key, default) for key, default in (
                 ('FH_MAPPING_RAW_CLOUD_TOPIC', '/utlidar/cloud'),
-                ('FH_MAPPING_RAW_IMU_TOPIC', '/utlidar/imu')))
+                ('FH_MAPPING_RAW_IMU_TOPIC', '/utlidar/imu'),
+                # Body height lets the server start GLIM after the stand-up transient.
+                ('FH_MAPPING_RAW_ODOM_TOPIC', '/utlidar/robot_odom')))
             # Optional camera topics for the server 3DGS stage (comma separated, default none).
             extra = self.env.get('FH_MAPPING_RAW_EXTRA_TOPICS', '')
             topics += tuple(t.strip() for t in extra.split(',') if t.strip())[:4]

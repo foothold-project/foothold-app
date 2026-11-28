@@ -18,6 +18,7 @@ import fcntl
 import json
 import os
 import shlex
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -259,6 +260,136 @@ def _save(folder, job):
     J.write_json(Path(folder) / 'job.json', job)
 
 
+
+# --- GLIM input trim: skip the stand-up transient (lead 11/29 06:33) ---------------------------
+# 0520 bag: GLIM drifted 0.5-1.9 m while the robot stood still right after standing up (odom z
+# 0.05 -> 0.31 at 63 s); cutting the bag at stand-up + 1.5 s brought it to 0.12 m. The cut uses
+# /utlidar/robot_odom body height; without odom, or without a stand-up, the bag is used as is.
+STANDUP_RISE_M = 0.12
+
+
+def _cdr_string_end(data, offset):
+    offset = (offset + 3) & ~3
+    (size,) = struct.unpack_from('<I', data, offset)
+    return offset + 4 + size
+
+
+def odom_heights(db, topic):
+    """(bag receive time ns, position z) of nav_msgs/Odometry rows in a rosbag2 sqlite file."""
+    with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
+        row = con.execute('SELECT id FROM topics WHERE name = ?', (topic,)).fetchone()
+        if row is None:
+            return []
+        out = []
+        for stamp, data in con.execute('SELECT timestamp, data FROM messages WHERE topic_id = ? ORDER BY timestamp', row):
+            body = bytes(data)[4:]                  # CDR encapsulation header
+            end = _cdr_string_end(body, 8)          # header.stamp, frame_id
+            end = _cdr_string_end(body, end)        # child_frame_id
+            end = (end + 7) & ~7
+            out.append((stamp, struct.unpack_from('<3d', body, end)[2]))
+        return out
+
+
+def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
+    """Bag time (ns) to start GLIM from, or None when the robot does not stand up in the bag."""
+    if len(rows) < 20:
+        return None
+    t = np.array([r[0] for r in rows], dtype=np.int64)
+    z = np.array([r[1] for r in rows])
+    start = float(np.median(z[t < t[0] + 1_000_000_000]))
+    high = float(np.percentile(z, 90))
+    if high - start < rise:
+        return None
+    up = int(np.argmax(z >= start + 0.9 * (high - start)))
+    return int(t[up] + settle_s * 1e9)
+
+
+def _yaml_metadata(bag_name, topics, counts, first, last):
+    lines = ['rosbag2_bagfile_information:', '  version: 5', '  storage_identifier: sqlite3',
+             '  duration:', f'    nanoseconds: {last - first}', '  starting_time:',
+             f'    nanoseconds_since_epoch: {first}', f'  message_count: {sum(counts.values())}',
+             '  topics_with_message_count:']
+    for tid, name, kind, fmt, qos in topics:
+        lines += ['    - topic_metadata:', f'        name: {name}', f'        type: {kind}',
+                  f'        serialization_format: {fmt}', f'        offered_qos_profiles: {json.dumps(qos or "")}',
+                  f'      message_count: {counts.get(tid, 0)}']
+    lines += ['  compression_format: ""', '  compression_mode: ""', '  relative_file_paths:', f'    - {bag_name}',
+              '  files:', f'    - path: {bag_name}', '      starting_time:', f'        nanoseconds_since_epoch: {first}',
+              '      duration:', f'        nanoseconds: {last - first}', f'      message_count: {sum(counts.values())}', '']
+    return '\n'.join(lines)
+
+
+def trim_bag(raw, out, cut_ns):
+    """Copy the sqlite bag in `raw` to `out` without messages before cut_ns, with fresh metadata."""
+    dbs = sorted(raw.glob('*.db3'))
+    if len(dbs) != 1:
+        raise StageError('GLIM_TRIM_UNSUPPORTED', '여러 파일로 나뉜 녹화는 앞부분 자르기를 지원하지 않습니다.')
+    out.mkdir(parents=True)
+    target = out / 'trimmed_0.db3'
+    with sqlite3.connect(f'file:{dbs[0]}?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:
+        # Same schema (tables, indexes) and every non-message row: rosbag2 reads `schema` (distro,
+        # version) and, on newer formats, `metadata`, so those rows must come along.
+        tables = src.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL").fetchall()
+        for _, sql in tables:
+            dst.execute(sql)
+        for name, _ in tables:
+            if name == 'messages' or name.startswith('sqlite_'):
+                continue
+            names = [r[1] for r in src.execute(f'PRAGMA table_info("{name}")')]
+            dst.executemany(f'INSERT INTO "{name}" ({", ".join(names)}) VALUES ({", ".join("?" * len(names))})',
+                            src.execute(f'SELECT {", ".join(names)} FROM "{name}"').fetchall())
+        cols = [r[1] for r in src.execute('PRAGMA table_info(topics)')]
+        topics = src.execute(f'SELECT {", ".join(cols)} FROM topics').fetchall()
+        rows = src.execute('SELECT topic_id, timestamp, data FROM messages WHERE timestamp >= ? ORDER BY timestamp', (cut_ns,))
+        counts, first, last = {}, None, None
+        while True:
+            chunk = rows.fetchmany(2000)
+            if not chunk:
+                break
+            dst.executemany('INSERT INTO messages (topic_id, timestamp, data) VALUES (?, ?, ?)', chunk)
+            for tid, stamp, _ in chunk:
+                counts[tid] = counts.get(tid, 0) + 1
+            first = chunk[0][1] if first is None else first
+            last = chunk[-1][1]
+        if first is None:
+            raise StageError('GLIM_TRIM_EMPTY', '일어선 뒤에 남은 녹화가 없습니다.')
+        for (sql,) in src.execute("SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"):
+            dst.execute(sql)
+    picked = [(r[cols.index('id')], r[cols.index('name')], r[cols.index('type')], r[cols.index('serialization_format')],
+               r[cols.index('offered_qos_profiles')] if 'offered_qos_profiles' in cols else '') for r in topics]
+    (out / 'metadata.yaml').write_text(_yaml_metadata(target.name, picked, counts, first, last))
+    return first
+
+
+def glim_input(folder, job):
+    """Bag folder GLIM should read. Records the skipped seconds in job['glim_input']."""
+    raw = folder / 'raw'
+    dbs = sorted(raw.glob('*.db3'))
+    settle = float(os.environ.get('FH_SLAM_GLIM_SETTLE_S', 1.5))
+    topic = os.environ.get('FH_SLAM_ODOM_TOPIC', '/utlidar/robot_odom')
+    try:
+        rows = odom_heights(dbs[0], topic) if len(dbs) == 1 else []
+    except (sqlite3.DatabaseError, struct.error):
+        rows = []  # not a readable rosbag2 sqlite file: GLIM gets the upload as is and reports itself
+    if not rows:
+        job['glim_input'] = dict(skip_s=0.0, reason='no_odom')
+        return raw
+    cut = standup_cut(rows, settle)
+    if cut is None:
+        job['glim_input'] = dict(skip_s=0.0, reason='no_standup')
+        return raw
+    trimmed = folder / 'work' / 'glim_input'
+    if trimmed.exists():
+        for child in trimmed.iterdir():
+            child.unlink()
+        trimmed.rmdir()
+    with sqlite3.connect(f'file:{dbs[0]}?mode=ro', uri=True) as con:
+        (start,) = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
+    trim_bag(raw, trimmed, cut)
+    job['glim_input'] = dict(skip_s=round((cut - start) / 1e9, 3), reason='standup')
+    return trimmed
+
+
 def stage_glim(folder, job):
     raw, dump = folder / 'raw', folder / 'work' / 'dump'
     if job['input_kind'] == 'glim_dump':
@@ -270,7 +401,10 @@ def stage_glim(folder, job):
         dump.rename(folder / 'work' / f'dump.old.{job["attempts"]}')
     dump.parent.mkdir(parents=True, exist_ok=True)
     config = os.environ.get('FH_SLAM_GLIM_CONFIG') or str(DEFAULT_GLIM_CONFIG)
-    _run(cmd + [str(raw), config, str(dump)], folder / 'worker.log',
+    bag = glim_input(folder, job)
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"GLIM input {bag} {json.dumps(job['glim_input'])}\n")
+    _run(cmd + [str(bag), config, str(dump)], folder / 'worker.log',
          int(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600)), 'GLIM')
     if not (dump / 'graph.txt').is_file():
         raise StageError('GLIM_DUMP_EMPTY', 'GLIM 이 결과 폴더를 만들지 않았습니다.')
@@ -332,7 +466,8 @@ def process(folder):
         job['outputs'].update({'points.ply': True, 'points.glb': True})
         job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
             floor_z=meta['floor_z'], leveled_deg=meta['leveled_deg'], grid=[meta['width'], meta['height']], resolution=meta['resolution'],
-            path_length_m=round(float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum()), 3) if len(traj) > 1 else 0.0)
+            path_length_m=round(float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum()), 3) if len(traj) > 1 else 0.0,
+            glim_skip_s=job.get('glim_input', {}).get('skip_s'), glim_skip_reason=job.get('glim_input', {}).get('reason'))
         step('POINTS', 'DONE')
     except StageError as exc:
         job['stages'][job['stage']] = 'FAILED'

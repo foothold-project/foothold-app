@@ -1581,6 +1581,9 @@ class MappingPostSummary(Contract):
     grid: tuple[int, int]
     resolution: float = Field(gt=0)
     path_length_m: float = Field(ge=0)
+    # Seconds cut from the start of the bag before GLIM (stand-up transient + settle); None for a GLIM dump input.
+    glim_skip_s: float | None = Field(ge=0)
+    glim_skip_reason: Literal['standup', 'no_standup', 'no_odom'] | None
 
 
 class MappingPostSplat(Contract):

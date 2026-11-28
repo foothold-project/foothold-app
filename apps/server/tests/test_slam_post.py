@@ -285,3 +285,75 @@ def test_upload_api_flow_and_permissions(setup):
     assert http.get(status + '/files/job.json', headers=headers).status_code == 404
     assert http.get(status, headers=auth(http, 'two')).status_code == 403
     assert http.post(status + '/retry', headers=headers).status_code == 409  # QUEUED cannot be retried
+
+
+def _odom_cdr(z):
+    import struct
+    frame, child = b'odom\x00', b'base\x00'
+    body = struct.pack('<iI', 1, 2) + struct.pack('<I', len(frame)) + frame
+    body += b'\x00' * (-len(body) % 4) + struct.pack('<I', len(child)) + child
+    body += b'\x00' * (-len(body) % 8) + struct.pack('<3d', 0.0, 0.0, z) + b'\x00' * 300
+    return b'\x00\x01\x00\x00' + body
+
+
+def _sqlite_bag(folder, heights, imu_count=50):
+    """rosbag2 sqlite layout: odom every 0.1 s with the given heights, imu rows spread over the same time."""
+    import sqlite3
+    folder.mkdir(parents=True)
+    with sqlite3.connect(folder / 'bag_0.db3') as con:
+        con.execute('CREATE TABLE topics(id INTEGER PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, '
+                    'serialization_format TEXT NOT NULL, offered_qos_profiles TEXT NOT NULL)')
+        con.execute('CREATE TABLE messages(id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL, timestamp INTEGER NOT NULL, data BLOB NOT NULL)')
+        con.execute('CREATE TABLE schema(schema_version INTEGER PRIMARY KEY, ros_distro TEXT NOT NULL)')
+        con.execute("INSERT INTO schema VALUES (3, 'humble')")
+        con.execute('CREATE INDEX timestamp_idx ON messages (timestamp ASC)')
+        con.execute("INSERT INTO topics VALUES (1, '/utlidar/robot_odom', 'nav_msgs/msg/Odometry', 'cdr', '- history: 1')")
+        con.execute("INSERT INTO topics VALUES (2, '/utlidar/imu', 'sensor_msgs/msg/Imu', 'cdr', '')")
+        t0 = 1_000_000_000_000
+        for i, z in enumerate(heights):
+            con.execute('INSERT INTO messages (topic_id, timestamp, data) VALUES (1, ?, ?)', (t0 + i * 100_000_000, _odom_cdr(z)))
+        span = len(heights) * 100_000_000
+        for i in range(imu_count):
+            con.execute('INSERT INTO messages (topic_id, timestamp, data) VALUES (2, ?, ?)', (t0 + i * span // imu_count, b'imu'))
+    (folder / 'metadata.yaml').write_text('m')
+    return t0
+
+
+def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
+    """Sitting 6 s, stand-up rise over 1 s, standing 6 s: GLIM reads the bag from stand-up + 1.5 s."""
+    np = pytest.importorskip('numpy')
+    import sqlite3
+    from apps.server.fh_server import slam_worker as W
+    heights = [0.05] * 60 + [0.05 + 0.026 * k for k in range(1, 11)] + [0.31] * 60
+    folder = tmp_path / 'job'
+    t0 = _sqlite_bag(folder / 'raw', heights)
+    job = {}
+    bag = W.glim_input(folder, job)
+    # z first reaches 90 % of the rise at sample 69 (6.9 s); + 1.5 s settle = 8.4 s.
+    assert job['glim_input'] == {'skip_s': 8.4, 'reason': 'standup'}
+    assert bag == folder / 'work' / 'glim_input'
+    with sqlite3.connect(bag / 'trimmed_0.db3') as con:
+        first, = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
+        counts = dict(con.execute('SELECT topic_id, COUNT(*) FROM messages GROUP BY topic_id').fetchall())
+        names = [r[0] for r in con.execute('SELECT name FROM topics ORDER BY id')]
+        assert con.execute('SELECT * FROM schema').fetchall() == [(3, 'humble')]
+        assert con.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall() == [('timestamp_idx',)]
+    assert first >= t0 + 8_400_000_000 and counts[1] == 130 - 84 and names == ['/utlidar/robot_odom', '/utlidar/imu']
+    meta = (bag / 'metadata.yaml').read_text()
+    assert f'message_count: {counts[1] + counts[2]}' in meta and 'path: trimmed_0.db3' in meta
+    assert f'nanoseconds_since_epoch: {first}' in meta and '"- history: 1"' in meta
+    assert (folder / 'raw' / 'bag_0.db3').exists()  # the upload itself is never modified
+
+    monkeypatch.setenv('FH_SLAM_GLIM_SETTLE_S', '1.0')
+    job = {}
+    W.glim_input(folder, job)  # reprocess replaces the old trimmed copy
+    assert job['glim_input'] == {'skip_s': 7.9, 'reason': 'standup'}
+
+    sitting = tmp_path / 'sit'
+    _sqlite_bag(sitting / 'raw', [0.05] * 100)
+    job = {}
+    assert W.glim_input(sitting, job) == sitting / 'raw' and job['glim_input']['reason'] == 'no_standup'
+    walking = tmp_path / 'walk'
+    _sqlite_bag(walking / 'raw', [0.31 + 0.01 * np.sin(k) for k in range(100)])
+    job = {}
+    assert W.glim_input(walking, job) == walking / 'raw' and job['glim_input'] == {'skip_s': 0.0, 'reason': 'no_standup'}

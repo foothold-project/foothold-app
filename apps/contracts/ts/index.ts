@@ -1196,6 +1196,8 @@ export interface MappingPostSummary {
   grid: [number, number];
   resolution: number;
   path_length_m: number;
+  glim_skip_s: number | null;
+  glim_skip_reason: "standup" | "no_standup" | "no_odom" | null;
 }
 
 export interface MappingPreview {
