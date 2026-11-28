@@ -7,7 +7,7 @@ import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../cont
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
-import { DEAD, NUDGE, allowed, sim, useSim, velocity, type Axes } from '../phone';
+import { DEAD, NUDGE, allowed, heldStopText, sim, useSim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
 import { newer } from '../simmap';
 import { appDown, reloadHeld } from '../chunkreload';
@@ -1847,6 +1847,9 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     expect(a.of('stop')).toHaveLength(1);
     const said = () => box.querySelector('[data-held-stop-state]')!.textContent;
     expect(said()).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    // STOP 전에 떠난 옛 세대(stop_gen 1)의 잠금 · 0 출력 보고는 이 STOP 의 확인이 아님(F-COM-01)
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 1, applied: [0, 0, 0] }));
+    expect(said()).toBe('■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.');
     // 잠금만 알리고 출력이 아직 0 이 아니면 「멈춤」 이라 하지 않음(조종 화면과 같은 applied 판정 · Codex)
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
     expect(said()).toBe('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
@@ -1857,6 +1860,21 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 마지막으로 받은 보고
     expect(said()).toBe('연결이 끊겨 마지막으로 받은 보고입니다 · ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     err.mockRestore();
+  });
+  it('STOP 뒤 보고 전에 연결이 끊기면 「마지막 보고」 가 아니라 확인 못 함(F-COM-02)', async () => {
+    const { a, err } = await crashWhileDriving();
+    await click(box.querySelector('[data-held-stop]'));
+    act(() => { a.close(1006); }); await flush();
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    err.mockRestore();
+  });
+  it('정리 확인 실패 글은 안내 화면 단추(나가기)로 말함 · 끝내기 단추는 없음', async () => {
+    serve({ [`DELETE /simulation/robots/${S1}`]: { status: 500, body: { error: { code: 'X', message: 'x', detail: {} } } } }); await mount(); await start();
+    act(() => { sim.stop(); }); await flush(); await flush();
+    expect(sim.get().stop?.via).toBe('cleanup');
+    expect(sim.get().step).toBe('checking');
+    expect(heldStopText()).toBe('■ 로봇에 연결 전 · 명령 없음. 정리를 확인하지 못했습니다. 나가기로 로봇 연결 화면에 간 뒤 다시 끝내세요.');
+    expect(heldStopText()).not.toContain('끝내기를');
   });
   it('안내 화면이 내려가면(로그인 끝) 남겨 둔 직결 연결을 닫고 비움 · 다음 로그인에 옛 연결 없음(Codex P1)', async () => {
     const { a, err } = await crashWhileDriving();

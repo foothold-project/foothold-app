@@ -76,6 +76,13 @@ let screen = '', own: { run_id: string; token: string } | null = null, pausedAt:
 const screenId = () => (screen ||= crypto.randomUUID());
 /** 실행이 로봇을 움직이는 중(일시정지·끝 아님) — 이때 화면은 cmd 를 보내지 않고 ping 만(§13.10.2) */
 export const runMoving = (r: RunSnapshot | null | undefined) => !!r && r.status !== 'PAUSED' && !RUN_END.includes(r.status);
+/** 앱 전체 오류 뒤: 이 화면이 건 실행이 움직이는 보고가 오면 일시정지(1 s 에 한 번 · 답을 기다리는 중이면 다음 보고에). 시작 · 이어서 요청이 답 전이라
+ *  깨진 순간엔 움직이지 않아도 뒤에 움직일 수 있어 화면이 내려갈 때까지(clear) 켜 둔다(Codex 7ca28676) */
+let crashGuard = false, guardAt = -Infinity;
+function guardRun() {
+  if (!crashGuard || !runMoving(S.link?.run) || S.link?.busy === 'run' || now() - guardAt < 1000) return;
+  guardAt = now(); sim.runControl('pause');
+}
 function seeRun(r: RunSnapshot | null) {
   if (r?.status === 'PAUSED') { if (pausedAt?.run_id !== r.run_id) pausedAt = { run_id: r.run_id, at: now() }; }
   else if (r && pausedAt?.run_id === r.run_id) pausedAt = null;
@@ -87,7 +94,7 @@ const emit = () => { S = { ...S }; subs.forEach((f) => f()); };
 // 폰 · PC 시뮬 조종 화면이거나 조종권이 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
 holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop(), leave: () => sim.leave(),
   stopText: () => heldStopText(), watch: (f) => sim.subscribe(f),
-  crashed: () => { if (runMoving(S.link?.run)) sim.runControl('pause'); },   // 지켜볼 화면이 없는 실행은 일시정지(§13.10.4 · 이 화면이 건 실행만)
+  crashed: () => { crashGuard = true; guardRun(); },   // 지켜볼 화면이 없는 실행은 일시정지(§13.10.4 · 이 화면이 건 실행만) · 시작 · 이어서 답 전이면 움직이는 보고가 올 때
   end: () => sim.clear() });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
 /** STOP 결과 한 줄. 보냈다는 것과 로봇이 알린 잠금 · 멈춤 출력(applied)을 나눠 쓴다(확인 안 된 «정지됨» 없음, F-COM-01). 조종 화면 · 앱 오류 안내가 같은 글 */
 export function simStopText({ stop: p, link: l, step, slotBusy }: Sim) {
@@ -96,16 +103,27 @@ export function simStopText({ stop: p, link: l, step, slotBusy }: Sim) {
   if (p.via === 'cleanup') return step === 'pick' ? '' : slotBusy ? '■ 로봇에 연결 전 · 명령 없음. 내 시뮬 로봇으로 확인되면 정리합니다.'
     : step === 'checking' ? '■ 로봇에 연결 전 · 명령 없음. 정리를 확인하지 못했습니다. 다시 끝내기를 누르세요.' : '■ 로봇에 연결 전 · 명령 없음, 정리 중입니다.';
   const st = l?.st;
-  if (!st || l!.stAt <= p.at) return '■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.';
-  if (!st.latched) return '■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.';
+  if (!st || l!.stAt <= p.at || p.conn !== gen) return '■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.';
+  // 이 STOP 뒤 세대의 잠금만 확인으로 본다(STOP 전에 떠난 옛 세대 잠금 · 0 출력은 확인이 아님 · F-COM-01 · stopping 과 같은 afterStop)
+  if (!afterStop(p, st) || !st.latched) return '■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.';
   // 빈 applied = 출력 보고 없음(현장 승인 닫힘 등) · [].every 는 참이라 따로
   if (!st.applied?.length) return '▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.';
   return st.applied.every((v) => v === 0) ? '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.' : '▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.';
 }
 /** 앱 오류 안내 화면: 조종 화면과 같은 글. 연결이 끊긴 뒤(원격이 닫아도 gen 은 그대로)의 보고는 마지막으로 받은 값이라고 앞에 붙인다(F-COM-02 · Codex) */
+/** 지금 STOP 에 대한 로봇 보고가 왔나: 같은 연결(gen) · STOP 뒤에 받음 · STOP 뒤 세대 */
+export function stopReported() {
+  const p = S.stop, l = S.link, st = l?.st;
+  return !!p && !!st && p.conn === gen && l!.stAt > p.at && afterStop(p, st);
+}
 export function heldStopText() {
+  const p = S.stop;
+  // 안내 화면에는 끝내기 단추가 없다(STOP · 나가기만)
+  if (p?.via === 'cleanup' && S.step === 'checking') return '■ 로봇에 연결 전 · 명령 없음. 정리를 확인하지 못했습니다. 나가기로 로봇 연결 화면에 간 뒤 다시 끝내세요.';
   const t = simStopText(S);
-  return t && S.stop?.via === 'agent' && S.link?.at !== 'open' ? `연결이 끊겨 마지막으로 받은 보고입니다 · ${t}` : t;
+  if (!t || p?.via !== 'agent' || S.link?.at === 'open') return t;
+  // 끊긴 뒤: 이 STOP 의 보고를 받았으면 마지막으로 받은 값, 못 받았으면 확인 못 함(F-COM-02)
+  return stopReported() ? `연결이 끊겨 마지막으로 받은 보고입니다 · ${t}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.';
 }
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };
@@ -326,7 +344,9 @@ export function allowed(w: PhoneWelcome | null) {
   return { back: !!L && L.vx_min < 0, left: !!L && L.vy_max > 0, right: !!L && L.vy_min < 0, spin: exp.includes('turn_in_place'), experimental: exp.length > 0 };
 }
 /** STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0)가 오기 전 — 옛 latched=false 가 남아 있어도 입력 0(rt.cmd 와 같은 규칙) */
-export const stopping = () => { const p = S.stop, st = S.link?.st; return !!p && !p.latched && !!st && st.stop_gen <= (p.g0 ?? Infinity); };
+/** 그 STOP 뒤 세대의 보고인가(stop_gen > g0 · g0 를 모르면 아님). stopping · 정지 글이 같은 규칙 */
+const afterStop = (p: NonNullable<Sim['stop']>, st: { stop_gen: number }) => st.stop_gen > (p.g0 ?? Infinity);
+export const stopping = () => { const p = S.stop, st = S.link?.st; return !!p && !p.latched && !!st && !afterStop(p, st); };
 /** 50 ms 박자: 조종권이 있으면 cmd(중립 0 포함), 1 s 마다 ping(§13.1 — cmd 가 ping 을 대신하지 않음) */
 function beat() {
   const l = S.link;
@@ -408,12 +428,14 @@ function onMsg(raw: string) {
     setLink({ st, stAt: now(), lease: l.busy === 'release' ? null : st.lease_id, ...(l.giving && st.lease_id !== l.lease && { giving: false }),   // 넘김 끝 = 보고의 lease 가 바뀜
       rtt: fresh ? Date.now() - echo.client_time_ms : l.rtt,
       run: st.run === undefined ? l.run : seeRun(st.run) });   // run 이 없는 옛 에이전트면 그대로
+    guardRun();
     // 같은 연결에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다. 옛 세대·옛 연결의 보고로는 지우지 않는다
     const p = S.stop;
     if (p?.conn === gen && st.stop_gen > p.g0!) { if (st.latched && !p.latched) set({ stop: { ...p, latched: true } }); else if (st.latched === false && p.latched) set({ stop: null }); }
   } else if (m.t === 'run.update') {
     const { t: _, ...r } = m as unknown as RunSnapshot & { t: string };
     setLink({ run: seeRun(r), ...(RUN_END.includes(r.status) ? { arrived: '' } : {}) });
+    guardRun();
   } else if (m.t === 'event' && (m.code === 'RUN_WAYPOINT_ARRIVED' || m.code === 'RUN_WAYPOINT_RECORDED')) {
     const d = m.data as { run_id?: string; idx?: number; mission_name?: string } | undefined;
     if (d && d.run_id === l.run?.run_id && typeof d.idx === 'number')
@@ -703,6 +725,6 @@ export const sim = {
   /** 처음(고르기)으로 — 연결은 닫는다. 이전 목록 확인은 거둔다(listed=false): 정리가 불확실했던 슬롯이 없다고 새 목록이 확인하기 전엔 폰 홈 STOP 을 숨기지 않게 */
   reset() { sim.close(); cancel = false; arm(null); set({ ...blank(), catalog: S.catalog, mine: S.mine, cleanup: S.cleanup, taken: S.taken }); sim.load(); },
   /** 화면 세션 끝(로그아웃·화면 내림)·시험: 연결을 닫고 비운다. 진행 중인 띄우기·끝내기의 늦은 답은 이 상태를 건드리지 않는다 */
-  clear() { epoch++; sim.close(); arm(null); backoff = 0; cancel = false; screen = ''; own = pausedAt = null; dismissed = ''; S = blank(); emit(); },
+  clear() { epoch++; crashGuard = false; guardAt = -Infinity; sim.close(); arm(null); backoff = 0; cancel = false; screen = ''; own = pausedAt = null; dismissed = ''; S = blank(); emit(); },
 };
 export const useSim = () => useSyncExternalStore(sim.subscribe, sim.get);

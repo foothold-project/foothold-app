@@ -292,6 +292,38 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(a.readyState).toBe(1);
     err.mockRestore();
   });
+  it('시작 답 · 첫 움직이는 보고 전에 깨져도 뒤에 움직이는 보고가 오면 일시정지(Codex 7ca28676)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    crash.on = true;
+    await recv(a, phoneState({ ...held, latched: false }));   // 아직 실행 보고 없음(시작 요청만 감)
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.of('run.control')).toHaveLength(0);
+    await recv(a, { t: 'run.update', ...runOf(run_id) });   // 에이전트가 시작을 받아 움직임
+    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause']);
+    err.mockRestore();
+  });
+  it('이어서 요청 뒤 · 움직이는 보고 전에 깨져도 뒤에 움직이면 일시정지(Codex 7ca28676)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    await click(btn('일시정지'));
+    const paused = runOf(run_id, { status: 'PAUSED', wait_reason: 'STOPPED_BY_USER', step: 1, progress: { done: 1, total: 3 } });
+    await recv(a, { t: 'run.update', ...paused });
+    await recv(a, phoneState({ run: paused }));
+    await ready(a, paused);
+    await click(btn('이어서'));
+    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume']);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    crash.on = true;
+    await recv(a, phoneState({ ...held, latched: false, run: paused }));   // 깨진 순간은 아직 PAUSED
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume']);
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));   // 이어서가 받아들여져 움직임
+    expect(a.of('run.control').map((m) => m.op)).toEqual(['pause', 'resume', 'pause']);
+    err.mockRestore();
+  });
   it('일시정지 → STOPPED_BY_USER·남은 자동 취소 시간 → 조종 시작·잠금 해제 → «이어서»(같은 화면 비밀값, 새 비밀값으로 바뀜)', async () => {
     const a = await launch('phone');
     const { run_id, screen_id } = await startPhone(a) as unknown as { run_id: string; screen_id: string };
