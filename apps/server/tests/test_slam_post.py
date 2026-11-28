@@ -1070,3 +1070,59 @@ def test_a_zombie_leader_with_a_live_thread_counts_as_running(tmp_path, monkeypa
     assert (tmp_path / 'flag.ready').exists()
     assert J.read(folder)['state'] == 'DONE', J.read(folder)
     assert not flag.exists(), flag.read_text()
+
+
+# ---------- Codex 7th review 17a4c7f9 ----------
+
+def test_standup_just_above_the_minimum_rise_is_still_cut():
+    """P2: 0.050 -> 0.168 m in 0.5 s, 1.4 s plateau, final 0.175 m: the 90 % point (5.5 s) lies
+    before the minimum-rise crossing and still belongs to the accepted rise: cut 7.0 s."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    zs = [.05] * 50 + [.08, .10, .12, .14, .16] + [.168] * 14 + [.175] * 60
+    rows = [(i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    assert W.standup_cut(rows, 1.5) == 7_000_000_000
+
+
+def test_tool_grandchild_is_gone_before_the_next_job_after_the_job_child_is_killed(tmp_path, monkeypatch):
+    """P2: the job child is SIGKILLed while a tool grandchild runs (its own process group, beyond the
+    leader's parent-death signal). The supervisor finds it by its job tag and stops it before the
+    next job starts."""
+    import os
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pid_file = tmp_path / 'grandchild.pid'
+    seen = tmp_path / 'seen'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'two_jobs.py', f"""
+        import os, signal, subprocess, sys, time
+        from pathlib import Path
+        pid_file = Path({str(pid_file)!r})
+        if not pid_file.exists():                     # first job: leave a grandchild, kill the job child
+            g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            pid_file.write_text(str(g.pid))
+            os.kill(os.getppid(), signal.SIGKILL)
+            time.sleep(60)
+        pid = int(pid_file.read_text())               # second job: is the grandchild still there?
+        try:
+            os.kill(pid, 0)
+            state = Path(f'/proc/{{pid}}/stat').read_text().rsplit(') ', 1)[1][0]
+            Path({str(seen)!r}).write_text('alive' if state != 'Z' else 'gone')
+        except ProcessLookupError:
+            Path({str(seen)!r}).write_text('gone')
+        sys.exit(3)
+    """))
+    first = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    second = J.job_dir(tmp_path, 'sess-2')
+    J.ensure(second, 'sess-2', 'robot-1')
+    for name, data in {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)}.items():
+        J.append_chunk(second, name, 0, data)
+    J.complete(second, manifest(second), sha)
+    try:
+        assert W.run_all(tmp_path) == 2
+        assert J.read(first)['error_code'] == 'SLAM_POST_INTERNAL'
+        assert seen.read_text() == 'gone'
+    finally:
+        try:
+            os.kill(int(pid_file.read_text()), 9)
+        except (ProcessLookupError, FileNotFoundError):
+            pass

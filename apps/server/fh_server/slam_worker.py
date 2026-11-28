@@ -417,7 +417,7 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
             j, after = int(j), int(after)
             if rejected is not None and z[rejected:j].min() < z[i] + rise / 2:
                 floor = rejected
-            rejected = after
+            spike_end, rejected = rejected, after
             if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
                 continue
             top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
@@ -427,7 +427,9 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
             low = j
             while low > floor and z[low - 1] >= ten:
                 low -= 1      # start of this rise, not earlier than the last rejected crossing
-            up = j + int(np.argmax(z[j:] >= ninety))   # on this rise, never an earlier spike
+            # The 90 % point belongs to this rise: never before its start, never on an earlier spike.
+            first = max(low, spike_end) if spike_end is not None else low
+            up = first + int(np.argmax(z[first:] >= ninety))
             if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
                 continue
             return int(t[up] + settle_s * 1e9)
@@ -762,16 +764,55 @@ def recover(folder, attempts_before, reason_code, reason):
     _save(folder, job)
 
 
+def _tagged(pid, entry):
+    try:
+        return entry in _read(b'/proc/%d/environ' % pid).split(b'\0')
+    except OSError:
+        return False
+
+
+def _kill_tagged(tag, wait_s=10.0):
+    """SIGKILL every process whose environment carries FH_SLAM_JOB=<tag>, through a pidfd opened
+    and re-checked first (never a bare numeric pid), until none is left. False if some remain."""
+    import time
+    entry = b'FH_SLAM_JOB=' + tag.encode()
+    end = time.monotonic() + wait_s
+    while True:
+        left = 0
+        for name in os.listdir(b'/proc'):
+            if not name.isdigit() or not _tagged(int(name), entry):
+                continue
+            try:
+                fd = os.pidfd_open(int(name))
+            except OSError:
+                continue
+            try:
+                if _tagged(int(name), entry):     # the pidfd now pins this very process
+                    left += 1
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            finally:
+                os.close(fd)
+        if not left:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+
+
 def run_job(folder, timeout, lock_fd):
-    """Process one job in a child process that leads its own session; tools run in its group.
-    The child inherits the queue lock fd, so the lock is held while anything of the job can still
-    run, and it dies with the supervisor (PR_SET_PDEATHSIG). Past the deadline, or after the child
-    ends, the supervisor stops the whole group with one killpg."""
+    """Process one job in a child process that leads its own session (tools run in groups of their
+    own). The child inherits the queue lock fd and dies with the supervisor (PR_SET_PDEATHSIG).
+    Past the deadline the supervisor killpgs the child's group; after the child ends, it kills
+    every process carrying this attempt's FH_SLAM_JOB tag before the job is marked or the next one
+    starts. Returns False when such a process would not die."""
     folder = Path(folder).resolve()
     attempts_before = J.read(folder)['attempts']
+    tag = f'{folder.name}.{attempts_before + 1}.{os.getpid()}'
     child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder), str(os.getpid())],
                              cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL, pass_fds=(lock_fd,),
-                             env={**os.environ, 'PYTHONPATH': str(REPO)})
+                             env={**os.environ, 'PYTHONPATH': str(REPO), 'FH_SLAM_JOB': tag})
     pgid = child.pid
     timed_out = False
     try:
@@ -782,12 +823,18 @@ def run_job(folder, timeout, lock_fd):
                 _killpg(pgid, signal.SIGKILL)
                 _waitid_nowait(pgid, None)
     finally:
-        _killpg(pgid, signal.SIGKILL)   # tools left behind; the zombie leader keeps the pgid ours
+        _killpg(pgid, signal.SIGKILL)   # the zombie leader keeps the pgid ours
         child.wait()
+    # Tools run in their own groups; whatever of this attempt outlived the child is found by the
+    # FH_SLAM_JOB tag every tool inherits, before this job is marked or the next one starts.
+    if not _kill_tagged(tag):
+        recover(folder, attempts_before, 'SLAM_POST_TOOL_STUCK', '도구 프로세스가 멈추지 않습니다.')
+        return False
     if timed_out:
         recover(folder, attempts_before, 'SLAM_POST_JOB_TIMEOUT', f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
     elif child.returncode != 0:
         recover(folder, attempts_before, 'SLAM_POST_INTERNAL', '후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+    return True
 
 
 def _job_child(folder, supervisor_pid):
@@ -833,8 +880,10 @@ def run_all(files_root):
                 queued = pending(root)
                 if not queued:
                     break
-                run_job(queued[0], job_timeout(), lock.fileno())
+                cleaned = run_job(queued[0], job_timeout(), lock.fileno())
                 handled += 1
+                if not cleaned:
+                    return handled  # a tool of that job would not die: start nothing new
         if not pending(root):
             return handled
 
