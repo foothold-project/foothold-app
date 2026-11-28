@@ -498,7 +498,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect($('[data-detail-alert]')!.textContent).toBe('장치 문제: 라이다 연결 끊겨 확인 안 됨');
     expect($('[data-detail-links]')!.textContent).toMatch(/^서버.+로봇.+잠금/);
     expect(card('로봇 상세').textContent).not.toMatch(/임무|층/);
-    expect($('.u4 [data-cell="battery"]')!.textContent).toMatch(/^64 %/);
+    expect($('.u4 [data-cell="battery"] .bat')!.getAttribute('aria-label')).toBe('배터리 64 %');   // D2 아이폰식 그림
     const s = await settings();
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D40000P61');

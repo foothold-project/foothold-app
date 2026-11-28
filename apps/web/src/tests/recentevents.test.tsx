@@ -1,0 +1,39 @@
+// 로봇 탭 상세 「최근 사건 5 건」(D20): 펼친 채 + 줄마다 사건 코드. 다른 자리(open · code 안 줌)는 옛 모양 그대로
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
+import type { Event as Ev } from '../../../contracts/ts';
+import { RecentEvents } from '../screens/history';
+import detailSrc from '../screens/u4/detail.tsx?raw';
+import './fakeWs';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null, box: HTMLDivElement;
+const render = async (el: JSX.Element) => { box = document.createElement('div'); document.body.append(box); await act(async () => { root = createRoot(box); root.render(el); }); };
+const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); });
+const NOW = '2026-11-29T05:00:00Z';
+const ev = (id: string, code: string, severity: Ev['severity'] = 'INFO'): Ev => ({ id, at: NOW, robot_at: null, category: 'ROUTE', code, severity,
+  message: `사건 ${id} 문장`, robot_id: 'r-a', user_id: null, run_id: null, data: {} } as Ev);
+
+describe('최근 사건(D20)', () => {
+  it('open · code: 펼친 채 · 다섯 줄 · 줄마다 사건 코드, 서버에 5 건만 묻는다', async () => {
+    const get = vi.spyOn(api, 'events').mockResolvedValue({ items: ['1', '2', '3', '4', '5'].map((i) => ev(i, `CODE_${i}`)), next_cursor: null });
+    await render(<RecentEvents robot="r-a" open code />); await flush();
+    expect((get.mock.calls[0][0] as URLSearchParams).get('limit')).toBe('5');
+    const fold = box.querySelector<HTMLDetailsElement>('[data-events-more]')!;
+    expect(fold.open).toBe(true);
+    const list = fold.querySelector('[aria-label="최근 사건"]')!;
+    expect([...list.querySelectorAll('[data-ev-code]')].map((x) => x.textContent)).toEqual(['CODE_1', 'CODE_2', 'CODE_3', 'CODE_4', 'CODE_5']);
+  });
+  it('옵션 없이(다른 자리)는 접힌 채 · 코드 없음', async () => {
+    vi.spyOn(api, 'events').mockResolvedValue({ items: [ev('1', 'CODE_1')], next_cursor: null });
+    await render(<RecentEvents robot="r-a" />); await flush();
+    expect(box.querySelector<HTMLDetailsElement>('[data-events-more]')!.open).toBe(false);
+    expect(box.querySelector('[data-ev-code]')).toBeNull();
+  });
+  it('로봇 탭 상세는 open · code 로 부른다', () => {
+    expect(detailSrc).toMatch(/<RecentEvents robot=\{r\.id\} cancel=\{c\.cancel\} open code \/>/);
+  });
+});

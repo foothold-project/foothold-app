@@ -152,6 +152,10 @@ export const EN: Record<string, string> = {
   '알림 닫기': 'Dismiss alert', '접기': 'Collapse', '현장에서 로봇 전원과 통신을 확인하세요.': 'Check the robot’s power and network on site.',
   '조종권 요청': 'Control request', '넘겨주시겠습니까?': 'Hand over control?', '계속 조종': 'Keep driving', '넘기기': 'Hand over', '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.': 'Handing over stops and latches the robot where it is, then passes control.',
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
+  // 로봇 탭 목록 상태 묶음(D1 · 11-29)
+  '대기 · 연결 끊김': 'Idle · offline', '상태 골라 보기': 'Filter by status', '이 상태인 로봇이 없습니다': 'No robots in this status',
+  '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
+  '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '정책': 'Policy', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
