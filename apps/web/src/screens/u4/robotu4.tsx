@@ -12,6 +12,7 @@ import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot } from '../../
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
+import { KindIcon } from './kindicon';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
@@ -48,8 +49,6 @@ import './u4.css';
 
 /** 값 없음 표시(시안 u4_8 배터리 칸 「없음」) · em dash 는 쓰지 않는다 */
 const NONE = '없음';
-const DOG = <svg className="ic" viewBox="0 0 24 24" style={{ width: '19px', height: '19px' }}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></svg>;
-const CUBE = <svg className="ic" viewBox="0 0 24 24" style={{ width: '19px', height: '19px' }}><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" /></svg>;
 const IC17: CSSProperties = { width: '17px', height: '17px' }, IC24: CSSProperties = { width: '24px', height: '24px' };
 
 /** 데모 로봇(가용 RobotAvailability.demo = true)은 시뮬이어도 실기와 같은 꼴(개 그림 · 배터리 · 연결 ms · 걷기 · 위치 알약 · 실기 모형), 차이는 「데모」 칩 하나. 시뮬 꼴은 사용자 시뮬만 */
@@ -105,7 +104,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const rows = railOrder(c.robots, demo), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
-    <span className="av">{look(x) ? CUBE : DOG}</span>
+    <span className="av"><KindIcon kind={look(x) ? 'sim' : demo.has(x.id) ? 'demo' : 'real'} /></span>
     <div style={{ flex: '1' }}>{x.name}<small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
     <span className="mu2" style={{ fontSize: '13px', whiteSpace: 'nowrap' }}>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
@@ -673,8 +672,8 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">로봇 추가</span>
           <span data-go="u4_1_robot" className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-close onClick={() => setAdding(null)}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span></div>
         <div style={{ display: 'flex', gap: '14px', marginTop: '22px' }} role="radiogroup" aria-label="로봇 종류">
-          <div className={`opt${kind === 'real' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'real'} onClick={() => setKind('real')} data-u4-kind="real"><svg className="ic" viewBox="0 0 24 24" style={{ width: '30px', height: '30px' }}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></svg><b>실제</b><p>폰에 뜬 QR 을 로봇 앞 카메라에 보여 주거나 6 자리 코드를 입력합니다.</p></div>
-          <div className={`opt${kind === 'sim' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'sim'} onClick={() => setKind('sim')} data-u4-kind="sim"><svg className="ic" viewBox="0 0 24 24" style={{ width: '30px', height: '30px' }}><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /><path d="m3.3 7 8.7 5 8.7-5" /><path d="M12 22V12" /></svg><b>시뮬</b><p>도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.</p></div>
+          <div className={`opt${kind === 'real' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'real'} onClick={() => setKind('real')} data-u4-kind="real"><KindIcon kind="real" size={30} /><b>실제</b><p>폰에 뜬 QR 을 로봇 앞 카메라에 보여 주거나 6 자리 코드를 입력합니다.</p></div>
+          <div className={`opt${kind === 'sim' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'sim'} onClick={() => setKind('sim')} data-u4-kind="sim"><KindIcon kind="sim" size={30} /><b>시뮬</b><p>도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.</p></div>
         </div>
         <div data-go="u2_1_scan" className="btnp" style={{ height: '52px', marginTop: '22px', fontSize: '15px' }} role="button" tabIndex={0} data-u4-next
           onClick={() => { if (kind === 'sim') { setAdding(null); location.hash = '#/sim'; } else setAdding('real'); }}>다음</div></>}</div></>}
