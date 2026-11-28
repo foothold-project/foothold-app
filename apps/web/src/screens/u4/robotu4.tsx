@@ -343,8 +343,9 @@ const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← 
   화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드' };
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
-export const Hint = ({ h }: { h: [string, string][] }) => { const lang = useLang();
-  return <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}{lang === 'en' && ONE_EN[t] ? <span translate="no">{ONE_EN[t]}</span> : t}</span>)}</>; };
+/** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
+export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? <span translate="no">{ONE_EN[t]}</span> : <>{t}</>);
+export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
@@ -604,8 +605,8 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} /> : view === 'rgb' ? <Cam fs={fs} big can={can} b={b} /> : <Feed fs={fs} ch={view} big can={can} />}</div>}
-      <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}>{t}</span>)}</div>
-      <div className="small" data-swap="1" data-cam-inset role="button" tabIndex={0} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>{small}<span className="cl">{view === 'map' ? '앞 카메라' : '지도'}</span></div>
+      <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
+      <div className="small" data-swap="1" data-cam-inset role="button" tabIndex={0} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>{small}<span className="cl">{view === 'map' ? '앞 카메라' : <One t="지도" />}</span></div>
       <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i></div>
       <MapName place={place} b={b} />
       {latched ? <div className="vslot" data-u4-restart>

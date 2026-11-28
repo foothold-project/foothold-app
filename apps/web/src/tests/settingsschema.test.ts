@@ -1,7 +1,7 @@
 // 조직 설정 검증(isSettings)이 계약 OrgSettings 스키마의 낱말을 다 읽는지: busy_hours(array · items · $ref → $defs · string · enum · pattern · 길이)
 // 8830 재기동 뒤 서버가 busy_hours 를 보내면 isSettings false → 실기 조종 입력 0 이 되던 것(app-lx · lead 06:47). 엄격함은 그대로
 import { describe, expect, it } from 'vitest';
-import { isSettings } from '../serverdrive';
+import { fits, isSettings } from '../serverdrive';
 
 const BASE = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
 const BAND = { day: 'mon', start: '08:30', end: '09:15', label: '출근' };
@@ -31,5 +31,39 @@ describe('isSettings: 서버 응답 전체 꼴(busy_hours 포함)', () => {
     expect(isSettings({ ...BASE, dup_inspect_min: 10 })).toBe(false);   // 범위 밖(30 ~ 1440)
     expect(isSettings([])).toBe(false);
     expect(isSettings(null)).toBe(false);
+  });
+});
+
+// 검토 뒤따름(lead 06:58): 엄격함 넷을 작은 스키마로 fits 에 바로 넣어 본다(줄을 빼면 이 시험이 깨지게)
+describe('fits 엄격함(작은 스키마 바로)', () => {
+  it('S1 모르는 검증 낱말 = 거절 · 설명 낱말은 무시', () => {
+    expect(fits({ type: 'string', format: 'email' } as never, 'a')).toBe(false);
+    expect(fits({ type: 'string', title: 't', description: 'd', default: 'x' } as never, 'a')).toBe(true);
+  });
+  it('S2 빈 스키마 {} · 설명만 있는 스키마 = 거절', () => {
+    expect(fits({}, 1)).toBe(false);
+    expect(fits({ title: 'x' } as never, 'a')).toBe(false);
+  });
+  it('S3 못 푸는 $ref = 거절 · 푸는 $ref 는 그 정의로', () => {
+    expect(fits({ $ref: '#/$defs/none', $defs: {} } as never, 1)).toBe(false);
+    expect(fits({ $ref: 'http://x/y' } as never, 1)).toBe(false);
+    const root = { $ref: '#/$defs/n', $defs: { n: { type: 'integer', minimum: 0 } } } as never;
+    expect(fits(root, 3)).toBe(true);
+    expect(fits(root, -1)).toBe(false);
+  });
+  it('S8 모르는 type = 거절', () => {
+    expect(fits({ type: 'date' } as never, '2026-11-29')).toBe(false);
+    expect(fits({ type: ['string', 'null'] } as never, 'a')).toBe(false);
+  });
+  it('JS 가 못 읽는 pattern 은 예외 없이 거절', () => {
+    expect(() => fits({ type: 'string', pattern: '(?<=a' }, 'a')).not.toThrow();
+    expect(fits({ type: 'string', pattern: '(?<=a' }, 'a')).toBe(false);
+    expect(fits({ type: 'string', pattern: '^[0-9]{2}$' }, '12')).toBe(true);
+  });
+  it('minItems · maxItems', () => {
+    const s = { type: 'array', minItems: 1, maxItems: 2, items: { type: 'integer' } };
+    expect(fits(s, [])).toBe(false);
+    expect(fits(s, [1])).toBe(true);
+    expect(fits(s, [1, 2, 3])).toBe(false);
   });
 });

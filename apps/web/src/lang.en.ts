@@ -244,6 +244,30 @@ export const EN: Record<string, string> = {
   '정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.': 'Stop latched · the robot reported latch and stop output.', '정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.': 'Stop latched · output has not stopped yet. Check on site.',
   '조종권을 넘기는 중입니다. 로봇 정지를 확인하고 있습니다.': 'Handing over control. Confirming the robot is stopped.', '조종권 반납을 확인하는 중입니다. 확인되면 다시 누르세요.': 'Confirming control release. Press again once confirmed.',
   '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
+  // 지도 탭 D13 · D15(W1 지도 가지) · 조종 칸 D7
+  '현장 · 층 추가': 'Add site · floor',
+  '스캔 전에 먼저 등록합니다': 'Register before scanning',
+  '추가할 것': 'What to add',
+  '새 현장': 'New site',
+  '현장 이름': 'Site name',
+  '층 이름': 'Floor name',
+  '층 번호': 'Floor number',
+  '예: 큰 공장': 'e.g. Big factory',
+  '지하 1층 = -1. 등록하면 그 층을 골라 「지도 스캔」 으로 지도를 만듭니다.': 'Basement 1 = -1. After you register, pick the floor and press [Map scan] to make its map.',
+  '추가하는 중…': 'Adding…',
+  '지도 스캔은 담당 실기 로봇이 있어야 합니다. 지도 파일은 「파일 올리기」 로 올립니다.': 'Scanning a map needs a real robot you own. Upload a map file with [Upload file].',
+  '현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.': 'Register the site and floor first, then walk the robot to scan.',
+  '이 층은 아직 스캔하지 않았습니다. 로봇으로 걸으며 지도를 만듭니다.': 'This floor is not scanned yet. Walk the robot to make its map.',
+  '겹': 'Layers',
+  '지형': 'Terrain',
+  '다시 실행': 'Redo',
+  '원본으로': 'Original',
+  '격자 맞춤': 'Snap to grid',
+  '되돌리기 (Ctrl+Z)': 'Undo (Ctrl+Z)',
+  '다시 실행 (Ctrl+Shift+Z)': 'Redo (Ctrl+Shift+Z)',
+  '원본으로 되돌리기': 'Revert to original',
+  '꼭짓점 끌기': 'Drag vertex',
+  '앞 카메라 · 멈춤': 'Front camera · Paused',
   // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
   '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
@@ -1243,6 +1267,14 @@ const reason = (t: string): string => (part(t.trim()) !== t.trim() ? part(t.trim
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
+  [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
+  [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],
+  [/^격자 맞춤 \(([\d.]+) m\)$/, (m) => `Snap to grid (${m[1]} m)`],
+  [/^격자 ([\d.]+) m$/, (m) => `Grid ${m[1]} m`],
+  [/^넓이 ([\d.,]+) m² · 둘레 ([\d.,]+) m$/, (m) => `Area ${m[1]} m² · Perimeter ${m[2]} m`],
+  [/^길이 ([\d.,]+) m$/, (m) => `Length ${m[1]} m`],
+  [/^편집한 내용을 모두 버리고 원본\(v(\d+)\)으로 되돌릴까요\? 되돌린 뒤에도 Ctrl\+Z 로 돌아옵니다\.$/, (m) => `Discard all edits and revert to the original (v${m[1]})? You can still undo it with Ctrl+Z.`],
   // 지워진 시나리오 · 층 이름(trash.tsx deleted): 이름은 그대로, 「(삭제됨)」 만 옮김
   [/^(.*)«\(삭제됨\) ([^»]*)»(.*)$/, (m) => part(`${m[1]}«@@»${m[3]}`).replace('@@', `(deleted) ${m[2]}`)],
   [/^\(삭제됨\) (.+)$/, (m) => `(deleted) ${m[1]}`],

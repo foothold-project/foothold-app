@@ -26,15 +26,18 @@ import { keyCode } from './padkeys';
 /** 누름 하나: up·down = 전후(W·↑ / S·↓), left·right = 옆걸음(← / →), rotl·rotr = 제자리 회전(A / D). 모든 조종 화면 한 배치(팀장 11-28 17:25 · Q · E 없음) */
 export type Tok = 'up' | 'down' | 'left' | 'right' | 'rotl' | 'rotr';
 /** 계약 JSON 스키마 중 OrgSettings 가 쓰는 낱말만 읽는다. 검증 낱말: type(object · array · string · number · integer · boolean · null) · required · properties ·
- *  additionalProperties · anyOf · enum · minimum · maximum · items · maxItems · minLength · maxLength · pattern · $ref(같은 스키마 $defs 만).
+ *  additionalProperties · anyOf · enum · minimum · maximum · items · minItems · maxItems · minLength · maxLength · pattern · $ref(같은 스키마 $defs 만).
  *  설명 낱말(title · description · default · $id · $schema · $defs)은 무시. 그 밖 낱말 · 모르는 type · 못 푸는 $ref 는 거절(엄격함 그대로) */
 type Schema = { type?: string; required?: string[]; properties?: Record<string, Schema>; additionalProperties?: boolean | Schema; anyOf?: Schema[]; minimum?: number; maximum?: number;
   enum?: unknown[]; items?: Schema; maxItems?: number; minItems?: number; minLength?: number; maxLength?: number; pattern?: string; $ref?: string; $defs?: Record<string, Schema> };
 const NOTE = new Set(['title', 'description', 'default', '$id', '$schema', '$defs']);
 const KNOWN = new Set(['type', 'required', 'properties', 'additionalProperties', 'anyOf', 'enum', 'minimum', 'maximum', 'items', 'maxItems', 'minItems', 'minLength', 'maxLength', 'pattern', '$ref']);
 const plain = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
+/** JS 가 못 읽는 pattern(다른 정규식 문법)은 예외 대신 거절 */
+const match = (p: string, v: string) => { try { return new RegExp(p, 'u').test(v); } catch { return false; } };
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
-const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
+/** 시험에서 작은 스키마로 엄격함을 바로 보려고 내보냄(검토 06:58) */
+export const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
   if (Object.keys(f).some((k) => !NOTE.has(k) && !KNOWN.has(k))) return false;   // 모르는 검증 낱말 = 거절
   if (f.$ref != null) {
     const m = /^#\/\$defs\/([^/]+)$/.exec(f.$ref), d = m && root.$defs && has(root.$defs, m[1]) ? root.$defs[m[1]] : null;
@@ -49,7 +52,7 @@ const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
     case 'number': case 'integer':
       return typeof v === 'number' && Number.isFinite(v) && (f.type !== 'integer' || Number.isInteger(v)) && v >= (f.minimum ?? -Infinity) && v <= (f.maximum ?? Infinity);
     case 'string':
-      return typeof v === 'string' && [...v].length >= (f.minLength ?? 0) && [...v].length <= (f.maxLength ?? Infinity) && (f.pattern == null || new RegExp(f.pattern, 'u').test(v));
+      return typeof v === 'string' && [...v].length >= (f.minLength ?? 0) && [...v].length <= (f.maxLength ?? Infinity) && (f.pattern == null || match(f.pattern, v));
     case 'array':
       return Array.isArray(v) && v.length >= (f.minItems ?? 0) && v.length <= (f.maxItems ?? Infinity) && (!f.items || v.every((x) => fits(f.items!, x, root)));
     case 'object': {
