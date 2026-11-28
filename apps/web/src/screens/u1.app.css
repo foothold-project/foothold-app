@@ -173,6 +173,6 @@
 .u1d .u1-vtag{left:12px;top:168px;transform:none}
 }
 /* 왼쪽 위 칩이 종을 덮지 않게(W2 사진 05:39 · 세로 390 에서 칩 끝 ~243 > 종 228): 최대 폭 = 무대 - 왼 12 - 종(오른 118 + 폭 44) - 틈 8. 넘치면 이름만 줄임표 */
-.u1d .u1-chip{max-width:calc(100% - 182px);overflow:hidden}
+.u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

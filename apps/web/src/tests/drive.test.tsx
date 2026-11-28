@@ -4053,7 +4053,7 @@ describe('폰 조종 왼쪽 위 칩이 종을 덮지 않음 (W2 사진 long_go2x
   it('칩 최대 폭 = 무대 폭 - 왼 12 - (종 오른 118 + 종 폭 44 + 틈 8) · 넘치면 이름만 줄임표', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const chip = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === '.u1d .u1-chip').map((m) => m[2]).join(';');
-    expect(chip).toMatch(/max-width:calc\(100% - 182px\)/);
+    expect(chip).toMatch(/max-width:calc\(100vw - 182px - env\(safe-area-inset-right,0px\)\)/);   // 부모 .tl 은 내용 폭(%는 순환) · 종은 머리줄 기준 오른 118 + 여백
     expect(12 + 118 + 44 + 8).toBe(182);
     const name = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === '.u1d .u1-chip .chipnum').map((m) => m[2]).join(';');
     expect(name).toMatch(/min-width:0/); expect(name).toMatch(/text-overflow:ellipsis/); expect(name).toMatch(/overflow:hidden/);
