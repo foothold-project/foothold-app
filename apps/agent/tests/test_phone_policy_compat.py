@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from apps.contracts import teleop
 from apps.contracts.models import PhoneLimits
 from test_phone import h, physical_h
 from foothold_agent.safety.core import Z
@@ -13,7 +14,16 @@ from foothold_agent.safety.core import Z
 
 @pytest.fixture(scope='module')
 def phone_transform():
-    source = (Path(__file__).resolve().parents[2] / 'web/src/phone.ts').read_text()
+    apps = Path(__file__).resolve().parents[2]
+    source = (apps / 'web/src/phone.ts').read_text()
+    # phone.ts imports stickVelocity from contracts/teleop.ts. Prepend the real teleop.ts from the same
+    # tree, with only its TS types removed by Node's own stripper: that is the shipped formula, not a stub.
+    shared = subprocess.check_output(['node', '--no-warnings', '-e',
+        "process.stdout.write(require('node:module').stripTypeScriptTypes("
+        "require('node:fs').readFileSync(process.argv[1], 'utf8')))", str(apps / 'contracts/teleop.ts')], text=True)
+    shared = re.sub(r'^import [^;]+;\n', '', shared, flags=re.MULTILINE).replace('export ', '')
+    # The one no-op: rt.ts bumpInputs only counts inputs for the screen; no value checked here reads it.
+    shared += '\nfunction bumpInputs() {}\n'
     constants = '\n'.join(re.findall(
         r'export const (?:DEAD|AXIS_LOCK|TURN_ON|NUDGE) = [^;]+;', source))
     # Include velocity's tuning dependencies; keep the shipped default state and
@@ -29,7 +39,7 @@ def phone_transform():
                        ' as keyof typeof REAL_CAPS', ' as Record<keyof typeof REAL_CAPS, number>',
                        '<() => void>'):
         functions = functions.replace(annotation, '')
-    script = (constants + '\n' + functions).replace('export ', '')
+    script = shared + (constants + '\n' + functions).replace('export ', '')
 
     def transform(welcome, axes, settings=None):
         program = script + '\nsimTune(' + json.dumps(settings) + ');'
@@ -39,14 +49,25 @@ def phone_transform():
     return transform
 
 
+def contract_full_press(settings, limits):
+    """11/29 single formula: full forward + full turn through contracts/teleop.py, then the robot limits.
+    A missing or invalid field falls back to that field's ceiling (per field), values above it are clipped."""
+    s = settings or {}
+    vx, vy, wz = teleop.stick_velocity([1, 0, 1], teleop.teleop_caps(s, simulation=True), teleop.deadzone(s))
+    clip = lambda v, lo, hi: max(min(0, lo), min(max(0, hi), v)) + 0
+    return dict(vx=clip(vx, limits['vx_min'], limits['vx_max']), vy=clip(vy, limits['vy_min'], limits['vy_max']),
+                wz=clip(wz, limits['wz_min'], limits['wz_max']))
+
+
 def test_actual_phone_transform_uses_validated_sim_tuning(h, phone_transform):
     welcome = h.connect()[2]
     axes = [1, 1, 0]
-    assert phone_transform(welcome, axes) == dict(vx=1.5, vy=0, wz=.5)
-    assert phone_transform(welcome, axes, dict(sim_max_vx=.4, sim_max_wz=.2)) == dict(vx=.4, vy=0, wz=.2)
-    # Invalid settings fall back to the agent limits, as in the shipped simTune.
-    assert phone_transform(welcome, axes, dict(sim_max_vx=-1, sim_max_wz=1)) == dict(vx=1.5, vy=0, wz=.5)
-    assert phone_transform(welcome, axes) == dict(vx=1.5, vy=0, wz=.5)
+    # Expected values come from the Python contract so the test and contracts/teleop.py cannot drift
+    # (11/29 single formula: no settings -> ceiling wz 1.2; bad sim_max_vx -> ceiling 1.5, sim_max_wz 1 kept).
+    for settings in (None, dict(sim_max_vx=.4, sim_max_wz=.2), dict(sim_max_vx=-1, sim_max_wz=1), None):
+        assert phone_transform(welcome, axes, settings) == contract_full_press(settings, welcome['limits'])
+    assert contract_full_press(None, welcome['limits']) == dict(vx=1.5, vy=0, wz=1.2)
+    assert contract_full_press(dict(sim_max_vx=-1, sim_max_wz=1), welcome['limits']) == dict(vx=1.5, vy=0, wz=1)
 
 
 @pytest.mark.parametrize('axes,expected', [([0, 0, 0], dict(vx=0, vy=0, wz=0)),
