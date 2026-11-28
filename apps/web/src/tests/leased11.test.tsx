@@ -89,7 +89,7 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     expect($('.ctl.dim')).not.toBeNull();
     expect(btn()!.closest('.ctl')).not.toBeNull();
     expect(btn()!.getAttribute('aria-disabled')).toBeNull();
-    expect(u4css).toContain('.u4 .ctl.dim .btn.lease{opacity:1;pointer-events:auto;filter:none}');
+    expect(u4css).toContain('.u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}');
     click(btn()!);
     expect(sent('lease.return').map((m) => m.robot)).toEqual(['r7']);
   });
@@ -128,5 +128,46 @@ describe('D11 받는 쪽: lease.requested route OWNER | ADMIN = 허가 · 거절
     act(() => { w.recv(leaseA('r7', null, null)); });
     act(() => { w.recv({ t: 'lease.requested', robot: 'r7', request_id: 'q2', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 10_000).toISOString() }); });
     expect($('[data-takeover-ask]')).toBeNull();
+  });
+});
+
+describe('D11 검토 뒤따름(REVIEW-web-lease-d11 · 중간 1 · 낮음 4)', () => {
+  beforeEach(() => { reply = () => ({ ok: true }); });
+  const askAdmin = (secs: number, id = 'q1') => ({ t: 'lease.requested', robot: 'r7', request_id: id, route: 'ADMIN', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + secs * 1000).toISOString() });
+  it('중간: 브라우저 시계가 늦어 남은 시간이 30 s 를 넘으면 30 s 로 자름(10 s 로 떨어지지 않음)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askAdmin(45)); });
+    tick(25_000);
+    expect($('[data-takeover-ask]')).not.toBeNull();
+    tick(6_000);
+    expect($('[data-takeover-ask]')).toBeNull();
+  });
+  it('① 잠금 흐림 예외는 회수 · 돌려주기 · 요청 취소만(요청은 흐림 그대로)', () => {
+    expect(u4css).toContain('.u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}');
+    expect(u4css).not.toContain('.u4 .ctl.dim .btn.lease{');
+  });
+  it('② 내 요청 기록이 없어도(새로고침 뒤) 서버가 cancel 을 주면 취소를 보냄', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'cancel')); });
+    click(btn()!);
+    expect(sent('lease.cancel').map((m) => m.robot)).toEqual(['r7']);
+    expect(sent('lease.request')).toEqual([]);
+  });
+  it('③ 조종권을 쥐지 않은 승인자가 허가하면 「허가했습니다」', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askAdmin(30)); });
+    act(() => { ($('[data-give]') as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    expect(box.textContent).toContain('허가했습니다');
+    expect(box.textContent).not.toContain('조종권을 넘겼습니다');
+  });
+  it('④ 새 lease 를 받아도 담당자 · 총괄 경로 허가 창은 남음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askAdmin(30, 'q7')); });
+    act(() => { w.recv(leaseA('r7', PARK, 'L3', 'return')); });
+    expect($('[data-takeover-ask]')).not.toBeNull();
   });
 });

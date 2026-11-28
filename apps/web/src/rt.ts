@@ -324,7 +324,7 @@ function onLease(m: ScreenLeaseUpdate) {
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
   if (x.cause === 'owner_takeover' && l.lease && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';   // D11
   if (lease && lease !== l.lease) Object.assign(p, {
-    rev: l.rev + 1, neutral: false, busy: null, failed: false, outgoing: null, incoming: null,
+    rev: l.rev + 1, neutral: false, busy: null, failed: false, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? '조종권을 받았습니다. 잠금 해제 후 조종하세요.' : undefined,
   });
   if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
@@ -343,18 +343,22 @@ function onLease(m: ScreenLeaseUpdate) {
 function onRequested(m: ScreenLeaseRequested) {
   const left = Date.parse(m.expires_at) - Date.now();
   // ponytail: 벽시계 차로 남은 시간을 얻는다. 시계가 크게 어긋나면(0 이하·30 s 초과) 기본 10 s — 판정은 서버가 한다
-  const ms = left > 0 && left <= 30_000 ? left : REQUEST_S * 1000;
+  // 시계가 어긋나도 서버 기다림(최대 30 s)보다 먼저 닫지 않게 범위 밖은 자른다(D11 검토 중간). 날짜를 못 읽으면 기본값
+  const ms = Number.isNaN(left) ? REQUEST_S * 1000 : Math.max(0, Math.min(left, 30_000));
   const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
   set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }
 
+/** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
+const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
   // 내 take 의 결과(request_id null)도 ACCEPTED 로 온다 — 지금 lease 를 쥐었다고 넘긴 쪽이 아니다
   const l = get(m.robot), giver = l.busy === 'give' || (!!l.incoming && l.incoming.id === m.request_id), asker = !!l.outgoing || l.busy === 'take';
   const moving = l.busy === 'give' || l.busy === 'take';   // 수락 뒤 정지 확인 중이던 넘김 — 취소되면 조종권은 이미 비었다
   if (!giver && !asker) return;
   const err = m.error ? RESULT_ERR[m.error] ?? say({ code: m.error, message: '', detail: {} }) : undefined;
-  if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: '조종권을 넘겼습니다. 보는 중입니다.' } : {});
+  const only = approvedOnly.delete(m.robot);
+  if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: only ? '허가했습니다.' : '조종권을 넘겼습니다. 보는 중입니다.' } : {});
   // 요청자가 취소해도 양쪽에 같은 CANCELED 가 온다 — 요청자의 대기 표시와 조종권자의 «넘겨줄까요» 창을 둘 다 닫는다
   if (m.result === 'CANCELED') return set(m.robot, {
     busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED',
@@ -458,6 +462,7 @@ export const rt = {
   respond(id: string, accept: boolean) {
     const q = get(id).incoming;
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
+    if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
     set(id, { incoming: null, busy: accept ? 'give' : null });
     send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => { if (!r.ok) set(id, { busy: null, notice: say(r.error) }); });
   },
