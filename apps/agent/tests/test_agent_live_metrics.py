@@ -146,7 +146,9 @@ def test_metrics_only_after_server_advertises_and_reset_on_reconnect():
     session.receive(ping(features=[FEATURE]))
     reconnect = states(session.connect())  # 새 연결은 다시 알릴 때까지 보내지 않는다 (서버를 되돌렸을 수 있음)
     clock.t += .2
-    assert all('metrics' not in m for m in reconnect + states(session._finish((), state=True)))
+    before_ping = states(session._finish((), state=True))
+    assert reconnect and before_ping, 'ping 전에도 상태는 나간다'
+    assert all('metrics' not in m for m in reconnect + before_ping)
 
 
 def test_go2_observer_body_temperature_after_projection_and_gated():
@@ -176,7 +178,9 @@ def test_go2_observer_body_temperature_after_projection_and_gated():
         # 다시 연결: 첫 ping (알림) 전까지는 싣지 않는다 (되돌린 옛 서버일 수 있음 · Session 쪽 시험과 같음)
         reconnect = states(observer.connect())
         h.clock.t += .2
-        assert all('metrics' not in m for m in reconnect + states(observer.tick()))
+        before_ping = states(observer.tick())
+        assert reconnect and before_ping, 'ping 전에도 상태는 나간다'
+        assert all('metrics' not in m for m in reconnect + before_ping)
         observer.receive(ping(features=[FEATURE]))
         h.clock.t += .2
         assert 'metrics' in states(observer.tick())[0]

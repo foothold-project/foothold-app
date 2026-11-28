@@ -105,3 +105,19 @@ def test_nul_outside_metrics_is_still_rejected():
         AgentState.model_validate(agent_state(metrics=dict(cam_fps=5)) | {'mode': 'F\x00'})
     with pytest.raises(ValidationError):
         AgentState.model_validate_json(json.dumps(agent_state(metrics=dict(link='\x00')) | {'mode': 'F\x00'}))
+
+
+@pytest.mark.parametrize('levels', [62, 63, 64, 65])
+def test_nesting_boundary_keeps_state_and_valid_neighbours(levels):
+    """cam_fps 에 깊은 배열: LiveMetrics 혼자는 63 단까지 읽고 (cam_fps 만 None), 그보다 깊으면 metrics 만 None.
+    어느 경우에도 바깥 재귀 검사가 state 전체를 거절하지 않는다 (검증한 객체를 그대로 넘김)."""
+    from pydantic import TypeAdapter
+    from apps.contracts.models import AgentMessage
+    raw = json.dumps(agent_state(metrics=dict(cam_fps=deep(levels), imu_hz=500)))
+    for parsed in (AgentState.model_validate(json.loads(raw)), AgentState.model_validate_json(raw),
+                   TypeAdapter(AgentMessage).validate_json(raw)):
+        assert parsed.latched is True and parsed.stop_gen == 0
+        if levels <= 63:
+            assert parsed.metrics.cam_fps is None and parsed.metrics.imu_hz == 500
+        else:
+            assert parsed.metrics is None

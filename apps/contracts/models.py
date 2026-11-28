@@ -1312,9 +1312,11 @@ class AgentState(AgentInput):
         나머지 칸은 그대로 reject_nul · 칸 검사를 받는다."""
         if isinstance(value, dict) and value.get('metrics') is not None:
             try:
-                LiveMetrics.model_validate(value['metrics'])
+                # 검증한 객체를 그대로 넘긴다: 원래 값을 두면 바깥 재귀 검사가 한 단 더 들어가 거절한다
+                metrics = LiveMetrics.model_validate(value['metrics'])
             except (ValidationError, ValueError, RecursionError):
-                value = {**value, 'metrics': None}
+                metrics = None
+            value = {**value, 'metrics': metrics}
         return value
 
     t: Literal['state']
