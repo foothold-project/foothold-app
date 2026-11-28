@@ -8,7 +8,7 @@ import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../.
 import { api } from '../../api';
 import { rt, useLive, useRt } from '../../rt';
 import { useStopPress } from '../../App';
-import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot } from '../../fake';
+import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, useAvail } from '../../proto/u5';
 import { actOf, isLost, needs } from '../control';
@@ -100,7 +100,7 @@ export function railLine(x: Robot, me: string, demo = false) {
     : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : '대기';
   return [kind, doing, who].filter(Boolean).join(' · ');
 }
-const bat = (x: Robot) => { const v = rt.get(x.id).state?.battery?.soc ?? x.battery; return v == null ? NONE : `${Math.round(v)} %`; };
+const bat = (x: Robot) => { const v = rt.get(x.id).state?.battery?.soc ?? x.battery; return v == null ? NONE : `${batPct(v)} %`; };
 
 /** 로봇 목록 줄 순서(팀장 11-28 17:33 · 관제 타일과 같은 공용 fleetOrder): 긴급(관절 온도 단계, 아니면 연결 중 로봇의 경고 · 오류 · 정지 잠금) → 실기 → 데모 → 사용자 시뮬 → 받은 순서.
  *  긴급 판정은 관제 타일(proto/u5 facts)과 같다. 끊김은 이 목록도 칠하지 않아 올리지 않음 */
@@ -323,7 +323,7 @@ export function checkShort(key: string, state: 'ok' | 'blocked' | 'none', why: s
     case 'agent': return state === 'ok' ? '켜짐 · 상태 받는 중' : '끊김';
     case 'body': return state === 'ok' ? '넘어지지 않음' : '넘어짐 의심';
     case 'power': { if (why.startsWith('로봇이 연결')) return '지금 값 없음';
-      const b = r.battery != null ? `${Math.round(r.battery)} %` : '배터리 값 없음'; return `${b} · ${hotJoint(r).replace(/ \(.*\)$/, '')}`; }
+      const b = r.battery != null ? `${batPct(r.battery)} %` : '배터리 값 없음'; return `${b} · ${hotJoint(r).replace(/ \(.*\)$/, '')}`; }
     default: return why;   // 센서 = 장치 이름 · 막힘 까닭(이미 짧음)
   }
 }
@@ -523,7 +523,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
       <span className="g dk st" data-cell="link"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>{cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김'}<small>{cut ? '' : sim && online ? '서버 계산' : ms}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : undefined} role="button" tabIndex={0}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>{mode}<small {...(noGait ? { 'data-gait-none': '' } : {})}>{noGait ? '바꿀 수 있는 모드 없음' : 'Shift + 1 ~ 4'}</small></span>
-      <span className="g dk st" data-cell="battery"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></svg>{r.unknown === 'summary' ? '확인 안 됨' : soc == null ? NONE : `${Math.round(soc)} %`}<small>{sim ? '시뮬' : soc == null ? '배터리' : left != null ? `약 ${left} 분` : ''}</small></span>
+      <span className="g dk st" data-cell="battery"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></svg>{r.unknown === 'summary' ? '확인 안 됨' : soc == null ? NONE : `${batPct(soc)} %`}<small>{sim ? '시뮬' : soc == null ? '배터리' : left != null ? `약 ${left} 분` : ''}</small></span>
       <span className={`g dk st${hotTag ? ' bad warncell' : ''}`} data-cell="temp"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>{hotJ == null ? NONE : `${Math.round(hotJ)} °C`}<small>{hotJ != null && hotJ >= 60 ? jointName(JOINTS[temps!.hot]) : '최고 관절 온도'}</small></span>
       <span className="g dk st" data-cell="holder"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>{who}<small>조종자</small></span>
       <div className="seg2" style={{ marginLeft: 'auto' }} role="tablist">

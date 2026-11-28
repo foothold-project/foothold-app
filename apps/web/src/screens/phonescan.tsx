@@ -7,6 +7,7 @@
 // 위치 인식은 서버 location.confidence 수 그대로(시안 「좋음」 같은 말로 나눌 기준이 아직 없다). 이 파일은 주행 명령을 만들지 않는다.
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 취소 확인(시안 .scrim + .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
 import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { batPct } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
@@ -45,7 +46,7 @@ export function ScanFrame({ robot, live, side, over, children }: { robot?: Robot
           <Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
           <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span></span>
         <span className="chipnum">{robot.name}</span>
-        {ok(robot.battery) && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.min(100, robot.battery)}%` } as CSSProperties} data-scan-bat><i />{robot.battery} %</span>}
+        {ok(robot.battery) && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.min(100, robot.battery)}%` } as CSSProperties} data-scan-bat><i />{batPct(robot.battery)} %</span>}
         <span style={{ fontSize: '12px', marginLeft: '2px', fontWeight: 700, color: '#18a07e' }}>{live ? '지도 스캔 중' : '지도 스캔'}</span>
       </div>
     </div>}

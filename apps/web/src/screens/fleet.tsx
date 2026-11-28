@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Dashboard, Location, MapVersion } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
-import { lost, ownerName, robotStatus, type Robot, type Tone } from '../fake';
+import { lost, ownerName, robotStatus, type Robot, type Tone, batPct } from '../fake';
 import { rt, shownDriveBlocked, useRt } from '../rt';
 import { holderText } from '../drive';
 import { NO_SIGNAL } from '../drivemedia';
@@ -138,7 +138,7 @@ function Telemetry({ r }: { r: Robot }) {
   return <section className="fl-tele" aria-label="로봇 상태" data-stale={stale || undefined}>
     <div className="fh-row"><h2 className="fh-grow">로봇 상태</h2><span className="lbl">{k === 'on' ? '수신 중' : stale ? '현재 상태가 아닙니다' : '수신 후 표시됩니다'}</span></div>
     <div className="fl-tele-grid">
-      {cell('배터리', r.battery == null ? '—' : `${r.battery}%`, sub(r.battery != null, '측정값 없음'), 'battery')}
+      {cell('배터리', r.battery == null ? '—' : `${batPct(r.battery)}%`, sub(r.battery != null, '측정값 없음'), 'battery')}
       {cell('본체 자세', pose, v ? [`roll ${sdeg(v.roll) ?? '모름'} · pitch ${sdeg(v.pitch) ?? '모름'}`, code, info?.via].filter(Boolean).join(' · ') : info?.why ?? '수신 안 됨', 'pose')}
       {cell('현재 위치', loc ? `x ${m1(loc.x)} · y ${m1(loc.y)} m` : '—', loc ? `${new Date(loc.updated_at).toTimeString().slice(0, 8)} 기준${stale ? ' · 마지막 수신값' : ''}` : '지도 위치 없음', 'where')}
     </div>

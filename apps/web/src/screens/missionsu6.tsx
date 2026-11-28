@@ -12,7 +12,7 @@ import './missionsu6.app.css';
 import type { BusyHour, Estimate, MapVersion, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
-import { robotStatus, type Robot } from '../fake';
+import { robotStatus, type Robot, batPct } from '../fake';
 import type { Ctx } from '../screens';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { rt, useLive } from '../rt';
@@ -436,7 +436,7 @@ function Fix({ f, close, names, rehearse }: { f: Fix; close: () => void; names: 
           {hand ? <select className="u6-select" aria-label="받을 로봇" value={i.to} onChange={(e) => f.pick(i.slot.id, e.target.value)}>
             <option value="">고르지 않음</option>{i.free.map((a) => <option key={a.robot_id} value={a.robot_id}>{a.robot_name}</option>)}</select>
             : <span style={{ color: '#4c9bff' }} data-fix-to>{to?.robot_name ?? '비어 있는 로봇 없음'}</span>}
-          <span className="lab" style={{ marginLeft: 'auto' }}>{i.battery != null ? `끝에 배터리 ${Math.round(i.battery)} %` : i.slot.gait ? '' : '걷기 모드 없는 칸 · 예상 없음'}</span></div></div>; })}
+          <span className="lab" style={{ marginLeft: 'auto' }}>{i.battery != null ? `끝에 배터리 ${batPct(i.battery)} %` : i.slot.gait ? '' : '걷기 모드 없는 칸 · 예상 없음'}</span></div></div>; })}
     {f.items.length > 3 && <Why>그 밖 {f.items.length - 3} 건은 바꾸기를 누르면 같은 방식으로 함께 바뀝니다.</Why>}
     {f.msg && <Why alert={!f.msg.ok} data-fix-msg>{f.msg.text}</Why>}
     <div className="row" style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', gap: '8px' }}>

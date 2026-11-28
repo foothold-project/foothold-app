@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { batPct } from './fake';
 import type { PhoneRelayState } from '../../contracts/ts';
 
 /** 폰 경유 값이 지금 쓸 만한가: 폰 나이 3초 미만 + 서버가 준 유효 시간 안 */
@@ -38,7 +39,7 @@ export function PhoneRelay({ report, receivedAt, compact = false }: {
   if (compact) return <span className="lbl" data-phone-relay>{label}</span>;
   return <div aria-label="폰 경유 상태" data-phone-relay>
     <span className="lbl">{label}</span>
-    {fresh && <p className="lv-note">배터리 {sample.report.battery?.soc == null ? '모름' : `${sample.report.battery.soc}%`}
+    {fresh && <p className="lv-note">배터리 {sample.report.battery?.soc == null ? '모름' : `${batPct(sample.report.battery.soc)}%`}
       {' · '}속도 {sample.report.speed == null ? '모름' : `${sample.report.speed.toFixed(1)} m/s`}
       {sample.report.devices.map((d) => <span key={d.key}>{' · '}{d.label}: {d.state === 'OK' ? '정상' : d.state === 'ERROR' ? '오류' : '모름'}</span>)}</p>}
   </div>;

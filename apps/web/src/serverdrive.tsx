@@ -13,7 +13,7 @@ import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
 import { DEPTH_HINT, driveFeedHeld, driveFeedText, useDriveFeed, type DriveCh, type DriveFeed } from './drivemedia';
-import { driveBlock, type Robot, type Tone } from './fake';
+import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api } from './api';
 import { ActionTrial } from './screens/actiontrial';
 import { GAIT_KEYS, gaitKey, useGait } from './gait';
@@ -369,7 +369,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     : !mine ? { tone: 'off' as const, text: '보는 중' } : posture === 'LYING' ? { tone: 'warn' as const, text: '엎드려 있음' } : halted ? { tone: 'warn' as const, text: '자세 멈춤' } : shifting ? { tone: 'warn' as const, text: '자세 바꾸는 중' }
     : posture === 'UNKNOWN' ? { tone: 'off' as const, text: '자세 모름' } : l.neutral ? { tone: 'ok' as const, text: '움직일 수 있음' } : { tone: 'warn' as const, text: '중립 확인 중' };
   const status = <div className="fh-row lbl mono" style={{ flexWrap: 'wrap', gap: 10 }} data-sd-status>
-    <span>배터리 {s?.battery?.soc != null ? `${s.battery.soc}%` : '—'}</span>
+    <span>배터리 {s?.battery?.soc != null ? `${batPct(s.battery.soc)}%` : '—'}</span>
     <span>수평 속도 {s?.speed != null ? `${s.speed.toFixed(1)} m/s` : '—'}</span>
     <span>잠금 {s?.latched == null ? '모름' : s.latched ? '잠김' : '풀림'}</span>
     <span>마지막 응답 {age != null ? `${age} ms 전` : '없음'}</span>

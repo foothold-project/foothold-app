@@ -5,7 +5,7 @@
 // 값은 목록 요약과 실시간 state 에 있는 것만 쓴다. 없으면 «서버에 값 없음» 이고 짓지 않는다(서 있는 그림 · 영상 자리 포함).
 // 움직임(경고 타일이 앞으로 옮겨 가기 · 뒤집기)은 prefers-reduced-motion 이면 끈다.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ownerName, robotStatus, type Robot } from '../fake';
+import { ownerName, robotStatus, type Robot, batPct } from '../fake';
 import { rt, useRt } from '../rt';
 import { pickInfo, sdeg } from '../go2status';
 import { REPORT_STALE_MS, go2Pose, go2Temps } from '../go2model';
@@ -63,7 +63,7 @@ function Tile({ x, flipped, flip, open }: { x: Robot; flipped: boolean; flip: ()
         <div className="rt-head"><strong className="rt-name">{x.name}</strong><Chip {...s} /></div>
         <div className="rt-facts">
           <Fact k="mission" label="임무">{x.mission ?? '임무 없음'}</Fact>
-          <Fact k="battery" label="배터리">{x.battery == null ? NONE : `${x.battery}%`}</Fact>
+          <Fact k="battery" label="배터리">{x.battery == null ? NONE : `${batPct(x.battery)}%`}</Fact>
           <Fact k="temp" label="최고 관절 온도">{hotText(temps)}</Fact>
           <Fact k="link" label="연결">{linkText(x)}{ms != null && <small className="lbl"> {ms} ms</small>}</Fact>
           <Fact k="owner" label="담당">{ownerName(x)}</Fact>

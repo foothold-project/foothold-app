@@ -5,6 +5,7 @@
 // 11-20 RB-PHONE-DIRECT-LOOK(참고 = Unitree 앱 «느낌»만): 큰 화면 = 라이다 3D(lidar3d.tsx) 또는 카메라, 왼쪽 위 작은 창 = 다른 쪽(눌러 바꿈).
 // 위 얇은 줄(나가기·상태 알약) · 오른쪽 접히는 안내 카드 · 아래 가운데 반투명 띠(조종 시작·잠금 해제·다시 연결) · 아래 양 끝 조이스틱. 모양·자리만 — 명령·조종권 흐름 그대로
 import { useEffect, useRef, useState } from 'react';
+import { batPct } from './fake';
 import { RESULT, SAFE_NOTICE, UNVERIFIED, allowed, sim, tuned, useSim, useTuneSettings } from './phone';
 import { Stick } from './drive';
 import { inputGen } from './rt';
@@ -122,7 +123,7 @@ export function RealDrive() {
       <div className="dv-safe">
         <button type="button" className="dv-gear dv-leave" aria-label="나가기" disabled={leaving === 'wait'} data-real-leave onClick={leave}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M15 5l-7 7 7 7" /></svg></button>
-        <div className="dv-top" aria-label="상태" data-tone={lock.tone} data-real-pill>실기 · 미검증 · {lock.text} · {real.name}{typeof soc === 'number' && ` · 배터리 ${Math.round(soc)}%`}</div>
+        <div className="dv-top" aria-label="상태" data-tone={lock.tone} data-real-pill>실기 · 미검증 · {lock.text} · {real.name}{typeof soc === 'number' && ` · 배터리 ${batPct(soc)}%`}</div>
         {/* 안전 글(반납 실패·출입증·끊김 이유·미검증·현장 비상 정지 수단)은 접어도 늘 위에 — 넘치면 카드 안 스크롤(접히는 실효 상한이 맨 아래) */}
         <div className="rd-card" data-real-card>
           <Notes slot={slot} />
