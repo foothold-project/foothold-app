@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, shownDriveBlocked, stopReach } from '../rt';
 import { stopLine } from '../serverdrive';
+import { en } from '../lang';
 import { state } from './fakeWs';
 
 it('stopReach: CLOSED 는 gate, stop_applied true 만 applied, false 는 other, 값 없음(undefined · null)은 unknown (app-lx 08:23)', () => {
@@ -30,13 +31,14 @@ it('stopLine: 관문이 다시 열려도 사람 STOP 이 반영 안 된 잠금�
   expect(stopLine({ stop, state: { ...other, stop_applied: true } })?.tone).toBe('ok');
 });
 
-it('stopLine: stop_applied 가 없으면(지금 8830 처럼 안 보냄) 잠금 · 출력 0 · 속도 0 이어도 «로봇 정지 확인» 아님 · 확인 안 됨(서버 보고 없음) (app-lx 08:23)', () => {
+it('stopLine: stop_applied 가 없으면(지금 8830 처럼 안 보냄) 잠금 · 출력 0 · 속도 0 이어도 «로봇 정지 확인» 아님 · 미확인(서버 보고 없음) (app-lx 08:23)', () => {
   for (const st of [state('r1', { stop_gen: 2 }), state('r1', { stop_gen: 2, field_gate: 'OPEN', stop_applied: null })]) {
     const l = stopLine({ stop, state: st })!;
-    expect(l.text).not.toContain('로봇 정지 확인 ·');
+    expect(l.text).not.toContain('로봇 정지 확인');   // 확인 글귀가 아예 없음(훑어 읽어도 오해 없게)
+    expect(l.text).toBe('정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)');
     expect(l.tone).not.toBe('ok');
     expect(l).toEqual({ tone: 'warn', text: STOP_UNKNOWN_TEXT });
-    expect(stopLine({ stop: { ...stop, phase: 'fallback' }, state: st })).toEqual({ tone: 'warn', text: '정지 요청 접수(대체 경로) · 로봇 정지 확인 안 됨(서버 보고 없음)' });
+    expect(stopLine({ stop: { ...stop, phase: 'fallback' }, state: st })).toEqual({ tone: 'warn', text: '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)' });
   }
   expect(stopLine({ stop, state: state('r1', { stop_gen: 2, stop_applied: true }) })).toEqual({ tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' });
   expect(stopLine({ stop, state: state('r1', { stop_gen: 2, stop_applied: false }) })).toEqual({ tone: 'warn', text: '정지 요청 접수 · 로봇 정지 확인 대기' });
@@ -51,4 +53,17 @@ it('shownDriveBlocked: 허용이 아니면 목록 그대로, 허용이면 FIELD_
   expect(shownDriveBlocked(true, [])).toBeNull();
   expect(shownDriveBlocked(true, null)).toBeNull();
   expect(shownDriveBlocked(undefined, undefined)).toBeNull();
+});
+
+it('미확인 글(한국어 · 영어 · 대체 경로)에는 「로봇 정지 확인」 · 「stop confirmed」 가 아예 없음 (reviewer 08:30)', () => {
+  const st = state('r1', { stop_gen: 2 });
+  const ko = [stopLine({ stop, state: st })!.text, stopLine({ stop: { ...stop, phase: 'fallback' }, state: st })!.text];
+  expect(ko).toEqual(['정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)']);
+  for (const t of ko) {
+    expect(t).not.toContain('로봇 정지 확인');
+    const e = en(t) ?? '';
+    expect(e).not.toBe(t);   // 영어판이 있음
+    expect(e.toLowerCase()).not.toContain('stop confirmed');
+    expect(e.toLowerCase()).not.toContain('confirmed');
+  }
 });

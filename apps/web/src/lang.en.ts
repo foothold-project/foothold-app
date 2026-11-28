@@ -1240,7 +1240,7 @@ export const EN: Record<string, string> = {
   '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   // 조종 칸 D8(W2 feature/web-pc-drive-d8-1129 키 · 그 가지가 합쳐진 뒤 langcomp 시험을 켠다)
   '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이': 'Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth', '↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드': '↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode', '↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드': '↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode', '2 지도': '2 Map',
-  '정지 요청 접수 · 로봇 정지 확인 안 됨(서버 보고 없음)': 'Stop request accepted · robot stop not confirmed (no server report)', '정지 요청 접수(대체 경로) · 로봇 정지 확인 안 됨(서버 보고 없음)': 'Stop request accepted (fallback route) · robot stop not confirmed (no server report)',
+  '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
