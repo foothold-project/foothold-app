@@ -47,7 +47,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     };
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
     expect(en('박OO님 조종 중')).toBe('박OO is driving');
-    expect(en('■ K-09 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.')).toBe('■ K-09 stop requested · the server received it. Waiting for robot confirmation.');
+    expect(en('■ K-09 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.')).toBe('■ Stop requested for K-09 · the server received it. Waiting for robot confirmation.');
     expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다.')).toBe('Waiting to release · unlocks once the robot confirms stop.');
   });
 });
