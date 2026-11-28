@@ -292,3 +292,17 @@ def test_a_real_robot_still_latches_on_a_screen_login_running_out(real):
     server_stop(real, 'screen_auth_revoked', 1)
     assert real.hub.session.core.latch
 
+
+
+def test_an_unknown_kind_robot_latches_like_a_real_one():
+    # simulation 을 모르면 (None) 실기처럼 잠근다 (검토 11/28 23:45 · `is True` 를 `is not False` 로 바꾸는 변이를 잡음)
+    h = booted(simulation=None)
+    sim_up(h)
+    try:
+        peer, _, _ = h.connect()
+        assert h.take(peer)['ok']
+        h.unlock(peer)
+        server_stop(h, 'screen_auth_revoked', 1)
+        assert h.hub.session.core.latch
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
