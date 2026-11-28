@@ -308,6 +308,20 @@ describe('임무 탭(W2)', () => {
     } finally { act(() => setLang('ko')); off(); }
   });
 
+  it('영어판 새 임무 준비 로봇 단추(missionsu6 500 줄): 로봇 이름은 그대로', async () => {
+    fresh();
+    srv.avail = [AV('r1', '고르지 않음', 'FREE', 86)];
+    await mount('#/missions');
+    await click($('[data-new-mission]'));
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await flush();
+      const b = $<HTMLButtonElement>('[data-setup-robot="r1"]')!;
+      expect(b).not.toBeNull();
+      expect(b.querySelector('[translate="no"]')!.textContent).toBe('고르지 않음');
+    } finally { act(() => setLang('ko')); off(); }
+  });
+
   it('가용(GET /robots/availability · 고른 시작~마감): 서버 상태 그대로 · 바쁨은 까닭 + 못 고름 · 연결 전/끊김은 관제와 같은 판정 · 충전 중도 그림', async () => {
     fresh();
     srv.avail = [AV('r1', 'K-01', 'FREE', 86), AV('r2', '시뮬 Go2', 'BUSY', 74, { sim: true, busy_label: '가스 점검', busy_until: at(14, 30) }),
