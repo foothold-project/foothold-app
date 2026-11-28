@@ -84,6 +84,8 @@ def key_stick(keys, caps, key_vx):
 
     전후 키 하나 = 속도가 key_vx (상한 안) 가 되는 막대 위치 (제곱 곡선을 거꾸로 푼 값). 옆 · 돌기 키 = 끝까지.
     반대 키를 함께 누르면 그 축은 0.
+    키 축에는 데드존을 적용하지 않는다: 이 위치는 stick_velocity(stick, caps, 0) 으로 속도를 낸다
+    (느린 키 위치가 조직 문턱 stick_deadzone 보다 작을 수 있다).
     """
     keys = set(keys)
     f = ('forward' in keys) - ('back' in keys)

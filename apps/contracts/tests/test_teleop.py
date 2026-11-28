@@ -65,8 +65,11 @@ def test_forward_square_curve_matches_start_remote_table():
 
 KEYSETS = [(), ('forward',), ('back',), ('left',), ('right',), ('turn_left',), ('turn_right',),
            ('forward', 'turn_left'), ('back', 'right'), ('forward', 'back'), ('left', 'right', 'turn_right')]
+# 셋째: 느린 키 (0.1) 막대 위치 sqrt(0.1/1.5) = 0.26 이 문턱 0.5 보다 작다 (Codex 지적 · 웹 529a75d8)
+SLOW_KEY = {**DEFAULT, 'sim_max_vx': 1.5, 'sim_key_vx': .1, 'stick_deadzone': .5}
 SETTINGS = [DEFAULT, {**DEFAULT, 'sim_key_vx': .6, 'sim_max_vx': 1.2, 'sim_max_vy': .3, 'sim_max_wz': .8,
-                      'stick_deadzone': .2}]
+                      'stick_deadzone': .2}, SLOW_KEY]
+KEY_GATE = 0.0   # 키 축은 데드존 없이 (문턱은 손 막대 떨림용)
 
 
 def table():
@@ -76,7 +79,7 @@ def table():
             caps, gate = teleop.teleop_caps(s, simulation=simulation), teleop.deadzone(s)
             for keys in KEYSETS:
                 stick = teleop.key_stick(keys, caps, s['sim_key_vx'])
-                rows.append((s, simulation, keys, stick, teleop.stick_velocity(stick, caps, gate)))
+                rows.append((s, simulation, keys, stick, teleop.stick_velocity(stick, caps, KEY_GATE)))
             for stick in [(f, y, t) for f in (-1, -.6, -.1, 0, .05, .3, 1) for y in (-1, 0, .4) for t in (-.7, 0, 1)]:
                 rows.append((s, simulation, None, stick, teleop.stick_velocity(stick, caps, gate)))
     return rows
@@ -84,14 +87,16 @@ def table():
 
 def test_keyboard_screen_stick_and_phone_handle_give_one_table():
     """한 표: 키보드 (키 → 막대 → 속도, Python) · 화면 조이스틱 (TS keyStick 위치 → stickVelocity) ·
-    폰 손잡이 (같은 막대 값 그대로 → TS stickVelocity). 세 칸이 비트 단위로 같아야 한다."""
+    폰 손잡이 (같은 막대 값 그대로 → TS stickVelocity). 세 칸이 비트 단위로 같아야 한다.
+    키에서 온 막대는 문턱 0 (KEY_GATE), 손 막대는 조직 문턱 (deadzone)."""
     rows = table()
     calls = []
     for s, simulation, keys, stick, _ in rows:
         calls += [['teleopCaps', s, simulation], ['deadzone', s]]
         if keys is not None:
             calls.append(['keyStick', list(keys), teleop.teleop_caps(s, simulation=simulation), s['sim_key_vx']])
-        calls.append(['stickVelocity', list(stick), teleop.teleop_caps(s, simulation=simulation), teleop.deadzone(s)])
+        calls.append(['stickVelocity', list(stick), teleop.teleop_caps(s, simulation=simulation),
+                      KEY_GATE if keys is not None else teleop.deadzone(s)])
     out = iter(ts_run(calls))
     for s, simulation, keys, stick, keyboard in rows:
         caps, gate = next(out), next(out)
@@ -112,6 +117,22 @@ def test_keyboard_forward_reaches_key_speed_and_moves_stick():
     back = teleop.key_stick(['back'], caps, .6)
     assert teleop.stick_velocity(back, caps, GATE)[0] == pytest.approx(-.6)
     assert teleop.stick_velocity(teleop.key_stick(['left', 'turn_right'], caps, .6), caps, GATE) == (0, .5, -1.2)
+
+
+def test_slow_key_is_not_eaten_by_large_deadzone():
+    """sim_max_vx 1.5 · sim_key_vx 0.1 · stick_deadzone 0.5 에서 W = vx 0.1 (Python · TS 같음)."""
+    caps, gate = teleop.teleop_caps(SLOW_KEY, simulation=True), teleop.deadzone(SLOW_KEY)
+    stick = teleop.key_stick(['forward'], caps, SLOW_KEY['sim_key_vx'])
+    assert gate == .5 and 0 < stick[0] < gate   # 막대 위치는 문턱 안쪽
+    assert teleop.stick_velocity(stick, caps, gate)[0] == 0   # 문턱을 쓰면 먹힌다 (고치기 전 웹 길)
+    assert teleop.stick_velocity(stick, caps, KEY_GATE) == pytest.approx((.1, 0, 0), abs=1e-12)
+    back = teleop.key_stick(['back'], caps, SLOW_KEY['sim_key_vx'])
+    assert teleop.stick_velocity(back, caps, KEY_GATE) == pytest.approx((-.1, 0, 0), abs=1e-12)
+    ts_stick, ts_v, ts_back = ts_run([['keyStick', ['forward'], caps, .1],
+                                      ['stickVelocity', list(stick), caps, KEY_GATE],
+                                      ['stickVelocity', list(back), caps, KEY_GATE]])
+    assert ts_stick == list(stick) and ts_v == pytest.approx([.1, 0, 0], abs=1e-12)
+    assert ts_back == pytest.approx([-.1, 0, 0], abs=1e-12)
 
 
 def test_real_caps_follow_org_real_fields():
