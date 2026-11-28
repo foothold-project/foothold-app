@@ -176,6 +176,17 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('.views .small .cl'))).toBe('지도');
   });
 
+  it('상태 칩에 초점이 있어도 Space 는 STOP 만(칩은 Enter 로) · Codex 재검토 11-29 안전', () => {
+    mount('u-park'); serve('r7'); drive();
+    const chip = $('[data-rail-chip="maint"]') as HTMLElement;
+    act(() => { chip.focus(); });
+    act(() => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    act(() => { chip.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
+    expect(chip.getAttribute('aria-selected')).toBe('false');
+    act(() => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })); });
+    expect(chip.getAttribute('aria-selected')).toBe('true');
+  });
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
     mount('u-park'); serve('r7');
     expect($('.views .vstop')).not.toBeNull();
