@@ -25,18 +25,41 @@ import { keyCode } from './padkeys';
 
 /** 누름 하나: up·down = 전후(W·↑ / S·↓), left·right = 옆걸음(← / →), rotl·rotr = 제자리 회전(A / D). 모든 조종 화면 한 배치(팀장 11-28 17:25 · Q · E 없음) */
 export type Tok = 'up' | 'down' | 'left' | 'right' | 'rotl' | 'rotr';
-/** 계약 JSON 스키마 중 OrgSettings 가 쓰는 낱말만(type·required·properties·additionalProperties·anyOf·minimum·maximum). 모르는 type 은 거절 */
-type Schema = { type?: string; required?: string[]; properties?: Record<string, Schema>; additionalProperties?: boolean | Schema; anyOf?: Schema[]; minimum?: number; maximum?: number };
+/** 계약 JSON 스키마 중 OrgSettings 가 쓰는 낱말만 읽는다. 검증 낱말: type(object · array · string · number · integer · boolean · null) · required · properties ·
+ *  additionalProperties · anyOf · enum · minimum · maximum · items · maxItems · minLength · maxLength · pattern · $ref(같은 스키마 $defs 만).
+ *  설명 낱말(title · description · default · $id · $schema · $defs)은 무시. 그 밖 낱말 · 모르는 type · 못 푸는 $ref 는 거절(엄격함 그대로) */
+type Schema = { type?: string; required?: string[]; properties?: Record<string, Schema>; additionalProperties?: boolean | Schema; anyOf?: Schema[]; minimum?: number; maximum?: number;
+  enum?: unknown[]; items?: Schema; maxItems?: number; minItems?: number; minLength?: number; maxLength?: number; pattern?: string; $ref?: string; $defs?: Record<string, Schema> };
+const NOTE = new Set(['title', 'description', 'default', '$id', '$schema', '$defs']);
+const KNOWN = new Set(['type', 'required', 'properties', 'additionalProperties', 'anyOf', 'enum', 'minimum', 'maximum', 'items', 'maxItems', 'minItems', 'minLength', 'maxLength', 'pattern', '$ref']);
 const plain = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
-const fits = (f: Schema, v: unknown): boolean => {
-  if (f.anyOf) return f.anyOf.some((x) => fits(x, v));
-  if (f.type === 'boolean') return typeof v === 'boolean';
-  if (f.type === 'number' || f.type === 'integer')
-    return typeof v === 'number' && Number.isFinite(v) && (f.type !== 'integer' || Number.isInteger(v)) && v >= (f.minimum ?? -Infinity) && v <= (f.maximum ?? Infinity);
-  if (f.type !== 'object' || !plain(v)) return false;
-  const p = f.properties ?? {}, more = f.additionalProperties ?? true;
-  return (f.required ?? []).every((k) => Object.prototype.hasOwnProperty.call(v, k)) && Object.entries(v).every(([k, x]) =>
-    Object.prototype.hasOwnProperty.call(p, k) ? fits(p[k], x) : typeof more === 'boolean' ? more : fits(more, x));
+const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
+  if (Object.keys(f).some((k) => !NOTE.has(k) && !KNOWN.has(k))) return false;   // 모르는 검증 낱말 = 거절
+  if (f.$ref != null) {
+    const m = /^#\/\$defs\/([^/]+)$/.exec(f.$ref), d = m && root.$defs && has(root.$defs, m[1]) ? root.$defs[m[1]] : null;
+    if (!d || !fits(d, v, root)) return false;
+  }
+  if (f.anyOf && !f.anyOf.some((x) => fits(x, v, root))) return false;
+  if (f.enum && !f.enum.some((x) => x === v)) return false;
+  switch (f.type) {
+    case undefined: return f.$ref != null || !!f.anyOf || !!f.enum;   // 낱말 없는 빈 스키마는 받지 않음
+    case 'null': return v === null;
+    case 'boolean': return typeof v === 'boolean';
+    case 'number': case 'integer':
+      return typeof v === 'number' && Number.isFinite(v) && (f.type !== 'integer' || Number.isInteger(v)) && v >= (f.minimum ?? -Infinity) && v <= (f.maximum ?? Infinity);
+    case 'string':
+      return typeof v === 'string' && [...v].length >= (f.minLength ?? 0) && [...v].length <= (f.maxLength ?? Infinity) && (f.pattern == null || new RegExp(f.pattern, 'u').test(v));
+    case 'array':
+      return Array.isArray(v) && v.length >= (f.minItems ?? 0) && v.length <= (f.maxItems ?? Infinity) && (!f.items || v.every((x) => fits(f.items!, x, root)));
+    case 'object': {
+      if (!plain(v)) return false;
+      const p = f.properties ?? {}, more = f.additionalProperties ?? true;
+      return (f.required ?? []).every((k) => has(v, k)) && Object.entries(v).every(([k, x]) =>
+        has(p, k) ? fits(p[k], x, root) : typeof more === 'boolean' ? more : fits(more, x, root));
+    }
+    default: return false;   // 모르는 type
+  }
 };
 /** 조직 설정은 계약(OrgSettings 스키마) 전체로 검증된 객체만 «받음» — 본문 없는 200·배열·필수 칸 빠짐·모르는 칸·타입 틀림(real_max_vx: "0")·범위 밖·
  *  model_overrides 안쪽 타입 틀림은 못 받음과 같다(RV-424·425·426 ①). 선택 칸이 빠지면 서버 기본값과 같은 상한으로 본다(realCaps) */
@@ -76,7 +99,9 @@ export function axesOf(held: Iterable<Tok>, o: Partial<OrgSettings> | null, sim:
   if (!sim) return command(held);
   // 시뮬 · 데모는 표에 없는 조합(옆 + 돌기 · 앞 + 옆 …)도 막지 않음 — 팀장 결정: 축을 앱이 막지 않고 조합은 정책 몫(반대 키는 keyStick 이 0)
   const k = tokStick(held, o, true), m: TeleStick = an ? [an[0] || k[0], an[1] || k[1], an[2] || k[2]] : k;   // 손잡이가 민 축은 그 기울기(비례), 아니면 키 자리
-  return stickVelocity(m, teleopCaps(asRec(o), true), deadzone(asRec(o))).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
+  // 데드존은 손잡이(아날로그) 축에만. 키 자리(keyStick)는 sim_key_vx 가 되는 자리라 문턱에 먹히지 않게 0 으로(Codex 16a04452 P2-4)
+  const caps = teleopCaps(asRec(o), true), va = stickVelocity(m, caps, deadzone(asRec(o))), vk = stickVelocity(m, caps, 0);
+  return va.map((v, i) => (an && an[i] ? v : vk[i])).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
 }
 /** 상한 검사: 시뮬 = teleopCaps 안 · 실기 = permitted(조직 real_* · 빠른 조종 끔) */
 export function allowedAxes(a: [number, number, number], o: Partial<OrgSettings> | null, sim: boolean) {

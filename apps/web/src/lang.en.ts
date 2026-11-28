@@ -244,7 +244,7 @@ export const EN: Record<string, string> = {
   '정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.': 'Stop latched · the robot reported latch and stop output.', '정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.': 'Stop latched · output has not stopped yet. Check on site.',
   '조종권을 넘기는 중입니다. 로봇 정지를 확인하고 있습니다.': 'Handing over control. Confirming the robot is stopped.', '조종권 반납을 확인하는 중입니다. 확인되면 다시 누르세요.': 'Confirming control release. Press again once confirmed.',
   '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
-  // 지도 탭 D13 · D15(W1 지도 가지) · 조종 칸 D7(W2 가지): 그 가지들이 합쳐지면 langkeys 기다림 목록에서 뺌
+  // 지도 탭 D13 · D15(W1 지도 가지, 합쳐지면 langkeys 기다림 목록에서 뺌) · 조종 칸 D7(합침)
   '현장 · 층 추가': 'Add site · floor',
   '스캔 전에 먼저 등록합니다': 'Register before scanning',
   '추가할 것': 'What to add',

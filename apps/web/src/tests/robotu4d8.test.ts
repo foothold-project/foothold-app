@@ -9,9 +9,10 @@ const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter
 const px = (body: string, prop: string) => { let v = NaN; for (const m of body.matchAll(new RegExp(`(?:^|;)\\s*${prop}:(-?\\d+)px`, 'g'))) v = +m[1]; return v; };
 
 describe('D8 보기 표지', () => {
-  it('시뮬만 「시뮬 시점」(파랑) · 데모 · 실기는 「앞 카메라」, 표지는 칸 위(작은 칸 왼쪽 위 · 큰 칸 위 가운데)', () => {
-    expect(u4src).toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
-    expect(u4src).toContain("className={`g dk tag${sim ? ' rehearse' : ''} simtag`}");
+  it('3D 대체 그림은 로봇 종류 상관없이 「시뮬 시점」(파랑) · 「앞 카메라」 는 실제 RGB 영상일 때만(Codex P2-5 · D8 뜻), 표지는 칸 위', () => {
+    expect(u4src).toContain('<span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span>');
+    expect(u4src).toContain("data-u4-camtag data-u4-held={held ? '' : undefined}>{held ? '앞 카메라 · 멈춤' : '앞 카메라'}</span>");
+    expect(u4src).not.toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
     expect(px(rule('.u4 .views .small .simtag'), 'top')).toBe(7);
     expect(px(rule('.u4 .mapv[data-u4-big] .simtag'), 'top')).toBe(16);
     expect(rule('.u4 .views .small:has(.simtag) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음
@@ -55,5 +56,12 @@ describe('D12 확대 조종', () => {
     expect(a).toMatch(/left:50%/); expect(a).toMatch(/right:auto/); expect(a).toMatch(/justify-content:center/); expect(a).toMatch(/gap:\d+px/);
     expect(px(rule('.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]'), 'left')).toBeGreaterThan(26);
     expect(px(rule('.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]'), 'right')).toBeGreaterThan(172);
+  });
+});
+
+describe('D10 뒤따름: 정지 잠금 「하나」 꼴(다시 시작만 96)', () => {
+  it('다시 시작 하나면 말하기는 그 위 8 px(평소 자리) · 둘(52 + 8 + 96)이면 그 위 8 px', () => {
+    const one = rule('.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk'), h = px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
+    expect((600 - 16 - 96) - (614 + px(one, 'top') + h)).toBe(8);
   });
 });
