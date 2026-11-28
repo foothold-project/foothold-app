@@ -1711,8 +1711,34 @@ describe('시뮬 직결 조종 중 새로 고침 미룸', () => {
     await drive(a);
     expect(sim.get().link?.lease).toBeTruthy();
     expect(reloadHeld()).toBe(true);
-    act(() => { sim.clear(); }); await flush();   // 시뮬을 끝내고 조종 화면을 떠남(close 만은 조종 화면이 남아 그대로 잡음)
+    act(() => { sim.close(); }); await flush();   // 연결만 끊김: 조종 화면은 다시 연결을 보여 주려고 남음 → 그대로 잡음
+    expect(sim.get().step).toBe('drive');
+    expect(reloadHeld()).toBe(true);
+    await act(async () => { await sim.leave(); }); await flush();   // 화면에서 나가기(조종 화면을 못 불러왔을 때 Guard 의 나가기와 같은 길)
     expect(sim.get().step).not.toBe('drive');
     expect(reloadHeld()).toBe(false);
+  });
+});
+
+describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)', () => {
+  it('직결 조종 중 그 화면이 깨지면 안내 + 나가기 · 누르면 반납 뒤 로봇 연결 화면 · 머리줄 STOP 은 그대로', async () => {
+    const a = await launch();
+    await drive(a);
+    const { Guard } = await import('../App');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const Boom = () => { throw new Error('chunk'); };
+    const b2 = document.createElement('div'); document.body.append(b2);
+    const r2 = createRoot(b2);
+    act(() => { r2.render(<Guard exit={sim.leave}><Boom /></Guard>); });
+    await flush();
+    expect(b2.querySelector('[role="alert"]')?.textContent).toContain('이 화면을 그리지 못했습니다');
+    expect(reloadHeld()).toBe(true);
+    a.auto = ((m: Msg) => (m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    await click(b2.querySelector('[data-guard-exit]'));
+    await flush();
+    expect(a.sent.some((m) => m.t === 'lease.release')).toBe(true);
+    expect(sim.get().step).not.toBe('drive');
+    expect(reloadHeld()).toBe(false);
+    act(() => r2.unmount()); b2.remove(); err.mockRestore();
   });
 });

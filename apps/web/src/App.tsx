@@ -177,14 +177,20 @@ export function Stop({ phone, onStop, place, again }: { phone: boolean; onStop: 
 }
 
 /** 화면 일부의 렌더 예외가 머리줄·STOP 까지 내리지 않게 가둔다(SF-01). STOP 은 늘 이 경계 밖. quiet = 아무것도 그리지 않음(머리줄 알림 종) */
-export class Guard extends Component<{ children: ReactNode; quiet?: boolean }, { broken: boolean }> {
+/** exit = 이 칸이 조종 화면일 때 빠져나가기(폰 직결 · 조종 화면 조각을 못 받으면 그 화면의 나가기도 없다 · Codex 재검토). STOP 은 머리줄 그대로 */
+export class Guard extends Component<{ children: ReactNode; quiet?: boolean; exit?: () => Promise<boolean> }, { broken: boolean }> {
   state = { broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
   render() {
     if (!this.state.broken) return <Suspense fallback={null}>{this.props.children}</Suspense>;   // 나중에 받는 화면(later)은 받는 동안 빈 칸
     return this.props.quiet ? null : <section className="lv-card" role="alert" aria-label="화면 오류"><h2>이 화면을 그리지 못했습니다</h2>
-      <p className="lv-note">다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.</p></section>;
+      <p className="lv-note">다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.</p>{this.props.exit && <GuardExit exit={this.props.exit} />}</section>;
   }
+}
+function GuardExit({ exit }: { exit: () => Promise<boolean> }) {
+  const [st, setSt] = useState<'' | 'wait' | 'fail'>('');
+  return <>{st === 'fail' && <p className="lv-note" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
+    <button type="button" className="btn" data-guard-exit disabled={st === 'wait'} onClick={() => { setSt('wait'); void exit().then((ok) => { if (!ok) setSt('fail'); }); }}>나가기</button></>;
 }
 
 /** user·robots = 서버 /me·/robots?scope=<listScope> 값(시험은 가짜 자료) — 운영 관리자는 내게 배정된 로봇만. 남은 남의 로봇은 보는 중(조종 비활성 + 이유, STOP 은 됨). fresh = 그 목록을 요청한 시각(rt.now()).
@@ -457,7 +463,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     ].filter(Boolean)}</Toasts>;
   // PC 설정(시안 u9) = 무대(.proto) 바로 아래 1920 × 1080 화면. 옛 틀(.fh-main 여백 16 · 스크롤 · 머리줄 아래로 밀림)에 넣지 않는다
   const bare = !phone && tab === 'settings' && !simOpen;
-  const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={tab}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
+  const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={tab} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={pool} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2)
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />
           : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)

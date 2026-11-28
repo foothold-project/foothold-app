@@ -42,24 +42,41 @@ describe('later 받기 차례', () => {
 
 // Codex P1-1(11-29): 미리 받기 실패는 조용히 · 화면이 기다리는 받기만 오류로(Guard 안내)
 describe('later 미리 받기 실패', () => {
-  it('미리 받기만 도는 동안 preloadingOnly · 화면이 기다리면 아님', async () => {
-    const L = await fresh(), a = gate(), b = gate();
-    let n = 0;
-    const P = L.later(() => (n++ === 0 ? a.p : b.p).then(() => () => null), ['map']);
-    expect(L.preloadingOnly()).toBe(false);
-    const run = L.preloadLater(); await flush();
-    expect(L.preloadingOnly()).toBe(true);
-    let thrown: unknown; try { P({}); } catch (x) { thrown = x; }
-    expect(thrown).toBeInstanceOf(Promise);   // 화면이 같은 받기에 붙음
-    expect(L.preloadingOnly()).toBe(false);
-    a.open(); await run; await flush();
-    expect(L.preloadingOnly()).toBe(false);
+  it('화면이 다른 탭을 기다리는 중에 난 미리 받기의 조각 실패 = 새로 고치지 않음(실패한 그 받기로 나눔)', async () => {
+    const L = await fresh(), C = await import('../chunkreload'), err = new TypeError('Failed to fetch dynamically imported module: /assets/b.js');
+    sessionStorage.removeItem(C.RELOAD_KEY);
+    const slow = L.later(() => new Promise<never>(() => {}), ['map']);
+    L.later(() => { C.onChunkFail(Object.assign(new Event('vite:preloadError'), { payload: err })); return Promise.reject(err); }, ['history']);
+    try { slow({}); } catch { /* 화면이 기다림 */ }
+    L.wantTab('history'); await flush(); await new Promise((r) => setTimeout(r, 5));
+    expect(sessionStorage.getItem(C.RELOAD_KEY)).toBeNull();
+  });
+  it('화면이 기다리던 받기의 조각 실패 = 새로 고침 · 그동안 기다림(오류 안 던짐)', async () => {
+    const L = await fresh(), C = await import('../chunkreload'), err = new TypeError('Failed to fetch dynamically imported module: /assets/a.js');
+    sessionStorage.removeItem(C.RELOAD_KEY);
+    const err0 = vi.spyOn(console, 'error').mockImplementation(() => {});   // jsdom 은 새로 고침을 못 함(알림만)
+    const P = L.later(() => { C.onChunkFail(Object.assign(new Event('vite:preloadError'), { payload: err })); return Promise.reject(err); });
+    try { P({}); } catch { /* 받는 중 */ }
+    await flush();
+    expect(sessionStorage.getItem(C.RELOAD_KEY)).not.toBeNull();
+    let t: unknown; try { P({}); } catch (x) { t = x; }
+    expect(t).toBeInstanceOf(Promise);
+    err0.mockRestore();
+  });
+  it('미리 받기의 맵시(css) 실패는 남김: 탭을 열면 맵시 없는 화면 대신 새로 고침(못 하면 오류)', async () => {
+    const L = await fresh(), C = await import('../chunkreload'), err = new Error('Unable to preload CSS for /assets/maps.css');
+    const load = vi.fn(() => { C.onChunkFail(Object.assign(new Event('vite:preloadError'), { payload: err })); return Promise.reject(err); });
+    const P = L.later(load, ['map']);
+    sessionStorage.setItem(C.RELOAD_KEY, String(Date.now()));   // 방금 새로 고침 = 고리 막기로 못 고침 → 오류(Guard)
+    await L.preloadLater(); await flush();
+    expect(() => P({})).toThrow('Unable to preload CSS');
+    expect(() => P({})).toThrow('Unable to preload CSS');   // 다시 받아 맵시 없이 성공하지 않음
+    expect(load).toHaveBeenCalledTimes(1);
   });
   it('미리 받기 실패는 남기지 않음: 탭을 열면 오류 대신 새로 받기', async () => {
     const L = await fresh(), load = vi.fn().mockRejectedValueOnce(new Error('net')).mockReturnValue(new Promise<never>(() => {}));
     const P = L.later(load, ['map']);
     await L.preloadLater(); await flush();
-    expect(L.preloadingOnly()).toBe(false);
     let thrown: unknown; try { P({}); } catch (x) { thrown = x; }
     expect(thrown).toBeInstanceOf(Promise);   // 앞 실패를 던지지 않고 다시 받는 중
     expect(load).toHaveBeenCalledTimes(2);

@@ -2,31 +2,34 @@
 // 받았으면 바로 그리고, 받는 중이면 가장 가까운 Suspense(App Guard)가 맡는다. 못 받으면 오류를 던져 Guard 안내 · 다음 그림에서 다시 받기.
 // 배포 중 조각을 못 받아 새로 고치는 중(chunkreload)이면 기다린다
 import { createElement, type ComponentType } from 'react';
-import { quietWhen, reloading } from './chunkreload';
+import { askReload, cssFail, ownChunkFail, reloading } from './chunkreload';
 
 type Get = () => Promise<unknown>;
 const all: Get[] = [], byTab = new Map<string, Get[]>(), urgent: Get[] = [];
-// 받는 중인 수: 화면이 기다리는 것 · 미리 받기(쉴 때 · 탭에 마우스)만. 미리 받기만 도는 중에 난 조각 실패는 조용히(chunkreload · Codex P1-1)
-let needN = 0, specN = 0;
-export const preloadingOnly = () => specN > 0 && needN === 0;
-quietWhen(preloadingOnly);
 /** tabs = 이 화면을 쓰는 탭(주소 #/<탭>). 그 탭에 마우스를 올리거나 누르면 먼저 받는다(wantTab) */
 export function later<P extends object>(load: () => Promise<ComponentType<P> | undefined>, tabs: readonly string[] = []) {
-  let C: ComponentType<P> | null = null, failed: unknown = null, wait: Promise<unknown> | null = null, busy = false, need = false;
-  /** want = 화면이 이 받기를 기다림. 미리 받기의 실패는 남기지 않아(failed 없음) 탭을 열 때 오류 대신 새로 받는다 */
+  let C: ComponentType<P> | null = null, failed: unknown = null, wait: Promise<unknown> | null = null, need = false, sticky = false, asked = false;
+  /** want = 화면이 이 받기를 기다림. 실패는 이 받기의 것만 본다(chunkreload ownChunkFail):
+   *  화면이 기다렸으면 새로 고침(조종 중이면 미룸 · 그동안 Guard 안내), 미리 받기였으면 조용히 · 탭을 열 때 다시 받기.
+   *  맵시(css) 실패는 미리 받기라도 남긴다(sticky): 다시 받으면 맵시 없이 「성공」 하므로, 화면을 열 때 새로 고침 · 못 하면 Guard */
   const get = (want = false) => {
-    if (busy && want && !need) { need = true; specN--; needN++; }   // 미리 받던 것에 화면이 붙음
+    if (want) need = true;   // 미리 받던 것에 화면이 붙으면 그 실패는 화면의 것
     if (wait) return wait;
-    busy = true; need = want; if (want) needN++; else specN++;
-    const done = () => { busy = false; if (need) needN--; else specN--; };
-    return wait = load().then((c) => { done(); if (reloading(c)) return new Promise(() => {}); C = c; },
-      (e) => { done(); if (need) failed = e; wait = null; });
+    need = want;
+    return wait = load().then((c) => { if (reloading(c)) return new Promise(() => {}); C = c; }, (e) => {
+      wait = null;
+      if (ownChunkFail(e, need)) return (wait = new Promise(() => {}));   // 새로 고치는 중: 기다림
+      if (need || cssFail(e)) { failed = e; sticky = cssFail(e); asked = need; }
+    });
   };
   all.push(get);
   for (const t of tabs) byTab.set(t, [...(byTab.get(t) ?? []), get]);
   return function Later(p: P) {
     if (C) return createElement(C, p);
-    if (failed) { const e = failed; failed = null; throw e; }
+    if (failed) {
+      if (sticky && !asked) { asked = true; if (askReload()) throw (wait = new Promise(() => {})); }   // 미리 받기의 맵시 실패: 이제 화면이 원함
+      const e = failed; if (!sticky) failed = null; throw e;
+    }
     throw get(true);
   };
 }

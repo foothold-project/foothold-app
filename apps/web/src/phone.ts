@@ -580,6 +580,16 @@ export const sim = {
   /** 명시 해제(현재 stop_gen). 성공 답은 해제 확인이 아니다 — state.latched=false 를 본다 */
   unlock() { const l = S.link; if (l?.lease && l.st && send({ t: 'unlock', lease_id: l.lease, stop_gen: l.st.stop_gen })) setLink({ busy: 'unlock', notice: '' }); },
   /** 0 + 반납(보기는 남음). 보내면서 lease 를 먼저 비운다(옛 lease 로 cmd 를 더 보내지 않음). 답을 기다릴 수 있게 Promise */
+  /** 조종 화면을 떠남(그 화면을 못 불러왔을 때 App Guard 의 나가기 · Codex 재검토): 0 → 조종권 반납(답 2 s 까지) → 확인된 반납만 연결을 닫고
+   *  로봇 연결 화면으로(reset). 못 하면 false(남음 · 입력 0). 끊긴 연결 = 로봇이 이미 0 · 잠금 · 조종권 비움(RealDrive 나가기와 같은 판정) */
+  async leave() {
+    axes = [0, 0];
+    const k = S.link;
+    const ok = k?.lease ? await Promise.race([sim.release(), new Promise<boolean>((f) => setTimeout(() => f(false), 2000))])
+      : k?.at === 'closed' || !k?.st?.lease_id && k?.busy !== 'release';
+    if (ok) sim.reset();
+    return ok;
+  },
   release() {
     axes = [0, 0];
     return new Promise<boolean>((done) => { if (!S.link?.lease || !send({ t: 'lease.release' }, done)) done(false); else setLink({ busy: 'release', giving: false, lease: null }); });

@@ -7,33 +7,49 @@ export const RETRY_MS = 5 * 60_000;
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 // 조종 중에는 다시 열지 않는다(Codex P1-1 · 11-29): 다시 열면 조종이 끊기고 STOP 이 잠시 사라진다(02 기능 명세 F-COM-01).
-// · 미리 받기(later 가 쉴 때 받는 다른 탭)만 도는 중에 난 실패는 조용히: 새로 고치지 않고, 그 탭을 열 때 다시 받는다
-// · 조종 화면이 열렸거나 조종권을 쥐었으면(holdReload) 새로 고침을 미루고 오류는 그대로(화면 Guard 안내) → 조종이 끝나면 한 번
+// 실패를 받기마다 나눈다(Codex 재검토): vite 알림의 payload 는 그 import 가 내는 오류와 같은 물건이다. 그래서 알림 때는 오류를 적어만 두고
+// (preventDefault 없음 · import 는 그대로 실패), 그 import 를 부른 쪽(later · session)이 자기 실패를 맡아 정한다(ownChunkFail):
+// · 미리 받기(쉴 때 · 탭에 마우스)의 실패 = 조용히(새로 고치지 않음)  · 화면이 기다리던 받기의 실패 = 새로 고침
+// · 아무도 맡지 않은 실패(three 로더 · lazy 등) = 다음 틀에서 새로 고침(예전과 같음)
+// 새로 고칠 때 조종 화면이 열렸거나 조종권을 쥐었으면(holdReload) 미루고 오류는 그대로(화면 Guard 안내) → 조종이 끝나면 한 번
 export const DEFER_MS = 1000;
-type Gate = { quiet: () => boolean; held: () => boolean };
+type Gate = { held: () => boolean };
 const holds = new Set<() => boolean>();
 /** 새로 고침을 미룰 까닭(조종 화면 열림 · 조종권). 끄는 함수를 돌려줌 */
 export const holdReload = (f: () => boolean) => { holds.add(f); return () => { holds.delete(f); }; };
 export const reloadHeld = () => [...holds].some((f) => f());
-let quiet = () => false;
-/** 미리 받기만 도는 중인가(later 가 넣음) */
-export const quietWhen = (f: () => boolean) => { quiet = f; };
-const gate: Gate = { quiet: () => quiet(), held: reloadHeld };
+const gate: Gate = { held: reloadHeld };
+const seen = new WeakSet<object>(), owned = new WeakSet<object>();
+const obj = (x: unknown): x is object => typeof x === 'object' && x !== null;
+/** vite 가 맵시(css)를 못 받은 실패. vite 는 그 주소를 받은 것으로 적어 두어 다음 import 는 맵시 없이 성공하므로 새로 고침이 아니면 못 고친다 */
+export const cssFail = (x: unknown) => x instanceof Error && /^Unable to preload CSS/.test(x.message);
 
-/** 새로 고쳤으면 true(오류는 삼킴), 아니면 false(오류가 그대로 올라감) */
-export function onChunkFail(e: Event, store: Store | null = safeStore(), reload: () => void = () => location.reload(), now = Date.now(), g: Gate = gate): boolean {
-  if (g.quiet()) return false;
-  if (g.held()) { defer(() => { tryReload(null, store, reload, Date.now()); }, g); return false; }
-  return tryReload(e, store, reload, now);
+/** 조각 실패 알림: 적어 두고, 맡는 쪽이 없으면 다음 틀에서 새로 고침. 늘 false(오류는 그대로 import 로 올라감) */
+export function onChunkFail(e: Event, store: Store | null = safeStore(), reload: () => void = () => location.reload(), g: Gate = gate): boolean {
+  const err = (e as Event & { payload?: unknown }).payload;
+  if (!obj(err)) { askReload(store, reload, g); return false; }
+  seen.add(err);
+  setTimeout(() => { if (!owned.has(err)) askReload(store, reload, g); }, 0);
+  return false;
 }
-function tryReload(e: Event | null, store: Store | null, reload: () => void, now: number) {
+/** 부른 쪽이 자기 실패를 맡음(need = 화면이 기다림). 조각 실패가 아니면 false. 새로 고치는 중이면 true(부른 쪽은 기다림) */
+export function ownChunkFail(err: unknown, need: boolean, store: Store | null = safeStore(), reload: () => void = () => location.reload(), g: Gate = gate): boolean {
+  if (!obj(err) || !seen.has(err)) return false;
+  owned.add(err);
+  return need ? askReload(store, reload, g) : false;
+}
+/** 새로 고침(고리 막기 표시를 봄). 조종 중이면 미루고 false */
+export function askReload(store: Store | null = safeStore(), reload: () => void = () => location.reload(), g: Gate = gate): boolean {
+  if (g.held()) { defer(() => { tryReload(store, reload, Date.now()); }, g); return false; }
+  return tryReload(store, reload, Date.now());
+}
+function tryReload(store: Store | null, reload: () => void, now: number) {
   if (!store) return false;
   try {
     const last = Number(store.getItem(RELOAD_KEY));
     if (last && now - last < RETRY_MS) return false;
     store.setItem(RELOAD_KEY, String(now));
   } catch { return false; }
-  e?.preventDefault();
   reload();
   return true;
 }
