@@ -8,7 +8,7 @@ import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
 import { useTheme } from './theme';
-import { appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
+import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -165,6 +165,10 @@ export class AppGuard extends Component<{ children: ReactNode }, { broken: boole
   state = { broken: false };
   // 조종 중이면 App 이 내려가기 전에 표시: App 의 정리가 직결 연결을 닫지 않게(안내 화면의 STOP · 나가기가 그 연결을 씀 · Codex P1). 누른 입력은 조종 화면이 내려가며 0
   static getDerivedStateFromError() { appDown.on = reloadHeld(); return { broken: true }; }
+  // 깨진 것이 확정된 뒤(commit): 직결 실행은 지켜볼 화면이 없으니 일시정지(예전엔 연결이 닫혀 LINK_LOST 로 멈췄음 · Codex)
+  componentDidCatch() { if (appDown.on) for (const w of heldActions()) w.crashed?.(); }
+  // 안내 화면이 내려가면(로그인 끝 · 화면 내림) 남겨 둔 연결도 닫고 비운다 · 다음 로그인에 옛 사람의 연결이 남지 않게(Codex P1)
+  componentWillUnmount() { if (this.state.broken && appDown.on) { appDown.on = false; for (const w of allActions()) w.end?.(); } }
   render() { return this.state.broken ? <Broken /> : this.props.children; }
 }
 function Broken() {

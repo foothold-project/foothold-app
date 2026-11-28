@@ -6,7 +6,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { sim } from '../phone';
+import { sim, useSim } from '../phone';
+import { AppGuard } from '../session';
+import { appDown } from '../chunkreload';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 
@@ -51,7 +53,7 @@ function serve(owner: string) {
 let root: Root | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
+afterEach(() => { crash.on = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); act(() => { (el as HTMLElement).click(); }); await flush(); };
@@ -68,12 +70,15 @@ const auto = ((m: Msg) => m.t === 'lease.take' ? { lease_id: LEASE }
   : ['hello', 'cmd', 'ping', 'stop'].includes(m.t) ? undefined : {}) as FakeWS['auto'];
 
 /** phone = 운영 관리자 폰 조종 화면, pc = PC «시뮬» 탭 */
-async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' : 'u-kim', cap = true) {
+const crash = { on: false };
+const Crash = () => { useSim(); if (crash.on) throw new Error('app'); return null; };
+async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' : 'u-kim', cap = true, guard = false) {
   serve(uid);
   window.matchMedia = ((q: string) => ({ matches: frame === 'phone', media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = frame === 'phone' ? '#/drive' : '#/sim';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === uid)} robots={ROBOTS} refresh={() => {}} />); });
+  const app = <App user={USERS.find((u) => u.id === uid)} robots={ROBOTS} refresh={() => {}} />;
+  act(() => { root = createRoot(box); root.render(guard ? <AppGuard><Crash />{app}</AppGuard> : app); });
   await flush();
   // 폰은 MuJoCo 만(10-29) — Gazebo 로봇은 PC 에서 띄운 것과 같은 sim.start 로
   act(() => { void sim.start(sim.get().catalog!.worlds[0].id, uid); }); await flush();   // PC 옛 «띄우기» 단추는 TAB-SPLIT(11-10)로 없음 — 같은 sim.start
@@ -273,6 +278,20 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(a.of('run.control')).toHaveLength(0);
   });
 
+  it('실행 중 앱 전체가 깨지면(AppGuard) 지켜볼 화면이 없으니 이 화면이 건 실행을 일시정지 · STOP 연결은 남김(Codex · §13.10.4)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id, screen_id } = await startPhone(a) as unknown as { run_id: string; screen_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    expect(a.of('run.control')).toHaveLength(0);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    crash.on = true;
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.of('run.control')).toHaveLength(1);
+    expect(a.of('run.control')[0]).toMatchObject({ run_id, op: 'pause', lease_id: LEASE, screen_id });
+    expect(a.readyState).toBe(1);
+    err.mockRestore();
+  });
   it('일시정지 → STOPPED_BY_USER·남은 자동 취소 시간 → 조종 시작·잠금 해제 → «이어서»(같은 화면 비밀값, 새 비밀값으로 바뀜)', async () => {
     const a = await launch('phone');
     const { run_id, screen_id } = await startPhone(a) as unknown as { run_id: string; screen_id: string };

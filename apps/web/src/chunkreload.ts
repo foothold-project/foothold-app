@@ -17,7 +17,11 @@ type Gate = { held: () => boolean };
 /** 잡은 동안 앱 오류 안내(session Broken)가 대신 보일 길: 정지(머리줄 STOP 과 같은 함수) · 나가기(입력 0, 반납 확인, 연결 화면 · 확인되면 true) */
 export type HeldActions = { stop: () => void; leave: () => Promise<boolean>;
   /** 정지 결과 한 줄(안 눌렀으면 '') · 바뀌면 watch 가 알림 */
-  stopText?: () => string; watch?: (f: () => void) => () => void };
+  stopText?: () => string; watch?: (f: () => void) => () => void;
+  /** 앱이 깨진 것이 확정된 뒤 한 번: 지켜볼 화면이 없어진 실행을 멈춤(일시정지) */
+  crashed?: () => void;
+  /** 안내 화면이 내려감(로그인 끝 · 화면 내림): 남겨 둔 연결을 닫고 비움 */
+  end?: () => void };
 /** 앱 전체 오류 안내(session Broken)가 떠 있음: App 이 내려가며 직결 연결을 닫지 않게(그 연결로 STOP · 나가기 · Codex P1) */
 export const appDown = { on: false };
 const holds = new Map<() => boolean, HeldActions | undefined>();
@@ -26,6 +30,8 @@ export const holdReload = (f: () => boolean, act?: HeldActions) => { holds.set(f
 export const reloadHeld = () => [...holds.keys()].some((f) => f());
 /** 지금 잡고 있는 것 가운데 정지 · 나가기 길이 있는 것 */
 export const heldActions = () => [...holds].filter(([f, a]) => a && f()).map(([, a]) => a!);
+/** 잡았는지와 상관없이 길이 있는 것 모두(남겨 둔 연결 정리) */
+export const allActions = () => [...holds.values()].filter((a): a is HeldActions => !!a);
 const gate: Gate = { held: reloadHeld };
 const seen = new WeakSet<object>(), owned = new WeakSet<object>();
 const obj = (x: unknown): x is object => typeof x === 'object' && x !== null;

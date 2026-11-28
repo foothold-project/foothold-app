@@ -1778,6 +1778,18 @@ describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)
     expect(done).toBe(true);
     expect(sim.get().step).not.toBe('drive');
   });
+  it('조종 시작 답이 2 s 안에 안 오면 나가지 않음(연결 · 조종 화면 그대로 · 늦게 온 취득을 남기지 않게)', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); }); await flush();
+    expect(done).toBe(false);
+    expect(agents()[0].readyState).toBe(1);
+    expect(sim.get().step).toBe('drive');
+  });
   it('조종 시작 답을 기다리는 중에 온 다른 답(ping 답)으로는 끝내지 않음 · 그 요청의 답까지(Codex P2)', async () => {
     const a = await launch();
     await recv(a, phoneState());
@@ -1801,25 +1813,29 @@ describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)
 // Codex P1 · P2(11-29): 앱 전체가 깨져(AppGuard) App 이 내려가도 직결 연결은 남아 안내 화면의 STOP(단추 · Space) 이 로봇에 닿고 결과를 보임
 describe('앱 전체 오류 안내 화면의 STOP', () => {
   const Crash = () => { useSim(); if (boom.app) throw new Error('app'); return null; };   // 상태가 바뀔 때 다시 그려져 깨짐
-  async function mountGuarded() {
-    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-    location.hash = '#/drive';
+  async function mountGuarded(pc = false) {
+    window.matchMedia = ((q: string) => ({ matches: !pc, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = pc ? '#/sim' : '#/drive';
     localStorage.setItem('fh.simEngine', 'gazebo');
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<AppGuard><Crash /><App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} /></AppGuard>); });
     await flush();
   }
-  async function crashWhileDriving() {
-    serve(); await mountGuarded(); await start();
+  const vx = (m: unknown) => (m as { vx: number }).vx;
+  /** 조종 중 앞으로 누른 채(폰 = 조이스틱 · PC = W 키) 0 아닌 vx 가 cmd 로 나가는 것을 먼저 맞댄 뒤 앱 전체를 깨뜨림 */
+  async function crashWhileDriving(pc = false) {
+    serve(); await mountGuarded(pc); await start();
     const a = agents()[0]; a.auto = agentAuto;
     act(() => a.open()); await flush();
     await recv(a, welcome());
     await drive(a);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    act(() => { sim.axes([1, 0]); }); await act(async () => { await new Promise((r) => setTimeout(r, 80)); });   // 앞으로 누른 채
-    expect((a.of('cmd').slice(-1)[0] as unknown as { vx: number }).vx).toBeGreaterThan(0);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true, cancelable: true })); });   // 폰 조종 화면(SimDrive)도 컴퓨터 키를 받음 · 조이스틱은 스스로 0 이 되어 이 줄을 못 잼
+    await wait(120);
+    expect(vx(a.of('cmd').slice(-1)[0])).toBeGreaterThan(0);   // 깨지기 전: 누른 입력이 실제로 나가고 있음
     boom.app = true;
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 1, speed: 0.01 }));
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
     return { a, err };
   }
   it('App 이 내려가도 연결이 남고 STOP 단추가 에이전트에 stop · 로봇이 잠금을 알리면 그 결과를 보임', async () => {
@@ -1829,9 +1845,27 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     expect(sim.get().link?.lease).toBe(LEASE);
     await click(box.querySelector('[data-held-stop]'));
     expect(a.of('stop')).toHaveLength(1);
-    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('정지를 보냈습니다 · 로봇 확인을 기다리는 중');
-    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2 }));
-    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('로봇이 정지 · 잠금을 알렸습니다');
+    const said = () => box.querySelector('[data-held-stop-state]')!.textContent;
+    expect(said()).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    // 잠금만 알리고 출력이 아직 0 이 아니면 「멈춤」 이라 하지 않음(조종 화면과 같은 applied 판정 · Codex)
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
+    expect(said()).toBe('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [] }));
+    expect(said()).toBe('▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 마지막으로 받은 보고
+    expect(said()).toBe('연결이 끊겨 마지막으로 받은 보고입니다 · ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    err.mockRestore();
+  });
+  it('안내 화면이 내려가면(로그인 끝) 남겨 둔 직결 연결을 닫고 비움 · 다음 로그인에 옛 연결 없음(Codex P1)', async () => {
+    const { a, err } = await crashWhileDriving();
+    expect(a.readyState).toBe(1);
+    act(() => { root!.render(<div data-login />); }); await flush();   // Root 가 로그인 화면으로 바꾼 것과 같음(AppGuard 가 내려감)
+    expect(a.readyState).toBe(3);
+    expect(sim.get().robot).toBeNull();
+    expect(reloadHeld()).toBe(false);
+    expect(appDown.on).toBe(false);
     err.mockRestore();
   });
   it('Space 는 포커스가 나가기 단추에 있어도 STOP 만(나가기를 누르지 않음)', async () => {
@@ -1846,13 +1880,14 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     expect(a.of('lease.release')).toHaveLength(0);
     err.mockRestore();
   });
-  it('깨진 순간 누른 채인 입력은 0(조종 화면이 내려가며 · 조종권 · 연결은 그대로)', async () => {
-    const { a, err } = await crashWhileDriving();
+  for (const pc of [false, true]) it(`깨진 순간 누른 채인 입력은 0(${pc ? 'PC 시뮬 탭(SimView)' : '폰 조종 화면(SimDrive)'} W 키 · 조종 화면이 내려가며 · 조종권 · 연결은 그대로)`, async () => {
+    const { a, err } = await crashWhileDriving(pc);
     const n = a.of('cmd').length;
-    await act(async () => { await new Promise((r) => setTimeout(r, 120)); }); await flush();
-    const after = a.of('cmd').slice(n) as unknown as { vx: number; vy: number; wz: number }[];
+    await wait(150);
+    const after = a.of('cmd').slice(n);
     expect(after.length).toBeGreaterThan(0);
-    for (const c of after) expect([c.vx, c.vy, c.wz]).toEqual([0, 0, 0]);
+    for (const c of after) expect(vx(c)).toBe(0);
+    expect(a.readyState).toBe(1);
     err.mockRestore();
   });
 });
