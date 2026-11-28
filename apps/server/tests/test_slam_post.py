@@ -1122,7 +1122,157 @@ def test_tool_grandchild_is_gone_before_the_next_job_after_the_job_child_is_kill
         assert J.read(first)['error_code'] == 'SLAM_POST_INTERNAL'
         assert seen.read_text() == 'gone'
     finally:
-        try:
-            os.kill(int(pid_file.read_text()), 9)
-        except (ProcessLookupError, FileNotFoundError):
-            pass
+        if pid_file.exists():
+            _kill_if_still(int(pid_file.read_text()), b'time.sleep(60)')
+
+
+# ---------- 529978b8 review (last round) ----------
+
+def _kill_if_still(pid, marker):
+    """Test teardown: kill `pid` only through a pidfd, and only if that pinned process is still
+    ours (its command line holds `marker`); never a bare numeric pid that may have been reused."""
+    import os
+    import signal
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        with open(f'/proc/{pid}/cmdline', 'rb') as f:
+            if marker in f.read():
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        pass
+    finally:
+        os.close(fd)
+
+
+def test_settling_starts_at_the_90_percent_crossing_into_the_held_rise():
+    """P2: a spike crosses 90 % (0.165) but not the 0.12 m rise, drops to 0.08, then the real rise
+    holds: settling starts at the 90 % crossing leading into the held rise (6.1 s), cut 7.6 s,
+    not at the spike (5.2 s). The same spike before a 1.6 s low plateau is no stand-up at all."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    rows = lambda zs: [(i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    held = [.05] * 50 + [.08, .11, .165] + [.08] * 6 + [.1, .14, .165, .175] + [.175] * 60
+    assert W.standup_cut(rows(held), 1.5) == 7_600_000_000
+    late = [.05] * 50 + [.08, .11, .165] + [.08] * 16 + [.1, .14, .165, .175] + [.175] * 60
+    assert W.standup_cut(rows(late), 1.5) is None
+
+
+def _dump_job(tmp_path, np, sid):
+    folder = J.job_dir(tmp_path, sid)
+    J.ensure(folder, sid, 'robot-1')
+    for name, data in dump_files(tmp_path / f'src-{sid}', np).items():
+        J.append_chunk(folder, name, 0, data)
+    J.complete(folder, manifest(folder), sha)
+    return folder
+
+
+def test_stuck_cleanup_wins_over_a_done_written_by_the_child(tmp_path, monkeypatch):
+    """P2: the child wrote DONE, but a tagged descendant would not die: the supervisor finalizes
+    the attempt as SLAM_POST_TOOL_STUCK."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    folder = _dump_job(tmp_path, np, 'sess-1')
+    calls = []
+    monkeypatch.setattr(W, '_kill_tagged', lambda prefix, wait_s=10.0: calls.append(prefix) or len(calls) == 1)
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['state'] == 'FAILED' and job['error_code'] == 'SLAM_POST_TOOL_STUCK', job
+
+
+def test_stuck_marker_blocks_later_workers_until_the_survivor_is_gone(tmp_path, monkeypatch):
+    """P2: after a cleanup timeout, a later worker launch does not start the next job while the
+    survivor lives; once it is gone the marker is cleared and the queue moves on."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    first = _dump_job(tmp_path, np, 'sess-1')
+    second = _dump_job(tmp_path, np, 'sess-2')
+    alive = {'survivor': True}
+    real = W._kill_tagged
+    def fake(prefix, wait_s=10.0):
+        if alive['survivor'] and prefix.startswith('sess-1.'):
+            return False
+        return real(prefix, wait_s)
+    # Attempt 1 of sess-1 runs (nothing tagged before it); its survivor then refuses to die.
+    seen = []
+    def first_clean_then_stuck(prefix, wait_s=10.0):
+        seen.append(prefix)
+        return True if len(seen) == 1 else fake(prefix, wait_s)
+    monkeypatch.setattr(W, '_kill_tagged', first_clean_then_stuck)
+    W.run_all(tmp_path)
+    assert J.read(first)['error_code'] == 'SLAM_POST_TOOL_STUCK'
+    assert J.read(second)['state'] == 'QUEUED'
+    W.run_all(tmp_path)                                   # a new spawn worker
+    assert J.read(second)['state'] == 'QUEUED'
+    alive['survivor'] = False
+    W.run_all(tmp_path)
+    assert J.read(second)['state'] == 'DONE'
+    assert not (tmp_path / 'slam-post' / '.stuck.json').exists()
+
+
+def test_tools_of_a_dead_supervisor_are_killed_before_the_folder_runs_again(tmp_path):
+    """P2: a tool left by a supervisor that died (its pid in the tag) is killed before the next
+    attempt in that folder starts, whatever attempt and supervisor pid its tag names."""
+    import os
+    import subprocess
+    import sys
+    import time
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    folder = _dump_job(tmp_path, np, 'sess-1')
+    flag = tmp_path / 'saw-running'
+    old_tool = subprocess.Popen([sys.executable, '-c', f"""
+import json, time
+from pathlib import Path
+end = time.time() + 60   # old-glim-stand-in
+while time.time() < end:
+    try:
+        if json.loads(Path({str(folder / 'job.json')!r}).read_text())['state'] == 'RUNNING':
+            Path({str(flag)!r}).write_text('old tool alive while the new attempt ran')
+            break
+    except (OSError, ValueError):
+        pass
+    time.sleep(.002)
+"""], env={**os.environ, 'FH_SLAM_JOB': f'{folder.name}.1.4194000'}, start_new_session=True)
+    try:
+        time.sleep(.3)
+        assert W.run_all(tmp_path) == 1
+        assert J.read(folder)['state'] == 'DONE'
+        assert old_tool.wait(timeout=5) == -9
+        assert not flag.exists(), flag.read_text()
+    finally:
+        if old_tool.poll() is None:
+            old_tool.kill()
+            old_tool.wait()
+
+
+def test_tagged_zombie_leader_with_a_live_thread_is_found(tmp_path):
+    """P2 (cheap): a tagged process whose main thread exited hides /proc/<pid>/environ; its live
+    thread still shows the tag, and the scan stops it."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from apps.server.fh_server import slam_worker as W
+    ready = tmp_path / 'ready'
+    p = subprocess.Popen([sys.executable, '-c', f"""
+import ctypes, threading, time
+from pathlib import Path
+threading.Thread(target=lambda: time.sleep(60)).start()
+Path({str(ready)!r}).write_text('1')
+time.sleep(.05)
+ctypes.CDLL(None).pthread_exit(None)
+"""], env={**os.environ, 'FH_SLAM_JOB': 'sess-z.1.4194001'})
+    try:
+        end = time.time() + 10
+        while not ready.exists() and time.time() < end:
+            time.sleep(.02)
+        time.sleep(.3)
+        assert W._kill_tagged('sess-z.', 5)
+        assert p.wait(timeout=5) == -9
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()

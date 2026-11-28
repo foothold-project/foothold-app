@@ -427,9 +427,15 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
             low = j
             while low > floor and z[low - 1] >= ten:
                 low -= 1      # start of this rise, not earlier than the last rejected crossing
-            # The 90 % point belongs to this rise: never before its start, never on an earlier spike.
+            # The 90 % point is the upward 90 % crossing that leads into this held rise: never on an
+            # earlier spike, never before this rise's start or the last rejected crossing.
             first = max(low, spike_end) if spike_end is not None else low
-            up = first + int(np.argmax(z[first:] >= ninety))
+            if z[j] >= ninety:
+                up = j
+                while up > first and z[up - 1] >= ninety:
+                    up -= 1
+            else:
+                up = j + int(np.argmax(z[j:] >= ninety))
             if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
                 continue
             return int(t[up] + settle_s * 1e9)
@@ -764,18 +770,32 @@ def recover(folder, attempts_before, reason_code, reason):
     _save(folder, job)
 
 
-def _tagged(pid, entry):
-    try:
-        return entry in _read(b'/proc/%d/environ' % pid).split(b'\0')
-    except OSError:
-        return False
+def _tagged(pid, prefix):
+    """True if the process's environment has an entry starting with `prefix`. A zombie leader with
+    live threads hides its environ (EACCES or empty); its threads' environ still shows it."""
+    paths = [b'/proc/%d/environ' % pid]
+    for path in paths:
+        try:
+            data = _read(path)
+        except OSError:
+            data = b''
+        if any(e.startswith(prefix) for e in data.split(b'\0')):
+            return True
+        if not data and len(paths) == 1:
+            try:
+                paths += [b'/proc/%d/task/%s/environ' % (pid, t) for t in os.listdir(b'/proc/%d/task' % pid)]
+            except OSError:
+                pass
+    return False
 
 
-def _kill_tagged(tag, wait_s=10.0):
-    """SIGKILL every process whose environment carries FH_SLAM_JOB=<tag>, through a pidfd opened
-    and re-checked first (never a bare numeric pid), until none is left. False if some remain."""
+def _kill_tagged(prefix, wait_s=10.0):
+    """SIGKILL every process whose FH_SLAM_JOB tag starts with `prefix` (`<folder>.` covers every
+    attempt and every supervisor), through a pidfd opened and re-checked first (never a bare
+    numeric pid), until none is left. False if some remain."""
+    import errno
     import time
-    entry = b'FH_SLAM_JOB=' + tag.encode()
+    entry = b'FH_SLAM_JOB=' + prefix.encode()
     end = time.monotonic() + wait_s
     while True:
         left = 0
@@ -784,7 +804,9 @@ def _kill_tagged(tag, wait_s=10.0):
                 continue
             try:
                 fd = os.pidfd_open(int(name))
-            except OSError:
+            except OSError as exc:
+                if exc.errno != errno.ESRCH:
+                    left += 1             # matched but not pinned (EMFILE ...): not resolved
                 continue
             try:
                 if _tagged(int(name), entry):     # the pidfd now pins this very process
@@ -801,6 +823,42 @@ def _kill_tagged(tag, wait_s=10.0):
         time.sleep(0.1)
 
 
+def _stuck_marker(root):
+    return Path(root) / '.stuck.json'
+
+
+def _mark_stuck(root, folder, prefix):
+    J.write_json(_stuck_marker(root), {'session_id': Path(folder).name, 'prefix': prefix})
+
+
+def _barrier_clear(root):
+    """Under the queue lock: a worker starts nothing while a survivor from a cleanup timeout lives."""
+    marker = _stuck_marker(root)
+    if not marker.is_file():
+        return True
+    try:
+        prefix = json.loads(marker.read_text())['prefix']
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not _kill_tagged(prefix):
+        return False
+    marker.unlink(missing_ok=True)
+    return True
+
+
+def _finalize_stuck(folder, attempts_before):
+    """The attempt's processes would not die: FAILED SLAM_POST_TOOL_STUCK, even over a DONE the child
+    wrote. A retry queued meanwhile is failed too; the barrier would hold it anyway."""
+    job = J.read(folder)
+    if not job or job['attempts'] not in (attempts_before, attempts_before + 1):
+        return
+    if job['state'] == 'RUNNING' and job['stage']:
+        job['stages'][job['stage']] = 'FAILED'
+    job.update(state='FAILED', error_code='SLAM_POST_TOOL_STUCK', reason='도구 프로세스가 멈추지 않습니다. 관리자에게 알려 주세요.',
+               updated_at=J.utc())
+    _save(folder, job)
+
+
 def run_job(folder, timeout, lock_fd):
     """Process one job in a child process that leads its own session (tools run in groups of their
     own). The child inherits the queue lock fd and dies with the supervisor (PR_SET_PDEATHSIG).
@@ -809,7 +867,13 @@ def run_job(folder, timeout, lock_fd):
     starts. Returns False when such a process would not die."""
     folder = Path(folder).resolve()
     attempts_before = J.read(folder)['attempts']
-    tag = f'{folder.name}.{attempts_before + 1}.{os.getpid()}'
+    prefix = f'{folder.name}.'
+    # Old tools of this folder (an earlier attempt, a supervisor that died) must not write into it
+    # while the new attempt runs.
+    if not _kill_tagged(prefix):
+        _mark_stuck(folder.parent, folder, prefix)
+        return False
+    tag = f'{prefix}{attempts_before + 1}.{os.getpid()}'
     child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder), str(os.getpid())],
                              cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL, pass_fds=(lock_fd,),
                              env={**os.environ, 'PYTHONPATH': str(REPO), 'FH_SLAM_JOB': tag})
@@ -827,8 +891,9 @@ def run_job(folder, timeout, lock_fd):
         child.wait()
     # Tools run in their own groups; whatever of this attempt outlived the child is found by the
     # FH_SLAM_JOB tag every tool inherits, before this job is marked or the next one starts.
-    if not _kill_tagged(tag):
-        recover(folder, attempts_before, 'SLAM_POST_TOOL_STUCK', '도구 프로세스가 멈추지 않습니다.')
+    if not _kill_tagged(prefix):
+        _mark_stuck(folder.parent, folder, prefix)
+        _finalize_stuck(folder, attempts_before)
         return False
     if timed_out:
         recover(folder, attempts_before, 'SLAM_POST_JOB_TIMEOUT', f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
@@ -870,6 +935,8 @@ def run_all(files_root):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return handled  # the lock holder rescans after it releases
+            if not _barrier_clear(root):
+                return handled  # a survivor of an earlier cleanup timeout still lives
             # A RUNNING job seen while we hold the only lock lost its worker.
             for folder in sorted(p for p in root.iterdir() if p.is_dir()):
                 job = J.read(folder)
@@ -880,10 +947,9 @@ def run_all(files_root):
                 queued = pending(root)
                 if not queued:
                     break
-                cleaned = run_job(queued[0], job_timeout(), lock.fileno())
+                if not run_job(queued[0], job_timeout(), lock.fileno()):
+                    return handled  # a tool would not die: the stuck marker holds the queue
                 handled += 1
-                if not cleaned:
-                    return handled  # a tool of that job would not die: start nothing new
         if not pending(root):
             return handled
 
