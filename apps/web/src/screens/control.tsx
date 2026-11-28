@@ -12,7 +12,7 @@ import { Guard } from '../App';
 import { Go2Figure, JOINTS, REPORT_STALE_MS, go2Pose, type Pose } from '../go2model';
 import { FallChip } from '../go2status';
 import { MapFrame, MapImage } from '../mapframe';
-import { Shapes, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Place } from './maps';
+import { Shapes, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Place } from './mapbase';
 import { Chip, attn, pct, type Ctx } from '../screens';
 import '../pcdrive.css';
 import './control.css';

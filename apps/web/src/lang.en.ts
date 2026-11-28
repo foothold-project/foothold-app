@@ -4,7 +4,7 @@ export const EN: Record<string, string> = {
   // 머리줄 · 메뉴
   '관제': 'Control', '로봇': 'Robots', '지도': 'Maps', '임무': 'Missions', '기록': 'History', '설정': 'Settings', '결재': 'Approvals',
   '주 메뉴': 'Main menu', '연결된 로봇 없음': 'No robots connected', '서버 정상': 'Server OK', '서버 연결 중': 'Connecting to server', '서버 연결 거부': 'Server refused', '서버 연결 끊김': 'Server disconnected',
-  '알림': 'Alerts', '알림 목록': 'Alert list', '모두 읽음': 'Mark all read', '다시 시도': 'Try again', '나': 'Me', '총괄': 'Admin', '운영자': 'Operator', '내 차림': 'My menu',
+  '알림': 'Alerts', '알림 목록': 'Alert list', '모두 읽음': 'Mark all read', '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다': 'Driving, so the screen stays · after you end driving, go there from Robot Connect', '조종 중 고른 알림이 있습니다': 'You picked an alert while driving', '알림에서 고른 곳으로 가기': 'Go to the picked alert', '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다': 'Cannot open this alert’s robot drive screen · it may have been removed or reassigned', '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다': 'Approvals open on PC · the phone has no approval screen', '다시 시도': 'Try again', '나': 'Me', '총괄': 'Admin', '운영자': 'Operator', '내 차림': 'My menu',
   '모두 정지': 'Stop all', '비상 정지': 'Emergency stop', '정지': 'Stop', '로그아웃': 'Log out', '밝음': 'Light', '어두움': 'Dark', '기기 설정': 'Device', '기기 설정 따름': 'Follow device',
   '서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not reach the server. Check the network and try again.',
   '알림을 받지 못했습니다. 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not load alerts. Could not reach the server. Check the network and try again.',
@@ -76,6 +76,8 @@ export const EN: Record<string, string> = {
 
   // 조작(u9_7)
   '키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.': 'Keyboard · joystick · voice · phone touch. PC and phone follow the same rules.',
+  '누르는 동안 · 조직 속도 상한까지': 'While held · up to the org speed limit', '왼쪽 · 오른쪽': 'Left · right',
+  '그 자리에서 왼쪽 · 오른쪽 · ↑ 와 함께 누르면 돌며 앞으로': 'Left · right in place · with ↑ it turns while walking forward',
   '키보드': 'Keyboard', '앞으로': 'Forward', '누르는 동안 걷습니다': 'Walks while held', '돌기': 'Turn', '그 자리에서 왼쪽 · 오른쪽': 'Left · right in place', '뒤로': 'Back',
   '아직 막혀 있습니다 · 누르면 까닭 한 줄': 'Blocked for now · pressing shows why', '방향키와 같음': 'Same as arrow keys', 'W 앞 · A 왼쪽 · D 오른쪽 · S 뒤 (막힘)': 'W forward · A left · D right · S back (blocked)',
   '어느 화면에서나 · 이동 입력보다 먼저': 'On any screen · before any move input', '멈춰 있을 때만 · 한 번 확인': 'Only while stopped · confirm once', '입력이 겹치면': 'When inputs overlap',
@@ -93,7 +95,7 @@ export const EN: Record<string, string> = {
 
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History',
-  '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Maintenance', '연결 중': 'Connecting', '시뮬 대기': 'Sim waiting',
+  '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
   '정면 상태로 뒤집기': 'Flip to front view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
   '정지 잠금': 'Stop latched', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
   '카메라 신호 없음 · 로봇 상태를 확인하는 중입니다': 'No camera signal · checking robot status', '연결 전': 'Not connected', '작은 지도': 'Mini map', '점 = 로봇 · 점선 = 시뮬': 'Dot = robot · dashed = sim',
@@ -110,7 +112,7 @@ export const EN: Record<string, string> = {
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 «일시정지» → 로봇이 멈춘 뒤 «조종» → «다시 시작».': 'Manual driving is blocked while a run is going. To switch to manual, «Pause» → once the robot stops, «Drive» → «Resume».',
   '아직 이어갈 수 없습니다. 로봇의 목표 취소 확인을 기다렸다가 «조종» → «다시 시작» → 손을 뗀 뒤 다시 누르세요.': 'Cannot resume yet. Wait for the robot to confirm the goal was canceled, then «Drive» → «Resume» → let go and press again.',
   '조종 → 다시 시작 뒤 키보드로 움직입니다': 'Press Drive → Resume, then move with the keyboard',
-  '조종 시작': 'Start driving', '말하기': 'Talk', '옆걸음': 'Strafe', '화면': 'View', '모드': 'Mode', '앉기': 'Sit', '일어서기': 'Stand up', '엎드리기': 'Lie down', '자세 멈춤 · 일어서기나 엎드리기로 다시': 'Posture stopped · stand up or lie down again', '자세 멈춤': 'Posture stopped', '기지개': 'Stretch', '악수': 'Shake', '하트': 'Heart', '인사': 'Hello',
+  '조종 시작': 'Start driving', '조종 받기': 'Take control', '말하기': 'Talk', '옆걸음': 'Strafe', '화면': 'View', '모드': 'Mode', '앉기': 'Sit', '일어서기': 'Stand up', '엎드리기': 'Lie down', '자세 멈춤 · 일어서기나 엎드리기로 다시': 'Posture stopped · stand up or lie down again', '자세 멈춤': 'Posture stopped', '기지개': 'Stretch', '악수': 'Shake', '하트': 'Heart', '인사': 'Hello',
   '순정 확인 전': 'Stock app not checked', '흐린 단추는 아직 준비 중인 기능입니다(권한 때문인 비활성은 단추 옆에 이유가 따로 나옵니다).': 'Dimmed buttons are not ready yet (buttons disabled by permission show the reason next to them).',
   '나(총괄)': 'Me (Admin)', '이 로봇은 걷기 모드를 바꿀 수 없습니다 (로봇이 보낸 쓸 수 있는 모드 없음).': 'This robot cannot change walking mode (it reported no available modes).', '로봇 보기': 'Robot view',
   '더블클릭하면 크게 봅니다': 'Double-click to enlarge', '비상 정지 · 이 로봇': 'Emergency stop · this robot', '개': 'items', '층': 'Floor',

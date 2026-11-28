@@ -2,6 +2,7 @@
 // 화면 검사는 서버(apps/server/fh_server/maps.py validate_features)와 같은 규칙 — 그래도 422 가 오면 그 요소를 고르고 쉬운 말로 알린다.
 // 캔버스는 자기 svg 의 포인터만 쓴다(창 전체 키·포인터를 잡지 않음) — STOP 단추·Space = STOP 은 App 그대로. 판 비교·되돌리기는 screens/mapdiff.tsx.
 // 틀(mapscen.tsx): 왼쪽 아이콘 도구줄 | 지도 | 오른쪽 요소 창(목록 ↔ 고른 요소 속성). 저장은 단추 줄 «저장» → 바꾼 이유 창(→ 시나리오 동선과 겹치면 물음, RB-ZONE-WEB 11-12).
+import { loginResets } from '../session';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
@@ -139,10 +140,12 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 const deg = (r: number) => Math.round((r * 180) / Math.PI), rad = (d: number) => (d * Math.PI) / 180;
 const pointsOf = (x: Item): P[] => ('polygon' in x ? x.polygon : 'polyline' in x ? x.polyline : [[x.x, x.y]]) as P[];
 /** 저장하지 않은 편집 — 폰 틀로 바뀌어 지도 탭이 내려가도 남겨 PC 로 돌아오면 이어 쓴다(B3). 나가기 확인·저장·로그아웃 때 비운다 */
-type Draft = { floor: string; base: MapVersion; f: MapFeatures; dirty: boolean; pts: P[]; tool: Tool; dots: boolean; width: number; reason: string };
+export type Draft = { floor: string; base: MapVersion; f: MapFeatures; dirty: boolean; pts: P[]; tool: Tool; dots: boolean; width: number; reason: string };
 /** 보낸 저장 요청(B5) — 기다리는 사이 폰 틀로 내려갔다 돌아와도 같은 층·같은 기준 판 편집이 잠금·결과를 이어받는다 */
-type Job = { floor: string; base: string; go?: string; wait: Promise<void>; done?: { ok: MapVersion } | { fail: ApiFail } };
-export const kept: { d: Draft | null; job: Job | null } = { d: null, job: null };
+export type Job = { floor: string; base: string; go?: string; wait: Promise<void>; done?: { ok: MapVersion } | { fail: ApiFail } };
+import { kept } from './keep';   // 남겨 둔 편집(11-29 keep.ts 로 · App 이 이 화면 없이 읽게)
+export { kept };
+loginResets.push(() => { kept.d = null; kept.job = null; });   // 로그인 화면이 되면 비움(session.tsx)
 addEventListener('beforeunload', (e) => { if (kept.d) { e.preventDefault(); e.returnValue = ''; } });
 const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. «새로 불러오기»를 누르면 지금 편집 내용을 잃습니다.';
 

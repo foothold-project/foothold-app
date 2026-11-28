@@ -3,7 +3,8 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
-import { CMD_MS, inputGen, metaCut, rt, undelivered, useLive, useRt, type Live } from './rt';
+import { CMD_MS, inputGen, metaCut, rt, runSay, undelivered, useLive, useRt, type Live } from './rt';
+import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
 import { DriveInputNote } from './driveinput';
@@ -14,12 +15,12 @@ import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
 import { simTune, useSim, useTuneSettings } from './phone';
-import { COMBO_BLOCK, DriveView, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, unknownCombo, type Tok } from './serverdrive';
-import { driveFeedText, useDriveFeed, type DriveFeed } from './drivemedia';
+import { COMBO_BLOCK, DriveView, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
+import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
-import { ACTS, RESTART_ASK, RESTART_TEXT, actOff, actWhy, shape, stickTok, useRestartAsk } from './robotact';
+import { ACTS, RESTART_ASK, RESTART_TEXT, actOff, actWhy, stickTok, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -56,7 +57,7 @@ function who(h: Holder | null, me: string) {
 export function holderText(l: Live, me: string, r: Robot) {
   if (r.unknown === 'summary') return r.holder ? `${who(r.holder, me)}(목록 ${r.listedAt})` : '조종권자 확인 안 됨';
   if (l.lease) return '조종 중(나)';
-  if (l.releasing) return '이 창 — 반납 확인 중';
+  if (l.releasing) return '이 창 · 반납 확인 중';
   if (l.busy) return '조종권 넘기는 중';
   if (r.unknown && !l.holder) return '조종권자 확인 안 됨';   // 연결 끊김(4403 포함)·첫 state 전: 비어 있는지 모름
   return who(l.holder, me);
@@ -71,7 +72,7 @@ function lockChip(l: Live, r: Robot, down = false): { tone: Tone; text: string }
   if (!l.lease) return { tone: 'off', text: '보는 중' };
   return l.neutral ? { tone: 'ok', text: '조종 중' } : { tone: 'warn', text: '중립 확인 중' };   // 「조종 중」 = 시안 u1_2
 }
-const NOT_LATCHED = '정지 요청됨 — 로봇이 아직 잠금을 알리지 않았습니다.';
+const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
 /** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음(stopText 의 그 줄) = 시안 u1_7 「명령이 닿지 않았습니다」 */
 export const stopWaiting = (r: Robot, l: Live) => !!l.stop && stopText(r, l).endsWith(NOT_LATCHED);
 /** STOP 결과 한 줄 — 서버가 받았는지와 로봇이 알린 잠금을 나눠 쓴다. 확인 안 된 «정지됨»은 쓰지 않는다(F-COM-01) */
@@ -83,10 +84,10 @@ export function stopText(r: Robot, l: Live) {
   if (s.phase === 'unsure') return `▲ ${r.name} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`;
   const no = undelivered(s, st); if (no) return `▲ ${r.name} ${no}`;
   // 대체 경로로 보낸 뒤에는 다시 연결되어 요청 뒤 state 가 와야 로봇 확인을 본다
-  if (s.phase === 'fallback' && !(st && l.stateAt > s.at)) return `■ ${r.name} 정지 요청됨(대체 경로) — 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.`;
-  if (!st || l.stateAt <= s.at) return `■ ${r.name} 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.`;
+  if (s.phase === 'fallback' && !(st && l.stateAt > s.at)) return `■ ${r.name} 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.`;
+  if (!st || l.stateAt <= s.at) return `■ ${r.name} 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.`;
   if (st.phone_relay && (st.connection !== 'ONLINE' || st.latched === null || st.applied === null))
-    return `▲ ${r.name} 정지 요청됨 — 폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다. 현장을 확인하세요.`;
+    return `▲ ${r.name} 정지 요청됨 · 폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다. 현장을 확인하세요.`;
   if (st.connection !== 'ONLINE') return `▲ ${r.name} 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.`;
   if (!st.latched) return `■ ${r.name} ${NOT_LATCHED}`;
   // applied 가 비었거나 없으면 출력 보고가 없는 것(현장 승인 관문이 닫힌 에이전트는 latched · applied [] 만 보냄). [].every 는 참이라 따로 거른다
@@ -103,46 +104,13 @@ export function endDrive(id: string, go: Ctx['go']) {
   if (l.lease) rt.release(id); else go('drive');
 }
 /** 실기 조종 안내: 비례가 아니라 켜짐/꺼짐 */
-/** 데모(목록 sim · demo true)의 웹 상한(서버는 시뮬 cmd 상한을 검사하지 않는다 · 실기 real_* 는 쓰지 않음).
- *  시뮬 에이전트 한계(apps/agent/foothold_agent/phone/protocol.py SIMULATION_LIMITS: vx -0.3~1.5 · vy ±0.3 · wz ±0.5 · 움직이는 앞 최소 0.2) —
- *  서버 경유 화면에는 로봇 한계를 받는 칸이 없어 상수로 둔다 */
-export const SIM_LIMITS = { vx_max: 1.5, vx_min: -0.3, vy_max: 0.3, wz_max: 0.5, vx_min_moving: 0.2 } as const;
-/** 상한 표 출처 · 「시험 기능」 표시 — 팀장 확인 대기(app-lead 11-28 23:12). 이 한 줄만 바꾼다.
- *  min = 축마다 min(조직 sim_*, 로봇 한계) · 후진 -0.3 (app-lx 22:59) / org = 조직 값 하나 · 후진도 sim_max_vx (app-lx 23:09 전한 말, 미확정) */
-export const DEMO_RULE: { caps: 'min' | 'org'; mark: boolean } = { caps: 'min', mark: true };
-/** 움직이는 최소: 앞 0.2(에이전트 vx_min_moving) · 뒤 -0.2 는 app-lx 제안 값이고 시뮬에서 실제로 걷는지는 미확인 */
-const MOVE_MIN = SIM_LIMITS.vx_min_moving, BACK_MIN = 0.2;
-const DEMO_DEAD = 0.1;   // 조직 stick_deadzone 이 없을 때(8830 에 아직 칸 없음)
-const org = (o: Partial<OrgSettings> | null, k: 'sim_max_vx' | 'sim_max_vy' | 'sim_max_wz' | 'stick_deadzone', d: number, hi: number) => {
-  const v = o?.[k]; return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= hi ? v : d;
-};
-/** 축 상한 표 · 문턱 */
-export function demoCaps(o: Partial<OrgSettings> | null, rule = DEMO_RULE) {
-  const vx = org(o, 'sim_max_vx', 1.5, 1.5), vy = org(o, 'sim_max_vy', 0.5, 0.5), wz = org(o, 'sim_max_wz', 1.2, 1.2), dead = org(o, 'stick_deadzone', DEMO_DEAD, 0.5);
-  return rule.caps === 'org' ? { fwd: vx, back: vx, side: vy, turn: wz, dead }
-    : { fwd: Math.min(vx, SIM_LIMITS.vx_max), back: Math.min(vx, -SIM_LIMITS.vx_min), side: Math.min(vy, SIM_LIMITS.vy_max), turn: Math.min(wz, SIM_LIMITS.wz_max), dead };
-}
-/** 키 → 손잡이와 같은 입력(끝까지 민 것과 같음): 앞 +1 · 뒤 -1 · 왼 옆 +1 · 오른 옆 -1 · 왼 돌기 +1 */
+/** 데모(목록 sim · demo true) 손 조종 = 로봇 탭과 같은 serverdrive axesOf(시뮬) 하나: 공용 식 apps/contracts/teleop.ts ·
+ *  표에 없는 조합도 막지 않음(fe299a01 · 조합은 정책 몫) · 상한 검사 allowedAxes. 실기 고정 명령표(command · permitted)는 그대로 */
+export const DEMO_RULE: { mark: boolean } = { mark: true };   // 후진 · 옆걸음 「시험 기능」 표시 — 팀장 확인 대기(app-lead 11-28 23:12)
+/** 키 → 손잡이와 같은 입력 부호: 앞 +1 · 뒤 -1 · 왼 옆 +1 · 오른 옆 -1 · 왼 돌기 +1(실기 화면 손잡이 표시용) */
 export const keyInput = (keys: Tok[]) => { const [vx, vy, wz] = command(keys); return { f: Math.sign(vx), s: Math.sign(vy), t: Math.sign(wz) }; };
-/** 한 입력(손잡이 · 키 · 실제 조이스틱 같은 값) → 명령. 축 · 상한 표 · 곡선을 인자로(robotact shape — 실기 stickTok 과 같은 문턱 · 최소값 식).
- *  앞 [0.2, 상한] · 뒤 [-상한, -0.2] · 옆 · 돌기 [0, 상한]. 이동 손잡이는 큰 축 하나 */
-export function driveAxes(an: { f: number; s: number; t: number }, c: ReturnType<typeof demoCaps>, curve: (a: number) => number = (a) => a): [number, number, number] {
-  let vx = 0, vy = 0;
-  const wz = shape(an.t, c.dead, 0, c.turn, curve);
-  if (Math.abs(an.f) >= Math.abs(an.s)) vx = an.f >= 0 ? shape(an.f, c.dead, MOVE_MIN, c.fwd, curve) : shape(an.f, c.dead, Math.min(BACK_MIN, c.back), c.back, curve);
-  else vy = shape(an.s, c.dead, 0, c.side, curve);
-  return [vx, vy, wz].map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
-}
-/** 데모 명령: 손잡이가 0 인 축은 키 입력. 표에 없는 키 조합이면 null(→ 0 + 까닭) */
-export function demoAxes(keys: Tok[], an: { f: number; s: number; t: number }, o: Partial<OrgSettings> | null): [number, number, number] | null {
-  if (unknownCombo(keys)) return null;
-  const k = keyInput(keys);
-  return driveAxes({ f: an.f || k.f, s: an.s || k.s, t: an.t || k.t }, demoCaps(o));
-}
-const demoPermitted = ([vx, vy, wz]: [number, number, number], o: Partial<OrgSettings> | null) => {
-  const c = demoCaps(o);
-  return vx <= c.fwd && vx >= -c.back && !(vx > 0 && vx < MOVE_MIN) && Math.abs(vy) <= c.side && Math.abs(wz) <= c.turn;
-};
+/** 데모 키 → 화면 손잡이 자리(axesOf 가 보내는 것과 같은 tokStick) */
+const demoKin = (keys: Tok[], o: Partial<OrgSettings> | null) => { const [f, s, t] = tokStick(keys, o, true); return { f, s, t }; };
 /** 데모 후진 · 옆걸음 표시(app-lx 11-28 22:59 · DEMO_RULE.mark) */
 export const DEMO_EXP = '시험 기능 · 후진과 옆걸음은 시뮬에서 시험 중입니다.';
 export const REAL_STICK = '실기는 손잡이를 30 % 넘게 밀면 정해진 속도로 움직입니다. 한 손잡이는 큰 쪽 한 방향만 보냅니다.';
@@ -178,7 +146,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
         <button type="button" className="btn pri" onClick={() => setView('pair')} data-pair-start>새 로봇 추가</button>
         <span className="lbl">노트북 화면의 QR 또는 6자리 코드로 등록합니다. 다시 설치한 로봇도 여기서 다시 연결합니다.</span>
         {app ? <button type="button" className="btn" onClick={() => setView('nearby')}>주변 로봇 찾기</button>
-          : <p className="lv-note" data-robot-connect-note>주변 로봇 찾기(Wi-Fi·블루투스)는 FOOTHOLD Android 앱에서만 됩니다 — 브라우저는 블루투스·같은 망 기기를 찾을 수 없습니다.</p>}
+          : <p className="lv-note" data-robot-connect-note>주변 로봇 찾기(Wi-Fi·블루투스)는 FOOTHOLD Android 앱에서만 됩니다 · 브라우저는 블루투스·같은 망 기기를 찾을 수 없습니다.</p>}
       </section>
       : <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="내 로봇">
       <h2>내 로봇</h2>
@@ -242,6 +210,7 @@ function Screen(c: Ctx) {
   const [view, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');
   // 카메라 · 라이다 · 뎁스(시안 u1_2): PC 로봇 탭과 같은 서버 drive-media 를 받기만. 서버 경유 실기 · 데모만 연다. 뎁스는 고른 동안만
   const fs = { rgb: useDriveFeed(r.id, 'rgb', real), lidar: useDriveFeed(r.id, 'lidar', real), depth: useDriveFeed(r.id, 'depth', real && view === 'depth') };
+  useFeedClock(real);   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
   const [mview, setMview] = useState<MapSight>('follow'), [d3, setD3] = useState(false);   // 임무 바탕 지도 시점(시안 u1_1 왼쪽 고르개 · 보이기만)
   useEffect(() => { if (!d3) return; const id = window.setTimeout(() => setD3(false), 3000); return () => clearTimeout(id); }, [d3]);
   const [ask, setAsk] = useState(false);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10)
@@ -276,12 +245,12 @@ function Screen(c: Ctx) {
   /** 손잡이 까닭 한 줄(PC 로봇 탭 useServerDrive stick 과 같은 순서): 표 밖 조합 · 옆 상한 · 그 밖 상한 */
   const [padWhy, setPadWhy] = useState('');
   const [exp, setExp] = useState(false), [kin, setKin] = useState({ f: 0, s: 0, t: 0 });   // kin = 누른 키의 손잡이 입력(화면 손잡이에 보이기만)   // 데모 후진 · 옆걸음을 보내는 중(시험 기능 표시)
-  const cmdOf = (t: Tok[]) => (demo ? demoAxes(t, { f: 0, s: 0, t: 0 }, settingsRef.current) ?? TABLE[''] : command(t)), allow = (a: [number, number, number]) => (demo ? demoPermitted : permitted)(a, settingsRef.current);
+  const cmdOf = (t: Tok[]) => (demo ? axesOf(t, settingsRef.current, true) : command(t)), allow = (a: [number, number, number]) => (demo ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current));
   const [zero, setZero] = useState(false), [long, setLong] = useState(false);   // zero = 누르는데 설정을 몰라 0 을 보냄 · long = 10 초 넘게 모름
   const stickSay = () => {
     const t = toks();
     setPadWhy(!readyRef.current || !t || !(input.current.st[0].length || input.current.st[1].length) ? ''
-      : unknownCombo(t) ? COMBO_BLOCK : demo ? '' : !allow(cmdOf(t)) ? (cmdOf(t)[1] ? SIDE_BLOCK : CAP_BLOCK) : '');
+      : demo ? '' : unknownCombo(t) ? COMBO_BLOCK : !allow(cmdOf(t)) ? (cmdOf(t)[1] ? SIDE_BLOCK : CAP_BLOCK) : '');
   };
 
   /** 틱과 즉시 전송(놓음·blur·시트)이 같이 쓰는 한 길: 명령 공백(GAP_MS) 검사로 세대를 맞춘 뒤 보낸다(RV-426 ③⑨).
@@ -289,7 +258,7 @@ function Screen(c: Ctx) {
   const send = () => {
     if (!rt.get(r.id).lease) return;
     gen.tick(r.id);
-    const t = toks(), known = real && gotRef.current && isSettings(settingsRef.current), cmd = t && known ? (demo ? demoAxes(keyToks(input.current.keys), input.current.an, settingsRef.current) ?? TABLE[''] : command(t)) : TABLE[''];
+    const t = toks(), known = real && gotRef.current && isSettings(settingsRef.current), cmd = t && known ? (demo ? axesOf(keyToks(input.current.keys), settingsRef.current, true, [input.current.an.f, input.current.an.s, input.current.an.t]) : command(t)) : TABLE[''];
     setZero(!known && !!t && t.length > 0);
     const [vx, vy, wz] = allow(cmd) ? cmd : TABLE[''];   // 표 밖 · 조직 상한 밖이면 0
     setExp(demo && DEMO_RULE.mark && (vx < 0 || vy !== 0));
@@ -322,11 +291,11 @@ function Screen(c: Ctx) {
       else if (!keys.has(e.code)) keys.set(e.code, -1);   // 반복은 새 누름이 아니다 — 모르는 키면 앞 세대로 적어 뗄 때까지 0
       if (k === 'b') setBack(true);
       if (k === 'sl' || k === 'sr') setSide(true);
-      setCombo(unknownCombo(keyToks(keys))); setKin(keyInput(keyToks(keys)));
+      setCombo(!demo && unknownCombo(keyToks(keys))); setKin(demo ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys)));
     };
     const up = (e: KeyboardEvent) => {
       if (metaCut(e)) { if (keys.size) blur(); return; }
-      const k = KEY[keyCode(e.code)]; if (k && keys.delete(e.code)) { if (k === 'b') setBack(held(keys, 'b')); setSide(held(keys, 'sl') || held(keys, 'sr')); setCombo(unknownCombo(keyToks(keys))); setKin(keyInput(keyToks(keys))); sendRef.current(); }   // 뗀 그 자리에서 한 번 보냄(RV-426 ⑨)
+      const k = KEY[keyCode(e.code)]; if (k && keys.delete(e.code)) { if (k === 'b') setBack(held(keys, 'b')); setSide(held(keys, 'sl') || held(keys, 'sr')); setCombo(!demo && unknownCombo(keyToks(keys))); setKin(demo ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys))); sendRef.current(); }   // 뗀 그 자리에서 한 번 보냄(RV-426 ⑨)
     };
     // 창 밖에서 뗀 키는 keyup 이 안 온다 — 적은 키를 모두 지우고 세대 +1, 바로 0(앞 세대는 이미 무시되므로 지워도 안전, RV-426 ⑦⑨)
     const blur = () => { keys.clear(); setBack(false); setSide(false); setCombo(false); setKin({ f: 0, s: 0, t: 0 }); gen.bump(); sendRef.current(); };
@@ -362,7 +331,7 @@ function Screen(c: Ctx) {
     else rt.take(r.id);
   };
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
-    : l.releasing ? (l.releasing.why ? '반납 확인 못함 — [다시 시도]' : '반납 확인 중')   // 자세한 이유는 머리줄 아래 한 곳(320 에서 보기 단추를 밀지 않게 짧게)
+    : l.releasing ? (l.releasing.why ? '반납 확인 못함 · [다시 시도]' : '반납 확인 중')   // 자세한 이유는 머리줄 아래 한 곳(320 에서 보기 단추를 밀지 않게 짧게)
     : l.outgoing?.canceling ? '요청을 취소하는 중입니다.'
     : l.busy ? BUSY_TEXT[l.busy]
     : l.outgoing ? `${l.holder?.name || '조종하는 사람'}님에게 요청했습니다. (${secs(l.outgoing.until, now)}초)`
@@ -409,6 +378,11 @@ function Screen(c: Ctx) {
   const chipNow: { tone: Tone; text: string } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && lv === 'crit' ? { tone: 'bad', text: '과열' } : chipBase;
   const RANK = { warn: 1, bad: 2, crit: 3 } as const, hotBand = (lv === 'bad' || lv === 'crit') && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
   useEffect(() => { if (lv !== 'bad' && lv !== 'crit') setTempShut(null); }, [lv]);   // 60 °C 아래로 내려가면 닫은 기록을 지움
+  // 일시정지 · 이어 가기(시안 u1_1 · u1_11 · 제안 A · 새 명령 길 없음). 조종권 없는 임무 화면: 일시정지 = 「일시정지하고 조종」 창(조종권 받기), 일시정지된 임무 · 쥔 사람 없음 = 조종권 받기.
+  // 내 조종권 · 내 임무 = PC RunCtl 과 같은 조건 · 같은 길(rt.run pause · resume): 실기 막음 · 정지 잠금이면 까닭
+  const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
+  const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
+  const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
     {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} />}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
@@ -440,6 +414,8 @@ function Screen(c: Ctx) {
       <div className="r u1-sheets dv-sheets" aria-label="조종 메뉴">{PHONE_SHEETS.map((x) =>
         <button key={x.id} type="button" aria-expanded={sheet === x.id} onClick={() => { setChip(false); pick(sheet === x.id ? null : x.id); }}>{x.label}</button>)}</div>
     </div>
+    {/* 큰 보기 표지(팀장 05:24 D8 · D9 · 시안 밖 · 새로 그림): RGB 면 실기 · 데모 「앞 카메라」, 시뮬 「시뮬 시점」. PC 로봇 탭 조종 칸과 같은 말 · 위 가운데 */}
+    {!mrun && view === 'rgb' && <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>}
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도 ↔ 영상으로. 반납 중에는 숨김(보기 단추로 같은 일) */}
     {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label={view === 'map' ? '영상 크게' : '지도 크게'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
@@ -448,17 +424,19 @@ function Screen(c: Ctx) {
     <div className="col u1-col">
       <button type="button" className="g dk u1-mode" aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
         <b>{gaitNow}</b><span>{GAIT_NOTE[l.state?.gait?.gait ?? ''] ?? '걷기 모드'}</span></button>
-      {views}
+      {!mrun && views}   {/* 임무 화면(시안 u1_1)은 보기 줄 대신 왼쪽 지도 시점(u1-vcol) */}
       {mine ? <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
+      {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-pause>일시정지</button>}
+      {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
     {mine && l.state?.latched !== false && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
       <Ic s={18}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic>다시 시작</button>}
-    {/* 말하기(시안 u1_2 · 정지 위 68 × 44). PC 로봇 탭 말하기와 같은 길: 서버 길이 없어 「준비 중」 글만(보냄 0). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
-    {!(mine && l.state?.latched !== false) && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', top: '252px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onClick={() => say('말하기는 아직 서버에 없습니다')} data-u1-talk>
+    {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길: 서버 길이 없어 「준비 중」 글만(보냄 0). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
+    {!(mine && l.state?.latched !== false) && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onClick={() => say('말하기는 아직 서버에 없습니다')} data-u1-talk>
       <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>말하기</button>}
     {/* Damping(시안 u1_3 은 정지 자리를 Damping 으로 바꿈). 정지 단추(App 공통 층 · Space)는 늘 그 자리에 두고, Damping 은 「다시 시작」 위 같은 폭 · 시안 밖 자리 */}
     {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
@@ -478,12 +456,15 @@ function Screen(c: Ctx) {
       {l.notice && ban('u1-info', l.notice)}
       {ready && (real && ok ? ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
+      {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
       {back && mine && real && ok && !combo && !padWhy && !allow(cmdOf(['down'])) && ban('amb', CAP_BLOCK, { 'data-back-block': true })}
       {side && mine && real && ok && !combo && !allow(cmdOf(['left'])) && ban('amb', SIDE_BLOCK, { 'data-side-block': true })}
       {combo && mine && ban('amb', COMBO_BLOCK, { 'data-combo-block': true })}
       {exp && mine && ban('u1-info', DEMO_EXP, { 'data-demo-exp': true })}
-      {/* 일시정지·중단 단추는 아직 없다 — 누를 수 없는 단추 대신 멈추는 길만(critique 11-10) */}
+      {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
+        {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}</p>}
+      {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
       {r.mission && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
     </>}
     </div>

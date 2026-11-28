@@ -5,23 +5,28 @@ import type { Dashboard, Device, RobotSummary, User as ApiUser } from '../../con
 import { api, type ApiFail } from './api';
 import { Drive, holderText } from './drive';
 import { rt, useRt, withLive } from './rt';
-import { Approvals } from './screens/approvals';
 import { History, RecentEvents } from './screens/history';
-import { FloorMap, Maps } from './screens/maps';
-import { MissionTab } from './screens/missiontab';
 import { Guard } from './App';
-import { Settings } from './screens/settings';
-import { ScenarioPick } from './screens/missions';
-import { Trash } from './screens/trash';
 import type { TabId } from './menu';
-import { SimTab } from './screens/sim';
-import { Terrain } from './screens/terrain';
 import { PhoneRelay, useRelayExpiry } from './phoneRelay';
 import { RobotInfo, pickInfo } from './go2status';
 import { Empty } from './empty';
-import { AdminFleet, OperatorRobot, realDash } from './screens/fleet';
+import { realDash } from './fleetorder';
 import { AddRobot, AssignOwner, ManageRobot } from './pairing';
 import { Control } from './screens/control';
+import { later } from './later';
+// 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). App 의 같은 화면과 같은 조각
+const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals));
+const Maps = later(() => import('./screens/maps').then((m) => m?.Maps));
+const FloorMap = later(() => import('./screens/maps').then((m) => m?.FloorMap));
+const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab));
+const Settings = later(() => import('./screens/settings').then((m) => m?.Settings));
+const ScenarioPick = later(() => import('./screens/missions').then((m) => m?.ScenarioPick));
+const Trash = later(() => import('./screens/trash').then((m) => m?.Trash));
+const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab));
+const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain));
+const AdminFleet = later(() => import('./screens/fleet').then((m) => m?.AdminFleet));
+const OperatorRobot = later(() => import('./screens/fleet').then((m) => m?.OperatorRobot));
 
 /** go(t, id): id 를 주면 그 로봇 화면을 바로 연다(#/drive/<id>). open = PC 조종 탭에서 로봇 화면이 열림. robots = 서버가 준 로봇 목록 그대로 */
 export type Ctx = { user: User; robot: Robot; robots: Robot[]; pick: (id: string) => void; go: (t: TabId, id?: string) => void; open: boolean; phone: boolean;
@@ -45,7 +50,7 @@ export const Chip = ({ tone, text }: { tone: Tone; text: string }) => <span clas
 // FOOTHOLD Android 앱(mobile/ 껍데기)의 WebView 는 UA 끝에 FootholdApp/<판> 을 붙인다 — 앱에선 전체화면 단추·홈 화면 안내·파일 내려받기가 맞지 않음
 export const inApp = () => /\bFootholdApp\//.test(navigator.userAgent);
 export const soon = { disabled: true, 'aria-describedby': 'fh-soon' } as const;
-export const pct = (b: number | null) => (b == null ? '—' : `${batPct(b)}%`);
+export const pct = (b: number | null) => (b == null ? '없음' : `${batPct(b)}%`);
 
 /** 조종 단추: 못 하면 비활성 + 이유를 글로 함께(title 에만 두지 않음). wait = 권한은 있지만 지금 기다려야 하는 이유 */
 export function DriveButton({ c, r, label, onClick, wait }: { c: Pick<Ctx, 'user'>; r: Robot; label: string; onClick: () => void; wait?: string }) {
@@ -115,8 +120,8 @@ const MapCard = ({ cancel }: { cancel?: AbortSignal }) => <section className="lv
 const heard = new Map<string, [number, string]>();
 function received(x: Robot) {
   const l = rt.get(x.id), at = l.stateAt;
-  if (x.unknown === 'summary' || x.unknown === 'wait' || !l.state) return x.listedAt || x.seenAt || '—';
-  if (l.state.connection !== 'ONLINE') return x.seenAt || x.listedAt || '—';
+  if (x.unknown === 'summary' || x.unknown === 'wait' || !l.state) return x.listedAt || x.seenAt || '없음';
+  if (l.state.connection !== 'ONLINE') return x.seenAt || x.listedAt || '없음';
   const m = heard.get(x.id);
   if (m?.[0] === at) return m[1];
   const t = new Date(Date.now() - (rt.now() - at)).toTimeString().slice(0, 8);
@@ -135,7 +140,7 @@ export function Seen({ x }: { x: Robot }) {
 const Fleet = (c: Ctx) => (c.user.role === 'ORG_ADMIN' ? <AdminFleet {...c} /> : <OperatorRobot {...c} />);
 
 export function Kpi({ user, d, err }: { user: User; d: Dashboard | null; err: string }) {
-  const admin = user.role === 'ORG_ADMIN', n = (k: Count) => (d ? d[k] : '—');
+  const admin = user.role === 'ORG_ADMIN', n = (k: Count) => (d ? d[k] : '없음');
   return <section className="card fh-kpi" aria-label="요약">
     <div><span>{admin ? '전체' : '내 로봇'}</span><b>{n('robots_total')}</b></div>
     <div><span>연결</span><b>{n('robots_online')}</b></div>
@@ -164,7 +169,7 @@ export const codeText = ({ status_code: c }: Device) => {
   return <span className="lbl" data-status-code={ok ? 'ACCEPTED' : 'ERROR'}>{ok ? `허용된 상태 코드 ${c.raw}${c.reason === 'EXPLICIT_SERVER_ALLOWLIST' ? '(서버 명시 허용)' : c.reason === 'REMOTE_MOTION_STATE' ? '(리모컨 순정 모드)' : ''}` : `상태 코드 ${c.raw}`}</span>;
 };
 export const DEVICE: Record<Device['state'], { tone: Tone; text: string }> = { OK: { tone: 'ok', text: '정상' }, MISSING: { tone: 'warn', text: '연결 끊겨 확인 안 됨' }, ERROR: { tone: 'bad', text: '오류' } };
-const m = (v: number | null) => (v == null ? '—' : `${v.toFixed(1)} m`);
+const m = (v: number | null) => (v == null ? '없음' : `${v.toFixed(1)} m`);
 const hms = (at: string) => new Date(at).toTimeString().slice(0, 8);
 export const Line = ({ k, children }: { k: string; children: ReactNode }) => <div className="fh-row fh-line"><span className="lbl">{k}</span>{children}</div>;
 
@@ -208,7 +213,7 @@ export function Detail({ close, solo, ...c }: Ctx & { close?: () => void; solo?:
   const mission = solo ? <Line k="임무"><span data-mission className="fh-grow">{r.mission ? `${r.mission}${run ? ` · ${run}` : ''}` : '진행 중인 임무가 없습니다'}</span></Line>
     : r.mission && <Line k="임무"><span>{r.mission}</span></Line>;
   const events = (c.user.role === 'ORG_ADMIN' || c.robot.owner === c.user.id) && <RecentEvents robot={r.id} cancel={c.cancel} />;
-  const more = <details className="fh-fold" data-detail-more><summary>장치·위치{hidden ? '' : ` — 장치 ${devices.length}개`}</summary>
+  const more = <details className="fh-fold" data-detail-more><summary>장치·위치{hidden ? '' : ` · 장치 ${devices.length}개`}</summary>
     {!hidden && <PhoneRelay key={r.id} report={r.phoneRelay} receivedAt={r.phoneRelayAt} />}
     <Line k="위치"><span>{hidden ? '확인 안 됨' : loc ? <><span className="mono">x {m(loc.x)} · y {m(loc.y)}</span> <span className="lbl">({hms(loc.updated_at)})</span></> : '위치 없음'}</span></Line>
     <Line k="장치">{hidden ? <span>확인 안 됨</span> : !devices.length ? <span>장치 정보 없음</span>

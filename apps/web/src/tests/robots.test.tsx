@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Dashboard, RobotSummary, User } from '../../../contracts/ts';
 import { now, rt } from '../rt';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { ROBOT_BUSY, ROBOT_GONE } from '../screens/settings';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { fleetNames, fleetRow } from './fleetRow';
@@ -142,7 +143,7 @@ it('실기 robot_info: 상세 배터리 옆 자세·상태 번호·넘어짐 추
   act(() => w.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, devices: [], latched: null, stop_gen: null, applied: null, robot_info: null, phone_relay: relay })));
   expect(small('pose')).toBe('roll +1.0° · pitch -30.0° · 상태 번호 0(정상 범위) · 폰 경유');   // 끊겨도 폰 경유 값은 신선할 때만 — «마지막 수신값» 아님
   act(() => w.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, devices: [], latched: null, stop_gen: null, applied: null, robot_info: null, phone_relay: null })));
-  expect([big('pose'), small('pose')]).toEqual(['—', '모름(끊김)']);
+  expect([big('pose'), small('pose')]).toEqual(['없음', '모름(끊김)']);
 });
 
 describe('관제 요약 = GET /dashboard(05 §4)', () => {
@@ -192,7 +193,7 @@ describe('관제 요약 = GET /dashboard(05 §4)', () => {
       [{ status: 200, body: { ...DASH, robots_total: '2' } }, '요약 형식이 맞지 않습니다'], [{ status: 200, body: { ...DASH, robots_online: null } }, '요약 형식이 맞지 않습니다']] as const) {
       serve(signedIn(KIM, [RA], { 'GET /dashboard': rep as Reply }));
       await open('#/fleet');
-      expect(Object.values(kpi())).toEqual(['—', '—', '—', '—', '—']);
+      expect(Object.values(kpi())).toEqual(['없음', '없음', '없음', '없음', '없음']);
       expect(card('요약').querySelector('[role="alert"]')!.textContent).toContain(`요약을 받지 못했습니다. ${says}`);
       act(() => root!.unmount()); box.remove();
     }
@@ -249,7 +250,7 @@ describe('상세 서랍 = GET /robots/{id}', () => {
     live(KIM);
     act(() => FakeWS.last.recv(state('r-n', { battery: null, location: null, devices: [] })));
     expect([line('담당'), line('배터리'), line('위치'), line('장치')]).toEqual(['담당 없음', '측정 안 됨', '위치 없음', '장치 정보 없음']);
-    expect(row('Go2-N').textContent).toContain('—');   // 목록 배터리도 «—», 0% 아님
+    expect(row('Go2-N').textContent).toContain('없음');   // 목록 배터리도 «없음», 0% 아님
   });
   it('운영 관리자가 남의 로봇(UNKNOWN): 상태·배터리·위치·장치 «확인 안 됨», 조종 단추 없음 + STOP 은 됨', async () => {
     serve(signedIn(LEE, [RA, RB_HIDDEN]));

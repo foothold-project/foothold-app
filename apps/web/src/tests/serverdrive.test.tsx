@@ -382,7 +382,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     posture('STANDING');
     act(() => push('r7', { latched: true }));
     result('q1', 'stand_up', status, 'STOOD_NOT_WALKABLE');
-    expect(msg()).toBe(`${POSE.up.fail} — 로봇은 섰지만 걷기 허용 상태가 아닙니다. 현장에서 로봇 상태를 확인하세요.`);
+    expect(msg()).toBe(`${POSE.up.fail} · 로봇은 섰지만 걷기 허용 상태가 아닙니다. 현장에서 로봇 상태를 확인하세요.`);
     expect(locked()).toBe('false,false');
     expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
     expect(hold(['ArrowUp'])).toBe('0,0,0');
@@ -397,14 +397,14 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     const base = w.auto!;
     w.auto = (m) => (m.t === 'posture' ? fail('X', '로봇에 닿지 않았습니다.') : base(m));
     click(pose('up'));   // 서버가 거부
-    expect(msg()).toBe(`${POSE.up.fail} — 로봇에 닿지 않았습니다.`);
+    expect(msg()).toBe(`${POSE.up.fail} · 로봇에 닿지 않았습니다.`);
     expect(locked()).toBe('false,false');
     w.auto = base;
     click(pose('up')); result('q1', 'stand_up', 'REJECTED', 'MOVING');   // 로봇이 거부
-    expect(msg()).toBe(`${POSE.up.fail} — ${poseWhy('MOVING')}`);
+    expect(msg()).toBe(`${POSE.up.fail} · ${poseWhy('MOVING')}`);
     expect(locked()).toBe('false,false');
     click(pose('down')); result('q2', 'stand_down', 'FAILED', 'SOMETHING_NEW');   // 모르는 사유
-    expect(msg()).toBe(`${POSE.down.fail} — ${poseWhy('SOMETHING_NEW')}`);
+    expect(msg()).toBe(`${POSE.down.fail} · ${poseWhy('SOMETHING_NEW')}`);
     expect(msg()).not.toMatch(/[A-Z]{3}|stand|mode/);
     click(pose('up'));
     expect(msg()).toBe(POSE.up.doing);
@@ -420,7 +420,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     tick(POSE_WAIT_MS - 1000);
     expect(msg()).toBe(POSE.up.doing); expect(locked()).toBe('true,true');
     tick(2000);
-    expect(msg()).toBe(`${POSE.up.fail} — ${POSE_LOST}`); expect(locked()).toBe('false,false');
+    expect(msg()).toBe(`${POSE.up.fail} · ${POSE_LOST}`); expect(locked()).toBe('false,false');
     expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true); expect(hold(['ArrowUp'])).toBe('0,0,0');   // 엎드려 있으니 이동은 잠금
     expect(($('[data-sd-stop="full"]') as HTMLButtonElement).disabled).toBe(false);
     click(pose('up'));   // 다시 누를 수 있고, 새 요청의 결과는 읽는다
@@ -431,7 +431,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     result('q3', 'stand_down', 'RUNNING', 'STARTED');
     expect(locked()).toBe('true,true'); expect(msg()).toBe(POSE.down.doing);
     tick(POSE_WAIT_MS + 500);
-    expect(locked()).toBe('false,false'); expect(msg()).toBe(`${POSE.down.fail} — ${POSE_LOST}`);
+    expect(locked()).toBe('false,false'); expect(msg()).toBe(`${POSE.down.fail} · ${POSE_LOST}`);
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');   // 서 있다고 보고 중이면 이동은 된다
   });
 
@@ -865,17 +865,17 @@ describe('서버 경유 카메라·라이다', () => {
 // UIUX-1101 1·2·4: STOP 단계 구분(확인 없이 «멈췄습니다» 금지)·잠금 해제 대기/미확인·전체화면 모달(상태·초점 가두기·배경 inert)
 describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
   const phase = () => $('[data-sd-stop-phase]')?.textContent ?? '';
-  it('STOP 요청이 거절되면 «정지 요청 실패 — 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
+  it('STOP 요청이 거절되면 «정지 요청 실패 · 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
     ready();
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? fail('ROBOT_OFFLINE', '거절') : auto(m));
     act(() => push('r7', { speed: 1.5, latched: false, applied: [1.5, 0, 0] }));
     click($('[data-sd-stop]')!); tick(100);
-    expect(phase()).toContain('정지 요청 실패 — 현장 확인');
+    expect(phase()).toContain('정지 요청 실패 · 현장 확인');
     expect(box.textContent).not.toContain('멈췄습니다');
     view();
     const st = $('[data-sd-full] [data-sd-full-state]')!;
-    expect(st.textContent).toContain('정지 요청 실패 — 현장 확인');
+    expect(st.textContent).toContain('정지 요청 실패 · 현장 확인');
     expect(box.textContent).not.toContain('멈췄습니다');
   });
 
@@ -884,7 +884,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? { ok: true } : auto(m));   // 서버 접수만, 로봇 보고 아직
     click($('[data-sd-stop]')!); tick(10);
-    expect(phase()).toContain('정지 요청 접수 — 로봇 정지 확인 대기');
+    expect(phase()).toContain('정지 요청 접수 · 로봇 정지 확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.3, 0, 0], speed: 0.4 })); tick(10);   // 잠겼지만 아직 움직임
     expect(phase()).toContain('확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); tick(10);
@@ -904,9 +904,9 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect($('[data-sd-unlock]')!.getAttribute('data-sd-unlock')).toBe('wait');
     expect($('[data-sd-unlock]')!.textContent).toContain('해제 대기');
     tick(UNLOCK_WAIT_MS);
-    expect($('[data-sd-unlock]')!.textContent).toContain('미확인 — 로봇이 정지 확인을 못 해');
+    expect($('[data-sd-unlock]')!.textContent).toContain('미확인 · 로봇이 정지 확인을 못 해');
     act(() => push('r7', { unlock_refused: { reason: 'STILL_MOVING', at: '2026-11-01T00:00:00Z', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } })); tick(300);
-    expect($('[data-sd-unlock]')!.textContent).toContain('거절 사유: STILL_MOVING — vz 0.12 m/s > 기준 0.05 m/s');
+    expect($('[data-sd-unlock]')!.textContent).toContain('거절 사유: STILL_MOVING · vz 0.12 m/s > 기준 0.05 m/s');
     act(() => push('r7', { latched: false })); tick(10);
     expect($('[data-sd-unlock]')).toBeNull();
   });
@@ -943,7 +943,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     const full = $('[data-sd-full]')!, stop = () => full.querySelector<HTMLElement>('[data-sd-stop="full"]')!;
     click(stop()); tick(100);
     click(full.querySelector('[data-sd-lock] button')!); tick(UNLOCK_WAIT_MS);
-    expect(full.textContent).toContain('미확인 — 로봇이 정지 확인을 못 해');
+    expect(full.textContent).toContain('미확인 · 로봇이 정지 확인을 못 해');
     const body = full.querySelector<HTMLElement>('[data-sd-full-body]')!;
     expect(body.style.overflowY).toBe('auto');
     expect(full.style.overflow).toBe('hidden');   // 모달 통째 스크롤 금지(800×600 에서 STOP 이 y<0 으로 나갔음)

@@ -4,6 +4,8 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import u33AppCss from '../screens/u33.app.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,7 +54,7 @@ describe('폰 기록 = 타일', () => {
     await open(true);
     expect(tiles()).toHaveLength(4);
     expect(box.querySelector('[aria-label="기록"] table')).toBeNull();
-    expect(box.querySelector('[aria-label="사건"]')!.className).toBe('g list');   // 시안 .g.list
+    expect(box.querySelector('[aria-label="사건"]')!.className).toBe('g dk list');   // 시안 .g.list · 어둠 테마(기본)는 어둠 유리 .dk
   });
   it('등급 색: 위험 · 주의 · 정보, 정보로 저장된 실패 코드는 주의 (줄 알약과 같은 기준)', async () => {
     serve();
@@ -97,5 +99,37 @@ describe('폰 기록 = 타일', () => {
     await open(false);
     expect(tiles()).toHaveLength(0);
     expect(box.querySelectorAll('[aria-label="사건"] .ev')).toHaveLength(4);
+  });
+});
+
+describe('폰 기록 세로 · 어둠 (W2 사진 phone-b46372a5 · 05:18: 390 에서 오른쪽 잘림 · 어둠인데 밝은 판)', () => {
+  /** @media 덩이 안 규칙 몸통(같은 고르개는 뒤가 이김) */
+  const inMedia = (css: string, media: string, sel: string) => {
+    const at = css.replace(/\/\*[\s\S]*?\*\//g, '').indexOf(`@media ${media}{`);
+    if (at < 0) return '';
+    let depth = 0, i = css.replace(/\/\*[\s\S]*?\*\//g, '').indexOf('{', at), body = '';
+    const s = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (; i < s.length; i++) { if (s[i] === '{') depth++; else if (s[i] === '}') { depth--; if (!depth) break; } if (depth >= 1 && !(depth === 1 && s[i] === '{')) body += s[i]; }
+    return [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+  };
+  it('세로 화면: 등급 칸은 둘째 줄 왼 12 · 오른 12 (넘치면 칸 안 가로 스크롤) · 목록 · 오른쪽 칸은 폭 전체(가로 넘침 0)', () => {
+    const P = '(orientation:portrait)';
+    const seg = inMedia(u33AppCss, P, '.u33 .seg'), list = inMedia(u33AppCss, P, '.u33 .list'), det = inMedia(u33AppCss, P, '.u33 .det');
+    expect(seg).toMatch(/left:12px/); expect(seg).toMatch(/right:12px/); expect(seg).toMatch(/overflow-x:auto/);
+    expect(list).toMatch(/left:12px/); expect(list).toMatch(/right:12px/); expect(list).toMatch(/width:auto/);
+    expect(det).toMatch(/left:12px/); expect(det).toMatch(/right:12px/);
+  });
+  it('어둠 테마: 판이 어둠 유리(.g.dk) · 바탕은 어둠 토큰 #000 · 밝음은 시안 밝은 유리 그대로', async () => {
+    serve(); localStorage.setItem('fh.theme', 'dark'); await open(true);
+    const u = box.querySelector<HTMLElement>('[data-u33]')!;
+    expect(u.classList.contains('light')).toBe(false);
+    for (const p of ['.top', '.seg', '.list', '.det']) expect(u.querySelector(`:scope > .g${p}`)?.classList.contains('dk'), p).toBe(true);
+    expect(u33AppCss.replace(/\/\*[\s\S]*?\*\//g, '')).toMatch(/\.proto\.pv\.u33:not\(\.light\)\{[^}]*background:#000[;}]/);
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(); localStorage.setItem('fh.theme', 'light'); await open(true);
+    const v = box.querySelector<HTMLElement>('[data-u33]')!;
+    expect(v.classList.contains('light')).toBe(true);
+    expect(v.querySelector(':scope > .g.dk')).toBeNull();
+    localStorage.removeItem('fh.theme');
   });
 });

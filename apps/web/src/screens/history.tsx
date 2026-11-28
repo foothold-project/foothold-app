@@ -10,7 +10,9 @@ import './history.css';
 import { Empty } from '../empty';
 import { Clip } from './records';
 import { RunReport } from './runreport';
-import { HistoryU8 } from './historyu8';
+import { later } from '../later';
+// PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
+const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8));
 import { PhoneHistory } from './phonehistory';
 
 /** 분류 7종(02 F-LG-01) · '' = 전체 */
@@ -212,8 +214,12 @@ export const BELL_MS = 15_000;
 /** face = 종 겉모양을 바꿀 때(PC 시안 머리줄 · proto/bar BellFace), pop = 펼친 칸에 더할 class(시안 틀 밖 옛 색 변수 .fh · 테마) — 받기 · 읽음 · 차림 동작은 그대로 */
 /** PC 머리줄 종 칸에 보이는 최근 알림 수. 무대(1920 × 1080) 안 칸 높이 640 에 스크롤 없이 들어가는 수, 나머지는 기록 탭에서 */
 const BELL_TOP = 5;
-export function Bell({ cancel, face, pop }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string }) {
-  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState('');
+/** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
+export type BellRoute = (link: string) => { go?: string; why?: string };
+export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute }) {
+  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
+  const whyEl = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { whyEl.current?.scrollIntoView?.({ block: 'nearest' }); }, [why]);   // 고른 때(why 가 새로 정해질 때)만 한 번 — 갱신으로 다시 그려도 끌지 않음
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
   // 한 번에 한 요청: 앞 요청이 끝나야(제한시간은 api) 다음을 BELL_MS 뒤에 예약 · 느린 정상 답도 버리지 않고, 요청이 쌓여 STOP 과 연결을 다투지 않게.
   // 진행 중에 읽음이 끝나면 그 요청 뒤 한 번 더 받는다. 화면을 떠나거나 로그인 세션이 끝나면 진행 중 요청을 거둔다
@@ -247,8 +253,10 @@ export function Bell({ cancel, face, pop }: { cancel?: AbortSignal; face?: (unre
   const read = (p: NotificationsRead) => api.readNotifications(p, cancel).then(() => get.current(), (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(`읽음으로 바꾸지 못했습니다. ${e.message}`); });
   const open = (x: Notification) => {
     if (!x.read_at) read({ ids: [x.id] });
-    if (box.current) box.current.open = false;
-    if (x.link.startsWith('#/')) location.hash = x.link;
+    const to = route ? route(x.link) : { go: x.link.startsWith('#/') ? x.link : undefined };
+    setWhy(to.why ? { id: x.id, text: to.why } : null);
+    if (!to.why && box.current) box.current.open = false;   // 못 여는 까닭이 있으면 창을 연 채 그 한 줄
+    if (to.go) location.hash = to.go;
   };
   const unread = list?.unread_count ?? 0;
   return <details ref={box} className={face ? 'ap-bell' : 'fh-more'} data-bell onKeyDown={(e) => { if (e.key === 'Escape' && box.current?.open) { box.current.open = false; box.current.querySelector('summary')?.focus(); } }}>
@@ -259,7 +267,8 @@ export function Bell({ cancel, face, pop }: { cancel?: AbortSignal; face?: (unre
       {list && !list.items.length && <p className="lv-note">알림이 없습니다.</p>}
       {!list && !err && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
-        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button></li>)}</ul>}
+        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button>
+        {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={whyEl}>{why.text}</p>}</li>)}</ul>}
       {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={() => { if (box.current) box.current.open = false; }} data-bell-all>최근 {BELL_TOP} 건만 보입니다 · 기록에서 모두 보기</a>}
     </div>
   </details>;

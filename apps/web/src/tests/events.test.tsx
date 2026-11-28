@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import type { Event as Ev, Notification, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서: screens.tsx BODY 가 화면을 모듈 평가 때 잡는다)
 import { tabFromHash } from '../menu';
 import { NOTE_MS } from '../api';
 import { BELL_MS, stamp, when } from '../screens/history';

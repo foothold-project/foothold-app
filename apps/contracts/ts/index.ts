@@ -1235,6 +1235,17 @@ export interface MappingVoxels {
   removed?: [number, number, number][];
 }
 
+export interface Me {
+  id: string;
+  username: string;
+  display_name: string;
+  role: "ORG_ADMIN" | "OPERATOR";
+  locked: boolean;
+  robot_ids: string[];
+  created_at: string;
+  notify_prefs: Record<string, boolean>;
+}
+
 export interface MePatch {
   display_name?: string;
   notify_prefs?: Record<string, boolean>;

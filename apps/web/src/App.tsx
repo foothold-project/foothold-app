@@ -3,42 +3,68 @@
 // 머리줄 오른쪽 묶음(연결 점 · 알림 · 사용자 · STOP)은 모든 화면에서 같다. 사용자·로봇 목록은 받은 값(session.tsx 가 서버에서),
 // 로봇 연결·상태·조종권·STOP 은 실시간 연결(rt.ts), 알림 종은 GET /notifications(screens/history.tsx), 지도는 /sites·/map-versions(screens/maps.tsx),
 // 결재는 /approvals(screens/approvals.tsx — 탭 배지는 /dashboard approvals_pending), 나머지는 가짜.
+import './appcss';   // 글 맵시는 한 묶음이던 때 차례 그대로 맨 먼저(appcss.ts)
 import { en, useLang } from './lang';
 import { setRobotNames } from './lang.en';
-import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { now, rt, useRt, withLive, type Live } from './rt';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
-import { BarChip, RobotTab } from './screens/u4/robotu4';
+import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
 import { Connect, NO_ROBOT, endDrive, stopText, stopWaiting } from './drive';
 import { sim, useSim } from './phone';
 import { SimDrive, SimPip, stopText as simStopText, type Cam } from './simdrive';
 import { SimWindow } from './simwin';
 import { media } from './media';
-import { RealDrive } from './realdrive';
-import { Approvals } from './screens/approvals';
 import { Bell, History } from './screens/history';
-import { kept } from './screens/mapedit';
-import { Maps } from './screens/maps';
-import { MissionTab, keptMission } from './screens/missiontab';
-import { MissionsU6 } from './screens/missionsu6';
-import { Settings } from './screens/settings';
-import { SettingsU9 } from './screens/settingsu9';
+import { kept, keptMission } from './screens/keep';
 import { EmptyControl, useControlPick } from './screens/control';
-import { SimTab } from './screens/sim';
-import { Terrain } from './screens/terrain';
-import { Trash } from './screens/trash';
 import { ScanOver, ScanPanel, ScanStart } from './screens/scanentry';
 import { ThemeNav, ThemePick, useTheme } from './theme';
 import { BellFace, PcBar, stopFace } from './proto/bar';
-import { setStage } from './stage';
+import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watchQ } from './stage';
+// 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
+export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
 import { EmptyRobots, PcAsk } from './proto/u11';
 import { Toasts } from './proto/toasts';
+import { later, preloadLater } from './later';
+// 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
+export { PhoneLogin } from './screens/phonelogin';
+
+// 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). 관제 첫 묶음 = 머리줄 · 관제 · 조종 · 시뮬 창. 로그인 때 비우는 편집 상태는 각 화면이 loginResets 에 넣는다
+const RobotTab = later(() => import('./screens/u4/robotu4').then((m) => m?.RobotTab));
+const RealDrive = later(() => import('./realdrive').then((m) => m?.RealDrive));
+const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals));
+const Maps = later(() => import('./screens/maps').then((m) => m?.Maps));
+const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab));
+const MissionsU6 = later(() => import('./screens/missionsu6').then((m) => m?.MissionsU6));
+const Settings = later(() => import('./screens/settings').then((m) => m?.Settings));
+const SettingsU9 = later(() => import('./screens/settingsu9').then((m) => m?.SettingsU9));
+const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab));
+const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain));
+const Trash = later(() => import('./screens/trash').then((m) => m?.Trash));
+
+/** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
+ *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
+export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다';
+/** 조종을 끝낸 뒤 로봇 연결 화면 한 줄(미뤄 둔 알림 하나 · 마지막에 고른 것) */
+export const BELL_LATER = '조종 중 고른 알림이 있습니다';
+export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
+export const BELL_GONE = '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다';
+/** can = 그 로봇 폰 조종 화면을 열 수 있음(실기 · 데모) · known = 내 목록에 있음(데모 아닌 시뮬은 목록에서 직결) */
+export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean, known: (id: string) => boolean = can): { go?: string; why?: string } {
+  const [path, q = ''] = link.replace(/^#\/?/, '').split('?'), p = new URLSearchParams(q), id = p.get('robot_id') ?? '';
+  if (path === 'drive' && id && id === here) return {};
+  if (path === 'approvals') return { why: BELL_NO_APPROVAL };
+  if (holding) return { why: BELL_HELD };
+  if (path === 'drive') return !id ? { go: '#/drive' } : can(id) ? { go: `#/drive/${encodeURIComponent(id)}` } : known(id) ? { go: '#/drive' } : { why: BELL_GONE };
+  return link.startsWith('#/') ? { go: link } : {};
+}
 
 /** 그 단계가 된 뒤 지난 초(1 초마다 다시 그림 · rt 단조 시계) */
 function Ago({ at }: { at: number }) {
@@ -83,10 +109,7 @@ const FOCUS: Partial<Record<TabId, string>> = { history: 'event_id', approval: '
 /** 임무 탭 주소(옛 #/mission·#/mission/<id>·?scenario_id= 포함)면 임무 탭이 그 임무를 고르게. 북마크·알림 링크가 깨지지 않게(W2). 임무 탭 주소였으면 true */
 const toMission = (h: string) => { const id = oldScenario(h); if (id == null) return false; if (id) keptMission.sel = id; return true; };
 
-export const PHONE_Q = '(max-width: 767.98px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px)';
-const watchQ = (q: string) => (f: () => void) => { const m = matchMedia(q); m.addEventListener('change', f); return () => m.removeEventListener('change', f); };
-const COARSE = '(pointer: coarse)', watchPhone = watchQ(PHONE_Q), watchCoarse = watchQ(COARSE);
-export const usePhone = () => useSyncExternalStore(watchPhone, () => matchMedia(PHONE_Q).matches);
+const COARSE = '(pointer: coarse)', watchCoarse = watchQ(COARSE);
 const useCoarse = () => useSyncExternalStore(watchCoarse, () => matchMedia(COARSE).matches);   // 손가락 입력 — 마우스 총괄의 PC 틀 판정(11-11). 키보드 떼는 2-in-1 처럼 중간에 바뀌어도 따라감
 // 전체화면(⋯ 메뉴): Fullscreen API 가 되는 브라우저(Android Chrome 등)만 단추. 아이폰은 웹 요소 전체화면을 막아 «홈 화면에 추가» 안내만.
 // Android 앱(inApp)은 껍데기가 늘 전체화면이라 둘 다 없음. 루트 data-drive = 조종 화면(폰 조종·시뮬 조종) — 앱이 읽어 그때만 가로로 고정
@@ -162,7 +185,7 @@ export class Guard extends Component<{ children: ReactNode; quiet?: boolean }, {
   state = { broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
   render() {
-    if (!this.state.broken) return this.props.children;
+    if (!this.state.broken) return <Suspense fallback={null}>{this.props.children}</Suspense>;   // 나중에 받는 화면(later)은 받는 동안 빈 칸
     return this.props.quiet ? null : <section className="lv-card" role="alert" aria-label="화면 오류"><h2>이 화면을 그리지 못했습니다</h2>
       <p className="lv-note">다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.</p></section>;
   }
@@ -171,22 +194,14 @@ export class Guard extends Component<{ children: ReactNode; quiet?: boolean }, {
 /** user·robots = 서버 /me·/robots?scope=<listScope> 값(시험은 가짜 자료) — 운영 관리자는 내게 배정된 로봇만. 남은 남의 로봇은 보는 중(조종 비활성 + 이유, STOP 은 됨). fresh = 그 목록을 요청한 시각(rt.now()).
  *  logout 이 있으면 머리줄에 로그아웃. setMe = 내 정보가 서버에서 바뀌었을 때(설정 탭). refresh = 로봇 목록 다시 받기. cancel = 이 로그인 세션의 취소 신호(화면 요청용).
  *  note = 띠에 올릴 한 줄(로그아웃 실패 등). */
-/** PC 무대 = 시안 1920 × 1080. 창 크기에 맞춰 비율 그대로 줄이거나 늘리고(transform scale) 남는 쪽은 바탕색. 어떤 창에서도 스크롤 바 없음 */
-export const STAGE_W = 1920, STAGE_H = 1080;
-export function stageFit(w: number, h: number) { const s = Math.min(w / STAGE_W, h / STAGE_H); return { s, x: (w - STAGE_W * s) / 2, y: (h - STAGE_H * s) / 2 }; }
-/** PC 무대(1920 × 1080)를 창에 맞추는 배율 · 자리. 앱 틀과 로그인 화면이 같이 쓴다 */
-export function useStage() {
-  const [v, setV] = useState(() => stageFit(innerWidth, innerHeight));
-  useEffect(() => { const on = () => setV(stageFit(innerWidth, innerHeight)); addEventListener('resize', on); return () => removeEventListener('resize', on); }, []);
-  return v;
-}
-
 export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refresh = () => {}, stale = false, logout, setMe = () => {}, cancel, note }: { user?: User; robots?: Robot[]; fresh?: number; refresh?: () => void; stale?: boolean; logout?: () => void; setMe?: (u: ApiUser) => void; cancel?: AbortSignal; note?: string }) {
   const stage = useStage(), lang = useLang();
   useEffect(() => { setRobotNames(listed.map((r) => r.name)); }, [listed]);   // 영어판 정지 띠 사유에서 이름을 가르는 목록
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
+  // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx)
+  useEffect(() => { const t = setTimeout(() => { void preloadLater(); }, 1500); return () => clearTimeout(t); }, []);
   const robots = listed.map(withLive), net = rt.link();
   // 상태 구독은 볼 수 있는 로봇만: 총괄 전체, 운영 관리자는 담당 로봇(남의 로봇은 목록 요약만 — 구독하면 서버가 연결을 닫는다)
   const mine = listed.filter((r) => user.role === 'ORG_ADMIN' || r.owner === user.id).map((r) => r.id).join();
@@ -216,6 +231,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
+  const [later, setLater] = useState<string | null>(null), [laterWhy, setLaterWhy] = useState('');   // laterWhy = 미룬 곳을 열 수 없게 된 까닭   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)
   const [stopped, setStopped] = useState<Robot[]>([]), [ctlOff, setCtlOff] = useState<string[]>([]), [relatch, setRelatch] = useState<string[]>([]), [simStop, setSimStop] = useState(false), [, light] = useTheme();   // stopped = 마지막으로 STOP 한 로봇(관제 «모두 정지»면 여러 대)
   // STOP 대상(F-COM-01) = 지금 화면이 가리키는 로봇: 폰은 조종 화면의 로봇(내 로봇이 한 대뿐이면 어느 화면이든 그 로봇), PC 는 로봇 탭에서 고른 로봇.
   // 그 밖(로봇 연결·시나리오·기록 등)은 대상이 없어 STOP 이 «로봇 고르기»를 펼친다 — 내 조종권 로봇이 기본, 다시 누르면 그 로봇 정지
@@ -413,7 +429,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {choose === ALL && cut.map((r) => <span key={r.id} style={LINE} data-stop-lost={r.id}>▲ {lostStop(r)}</span>)}
       {choose === ALL && unsure.map((r) => <span key={r.id} style={LINE} data-stop-unsure={r.id}>▲ {unsureStop(r)}</span>)}
     </div> : <div className="fh-pick" role="alertdialog" aria-label="멈출 로봇 없음" data-no-stop>
-      <span>▲ 이 앱으로 멈출 로봇이 없습니다 — 현장에서 로봇을 직접 멈추세요.</span>
+      <span>▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.</span>
       <button type="button" className="btn" onClick={() => setChoose(null)}>닫기</button>
     </div>);
   const bandEl = <Toasts pc={!phone}>{[   // PC = proto/toasts(오른쪽 위 · 겹쳐 쌓기 · 몇 초 뒤 사라짐), 폰 = 예전 띠
@@ -423,7 +439,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       gone && <span key="revoked" data-revoked>▲ {gone} <button type="button" className="btn" onClick={() => setGone('')}>닫기</button></span>,
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
-      !u1 && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band>   /* 폰 실기 조종(u1)은 조종 판 띠 하나(「서버 연결 안 됨 · 다시 연결」 · 시안 u1_8) */▲ {net.why} 로봇 상태를 알 수 없습니다.{net.at === 'lost' ? ' 연결 재시도 중입니다.' : ''}
+      !u1 && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band>{/* 폰 실기 조종(u1)은 조종 판 띠 하나(「서버 연결 안 됨 · 다시 연결」 · 시안 u1_8) */}▲ {net.why} 로봇 상태를 알 수 없습니다.{net.at === 'lost' ? ' 연결 재시도 중입니다.' : ''}
         {' '}<button type="button" className="btn" onClick={() => rt.reconnect()}>다시 연결</button></span>,
       noWay === 'down' && <span key="none" data-stop-none>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.</span>,
       noWay === 'back' && <span key="none" data-stop-none data-stop-none-back>▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요. <button type="button" className="btn" onClick={() => setNoWay('')}>닫기</button></span>,
@@ -502,12 +518,16 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div></div>;
   }
   setStage(null);
+  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)), inPool = (id: string) => pool.some((r) => r.id === id);   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
+  /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
+  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen, inPool); if (to.why === BELL_HELD) { setLater(link); setLaterWhy(''); } else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
         {/* 시안 u1_2: 알림 종(PC 머리줄과 같은 Bell · 안 읽은 수) · 상태 줄 Wi-Fi(로봇 연결) · 구름(서버 연결) · 설정(⋯ 메뉴) */}
-        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard></div>
+        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} round />} pop={`fh${light ? ' light' : ''}`}
+          route={bellRoute} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone
@@ -531,6 +551,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}
     {bandEl}
+    {phone && !open && !simOpen && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>
+      {later && <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen, inPool); setLater(null); setLaterWhy(to.why ?? ''); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>}
+      <button type="button" className="btn" onClick={() => { setLater(null); setLaterWhy(''); }}>닫기</button></div>}
     <div className="fh-body">
       {!phone && <nav className="fh-nav" aria-label="주 메뉴">{PC_TABS.filter((t) => !t.hidden).map((t) => link(t, 'nav'))}<span className="fh-grow" /><ThemeNav />{link(PC_BOTTOM, 'nav')}</nav>}
       {mainEl}

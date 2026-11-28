@@ -5,6 +5,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_ASK } from '../loginform';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,13 +62,20 @@ describe('시안 로그인 카드 (u10_1)', () => {
 // 팀장 11-28 23:53: 로그인 바탕 그림은 저장소 밖(/proto-assets) 이 아니라 앱 public 우리 자리(/login/)에서 · 자리는 시안 u10_1 · u13_1 그대로
 import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
+/** 앱 public/login 에 실제로 있는 파일(빌드가 내보내는 주소 /login/…) */
+const PUBLIC_LOGIN = Object.keys(import.meta.glob('../../public/login/*', { query: '?url', eager: true })).map((k) => k.replace('../../public', ''));
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
-  it('PC 바탕 = /login/factory_iso.jpg 58% 46% cover (어둠 · 밝음 둘 다) · /proto-assets 안 씀', () => {
-    expect(loginCss).not.toContain('/proto-assets/');
-    expect(loginCss.match(/url\(\/login\/factory_iso\.jpg\) 58% 46% \/ cover/g)).toHaveLength(2);
+  // Codex P2(11-29): public/login 에 그림이 아직 없다(시안 그림 · 넣을지 팀장 결정 대기). 없는 그림을 부르지 않고 지금 있는 바탕 · 색으로
+  it('로그인 CSS 가 부르는 /login/ 그림은 앱 public 에 있는 것만 · /proto-assets 안 씀', () => {
+    for (const css of [loginCss, u13AppCss]) {
+      expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('/proto-assets/');
+      for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/url\((\/login\/[^)]+)\)/g)) expect(PUBLIC_LOGIN, m[1]).toContain(m[1]);
+    }
   });
-  it('폰 바탕 = /login/factory_k01.jpg (시안 u13_1 .bg 40% 50% cover)', () => {
-    expect(u13AppCss).toContain('.u13 .bg{background-image:url(/login/factory_k01.jpg)}');
+  it('그림이 없는 동안: PC 는 어둠 그러데이션 + 바탕색 · 밝은 판은 #F6F7F6 · 폰은 시안 u13 바탕색(그림 끔)', () => {
+    expect(loginCss).toContain('radial-gradient(900px 600px at 72% 46%, #2a3a36, #121820 70%)');
+    expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg \{ background: linear-gradient\([^;]*\), #F6F7F6; \}/);
+    expect(u13AppCss).toContain('.u13 .bg{background-image:none}');
   });
   it('PC 카드: 시안 u10_1 의 빈 줄 자리(18 + 48) 를 지킴 · 오류 · 안내 줄이 있으면 그 자리에 들어감(u10_3)', () => {
     expect(loginCss).toContain('.fh.lg .lg-fields { display: flex; flex-direction: column; gap: 16px; margin-top: 90px; }');

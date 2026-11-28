@@ -1,5 +1,4 @@
 /* ui.css 를 .proto 로 감싼 사본(기계 생성). 값은 원본 그대로, 선택자 앞 .proto · body 와 :root 는 .proto 자체. 손으로 고치지 않는다 */
-@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
 .proto *{box-sizing:border-box;margin:0;padding:0}
 .proto{width:100vw;height:100vh;overflow:hidden;font-family:"Inter Tight","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:-.01em;position:relative}
 .proto{--pr:#18a07e;--pr2:#0e7f63;--ink:#1f2421;--mu:#5e6662;--red:#e04a2f}

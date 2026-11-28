@@ -138,6 +138,13 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
   return gate === 'fault' ? blank('none', BODY_FAULT) : feed;
 }
 
+/** 신선도 시계: 켜진 동안 0.25 s 마다 다시 그림 — 소켓이 열린 채 판이 멈춰도 2 초(STALE_MS) 뒤 «마지막 그림» · «신호 없음» 으로 바꾼다.
+ *  PC 서버 경유 조종(serverdrive)과 폰 조종 화면(drive)이 같이 쓴다(새 판 · 상태 메시지에 기대지 않음) */
+export function useFeedClock(on = true) {
+  const [, tick] = useState(0);
+  useEffect(() => { if (!on) return; const i = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(i); }, [on]);
+}
+
 /** 지금 그림이 아닌 까닭 — 받는 중이고 새것이면 null */
 const whyNot = (f: Feed, at: number) => (f.state !== 'live' ? f.why : at - f.at <= STALE_MS ? null : '2초 넘게 새 자료가 없습니다');
 /** 받아 둔 그림(카메라·뎁스 사진 또는 라이다 점)이 있다 */

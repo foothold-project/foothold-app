@@ -93,9 +93,9 @@ export function RealDrive() {
   const safe = [   // 안전 글(등급 1 · 2)은 모두 맨 위 · 접지 않음(RV-449 ①)
     stopText(s),
     leaving === 'wait' && '조종권을 반납하고 나가는 중입니다…',
-    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 — 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
+    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
     l.at === 'closed' && l.why,
-    open && left < 60 && `출입증 ${Math.max(0, left)}초 남음 — 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`,
+    open && left < 60 && `출입증 ${Math.max(0, left)}초 남음 · 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`,
     SAFE_NOTICE.includes(l.notice) && l.notice,   // 정지 확인 실패 · 다른 사람 조종 중(등급 2 · 검수 #548 R1)
   ].filter(Boolean) as string[];
   const rest = [!SAFE_NOTICE.includes(l.notice) && l.notice, mine && l.clipped && CLIP].filter(Boolean) as string[];   // 확인 · 알림(등급 3~5) = 한 칸

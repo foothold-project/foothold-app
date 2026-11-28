@@ -3,7 +3,7 @@
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
 import { STAND, ground } from '../screens/u4/go2view';
-import { padGroup, padTick } from './padanim';
+import { PAD_LINE_PX, padGroup, padRes, padTick } from './padanim';
 import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
 
 export type TileLook = {
@@ -49,9 +49,27 @@ export function lightRobot(light: boolean, hemi: THREE.HemisphereLight, key: THR
   for (const [l, base, c] of rims) { l.color.setHex(light ? 0xffffff : c); l.intensity = base * k.rim; }
   return k;
 }
+/** 충전 · 점검 로봇 몸 회색(팀장 03:14 «회색 로봇 · A 처럼 라이팅 뺀 꼴» · 04:16 후보 둘). 주소 ?padBody= 로 고름:
+ *  mat(기본) = 테두리 빛을 끄고 몸 재질 색을 중간 회색 #8D9590(오르는 줄과 같은 회색)으로 · 노랑 · 빨강 부품 표시는 그대로
+ *  hemi = 테두리 빛을 끄고 하늘 빛만 2.8 배(재질 색 그대로) · lit = 옛 꼴(테두리 빛 그대로) */
+export const PAD_GREY = { hemi: 2.8, col: 0x8d9590 } as const;
+export type PadBody = 'mat' | 'hemi' | 'lit';
+export const padBodyOf = (q: string): PadBody => { const v = new URLSearchParams(q).get('padBody'); return v === 'hemi' || v === 'lit' ? v : 'mat'; };
+export const PAD_BODY: PadBody = (() => { try { return padBodyOf(location.search || location.hash.split('?')[1] || ''); } catch { return 'mat' as const; } })();
+/** 바닥 표시가 있는(충전 · 점검) 실기 · 데모 로봇이면 lightRobot 뒤에 불러 테두리 빛을 끔(hemi 면 하늘 빛도 올림) */
+export function greyPadBody(on: boolean, hemi: THREE.HemisphereLight, rims: [THREE.DirectionalLight, number, number][], body: PadBody = PAD_BODY) {
+  if (!on || body === 'lit') return;
+  for (const [l] of rims) l.intensity = 0;
+  if (body === 'hemi') hemi.intensity *= PAD_GREY.hemi;
+}
+/** 몸 재질 바탕색: mat 이고 충전 · 점검이면 회색, 아니면 모형 원래 색 */
+export const padBodyCol = (on: boolean, c0: THREE.Color, body: PadBody = PAD_BODY) => (on && body === 'mat' ? new THREE.Color(PAD_GREY.col) : c0);
+
 /** 밝은 판 점 바닥 아래 회색 바닥(팀장 03:31 «로봇이 떠 보이지 않게»): 발밑이 짙은 회색(#5E6662 · 밝음 1 점검 색) · 점과 같은 꼴(1 - smoothstep(0.35, 1.9, 거리))로 흐려짐.
  *  어둠 판은 끔(op 0). 관제 타일 · 로봇 탭이 같이 씀 */
-export const LIGHT_FLOOR = { col: 0x5e6662, op: 0.32 } as const;
+/** 견주기: 주소 ?floor=0.24 처럼 진하기만 덮어씀(0 ~ 1) */
+export const floorOpOf = (q: string, base = 0.32) => { const v = Number(new URLSearchParams(q).get('floor')); return new URLSearchParams(q).has('floor') && Number.isFinite(v) && v >= 0 && v <= 1 ? v : base; };
+export const LIGHT_FLOOR = { col: 0x5e6662, op: (() => { try { return floorOpOf(location.search || location.hash.split('?')[1] || ''); } catch { return 0.32; } })() } as const;
 export function lightFloor() {
   const m = new THREE.Mesh(new THREE.CircleGeometry(1.95, 64), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { op: { value: 0 }, col: { value: new THREE.Color(LIGHT_FLOOR.col) } },
     vertexShader: 'varying vec2 u; void main(){ u=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
@@ -157,7 +175,7 @@ class Tiles {
     this.gm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { off: { value: 0 }, col: { value: new THREE.Color(0x00c389).lerp(new THREE.Color(0xffffff), 0.4) } },
       vertexShader: vs('2.6'), fragmentShader: 'uniform vec3 col; varying float a; void main(){ vec2 c=gl_PointCoord-0.5; if(length(c)>0.5) discard; gl_FragColor=vec4(col,a*1.0*0.50);} ' });
     this.grid = new THREE.Points(gg, this.gm); s.add(this.grid);
-    this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l), check: padGroup('check', l) })); for (const p of this.pads) s.add(p.charge, p.check);
+    this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l, undefined, PAD_LINE_PX.tile), check: padGroup('check', l, undefined, PAD_LINE_PX.tile) })); for (const p of this.pads) s.add(p.charge, p.check);
     const hm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { off: this.gm.uniforms.off, col: { value: this.gm.uniforms.col.value.clone() } },
       vertexShader: vs('10.0'), fragmentShader: 'uniform vec3 col; varying float a; void main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; gl_FragColor=vec4(col,a*0.5*0.50*(1.0-d)*(1.0-d));} ' });
     this.grid.add(new THREE.Points(gg, hm));
@@ -184,7 +202,7 @@ class Tiles {
       if (look.cyber) { m.material = this.cyber!; return; }
       if (m.material === this.cyber) m.material = (m.userData.own ??= (m.userData.c0 && new THREE.MeshStandardMaterial({ color: m.userData.c0 }))) as THREE.Material;
       const mat = m.material as THREE.MeshStandardMaterial; if (!m.userData.own) m.userData.own = mat;
-      mat.color.copy(m.userData.c0); mat.emissive?.setHex(0x000000);
+      mat.color.copy(padBodyCol(!!look.pad, m.userData.c0)); mat.emissive?.setHex(0x000000);
     });
     if (look.cyber) return;
     for (const [name, lvl] of Object.entries(look.hot)) {
@@ -227,7 +245,7 @@ class Tiles {
       const p = v.at;
       const ly = layers(!!p, !!this.site); this.world.visible = ly.world; this.grid.visible = ly.dots;
       if (this.pads) this.pads.forEach((p, i) => { p.charge.visible = ly.dots && look.pad === 'charge' && i === +light; p.check.visible = ly.dots && look.pad === 'check' && i === +light; });
-      if (this.pads && look.pad) padTick(this.pads[+light][look.pad], this.t);
+      if (this.pads && look.pad) { padTick(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 굵은 줄: 칸 크기(css px)
       if (p) { this.world.rotation.set(0, -p.rot, 0); this.world.position.set(0, 0, 0); this.world.updateMatrix();
         const off = new THREE.Vector3(-p.x, 0, -p.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.rot); this.world.position.copy(off);
         // 가림 광선은 로봇이 0.2 m(또는 0.2 rad) 넘게 움직였거나 시점이 바뀌었을 때만 다시 쏜다(매 판 쏘지 않음)
@@ -245,6 +263,7 @@ class Tiles {
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);
+      if (!ly.world) greyPadBody(!!look.pad && !look.cyber, this.hemi, this.rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌)
       (this.floor.material as THREE.ShaderMaterial).uniforms.op.value = light && ly.dots ? LIGHT_FLOOR.op : 0;
       r.toneMappingExposure = ly.world ? TEX_LOOK[light ? 'light' : 'dark'].exp + 0.15 : rl.exp;   // 현장 위: 지도 보기 질감판 노출(어둠 0.72 · 밝음 0.9)보다 조금 밝게(로봇이 묻히지 않게) · 점 바닥은 그대로
       r.setClearColor(0x000000, 0); r.clear();

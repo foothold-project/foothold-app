@@ -11,6 +11,8 @@
 .fh-head[data-u1] .fh-stop{box-sizing:border-box;pointer-events:auto;position:absolute;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));width:92px;height:68px;min-width:0;margin:0;padding:0;border-radius:18px;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
  background:linear-gradient(180deg,#f2575a,#d62f33);color:#fff;font-weight:800;font-size:14px;box-shadow:0 10px 24px rgba(214,47,51,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .fh-head[data-u1] .fh-stop svg{width:20px;height:20px}
+/* 말하기: STOP(아래 12 + 68) 과 같은 아래 안전 영역 기준 · 틈 14(390 높이에서 시안 top 252 와 같은 자리). 위 기준이면 높이 320 에서 STOP 밑으로 깔림(Codex P2) */
+.u1d .u1-talk{bottom:94px}   /* 무대(.u1d)는 이미 .fh.phone 아래 padding(안전 여백) 안쪽 — 여백을 또 더하면 두 번 빠져 오른쪽 열을 덮음(Codex 2 차) */
 /* 시안 u1_3: 정지 잠금 중에는 조이스틱 · 동작 줄을 숨김(보이지도 눌리지도 않음 · 부품은 붙어 있어 손가락 세대 판정은 그대로) */
 .u1d[data-stop-held] :is(.stick,.act){visibility:hidden}
 /* 시안 u1_7: 정지를 보냈는데 잠금 보고가 없으면 흰 테 + 「다시 누르기」 */
@@ -54,6 +56,8 @@
 .u1d .u1-mode b{font-size:13.5px;font-weight:800;letter-spacing:.02em}
 .u1d .u1-mode span{font-size:10.5px;font-weight:600;opacity:.7}
 .u1d .u1-mode[aria-expanded="true"]{border-color:#18a07e}
+/* 낮은 화면(높이 380 이하 · 가로 폰): 오른쪽 열이 말하기 · STOP 을 덮지 않게 걷기 모드 칸을 접는다(아래 줄 「정책」 시트로 그대로 열림 · 56 + 44 + 8 + 44 = 152 < 320 - 94 - 44) */
+@media (max-height:380px){.u1d .u1-col .u1-mode{display:none}}
 /* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
 .u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
 .u1d .u1-views button{flex:1;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
@@ -152,9 +156,23 @@
  background:linear-gradient(180deg,rgba(30,36,44,.62),rgba(20,24,30,.50));border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .fh-head[data-u1] .u1-bell summary{list-style:none;border:0;background:none;color:inherit;min-width:40px;min-height:32px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
 .fh-head[data-u1] .u1-bell summary::-webkit-details-marker{display:none}
-.fh-head[data-u1] .u1-bell .card{position:absolute;right:0;top:44px}
+/* 펼친 창은 화면 오른쪽 8 px 에 붙인다(종은 오른쪽 118 + 안전 여백 · -110 이면 창 끝 = 여백 + 8 · right:0 이면 360 폭에서 왼쪽 46 px 잘림 · Codex P2). 종 칸이 backdrop-filter 라 fixed 대신 종 기준으로 되돌려 잼. 색 변수용 .fh 의 min-height:100vh 는 끔(있으면 max-height 60vh 를 이겨 아래로 넘침) */
+.fh-head[data-u1] .u1-bell .card{position:absolute;right:-110px;top:44px;box-sizing:border-box;min-height:0;width:min(360px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))!important}
 .fh-head[data-u1] .u1-top .u1-link{display:flex;color:inherit}
 .fh-head[data-u1] .u1-top .u1-link:not(.ok):not(.bad){opacity:.5}
 .fh-head[data-u1] .u1-top .u1-link.bad{color:#e5484d}
 .fh-head[data-u1] .u1-top .u1-link .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .fh.phone.light .fh-head[data-u1] .u1-bell{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
+.fh-head[data-u1] .u1-bell .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* 세로 폰(시안 밖 · 새로 그림): 위 띠 줄이 작은 지도(왼 12~152)와 오른쪽 열(286~378) 사이 110 px 칸에 갇혀 세로 알약이 되던 것(W2 사진 05:18).
+   세로면 둘 아래(작은 지도 아래 끝 160 · 오른쪽 열 아래 끝 214)에서 폭 전체 띠로. 가로는 위 규칙 그대로 */
+/* 큰 보기 표지(D9 · 시안 밖 · 새로 그림): 가로 = 위 가운데(왼쪽 칩 · 오른쪽 종 사이), 세로 = 작은 지도 아래 왼쪽(위 줄에 자리 없음) */
+.u1d .u1-vtag{left:50%;top:18px;transform:translateX(-50%);height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}
+@media (orientation:portrait){
+.u1d .u1-says{left:12px;right:12px;top:222px}
+.u1d .u1-vtag{left:12px;top:168px;transform:none}
+}
+/* 왼쪽 위 칩이 종을 덮지 않게(W2 사진 05:39 · 세로 390 에서 칩 끝 ~243 > 종 228): 최대 폭 = 무대 - 왼 12 - 종(오른 118 + 폭 44) - 틈 8. 넘치면 이름만 줄임표 */
+.u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
+.u1d .u1-chip>*{flex:none}
+.u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

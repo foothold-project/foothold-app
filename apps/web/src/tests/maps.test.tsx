@@ -9,6 +9,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import type { MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
@@ -289,8 +290,8 @@ describe('지도 탭 — 장소 나무', () => {
     await fixHere();
     expect(fixRow('floors').textContent).toContain('2층'); expect(fixRow('buildings').textContent).toContain('본동'); expect(fixRow('sites').textContent).toContain('본관');
     await click(btn('이름 바꾸기', fixRow('floors')));
-    await setVal(field('이름', card('층 이름 바꾸기 — 2층')), '2층 동쪽');
-    await click(btn('저장', card('층 이름 바꾸기 — 2층')));
+    await setVal(field('이름', card('층 이름 바꾸기 · 2층')), '2층 동쪽');
+    await click(btn('저장', card('층 이름 바꾸기 · 2층')));
     expect(writes()).toEqual(['POST /sites', 'POST /sites/s1/buildings', 'POST /buildings/b1/floors', 'PATCH /floors/f2']);
     expect(calls.filter((c) => c.method !== 'GET').map((c) => c.body)).toEqual([{ name: '별관', purpose: 'REAL' }, { name: '신동' }, { name: '지하 1층', level: -1 }, { name: '2층 동쪽', level: 2 }]);
     expect(sent('GET', '/sites')).toHaveLength(5);                                     // 바꿀 때마다 나무를 다시 받음
@@ -352,8 +353,8 @@ describe('지도 탭 — 장소 나무', () => {
     await click($('[aria-label="새 지도 올리기 닫기"]'));
     await fixHere();
     await click(btn('이름 바꾸기', fixRow('floors')));
-    await setVal(field('이름', card('층 이름 바꾸기 — 2층')), '2층 동쪽');
-    await click(btn('저장', card('층 이름 바꾸기 — 2층')));
+    await setVal(field('이름', card('층 이름 바꾸기 · 2층')), '2층 동쪽');
+    await click(btn('저장', card('층 이름 바꾸기 · 2층')));
     await click(btn('삭제', fixRow('floors')));
     expect(card('확인').textContent).toContain('«2층» 층을 휴지통으로 옮길까요?');
     await click(btn('삭제', card('확인')));
@@ -386,7 +387,7 @@ describe('지도 탭 — 장소 나무', () => {
     expect($('[data-terrain-enter]')!.getAttribute('href')).toBe('#/terrain');
     await click($('[data-make-file]'));
     expect($('dialog[open]')).toBeNull();   // 떠 있는 창 없음 = 시안 u7 틀 화면
-    expect(card('파일 올리기 — 어느 층에? 화면').textContent).toContain('지도 파일을 올릴 층을 고르세요.');
+    expect(card('파일 올리기 · 어느 층에? 화면').textContent).toContain('지도 파일을 올릴 층을 고르세요.');
     expect($('[data-u7="u7_upload"] [data-chip="floor"] select')).toBeTruthy();
     expect(btn('+ 장소')).toBeTruthy(); expect(btn('이름 바꾸기')).toBeUndefined(); expect(btn('삭제')).toBeUndefined();
     expect(box.textContent).not.toMatch(/SLAM/);
@@ -426,8 +427,8 @@ describe('지도 탭 — 장소 나무', () => {
     await open('#/map');
     await toWhere();
     await click(btn('이름 바꾸기', rowOf('별관', '별관')));
-    await setVal(field('이름', card('장소 이름 바꾸기 — 별관')), '별관 2');
-    await click(btn('저장', card('장소 이름 바꾸기 — 별관')));
+    await setVal(field('이름', card('장소 이름 바꾸기 · 별관')), '별관 2');
+    await click(btn('저장', card('장소 이름 바꾸기 · 별관')));
     await click(btn('삭제', rowOf('별관', '별관')));
     expect(card('확인').textContent).toContain('«별관» 장소를 휴지통으로 옮길까요?');
     await click(btn('삭제', card('확인')));
@@ -2262,7 +2263,7 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toCard('b8');
       expect($('[data-sim-open]')!.hasAttribute('disabled')).toBe(true);
       noMapOnly();
-      expect($('[data-lone]')!.textContent).toBe('지형이 없는 층입니다 — 삭제하거나 지도 탭의 «지형 만들기»로 다시 만드세요.');
+      expect($('[data-lone]')!.textContent).toBe('지형이 없는 층입니다 · 삭제하거나 지도 탭의 «지형 만들기»로 다시 만드세요.');
       expect($('[data-lone] a')!.getAttribute('href')).toBe('#/terrain');
       await click(saveRow(1));                                   // 지난 저장(SUPERSEDED) 고름
       expect(btn('비교', card('저장 기록 관리'))).toBeTruthy();
@@ -2526,7 +2527,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(ed.querySelector('[aria-label="장소 본관"]')).toBeTruthy();
     expect(ed.querySelector('[data-manage-floor="f1"]')!.textContent).toContain('10/20 · v2');   // 시안 u7_2 층 줄: 그림 · 이름 · 꼬리표 · 날짜 · 판
     await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 이름 바꾸기 칸
-    expect(card('층 이름 바꾸기 — 2층')).toBeTruthy();
+    expect(card('층 이름 바꾸기 · 2층')).toBeTruthy();
     await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 확인 칸 뒤에만 지움
     expect(card('확인').textContent).toContain('«본동» 건물을 휴지통으로 옮길까요?');
     expect(sent('DELETE', '/buildings/b1')).toHaveLength(0);
