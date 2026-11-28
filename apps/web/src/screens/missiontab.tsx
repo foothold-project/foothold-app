@@ -146,9 +146,11 @@ function RouteMap({ x, places, cancel, est }: { x?: Scenario; places: Place[]; c
 
 /** 고른 임무의 첫 층 · 지금 승인 판 · 접근 금지 칸 · 미리 확인(POST /scenarios/preview) · 경로 조각과 겹침 판정. 폰 판(RouteMap)과 시안 u6 판이 같이 쓴다 */
 /** key = 미리 확인을 다시 낼 때(기본: 저장된 판 id:version · 시안 편집기는 초안 내용) */
-export function useRoute(x: Scenario | undefined, places: Place[], cancel?: AbortSignal, key?: string) {
+/** over = 지도 탭에서 넘긴 층 · 판(D16): 임무가 그 층을 지나면 그 층 · 그 판으로 그린다(승인 판이 아니어도) */
+export function useRoute(x: Scenario | undefined, places: Place[], cancel?: AbortSignal, key?: string, over?: { floor: string; version: string | null } | null) {
   const pk = key ?? `${x?.id}:${x?.version}`;
-  const floor = x?.floor_ids?.[0] ?? x?.waypoints[0]?.floor_id ?? '', place = places.find((p) => p.floor.id === floor), vid = place?.floor.approved_version_id ?? null;
+  const mine = !!over && !!x?.floor_ids?.includes(over.floor);
+  const floor = mine ? over!.floor : x?.floor_ids?.[0] ?? x?.waypoints[0]?.floor_id ?? '', place = places.find((p) => p.floor.id === floor), vid = (mine && over!.version) || (place?.floor.approved_version_id ?? null);
   const [maps, setMaps] = useState<Record<string, MapVersion>>({}), [mapErr, setMapErr] = useState(''), [mn, setMn] = useState(0);
   useEffect(() => {
     if (!vid || maps[vid]) return;

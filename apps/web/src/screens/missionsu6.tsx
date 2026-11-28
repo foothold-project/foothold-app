@@ -20,6 +20,7 @@ import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, Guess, KIND, MODES, STATE, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
@@ -33,18 +34,20 @@ export type View = { at: 'main' } | { at: 'setup' } | { at: 'plan'; id: string; 
 export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
   const light = useTheme()[1];
   const tree = useTree(c.cancel), places = useMemo(() => floorsOf(tree.tree), [tree.tree]);
-  const m = useMissionList(c.cancel), plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel);
+  // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
+  const [at, setAt] = useState<AtMap | null>(null);
+  const m = useMissionList(c.cancel), plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
   const [view, setView] = useState<View>(c.initial ?? { at: 'main' });
-  const main = () => { setView({ at: 'main' }); m.again(); };
+  const main = () => { setView({ at: 'main' }); setAt(null); m.again(); };
   // 고장 재배정(u6_9): «이 배정으로 모의 실행» → u6_6 → u6_7 에서 통과하면 «이 배정으로 일정 바꾸기»(→ u6_8). 화면을 옮겨도 안이 남게 여기서 든다
   const fix = useReassign(c.robots, plan, c.cancel), [fixOff, setFixOff] = useState(false), [pend, setPend] = useState(false);
   // 지도 탭 「이 지도로 모의 실행」(시안 u7_3 → u6_6): 목록이 오면 그 층의 첫 임무를 골라 바로 모의 실행 칸. 그 층 임무가 없으면 목록 그대로 + 한 줄
   const [noScen, setNoScen] = useState('');
   useEffect(() => {
-    const fl = keptMission.rehearse; if (!fl || !m.all) return;
-    keptMission.rehearse = '';
-    const x = m.all.find((y) => y.floor_ids.includes(fl));
-    if (x) { m.setSel(x.id); setView({ at: 'rehearse' }); } else setNoScen(places.find((p) => p.floor.id === fl)?.floor.name ?? '그 층');
+    const req = keptMission.rehearse; if (!req || !m.all) return;
+    keptMission.rehearse = null;
+    const fl = req.floor, x = m.all.find((y) => y.floor_ids.includes(fl));
+    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else setNoScen(places.find((p) => p.floor.id === fl)?.floor.name ?? '그 층');
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'main' && noScen && <div className="g toast" role="status" data-no-scen onClick={() => setNoScen('')}>{floorName(noScen)} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요</div>}
