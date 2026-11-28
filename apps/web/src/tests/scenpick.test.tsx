@@ -34,6 +34,7 @@ function serve() {
     if (path === '/auth/session') return ok({ client: 'web', csrf_token: 'csrf-1' });
     if (path === '/me') return ok(LEE);
     if (path === '/robots') return ok({ items: [RA], next_cursor: null });
+    if (path === '/robots/availability') return ok({ items: [] });   // 로봇 탭 · 관제가 10 초마다 부름(없으면 아래 /robots/:id 로 빠져 items 없음 → 처리 안 된 오류)
     if (path.startsWith('/robots/')) return ok(RA);
     if (path === '/dashboard') return ok({ robots_total: 1, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] });
     if (path === '/notifications') return ok({ items: [], next_cursor: null, unread_count: 0 });

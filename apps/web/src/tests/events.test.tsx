@@ -854,7 +854,7 @@ describe('사건 자세히(u8_4)', () => {
     expect($('#n-robot')).toBeNull();
     expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).not.toContain('Go2-A실제');
   });
-  it('줄은 role=button · tabIndex 0, Enter · Space 로 연다 · 왼쪽 목록에서 다른 사건으로', async () => {
+  it('줄은 role=button · tabIndex 0, Enter 로 연다 · 실제 Space(code Space) 는 STOP 만 · 줄을 열지 않음(F-COM-01 · Codex) · 왼쪽 목록에서 다른 사건으로', async () => {
     two(); await open('#/history');
     expect([evs()[0].getAttribute('role'), evs()[0].getAttribute('tabindex')]).toEqual(['button', '0']);
     await key(evs()[1], 'Enter');
@@ -862,7 +862,14 @@ describe('사건 자세히(u8_4)', () => {
     await click($('[data-sev="2"]'));
     expect(fact('who')).toBe('김총괄');
     await click($('#n-back'));
-    await key(evs()[0], ' ');
+    act(() => FakeWS.last.open());
+    const row = evs()[0]; row.focus();
+    const down = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }), up = new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    act(() => { row.dispatchEvent(down); row.dispatchEvent(up); }); await flush();
+    expect([down.defaultPrevented, up.defaultPrevented]).toEqual([true, true]);
+    expect($('[data-u8]')!.getAttribute('data-u8')).toBe('list');   // 줄을 열지 않음
+    expect($('[aria-label="정지할 로봇 고르기"]')).not.toBeNull();   // 머리줄 STOP 과 같은 길(대상이 없는 기록 탭은 정지할 로봇 고르기)
+    await key(evs()[0], 'Enter');
     expect(fact('who')).toBe('김총괄');
   });
   it('「로봇 보기」 = 로봇 탭이 그 로봇을 고른 채(U5-07 과 같은 길), 같은 시간대 = 그 로봇의 그날 사건(robot_id · 그날 0 시 ~ 끝)', async () => {
