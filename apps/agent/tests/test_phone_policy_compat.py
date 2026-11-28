@@ -23,7 +23,8 @@ def phone_transform():
     # Remove only TS annotations/assertions from the extracted source.
     for annotation in (': Partial<Record<keyof typeof TUNE, number>>',
                        ': Partial<OrgSettings> | null', ': typeof tune', ': unknown',
-                       ': Axes', ': PhoneWelcome | null', ': PhoneWelcome', ': number',
+                       ': Axes', ': PhoneWelcome | null', ": PhoneWelcome['limits']", ': PhoneWelcome',
+                       ': TeleopCaps', ': number',
                        ' as const', ' as (keyof typeof TUNE)[]',
                        ' as keyof typeof REAL_CAPS', ' as Record<keyof typeof REAL_CAPS, number>',
                        '<() => void>'):
