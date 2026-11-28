@@ -155,3 +155,24 @@ def test_sim_archive_refused_while_slot_is_starting(simulation_context, seeded):
     assert rid in sim.app.state.manager.robots
     with DBSession(client.app.state.engine) as db:
         assert db.get(Robot, rid).archived_at is None
+
+
+def test_sim_disconnect_closes_live_agent_with_retry_code(simulation_context, seeded):
+    """붙어 있는 시뮬 에이전트를 끊을 때 닫는 코드는 1013. 4403 이면 에이전트가 영구 포기해 「다시 연결」 이 안 된다."""
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+    from .test_realtime import hello
+    client, sim, cfg, rid, launcher = simulation_context
+    result, _ = start_slot(simulation_context, 'one')
+    assert result.status_code == 201, result.text
+    admin = csrf(client, 'admin')
+    bearer = {'authorization': 'Bearer ' + launcher.token}
+    with client.websocket_connect('/api/v1/agent/ws', headers=bearer) as ws:
+        ws.send_json(hello())
+        assert ws.receive_json()['t'] == 'lease'
+        cut = client.delete(f'{P}/robots/{rid}/connection', headers=admin)
+        assert cut.status_code == 204, cut.text
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while True:
+                ws.receive_json()
+    assert (closed.value.code, closed.value.reason) == (1013, 'ROBOT_DISCONNECTED')
