@@ -1185,6 +1185,8 @@ export const EN: Record<string, string> = {
   '계정과 비밀번호를 입력하세요.': 'Enter your account and password.', '총괄 · 운영자 계정으로 로그인합니다': 'Log in with an Admin or Operator account', '불러오는 중': 'Loading', '층을 확인하는 중': 'Checking floor', '층 이동 중': 'Changing floors',
   '지도를 받지 못했습니다': 'Could not load the map', '지도 판이 맞지 않습니다': 'Map version does not match', '지도를 불러오는 중': 'Loading map', '새 층': 'New floor',
   '시뮬을 열지 못했습니다 · 닫고 다시 열어 주세요': 'Could not open the sim · close it and open it again', '크기 조절': 'Resize', '끌어서 크기 조절': 'Drag to resize',
+  // 5 차(11/29 W1) 안전 글 전체 훑기: 정지 · 잠금 · 조종권 · 임무 제어
+  '로봇 연결 정보 변경 · 이동 잠김': 'Robot link info changed · motion latched',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1210,6 +1212,8 @@ const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.t
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 5 차(11/29 W1) 안전 값 글 전체 훑기 · 앞서야 하는 규칙(2 차)
+  [/^조종하는 사람 님에게 조종권을 요청했습니다$/, (m) => `Requested control from the driver`],
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
   [/^([^·]+) 지우기$/, (m) => `Remove ${m[1]}`],   // 혼잡 막대 지우기 단추
   [/^(.+) 을 일으킬까요\?$/, (m) => `Stand ${m[1]} up?`],   // 다시 시작 확인 창(u4_10 · robotact RESTART_ASK)
@@ -1729,6 +1733,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^로그아웃하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not log out. ${part(m[1])}`],
   [/^(.+) 지도로 바꿨습니다$/, (m) => `Switched to the ${part(m[1])} map`],
   [/^(.+) 지도$/, (m) => `${part(m[1])} map`],
+  // 5 차(11/29 W1) 안전 값 글 전체 훑기
+
   [JOIN, (m) => join(m[0])],
 ];
 
