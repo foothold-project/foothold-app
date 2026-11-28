@@ -70,3 +70,21 @@ def test_seed_refuses_operator():
         return 200, {'role': 'OPERATOR', 'access_token': 't'}
     with pytest.raises(SystemExit):
         seed.seed(send, 'one', 'pw', {})
+
+
+@pytest.mark.parametrize('base', ['http://10.0.0.5:8830', 'http://demo.example:8830', 'ftp://127.0.0.1'])
+def test_refuses_plain_http_to_remote_before_asking_password(base, monkeypatch, tmp_path):
+    """Codex 16a04452 P1: 원격 주소에 http 면 비밀번호를 묻기 전에 멈춘다."""
+    asked = []
+    monkeypatch.setattr(seed.getpass, 'getpass', lambda *a: asked.append(1) or 'x')
+    monkeypatch.delenv('FH_SEED_PASSWORD', raising=False)
+    monkeypatch.setattr(seed, 'http', lambda *a, **k: pytest.fail('network call'))
+    with pytest.raises(SystemExit) as exc:
+        seed.main(['--base', base, '--user', 'admin', '--proto-dir', str(write(tmp_path))])
+    assert 'https' in str(exc.value)
+    assert asked == []
+
+
+@pytest.mark.parametrize('base', ['http://127.0.0.1:8830', 'http://localhost:8830', 'http://[::1]:8830', 'https://demo.example'])
+def test_allows_loopback_http_and_any_https(base):
+    seed.check_base(base)
