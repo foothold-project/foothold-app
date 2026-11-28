@@ -361,7 +361,7 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
     <div className="tlg">
       {HOURS.map((h, i) => <div key={h} style={{ position: 'absolute', left: X(i / span), top: '0', bottom: '0', borderLeft: '1px solid rgba(255,255,255,.06)', fontSize: '12px', color: '#9aa19d', paddingLeft: '5px' }} className="num u6-hour">{Math.abs(i / span - at) * span < 0.45 ? '' : two(h)}</div>)}
       {rows.map((r, k) => <div key={r.id} data-day-robot={r.id} style={{ display: 'contents' }}>
-        <div style={{ position: 'absolute', left: '0', top: `${34 + k * 46}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}>{r.name}{r.bad && <Ic d={IC.warn} s={15} />}</div>
+        <div style={{ position: 'absolute', left: '0', top: `${34 + k * 46}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}><span translate="no">{r.name}</span>{r.bad && <Ic d={IC.warn} s={15} />}</div>
         {slots.filter((x) => x.robot_id === r.id).map((x) => bar(x, 30 + k * 46))}
         {plans.filter((x) => x.robot_id === r.id).map((x) => <div key={x.id} className="bk k4" data-fix-plan={x.id} style={{ left: X(f(x.start)), width: W(Math.max(0, f(x.end) - f(x.start))), top: `${30 + k * 46}px` }}>{(x.scenario_id && names(x.scenario_id)) || '임무'}</div>)}
       </div>)}
@@ -426,13 +426,13 @@ function Fix({ f, close, names, rehearse }: { f: Fix; close: () => void; names: 
   const [hand, setHand] = useState(false);
   const r = f.bad.find((b) => f.items.some((i) => i.slot.robot_id === b.id)) ?? f.bad[0];
   return <div className="pane" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label="남은 일 다시 배정" data-fix>
-    <div className="row" style={{ gap: '8px', color: '#ff4d4f', fontSize: '13.5px', fontWeight: '800' }}><Ic d={IC.wrench} s={17} />{r.name} 고장{r.seenAt ? ` · ${r.seenAt.slice(0, 5)}` : ''}</div>
+    <div className="row" style={{ gap: '8px', color: '#ff4d4f', fontSize: '13.5px', fontWeight: '800' }}><Ic d={IC.wrench} s={17} /><span translate="no">{r.name}</span> 고장{r.seenAt ? ` · ${r.seenAt.slice(0, 5)}` : ''}</div>
     <div className="ttl" style={{ marginTop: '6px' }}>남은 일 {f.items.length} 건 다시 배정</div>
     <div className="lab" style={{ marginTop: '6px', lineHeight: '1.5' }}>{robotStatus(r).text} 상태로 멈췄습니다. 오늘 남은 일을 그 시간에 비어 있는 로봇에게 나눠 맡깁니다.</div>
     {f.items.slice(0, 3).map((i) => { const to = i.free.find((a) => a.robot_id === i.to);
       return <div key={i.slot.id} style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.05)' }} data-fix-item={i.slot.id}>
         <div className="row" style={{ justifyContent: 'space-between' }}><b style={{ fontSize: '15px' }}>{(i.slot.scenario_id && names(i.slot.scenario_id)) || '임무'}</b><span className="num lab">{hm(i.slot.start)} ~ {hm(i.slot.end)}</span></div>
-        <div className="row" style={{ gap: '8px', marginTop: '8px', fontSize: '14px', fontWeight: '700' }}><span className="mu2" style={{ textDecoration: 'line-through' }}>{r.name}</span><Ic d={IC.arrow} />
+        <div className="row" style={{ gap: '8px', marginTop: '8px', fontSize: '14px', fontWeight: '700' }}><span className="mu2" style={{ textDecoration: 'line-through' }} translate="no">{r.name}</span><Ic d={IC.arrow} />
           {hand ? <select className="u6-select" aria-label="받을 로봇" value={i.to} onChange={(e) => f.pick(i.slot.id, e.target.value)}>
             <option value="">고르지 않음</option>{i.free.map((a) => <option key={a.robot_id} value={a.robot_id}>{a.robot_name}</option>)}</select>
             : <span style={{ color: '#4c9bff' }} data-fix-to>{to?.robot_name ?? '비어 있는 로봇 없음'}</span>}

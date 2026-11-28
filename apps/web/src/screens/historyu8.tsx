@@ -202,7 +202,7 @@ function Filters({ c, f, set }: { c: HistoryCtx; f: Filter; set: (p: Partial<Fil
     <p className="u8-why">서버에 실제 · 모의 실행 거르기가 없어 모두 보입니다.</p>
     <h4>로봇</h4>
     <label className="cat u8-pick"><Ic d={IC.robot} s={19} />
-      <select aria-label="로봇" value={f.robot} onChange={(e) => set({ robot: e.target.value })}><option value="">모든 로봇</option>{robots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+      <select aria-label="로봇" value={f.robot} onChange={(e) => set({ robot: e.target.value })}><option value="">모든 로봇</option>{robots.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select>
       <Ic d={IC.down} s={17} style={{ marginLeft: 'auto', color: '#9aa19d' }} /></label>
     <div className="tg" style={{ marginTop: '6px' }} aria-disabled="true" data-missing="clip-filter">클립 있는 것만<span className="sw" /></div>
     <p className="u8-why">서버에 클립 거르기가 없습니다.</p>
@@ -512,7 +512,7 @@ export function MarkModal({ c, close, done }: { c: HistoryCtx; close: () => void
     <div className="fm">
       <span>로봇</span>
       <div className="ck" role="group" aria-label="로봇">{mine.map((r) => <button key={r.id} type="button" className={robot === r.id ? 'on' : undefined} aria-pressed={robot === r.id} onClick={() => setRobot(r.id)}>
-        {robot === r.id && <Ic d={IC.check} s={14} />}{r.name} · {robotStatus(r).text}</button>)}</div>
+        {robot === r.id && <Ic d={IC.check} s={14} />}<span translate="no">{r.name}</span> · {robotStatus(r).text}</button>)}</div>
       <span>메모</span>
       <label className="inp"><input aria-label="메모" maxLength={200} placeholder="메모(200 자까지)" value={note} onChange={(x) => setNote(x.target.value)} /></label>
       <span>남는 것</span>

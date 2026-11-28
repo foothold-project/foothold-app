@@ -60,7 +60,7 @@ function Tile({ x, flipped, flip, open }: { x: Robot; flipped: boolean; flip: ()
     <div className="rt-card" data-tile-card onClick={flip}>
       <div className="rt-face rt-front" data-face="front" {...hide(flipped)}>
         <div className="rt-media" data-tile-media><span className="lbl">뒤 1 m 영상 · {NONE}</span></div>
-        <div className="rt-head"><strong className="rt-name">{x.name}</strong><Chip {...s} /></div>
+        <div className="rt-head"><strong className="rt-name" translate="no">{x.name}</strong><Chip {...s} /></div>
         <div className="rt-facts">
           <Fact k="mission" label="임무">{x.mission ?? '임무 없음'}</Fact>
           <Fact k="battery" label="배터리">{x.battery == null ? NONE : `${batPct(x.battery)}%`}</Fact>
@@ -70,7 +70,7 @@ function Tile({ x, flipped, flip, open }: { x: Robot; flipped: boolean; flip: ()
         </div>
       </div>
       <div className="rt-face rt-back" data-face="back" {...hide(!flipped)}>
-        <div className="rt-head"><strong className="rt-name">{x.name}</strong><span className="lbl">정면 상태</span></div>
+        <div className="rt-head"><strong className="rt-name" translate="no">{x.name}</strong><span className="lbl">정면 상태</span></div>
         <div className={pose ? 'rt-stage pd-stage' : 'rt-stage'}>{pose
           ? <div className="rt-figure" data-tile-figure>{flipped && <Go2Figure pose={pose} showJoints={false} temps={temps?.joints} />}</div>
           : <p className="rt-nopose lbl" data-tile-nopose>정면 자세 · {NONE}</p>}</div>

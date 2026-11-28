@@ -79,7 +79,7 @@ export function realTarget(f: Found): Real | null {
 function RealLink({ s, status }: { s: Sim; status: () => void }) {
   const l = s.link, r = s.real!, failed = l?.at === 'closed';
   return <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="실기 연결" data-real-link={failed ? 'fail' : 'linking'}>
-    <div className="fh-row"><h2 className="fh-grow">{r.name}</h2><Chip tone="warn" text="실기 · 미검증" /></div>
+    <div className="fh-row"><h2 className="fh-grow" translate="no">{r.name}</h2><Chip tone="warn" text="실기 · 미검증" /></div>
     <p className="lv-note">{r.host}:{r.port}</p>
     {failed ? <p className="fh-why" role="alert" data-real-why>{l!.why}</p>
       : <p className="lv-note" role="status">{s.step === 'ending' ? '연결을 닫는 중…' : !s.relay ? '로봇 Wi-Fi 로 연결 길을 여는 중…' : '서버에서 출입증을 받아 로봇에 직접 연결하는 중…'}</p>}

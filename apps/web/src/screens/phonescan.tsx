@@ -45,7 +45,7 @@ export function ScanFrame({ robot, live, side, over, children }: { robot?: Robot
         <span style={{ width: '30px', height: '30px', borderRadius: '10px', background: 'var(--pr)', position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
           <Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
           <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span></span>
-        <span className="chipnum">{robot.name}</span>
+        <span className="chipnum" translate="no">{robot.name}</span>
         {ok(robot.battery) && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.min(100, robot.battery)}%` } as CSSProperties} data-scan-bat><i />{batPct(robot.battery)} %</span>}
         <span style={{ fontSize: '12px', marginLeft: '2px', fontWeight: 700, color: '#18a07e' }}>{live ? '지도 스캔 중' : '지도 스캔'}</span>
       </div>

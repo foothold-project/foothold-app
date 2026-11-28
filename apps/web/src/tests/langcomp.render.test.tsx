@@ -76,7 +76,23 @@ describe('영어판 화면에 남는 한글', () => {
     expect(box.querySelector('[data-robot-row="r7"]')!.textContent).toContain('지도 스캔');
     expect(box.querySelector('[data-robot-head="r7"]')!.textContent).toContain('지도 스캔');
   });
+  it('로봇 이름이 사전 글(「전체 정지」 · 「지도 스캔」)과 같아도 모든 자리에서 그대로(Codex 2 차 · 정지 고르기 · 관제 · 로봇 탭 · 폰)', async () => {
+    const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, name: '전체 정지', serverDrive: true } : r.id === 'r3' ? { ...r, name: '지도 스캔', owner: 'u-park', ownerName: '박OO' } : r));
+    const has = (sel: string, name: string) => { const e = box.querySelector(sel); expect(e, sel).not.toBeNull(); expect(e!.textContent, sel).toContain(name); };
+    mount('u-park', robots, '#/control'); serve('r7', 'r3', 'r1'); tick(800); await dump('ctl');
+    has('[data-robot="r7"]', '전체 정지'); has('[data-robot="r3"]', '지도 스캔');
+    click(box.querySelector<HTMLElement>('[data-stop]')!); tick(200); await dump('pick');
+    const opts = [...box.querySelectorAll<HTMLOptionElement>('select[aria-label] option')].map((o) => o.textContent!);
+    expect(opts.some((o) => o.startsWith('전체 정지'))).toBe(true);   // r7 줄은 이름 그대로(Stop everything 으로 바뀌지 않음)
+    act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(600); await dump('u4');
+    has('[data-robot-row="r7"]', '전체 정지'); has('[data-robot-row="r3"]', '지도 스캔');
+    act(() => root?.unmount()); root = null; box.remove(); stop?.(); stop = null;
+    mount('u-park', robots, '#/drive', true); serve('r7', 'r3'); tick(500); await dump('ph');
+    const names = [...box.querySelectorAll('.dv-card .fh-row b, .fh-row b')].map((e) => e.textContent);
+    expect(names).toContain('전체 정지');
+  });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
+    seen.clear();
     const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
     mount('u-park', robots, '#/drive/r7', true); serve('r7');
     tick(500); await dump('ph-0');

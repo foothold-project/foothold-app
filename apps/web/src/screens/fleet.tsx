@@ -84,7 +84,7 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
   return <section className="fl-state" aria-label="로봇 연결 상태" data-lost={bad || undefined}>
     <div className="fl-top">
       <div className="fl-title">
-        <div className="fh-row"><h2>{r.name}</h2><span className="lbl fl-tag">{r.sim ? '시뮬' : '실기'}</span>{st.text !== robot.text && <Chip {...st} />}
+        <div className="fh-row"><h2 translate="no">{r.name}</h2><span className="lbl fl-tag">{r.sim ? '시뮬' : '실기'}</span>{st.text !== robot.text && <Chip {...st} />}
           {r.owner !== c.user.id && <span className="lbl" data-not-mine>{ownerName(r)} · 보는 중(요약만)</span>}</div>
         <span className="lbl">담당 <b>{ownerName(r)}</b></span>
       </div>
@@ -250,7 +250,7 @@ function Marked({ id, robots, sel, cancel }: { id: string; robots: Robot[]; sel?
         return <g key={x.id} data-robot-dot={x.id} data-stale={stale || undefined}>
           {yaw != null && <line x1={px} y1={py} x2={hx} y2={hy} style={{ stroke: c }} strokeWidth={r * 0.6} strokeLinecap="round" />}
           <circle cx={px} cy={py} r={r} style={{ fill: c, stroke: x.id === sel ? 'var(--text)' : 'var(--bg)' }} strokeWidth={r * (x.id === sel ? 0.5 : 0.3)} />
-          <text x={px} y={py - r * 1.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}>{x.name}{stale ? ' (마지막)' : ''}</text>
+          <text x={px} y={py - r * 1.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}><tspan {...({ translate: 'no' } as object)}>{x.name}</tspan>{stale ? ' (마지막)' : ''}</text>
         </g>;
       })}
     </MapFrame>
@@ -262,7 +262,7 @@ function Marked({ id, robots, sel, cancel }: { id: string; robots: Robot[]; sel?
 function SummaryRow({ c, x }: { c: Ctx; x: Robot }) {
   const a = attn(x);
   return <li><button type="button" aria-pressed={x.id === c.robot.id} onClick={() => c.pick(x.id)}>
-    <Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /><span className="mono">{pct(x.battery)}</span><span className="fh-grow">{x.mission ?? ''}</span>
+    <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /><span className="mono">{pct(x.battery)}</span><span className="fh-grow">{x.mission ?? ''}</span>
     <span className="lbl">{ownerName(x)} · 보는 중</span>
     <span className="lbl" data-link-text>{linkText(x)}</span>
     {a && <span className="lbl" data-attention>▲ {a}</span>}
@@ -356,7 +356,7 @@ function Operator(c: Ctx) {
   return <Pair user={c.user} mine={mine.map((x) => x.id)} refresh={c.refresh} cancel={c.cancel}>
     <div className="fh-focus" data-lost={bad || undefined} data-summary={!own || undefined}>
       {(mine.length > 1 || (!own && mine.length > 0)) && <section className="lv-card fl-pick" aria-label="내 로봇 고르기"><h2>내 실기 로봇 {mine.length}대</h2>
-        <div className="fh-row" role="group" aria-label="실기">{mine.map((x) => <button key={x.id} type="button" className="btn" aria-pressed={x.id === r.id} onClick={() => c.pick(x.id)}><Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /></button>)}</div></section>}
+        <div className="fh-row" role="group" aria-label="실기">{mine.map((x) => <button key={x.id} type="button" className="btn" aria-pressed={x.id === r.id} onClick={() => c.pick(x.id)}><Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /></button>)}</div></section>}
       {!mine.length && <section className="lv-card fl-pick" aria-label="로봇 없음"><h2>담당 로봇이 없습니다</h2>
         <p className="lv-note">«+ 새 로봇 추가»에서 연결 코드로 실기를 등록하거나, 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬» 탭에서 띄웁니다.</p>
         <div className="fh-row"><a className="btn" href="#/sim">시뮬 탭 열기</a></div></section>}
@@ -397,7 +397,7 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
       <section className="lv-card fl-alerts" aria-label="경보"><h2>경보{alerts.length ? ` ${alerts.length}` : ''}</h2>
         {!alerts.length ? <p className="lv-note">주의가 필요한 로봇이 없습니다.</p>
           : <ul className="fh-list">{alerts.map((x) => <li key={x.id}><button type="button" aria-pressed={drawer && x.id === r.id} onClick={() => open(x.id)}>
-            <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="lbl fh-wide">{attn(x) || robotStatus(x).text} · {ownerName(x)}</span></button></li>)}</ul>}
+            <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="lbl fh-wide">{attn(x) || robotStatus(x).text} · {ownerName(x)}</span></button></li>)}</ul>}
       </section>
       <section className="lv-card fl-list" aria-label="로봇 목록">
         <div className="fh-row"><h2>로봇 {rows.length === c.robots.length ? c.robots.length : `${rows.length}/${c.robots.length}`}대</h2><span className="fh-grow" />
@@ -408,7 +408,7 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
         {!rows.length && <p className="lv-note">거른 조건에 맞는 로봇이 없습니다.</p>}
         <ul className="fh-list robots fl-table">{rows.map((x) => { const a = attn(x); return <li key={x.id}>
           <button type="button" className="fl-row" aria-pressed={x.id === r.id} onClick={() => open(x.id)}>
-            <span><Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /></span>
+            <span><Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /></span>
             <span className="lbl">{ownerName(x)}</span>
             <span><span className="lbl" data-link-text>{linkText(x)}</span></span>
             <span className="mono">{pct(x.battery)}</span>
