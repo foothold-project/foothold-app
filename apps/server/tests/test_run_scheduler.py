@@ -898,3 +898,30 @@ def test_simulation_reconnect_with_a_run_reserves_run_with_a_zero_confirm(demo, 
                 break
         holder = rt.arbiter.robot(rid).holder
         assert holder is not None and holder.holder_type == 'RUN' and not agent.latched
+
+
+def test_real_robot_reconnect_with_a_run_gets_no_zero_confirm_reservation(demo, seeded, monkeypatch):
+    """Review S6: only a simulation's reconnect revoke is confirmed with zero output like a handover (owner
+    11/28 20:45). A real robot reporting a live run on reconnect gets no hold reservation. Other real-robot
+    gates (field approval) clear a reservation soon after, so the reconnect's own Transfer is watched."""
+    from apps.server.fh_server import realtime as RT
+    made = []
+    def spy(*args, **kw):
+        made.append(RT.Transfer.__wrapped__(*args, **kw))
+        return made[-1]
+    spy.__wrapped__ = RT.Transfer
+    monkeypatch.setattr(RT, 'Transfer', spy)
+    client, sched, clock = demo
+    rid = str(seeded['robots']['theirs'])
+    rt = client.app.state.realtime
+    run = dict(run_id=str(uuid4()), status='MOVING', step=0, progress={'done': 0, 'total': 1},
+               wait_reason=None, fail_code=None)
+    with agent_ws(client, seeded, 'theirs') as ws:  # theirs = a real robot (demo fixture)
+        ws.send_json({**hello(), 'latched': False, 'run': run})
+        agent = FakeAgent(ws)
+        agent.run = {**run, 'status': 'PAUSED'}
+        for _ in range(20):
+            agent.pump()
+        assert rt.runs[rid]['wait_reason'] == 'RECONNECTED'  # the reconnect branch ran
+        assert not any(t.hold for t in made), made
+        assert rt.arbiter.robot(rid).holder is None and not agent.latched

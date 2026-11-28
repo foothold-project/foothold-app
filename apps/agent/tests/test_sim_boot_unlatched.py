@@ -210,3 +210,26 @@ def test_a_real_robot_unlocked_by_its_phone_latches_on_the_servers_reconnect_rev
     assert not real.hub.session.core.latch
     server_stop(real, 'agent_connected', 1)
     assert real.hub.session.core.latch
+
+
+def relay_run(h):
+    """A schedule run on the relay (simulation only: a real Hub refuses server runs with FORBIDDEN)."""
+    got = schedule_slot(h, 2)
+    assert (got['status'], got['code']) == ('SUCCEEDED', 'OK'), got
+    assert isinstance(h.hub.owner, ServerRelay) and h.runs.snapshot()['status'] == 'MOVING'
+
+
+@pytest.mark.parametrize('simulation', [True, False])
+def test_a_lost_server_link_latches_a_real_robot_and_only_stands_a_simulation_robot(sim, simulation):
+    """Review A7: link loss under the relay latches a robot that is not a simulation (owner 11/28 19:24 ·
+    20:45); a simulation robot only stands. A real Hub never lets the relay take it (FORBIDDEN, no server
+    unlock), so the relay state is built on the sim and the robot kind is set just before the link drops."""
+    relay_run(sim)
+    sim.hub.simulation = simulation
+    sim.observer.disconnect()
+    assert sim.hub.session.core.latch is (not simulation)
+    assert sim.outputs[-1].velocity == (0, 0, 0) and sim.hub.owner is None
+    assert (sim.runs.snapshot()['status'], sim.runs.snapshot()['wait_reason']) == ('PAUSED', 'LINK_LOST')
+    hello = sim.observer.connect().messages[0]
+    assert hello['latched'] is (not simulation)
+

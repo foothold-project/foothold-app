@@ -67,3 +67,15 @@ def test_run_holder_handover_pauses_and_stands():
     handover(h, 'run_takeover')
     assert h.s.run['status'] == 'PAUSED' and not h.s.core.latch
     assert zero(h.s.tick())
+
+
+@pytest.mark.parametrize('cause', HOLD)
+def test_handover_to_a_latched_robot_refreshes_its_stop(cause):
+    """Review A8: an unlatched robot gets no STOP from a handover, a latched one gets its STOP again."""
+    h = Harness()
+    h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': 'user_stop'})
+    assert h.s.core.latch
+    h.state(True)  # the robot already reports STOP, so Core's own STOP republish stays quiet
+    assert not h.s.core.want_stop_pub()
+    effects = handover(h, cause, ref=2)
+    assert h.s.core.latch and any(m.kind == 'stop' for m in effects.motion)
