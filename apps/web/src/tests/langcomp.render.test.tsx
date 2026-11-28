@@ -68,14 +68,26 @@ describe('영어판 화면에 남는 한글', () => {
     for (const b of [...box.querySelectorAll<HTMLElement>('button, [role="button"]')].slice(0, 80)) { try { click(b); tick(200); await dump('u4-btn'); } catch { /* */ } }
     expect([...seen].filter((x) => !NAMES.test(x))).toEqual([]);
   });
+  it('로봇 이름은 사전 글과 같아도 그대로(이름 칸 · 레일 · 머리 · Codex P2)', async () => {
+    const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, name: '지도 스캔', serverDrive: true } : r));
+    mount('u-park', robots, '#/fleet'); serve('r7', 'r3');
+    tick(500); await dump('u4');
+    click(box.querySelector<HTMLElement>('[data-robot-row="r7"]')!); tick(400); await dump('u4');
+    expect(box.querySelector('[data-robot-row="r7"]')!.textContent).toContain('지도 스캔');
+    expect(box.querySelector('[data-robot-head="r7"]')!.textContent).toContain('지도 스캔');
+  });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
     mount('u-park', robots, '#/drive/r7', true); serve('r7');
     tick(500); await dump('ph-0');
-    const b = [...box.querySelectorAll<HTMLElement>('button')].find((x) => /Drive|조종/.test(x.textContent!)); if (b) click(b);
+    // 조종권 없이 보는 중: 임무 멈춤(PAUSED) 칩 · 카드가 영어로 그려지는지 먼저(Codex P2 · drive.tsx 는 !mine 일 때만 임무 칸)
+    act(() => push('r7', { latched: false, run: { run_id: 'r', status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never)); tick(300); await dump('ph-run');
+    expect($('.u1-st')!.textContent).toBe('Paused');
+    act(() => push('r7', { run: null } as never)); tick(300);
+    const b = [...box.querySelectorAll<HTMLElement>('button')].find((x) => /^Start driving$|^Drive$/.test(x.textContent!.trim()));
+    expect(b).toBeTruthy(); click(b!);
     act(() => push('r7', { latched: false })); tick(500); await dump('ph-drive');
     act(() => push('r7', { robot_info: HOT(63) } as never)); tick(300); await dump('ph-hot');
-    act(() => push('r7', { run: { run_id: 'r', status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never)); tick(300); await dump('ph-run');
     act(() => push('r7', { latched: true } as never)); tick(300); await dump('ph-latched');
     for (const x of [...box.querySelectorAll<HTMLElement>('button')].slice(0, 60)) { try { click(x); tick(200); await dump('ph-btn'); } catch { /* */ } }
     expect([...seen].filter((x) => !NAMES.test(x))).toEqual([]);

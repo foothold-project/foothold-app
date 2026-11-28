@@ -24,6 +24,8 @@ describe('컴포넌트 글 사전', () => {
     expect(en('시뮬 · 공정 순찰 A 46/50 중')).toBe('Sim · 공정 순찰 A 46/50 running');
     expect(en('시뮬 · 큰 공장 1층')).toBe('Sim · 큰 공장 1층');
     expect(en('핫스팟으로 바꾸기')).toBe('Switch to hotspot');
+    expect(en('1 / 4 지점 가기 전에 서 있음')).toBe('Stopped before waypoint 1 / 4');
+    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m · 다른 층 지점 더')).toBe('Task 2 / 4 · Heading to Point 3 · About 330 m straight-line left · more points on other floors');   // Codex P2 여러 층
     expect(en('시뮬 로봇 5')).toBe('Sim robot 5');
     expect(en('로봇 연결 모름')).toBe('Robot link unknown');
     expect(en('충전소 1 (정비동 옆) (마지막 위치)')).toBe('충전소 1 (정비동 옆) (last known)');
