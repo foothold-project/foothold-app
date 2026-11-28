@@ -79,9 +79,9 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
-  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : cmd;
+  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : cmd; // 정책이 걷지 않으면 물리에 들어간 명령은 0
   const s = {
-    schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.policy,
+    schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
     posture: up < 0.5 ? 'UNKNOWN' : posture.state,
     x: q[0], y: q[1], z: q[2], yaw: Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6])),
@@ -127,8 +127,9 @@ const loop = setInterval(async () => {
     if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); episode++; resetting = false; }
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      if (!posture.policy) { sim.cmd = Z.slice(); posture.tick(); continue; } // 엎드리는 중 · 엎드림 · 일어서는 중
       const applied = stopRequested || resetting || now() - cmdAt > CMD_TTL_S ? Z : cmd;
+      posture.command(applied.some((v) => v !== 0), world.upright()); // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로
+      if (!posture.policy) { sim.cmd = Z.slice(); posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
       sim.cmd = applied.slice();
       const t0 = performance.now();
       await sim.step();

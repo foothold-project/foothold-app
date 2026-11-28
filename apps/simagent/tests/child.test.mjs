@@ -92,8 +92,11 @@ test('cmd 가 0.5 s 넘게 안 오면 (부모 늦음) 0 으로', { skip, timeout
     await c.until(() => true);
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false);
-    c.send({ t: 'cmd', v: [0.6, 0, 0] });
-    const on = await c.until((s) => s.cmd_applied[0] === 0.6);
+    // 서 있던 몸은 반듯한 서기에서 걷기 자세로 1.5 s 옮긴 뒤 명령을 물리에 넣는다: 걷기가 시작될 때까지 보낸다.
+    const keep = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    await c.until((s) => s.cmd_applied[0] === 0.6, 30000);
+    clearInterval(keep);
+    const on = c.states.filter((s) => s.cmd_applied[0] === 0.6).at(-1);
     const off = await c.until((s) => s.cmd_applied[0] === 0 && s.ttl_expired === true);
     const gap = off._rx - on._rx;
     assert.ok(gap > 300 && gap < 800, `끊김 → 0 ${gap.toFixed(0)} ms`);
@@ -228,7 +231,8 @@ test('자세: stand_down 은 정책을 멈추고 엎드림 (몸이 내려가고 
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false, 30000);
     const go = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
-    const walked = await c.until((s) => s.sim_t >= tall.sim_t + 2.0, 90000);
+    // 반듯이 서 있던 몸: 걷기 자세로 1.5 s 옮긴 뒤 2 s 걷는다
+    const walked = await c.until((s) => s.sim_t >= tall.sim_t + 3.5, 90000);
     clearInterval(go);
     assert.ok(Math.hypot(walked.x - tall.x, walked.y - tall.y) > 0.4, `일어선 뒤 걸음 ${Math.hypot(walked.x - tall.x, walked.y - tall.y).toFixed(2)} m`);
     assert.ok(walked.fallen === false);
