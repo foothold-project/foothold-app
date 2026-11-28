@@ -46,6 +46,7 @@ AGENT = TypeAdapter(C.AgentMessage)
 MAX_FRAME = 4096
 DB_RETRY_GRACE = 5.0
 HELLO_TIMEOUT = 3.0
+CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
 DB_READ_TIMEOUT = 2.0
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
@@ -2287,6 +2288,7 @@ class Realtime:
                     budget_at=self.clock(), archive_budget_at=self.clock())
         sender = watcher = revoker = ack_writer = run_writer = None
         hello_done = False
+        close_code = None  # the robot's own WS close code, when it sent one
         try:
             async with asyncio.timeout(HELLO_TIMEOUT):
                 while True:
@@ -2477,8 +2479,8 @@ class Realtime:
         except ValidationError:
             self.retire_agent(rid, peer)
             await ws.close(code=1011, reason='INTERNAL_VALIDATION')
-        except WebSocketDisconnect:
-            pass
+        except WebSocketDisconnect as closed:
+            close_code = closed.code
         except Exception:
             log.warning('Agent connection failed; closing safely')
             with suppress(Exception):
@@ -2489,7 +2491,7 @@ class Realtime:
                 self.agents.pop(rid, None)
                 self.inventory.forget(rid)
                 self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_disconnected'))
-                self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED'})])
+                self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED', 'data': self.disconnect_data(peer, close_code)})])
             peer.closing = True
             for task in list(peer.run_tasks):
                 task.cancel()  # a run.start re-reading its assignment never leaves a closed agent link
@@ -2501,6 +2503,16 @@ class Realtime:
                     task.cancel()
             with suppress(asyncio.CancelledError):
                 await asyncio.gather(*(t for t in (sender, watcher, revoker, ack_writer, run_writer) if t), return_exceptions=True)
+
+    def disconnect_data(self, peer, close_code):
+        """Planned restarts stay in history without paging people (11/29: 28 alerts per restart).
+
+        Only a simulation body that closed its link normally (1000 · 1001, or the server's own
+        restart close 1012) is quiet. Real robots and abnormal closes notify as before.
+        """
+        data = {'close_code': close_code,
+                'notify': not (peer.simulation and close_code in CLEAN_CLOSE_CODES)}
+        return data
 
     def agent_ping(self, peer):
         at = self.clock()
@@ -2653,7 +2665,9 @@ class Realtime:
                 ev.category = CATEGORIES.get(ev.code, ev.category)
             render(db, ev, agent=op == 'AGENT_EVENT', other_user_id=body.get('other_user_id'))
             db.add(ev)
-            if op != 'AGENT_EVENT' or ev.code in AGENT_CODES:
+            # Only the server's own disconnect record can be quiet; robot-sent data never can.
+            quiet = op == 'AGENT_DISCONNECTED' and ev.data.get('notify') is False
+            if (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
                 append_for_event(db, ev, other_user_id=body.get('other_user_id'))
             db.flush()
             return C.Event(
