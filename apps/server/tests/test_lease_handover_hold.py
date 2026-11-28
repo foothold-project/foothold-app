@@ -77,3 +77,16 @@ def test_a_persons_stop_cancels_the_handover(rig):
     assert a.robot('r').transfer is None
     a.state('r', False, [0, 0, 0], 1, stop_ref=1)
     assert a.robot('r').holder is None
+
+
+def test_admin_takeover_is_a_handover(rig):
+    """팀장 11/28: 총괄은 바로 조종한다. 이름을 직접 써서 HOLD_CAUSES 에서 빠지면 잡는다."""
+    c, a, owner, other = rig
+    admin = Actor('boss', 's9', 'c9', 'boss', 'ORG_ADMIN')
+    a.take('r', owner)
+    a.state('r', False, [0, 0, 0], 1, stop_ref=1)
+    effects = a.take('r', admin, force=True)
+    assert [e.cause for e in effects if e.target == 'agent'] == ['admin_takeover', 'admin_takeover']
+    assert a.robot('r').transfer.hold
+    a.state('r', False, [0, 0, 0], 1, stop_ref=a.robot('r').stop_ref)
+    assert a.robot('r').holder.actor == admin

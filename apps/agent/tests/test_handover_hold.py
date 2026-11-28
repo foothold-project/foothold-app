@@ -18,8 +18,9 @@ def handover(h, cause, ref=1):
 
 def test_hold_causes_are_the_normal_handovers():
     assert HOLD_CAUSES == {'lease_release', 'lease_take', 'lease_transfer', 'run_takeover',
-                           'transfer_canceled', 'run_finished', 'scheduled_run', 'run_paused'}
-    for cause in ('scheduled_run', 'run_paused'):
+                           'transfer_canceled', 'run_finished', 'scheduled_run', 'run_paused',
+                           'admin_takeover'}
+    for cause in ('scheduled_run', 'run_paused', 'admin_takeover'):
         assert server_cause({'cause': cause}) == cause  # was 'unknown' (treated as a person's STOP)
 
 
@@ -79,3 +80,40 @@ def test_handover_to_a_latched_robot_refreshes_its_stop(cause):
     assert not h.s.core.want_stop_pub()
     effects = handover(h, cause, ref=2)
     assert h.s.core.latch and any(m.kind == 'stop' for m in effects.motion)
+
+
+# 팀장 11/28: 총괄은 바로 조종할 수 있어야 한다. 강제 가져오기 (admin_takeover) 도 넘김이라 서기만 한다.
+# HOLD_CAUSES 를 읽지 않고 이름을 직접 써서, 목록에서 빠지면 이 시험이 잡는다.
+
+def test_admin_takeover_stands_without_latch_and_admin_drives_without_unlock():
+    h = Harness()
+    h.lease('lease-a')
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
+    effects = handover(h, 'admin_takeover')
+    assert not h.s.core.latch and zero(effects)
+    assert not any(m.kind == 'stop' for m in effects.motion)
+    assert h.s._state()['latched'] is False and h.s._state()['stop_ref'] == 1
+    assert not h.s.operator_stop
+    h.lease('lease-admin')
+    h.cmd(F)
+    assert zero(h.s.tick())  # a fresh neutral first, as every new holder
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
+
+
+@pytest.mark.parametrize('stop_cause', ['user_stop', None])
+def test_admin_takeover_never_clears_a_persons_stop(stop_cause):
+    h = Harness()
+    frame = {} if stop_cause is None else {'cause': stop_cause}
+    h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, **frame})
+    assert h.s.core.latch
+    effects = handover(h, 'admin_takeover', ref=2)
+    assert h.s.core.latch and h.s._state()['latched'] is True and h.s._state()['stop_ref'] == 2
+    assert any(m.kind == 'stop' for m in effects.motion)
+    h.lease('lease-admin')
+    h.cmd(N)
+    h.cmd(F)
+    assert zero(h.s.tick())  # only a person's unlock frees it

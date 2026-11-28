@@ -14,6 +14,7 @@ MAX_SAFE_INTEGER = 2**53 - 1
 HOLD_CAUSES = frozenset({
     'lease_release', 'lease_take', 'lease_transfer', 'run_takeover', 'transfer_canceled',
     'run_finished', 'scheduled_run', 'run_paused',
+    'admin_takeover',  # ORG_ADMIN force take (owner 11/28): the admin drives at once, still never unlocks
 })
 
 
@@ -179,7 +180,9 @@ class Arbiter:
     def take(self, robot, actor, *, force=False):
         """force: the caller is ORG_ADMIN (팀장 결정 11/28). It takes a USER holder or an
         in-flight handover without asking. The handover stays the safe one: lease null, STOP,
-        fresh latched zero confirmation, the new holder starts latched. Nothing here unlocks."""
+        a fresh zero confirmation on the same stop_ref. Like every handover (HOLD_CAUSES) the agent
+        only stands, so the admin drives at once; a robot a person already STOPped stays latched.
+        Nothing here unlocks."""
         r = self.robot(robot)
         if r.holder and r.holder.holder_type == 'RUN' and not r.transfer:
             effects = self.begin(robot, actor, op=None, cause='run_takeover')

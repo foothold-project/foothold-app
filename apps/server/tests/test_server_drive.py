@@ -74,7 +74,8 @@ def test_trial_relay_lease_cmd_stop_admin_and_two_connections(trial, seeded):
             assert denied['error']['code'] == 'LEASE_MISMATCH'
             assert reply(second, send(second, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
             # 팀장 결정 2026-11-28 22:22: 총괄은 실기 server_drive 로봇도 강제로 가져온다. 넘김 불변 그대로:
-            # lease null 이 STOP 보다 먼저, 같은 stop_ref 의 잠김 · 0 확인 전에는 아무도 쥐지 않고, 잠금은 풀지 않는다.
+            # lease null 이 STOP 보다 먼저, 같은 stop_ref 의 0 확인 전에는 아무도 쥐지 않는다. 넘김이라 서기만 한
+            # (잠기지 않은) 0 확인으로 넘어온다 (HOLD_CAUSES). 서버는 unlock 을 보내지 않는다.
             assert reply(tower, send(tower, 'lease.take', rid))['ok']
             dropped = receive(ag, 'lease')
             assert dropped['lease_id'] is None and dropped['cause'] == 'admin_takeover'
@@ -84,11 +85,13 @@ def test_trial_relay_lease_cmd_stop_admin_and_two_connections(trial, seeded):
             assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=2, axes=[1,0,0]))['error']['code'] == 'LEASE_MISMATCH'
             rt = client.app.state.realtime
             moving = state(4, stop_ref=takeover['stop_ref'])
-            moving['latched'] = False
+            moving['latched'], moving['applied'] = False, [1, 0, 0]
             ag.send_json(moving)
             assert reply(tower, send(tower, 'ping'))['ok']
-            assert rt.arbiter.robot(str(rid)).holder is None  # unlatched report never confirms the handover
-            ag.send_json(state(4, stop_ref=takeover['stop_ref']))
+            assert rt.arbiter.robot(str(rid)).holder is None  # a moving report never confirms the handover
+            standing = state(4, stop_ref=takeover['stop_ref'])
+            standing['latched'] = False
+            ag.send_json(standing)
             granted = receive(ag, 'lease')['lease_id']
             assert granted is not None and granted != lease
             assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])

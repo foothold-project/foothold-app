@@ -574,7 +574,7 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
   다음 칸이 `BATTERY_SWAP` 이면 사건 `SCHEDULE_BATTERY_SWAP_NEXT` 만 남긴다 (시작하지 않음). 사건 `SCHEDULE_RUN_*`.
   잠금은 사람만 푼다 (SF-02). 서버는 예약 실행에서 unlock 을 보내지 않는다 (11/28 19:24).
   정상 넘김 STOP (원인 `lease_release` · `lease_take` · `lease_transfer` · `run_takeover` · `transfer_canceled` ·
-  `run_finished` · `scheduled_run` · `run_paused`, 양쪽 `HOLD_CAUSES`) 은 에이전트가 잠그지 않고 0 으로 세우기만 하며,
+  `run_finished` · `scheduled_run` · `run_paused` · `admin_takeover`, 양쪽 `HOLD_CAUSES`) 은 에이전트가 잠그지 않고 0 으로 세우기만 하며,
   서버는 `stop_ref` 맞춤 · `applied` 0 · 잠기지 않음으로 RUN lease 를 준다 (예전 «잠김 확인» 대신).
   RUN lease 를 받은 뒤 새 state 가 `latched=false` · 0 이면 `run.start` 를 보내고, `latched=true` (사람 STOP ·
   넘어짐 · 고장 · 연결 끊김 · 다시 붙음) 면 `SKIPPED STOP_LATCHED` 로 끝낸다. RUN lease 뒤에 온 폰 STOP 도 같다.

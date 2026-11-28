@@ -1,6 +1,7 @@
 """팀장 결정 2026-11-28 22:22: 총괄(ORG_ADMIN)은 모든 로봇의 조종권을 강제로 가져온다. 운영자는 담당 로봇만,
 다른 사람이 쥔 조종권은 요청으로 받고, 쥔 사람 또는 총괄이 승인한다. 넘김은 늘 lease null → STOP →
-잠김 · 0 확인 뒤이고, 강제 가져오기도 잠금을 풀지 않는다."""
+같은 stop_ref 의 0 확인 뒤이다. 강제 가져오기도 다른 넘김처럼 서기만 하고 (HOLD_CAUSES, 총괄은 바로 조종),
+사람 · 폰 STOP 으로 이미 잠긴 로봇은 잠긴 채 넘어온다 (넘김이 잠금을 풀지 않는다)."""
 from datetime import timedelta
 from uuid import uuid4
 
@@ -51,13 +52,29 @@ def test_admin_force_takes_user_holder_through_the_safe_handover(arb):
     assert audit == [{'op': 'RELEASE', 'user_id': owner.user, 'session_id': owner.session,
                       'other_user_id': admin.user}]
     assert a.robot('r').holder is None and a.robot('r').transfer.actor == admin
-    # 풀린 상태 · 움직이는 상태 · 옛 stop_ref 로는 넘어오지 않는다.
-    for latched, applied, ref in [(False, [0, 0, 0], 2), (True, [.2, 0, 0], 2), (True, [0, 0, 0], 1)]:
+    assert a.robot('r').transfer.hold  # 넘김: 에이전트는 잠그지 않고 서기만 한다
+    # 움직이는 상태 · 옛 stop_ref 로는 넘어오지 않는다.
+    for latched, applied, ref in [(False, [.2, 0, 0], 2), (True, [.2, 0, 0], 2), (False, [0, 0, 0], 1)]:
         assert a.state('r', latched, applied, 2, stop_ref=ref) == []
         assert a.robot('r').holder is None
-    effects = a.state('r', True, [0, 0, 0], 2, stop_ref=2)
+    # 같은 stop_ref 의 잠기지 않은 0 확인으로 넘어온다: 총괄은 잠금 풀기 없이 바로 조종한다.
+    effects = a.state('r', False, [0, 0, 0], 2, stop_ref=2)
     assert a.robot('r').holder.actor == admin
-    assert a.robot('r').latched is True
+    assert a.robot('r').latched is False
+    assert not any(e.body.get('t') == 'unlock' for e in effects)
+
+
+def test_admin_force_take_of_a_stopped_robot_keeps_the_latch(arb):
+    c, a, owner, admin, _ = arb
+    grant(a, owner)
+    a.stop('r', owner)  # 사람 STOP: 잠김
+    a.state('r', True, [0, 0, 0], 2, stop_ref=a.robot('r').stop_ref)
+    effects = a.take('r', admin, force=True)
+    ref = a.robot('r').stop_ref
+    assert not any(e.body.get('t') == 'unlock' for e in effects)
+    # 잠긴 로봇은 잠김 · 0 으로 확인하고, 넘어와도 잠긴 채다. 서버는 unlock 을 보내지 않는다.
+    effects = a.state('r', True, [0, 0, 0], 2, stop_ref=ref)
+    assert a.robot('r').holder.actor == admin and a.robot('r').latched is True
     assert not any(e.body.get('t') == 'unlock' for e in effects)
 
 
@@ -140,9 +157,10 @@ def test_admin_takeover_is_a_registered_cause():
     assert 'admin_takeover' in C.AgentLockCause.__args__
     assert 'admin_takeover' in SERVER_CAUSES
     assert LATCH_REASONS['admin_takeover'] == 'LEASE_END'
-    # 예약 미리 풀기는 반납 잠금만 푼다. 빼앗긴 넘김의 잠금은 사람이 푼다.
-    from apps.server.fh_server.realtime import Realtime
-    assert 'admin_takeover' not in Realtime.RELEASE_CAUSES
+    # 강제 가져오기도 넘김이다 (서버 · 에이전트 같은 목록).
+    from apps.agent.foothold_agent.safety.lock_log import HOLD_CAUSES as AGENT_HOLD
+    from apps.server.fh_server.leases import HOLD_CAUSES
+    assert 'admin_takeover' in HOLD_CAUSES and 'admin_takeover' in AGENT_HOLD
     C.ScreenLeaseUpdate.model_validate({'t': 'lease', 'robot': str(uuid4()), 'holder': None, 'since': None,
                                         'cause': 'admin_takeover'})
 
@@ -153,7 +171,7 @@ def sub(ws, rid):
     assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
 
 
-def test_wire_admin_force_take_from_operator_keeps_latch(client, seeded, rt):
+def test_wire_admin_force_take_from_operator_drives_without_unlock(client, seeded, rt):
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'admin')) as boss:
@@ -167,13 +185,16 @@ def test_wire_admin_force_take_from_operator_keeps_latch(client, seeded, rt):
         assert stop['cause'] == 'admin_takeover'
         # 옛 조종권은 바로 죽는다.
         assert reply(one, send(one, 'cmd', rid, lease_id=lease, seq=0, axes=[0, 0, 0]))['error']['code'] == 'LEASE_MISMATCH'
-        # 잠기지 않은 상태 보고로는 넘어오지 않는다: 넘김이 잠금을 풀지 않는다.
+        # 아직 움직이는 보고로는 넘어오지 않는다.
+        moving = state(4, stop_ref=stop['stop_ref'])
+        moving['latched'], moving['applied'] = False, [.3, 0, 0]
+        ag.send_json(moving)
+        assert reply(boss, send(boss, 'ping'))['ok']
+        assert rt.arbiter.robot(str(rid)).holder is None
+        # 서기만 한 (잠기지 않은) 0 보고로 넘어온다: 총괄은 잠금 풀기 없이 바로 조종한다.
         loose = state(4, stop_ref=stop['stop_ref'])
         loose['latched'] = False
         ag.send_json(loose)
-        assert reply(boss, send(boss, 'ping'))['ok']
-        assert rt.arbiter.robot(str(rid)).holder is None
-        ag.send_json(state(4, stop_ref=stop['stop_ref']))
         new = receive(ag, 'lease')['lease_id']
         assert new and new != lease
         assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])

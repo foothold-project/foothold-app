@@ -19,6 +19,7 @@ SERVER_CAUSES = frozenset({
 HOLD_CAUSES = frozenset({
     'lease_release', 'lease_take', 'lease_transfer', 'run_takeover', 'transfer_canceled',
     'run_finished', 'scheduled_run', 'run_paused',
+    'admin_takeover',  # ORG_ADMIN force take (owner 11/28): the admin drives at once, still never unlocks
 })
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
