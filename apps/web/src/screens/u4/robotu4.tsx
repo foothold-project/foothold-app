@@ -128,12 +128,23 @@ const xy = (l: Board['loc']) => (l && l.x != null && l.y != null ? { x: l.x, y: 
  *  그림 = 서버 판 그림(…/image). 그 그림을 못 받으면 판이 시안 공장 터와 같은 좌표계일 때만 시안 공장 지도, 아니면 그림 없이 점 · 경로만 */
 /** 서버 판 그림 어두운 판 색: 회색으로 뺀 밝기 0 (벽) → #464e56 · 1 (빈 곳) → --paper #12161d · 미확인 회색은 그 사이 */
 export const PLAN_DARK = <><feColorMatrix type="saturate" values="0" /><feComponentTransfer><feFuncR type="table" tableValues="0.2745 0.0706" /><feFuncG type="table" tableValues="0.3059 0.0863" /><feFuncB type="table" tableValues="0.3373 0.1137" /></feComponentTransfer></>;
+/** 지도 칸 옮김(팀장 05:24 D12): 로봇을 칸 가운데(세로 0.55)로, 지도 끝이면 지도 경계 안에서 멈춤(빈 칸 없음) · 지도가 칸보다 작으면 가운데 */
+export function fitShift(box: { w: number; h: number }, me: readonly [number, number], W: number, H: number): [number, number] {
+  const one = (want: number, view: number, size: number) => (size <= view ? Math.round((view - size) / 2) : Math.min(0, Math.max(view - size, want)));
+  return [one(Math.round(box.w / 2 - me[0]), box.w, W), one(Math.round(box.h * 0.55 - me[1]), box.h, H)];
+}
 function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   const [miss, setMiss] = useState<string | null>(null);
   useEffect(() => { setMiss(null); }, [v?.id]);
-  useEffect(() => { const el = view.current; if (el?.clientWidth) setBox({ w: el.clientWidth, h: el.clientHeight }); }, []);
+  useEffect(() => {   // 확대 · 되돌림으로 칸 크기가 바뀌면 다시 잼(팀장 05:24 D12 · 처음 한 번만 재면 확대에서 로봇이 왼쪽으로 쏠림)
+    const el = view.current; if (!el) return;
+    const put = () => { if (el.clientWidth) setBox({ w: el.clientWidth, h: el.clientHeight }); };
+    put();
+    if (typeof ResizeObserver === 'undefined') return;
+    const o = new ResizeObserver(put); o.observe(el); return () => o.disconnect();
+  }, []);
   // 데모 현장(/sites demo) 판 = 시안처럼 공장 그림(어두운 판) 위에 시안 변환으로. 그 밖은 서버 판 그림 · 판 좌표 그대로
   const k = v ? 3200 / v.width : 1, W = onFactory ? FACTORY_W : 3200, H = onFactory ? FACTORY_H : v ? Math.round(v.height * k) : 2000;
   const at = (x: number, y: number) => { if (onFactory) return factoryPx(x, y); const [px, py] = toPixel(v!, x, y); return [px * k, py * k] as const; };
@@ -142,7 +153,7 @@ function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Boar
     const l = rt.get(x.id).state?.location ?? x.location;
     return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, p: at(l.x, l.y) }] : [];
   }) : [];
-  const shift = me ? `translate(${(box.w / 2 - me[0]).toFixed(1)}px,${(box.h * 0.55 - me[1]).toFixed(1)}px)` : 'translate(0px,0px)';
+  const sh = me ? fitShift(box, me, W, H) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
   const yaw = loc?.yaw ?? null;
   const wps = route && 'wps' in route && v ? route.wps.map((w, i) => ({ w, i })).filter(({ w }) => w.map_version_id === v.id) : [];
   const nx = run && route && 'wps' in route ? nextIdx(run.progress, route.wps.length) : null;
@@ -210,7 +221,7 @@ const Feed = ({ fs, ch, big, can }: { fs: Feeds; ch: 'depth'; big: boolean; can:
 const Lidar = ({ fs, can }: { fs: Feeds; can: boolean }) => <LidarMap feed={fs.lidar} empty={can ? driveFeedText(fs.lidar, 'lidar') : `${NO_SIGNAL.lidar} · ${VIEW_ONLY}`} bare />;
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
-function SimCam({ v, pose }: { v: MapVersion; pose: { x: number; y: number; yaw: number } }) {
+function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
   const cv = useRef<HTMLCanvasElement>(null), h = useRef<ReturnType<typeof attach>>(null);
   const [s, setS] = useState<Awaited<ReturnType<typeof site>>>(null), [why, setWhy] = useState(''), key = siteKey(v);
   useEffect(() => { const a = cv.current ? attach(cv.current) : null; h.current = a; if (!a) setWhy('이 브라우저는 3D 를 그리지 못합니다'); return () => a?.drop(); }, []);
@@ -222,15 +233,16 @@ function SimCam({ v, pose }: { v: MapVersion; pose: { x: number; y: number; yaw:
   }, [key]);
   useEffect(() => { h.current?.set(s, pose); });
   return <>{why ? <NoFeed ch="rgb" why={why} /> : <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} data-u4-simcam={key ?? ''} aria-label="시뮬 시점" />}
-    <span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span></>;
+    {/* 보기 표지(팀장 05:24 D8): 시뮬만 「시뮬 시점」(파랑), 데모 · 실기는 「앞 카메라」 · 칸 위(폰 조종과 같은 말) */}
+    <span className={`g dk tag${sim ? ' rehearse' : ''} simtag`} data-u4-simtag>{sim ? '시뮬 시점' : '앞 카메라'}</span></>;
 }
 /** 카메라 칸: 받은 영상(지금 · 마지막 그림)이 먼저. 영상이 없으면 서버 위치 · 지도판 3D 로 시뮬 시점, 그것도 없으면 신호 없음 + 까닭 */
-function Cam({ fs, big, can, b }: { fs: Feeds; big: boolean; can: boolean; b: Board }) {
+function Cam({ fs, big, can, b, sim }: { fs: Feeds; big: boolean; can: boolean; b: Board; sim: boolean }) {
   const f = fs.rgb, l = b.loc;
   if (can && (!driveFeedText(f, 'rgb') || driveFeedHeld(f))) return <DriveView f={f} ch="rgb" big={big} />;
   const why = !l || l.x == null || l.y == null ? '서버 위치 없음' : l.yaw == null ? '서버 방향 값 없음' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 없음')
     : !siteKey(b.v) ? '이 지도판에 3D 현장이 없습니다' : '';
-  if (!why) return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} />;
+  if (!why) return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} sim={sim} />;
   return can ? <DriveView f={f} ch="rgb" big={big} /> : <NoFeed ch="rgb" why={VIEW_ONLY} />;
 }
 
@@ -289,9 +301,23 @@ function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el:
 
 type Tab = 'drive' | 'check' | 'settings';
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
-const VIEWS: [View, string][] = [['map', '지도'], ['rgb', '카메라'], ['lidar', '라이다'], ['depth', '깊이']];
+/** 보기 고르개 차례 = 숫자 키(팀장 05:24 D10 확대 조종 글 「1 카메라 · 2 지도 · 3 라이다 · 4 깊이」) */
+export const VIEWS: [View, string][] = [['rgb', '카메라'], ['map', '지도'], ['lidar', '라이다'], ['depth', '깊이']];
 /** 숫자 줄 물리 키(e.code) → 메인 칸 */
-const VIEW_KEY: Record<string, View> = { Digit1: 'map', Digit2: 'rgb', Digit3: 'lidar', Digit4: 'depth' };
+export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' };
+/** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
+export const KEY_HINT: [string, string][] = [['↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
+export const KEY_HINT_ZOOM: [string, string][] = [['↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
+export const hintText = (h: [string, string][]) => h.map(([k, t]) => `${k} ${t}`).join(' · ');
+const ARROW_NAME: Record<string, string> = { '↑': '위', '↓': '아래', '←': '왼쪽', '→': '오른쪽' };
+const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
+  const one = w === '↑↓←→' ? [...w].map((c) => <kbd key={`${i}${c}`} aria-label={ARROW_NAME[c]}>{c}</kbd>) : /^\d~\d$/.test(w) ? [<kbd key={`${i}a`}>{w[0]}</kbd>, '~', <kbd key={`${i}b`}>{w[2]}</kbd>] : [<kbd key={i}>{w}</kbd>];
+  return one;
+});
+/** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
+const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
+  화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드' };
+const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}{t}</span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
@@ -516,7 +542,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
   const map = <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} />;
-  const small = view === 'map' ? <Cam fs={fs} big={false} can={can} b={b} /> : map;
+  const small = view === 'map' ? <Cam fs={fs} big={false} can={can} b={b} sim={sim} /> : map;
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px' }}>{r.name}{demo && DEMO}</span>
       <span className="g dk st" data-cell="link"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>{cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김'}<small>{cut ? '' : sim && online ? '서버 계산' : ms}</small></span>
@@ -549,7 +575,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
     {tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
-      {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} /> : view === 'rgb' ? <Cam fs={fs} big can={can} b={b} /> : <Feed fs={fs} ch={view} big can={can} />}</div>}
+      {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} /> : view === 'rgb' ? <Cam fs={fs} big can={can} b={b} sim={sim} /> : <Feed fs={fs} ch={view} big can={can} />}</div>}
       <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}>{t}</span>)}</div>
       <div className="small" data-swap="1" data-cam-inset role="button" tabIndex={0} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>{small}<span className="cl">{view === 'map' ? '앞 카메라' : '지도'}</span></div>
       <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i></div>
@@ -569,8 +595,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} onClick={() => say('말하기는 아직 서버에 없습니다')}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>말하기</div>
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
-        {zoom ? <div className="g dk keys" data-u4-keys>이동{([['위', '↑'], ['아래', '↓'], ['왼쪽', '←'], ['오른쪽', '→']] as const).map(([n, k]) => <kbd key={n} aria-label={n}>{k}</kbd>)}</div>
-        : <div className="g dk keys" data-u4-keys><span title="앞으로 걷기"><kbd>↑</kbd>앞</span><span title="뒤로 걷기"><kbd>↓</kbd>뒤</span><span title="옆걸음"><kbd>←</kbd><kbd>→</kbd>옆</span><span title="제자리 돌기"><kbd>A</kbd><kbd>D</kbd>돌기</span><span data-u4-key-combo title="↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다"><kbd>↑</kbd><kbd>A</kbd><kbd>D</kbd>돌며 앞</span><span title="정지"><kbd>Space</kbd>정지</span><span title="보기 칸 바꾸기"><kbd>1</kbd>~<kbd>4</kbd>화면</span><span title="Shift + 1 ~ 4 걷기 모드"><kbd>⇧</kbd><kbd>1</kbd>~<kbd>4</kbd>모드</span></div>}
+        <div className="g dk keys" data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div>
       </div>
       <div className={`deck joybig${latched ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />

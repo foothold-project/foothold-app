@@ -174,3 +174,19 @@
 .proto.light .u4 .whyb{color:#1F2421;background:#FFFFFF;border-color:#DCE0DE}
 /* 어두운 판 지도 칸 바탕 = --paper(#12161d) · 서버 판 그림 밖도 같은 색 */
 .u4.proto:not(.light) .mapv{background:#12161d}
+/* 팀장 05:24 D8: 보기 표지는 칸 위(작은 칸 왼쪽 위 · 큰 칸 위 가운데). 표지가 있으면 작은 칸 이름(.cl)은 같은 말이라 숨김 */
+.u4 .views .small .cl{top:7px;bottom:auto}
+.u4 .views .small .simtag{left:8px;top:7px;right:auto;bottom:auto}
+.u4 .mapv[data-u4-big] .simtag{top:16px;bottom:auto}
+.u4 .views .small:has(.simtag) .cl{display:none}
+/* D10: 말하기는 폰처럼 정지 위(보기 칸 안 정지 위 끝 488 - 8). .ctl(위 614) 기준. 정지 잠금이면 다시 시작 칸(52 + 8 + 96) 위 */
+.u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:16px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
+.u4 .right:not([data-u4-zoom]) .ctl.dim .talk{top:-250px}
+.u4 .ctl .keys span{display:inline-flex;align-items:center;gap:3px}
+.u4 .ctl .keys span+span::before{content:"·";margin:0 6px 0 2px;opacity:.5}
+/* D12: 지도 칸 빈 자리는 바닥색(어두운 판 바탕 = 서버 판을 옮겨 칠하는 --paper) · 확대 조종 아래 동작은 가운데로 좁게 · 조이스틱은 안쪽 */
+.u4 .mapv[data-u4-map]{background:#12161d}
+.proto.light .u4 .mapv[data-u4-map]{background:#F6F7F6}
+.u4 .right[data-u4-zoom] .deck .act{left:50%;right:auto;transform:translate(-50%,-50%);justify-content:center;gap:22px}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]{left:72px!important}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:236px!important}

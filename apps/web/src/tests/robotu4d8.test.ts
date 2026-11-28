@@ -1,0 +1,59 @@
+// 팀장 05:24 D8 · D10 · D12: PC 로봇 탭 조종 칸 · 확대 조종 (보기 표지 위 · 말하기는 정지 위 · 단축키 글 · 확대 지도 맞춤 · 아래 단추 가운데 · 조이스틱 안쪽)
+import { describe, expect, it } from 'vitest';
+import { KEY_HINT, KEY_HINT_ZOOM, VIEWS, VIEW_KEY, fitShift, hintText } from '../screens/u4/robotu4';
+import u4css from '../screens/u4/u4.css?raw';
+import u4src from '../screens/u4/robotu4.tsx?raw';
+
+const flat = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
+const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+const px = (body: string, prop: string) => { let v = NaN; for (const m of body.matchAll(new RegExp(`(?:^|;)\\s*${prop}:(-?\\d+)px`, 'g'))) v = +m[1]; return v; };
+
+describe('D8 보기 표지', () => {
+  it('시뮬만 「시뮬 시점」(파랑) · 데모 · 실기는 「앞 카메라」, 표지는 칸 위(작은 칸 왼쪽 위 · 큰 칸 위 가운데)', () => {
+    expect(u4src).toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
+    expect(u4src).toContain("className={`g dk tag${sim ? ' rehearse' : ''} simtag`}");
+    expect(px(rule('.u4 .views .small .simtag'), 'top')).toBe(7);
+    expect(px(rule('.u4 .mapv[data-u4-big] .simtag'), 'top')).toBe(16);
+    expect(rule('.u4 .views .small:has(.simtag) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음
+    expect(px(rule('.u4 .views .small .cl'), 'top')).toBe(7);
+  });
+});
+
+describe('D10 말하기 · 단축키', () => {
+  it('보통 화면: 말하기는 정지(보기 칸 600 - 아래 16 - 높이 96) 바로 위 8 px · 정지 잠금이면 다시 시작 칸 위', () => {
+    const t = rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), ctlTop = 614, h = px(t, 'height');
+    const stopTop = 600 - 16 - 96, talkBottom = ctlTop + px(t, 'top') + h;
+    expect(stopTop - talkBottom).toBe(8);
+    expect(px(t, 'right')).toBe(16);
+    const d = rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk'), slotTop = 600 - 16 - (52 + 8 + 96);
+    expect(slotTop - (ctlTop + px(d, 'top') + h)).toBe(8);
+  });
+  it('단축키 글 = 팀장 글 그대로 · 확대도 같은 틀', () => {
+    expect(hintText(KEY_HINT)).toBe('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+    expect(hintText(KEY_HINT_ZOOM)).toBe('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
+  });
+  it('숫자 키는 글과 같게: 1 카메라 · 2 지도 · 3 라이다 · 4 깊이, 보기 고르개도 같은 차례', () => {
+    expect(VIEW_KEY).toEqual({ Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' });
+    expect(VIEWS.map(([k]) => k)).toEqual(['rgb', 'map', 'lidar', 'depth']);
+  });
+});
+
+describe('D12 확대 조종', () => {
+  it('지도 맞춤: 로봇 가운데 · 지도 끝이면 경계 안에서 멈춤(빈 칸 없음) · 지도가 칸보다 작으면 가운데', () => {
+    const box = { w: 1920, h: 1016 };
+    expect(fitShift(box, [1600, 1000], 3200, 2000)).toEqual([960 - 1600, Math.round(1016 * 0.55) - 1000]);   // 가운데 가능
+    expect(fitShift(box, [3150, 1000], 3200, 2000)[0]).toBe(1920 - 3200);   // 오른쪽 끝 로봇: 지도 오른끝 = 칸 오른끝
+    expect(fitShift(box, [40, 1000], 3200, 2000)[0]).toBe(0);   // 왼쪽 끝
+    expect(fitShift(box, [40, 30], 3200, 2000)[1]).toBe(0);
+    expect(fitShift(box, [100, 100], 1000, 800)).toEqual([460, 108]);   // 작은 지도 = 가운데
+    expect(u4src).toContain('new ResizeObserver');   // 확대 · 되돌림에서 칸 크기를 다시 잼
+  });
+  it('빈 칸은 바닥색 · 아래 동작 단추는 가운데로 좁게 · 조이스틱은 안쪽', () => {
+    expect(rule('.u4 .mapv[data-u4-map]')).toMatch(/background:#12161d/);
+    expect(rule('.proto.light .u4 .mapv[data-u4-map]')).toMatch(/background:#/);
+    const a = rule('.u4 .right[data-u4-zoom] .deck .act');
+    expect(a).toMatch(/left:50%/); expect(a).toMatch(/right:auto/); expect(a).toMatch(/justify-content:center/); expect(a).toMatch(/gap:\d+px/);
+    expect(px(rule('.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]'), 'left')).toBeGreaterThan(26);
+    expect(px(rule('.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]'), 'right')).toBeGreaterThan(172);
+  });
+});
