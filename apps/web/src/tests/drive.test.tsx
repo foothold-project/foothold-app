@@ -3841,6 +3841,22 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(location.hash).toBe('#/drive/r1');
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
+  it('막힌 알림 까닭은 고를 때 한 번만 스크롤 · 그 뒤 실시간 갱신으로 다시 그려도 끌려가지 않음(Codex 3 차 P2)', async () => {
+    const seen = vi.fn(); Element.prototype.scrollIntoView = seen;   // jsdom 에는 없음
+    onTestFinished(() => { delete (Element.prototype as Partial<Element>).scrollIntoView; });
+    const items = [{ id: 'appr', title: 'appr', body: '', link: '#/approvals?approval_id=a1', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!);
+    await act(async () => {});
+    expect(seen).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) { act(() => push('r7', { battery: { soc: 60 + i } } as never)); tick(300); }   // 상태 · 화면이 여러 번 다시 그림
+    await act(async () => {});
+    expect($('.u1-bell [data-bell-why]')).not.toBeNull();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
