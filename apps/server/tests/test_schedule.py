@@ -165,6 +165,26 @@ def test_availability_demo_follows_robot_summary(simulation_context, seeded):
     assert (items[real]['sim'], items[real]['demo']) == (False, False)
 
 
+def test_demo_robot_battery_swap_slot_is_charging(simulation_context, seeded):
+    """11/29 팀장 00:33: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸 동안만 CHARGING. demo 를 끄면 BUSY, 칸 밖은 FREE."""
+    client, sim, cfg, rid, launcher = simulation_context
+    headers = csrf(client, 'one')
+    assert client.post(P + '/simulation/robots', headers=headers,
+                       json={'world_id': 'test', 'robot_id': rid, 'demo': True}).status_code == 201
+    made = slot(client, headers, rid, '2026-12-05T01:00:00Z', '2026-12-05T02:00:00Z', kind='BATTERY_SWAP')
+    assert made.status_code == 201, made.text
+    def item(start, end):
+        response = client.get(P + '/robots/availability', headers=headers, params={'start': start, 'end': end})
+        assert response.status_code == 200, response.text
+        return {i['robot_id']: i for i in response.json()['items']}[rid]
+    during = item('2026-12-05T01:10:00Z', '2026-12-05T01:11:00Z')
+    assert (during['state'], during['busy_slot_id'], during['demo']) == ('CHARGING', made.json()['id'], True)
+    assert item('2026-12-05T02:00:00Z', '2026-12-05T02:30:00Z')['state'] != 'CHARGING'
+    assert client.patch(P + '/robots/' + rid, headers=csrf(client, 'admin'), json={'demo': False}).status_code == 200
+    headers = csrf(client, 'one')
+    assert item('2026-12-05T01:10:00Z', '2026-12-05T01:11:00Z')['state'] == 'BUSY'
+
+
 def test_estimate_math_on_known_path(maps, seeded):
     http, admin, _ = maps
     # (0.1, 0.1) -> (1.3, 1.7): 직선 2.0 m. 할 일: 대기 (지점 wait_s 3 초가 임무 1 초를 덮음) + 사진 고정 5 초.

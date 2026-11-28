@@ -2954,7 +2954,8 @@ SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
 #   RUN_REPORT_LOST (end_at + 60 초 넘게 보고 없음, 늦은 보고는 SCHEDULE_RUN_LATE_REPORT 사건만).
 ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', 'MISSED']
-# MAINTENANCE: 정비 칸이 걸린 동안. CHARGING 은 서버가 내지 않는다 (배터리가 실제로 오르는 신호가 없음, 11/28 15:03).
+# MAINTENANCE: 정비 칸이 걸린 동안. CHARGING: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸이 걸린 동안만 (11/29).
+# 실기 · 사용자 시뮬에는 내지 않는다 (배터리가 실제로 오르는 신호가 없음, 11/28 15:03).
 AvailabilityState = Literal['FREE', 'BUSY', 'CHARGING', 'OFFLINE', 'MAINTENANCE']
 EstimateSource = Literal['MEASURED', 'TABLE_UNMEASURED']
 
