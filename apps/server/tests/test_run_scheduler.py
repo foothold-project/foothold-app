@@ -400,11 +400,13 @@ def test_pause_releases_run_lease_then_person_resumes_with_own_lease(demo, seede
             lease = receive(sc, 'lease', predicate=lambda m: m.get('lease_id'))['lease_id']
             assert not agent.latched and 'unlock' not in agent.kinds()  # handovers never latched it
             agent.pump()
-            resume = send(sc, 'run.control', rid, lease_id=lease, run_id=run_id, screen_id=str(uuid4()), op='resume')
+            resume = send(sc, 'run.control', rid, lease_id=lease, run_id=run_id, screen_id=str(uuid4()), op='resume',
+                          resume_from=1)
             assert reply(sc, resume)['ok'], 'resume'
             agent.pump()
             sent = next(f for f in reversed(agent.seen) if f.get('t') == 'run.control')
-            assert sent['op'] == 'resume' and sent['lease_id'] == lease
+            # The screen's resume point reaches the agent as is (owner 11/28 19:24).
+            assert sent['op'] == 'resume' and sent['lease_id'] == lease and sent['resume_from'] == 1
             assert rt.arbiter.robot(rid).holder.holder_type == 'USER'
             agent.run = {**agent.run, 'status': 'COMPLETED'}
             assert run_ticks(client, sched, agent, 20, until=lambda: slot_row(seeded, slot_id)['state'] == 'DONE')

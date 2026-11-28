@@ -205,6 +205,7 @@ export interface AgentRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface AgentRunStart {
@@ -1754,6 +1755,8 @@ export interface PhoneRunControl {
   screen_id?: string;
   /** 같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다. */
   resume_token?: string;
+  /** 재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만. */
+  resume_from?: number;
 }
 
 export interface PhoneRunStart {
@@ -2310,6 +2313,22 @@ export interface RunWaypointRecorded {
   results: RunDisplayResults | RunExecutedResults;
 }
 
+export interface RunWaypointSkipped {
+  run_id: string;
+  idx: number;
+  waypoint_ref: string | null;
+  mission_id: string;
+  mission_version: number;
+  mission_name: string;
+  floor_id: string;
+  map_version_id: string;
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED";
+  pose: AgentPose | null;
+  agent_instance_id: string;
+  report_seq: number;
+  monotonic_s: number;
+}
+
 export interface Scenario {
   name: string;
   waypoints: ScenarioWaypoint[];
@@ -2558,6 +2577,7 @@ export interface ScreenRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface ScreenRunStart {

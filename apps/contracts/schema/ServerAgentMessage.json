@@ -508,6 +508,20 @@
           "title": "Request Id",
           "type": "string"
         },
+        "resume_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume From"
+        },
         "run_id": {
           "format": "uuid",
           "title": "Run Id",

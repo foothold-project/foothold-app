@@ -325,18 +325,91 @@ class ScenarioRun:
             return 'RECORDING_UNAVAILABLE', None
         if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
             return 'RESUME_REJECTED', None
+        # Resume point (owner 11/28 19:24): the screen's choice, else the next waypoint when the person
+        # reached the current one by hand while paused, else the current one.
+        target = f.get('resume_from')
+        if target is None:
+            target = c['step'] + (c.get('manual') == c['step'] and not c['ending'])
+        elif c['ending'] or not c['step'] <= target <= c['progress']['total']:
+            return 'RESUME_REJECTED', None
         token = secrets.token_urlsafe(32)
         c['token_hash'] = hashlib.sha256(token.encode()).digest()
         h.peers[peer].run_start_reply = None  # rotated proof is never exposed by start replay
         self._promote(peer)
-        if self.execution is not None:
+        if target > c['step']:
+            self._skip_to(target)
+        elif self.execution is not None:
+            c.pop('manual', None)
             if self.performer is not None:
                 self.performer.resume()
             self.execution['cancel_started'] = h.now()
             self._status('PERFORMING')
         else:
+            c.pop('manual', None)
             self._goal()
         return None, dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
+
+    def _skip_to(self, target):
+        """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""
+        c, s = self.current, self.hub.session
+        goals = c['plan']['segments'][0]['goals']
+        for idx in range(c['step'], target):
+            goal, manual = goals[idx], c.get('manual') == idx
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'],
+                        reason='MANUAL_CONTROL' if manual else 'OPERATOR_SELECTED',
+                        pose=deepcopy(c.get('manual_pose')) if manual else None)
+            self._event('RUN_WAYPOINT_SKIPPED', data)
+            if not self.active or self.storage_failed:
+                return
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.execution = self.performer = None
+        c.pop('manual', None)
+        c.pop('manual_pose', None)
+        c['progress']['done'] = target
+        if target < c['progress']['total']:
+            c['step'] = s.run['step'] = target
+            self._goal()
+        elif c['end'] is not None:
+            c['ending'] = True
+            self._goal()
+        else:
+            self._halt('COMPLETED', hold=True)
+
+    def _arrived_pose(self, binding, goal, proof):
+        """The current arrival condition: fresh measured pose for this binding, same floor and map, 0.5 m."""
+        c, h = self.current, self.hub
+        if (not isinstance(proof, dict) or not isinstance(proof.get('pose'), dict)
+                or type(proof.get('received_at')) not in (int, float)
+                or not 0 <= h.now() - proof['received_at'] <= self.arrival_pose_max_age_s
+                or proof.get('binding') != binding):
+            return None
+        pose = proof['pose']
+        if (pose.get('floor_id') != c['request']['floor_id']
+                or pose.get('map_version_id') != c['request']['map_version_id']
+                or not all(type(pose.get(k)) in (int, float) and math.isfinite(pose[k]) for k in ('x', 'y', 'yaw'))
+                or math.hypot(pose['x']-goal['x'], pose['y']-goal['y']) > .5):
+            return None
+        return pose
+
+    def _watch_manual(self):
+        """While PAUSED under a person's control, note when the robot meets the current waypoint's arrival
+        condition. Only on the way to it (not during its mission steps, not the end goal)."""
+        c, s = self.current, self.hub.session
+        if (self.arrival is None or c['plan'] is None or c['ending'] or self.execution is not None
+                or c.get('manual') == c['step']):
+            return
+        goal = c['plan']['segments'][0]['goals'][c['step']]
+        probe = Binding(c['run_id'], 'manual', s.core.episode, s.core.stop_gen, c['plan'].map_proof['world_id'],
+                        c['request']['floor_id'], c['plan'].map_proof['image_sha256'])
+        try:
+            pose = self._arrived_pose(probe, goal, self.arrival(probe, goal))
+        except Exception:
+            return
+        if pose is not None:
+            c['manual'], c['manual_pose'] = c['step'], deepcopy(pose)
 
     def _goal(self):
         c, s = self.current, self.hub.session
@@ -378,6 +451,7 @@ class ScenarioRun:
             return
         h, c, s = self.hub, self.current, self.hub.session
         if c['status'] == 'PAUSED':
+            self._watch_manual()
             self.expire()
             return
         if s.core.latch:
@@ -473,16 +547,8 @@ class ScenarioRun:
             proof = self.arrival(self.binding, goal) if self.arrival is not None else None
             if proof is None:
                 return
-            if (not isinstance(proof, dict) or not isinstance(proof.get('pose'), dict)
-                    or type(proof.get('received_at')) not in (int, float)
-                    or not 0 <= h.now() - proof['received_at'] <= self.arrival_pose_max_age_s
-                    or proof.get('binding') != self.binding):
-                return
-            pose = proof['pose']
-            if (pose.get('floor_id') != c['request']['floor_id']
-                    or pose.get('map_version_id') != c['request']['map_version_id']
-                    or not all(type(pose.get(k)) in (int, float) and math.isfinite(pose[k]) for k in ('x', 'y', 'yaw'))
-                    or math.hypot(pose['x']-goal['x'], pose['y']-goal['y']) > .5):
+            pose = self._arrived_pose(self.binding, goal, proof)
+            if pose is None:
                 return
             s.core._void()
             h._emit(s.tick())

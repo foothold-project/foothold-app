@@ -996,11 +996,17 @@ class ScreenRunControl(ScreenRobot):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
+    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
+    resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
 
     @model_validator(mode='after')
     def lease_unless_pause(self):
         if self.lease_id is None and self.op != 'pause':
             raise ValueError('lease_id is required except for pause')
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
         return self
 
 
@@ -1233,14 +1239,14 @@ class AgentEvent(AgentInput):
         identity = {'agent_instance_id', 'report_seq', 'monotonic_s'} & self.model_fields_set
         if identity and len(identity) != 3:
             raise ValueError('report identity and monotonic time must be supplied together')
-        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
+        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             if len(identity) != 3:
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
-        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
-            payload = (RunWaypointArrived if self.code == 'RUN_WAYPOINT_ARRIVED'
-                       else RunWaypointRecorded).model_validate(self.data)
+        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+            payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
+                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped}[self.code].model_validate(self.data)
             if (payload.agent_instance_id != self.agent_instance_id
                     or payload.report_seq != self.report_seq
                     or payload.monotonic_s != self.monotonic_s):
@@ -1761,6 +1767,7 @@ class AgentRunStart(Contract):
 
 
 class AgentRunControl(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("resume_from"))
     t: Literal['run.control'] = 'run.control'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -1768,6 +1775,16 @@ class AgentRunControl(Contract):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
+    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
+    resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
+
+    @model_validator(mode='after')
+    def resume_only(self):
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
+        return self
 
 
 ServerAgentMessage = Annotated[
@@ -2710,6 +2727,25 @@ class RunWaypointArrived(Contract):
     monotonic_s: float = Field(ge=0, strict=True)
 
 
+class RunWaypointSkipped(Contract):
+    """재개가 건너뛴 지점 (팀장 11/28 19:24). MANUAL_CONTROL: 사람이 조종하는 동안 그 지점의 도착 조건
+    (같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.
+    pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다."""
+    run_id: UUID
+    idx: int = Field(ge=0, le=199, strict=True)
+    waypoint_ref: str | None = Field(min_length=1, max_length=128)
+    mission_id: UUID
+    mission_version: int = Field(ge=1, strict=True)
+    mission_name: str
+    floor_id: UUID
+    map_version_id: UUID
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED']
+    pose: AgentPose | None
+    agent_instance_id: UUID
+    report_seq: Sequence
+    monotonic_s: float = Field(ge=0, strict=True)
+
+
 class RunDisplayResults(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     mode: Literal['DISPLAY_ONLY'] = 'DISPLAY_ONLY'
@@ -3061,6 +3097,8 @@ class PhoneRunControl(PhoneEnvelope):
     screen_id: UUID = omitted()
     resume_token: str = omitted(min_length=1, repr=False,
                                 description='같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다.')
+    resume_from: int = omitted(ge=0, le=200, strict=True,
+                               description='재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만.')
 
     @model_validator(mode='after')
     def controller_proof(self):
@@ -3068,6 +3106,8 @@ class PhoneRunControl(PhoneEnvelope):
             raise ValueError('pause/resume require lease_id and screen_id')
         if self.op == 'resume' and self.resume_token is None:
             raise ValueError('resume requires same-screen proof')
+        if self.resume_from is not None and self.op != 'resume':
+            raise ValueError('resume_from is only for resume')
         return self
 
 
@@ -3952,7 +3992,7 @@ TOP.update(ScreenMessage=ScreenMessage, AgentMessage=AgentMessage, PhoneMessage=
            ServerAgentMessage=ServerAgentMessage)
 REQUEST_MODELS.update({PhoneHello, PhoneLease, PhoneRespond, PhoneCommand, PhoneUnlock, PhonePing, PhoneMessage, PhoneEnvelope})
 REQUEST_MODELS.update({PhoneRunStart, PhoneRunControl, PhoneRunConfirm})
-REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded})
+REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped})
 REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenUnlock, ScreenPing,
                        AgentHello, AgentState, AgentPing, AgentEvent, AgentRunUpdate, AgentCmdAck, AgentMedia, ScreenMessage, AgentMessage})
 # Nested input models must have the same mode as their enclosing input union.

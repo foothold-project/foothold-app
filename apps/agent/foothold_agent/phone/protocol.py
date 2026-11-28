@@ -47,7 +47,7 @@ def frame(raw, robot):
     if kind == 'run.start':
         optional.add('assignment_id')
     if kind == 'run.control':
-        optional |= {'lease_id', 'screen_id', 'resume_token'}
+        optional |= {'lease_id', 'screen_id', 'resume_token', 'resume_from'}
     if not required <= value.keys() or value.keys() - required - optional:
         raise ValueError('VALIDATION')
     if not isinstance(value['id'], str) or not 1 <= len(value['id']) <= 128 or '\x00' in value['id']:
@@ -76,6 +76,9 @@ def frame(raw, robot):
         if 'resume_token' in value and (not isinstance(value['resume_token'], str) or not value['resume_token']):
             raise ValueError('VALIDATION')
         if value['op'] == 'resume' and 'resume_token' not in value:
+            raise ValueError('VALIDATION')
+        if 'resume_from' in value and (value['op'] != 'resume' or type(value['resume_from']) is not int
+                                       or not 0 <= value['resume_from'] <= 200):
             raise ValueError('VALIDATION')
     if kind == 'run.confirm' and (value['kind'] not in ('FLOOR', 'OPERATOR') or not isinstance(value['data'], dict)):
         raise ValueError('VALIDATION')
