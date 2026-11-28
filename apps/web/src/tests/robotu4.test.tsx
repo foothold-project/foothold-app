@@ -361,7 +361,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   it('보기만 하는 로봇: 카메라 작은 칸 · 라이다 · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
     mount('u-park'); serve('r7', 'r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
     expect($('[data-u4-simtag]')).toBeNull();
     click($('[data-view="lidar"]')!);
     expect(text($('[data-u4-big="lidar"]'))).toContain('라이다 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
@@ -409,7 +409,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
     expect(text($('[data-u4-simtag]'))).toBe('앞 카메라');   // 실기 로봇 = 「앞 카메라」(팀장 05:24 D8: 시뮬만 「시뮬 시점」)
-    expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
   });
 
   it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 바닥 표시는 가용 판정(충전 · 점검) 그대로', async () => {
@@ -650,7 +650,7 @@ describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 
   it('수정 키 없을 때만 · Shift+1~4 는 모드 · 입력 칸에서는 무시 · 키 줄에 「1~4 화면」', () => {
     mount('u-park'); serve('r7');
     const big = () => $('.vsel [data-view].on')!.getAttribute('data-view');
-    expect(big()).toBe('map');
+    expect(big()).toBe('rgb');   // 처음 = 앞 카메라 큰 칸(팀장 05:24 D7)
     key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 지도(팀장 05:24 D10)
     key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('lidar');
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('depth');

@@ -358,10 +358,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park'); serve();
     expect(can()).not.toBeNull();
     tick(10_000);
-    expect(media().length).toBe(0); expect($('.views .small')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_CHECK}`);
+    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_CHECK}`);
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(0); expect($('.views .small')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
+    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));   // 지도 보기 = 작은 카메라 칸 하나
   });
@@ -370,7 +370,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park'); serve('r7');
     const rgb = media().find((x) => x.url.endsWith('/rgb'))!;
     act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
-    expect($('.views .small img')).not.toBeNull();
+    expect($('[data-u4-big="rgb"] img')).not.toBeNull();
     click($('.rail .rcard[data-r="Go2-3"]')!);
     expect(chans().size).toBe(0);
     act(() => push('r7', FAULT));
@@ -378,10 +378,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const n = media().length;
     click($('.rail .rcard[data-r="Go2-7"]')!);
     tick(10_000);
-    expect(media().length).toBe(n); expect($('.views .small img')).toBeNull();
+    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"] img')).toBeNull();
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(n); expect($('.views .small')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
+    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));
   });
