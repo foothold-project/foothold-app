@@ -55,3 +55,27 @@ def test_reassign_repeated_after_lost_reply_is_accepted():
             await manager.reassign(slot.robot_id, 2, old, new)
         assert error.value.code == 'SIM_GENERATION_MISMATCH'
     asyncio.run(run())
+
+
+def test_restore_skips_owner_limit_only_from_expected_owner():
+    """서버 되돌림 (복원): 지금 담당이 기대값일 때만, 한 사람 한도 없이 돌린다 (조정 11/29 08:30 설계)."""
+    async def run():
+        org = str(uuid4())
+        slots = [Slot(str(uuid4()), org, '/private/key', f'/private/replay-{i}', 9433 + i) for i in range(2)]
+        cfg = Settings({'a': World('a', Path('/private/a.sdf'), Path('/private/a.yaml'))},
+                       {s.robot_id: s for s in slots}, 'x' * 32, max_robots=2)
+        manager = Manager(cfg, FakeLauncher())
+        first, second = slots
+        old, new, other = str(uuid4()), str(uuid4()), str(uuid4())
+        await manager.add('a', first.robot_id, old, org, 'x' * 32, 1)
+        await manager.reassign(first.robot_id, 1, old, new)
+        await manager.add('a', second.robot_id, old, org, 'x' * 32, 1)  # 옛 담당이 빈 자리로 다른 칸
+        with pytest.raises(SimError) as error:
+            await manager.reassign(first.robot_id, 1, new, old)  # 보통 바꾸기는 한도에 막힌다
+        assert error.value.code == 'SIM_OWNER_LIMIT'
+        with pytest.raises(SimError) as error:
+            await manager.reassign(first.robot_id, 1, other, old, restore=True)  # 지금 담당이 기대값이 아니다
+        assert error.value.code == 'SIM_SLOT_BUSY'
+        restored = await manager.reassign(first.robot_id, 1, new, old, restore=True)
+        assert restored['owner_id'] == old
+    asyncio.run(run())

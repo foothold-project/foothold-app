@@ -129,6 +129,12 @@ def create_app(settings, launcher=None):
     async def reassign(robot_id: UUID, body: C.SimOwnerChange):
         return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id))
 
+    @app.post('/v1/robots/{robot_id}/owner/restore', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def restore_owner(robot_id: UUID, body: C.SimOwnerChange):
+        # 서버 되돌림 전용 (관리자 내부 길): previous_owner_id = 지금 담당이어야 할 값, owner_id = 되돌릴 담당.
+        return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id),
+                                      restore=True)
+
     @app.delete('/v1/robots/{robot_id}', dependencies=[Depends(authenticate)])
     async def remove(robot_id: UUID, body: C.SimRemove):
         absent = await manager.remove(str(robot_id), body.generation)

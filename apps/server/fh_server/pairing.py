@@ -71,7 +71,9 @@ async def confirm_revocations(rt, org_id, rid, wait=None):
         if peer is None or peer.closing:
             break  # 선이 이미 없다: 남은 취소는 다음 연결의 첫 전달로 간다
         try:
-            left = await asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock)
+            # 읽기 하나도 남은 기한 안에서만 기다린다. 풀 · 문장 timeout 이 기한을 넘기지 않게 (Codex cfd18455 P2).
+            left = await asyncio.wait_for(asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock),
+                                          max(0.0, deadline - loop.time()))
         except Exception:
             # 한 번 못 센 것은 일시 장애일 수 있다. 선이 붙어 있는 동안 전달은 계속되므로 기한 안에서 다시 센다.
             # 기한까지 못 세면 「확인 못 함」 으로 보고 선은 그래도 닫는다 (Codex b383132e · f2cb2c9d P2).

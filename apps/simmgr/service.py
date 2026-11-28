@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 import os
-import time
 from uuid import UUID
 
 from apps.contracts.models import SimWorldStart
@@ -15,9 +14,6 @@ from .environment import validate_control_environment
 from .native_catalogue import WorldValidationError
 from .deploy_guard import DeploymentLease, DeploymentGuardError
 from .preflight import ResourceGateError
-
-# 서버 중계 쓰기 timeout 180 초보다 길게: 서버가 되돌릴 수 있는 동안 옛 담당 자리를 잡아 둔다.
-OWNER_HOLD_SECONDS = 240
 
 
 class SimError(Exception):
@@ -57,9 +53,6 @@ class Manager:
         self.spawn_floor_id = None
         self.world_bindings = ()
         self.robots = {}
-        # 담당 바꾸기 뒤 서버 commit 전까지 옛 담당의 자리를 잡아 둔다: {robot_id: (옛 담당, 기한)}.
-        # 서버가 되돌릴 때 SIM_OWNER_LIMIT 에 막히지 않게 (Codex f2cb2c9d P2). 서버의 같은 바꾸기 되풀이 (확정) 로 푼다.
-        self.owner_holds = {}
         # Process-local cancellation receipts; the server DB owns lifetime generations.
         self.removed_generation = {}
         self.closing = self.failed = False
@@ -214,7 +207,7 @@ class Manager:
                 if existing.generation == generation and existing.owner == owner_id and existing.world == world_id and existing.spawn_floor_id == spawn_floor_id and existing.state not in ('ERROR', 'STOPPING'):
                     return self.describe(existing)
                 raise SimError('SIM_SLOT_BUSY')
-            if self.owned(owner_id) >= self.settings.max_per_owner:
+            if sum(r.owner == owner_id for r in self.robots.values()) >= self.settings.max_per_owner:
                 raise SimError('SIM_OWNER_LIMIT')
             if self.launcher.real and self.robots:
                 raise SimError('SIM_NATIVE_SINGLE_ONLY')
@@ -242,10 +235,12 @@ class Manager:
             row.state = 'RUNNING' if self.launcher.real or self.live else 'PREPARED'
             return self.describe(row)
 
-    async def reassign(self, robot_id, generation, previous_owner, owner):
+    async def reassign(self, robot_id, generation, previous_owner, owner, *, restore=False):
         """띄운 몸의 담당만 바꾼다 (11/29). 몸 · 세대 · 연결 키 · 월드는 그대로, 서버 DB 가 원본이다.
 
-        서버가 아는 옛 담당 · 세대가 이 기억과 같을 때만 바꾼다. 다르면 아무것도 바꾸지 않는다."""
+        서버가 아는 옛 담당 · 세대가 이 기억과 같을 때만 바꾼다. 다르면 아무것도 바꾸지 않는다.
+        restore: 서버 DB 쓰기가 실패해 직전 바꾸기를 되돌린다. 지금 담당이 previous_owner (서버가 방금 넣은 담당)
+        일 때만, 한 사람 대수 한도 없이 owner 로 돌린다. 되돌림이 한도에 막혀 두 곳이 어긋나지 않게 한다."""
         async with self.lock:
             await self.healthy()
             for value in (robot_id, previous_owner, owner):
@@ -261,34 +256,15 @@ class Manager:
             if row.generation != generation:
                 raise SimError('SIM_GENERATION_MISMATCH')
             if row.owner == owner and row.state not in ('STARTING', 'STOPPING', 'ERROR'):
-                # 답을 잃은 서버가 같은 바꾸기를 다시 보냈다, 또는 commit 뒤 확정: 이미 그 담당이다 (Codex f3b7e8c4 P1).
-                self.owner_holds.pop(robot_id, None)
+                # 답을 잃은 서버가 같은 바꾸기 (또는 되돌림) 를 다시 보냈다: 이미 그 담당이다 (Codex f3b7e8c4 P1).
                 return self.describe(row)
             if row.owner != previous_owner or row.state in ('STARTING', 'STOPPING', 'ERROR'):
                 raise SimError('SIM_SLOT_BUSY')
-            hold = self.live_hold(robot_id)
-            if hold == owner:
-                # 서버 되돌림: 잡아 둔 옛 담당 자리로 돌아간다. 한도에 막히지 않는다.
-                self.owner_holds.pop(robot_id, None)
-            else:
-                if self.owned(owner) >= self.settings.max_per_owner:
-                    raise SimError('SIM_OWNER_LIMIT')
-                self.owner_holds[robot_id] = (previous_owner, time.monotonic() + OWNER_HOLD_SECONDS)
+            if (not restore and owner != row.owner
+                    and sum(r.owner == owner for r in self.robots.values()) >= self.settings.max_per_owner):
+                raise SimError('SIM_OWNER_LIMIT')
             row.owner = owner
             return self.describe(row)
-
-    def live_hold(self, robot_id):
-        hold = self.owner_holds.get(robot_id)
-        if hold is None or hold[1] <= time.monotonic() or robot_id not in self.robots:
-            self.owner_holds.pop(robot_id, None)
-            return None
-        return hold[0]
-
-    def owned(self, owner):
-        """지금 맡은 몸 수 + 되돌림을 위해 잡아 둔 자리 수."""
-        held = sum(1 for rid in list(self.owner_holds) if self.live_hold(rid) == owner
-                   and self.robots[rid].owner != owner)
-        return sum(r.owner == owner for r in self.robots.values()) + held
 
     async def remove(self, robot_id, generation):
         async with self.lock:
