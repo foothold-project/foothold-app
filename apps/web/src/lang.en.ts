@@ -205,6 +205,8 @@ export const EN: Record<string, string> = {
   '같은 시간대': 'Same time', '그날 사건': 'Events that day', '기록 내보내기': 'Export history', '내보낼 묶음': 'Groups to export', '내보낼 등급': 'Levels to export', '형식': 'Format', '메모': 'Memo', '남는 것': 'Kept items', '남기기': 'Keep',
   '재생': 'Play', '재생 속도': 'Playback speed', '반복': 'Repeat', '3D 관절 재현': '3D joint replay',
   // 4 차(11/29 W1) 안전 글: 정지 · 조종권 · 임무 제어(로봇 탭 · 폰 조종)
+  // 규칙 문장 앞 조각(reviewer · Codex 4 차 · 결과 한글 0 시험)
+  '이름이 너무 깁니다.': 'The name is too long.', '이미 처리된 요청입니다.': 'This request was already handled.', '찾을 수 없습니다.': 'Not found.', '최소 전진 속도가 최대보다 큽니다.': 'Min forward speed is greater than max.', '입력값이 올바르지 않습니다.': 'The input is not valid.', '값이 범위를 벗어났습니다.': 'The value is out of range.',
   // 정지 · 조종 요청 사유(api.ts · rt.ts 오류 글)
   '는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요': 'may have server-routed driving off · the stop is still sent and the result shows in the band below. If it does not reach the robot, stop it from the site phone or on site',
   '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.': 'Someone else is driving or control is being handed over. Try again shortly.', '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.': 'A request is already in progress. Try again shortly.', '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.': 'The request has already ended (being taken over, refused or timed out). Check the current control status.', '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.': 'Access to this robot must be checked again. Reload the list, then reopen the robot screen.', '조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed. Start again from [Start driving].', '정지 상태가 바뀌었습니다. [잠금 해제]를 다시 누르세요.': 'The stop state changed. Press [Release latch] again.', '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.': 'The robot is disconnected, cannot drive. Check the robot power and link on site.', '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking the robot connection. Try again shortly.', '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking permissions. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 누르세요.': 'The server is busy. Try again shortly.', '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'You do not have permission to drive this robot. Ask an admin.', '로그인이 필요합니다. 다시 로그인하세요.': 'Login required. Log in again.', '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'No permission. Ask an admin.', '요청이 많습니다. 잠시 뒤 다시 시도하세요.': 'Too many requests. Try again shortly.', '서버가 제시간에 답하지 않았습니다.': 'The server did not respond in time.', '서버 응답을 끝까지 읽지 못했습니다. 처리됐을 수 있으니 목록을 다시 확인하세요.': 'Could not read the full server response. It may have been processed, so check the list again.', '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.': 'Could not process the request. Try again shortly.',
@@ -1216,12 +1218,17 @@ const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) ret
 /** 알고 있는 로봇 이름(App 이 목록을 받을 때 넣음). 정지 띠 사유에서 앞 낱말을 이름으로 볼지 가른다 */
 const NAMES = new Set<string>();
 export function setRobotNames(ns: string[]) { NAMES.clear(); for (const n of ns) if (n) NAMES.add(n); }
+/** 문장 가운데 낱말: 옮겨진 글만 첫 글자를 작게(이름 · 모르는 글은 그대로) */
+const low = (x: string) => { const w = part(x); return w === x ? x : w.charAt(0).toLowerCase() + w.slice(1); };
 /** 정지 띠 사유: 알려진 글은 옮기고, 「이름 사유 · 이름 사유」 꼴은 이름을 두고 사유만, 모르는 서버 글은 그대로 */
 const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const n = [...NAMES].sort((a, b) => b.length - a.length).find((n) => k.startsWith(`${n} `)); return n ? `${n} ${part(k.slice(n.length + 1))}` : k; }).join(' · ');
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 지워진 시나리오 · 층 이름(trash.tsx deleted): 이름은 그대로, 「(삭제됨)」 만 옮김
+  [/^(.*)«\(삭제됨\) ([^»]*)»(.*)$/, (m) => part(`${m[1]}«@@»${m[3]}`).replace('@@', `(deleted) ${m[2]}`)],
+  [/^\(삭제됨\) (.+)$/, (m) => `(deleted) ${m[1]}`],
   // 5 차(11/29 W1) 값 글 전체 훑기 · 앞서야 하는 규칙(2 차)
   [/^(\d+)번 지점 지우기$/, (m) => `Remove point ${m[1]}`],
   [/^(\d+)번 지점 편집$/, (m) => `Edit point ${m[1]}`],
@@ -1229,7 +1236,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^로봇 로봇이 지워져 목록에서 뺍니다\.( 조종 화면을 닫았습니다\.)?$/, (m) => `A robot was deleted and removed from the list.${m[1] ? ' Drive screen closed.' : ''}`],
   [/^로봇 로봇의 담당이 바뀌어 이제 조종할 수 없습니다\.( 조종 화면을 닫았습니다\.)? 필요하면 총괄 운영 관리자에게 문의하세요\.$/, (m) => `A robot was reassigned and you can no longer drive it.${m[1] ? ' Drive screen closed.' : ''} Ask the Admin if needed.`],
   [/^(바뀜|순서 바뀜) · ([\s\S]+)$/, (m) => `${m[1] === '바뀜' ? 'Changed' : 'Reordered'} · ${m[2].split(' · ').map((s) => part(s)).join(' · ')}`],
-  [/^순서도 바뀜 \((\d+)번째 → (\d+)번째\)$/, (m) => `also reordered (#${m[1]} → #${m[2]})`],
+  [/^순서도 바뀜 \((\d+)번째 → (\d+)번째\)$/, (m) => `order changed too (#${m[1]} → #${m[2]})`],
   [/^(.+) \((\d+)번째 → (\d+)번째\)$/, (m) => `${part(m[1])} (#${m[2]} → #${m[3]})`],
   [/^방향 (-?\d+°) → (-?\d+°)$/, (m) => `Heading ${m[1]} → ${m[2]}`],
   [/^너비 (-?[\d.]+ m) → (-?[\d.]+ m)$/, (m) => `Width ${m[1]} → ${m[2]}`],
@@ -1263,10 +1270,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^폰 · (.*)$/, (m) => `Phone · ${m[1]}`],
   [/^(.*)\(총괄\)$/, (m) => `${m[1]} (Admin)`],
   [/^(.*)\(운영자\)$/, (m) => `${m[1]} (Operator)`],
-  [/^(.+) 고치기$/, (m) => `Edit ${m[1]}`],
+  [/^(.+) 고치기$/, (m) => `Edit ${low(m[1])}`],
   [/^화면 밝기 (.+)$/, (m) => `Brightness ${EN[m[1]] ?? m[1]}`],
   [/^화면 밝기: (.+) · 누르면 (.+)$/, (m) => `Brightness: ${EN[m[1]] ?? m[1]} · next ${EN[m[2]] ?? m[2]}`],
-  [/^할 일 (\d+) \/ (\d+)$/, (m) => `Tasks ${m[1]} / ${m[2]}`],
 
   [/^(\d+) 만 m²$/, (m) => `${(+m[1] * 10000).toLocaleString('en-US')} m²`],
   [/^약 (\d+) 분$/, (m) => `about ${m[1]} min`],
@@ -1326,7 +1332,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^거절 사유: (.+)$/, (m) => `Rejection reason: ${m[1].replace(/ > 기준 /g, ' > limit ').replace(/ — /g, ' · ')}`],
   // 4 차(11/29 W1) 로봇 탭 · 폰 · 지도 · 기록 값 글
   [/^(.+) · 지도 (\d{4}-\d\d-\d\d)$/, (m) => `${m[1]} · map ${m[2]}`],   // 로봇 탭 지도 이름(건물 층은 그대로)
-  [/^할 일 (\d+) \/ (\d+)((?: · .+)?)$/, (m) => `Task ${m[1]} / ${m[2]}${m[3] ? m[3].split(' · ').slice(1).map((x) => ` · ${part(x)}`).join('') : ''}`],
+  [/^할 일 (\d+) \/ (\d+)((?: · .+)?)$/, (m) => `Tasks ${m[1]} / ${m[2]}${m[3] ? m[3].split(' · ').slice(1).map((x) => ` · ${part(x)}`).join('') : ''}`],
   [/^남은 직선 약 (\d+) m( · 다른 층 지점 더)?$/, (m) => `About ${m[1]} m straight-line left${m[2] ? ' · more points on other floors' : ''}`],
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
@@ -1383,7 +1389,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 실행 요청 거절 \((.+)\)\. 서버 기록에서 까닭을 확인하세요\.$/, (m) => `${m[1]} run request refused (${m[2]}). Check the server log for the reason.`],
   [/^(.+)님이 거절했습니다\.$/, (m) => `${m[1]} refused.`],
   [/^넘겨주시겠습니까\? (\d+) 초 안에 답하지 않으면 조종권을 넘기지 않습니다$/, (m) => `Hand over control? If you do not answer within ${m[1]} s, control is not handed over`],
-  [/^(.+) 가기 전에 서 있음$/, (m) => `Holding before ${part(m[1])}`],
   [/^미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다\. ([\s\S]+)$/, (m) => `Unconfirmed · the robot could not confirm the stop, so the latch stays. ${part(m[1])}`],
   [/^정지 요청 실패 \u2014 현장 확인(?: \((.+)\))?$/, (m) => `Stop request failed · check on site${m[1] ? ' (' + part(m[1]) + ')' : ''}`],
   [/^정지 접수 확인 못함 \u2014 현장 확인(?: \((.+)\))?$/, (m) => `Stop receipt not confirmed · check on site${m[1] ? ' (' + part(m[1]) + ')' : ''}`],
@@ -1400,7 +1405,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+?) › (.+?) › (.+?)( \(지점 (\d+)\))?( — 승인된 지도 없음)?$/, (m) => `${m[1]} › ${m[2]} › ${m[3]}${m[4] ? ' (' + m[5] + ' points)' : ''}${m[6] ? ' · no approved map' : ''}`],
   [/^(\d+)번 지점$/, (m) => `Point ${m[1]}`],
   [/^(\d+번 지점|끝 지점)과 (\d+번 지점|끝 지점) 사이( 연결점)?$/, (m) => `Between ${part(m[1])} and ${part(m[2])}${m[3] ? ' connector' : ''}`],
-  [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
   [/^· 약 (\d+) m$/, (m) => `· about ${m[1]} m`],
   [/^임무 관리 › (.+)$/, (m) => `Manage missions › ${part(m[1])}`],
   [/^임무: (.+)$/, (m) => `Mission: ${part(m[1])}`],
@@ -1415,7 +1419,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^저장하지 못했습니다\. (.+)$/, (m) => `Could not save. ${part(m[1])}`],
   [/^(삭제|보관) 응답을 받지 못했습니다\. 목록을 다시 받아 확인하세요\.$/, (m) => `No ${m[1] === '삭제' ? 'delete' : 'archive'} response. Reload the list to check.`],
   [/^(삭제|보관)하지 못했습니다\. (.+)$/, (m) => `Could not ${m[1] === '삭제' ? 'delete' : 'archive'}. ${part(m[2])}`],
-  [/^되돌리지 못했습니다\. (.+)$/, (m) => `Could not restore. ${part(m[1])}`],
   [/^(\d+)번째 저장 내용을 받지 못했습니다\. (.+)$/, (m) => `Could not load save #${m[1]}. ${part(m[2])}`],
   [/^(\d+)번째 저장( \(최신\)| · 보기만)?$/, (m) => `Save #${m[1]}${m[2] === ' (최신)' ? ' (latest)' : m[2] ? ' · view only' : ''}`],
   [/^저장 기록: (.+)$/, (m) => `Save history: ${part(m[1])}`],
@@ -1430,15 +1433,12 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 작업: (.+)$/, (m) => `Task ${m[1]}: ${part(m[2])}`],
   [/^(\d+)초$/, (m) => `${m[1]} s`],
   [/^(\d+)번 작업 (위로|아래로)$/, (m) => `Move task ${m[1]} ${m[2] === '위로' ? 'up' : 'down'}`],
-  [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^대기 (\d+)초$/, (m) => `Wait ${m[1]} s`],
   [/^(.+) → (.+) 층 연결점을 거칩니다$/, (m) => `Via the ${part(m[1])} → ${part(m[2])} floor connector`],
-  [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
   [/^(\d+)번 지점 대기 초$/, (m) => `Point ${m[1]} wait seconds`],
   [/^(\d+)번 지점 할 일$/, (m) => `Point ${m[1]} task`],
   [/^(\d+)번 지점 (위로|아래로)$/, (m) => `Move point ${m[1]} ${m[2] === '위로' ? 'up' : 'down'}`],
   [/^편집 창 (\d+)번 지점 (이름|할 일|대기 초)$/, (m) => `Editor point ${m[1]} ${({ '이름': 'name', '할 일': 'task', '대기 초': 'wait seconds' })[m[2]]}`],
-  [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
   [/^경로를 확인하지 못했습니다\. (.+)$/, (m) => `Could not check the route. ${part(m[1])}`],
   [/^지점 (\d+) 지움$/, (m) => `Point ${m[1]} removed`],
   [/^이동 임무를 만들지 못했습니다\. (.+)$/, (m) => `Could not create the move mission. ${part(m[1])}`],
@@ -1460,7 +1460,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^남은 일 (\d+) 건을 다시 배정했습니다\.$/, (m) => `Reassigned ${m[1]} remaining items.`],
   [/^끝에 배터리 (\d+) %$/, (m) => `Battery at end ${m[1]} %`],
   [/^([\d\/]+(?: \d\d:\d\d)?) 스캔$/, (m) => `Scanned ${m[1]}`],
-  [/^판 (\d+)$/, (m) => `Version ${m[1]}`],
   [/^출입 금지 (\d+) 곳$/, (m) => `${m[1]} no-entry zones`],
   [/^로봇 일정을 받지 못했습니다\. (.+)$/, (m) => `Could not load robot schedules. ${part(m[1])}`],
   [/^접근 금지 구역을 지납니다\((\d+) 곳\)\. 지점을 옮기세요\.$/, (m) => `Crosses no-go zones (${m[1]}). Move the points.`],
@@ -1495,12 +1494,11 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^실행 없음 · (.+)$/, (m) => `No run · ${m[1]}`],
   [/^(\d+)번째 저장 · 보기만$/, (m) => `Save #${m[1]} · view only`],
   [/^축척 (.+)$/, (m) => `Scale ${m[1]}`],
-  [/^(?:(접근 금지|감속) )?구역 «(.*)»(:?)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} «${m[2]}»${m[3]}`],
+  [/^(?:(접근 금지|감속) )?구역 «([^»]*)»(:?)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} «${m[2]}»${m[3]}`],
   [/^(?:(접근 금지|감속) )?구역 ([^«].*)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} ${m[2]}`],
   [/^지점 «(.*)»(:?)$/, (m) => `Point «${m[1]}»${m[2]}`],
   [/^(?:(계단|엘리베이터) )?연결점(:?)$/, (m) => `${m[1] ? part(m[1]) + ' connector' : 'Connector'}${m[2]}`],
   [/^(?:(지우개|벽) )?선(:?)$/, (m) => `${m[1] ? part(m[1]) + ' line' : 'Line'}${m[2]}`],
-  [/^(.+) \((\d+)번째 → (\d+)번째\)$/, (m) => `${part(m[1])} (#${m[2]} → #${m[3]})`],
   [/^방향 (-?\d+°) → (-?\d+°)$/, (m) => `Heading ${m[1]} → ${m[2]}`],
   [/^너비 (-?[\d.]+ m) → (-?[\d.]+ m)$/, (m) => `Width ${m[1]} → ${m[2]}`],
   [/^(.+?(?:구역 «.*»|구역|연결점|선)|지점 «.*») → (.+)$/, (m) => `${part(m[1])} → ${part(m[2])}`],
@@ -1624,8 +1622,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^\(삭제됨\) (.+)$/, (m) => `(deleted) ${m[1]}`],
   [/^«(.+)» (장소를|건물을|층을|시나리오를) (완전히 지웠습니다|복원했습니다)\.$/, (m) => `${m[3] === '복원했습니다' ? 'Restored' : 'Permanently deleted'} ${({ 장소를: 'site', 건물을: 'building', 층을: 'floor', 시나리오를: 'scenario' })[m[2]]} «${m[1]}».`],
   [/^(완전 삭제하지|복원하지) 못했습니다\. ([\s\S]+)$/, (m) => `Could not ${m[1] === '복원하지' ? 'restore' : 'delete permanently'}. ${part(m[2])}`],
-  [/^v(\d+) 와 v(\d+) 비교$/, (m) => `Compare v${m[1]} and v${m[2]}`],
-  [/^빈 지도와 v(\d+) 비교$/, (m) => `Compare empty map and v${m[1]}`],
   [/^v(\d+) 위에 v(\d+) 를 겹쳐 봄$/, (m) => `v${m[2]} overlaid on v${m[1]}`],
   [/^v(\d+) · 첫 저장$/, (m) => `v${m[1]} · first save`],
   [/^그 밖 (\d+) 개 · 지도 위 색으로$/, (m) => `${m[1]} more · shown by color on the map`],
@@ -1671,8 +1667,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 로봇을 지웠습니다\.$/, (m) => `Deleted robot ${m[1]}.`],
   [/^요청을 처리하지 못했습니다\((.+)\)\.$/, (m) => `Could not process the request (${m[1]}).`],
   [/^지점 (\d+) 도착 · (.+?)( — 표시·기록만 했습니다\(실제 작업 없음\))?$/, (m) => `Arrived at point ${m[1]} · ${m[2] === '임무' ? 'mission' : m[2]}${m[3] ? ' · marked and recorded only (no real work)' : ''}`],
-  [/^(.+)을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요\.$/, (m) => `Could not load ${part(m[1]).toLowerCase()} · check the server connection and reopen.`],
-  [/^(.+)을 받지 못했습니다 \((\d+)\) · ([\s\S]+)$/, (m) => `Could not load ${part(m[1]).toLowerCase()} (${m[2]}) · ${part(m[3])}`],
+  [/^(.+)을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요\.$/, (m) => `Could not load ${low(m[1])} · check the server connection and reopen.`],
+  [/^(.+)을 받지 못했습니다 \((\d+)\) · ([\s\S]+)$/, (m) => `Could not load ${low(m[1])} (${m[2]}) · ${part(m[3])}`],
   [/^시뮬 로봇을 띄우지 못했습니다\. ([\s\S]+)$/, (m) => `Could not launch the sim robot. ${part(m[1])}`],
   [/^시뮬 로봇이 떴는지 확인하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not confirm whether the sim robot launched. ${part(m[1])}`],
   [/^([\s\S]+) 내 시뮬 로봇인지 목록으로 확인합니다\.$/, (m) => `${part(m[1])} Checking the list to see whether it is my sim robot.`],
@@ -1719,7 +1715,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 카메라$/, (m) => `${part(m[1])} camera`],
   [/^관절 (위험|경고|주의)$/, (m) => `Joint ${part(m[1])}`],
   [/^(.+) · ([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · ${part(m[2])} · Task ${m[3]} / ${m[4]}`],
-  [/^([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · Task ${m[2]} / ${m[3]}`],
+  [/^([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · Tasks ${m[2]} / ${m[3]}`],
   [/^전체화면 안 됨\((.+)\) · 큰 칸으로 보입니다$/, (m) => `Full screen unavailable (${part(m[1])}) · shown in a large pane`],
   [/^3D 점군 · (.+?)(\(끌어서 돌려 보기\))?$/, (m) => `3D point cloud · ${part(m[1])}${m[2] ? ' (drag to rotate)' : ''}`],
   [/^색 = 센서 기준 높이 · (.+) · 점 (\d+)(\(상한으로 일부\))?$/, (m) => `Color = height from sensor · ${part(m[1])} · ${m[2]} points${m[3] ? ' (partial, capped)' : ''}`],
@@ -1733,7 +1729,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 지점: 대기 (.+)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Point ${m[1]}: wait ${m[2]} s · sim waits up to ${m[3]} s at a time.`],
   [/^(.+) 정면 상태 보기$/, (m) => `View ${m[1]} front status`],
   [/^(.+) 3D 보기 \u2014 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대 · 물체를 끌어 옮기고 둥근 손잡이로 돌리고 화살로 높이를 바꿉니다 · R 15° 돌리기$/, (m) => `${m[1]} 3D view · drag to rotate, right-drag to move, wheel to zoom · drag objects to move them, use the round handle to rotate and the arrows to change height · R rotates 15°`],
-  [/^남은 시간 (\d+)초$/, (m) => `${m[1]} s left`],
   [/^(.+) 지도 · 로봇 (\d+)대 표시$/, (m) => `${part(m[1])} map · ${m[2]} robots shown`],
   [/^· 다른 경고 (\d+)건$/, (m) => `· ${m[1]} other warnings`],
   [/^(\d+)초 전$/, (m) => `${m[1]} s ago`],
@@ -1777,6 +1772,11 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^기본값 ([^\s·]+)$/, (m) => `Default ${m[1] === '일' ? 'days' : m[1] === '초' ? 's' : part(m[1])}`],
   [/^«(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `«${part(m[1])}» cannot run in sim.`],
   [/^대기 (.+?)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Wait ${m[1]} s · sim waits up to ${m[2]} s at a time.`],
+  // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
+  [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
+  [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
+  [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
+  [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
   [JOIN, (m) => join(m[0])],
 ];
 

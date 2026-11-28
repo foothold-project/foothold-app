@@ -19,14 +19,14 @@ describe('컴포넌트 글 사전', () => {
     expect(en('창고 위에서 본 모습 · 눌러 시작 위치 고르기')).toBe('창고 top view · tap to pick a start point');
     expect(en('박OO(운영 관리자)')).toBe('박OO (Operator)');
     expect(en('큰 공장 1층 · 마당과 배관 · 지도 2026-11-28')).toBe('큰 공장 1층 · 마당과 배관 · map 2026-11-28');
-    expect(en('할 일 43 / 50 · 이동 중')).toBe('Task 43 / 50 · Moving');
-    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m')).toBe('Task 2 / 4 · Heading to Point 3 · About 330 m straight-line left');
+    expect(en('할 일 43 / 50 · 이동 중')).toBe('Tasks 43 / 50 · Moving');
+    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m')).toBe('Tasks 2 / 4 · Heading to Point 3 · About 330 m straight-line left');
     expect(en('K-02 · 가스 점검 11/30 중')).toBe('K-02 · 가스 점검 11/30 running');
     expect(en('시뮬 · 공정 순찰 A 46/50 중')).toBe('Sim · 공정 순찰 A 46/50 running');
     expect(en('시뮬 · 큰 공장 1층')).toBe('Sim · 큰 공장 1층');
     expect(en('핫스팟으로 바꾸기')).toBe('Switch to hotspot');
     expect(en('1 / 4 지점 가기 전에 서 있음')).toBe('Stopped before waypoint 1 / 4');
-    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m · 다른 층 지점 더')).toBe('Task 2 / 4 · Heading to Point 3 · About 330 m straight-line left · more points on other floors');   // Codex P2 여러 층
+    expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m · 다른 층 지점 더')).toBe('Tasks 2 / 4 · Heading to Point 3 · About 330 m straight-line left · more points on other floors');   // Codex P2 여러 층
     expect(en('시뮬 로봇 5')).toBe('Sim robot 5');
     expect(en('로봇 연결 모름')).toBe('Robot link unknown');
     expect(en('충전소 1 (정비동 옆) (마지막 위치)')).toBe('충전소 1 (정비동 옆) (last known)');
@@ -94,6 +94,23 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   it('시뮬 지도 옆칸 「시나리오 n」 은 수 · 이름 붙은 시나리오는 그대로(Codex 3 차 P3)', () => {
     expect(en('시나리오 3')).toBe('3 scenarios');
     expect(en('시나리오 1')).toBe('1 scenario');
+  });
+  it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {
+    expect(en('3번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요.')).toBe('Point 3: old mission version · pick the tasks again and save.');
+    expect(en('3번 지점 지우기')).toBe('Remove point 3');
+    expect(en('2번 지점 편집')).toBe('Edit point 2');
+    expect(en('장소 고치기')).toBe('Edit places');
+    expect(en('감속 구역 «A» → 접근 금지 구역 «A»')).toBe('Slow zone «A» → No-go zone «A»');
+    expect(en('판 3')).toBe('v3');
+    expect(en('본관 2층 · 판 2 → 판 3')).toBe('본관 2층 · v2 → v3');
+    expect(en('되돌리지 못했습니다. 서버가 바쁩니다. 잠시 뒤 다시 누르세요.')).toBe('Could not revert. The server is busy. Try again shortly.');
+    expect(en('출입증 12초 남음 — 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.')).toBe('Pass expires in 12 s · when it expires the robot stops and control is cleared. Reconnect with a new pass.');
+    expect(en('미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toMatch(/^Unconfirmed · the robot could not confirm the stop, so the latch stays\. [^가-힣]+$/);
+    expect(en('남은 시간 12초')).toBe('Time left 12 s');
+    expect(en('순서도 바뀜 (1번째 → 3번째)')).toBe('order changed too (#1 → #3)');
+    expect(en('K-01 외 2 대 조종 중')).toBe('Driving K-01 +2');
+    expect(en('할 일 3 / 5')).toBe('Tasks 3 / 5');
+    expect(en('Go2-A을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.')).toBe('Could not load Go2-A · check the server connection and reopen.');
   });
   it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
     const want: Record<string, string> = {
