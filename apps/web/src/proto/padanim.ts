@@ -2,6 +2,9 @@
 // 바닥(100 %)은 그대로 두고, 같은 꼴이 원 중심 기준으로 조금씩 작아지며(98 · 96 · 94 · 92 · 90 %) 한 박에 한 층씩 오르고 흐려져 사라진 뒤 다시 바닥부터(팀장 02:14 「5 층까지」).
 // 박은 끊어서(「당당당당」 · 부드러운 이음 없음). 관제 타일(tileview)과 로봇 탭 큰 무대(go2view)가 이 두 함수를 같이 쓴다.
 import * as THREE from 'three';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 
 /** 시안 u5_1 pad() 그대로: 충전 = #00c389 고리 r 0.34(진하기 0.85) · 0.40(0.3), 앞뒤 1.25 배 · 점검 = #a9b8c6 네모 W 0.38 · D 0.5(0.75), 바깥 +0.06(0.22) */
 /** 밝은 판 색(밝음 1 · 로봇 탭 padMesh 와 같은 값): 충전 #18A07E · 점검 #5E6662 */
@@ -41,8 +44,14 @@ export const padStep = (t: number, beats: number = PAD_BEATS) => Math.floor(Math
 
 export const calmMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;
 
+/** 오르는 줄 화면 굵기(px · 04:40 «타일 크기에서 안 보임»): 관제 타일 1.75 px(Line2 · LineMaterial). 0 = 옛 1 px 선(로봇 탭 · 지금 보이는 굵기 그대로) */
+export const PAD_LINE_PX = { tile: 1.75, stage: 0 } as const;
+/** 굵은 선은 그리는 칸 크기(px)를 알아야 굵기가 맞음: 그리기 전에 칸마다 부름 */
+export function padRes(g: THREE.Object3D, w: number, h: number) {
+  g.traverse((o) => { const m = (o as Line2).material as LineMaterial | undefined; if (m && (m as LineMaterial).isLineMaterial) m.resolution.set(w, h); });
+}
 /** 바닥 꼴(LineLoop 둘) + 오르는 층 무리(name 'rise' · 층마다 같은 꼴을 작게 · 낮은 채도) */
-export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RISE) {
+export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RISE, px = 0) {
   const col = light ? PAD_LIGHT[kind] : kind === 'charge' ? PAD.charge.col : PAD.check.col, g = new THREE.Group(); g.name = `pad-${kind}`;
   const shapes: [THREE.Vector3[], number][] = [];
   if (kind === 'charge') for (const [r, op] of PAD.charge.rings) shapes.push([Array.from({ length: 96 }, (_, i) => new THREE.Vector3(Math.cos((i / 96) * 6.2832) * r, 0.002, Math.sin((i / 96) * 6.2832) * r * PAD.charge.sz)), op]);
@@ -52,12 +61,16 @@ export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RIS
   }
   const loop = (pts: THREE.Vector3[], c: THREE.Color | number, op: number) => new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false }));
   for (const [pts, op] of shapes) g.add(loop(pts, col, op));
+  const thick = (pts: THREE.Vector3[], c: THREE.Color, op: number, w: number) => {
+    const geo = new LineGeometry(); geo.setPositions([...pts, pts[0]].flatMap((v) => [v.x, v.y, v.z]));
+    const l = new Line2(geo, new LineMaterial({ color: c.getHex(), linewidth: w, transparent: true, opacity: op, depthWrite: false })); l.computeLineDistances(); return l;
+  };
   const up = new THREE.Group(); up.name = 'rise'; g.add(up);
   const soft = new THREE.Color(col).lerp(new THREE.Color(PAD_RISE.grey), PAD_RISE.desat);
   for (let k = 1; k < rise.scale.length; k++) {
     const layer = new THREE.Group(); layer.name = `rise-${k}`;
     layer.scale.set(rise.scale[k], 1, rise.scale[k]); layer.position.y = rise.dy * k; layer.visible = false;
-    for (const [pts, op] of shapes) layer.add(loop(pts, soft, op * rise.op[k]));
+    for (const [pts, op] of shapes) layer.add(px > 0 ? thick(pts, soft, op * rise.op[k], px) : loop(pts, soft, op * rise.op[k]));
     up.add(layer);
   }
   return g;

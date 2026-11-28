@@ -1,7 +1,7 @@
 // 충전 · 점검 바닥 표시 위로 오르는 층(팀장 11-29 01:37): 층 크기 · 박 단계 · 움직임 줄이기 · 관제 타일과 로봇 탭이 같은 함수
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { PAD_BEATS, PAD_PLAN, PAD_PLANS, PAD_RISE, PAD_TOP, PAD_TOP_C, padGroup, padPlan, padRise, padStep, padTick } from '../proto/padanim';
+import { PAD_LINE_PX, padRes, PAD_BEATS, PAD_PLAN, PAD_PLANS, PAD_RISE, PAD_TOP, PAD_TOP_C, padGroup, padPlan, padRise, padStep, padTick } from '../proto/padanim';
 import tileSrc from '../proto/tileview.ts?raw';
 import go2Src from '../screens/u4/go2view.ts?raw';
 
@@ -88,15 +88,24 @@ describe('바닥 표시 오르는 층', () => {
   });
 
   it('관제 타일 · 로봇 탭 큰 무대가 같은 함수(padGroup · padTick) · 로봇 탭 padMesh = padGroup 한 줄', () => {
-    expect(tileSrc).toContain("import { padGroup, padTick } from './padanim';");
+    expect(tileSrc).toContain("import { PAD_LINE_PX, padGroup, padRes, padTick } from './padanim';");
     expect(tileSrc).toContain('padTick(this.pads[+light][look.pad], this.t)');
     // 관제 타일도 밝은 판이면 밝음 1 색(점검 #5E6662) 바닥 표시를 고름
-    expect(tileSrc).toContain("this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l), check: padGroup('check', l) }));");
+    expect(tileSrc).toContain("this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l, undefined, PAD_LINE_PX.tile), check: padGroup('check', l, undefined, PAD_LINE_PX.tile) }));");
     expect(tileSrc).toContain("i === +light");
     const lightCheck = padGroup('check', true);
     expect(((lightCheck.children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).color.getHex()).toBe(0x5e6662);
     expect(go2Src).toContain("import { padGroup, padTick } from '../../proto/padanim';");
     expect(go2Src).toContain("export const padMesh = (kind: PadKind, light = false): THREE.Group => padGroup(kind === 'maint' ? 'check' : kind, light);");
     expect(go2Src).toContain('if (padG) padTick(padG, t);');
+  });
+  it('타일은 오르는 줄을 화면 굵기 1.75 px(Line2) · 바닥 꼴과 로봇 탭(px 0)은 옛 1 px 선 · padRes 로 칸 크기', () => {
+    expect(PAD_LINE_PX.tile).toBeGreaterThanOrEqual(1.5); expect(PAD_LINE_PX.tile).toBeLessThanOrEqual(2); expect(PAD_LINE_PX.stage).toBe(0);
+    const g = padGroup('charge', false, PAD_RISE, PAD_LINE_PX.tile), l = layers(g)[0].children[0] as THREE.Mesh & { material: THREE.Material & { linewidth: number; resolution: THREE.Vector2; isLineMaterial?: boolean } };
+    expect(l.material.isLineMaterial).toBe(true); expect(l.material.linewidth).toBe(1.75);
+    padRes(g, 280, 420); expect([l.material.resolution.x, l.material.resolution.y]).toEqual([280, 420]);
+    expect((g.children[0] as THREE.LineLoop).isLineLoop).toBe(true);
+    expect((layers(padGroup('check'))[0].children[0] as THREE.LineLoop).isLineLoop).toBe(true);
+    expect(tileSrc).toContain('PAD_LINE_PX.tile'); expect(go2Src).not.toContain('PAD_LINE_PX');
   });
 });
