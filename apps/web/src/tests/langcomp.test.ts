@@ -1,6 +1,7 @@
 // 영어판 컴포넌트 글(11/29): 로봇 탭 · 지도 보기 · 지도 탭 · 기록 탭 · 폰 조종의 칩 · 띠 · 단추가 사전(lang.en.ts)을 탄다
 import { describe, expect, it } from 'vitest';
 import { en } from '../lang';
+import { setRobotNames } from '../lang.en';
 
 describe('컴포넌트 글 사전', () => {
   it('로봇 탭 칩 · 자세 글 · 단추', () => {
@@ -61,10 +62,38 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   });
   it('정지 띠의 알려진 사유를 옮기고 이름 · 모르는 서버 글은 그대로 · 요청 뒤 끊김은 「stop request」(Codex 2 차)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 서버가 제시간에 답하지 않았습니다. 현장에서 직접 멈추세요.')).toBe('▲ Could not send stop to K-01. The server did not respond in time. Stop it on site directly.');
+    setRobotNames(['K-01', 'K-02']);
     expect(en('▲ K-01 · K-02 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: K-01 권한이 없습니다. 총괄 운영 관리자에게 문의하세요. · K-02 이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.'))
       .toBe('▲ Could not send stop to K-01 · K-02. Stop it on site directly. Reason: K-01 No permission. Ask an admin. · K-02 You do not have permission to drive this robot. Ask an admin.');
     expect(en('▲ K-01 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요. 사유: 알 수 없는 서버 글')).toBe('▲ Stop sent to K-01 but the server did not confirm it. Stop it on site directly. Reason: 알 수 없는 서버 글');
     expect(en('▲ K-01 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.')).toBe('▲ K-01 disconnected after the stop request. Current status unknown. Check on site.');
+    setRobotNames([]);
+  });
+  it('정지 띠 사유: 알려진 로봇 이름일 때만 이름으로 두고, 모르는 첫 낱말은 이름으로 보지 않음(reviewer 05:34)', () => {
+    setRobotNames(['K-01', 'Go2 X']);
+    expect(en('▲ K-01 · Go2 X 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: K-01 서버가 바쁩니다. 잠시 뒤 다시 누르세요. · Go2 X 서버가 제시간에 답하지 않았습니다.'))
+      .toBe('▲ Could not send stop to K-01 · Go2 X. Stop it on site directly. Reason: K-01 The server is busy. Try again shortly. · Go2 X The server did not respond in time.');
+    expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: 알수없는 서버가 바쁩니다. 잠시 뒤 다시 누르세요.'))
+      .toBe('▲ Could not send stop to K-01. Stop it on site directly. Reason: 알수없는 서버가 바쁩니다. 잠시 뒤 다시 누르세요.');   // 이름이 아닌 첫 낱말을 떼어 반만 옮기지 않음
+    setRobotNames([]);
+  });
+  it('묶음 정지 사유: 빈칸 든 이름(Site Robot)도 이름은 그대로 · 알려진 사유는 영어로(Codex 3 차 P2)', () => {
+    setRobotNames(['Site Robot', 'K-01']);
+    expect(en('▲ Site Robot · K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: Site Robot 이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요. · K-01 서버가 바쁩니다. 잠시 뒤 다시 누르세요.'))
+      .toBe('▲ Could not send stop to Site Robot · K-01. Stop it on site directly. Reason: Site Robot You do not have permission to drive this robot. Ask an admin. · K-01 The server is busy. Try again shortly.');
+    setRobotNames([]);
+  });
+  it('조종권 넘김 글: 구체 규칙이 먼저 · 영어 문장 그대로(Codex 3 차 P2)', () => {
+    expect(en('총괄 Kim 님이 K-04 조종권을 요청했습니다')).toBe('Admin Kim requested control of K-04');
+    expect(en('운영 관리자 Lee 님이 K-04 조종권을 요청했습니다')).toBe('Operator Lee requested control of K-04');
+    expect(en('다른 사람 님이 K-04 조종권을 요청했습니다')).toBe('Someone requested control of K-04');
+    expect(en('조종하는 사람님에게 요청했습니다. (12초)')).toBe('Requested from the driver. (12 s)');
+    expect(en('박OO님에게 요청했습니다. (12초)')).toBe('Requested from 박OO. (12 s)');
+    expect(en('박OO 님이 K-04 조종권을 요청했습니다')).toBe('박OO requested control of K-04');
+  });
+  it('시뮬 지도 옆칸 「시나리오 n」 은 수 · 이름 붙은 시나리오는 그대로(Codex 3 차 P3)', () => {
+    expect(en('시나리오 3')).toBe('3 scenarios');
+    expect(en('시나리오 1')).toBe('1 scenario');
   });
   it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
     const want: Record<string, string> = {

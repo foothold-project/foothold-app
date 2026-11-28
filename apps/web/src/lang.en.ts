@@ -206,6 +206,7 @@ export const EN: Record<string, string> = {
   '재생': 'Play', '재생 속도': 'Playback speed', '반복': 'Repeat', '3D 관절 재현': '3D joint replay',
   // 4 차(11/29 W1) 안전 글: 정지 · 조종권 · 임무 제어(로봇 탭 · 폰 조종)
   // 정지 · 조종 요청 사유(api.ts · rt.ts 오류 글)
+  '는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요': 'may have server-routed driving off · the stop is still sent and the result shows in the band below. If it does not reach the robot, stop it from the site phone or on site',
   '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.': 'Someone else is driving or control is being handed over. Try again shortly.', '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.': 'A request is already in progress. Try again shortly.', '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.': 'The request has already ended (being taken over, refused or timed out). Check the current control status.', '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.': 'Access to this robot must be checked again. Reload the list, then reopen the robot screen.', '조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed. Start again from [Start driving].', '정지 상태가 바뀌었습니다. [잠금 해제]를 다시 누르세요.': 'The stop state changed. Press [Release latch] again.', '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.': 'The robot is disconnected, cannot drive. Check the robot power and link on site.', '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking the robot connection. Try again shortly.', '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking permissions. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 누르세요.': 'The server is busy. Try again shortly.', '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'You do not have permission to drive this robot. Ask an admin.', '로그인이 필요합니다. 다시 로그인하세요.': 'Login required. Log in again.', '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'No permission. Ask an admin.', '요청이 많습니다. 잠시 뒤 다시 시도하세요.': 'Too many requests. Try again shortly.', '서버가 제시간에 답하지 않았습니다.': 'The server did not respond in time.', '서버 응답을 끝까지 읽지 못했습니다. 처리됐을 수 있으니 목록을 다시 확인하세요.': 'Could not read the full server response. It may have been processed, so check the list again.', '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.': 'Could not process the request. Try again shortly.',
   '현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요': 'Site approval is closed, so the stop does not reach the robot · stop it with the remote', '지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.': 'No way to reach the robot right now. Stop it with the remote or on site.',
   '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.': 'Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.',
@@ -331,7 +332,6 @@ export const EN: Record<string, string> = {
   '서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.': 'received by server · robot status unknown · the stop may not arrive · check on site.', '다시 누르기': 'Press again',
   '다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.': 'Switch to another tab and back, or reload. STOP still works.', '은 이 계정으로 정지할 수 없어': 'cannot be stopped from this account, so opening', '를 엽니다': '.',
   '(내가 조종 중)': '(I am driving)', '(반납 확인 중)': '(confirming release)',
-  '는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요': 'may have server-relayed driving turned off · the stop is sent and the result shows in the band below. If it does not arrive, stop it from the field phone or on site',
   '은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요': 'has server-relayed stop turned off and cannot be stopped here · stop it from the field phone',
   '대는 이 계정으로 멈출 수 없습니다 · 운영자 폰이나 현장에서 멈추세요': 'cannot be stopped from this account · stop them from the operator phone or on site', '대 · 정지를 보낼 수 없음': '· cannot send a stop',
   '현장 폰에서만 멈출 수 있습니다': 'can only be stopped from the field phone', '▲ 명령이 닿지 않았습니다 ·': '▲ Command did not arrive ·', '초 지남': 's elapsed', '조종권 반납 확인 못함': 'Control release not confirmed',
@@ -1201,8 +1201,11 @@ const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SID
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
 /** 규칙 조각: 사전 → 규칙(이은 글 규칙 빼고) · 없으면 그대로 */
 const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { if (re === JOIN) continue; const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
+/** 알고 있는 로봇 이름(App 이 목록을 받을 때 넣음). 정지 띠 사유에서 앞 낱말을 이름으로 볼지 가른다 */
+const NAMES = new Set<string>();
+export function setRobotNames(ns: string[]) { NAMES.clear(); for (const n of ns) if (n) NAMES.add(n); }
 /** 정지 띠 사유: 알려진 글은 옮기고, 「이름 사유 · 이름 사유」 꼴은 이름을 두고 사유만, 모르는 서버 글은 그대로 */
-const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const g = /^(\S+) (.+)$/.exec(k); return g ? `${g[1]} ${part(g[2])}` : k; }).join(' · ');
+const reason = (t: string): string => t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const n = [...NAMES].sort((a, b) => b.length - a.length).find((n) => k.startsWith(`${n} `)); return n ? `${n} ${part(k.slice(n.length + 1))}` : k; }).join(' · ');
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
@@ -1282,6 +1285,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^거부 · (.+)$/, (m) => `Refused · ${part(m[1])}`],
   [/^해제 대기 [·—] 로봇이 정지를 확인하면 풀립니다\.( .+)?$/, (m) => `Waiting to release · unlocks once the robot confirms stop.${m[1] ? ` ${part(m[1].trim())}` : ''}`],
   [/^(.+)님 조종 중$/, (m) => `${m[1]} is driving`], [/^(.+)님에게 조종권을 요청했습니다\.$/, (m) => `Requested control from ${m[1]}.`],
+  [/^조종하는 사람님에게 요청했습니다\. \((\d+)초\)$/, (m) => `Requested from the driver. (${m[1]} s)`],
+  [/^다른 사람 님이 (.+) 조종권을 요청했습니다$/, (m) => `Someone requested control of ${m[1]}`],
+  [/^(총괄|운영 관리자) (.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1] === '총괄' ? 'Admin' : 'Operator'} ${m[2]} requested control of ${m[3]}`],
   [/^(.+)님에게 요청했습니다\. \((\d+)초\)$/, (m) => `Requested from ${m[1]}. (${m[2]} s)`], [/^(\d+)초 뒤 다시 요청할 수 있습니다\.$/, (m) => `You can request again in ${m[1]} s.`],
   [/^(.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[2]}`],
   [/^거절 사유: (.+)$/, (m) => `Rejection reason: ${m[1].replace(/ > 기준 /g, ' > limit ').replace(/ — /g, ' · ')}`],
@@ -1335,9 +1341,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^· 끊김 (\d+)$/, (m) => `· lost ${m[1]}`],
   [/^· 상태 모름 (\d+)$/, (m) => `· status unknown ${m[1]}`],
   [/^조종권 반납을 확인하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not confirm control release. ${part(m[1])}`],
-  [/^조종하는 사람님에게 요청했습니다\. \((\d+)초\)$/, (m) => `Requested from the driver. (${m[1]} s)`],
-  [/^다른 사람 님이 (.+) 조종권을 요청했습니다$/, (m) => `Someone requested control of ${m[1]}`],
-  [/^(총괄|운영 관리자) (.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1] === '총괄' ? 'Admin' : 'Operator'} ${m[2]} requested control of ${m[3]}`],
   [/^(.+) 님에게 조종권을 요청했습니다$/, (m) => `Requested control from ${m[1] === '조종하는 사람' ? 'the driver' : m[1]}`],
   [/^답을 기다리는 중 · (\d+) 초$/, (m) => `Waiting for an answer · ${m[1]} s`],
   [/^조종권을 (.+) 님에게 넘겼습니다$/, (m) => `Handed control to ${m[1]}`],
@@ -1358,6 +1361,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 5 차(11/29 W1) 값 글 전체 훑기
   [/^실행을 마치지 못했습니다(?:\(알 수 없는 이유 (.+)\))?\.$/, (m) => `Could not finish the run${m[1] ? ' (unknown reason ' + m[1] + ')' : ''}.`],
   [/^(\d+)분 (\d+)초$/, (m) => `${m[1]} min ${m[2]} s`],
+  [/^시나리오 (\d+)$/, (m) => `${m[1]} scenario${m[1] === '1' ? '' : 's'}`],   // 시뮬 지도 옆칸의 수(번호 아님 · Codex P3)
   [/^시나리오 ([^·]+?)(?: · 지점 (\d+)\/(\d+))?$/, (m) => `Scenario ${part(m[1])}${m[2] ? ' · point ' + m[2] + '/' + m[3] : ''}`],
   [/^시나리오 ([^·]+?) · (.+)$/, (m) => `Scenario ${part(m[1])} · ${part(m[2])}`],
   [/^진행 (\d+)\/(\d+)$/, (m) => `Progress ${m[1]}/${m[2]}`],
@@ -1512,7 +1516,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 에 새 (장소|건물|층)$/, (m) => `New ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} in ${m[1]}`],
   [/^([^·]+) 층$/, (m) => `${m[1]} floors`],
   [/^이름 바꾸기 · 삭제 · (.+)$/, (m) => `Rename · delete · ${m[1]}`],
-  [/^시나리오 (\d+)$/, (m) => `Scenarios ${m[1]}`],
   [/^저장 기록을 받지 못했습니다\. ([\s\S]+)$/, (m) => `Could not load the save history. ${part(m[1])}`],
   [/^v(\d+) 로 저장됨 · ([\s\S]+)$/, (m) => `Saved as v${m[1]} · ${part(m[2])}`],
   [/^([\s\S]*?) ?2D 지도로 봅니다\.$/, (m) => `${m[1] ? part(m[1]) + ' ' : ''}Showing the 2D map.`],
