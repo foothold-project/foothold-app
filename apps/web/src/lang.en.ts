@@ -1237,10 +1237,11 @@ export const EN: Record<string, string> = {
   // 로봇 탭 목록 상태 묶음(D1 · 11-29)
   '대기 · 연결 끊김': 'Idle · offline', '상태 골라 보기': 'Filter by status', '이 상태인 로봇이 없습니다': 'No robots in this status',
   '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
-  '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
+  '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '정책': 'Policy', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   // 조종 칸 D8(W2 feature/web-pc-drive-d8-1129 키 · 그 가지가 합쳐진 뒤 langcomp 시험을 켠다)
   '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이': 'Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth', '↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드': '↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode', '↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드': '↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode', '2 지도': '2 Map',
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
+  '화면 오류': 'Screen error', '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
