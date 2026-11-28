@@ -15,9 +15,13 @@ const dir = (id: string, f: string) => `../../../mobile/sim/assets/${id}/${f}`;
 const PNG = import.meta.glob<string>('../../../mobile/sim/assets/*/top*.png', { eager: true, query: '?url', import: 'default' });
 const META = import.meta.glob<TopMeta>('../../../mobile/sim/assets/*/top.json', { eager: true, import: 'default' });
 /** 장애물 지도(ROS 3값 0 벽·205 모름·254 빈 곳, px = base64) — 커서(최대 1.3 MB) 고른 층 것만 그때 읽는다 */
-const GRID = import.meta.glob<Omit<Grid, 'px'> & { px: string }>('../../../mobile/sim/assets/*/map*.json', { import: 'default' });
+// 여러 층 세계(top.json floors)의 map.json 은 첫 층 map-*.json 과 같은 내용의 옛 사본이라 화면이 읽지 않는다(층 고르기는 floors 의 map_file) · 빌드에 두 벌 싣지 않게 뺀다.
+// 새 여러 층 세계를 넣으면 아래 빼기 줄도 더한다(tests/simstart-grid.test.ts 가 확인)
+const GRID = import.meta.glob<Omit<Grid, 'px'> & { px: string }>(['../../../mobile/sim/assets/*/map*.json', '!../../../mobile/sim/assets/factory-zone/map.json', '!../../../mobile/sim/assets/plant-a/map.json'], { import: 'default' });
+/** 시험용: 실린 장애물 지도 열쇠와 세계별 층 */
+export const gridKeys = () => Object.keys(GRID);
 const ONE: Floor = { id: '', name: '', top: 'top.png', map_file: 'map.json' };   // 한 층 지도 = top.png·map.json, 주소에 floor 없음
-const floorsOf = (id: string) => META[dir(id, 'top.json')]?.floors ?? [ONE];
+export const floorsOf = (id: string) => META[dir(id, 'top.json')]?.floors ?? [ONE];
 
 /** 고른 지도 기억(저장 실패해도 동작). 옛 공장 층별 값은 한 지도로 */
 const MAP_KEY = 'fh.simMap';

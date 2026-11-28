@@ -1,11 +1,13 @@
 /* 글꼴(11-28 결정 1): @fontsource(OFL) 로컬 번들 · 외부 CDN 없음. Inter Tight 라틴 400~800, Noto Sans KR 한글 500 · 700 */
-@import '@fontsource/inter-tight/latin-400.css';
-@import '@fontsource/inter-tight/latin-500.css';
-@import '@fontsource/inter-tight/latin-600.css';
-@import '@fontsource/inter-tight/latin-700.css';
-@import '@fontsource/inter-tight/latin-800.css';
-@import '@fontsource/noto-sans-kr/korean-500.css';
-@import '@fontsource/noto-sans-kr/korean-700.css';
+/* woff2 만 싣는다(11-29): @fontsource css 는 woff2 · woff 둘을 적어 빌드에 둘 다 실린다. 이 앱의 빌드 대상(vite 기본 es2020 · chrome87 · firefox78 · safari14 · edge88)은 모두 woff2 를 읽어 woff 는 내려받지도 않는다.
+   값(글꼴 이름 · 굵기 · display · 범위)은 @fontsource 5.x css 그대로, src 의 woff 대체만 뺐다 */
+@font-face{font-family:'Inter Tight';font-style:normal;font-display:swap;font-weight:400;src:url('@fontsource/inter-tight/files/inter-tight-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter Tight';font-style:normal;font-display:swap;font-weight:500;src:url('@fontsource/inter-tight/files/inter-tight-latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter Tight';font-style:normal;font-display:swap;font-weight:600;src:url('@fontsource/inter-tight/files/inter-tight-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter Tight';font-style:normal;font-display:swap;font-weight:700;src:url('@fontsource/inter-tight/files/inter-tight-latin-700-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter Tight';font-style:normal;font-display:swap;font-weight:800;src:url('@fontsource/inter-tight/files/inter-tight-latin-800-normal.woff2') format('woff2')}
+@font-face{font-family:'Noto Sans KR';font-style:normal;font-display:swap;font-weight:500;src:url('@fontsource/noto-sans-kr/files/noto-sans-kr-korean-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Noto Sans KR';font-style:normal;font-display:swap;font-weight:700;src:url('@fontsource/noto-sans-kr/files/noto-sans-kr-korean-700-normal.woff2') format('woff2')}
 /* ── 시안 껍데기(11-28) ─────────────────────────────────────
    값은 시안 proto/shared/pc.css · ui.css 그대로(다시 해석하지 않음). 어두움 = 시안 값, 밝음 = 같은 구조에 공식 토큰만(foothold.tokens.css, 값 수정 없음).
    - 바탕 · 글꼴 · 머리줄(.bar) · 가로 메뉴(.tabs) · 정지(.allstop) · 나(.who) · 카드(.pane) · 단추(.btnp · .btns).
