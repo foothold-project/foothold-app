@@ -350,8 +350,22 @@ def main():
     parser.add_argument('--src', type=Path, default=SRC)
     parser.add_argument('--out', type=Path, default=OUT)
     parser.add_argument('--repo', type=Path, default=WORLDS, help='저장소 SIM 월드 폴더 (worlds.json 이 있는 곳)')
+    parser.add_argument('--robots', type=Path, help='FH_SIM_SPAWNS 꼴 파일: 그 로봇 id · 이름 (이름 순) 에 경기장 자리를 줘서 '
+                                                    '<out>/spawns-obstacle_arena.json 을 씀')
     args = parser.parse_args()
-    build(args.src, args.out, repo=args.repo)
+    result = build(args.src, args.out, repo=args.repo)
+    if args.robots:
+        write_json(args.out / 'spawns-obstacle_arena.json', robot_spawns(json.loads(args.robots.read_text()), result['fleet']))
+
+
+def robot_spawns(spawns_file, fleet):
+    """{world: {robot_id: {spawn_xyyaw, name}}} 의 첫 세계 로봇들을 이름 순으로 fleet 자리에 -> {obstacle_arena/f1: {...}}."""
+    robots = next(v for v in spawns_file.values() if isinstance(v, dict))
+    ordered = sorted(robots.items(), key=lambda item: item[1].get('name', item[0]))
+    if len(ordered) > len(fleet):
+        raise SystemExit(f'로봇 {len(ordered)} 대 > 경기장 출발 자리 {len(fleet)}')
+    return {f'{WORLD_ID}/{FLOOR}': {rid: dict(spawn_xyyaw=spot, name=row.get('name', ''), source='import_arena fleet_spawns')
+                                    for (rid, row), spot in zip(ordered, fleet)}}
 
 
 if __name__ == '__main__':

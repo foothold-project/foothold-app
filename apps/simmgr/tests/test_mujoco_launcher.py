@@ -536,3 +536,18 @@ def test_maps_dir_outside_the_repository_lists_its_maps_and_reaches_the_child(tm
         assert error.value.code == 'SIM_WORLD_INVALID'
     # 저장소 목록 지도는 그 폴더가 있어도 그대로
     assert asyncio.run(run({'FH_SIM_MAPS_DIR': str(extra)}, 'factory_site/f1'))['FH_SIM_MAP'] == 'factory-site'
+
+
+def test_obstacle_arena_fleet_spawns_pass_the_repository_map_and_walls_are_refused():
+    """장애물 경기장 로봇마다 출발 자리 (import_arena fleet_spawns: 출발점 줄 2 m 간격 8 자리) 는 저장소 SIM 판
+    (obstacle_arena/maps/f1.yaml) 의 빈 칸이라 그대로 가고, 벽 · 금지 칸은 거절된다."""
+    from apps.simmgr.mujoco_launcher import spawn_arg
+    world = World('obstacle_arena/f1', Path('/nonexistent/mujoco'), Path('/nonexistent/mujoco'))
+    spots = [[63.5 + 2.0 * ((k + 1) // 2) * (1 if k % 2 else -1), -83.0, 1.5708] for k in range(8)]
+    assert sorted(s[0] for s in spots) == [57.5, 59.5, 61.5, 63.5, 65.5, 67.5, 69.5, 71.5]
+    for spot in spots:
+        assert spawn_arg(world, spot) == f'{spot[0]!r},-83.0,1.5708'
+    for blocked in ([26.0, -71.0, 0.0], [116.0, -71.0, 0.0]):   # oa-34 좁은 통로 벽 · 관제 · 충전 칸
+        with pytest.raises(Exception) as caught:
+            spawn_arg(world, blocked)
+        assert '빈 칸이 아님' in str(caught.value)

@@ -93,3 +93,11 @@ def test_fleet_spawns_keep_their_gap_and_refuse_a_spot_near_a_tile():
     with pytest.raises(SystemExit):
         fleet_spawns([5.0, -2.0, 1.5708], px, [[5.5, 0.0, 1.0, 1.0]], 1)   # 판에서 1.0 m
 
+
+def test_robot_spawns_follow_name_order_in_the_local_up_form():
+    from apps.simmgr.tools.import_arena import robot_spawns
+    given = {'note': 'x', 'factory_site/f1': {'b': {'name': 'K-02', 'spawn_xyyaw': [0, 0, 0]}, 'a': {'name': 'K-01', 'spawn_xyyaw': [1, 1, 0]}}}
+    out = robot_spawns(given, [[63.5, -83.0, 1.5708], [65.5, -83.0, 1.5708]])
+    assert {k: v['spawn_xyyaw'] for k, v in out['obstacle_arena/f1'].items()} == {'a': [63.5, -83.0, 1.5708], 'b': [65.5, -83.0, 1.5708]}
+    with pytest.raises(SystemExit):
+        robot_spawns(given, [[63.5, -83.0, 1.5708]])
