@@ -27,7 +27,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string };
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number };   // at = 거절을 담은 차례(failStamp)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
@@ -39,6 +39,7 @@ export type Live = {
   neutral: boolean;
   busy: 'take' | 'give' | null;          // 넘김 중: take = 정지 확인 뒤 받는 중, give = 넘기는 중
   failed: boolean;                       // 마지막 넘김이 정지 확인 실패로 끝남(조종권 빔)
+  failedAt?: number;                     // 그 실패를 담은 차례(failStamp)
   incoming: { id: string; name: string; role: string; until: number; ms: number; route?: 'OWNER' | 'ADMIN' } | null;   // 내게 온 요청(route = 담당자 · 총괄로 온 허가 요청 · D11)
   outgoing: { until: number; canceling?: boolean } | null;    // 내가 보낸 요청(보낸 때부터 — 서버 답 전에도 취소할 수 있다)
   cooldown: number;
@@ -144,6 +145,9 @@ let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconn
 let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
 let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined;
 
+/** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
+let failSeq = 0;
+export const failStamp = () => ++failSeq;
 const emit = () => { ver++; subs.forEach((f) => f()); };
 const get = (id: string) => live.get(id) ?? EMPTY;
 const set = (id: string, p: Partial<Live>) => { live.set(id, { ...get(id), ...p }); emit(); };
@@ -327,7 +331,7 @@ function onState(s: ScreenState) {
   else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true } : stop.latched ? null : stop;
   // 내 실행 명령의 로봇 결과(같은 request_id 만)
   const q = l.runReq, rr = s.run_result;
-  const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code } : q;
+  const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
   set(s.robot, { state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
@@ -378,7 +382,7 @@ function onResult(m: ScreenLeaseResult) {
   if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: only ? '허가했습니다.' : '조종권을 넘겼습니다. 보는 중입니다.' } : {});
   // 요청자가 취소해도 양쪽에 같은 CANCELED 가 온다 — 요청자의 대기 표시와 조종권자의 «넘겨줄까요» 창을 둘 다 닫는다
   if (m.result === 'CANCELED') return set(m.robot, {
-    ...back, busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED',
+    ...back, busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED', failedAt: m.error === 'STOP_CONFIRM_FAILED' ? failStamp() : undefined,
     notice: err ?? (moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? '요청이 취소되었습니다. 계속 조종합니다.'
       : l.outgoing?.canceling ? `요청을 취소했습니다.${moving ? ` ${FREE_TEXT}` : ''}` : get(m.robot).holder ? '요청이 취소되었습니다.' : FREE_TEXT),
   });
@@ -550,7 +554,7 @@ export const rt = {
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
-      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK' } });
+      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
     }, rid);
   },
   /** 50 ms 마다(0 포함, 조종권 심장 박동 겸). 넘기는 중·잠금 중(또는 상태 모름)은 0, 새 lease·잠금 해제 뒤에는 중립을 본 다음부터 보낸다.

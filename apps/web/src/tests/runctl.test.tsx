@@ -438,3 +438,52 @@ describe('[P2 51141c0c] 실패 셋에 차례를 두고 가장 새 것: 배정 �
     expect(say).toBe(FAIL_TEXT);
   });
 });
+
+describe('[51141c0c 뒤따름] 같은 실패가 다시 오면 다시 가장 새 것: 배정 실패 A → 조종권 실패 B → 같은 배정 실패 A', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('say = A', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    const A = '배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)';
+    await act(async () => { run!(); });
+    expect(say).toBe(A);
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { run!(); });
+    expect(say).toBe(A);
+  });
+});
+
+describe('[P2 8318bde6] 실패 차례는 rt 가 담을 때 매김: 점검 창을 닫았다 열어도 가장 새 실패', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('실행 거절 → 회수 정지 확인 실패 → 내렸다 다시 붙임(소켓 그대로): say = 회수 실패', async () => {
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { say = useRunGate(R, SC, ADMIN).say; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    w.auto = (m: Msg) => (m.t === 'run.start' ? fail('RUN_MOVING') : { ok: true });
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    act(() => { rt.run('r1', 'start', { run_id: 'x1', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq?.phase).toBe('rejected');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    act(() => root!.unmount());
+    root = createRoot(box);
+    await act(async () => { root!.render(<Probe />); });
+    expect(say).toBe(FAIL_TEXT);
+  });
+});
