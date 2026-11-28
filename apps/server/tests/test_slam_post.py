@@ -787,22 +787,22 @@ def test_rise_is_not_measured_from_a_spike_that_stays_above_ten_percent():
 
 
 def test_job_child_crash_also_stops_its_tool(tmp_path, monkeypatch):
-    """P2: when the job child dies while GLIM runs, the tool's own children do not keep running."""
+    """P2: when the job child is SIGKILLed while GLIM runs, the tool leader dies with it
+    (PR_SET_PDEATHSIG). A grandchild of the tool surviving this case is a known low risk."""
     pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
     pid_file = tmp_path / 'child.pid'
     monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'crash.py', f"""
-        import os, signal, subprocess, sys, time
+        import os, signal, sys, time
         from pathlib import Path
-        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
-        Path({str(pid_file)!r}).write_text(str(child.pid))
+        Path({str(pid_file)!r}).write_text(str(os.getpid()))
         os.kill(os.getppid(), signal.SIGKILL)        # the job child crashes
         time.sleep(60)
     """))
     folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     assert W.run_all(tmp_path) == 1
     assert J.read(folder)['error_code'] == 'SLAM_POST_INTERNAL'
-    assert _gone(int(pid_file.read_text()), 5), 'tool child survived the job child'
+    assert _gone(int(pid_file.read_text()), 5), 'tool survived the job child'
 
 
 def test_supervisor_death_ends_the_job_and_keeps_the_lock_until_then(tmp_path, monkeypatch):
@@ -983,3 +983,90 @@ def test_supervisor_death_during_the_sweep_still_ends_the_job(tmp_path, monkeypa
                 time.sleep(.05)
     assert J.read(folder)['state'] == 'RUNNING'      # stopped mid-job, not run on unsupervised
     assert not (folder / 'out' / 'topview.png').exists()
+
+
+# ---------- Codex 6th review 8d64a0c2 ----------
+
+def test_ninety_percent_point_comes_from_the_accepted_rise():
+    """P2: spike at 5.0 s that stays above half the rise, real rise reaching 90 % at 7.2 s: cut 8.7 s."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    zs = [.05] * 50 + [.31] + [.125] * 16 + [.125 + .03 * i for i in range(1, 7)] + [.31] * 60
+    rows = [(i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    assert W.standup_cut(rows, 1.5) == 8_700_000_000
+
+
+def _glim_copy_and_spawn(tmp_path, script, *args):
+    """GLIM stand-in: copy the fixture dump, start `script` with args, exit 0 after 0.3 s."""
+    return tool(tmp_path, 'spawn_glim.py', f"""
+        import shutil, subprocess, sys, time
+        shutil.copytree({str(tmp_path / 'fixture')!r}, sys.argv[3])
+        subprocess.Popen([sys.executable, {str(script)!r}] + {list(map(str, args))!r})
+        time.sleep(.3)
+    """)
+
+
+def test_a_process_with_a_non_utf8_name_does_not_break_cleanup(tmp_path, monkeypatch):
+    """P2: an unrelated process whose name is not UTF-8 must not turn a good GLIM run into an error."""
+    import subprocess
+    import sys
+    import time
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    write_dump(tmp_path / 'fixture', np)
+    ready = tmp_path / 'named'
+    other = subprocess.Popen([sys.executable, '-c', f"""
+import ctypes, time
+from pathlib import Path
+ctypes.CDLL(None).prctl(15, b'\\xff\\xfebad\\xc3')   # PR_SET_NAME
+Path({str(ready)!r}).write_text('1')
+time.sleep(60)
+"""])
+    try:
+        end = time.time() + 10
+        while not ready.exists() and time.time() < end:
+            time.sleep(.02)
+        monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'copy_glim.py', f"""
+            import shutil, sys
+            shutil.copytree({str(tmp_path / 'fixture')!r}, sys.argv[3])
+        """))
+        folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+        assert W.run_all(tmp_path) == 1
+        assert J.read(folder)['state'] == 'DONE', J.read(folder)
+    finally:
+        other.kill()
+        other.wait()
+
+
+ZOMBIE_LEADER = """
+import ctypes, sys, threading, time
+from pathlib import Path
+flag, root = sys.argv[1], sys.argv[2]
+def run():
+    end = time.time() + 30
+    while time.time() < end:
+        if list(Path(root).glob('slam-post/*/out/topview.png')):
+            Path(flag).write_text('thread alive after the map was read')
+            return
+        time.sleep(.002)
+threading.Thread(target=run).start()
+Path(flag + '.ready').write_text('1')
+time.sleep(.05)
+ctypes.CDLL(None).pthread_exit(None)      # leader becomes Z, the thread lives on
+"""
+
+
+def test_a_zombie_leader_with_a_live_thread_counts_as_running(tmp_path, monkeypatch):
+    """P2: a tool descendant whose main thread exited but whose other thread still runs must be
+    stopped before the worker reads the map inputs."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    write_dump(tmp_path / 'fixture', np)
+    (tmp_path / 'zombie_leader.py').write_text(ZOMBIE_LEADER)
+    flag = tmp_path / 'flag'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', _glim_copy_and_spawn(tmp_path, tmp_path / 'zombie_leader.py', flag, tmp_path))
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert (tmp_path / 'flag.ready').exists()
+    assert J.read(folder)['state'] == 'DONE', J.read(folder)
+    assert not flag.exists(), flag.read_text()

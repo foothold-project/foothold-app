@@ -18,8 +18,8 @@ LogsDirectory=foothold-slam
 Environment=ROS_LOG_DIR=/var/log/foothold-slam ROS_HOME=/var/log/foothold-slam/ros
 ExecStart=/bin/sh -c 'exec "$FH_SLAM_PYTHON" -m apps.server.fh_server.slam_worker /var/lib/foothold/files'
 # One activation drains the whole queue, so there is no deadline per drain. Each job runs in
-# its own child process (session leader; its tools share that process group and it holds the
-# queue lock) under FH_SLAM_JOB_TIMEOUT_S (bag reading, GLIM, maps, 3DGS); past it the group is
+# its own child process (session leader holding the queue lock; each tool in its own process
+# group) under FH_SLAM_JOB_TIMEOUT_S (bag reading, GLIM, maps, 3DGS); past it the group is
 # stopped, only that job fails (SLAM_POST_JOB_TIMEOUT) and the next one starts. Tools also have
 # their own FH_SLAM_GLIM_TIMEOUT_S / FH_SLAM_SPLAT_TIMEOUT_S.
 TimeoutStartSec=infinity

@@ -247,93 +247,98 @@ def _command(name):
     return shlex.split(value) if value else None
 
 
-def _in_job_group():
-    """True in a job child (run_job starts it as its own session leader): tools share its group."""
-    return os.getpgrp() == os.getpid() and os.environ.get('FH_SLAM_JOB_CHILD') == '1'
+_TOOL_PGID = None                 # process group of the tool running now (job child only)
+PDEATH_SIGNAL = signal.SIGUSR1   # not SIGTERM, so nothing that handles SIGTERM can disable it
+_LIBC = None
 
 
-def _group_members():
-    """Live processes in this job's process group other than this one (zombies cannot write)."""
-    me, group, out = os.getpid(), os.getpgrp(), []
-    for entry in os.listdir('/proc'):
-        if not entry.isdigit() or int(entry) == me:
+def _prctl(option, arg):
+    global _LIBC
+    import ctypes
+    if _LIBC is None:
+        _LIBC = ctypes.CDLL(None, use_errno=True)
+    return _LIBC.prctl(option, arg)
+
+
+def _tool_preexec():
+    _prctl(1, signal.SIGKILL)    # PR_SET_PDEATHSIG: the tool leader dies with the job child
+
+
+def _read(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def _tool_group_live(pgid):
+    """True while any process in group `pgid` has a thread that is not a zombie. /proc is read as
+    bytes (process names need not be UTF-8) and a zombie leader with live threads counts."""
+    for entry in os.listdir(b'/proc'):
+        if not entry.isdigit():
             continue
         try:
-            stat = Path(f'/proc/{entry}/stat').read_text()
-        except OSError:
+            stat = _read(b'/proc/' + entry + b'/stat')
+            if int(stat[stat.rindex(b')') + 2:].split()[2]) != pgid:
+                continue
+            tasks = os.listdir(b'/proc/' + entry + b'/task')
+        except (OSError, ValueError, IndexError):
             continue
-        fields = stat[stat.rindex(')') + 2:].split()      # state ppid pgrp ...
-        if fields[0] != 'Z' and int(fields[2]) == group:
-            out.append(int(entry))
-    return out
-
-
-def _sweep_group(grace_s=2.0):
-    """Stop everything tools left in this job's process group before their outputs are read:
-    SIGTERM, a short wait, SIGKILL, then confirm the group holds only this process. Signals go to
-    each process, never to this one, so this process's own signal handling is untouched."""
-    import time
-    if not _in_job_group():
-        return
-    for sig, wait in ((signal.SIGTERM, grace_s), (signal.SIGKILL, 5.0)):
-        members = _group_members()
-        for pid in members:
+        for task in tasks:
             try:
-                os.kill(pid, sig)
-            except ProcessLookupError:
-                pass
-        end = time.monotonic() + wait
-        while members and time.monotonic() < end:
-            time.sleep(0.05)
-            members = _group_members()
-        if not members:
+                tstat = _read(b'/proc/' + entry + b'/task/' + task + b'/stat')
+            except OSError:
+                continue
+            if tstat[tstat.rindex(b')') + 2:].split()[0] not in (b'Z', b'X'):
+                return True
+    return False
+
+
+def _stop_tool_group(pgid, grace_s):
+    """SIGTERM the tool's own process group, wait, SIGKILL, then confirm nothing in it still runs.
+    The leader is not reaped yet (waitid WNOWAIT), so `pgid` cannot belong to anyone else."""
+    import time
+    for sig, wait in ((signal.SIGTERM, grace_s), (signal.SIGKILL, 5.0)):
+        if not _tool_group_live(pgid):
             return
+        _killpg(pgid, sig)
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            if not _tool_group_live(pgid):
+                return
+            time.sleep(0.05)
     raise StageError('SLAM_POST_TOOL_STUCK', '도구 프로세스가 멈추지 않습니다.')
-
-
-PDEATH_SIGNAL = signal.SIGUSR1   # not SIGTERM, so nothing that handles SIGTERM can disable it
 
 
 def _on_term(signum, frame):
     """Job child: SIGTERM from the supervisor (deadline) or PDEATH_SIGNAL from the kernel
-    (supervisor died) ends the whole job group, tools included."""
+    (supervisor died) ends the running tool's group, then the job child's own group."""
+    if _TOOL_PGID:
+        _killpg(_TOOL_PGID, signal.SIGKILL)
     os.killpg(os.getpgrp(), signal.SIGKILL)
 
 
-def _stop_tool(process, grace_s=10):
-    """Tool deadline: stop the tool and everything it started (ros2 run starts GLIM as a grandchild)."""
-    try:
-        if _in_job_group():
-            _sweep_group(grace_s)
-        else:
-            process.terminate()
-            try:
-                process.wait(timeout=grace_s)
-            except subprocess.TimeoutExpired:
-                pass
-    finally:
-        process.kill()
-        process.wait()
-
-
 def _run(argv, log, timeout, code):
-    """Run a tool inside the job child's process group (no session of its own), so the supervisor's
-    one killpg covers it from the moment it starts."""
+    """Run a tool in its own process group. Whatever way it ends, its whole group is stopped and
+    confirmed empty before the tool leader is reaped and before any output is read."""
+    global _TOOL_PGID
     with open(log, 'ab') as out:
         try:
-            process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT,
+                                       process_group=0, preexec_fn=_tool_preexec)
         except OSError as exc:
             raise StageError(code + '_UNAVAILABLE', f'실행할 수 없습니다: {exc.strerror}') from None
+        _TOOL_PGID = process.pid
         try:
-            returncode = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            _stop_tool(process)
-            raise StageError(code + '_TIMEOUT', f'{timeout} 초 안에 끝나지 않았습니다.') from None
+            if not _waitid_nowait(process.pid, timeout):
+                _stop_tool_group(process.pid, 10)
+                raise StageError(code + '_TIMEOUT', f'{timeout} 초 안에 끝나지 않았습니다.')
+            # A tool that exits while leaving children behind must not keep writing our folders.
+            _stop_tool_group(process.pid, 2)
         except BaseException:
-            _stop_tool(process)
+            _killpg(process.pid, signal.SIGKILL)
             raise
-        # A tool that exits while leaving children behind must not keep writing our folders.
-        _sweep_group()
+        finally:
+            returncode = process.wait()
+            _TOOL_PGID = None
     if returncode != 0:
         raise StageError(code + '_FAILED', f'종료 코드 {returncode}')
 
@@ -422,7 +427,7 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
             low = j
             while low > floor and z[low - 1] >= ten:
                 low -= 1      # start of this rise, not earlier than the last rejected crossing
-            up = low + int(np.argmax(z[low:] >= ninety))
+            up = j + int(np.argmax(z[j:] >= ninety))   # on this rise, never an earlier spike
             if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
                 continue
             return int(t[up] + settle_s * 1e9)
@@ -766,7 +771,7 @@ def run_job(folder, timeout, lock_fd):
     attempts_before = J.read(folder)['attempts']
     child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder), str(os.getpid())],
                              cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL, pass_fds=(lock_fd,),
-                             env={**os.environ, 'PYTHONPATH': str(REPO), 'FH_SLAM_JOB_CHILD': '1'})
+                             env={**os.environ, 'PYTHONPATH': str(REPO)})
     pgid = child.pid
     timed_out = False
     try:
@@ -789,8 +794,7 @@ def _job_child(folder, supervisor_pid):
     signal.signal(signal.SIGTERM, _on_term)
     signal.signal(PDEATH_SIGNAL, _on_term)
     try:
-        import ctypes
-        ctypes.CDLL(None, use_errno=True).prctl(1, PDEATH_SIGNAL)  # PR_SET_PDEATHSIG
+        _prctl(1, PDEATH_SIGNAL)  # PR_SET_PDEATHSIG
     except (OSError, AttributeError):
         pass
     if os.getppid() != supervisor_pid:
