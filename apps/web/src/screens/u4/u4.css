@@ -229,3 +229,5 @@
 .u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
 .proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
 .proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
+/* D11 조종권 단추: 정지 잠금(.ctl.dim)에도 회수 · 돌려주기 · 요청 취소는 누를 수 있게 */
+.u4 .ctl.dim .btn.lease{opacity:1;pointer-events:auto;filter:none}

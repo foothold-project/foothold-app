@@ -39,7 +39,7 @@ export function TakeoverAsk({ robot, q, now, answer }: { robot: string; q: NonNu
 export const askShown = new Set<string>();
 /** PC 시안 틀 어느 탭에서나 u11_1: 내가 조종 중인 로봇에 온 요청(rt.incoming). 답은 rt.respond 만. 남은 시간이 지나면 창을 내림(판정은 서버) */
 export function PcAsk({ robots }: { robots: readonly { id: string; name: string }[] }) {
-  const r = robots.find((x) => { const l = rt.get(x.id); return !!l.lease && !!l.incoming && !askShown.has(x.id); });
+  const r = robots.find((x) => { const l = rt.get(x.id); return (!!l.lease || !!l.incoming?.route) && !!l.incoming && !askShown.has(x.id); });   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
   const q = r ? rt.get(r.id).incoming : null;
   const [now, setNow] = useState(() => rt.now());
   useEffect(() => { if (!q) return; setNow(rt.now()); const t = setInterval(() => setNow(rt.now()), 250); return () => clearInterval(t); }, [q?.id]);
