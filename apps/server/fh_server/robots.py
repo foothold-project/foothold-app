@@ -105,6 +105,14 @@ def live_state(realtime, rid):
     return online, state
 
 
+def screen_metrics(reported, rtt_ms):
+    """D6 화면 지표: 에이전트가 잰 값 그대로 (live_state 가 3 s 넘은 상태는 이미 비움).
+    rtt_ms 만 서버가 잰 왕복으로 덮는다 (latency_ms 와 같은 값 · 에이전트 값은 쓰지 않는다). 둘 다 없으면 None."""
+    if not isinstance(reported, dict) and rtt_ms is None:
+        return None
+    return {**(reported if isinstance(reported, dict) else {}), 'rtt_ms': rtt_ms}
+
+
 def reported_devices(realtime, rid):
     peer = realtime.agents.get(rid)
     return peer.state.get('devices', []) if peer and not peer.closing else None

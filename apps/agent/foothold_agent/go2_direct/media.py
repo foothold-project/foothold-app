@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import sdk, uslam
 from .identity import expected_serial
 from .record import Recorder
+from foothold_agent.link.metrics import RATES
 from foothold_agent.mapping.inputs import DEFAULT_TOPIC, RAW_TOPIC
 from foothold_agent.mapping.poses import Poses, media_pose
 from foothold_agent.media.edges import annotate, enabled as edges_enabled
@@ -251,6 +252,7 @@ class Source:
                 if type(code) is int and code == 0:
                     if self.closing.is_set() or not self.enabled():
                         break
+                    RATES.tick('cam')  # D6 보기 전용
                     try:
                         self.recorder.rgb(data)
                     except Exception:
@@ -265,6 +267,8 @@ class Source:
 
     def cloud(self, message, *, deskewed=False):
         received = self.now()
+        if not deskewed:
+            RATES.tick('lidar')  # D6 보기 전용 · 0.5 s 줄이기 전 센서 도착
         next_cloud = self.next_deskew if deskewed else self.next_cloud
         if received < next_cloud or self.closing.is_set() or not self.enabled():
             return

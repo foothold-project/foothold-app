@@ -1,0 +1,51 @@
+"""D6 실시간 지표 (state.metrics): 모든 칸 선택 · 받지 못한 값은 null · 0 을 지어내지 않음."""
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from apps.contracts.models import AgentState, LiveMetrics, ScreenState
+
+FULL = dict(rtt_ms=27.5, cam_latency_ms=120., cam_fps=5., lidar_hz=10.1, depth_fps=30.,
+            imu_hz=500., policy_hz=50., gait_mode='start', link='wifi', body_temp_c=41.)
+
+
+def agent_state(**kw):
+    return dict(t='state', pose=dict(floor_id=None, x=None, y=None, yaw=None, confidence=None),
+                speed=None, battery=dict(soc=None), latched=True, stop_gen=0, stop_ref=0,
+                applied=[0, 0, 0], mode='FREE', **kw)
+
+
+def test_round_trip_full_and_empty():
+    assert LiveMetrics.model_validate(FULL).model_dump(mode='json') == FULL
+    empty = LiveMetrics().model_dump(mode='json')
+    assert set(empty) == set(FULL) and all(v is None for v in empty.values())
+    assert LiveMetrics.model_validate_json(json.dumps(FULL)) == LiveMetrics(**FULL)
+
+
+@pytest.mark.parametrize('bad', [dict(cam_fps=-1), dict(link='5g'), dict(gait_mode='trot'),
+                                 dict(rtt_ms=float('inf')), dict(extra=1), dict(imu_hz='500')])
+def test_bounded(bad):
+    with pytest.raises(ValidationError):
+        LiveMetrics.model_validate(bad)
+
+
+def test_agent_state_metrics_optional_and_omitted_when_absent():
+    old = AgentState.model_validate(agent_state())
+    assert old.metrics is None and 'metrics' not in old.model_dump(mode='json')
+    new = AgentState.model_validate(agent_state(metrics=dict(imu_hz=500., cam_fps=None)))
+    dumped = new.model_dump(mode='json')['metrics']
+    assert dumped['imu_hz'] == 500 and dumped['cam_fps'] is None and dumped['lidar_hz'] is None
+
+
+def test_screen_state_metrics_optional_in_generated_schema():
+    schemas = Path(__file__).resolve().parents[1] / 'schema'
+    for name in ('AgentState', 'ScreenState'):
+        schema = json.loads((schemas / f'{name}.json').read_text())
+        assert 'metrics' in schema['properties'] and 'metrics' not in schema.get('required', [])
+    frame = dict(robot='00000000-0000-0000-0000-000000000001', connection='ONLINE', status=None,
+                 battery=None, location=None, devices=[], speed=None, latency_ms=None, latched=None,
+                 stop_gen=None, applied=None)
+    assert ScreenState.model_validate(frame).metrics is None
+    assert ScreenState.model_validate({**frame, 'metrics': FULL}).metrics == LiveMetrics(**FULL)

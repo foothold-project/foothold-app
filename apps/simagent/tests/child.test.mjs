@@ -277,3 +277,17 @@ test('자세 멈춤: 일어서는 도중 {"t":"posture","action":"halt"} 면 몇
     assert.doesNotMatch(c.stderr(), /bad_line/);
   } finally { c.p.kill(); }
 });
+
+test('policy_hz: 정책이 도는 동안 실제 걸음 주기 (50 Hz 를 넘지 않음) · 엎드리면 null', { skip, timeout: 60000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    // 시작 자세 (STOP 상태 서기) 에서도 정책이 돈다. 부하가 큰 기계에서는 벽시계 걸음이 50 Hz 보다 적다 (11/29 load 35: 10 Hz 안팎) · 그 값 그대로
+    const running = await c.until((s) => s.policy_hz !== null, 15000);
+    assert.ok(running.policy_hz > 0 && running.policy_hz <= 52, `policy_hz ${running.policy_hz}`);
+    c.send({ t: 'posture', action: 'stand_down' });
+    await c.until((s) => s.posture === 'LYING', 30000);
+    const lying = await c.until((s) => s.posture === 'LYING' && s.policy_hz === null, 5000);
+    assert.equal(lying.policy_hz, null, '정책이 돌지 않으면 null (0 이 아님)');
+  } finally { c.p.kill(); }
+});

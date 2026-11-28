@@ -237,11 +237,13 @@ class Session:
 
     def _state(self):
         self._sync_output_hold()
+        from .metrics import live_metrics
         from .telemetry import project
         measured = project(self._telemetry, self.now())
         self._posture_watch()
         if self.posture_handler is not None:
             measured["posture_result"] = deepcopy(self.posture_handler.refresh(self._telemetry))
+        measured["metrics"] = live_metrics(measured)
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
                 "latched": self.core.latch, "stop_gen": self._generation(),

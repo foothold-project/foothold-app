@@ -418,6 +418,17 @@
           "title": "Latched",
           "type": "boolean"
         },
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "mode": {
           "maxLength": 64,
           "title": "Mode",
@@ -1270,6 +1281,155 @@
         "age_s"
       ],
       "title": "Go2Temperature",
+      "type": "object"
+    },
+    "LiveMetrics": {
+      "additionalProperties": false,
+      "description": "D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.\n\n모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다).\nrtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.",
+      "properties": {
+        "body_temp_c": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Temp C"
+        },
+        "cam_fps": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cam Fps"
+        },
+        "cam_latency_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cam Latency Ms"
+        },
+        "depth_fps": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth Fps"
+        },
+        "gait_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "classic",
+                "sport",
+                "start",
+                "ame2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gait Mode"
+        },
+        "imu_hz": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Imu Hz"
+        },
+        "lidar_hz": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lidar Hz"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "enum": [
+                "wifi",
+                "lte",
+                "wired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "policy_hz": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Hz"
+        },
+        "rtt_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rtt Ms"
+        }
+      },
+      "required": [],
+      "title": "LiveMetrics",
       "type": "object"
     },
     "PostureResult": {

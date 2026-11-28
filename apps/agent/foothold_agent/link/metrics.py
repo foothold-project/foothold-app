@@ -1,0 +1,72 @@
+"""D6 실시간 지표 (AgentState.metrics). 보기 전용: Core · 조종권 · 잠금 풀기 · 어떤 관문도 읽지 않는다.
+
+받는 자리에서 tick(이름) 만 부르고, 상태를 낼 때 주기를 잰다. 재지 못한 값은 None (0 을 지어내지 않는다).
+  cam   go2_direct/media.py Source._read_camera  앞 카메라 프레임 (GetImageSample 성공)
+  lidar go2_direct/media.py Source.cloud         원시 점군 콜백 (deskew 아님 · 줄이기 전)
+  depth depth/source.py Source.run               D435i 깊이 프레임 도착
+  imu   go2_direct/feedback.py Feedback.lowstate 받아들인 LowState (IMU 가 함께 온다)
+정책 주기는 이 과정에서 돌지 않는다: 시뮬 자식이 잰 값 (snapshot metrics) 만 쓴다. rtt 는 서버가 잰다.
+"""
+from collections import deque
+import math
+import threading
+import time
+
+WINDOW_S = 2.0   # 이 안의 도착만 센다
+STALE_S = 1.0    # 마지막 도착이 이보다 오래면 모름
+KEYS = ('rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
+        'gait_mode', 'link', 'body_temp_c')
+RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'depth': 'depth_fps', 'imu': 'imu_hz'}
+PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
+
+
+def finite(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+class Rates:
+    def __init__(self, now=time.monotonic):
+        self.now = now
+        self._lock = threading.Lock()
+        self._seen = {}
+
+    def tick(self, name):
+        at = self.now()
+        with self._lock:
+            seen = self._seen.setdefault(name, deque(maxlen=4096))
+            seen.append(at)
+
+    def hz(self, name):
+        at = self.now()
+        with self._lock:
+            seen = self._seen.get(name)
+            if not seen:
+                return None
+            while seen and at - seen[0] > WINDOW_S:
+                seen.popleft()
+            if len(seen) < 2 or at - seen[-1] > STALE_S or seen[-1] <= seen[0]:
+                return None
+            return round((len(seen) - 1) / (seen[-1] - seen[0]), 1)
+
+
+RATES = Rates()
+
+
+def live_metrics(state, rates=RATES):
+    """state = 이번에 낼 상태 dict (gait · robot_info · 생산자 metrics 를 읽는다)."""
+    out = dict.fromkeys(KEYS)
+    for name, key in RATE_KEYS.items():
+        out[key] = rates.hz(name)
+    produced = state.get('metrics')
+    if isinstance(produced, dict):
+        for key in PRODUCER_KEYS:
+            if finite(produced.get(key)):
+                out[key] = produced[key]
+    gait = state.get('gait')
+    if isinstance(gait, dict) and isinstance(gait.get('gait'), str):
+        out['gait_mode'] = gait['gait']
+    temperature = (state.get('robot_info') or {}).get('temperature')
+    body = temperature.get('body') if isinstance(temperature, dict) else None
+    readings = [v for v in body if type(v) is int] if isinstance(body, list) else []
+    out['body_temp_c'] = max(readings) if readings else None
+    return out

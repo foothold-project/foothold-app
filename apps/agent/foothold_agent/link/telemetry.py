@@ -77,4 +77,8 @@ def project(snapshot, now):
     info = snapshot.get("robot_info")
     if isinstance(info, dict):
         result["robot_info"] = info
+    # Producer-measured rates (LiveMetrics keys), e.g. the MuJoCo child's policy_hz.
+    metrics = snapshot.get("metrics")
+    if isinstance(metrics, dict):
+        result["metrics"] = metrics
     return deepcopy(result)

@@ -1247,11 +1247,33 @@ class ActionResult(Contract):
     enabled: StrictBool | None
 
 
+class LiveMetrics(Contract):
+    """D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.
+
+    모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다).
+    rtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.
+    """
+    model_config = ConfigDict(json_schema_extra=optional_response_fields(
+        'rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
+        'gait_mode', 'link', 'body_temp_c'))
+    rtt_ms: Annotated[float, Field(ge=0)] | None = None
+    cam_latency_ms: Annotated[float, Field(ge=0)] | None = None
+    cam_fps: Annotated[float, Field(ge=0, strict=True)] | None = None
+    lidar_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
+    depth_fps: Annotated[float, Field(ge=0, strict=True)] | None = None
+    imu_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
+    policy_hz: Annotated[float, Field(ge=0, strict=True)] | None = None
+    gait_mode: GaitName | None = None
+    link: Literal['wifi', 'lte', 'wired'] | None = None
+    body_temp_c: Annotated[float, Field(ge=-40, le=150)] | None = None
+
+
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
+    metrics: LiveMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     gait_result: GaitResult | None = Field(default=None, exclude_if=lambda value: value is None)
     run_result: RunCommandResult | None = Field(default=None, exclude_if=lambda value: value is None)
     action_result: ActionResult | None = None
@@ -1915,7 +1937,7 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics'))
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
@@ -1935,7 +1957,8 @@ class ScreenState(Contract):
     location: Location | None
     devices: list[Device]
     speed: float | None
-    latency_ms: float | None
+    latency_ms: float | None = Field(description='서버가 잰 에이전트 왕복 ms. metrics.rtt_ms 와 같은 값 (옛 화면 호환으로 둔다).')
+    metrics: LiveMetrics | None = None
     latched: bool | None
     safety_reason: SafetyReason | None = None
     latch_reason: LatchReason | None = Field(default=None, description='RobotSummary.latch_reason 과 같은 값.')

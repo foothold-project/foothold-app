@@ -11,6 +11,7 @@ import threading
 import time
 
 from foothold_agent.go2_direct.media import Publisher as MediaPublisher
+from foothold_agent.link.metrics import RATES
 from .convert import colour, limits
 from .discovery import DEFAULT_TOPICS, Discovery, Images, choose, notice, shared_participant, UNAVAILABLE
 
@@ -138,6 +139,7 @@ class Source:
                         received = self.now()
                         counts['samples'] += 1
                         last_arrival = received
+                        RATES.tick('depth')  # D6 보기 전용
                         try:
                             header = message.header
                             sec, nano = header.stamp.sec, header.stamp.nanosec

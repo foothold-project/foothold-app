@@ -271,6 +271,7 @@ export interface AgentState {
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -848,6 +849,19 @@ export interface Lease {
   since: string;
   /** 조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. 조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false */
   driving: boolean;
+}
+
+export interface LiveMetrics {
+  rtt_ms?: number | null;
+  cam_latency_ms?: number | null;
+  cam_fps?: number | null;
+  lidar_hz?: number | null;
+  depth_fps?: number | null;
+  imu_hz?: number | null;
+  policy_hz?: number | null;
+  gait_mode?: "classic" | "sport" | "start" | "ame2" | null;
+  link?: "wifi" | "lte" | "wired" | null;
+  body_temp_c?: number | null;
 }
 
 export interface Location {
@@ -1867,6 +1881,7 @@ export interface PhoneState {
   posture: PhonePosture;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
+  metrics?: LiveMetrics | null;
   gait_result?: GaitResult | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
@@ -2687,7 +2702,9 @@ export interface ScreenState {
   location: Location | null;
   devices: Device[];
   speed: number | null;
+  /** 서버가 잰 에이전트 왕복 ms. metrics.rtt_ms 와 같은 값 (옛 화면 호환으로 둔다). */
   latency_ms: number | null;
+  metrics?: LiveMetrics | null;
   latched: boolean | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   /** RobotSummary.latch_reason 과 같은 값. */
