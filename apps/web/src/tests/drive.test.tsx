@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import type { ScreenState } from '../../../contracts/ts';
-import { App, PHONE_Q } from '../App';
+import { App, BELL_GONE, BELL_HELD, PHONE_Q, phoneBellRoute } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
@@ -3887,6 +3887,33 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(item('ev')); tick(50);   // 조종권 없이 보는 중 → 기록으로 바로 감
     expect(location.hash).toBe('#/history?event_id=5');
     act(() => { location.hash = '#/drive'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
+  it('갈 곳 규칙(reviewer B2 · B6): 지금 조종 화면 로봇 STOP 은 조종 중에도 그 자리 · 열 수 없는 목록 로봇(데모 아닌 시뮬)은 #/drive 목록 · 목록에 없으면 까닭', () => {
+    const can = (id: string) => id === 'r7' || id === 'r1', known = (id: string) => can(id) || id === 's9';
+    expect(phoneBellRoute('#/drive?robot_id=r7&stop_request_id=s1', 'r7', true, can, known)).toEqual({});   // B2: 까닭 없음(later 에도 안 남음)
+    expect(phoneBellRoute('#/drive?robot_id=r1&stop_request_id=s1', 'r7', true, can, known)).toEqual({ why: BELL_HELD });
+    expect(phoneBellRoute('#/drive?robot_id=s9&stop_request_id=s1', undefined, false, can, known)).toEqual({ go: '#/drive' });   // B6
+    expect(phoneBellRoute('#/drive?robot_id=r-gone&stop_request_id=s1', undefined, false, can, known)).toEqual({ why: BELL_GONE });
+    expect(phoneBellRoute('#/drive?robot_id=r1&stop_request_id=s1', undefined, false, can, known)).toEqual({ go: '#/drive/r1' });
+  });
+  it('조종 중 지금 로봇 STOP 알림: 까닭 줄 없음 · 창 닫힘 · 끝낸 뒤 미룬 줄 없음(B2) · 막힌 알림은 창을 연 채(B7)', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('appr', '#/approvals?approval_id=a1')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 2, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const bell = () => $<HTMLDetailsElement>('.u1-bell [data-bell]');
+    const item = (t: string) => [...bell().querySelectorAll<HTMLButtonElement>('li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    act(() => { bell().open = true; });
+    click(item('appr')); tick(50);
+    expect(bell().querySelector('[data-bell-why]')).not.toBeNull();
+    expect(bell().open).toBe(true);   // B7: 까닭이 있으면 창을 연 채
+    click(item('stop7')); tick(50);
+    expect(bell().querySelector('[data-bell-why]')).toBeNull();   // B2
+    expect(bell().open).toBe(false);
+    click(btn('조종 끝내기')); tick(500);
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
   it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {

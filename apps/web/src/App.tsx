@@ -44,12 +44,13 @@ export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · �
 export const BELL_LATER = '조종 중 고른 알림이 있습니다';
 export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
 export const BELL_GONE = '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다';
-export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean): { go?: string; why?: string } {
+/** can = 그 로봇 폰 조종 화면을 열 수 있음(실기 · 데모) · known = 내 목록에 있음(데모 아닌 시뮬은 목록에서 직결) */
+export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean, known: (id: string) => boolean = can): { go?: string; why?: string } {
   const [path, q = ''] = link.replace(/^#\/?/, '').split('?'), p = new URLSearchParams(q), id = p.get('robot_id') ?? '';
   if (path === 'drive' && id && id === here) return {};
   if (path === 'approvals') return { why: BELL_NO_APPROVAL };
   if (holding) return { why: BELL_HELD };
-  if (path === 'drive') return id && !can(id) ? { why: BELL_GONE } : { go: id ? `#/drive/${encodeURIComponent(id)}` : '#/drive' };
+  if (path === 'drive') return !id ? { go: '#/drive' } : can(id) ? { go: `#/drive/${encodeURIComponent(id)}` } : known(id) ? { go: '#/drive' } : { why: BELL_GONE };
   return link.startsWith('#/') ? { go: link } : {};
 }
 
@@ -512,9 +513,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div></div>;
   }
   setStage(null);
-  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true));   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
+  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)), inPool = (id: string) => pool.some((r) => r.id === id);   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
   /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
-  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen); if (to.why === BELL_HELD) setLater(link); else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
+  const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen, inPool); if (to.why === BELL_HELD) setLater(link); else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
@@ -546,7 +547,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {pickEl}
     {bandEl}
     {phone && !open && !simOpen && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>
-      {later && <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen); setLater(null); setLaterWhy(to.why ?? ''); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>}
+      {later && <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen, inPool); setLater(null); setLaterWhy(to.why ?? ''); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>}
       <button type="button" className="btn" onClick={() => { setLater(null); setLaterWhy(''); }}>닫기</button></div>}
     <div className="fh-body">
       {!phone && <nav className="fh-nav" aria-label="주 메뉴">{PC_TABS.filter((t) => !t.hidden).map((t) => link(t, 'nav'))}<span className="fh-grow" /><ThemeNav />{link(PC_BOTTOM, 'nav')}</nav>}
