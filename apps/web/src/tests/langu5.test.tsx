@@ -81,9 +81,9 @@ describe('정지 띠 · 고르기 창 사전', () => {
   const cases: [string, string][] = [
     ['■ K-01 정지 요청을 보내는 중입니다.', '■ Sending stop to K-01.'],
     ['▲ K-01 정지 요청을 보내지 못했습니다. 시간 초과 현장에서 로봇을 직접 멈추세요.', '▲ Could not send stop to K-01. timed out Stop it on site directly.'],
-    ['■ K-01 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.', '■ Stop requested for K-01 · the server received it. Waiting for robot confirmation.'],
-    ['■ K-01 정지 요청됨 — 로봇이 아직 잠금을 알리지 않았습니다.', '■ Stop requested for K-01 · the robot has not reported the latch yet.'],
-    ['■ K-01 정지 요청됨(대체 경로) — 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.', '■ Stop requested for K-01 (fallback path) · the live link is down, so the robot’s confirmation cannot be seen. Check on site.'],
+    ['■ K-01 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.', '■ Stop requested for K-01 · the server received it. Waiting for robot confirmation.'],
+    ['■ K-01 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.', '■ Stop requested for K-01 · the robot has not reported the latch yet.'],
+    ['■ K-01 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.', '■ Stop requested for K-01 (fallback path) · the live link is down, so the robot’s confirmation cannot be seen. Check on site.'],
     ['■ K-01 · K-02 정지 요청됨(대체 경로) · 다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.', '■ Stop requested for K-01 · K-02 (fallback path) · reconnected · waiting for the robot to confirm the stop. Check on site.'],
     ['■ K-01 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.', '■ K-01 stop latched · the robot reported latch and zero output.'],
     ['▲ K-01 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.', '▲ K-01 stop latched · output has not stopped yet. Check on site.'],

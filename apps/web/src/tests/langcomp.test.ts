@@ -8,7 +8,7 @@ describe('컴포넌트 글 사전', () => {
     const want: Record<string, string> = {
       '연결됨': 'Connected', '넘어짐 의심': 'Possible fall', '자세 모름': 'Pose unknown', '움직일 수 있음': 'Ready to move', '로봇 상세': 'Robot details',
       '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '시뮬 탭 열기': 'Open Sim tab', '+ 새 로봇 추가': '+ Add new robot', '일어서는 중…': 'Standing up…',
-      '조종 화면 열기 — 카메라·라이다·조작부': 'Open drive screen · camera · LiDAR · controls',
+      '조종 화면 열기 · 카메라·라이다·조작부': 'Open drive screen · camera · LiDAR · controls',
     };
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
   });
@@ -34,7 +34,7 @@ describe('컴포넌트 글 사전', () => {
     expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
   });
   it('새 영어 글에 긴 줄표 없음', () => {
-    for (const k of ['조종 화면 열기 — 카메라·라이다·조작부', '— 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) expect(en(k), k).not.toContain('—');
+    for (const k of ['조종 화면 열기 · 카메라·라이다·조작부', '뎁스 카메라 · 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) { expect(en(k), k).not.toBeNull(); expect(en(k), k).not.toContain('—'); }
   });
 });
 
@@ -49,16 +49,16 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('조종 → 다시 시작 뒤 키보드로 움직입니다')).not.toMatch(/Restart/);
   });
   it('정지 줄 완성 문장(stopLine · 사유 · 대체 경로)과 잠금 풀기 시간 초과 꼬리 둘(Codex P1 · P2)', () => {
-    expect(en('정지 요청 실패 — 현장 확인 (서버 오류 503)')).toBe('Stop request failed · check on site (서버 오류 503)');
-    expect(en('정지 접수 확인 못함 — 현장 확인 (시간 초과)')).toBe('Stop acceptance not confirmed · check on site (timed out)');
-    expect(en('정지 요청 접수 — 로봇 정지 확인 대기')).toBe('Stop request accepted by server · waiting for robot stop confirmation');
-    expect(en('정지 요청 접수(대체 경로) — 로봇 정지 확인 대기')).toBe('Stop request accepted by server (fallback path) · waiting for robot stop confirmation');
+    expect(en('정지 요청 실패 · 현장 확인 (서버 오류 503)')).toBe('Stop request failed · check on site (서버 오류 503)');
+    expect(en('정지 접수 확인 못함 · 현장 확인 (시간 초과)')).toBe('Stop acceptance not confirmed · check on site (timed out)');
+    expect(en('정지 요청 접수 · 로봇 정지 확인 대기')).toBe('Stop request accepted by server · waiting for robot stop confirmation');
+    expect(en('정지 요청 접수(대체 경로) · 로봇 정지 확인 대기')).toBe('Stop request accepted by server (fallback path) · waiting for robot stop confirmation');
     expect(en('현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요')).toBe('Site approval is closed, so the stop does not reach the robot · stop it with the remote');
     expect(en('지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.')).toBe('No way to reach the robot right now. Stop it with the remote or on site.');
     expect(en('연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.')).toBe('Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.');
-    expect(en('미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Check on site that the robot has fully stopped (including vertical sway), then press again.');
-    expect(en('미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 거절 사유: moving — vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Rejection reason: moving · vx 0.2 m/s > limit 0.05 m/s');
-    expect(en('해제 대기 — 로봇이 정지를 확인하면 풀립니다. 거절 사유: moving')).toBe('Waiting to release · unlocks once the robot confirms stop. Rejection reason: moving');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Check on site that the robot has fully stopped (including vertical sway), then press again.');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 거절 사유: moving · vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Rejection reason: moving · vx 0.2 m/s > limit 0.05 m/s');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 거절 사유: moving')).toBe('Waiting to release · unlocks once the robot confirms stop. Rejection reason: moving');
   });
   it('정지 띠의 알려진 사유를 옮기고 이름 · 모르는 서버 글은 그대로 · 요청 뒤 끊김은 「stop request」(Codex 2 차)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 서버가 제시간에 답하지 않았습니다. 현장에서 직접 멈추세요.')).toBe('▲ Could not send stop to K-01. The server did not respond in time. Stop it on site directly.');
@@ -95,6 +95,10 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('시나리오 3')).toBe('3 scenarios');
     expect(en('시나리오 1')).toBe('1 scenario');
   });
+  it('정지 띠 사유: 「 · 」 가 든 알려진 사유는 쪼개지 않고 통째로(— → · 뒤 · reviewer 06:00)', () => {
+    expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: 로봇 연결 정보 변경 · 이동 잠김'))
+      .toBe('▲ Could not send stop to K-01. Stop it on site directly. Reason: Robot link info changed · motion latched');
+  });
   it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {
     expect(en('3번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요.')).toBe('Point 3: old mission version · pick the tasks again and save.');
     expect(en('3번 지점 지우기')).toBe('Remove point 3');
@@ -104,8 +108,8 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('판 3')).toBe('v3');
     expect(en('본관 2층 · 판 2 → 판 3')).toBe('본관 2층 · v2 → v3');
     expect(en('되돌리지 못했습니다. 서버가 바쁩니다. 잠시 뒤 다시 누르세요.')).toBe('Could not revert. The server is busy. Try again shortly.');
-    expect(en('출입증 12초 남음 — 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.')).toBe('Pass expires in 12 s · when it expires the robot stops and control is cleared. Reconnect with a new pass.');
-    expect(en('미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toMatch(/^Unconfirmed · the robot could not confirm the stop, so the latch stays\. [^가-힣]+$/);
+    expect(en('출입증 12초 남음 · 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.')).toBe('Pass expires in 12 s · when it expires the robot stops and control is cleared. Reconnect with a new pass.');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toMatch(/^Unconfirmed · the robot could not confirm the stop, so the latch stays\. [^가-힣]+$/);
     expect(en('남은 시간 12초')).toBe('Time left 12 s');
     expect(en('순서도 바뀜 (1번째 → 3번째)')).toBe('order changed too (#1 → #3)');
     expect(en('K-01 외 2 대 조종 중')).toBe('Driving K-01 +2');
@@ -115,15 +119,15 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
     const want: Record<string, string> = {
       '조종권을 받았습니다. 잠금 해제 후 조종하세요.': 'You have control. Release the latch, then drive.',
-      '정지 요청 실패 — 현장 확인': 'Stop request failed · check on site',
-      '로봇 정지 확인 — 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · horizontal speed 0',
+      '정지 요청 실패 · 현장 확인': 'Stop request failed · check on site',
+      '로봇 정지 확인 · 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · horizontal speed 0',
       '현장에서 로봇을 직접 멈추세요.': 'Stop the robot directly on site.',
       '조종하는 사람 없음': 'No one driving', '조종 중(나)': 'Driving (me)', '엎드려 힘 빼기': 'Lie down · damp (go limp)',
       '일시정지하고 조종': 'Pause and drive',
     };
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
     expect(en('박OO님 조종 중')).toBe('박OO is driving');
-    expect(en('■ K-09 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.')).toBe('■ Stop requested for K-09 · the server received it. Waiting for robot confirmation.');
+    expect(en('■ K-09 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.')).toBe('■ Stop requested for K-09 · the server received it. Waiting for robot confirmation.');
     expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다.')).toBe('Waiting to release · unlocks once the robot confirms stop.');
   });
 });
