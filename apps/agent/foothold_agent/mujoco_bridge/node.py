@@ -7,10 +7,12 @@ Only the transport (pipes instead of DDS topics) and the sim's own measurements 
 here: battery soc and joint motor temperatures, both integrated by the child from MuJoCo's
 joint torques and velocities (apps/simagent/vitals.mjs), plus their devices. Temperatures
 go out in the same field as the real Go2 (AgentState.robot_info.temperature, int degC,
-SDK motor order).
+SDK motor order); joint angles (child joint_q, rad, SDK order) in the real Go2's
+robot_info.joints, so the web tile draws the legs the policy actually moves.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -18,6 +20,7 @@ import subprocess
 import threading
 import time
 
+from foothold_agent.go2_readonly.state import SDK_JOINTS
 from foothold_agent.safety.core import STATE_STALE, finite
 from foothold_agent.ros_bridge.diagnostics import StallDiagnostics
 from foothold_agent.ros_bridge.node import Inputs
@@ -38,6 +41,15 @@ def joint_temperatures(raw):
     return [round(v) for v in values]
 
 
+def joint_positions(raw):
+    """Child joint_q (12 finite rad within one turn, SDK order) -> list, or None."""
+    values = raw.get('joint_q') if isinstance(raw, dict) else None
+    if (not isinstance(values, list) or len(values) != 12
+            or not all(finite(v) and -2 * math.pi <= v <= 2 * math.pi for v in values)):
+        return None
+    return [float(v) for v in values]
+
+
 def attitude(raw):
     """Child roll/pitch (rad, body quaternion) and fallen -> ((roll, pitch), fallen) or None."""
     if not isinstance(raw, dict):
@@ -55,6 +67,7 @@ class SimTelemetry(Telemetry):
 
     battery = None  # (soc, received_monotonic_s, minutes_left int | None)
     temperature = None  # (12 int degC SDK order, received_monotonic_s)
+    joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
     policy = None  # (policy_running bool, received_monotonic_s)
 
@@ -73,7 +86,8 @@ class SimTelemetry(Telemetry):
         if self._fresh(self.policy, 1):
             snapshot['gait'] = {'gait': 'start' if self.policy[0] else None, 'available': []}
         temperature, pose = self._fresh(self.temperature, 1), self._fresh(self.attitude, 2)
-        if temperature or pose:
+        joints = self._fresh(self.joints, 1)
+        if temperature or pose or joints:
             # Same Go2RobotInfo shape the real agent sends (go2_direct/reporting.py). The contract's
             # only source value is 'GO2_DDS'; RobotSummary.simulation marks this robot. error_code is
             # not modelled here, so it stays unknown (None), never invented.
@@ -83,6 +97,10 @@ class SimTelemetry(Telemetry):
             if temperature:
                 info['temperature'] = dict(joints=list(self.temperature[0]), battery=[None] * 4, imu=None,
                                            body=[None, None], age_s=self.now() - self.temperature[1])
+            if joints:
+                # Same Go2Joints shape as go2_readonly.State (real LowState motor_state[i].q).
+                info['joints'] = dict(received_at=self.joints[2], age_s=self.now() - self.joints[1],
+                                      names=list(SDK_JOINTS), positions=list(self.joints[0]))
             snapshot['robot_info'] = info
         return snapshot
 
@@ -97,6 +115,9 @@ class SimInputs(Inputs):
         if temperature is not None:
             self.telemetry.temperature = temperature
             self.devices['sim-joint-temp'] = temperature[1]
+        joints = bundle.pop('joints', None)
+        if joints is not None:
+            self.telemetry.joints = joints
         pose = bundle.pop('attitude', None)
         if pose is not None:
             self.telemetry.attitude = pose
@@ -237,6 +258,9 @@ class MujocoNode:
                 temperature = joint_temperatures(raw)
                 if temperature is not None:
                     self.inputs.mailbox.put(temperature=(temperature, received))
+                positions = joint_positions(raw)
+                if positions is not None:
+                    self.inputs.mailbox.put(joints=(positions, received, datetime.now(timezone.utc).isoformat()))
                 self.inputs.state(text, received)
                 status = self._map_status(raw)
                 if status is not None:

@@ -43,6 +43,7 @@ while True:
         'reset_in_progress': False, 'policy_running': True, 'x': 1.0, 'y': 2.0, 'yaw': 0.0, 'vx': 0.3, 'vy': 0.4,
         'wz': 0.0, 'fallen': False, 'cmd_applied': [0, 0, 0], 'battery_soc': 88.5,
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
+        'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
         'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02}), flush=True)
     time.sleep(.05)
 '''
@@ -250,6 +251,43 @@ def test_sim_joint_temperatures_reach_agent_state_robot_info(tmp_path):
         finally:
             bridge.close()
     asyncio.run(run())
+
+
+def test_sim_joint_angles_reach_agent_state_robot_info_joints(tmp_path):
+    """11/29 01:57: 시뮬 관절 각 (child joint_q, SDK 순서 rad) 이 실기와 같은 칸 robot_info.joints 로 (웹 타일이 그 다리를 그린다)."""
+    from apps.contracts.models import AgentState, ScreenState
+    from foothold_agent.go2_readonly.state import SDK_JOINTS
+    async def run():
+        bridge, _ = make(tmp_path, 'normal')
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.3)
+            session = Session(identity=identity(time.monotonic))
+            session.update_telemetry(bridge.inputs.telemetry.snapshot())
+            state = session._state()
+            joints = state['robot_info']['joints']
+            assert joints['names'] == list(SDK_JOINTS)
+            assert joints['positions'] == [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53]
+            assert 0 <= joints['age_s'] <= 1.0
+            parsed = AgentState.model_validate({**state, 'stop_ref': 0, 'mode': state.get('mode') or 'IDLE'})
+            assert parsed.robot_info.joints.positions == joints['positions']
+            # 웹이 받는 ScreenState 에서도 같은 칸 · 같은 순서
+            screen = ScreenState.model_validate(dict(robot='00000000-0000-0000-0000-000000000001', connection='ONLINE',
+                robot_info=parsed.robot_info.model_dump(mode='json'), status='IDLE', battery=None, location=None,
+                devices=[], speed=None, latency_ms=None, latched=False, stop_gen=0, applied=[0, 0, 0]))
+            assert screen.model_dump(mode='json')['robot_info']['joints']['positions'] == joints['positions']
+        finally:
+            bridge.close()
+    asyncio.run(run())
+
+
+def test_bad_sim_joint_angles_are_dropped():
+    from foothold_agent.mujoco_bridge.node import joint_positions
+    good = [0.0] * 12
+    assert joint_positions({'joint_q': good}) == good
+    for bad in ([0.0] * 11, [0.0] * 11 + [float('nan')], [0.0] * 11 + [45.0], [0.0] * 11 + ['0'], None):
+        assert joint_positions({'joint_q': bad}) is None
+    assert joint_positions(None) is None
 
 
 def test_sim_joint_temperatures_expire_with_state(tmp_path):
