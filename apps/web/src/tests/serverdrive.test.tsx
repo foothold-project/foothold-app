@@ -887,8 +887,13 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect(phase()).toContain('정지 요청 접수 · 로봇 정지 확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.3, 0, 0], speed: 0.4 })); tick(10);   // 잠겼지만 아직 움직임
     expect(phase()).toContain('확인 대기');
-    act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); tick(10);
-    expect(phase()).toContain('로봇 정지 확인');
+    const tone = () => $('[data-sd-stop-phase]')!.getAttribute('data-tone');
+    act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); tick(10);   // stop_applied 없음 = 이 STOP 의 잠금인지 모름(app-lx 08:23)
+    expect(tone()).toBe('warn');
+    expect(phase()).toBe('▲정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)');   // 앞 글자는 tone 표지
+    act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: true } as never)); tick(10);
+    expect(tone()).toBe('ok');
+    expect(phase()).toBe('●로봇 정지 확인 · 잠금·출력 0·수평 속도 0');
     expect($('[data-sd-why]')!.textContent).toBe(SD_NOTE.stop);
     expect(SD_NOTE.stop + SD_NOTE.blur + SD_NOTE.hidden + SD_NOTE.link).not.toContain('멈췄습니다');
   });
