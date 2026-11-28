@@ -487,3 +487,32 @@ describe('[P2 8318bde6] 실패 차례는 rt 가 담을 때 매김: 점검 창을
     expect(say).toBe(FAIL_TEXT);
   });
 });
+
+describe('[P2 31401128] 조종권 실패는 글과 차례를 한 값으로: 정지 확인 실패 → 배정 거절 → 허가 응답 거절 = 허가 거절 글', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('say = 허가 응답 거절 글', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)');
+    w.auto = (m: Msg) => (m.t === 'lease.respond' ? fail('LEASE_REQUEST_EXPIRED', '요청이 이미 끝났습니다.') : { ok: true });
+    act(() => { w.recv({ t: 'lease.requested', robot: 'r1', request_id: 'qa', route: 'ADMIN', requester: { id: 'u-park', display_name: '박OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 30000).toISOString() } as never); });
+    expect(rt.get('r1').incoming).not.toBeNull();
+    act(() => { rt.respond('r1', false); });
+    const n = rt.get('r1').notice!;
+    expect(n).toBeTruthy();
+    expect(n).not.toBe(FAIL_TEXT);
+    expect(say).toBe(n);
+  });
+});
