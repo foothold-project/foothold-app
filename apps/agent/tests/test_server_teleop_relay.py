@@ -45,9 +45,11 @@ def server_lease(h, lease=None):
     h.observer.receive({'t': 'lease', 'lease_id': lease or h.lease, 'holder_type': 'USER'})
 
 
-def server_cmd(h, axes, *, lease=None, user=...):
-    h.seq += 1
-    frame = {'t': 'cmd', 'lease_id': lease or h.lease, 'seq': h.seq, 'axes': list(axes),
+def server_cmd(h, axes, *, lease=None, user=..., seq=...):
+    if seq is ...:
+        h.seq += 1
+        seq = h.seq
+    frame = {'t': 'cmd', 'lease_id': lease or h.lease, 'seq': seq, 'axes': axes if not isinstance(axes, (list, tuple)) else list(axes),
              't_server': '2026-11-29T03:16:00Z'}
     if user is not ...:
         frame['user_id'] = user
@@ -64,26 +66,35 @@ def test_server_user_lease_drives_simulation_hub(h):
     assert server_cmd(h, Z) == list(Z)  # fresh neutral first, as every screen sends
     assert isinstance(h.hub.owner, ServerRelay)
     assert h.hub.peers[h.hub.owner].user == h.user
-    # 05 §9: screen axes are -1..1; the simulation Hub takes SI within SIMULATION_LIMITS.
-    assert server_cmd(h, [.5, 0, 0]) == [.75, 0, 0]
-    assert server_cmd(h, [0, .5, 0]) == [0, .15, 0]
-    assert server_cmd(h, [0, -1, 0]) == [0, -.3, 0]
-    assert server_cmd(h, [0, 0, .6]) == [0, 0, .3]
-    assert server_cmd(h, [-1, 0, -1]) == [-.3, 0, -.5]
+    # 조종 길 통일 (11/29 검토): the screen sends SI (teleop stick_velocity), the real agent takes SI,
+    # so the simulation Hub takes the same value unchanged, never scaled again.
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+    assert server_cmd(h, [1.5, 0, 0]) == [1.5, 0, 0]       # W at full (SIM_CEILING max_vx)
+    assert server_cmd(h, [0, .4, 0]) == [0, .4, 0]
+    assert server_cmd(h, [0, -.5, 0]) == [0, -.5, 0]       # side at full
+    assert server_cmd(h, [0, 0, 1.2]) == [0, 0, 1.2]       # turn at full
+    assert server_cmd(h, [-1.5, 0, -1.2]) == [-1.5, 0, -1.2]
     assert server_cmd(h, Z) == list(Z)
+
+
+def test_values_past_the_simulation_limits_are_clipped_not_scaled(h):
+    server_lease(h)
+    server_cmd(h, Z)
+    assert server_cmd(h, [0, .9, 0]) == [0, .5, 0]
+    assert server_cmd(h, [1.5, 0, 2.5]) == [1.5, 0, 1.2]
 
 
 def test_fresh_neutral_gate_still_holds(h):
     server_lease(h)
     assert server_cmd(h, [.5, 0, 0]) == list(Z)  # no neutral seen since the take
     assert server_cmd(h, Z) == list(Z)
-    assert server_cmd(h, [.5, 0, 0]) == [.75, 0, 0]
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
 
 
 def test_server_stop_latches_and_relay_input_cannot_move(h):
     server_lease(h)
     server_cmd(h, Z)
-    assert server_cmd(h, [.5, 0, 0]) == [.75, 0, 0]
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
     h.observer.receive({'t': 'stop', 'stop_ref': 1, 'by_user_id': h.user, 'cause': 'user_stop'})
     h.state(True)
     assert h.hub.session.core.latch
@@ -96,7 +107,7 @@ def test_server_stop_latches_and_relay_input_cannot_move(h):
 def test_lease_release_stands_the_robot(h):
     server_lease(h)
     server_cmd(h, Z)
-    assert server_cmd(h, [.5, 0, 0]) == [.75, 0, 0]
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
     h.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'})
     h.state(False)
     assert h.hub.owner is None and list(h.hub.session.core.out) == list(Z)
@@ -133,3 +144,145 @@ def test_physical_hub_never_takes_server_cmd():
         assert h.hub.owner is None
     finally:
         close(h)
+
+
+def driving(h):
+    server_lease(h)
+    server_cmd(h, Z)
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+
+
+@pytest.mark.parametrize('seq', ['same', 'older'])
+def test_duplicate_or_older_server_seq_is_rejected_and_voids_input(h, seq):
+    """05 §10.3 rule 10: a rejected seq never drives; it zeroes and needs a fresh neutral."""
+    driving(h)
+    old = h.seq if seq == 'same' else h.seq - 1
+    assert server_cmd(h, [1, 0, 0], seq=old) == list(Z)
+    assert server_cmd(h, [1, 0, 0]) == list(Z)  # still needs a fresh neutral
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [1, 0, 0]) == [1, 0, 0]
+
+
+def test_old_neutral_cannot_open_the_fresh_neutral_gate(h):
+    server_lease(h)
+    h.seq = 10
+    assert server_cmd(h, [.5, 0, 0]) == list(Z)  # seq 11, no neutral yet
+    assert server_cmd(h, Z, seq=5) == list(Z)    # an old neutral
+    assert server_cmd(h, [.5, 0, 0]) == list(Z)  # seq 12: the old neutral did not count
+
+
+@pytest.mark.parametrize('seq', [-1, 2**53, 1.5, '3', None])
+def test_out_of_range_seq_voids_input(h, seq):
+    driving(h)
+    assert server_cmd(h, [1, 0, 0], seq=seq) == list(Z)
+    assert server_cmd(h, [1, 0, 0]) == list(Z)
+
+
+@pytest.mark.parametrize('axes', [[1, 0], [1, 0, 0, 0], ['1', 0, 0], [float('nan'), 0, 0], None, 'x', [True, 0, 0]])
+def test_malformed_axes_zero_the_relay_at_once(h, axes):
+    driving(h)
+    assert server_cmd(h, axes) == list(Z)  # not only after the 0.3 s deadman
+    assert server_cmd(h, [.5, 0, 0]) == list(Z)  # and a fresh neutral is needed again
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+
+
+def test_malformed_axes_do_not_touch_a_phone_controller(h):
+    peer, _, _ = h.connect()
+    assert h.take(peer)['ok']
+    h.unlock(peer)
+    h.cmd(peer, 0)
+    assert h.cmd(peer, .6)['applied'] == [.6, 0, 0]
+    server_lease(h)
+    server_cmd(h, [1, 0])
+    assert list(h.hub.session.core.out) == [.6, 0, 0] and h.hub.owner is peer
+
+
+@pytest.mark.parametrize('lease', ['', '   ', 'not-a-uuid', 7])
+def test_malformed_user_lease_never_drives(h, lease):
+    h.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    for axes in (Z, [.5, 0, 0], [.5, 0, 0]):
+        assert server_cmd(h, axes, lease=lease or None) == list(Z)
+    assert h.hub.owner is None and h.observer.server_lease is None
+
+
+def test_malformed_lease_while_driving_takes_the_lease_loss_path(h):
+    driving(h)
+    h.observer.receive({'t': 'lease', 'lease_id': '', 'holder_type': 'USER'})
+    h.state(True)
+    assert h.hub.owner is None and list(h.hub.session.core.out) == list(Z)
+    assert h.hub.session.core.latch  # a malformed lease is not a normal handover
+
+
+def test_cmd_ack_reports_the_server_seq(h):
+    driving(h)
+    h.observer.last_report = float('-inf')
+    acks = [m for m in h.observer.tick().messages if m.get('t') == 'cmd.ack']
+    assert acks == [{'t': 'cmd.ack', 'seq': h.seq, 'applied': [.5, 0, 0], 'reason': None}]
+    h.observer.last_report = float('-inf')
+    assert not [m for m in h.observer.tick().messages if m.get('t') == 'cmd.ack']  # once per new command
+
+
+from test_scenario_run import r  # noqa: E402,F401  (fixture reuse)
+from test_run_relay import cloud, free_phone, send_run, server_control, wait_moving  # noqa: E402,F401
+
+
+def test_server_cmd_heartbeats_never_touch_a_running_run(cloud):
+    """05 §10.3 rule 3: while the run owns motion, server cmd is ignored (zero heartbeats too)."""
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    server_control(r)
+    assert send_run(r, 'run.start')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    core = r.hub.session.core
+    before = (core.intent, core.intent_t, core.need_neutral, r.hub.session.last_seq)
+    for seq in range(1, 6):
+        r.clock.t += .01  # an overwrite would stamp a new intent time
+        r.observer.receive({'t': 'cmd', 'lease_id': r.lease, 'seq': seq, 'axes': [0, 0, 0], 'user_id': r.user})
+    assert (core.intent, core.intent_t, core.need_neutral, r.hub.session.last_seq) == before
+    assert r.runs.snapshot()['status'] == 'MOVING'
+
+
+# ---- 끝에서 끝: 웹 키 → 화면 cmd (teleop 정본 식) → 서버 관문 · 전달 → 이 Hub ----
+
+def screen_to_agent(axes, lease, user):
+    """Screen cmd through the server's own check and delivery, as the 8830 server does for a sim agent."""
+    from types import SimpleNamespace
+    from pydantic import TypeAdapter
+    from apps.contracts import models as C
+    from apps.server.fh_server import realtime as R
+    from apps.server.fh_server.leases import Actor, Arbiter, Holder
+    msg = TypeAdapter(C.ScreenMessage).validate_python(
+        {'t': 'cmd', 'id': 'k1', 'robot': str(uuid4()), 'lease_id': lease, 'seq': 1, 'axes': list(axes)})
+    assert R.screen_cmd_axes_ok(msg.axes, simulation=True)  # the server's own sim check
+    realtime = R.Realtime.__new__(R.Realtime)
+    realtime.settings = SimpleNamespace(org_id=uuid4())
+    realtime.clock = lambda: 0
+    realtime.arbiter = Arbiter(realtime.clock)
+    realtime.owner_uncertain, realtime.field_approved, realtime.robot_changes = False, lambda rid: True, set()
+    realtime.effect_depth, realtime.finish_effects = 0, lambda: None
+    realtime.screens, realtime.agents, realtime.note_audit = {}, {}, lambda rid, body: None
+    rid, actor = str(uuid4()), Actor(user, str(uuid4()), str(uuid4()), display_name='one')
+    peer = R.Peer(socket=None, simulation=True)
+    realtime.agents[rid] = peer
+    realtime.arbiter.robot(rid).holder = Holder(actor, lease, 0, 0)
+    realtime.apply(realtime.arbiter.cmd(rid, actor, lease, 1, msg.axes))
+    body, = [f for f in peer.queue._queue if f.get('t') == 'cmd']
+    return body
+
+
+@pytest.mark.parametrize('keys', [{'forward'}, {'back'}, {'left'}, {'right'}, {'turn_left'}, {'turn_right'},
+                                  {'forward', 'left', 'turn_right'}, {'back', 'right', 'turn_left'}])
+def test_web_key_reaches_the_hub_as_the_same_si(h, keys):
+    from apps.contracts.teleop import DEFAULT_DEADZONE, key_stick, stick_velocity, teleop_caps
+    caps = teleop_caps({}, simulation=True)  # no organization row: the ceiling (SIM_CEILING)
+    screen = list(stick_velocity(key_stick(keys, caps, caps['max_vx']), caps, DEFAULT_DEADZONE))
+    assert any(screen)
+    server_lease(h)
+    server_cmd(h, Z)
+    body = screen_to_agent(screen, h.lease, h.user)
+    body['seq'] = h.seq = h.seq + 1
+    h.observer.receive(body)
+    h.state(False)
+    assert list(h.hub.session.core.out) == screen

@@ -505,7 +505,7 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | `lease.request` | `{robot}` | 조종권 요청(조종권자에게 창) | A, O(내) |
 | `lease.respond` | `{robot, request_id, accept: bool}` | 조종권자의 응답. 총괄도 쥔 사람 대신 답할 수 있다 (같은 frame, 11/28) | 조종권자, A |
 | `lease.release` | `{robot}` | 조종 끝내기(0 명령 + 잠금 + 반납) | 조종권자 |
-| `cmd` | `{robot, lease_id, seq, axes:[fx, fy, fw]}` | 조종 입력, 50 ms 마다(0 포함). 각 축 -1..1 | 조종권자 |
+| `cmd` | `{robot, lease_id, seq, axes:[fx, fy, fw]}` | 조종 입력, 50 ms 마다(0 포함). 각 축 -1..1. 시뮬 로봇은 SI (vx, vy, wz) 를 teleop `SIM_CEILING` 안에서, 실기 서버 조종 시험은 정해진 SI 표 (2026-11-29) | 조종권자 |
 | `unlock` | `{robot, lease_id, stop_gen}` | 잠금 해제(지금 `resume` 의 CAS 규칙 유지) | 조종권자 |
 | `stop` | `{robot}` | STOP | 볼 수 있으면 |
 | `hidden` | `{robot}` | 화면 숨김·떠남 → 정지·잠금·반납 | 조종권자 |
@@ -567,7 +567,7 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 | `phone.revoke` | `{seq:1..2^53-1,items:[{jtis:[UUID…],until:UTC초} 또는 {sub:UUID,device?:UUID,until:UTC초}]}`. seq는 영속·로봇별 멱등 식별자, items1~16·jtis1~64, 프레임4KiB 이하 | 출입증 무효화만(§13.7). 인증된 링크, 재접속 시 유효 목록 전부 재전송 |
 | `lease` | `{lease_id|null, holder_type:"USER"|"RUN:<run_id>"|null}` | 현재 조종권. `null` 이거나 값(lease_id·holder·run_id)이 바뀌면 받는 즉시 0 명령 + 입력 폐기, 그 뒤 옛 lease 의 cmd 거부. 형식은 §10.3 규칙 1 |
 | `ping` | `{t_server}` | 1 s 마다. 에이전트의 끊김 판정·유예 시계 기준([04 §3.2](04-ARCHITECTURE.md#32-연결-끊김-처리)) |
-| `cmd` | `{lease_id, seq, axes, t_server}` (시뮬 로봇만 `user_id`, `display_name?` 더함) | 화면 입력 전달. 시뮬 (데모 Hub) 은 중계기가 서버 USER lease 주인으로 Hub 를 잡고 폰과 같은 Hub cmd 로 넣는다. 축 -1..1 은 시뮬 SI 한계 (vx -0.3~1.5 · vy ±0.3 · wz ±0.5) 로 늘린다. 폰이 Hub 를 쥐고 있으면 버린다 (2026-11-29) |
+| `cmd` | `{lease_id, seq, axes, t_server}` (시뮬 로봇만 `user_id`, `display_name?` 더함) | 화면 입력 전달. 시뮬 (데모 Hub) 은 중계기가 서버 USER lease 주인으로 Hub 를 잡고 폰과 같은 Hub cmd 로 넣는다. 값은 화면 SI 그대로 (서버는 teleop `SIM_CEILING` vx ±1.5 · vy ±0.5 · wz ±1.2 로 검사, Hub 는 `SIMULATION_LIMITS` 로 자르기만). 임무 실행 중 · 폰이 Hub 를 쥐면 버리고, seq 역행 · 형식 오류는 중계기 입력만 0 + 새 중립 (2026-11-29, ADR-002 §5.1) |
 | `stop` | `{by_user_id|null, stop_ref}` | 즉시 0 명령 + 잠금. `stop_ref` 는 로봇마다 1 씩 늘리는 정수(1~2^53-1), §10.5 |
 | `unlock` | `{lease_id, stop_gen}` | 잠금 해제 요청 |
 | `streams` | `{rgb:bool, depth:bool, lidar:bool, map:bool}` | 영상 켜기/끄기 |

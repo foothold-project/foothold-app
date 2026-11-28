@@ -53,3 +53,23 @@ def test_simulation_cmd_without_display_name_omits_it():
 def test_real_cmd_shape_unchanged(display_name):
     body, _, lease = sent_cmd(False, display_name)
     assert set(body) == {'t', 'lease_id', 'seq', 'axes', 't_server'} and body['lease_id'] == lease
+
+
+@pytest.mark.parametrize('axes,ok', [([1.5, 0, 0], True), ([-1.5, -.5, 1.2], True), ([1.5, .5, -1.2], True),
+                                     ([0, .6, 0], False), ([0, 0, 1.3], False), ([1.6, 0, 0], False)])
+def test_simulation_screen_cmd_takes_si_within_the_ceiling(axes, ok):
+    # 11/29 조종 길 통일: the web's teleop SI reaches a sim robot unchanged (W at full = 1.5 m/s).
+    from apps.server.fh_server.realtime import screen_cmd_axes_ok
+    assert screen_cmd_axes_ok(axes, simulation=True) is ok
+
+
+@pytest.mark.parametrize('axes,ok', [([1, 0, -1], True), ([1.5, 0, 0], False), ([0, 0, 1.2], False)])
+def test_other_robots_keep_normalized_axes(axes, ok):
+    from apps.server.fh_server.realtime import screen_cmd_axes_ok
+    assert screen_cmd_axes_ok(axes, simulation=False) is ok
+
+
+def test_simulation_cmd_carries_the_screen_si_unchanged():
+    body, _, _ = sent_cmd(True)
+    assert body['axes'] == [.5, 0, 0]
+    assert isinstance(TypeAdapter(C.ServerAgentMessage).validate_python({**body, 'axes': [1.5, -.5, 1.2]}), C.AgentCommand)

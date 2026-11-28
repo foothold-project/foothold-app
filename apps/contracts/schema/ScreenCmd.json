@@ -16,6 +16,16 @@
           "type": "array"
         },
         {
+          "items": {
+            "maximum": 1.5,
+            "minimum": -1.5,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        {
           "enum": [
             [
               -1.5,

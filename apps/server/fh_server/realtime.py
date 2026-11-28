@@ -146,6 +146,14 @@ class ReadAhead:
         await asyncio.gather(self.task, return_exceptions=True)
 
 
+def screen_cmd_axes_ok(axes, *, simulation):
+    """A screen cmd's axes for a non-trial agent. A simulation robot takes the screen SI unchanged within
+    the simulation ceiling (apps/contracts/teleop.py SIM_CEILING, 11/29 조종 길 통일: the web sends
+    teleop stick_velocity SI, as a real server-drive robot gets). Other robots keep -1..1."""
+    from apps.contracts.teleop import within_sim_ceiling
+    return within_sim_ceiling(axes) if simulation else not any(abs(axis) > 1 for axis in axes)
+
+
 def run_assignment_valid(factory, org_id, rid, msg):
     """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
     with factory() as db:
@@ -1668,7 +1676,7 @@ class Realtime:
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)
-                            elif any(abs(axis)>1 for axis in msg.axes):
+                            elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')
                             self.apply(self.arbiter.cmd(rid, actor, str(msg.lease_id), msg.seq, msg.axes))
                         elif msg.t == 'action':

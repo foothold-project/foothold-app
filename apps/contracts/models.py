@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
+from .teleop import within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
@@ -857,6 +858,8 @@ ScreenCommandAxes = Annotated[list[float],
     BeforeValidator(TypeAdapter(ScreenAxisTuple).validate_python, json_schema_input_type=ScreenAxisTuple),
     Field(json_schema_extra={'anyOf': [
         {'type':'array','minItems':3,'maxItems':3,'items':{'type':'number','minimum':-1,'maximum':1}},
+        # simulation SI (teleop SIM_CEILING: vx ±1.5 · vy ±0.5 · wz ±1.2); the exact box is checked at runtime
+        {'type':'array','minItems':3,'maxItems':3,'items':{'type':'number','minimum':-1.5,'maximum':1.5}},
         {'type':'array','enum':[list(value) for value in sorted(SERVER_DRIVE_ALLOWED)
                               if any(abs(axis)>1 for axis in value)]}]})]
 Vector3 = Annotated[list[float], Field(min_length=3, max_length=3)]
@@ -898,8 +901,10 @@ class ScreenCmd(ScreenRobot):
 
     @model_validator(mode='after')
     def normalized_or_exact_trial_axes(self):
-        if any(abs(axis)>1 for axis in self.axes) and tuple(self.axes) not in SERVER_DRIVE_ALLOWED:
-            raise ValueError('normalized axes or exact server trial command required')
+        # 시뮬 로봇에는 화면 SI 를 시뮬 천장 안에서 그대로 보낸다 (11/29 조종 길 통일). 로봇별 판정은 서버가 한다.
+        if (any(abs(axis)>1 for axis in self.axes) and tuple(self.axes) not in SERVER_DRIVE_ALLOWED
+                and not within_sim_ceiling(self.axes)):
+            raise ValueError('normalized axes, simulation SI or exact server trial command required')
         return self
 
 
@@ -1749,7 +1754,7 @@ class AgentCommand(Contract):
     t: Literal['cmd'] = 'cmd'
     lease_id: UUID
     seq: Sequence
-    axes: Axes
+    axes: ScreenCommandAxes  # the screen's value unchanged: normalized, simulation SI or the trial table
     t_server: UTCDateTime
 
 

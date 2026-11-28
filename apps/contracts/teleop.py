@@ -77,3 +77,14 @@ def key_stick(keys, caps, key_vx):
     top = caps['max_vx'] if f > 0 else caps['max_vx_back']
     stick_f = 0.0 if f == 0 or top <= 0 else f * math.sqrt(min(_number(key_vx, top), top) / top)
     return (stick_f + 0.0, float(('left' in keys) - ('right' in keys)), float(('turn_left' in keys) - ('turn_right' in keys)))
+
+
+def within_sim_ceiling(axes):
+    """SI (vx, vy, wz) inside the simulation ceiling: what a screen may send a simulation robot (11/29).
+    The server checks this; the simulation agent still clips to its own SIMULATION_LIMITS."""
+    if not isinstance(axes, (list, tuple)) or len(axes) != 3 or not all(
+            type(v) in (int, float) and math.isfinite(v) for v in axes):
+        return False
+    vx, vy, wz = axes
+    c = SIM_CEILING
+    return -c['max_vx_back'] <= vx <= c['max_vx'] and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz']
