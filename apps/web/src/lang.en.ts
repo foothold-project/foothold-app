@@ -150,7 +150,7 @@ export const EN: Record<string, string> = {
   '고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다': 'No robots in the picked states · click the chip again to clear',
   '가용(GET /robots/availability)을 받지 못했습니다': 'Could not load availability (GET /robots/availability)', '가짜 순찰': 'Test patrol', '알림이 없습니다.': 'No alerts.', '화면 검토용 가짜 자료 · 로봇': 'Review-only test data ·',
   '알림 닫기': 'Dismiss alert', '접기': 'Collapse', '현장에서 로봇 전원과 통신을 확인하세요.': 'Check the robot’s power and network on site.',
-  '조종권 요청': 'Control request', '넘겨주시겠습니까?': 'Hand over control?', '계속 조종': 'Keep driving', '넘기기': 'Hand over', '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.': 'Handing over stops and latches the robot where it is, then passes control.',
+  '조종권 요청': 'Request control', '넘겨주시겠습니까?': 'Hand over control?', '계속 조종': 'Keep driving', '넘기기': 'Hand over', '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.': 'Handing over stops and latches the robot where it is, then passes control.',
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
   // 4 차(11/29 W1): 로봇 탭(u4 · 상세 · 조종) · 폰 조종(u1) 칩 · 띠 · 지도 탭 · 기록 탭 배지 · 칩 · 머리
   '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.': 'Once deleted, no commands can be sent to this robot until it is reconnected. History is kept.', '연결을 끊었습니다. 연결 키를 폐기했습니다.': 'Disconnected. The connection key was revoked.', 'Shift + 1 ~ 4 로도 바꿉니다. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Shift + 1 ~ 4 also switches. Driving pauses about 1 s while switching. Only switches when the robot is stopped.', '운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다.': 'Robots show here once an operator connects a real robot or launches one from «Open Sim tab».', '연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.': 'Register a real robot with a connection code or ask an admin to assign one. Launch sim robots from «Open Sim tab».',
@@ -243,7 +243,16 @@ export const EN: Record<string, string> = {
   '정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.': 'Robot disconnected after the stop request. Current state unknown. Check on site.',
   '정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.': 'Stop latched · the robot reported latch and stop output.', '정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.': 'Stop latched · output has not stopped yet. Check on site.',
   '조종권을 넘기는 중입니다. 로봇 정지를 확인하고 있습니다.': 'Handing over control. Confirming the robot is stopped.', '조종권 반납을 확인하는 중입니다. 확인되면 다시 누르세요.': 'Confirming control release. Press again once confirmed.',
-  '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request', '멈추려면 STOP': 'Press STOP to halt',
+  '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
+  // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
+  '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.',
+  '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
+  '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
+  '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',
+  '허가할 담당자 · 총괄이 접속해 있지 않아 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.': 'No owner or admin is online to approve, so the request cannot be sent. Try again shortly.',
+  '회수하지 못했습니다. 지금 조종권 상태를 확인한 뒤 다시 누르세요.': 'Could not take back control. Check who has control now, then try again.',
+  '총괄만 조종권을 회수하거나 돌려줄 수 있습니다.': 'Only the admin can take back or give back control.',
+  '이 로봇의 담당자가 아닙니다.': 'You are not the owner of this robot.', '멈추려면 STOP': 'Press STOP to halt',
   '이 시나리오를 실행 중입니다. 조종을 시작하면 시나리오가 일시정지됩니다.': 'This scenario is running. Starting to drive will pause it.', '일시정지하고 조종': 'Pause and drive', '조종권을 요청했습니다': 'requested control', '시나리오:': 'Scenario:',
   // 3 차 안전(11/29): 정지 띠 · 정지 고르기 창 · 서버 연결 띠. 글 뜻만 옮기고 덧붙이지 않음
   '다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.': 'reconnected · waiting for the robot to confirm the stop. Check on site.',
