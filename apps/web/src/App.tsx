@@ -365,8 +365,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   useEffect(() => {
     // 초점이 정지 단추(useStopPress)면 그 단추의 정지(시뮬 정지·서버 경유 STOP — 고르기 창·뒤의 다른 로봇으로 새지 않게, RV-457 3)
     const own = (t: EventTarget | null) => (t instanceof HTMLElement && t.closest<HTMLElement>('[data-stop-press]')) || null;
-    const down = (e: KeyboardEvent) => { if (e.code !== 'Space' || typing(e.target)) return; e.preventDefault(); if (!e.repeat) { const b = own(e.target); if (b) { bySpace.current = true; try { b.click(); } finally { bySpace.current = false; } } else stopKey.current(); } };
-    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && !typing(e.target)) e.preventDefault(); };
+    // 한 자리 규칙(Codex 재검토 11-29): Space 는 STOP 만. 기본 동작(단추 누름)을 막고 초점 요소까지 내려가지 않게 한다(칩 · 토글의 Space 처리도 안 받음).
+    // 같은 window 의 다른 처리기(조종 화면 입력 0 · drive · serverdrive)는 그대로 받는다. 글 입력칸은 위에서 빠져 띄어쓰기
+    const down = (e: KeyboardEvent) => { if (e.code !== 'Space' || typing(e.target)) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) { const b = own(e.target); if (b) { bySpace.current = true; try { b.click(); } finally { bySpace.current = false; } } else stopKey.current(); } };
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && !typing(e.target)) { e.preventDefault(); e.stopPropagation(); } };
     addEventListener('keydown', down, true); addEventListener('keyup', up, true);
     return () => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); };
   }, []);

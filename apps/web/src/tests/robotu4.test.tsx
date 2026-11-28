@@ -187,6 +187,26 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })); });
     expect(chip.getAttribute('aria-selected')).toBe('true');
   });
+  it('한 자리 규칙: Space 는 어느 단추 · 칩에 초점이 있어도 STOP 만 · 그 요소의 Space 처리(React · 직접)는 받지 않음 · 입력 칸은 글자', () => {
+    mount('u-park'); serve('r7'); drive();
+    const host = $('.rail')!, fake = document.createElement('span'), got: string[] = [];
+    fake.setAttribute('role', 'button'); fake.tabIndex = 0; fake.addEventListener('keydown', (e) => got.push(`down ${e.key}`)); fake.addEventListener('keyup', (e) => got.push(`up ${e.key}`));
+    host.append(fake);
+    act(() => { fake.focus(); });
+    act(() => { fake.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    act(() => { fake.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
+    expect(got).toEqual([]);
+    act(() => { fake.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })); });
+    expect(got).toEqual(['down Enter']);   // 다른 키는 그대로
+    const inp = document.createElement('input'); host.append(inp);
+    const typed = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }), seenIn: string[] = [];
+    inp.addEventListener('keydown', (e) => seenIn.push(e.key));
+    act(() => { inp.focus(); inp.dispatchEvent(typed); });
+    expect(seenIn).toEqual([' ']); expect(typed.defaultPrevented).toBe(false);
+    expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
+    fake.remove(); inp.remove();
+  });
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
     mount('u-park'); serve('r7');
     expect($('.views .vstop')).not.toBeNull();
