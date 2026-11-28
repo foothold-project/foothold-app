@@ -154,8 +154,8 @@
  background:linear-gradient(180deg,rgba(30,36,44,.62),rgba(20,24,30,.50));border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .fh-head[data-u1] .u1-bell summary{list-style:none;border:0;background:none;color:inherit;min-width:40px;min-height:32px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
 .fh-head[data-u1] .u1-bell summary::-webkit-details-marker{display:none}
-/* 펼친 창은 화면 오른쪽 8 px 에 붙인다(종은 오른쪽 118 이라 right:0 이면 360 폭에서 왼쪽 46 px 잘림 · Codex P2). 종 칸이 backdrop-filter 라 fixed 대신 종 기준으로 되돌려 잼 */
-.fh-head[data-u1] .u1-bell .card{position:absolute;right:calc(-110px - env(safe-area-inset-right,0px));top:44px;box-sizing:border-box;width:min(360px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))!important}
+/* 펼친 창은 화면 오른쪽 8 px 에 붙인다(종은 오른쪽 118 이라 right:0 이면 360 폭에서 왼쪽 46 px 잘림 · Codex P2). 종 칸이 backdrop-filter 라 fixed 대신 종 기준으로 되돌려 잼. 색 변수용 .fh 의 min-height:100vh 는 끔(있으면 max-height 60vh 를 이겨 아래로 넘침) */
+.fh-head[data-u1] .u1-bell .card{position:absolute;right:calc(-110px - env(safe-area-inset-right,0px));top:44px;box-sizing:border-box;min-height:0;width:min(360px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)))!important}
 .fh-head[data-u1] .u1-top .u1-link{display:flex;color:inherit}
 .fh-head[data-u1] .u1-top .u1-link:not(.ok):not(.bad){opacity:.5}
 .fh-head[data-u1] .u1-top .u1-link.bad{color:#e5484d}

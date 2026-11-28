@@ -3800,6 +3800,8 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     const left = vw - bellRight - cardRight - width, right = vw - bellRight - cardRight;
     expect(left).toBeGreaterThanOrEqual(8);
     expect(right).toBeLessThanOrEqual(vw - 8);
+    // 펼친 창에 붙는 .fh(색 변수용)는 min-height:100vh 라 max-height(60vh)를 이겨 화면 아래로 넘침(사진 04:27 · 640 높이에 697) → 0 으로
+    expect(get(card, 'min-height')).toBe('0');
   });
   it('로봇이 끊기면 Wi-Fi 칸이 빗금 · 글 「로봇 연결 끊김」', async () => {
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
