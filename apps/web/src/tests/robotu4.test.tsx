@@ -70,7 +70,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(top.className).toBe('proto u4');
     expect(top.querySelector('.bar')).toBeNull();
     const rail = $('.pane.rail')!;
-    expect(text(rail.querySelector('.ttl'))).toBe('로봇');
+    expect(text(rail.querySelector('.ttl'))).toBe('로봇 3');   // D1: 전체 수
     expect(text(rail.querySelector('.btns.addbtn'))).toBe('로봇 추가');
     const rows = $$('.rail .rcard');
     expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-7', 'Go2-3', 'Go2-1']);
@@ -81,6 +81,28 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     // 옛 집계 칸 · 담당/상태 고르기 · 경보 묶음은 없다
     expect(rail.querySelector('select')).toBeNull();
     expect(rail.querySelectorAll('.rcard').length + 2).toBe(rail.querySelectorAll('.ttl, .addbtn, .rcard').length);
+  });
+
+  it('D1 상태 묶음: 관제 배지와 같은 판정으로 임무 · 충전 · 점검 · 대기 묶음, 빈 묶음은 숨김, 칩으로 골라 보기 · 칩 수 = 묶음 수', async () => {
+    const av = vi.spyOn(api, 'availability').mockImplementation(() => Promise.resolve({ items: [
+      { robot_id: 'r3', state: 'CHARGING', demo: false, location_label: null, busy_slot_id: null, busy_label: null },
+      { robot_id: 'r7', state: 'MAINTENANCE', demo: false, location_label: null, busy_slot_id: null, busy_label: '정비' },
+    ] }) as never);
+    mount('u-kim'); serve('r7', 'r3');   // 총괄 = 모든 로봇 상태를 받음(남의 로봇 요약만인 운영자는 상태 모름 = 대기 묶음)
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    const grp = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-group'), text(g.querySelector('.rhead')), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    // 끊긴 Go2-1(정지 잠금)은 관제처럼 «연결 끊김» = 넷째 묶음에 남음
+    expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']], ['maint', '점검 중 1', ['Go2-7']], ['idle', '대기 · 연결 끊김 1', ['Go2-1']]]);
+    expect($$('.rchips [role="tab"]').map(text)).toEqual(['전체 3', '임무 0', '충전 1', '점검 1', '대기 1']);
+    click($('[data-rail-chip="maint"]')!);
+    expect(grp()).toEqual([['maint', '점검 중 1', ['Go2-7']]]);
+    expect($('[data-rail-chip="maint"]')!.getAttribute('aria-selected')).toBe('true');
+    click($('[data-rail-chip="run"]')!);
+    expect(grp()).toEqual([['run', '임무 중 0', []]]);
+    expect(text($('.rail .rnone'))).toBe('이 상태인 로봇이 없습니다');
+    click($('[data-rail-chip="all"]')!);
+    expect($$('.rail .rcard').length).toBe(3);   // 어떤 로봇도 사라지지 않음
+    av.mockRestore();
   });
 
   it('머리: 이름 · 칩 다섯(연결 · 모드 · 배터리 · 온도 · 조종자) 순서 · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {

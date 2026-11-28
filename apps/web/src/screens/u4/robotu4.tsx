@@ -10,7 +10,8 @@ import { rt, useLive, useRt } from '../../rt';
 import { useStopPress } from '../../App';
 import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
-import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, useAvail } from '../../proto/u5';
+import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
+import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { NO_SIGNAL, driveFeedHeld, driveFeedText, useDriveFeed } from '../../drivemedia';
@@ -94,18 +95,28 @@ const bat = (x: Robot) => { const v = rt.get(x.id).state?.battery?.soc ?? x.batt
  *  긴급 판정은 관제 타일(proto/u5 facts)과 같다. 끊김은 이 목록도 칠하지 않아 올리지 않음 */
 export const railUrgent = (x: Robot): Urgent => tempLevel(hotOf(x)?.t ?? null) ?? (isLost(x) || !needs(x) ? null : robotStatus(x).tone === 'bad' ? 'bad' : 'warn');
 export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>) => fleetOrder(l, railUrgent, (x) => fleetKind(x.sim, demo.has(x.id)));
+const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
-  const look = useSimLook(), demo = useContext(Demo);
-  return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">로봇</span>
+  const look = useSimLook(), demo = useContext(Demo), av = useAvail(c.cancel), [want, setWant] = useState<RailPick>('all');
+  // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
+  const rows = railOrder(c.robots, demo), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
+  const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
+    aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
+    <span className="av">{look(x) ? CUBE : DOG}</span>
+    <div style={{ flex: '1' }}>{x.name}<small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
+    <span className="mu2" style={{ fontSize: '13px', whiteSpace: 'nowrap' }}>{look(x) ? '시뮬' : bat(x)}</span></div>;
+  const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
+  return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-      {railOrder(c.robots, demo).map((x) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
-        aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
-        <span className="av">{look(x) ? CUBE : DOG}</span>
-        <div style={{ flex: '1' }}>{x.name}<small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
-        <span className="mu2" style={{ fontSize: '13px', whiteSpace: 'nowrap' }}>{look(x) ? '시뮬' : bat(x)}</span></div>)}
+    <div className="rchips" role="tablist" aria-label="상태 골라 보기">{(['all', ...RAIL_GROUPS] as RailPick[]).map((k) => <span key={k} role="tab" tabIndex={0} aria-selected={want === k}
+      className={want === k ? 'on' : ''} data-rail-chip={k} onClick={() => setWant(k)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setWant(k); } }}>
+      <span>{RAIL_CHIP[k]}</span>{' '}<b>{k === 'all' ? rows.length : by[k].length}</b></span>)}</div>
+    <div className="rlist">
+      {shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
+        <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length}</b></div>
+        {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}
     </div></div>;
 }
 

@@ -174,3 +174,15 @@
 .proto.light .u4 .whyb{color:#1F2421;background:#FFFFFF;border-color:#DCE0DE}
 /* 어두운 판 지도 칸 바탕 = --paper(#12161d) · 서버 판 그림 밖도 같은 색 */
 .u4.proto:not(.light) .mapv{background:#12161d}
+/* 왼쪽 목록 상태 묶음(D1 · 11-29): 「로봇 9」 수 · 골라 보기 칩 · 묶음 머리. 색은 시안 변수만 */
+.u4 .rail{display:flex;flex-direction:column}
+.u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
+.u4 .rchips{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px 10px}
+.u4 .rchips>span{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px;border-radius:9px;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
+.u4 .rchips>span b{font-weight:800}
+.u4 .rchips>span.on{background:var(--pr);border-color:var(--pr);color:#fff}
+.u4 .rlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.u4 .rgrp{display:flex;flex-direction:column;gap:5px}
+.u4 .rhead{display:flex;align-items:center;gap:6px;padding:0 8px;font-size:12px;font-weight:700;color:var(--mu2)}
+.u4 .rhead b{font-weight:800}
+.u4 .rnone{margin:0;padding:6px 8px;font-size:12px;color:var(--mu2)}
