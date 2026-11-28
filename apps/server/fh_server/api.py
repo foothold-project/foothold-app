@@ -791,7 +791,7 @@ def create_app(settings: Settings | None = None):
     def create_robot(body: C.RobotCreate, auth: Identity, db: DB, response: Response):
         fail(403, 'PAIRING_REQUIRED', '실기 로봇은 담당 운영자가 연결 코드로 등록하세요.')
 
-    def sim_owner(rid, generation, previous, owner):
+    def sim_owner(rid, generation, previous, owner, restore=False):
         """시뮬 관리자 기억의 담당을 바꾼다. 부르는 쪽은 조직 쓰기 잠금 · DB 거래 없이 부른다 (05-API-SPEC).
 
         답을 잃으면 (관리자가 바꿨는지 모름) 관리자 목록으로 맞춰 본다. 관리자는 같은 바꾸기 되풀이를 받는다."""
@@ -801,7 +801,9 @@ def create_app(settings: Settings | None = None):
         if relay is None:
             fail(503, 'SIM_DISABLED', '시뮬 관리자가 연결되지 않았습니다.', {'reason': 'manager_unreachable'})
         try:
-            relay.request('PATCH', '/v1/robots/' + rid + '/owner', {'generation': generation,
+            # restore: DB 쓰기 실패 뒤 되돌림. 관리자는 지금 담당이 previous 일 때만, 한도 없이 owner 로 돌린다.
+            relay.request(*(('POST', '/v1/robots/' + rid + '/owner/restore') if restore else
+                            ('PATCH', '/v1/robots/' + rid + '/owner')), {'generation': generation,
                 'previous_owner_id': str(previous), 'owner_id': str(owner)})
             return
         except RelayError as error:
@@ -903,18 +905,15 @@ def create_app(settings: Settings | None = None):
                         with suppress(Exception):
                             await asyncio.to_thread(db.rollback)
                         try:
-                            # 관리자는 옛 담당 자리를 잡아 두므로 한도에 막히지 않는다 (Codex f2cb2c9d P2).
-                            await asyncio.to_thread(sim_owner, rid, generation, new_owner, old_owner)
+                            # 되돌림은 「복원」: 지금 담당이 방금 넣은 담당일 때만, 한도 없이 옛 담당으로 (조정 08:30 설계).
+                            await asyncio.to_thread(sim_owner, rid, generation, new_owner, old_owner, True)
                         except Exception as error:
-                            # 조용히 넘기지 않는다: 두 곳이 다르면 목록은 이 칸을 정리 대상으로만 보인다.
+                            # 조용히 넘기지 않는다. 두 곳이 다르면 /simulation/robots 는 이 칸을 items 에서 빼고
+                            # cleanup 대상 (정리 · 맞추기) 으로 보인다.
                             logging.getLogger(__name__).warning(
-                                'Sim owner rollback failed robot=%s code=%s; manager may keep the new owner',
+                                'Sim owner rollback failed robot=%s code=%s; listed for cleanup until reconciled',
                                 rid, getattr(error, 'code', type(error).__name__))
                     raise
-                if moved:
-                    # commit 됐다: 같은 바꾸기를 한 번 더 보내 관리자가 잡아 둔 옛 담당 자리를 푼다 (못 풀면 기한에 풀림).
-                    with suppress(Exception):
-                        await asyncio.to_thread(sim_owner, rid, generation, old_owner, new_owner)
                 if old_owner != row.owner_user_id:
                     rt.set_field_approval(rid, None)
                     rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
