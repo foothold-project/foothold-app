@@ -110,6 +110,29 @@ const FOCUS: Partial<Record<TabId, string>> = { history: 'event_id', approval: '
 /** 임무 탭 주소(옛 #/mission·#/mission/<id>·?scenario_id= 포함)면 임무 탭이 그 임무를 고르게. 북마크·알림 링크가 깨지지 않게(W2). 임무 탭 주소였으면 true */
 const toMission = (h: string) => { const id = oldScenario(h); if (id == null) return false; if (id) keptMission.sel = id; return true; };
 
+/** 머리줄 접는 메뉴(알림 종 · ⋯ 설정)는 한 번에 하나만 열고, Escape 는 초점이 어디 있든 열린 것을 닫고 초점은 그 단추로(W1 폰 u1 점검 문제 4 · 6).
+ *  창 밖 누름으로 닫는 것(Bell)은 pointerdown 만 보므로, 키보드 · 보조기기 누름에도 겹치지 않게 열리는 순간(toggle)에 다른 것을 닫는다 */
+const MENU = 'details[data-bell], details.fh-more';
+function useOneMenu() {
+  useEffect(() => {
+    const menus = () => [...document.querySelectorAll<HTMLDetailsElement>(MENU)];
+    const opened = (e: Event) => {
+      const d = e.target;
+      if (!(d instanceof HTMLDetailsElement) || !d.open || !d.matches(MENU)) return;
+      for (const x of menus()) if (x !== d && x.open && !x.contains(d) && !d.contains(x)) x.open = false;
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const open = menus().filter((x) => x.open);
+      if (!open.length) return;
+      open.forEach((x) => { x.open = false; });
+      open[0].querySelector('summary')?.focus();
+    };
+    document.addEventListener('toggle', opened, true); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('toggle', opened, true); document.removeEventListener('keydown', esc); };
+  }, []);
+}
+
 const COARSE = '(pointer: coarse)', watchCoarse = watchQ(COARSE);
 const useCoarse = () => useSyncExternalStore(watchCoarse, () => matchMedia(COARSE).matches);   // 손가락 입력 — 마우스 총괄의 PC 틀 판정(11-11). 키보드 떼는 2-in-1 처럼 중간에 바뀌어도 따라감
 // 전체화면(⋯ 메뉴): Fullscreen API 가 되는 브라우저(Android Chrome 등)만 단추. 아이폰은 웹 요소 전체화면을 막아 «홈 화면에 추가» 안내만.
@@ -164,6 +187,9 @@ const unsureStop = (r: Robot) => `${r.name} 상태 모름 · 정지가 닿지 �
 // #529 H2: 서버는 에이전트가 없으면 STOP 을 받아 두지 않는다. 나중에 전달된다고 약속하지 않는다. 다시 붙으면 로봇은 잠긴 채 시작(연결 STOP · SF-02)
 const LOST_TAIL = '다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.';
 const lostStop = (r: Robot) => `${r.name} 연결 끊김 · 정지를 보낼 수 없습니다. ${LOST_TAIL}`;
+/** 폰 조종 화면 STOP 실패 띠의 사유(서버 경유 정지가 꺼진 실기) · 끝 줄(지금 할 일). 이 폰이 곧 현장 폰이라 「현장 폰에서」 를 쓰지 않음 */
+export const PHONE_DIRECT_PHONE = '이 로봇은 서버를 거친 정지가 꺼져 있습니다.';
+export const PHONE_STOP_NOW = '지금 리모컨으로 멈추거나 로봇 옆에서 직접 멈추세요.';
 const lostSent = (r: Robot) => `${r.name} 연결이 끊겨 정지를 보내지 못했습니다. ${LOST_TAIL}`;
 /** #529 H1: 서버 경유 조종이 꺼진 실기. 서버는 이 로봇의 stop 을 에이전트로 보내지 않는다(realtime blocked_agent_control). 목록 값 server_drive_allowed 로 가름(보수적) */
 // r2 H1: server_drive_allowed 는 조종 허용이라 STOP 판정에 쓰지 않는다(인증 갱신 지연에도 false · 서버는 STOP 을 전달). 빼지 않고 보내며 안내 한 줄만
@@ -207,6 +233,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
+  useOneMenu();
   // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx). 탭에 마우스를 올리거나 누르면 그 탭 화면을 먼저,
   // 데이터 절약 · 느린 망이면 시간 맞춘 미리 받기 없이 그때만(11-29 빈 칸 측정 뒤)
   useEffect(() => {
@@ -464,6 +491,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         if (relatch.includes(r.id) && now.online) return <span key={`stop-${r.id}`} data-stop-band data-stop-relatched={r.id}>■ <span translate="no">{r.name}</span> 다시 연결 · 잠긴 채 시작</span>;
         return ctlOff.includes(r.id) && s?.phase === 'sent' ? lost(now) || now.online ? <span key={`stop-${r.id}`} data-stop-band data-stop-lost={r.id}>▲ {lostSent(r)}</span>
           : <span key={`stop-${r.id}`} data-stop-band data-stop-unsure={r.id}>▲ {unsureStop(r)}.</span>
+          : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
+            {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
           : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-stop-wait>▲ 명령이 닿지 않았습니다 · <Ago at={s!.at} /> 초 지남</span>   // 시안 u1_7
           : <span key={`stop-${r.id}`} data-stop-band>{stopText(r, rt.get(r.id))}</span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)

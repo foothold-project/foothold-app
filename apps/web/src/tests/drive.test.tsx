@@ -873,8 +873,7 @@ describe('실시간 연결(05 §9)', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: '이 로봇의 권한이 없습니다.', detail: {} } }), { status: 403 })));
       click($('[data-stop]'));
       await settle();
-      expect(band()).toContain('Go2-7 정지 요청을 보내지 못했습니다. 이 로봇의 권한이 없습니다.');
-      expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
+      expect(band()).toContain('Go2-7 정지 요청을 보내지 못했습니다. 이 로봇의 권한이 없습니다. 지금 리모컨으로 멈추거나 로봇 옆에서 직접 멈추세요.');   // 폰 조종 화면 끝 줄 = 지금 할 일(W1 점검 문제 5)
     });
     const notOurs: [string, number, string | null][] = [
       ['프록시 502(HTML)', 502, '<html>Bad Gateway</html>'], ['게이트웨이 504(본문 없음)', 504, null], ['503(본문 없음)', 503, null],
@@ -3875,6 +3874,64 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     act(() => push('r7', { connection: 'OFFLINE' }));
     expect($('.u1-top [data-u1-robot-link]')!.getAttribute('title')).toBe('로봇 연결 끊김');
     expect($('.u1-top [data-u1-robot-link]')!.className).toContain('bad');
+  });
+});
+
+// W1 폰 u1 단추 점검(11/29 TABLE.md) 문제 4 · 5 · 6
+describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · STOP 실패 띠는 칩 · 종을 덮지 않고 폰에 맞는 글', () => {
+  const esc = (at: EventTarget = document.body) => act(() => { at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+  const menus = () => ({ bell: box.querySelector<HTMLDetailsElement>('.u1-bell [data-bell]')!, more: box.querySelector<HTMLDetailsElement>('.u1-top details.fh-more')! });
+  const pick = async (d: HTMLDetailsElement) => { click(d.querySelector('summary')!); tick(1); await act(async () => {}); };
+  it('알림을 연 채 설정을 열면 알림이 닫힘(그 반대도) · 한 번에 하나 (문제 4 · 6)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
+    await act(async () => {});
+    const { bell, more } = menus();
+    await pick(bell);
+    expect([bell.open, more.open]).toEqual([true, false]);
+    await pick(more);
+    expect([bell.open, more.open]).toEqual([false, true]);
+    await pick(bell);
+    expect([bell.open, more.open]).toEqual([true, false]);
+    expect(box.querySelectorAll('details[open]')).toHaveLength(1);
+  });
+  it('Escape 는 초점이 메뉴 밖(문서)이어도 열린 메뉴를 닫고 초점은 그 단추로 (문제 4)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
+    await act(async () => {});
+    const { bell, more } = menus();
+    for (const d of [more, bell]) {
+      await pick(d);
+      expect(d.open).toBe(true);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      esc();
+      expect(d.open).toBe(false);
+      expect(document.activeElement).toBe(d.querySelector('summary'));
+    }
+  });
+  it('STOP 실패 띠: 세로 폰에서는 칩 · 종 · 작은 지도 · 오른쪽 열 아래(위 222 · 좌우 12 · 가운데 밀기 없음), 가로는 그대로 가운데 (문제 5)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const m = /@media \(orientation:portrait\)\{([^@]*?\})\s*\}/.exec(css)!;
+    const b = /\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{([^}]*)\}/.exec(m[1])?.[1] ?? '';
+    expect(b).toMatch(/left:12px;right:12px;transform:none;width:auto;max-width:none/);
+    expect(+(/top:(\d+)px/.exec(b)?.[1] ?? NaN)).toBeGreaterThanOrEqual(56 + 44 * 3 + 8 * 2 + 8);   // 칩 · 종(위 12 + 40) · 작은 지도(64 + 96) · 오른쪽 열(56 + 44 × 3 + 틈 8 × 2) 아래
+    expect(u1AppCss).toMatch(/\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{left:50%;right:auto;transform:translateX\(-50%\)/);   // 가로(시안 u1_7) 그대로
+  });
+  it('STOP 실패 글(폰 u1): 실패는 그대로 보이고, 서버 「현장 폰에서 직접」 대신 지금 할 일 (문제 5)', () => {
+    const NO = '실기 조종·STOP은 현장 폰에서 직접 하세요.';
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    w.auto = (m) => (m.t === 'stop' ? fail('PHONE_DIRECT_REQUIRED', NO) : { ok: true });
+    click($('[data-stop]'));
+    expect(band()).toBe('▲ Go2-7 정지 요청을 보내지 못했습니다. 이 로봇은 서버를 거친 정지가 꺼져 있습니다. 지금 리모컨으로 멈추거나 로봇 옆에서 직접 멈추세요.');
+    expect(band()).not.toContain('현장 폰');
+    expect(rt.get('r7').stop?.phase).toBe('failed');   // STOP 판정은 그대로
+    for (const t of ['정지 요청을 보내지 못했습니다.', '이 로봇은 서버를 거친 정지가 꺼져 있습니다.', '지금 리모컨으로 멈추거나 로봇 옆에서 직접 멈추세요.']) expect(EN[t]).toBeTruthy();
+  });
+  it('STOP 실패 글(폰 u1) 다른 사유: 서버 사유는 그대로 · 끝은 지금 할 일', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    expect(band()).toBe('▲ Go2-7 정지 요청을 보내지 못했습니다. 로봇이 꺼져 있습니다. 지금 리모컨으로 멈추거나 로봇 옆에서 직접 멈추세요.');
   });
 });
 

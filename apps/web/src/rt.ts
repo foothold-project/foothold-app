@@ -25,7 +25,7 @@ const LINK_LOST = '서버 연결이 끊겼습니다.';
 /** idle = 연결 안 함, connecting = 첫 연결 중, lost = 끊김(다시 연결 중), denied = 서버가 거부(다시 연결 안 함) */
 export type Link = { at: 'idle' | 'connecting' | 'open' | 'lost' | 'denied'; why?: string; retryAt?: number; latencyMs?: number; latencyAt?: number };
 /** sending → sent(서버 접수) | fallback(HTTP 대체 경로 접수) | unsure(보냈지만 접수 답을 못 받음) | failed(보내지 못함). 로봇이 멈췄는지는 state 로만 본다 */
-export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
+export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
@@ -599,13 +599,13 @@ export const rt = {
    *  같은 STOP 의 WS 접수(ok)는 늦게 와도 반영하고 뒤의 HTTP 실패가 덮지 않는다. 대체 경로로 넘어간 뒤의 늦은 WS 거절은 버린다.
    *  타이머·HTTP 는 이 로그인 세션에 묶여 로그아웃·계정 전환 때 거둔다(다음 사람의 CSRF 로 나가지 않게) */
   stop(id: string) {
-    const k = ++n, s = era.signal, mark = (p: Pick<Stop, 'phase' | 'why'> & { delivered?: unknown }) => { const t = get(id).stop; if (!s.aborted && t?.n === k) set(id, { stop: { ...t, phase: p.phase, why: p.why, at: now(), delivered: p.delivered === false ? false : undefined } }); };
+    const k = ++n, s = era.signal, mark = (p: Pick<Stop, 'phase' | 'why' | 'code'> & { delivered?: unknown }) => { const t = get(id).stop; if (!s.aborted && t?.n === k) set(id, { stop: { ...t, phase: p.phase, why: p.why, code: p.code, at: now(), delivered: p.delivered === false ? false : undefined } }); };
     set(id, { stop: { phase: 'sending', at: now(), n: k, g0: get(id).state?.stop_gen ?? gens.get(id) ?? -1, conn, rev: get(id).rev } });
     let via: 'ws' | 'http' = 'ws', acked = false, viaWs = false;   // viaWs = WS 로 실제로 보냄(닫혀 있으면 send 가 바로 답을 불러 false)
     const http = () => {
       via = 'http'; clearTimeout(late);
       api.stop(id, { ms: STOP_HTTP_MS, cancel: s }).then((b) => { if (!acked) mark({ phase: 'fallback', delivered: (b as { delivered?: unknown } | null)?.delivered }); }, (e: ApiFail) => {
-        if (!acked && e.code !== 'CANCELED') mark({ phase: !viaWs && e.said && e.status >= 400 && e.status < 500 ? 'failed' : 'unsure', why: e.message });   // 서버의 명시적 거절(4xx + 오류 본문)만 실패 — 응답 못 받음·5xx·프록시 오류는 처리됐을 수 있음
+        if (!acked && e.code !== 'CANCELED') mark({ phase: !viaWs && e.said && e.status >= 400 && e.status < 500 ? 'failed' : 'unsure', why: e.message, code: e.code });   // 서버의 명시적 거절(4xx + 오류 본문)만 실패 · 응답 못 받음·5xx·프록시 오류는 처리됐을 수 있음
       });
     };
     const late = setTimeout(() => { if (via === 'ws') http(); }, STOP_WS_MS);
@@ -613,7 +613,7 @@ export const rt = {
       if (r.ok) { acked = true; clearTimeout(late); return mark({ phase: 'sent', delivered: r.delivered }); }
       if (via !== 'ws') return;
       clearTimeout(late);
-      if (r.error?.code === 'NETWORK') http(); else mark({ phase: 'failed', why: say(r.error) });
+      if (r.error?.code === 'NETWORK') http(); else mark({ phase: 'failed', why: say(r.error), code: r.error?.code });
     });
   },
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
