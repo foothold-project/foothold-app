@@ -1315,7 +1315,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 4 차(11/29 W1) 안전 값 글(정지 · 조종권)
   [/^정지 요청 실패 — 현장 확인 \((.+)\)$/, (m) => `Stop request failed · check on site (${part(m[1])})`],   // stopLine 사유 붙은 꼴
   [/^정지 접수 확인 못함 — 현장 확인 \((.+)\)$/, (m) => `Stop acceptance not confirmed · check on site (${part(m[1])})`],
-  [/^미확인 — 로봇이 정지 확인을 못 해 잠금이 그대로입니다\. (.+)$/, (m) => `Unconfirmed · the robot could not confirm stop, so the latch stays. ${m[1] === '로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.' ? 'Check on site that the robot has fully stopped (including vertical shaking), then press again.' : part(m[1])}`],
   [/^거부 · (.+)$/, (m) => `Refused · ${part(m[1])}`],
   [/^해제 대기 [·—] 로봇이 정지를 확인하면 풀립니다\.( .+)?$/, (m) => `Waiting to release · unlocks once the robot confirms stop.${m[1] ? ` ${part(m[1].trim())}` : ''}`],
   [/^(.+)님 조종 중$/, (m) => `${m[1]} is driving`], [/^(.+)님에게 조종권을 요청했습니다\.$/, (m) => `Requested control from ${m[1]}.`],
@@ -1339,7 +1338,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) · 다시 연결 중$/, (m) => `${m[1]} · Reconnecting`],   // 관제 알림 카드(앞은 현장 · 충전소 이름)
   [/^(.+) 연결을 끊을까요\? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다\. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다\.$/, (m) => `Disconnect ${m[1]}? The connection key is revoked and any driving in progress is stopped and latched. To use it again, reconnect via «Add new robot».`],
   [/^(.+) 로봇을 지울까요\? 연결 키가 폐기되고 되돌릴 수 없습니다\. 기록은 남습니다\.$/, (m) => `Delete robot ${m[1]}? The connection key is revoked and this cannot be undone. History is kept.`],
-  [/^([^가-힣]+) 외 (\d+) 대 조종 중$/, (m) => `${m[1]} + ${m[2]} more driving`],
   [/^([^()]+)\((총괄|운영 관리자|운영자)\)$/, (m) => `${m[1]} (${({ 총괄: 'Admin', '운영 관리자': 'Operator', 운영자: 'Operator' } as Record<string, string>)[m[2]]})`],   // 이름(역할)
   [/^(.+) · 초안$/, (m) => `${m[1]} · draft`],   // 시뮬 월드 목록(이름은 그대로)
   [/^(.+) 위에서 본 모습 · 눌러 시작 위치 고르기$/, (m) => `${m[1]} top view · tap to pick a start point`],
@@ -1378,7 +1376,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 님에게 조종권을 요청했습니다$/, (m) => `Requested control from ${m[1] === '조종하는 사람' ? 'the driver' : m[1]}`],
   [/^답을 기다리는 중 · (\d+) 초$/, (m) => `Waiting for an answer · ${m[1]} s`],
   [/^조종권을 (.+) 님에게 넘겼습니다$/, (m) => `Handed control to ${m[1]}`],
-  [/^출입증 (\d+)초 남음 \u2014 만료되면 로봇이 멈추고 조종권이 비워집니다\. 새 출입증으로 다시 연결하세요\.$/, (m) => `Pass expires in ${m[1]} s. When it expires the robot stops and control is cleared. Reconnect with a new pass.`],
   [/^(.+) 조종권 · 현장 승인을 확인할 수 없어 임무 실행 요청을 거절했습니다\.$/, (m) => `${m[1]}: control or site approval could not be confirmed, so the mission run request was refused.`],
   [/^(.+) 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다\.$/, (m) => `${m[1]}: stop not confirmed, so the mission start or resume request was refused.`],
   [/^(.+) 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다\.$/, (m) => `${m[1]}: not an approved assignment, so the mission start request was refused.`],
