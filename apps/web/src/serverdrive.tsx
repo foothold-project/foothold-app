@@ -76,7 +76,9 @@ export function axesOf(held: Iterable<Tok>, o: Partial<OrgSettings> | null, sim:
   if (!sim) return command(held);
   // 시뮬 · 데모는 표에 없는 조합(옆 + 돌기 · 앞 + 옆 …)도 막지 않음 — 팀장 결정: 축을 앱이 막지 않고 조합은 정책 몫(반대 키는 keyStick 이 0)
   const k = tokStick(held, o, true), m: TeleStick = an ? [an[0] || k[0], an[1] || k[1], an[2] || k[2]] : k;   // 손잡이가 민 축은 그 기울기(비례), 아니면 키 자리
-  return stickVelocity(m, teleopCaps(asRec(o), true), deadzone(asRec(o))).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
+  // 데드존은 손잡이(아날로그) 축에만. 키 자리(keyStick)는 sim_key_vx 가 되는 자리라 문턱에 먹히지 않게 0 으로(Codex 16a04452 P2-4)
+  const caps = teleopCaps(asRec(o), true), va = stickVelocity(m, caps, deadzone(asRec(o))), vk = stickVelocity(m, caps, 0);
+  return va.map((v, i) => (an && an[i] ? v : vk[i])).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
 }
 /** 상한 검사: 시뮬 = teleopCaps 안 · 실기 = permitted(조직 real_* · 빠른 조종 끔) */
 export function allowedAxes(a: [number, number, number], o: Partial<OrgSettings> | null, sim: boolean) {
