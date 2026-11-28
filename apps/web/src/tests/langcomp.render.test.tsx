@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
+import { Control } from '../screens/control';
+import { Fix } from '../screens/missionsu6';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
@@ -90,6 +92,32 @@ describe('영어판 화면에 남는 한글', () => {
     mount('u-park', robots, '#/drive', true); serve('r7', 'r3'); tick(500); await dump('ph');
     const names = [...box.querySelectorAll('.dv-card .fh-row b, .fh-row b')].map((e) => e.textContent);
     expect(names).toContain('전체 정지');
+  });
+  it('관제 타일 이름 단추 글은 로봇 이름 그대로 · 정지 고르기의 서버 경유 꺼짐 안내는 이름만 남고 영어로(reviewer 05:34)', async () => {
+    const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, name: '전체 정지', serverDrive: true } : r.id === 'r3' ? { ...r, name: '지도 스캔', owner: 'u-park', ownerName: '박OO' } : r));
+    box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
+    const user = USERS.find((u) => u.id === 'u-park')!;
+    act(() => { root = createRoot(box); root.render(<Control {...({ user, robot: robots[1], robots, pick() {}, go() {}, open: false, phone: false, setMe() {}, refresh() {} } as unknown as Parameters<typeof Control>[0])} />); });
+    tick(300); await act(async () => {});
+    const names = [...box.querySelectorAll('.ct-name')].map((e) => e.textContent);
+    expect(names).toContain('전체 정지');
+    expect(names).toContain('지도 스캔');
+    act(() => root?.unmount()); root = null; box.remove(); stop?.(); stop = null;
+    mount('u-park', robots, '#/control'); serve('r7', 'r3'); tick(500);
+    click(box.querySelector<HTMLElement>('[data-stop]')!); tick(200); await act(async () => {});
+    const line = box.querySelector('[data-stop-noserver="r3"]');
+    expect(line).not.toBeNull();
+    expect(line!.textContent).toBe('Real robot 지도 스캔 may have server-routed driving off · the stop is still sent and the result shows in the band below. If it does not reach the robot, stop it from the site phone or on site');
+  });
+  it('남은 일 다시 배정: 「고르지 않음」 이라는 로봇 이름은 그대로 · 빈 선택지만 None selected(Codex 3 차 P2)', async () => {
+    box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
+    const bad = { ...ROBOTS[0], id: 'r9', name: 'K-09', status: 'ERROR' } as Robot, end = new Date(Date.now() + 3600e3).toISOString();
+    const f = { bad: [bad], busy: false, msg: null, pick() {}, items: [{ slot: { id: 's1', robot_id: 'r9', scenario_id: 'sc1', start: new Date().toISOString(), end, gait: null }, free: [{ robot_id: 'r3', robot_name: '고르지 않음' }], to: 'r3', battery: null }] };
+    act(() => { root = createRoot(box); root.render(<Fix {...({ f, close() {}, names: () => undefined, rehearse() {} } as unknown as Parameters<typeof Fix>[0])} />); });
+    await act(async () => {});
+    expect(box.querySelector('[data-fix-to]')!.textContent).toBe('고르지 않음');
+    click(box.querySelector<HTMLElement>('[data-fix-hand]')!); await act(async () => {});
+    expect([...box.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
   });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     seen.clear();
