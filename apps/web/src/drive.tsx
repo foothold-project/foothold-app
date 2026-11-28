@@ -3,7 +3,7 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone } from './fake';
-import { CMD_MS, inputGen, metaCut, rt, runSay, undelivered, useLive, useRt, type Live } from './rt';
+import { CMD_MS, inputGen, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -97,6 +97,15 @@ export function stopText(r: Robot, l: Live) {
 const BUSY_TEXT = { take: '로봇 정지를 확인한 뒤 조종권을 받습니다.', give: '조종권을 넘기는 중입니다. 로봇 정지를 확인하고 있습니다.' };
 
 /** 끝내기(머리줄·조종 판 같은 길): 입력 0 → 조종권 반납(확인은 rt releasing, 확인되면 App 이 로봇 연결로). 조종권이 없으면 바로 로봇 연결 */
+/** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
+export const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
+/** 단추 하나 = 서버가 준 동작 하나. 회수 · 돌려주기 전에는 내 입력 0(조종권이 내게 있을 때) */
+export function leaseGo(id: string, a: LeaseAction) {
+  if (a === 'request') return rt.request(id);
+  if (a === 'cancel') return rt.cancel(id);
+  if (rt.get(id).lease) rt.cmd(id, [0, 0]);
+  if (a === 'recall') rt.recall(id); else if (a === 'return') rt.giveBack(id);
+}
 export function endDrive(id: string, go: Ctx['go']) {
   const l = rt.get(id);
   if (l.releasing) return;
@@ -336,7 +345,7 @@ function Screen(c: Ctx) {
     : l.busy ? BUSY_TEXT[l.busy]
     : l.outgoing ? `${l.holder?.name || '조종하는 사람'}님에게 요청했습니다. (${secs(l.outgoing.until, now)}초)`
     : l.cooldown > now ? `${secs(l.cooldown, now)}초 뒤 다시 요청할 수 있습니다.` : '';
-  const q = mine && l.incoming && l.incoming.until > now ? l.incoming : null;
+  const q = (mine || !!l.incoming?.route) && l.incoming && l.incoming.until > now ? l.incoming : null;   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
   // ready 에는 «중립 확인 중»도 넣는다 — 중립은 이번 세대 입력으로 정해지므로 세대 키(sync)에 넣으면 그 입력이 앞 세대가 된다(RV-426 ⑧)
   const down = link === 'lost' || link === 'denied', lock = lockChip(l, r, down), ready = mine && (lock.text === '조종 중' || lock.text === '중립 확인 중'), stopHeld = !!l.state && l.state.latched !== false, speed = l.state?.speed, ok = got && isSettings(settings);   // stopHeld: 정지 잠금 중 = 조이스틱 · 동작 줄 숨김(시안 u1_3)
   readyRef.current = ready; sync();   // 그릴 때도 세대를 맞춘다(조이스틱 누름이 새 세대를 보게)
@@ -429,6 +438,8 @@ function Screen(c: Ctx) {
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
+      {l.actions && LEASE_LABEL[l.actions] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={l.actions}
+        onClick={() => leaseGo(r.id, l.actions!)}>{LEASE_LABEL[l.actions]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
       {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-pause>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
