@@ -215,7 +215,7 @@ const BELL_TOP = 5;
 /** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
 export type BellRoute = (link: string) => { go?: string; why?: string };
 export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute }) {
-  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState('');
+  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
   // 한 번에 한 요청: 앞 요청이 끝나야(제한시간은 api) 다음을 BELL_MS 뒤에 예약 · 느린 정상 답도 버리지 않고, 요청이 쌓여 STOP 과 연결을 다투지 않게.
   // 진행 중에 읽음이 끝나면 그 요청 뒤 한 번 더 받는다. 화면을 떠나거나 로그인 세션이 끝나면 진행 중 요청을 거둔다
@@ -250,7 +250,7 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
   const open = (x: Notification) => {
     if (!x.read_at) read({ ids: [x.id] });
     const to = route ? route(x.link) : { go: x.link.startsWith('#/') ? x.link : undefined };
-    setWhy(to.why ?? '');
+    setWhy(to.why ? { id: x.id, text: to.why } : null);
     if (!to.why && box.current) box.current.open = false;   // 못 여는 까닭이 있으면 창을 연 채 그 한 줄
     if (to.go) location.hash = to.go;
   };
@@ -259,12 +259,12 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
     <summary aria-label={list ? `알림 안 읽음 ${unread}건` : '알림'}>{face ? face(unread) : <><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>{unread > 0 && <span className="fh-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</>}</summary>
     <div className={pop ? `card ${pop}` : 'card'} style={{ whiteSpace: 'normal', width: 'min(360px, 80vw)', maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }} aria-label="알림 목록">
       <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread} onClick={() => read({ all: true })}>모두 읽음</button></div>
-      {why && <p className="lv-note" role="status" data-bell-why>{why}</p>}
       {err && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => get.current()}>다시 시도</button></div>}
       {list && !list.items.length && <p className="lv-note">알림이 없습니다.</p>}
       {!list && !err && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
-        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button></li>)}</ul>}
+        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button>
+        {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={(e) => e?.scrollIntoView?.({ block: 'nearest' })}>{why.text}</p>}</li>)}</ul>}
       {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={() => { if (box.current) box.current.open = false; }} data-bell-all>최근 {BELL_TOP} 건만 보입니다 · 기록에서 모두 보기</a>}
     </div>
   </details>;

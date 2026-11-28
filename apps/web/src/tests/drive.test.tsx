@@ -3799,7 +3799,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
       expect(location.hash).toBe('#/drive/r7');
       expect(w.of('lease.release').length).toBe(0);
       expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
-      if (why) expect(note()).toContain(why);
+      if (why) { expect(note()).toContain(why); expect(item(id).closest('li')!.querySelector('[data-bell-why]')!.textContent).toContain(why); }   // 까닭은 누른 줄 바로 아래(창을 내려 눌러도 보임 · Codex 2 차 P3)
     }
   });
   it('알림 누름: 조종권이 없으면 STOP 알림은 그 로봇 폰 조종 경로(#/drive/<id>)로 · 쿼리 id 그대로 가지 않는다', async () => {
