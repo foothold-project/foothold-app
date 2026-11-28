@@ -41,6 +41,8 @@ import { EmptyRobots, PcAsk } from './proto/u11';
 import { Toasts } from './proto/toasts';
 import { loginResets } from './session';
 import { clearPlans } from './screens/missions';
+// 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
+export { PhoneLogin } from './screens/phonelogin';
 
 // 로그인 화면이 되면 남겨 둔 지도 · 임무 편집 · 저장 요청도 비운다(session.tsx 가 부름)
 loginResets.push(() => { kept.d = null; kept.job = null; clearPlans(); });

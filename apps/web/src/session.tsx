@@ -9,20 +9,36 @@ import { clearServerData, listScope, setServerData, toRobots, type Robot, type U
 import { now } from './rt';
 import { useTheme } from './theme';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
-import { PhoneLogin } from './screens/phonelogin';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
 // 받는 동안은 «불러오는 중» 화면(Wait) 그대로
-type AppT = typeof import('./App').App;
-let Loaded: AppT | null = null, failed: unknown = null, wait: Promise<unknown> | null = null;
-/** 앱 틀 받기(한 번). 시험 준비(tests/setup.ts)도 이것으로 미리 받아 둔다 */
-export const loadApp = () => (wait ??= import('./App').then((m) => { Loaded = m.App; }, (e) => { failed = e; wait = null; }));
+type Mod = typeof import('./App');
+let mod: Mod | null = null, failed: unknown = null, wait: Promise<unknown> | null = null;
+/** 앱 틀 받기(한 번). 시험은 session 바로 뒤에 App 을 가져와 둔다.
+ *  글 맵시 차례: 한 묶음이던 때는 앱 틀 css 가 먼저, 그 뒤에 이 첫 묶음 css(login · frame · brand · shell)였다. 받은 앱 틀 css 를
+ *  그때 있던 첫 묶음 css 앞으로 옮겨 그 차례를 지킨다(같은 선택자 겹침의 이김이 바뀌지 않게) */
+/** 새로 붙은 맵시(all 중 first 에 없는 것)를 그전에 있던 첫 맵시 앞으로 옮긴다 */
+export function sheetsFirst(first: Element[], all: Element[]) {
+  const at = first.find((e) => e.isConnected);
+  if (at) for (const e of all) if (!first.includes(e)) at.before(e);
+}
+export const loadApp = () => (wait ??= (() => {
+  const sheets = () => [...document.head.querySelectorAll('link[rel="stylesheet"], style')];
+  const first = sheets();
+  return import('./App').then((m) => {
+    sheetsFirst(first, sheets());
+    mod = m;
+  }, (e) => { failed = e; wait = null; });
+})());
 /** 받았으면 바로 그리고, 받는 중이면 Suspense(«불러오는 중»)에 맡긴다. 못 받았으면 오류를 던져 다음 그림에서 다시 받기 */
-function App(p: Parameters<AppT>[0]) {
-  if (Loaded) return <Loaded {...p} />;
+function need(): Mod {
+  if (mod) return mod;
   if (failed) { const e = failed; failed = null; throw e; }
   throw loadApp();
 }
+function App(p: Parameters<Mod['App']>[0]) { const { App: A } = need(); return <A {...p} />; }
+/** 폰 로그인(시안 u13_1)은 앱 틀 묶음에 함께 있다(그 css 가 앱 틀 화면들과 같은 파일이라 차례를 한 곳에) */
+function PhoneLogin(p: Parameters<Mod['PhoneLogin']>[0]) { const { PhoneLogin: P } = need(); return <P {...p} />; }
 /** 로그인 화면이 되면 비울 것(남겨 둔 지도 · 임무 편집 등) — 그 화면 모듈을 실은 App 이 넣는다. 아직 안 실렸으면 비울 것도 없다 */
 export const loginResets: (() => void)[] = [];
 
@@ -113,7 +129,7 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     catch (err) { setBad((err as ApiFail).status === 401 ? 'both' : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login)
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
-  if (phone) return <PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} />;
+  if (phone) return <Suspense fallback={<Wait />}><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 제목 · 「총괄 · 운영자 계정으로 로그인합니다」. 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
   return <LgStage fh={fh} label="로그인">
     <form className="lg-card" onSubmit={submit} noValidate>
