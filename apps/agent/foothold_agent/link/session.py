@@ -7,7 +7,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 """
 
 from .history import History
-from foothold_agent.safety.lock_log import server_cause
+from foothold_agent.safety.lock_log import AGENT_CAUSES, SERVER_CAUSES, server_cause
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
@@ -239,6 +239,7 @@ class Session:
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
                 "latched": self.core.latch, "stop_gen": self._generation(),
+                "latch_cause": self._latch_cause(),
                 "safety_reason": "OUTPUT_STALLED" if self._output_stall_locked and self.core.latch else None,
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
@@ -246,6 +247,14 @@ class Session:
                 **({"gait": measured.get("gait") or {"gait": None, "available": []},
                     "gait_result": deepcopy(self.gait_result)}
                    if self.gait_result is not None else {})}
+
+    def _latch_cause(self):
+        """Report only: the first lock cause name of the current latch, or None when unlatched.
+        Reads Core.latch_cause; no gate reads this value. Only fixed lock_log names leave the robot."""
+        if not self.core.latch:
+            return None
+        cause = self.core.latch_cause
+        return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
     def _sync_output_hold(self):
         """Serialize watchdog observations before accepting input or reporting state."""

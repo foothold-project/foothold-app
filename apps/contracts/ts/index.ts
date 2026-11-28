@@ -283,6 +283,8 @@ export interface AgentState {
   speed: number | null;
   battery: AgentBattery;
   latched: boolean;
+  /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
+  latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
@@ -1821,6 +1823,8 @@ export interface PhoneState {
   speed: number | null;
   battery: AgentBattery;
   latched: boolean;
+  /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
+  latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
@@ -2110,6 +2114,8 @@ export interface RobotSummary {
   last_state_received_at?: string | null;
   /** 서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. 재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다. */
   status_since?: string | null;
+  /** 정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. 잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용. */
+  latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   state_stale?: boolean | null;
   controller?: Person | null;
   controller_device?: string | null;
@@ -2607,6 +2613,8 @@ export interface ScreenState {
   latency_ms: number | null;
   latched: boolean | null;
   safety_reason?: "OUTPUT_STALLED" | null;
+  /** RobotSummary.latch_reason 과 같은 값. */
+  latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;

@@ -1086,6 +1086,29 @@
       "default": null,
       "title": "Last State Received At"
     },
+    "latch_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BOOT",
+            "USER_STOP",
+            "FALL",
+            "LINK_LOST",
+            "DEVICE_FAULT",
+            "POLICY",
+            "LEASE_END",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. 잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용.",
+      "title": "Latch Reason"
+    },
     "lease": {
       "anyOf": [
         {

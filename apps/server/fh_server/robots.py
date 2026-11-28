@@ -8,6 +8,46 @@ from apps.contracts import models as C
 from .models import Organization, Robot, RobotDevice, Run, ScenarioVersion, User, now
 
 
+def _names(reason, names):
+    return {name: reason for name in names.split()}
+
+
+# Agent lock cause name (agent safety/lock_log.py) -> LatchReason. Display only.
+LATCH_REASONS = {
+    **_names('BOOT', 'startup'),
+    **_names('USER_STOP', 'user_stop'),
+    **_names('LINK_LOST', 'connection_changed link_grace_expired link_lost transport_closed '
+                          'transport_backpressure protocol_mismatch output_closed output_input_stale '
+                          'agent_connected agent_disconnected agent_silent screen_disconnected'),
+    **_names('DEVICE_FAULT', 'output_stalled output_apply_stalled output_drain_stalled output_fault '
+                             'output_workers_unready output_source_changed output_source_invalid '
+                             'output_command_invalid output_velocity_invalid output_posture_hold '
+                             'feedback_lost activation_feedback_lost feedback_identity_conflict executor_stalled '
+                             'history_blocked history_unavailable runtime_exit preflight_unavailable '
+                             'nic_mismatch nic_check_failed nic_check_delayed identity_changed '
+                             'identity_unavailable identity_check_failed identity_check_delayed '
+                             'sim_unseen sim_stale sim_resetting policy_not_running'),
+    **_names('POLICY', 'server_auth_rejected invalid_lease approval_revoked approval_invalid '
+                       'approval_connection approval_expired approval_replaced access_revoked '
+                       'screen_auth_revoked screen_policy_stale agent_auth_revoked agent_policy_stale '
+                       'field_approval_revoked transfer_access_lost'),
+    **_names('LEASE_END', 'lease_changed lease_release lease_expired lease_take lease_transfer '
+                          'run_takeover transfer_canceled run_finished screen_hidden robot_changed '
+                          # fix/latch-handover-resume-1128 server causes (handover holds, rarely a latch)
+                          'scheduled_run run_paused'),
+    **_names('OTHER', 'unknown other_stop lock_transition shutdown generation_exhausted '
+                      'action_requested posture_requested command_outside_table robot_stop '
+                      'episode_changed reset_requested reset_finished sim_busy input_invalid '
+                      'input_deadman audit_unavailable archive_blocked drive_command_rejected '
+                      'drive_frame_invalid drive_settings_changed'),
+}
+
+
+def latch_reason(cause):
+    """Fold the agent's validated lock cause name; unknown names are OTHER, none is null."""
+    return None if cause is None else LATCH_REASONS.get(cause, 'OTHER')
+
+
 def save_inventory(factory, org_id, rid, devices, model=None, token_hash=None):
     with factory.begin() as db:
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid),
@@ -208,6 +248,7 @@ def robot_objects(db, robots, user, realtime):
             owner=C.Person(id=owner.id, display_name=owner.display_name) if owner else None,
             connection=('ONLINE' if online else 'OFFLINE') if full else 'UNKNOWN', status=state.get('status'),
             status_since=state.get('status_since') if full else None,
+            latch_reason=state.get('latch_reason') if full else None,
             battery=state.get('battery'), location=state.get('location'), lease=lease,
             last_state_received_at=getattr(realtime, 'last_state_received', {}).get(str(robot.id)) if full else None,
             state_stale=(not bool(state)) if full else None,

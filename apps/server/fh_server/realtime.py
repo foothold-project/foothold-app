@@ -32,7 +32,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer
 from .inventory import InventoryWriter
-from .robots import live_state, phone_relay
+from .robots import latch_reason, live_state, phone_relay
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .notifications import append_for_event
 from .models import Assignment, Event, LeaseLog, Organization, Robot, ScenarioVersion, Session, User, now
@@ -1720,6 +1720,7 @@ class Realtime:
             status=state.get('status'), battery=state.get('battery'), location=state.get('location'),
             devices=state.get('devices', []), speed=state.get('speed'), latency_ms=link_rtt_ms,
             latched=state.get('latched'), safety_reason=state.get('safety_reason'),
+            latch_reason=state.get('latch_reason'),
             field_gate=state.get('field_gate'), unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
 
@@ -2524,6 +2525,8 @@ class Realtime:
         peer.state['action_result'] = data.get('action_result')
         peer.state['control'] = data.get('control')
         peer.state['response_health'] = data.get('response_health')
+        # Display only: the latch decision is the agent's latched bit, not this name.
+        peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
         pose = data['pose']
         context = pose.get('floor_context')

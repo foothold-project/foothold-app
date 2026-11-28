@@ -1606,6 +1606,21 @@
       ],
       "title": "Holder Type"
     },
+    "latch_cause": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다.",
+      "title": "Latch Cause"
+    },
     "latched": {
       "title": "Latched",
       "type": "boolean"

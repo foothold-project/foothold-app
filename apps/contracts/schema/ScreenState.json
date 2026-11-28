@@ -1686,6 +1686,29 @@
       ],
       "default": null
     },
+    "latch_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BOOT",
+            "USER_STOP",
+            "FALL",
+            "LINK_LOST",
+            "DEVICE_FAULT",
+            "POLICY",
+            "LEASE_END",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "RobotSummary.latch_reason 과 같은 값.",
+      "title": "Latch Reason"
+    },
     "latched": {
       "anyOf": [
         {

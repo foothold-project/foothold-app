@@ -31,6 +31,10 @@ SitePurpose = Literal['SIM', 'REAL']
 Role = Literal['ORG_ADMIN', 'OPERATOR']
 Category = Literal['RUN', 'ROUTE', 'LINK', 'LEASE', 'APPROVAL', 'SAFETY', 'ACCOUNT']
 SafetyReason = Literal['OUTPUT_STALLED']
+# Why the current STOP latch was first set, folded by the server from the agent's
+# lock cause name (AgentState.latch_cause). Display only: no lock or unlock
+# decision reads it. null: not latched, not reported (old agent) or stale state.
+LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY', 'LEASE_END', 'OTHER']
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
@@ -448,7 +452,7 @@ EquipmentTier = Literal['STANDARD', 'UPPER']
 
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
-        'last_state_received_at', 'status_since', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
+        'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
@@ -456,6 +460,9 @@ class RobotSummary(Contract):
     status_since: UTCDateTime | None = Field(default=None,
         description='서버가 지금 status 값을 이 연결에서 처음 받은 UTC. 같은 status 동안 그대로, 바뀌면 그 시각. '
                     '재연결 뒤에는 새로 센다. state가 신선하지 않거나 가려지면 null. 로봇 시계는 쓰지 않는다.')
+    latch_reason: LatchReason | None = Field(default=None,
+        description='정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. '
+                    '잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용.')
     state_stale: bool | None = True
     controller: Person | None = None
     controller_device: UUID | None = None
@@ -1197,6 +1204,9 @@ class AgentState(AgentInput):
     speed: float | None
     battery: AgentBattery
     latched: bool = Field(strict=True)
+    # Robot-supplied, untrusted: a bounded lock cause name only, never free text.
+    latch_cause: str | None = Field(default=None, max_length=64, pattern=r'^[a-z][a-z0-9_]*$',
+        description='지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다.')
     safety_reason: SafetyReason | None = None
     field_gate: FieldGate | None = None
     unlock_refused: UnlockRefused | None = None
@@ -1824,7 +1834,7 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'field_gate', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result'))
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
@@ -1847,6 +1857,7 @@ class ScreenState(Contract):
     latency_ms: float | None
     latched: bool | None
     safety_reason: SafetyReason | None = None
+    latch_reason: LatchReason | None = Field(default=None, description='RobotSummary.latch_reason 과 같은 값.')
     field_gate: FieldGate | None = Field(default=None, description=(
         'CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.'))
     unlock_refused: UnlockRefused | None = None
