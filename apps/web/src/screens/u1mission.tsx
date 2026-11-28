@@ -87,14 +87,22 @@ export function MissionMap({ m, run, pose, view = 'top' }: { m: Mission | null; 
     return () => ac.abort();
   }, [mv]);
   // 판 그림 1 px 이 화면에서 몇 px 인가(slice). 점 · 글 크기를 화면 px 로 맞춘다(작은 판이 크게 늘어나도 글이 커지지 않게). 못 재면 1
-  const el = useRef<SVGSVGElement>(null), [k, setK] = useState(1);
+  // asp = 화면 칸 폭 / 높이(못 재면 null). 따라가기 상자는 이 비율로 잡아 slice 가 더 자르지 않게 — 정사각 판 · 넓은 폰에서 로봇 점이 밖으로 나가지 않음(Codex P2)
+  const el = useRef<SVGSVGElement>(null), [k, setK] = useState(1), [asp, setAsp] = useState<number | null>(null);
   const me = v && pose && pose.map_version_id === v.id && pose.x != null && pose.y != null ? px(v, pose.x, pose.y) : null;
   const box = !v ? [0, 0, 1, 1] : view === 'follow' && me
-    ? (() => { const w = v.width / 2, h = v.height / 2, cl = (a: number, lo: number) => Math.min(Math.max(a, 0), lo); return [cl(me[0] - w / 2, v.width - w), cl(me[1] - h / 2, v.height - h), w, h]; })()
+    ? (() => {
+      const w0 = v.width / 2, h0 = v.height / 2, a = asp ?? w0 / h0, [w, h] = w0 / h0 < a ? [h0 * a, h0] : [w0, w0 / a];
+      const cl = (c: number, size: number, full: number) => (size >= full ? c - size / 2 : Math.min(Math.max(c - size / 2, 0), full - size));   // 판보다 큰 쪽은 로봇 가운데
+      return [cl(me[0], w, v.width), cl(me[1], h, v.height), w, h];
+    })()
     : [0, 0, v.width, v.height];
   useLayoutEffect(() => {
     const b = el.current?.getBoundingClientRect();
-    if (v && b && b.width && b.height) setK(Math.max(b.width / box[2], b.height / box[3]));
+    if (v && b && b.width && b.height) {
+      setK(Math.max(b.width / box[2], b.height / box[3]));
+      const a = b.width / b.height; if (asp == null || Math.abs(a - asp) > 1e-3) setAsp(a);
+    }
   });
   if (!m || !v) return null;
   const on = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);

@@ -197,3 +197,22 @@ describe('카드 넘기기(지금 임무 ↔ 다음 일)', () => {
     expect(box.querySelectorAll('.u1-mission .dots button')).toHaveLength(0);
   });
 });
+
+describe('따라가기 시점: 넓은 폰 · 정사각 판에서도 로봇 점이 화면 안 (Codex P2 u1mission.tsx:103)', () => {
+  const SQ = { id: 'mv-new-7', width: 100, height: 100, resolution: 0.1, origin: [0, 0, 0] } as unknown as MapVersion;
+  function Follow({ r, pose }: { r: RunSnapshot; pose: Location }) { const m = useMission('r1', r.run_id); return <MissionMap m={m} run={r} pose={pose} view="follow" />; }
+  it('판 아래 끝 가까운 로봇(98 px) · 화면 844 × 390 · slice 로 잘려도 점이 보이는 칸 안', async () => {
+    vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 844, bottom: 390, width: 844, height: 390, toJSON() {} } as DOMRect);
+    apis(DAY, SQ);
+    const pose = { floor_id: 'f1', map_version_id: 'mv-new-7', x: 5, y: 0.2, yaw: 0, confidence: 1, updated_at: new Date().toISOString() } as Location;
+    await show(<Follow r={run('MOVING', 1, 1, 4)} pose={pose} />);
+    await act(async () => {});
+    const svg = $('svg.u1-mmap')!, me = svg.querySelector('circle.me')!;
+    const [x, y, w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number), W = 844, H = 390, s = Math.max(W / w, H / h);
+    const vw = W / s, vh = H / s, vx = x + (w - vw) / 2, vy = y + (h - vh) / 2;   // preserveAspectRatio xMidYMid slice 가 보이는 칸
+    const cx = Number(me.getAttribute('cx')), cy = Number(me.getAttribute('cy'));
+    expect(cy).toBe(98);
+    expect(cx).toBeGreaterThanOrEqual(vx); expect(cx).toBeLessThanOrEqual(vx + vw);
+    expect(cy).toBeGreaterThanOrEqual(vy); expect(cy).toBeLessThanOrEqual(vy + vh);
+  });
+});
