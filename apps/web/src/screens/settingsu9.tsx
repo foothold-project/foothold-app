@@ -8,7 +8,7 @@ import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './settingsu9.css';
 import './settingsu9.app.css';
-import { api, expireAuth, type ApiFail } from '../api';
+import { api, expireAuth, type ApiFail, type OrgNet, type SiteNetwork } from '../api';
 import type { BusyHour, OrgSettings, OrgSettingsPatch, User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
@@ -42,7 +42,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     <Nav ni={ni} onKey={key} />
     {at === 'account' && <Account user={c.user} admin={admin} cancel={c.cancel} logout={c.logout} openPw={() => setPw(true)} setMe={c.setMe} />}
     {at === 'users' && admin && <Users me={c.user} cancel={c.cancel} />}
-    {at === 'network' && <Network cancel={c.cancel} />}
+    {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
     {at === 'alerts' && <Alerts cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
     {at === 'controls' && <Controls />}
@@ -97,9 +97,9 @@ function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
 }
 /** 조직 설정 한 벌(GET /org/settings) · save = 기존 PATCH 길(api.saveSettings) 로 그 칸만 보내고 받은 값으로 바꿈. 실패 = 서버 문장(err) */
 function useOrgSettings(cancel?: AbortSignal) {
-  const [v, setV] = useState<OrgSettings | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [v, setV] = useState<OrgNet | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { let live = true; api.settings(cancel).then((x) => live && setV(x), (e: ApiFail) => live && setErr(e.message)); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (p: OrgSettingsPatch) => { setBusy(true); setErr(''); return api.saveSettings(p, cancel).then((x) => { setV(x); return true; }, (e: ApiFail) => { setErr(e.message); return false; }).finally(() => setBusy(false)); };
+  const save = (p: OrgSettingsPatch & { networks?: SiteNetwork[] }) => { setBusy(true); setErr(''); return api.saveSettings(p, cancel).then((x) => { setV(x); return true; }, (e: ApiFail) => { setErr(e.message); return false; }).finally(() => setBusy(false)); };
   return { v, err, busy, save };
 }
 /** 시안 칸에 다 안 들어가는 목록은 쪽으로 넘긴다(스크롤 없음). 한 쪽이면 아무것도 그리지 않는다 */
@@ -307,16 +307,68 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
   </>;
 }
 
-function Network({ cancel }: { cancel?: AbortSignal }) {
+/** 현장 네트워크(W4 07:14 · OrgSettings.networks): 총괄은 넣기 · 고치기 · 지우기(PATCH 목록 전체), 운영자는 보기만.
+ *  서버 규칙을 먼저 여기서 지킨다: 32 줄 · 같은 망(종류 + 이름) 두 번 불가 · 우선순위 1~99 · 메모 64 자. 비밀번호 칸은 두지 않는다 */
+const NET_MAX = 32, NET_PER = 6;
+const NET_KIND: [SiteNetwork['kind'], string][] = [['WIFI', 'Wi-Fi'], ['LTE', 'LTE'], ['ETHERNET', '유선']];
+const NO_PW = '비밀번호를 적지 마세요';
+type NetForm = { kind: SiteNetwork['kind']; name: string; priority: string; note: string; at: number | null };
+const netName = (n: SiteNetwork) => n.ssid ?? n.apn ?? '유선';
+/** 고친 한 줄 → 서버 모양(WIFI 만 ssid · LTE 만 apn), 틀리면 까닭 글 */
+export function netCheck(list: SiteNetwork[], f: NetForm): SiteNetwork | string {
+  const name = f.name.trim(), note = f.note.trim(), p = Number(f.priority);
+  if (f.at == null && list.length >= NET_MAX) return `현장 네트워크는 ${NET_MAX} 개까지 넣을 수 있습니다.`;
+  if (f.kind === 'WIFI' && !name) return 'Wi-Fi 이름(SSID)을 넣으세요.';
+  if (f.kind === 'WIFI' && name.length > 32) return 'Wi-Fi 이름(SSID)은 32 자까지입니다.';
+  if (f.kind === 'LTE' && !name) return 'LTE APN 을 넣으세요.';
+  if (f.kind === 'LTE' && name.length > 64) return 'LTE APN 은 64 자까지입니다.';
+  if (!/^\d+$/.test(f.priority.trim()) || p < 1 || p > 99) return '우선순위는 1 ~ 99 사이 정수로 넣으세요.';
+  if (note.length > 64) return '메모는 64 자까지입니다.';
+  const n: SiteNetwork = { kind: f.kind, ssid: f.kind === 'WIFI' ? name : null, apn: f.kind === 'LTE' ? name : null, priority: p, note };
+  if (list.some((x, i) => i !== f.at && x.kind === n.kind && x.ssid === n.ssid && x.apn === n.apn)) return '같은 네트워크가 이미 있습니다.';
+  return n;
+}
+
+function Network({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
   const [why, setWhy] = useState('');
+  const org = useOrgSettings(cancel), nets = org.v?.networks;
+  const [form, setForm] = useState<NetForm | null>(null), [formWhy, setFormWhy] = useState(''), [pg, setPg] = useState(0);
+  const order = (nets ?? []).map((n, i) => ({ n, i })).sort((a, b) => a.n.priority - b.n.priority);
+  const open = (at: number | null) => { const n = at == null ? null : nets![at]; setFormWhy(''); setForm(n ? { kind: n.kind, name: n.ssid ?? n.apn ?? '', priority: String(n.priority), note: n.note ?? '', at } : { kind: 'WIFI', name: '', priority: String(Math.min(99, (nets?.length ?? 0) + 1)), note: '', at: null }); };
+  const add = () => { if (!nets) return setWhy(NO_NET); if (!admin) return setWhy(ONLY_ADMIN); if (nets.length >= NET_MAX) return setWhy(`현장 네트워크는 ${NET_MAX} 개까지 넣을 수 있습니다.`); setWhy(''); open(null); };
+  const put = (next: SiteNetwork[]) => org.save({ networks: next });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form || !nets) return;
+    const n = netCheck(nets, form);
+    if (typeof n === 'string') return setFormWhy(n);
+    if (await put(form.at == null ? [...nets, n] : nets.map((x, i) => (i === form.at ? n : x)))) { setForm(null); setFormWhy(''); }
+  };
+  const ed = (k: 'kind' | 'name' | 'priority' | 'note') => ({ name: k, value: form?.[k] ?? '', onChange: (e: { target: { value: string } }) => { setForm({ ...form!, [k]: e.target.value }); setFormWhy(''); } });
+  const shown = order.slice(pg * NET_PER, pg * NET_PER + NET_PER);
   // 서버 점검 값이 따로 없어, 이 화면이 직접 재는 것만 쓴다: 앱 → 서버 API 한 번 오가는 시간(GET /me)
   const ping = useLoad(async () => { const t = performance.now(); await api.me(cancel); return { ms: Math.round(performance.now() - t), at: new Date().toISOString() }; }, []);
   return <>
   <div className="hd"><span className="ttl">현장 연결</span>
     <p>저장된 현장 네트워크와 서버. 연결 상태는 모든 탭 위쪽 줄에도 늘 보입니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"900px",height:"600px"}} aria-label="현장 네트워크 목록">
-    <div className="ph"><span className="ttl">현장 네트워크 목록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><button type="button" className="btnp sb" aria-disabled="true" onClick={() => setWhy(NO_NET)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>네트워크 추가</button></span></div>
-    <Why alert={!!why}>{why || `저장된 현장 네트워크: ${NO}. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.`}</Why>
+    <div className="ph"><span className="ttl">현장 네트워크 목록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{nets && <span className="mu2" style={{fontSize:"13px",fontWeight:700}} data-u9-net-nopw>{NO_PW}</span>}<button type="button" className="btnp sb" aria-disabled={!nets || !admin || nets.length >= NET_MAX || undefined} disabled={org.busy} onClick={add} data-u9-net-add><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>네트워크 추가</button></span></div>
+    {nets && shown.map(({ n, i }) => <div key={`${n.kind}-${netName(n)}`} className="rw" style={{minHeight:"58px"}} data-u9-net={i}>
+      <span className="mu2" style={{width:"64px",fontWeight:800}}>{NET_KIND.find((k) => k[0] === n.kind)![1]}</span>
+      <div>{netName(n)}<small>{n.note || '메모 없음'}</small></div>
+      <span className="mu2" style={{marginLeft:"auto",fontWeight:700}} data-u9-net-pri>우선 {n.priority}</span>
+      {admin && <><button type="button" className="btns sb" disabled={org.busy} onClick={() => open(i)} aria-label={`${netName(n)} 고치기`}>고치기</button>
+        <button type="button" className="btns sb" disabled={org.busy} onClick={() => put(nets.filter((_, j) => j !== i))} aria-label={`${netName(n)} 지우기`}>×</button></>}</div>)}
+    {nets && <Pager n={order.length} per={NET_PER} at={pg} go={setPg} />}
+    {form && <form className="row" style={{gap:"10px",marginTop:"10px",fontSize:"13.5px",fontWeight:600,flexWrap:"wrap"}} onSubmit={submit} data-u9-net-form aria-label={form.at == null ? '네트워크 추가' : '네트워크 고치기'} noValidate>
+      <select className="inp" style={{height:"40px"}} aria-label="종류" {...ed('kind')}>{NET_KIND.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+      {form.kind !== 'ETHERNET' && <input className="inp" style={{height:"40px",width:"220px"}} autoComplete="off" maxLength={form.kind === 'WIFI' ? 32 : 64} aria-label={form.kind === 'WIFI' ? 'Wi-Fi 이름(SSID)' : 'APN'} placeholder={form.kind === 'WIFI' ? 'Wi-Fi 이름(SSID)' : 'APN'} {...ed('name')} />}
+      <input className="inp" style={{height:"40px",width:"90px"}} type="number" min={1} max={99} step={1} aria-label="우선순위" {...ed('priority')} />
+      <input className="inp" style={{height:"40px",width:"240px"}} autoComplete="off" maxLength={64} aria-label="메모" placeholder="메모(64 자까지)" {...ed('note')} />
+      <button type="submit" className="btnp sb" disabled={org.busy}>저장</button><button type="button" className="btns sb" onClick={() => { setForm(null); setFormWhy(''); }}>취소</button>
+      {formWhy && <span role="alert" style={{color:"#ff4d4f"}}>{formWhy}</span>}</form>}
+    {(!nets || !nets.length || why || org.err) && <Why alert={!!(why || org.err)}>{why || org.err || (nets ? '저장된 현장 네트워크가 없습니다.' : org.v || org.err ? `저장된 현장 네트워크: ${NO}. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.` : '')}</Why>}
+    {nets && !admin && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}}>{ONLY_ADMIN}</p>}
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.</p></div>
   <div className="pane" style={{left:"1292px",top:"160px",width:"604px",height:"600px"}} aria-label="서버">
     <div className="ph"><span className="ttl">서버</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{ping.v ? <span className="okb">정상</span> : ping.err ? <span className="mu2">연결 안 됨</span> : null}</span></div>

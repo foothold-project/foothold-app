@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
-import { NO, SettingsU9, when, type Page } from '../screens/settingsu9';
+import { NO, SettingsU9, netCheck, when, type Page } from '../screens/settingsu9';
 import uiCss from '../proto/ui.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -297,5 +297,94 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     serve(r({ battery_low_pct: 25 })); await open(ADMIN, 'crowd');
     expect(box.querySelectorAll('.tl2 b')).toHaveLength(0);
     expect($('[data-u9-dup]').textContent).toBe(NO);
+  });
+});
+
+// 현장 네트워크(W4 07:14 · 서버 f3b7e8c4 OrgSettings.networks): 가짜 응답으로 보기 · 넣기 · 고치기 · 지우기 · 제한 넷 · 비밀번호 경고
+describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
+  const W = (ssid: string, priority: number, note: string | null = '') => ({ kind: 'WIFI', ssid, apn: null, priority, note });
+  const NETS = [W('site-5g', 2, '2 층'), { kind: 'LTE', ssid: null, apn: 'lte.corp', priority: 1, note: null }];
+  const r = (networks: unknown = NETS) => ({ 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /events': list([]),
+    'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks } },
+    'PATCH /org/settings': (_u: URL, init?: RequestInit) => ({ status: 200, body: { battery_low_pct: 25, ...JSON.parse(String(init!.body)) } }) } as typeof routes);
+  const patches = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+  const P = () => pane('현장 네트워크 목록');
+  const set = async (f: Element, sel: string, v: string) => { await act(async () => { const el = f.querySelector<HTMLInputElement | HTMLSelectElement>(sel)!; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }); };
+
+  it('목록은 우선순위 순 · 이름 · 메모 · 「비밀번호를 적지 마세요」 가 추가 단추 옆에', async () => {
+    serve(r()); await open(ADMIN, 'network');
+    expect(texts('[data-u9-net] div', P()).map((t) => t)).toEqual(['lte.corp메모 없음', 'site-5g2 층']);
+    expect(texts('[data-u9-net-pri]', P())).toEqual(['우선 1', '우선 2']);
+    expect($('[data-u9-net-nopw]').textContent).toBe('비밀번호를 적지 마세요');
+    expect($('[data-u9-net-nopw]').nextElementSibling).toBe($('[data-u9-net-add]'));
+    expect(P().textContent).not.toContain(NO);
+  });
+  it('넣기 = PATCH networks 목록 전체(Wi-Fi 는 ssid 만 · 비밀번호 칸 없음)', async () => {
+    serve(r()); await open(ADMIN, 'network');
+    await click($('[data-u9-net-add]'));
+    const f = $('[data-u9-net-form]');
+    expect(f.querySelector('input[type="password"]')).toBeNull();
+    await set(f, 'input[name="name"]', 'guest'); await set(f, 'input[name="priority"]', '5'); await set(f, 'input[name="note"]', ' 로비 ');
+    await click(f.querySelector('button[type="submit"]')!);
+    expect(patches()).toEqual([{ networks: [...NETS, { kind: 'WIFI', ssid: 'guest', apn: null, priority: 5, note: '로비' }] }]);
+    expect(box.querySelector('[data-u9-net-form]')).toBeNull();
+  });
+  it('유선은 이름 칸 없이 ssid · apn 둘 다 null', async () => {
+    serve(r([])); await open(ADMIN, 'network');
+    expect(P().textContent).toContain('저장된 현장 네트워크가 없습니다.');
+    await click($('[data-u9-net-add]'));
+    const f = $('[data-u9-net-form]');
+    await set(f, 'select[name="kind"]', 'ETHERNET');
+    expect(f.querySelector('input[name="name"]')).toBeNull();
+    await click(f.querySelector('button[type="submit"]')!);
+    expect(patches()).toEqual([{ networks: [{ kind: 'ETHERNET', ssid: null, apn: null, priority: 1, note: '' }] }]);
+  });
+  it('고치기 · 지우기도 목록 전체', async () => {
+    serve(r()); await open(ADMIN, 'network');
+    await click(P().querySelector('button[aria-label="site-5g 고치기"]')!);
+    const f = $('[data-u9-net-form]');
+    expect((f.querySelector('input[name="name"]') as HTMLInputElement).value).toBe('site-5g');
+    await set(f, 'input[name="priority"]', '9');
+    await click(f.querySelector('button[type="submit"]')!);
+    expect(patches()[0]).toEqual({ networks: [W('site-5g', 9, '2 층'), NETS[1]] });
+    await click(P().querySelector('button[aria-label="lte.corp 지우기"]')!);
+    expect(patches()[1]).toEqual({ networks: [W('site-5g', 9, '2 층')] });
+  });
+  it('같은 망 · 우선순위 0 은 보내지 않고 까닭', async () => {
+    serve(r()); await open(ADMIN, 'network');
+    await click($('[data-u9-net-add]'));
+    const f = $('[data-u9-net-form]');
+    await set(f, 'input[name="name"]', 'site-5g');
+    await click(f.querySelector('button[type="submit"]')!);
+    expect(f.textContent).toContain('같은 네트워크가 이미 있습니다.');
+    await set(f, 'input[name="name"]', 'other'); await set(f, 'input[name="priority"]', '0');
+    await click(f.querySelector('button[type="submit"]')!);
+    expect(f.textContent).toContain('우선순위는 1 ~ 99 사이 정수로 넣으세요.');
+    expect(patches()).toEqual([]);
+  });
+  it('32 줄이면 추가 단추는 막히고 누르면 까닭', async () => {
+    serve(r(Array.from({ length: 32 }, (_, i) => W(`n${i}`, i + 1)))); await open(ADMIN, 'network');
+    expect($('[data-u9-net-add]').getAttribute('aria-disabled')).toBe('true');
+    await click($('[data-u9-net-add]'));
+    expect(box.querySelector('[data-u9-net-form]')).toBeNull();
+    expect(P().textContent).toContain('현장 네트워크는 32 개까지 넣을 수 있습니다.');
+    expect(P().querySelectorAll('[data-u9-net]')).toHaveLength(6);   // 한 쪽 6 줄 · 나머지는 쪽 넘기기
+    expect(P().querySelector('[data-u9-pager]')).not.toBeNull();
+  });
+  it('운영자는 보기만(고치기 · 지우기 단추 없음)', async () => {
+    serve(r()); await open(OP, 'network');
+    expect(P().querySelectorAll('[data-u9-net]')).toHaveLength(2);
+    expect(P().querySelector('button[aria-label$="고치기"]')).toBeNull();
+    expect($('[data-u9-net-add]').getAttribute('aria-disabled')).toBe('true');
+  });
+  it('netCheck: 서버 제한(이름 32 · APN 64 · 메모 64 · 33 번째 줄)', () => {
+    const f = (o: object) => ({ kind: 'WIFI' as const, name: 'a', priority: '1', note: '', at: null, ...o });
+    expect(netCheck([], f({ name: 'x'.repeat(33) }))).toBe('Wi-Fi 이름(SSID)은 32 자까지입니다.');
+    expect(netCheck([], f({ kind: 'LTE', name: '' }))).toBe('LTE APN 을 넣으세요.');
+    expect(netCheck([], f({ note: 'x'.repeat(65) }))).toBe('메모는 64 자까지입니다.');
+    expect(netCheck([], f({ priority: '1.5' }))).toBe('우선순위는 1 ~ 99 사이 정수로 넣으세요.');
+    const full = Array.from({ length: 32 }, (_, i) => ({ kind: 'WIFI' as const, ssid: `n${i}`, apn: null, priority: 1, note: '' }));
+    expect(netCheck(full, f({}))).toBe('현장 네트워크는 32 개까지 넣을 수 있습니다.');
+    expect(netCheck(full, f({ at: 0, name: 'n0' }))).toEqual({ kind: 'WIFI', ssid: 'n0', apn: null, priority: 1, note: '' });
   });
 });

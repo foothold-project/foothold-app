@@ -11,6 +11,7 @@ import { ControlsGuide } from './controls';
 import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
 import { durText } from '../orgbusy';
+import { ROBOT_409 } from './robotarchive';
 
 const NO_VALUE = '값을 받지 못했습니다';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
@@ -511,7 +512,7 @@ export const ROBOT_GONE = '이 로봇은 이미 지워졌습니다. 목록을 �
 export const ROBOT_BUSY = '서버가 이 로봇의 다른 변경을 처리하는 중입니다. 잠시 뒤 다시 누르세요.';
 export const robotFail = (e: unknown) => {
   const f = e as ApiFail;
-  return f.code === 'VERSION_CONFLICT' ? ROBOT_IN_USE : f.status === 404 ? ROBOT_GONE : f.code === 'SERVER_BUSY' ? ROBOT_BUSY : f.message;
+  return f.status === 409 && ROBOT_409[f.code] ? ROBOT_409[f.code] : f.code === 'VERSION_CONFLICT' ? ROBOT_IN_USE : f.status === 404 ? ROBOT_GONE : f.code === 'SERVER_BUSY' ? ROBOT_BUSY : f.message;
 };
 
 /** 담당 고르기: 잠기지 않은 운영 관리자 + «담당 없음». 지금 담당이 목록에 없으면(잠김 등) 그 이름도 둔다 */

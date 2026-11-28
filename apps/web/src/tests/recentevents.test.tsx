@@ -21,7 +21,7 @@ describe('최근 사건(D20)', () => {
   it('open · code: 펼친 채 · 다섯 줄 · 줄마다 사건 코드, 서버에 5 건만 묻는다', async () => {
     const get = vi.spyOn(api, 'events').mockResolvedValue({ items: ['1', '2', '3', '4', '5'].map((i) => ev(i, `CODE_${i}`)), next_cursor: null });
     await render(<RecentEvents robot="r-a" open code />); await flush();
-    expect((get.mock.calls[0][0] as URLSearchParams).get('limit')).toBe('5');
+    expect((get.mock.calls[0][0] as URLSearchParams).toString()).toBe('robot_id=r-a&limit=5');   // W4 07:14: GET /events?robot_id=&limit=5 그대로
     const fold = box.querySelector<HTMLDetailsElement>('[data-events-more]')!;
     expect(fold.open).toBe(true);
     const list = fold.querySelector('[aria-label="최근 사건"]')!;

@@ -8,6 +8,10 @@ import type { ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../..
 import type { GaitName } from '../../contracts/ts';
 /** GET /robots/archived 한 줄(계약 ts 에 아직 없음 · W4 계약 메모 그대로) */
 export type ArchivedRobot = { id: string; name: string; model: string; simulation: boolean; demo: boolean; robot_serial: string | null; owner: { id: string; display_name: string } | null; archived_at: string };
+/** 현장 네트워크 한 줄(서버 f3b7e8c4 OrgSettings.networks · 계약 ts 에 아직 없음 · W4 계약 07:14). 비밀번호 칸은 없다.
+ *  WIFI 만 ssid · LTE 만 apn(다른 종류는 null) · priority 1~99(작을수록 먼저) · note 64 자 이하 · 최대 32 줄 · 같은 망 두 번 불가 */
+export type SiteNetwork = { kind: 'WIFI' | 'LTE' | 'ETHERNET'; ssid: string | null; apn: string | null; priority: number; note: string | null };
+export type OrgNet = OrgSettings & { networks?: SiteNetwork[] };
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
@@ -150,8 +154,8 @@ export const api = {
   deleteUser: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}`, undefined, { cancel }),
   sessions: (id: string, cancel?: AbortSignal) => pages<Session>(`/users/${encodeURIComponent(id)}/sessions`, cancel),
   endSession: (id: string, sid: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sid)}`, undefined, { cancel }),
-  settings: (cancel?: AbortSignal) => call<OrgSettings>('GET', '/org/settings', undefined, { cancel }),
-  saveSettings: (p: OrgSettingsPatch, cancel?: AbortSignal) => call<OrgSettings>('PATCH', '/org/settings', p, { cancel }),
+  settings: (cancel?: AbortSignal) => call<OrgNet>('GET', '/org/settings', undefined, { cancel }),
+  saveSettings: (p: OrgSettingsPatch & { networks?: SiteNetwork[] }, cancel?: AbortSignal) => call<OrgNet>('PATCH', '/org/settings', p, { cancel }),
   // 기록·알림(05 §8). q = 필터 매개변수(category·robot_id·from·to·cursor·limit) — 범위는 서버가 정한다(운영 관리자는 내 로봇 + 내 행동)
   events: (q: URLSearchParams, cancel?: AbortSignal) => call<EventList>('GET', `/events?${q}`, undefined, { cancel }),
   /** 알림이 가리키는 사건 하나. 범위 밖·없음 = 404 */
