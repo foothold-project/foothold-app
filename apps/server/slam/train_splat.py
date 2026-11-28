@@ -206,6 +206,12 @@ def main(bag, dump, out):
         return round(float(np.mean(values)), 2) if values else None
 
     write_ply(out, params)
+    if test:  # held-out frame: camera image | render, for a quick visual check
+        from PIL import Image
+        with torch.no_grad():
+            img, _ = render([test[0]])
+        pair = np.concatenate([gt[test[0]].cpu().numpy(), img[0].clamp(0, 1).cpu().numpy()], 1)
+        Image.fromarray((pair * 255).astype(np.uint8)).save(Path(out).with_name('splat_preview.png'))
     report = dict(gaussians=int(len(params['means'])), iterations=iters, frames=len(images),
         train_frames=len(train), test_frames=len(test), image_size=[W, H],
         psnr_train=psnr(train[::4]), psnr_test=psnr(test), extrinsic=source, clock_offset_s=round(offset, 4),
