@@ -6,7 +6,12 @@ export async function loadWorld() {
   const sim = {
     d, m: { opt: { timestep: 0.005 } }, t: 0, cmd: [0, 0, 0], linB: [0, 0, 0], angB: [0, 0, 0], I2M: Array.from({ length: 12 }, (_, i) => i),
     physStep() {}, hold() {}, cancelPolicyStep() {}, clearPolicyState() {}, reset() { this.t = 0; },
-    async step() { if (STEP_MS) await new Promise((r) => setTimeout(r, STEP_MS)); for (let k = 0; k < 4; k++) this.physStep(); this.t += 0.02; },
+    // 몸에 들어간 명령: 걸음이 cmd 를 읽는 순간 (기다리기 전) 의 벽시계 ms 와 함께 stderr 로 적는다 (ttl-stub 이 맞댄다)
+    async step() {
+      process.stderr.write(`STUBCMD ${JSON.stringify({ at: Date.now(), cmd: Array.from(this.cmd) })}\n`);
+      if (STEP_MS) await new Promise((r) => setTimeout(r, STEP_MS));
+      for (let k = 0; k < 4; k++) this.physStep(); this.t += 0.02;
+    },
   };
   return { sim, mj: { mj_step() {} }, upright: () => 1, baseHeight: () => 0.32, dispose() {} };
 }
