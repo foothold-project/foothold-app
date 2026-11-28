@@ -35,7 +35,7 @@ export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isV
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
 const lone = (f: MapFloor, v?: MapVersion) => !f.approved_version_id || (!!v && typeof simAt(f, v) === 'string');
 /** 짝 없는 층 안내 — 시뮬 지도는 지도 탭 «지형 만들기» 저장으로만 만든다(11-19 입구를 지도 탭으로) */
-const LONE = <p className="fh-msg" role="status" data-lone>지형이 없는 층입니다 — 삭제하거나 지도 탭의 <a href="#/terrain" style={{ color: 'inherit', fontWeight: 700 }}>«지형 만들기»</a>로 다시 만드세요.</p>;
+const LONE = <p className="fh-msg" role="status" data-lone>지형이 없는 층입니다 · 삭제하거나 지도 탭의 <a href="#/terrain" style={{ color: 'inherit', fontWeight: 700 }}>«지형 만들기»</a>로 다시 만드세요.</p>;
 /** 어디서 도는지(RB-SCEN-SIMTAB 11-11) — 서버 값만: 장소 종류(purpose) + 승인 판 voxel_map(3D 지도 파일로 만든 실기 지도 = 시뮬 지형 있음). 판을 아직 못 받았으면 null(표시 안 함) */
 export type Run = 'both' | 'real' | 'sim';
 export const RUN: Record<Run, string> = { both: '실기·시뮬', real: '실기만', sim: '시뮬만' };
@@ -167,7 +167,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   };
   // 장소 창(총괄·운영 관리자): 이름 바꾸기·삭제(휴지통으로)
   const tools = (kind: Kind, x: { id: string; name: string; level?: number }) => <span className="fh-row mx-acts">
-    <button type="button" className="btn" disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 — ${x.name}`, name: x.name, level: x.level })}>이름 바꾸기</button>
+    <button type="button" className="btn" disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level })}>이름 바꾸기</button>
     <button type="button" className="btn" disabled={busy} onClick={() => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); }}>삭제</button></span>;
 
   const [q, setQ] = useState(''), hit = (...s: string[]) => s.join(' ').toLowerCase().includes(q.trim().toLowerCase());
@@ -230,7 +230,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   if (madmin && sim) return <MissionAdmin user={c.user} robots={robots} cancel={c.cancel} back={() => setMadmin(false)} />;
   if (whole && cur) return <AllFloors key={cur.building.id} b={cur.building} top={top} cancel={c.cancel} />;
   const shut0 = () => { setMake(''); setForm(null); setAsk(null); };
-  const title = make === 'file' ? '파일 올리기 — 어느 층에?' : sim ? '장소 고치기' : '이름 바꾸기·삭제';
+  const title = make === 'file' ? '파일 올리기 · 어느 층에?' : sim ? '장소 고치기' : '이름 바꾸기·삭제';
   const pop = <Pop open={!!make} close={shut0} label={make ? title : '장소'}>
     {make === 'fix' && !sim ? <><p className="lv-note mx-lead">이 지도의 장소·건물·층 이름을 바꾸거나 휴지통으로 옮깁니다.</p>{fixBody}</>
       : make && <><p className="lv-note mx-lead">{sim ? '시뮬 장소의 이름을 바꾸거나 지웁니다. 새 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.'
@@ -258,7 +258,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
   if (!sim) return <PickU7 maker={maker} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
     ed={{ own, busy, edits: !make && edits,
-      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 — ${x.name}`, name: x.name, level: x.level }),
+      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level }),
       del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
       add: (kind, parent) => open(kind === 'sites' ? { kind, title: '새 장소' } : { kind, parent: parent!.id, title: `${parent!.name} 에 새 ${WHAT[kind]}` }) }}>
     {pop}

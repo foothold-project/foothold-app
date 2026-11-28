@@ -931,7 +931,7 @@ it('폰 시계 오차와 무관하게 remaining_s로 세고 증명된 만료 뒤
     await act(() => sim.load()); await flush();
     expect(a.readyState).toBe(3);
     expect($('[data-sim-drive]')).toBeNull();
-    expect(box.textContent).toContain('시간이 다 되어 시뮬을 끝냈습니다 — 다시 띄우기');
+    expect(box.textContent).toContain('시간이 다 되어 시뮬을 끝냈습니다 · 다시 띄우기');
     expect(sim.get().step).toBe('pick');
     expect($('[data-stop]')).toBeTruthy();
   } finally { clock.mockRestore(); mono.mockRestore(); }

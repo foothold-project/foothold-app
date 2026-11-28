@@ -91,9 +91,9 @@ const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0,
 type W = Window & { fhGo2Link?: { seq: string; host: string; port: number } };
 let relaySeq = 0, heard = 0, nonce = '';   // heard = 앱이 답한 마지막 seq(옛 앱 판정), nonce = 앱이 이번 중계에만 준 일회 값(한 번 쓰면 비움)
 const RELAY_WHY: Record<string, string> = {
-  'wifi-off': '폰이 로봇 Wi-Fi 에 연결되어 있지 않습니다 — 로봇 Wi-Fi(또는 Go2 핫스팟)에 연결한 뒤 다시 연결하세요.',
-  'other-subnet': '폰 Wi-Fi 와 로봇 주소의 망이 달라 연결하지 않았습니다 — 로봇과 같은 Wi-Fi 에 연결하세요.',
-  'not-found': '앱이 찾은 로봇 목록에 이 주소가 없습니다 — 로봇을 다시 찾은 뒤 연결하세요.',
+  'wifi-off': '폰이 로봇 Wi-Fi 에 연결되어 있지 않습니다 · 로봇 Wi-Fi(또는 Go2 핫스팟)에 연결한 뒤 다시 연결하세요.',
+  'other-subnet': '폰 Wi-Fi 와 로봇 주소의 망이 달라 연결하지 않았습니다 · 로봇과 같은 Wi-Fi 에 연결하세요.',
+  'not-found': '앱이 찾은 로봇 목록에 이 주소가 없습니다 · 로봇을 다시 찾은 뒤 연결하세요.',
 };
 const relayUrl = () => (S.relay && nonce ? `ws://127.0.0.1:${S.relay}/phone/ws?fh=${nonce}` : null);
 /** 앱 중계는 한 번만 받는다(첫 수락 뒤 닫힘, nonce 맞아야 로봇에) — 포트는 연결을 기다리는 중이고 화면이 보일 때만 바로 쓴다.
@@ -119,7 +119,7 @@ function abandon(why: string) {
 }
 /** 연결 중에 앱이 가려지면 진행 중 중계·출입증 요청을 버린다(돌아와도 자동 연결 0) */
 function onRealHide() {
-  if (document.visibilityState === 'hidden' && S.real && S.link?.at === 'connecting') abandon('앱이 가려져 연결을 멈췄습니다 — 다시 연결하세요.');
+  if (document.visibilityState === 'hidden' && S.real && S.link?.at === 'connecting') abandon('앱이 가려져 연결을 멈췄습니다 · 다시 연결하세요.');
 }
 function arm(t: Real | null) {
   const w = window as W;
@@ -132,15 +132,15 @@ function arm(t: Real | null) {
   document.addEventListener('visibilitychange', onRealHide);
   set({ relay: 0 });
   const k = relaySeq;
-  setTimeout(() => { if (S.real && relaySeq === k && heard !== k) setLink({ at: 'closed', why: '이 앱 판은 실기 직접 연결을 지원하지 않습니다 — FOOTHOLD 앱을 업데이트하세요.' }); }, NO_RELAY_MS);
+  setTimeout(() => { if (S.real && relaySeq === k && heard !== k) setLink({ at: 'closed', why: '이 앱 판은 실기 직접 연결을 지원하지 않습니다 · FOOTHOLD 앱을 업데이트하세요.' }); }, NO_RELAY_MS);
 }
 /** 실기 출입증 거절 → 쉬운 말(서버 문구는 «발급하지 못했습니다» 하나라 code 로 나눈다) */
 const REAL_PASS: Record<string, string> = {
-  NOT_FOUND: '서버에 이 로봇이 등록되어 있지 않거나 내 담당 로봇이 아닙니다 — 총괄 관리자에게 등록·배정을 요청하세요.',
-  PASS_KEY_MISSING: '서버에 이 로봇의 출입증 열쇠가 아직 없습니다 — 총괄 관리자에게 실기 연결 설정을 요청하세요.',
-  PASS_OTHER_ROBOT: '다른 로봇(시뮬 포함)의 조종 출입증이 아직 살아 있습니다 — 그 연결을 끝내고 몇 분 뒤 다시 하세요.',
-  NETWORK: '서버에 닿지 않아 출입증을 받지 못했습니다 — 모바일 데이터(LTE)를 켜세요. 로봇 Wi-Fi 에는 인터넷이 없습니다.',
-  TIMEOUT: '서버 응답이 늦어 출입증을 받지 못했습니다 — 모바일 데이터(LTE)를 확인하세요.',
+  NOT_FOUND: '서버에 이 로봇이 등록되어 있지 않거나 내 담당 로봇이 아닙니다 · 총괄 관리자에게 등록·배정을 요청하세요.',
+  PASS_KEY_MISSING: '서버에 이 로봇의 출입증 열쇠가 아직 없습니다 · 총괄 관리자에게 실기 연결 설정을 요청하세요.',
+  PASS_OTHER_ROBOT: '다른 로봇(시뮬 포함)의 조종 출입증이 아직 살아 있습니다 · 그 연결을 끝내고 몇 분 뒤 다시 하세요.',
+  NETWORK: '서버에 닿지 않아 출입증을 받지 못했습니다 · 모바일 데이터(LTE)를 켜세요. 로봇 Wi-Fi 에는 인터넷이 없습니다.',
+  TIMEOUT: '서버 응답이 늦어 출입증을 받지 못했습니다 · 모바일 데이터(LTE)를 확인하세요.',
 };
 
 /** 설치 단위 기기 UUID(§13.2 — 탭마다 만들지 않음). 저장소를 못 쓰면 이 창에서만 */
@@ -165,7 +165,7 @@ const ERR: Record<string, string> = {
   UNSUPPORTED_OPERATION: '아직 지원하지 않는 동작입니다.', RECORDING_UNAVAILABLE: '실행 기록 장애로 시작·이어서를 막았습니다. 시뮬을 «끝내기» 한 뒤 다시 띄우면(에이전트 재시작) 새로 실행할 수 있습니다.',
   NAV_UNAVAILABLE: '이 로봇에는 자율 이동(내비게이션)이 준비되지 않아 시나리오를 실행할 수 없습니다.',
   MAP_VERSION_MISMATCH: '시나리오의 지도 판이 로봇 지도와 달라 실행하지 않았습니다.', FLOOR_TRANSITION_UNSUPPORTED: '여러 층을 지나는 시나리오는 아직 실행할 수 없습니다.',
-  PLAN_UNAVAILABLE: '시나리오 자료를 받지 못해 실행하지 않았습니다.', MAP_PROOF_UNAVAILABLE: '이 지도로는 시나리오를 실행할 수 없습니다 — 지도 원본을 증명할 수 없는 판입니다(사람이 고친 판 등).',
+  PLAN_UNAVAILABLE: '시나리오 자료를 받지 못해 실행하지 않았습니다.', MAP_PROOF_UNAVAILABLE: '이 지도로는 시나리오를 실행할 수 없습니다 · 지도 원본을 증명할 수 없는 판입니다(사람이 고친 판 등).',
 };
 /** 조종권 거절 중 안전 글(등급 2 · 결정 1-4): 정지 확인 실패 · 다른 사람 조종 중. 알림 칸에서 접지 않는다(검수 #548 R1) */
 export const SAFE_NOTICE = [ERR.STOP_CONFIRM_FAILED, ERR.LEASE_HELD];
@@ -387,7 +387,7 @@ function onMsg(raw: string) {
   } else if (m.t === 'event' && (m.code === 'RUN_WAYPOINT_ARRIVED' || m.code === 'RUN_WAYPOINT_RECORDED')) {
     const d = m.data as { run_id?: string; idx?: number; mission_name?: string } | undefined;
     if (d && d.run_id === l.run?.run_id && typeof d.idx === 'number')
-      setLink({ arrived: `지점 ${d.idx + 1} 도착 · ${d.mission_name ?? '임무'}${m.code === 'RUN_WAYPOINT_RECORDED' ? ' — 표시·기록만 했습니다(실제 작업 없음)' : ''}` });
+      setLink({ arrived: `지점 ${d.idx + 1} 도착 · ${d.mission_name ?? '임무'}${m.code === 'RUN_WAYPOINT_RECORDED' ? ' · 표시·기록만 했습니다(실제 작업 없음)' : ''}` });
   } else if (m.t === 'lease.requested') {
     setLink({ ask: { id: m.request_id as string, until: now() + 10_000 } });
   } else if (m.t === 'lease.result') {
@@ -457,7 +457,7 @@ export const sim = {
       sim.close();
       set({ ...blank(), catalog: c.status === 'fulfilled' ? c.value : S.catalog, worldsOk: c.status === 'fulfilled',
         mine: r.status === 'fulfilled' ? r.value.items : [], listed: true,
-        err: '시간이 다 되어 시뮬을 끝냈습니다 — 다시 띄우기' });
+        err: '시간이 다 되어 시뮬을 끝냈습니다 · 다시 띄우기' });
       return true;
     }
     const managerError = r.status === 'fulfilled' ? r.value.manager_error ?? null : 'SIM_UNAVAILABLE';
@@ -516,7 +516,7 @@ export const sim = {
     const cleanup = S.cleanup.find((x) => x.robot_id === slot && (!me || x.owner_id === me));
     if (it && cancel) return sim.end(it);
     if (cleanup && cancel) return sim.cleanupSlot(cleanup);
-    if (cleanup) { set({ step: 'pick', robot: null, slotBusy: false, stop: null, err: '이전 시뮬이 정리되지 않았습니다 — 아래 정리를 누르세요.' }); return; }
+    if (cleanup) { set({ step: 'pick', robot: null, slotBusy: false, stop: null, err: '이전 시뮬이 정리되지 않았습니다 · 아래 정리를 누르세요.' }); return; }
     const taken = [...S.taken, slot], more = S.catalog?.slots.some((x) => !taken.includes(x));
     set(it ? { step: 'pick', robot: null, slotBusy: false, stop: null, err: '이 슬롯은 이미 내 시뮬 로봇입니다. 위에서 연결하거나 끝내세요.' }
       : { step: 'pick', robot: null, slotBusy: false, stop: null, taken, err: `${S.busyWhy} ${more ? '띄우기를 다시 누르면 다른 슬롯을 시도합니다.' : '사용이 끝난 뒤 다시 누르세요.'}` });

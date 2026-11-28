@@ -250,7 +250,7 @@ export default function Terrain3D(props: Props) {
     else p.onKeyDown(e);
   };
   return <div ref={host} className="tr-3d" data-tool={props.tool} tabIndex={0} role="application" onKeyDown={key} data-terrain-3d
-    aria-label={`${spec.name} 3D 보기 — 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대 · 물체를 끌어 옮기고 둥근 손잡이로 돌리고 화살로 높이를 바꿉니다 · R 15° 돌리기`}>
+    aria-label={`${spec.name} 3D 보기 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대 · 물체를 끌어 옮기고 둥근 손잡이로 돌리고 화살로 높이를 바꿉니다 · R 15° 돌리기`}>
     {failed ? <p className="lv-note tr-pad" role="alert" data-terrain-3d-failed>이 브라우저에서 3D 화면을 그릴 수 없습니다(WebGL 없음). «위에서»로 고쳐 주세요.</p>
       : <div className="tr-3d-views" role="group" aria-label="3D 시점">
         <button type="button" className="btn" data-terrain-3d-view="top" onClick={() => rig.current?.view(true)}>위에서 보기</button>

@@ -110,7 +110,7 @@ export function MissionTab(c: Pick<Ctx, 'user' | 'robots' | 'cancel'>) {
               {x.archived_at && <span className="lbl" data-trash>휴지통</span>}
               {keptPlan.drafts[`scenarios:${x.id}`] && <span className="lbl">저장 안 한 편집</span>}
               {/* 걸리는 시간 합계(고른 임무 · 예상 받은 뒤만). 걷기 + 할 일로 나눈 값은 지도 아래 */}
-              <span className="mt-dur" data-dur>{on && plan.est ? `${mins(plan.est.walk_s + plan.est.task_s)}분` : '—'}</span>
+              <span className="mt-dur" data-dur>{on && plan.est ? `${mins(plan.est.walk_s + plan.est.task_s)}분` : '없음'}</span>
             </button>
             {on && <Steps x={x} jobs={jobs} edit={() => open(x.id)} />}
           </li>; })}</ul>
@@ -211,8 +211,8 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
       <span className="mt-tag">{floorName(place!.floor.name)}{more > 0 ? ` · 다른 층 지점 ${more}` : ''}</span>
       {hits > 0 && <span className="mt-tag bad" data-overlap>{ICON.warn}접근 금지 구역과 겹침 {hits}곳</span>}</div>}
     {x && <dl className="mt-facts" aria-label="경로 요약">
-      <div><dt>길이</dt><dd data-length>{x.est_distance_m > 0 ? <>{x.est_distance_m >= 1000 ? (x.est_distance_m / 1000).toFixed(2) : Math.round(x.est_distance_m)}<small>{x.est_distance_m >= 1000 ? 'km' : 'm'}</small></> : '—'}</dd></div>
-      <div><dt>걷기 + 할 일</dt><dd data-walk-task>{est ? <>{mins(est.walk_s)} + {mins(est.task_s)}<small>분</small><Guess e={est} /></> : '—'}</dd></div>
+      <div><dt>길이</dt><dd data-length>{x.est_distance_m > 0 ? <>{x.est_distance_m >= 1000 ? (x.est_distance_m / 1000).toFixed(2) : Math.round(x.est_distance_m)}<small>{x.est_distance_m >= 1000 ? 'km' : 'm'}</small></> : '없음'}</dd></div>
+      <div><dt>걷기 + 할 일</dt><dd data-walk-task>{est ? <>{mins(est.walk_s)} + {mins(est.task_s)}<small>분</small><Guess e={est} /></> : '없음'}</dd></div>
       <div><dt>미리 확인</dt><dd data-check>{!x.waypoints.length ? '지점 없음'
         : !pr ? <span role="status">확인하는 중…</span>
         : pr.r ? <span className={pr.r.reachable ? 'mt-ok' : 'mt-bad'}>{pr.r.reachable ? '✓ 모두 갈 수 있음' : '⚠ 갈 수 없는 지점이 있음'}</span>
@@ -315,9 +315,9 @@ function Side({ x, robots, p, run }: { x?: Scenario; robots: Robot[]; p: Plan; r
       : <button key={g} type="button" aria-pressed={p.gait === g} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
     <p className="lv-note">예상과 일정에만 씁니다. 로봇에 보내지 않습니다.</p>
     <dl className="mt-est" aria-label="예상">
-      <div><dt>예상 끝</dt><dd><b data-est="eta">{e ? hm(e.eta) : '—'}</b>{e && <Guess e={e} />}</dd></div>
-      <div><dt>다음 일정까지 여유</dt><dd><b data-est="margin" className={e?.margin_s != null && e.margin_s < 0 ? 'mt-bad' : undefined}>{!e ? '—' : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : `${mins(e.margin_s)}분`}</b>{e && e.margin_s != null && e.margin_s >= 0 && <Guess e={e} />}</dd></div>
-      <div><dt>종료 시 배터리</dt><dd><b data-est="battery">{e && e.end_battery_pct != null ? `${Math.round(e.end_battery_pct)}%` : '—'}</b>{e && e.end_battery_pct != null && <Guess e={e} />}</dd></div>
+      <div><dt>예상 끝</dt><dd><b data-est="eta">{e ? hm(e.eta) : '없음'}</b>{e && <Guess e={e} />}</dd></div>
+      <div><dt>다음 일정까지 여유</dt><dd><b data-est="margin" className={e?.margin_s != null && e.margin_s < 0 ? 'mt-bad' : undefined}>{!e ? '없음' : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : `${mins(e.margin_s)}분`}</b>{e && e.margin_s != null && e.margin_s >= 0 && <Guess e={e} />}</dd></div>
+      <div><dt>종료 시 배터리</dt><dd><b data-est="battery">{e && e.end_battery_pct != null ? `${Math.round(e.end_battery_pct)}%` : '없음'}</b>{e && e.end_battery_pct != null && <Guess e={e} />}</dd></div>
     </dl>
     {p.late && e && <p className="fh-msg mt-bad" role="alert" data-late>마감 넘음 · 예상 끝 {hm(e.eta)}</p>}
     {!e && <p className="lv-note" data-est-why>{p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : x ? '로봇과 걷기 모드를 고르면 예상이 나옵니다.' : '임무를 고르세요.'}</p>}

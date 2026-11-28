@@ -538,7 +538,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     await tap(1, 1);
     expect(sent('POST', '/missions').map((c) => c.body)).toEqual([{ name: '이동', steps: [] }]);
     expect($<HTMLSelectElement>('select[aria-label="1번 지점 할 일"]')!.value).toBe('MOVE');
-    expect(point(0).querySelector('[data-do]')!.textContent).toBe('할 일: 이동 — 멈추지 않고 지나감');
+    expect(point(0).querySelector('[data-do]')!.textContent).toBe('할 일: 이동 · 멈추지 않고 지나감');
     await tap(1, 0);
     expect(sent('POST', '/missions')).toHaveLength(1);                 // 둘째 지점은 같은 이동 임무를 다시 쓴다
   });
@@ -723,7 +723,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
     expect(floorSel().className).toBe('fh-user fh-sel');               // 앱 공용 고르기 모양(PR #114)
-    expect([...floorSel().options].map((o) => o.textContent)).toEqual(['본관 › 본동 › 1층', '본관 › 본동 › 2층', '본관 › 본동 › 3층 — 승인된 지도 없음']);
+    expect([...floorSel().options].map((o) => o.textContent)).toEqual(['본관 › 본동 › 1층', '본관 › 본동 › 2층', '본관 › 본동 › 3층 · 승인된 지도 없음']);
     expect(floorOpt('3층').disabled).toBe(true);                       // 승인 판 없는 층
     expect(floorSel().value).toBe('f1');
     expect(map().querySelector('[data-zone="NO_GO"]')).toBeTruthy();   // 접근 금지 구역 그림
@@ -1297,7 +1297,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     expect($('[data-other]', point(0))).toBeNull();
     expect(missionPosts()).toEqual([]);                                 // 이미 있는 이동 임무를 잇는다
   });
-  it('실행 불가 정직 표시: 로봇을 고르지 않으면 표시 없음(MAPSCEN-UI), 고른 로봇이 장치 없음(카탈로그 why_unavailable) = 그 단계 줄 ⚠ + «저장은 되지만 지금은 실행 불가 — 이유», 할 수 있는 대기는 문구 없음, 저장은 막지 않음', async () => {
+  it('실행 불가 정직 표시: 로봇을 고르지 않으면 표시 없음(MAPSCEN-UI), 고른 로봇이 장치 없음(카탈로그 why_unavailable) = 그 단계 줄 ⚠ + «저장은 되지만 지금은 실행 불가 · 이유», 할 수 있는 대기는 문구 없음, 저장은 막지 않음', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -1308,9 +1308,9 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     expect(point(0).querySelector('.mx-warn')).toBeNull();
     await setVal(field('실행 확인할 로봇'), 'r-a');                     // r-a = 카메라 없음
     expect(last(sent('GET', '/actions'))!.q.get('robot_id')).toBe('r-a');
-    expect(point(0).querySelector('[data-cannot]')!.textContent).toBe('저장은 되지만 지금은 실행 불가 — 필요한 장치가 없거나 정상 상태가 아닙니다: 카메라');
+    expect(point(0).querySelector('[data-cannot]')!.textContent).toBe('저장은 되지만 지금은 실행 불가 · 필요한 장치가 없거나 정상 상태가 아닙니다: 카메라');
     expect(point(1).querySelector('[data-cannot]')).toBeNull();
-    expect(point(0).querySelector('.mx-warn')!.getAttribute('title')).toBe('실행 불가 — 필요한 장치가 없거나 정상 상태가 아닙니다: 카메라'); expect(point(1).querySelector('.mx-warn')).toBeNull();   // 목록 줄에서도 보이게
+    expect(point(0).querySelector('.mx-warn')!.getAttribute('title')).toBe('실행 불가 · 필요한 장치가 없거나 정상 상태가 아닙니다: 카메라'); expect(point(1).querySelector('.mx-warn')).toBeNull();   // 목록 줄에서도 보이게
     await settle();
     expect(saveBtn().disabled).toBe(false);
   });
@@ -1322,7 +1322,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     await tap(1, 1);
     await setVal(pick(1), 'WAIT');
     await setVal(field('실행 확인할 로봇'), 'r-a');
-    expect(point(0).querySelector('[data-cannot]')!.textContent).toBe('저장은 되지만 지금은 실행 불가 — 실행기가 해당 기능을 아직 광고하지 않았습니다');
+    expect(point(0).querySelector('[data-cannot]')!.textContent).toBe('저장은 되지만 지금은 실행 불가 · 실행기가 해당 기능을 아직 광고하지 않았습니다');
     await setVal(field('실행 확인할 로봇'), '');
     await setVal(field('실행 확인할 로봇'), 'r-a');
     expect(alertText()).toContain('실행할 수 있는지 확인하지 못했습니다. 잠시 뒤 다시 시도하세요.');
@@ -1778,7 +1778,7 @@ describe('시뮬 시나리오', () => {
       expect($('[data-map-update-why]')!.textContent).toBe('1번 지점: 접근 금지 구역 안입니다.');
       await click(row('s1')); await settle();
       expect(btn('시뮬에서 실행')!.disabled).toBe(true);
-      expect($('[data-sim-run-why]')!.textContent).toBe('수정 필요 — 1번 지점: 접근 금지 구역 안입니다. 시나리오를 고쳐 저장하세요.');
+      expect($('[data-sim-run-why]')!.textContent).toBe('수정 필요 · 1번 지점: 접근 금지 구역 안입니다. 시나리오를 고쳐 저장하세요.');
       expect(sent('POST', '/scenarios/s1/apply-latest-map')).toHaveLength(0);
     });
     it('자동 반영: «시뮬에서 실행» = 먼저 apply-latest-map → 성공하면 그 판으로 시뮬, 409 수정 필요면 열지 않고 이유', async () => {
@@ -1802,7 +1802,7 @@ describe('시뮬 시나리오', () => {
       await click(row('s1')); await settle();
       await click(btn('시뮬에서 실행')); await settle();
       expect(go).not.toHaveBeenCalled();
-      expect(alertText()).toContain('수정 필요 — 2번 지점과 끝 지점 사이: 길이 접근 금지 구역을 지납니다. 시나리오를 고쳐 저장하세요.');
+      expect(alertText()).toContain('수정 필요 · 2번 지점과 끝 지점 사이: 길이 접근 금지 구역을 지납니다. 시나리오를 고쳐 저장하세요.');
       expect(localStorage.getItem('fh.btMission.ss1')).toBeNull();
     });
     // 3D 지도 판 + 그 판에 고정된 시뮬 쪽 판(sim-v — 구역 있음, 지형 spec 고정)
