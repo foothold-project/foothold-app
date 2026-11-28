@@ -3754,6 +3754,26 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
     expect(location.hash).toBe('#/drive/r1');
   });
+  it('360 px 폰에서 알림 창이 화면 안에(왼쪽 잘림 0 · Codex P2 u1.app.css)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const px = (v: string | undefined, vw: number) => {   // 이 시험이 쓰는 꼴만: Npx · calc(Npx - env(..)) · min(Apx,calc(100vw - Bpx ...)) · Nvw
+      if (!v) return NaN;
+      const mn = /^min\((\d+)px,\s*calc\(100vw - (\d+)px/.exec(v); if (mn) return Math.min(+mn[1], vw - +mn[2]);
+      const c = /^calc\((-?\d+)px/.exec(v); if (c) return +c[1];
+      const n = /^(-?\d+)px$|^0$/.exec(v); if (n) return +(n[1] ?? 0);
+      return NaN;
+    };
+    const get = (body: string, prop: string) => { let v: string | undefined; for (const m of body.matchAll(new RegExp(`(?:^|;)\\s*${prop}:([^;!]+)`, 'g'))) v = m[1].trim(); return v; };
+    const card = rule('.fh-head[data-u1] .u1-bell .card'), vw = 360;
+    const bellRight = px(get(rule('.fh-head[data-u1] .u1-bell'), 'right'), vw);
+    const cardRight = px(get(card, 'right'), vw);
+    const width = get(card, 'width') ? px(get(card, 'width'), vw) : Math.min(360, 0.8 * vw);   // css 가 없으면 종 부품 기본(min(360px, 80vw))
+    expect(bellRight).toBe(118);
+    const left = vw - bellRight - cardRight - width, right = vw - bellRight - cardRight;
+    expect(left).toBeGreaterThanOrEqual(8);
+    expect(right).toBeLessThanOrEqual(vw - 8);
+  });
   it('로봇이 끊기면 Wi-Fi 칸이 빗금 · 글 「로봇 연결 끊김」', async () => {
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
     act(() => push('r7', { connection: 'OFFLINE' }));
