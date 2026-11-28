@@ -226,6 +226,24 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { robot_info: { temperature: { body: [66] } } } as never); });
     expect(body()).toBe('66 °C');
   });
+  it('실시간 정보 비교는 그 칸이 붙은 로봇만(Codex P3 rt.ts:288): 탭을 떠나면 metrics 만 바뀐 state 로 다시 그리지 않음 · 돌아오면 온도만 바뀌어도 다시 그림', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { metrics: { cam_fps: 30 }, robot_info: { temperature: { body: [40] } } } as never); });   // robot_info 가 처음 생기는 것은 상세 서랍 값(shown)이라 미리 둠
+    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 30 fps');
+    act(() => { location.hash = '#/settings'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect($('[data-u4-metrics]')).toBeNull();
+    let n = 0; const off = rt.subscribe(() => { n++; });
+    act(() => { push('r7', { metrics: { cam_fps: 1 }, robot_info: { temperature: { body: [70] } } } as never); });
+    expect(n).toBe(0);                                                        // 보이는 칸이 없으면 비교도 다시 그림도 없음
+    expect((rt.get('r7').state as { metrics?: { cam_fps?: number } }).metrics?.cam_fps).toBe(1);   // 날 state 는 그대로 담음
+    off();
+    act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 1 fps');          // 돌아오면 담아 둔 값
+    act(() => { ($('.lmx-row') as HTMLButtonElement).click(); });
+    expect(text($('[data-metric-row="body"] td'))).toBe('70 °C');
+    act(() => { push('r7', { robot_info: { temperature: { body: [41] } } } as never); });
+    expect(text($('[data-metric-row="body"] td'))).toBe('41 °C');            // 온도만 바뀌어도 다시 그림
+  });
   it('실시간 정보: 보이는 글 · 색이 같으면 다시 그리지 않음(4.8 → 4.9 fps), 색만 바뀌어도 다시 그림(Codex)', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { metrics: { cam_fps: 4.8 } } as never); });

@@ -3,10 +3,10 @@
 // 값 출처: state.metrics(S5 계약 LiveMetrics · app-lx 11-29). 왕복 = metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · 본체 온도 = metrics.body_temp_c,
 // 없으면 robot_info.temperature.body 최댓값. metrics 가 null 이면(서버: 3 s 넘게 낡은 상태 · 끊긴 로봇) 모든 칸 「없음」 · 칸이 없는 옛 서버(undefined)는 옛 값 그대로.
 // 시뮬 · 데모는 policy_hz · gait_mode · rtt_ms 만, 실기는 cam_latency_ms · link · policy_hz 가 null 이 정상 → 값 없는 칸은 색 없음
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { tempLevel } from '../../proto/u5';
 import { GAITS } from '../../gait';
-import { showMetrics } from '../../rt';
+import { mountMetrics, showMetrics } from '../../rt';
 
 /** 계약 LiveMetrics(contracts/ts) 와 같은 칸 · 웹에서 읽는 데 쓰는 꼴(gait_mode · link 는 모르는 값도 그대로 보이게 넓게) */
 export type Metrics = { rtt_ms?: number | null; cam_latency_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null;
@@ -53,8 +53,9 @@ export function metricRows(s: St): { chips: Row[]; rest: Row[] } {
 showMetrics((s) => JSON.stringify(metricRows(s as St)));
 const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">없음</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
-export function LiveMetrics({ s, top }: { s: St; top: number }) {
+export function LiveMetrics({ s, top, robot }: { s: St; top: number; robot?: string }) {
   const [open, setOpen] = useState(false), { chips, rest } = metricRows(s);
+  useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
   return <div className="lmx" style={{ top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
     <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title="실시간 정보 · 누르면 펼침" onClick={() => setOpen(!open)}>
       {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
