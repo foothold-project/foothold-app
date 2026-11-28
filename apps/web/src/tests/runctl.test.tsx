@@ -417,3 +417,24 @@ describe('[P2 98d1936b] 가장 새 실패가 앞: 회수 정지 확인 실패 �
     expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. 임무를 다시 저장한 뒤 배정하세요. (MAP_STALE)');
   });
 });
+
+describe('[P2 51141c0c] 실패 셋에 차례를 두고 가장 새 것: 배정 실패 뒤 새 조종권 실패면 조종권 실패', () => {
+  const ADMIN = { id: 'u-kim', name: '김OO', role: 'ORG_ADMIN' as const };
+  it('배정 실패 → 회수 정지 확인 실패: say = 회수 실패 글', async () => {
+    rt.connect(['r1']);
+    let say = '', run: (() => void) | undefined;
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; run = g.act?.run; return null; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([] as never);
+    vi.spyOn(api, 'assign').mockImplementation(() => Promise.reject({ said: true, code: 'MAP_STALE', message: '지도 판이 바뀌었습니다.' }) as never);
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); });
+    await act(async () => { run!(); });
+    expect(say).toBe('배정하지 못했습니다. 지도 판이 바뀌었습니다. (MAP_STALE)');
+    act(() => { w.recv({ ...lease('r1', { id: 'u-lee', name: '이OO' }), lease_actions: 'recall' }); });
+    act(() => { rt.recall('r1'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
+    expect(say).toBe(FAIL_TEXT);
+  });
+});

@@ -1,7 +1,7 @@
 /** 시안 u15_2 «실제 로봇 시작 전 점검» 창과, 모의 실행(u6_6)이 같이 쓰는 실행 관문.
  *  관문 순서는 옛 실행 칸(missionrun RunCtl)과 같다: 실기 실행 기능 · 조종권 · 정지 잠금 · 배정 · 판 확인. 서버가 다시 본다.
  *  점검 줄은 모두 실제 값: 연결(화면 소켓 · 로봇 latency_ms) · 조종권(holder) · 로봇 상태(걸음 · 자세 · 배터리 · 관절 온도 최고) · 시작 자리(로봇 위치와 첫 지점 거리) */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
@@ -29,6 +29,11 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [key, setKey] = useState(''), [mine, setMine] = useState('');
   void n;
   useEffect(() => { setErr(''); setKey(''); setMine(''); }, [id, scen?.id]);
+  const seq = useRef(0), [failAt, setFailAt] = useState({ err: 0, lease: 0, run: 0 });   // 실패가 생긴 차례(가장 새 실패를 고르려고)
+  const stamp = (k: keyof typeof failAt) => setFailAt((a) => ({ ...a, [k]: ++seq.current }));
+  useEffect(() => { if (err) stamp('err'); }, [err]);
+  useEffect(() => { if (l.failed && l.notice) stamp('lease'); }, [l.failed, l.notice]);
+  useEffect(() => { if (l.runReq?.phase === 'rejected') stamp('run'); }, [l.runReq?.id, l.runReq?.phase]);
 
   const rows: Row[] = [];
   const net = link.at === 'open', lat = s?.latency_ms;
@@ -76,8 +81,10 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
   const control = (op: RunReq['op']) => { if (robot && own) rt.run(robot.id, op, { run_id: own.run_id }); };
-  // 가장 새 실패가 앞(03 U8 · Codex 98d1936b): 지금 누른 배정의 실패 → 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) → 앞 실행 거절
-  const say = err || (l.failed && l.notice ? l.notice : q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '');
+  // 가장 새 실패가 앞(03 U8 · Codex 98d1936b · 51141c0c): 배정 실패 · 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) · 실행 거절에
+  // 생긴 차례(failAt)를 두고 가장 늦은 것. 같은 그림에서 함께 생기면 배정 → 조종권 → 실행 순
+  const leaseFail = l.failed && l.notice ? l.notice : '', runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
+  const say = ([[failAt.err, err], [failAt.lease, leaseFail], [failAt.run, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
   return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;
