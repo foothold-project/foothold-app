@@ -112,6 +112,7 @@ class Session:
         self.gait_result = None
         # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
         self.posture_handler = None
+        self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
         self._still_axes = []
         self.ack_pending = False
         self._messages = History(MAX_BUFFER - 1, lambda m: m.get('code') in SAFETY_EVENTS or m.get('t') == 'run.update'
@@ -238,6 +239,7 @@ class Session:
         self._sync_output_hold()
         from .telemetry import project
         measured = project(self._telemetry, self.now())
+        self._posture_watch()
         if self.posture_handler is not None:
             measured["posture_result"] = deepcopy(self.posture_handler.refresh(self._telemetry))
         return {"t": "state", **measured,
@@ -251,6 +253,15 @@ class Session:
                 **({"gait": measured.get("gait") or {"gait": None, "available": []},
                     "gait_result": deepcopy(self.gait_result)}
                    if self.gait_result is not None else {})}
+
+    def _posture_watch(self):
+        """A lock the agent took by itself after the posture's own latch (a new stop_gen: episode change,
+        robot STOP, output stall) or a fall ends the running posture and halts the body (review (1), 05ebc6df)."""
+        handler = self.posture_handler
+        if handler is None or not handler.busy:
+            return
+        if (self.core.st or {}).get('fallen') or self.core.stop_gen != self._posture_gen:
+            handler.cancel('STOPPED')
 
     def _latch_cause(self):
         """Report only: the first lock cause name of the current latch, or None when unlatched.
@@ -268,6 +279,8 @@ class Session:
         if sequence != self._output_stall_seen:
             self._output_stall_seen = sequence
             self._output_stall_locked = True
+            if self.posture_handler is not None:
+                self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
             self.core.stop("output stalled")
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
@@ -450,6 +463,7 @@ class Session:
                 return self._finish()
         sequence = self.core.state_seq
         self.core.on_state(raw)
+        self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
         if self.core.state_seq != sequence:
             # Private producer measurements, never arbitrary bridge keys/identity.
             from .telemetry import number
@@ -675,6 +689,7 @@ class Session:
         if self.posture_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
                                         moving=self.core.intent != Z or self.core.out != Z):
             self.core.stop("posture requested")
+            self._posture_gen = self.core.stop_gen
             return (MotionCommand("stop"),)
         return ()
 

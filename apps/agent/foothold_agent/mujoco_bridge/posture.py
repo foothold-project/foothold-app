@@ -8,7 +8,8 @@ from a simulated and a real robot:
             LYING, stand_down only from STANDING, measured; both from a held TRANSITIONING body)
   RUNNING   STARTED; the caller latches (STOP, cause posture_requested) like the real agent
   SUCCEEDED CONFIRMED once a child state newer than the request shows the target, still
-  FAILED    TIMEOUT (15 s, the real sink's deadline) · STOPPED · LEASE_CHANGED · DISCONNECTED
+  FAILED    TIMEOUT (15 s, the real sink's deadline) · STOPPED (app STOP, or a lock the agent took by itself:
+            a fall, a new episode) · WATCHDOG (output stall, like sink.cancel_posture) · LEASE_CHANGED · DISCONNECTED
 sdk_code stays None: no Unitree SDK call is made here.
 Every FAILED end (STOP, lease change, disconnect, timeout) also sends the child 'halt': the body stops
 where it is and holds those joint angles (review 4abf7b6e #1; the screen's FAILED is the body's stop).

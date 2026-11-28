@@ -262,3 +262,53 @@ def test_hub_path_refuses_posture_while_a_run_drives_the_robot():
         assert h.hub.session.posture_handler.result['code'] == 'STARTED'
     finally:
         h.hub.runs.current = None
+
+
+def _running(clock, sent, output_safety=None):
+    s = Session(now=clock)
+    s.output_safety = output_safety
+    s.posture_handler = SimPosture(sent.append, now=clock)
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    s.receive(frame(lease=lease))
+    assert s.posture_handler.busy and sent == ['stand_down']
+    return s
+
+
+def test_agent_own_locks_cancel_and_halt_the_posture():
+    """Review (1) after 05ebc6df: locks the agent takes by itself end the job and stop the body too,
+    like the real sink (cancel_posture WATCHDOG on output stall, CLOSED on close)."""
+    from foothold_agent.safety.core import SCHEMA
+    state = {'schema': SCHEMA, 'episode': 0, 'sim_t': 1., 'stop_requested': True, 'reset_in_progress': False,
+             'policy_running': False, 'fallen': False, 'body_still': True}
+    # output stall (watchdog sequence moves) -> WATCHDOG
+    clock, sent, stall = Clock(), [], [0]
+    s = _running(clock, sent, output_safety=lambda: (stall[0], False))
+    stall[0] = 1
+    assert s._state()['posture_result']['code'] == 'WATCHDOG' and sent[-1] == 'halt'
+    # the body falls during the move -> STOPPED (the Core latch stays)
+    clock, sent = Clock(), []
+    s = _running(clock, sent)
+    s.on_robot_state(state)
+    assert s.posture_handler.busy  # an upright, latched sim does not end the job
+    s.on_robot_state({**state, 'sim_t': 1.1, 'fallen': True})
+    assert s._state()['posture_result']['code'] == 'STOPPED' and sent[-1] == 'halt' and s.core.latch
+    # any later agent lock (here a new episode: the child reset) -> STOPPED
+    clock, sent = Clock(), []
+    s = _running(clock, sent)
+    s.on_robot_state(state)
+    s.on_robot_state({**state, 'sim_t': 1.1, 'episode': 1})
+    assert s._state()['posture_result']['code'] == 'STOPPED' and sent[-1] == 'halt'
+    # the posture's own latch does not cancel it
+    clock, sent = Clock(), []
+    s = _running(clock, sent)
+    clock.t += 1
+    s.update_telemetry(telemetry('LYING', clock.t))
+    assert s._state()['posture_result']['code'] == 'CONFIRMED' and sent == ['stand_down']
+    # the bridge closing -> CLOSED
+    clock, sent = Clock(), []
+    s = _running(clock, sent)
+    s.posture_handler.cancel('CLOSED')
+    assert s.posture_handler.result['code'] == 'CLOSED' and sent[-1] == 'halt'
