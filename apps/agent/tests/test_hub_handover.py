@@ -224,3 +224,10 @@ def test_no_pose_keeps_the_plain_budget(r):
     r.runs.arrival = lambda b, goal: None  # recompute with no measured pose
     r.runs.goal_timeout = r.runs._goal_budget(dict(x=0., y=0.))
     assert r.runs.goal_timeout == r.runs.nav_timeout
+
+
+def test_far_goal_budget_uses_the_straight_line(r):
+    far_start(r, 10.)
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(),
+        pose=dict(x=30., y=40., yaw=0.))  # diagonal 50 m (x alone 30 m would keep 120 s)
+    assert r.runs._goal_budget(dict(x=0., y=0.)) == 200.
