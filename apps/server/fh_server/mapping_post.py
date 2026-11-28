@@ -9,7 +9,10 @@ Flow (Point-LIO live → GLIM offline → top view / points / 3DGS):
        GET  /api/v1/agent/robots/{rid}/slam/{sid}/raw                  → {files:{name:size}}
        PUT  /api/v1/agent/robots/{rid}/slam/{sid}/raw?name=N&offset=O  (≤ 16 MiB body)
        POST /api/v1/agent/robots/{rid}/slam/{sid}/raw/complete         {files:[{name,size,sha256}]}
-3. The server queues the job and starts ``slam_worker`` in its own process.
+3. The server queues the job and wakes ``slam_worker``. Production (FH_SLAM_WORKER=service):
+   the API only touches ``slam-post/.queue``; deploy/foothold-slam-worker.path starts the
+   worker as its own unit with GPU access, so the API keeps PrivateDevices. Development
+   (FH_SLAM_WORKER=spawn, default): the API forks FH_SLAM_PYTHON itself.
 4. Web polls GET /api/v1/robots/{rid}/slam/{sid}/post and downloads
    /post/files/{topview.png|topview.json|points.ply|points.glb|splat.ply}.
    points.glb can be attached to the map version with the existing
@@ -47,7 +50,7 @@ def sha256_file(path):
 
 
 def spawn_worker(files_root):
-    """Start the NumPy worker in its own session; it exits when the queue is empty."""
+    """Development: start the NumPy worker in its own session; it exits when the queue is empty."""
     python = os.environ.get('FH_SLAM_PYTHON', '').strip()
     if not python:
         return False
@@ -61,12 +64,67 @@ def spawn_worker(files_root):
     return True
 
 
+def notify_service(files_root):
+    """Production: wake foothold-slam-worker.path. The worker runs outside the API sandbox."""
+    trigger = Path(files_root) / 'slam-post' / '.queue'
+    trigger.parent.mkdir(parents=True, exist_ok=True)
+    with open(trigger, 'a') as handle:
+        handle.write(J.utc() + '\n')
+    if trigger.stat().st_size > 1 << 20:
+        trigger.write_text(J.utc() + '\n')
+    return True
+
+
+def start_worker(files_root):
+    mode = os.environ.get('FH_SLAM_WORKER', 'spawn').strip() or 'spawn'
+    if mode == 'service':
+        return notify_service(files_root)
+    if mode == 'spawn':
+        (Path(files_root) / 'slam-post').mkdir(parents=True, exist_ok=True)
+        return spawn_worker(files_root)
+    raise ValueError('FH_SLAM_WORKER must be spawn or service')
+
+
+def resume_queued(files_root, start):
+    """After an API restart, a QUEUED job left without a worker gets one."""
+    root = Path(files_root) / 'slam-post'
+    if not root.is_dir():
+        return False
+    if any((J.read(p) or {}).get('state') == 'QUEUED' for p in root.iterdir() if p.is_dir()):
+        return bool(start(files_root))
+    return False
+
+
+async def locked_thread(lock, work):
+    """Run work() in a thread while holding lock until the thread ends, even if the request is cancelled.
+
+    Same ownership rule as maps.upload_work: a disconnect cannot let a second append or a
+    completion hash start while the first write is still running."""
+    await lock.acquire()
+    try:
+        task = asyncio.create_task(asyncio.to_thread(work))
+    except BaseException:
+        lock.release()
+        raise
+
+    def finished(task):
+        lock.release()
+        if not task.cancelled():
+            task.exception()
+    task.add_done_callback(finished)
+    return await asyncio.shield(task)
+
+
 def install(app, DB, Identity, factory, settings, fail, lock_organization):
     from .mapping import builtin, owner_scope
     from .maps import ensure_space
     root = Path(settings.files_root).resolve()
     locks = {}
-    app.state.slam_post_spawn = spawn_worker
+    app.state.slam_post_spawn = start_worker
+    try:
+        resume_queued(root, start_worker)
+    except (OSError, ValueError):
+        pass  # a bad worker setting shows on the job (SLAM_POST_WORKER_UNCONFIGURED) when it is queued
 
     def raise_job(exc):
         status = {'SLAM_POST_STATE_CONFLICT': 409, 'SLAM_RAW_OFFSET_CONFLICT': 409,
@@ -78,8 +136,12 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
 
     def queued(job_folder):
         job = J.read(job_folder)
-        if job and job['state'] == 'QUEUED' and not app.state.slam_post_spawn(root):
-            job['reason'] = '후처리 작업기가 이 서버에 설정되지 않았습니다 (FH_SLAM_PYTHON).'
+        try:
+            started = job and job['state'] == 'QUEUED' and app.state.slam_post_spawn(root)
+        except (OSError, ValueError):
+            started = False
+        if job and job['state'] == 'QUEUED' and not started:
+            job['reason'] = '후처리 작업기가 이 서버에 설정되지 않았습니다 (FH_SLAM_WORKER · FH_SLAM_PYTHON).'
             job['error_code'] = 'SLAM_POST_WORKER_UNCONFIGURED'
             J.write_json(job_folder / 'job.json', job)
 
@@ -136,15 +198,15 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
         except TimeoutError:
             fail(408, 'UPLOAD_TIMEOUT', '파일 수신 시간이 초과되었습니다.')
         lock = locks.setdefault(str(session_id), asyncio.Lock())
-        async with lock:
-            def write():
-                ensure_space(root, len(data), fail)
-                J.ensure(folder(session_id), session_id, robot_id)
-                return J.append_chunk(folder(session_id), name, offset, bytes(data))
-            try:
-                size = await asyncio.to_thread(write)
-            except J.JobError as exc:
-                raise_job(exc)
+
+        def write():
+            ensure_space(root, len(data), fail)
+            J.ensure(folder(session_id), session_id, robot_id)
+            return J.append_chunk(folder(session_id), name, offset, bytes(data))
+        try:
+            size = await locked_thread(lock, write)
+        except J.JobError as exc:
+            raise_job(exc)
         return {'name': name, 'size': size}
 
     @app.post('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw/complete', status_code=202,
@@ -152,13 +214,15 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
     async def raw_complete(robot_id: UUID, session_id: UUID, body: C.MappingRawComplete, request: Request):
         await agent_session(robot_id, session_id, request)
         lock = locks.setdefault(str(session_id), asyncio.Lock())
-        async with lock:
-            try:
-                job = await asyncio.to_thread(J.complete, folder(session_id),
-                    [f.model_dump() for f in body.files], sha256_file)
-            except J.JobError as exc:
-                raise_job(exc)
+
+        def finish():
+            job = J.complete(folder(session_id), [f.model_dump() for f in body.files], sha256_file)
             queued(folder(session_id))
+            return job
+        try:
+            job = await locked_thread(lock, finish)
+        except J.JobError as exc:
+            raise_job(exc)
         return J.public(J.read(folder(session_id)) or job, base(robot_id, session_id))
 
     def base(robot_id, session_id):
@@ -168,7 +232,9 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
     def post_status(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity):
         user_session(db, robot_id, session_id, auth[0])
         response.headers['Cache-Control'] = 'private, no-store'
-        return J.public(J.read(folder(session_id)), base(robot_id, session_id))
+        job = J.read(folder(session_id))
+        received = sum(J.raw_sizes(folder(session_id)).values()) if job and job['state'] == 'WAITING_UPLOAD' else None
+        return J.public(job, base(robot_id, session_id), received)
 
     @app.post('/api/v1/robots/{robot_id}/slam/{session_id}/post/retry', status_code=202, response_model=C.MappingPostJob)
     def post_retry(robot_id: UUID, session_id: UUID, db: DB, auth: Identity):

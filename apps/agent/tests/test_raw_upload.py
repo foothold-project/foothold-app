@@ -38,7 +38,8 @@ class FakeServer:
 def bag(tmp_path):
     folder = tmp_path / 'map-sess' / 'raw'
     folder.mkdir(parents=True)
-    (folder / 'raw_0.db3').write_bytes(bytes(range(256)) * 100)  # 25,600 bytes
+    # The server only takes a real sqlite file as a rosbag (header), padded to 25,600 bytes.
+    (folder / 'raw_0.db3').write_bytes((J.SQLITE_MAGIC + bytes(range(256)) * 100)[:25600])
     (folder / 'metadata.yaml').write_text('rosbag2_bagfile_information: {}\n')
     return folder
 
@@ -72,3 +73,33 @@ def test_glim_dump_layout_and_bad_names(tmp_path):
 def test_base_url_from_agent_ws_url():
     assert U.base_url('wss://host:8830/api/v1/agent/ws', 'r1', 's1') == 'https://host:8830/api/v1/agent/robots/r1/slam/s1/raw'
     assert U.base_url('ws://10.0.0.2/api/v1/agent/ws', 'r1', 's1').startswith('http://10.0.0.2/')
+
+
+def test_zero_byte_files_are_sent_too(tmp_path):
+    """Codex P2: an empty file in the manifest must also exist on the server."""
+    folder = bag(tmp_path)
+    (folder / 'empty.yaml').write_bytes(b'')
+    server = FakeServer(tmp_path / 'server')
+    job = U.upload(server, folder, chunk=4096, log=lambda *_: None)
+    assert job['state'] == 'QUEUED' and J.raw_sizes(server.folder)['empty.yaml'] == 0
+
+
+def test_manual_recovery_uses_the_agent_settings(tmp_path, monkeypatch):
+    """Codex P2: the CLI reads FOOTHOLD_AGENT_WS_URL / FOOTHOLD_AGENT_TOKEN / FOOTHOLD_ROBOT_ID like the agent."""
+    import uuid
+    folder = bag(tmp_path)
+    robot, session = str(uuid.uuid4()), str(uuid.uuid4())
+    for key in ('FH_SERVER_URL', 'FH_ROBOT_ID', 'FH_AGENT_TOKEN'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv('FOOTHOLD_AGENT_WS_URL', 'wss://server.example:8830/api/v1/agent/ws')
+    monkeypatch.setenv('FOOTHOLD_AGENT_TOKEN', 'secret-token')
+    monkeypatch.setenv('FOOTHOLD_ROBOT_ID', robot)
+    seen = {}
+    monkeypatch.setattr(U, 'upload', lambda client, path: seen.update(base=client.base, token=client.token, path=path) or {'state': 'QUEUED'})
+    assert U.main(['raw_upload', session, str(folder)]) == 0
+    assert seen == {'base': f'https://server.example:8830/api/v1/agent/robots/{robot}/slam/{session}/raw',
+                    'token': 'secret-token', 'path': folder}
+    monkeypatch.setenv('FOOTHOLD_AGENT_WS_URL', 'ws://server.example/api/v1/agent/ws')  # plain WS off loopback
+    assert U.main(['raw_upload', session, str(folder)]) == 2
+    monkeypatch.delenv('FOOTHOLD_ROBOT_ID')
+    assert U.main(['raw_upload', session, str(folder)]) == 2

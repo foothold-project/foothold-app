@@ -42,6 +42,7 @@ class RawRecorder:
         self.uploader = uploader
         self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
         self.uploads = {}
+        self.finished = {}  # session -> Event set once record() for it returned (child reaped)
         self.popen = popen or subprocess.Popen
         self.disk_usage, self.size, self.killpg = disk_usage, size, killpg
         self.poll_interval = poll_interval
@@ -92,23 +93,23 @@ class RawRecorder:
                       and session not in self.uploads and self.state['status'] not in ('DISABLED', 'SKIPPED'))
             if upload:
                 self.uploads[session] = 'WAITING'
+                self.finished.setdefault(session, threading.Event())
         self.wake.set()
         if upload:
             threading.Thread(target=self.upload_when_flushed, args=(session,), daemon=True,
                              name='slam-raw-upload').start()
 
     def upload_when_flushed(self, session):
-        """Wait for SIGINT flush of this session's bag, then hand the folder to the uploader."""
-        deadline = time.monotonic() + self.upload_wait_s
-        while True:
-            state = self.snapshot()
-            if state['session_id'] != session or state['status'] not in ('STARTING', 'RECORDING', 'STOPPING'):
-                break
-            if time.monotonic() > deadline:
-                self.uploads[session] = 'FLUSH_TIMEOUT'
-                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=FLUSH_TIMEOUT', session)
-                return
-            time.sleep(min(self.poll_interval, .5))
+        """Wait until this session's recorder returned (bag closed, child reaped), then upload.
+
+        The shared state may already show the next session; only the per-session event
+        proves the old bag is complete, and append-only uploads cannot repair a partial one."""
+        with self.lock:
+            done = self.finished.setdefault(session, threading.Event())
+        if not done.wait(self.upload_wait_s):
+            self.uploads[session] = 'FLUSH_TIMEOUT'
+            LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=FLUSH_TIMEOUT', session)
+            return
         root = Path(self.env.get('FH_MAPPING_RAW_RECORD_DIR', '~/foothold-slam/sessions')).expanduser()
         folder = root / ('map-' + session) / 'raw'
         if not folder.is_dir():
@@ -177,6 +178,9 @@ class RawRecorder:
             except Exception:
                 # Recorder faults never propagate into mapping/control workers.
                 self.publish(job, 'FAILED', 'recorder_error')
+            finally:
+                with self.lock:
+                    self.finished.setdefault(job[0], threading.Event()).set()
 
     def record(self, job):
         while self.wanted(job) and self.allowed() and self.services.status == 'STARTING':

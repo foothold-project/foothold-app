@@ -66,4 +66,4 @@ Point-LIO 패키지는 [dfloreaa/point_lio_ros2](https://github.com/dfloreaa/poi
 
 - 원본 녹화: `FH_MAPPING_RAW_RECORD_ENABLED=true` (raw_recording.py). 3DGS 를 만들려면 `FH_MAPPING_RAW_EXTRA_TOPICS=/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info` 를 더한다 (최대 4 개).
 - 저장 뒤 자동 올리기: `FH_MAPPING_RAW_UPLOAD_ENABLED=true` 이면 저장 요청 뒤 bag 이 닫히는 대로 올린다 (3 번 재시도, 실패해도 bag 은 남는다). 기본 녹화 토픽에 `/utlidar/robot_odom` 이 들어 있어 서버가 일어선 순간을 찾아 GLIM 입력을 그 뒤 1.5 s 부터 자른다.
-- 손으로 올리기: `python -m foothold_agent.mapping.raw_upload <session_id>` (FH_SERVER_URL · FH_ROBOT_ID · FH_AGENT_TOKEN). 끊기면 다시 실행하면 이어 올린다. 서버 처리는 `apps/server/SLAM-CONTRACT.md` 의 «후처리».
+- 손으로 올리기: `python -m foothold_agent.mapping.raw_upload <session_id>`. 에이전트와 같은 설정 (FOOTHOLD_AGENT_WS_URL · FOOTHOLD_AGENT_TOKEN · FOOTHOLD_ROBOT_ID) 을 쓴다. 끊기면 다시 실행하면 이어 올린다. 서버 처리는 `apps/server/SLAM-CONTRACT.md` 의 «후처리».

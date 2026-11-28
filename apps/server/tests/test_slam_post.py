@@ -76,6 +76,13 @@ def queued_job(tmp_path, files, kind_files=None):
     return folder
 
 
+def tiny_bag(tmp_path, heights=(0.3,) * 30):
+    """Bytes of a small rosbag2 sqlite file (odom + imu rows) as the robot recorder writes it."""
+    folder = tmp_path / f'tiny-{len(list(tmp_path.glob("tiny-*")))}'
+    _sqlite_bag(folder, list(heights))
+    return (folder / 'bag_0.db3').read_bytes()
+
+
 def tool(tmp_path, name, body):
     script = tmp_path / name
     script.write_text(textwrap.dedent(body))
@@ -101,11 +108,12 @@ def test_transitions_and_names():
 def test_resumable_upload_and_manifest(tmp_path):
     folder = J.job_dir(tmp_path, 's')
     J.ensure(folder, 's', 'r')
-    assert J.append_chunk(folder, 'bag_0.db3', 0, b'abc') == 3
+    bag = tiny_bag(tmp_path)
+    assert J.append_chunk(folder, 'bag_0.db3', 0, bag[:3]) == 3
     with pytest.raises(J.JobError) as err:
-        J.append_chunk(folder, 'bag_0.db3', 0, b'abc')  # replayed chunk must not duplicate bytes
+        J.append_chunk(folder, 'bag_0.db3', 0, bag[:3])  # replayed chunk must not duplicate bytes
     assert err.value.code == 'SLAM_RAW_OFFSET_CONFLICT'
-    assert J.append_chunk(folder, 'bag_0.db3', 3, b'def') == 6
+    assert J.append_chunk(folder, 'bag_0.db3', 3, bag[3:]) == len(bag)
     J.append_chunk(folder, 'metadata.yaml', 0, b'rosbag2_bagfile_information: {}\n')
     wrong = manifest(folder)
     wrong[0] = {**wrong[0], 'sha256': '0' * 64}
@@ -177,7 +185,7 @@ def test_rosbag_without_glim_tool_fails_clearly(tmp_path, monkeypatch):
     pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
     monkeypatch.delenv('FH_SLAM_GLIM_CMD', raising=False)
-    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': b'd'})
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     W.run_all(tmp_path)
     job = J.read(folder)
     assert job['state'] == 'FAILED' and job['error_code'] == 'GLIM_UNAVAILABLE'
@@ -196,7 +204,7 @@ def test_rosbag_runs_glim_then_splat_and_splat_failure_keeps_map(tmp_path, monke
     ''')
     monkeypatch.setenv('FH_SLAM_GLIM_CMD', glim)
     monkeypatch.setenv('FH_SLAM_SPLAT_CMD', tool(tmp_path, 'bad_splat.py', 'raise SystemExit(3)\n'))
-    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': b'd'})
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     W.run_all(tmp_path)
     job = J.read(folder)
     assert job['state'] == 'DONE' and job['stages']['GLIM'] == 'DONE'
@@ -222,7 +230,7 @@ def test_rosbag_runs_glim_then_splat_and_splat_failure_keeps_map(tmp_path, monke
 def test_worker_lost_running_job_becomes_retryable(tmp_path):
     pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
-    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': b'd'})
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     job = J.read(folder)
     J.transition(job, 'RUNNING')
     J.write_json(folder / 'job.json', job)
@@ -236,7 +244,7 @@ def test_second_worker_does_not_double_process(tmp_path):
     import fcntl
     pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
-    queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': b'd'})
+    queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     with open(tmp_path / 'slam-post' / '.worker.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert W.run_all(tmp_path) == 0
@@ -244,7 +252,7 @@ def test_second_worker_does_not_double_process(tmp_path):
 
 # ---------- API (PostgreSQL test app) ----------
 
-def test_upload_api_flow_and_permissions(setup):
+def test_upload_api_flow_and_permissions(setup, tmp_path):
     from .test_slam_mapping import start
     s = setup
     http, headers, floor, rid, rt, peer, _ = s
@@ -259,7 +267,7 @@ def test_upload_api_flow_and_permissions(setup):
     assert early.status_code == 409 and early.json()['error']['code'] == 'MAPPING_STATE_CONFLICT'
     assert action(s, 'save', sid).status_code == 202
 
-    bag, meta = b'\x01' * 1000, b'rosbag2_bagfile_information: {}\n'
+    bag, meta = tiny_bag(tmp_path), b'rosbag2_bagfile_information: {}\n'
     assert http.put(base, params={'name': '../x', 'offset': 0}, headers=agent, content=b'x').status_code == 422
     assert http.put(base, params={'name': 'bag_0.db3', 'offset': 0}, headers={'authorization': 'Bearer wrong'}, content=b'x').status_code in (401, 403)
     r = http.put(base, params={'name': 'bag_0.db3', 'offset': 0}, headers=agent, content=bag[:600])
@@ -270,8 +278,9 @@ def test_upload_api_flow_and_permissions(setup):
     assert http.put(base, params={'name': 'metadata.yaml', 'offset': 0}, headers=agent, content=meta).status_code == 200
 
     status = P + f'/robots/{rid}/slam/{sid}/post'
-    assert http.get(status, headers=headers).json()['state'] == 'WAITING_UPLOAD'
-    files = [dict(name='bag_0.db3', size=1000, sha256=hashlib.sha256(bag).hexdigest()),
+    waiting = http.get(status, headers=headers).json()
+    assert waiting['state'] == 'WAITING_UPLOAD' and waiting['received_bytes'] == len(bag) + len(meta)  # progress while uploading
+    files = [dict(name='bag_0.db3', size=len(bag), sha256=hashlib.sha256(bag).hexdigest()),
              dict(name='metadata.yaml', size=len(meta), sha256=hashlib.sha256(meta).hexdigest())]
     bad = [dict(files[0], sha256='0' * 64), files[1]]
     assert http.post(base + '/complete', headers=agent, json={'files': bad}).status_code == 422
@@ -280,19 +289,19 @@ def test_upload_api_flow_and_permissions(setup):
     assert done.json()['state'] == 'QUEUED' and done.json()['input_kind'] == 'rosbag' and len(spawned) == 1
 
     body = http.get(status, headers=headers).json()
-    assert body['received_bytes'] == 1000 + len(meta) and body['outputs'] == {}
+    assert body['received_bytes'] == len(bag) + len(meta) and body['outputs'] == {}
     assert http.get(status + '/files/topview.png', headers=headers).status_code == 404
     assert http.get(status + '/files/job.json', headers=headers).status_code == 404
     assert http.get(status, headers=auth(http, 'two')).status_code == 403
     assert http.post(status + '/retry', headers=headers).status_code == 409  # QUEUED cannot be retried
 
 
-def _odom_cdr(z):
+def _odom_cdr(z, x=0.0, y=0.0):
     import struct
     frame, child = b'odom\x00', b'base\x00'
     body = struct.pack('<iI', 1, 2) + struct.pack('<I', len(frame)) + frame
     body += b'\x00' * (-len(body) % 4) + struct.pack('<I', len(child)) + child
-    body += b'\x00' * (-len(body) % 8) + struct.pack('<3d', 0.0, 0.0, z) + b'\x00' * 300
+    body += b'\x00' * (-len(body) % 8) + struct.pack('<3d', x, y, z) + b'\x00' * 300
     return b'\x00\x01\x00\x00' + body
 
 
@@ -311,7 +320,8 @@ def _sqlite_bag(folder, heights, imu_count=50):
         con.execute("INSERT INTO topics VALUES (2, '/utlidar/imu', 'sensor_msgs/msg/Imu', 'cdr', '')")
         t0 = 1_000_000_000_000
         for i, z in enumerate(heights):
-            con.execute('INSERT INTO messages (topic_id, timestamp, data) VALUES (1, ?, ?)', (t0 + i * 100_000_000, _odom_cdr(z)))
+            x, y, z = z if isinstance(z, tuple) else (0.0, 0.0, z)
+            con.execute('INSERT INTO messages (topic_id, timestamp, data) VALUES (1, ?, ?)', (t0 + i * 100_000_000, _odom_cdr(z, x, y)))
         span = len(heights) * 100_000_000
         for i in range(imu_count):
             con.execute('INSERT INTO messages (topic_id, timestamp, data) VALUES (2, ?, ?)', (t0 + i * span // imu_count, b'imu'))
@@ -332,7 +342,7 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
     # z first reaches 90 % of the rise at sample 69 (6.9 s); + 1.5 s settle = 8.4 s.
     assert job['glim_input'] == {'skip_s': 8.4, 'reason': 'standup'}
     assert bag == folder / 'work' / 'glim_input'
-    with sqlite3.connect(bag / 'trimmed_0.db3') as con:
+    with sqlite3.connect(bag / 'bag_0.db3') as con:
         first, = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
         counts = dict(con.execute('SELECT topic_id, COUNT(*) FROM messages GROUP BY topic_id').fetchall())
         names = [r[0] for r in con.execute('SELECT name FROM topics ORDER BY id')]
@@ -340,7 +350,7 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
         assert con.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall() == [('timestamp_idx',)]
     assert first >= t0 + 8_400_000_000 and counts[1] == 130 - 84 and names == ['/utlidar/robot_odom', '/utlidar/imu']
     meta = (bag / 'metadata.yaml').read_text()
-    assert f'message_count: {counts[1] + counts[2]}' in meta and 'path: trimmed_0.db3' in meta
+    assert f'message_count: {counts[1] + counts[2]}' in meta and 'path: bag_0.db3' in meta
     assert f'nanoseconds_since_epoch: {first}' in meta and '"- history: 1"' in meta
     assert (folder / 'raw' / 'bag_0.db3').exists()  # the upload itself is never modified
 
@@ -352,8 +362,268 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
     sitting = tmp_path / 'sit'
     _sqlite_bag(sitting / 'raw', [0.05] * 100)
     job = {}
-    assert W.glim_input(sitting, job) == sitting / 'raw' and job['glim_input']['reason'] == 'no_standup'
+    assert W.glim_input(sitting, job) == sitting / 'work' / 'bag' and job['glim_input']['reason'] == 'no_standup'
     walking = tmp_path / 'walk'
     _sqlite_bag(walking / 'raw', [0.31 + 0.01 * np.sin(k) for k in range(100)])
     job = {}
-    assert W.glim_input(walking, job) == walking / 'raw' and job['glim_input'] == {'skip_s': 0.0, 'reason': 'no_standup'}
+    assert W.glim_input(walking, job) == walking / 'work' / 'bag' and job['glim_input'] == {'skip_s': 0.0, 'reason': 'no_standup'}
+
+
+# ---------- Codex review 37d11237 (P1 · P2) ----------
+
+def test_part_suffix_is_rejected_and_every_raw_file_counts(tmp_path):
+    """P1: no name may hide from limits, offsets and completion."""
+    folder = J.job_dir(tmp_path, 's')
+    J.ensure(folder, 's', 'r')
+    for bad in ('bag_0.db3.part', 'x.part', '000001/a.part', 'job.tmp'):
+        with pytest.raises(J.JobError) as err:
+            J.append_chunk(folder, bad, 0, b'x')
+        assert err.value.code == 'SLAM_RAW_NAME_INVALID'
+    (folder / 'raw' / 'stray.part').write_bytes(b'12345')  # written outside the API
+    assert J.raw_sizes(folder) == {'stray.part': 5}
+    J.append_chunk(folder, 'bag_0.db3', 0, tiny_bag(tmp_path))
+    J.append_chunk(folder, 'metadata.yaml', 0, b'm')
+    with pytest.raises(J.JobError) as err:
+        J.complete(folder, [i for i in manifest(folder) if i['name'] != 'stray.part'], sha)
+    assert err.value.code == 'SLAM_RAW_MANIFEST_MISMATCH'
+
+
+def test_rosbag_must_be_one_sqlite_file_and_tools_never_read_uploaded_metadata(tmp_path, monkeypatch):
+    """P1: uploaded metadata.yaml may point anywhere; GLIM and 3DGS get a folder the server wrote."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    for case, (files, code) in enumerate((({'metadata.yaml': b'm', 'bag_0.db3': b'not sqlite'}, 'SLAM_RAW_KIND_UNKNOWN'),
+                        ({'metadata.yaml': b'm', 'bag_0.mcap': b'x'}, 'SLAM_RAW_KIND_UNKNOWN'),
+                        ({'metadata.yaml': b'm', 'a_0.db3': tiny_bag(tmp_path), 'b_0.db3': tiny_bag(tmp_path)}, 'SLAM_RAW_KIND_UNKNOWN'),
+                        ({'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path), 'sub/x.db3': b'x'}, 'SLAM_RAW_KIND_UNKNOWN'))):
+        folder = J.job_dir(tmp_path / 'bad', f'case-{case}')
+        J.ensure(folder, 's', 'r')
+        for name, data in files.items():
+            J.append_chunk(folder, name, 0, data)
+        with pytest.raises(J.JobError) as err:
+            J.complete(folder, manifest(folder), sha)
+        assert err.value.code == code, files.keys()
+
+    escape = b'rosbag2_bagfile_information:\n  relative_file_paths:\n    - ../../../../etc/passwd\n'
+    write_dump(tmp_path / 'fixture', pytest.importorskip('numpy'))
+    seen = tmp_path / 'seen.txt'
+    glim = tool(tmp_path, 'glim_meta.py', f"""
+        import shutil, sys
+        from pathlib import Path
+        bag, config, dump = sys.argv[1:4]
+        Path({str(seen)!r}).write_text(bag + '\\n' + (Path(bag) / 'metadata.yaml').read_text())
+        shutil.copytree({str(tmp_path / 'fixture')!r}, dump)
+    """)
+    splat_seen = tmp_path / 'splat_seen.txt'
+    splat = tool(tmp_path, 'splat_meta.py', f"""
+        import sys
+        from pathlib import Path
+        Path({str(splat_seen)!r}).write_text(sys.argv[1] + '\\n' + (Path(sys.argv[1]) / 'metadata.yaml').read_text())
+        raise SystemExit(3)
+    """)
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', glim)
+    monkeypatch.setenv('FH_SLAM_SPLAT_CMD', splat)
+    folder = queued_job(tmp_path, {'metadata.yaml': escape, 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert J.read(folder)['state'] == 'DONE'
+    for text in (seen.read_text(), splat_seen.read_text()):
+        bag_dir, meta = text.split('\n', 1)
+        assert Path(bag_dir).parent == folder / 'work' and 'passwd' not in meta
+        assert '    - bag_0.db3' in meta and 'message_count: 80' in meta  # 30 odom + 50 imu rows
+        assert sorted(p.name for p in Path(bag_dir).iterdir()) == ['bag_0.db3', 'metadata.yaml']
+
+
+def test_worker_launch_modes_and_restart_recovery(tmp_path, monkeypatch):
+    """P1: in service mode the API only touches the queue file; the GPU worker runs under its own unit."""
+    from apps.server.fh_server import mapping_post as M
+    monkeypatch.setenv('FH_SLAM_WORKER', 'service')
+    monkeypatch.delenv('FH_SLAM_PYTHON', raising=False)
+    assert M.start_worker(tmp_path) is True
+    trigger = tmp_path / 'slam-post' / '.queue'
+    first = trigger.stat().st_mtime_ns
+    assert M.start_worker(tmp_path) is True and trigger.stat().st_mtime_ns >= first
+    popen = []
+    monkeypatch.setattr(M.subprocess, 'Popen', lambda *a, **k: popen.append(a))
+    assert not popen  # service mode never forks the worker from the sandboxed API
+    monkeypatch.setenv('FH_SLAM_WORKER', 'spawn')
+    assert M.start_worker(tmp_path) is False  # spawn mode without FH_SLAM_PYTHON
+    monkeypatch.setenv('FH_SLAM_PYTHON', sys.executable)
+    assert M.start_worker(tmp_path) is True and len(popen) == 1
+    monkeypatch.setenv('FH_SLAM_WORKER', 'other')
+    with pytest.raises(ValueError):
+        M.start_worker(tmp_path)
+
+    # API restart: a QUEUED job left behind gets a worker again.
+    calls = []
+    assert M.resume_queued(tmp_path, lambda root: calls.append(root) or True) is False  # nothing queued
+    queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    assert M.resume_queued(tmp_path, lambda root: calls.append(root) or True) is True and calls == [tmp_path]
+
+
+def test_upload_lock_is_held_until_the_thread_finishes():
+    """P2: cancelling the request must not let a second write in while the first is still running."""
+    import asyncio
+    import threading
+    from apps.server.fh_server import mapping_post as M
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        release.wait(5)
+        finished.set()
+        return 1
+
+    async def scenario():
+        lock = asyncio.Lock()
+        first = asyncio.create_task(M.locked_thread(lock, slow))
+        while not started.is_set():
+            await asyncio.sleep(.01)
+        first.cancel()
+        await asyncio.sleep(.05)
+        assert lock.locked() and not finished.is_set()   # the cancelled request still owns the lock
+        second = asyncio.create_task(M.locked_thread(lock, lambda: finished.is_set()))
+        await asyncio.sleep(.05)
+        assert not second.done()
+        release.set()
+        assert await second is True                        # ran only after the first write ended
+        assert not lock.locked()
+    asyncio.run(scenario())
+
+
+def test_job_queued_during_worker_exit_is_still_processed(tmp_path, monkeypatch):
+    """P2: a job queued after the last empty scan but before the lock is released is not stranded."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    first = queued_job(tmp_path, dump_files(tmp_path, np))
+    late = {}
+    real = W.pending
+    calls = []
+
+    def pending(root):
+        found = real(root)
+        calls.append(len(found))
+        if len(calls) == 2 and not late:   # the in-lock empty scan: another upload completes now
+            folder = J.job_dir(tmp_path, 'sess-2')
+            J.ensure(folder, 'sess-2', 'robot-1')
+            for name, data in dump_files(tmp_path / 'b', np).items():
+                J.append_chunk(folder, name, 0, data)
+            J.complete(folder, manifest(folder), sha)
+            late['folder'] = folder
+        return found
+    monkeypatch.setattr(W, 'pending', pending)
+    assert W.run_all(tmp_path) == 2
+    assert J.read(first)['state'] == 'DONE' and J.read(late['folder'])['state'] == 'DONE'
+
+
+def test_tool_timeout_kills_the_whole_process_group(tmp_path, monkeypatch):
+    """P2: ros2 run starts GLIM as a grandchild; a timeout must not leave it running."""
+    import os
+    import time
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pid_file = tmp_path / 'child.pid'
+    glim = tool(tmp_path, 'hang.py', f"""
+        import subprocess, sys, time
+        from pathlib import Path
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        Path({str(pid_file)!r}).write_text(str(child.pid))
+        time.sleep(60)
+    """)
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', glim)
+    monkeypatch.setenv('FH_SLAM_GLIM_TIMEOUT_S', '2')
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert J.read(folder)['error_code'] == 'GLIM_TIMEOUT'
+    pid = int(pid_file.read_text())
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail('GLIM grandchild survived the timeout')
+
+
+def _splat_job(tmp_path, monkeypatch, body):
+    np = pytest.importorskip('numpy')
+    if not (tmp_path / 'fixture').exists():
+        write_dump(tmp_path / 'fixture', np)
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'copy_glim.py', f"""
+        import shutil, sys
+        shutil.copytree({str(tmp_path / 'fixture')!r}, sys.argv[3])
+    """))
+    monkeypatch.setenv('FH_SLAM_SPLAT_CMD', tool(tmp_path, f'splat{len(list(tmp_path.glob("splat*.py")))}.py', body))
+
+
+def test_malformed_splat_report_fails_only_the_splat_stage(tmp_path, monkeypatch):
+    """P2: a trainer that exits 0 with a broken report must not strand the job in RUNNING."""
+    from apps.server.fh_server import slam_worker as W
+    from apps.contracts import models as C
+    for i, report in enumerate(('{not json', '{"gaussians": "many"}', '{"image_size": [1, 2, 3]}', '[]')):
+        _splat_job(tmp_path, monkeypatch, f"""
+            import sys
+            from pathlib import Path
+            out = Path(sys.argv[3]); out.write_bytes(b'ply\\\\n')
+            (out.parent / 'splat.json').write_text({report!r})
+        """)
+        folder = queued_job(tmp_path / f'r{i}', {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+        W.run_all(folder.parent.parent)
+        job = J.read(folder)
+        assert job['state'] == 'DONE' and job['stages']['SPLAT'] == 'FAILED', report
+        assert job['splat']['code'] == 'SPLAT_REPORT_INVALID' and 'splat.ply' not in job['outputs']
+        assert 'points.glb' in job['outputs']
+        C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})
+
+
+def test_retry_publishes_only_this_attempts_splat(tmp_path, monkeypatch):
+    """P2: an old splat.ply/splat.json must not be shown as the new result."""
+    from apps.server.fh_server import slam_worker as W
+    _splat_job(tmp_path, monkeypatch, """
+        import json, sys
+        from pathlib import Path
+        out = Path(sys.argv[3]); out.write_bytes(b'ply old\\n')
+        (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 7}))
+    """)
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert J.read(folder)['splat']['gaussians'] == 7 and (folder / 'out' / 'splat.ply').read_bytes() == b'ply old\n'
+
+    _splat_job(tmp_path, monkeypatch, 'pass\n')            # exits 0, writes nothing
+    J.retry(folder)
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['stages']['SPLAT'] == 'FAILED' and job['splat']['code'] == 'SPLAT_EMPTY'
+    assert 'splat.ply' not in job['outputs'] and not (folder / 'out' / 'splat.ply').exists()
+
+    _splat_job(tmp_path, monkeypatch, """
+        import sys
+        from pathlib import Path
+        Path(sys.argv[3]).write_bytes(b'ply new\\n')   # PLY only, no report
+    """)
+    J.retry(folder)
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['splat'] == {'status': 'DONE'} and (folder / 'out' / 'splat.ply').read_bytes() == b'ply new\n'
+    assert not (folder / 'out' / 'splat.json').exists()      # no stale metrics
+
+
+def test_standup_is_a_quick_rise_in_place_not_a_ramp(tmp_path):
+    """P2: only a fast rise without walking, before the survey starts, trims the bag."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    def rows(samples):
+        return [(1_000_000_000_000 + i * 100_000_000, x, y, z) for i, (x, y, z) in enumerate(samples)]
+    stand = [(0, 0, .05)] * 60 + [(0, 0, .05 + .026 * k) for k in range(1, 11)] + [(0.05 * k, 0, .31) for k in range(60)]
+    assert W.standup_cut(rows(stand), 1.5) == 1_000_000_000_000 + 8_400_000_000
+    # Already standing, then walks up a ramp: 0.5 m/s, z +0.35 m over 7 s.
+    ramp = [(0, 0, .31)] * 20 + [(0.05 * k, 0, .31 + .005 * k) for k in range(70)] + [(3.5, 0, .66)] * 20
+    assert W.standup_cut(rows(ramp), 1.5) is None
+    # Stands up only after surveying 2 m: keep the survey, do not cut.
+    late = [(0.02 * k, 0, .05) for k in range(100)] + [(2, 0, .05 + .026 * k) for k in range(1, 11)] + [(2, 0, .31)] * 30
+    assert W.standup_cut(rows(late), 1.5) is None
+    # Slow 4 s rise in place (lift, not a stand-up) is not cut either.
+    slow = [(0, 0, .05)] * 20 + [(0, 0, .05 + .0065 * k) for k in range(1, 41)] + [(0, 0, .31)] * 20
+    assert W.standup_cut(rows(slow), 1.5) is None

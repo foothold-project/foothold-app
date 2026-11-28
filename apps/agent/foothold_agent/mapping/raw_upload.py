@@ -8,8 +8,9 @@ The server runs GLIM offline, the 2D top view, 3D points and 3DGS
     python -m foothold_agent.mapping.raw_upload <session_id> [folder]
 
 Folder defaults to ``$FH_MAPPING_RAW_RECORD_DIR/map-<session>/raw`` (raw_recording.py).
-Server URL and token come from FH_SERVER_URL (the agent ws URL) and FH_AGENT_TOKEN
-and FH_ROBOT_ID. Only reads files; never touches ROS, services or the robot.
+Server and credentials are the agent's own settings: FOOTHOLD_AGENT_WS_URL,
+FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID.
+Only reads files; never touches ROS, services or the robot.
 """
 import hashlib
 import json
@@ -88,6 +89,9 @@ def upload(client, folder, *, chunk=CHUNK, log=print):
         size, offset = path.stat().st_size, held.get(name, 0)
         if offset > size:
             raise UploadError(409, 'SLAM_RAW_OFFSET_CONFLICT', f'{name}: 서버가 더 큰 파일을 갖고 있습니다.')
+        if size == 0 and name not in held:
+            # An empty file in the manifest must exist on the server too.
+            client.call('PUT', f'?name={quote(name)}&offset=0', b'', 'application/octet-stream')
         with open(path, 'rb') as handle:
             handle.seek(offset)
             while offset < size:
@@ -104,12 +108,20 @@ def main(argv):
     if not 2 <= len(argv) <= 3:
         print(__doc__)
         return 2
-    session = argv[1]
+    from uuid import UUID
+    from foothold_agent.link.client import Settings
+    try:
+        settings = Settings.from_env()
+        robot = str(UUID(os.environ['FOOTHOLD_ROBOT_ID']))
+        session = str(UUID(argv[1]))
+    except (KeyError, ValueError):
+        # Never echo the URL or token.
+        print('FOOTHOLD_AGENT_WS_URL · FOOTHOLD_AGENT_TOKEN · FOOTHOLD_ROBOT_ID (에이전트 설정) 과 지도 작업 UUID 를 확인해 주세요.',
+              file=sys.stderr)
+        return 2
     root = Path(os.environ.get('FH_MAPPING_RAW_RECORD_DIR', '~/foothold-slam/sessions')).expanduser()
     folder = Path(argv[2]) if len(argv) == 3 else root / f'map-{session}' / 'raw'
-    client = Client(base_url(os.environ['FH_SERVER_URL'], os.environ['FH_ROBOT_ID'], session),
-                    os.environ['FH_AGENT_TOKEN'])
-    job = upload(client, folder)
+    job = upload(Client(base_url(settings.url, robot, session), settings.token), folder)
     print(json.dumps({k: job.get(k) for k in ('state', 'input_kind', 'received_bytes', 'reason')}, ensure_ascii=False))
     return 0
 

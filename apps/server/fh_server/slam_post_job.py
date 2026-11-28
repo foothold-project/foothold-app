@@ -40,6 +40,9 @@ MAX_RAW_BYTES = 4_000_000_000      # one session; the robot recorder caps itself
 MAX_CHUNK_BYTES = 16 * 1024 * 1024
 MAX_FILES = 4096                   # a GLIM dump has ~10 files per submap
 NAME = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$')
+# Reserved for temporary files; never accepted as an upload name so nothing hides from accounting.
+RESERVED_SUFFIXES = ('.part', '.tmp')
+SQLITE_MAGIC = b'SQLite format 3\x00'
 
 
 class JobError(ValueError):
@@ -58,7 +61,8 @@ def job_dir(files_root, session_id):
 
 def safe_name(name):
     """Relative upload path: at most one folder level, no dot segments, no absolute paths."""
-    if not isinstance(name, str) or not NAME.fullmatch(name) or '..' in name:
+    if (not isinstance(name, str) or not NAME.fullmatch(name) or '..' in name
+            or name.endswith(RESERVED_SUFFIXES)):
         raise JobError('SLAM_RAW_NAME_INVALID', '올릴 파일 이름이 올바르지 않습니다.')
     return name
 
@@ -107,7 +111,7 @@ def raw_sizes(folder):
     sizes = {}
     if raw.is_dir():
         for path in sorted(raw.rglob('*')):
-            if path.is_file() and not path.is_symlink() and not path.name.endswith('.part'):
+            if path.is_file() and not path.is_symlink():
                 sizes[path.relative_to(raw).as_posix()] = path.stat().st_size
     return sizes
 
@@ -137,9 +141,19 @@ def append_chunk(folder, name, offset, data):
     return current + len(data)
 
 
-def classify(names):
-    if 'metadata.yaml' in names and any(n.endswith(('.db3', '.mcap')) and '/' not in n for n in names):
-        return 'rosbag'
+def classify(names, folder=None):
+    """rosbag: metadata.yaml + exactly one top-level sqlite .db3 and nothing else in sub folders.
+
+    The uploaded metadata.yaml is only a marker; the worker writes its own (slam_worker.bag_input)
+    so no reader ever follows paths from it.
+    """
+    dbs = [n for n in names if n.endswith('.db3')]
+    if 'metadata.yaml' in names and len(dbs) == 1 and '/' not in dbs[0] and not any('/' in n for n in names) \
+            and not any(n.endswith('.mcap') for n in names):
+        if folder is None:
+            return 'rosbag'
+        with open(Path(folder) / 'raw' / dbs[0], 'rb') as handle:
+            return 'rosbag' if handle.read(len(SQLITE_MAGIC)) == SQLITE_MAGIC else None
     if 'graph.txt' in names and 'traj_imu.txt' in names and any(n.endswith('/points_compact.bin') for n in names):
         return 'glim_dump'
     return None
@@ -168,7 +182,7 @@ def complete(folder, manifest, sha256_of):
             raise JobError('SLAM_RAW_MANIFEST_MISMATCH', f'{name} 크기가 다릅니다.')
         if sha256_of(Path(folder) / 'raw' / name) != item['sha256'].lower():
             raise JobError('SLAM_RAW_MANIFEST_MISMATCH', f'{name} 내용이 다릅니다.')
-    kind = classify(set(sizes))
+    kind = classify(set(sizes), folder)
     if kind is None:
         raise JobError('SLAM_RAW_KIND_UNKNOWN', 'ROS 2 녹화나 GLIM 결과 폴더가 아닙니다.')
     transition(job, 'QUEUED', input_kind=kind,
@@ -187,8 +201,10 @@ def retry(folder):
     return job
 
 
-def public(job, base_url):
-    """API view: only output names that exist, with their download path."""
+def public(job, base_url, received=None):
+    """API view: only output names that exist, with their download path.
+
+    received: bytes stored so far, shown while WAITING_UPLOAD (the manifest total afterwards)."""
     if job is None:
         return None
     done = [s for s in STAGES if job['stages'].get(s) in ('DONE', 'SKIPPED')]
@@ -196,7 +212,8 @@ def public(job, base_url):
         session_id=job['session_id'], state=job['state'], stage=job['stage'],
         stages=job['stages'], input_kind=job['input_kind'],
         progress=round(len(done) / len(STAGES), 2) if job['state'] != 'DONE' else 1.0,
-        received_bytes=sum(f['size'] for f in job['files']) if job['files'] else None,
+        received_bytes=(sum(f['size'] for f in job['files']) if job['files']
+                        else received if job['state'] == 'WAITING_UPLOAD' else None),
         outputs={name: f'{base_url}/{name}' for name in job.get('outputs', {}) if name in OUTPUTS},
         summary=job.get('summary'), splat=job.get('splat'),
         error_code=job['error_code'], reason=job['reason'], attempts=job['attempts'],

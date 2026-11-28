@@ -1,0 +1,37 @@
+# SLAM 후처리 작업기 (GLIM · 위에서 본 지도 · 3D 점 · 3DGS). API (foothold-server.service) 는
+# PrivateDevices=true 라 GPU 를 못 쓰므로 작업기는 이 유닛으로 따로 돈다. API 는 FH_SLAM_WORKER=service 로
+# slam-post/.queue 만 건드리고, foothold-slam-worker.path 가 이 유닛을 깨운다. 큐가 비면 끝난다.
+# 설치 · GPU 장치 이름은 배포 기기에서 확인 필요 (2026-11-29 작성, 실배포 미확인).
+[Unit]
+Description=Foothold SLAM post-processing worker (GPU)
+After=network.target
+
+[Service]
+Type=oneshot
+User=foothold
+Group=foothold
+WorkingDirectory=/opt/foothold/current
+EnvironmentFile=/etc/foothold/slam-worker.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/foothold/current
+ExecStart=/bin/sh -c 'exec "$FH_SLAM_PYTHON" -m apps.server.fh_server.slam_worker /var/lib/foothold/files'
+TimeoutStartSec=4h
+KillMode=control-group
+UMask=0077
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# GPU only: NVIDIA character devices, nothing else from /dev.
+DevicePolicy=closed
+# /proc/devices: «nvidia» (195: nvidia0..N, nvidiactl), «nvidia-uvm», «nvidia-caps».
+DeviceAllow=char-nvidia rw
+DeviceAllow=char-nvidia-uvm rw
+DeviceAllow=char-nvidia-caps rw
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/foothold/files/slam-post

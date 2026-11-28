@@ -485,3 +485,21 @@ def test_upload_failure_retries_and_keeps_the_bag(recorder):
     wait_for(lambda: rec.uploads.get(sid) == 'FAILED')
     assert calls == [sid] * 3
     assert (Path(rec.env['FH_MAPPING_RAW_RECORD_DIR']) / f'map-{sid}' / 'raw' / 'sample.db3').exists()
+
+
+def test_upload_waits_for_the_saved_bag_even_when_a_new_session_starts(recorder):
+    """Codex P2: a new session replacing the shared state is not proof that the old bag is closed."""
+    rec, lane, _ = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append(session) or {'state': 'QUEUED'}
+    lane.hold_flush = True
+    first = str(uuid4())
+    rec.start(first)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    rec.start(str(uuid4()))                 # operator starts the next map while the bag flushes
+    time.sleep(.1)
+    assert not seen and rec.uploads[first] == 'WAITING'
+    lane.processes[0].release.set()          # SIGINT flush completes, child reaped
+    wait_for(lambda: seen == [first])
+    assert rec.uploads[first] == 'UPLOADED'
