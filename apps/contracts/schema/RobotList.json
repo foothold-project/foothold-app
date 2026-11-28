@@ -1032,6 +1032,25 @@
             }
           ]
         },
+        "default_gait": {
+          "anyOf": [
+            {
+              "enum": [
+                "classic",
+                "sport",
+                "start",
+                "ame2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.",
+          "title": "Default Gait"
+        },
         "demo": {
           "default": false,
           "description": "하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.",

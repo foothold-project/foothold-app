@@ -14,8 +14,8 @@ from apps.contracts import models as C
 from . import idempotency
 from .event_messages import render
 from .robots import robot_objects
-from .models import (Assignment, Building, Event, Floor, MapVersion, MissionVersion, Robot, Scenario, ScenarioVersion,
-                     ScheduleSlot, now)
+from .models import (Assignment, Building, Event, Floor, MapVersion, MissionVersion, Organization, Robot, Scenario,
+                     ScenarioVersion, ScheduleSlot, now)
 from .zones import location_zone
 
 # 미실측 추정 표. 실기 · 시뮬에서 잰 값이 아니다. 잰 값이 생기기 전까지 estimate_source 는
@@ -128,11 +128,39 @@ def task_seconds(db, org_id, version, fail):
     return total
 
 
-def day_range(day, tz, fail):
+def zone_of(tz, fail):
     try:
-        zone = ZoneInfo(tz)
+        return ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError):
         fail(400, 'VALIDATION', '시간대 이름을 확인하세요.')
+
+
+WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+
+
+def busy_overlaps(busy_hours, start, end, zone):
+    """현장 혼잡 시간 (요일 · 벽시계 HH:MM, OrgSettings.busy_hours) 중 [start, end] 와 겹치는 구간을 UTC 로.
+
+    벽시계는 그 시간대의 날짜마다 다시 세워 서머타임 날도 그날의 시각을 쓴다. 겹침은 닫힌 구간
+    (끝이 혼잡 시작과 같으면 겹침) 이다: 예상 끝이 혼잡 시작에 닿는 것도 알린다."""
+    result = []
+    day = start.astimezone(zone).date() - timedelta(days=1)
+    last = end.astimezone(zone).date()
+    while day <= last:
+        for item in busy_hours:
+            if WEEKDAYS[day.weekday()] != item.day:
+                continue
+            (sh, sm), (eh, em) = (map(int, item.start.split(':')), map(int, item.end.split(':')))
+            lo = datetime(day.year, day.month, day.day, sh, sm, tzinfo=zone).astimezone(timezone.utc)
+            hi = datetime(day.year, day.month, day.day, eh, em, tzinfo=zone).astimezone(timezone.utc)
+            if lo <= end and hi >= start:
+                result.append(C.BusyOverlap(label=item.label, start=lo, end=hi))
+        day += timedelta(days=1)
+    return sorted(result, key=lambda o: (o.start, o.end, o.label))
+
+
+def day_range(day, tz, fail):
+    zone = zone_of(tz, fail)
     start = datetime(day.year, day.month, day.day, tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=zone)
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
@@ -140,12 +168,18 @@ def day_range(day, tz, fail):
 
 def install(app, DB, Identity, fail):
     @app.get('/api/v1/schedule', response_model=C.ScheduleDay)
-    def day_view(auth: Identity, db: DB, day: date,
-                 tz: Annotated[str, Query(min_length=1, max_length=64)] = 'Asia/Seoul'):
+    def day_view(auth: Identity, db: DB, day: date | None = None,
+                 tz: Annotated[str, Query(min_length=1, max_length=64)] = 'Asia/Seoul',
+                 robot_id: UUID | None = None):
+        # day 생략 = 그 시간대의 오늘 (「오늘 일정」, 11/29 D18). robot_id 를 주면 그 로봇 칸만.
+        if day is None:
+            day = now().astimezone(zone_of(tz, fail)).date()
         start, end = day_range(day, tz, fail)
-        rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == auth[0].org_id,
-            ScheduleSlot.start_at < end, ScheduleSlot.end_at > start).order_by(
-                ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id))
+        query = select(ScheduleSlot).where(ScheduleSlot.org_id == auth[0].org_id,
+            ScheduleSlot.start_at < end, ScheduleSlot.end_at > start)
+        if robot_id is not None:
+            query = query.where(ScheduleSlot.robot_id == robot_id)
+        rows = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id))
         return C.ScheduleDay(day=day, tz=tz, slots=[slot_object(row) for row in rows])
 
     @app.post('/api/v1/schedule/slots', response_model=C.ScheduleSlot, status_code=201)
@@ -161,11 +195,13 @@ def install(app, DB, Identity, fail):
         if body.assignment_id is not None and db.scalar(select(Assignment.id).where(
                 Assignment.org_id == user.org_id, Assignment.id == body.assignment_id)) is None:
             fail(404, 'NOT_FOUND', '배정을 찾을 수 없습니다.')
-        require_gait_ready(body.kind, body.gait, fail)
-        lock_robots(db, user, [body.robot_id], fail, creating=True)
+        robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
+        # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22). 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
+        gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot.default_gait
+        require_gait_ready(body.kind, gait, fail)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
-            scenario_version=body.scenario_version, gait=body.gait, start_at=body.start, end_at=body.end,
+            scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
             kind=body.kind, assignment_id=body.assignment_id, memo=body.memo, busy_label=body.busy_label, created_by=user.id,
             confirmed_by=user.id if body.kind == 'CONFIRMED' else None)
         db.add(row)
@@ -309,7 +345,11 @@ def install(app, DB, Identity, fail):
         if robot is None:
             fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
         _, version = scenario_version(db, user, body.scenario_id, body.scenario_version, fail)
-        table = GAIT_TABLE_UNMEASURED[body.gait]
+        zone = zone_of(body.tz, fail)
+        gait = body.gait or robot.default_gait
+        if gait is None:
+            fail(400, 'VALIDATION', '걷기 모드를 고르거나 로봇 설정에서 기본 걷기 모드를 정하세요.')
+        table = GAIT_TABLE_UNMEASURED[gait]
         # 길이는 시나리오 저장 때 지점 순서로 잰 직선 · 연결점 경유 거리다 (Nav2 경로 아님).
         length = float(version.est_distance_m)
         walk_s = length / table['speed_mps']
@@ -326,6 +366,9 @@ def install(app, DB, Identity, fail):
         end_battery = None
         if summary.battery is not None:
             end_battery = max(0.0, summary.battery.soc - table['battery_pct_per_min'] * (walk_s + task_s) / 60)
+        # 혼잡 시간은 설정에 적은 값을 임무 예상이 읽는다 (11/29 D17). 막지 않고 겹침만 알린다.
+        busy = C.OrgSettings.from_stored(db.get(Organization, user.org_id).settings).busy_hours
         return C.Estimate(length_m=length, walk_s=walk_s, task_s=task_s, eta=eta,
             margin_s=(following - eta).total_seconds() if following else None,
-            end_battery_pct=end_battery, estimate_source='TABLE_UNMEASURED')
+            end_battery_pct=end_battery, estimate_source='TABLE_UNMEASURED',
+            busy_overlaps=busy_overlaps(busy, start, eta, zone))

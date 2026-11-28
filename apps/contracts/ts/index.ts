@@ -394,6 +394,22 @@ export interface ApprovalReject {
   reason: string;
 }
 
+export interface ArchivedRobot {
+  id: string;
+  name: string;
+  model: string;
+  simulation: boolean;
+  demo: boolean;
+  robot_serial: string | null;
+  /** 보관 때 담당. 그 사람이 잠겼거나 보관됐으면 null. */
+  owner: Person | null;
+  archived_at: string;
+}
+
+export interface ArchivedRobotList {
+  items: ArchivedRobot[];
+}
+
 export interface Assignment {
   scenario_id: string | null;
   scenario_version: number | null;
@@ -435,6 +451,12 @@ export interface BusyHour {
   /** 같은 날 start 보다 늦은 HH:MM. 자정을 넘는 구간은 두 줄로 나눈다. */
   end: string;
   label: string;
+}
+
+export interface BusyOverlap {
+  label: string;
+  start: string;
+  end: string;
 }
 
 export interface CameraFrame {
@@ -535,15 +557,20 @@ export interface Estimate {
   margin_s: number | null;
   end_battery_pct: number | null;
   estimate_source: "MEASURED" | "TABLE_UNMEASURED";
+  /** 예상 구간과 겹치는 현장 혼잡 시간 (11/29 D17). 비면 겹침 없음. 막지 않고 알리기만 한다. */
+  busy_overlaps?: BusyOverlap[];
 }
 
 export interface EstimateRequest {
   scenario_id: string;
   scenario_version?: number | null;
   robot_id: string;
-  gait: "classic" | "sport" | "start" | "ame2";
+  /** 생략하면 로봇 default_gait. 둘 다 없으면 400. */
+  gait?: "classic" | "sport" | "start" | "ame2" | null;
   start?: string | null;
   exclude_slot_id?: string | null;
+  /** 혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대. */
+  tz?: string;
 }
 
 export interface Event {
@@ -2154,6 +2181,8 @@ export interface RobotPatch {
   demo?: boolean;
   /** 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움. */
+  default_gait?: "classic" | "sport" | "start" | "ame2" | null;
 }
 
 export interface RobotResponseHealth {
@@ -2184,6 +2213,8 @@ export interface RobotSummary {
   demo?: boolean;
   /** 장비 등급 (11/28 15:04). 정하지 않으면 null. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
+  default_gait?: "classic" | "sport" | "start" | "ame2" | null;
   server_drive_allowed: boolean;
   /** 표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. FIELD_GATE_CLOSED: 서버 쪽 이유가 없는데 에이전트 현장 승인 관문이 닫혀 앱 정지가 로봇에 가지 않는다(허용 값과 함께 올 수 있음). */
   server_drive_blocked?: ("SWITCH_OFF" | "NO_OWNER" | "NO_SERIAL" | "AGENT_OFFLINE" | "FIELD_GATE_CLOSED")[] | null;

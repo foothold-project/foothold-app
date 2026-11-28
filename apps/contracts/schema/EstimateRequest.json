@@ -17,14 +17,23 @@
       "title": "Exclude Slot Id"
     },
     "gait": {
-      "enum": [
-        "classic",
-        "sport",
-        "start",
-        "ame2"
+      "anyOf": [
+        {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "title": "Gait",
-      "type": "string"
+      "default": null,
+      "description": "생략하면 로봇 default_gait. 둘 다 없으면 400.",
+      "title": "Gait"
     },
     "robot_id": {
       "format": "uuid",
@@ -62,12 +71,19 @@
       ],
       "default": null,
       "title": "Start"
+    },
+    "tz": {
+      "default": "Asia/Seoul",
+      "description": "혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Tz",
+      "type": "string"
     }
   },
   "required": [
     "scenario_id",
-    "robot_id",
-    "gait"
+    "robot_id"
   ],
   "title": "EstimateRequest",
   "type": "object"

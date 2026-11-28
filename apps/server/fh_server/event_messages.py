@@ -117,6 +117,7 @@ TEMPLATES = {
     'ROBOT_CREATED': '{person}님이 {robot}{object_particle} 등록했습니다.',
     'ROBOT_UPDATED': '{person}님이 {robot} 이름·담당을 변경했습니다.',
     'ROBOT_ARCHIVED': '{person}님이 {robot}{object_particle} 해제했습니다.',
+    'ROBOT_RESTORED': '{person}님이 보관한 {robot}{object_particle} 되살렸습니다.',
     'AGENT_TOKEN_ROTATED': '{person}님이 로봇 인증 토큰을 재발급했습니다.',
     'TAKE': '{person}님이 {robot} 조종권을 받았습니다.',
     'RELEASE': '{person}님이 {robot} 조종을 끝냈습니다.',
