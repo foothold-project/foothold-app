@@ -772,6 +772,9 @@ describe('시뮬 직결 실패', () => {
     await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 9, applied: [0, 0, 0] }));   // 새 연결은 잠금으로 시작(세대도 큼)
     expect(simStopText(sim.get())).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
     expect(simStopText(sim.get())).not.toContain('알렸습니다');
+    act(() => b.drop(1006)); await flush();   // 새 연결도 끊김: 그 연결의 보고는 이 STOP 의 「마지막 보고」 가 아님(reviewer 14239f0e)
+    expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    expect(heldStopText()).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
   });
   it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 «연결 전 · 명령 없음», 201 이 오면 바로 DELETE 1·연결 0', async () => {
     let answer!: (r: Reply) => void;

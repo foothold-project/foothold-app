@@ -83,6 +83,7 @@ const GUARD_STOP = new Set(['NOT_CONTROLLER', 'RUN_OWNER_MISMATCH']);
 /** 지킴을 끄고 실행이 아직 움직이면 안내 화면에 한 줄(매초 오류 대신) */
 function disarm() { crashGuard = false; guardNote = runMoving(S.link?.run) ? '실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요' : ''; emit(); }
 function guardRun() {
+  if (guardNote && (!runMoving(S.link?.run) || stopConfirmed())) { guardNote = ''; emit(); }   // 멈춤이 확인되거나 실행이 서면 「STOP 을 쓰세요」 를 거둠
   if (!crashGuard) return;
   if ((S.link?.lease ?? null) !== guardLease || !guardLease) return disarm();   // 조종권이 바뀌거나 끝나면(회수 · 반납) 이 연결로는 멈출 수 없다
   if (!runMoving(S.link?.run) || S.link?.busy === 'run' || now() - guardAt < 1000) return;
@@ -102,7 +103,13 @@ holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop()
   crashed: () => { crashGuard = true; guardLease = S.link?.lease ?? null; guardNote = ''; guardRun(); },   // 지켜볼 화면이 없는 실행은 일시정지(§13.10.4 · 이 화면이 건 실행만) · 시작 · 이어서 답 전이면 움직이는 보고가 올 때
   end: () => sim.clear() });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
 /** STOP 결과 한 줄. 보냈다는 것과 로봇이 알린 잠금 · 멈춤 출력(applied)을 나눠 쓴다(확인 안 된 «정지됨» 없음, F-COM-01). 조종 화면 · 앱 오류 안내가 같은 글 */
-export function simStopText({ stop: p, link: l, step, slotBusy }: Sim) {
+export function simStopText(s: Sim) {
+  const t = stopBase(s), p = s.stop;
+  if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;
+  // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
+  return reportedIn(s) ? `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${t}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.';
+}
+function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!p) return '';
   if (p.via === 'none') return '■ 로봇에 연결되지 않아 정지 명령을 보낼 길이 없습니다. 로봇은 폰 입력이 끊기면 스스로 멈춥니다(실기 미검증). 현장 비상 정지 수단을 쓰세요.';
   if (p.via === 'cleanup') return step === 'pick' ? '' : slotBusy ? '■ 로봇에 연결 전 · 명령 없음. 내 시뮬 로봇으로 확인되면 정리합니다.'
@@ -115,20 +122,17 @@ export function simStopText({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!st.applied?.length) return '▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.';
   return st.applied.every((v) => v === 0) ? '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.' : '▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.';
 }
-/** 앱 오류 안내 화면: 조종 화면과 같은 글. 연결이 끊긴 뒤(원격이 닫아도 gen 은 그대로)의 보고는 마지막으로 받은 값이라고 앞에 붙인다(F-COM-02 · Codex) */
 /** 지금 STOP 에 대한 로봇 보고가 왔나: 같은 연결(gen) · STOP 뒤에 받음 · STOP 뒤 세대 */
-export function stopReported() {
-  const p = S.stop, l = S.link, st = l?.st;
-  return !!p && !!st && p.conn === l!.stConn && l!.stAt > p.at && afterStop(p, st);
-}
+const reportedIn = ({ stop: p, link: l }: Sim) => !!p && !!l?.st && p.conn === l.stConn && l.stAt > p.at && afterStop(p, l.st);
+export const stopReported = () => reportedIn(S);
+/** 이 STOP 을 로봇이 잠금 · 멈춤 출력으로 확인함 */
+const stopConfirmed = () => stopReported() && !!S.link!.st!.latched && !!S.link!.st!.applied?.length && S.link!.st!.applied.every((v) => v === 0);
+/** 앱 오류 안내 화면: 조종 화면과 같은 글(simStopText) 에 지킴 안내 한 줄 · 정리 실패 글만 이 화면 단추로 */
 export function heldStopText() {
   const p = S.stop;
   // 안내 화면에는 끝내기 단추가 없다(STOP · 나가기만)
   if (p?.via === 'cleanup' && S.step === 'checking') return '■ 로봇에 연결 전 · 명령 없음. 정리를 확인하지 못했습니다. 나가기로 로봇 연결 화면에 간 뒤 다시 끝내세요.';
-  const t = simStopText(S), lines = (x: string) => [guardNote, x].filter(Boolean).join(' · ');
-  if (!t || p?.via !== 'agent' || S.link?.at === 'open') return lines(t);
-  // 끊긴 뒤: 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(보고의 출처 연결로 맞댐 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
-  return lines(stopReported() ? `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${t}` : '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+  return [guardNote, simStopText(S)].filter(Boolean).join(' · ');
 }
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };

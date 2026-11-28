@@ -323,6 +323,35 @@ describe('실기 직결 조종 화면 배치', () => {
     }
   });
 
+  it('STOP 확인 뒤 중계가 닫히면(Wi-Fi 끊김) 조종 화면도 「지금 상태는 알 수 없음 · 마지막으로 받은 보고」 (F-COM-02 · Codex 14239f0e)', async () => {
+    const a = await connected(MEDIA, { addr: true });
+    await driving(a);
+    await click($('[data-stop]'));
+    act(() => a.recv(st({ ...ST, latched: true, stop_gen: 2, applied: [0, 0, 0] }))); await flush();
+    expect(box.textContent).toContain('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(box.textContent).not.toContain('지금 상태는 알 수 없습니다');
+    act(() => { window.dispatchEvent(new CustomEvent('fh-go2-link', { detail: { seq: link()!.seq, why: 'wifi_lost' } })); }); await flush();
+    expect(sim.get().link?.at).not.toBe('open');
+    expect(box.textContent).toContain('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+  });
+  it('STOP 뒤 끊김 → 다시 연결한 새 연결의 보고 → 또 끊김: 「마지막으로 받은 보고」 가 아니라 확인 못 함 (reviewer 14239f0e)', async () => {
+    const a = await connected(MEDIA, { addr: true });
+    await driving(a);
+    await click($('[data-stop]'));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    act(() => { window.dispatchEvent(new CustomEvent('fh-go2-link', { detail: { seq: link()!.seq, port: 40123, nonce: '0123456789abcdef0123456789abcdef' } })); });
+    await flush();
+    const b = FakeWS.all.filter((w) => w.url.startsWith('ws://127.0.0.1:40123/') && !w.url.includes('media')).pop()!;
+    expect(b).not.toBe(a);
+    b.auto = a.auto;
+    act(() => b.open()); await flush();
+    act(() => b.recv(welcome(MEDIA))); await flush();
+    act(() => b.recv(st({ latched: true, stop_gen: 9, applied: [0, 0, 0] }))); await flush();
+    act(() => b.drop(1006)); await flush();
+    expect(box.textContent).toContain('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    expect(box.textContent).not.toContain('마지막으로 받은 보고');
+  });
   it('STOP 한 번 누름 = 정지 한 번: 마우스(pointerdown + click), 키보드(Enter = click 만) 각 1회 (RV-456 1)', async () => {
     const a = await connected(MEDIA, { addr: true });
     await driving(a);
