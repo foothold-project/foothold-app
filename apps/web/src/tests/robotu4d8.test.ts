@@ -9,9 +9,10 @@ const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter
 const px = (body: string, prop: string) => { let v = NaN; for (const m of body.matchAll(new RegExp(`(?:^|;)\\s*${prop}:(-?\\d+)px`, 'g'))) v = +m[1]; return v; };
 
 describe('D8 보기 표지', () => {
-  it('시뮬만 「시뮬 시점」(파랑) · 데모 · 실기는 「앞 카메라」, 표지는 칸 위(작은 칸 왼쪽 위 · 큰 칸 위 가운데)', () => {
-    expect(u4src).toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
-    expect(u4src).toContain("className={`g dk tag${sim ? ' rehearse' : ''} simtag`}");
+  it('3D 대체 그림은 로봇 종류 상관없이 「시뮬 시점」(파랑) · 「앞 카메라」 는 실제 RGB 영상일 때만(Codex P2-5 · D8 뜻), 표지는 칸 위', () => {
+    expect(u4src).toContain('<span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span>');
+    expect(u4src).toContain('<span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>');
+    expect(u4src).not.toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
     expect(px(rule('.u4 .views .small .simtag'), 'top')).toBe(7);
     expect(px(rule('.u4 .mapv[data-u4-big] .simtag'), 'top')).toBe(16);
     expect(rule('.u4 .views .small:has(.simtag) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음

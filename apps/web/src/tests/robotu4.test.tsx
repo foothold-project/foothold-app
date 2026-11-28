@@ -404,7 +404,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.assignments).mock.calls.map((x) => x[0])).toEqual(['r7']);
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
-    expect(text($('[data-u4-simtag]'))).toBe('앞 카메라');   // 실기 로봇 = 「앞 카메라」(팀장 05:24 D8: 시뮬만 「시뮬 시점」)
+    expect(text($('[data-u4-simtag]'))).toBe('시뮬 시점');   // 실기 로봇이라도 RGB 없이 3D 대체 그림이면 「시뮬 시점」(Codex P2-5)
     expect(text($('.views .small [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
   });
 

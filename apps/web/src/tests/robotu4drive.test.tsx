@@ -371,6 +371,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const rgb = media().find((x) => x.url.endsWith('/rgb'))!;
     act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect($('.views .small img')).not.toBeNull();
+    expect($('.views .small [data-u4-camtag]')?.textContent).toBe('앞 카메라');   // 실제 RGB 영상일 때만 「앞 카메라」(Codex P2-5)
     click($('.rail .rcard[data-r="Go2-3"]')!);
     expect(chans().size).toBe(0);
     act(() => push('r7', FAULT));
