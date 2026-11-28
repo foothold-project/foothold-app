@@ -1,3 +1,5 @@
+import type { Dashboard } from '../../contracts/ts';
+import type { Robot } from './fake';
 // 로봇 목록 순서 공용 규칙 (팀장 11-28 17:34): 긴급 먼저 → 실기 → 데모 → 사용자 시뮬, 같은 칸 안은 받은 순서.
 // 관제(타일 · 지도 보기 줄)와 로봇 탭이 같은 함수를 쓴다. 무엇이 긴급인지 · 어느 종류인지는 부르는 쪽이 이미 가진 값으로 넘긴다.
 
@@ -17,4 +19,12 @@ export function fleetOrder<T>(list: readonly T[], urgent: (t: T) => Urgent, kind
   return list.map((t, i) => ({ t, i, u: urgent(t), k: KIND[kind(t)] }))
     .sort((a, b) => (a.u ? URGENT[a.u] : 9) - (b.u ? URGENT[b.u] : 9) || a.k - b.k || a.i - b.i)
     .map((x) => x.t);
+}
+
+// 관제 수 칸 요약(11-29 screens/fleet.tsx 에서 옮김 · 값 그대로)
+export function realDash(d: Dashboard | null, all: Robot[]): Dashboard | null {
+  const sims = all.filter((x) => x.sim), n = (f: (x: Robot) => boolean) => sims.filter(f).length, less = (v: number, k: number) => Math.max(0, v - k);
+  return d && sims.length ? { ...d, robots_total: less(d.robots_total, sims.length), robots_online: less(d.robots_online, n((x) => x.online)),
+    robots_running: less(d.robots_running, n((x) => x.online && !!x.mission && x.status !== 'PAUSED')), robots_attention: less(d.robots_attention, n((x) => !!x.attention?.length)),
+    operators: d.operators.map((o) => ({ ...o, robot_count: less(o.robot_count, n((x) => x.owner === o.user_id)) })) } : d;
 }
