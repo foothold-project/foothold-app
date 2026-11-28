@@ -236,11 +236,26 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     ready();
     const talk = $<HTMLButtonElement>('[data-u1-talk]');
     expect(talk.textContent).toBe('말하기');
-    expect(talk.style.right).toBe('24px'); expect(talk.style.top).toBe('252px');
+    expect(talk.style.right).toBe('24px');
+    expect(talk.closest('.u1d')).not.toBeNull();
     const n = w.sent.length;
     click(talk);
     expect($('[data-act-msg]').textContent).toBe('말하기는 아직 서버에 없습니다');
     expect(w.sent.length).toBe(n);
+  });
+  it('높이 320 화면에서도 말하기가 STOP 과 겹치지 않음 · 둘 다 아래 안전 영역 기준(Codex P2 drive.tsx)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    const talk = $<HTMLButtonElement>('[data-u1-talk]');
+    expect(talk.style.top).toBe('');   // 위 기준(top 252)이면 낮은 화면에서 STOP 자리로 내려간다
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = (sel: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';');
+    const num = (b: string, prop: string) => { const m = new RegExp(`(?:^|;)\\s*${prop}:calc\\((\\d+)px \\+ env\\(safe-area-inset-bottom`).exec(b) ?? new RegExp(`(?:^|;)\\s*${prop}:(\\d+)px`).exec(b); return m ? +m[1] : NaN; };
+    const stop = body('.fh-head[data-u1] .fh-stop'), tb = body('.u1d .u1-talk');
+    const stopTop = num(stop, 'bottom') + num(stop, 'height'), talkBottom = num(tb, 'bottom');
+    expect(stopTop).toBe(80);
+    expect(talkBottom).toBeGreaterThanOrEqual(stopTop + 8);   // 둘 다 아래 기준이라 어떤 높이(320 포함)에서도 틈 8 px 넘게
+    for (const h of [320, 390]) expect(h - talkBottom).toBeLessThanOrEqual(h - stopTop - 8);
   });
   it('정지 잠금(「다시 시작」 자리)이면 말하기 숨김 · 조종 전에도 보임', () => {
     mount(true, 'u-park', '#/drive/r7');
