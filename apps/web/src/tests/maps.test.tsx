@@ -381,7 +381,7 @@ describe('지도 탭 — 장소 나무', () => {
     serve(signedIn(LEE));
     await open('#/map');
     await click($('[data-to-chooser]'));
-    expect($('[data-make-robot]')!.textContent).toBe('새 지도 만들기'); expect($('[data-make-robot]')!.getAttribute('aria-disabled')).toBeNull();   // 시안 u7_1 btnp 하나
+    expect($('[data-make-robot]')).toBeNull(); expect($('[data-add-place]')!.textContent).toBe('추가');   // D13: 머리 「새 지도 만들기」 없음 · 현장 목록 위 「추가」
     expect(btn('장소 고치기')).toBeUndefined(); expect($('[data-make-file]')).toBeNull();
     await click($('[data-seg="관리"]'));                                                     // 시안 u7_2: 지형 만들기 · 3D 지도 올리기는 관리 칸
     expect($('[data-terrain-enter]')!.getAttribute('href')).toBe('#/terrain');
@@ -437,10 +437,10 @@ describe('지도 탭 — 장소 나무', () => {
   it('총괄(담당 로봇 없음)은 «+ 파일 올리기»만', async () => {
     serve(signedIn(KIM));
     await open('#/map');
-    await click($('[data-to-chooser]'));
-    expect($('[data-make-robot]')!.getAttribute('aria-disabled')).toBe('true');
-    await click($('[data-make-robot]'));
-    expect(alertText()).toContain('지도 만들기는 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
+    await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
+    expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');
+    await click($('[data-scan-start]'));
+    expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
     await click($('[data-seg="관리"]')); expect($('[data-make-file]')).toBeTruthy();
   });
   it('파일 올리기 → 새 층 만들기 → 그 층으로 들어가 «새 지도 올리기» 창이 바로 열림', async () => {
@@ -460,11 +460,14 @@ describe('지도 탭 — 장소 나무', () => {
     expect($$('dialog[open]')).toHaveLength(0);
   });
 
-  it('장소가 없으면 운영 관리자에게도 «지도 만들기»·«파일 올리기»로 만들라는 안내', async () => {
+  it('장소가 없으면 운영 관리자에게도 «현장 · 층 추가» 로 먼저 등록하라는 안내(D13)', async () => {
     serve(signedIn(LEE, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
-    expect($('[data-empty="map"]')!.textContent).toContain('아직 지도가 없습니다로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.');   // 시안 u11_7 빈 화면
-    expect($('[data-empty="map"] [data-empty-act]')!.textContent).toBe('지도 만들기');
+    expect($('[data-empty="map"]')!.textContent).toContain('아직 지도가 없습니다현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');   // 시안 u11_7 빈 화면
+    expect($('[data-empty="map"] [data-empty-add]')!.textContent).toBe('현장 · 층 추가');
+    await click($('[data-empty="map"] [data-empty-add]'));
+    expect(card('현장 · 층 추가').querySelector('[data-add-mode="site"]')!.getAttribute('aria-pressed')).toBe('true');   // 건물이 없으면 새 현장부터
+    await click($('[data-add-close]'));
     expect(card('지도 고르기').textContent).not.toMatch(/SLAM/);
     await click($('[data-seg="관리"]')); await click($('[data-make-file]'));
     expect(card('장소').textContent).toContain('등록된 장소가 없습니다. «+ 장소»로 만드세요.');
@@ -482,11 +485,11 @@ describe('지도 탭 — 장소 나무', () => {
     expect($('[data-building="b1"]')).toBeTruthy();
     await stopSends();
   });
-  it('장소가 없으면 안내(총괄은 «+ 파일 올리기»로 만들기)', async () => {
+  it('장소가 없으면 안내(총괄도 같은 «현장 · 층 추가»)', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
-    expect($('[data-empty="map"]')!.textContent).toContain('로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.');
-    expect($('[data-empty="map"] [data-empty-act]')!.textContent).toBe('파일 올리기');
+    expect($('[data-empty="map"]')!.textContent).toContain('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
+    expect($('[data-empty="map"] [data-empty-add]')!.textContent).toBe('현장 · 층 추가');
   });
 });
 
@@ -1539,7 +1542,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     await click($('[data-u7-back]'));
     await click(btn('버리고 나가기', card('확인')));
     await click($('[data-to-chooser]'));
-    expect($('[aria-label="지도 고르기"]')).toBeTruthy(); expect($('[data-make-robot]')).toBeTruthy();
+    expect($('[aria-label="지도 고르기"]')).toBeTruthy(); expect($('[data-add-place]')).toBeTruthy();
     expect(unload()).toBe(false);
   });
   it('B3 폰 틀로 바뀌어 지도 탭이 내려가도 층·기준 판·요소·그리던 점·도구·이유를 남겨 PC 로 돌아오면 이어 씀, 그동안 새로고침은 묻는다', async () => {
@@ -2712,3 +2715,87 @@ describe('지도 탭 미리 보기 점토(ClayMap)', () => {
   });
 });
 
+
+describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 없음 · 현장 목록 위 「추가」 · 지도 없는 층 = 오른쪽 「지도 스캔」', () => {
+  const S9 = { id: 's9', name: '새 공장', purpose: 'REAL', buildings: [] }, B9 = { id: 'b9', site_id: 's9', name: '새 공장', floors: [] };
+  const grown = (more: boolean) => (more ? { ...TREE, items: [...TREE.items, { ...S9, buildings: [{ ...B9, floors: [floor('f9', '1층', 1, null, 'b9')] }] }] } : TREE) as unknown as SiteTree;
+  const pane = () => card('현장 · 층 추가');
+  const toPick = async () => { if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
+  it('머리에는 고르기 · 관리만 · 「추가」 는 현장 목록 머리에', async () => {
+    serve(signedIn(LEE)); await open('#/map'); await toPick();
+    expect($('[data-make-robot]')).toBeNull();
+    expect($('.head')!.textContent).not.toContain('새 지도 만들기');
+    expect(card('현장').querySelector('[data-add-place]')!.textContent).toBe('추가');
+  });
+  it('추가 → 새 현장: 장소 · 건물(같은 이름) · 층을 차례로 만들고 그 층을 고른 채 오른쪽 「지도 스캔」 → 그 층의 u7_6', async () => {
+    let made = false;
+    serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
+      'POST /sites': { status: 201, body: S9 }, 'POST /sites/s9/buildings': { status: 201, body: B9 },
+      'POST /buildings/b9/floors': () => { made = true; return { status: 201, body: floor('f9', '1층', 1, null, 'b9') }; } }));
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]'));
+    await click($('[data-add-mode="site"]', pane()));
+    await setVal(field('현장 이름', pane()), '새 공장'); await setVal(field('층 이름', pane()), '1층'); await setVal(field('층 번호', pane()), '1');
+    await click($('[data-add-save]', pane()));
+    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/buildings', 'POST /buildings/b9/floors']);
+    expect(sent('POST', '/sites')[0].body).toEqual({ name: '새 공장', purpose: 'REAL' });
+    expect(sent('POST', '/sites/s9/buildings')[0].body).toEqual({ name: '새 공장' });
+    expect(sent('POST', '/buildings/b9/floors')[0].body).toEqual({ name: '1층', level: 1 });
+    expect($('[aria-label="현장 · 층 추가"]')).toBeNull();
+    expect($('[data-building="b9"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-floor-row="f9"]')!.getAttribute('aria-pressed')).toBe('true');
+    const e = card('미리 보기').querySelector('[data-empty="pick-floor"]')!;
+    expect(e.querySelector('[data-scan-start]')!.textContent).toBe('지도 스캔');
+    expect(e.querySelector('[data-scan-start]')!.className).toBe('btnp');
+    expect(e.querySelector('[data-empty-go]')).toBeNull();                                    // 「로봇 탭으로」 없음 · 바로 스캔
+    await click(e.querySelector('[data-scan-start]'));
+    expect($('[data-u7="u7_6_scan"] .head .ttl')!.textContent).toBe('새 지도 · 새 공장 1층');
+    expect(writes()).toHaveLength(3);                                                      // 스캔 화면만 · 로봇 명령 없음
+  });
+  it('중간 실패(건물 500) 뒤 다시 누르면 만든 장소를 다시 만들지 않고 이어서', async () => {
+    let n = 0;
+    serve(signedIn(KIM, { 'POST /sites': { status: 201, body: S9 }, 'POST /buildings/b9/floors': { status: 201, body: floor('f9', '1층', 1, null, 'b9') },
+      'POST /sites/s9/buildings': () => (++n === 1 ? err(500, 'INTERNAL', '서버 오류') : { status: 201, body: B9 }) }));
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]')); await click($('[data-add-mode="site"]', pane()));
+    await setVal(field('현장 이름', pane()), '새 공장');
+    await click($('[data-add-save]', pane()));
+    expect(pane().querySelector('[role="alert"]')!.textContent).toContain('서버 오류');
+    await click($('[data-add-save]', pane()));
+    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/buildings', 'POST /sites/s9/buildings', 'POST /buildings/b9/floors']);
+  });
+  it('추가 → 이 건물에 층(기본): 다음 층 번호 · 이름이 채워지고 층만 만듦 · 빈 이름 · 틀린 번호는 보내지 않음', async () => {
+    serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]'));
+    expect($('[data-add-mode="floor"]', pane())!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-add-mode="floor"]', pane())!.textContent).toBe('본동 에 층');
+    expect(field('층 이름', pane()).value).toBe('3층'); expect(field('층 번호', pane()).value).toBe('3');
+    await setVal(field('층 이름', pane()), ' ');
+    await click($('[data-add-save]', pane()));
+    expect(pane().querySelector('[role="alert"]')!.textContent).toBe('이름을 입력하세요.');
+    await setVal(field('층 이름', pane()), '3층'); await setVal(field('층 번호', pane()), '2.5');
+    await click($('[data-add-save]', pane()));
+    expect(pane().querySelector('[role="alert"]')!.textContent).toContain('층 번호는 -1000~1000 사이 정수');
+    expect(writes()).toEqual([]);
+    await setVal(field('층 번호', pane()), '3');
+    await click($('[data-add-save]', pane()));
+    expect(writes()).toEqual(['POST /buildings/b1/floors']);
+    expect(sent('POST', '/buildings/b1/floors')[0].body).toEqual({ name: '3층', level: 3 });
+  });
+  it('담당 실기 없음(총괄): 「지도 스캔」 은 막힘 · 누르면 까닭 한 줄 · 보조 「파일 올리기」', async () => {
+    serve(signedIn(KIM)); await open('#/map'); await toPick();
+    await click($('[data-floor-row="f2"]'));
+    const e = card('미리 보기').querySelector('[data-empty="pick-floor"]')!;
+    expect(e.querySelector('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');
+    await click(e.querySelector('[data-scan-start]'));
+    expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
+    expect(e.querySelector('[data-empty-act]')!.textContent).toBe('파일 올리기');
+  });
+  it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
+    serve(signedIn(KIM)); await open('#/map'); await toPick();
+    await click($('[data-floor-row="f2"]'));
+    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] svg.art[data-scan-art]')).not.toBeNull();
+    expect($('[data-floor-row="f2"] [data-th-art] svg[data-scan-art]')).not.toBeNull();
+  });
+});

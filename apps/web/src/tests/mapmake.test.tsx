@@ -124,23 +124,17 @@ describe('지도 만들기 — 보이는 조건', () => {
     expect(btn('새 지도 올리기…')).toBeTruthy();
   });
 
-  it('고르기 화면 «+ 지도 만들기»(담당 운영자만) → 바로 시안 u7_6(옛 «어느 층에?» 창 없음) · 층 칩에서 고르기 전에는 스캔 시작 막힘 · 고르면 그 층의 u7_6', async () => {
+  it('고르기 화면 지도 없는 층 「지도 스캔」(D13 · 담당 운영자만) → 바로 그 층의 시안 u7_6 · 담당 실기 없으면 까닭 한 줄', async () => {
     for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]'));
-      expect($('[data-make-robot]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 실기 없음 = 누르면 까닭 한 줄 · u7_6 안 열림
-      await click($('[data-make-robot]')); expect($('[data-u7="u7_6_scan"]')).toBeNull();
+      serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
+      expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 실기 없음 = 누르면 까닭 한 줄 · u7_6 안 열림
+      await click($('[data-scan-start]')); expect($('[data-u7="u7_6_scan"]')).toBeNull();
       act(() => root?.unmount()); box.remove();
     }
     serve(signedIn(LEE, true, () => null)); await open(); await live(true); await click($('[data-to-chooser]'));
-    await click($('[data-make-robot]'));
+    expect($('[data-make-robot]')).toBeNull();
+    await click($('[data-floor-row="f2"]')); await click($('[data-scan-start]'));
     expect(box.querySelectorAll('dialog[open]')).toHaveLength(0);
-    expect(dlg().getAttribute('data-u7')).toBe('u7_6_scan');
-    expect(dlg().querySelector('.head .ttl')!.textContent).toBe('새 지도');
-    const sel = dlg().querySelector<HTMLSelectElement>('[data-chip="floor"] select')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['층 고르기', '본관 본동 1층', '본관 본동 2층']);
-    expect(off(btn('스캔 시작', dlg()))).toBe(true);
-    expect($('[data-nofloor]')!.textContent).toBe('머리줄에서 지도 만들 층을 고르세요.');
-    act(() => { sel.value = 'f2'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await flush();
     expect(dlg().getAttribute('data-u7')).toBe('u7_6_scan');
     expect(dlg().querySelector('.head .ttl')!.textContent).toBe('새 지도 · 본동 2층');
     expect($('[data-chip="floor"]')).toBeNull();
@@ -148,6 +142,7 @@ describe('지도 만들기 — 보이는 조건', () => {
     expect(off(btn('스캔 시작', dlg()))).toBe(false);
     expect(posts()).toEqual([]);
   });
+
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
     serve(signedIn(LEE, false, () => null)); await open(); await live(false); await openMake();

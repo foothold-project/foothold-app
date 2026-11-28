@@ -87,7 +87,7 @@ const SAVED: Msg = { text: '저장했습니다. 다음 실행부터 이 지도�
 export const byLevel = (l: MapFloor[]) => [...l].sort((a, b) => a.level - b.level);
 const firstFloor = (b: MapBuilding) => b.floors.find((f) => f.level === 1) ?? byLevel(b.floors)[0];
 
-type Kind = 'sites' | 'buildings' | 'floors';
+export type Kind = 'sites' | 'buildings' | 'floors';
 /** 층을 열 때 바로 띄울 창: robot = 로봇으로 지도 만들기, file = 새 지도 올리기 */
 export type Intent = 'robot' | 'file' | 'history' | null;
 type Make = '' | 'robot' | 'file' | 'fix';
@@ -104,7 +104,7 @@ const IN_USE: Partial<Record<Kind, string>> = {
 /** 「지나온 경로」 켜기를 막는 까닭(서버가 로봇이 지나온 길 기록을 아직 주지 않음) */
 export const TRAIL_WHY = '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.';
 export const SIM_SAVE = '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
-const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
+export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
 
 /** 고치기 칸: 새로 만들기(parent) 또는 이름 바꾸기(id). 층은 층 번호(지하 1층 = -1)도 */
 type Form = { kind: Kind; id?: string; parent?: string; title: string; name: string; level: string };
@@ -256,7 +256,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   if (!sim && make === 'robot') return <ScanScreen place={null} back={shut0} toList={shut0} pick={(id) => choose(id, 'robot')}
     floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
-  if (!sim) return <PickU7 maker={maker} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
+  if (!sim) return <PickU7 maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
     ed={{ own, busy, edits: !make && edits,
       rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level }),
       del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
@@ -277,10 +277,11 @@ export function SimPlaces({ user, robots }: { user: User; robots: Robot[] }) {
 
 /** 카드 위 작은 지도(SIM-CARDS-WIDE 11-09): 승인 판 그림(MapImage, 벽 범위로 자른 처음 화면) — 카드가 화면 가까이 올 때만 받는다.
  *  판이 없거나 그림이 실패하면 같은 높이 회색 칸 «지도 없음»(판 받는 중은 빈 회색 칸) — 카드 높이는 CSS(.mx-thumb) 고정 */
-export function Thumb({ id, v, demo }: { id?: string | null; v?: MapVersion; demo?: boolean }) {
+/** top = 위에서 본 평면도만(층 칸 썸네일 · D13 「탑뷰 FIT」: 3D 정지 그림 대신 판 전체가 칸 안에 들어오게) */
+export function Thumb({ id, v, demo, top }: { id?: string | null; v?: MapVersion; demo?: boolean; top?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null), [near, setNear] = useState(typeof IntersectionObserver === 'undefined'), [bad, setBad] = useState(false), { fit } = useFit(near ? v : undefined);
   // 판에 3D 모형이 있으면 hero 카메라로 그린 작은 정지 그림(claystill · 그리개 하나), 못 그리면 지금 평면도(팀장 00:14)
-  const [, light] = useTheme(), [shot, setShot] = useState<{ key: string; url: string } | null>(null), sk = v && modelOf(v) ? `${v.id}:${modelOf(v)}:${light}` : '';
+  const [, light] = useTheme(), [shot, setShot] = useState<{ key: string; url: string } | null>(null), sk = v && !top && modelOf(v) ? `${v.id}:${modelOf(v)}:${light}` : '';
   useEffect(() => {
     const el = ref.current; if (!sk || !near || !el || !v) return;
     let live = true; const k = Math.min(2, devicePixelRatio || 1);

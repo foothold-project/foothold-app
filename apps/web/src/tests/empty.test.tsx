@@ -55,7 +55,7 @@ function empty(kind: string) {
   const why = e!.querySelectorAll('p');
   expect(why).toHaveLength(1);
   expect(why[0].textContent).not.toMatch(/—/);
-  return { e: e!, title: e!.querySelector('h2')!.textContent, why: why[0].textContent, acts: [...e!.querySelectorAll<HTMLElement>('a, button, [data-empty-act]')].map((x) => x.textContent) };
+  return { e: e!, title: e!.querySelector('h2')!.textContent, why: why[0].textContent, acts: [...e!.querySelectorAll<HTMLElement>('a, button, [role="button"]')].map((x) => x.textContent) };
 }
 
 describe('로봇 0대', () => {
@@ -82,51 +82,43 @@ describe('로봇 0대', () => {
 });
 
 describe('지도 없음', () => {
-  it('지도(장소)가 하나도 없으면: 시안 u11_7 그림 · 제목 · 글 · 「로봇 탭으로」 + 보조 단추(시안 밖 · 담당 실기 없음 = 「파일 올리기」)', async () => {
+  it('지도(장소)가 하나도 없으면(D13): 스캔 결 그림 · 제목 · 글 · 칠한 「현장 · 층 추가」 하나', async () => {
     serve(KIM, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
     const r = empty('map');
     expect(r.title).toBe('아직 지도가 없습니다');
-    expect(r.why).toBe('로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.');
-    expect(r.acts).toEqual(['로봇 탭으로', '파일 올리기']);
-    expect(r.e.querySelector('a.btnp')!.getAttribute('href')).toBe('#/fleet');
-    expect(r.e.querySelector('[data-empty-act]')!.className).toBe('btns');   // 보조 단추는 칠하지 않음
-    expect(r.e.querySelector('svg.art')!.children.length).toBeGreaterThan(0);   // 시안 그림
+    expect(r.why).toBe('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
+    expect(r.acts).toEqual(['현장 · 층 추가']);
+    expect(r.e.querySelector('[data-empty-add]')!.className).toBe('btnp');
+    expect(r.e.querySelector('svg.art[data-scan-art]')!.children.length).toBeGreaterThan(0);
   });
-  // 칠한 단추는 STOP 말고 하나(검수 07:47): 지도 0 개면 빈 칸 단추와 같은 위 단추를 숨기고, 1 개 이상이면 위 단추 그대로
+  // 칠한 단추는 STOP 말고 하나(검수 07:47) · D13 뒤 머리 「새 지도 만들기」 없음
   const filled = () => [...box.querySelectorAll<HTMLElement>('main .btn.pri, [data-u7] .btnp')].map((b) => b.textContent);
-  it('지도 0 개(담당 실기 없음): 위 «+ 파일 올리기» 없음 · 칠한 단추는 빈 칸 것 하나 · «+ 지형 만들기» 그대로', async () => {
-    serve(KIM, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
-    expect($('[data-make-file]')).toBeNull();
-    expect(filled()).toEqual(['새 지도 만들기', '로봇 탭으로']);   // 시안 u7_1 머리 btnp(담당 실기 없음 = 까닭 한 줄) + 시안 u11_7 빈 칸 단추
-    expect($('[data-make-robot]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-empty="map"] [data-empty-act]')!.textContent).toBe('파일 올리기');
+  it('지도 0 개: 칠한 단추는 빈 칸 「현장 · 층 추가」 하나 · 머리 단추 없음', async () => {
+    for (const me of [KIM, { ...LEE, robot_ids: ['r-a'] }]) {
+      serve(me, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
+      expect($('[data-make-file]')).toBeNull(); expect($('[data-make-robot]')).toBeNull();
+      expect(filled()).toEqual(['현장 · 층 추가']);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
   });
-  it('지도 0 개(담당 실기 있음): 위 «+ 지도 만들기» 없음 · 위 «+ 파일 올리기»는 칠하지 않은 채 남음', async () => {
-    serve({ ...LEE, robot_ids: ['r-a'] }, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
-    expect($('[data-make-robot]')!.getAttribute('aria-disabled')).toBeNull();
-    expect($('[data-make-file]')).toBeNull();
-    expect(filled()).toEqual(['새 지도 만들기', '로봇 탭으로']);
-    expect($('[data-empty="map"] [data-empty-act]')!.textContent).toBe('지도 만들기');
-  });
-  it('지도 1 개 이상: 위 «+ 파일 올리기» 그대로(칠함) · 빈 칸 없음', async () => {
+  it('지도 1 개 이상 · 처음 층에 판 없음: 칠한 단추는 미리 보기 「지도 스캔」 하나 · 빈 칸 없음', async () => {
     serve(KIM, [RA]); await open('#/map');
-    expect($('[data-empty="map"]')).toBeNull();
-    expect($('[data-make-robot]')).toBeTruthy();   // 시안 u7_1: 머리 「새 지도 만들기」 · 파일 올리기는 관리 칸
-    expect(filled()).toEqual(['새 지도 만들기', '로봇 탭으로']);   // 시안 u7_1 머리 btnp + 처음 층(판 없음) 미리 보기 빈 칸 단추(지도 열기는 판 없으면 없음)
+    expect($('[data-empty="map"]')).toBeNull(); expect($('[data-make-robot]')).toBeNull();
+    expect(filled()).toEqual(['지도 스캔']);
     expect($('[data-open-map]')).toBeNull();
   });
-  it('고른 층에 지도가 없으면: 아이콘 · 한 줄 까닭 · «새 지도 올리기…» 하나(«지도 만들기»는 ··· 메뉴)', async () => {
+  it('고른 층에 지도가 없으면: 그림 · 한 줄 까닭 · 칠한 「지도 스캔」 + 보조 「파일 올리기」', async () => {
     serve(KIM, [RA]); await open('#/map');
     const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
     if (b) { act(() => b.click()); await flush(); }
-    // 지도 탭 미리 보기 = 지도 0 개 칸과 같은 부품(시안 u11_7 짜임) · 실제 현장이면 「로봇 탭으로」 + 보조 단추 · 「지도 열기」 거짓 단추 없음
     const r = empty('pick-floor');
     expect(r.title).toBe('지도 없음');
-    expect(r.acts).toEqual(['로봇 탭으로', '파일 올리기']);
-    expect(r.e.querySelector('.btnp')!.textContent).toBe('로봇 탭으로'); expect(r.e.querySelector('[data-empty-act]')!.className).toBe('btns');
+    expect(r.acts).toEqual(['지도 스캔', '파일 올리기']);
+    expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-empty-act]')!.className).toBe('btns');
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull();
-    expect($('[data-empty="map"]')).toBeNull();   // 지도 0 개 칸은 따로(같은 부품 · 다른 자리)
+    expect($('[data-empty="map"]')).toBeNull();
   });
+
 });
 
 describe('기록 없음', () => {
