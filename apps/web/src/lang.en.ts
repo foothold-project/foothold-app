@@ -649,7 +649,8 @@ export const EN: Record<string, string> = {
   '저장했지만 서버가 아직 적용하지 않았습니다. 적용되기 전에는 지금 지도를 그대로 씁니다.': 'Saved, but the server has not applied it yet. Until then, the current map stays in use.', '저장했습니다. 다음 실행부터 이 지도를 씁니다.': 'Saved. The next run uses this map.',
   '건물': 'Building', '장소를': 'place', '건물을': 'building', '층을': 'floor', '안에 건물이 남은 장소는 삭제할 수 없습니다. 안의 건물을 먼저 삭제하세요.': 'A place that still has buildings cannot be deleted. Delete its buildings first.',
   '안에 층이 남은 건물은 삭제할 수 없습니다. 안의 층을 먼저 삭제하세요.': 'A building that still has floors cannot be deleted. Delete its floors first.',
-  '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.': 'The travelled path cannot be shown because the server does not provide it yet.',
+  '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.': 'The travelled path cannot be shown because the server does not provide it yet.', '지나온 경로': 'Travelled path',
+  '.png · .pgm + .yaml · 3D 지도 .pcd · .ply (총괄)': '.png · .pgm + .yaml · 3D map .pcd · .ply (Admin)',
   '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).': 'Enter a floor number as a whole number from -1000 to 1000 (basement 1 = -1).', '층 번호(지하 1층 = -1)': 'Floor number (basement 1 = -1)',
   '휴지통에서 복원하거나 완전 삭제할 수 있습니다.': 'You can restore it from the trash or delete it permanently.', '휴지통으로 옮길까요?': '· move to the trash?', '장소 목록을 받지 못했습니다.': 'Could not load the place list.',
   '장소 목록을 불러오는 중…': 'Loading places…', '장소 거르기': 'Filter places', '장소·건물·층 이름으로 거르기': 'Filter by place, building, or floor name', '+ 건물': '+ Building', '+ 층': '+ Floor', '지도 있음': 'Has map',
@@ -1512,7 +1513,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^출입 금지 (\d+) 곳$/, (m) => `${m[1]} no-entry zones`],
   [/^로봇 일정을 받지 못했습니다\. (.+)$/, (m) => `Could not load robot schedules. ${part(m[1])}`],
   [/^접근 금지 구역을 지납니다\((\d+) 곳\)\. 지점을 옮기세요\.$/, (m) => `Crosses no-go zones (${m[1]}). Move the points.`],
-  [/^(.+) 할 일$/, (m) => `${m[1]} tasks`],
+  [/^(.+) 할 일$/, (m) => `${part(m[1])} tasks`],   // 이름은 보이는 글과 같은 규칙(「· 초안」 → 「· draft」)
   [/^방금 넣은 「(.+)」 까지 더하면$/, (m) => `Including the just-added «${part(m[1])}»,`],
   [/^배터리 (\d+) %$/, (m) => `Battery ${m[1]} %`],
   [/^첫 지점과 ([\d.]+) m$/, (m) => `${m[1]} m from the first point`],
@@ -1592,7 +1593,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(장소|건물|층) 이름 바꾸기 · (.*)$/, (m) => `Rename ${({'장소':'place','건물':'building','층':'floor'})[m[1]]} · ${m[2]}`],
   [/^장소 (.+)$/, (m) => `Place ${m[1]}`],
   [/^(.+) 에 새 (장소|건물|층)$/, (m) => `New ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} in ${m[1]}`],
-  [/^([^·]+) 층$/, (m) => `${m[1]} floors`],
+  [/^(\d+) 층$/, (m) => `${m[1]} floors`],   // 층 수만. 「배관 층」 같은 서버 층 이름은 그대로
+  [/^(.+) 층 목록$/, (m) => `${m[1]} floors`],   // 건물 층 목록 aria(maps.tsx)
+  [/^(-?[\d.]+~-?[\d.]+) (초|라디안\/초|일)$/, (m) => `${m[1]} ${m[2] === '초' ? 's' : m[2] === '일' ? 'days' : 'rad/s'}`],   // 설정 범위 줄(settings.tsx range)
   [/^(\d+) 구간$/, (m) => `${m[1]} segment${m[1] === '1' ? '' : 's'}`],   // 지도 고르기 줄의 구간 수(u7 pick unitOf)
   [/^이름 바꾸기 · 삭제 · (.+)$/, (m) => `Rename · delete · ${m[1]}`],
   [/^저장 기록을 받지 못했습니다\. ([\s\S]+)$/, (m) => `Could not load the save history. ${part(m[1])}`],

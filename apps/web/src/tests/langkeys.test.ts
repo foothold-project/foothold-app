@@ -2,6 +2,7 @@
 // 키는 원본의 따옴표 글 · 틀 글 조각 · JSX 글 어딘가에 그대로 들어 있어야 한다. 규칙 조각 · 서버 오류 글처럼 원본 밖에서 오는 키는 OUTSIDE 에 까닭과 함께
 import { describe, expect, it } from 'vitest';
 import { EN } from '../lang.en';
+import { en } from '../lang';
 import OUTSIDE from './langkeys.outside.json';   // 11/29 06:0x 지금 원본에 그대로 없는 키(틀 글로 만들어지는 aria · 규칙 문장 조각 · 옛 글 후보). 새로 늘면 실패
 
 const SRC = import.meta.glob<string>(['../**/*.tsx', '../**/*.ts', '!../tests/**', '!../**/*.test.*', '!../lang.en.ts', '!../lang.tsx'], { eager: true, query: '?raw', import: 'default' });
@@ -23,4 +24,29 @@ const COMPOSED = ['↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화�
 describe('영어 사전 키', () => {
   it('「—」 든 키가 없다(화면 글은 「·」)', () => { expect(Object.keys(EN).filter((k) => k.includes('—'))).toEqual([]); });
   it('키가 화면 코드에 있다(지금 목록 밖으로 새로 어긋난 키가 없음)', () => { expect(missing().filter((k) => !OUTSIDE.includes(k) && !COMPOSED.includes(k) && !PENDING.includes(k))).toEqual([]); });
+});
+
+// 미리보기 영어 훑기(11/29 08:06 표): 화면이 붙이는 글은 영어로, 서버가 준 이름은 그대로
+describe('영어 훑기 11/29 자리', () => {
+  it('지도 보이기 칸 · 관리 올리기 안내', () => {
+    expect(en('지나온 경로')).toBe('Travelled path');
+    expect(en('.png · .pgm + .yaml · 3D 지도 .pcd · .ply (총괄)')).toBe('.png · .pgm + .yaml · 3D map .pcd · .ply (Admin)');
+  });
+  it('설정 범위 줄 단위(초 · 라디안/초 · 일)', () => {
+    expect(en('5~30 초')).toBe('5~30 s');
+    expect(en('0~30 초')).toBe('0~30 s');
+    expect(en('0~1.2 라디안/초')).toBe('0~1.2 rad/s');
+    expect(en('0.1~1 라디안/초')).toBe('0.1~1 rad/s');
+    expect(en('0~2.5 라디안/초')).toBe('0~2.5 rad/s');
+    expect(en('1~365 일')).toBe('1~365 days');
+  });
+  it('서버 층 이름에 「floors」 를 붙이지 않는다 · 화면이 붙이는 층 수 · 건물 층 목록은 영어', () => {
+    expect(en('배관 층')).toBeNull();
+    expect(en('2 층')).toBe('2 floors');
+    expect(en('본동 층 목록')).toBe('본동 floors');
+  });
+  it('할 일 목록 aria 의 임무 이름도 보이는 글과 같은 규칙(「· 초안」 → 「· draft」)', () => {
+    expect(en('큰 공장 짧은 한 바퀴 · 초안 할 일')).toBe('큰 공장 짧은 한 바퀴 · draft tasks');
+    expect(en('창고 순찰 할 일')).toBe('창고 순찰 tasks');
+  });
 });
