@@ -865,3 +865,36 @@ def test_maintenance_slot_on_a_real_robot_sends_nothing(demo, seeded):
         assert [k for k in after if k not in ('ping',)] == [], after
         assert slot_row(seeded, slot_id) == dict(state=None, run_id=None, code=None)
     assert [c for c in codes(seeded)] == []
+
+
+# -- boot and restart are not latch reasons on a simulation robot (owner 11/28 20:45) --
+
+def test_simulation_robot_booting_unlatched_starts_the_slot_without_any_unlock(demo, seeded):
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    slot_id = add_slot(seeded, good)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json({**hello(), 'latched': False})  # what a simulation Hub says after boot now
+        agent = FakeAgent(ws)
+        agent.pump()
+        clock[0] = T0 + timedelta(minutes=2, seconds=1)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        assert sent(agent, 'unlock') == [] and agent.kinds().count('run.start') == 1
+
+
+def test_simulation_reconnect_with_a_run_reserves_run_with_a_zero_confirm(demo, seeded):
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    rt = client.app.state.realtime
+    run = dict(run_id=str(uuid4()), status='MOVING', step=0, progress={'done': 0, 'total': 1},
+               wait_reason=None, fail_code=None)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json({**hello(), 'latched': False, 'run': run})  # the server restarted under a running simulation
+        agent = FakeAgent(ws)
+        agent.run = {**run, 'status': 'PAUSED'}
+        for _ in range(20):
+            agent.pump()
+            if rt.arbiter.robot(rid).holder:
+                break
+        holder = rt.arbiter.robot(rid).holder
+        assert holder is not None and holder.holder_type == 'RUN' and not agent.latched

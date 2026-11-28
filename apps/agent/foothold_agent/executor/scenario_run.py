@@ -222,10 +222,10 @@ class ScenarioRun:
         if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')
 
-    def handover(self, peer):
+    def handover(self, peer, reason=None):
         """The run's owner lets go or a person takes control: PAUSED, robot stands, no latch."""
         if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
-            self._halt('PAUSED', hold=True)
+            self._halt('PAUSED', reason, hold=True)
 
     def stopped(self):
         if self.active and self.current['status'] != 'PAUSED':

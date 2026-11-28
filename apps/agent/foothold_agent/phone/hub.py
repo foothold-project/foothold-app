@@ -97,6 +97,9 @@ class Hub:
         if simulation is True or nav is not None:
             self.session.core.velocity_projection = projection
         self._emit(self.session.connect())
+        # Boot is not a latch reason on a simulation robot (owner 11/28 20:45): once the sim confirms its
+        # STOP, the boot latch is released without a person (on_robot_state). A real robot keeps it.
+        self.session.core.boot_release = simulation is True
 
     def _emit(self, effects):
         if self.runs.binding is not None and self.runs.nav.rejected:
@@ -239,9 +242,9 @@ class Hub:
         if self.pending is not None and self.pending['peer'] == peer:
             self._request_result('CANCELED', self_cancel=True)
 
-    def let_go(self, peer):
+    def let_go(self, peer, *, reason=None):
         """A peer leaves by a normal handover (the server relay's lease ended): its run pauses, no latch."""
-        self.runs.handover(peer)
+        self.runs.handover(peer, reason)
         try:
             self._drop(peer, hold=True)
             if self.pending is not None and self.pending['peer'] == peer:
@@ -545,6 +548,8 @@ class Hub:
     def on_robot_state(self, raw):
         self._expire()  # a bridge callback must not apply intent past ticket expiry
         self._emit(self.session.on_robot_state(raw))
+        if self.session.core.boot_resume():
+            self._emit(Effects((MotionCommand('unlock'),), ()))
         st = self.session.core.st
         if (self.stop_requests and st is not None and self.session.core.latch
                 and not any(self.session.core.out) and st.get('stop_requested') is True

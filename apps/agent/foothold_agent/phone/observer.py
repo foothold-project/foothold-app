@@ -47,6 +47,12 @@ class Observer:
         from uuid import uuid5, NAMESPACE_URL
         self.relay_device = str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(phone.robot)))
 
+    def _hold(self, f):
+        """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24), or on a
+        simulation robot the server's reconnect revoke (agent_connected, owner 11/28 20:45)."""
+        cause = server_cause(f)
+        return cause in HOLD_CAUSES or (cause == 'agent_connected' and self.phone.simulation is True)
+
     @property
     def run(self):
         return self.phone.runs.snapshot()
@@ -121,7 +127,9 @@ class Observer:
         return Effects((), (hello, self._state()))
 
     def disconnect(self):
-        self._relay_release()  # server link loss is the relay's link loss
+        # Server link loss is the relay's link loss. On a simulation robot it is a server restart, not a
+        # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
+        self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
         self.server_lease = self.relay_lease = self.server_run = None
         self.phone.runs.execution_disconnected()
         self.connected = False
@@ -166,7 +174,7 @@ class Observer:
             if f.get('t') == 'stop':
                 # A server handover STOP (lease null came first) stands the robot; anything else latches.
                 # Malformed STOP also only moves toward safety.
-                hold = server_cause(f) in HOLD_CAUSES
+                hold = self._hold(f)
                 if hold:
                     self.phone.hold()
                 else:
@@ -225,11 +233,11 @@ class Observer:
             p.name = name  # display only: the person behind the relay, from the server unlock
         return p
 
-    def _relay_release(self, *, hold=False):
+    def _relay_release(self, *, hold=False, reason=None):
         h = self.phone
         if self.relay is not None and self.relay in h.peers:
             if hold:
-                h.let_go(self.relay)  # a server handover: zero, an owned run pauses, no latch
+                h.let_go(self.relay, reason=reason)  # a server handover: zero, an owned run pauses, no latch
             else:
                 h.disconnect(self.relay, reserve=False)  # STOP/zero; an owned run pauses LINK_LOST
 
@@ -257,7 +265,7 @@ class Observer:
         self.server_run = run if self.server_lease else None
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
             if self.server_lease is None or lease != self.relay_lease:
-                self._relay_release(hold=server_cause(f) in HOLD_CAUSES)
+                self._relay_release(hold=self._hold(f))
         self.relay_lease = self.server_lease
 
     def _server_unlock(self, f):

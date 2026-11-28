@@ -2319,7 +2319,9 @@ class Realtime:
                 self.runs[rid] = run
                 # RUN remains reserved after the same stop verification barrier.
                 if fresh_reference and peer.simulation:
-                    r.transfer = Transfer(None, self.clock() + 2, r.stop_ref)
+                    # A simulation agent stands on this reconnect revoke without a latch (owner 11/28 20:45):
+                    # the zero-output confirm grants it, as for a handover. A person's latch stays latched.
+                    r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
             else:
                 self.runs.pop(rid, None)
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])

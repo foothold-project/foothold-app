@@ -179,7 +179,9 @@ def test_server_authority_loss_pauses_relay_run(cloud, loss):
         r.hub.tick()
     snap = r.runs.snapshot()
     assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'LINK_LOST')
-    assert r.hub.session.core.latch and r.hub.owner is None
+    # A server restart is not a latch reason on a simulation robot (owner 11/28 20:45): it stands.
+    assert r.hub.session.core.latch == (loss != 'disconnect') and r.hub.owner is None
+    assert r.outputs[-1].velocity == (0, 0, 0)
 
 
 def test_server_stop_pauses_relay_run(cloud):
