@@ -562,6 +562,7 @@ def _splat_job(tmp_path, monkeypatch, body):
 
 def test_malformed_splat_report_fails_only_the_splat_stage(tmp_path, monkeypatch):
     """P2: a trainer that exits 0 with a broken report must not strand the job in RUNNING."""
+    pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
     from apps.contracts import models as C
     for i, report in enumerate(('{not json', '{"gaussians": "many"}', '{"image_size": [1, 2, 3]}', '[]')):
@@ -582,6 +583,7 @@ def test_malformed_splat_report_fails_only_the_splat_stage(tmp_path, monkeypatch
 
 def test_retry_publishes_only_this_attempts_splat(tmp_path, monkeypatch):
     """P2: an old splat.ply/splat.json must not be shown as the new result."""
+    pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
     _splat_job(tmp_path, monkeypatch, """
         import json, sys
@@ -654,6 +656,7 @@ def test_bag_metadata_is_structured_even_with_hostile_topic_strings(tmp_path):
 
 def test_null_psnr_from_the_bundled_trainer_is_kept(tmp_path, monkeypatch):
     """P2: fewer than 8 matched frames -> no holdout -> psnr_test null; the splat is still DONE."""
+    pytest.importorskip('numpy')
     from apps.server.fh_server import slam_worker as W
     _splat_job(tmp_path, monkeypatch, """
         import json, sys
@@ -754,3 +757,137 @@ def test_job_deadline_also_stops_the_running_tool(tmp_path, monkeypatch):
     else:
         os.kill(pid, 9)
         pytest.fail('GLIM grandchild survived the job deadline')
+
+
+# ---------- Codex 4th review d5a4d99a ----------
+
+def _gone(pid, within=10.0):
+    import os
+    import time
+    end = time.time() + within
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(.1)
+    os.kill(pid, 9)
+    return False
+
+
+def test_rise_is_not_measured_from_a_spike_that_stays_above_ten_percent():
+    """P2: the rejected spike falls to 0.10 m (above 10 % of the rise, below the stand-up rise)
+    for 0.5 s, then the real rise; the 90 % point must be on the real rise (6.5 s), not the
+    rejected spike (5.5 s)."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    zs = [.05] * 55 + [.30] + [.10] * 5 + [.10 + .042 * k for k in range(1, 6)] + [.31] * 60
+    rows = [(1_000_000_000_000 + i * 100_000_000, 0.0, 0.0, z) for i, z in enumerate(zs)]
+    assert W.standup_cut(rows, 1.5) == 1_000_000_000_000 + 8_000_000_000
+
+
+def test_job_child_crash_also_stops_its_tool(tmp_path, monkeypatch):
+    """P2: when the job child dies while GLIM runs, the tool's own children do not keep running."""
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pid_file = tmp_path / 'child.pid'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'crash.py', f"""
+        import os, signal, subprocess, sys, time
+        from pathlib import Path
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        Path({str(pid_file)!r}).write_text(str(child.pid))
+        os.kill(os.getppid(), signal.SIGKILL)        # the job child crashes
+        time.sleep(60)
+    """))
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    assert W.run_all(tmp_path) == 1
+    assert J.read(folder)['error_code'] == 'SLAM_POST_INTERNAL'
+    assert _gone(int(pid_file.read_text()), 5), 'tool child survived the job child'
+
+
+def test_supervisor_death_ends_the_job_and_keeps_the_lock_until_then(tmp_path, monkeypatch):
+    """P2: the job child holds the queue lock (inherited fd) and dies with its supervisor, tools too."""
+    import fcntl
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pid_file = tmp_path / 'tool.pid'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'slow.py', f"""
+        import os, time
+        from pathlib import Path
+        Path({str(pid_file)!r}).write_text(str(os.getpid()))
+        time.sleep(60)
+    """))
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    sup = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', str(tmp_path)],
+                           cwd=W.REPO, env={**os.environ, 'PYTHONPATH': str(W.REPO)})
+    end = time.time() + 30
+    while not pid_file.is_file() and time.time() < end:
+        time.sleep(.1)
+    tool_pid = int(pid_file.read_text())
+    sup.kill()
+    sup.wait()
+    assert _gone(tool_pid, 5), 'tool survived the supervisor'
+    # Only now can another worker take the lock and see the lost job.
+    with open(tmp_path / 'slam-post' / '.worker.lock', 'w') as lock:
+        end = time.time() + 5
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                assert time.time() < end, 'lock still held after the job ended'
+                time.sleep(.1)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    W.run_all(tmp_path)
+    assert J.read(folder)['error_code'] == 'SLAM_POST_WORKER_LOST'
+
+
+def test_job_child_holds_the_queue_lock_while_it_runs(tmp_path, monkeypatch):
+    """P2: the lock fd is the child's too, so it stays held as long as the job can still write."""
+    import os
+    import subprocess
+    import sys
+    import time
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    out = tmp_path / 'lock-held'
+    lock_path = tmp_path / 'slam-post' / '.worker.lock'
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'probe.py', f"""
+        import fcntl, os
+        from pathlib import Path
+        # Look for the lock fd among the job child's open files: it must be open there.
+        child = os.getppid()
+        fds = [os.readlink(f'/proc/{{child}}/fd/' + fd) for fd in os.listdir(f'/proc/{{child}}/fd')]
+        Path({str(out)!r}).write_text(str({str(lock_path)!r} in fds))
+        raise SystemExit(1)
+    """))
+    queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
+    W.run_all(tmp_path)
+    assert out.read_text() == 'True'
+
+
+def test_supervisor_does_not_fail_a_retry_queued_after_the_child_saved(tmp_path):
+    """P2: a retry requeued between the child's last save and the supervisor's check is kept."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    folder = queued_job(tmp_path, dump_files(tmp_path, np))
+    W.process(folder)                       # attempt 1 saved DONE
+    assert J.retry(folder)['state'] == 'QUEUED'
+    W.recover(folder, 0, 'SLAM_POST_INTERNAL', 'x')          # the supervisor of attempt 1
+    job = J.read(folder)
+    assert job['state'] == 'QUEUED' and job['attempts'] == 1 and job['error_code'] is None
+
+
+def test_relative_files_root_from_another_directory(tmp_path, monkeypatch):
+    """P3: the child gets an absolute job path."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    folder = queued_job(tmp_path / 'files', dump_files(tmp_path, np))
+    monkeypatch.chdir(tmp_path)
+    assert W.run_all('files') == 1
+    assert J.read(folder)['state'] == 'DONE', J.read(folder)

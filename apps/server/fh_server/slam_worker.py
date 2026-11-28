@@ -247,48 +247,60 @@ def _command(name):
     return shlex.split(value) if value else None
 
 
-def _stop_group(process, grace_s=10):
-    """SIGTERM then SIGKILL the tool's whole process group (ros2 run starts GLIM as a grandchild)."""
-    for sig, wait in ((signal.SIGTERM, grace_s), (signal.SIGKILL, 5)):
-        try:
-            os.killpg(process.pid, sig)
-        except ProcessLookupError:
-            return
-        try:
-            process.wait(timeout=wait)
-        except subprocess.TimeoutExpired:
-            continue
-        # The leader is gone; grandchildren in the group may still run.
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
-            return
+def _in_job_group():
+    """True in a job child (run_job starts it as its own session leader): tools share its group."""
+    return os.getpgrp() == os.getpid() and os.environ.get('FH_SLAM_JOB_CHILD') == '1'
+
+
+def _sweep_group():
+    """SIGTERM everything tools left in this job's process group. This process ignores it for the
+    moment (an ignored signal is discarded, not queued); what ignores it too is SIGKILLed by the
+    supervisor when the job child ends."""
+    if not _in_job_group():
+        return
+    old = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        os.killpg(os.getpgrp(), signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+
+def _on_term(signum, frame):
+    """Job child: a SIGTERM from the supervisor (deadline) or from the kernel (supervisor died,
+    PR_SET_PDEATHSIG) ends the whole job group, tools included."""
+    os.killpg(os.getpgrp(), signal.SIGKILL)
+
+
+def _stop_tool(process, grace_s=10):
+    """Tool deadline: SIGTERM the group's tools (ros2 run starts GLIM as a grandchild), then SIGKILL the tool."""
+    _sweep_group()
+    if not _in_job_group():
+        process.terminate()
+    try:
+        process.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def _run(argv, log, timeout, code):
+    """Run a tool inside the job child's process group (no session of its own), so the supervisor's
+    one killpg covers it from the moment it starts."""
     with open(log, 'ab') as out:
         try:
-            process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+            process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT)
         except OSError as exc:
             raise StageError(code + '_UNAVAILABLE', f'실행할 수 없습니다: {exc.strerror}') from None
-        # The job supervisor (run_all) stops this group too if the per-job deadline passes.
-        pgid_file = Path(log).parent / 'work' / 'tool.pgid'
-        pgid_file.parent.mkdir(parents=True, exist_ok=True)
-        pgid_file.write_text(str(process.pid))
         try:
             returncode = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            _stop_group(process)
+            _stop_tool(process)
             raise StageError(code + '_TIMEOUT', f'{timeout} 초 안에 끝나지 않았습니다.') from None
         except BaseException:
-            _stop_group(process)
+            _stop_tool(process)
             raise
         # A tool that exits while leaving children behind must not keep writing our folders.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        pgid_file.unlink(missing_ok=True)
+        _sweep_group()
     if returncode != 0:
         raise StageError(code + '_FAILED', f'종료 코드 {returncode}')
 
@@ -356,20 +368,28 @@ def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
         j_end = int(np.searchsorted(t, t[i] + int(STANDUP_MAX_S * 1e9), side='right'))
         above = z[i:j_end] - z[i] >= rise
         # Every crossing from this baseline, not only the first: a spike that falls back is
-        # skipped and the real stand-up after it is still found.
-        for j in i + np.flatnonzero(above & ~np.r_[False, above[:-1]]):
-            j = int(j)
+        # skipped and the real stand-up after it is still found. The rise of an accepted crossing
+        # is measured only after the last rejected one, so a spike never stands in for its 10 % or
+        # 90 % point.
+        starts = np.flatnonzero(above & ~np.r_[False, above[:-1]])
+        ends = np.flatnonzero(above & ~np.r_[above[1:], False]) + 1
+        floor = i
+        for j, after in zip(i + starts, i + ends):
+            j, after = int(j), int(after)
             if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
+                floor = after
                 continue
             top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
             if top - z[i] < rise:
+                floor = after
                 continue  # the height must stay up
             ten, ninety = z[i] + 0.1 * (top - z[i]), z[i] + 0.9 * (top - z[i])
             low = j
-            while low > i and z[low - 1] >= ten:
-                low -= 1      # start of this rise, measured from the crossing that passed
+            while low > floor and z[low - 1] >= ten:
+                low -= 1      # start of this rise, not earlier than the last rejected crossing
             up = low + int(np.argmax(z[low:] >= ninety))
             if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
+                floor = after
                 continue
             return int(t[up] + settle_s * 1e9)
     return None
@@ -665,55 +685,83 @@ def pending(root):
     return [p for p in sorted(root.iterdir()) if p.is_dir() and (J.read(p) or {}).get('state') == 'QUEUED']
 
 
-def _kill_group(pgid, sig):
+def _killpg(pgid, sig):
     try:
         os.killpg(pgid, sig)
-        return True
-    except (ProcessLookupError, PermissionError):
-        return False
+    except ProcessLookupError:
+        pass
 
 
-def run_job(folder, timeout):
-    """Process one job in a child process with a deadline covering everything it does (bag
-    reading, GLIM, map building, 3DGS). Past the deadline the child and its current tool's
-    process group are stopped and only this job is marked FAILED; the queue goes on."""
-    child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder)],
-                             cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL,
-                             env={**os.environ, 'PYTHONPATH': str(REPO)})
-    try:
-        child.wait(timeout=timeout)
-        timed_out = False
-    except subprocess.TimeoutExpired:
-        timed_out = True
-    except BaseException:
-        timed_out = True
-        raise
-    finally:
-        if child.poll() is None:
-            pgid_file = Path(folder) / 'work' / 'tool.pgid'
-            tool_pgid = int(pgid_file.read_text()) if pgid_file.is_file() else None
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                _kill_group(child.pid, sig)
-                if tool_pgid:
-                    _kill_group(tool_pgid, sig)
-                try:
-                    child.wait(timeout=10)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-            if tool_pgid:
-                _kill_group(tool_pgid, signal.SIGKILL)
-            pgid_file.unlink(missing_ok=True)
+def _waitid_nowait(pid, timeout):
+    """Wait until `pid` exits without reaping it: while it is a zombie its pid (and so its process
+    group id) cannot be reused, so a later killpg cannot reach an unrelated group."""
+    import time
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+        info = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+        if info is not None:
+            return True
+        if end is not None and time.monotonic() >= end:
+            return False
+        time.sleep(0.2)
+
+
+def recover(folder, attempts_before, reason_code, reason):
+    """After a job child ended abnormally, fail the job only if it still belongs to that attempt:
+    QUEUED with the old attempt count (the child never started it) or RUNNING with the child's
+    own count. A retry queued after the child saved its result is left alone."""
     job = J.read(folder)
-    if job and job['state'] in ('QUEUED', 'RUNNING'):
-        if job['stage']:
-            job['stages'][job['stage']] = 'FAILED'
-        if timed_out:
-            J.transition(job, 'FAILED', error_code='SLAM_POST_JOB_TIMEOUT',
-                         reason=f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
-        else:
-            J.transition(job, 'FAILED', error_code='SLAM_POST_INTERNAL', reason='후처리 중 오류가 났습니다. 다시 시도해 주세요.')
-        _save(folder, job)
+    if not job:
+        return
+    ours = (job['state'] == 'QUEUED' and job['attempts'] == attempts_before) or \
+           (job['state'] == 'RUNNING' and job['attempts'] == attempts_before + 1)
+    if not ours:
+        return
+    if job['stage'] and job['state'] == 'RUNNING':
+        job['stages'][job['stage']] = 'FAILED'
+    J.transition(job, 'FAILED', error_code=reason_code, reason=reason)
+    _save(folder, job)
+
+
+def run_job(folder, timeout, lock_fd):
+    """Process one job in a child process that leads its own session; tools run in its group.
+    The child inherits the queue lock fd, so the lock is held while anything of the job can still
+    run, and it dies with the supervisor (PR_SET_PDEATHSIG). Past the deadline, or after the child
+    ends, the supervisor stops the whole group with one killpg."""
+    folder = Path(folder).resolve()
+    attempts_before = J.read(folder)['attempts']
+    child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder), str(os.getpid())],
+                             cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL, pass_fds=(lock_fd,),
+                             env={**os.environ, 'PYTHONPATH': str(REPO), 'FH_SLAM_JOB_CHILD': '1'})
+    pgid = child.pid
+    timed_out = False
+    try:
+        if not _waitid_nowait(pgid, timeout):
+            timed_out = True
+            _killpg(pgid, signal.SIGTERM)
+            if not _waitid_nowait(pgid, 10):
+                _killpg(pgid, signal.SIGKILL)
+                _waitid_nowait(pgid, None)
+    finally:
+        _killpg(pgid, signal.SIGKILL)   # tools left behind; the zombie leader keeps the pgid ours
+        child.wait()
+    if timed_out:
+        recover(folder, attempts_before, 'SLAM_POST_JOB_TIMEOUT', f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
+    elif child.returncode != 0:
+        recover(folder, attempts_before, 'SLAM_POST_INTERNAL', '후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+
+
+def _job_child(folder, supervisor_pid):
+    signal.signal(signal.SIGTERM, _on_term)
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass
+    if os.getppid() != supervisor_pid:
+        return 1  # the supervisor died before the death signal was set
+    process(folder)
+    return 0
 
 
 def job_timeout():
@@ -727,7 +775,7 @@ def run_all(files_root):
     """Drain the queue under one lock, one child process per job (per-job deadline, no queue-wide
     one). After releasing the lock, look again: a job queued between the last empty scan and the
     release would otherwise be left with no worker (its own wake-up lost the lock)."""
-    root = Path(files_root) / 'slam-post'
+    root = Path(files_root).resolve() / 'slam-post'
     root.mkdir(parents=True, exist_ok=True)
     handled = 0
     while True:
@@ -746,14 +794,13 @@ def run_all(files_root):
                 queued = pending(root)
                 if not queued:
                     break
-                run_job(queued[0], job_timeout())
+                run_job(queued[0], job_timeout(), lock.fileno())
                 handled += 1
         if not pending(root):
             return handled
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--job':
-        process(sys.argv[2])
-        sys.exit(0)
+    if len(sys.argv) == 4 and sys.argv[1] == '--job':
+        sys.exit(_job_child(sys.argv[2], int(sys.argv[3])))
     sys.exit(0 if run_all(sys.argv[1]) >= 0 else 1)
