@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from apps.server.fh_server.models import Event
+from apps.server.fh_server.models import Event, Robot
 from .test_maps import P, auth, maps, tree, upload, save  # noqa: F401  (maps 는 fixture)
 from .test_simulation import simulation_context, clean_ros_environment, isolated_manager_startup  # noqa: F401
 from .test_api import csrf
@@ -183,6 +183,25 @@ def test_demo_robot_battery_swap_slot_is_charging(simulation_context, seeded):
     assert client.patch(P + '/robots/' + rid, headers=csrf(client, 'admin'), json={'demo': False}).status_code == 200
     headers = csrf(client, 'one')
     assert item('2026-12-05T01:10:00Z', '2026-12-05T01:11:00Z')['state'] == 'BUSY'
+
+
+def test_demo_robot_run_slot_is_busy_not_charging(maps, seeded):
+    """검토 C3 (11/29): 데모 로봇 (시뮬 · demo) 이라도 임무 칸 (BATTERY_SWAP 아님) 은 CHARGING 이 아니라 BUSY."""
+    http, admin, _ = maps
+    mine = seeded['robots']['mine']
+    engine = create_engine(seeded['urls']['app'])
+    with Session(engine) as db:
+        robot = db.get(Robot, mine)
+        robot.simulation, robot.demo = True, True
+        db.commit()
+    engine.dispose()
+    run = slot(http, admin, mine, '2026-12-06T01:00:00Z', '2026-12-06T02:00:00Z', scenario(http, admin), kind='DRAFT')
+    assert run.status_code == 201, run.text
+    swap = slot(http, admin, mine, '2026-12-06T03:00:00Z', '2026-12-06T04:00:00Z', kind='BATTERY_SWAP')
+    assert swap.status_code == 201, swap.text
+    during_run = avail(http, admin, '2026-12-06T01:10:00Z', '2026-12-06T01:11:00Z')['mine']
+    assert (during_run['state'], during_run['busy_slot_id'], during_run['demo']) == ('BUSY', run.json()['id'], True)
+    assert avail(http, admin, '2026-12-06T03:10:00Z', '2026-12-06T03:11:00Z')['mine']['state'] == 'CHARGING'
 
 
 def test_estimate_math_on_known_path(maps, seeded):
