@@ -280,6 +280,8 @@ def test_n7_stale_policy_revokes_motion_but_preserves_stop_during_retry(client, 
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'sim_stale_spare', lambda peer: frozenset())
         original = rt.load_policy_batch
         failures = []
         def unavailable(actor):
@@ -307,6 +309,8 @@ def test_n7_stale_agent_auth_blocks_authority_but_stop_is_still_forwarded(client
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'agent_auth_stale', lambda peer, age: age > .5)
         original = rt.load_agent_batch
         def unavailable():
             raise temporary_db_error()
@@ -363,6 +367,8 @@ def test_n7_stale_successful_read_is_not_a_permanent_authorization_denial(client
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'sim_stale_spare', lambda peer: frozenset())
         original = rt.refresh_policy
         async def old_snapshot(peer):
             await asyncio.sleep(.01)
