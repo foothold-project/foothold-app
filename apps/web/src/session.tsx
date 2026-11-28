@@ -8,6 +8,7 @@ import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
 import { useTheme } from './theme';
+import { reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -25,7 +26,8 @@ export function sheetsFirst(first: Element[], all: Element[]) {
 export const loadApp = () => (wait ??= (() => {
   const sheets = () => [...document.head.querySelectorAll('link[rel="stylesheet"], style')];
   const first = sheets();
-  return import('./App').then((m) => {
+  return import('./App').then((m: Mod | undefined): unknown => {
+    if (reloading(m)) return new Promise(() => {});   // 조각을 못 받아 새로 고치는 중(chunkreload) — «불러오는 중» 그대로
     sheetsFirst(first, sheets());
     mod = m;
   }, (e) => { failed = e; wait = null; });
