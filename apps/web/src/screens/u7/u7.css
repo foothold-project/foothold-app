@@ -138,3 +138,5 @@
 .u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}
 .u7 [data-manage-floor] .th .th-none{display:flex;width:100%;height:100%;align-items:center;justify-content:center;color:var(--mu2)}
 .proto.light .u7 [data-manage-floor] .th{background:#F6F7F6!important;border-color:#DCE0DE!important}
+/* u7_3 오른쪽 「구역·벽이 없습니다」 점선 상자: 시안 틀(.proto *{padding:0})이 .mx-empty 여백을 지워 글 · 단추가 점선에 붙던 것 */
+.u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}

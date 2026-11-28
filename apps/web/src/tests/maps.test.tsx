@@ -1869,6 +1869,9 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(diffSvg().style.getPropertyValue('--fh-map-a')).toBe('0.45'); own();
   });
 
+  it('④ u7_3 오른쪽 「이 지도에는 구역·벽이 없습니다」 상자: 시안 틀(.proto * 여백 0)에 눌리지 않게 안쪽 여백 · 글이 점선 테두리에 붙지 않음', () => {
+    expect(u7Css).toContain('.u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}');
+  });
   it('③ u7_9 비교 지도는 칸 안(위 띠 70 px 아래 · 칸 높이에 맞춤 · 확대 단추도 칸 안) · 「첫 저장이라…」 는 지도 위 상자가 아니라 오른쪽 위 꼬리표 · 바뀐 것 없으면 떠 있는 칸 없음', async () => {
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: { ...DIFF, against: null, changes: [] } } }));
     await open('#/map');
