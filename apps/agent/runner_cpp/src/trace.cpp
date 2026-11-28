@@ -22,7 +22,7 @@ constexpr auto active_flag = "/tmp/foothold-start-active";
 using Wall = std::chrono::system_clock;
 using Ms = std::chrono::duration<double, std::milli>;
 
-enum class Kind { event, sample, status };
+enum class Kind { event, sample, status, map };
 struct Row {
     Kind kind;
     Tick time;
@@ -38,6 +38,7 @@ struct Row {
     Phase phase;
     std::uint64_t commands, writes, n_policy, n_control, late_policy, late_control, resyncs;
     double p99_policy, max_policy, recent_p99, recent_max, p99_control, max_control;
+    MapStatus map;
 };
 
 template<class Range>
@@ -169,6 +170,9 @@ std::string line(const Row& row) {
             out << ",\"reason\":\"" << row.info.text << '"';
         if (row.event == Event::app_drop)
             out << ",\"reason\":\"" << row.info.text << "\",\"dropped\":" << row.info.value;
+        // map on: seconds of depth fed to map_off before the switch · map off: seconds without depth
+        if (row.event == Event::map_switch)
+            out << ",\"map\":\"" << row.info.text << "\",\"seconds\":" << row.info.value;
         out << "}\n";
         return out.str();
     }
@@ -299,7 +303,32 @@ struct Trace::Impl {
         head.store(next, std::memory_order_release);
     }
 
+    static void map_json(std::ostream& out, const MapStatus& map) {
+        out << "\"policy_map\":\"" << (map.map == MapMode::reconstruction ? "on" : "off") << "\",\"depth_link\":\""
+            << depth_link_name(map.link) << "\",\"depth_gap_s\":";
+        if (map.gap_s && std::isfinite(*map.gap_s)) out << std::fixed << std::setprecision(3) << *map.gap_s;
+        else out << "null";
+        out << std::defaultfloat << ",\"map_filled_s\":" << std::fixed << std::setprecision(2) << map.filled_s
+            << std::defaultfloat << ",\"map_hold\":" << (map.hold ? "true" : "false");
+    }
+
     void output(const Row& row) {
+        if (row.kind == Kind::map) {
+            if (!live) return;
+            std::ostringstream text;
+            text << "{\"wall\":" << std::fixed << std::setprecision(3)
+                 << std::chrono::duration<double>(row.wall.time_since_epoch()).count() << std::defaultfloat << ',';
+            map_json(text, row.map);
+            text << "}\n";
+            const std::filesystem::path target(map_status_path), temporary(std::string(map_status_path) + ".tmp");
+            {
+                std::ofstream out(temporary, std::ios::trunc);
+                out << text.str();
+                if (!out) throw std::runtime_error("map status write failed");
+            }
+            std::filesystem::rename(temporary, target);
+            return;
+        }
         if (row.kind == Kind::status) {
             std::ostringstream status;
             status << "{\"status\":\"" << phase_name(row.phase) << "\",\"commands\":" << row.commands
@@ -318,6 +347,10 @@ struct Trace::Impl {
                       << ",\"bat\":" << battery_json(row.state.battery) << ",\"jetson_c\":";
             if (const auto temp = jetson_temperature()) status << *temp;
             else status << "null";
+            if (row.map.automatic) {
+                status << ',';
+                map_json(status, row.map);
+            }
             status << "}\n";
             const auto message = status.str();
             std::cout << message << std::flush;
@@ -372,6 +405,8 @@ struct Trace::Impl {
                         if (!flag) throw std::runtime_error("cannot create START active flag");
                     } else {
                         std::filesystem::remove(active_flag);
+                        std::error_code ignored;
+                        std::filesystem::remove(map_status_path, ignored);
                     }
                 } catch (const std::exception& err) {
                     log_failure(err.what());
@@ -435,9 +470,10 @@ void Trace::sample(const Sample& sample) {
 
 void Trace::status(Tick now, Phase phase, std::uint64_t commands, std::uint64_t writes,
                    const PeriodStats& policy, const PeriodStats& control, std::uint64_t resyncs,
-                   const std::optional<Battery>& battery) {
+                   const std::optional<Battery>& battery, const MapStatus& map) {
     Row row{};
     row.kind = Kind::status;
+    row.map = map;
     row.time = now;
     row.phase = phase;
     row.state.battery = battery;
@@ -455,6 +491,15 @@ void Trace::status(Tick now, Phase phase, std::uint64_t commands, std::uint64_t 
     row.max_control = control.max_ms();
     row.late_control = control.over_30_ms;
     row.resyncs = resyncs;
+    impl_->push(row);
+}
+
+void Trace::map(Tick now, const MapStatus& map) {
+    Row row{};
+    row.kind = Kind::map;
+    row.time = now;
+    row.wall = Wall::now();
+    row.map = map;
     impl_->push(row);
 }
 

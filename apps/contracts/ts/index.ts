@@ -268,6 +268,7 @@ export interface AgentServerPing {
 
 export interface AgentState {
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
@@ -1864,6 +1865,7 @@ export interface PhoneRunUpdate {
 
 export interface PhoneState {
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   posture: PhonePosture;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
@@ -2668,6 +2670,7 @@ export interface ScreenServerPing {
 
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
@@ -2962,6 +2965,17 @@ export interface SlamStatus {
   channel: "slam" | "slam_pose";
   state: "NO_SLAM";
   reason: string;
+}
+
+export interface StartMapState {
+  /** on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만) */
+  policy_map: "on" | "off";
+  /** D435i USB 연결 (sysfs 속도). none = 장치 없음 */
+  depth_link: "usb3" | "usb2" | "none";
+  /** 마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null */
+  depth_gap_s: number | null;
+  /** 좁은 지형 표시: 켬/끔 전환을 멈춤 */
+  map_hold: boolean;
 }
 
 export interface StopAccepted {

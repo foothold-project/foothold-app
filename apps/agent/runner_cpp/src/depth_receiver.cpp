@@ -4,6 +4,8 @@
 #include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <string>
 #include <stdexcept>
 #include <system_error>
 #include <sys/socket.h>
@@ -41,6 +43,31 @@ int bind_depth(const std::filesystem::path& path) {
     }
     return fd;
 }
+}
+
+namespace {
+std::string first_line(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    std::string line;
+    std::getline(file, line);
+    return line;
+}
+}
+
+DepthLink read_depth_link(const std::filesystem::path& usb_devices) {
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(usb_devices, error)) {
+        const auto& device = entry.path();
+        if (first_line(device / "idVendor") != "8086") continue;
+        const auto product = first_line(device / "idProduct");
+        if (product != "0b3a" && product != "0b07" && product != "0b5c") continue;
+        try {
+            return std::stod(first_line(device / "speed")) >= 5000 ? DepthLink::usb3 : DepthLink::usb2;
+        } catch (const std::exception&) {
+            return DepthLink::none;
+        }
+    }
+    return DepthLink::none;
 }
 
 DepthReceiver::DepthReceiver(std::filesystem::path path) : path_(std::move(path)), fd_(bind_depth(path_)) {}

@@ -211,6 +211,7 @@ const char* event_name(Event event) {
     case Event::app_drop: return "APP_DROP";
     case Event::handover_refused: return "HANDOVER_REFUSED";
     case Event::gait_cancelled: return "GAIT_CANCELLED";
+    case Event::map_switch: return "MAP_SWITCH";
     }
     return "UNKNOWN";
 }
@@ -262,12 +263,69 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
 }
 
 Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes)
-    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map) {
+    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map, options.auto_map) {
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
     if (options_.live && options_.map == MapMode::gt)
         throw std::invalid_argument("ground truth map mode is for replay");
+    if (options_.auto_map && options_.map != MapMode::off)
+        throw std::invalid_argument("auto map starts each policy session in off");
+}
+
+const char* depth_link_name(DepthLink link) {
+    switch (link) {
+    case DepthLink::usb3: return "usb3";
+    case DepthLink::usb2: return "usb2";
+    case DepthLink::none: return "none";
+    }
+    return "none";
+}
+
+void MapSwitch::restart(Tick now) {
+    mode_ = MapMode::off;
+    session_ = now;
+}
+
+bool MapSwitch::update(Tick now, std::optional<Tick> newest, DepthLink link, bool slow, bool hold) {
+    if (newest && (!newest_ || *newest > *newest_)) {
+        if (!newest_ || *newest - *newest_ > limits_.gap) clean_since_ = *newest;
+        newest_ = newest;
+    }
+    if (!newest_ || now - *newest_ > limits_.gap) clean_since_.reset();
+    if (hold) return false;
+    if (mode_ == MapMode::reconstruction) {
+        if (newest_ && now - *newest_ <= limits_.off_after) return false;
+        mode_ = MapMode::off;
+        return true;
+    }
+    if (link != DepthLink::usb3 || !slow || !clean_since_) return false;
+    if (now - std::max(*clean_since_, session_) <= limits_.on_after) return false;
+    mode_ = MapMode::reconstruction;
+    return true;
+}
+
+std::optional<double> MapSwitch::gap_s(Tick now) const {
+    if (!newest_) return std::nullopt;
+    return std::chrono::duration<double>(now - *newest_).count();
+}
+
+double MapSwitch::filled_s(Tick now) const {
+    if (!clean_since_) return 0;
+    return std::max(0., std::chrono::duration<double>(now - std::max(*clean_since_, session_)).count());
+}
+
+void Runner::depth_status(std::optional<Tick> newest, DepthLink link, bool hold) {
+    depth_newest_ = newest;
+    depth_link_ = link;
+    map_hold_ = hold;
+}
+
+MapStatus Runner::map_status(Tick now) const {
+    std::optional<double> gap;
+    if (depth_newest_) gap = std::chrono::duration<double>(now - *depth_newest_).count();
+    return {options_.auto_map, options_.auto_map ? memory_.mode() : options_.map, depth_link_,
+            gap, phase_ == Phase::policy ? map_switch_.filled_s(now) : 0., map_hold_};
 }
 
 void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
@@ -407,7 +465,12 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
     next_policy_ = scheduled + 20ms;
     fall_since_.reset();
     phase_ = Phase::policy;
-    observer_.event(now, Event::policy_start, {options_.map == MapMode::off ? "off" : "reconstruction"});
+    if (options_.auto_map) {
+        memory_.set_mode(MapMode::off);
+        map_switch_.restart(now);
+    }
+    observer_.event(now, Event::policy_start,
+                    {options_.auto_map ? "auto" : options_.map == MapMode::off ? "off" : "reconstruction"});
 }
 
 // Factory move replay (same keys as the factory remote). From policy: two diagonal taps to the
@@ -813,6 +876,18 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if (phase_ == Phase::policy) {
         collect(now);
+        if (phase_ == Phase::policy && options_.auto_map) {
+            const auto& limits = map_switch_.limits();
+            const bool slow = std::hypot(command_[0], command_[1]) < limits.slow_speed &&
+                              std::abs(command_[2]) < limits.slow_turn && std::abs(state.gyro[2]) < limits.slow_turn;
+            const auto filled = map_switch_.filled_s(now);
+            if (map_switch_.update(now, depth_newest_, depth_link_, slow, map_hold_)) {
+                memory_.set_mode(map_switch_.mode());
+                const bool on = map_switch_.mode() == MapMode::reconstruction;
+                observer_.event(now, Event::map_switch,
+                                {on ? "on" : "off", on ? filled : map_switch_.gap_s(now).value_or(-1)});
+            }
+        }
         if (phase_ == Phase::policy) infer(now, scheduled, state, grav, q, frame);
         if (phase_ == Phase::policy) send(target_, kp, kd);
     }
