@@ -222,6 +222,7 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const whyEl = useRef<HTMLParagraphElement>(null);
   useEffect(() => { whyEl.current?.scrollIntoView?.({ block: 'nearest' }); }, [why]);   // 고른 때(why 가 새로 정해질 때)만 한 번 — 갱신으로 다시 그려도 끌지 않음
+  const ALL = '#all';   // 「기록에서 모두 보기」 까닭 줄 열쇠(알림 id 와 겹치지 않음)
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
   // 한 번에 한 요청: 앞 요청이 끝나야(제한시간은 api) 다음을 BELL_MS 뒤에 예약 · 느린 정상 답도 버리지 않고, 요청이 쌓여 STOP 과 연결을 다투지 않게.
   // 진행 중에 읽음이 끝나면 그 요청 뒤 한 번 더 받는다. 화면을 떠나거나 로그인 세션이 끝나면 진행 중 요청을 거둔다
@@ -271,7 +272,13 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
         {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button>
         {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={whyEl}>{why.text}</p>}</li>)}</ul>}
-      {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={() => { if (box.current) box.current.open = false; }} data-bell-all>최근 {BELL_TOP} 건만 보입니다 · 기록에서 모두 보기</a>}
+      {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={(e) => {   // 낱 알림과 같은 막기(조종 중 이탈 · Codex P2-6): 못 가면 창을 연 채 까닭 한 줄
+        const to = route ? route('#/history') : { go: '#/history' };
+        if (to.why) { e.preventDefault(); setWhy({ id: ALL, text: to.why }); return; }
+        setWhy(null); if (box.current) box.current.open = false;
+        if (to.go && to.go !== '#/history') { e.preventDefault(); location.hash = to.go; }
+      }} data-bell-all>최근 {BELL_TOP} 건만 보입니다 · 기록에서 모두 보기</a>}
+      {face && why?.id === ALL && <p className="lv-note" role="status" data-bell-all-why>{why.text}</p>}
     </div>
   </details>;
 }

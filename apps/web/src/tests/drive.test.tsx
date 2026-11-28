@@ -3842,6 +3842,20 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(location.hash).toBe('#/drive/r1');
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
+  it('종 「기록에서 모두 보기」 도 조종 중에는 같은 막기(Codex P2-6): 조종 화면에 남고 까닭 한 줄 · 창은 연 채', async () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({ id: `e${i}`, title: `e${i}`, body: '', link: `#/history?event_id=${i}`, read_at: null, created_at: '2026-11-29T04:00:00Z' }));
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 7, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const bell = box.querySelector<HTMLDetailsElement>('.u1-bell [data-bell]')!; bell.open = true;
+    const all = box.querySelector<HTMLAnchorElement>('.u1-bell [data-bell-all]')!;
+    expect(all).not.toBeNull();
+    click(all); tick(50); await act(async () => {});
+    expect(location.hash).toBe('#/drive/r7');
+    expect(bell.open).toBe(true);
+    expect(box.querySelector('.u1-bell [data-bell-all-why]')!.textContent).toContain('조종 중');
+  });
   it('막힌 알림 까닭은 고를 때 한 번만 스크롤 · 그 뒤 실시간 갱신으로 다시 그려도 끌려가지 않음(Codex 3 차 P2)', async () => {
     const seen = vi.fn(); Element.prototype.scrollIntoView = seen;   // jsdom 에는 없음
     onTestFinished(() => { delete (Element.prototype as Partial<Element>).scrollIntoView; });
