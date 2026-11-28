@@ -73,3 +73,104 @@ def test_unknown_names_are_reported_as_unknown(bad):
 def test_every_reportable_name_is_a_bounded_snake_name():
     for name in AGENT_CAUSES | SERVER_CAUSES:
         assert 0 < len(name) <= 64 and name.replace('_', '').isalpha() and name == name.lower()
+
+
+# ---- Physical robot path: Hub (server_link=False) -> phone Observer -> server ----
+# The Observer state spreads the Hub Session state, so Session._latch_cause is the one filter.
+
+import json
+import sys
+from pathlib import Path
+
+from foothold_agent.go2_direct.reporting import ReadOnlyObserver
+from foothold_agent.phone.observer import Observer
+from test_go2_reporting import populated
+from test_phone import Harness as PhoneHarness
+
+
+def agent_state():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from apps.contracts.models import AgentState
+    return AgentState
+
+
+@pytest.fixture(params=['observer', 'readonly'])
+def physical(request):
+    h = PhoneHarness(simulation=False)
+    observer = (Observer(h.hub) if request.param == 'observer'
+                else ReadOnlyObserver(h.hub, populated(h.clock, h.clock.wall)))
+    yield h, observer
+    observer._messages.close()
+    h.hub.close()
+    h.verifier.close()
+
+
+def uploaded(observer):
+    state = observer._state()
+    agent_state().model_validate(state)  # a rejected value would drop the whole state
+    return state
+
+
+def test_physical_boot_lock_reports_startup_on_the_uploaded_state(physical):
+    h, observer = physical
+    hello, state = observer.connect().messages
+    assert hello['latched'] and state['latched'] and state['latch_cause'] == 'startup'
+    agent_state().model_validate(state)
+
+
+def test_physical_phone_stop_reports_user_stop_then_unlock_reports_null(physical):
+    h, observer = physical
+    peer, _ = h.moving()
+    assert uploaded(observer)['latch_cause'] is None
+    gen = h.hub.session.core.stop_gen
+    h.send(peer, 'stop')
+    state = uploaded(observer)
+    assert state['latched'] and state['stop_gen'] == gen + 1 and state['latch_cause'] == 'user_stop'
+    h.unlock(peer)
+    state = uploaded(observer)
+    assert not state['latched'] and state['latch_cause'] is None
+
+
+def test_server_stop_through_observer_keeps_the_server_name():
+    h = PhoneHarness(simulation=False)
+    observer = Observer(h.hub)
+    try:
+        h.moving()
+        observer.connect()
+        observer.receive({'t': 'stop', 'stop_ref': 1, 'cause': 'user_stop'})
+        assert uploaded(observer)['latch_cause'] == 'user_stop'
+    finally:
+        observer._messages.close()
+        h.hub.close()
+        h.verifier.close()
+
+
+@pytest.mark.parametrize('stop', [lambda h: h.hub.stop(), lambda h: h.hub.stop(cause='unknown'),
+                                  lambda h: h.hub.stop(cause='Not A Name')])
+def test_local_and_unnamed_hub_stops_stay_other_stop(stop):
+    h = PhoneHarness(simulation=False)
+    observer = Observer(h.hub)
+    try:
+        h.moving()
+        stop(h)
+        assert uploaded(observer)['latch_cause'] == 'other_stop'
+    finally:
+        observer._messages.close()
+        h.hub.close()
+        h.verifier.close()
+
+
+def test_physical_name_outside_the_lists_is_unknown(physical):
+    h, observer = physical
+    h.hub.session.core.latch_cause = 'not_a_lock_name'
+    assert uploaded(observer)['latch_cause'] == 'unknown'
+
+
+@pytest.mark.parametrize('bad', ['Not A Name', 'user_stop\nTOKEN=x', 'x' * 65, 3, '', None])
+def test_physical_malformed_cause_never_leaves_the_robot(physical, bad):
+    h, observer = physical
+    h.hub.session.core.latch_cause = bad
+    state = uploaded(observer)
+    assert state['latch_cause'] == 'unknown'
+    wire = json.dumps(observer.connect().messages)
+    assert 'TOKEN' not in wire and 'x' * 65 not in wire and 'Not A Name' not in wire

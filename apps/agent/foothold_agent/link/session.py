@@ -517,7 +517,11 @@ class Session:
                     and server_cause(frame) in ('user_stop', 'unknown')):
                 self.operator_stop = True
             if not self.server_link:
-                self.core.stop("server STOP", cause="other_stop", source="agent")
+                # Hub path (phone STOP, relayed server STOP): keep a listed name for
+                # latch_cause only; unnamed/local Hub stops stay other_stop.
+                named = frame.get('cause') is not None and server_cause(frame) != "unknown"
+                self.core.stop("server STOP", cause=server_cause(frame) if named else "other_stop",
+                               source="server" if named else "agent")
             elif server_cause(frame) == "unknown":
                 self.core.stop("server STOP")  # legacy frame; no lease or user check
             else:
