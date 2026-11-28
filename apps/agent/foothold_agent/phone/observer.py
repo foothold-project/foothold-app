@@ -129,6 +129,8 @@ class Observer:
         return Effects((), (hello, self._state()))
 
     def disconnect(self):
+        if self.phone.session.posture_handler is not None:
+            self.phone.session.posture_handler.cancel('DISCONNECTED')
         # Server link loss is the relay's link loss. On a simulation robot it is a server restart, not a
         # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
         self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
@@ -201,6 +203,8 @@ class Observer:
                 self._server_lease(f)
             elif f.get('t') == 'unlock' and self.connected:
                 self._server_unlock(f)
+            elif f.get('t') == 'posture' and self.connected:
+                self._posture(f)
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
                 if self.relay is not None and self.relay in self.phone.peers:
@@ -265,6 +269,8 @@ class Observer:
         lease = f.get('lease_id') if kind == 'USER' or run else None
         self.server_lease = lease if isinstance(lease, str) else None
         self.server_run = run if self.server_lease else None
+        if self.phone.session.posture_handler is not None and self.server_lease != self.relay_lease:
+            self.phone.session.posture_handler.cancel('LEASE_CHANGED')
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
             if self.server_lease is None or lease != self.relay_lease:
                 self._relay_release(hold=self._hold(f))
@@ -280,6 +286,8 @@ class Observer:
                 return
         except ValueError:
             return
+        if h.session.posture_handler is not None and h.session.posture_handler.busy:
+            return  # go2_direct: no unlock while a posture runs
         stop_gen = f.get('stop_gen')
         if type(stop_gen) is not int or stop_gen != h.session._generation():
             return  # sent before a newer STOP (phone · sim · server): that STOP waits for a fresh unlock (H1)
@@ -295,6 +303,18 @@ class Observer:
             self._hub('unlock', lease_id=h.session.lease_id, stop_gen=h.session.core.stop_gen)
         except PhoneError:
             pass
+
+    def _posture(self, f):
+        """Server posture on a simulation Hub (MuJoCo bridge): the same request and result as the real
+        agent (mujoco_bridge.posture). Authority is the person's server USER lease, as for unlock; a phone
+        that holds the Hub still wins. A scenario run driving the robot refuses it (BUSY)."""
+        h = self.phone
+        if h.session.posture_handler is None or h.simulation is not True:
+            return
+        authorized = (self.server_lease is not None and self.server_run is None
+                      and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
+        driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
+        h._emit(h.session.posture(f, authorized, busy=driving))
 
     def _relay_run(self, f):
         """Server run.* -> the phone frame -> the SAME Hub.receive -> ScenarioRun.handle."""

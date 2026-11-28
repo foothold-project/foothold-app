@@ -68,6 +68,10 @@ def project(snapshot, now):
     gait = snapshot.get("gait")
     if isinstance(gait, dict):
         result["gait"] = gait
+    # Producer-measured posture (PostureState shape); the MuJoCo bridge only.
+    posture = snapshot.get("posture")
+    if isinstance(posture, dict):
+        result["posture"] = posture
     # Display readout (Go2RobotInfo shape) only when the producer put one in the
     # snapshot, e.g. the MuJoCo bridge's joint temperatures; ros_bridge never does.
     info = snapshot.get("robot_info")

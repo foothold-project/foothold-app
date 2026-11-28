@@ -168,3 +168,59 @@ test('같은 몸 다시 띄우기: --joint-temp-start · --rest-s 로 마지막 
     assert.ok(a.joint_temp_c[11] < 26, `모르는 관절은 주변 온도 ${a.joint_temp_c[11]}`);
   } finally { c.p.kill(); }
 });
+
+test('자세: stand_down 은 정책을 멈추고 엎드림 (몸이 내려가고 이동 cmd 는 0) · stand_up 뒤 정책 보행 복귀', { skip, timeout: 240000 }, async () => {
+  const c = startChild();
+  try {
+    // 부하가 높으면 상태가 느리다: 모두 sim_t 로 기다린다.
+    const stand = await c.until((s) => s.sim_t >= 1.0, 60000);
+    assert.equal(stand.posture, 'STANDING');
+    assert.equal(stand.policy_running, true);
+    c.send({ t: 'posture', action: 'stand_up' }); // 서 있는데 일어서기: 아무것도 안 함 (STOP 아님)
+    c.send({ t: 'posture', action: 'stand_down' });
+    const moving = await c.until((s) => s.posture === 'TRANSITIONING', 30000);
+    assert.equal(moving.policy_running, false);
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    assert.equal(lying.policy_running, false);
+    assert.equal(lying.stop_requested, true, '자세 줄은 STOP 상태를 바꾸지 않는다');
+    const settled = await c.until((s) => s.sim_t >= lying.sim_t + 1.0, 60000);
+    assert.ok(settled.z < stand.z - 0.15 && settled.base_height < 0.15, `몸 z ${stand.z.toFixed(3)} → ${settled.z.toFixed(3)} · 높이 ${settled.base_height.toFixed(3)}`);
+    assert.ok(settled.upright > 0.9 && settled.fallen === false);
+    assert.equal(settled.body_still, true);
+    // 엎드린 채 resume · cmd: 적용 명령은 0, 몸은 제자리
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    const timer = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    const pushed = await c.until((s) => s.sim_t >= settled.sim_t + 1.5, 60000);
+    clearInterval(timer);
+    assert.deepEqual(pushed.cmd_applied, [0, 0, 0]);
+    assert.ok(Math.hypot(pushed.x - settled.x, pushed.y - settled.y) < 0.02, '엎드린 채 걷지 않음');
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+    c.send({ t: 'stop' });
+    c.send({ t: 'posture', action: 'stand_up' });
+    const up = await c.until((s) => s.posture === 'STANDING' && s.sim_t > pushed.sim_t, 60000);
+    assert.equal(up.policy_running, true);
+    const tall = await c.until((s) => s.sim_t >= up.sim_t + 1.0, 60000);
+    assert.ok(tall.base_height > 0.25 && tall.upright > 0.9, `일어선 높이 ${tall.base_height}`);
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    const go = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    const walked = await c.until((s) => s.sim_t >= tall.sim_t + 2.0, 90000);
+    clearInterval(go);
+    assert.ok(Math.hypot(walked.x - tall.x, walked.y - tall.y) > 0.4, `일어선 뒤 걸음 ${Math.hypot(walked.x - tall.x, walked.y - tall.y).toFixed(2)} m`);
+    assert.ok(walked.fallen === false);
+  } finally { c.p.kill(); }
+});
+
+test('자세: 모르는 action 은 잘못된 줄 (STOP)', { skip, timeout: 60000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true, 30000);
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'posture', action: 'sit' });
+    const s = await c.until((x) => x.stop_requested === true, 30000);
+    assert.equal(s.posture, 'STANDING');
+    assert.match(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});

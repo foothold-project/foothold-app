@@ -20,6 +20,7 @@
 | `{"t":"cmd","v":[vx,vy,wz]}` | 몸통 좌표 속도 (m/s · rad/s). `|vx|≤1.5 · |vy|≤1.0 · |wz|≤2.0` 유한값. STOP 상태 · 리셋 중이면 버린다 |
 | `{"t":"stop"}` | `stop_requested=true`, 명령 0. 이미 STOP 이어도 같다 |
 | `{"t":"resume"}` | `stop_requested=false`. 명령은 0 에서 다시 시작 (재개 허가 판단은 부모 Core 가 이미 했다) |
+| `{"t":"posture","action":"stand_down"\|"stand_up"}` | 실기 StandDown · StandUp 과 같은 자세 (`posture.mjs`). 엎드리기: 정책을 멈추고 관절 목표를 1 s 동안 Unitree SDK 엎드림 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다. 일어서기: 1 s 동안 정책 기본 자세로 · 0.5 s 버틴 뒤 정책 보행. 지금 자세에서 할 수 없는 쪽 (서 있는데 일어서기 등) 은 아무것도 안 한다. 수락 · 거절 · 결과 (`posture_result`) 는 부모 `mujoco_bridge/posture.py` 가 실기 규칙대로. 모르는 `action` 은 잘못된 줄 |
 | `{"t":"reset"}` | STOP · `reset_in_progress=true` 한 번 내보낸 뒤 출발 자리로 되돌리고 `episode+1`. 리셋 뒤에도 STOP |
 | 그 밖 (JSON 아님 · 모르는 `t` · 범위 밖 · 칸 수 틀림) | **STOP** 으로 잠그고 stderr 에 `{"error":"bad_line",...}` |
 
@@ -34,7 +35,8 @@
 |---|---|
 | `schema` | `"v2_live/state/1"` |
 | `episode` · `sim_t` | 정수 · 시뮬 초 (리셋해도 줄지 않음) |
-| `stop_requested` · `reset_in_progress` · `policy_running` | 관문 값 (bool) |
+| `stop_requested` · `reset_in_progress` · `policy_running` | 관문 값 (bool). `policy_running` 은 서 있을 때만 true (엎드리는 중 · 엎드림 · 일어서는 중은 false: 부모 Core 가 «정책 미실행» 으로 cmd 를 0 으로 버리고 잠금 풀기를 거절, `cmd_applied` 도 0) |
+| `posture` | `STANDING` · `TRANSITIONING` · `LYING` (넘어졌으면 `UNKNOWN`). 에이전트가 실기와 같은 `AgentState.posture.state` 로 보낸다 (`mode` 는 시뮬에 순정 모드가 없어 `null`) |
 | `x` `y` `z` `yaw` | 몸통 위치 (월드 m) · 방향 (rad) |
 | `vx` `vy` `wz` | 몸통 좌표 속도 |
 | `upright` · `tilt_deg` · `fallen` | 곧추섬 (몸통 위 · 월드 위 내적) · 기울기 · `upright<0.5` |
@@ -42,7 +44,7 @@
 | `body_still` | 수평 속도 < 0.05 m/s 이고 회전 < 0.05 rad/s |
 | `cmd_applied` | 이번에 물리에 넣은 명령 (STOP · 리셋 · TTL 이면 `[0,0,0]`) |
 | `cmd_age_s` · `ttl_s` · `ttl_expired` | 마지막 cmd 뒤 시간 · 0.5 · 끊김 |
-| `battery_soc` | 시뮬 배터리 % (0~100). 물리 한 걸음마다 `대기 전력 + 1.04 × Σ|관절 토크 × 속도|` 를 적분한 남은 에너지 ÷ 236.8 Wh (`vitals.mjs`, 상수 근거는 그 파일 머리) |
+| `battery_soc` | 시뮬 배터리 % (0~100). 물리 한 걸음마다 `대기 전력 (엎드려 힘 뺀 동안은 실측 9.0 W) + 1.04 × Σ|관절 토크 × 속도|` 를 적분한 남은 에너지 ÷ 236.8 Wh (`vitals.mjs`, 상수 근거는 그 파일 머리) |
 | `battery_minutes_left` | 남은 분 (정수, 내림) = 남은 에너지 ÷ 최근 평균 전력 (지수 평균 시정수 60 s). 물리 걸음 전에는 `null` |
 | `roll` · `pitch` | 몸 사원수에서 낸 rad (실기 IMU rpy 와 같은 뜻). 에이전트가 `robot_info.attitude` 로 보낸다 |
 | `joint_temp_c` | 관절 모터 온도 °C 12 개, 실기 SDK 순서 (FR · FL · RR · RL × 엉덩이 · 허벅지 · 종아리). MuJoCo 관절 토크로 1 차 열 모형 (`vitals.mjs`) 을 적분 |

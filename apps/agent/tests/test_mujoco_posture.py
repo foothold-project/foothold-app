@@ -1,0 +1,181 @@
+"""MuJoCo robot posture (11/29 02:29, 팀장: 충전 중 K-04 는 화면에서 엎드렸는데 시뮬 안에서는 서서 관절을 데움).
+
+Same request · result as the real agent (go2_direct DriveSession / sink): fake child lines only,
+no Node, server or robot. The Node child's physics is apps/simagent/tests/posture.test.mjs.
+"""
+import asyncio
+import time
+from uuid import uuid4
+
+from foothold_agent.link.session import Session
+from foothold_agent.mujoco_bridge.node import SimTelemetry
+from foothold_agent.mujoco_bridge.posture import SimPosture, TIMEOUT_S
+from foothold_agent.phone.observer import Observer
+from test_mujoco_bridge import lines, make, started
+from test_phone import Harness
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.
+
+    def __call__(self):
+        return self.t
+
+
+def telemetry(state, at, still=True):
+    return {'observation': {'clock': 'simulation', 'received_monotonic_s': at, 'progress_monotonic_s': at},
+            'posture_sample': (state, still, at),
+            'posture': {'state': state, 'mode': None}}
+
+
+def frame(action='stand_down', lease=None, rid='r-1'):
+    return {'t': 'posture', 'request_id': rid, 'action': action, 'lease_id': lease}
+
+
+def test_codes_follow_the_real_agent():
+    clock, sent = Clock(), []
+    p = SimPosture(sent.append, now=clock)
+    standing = telemetry('STANDING', clock.t)
+    assert not p.request(frame(), authorized=False, moving=False, telemetry=standing)
+    assert p.result['code'] == 'NOT_AUTHORIZED'
+    assert not p.request(frame(), authorized=True, moving=True, telemetry=standing)
+    assert p.result['code'] == 'MOVING'
+    assert not p.request(frame(), authorized=True, moving=False, telemetry=telemetry('STANDING', clock.t, still=False))
+    assert p.result['code'] == 'MOVING'  # measured body still, like sink sample['still']
+    assert not p.request(frame('stand_up'), authorized=True, moving=False, telemetry=standing)
+    assert p.result['code'] == 'WRONG_POSTURE'
+    assert not p.request(frame(), authorized=True, moving=False, telemetry={})
+    assert p.result['code'] == 'WRONG_POSTURE'  # no fresh measurement = UNKNOWN
+    assert not p.request(frame(), authorized=True, moving=False, telemetry=standing, busy=True)
+    assert p.result['code'] == 'BUSY'
+    assert sent == []
+    assert p.request(frame(), authorized=True, moving=False, telemetry=standing)
+    assert sent == ['stand_down'] and p.result == dict(request_id='r-1', action='stand_down', status='RUNNING',
+                                                       code='STARTED', sdk_code=None)
+    assert not p.request(frame(rid='r-2'), authorized=True, moving=False, telemetry=standing)
+    assert p.result['code'] == 'BUSY'
+
+
+def test_confirms_only_on_a_newer_still_target_and_times_out():
+    clock = Clock()
+    p = SimPosture(lambda a: None, now=clock)
+    p.request(frame(), authorized=True, moving=False, telemetry=telemetry('STANDING', clock.t))
+    assert p.refresh(telemetry('LYING', clock.t - .1))['status'] == 'RUNNING'  # older than the request
+    clock.t += 1
+    assert p.refresh(telemetry('TRANSITIONING', clock.t))['status'] == 'RUNNING'
+    assert p.refresh(telemetry('LYING', clock.t, still=False))['status'] == 'RUNNING'
+    assert p.refresh(telemetry('LYING', clock.t))['code'] == 'CONFIRMED' and not p.busy
+    p.request(frame('stand_up', rid='r-2'), authorized=True, moving=False, telemetry=telemetry('LYING', clock.t))
+    clock.t += TIMEOUT_S
+    assert p.refresh(telemetry('TRANSITIONING', clock.t))['code'] == 'TIMEOUT'
+    p.request(frame('stand_up', rid='r-3'), authorized=True, moving=False, telemetry=telemetry('LYING', clock.t))
+    p.cancel('STOPPED')
+    assert (p.result['status'], p.result['code']) == ('FAILED', 'STOPPED')
+
+
+def test_session_path_latches_sends_and_blocks_unlock_while_running():
+    clock, sent = Clock(), []
+    s = Session(now=clock)
+    s.posture_handler = SimPosture(sent.append, now=clock)
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    s.receive(frame(lease=str(uuid4())))
+    assert s._state()['posture_result']['code'] == 'NOT_AUTHORIZED' and sent == []
+    gen = s.core.stop_gen
+    s.receive(frame(lease=lease, rid='r-2'))
+    state = s._state()
+    assert sent == ['stand_down'] and state['posture_result']['status'] == 'RUNNING'
+    assert s.core.latch and s.core.stop_gen > gen and s.core.latch_cause in ('startup', 'posture_requested')
+    s.receive({'t': 'unlock', 'lease_id': lease, 'stop_gen': s.core.stop_gen})
+    assert s.core.resume_pending is None  # go2_direct: no unlock while a posture runs
+    clock.t += .5
+    s.update_telemetry(telemetry('LYING', clock.t))
+    state = s._state()
+    assert state['posture_result']['code'] == 'CONFIRMED' and state['posture'] == {'state': 'LYING', 'mode': None}
+    s.receive(frame('stand_up', lease=lease, rid='r-3'))
+    s.receive({'t': 'stop', 'stop_ref': 1})
+    assert s._state()['posture_result']['code'] == 'STOPPED'
+
+
+def cloud():
+    h = Harness()
+    o = Observer(h.hub)
+    o.connect()
+    sent = []
+    h.hub.session.posture_handler = SimPosture(sent.append, now=h.clock)
+    return h, o, sent
+
+
+def test_hub_path_takes_the_server_user_lease_and_latches():
+    h, o, sent = cloud()
+    lease = str(uuid4())
+    o.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    h.hub.session.update_telemetry(telemetry('STANDING', h.clock()))
+    o.receive(frame(lease=str(uuid4())))
+    assert o._state()['posture_result']['code'] == 'NOT_AUTHORIZED'
+    o.receive(frame(lease=lease, rid='r-2'))
+    state = o._state()
+    assert sent == ['stand_down'] and state['posture_result']['status'] == 'RUNNING'
+    assert h.hub.session.core.latch and state['latched'] is True
+    # unlock while it runs is ignored (no relay lease.take, which would also end the job)
+    o.receive({'t': 'unlock', 'lease_id': lease, 'stop_gen': h.hub.session._generation(), 'user_id': str(uuid4())})
+    assert h.hub.owner is None and o._state()['posture_result']['status'] == 'RUNNING'
+    o.receive({'t': 'lease', 'lease_id': str(uuid4()), 'holder_type': 'USER'})
+    assert o._state()['posture_result']['code'] == 'LEASE_CHANGED'
+
+
+def test_hub_path_a_phone_holding_the_hub_wins_and_a_real_hub_ignores_it():
+    h, o, sent = cloud()
+    peer, _, _ = h.connect()
+    assert h.take(peer)['ok']
+    lease = str(uuid4())
+    o.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    h.hub.session.update_telemetry(telemetry('STANDING', h.clock()))
+    o.receive(frame(lease=lease))
+    assert o._state()['posture_result']['code'] == 'NOT_AUTHORIZED' and sent == []
+    real = Harness(simulation=False)
+    ro = Observer(real.hub)
+    ro.connect()
+    real.hub.session.posture_handler = SimPosture(sent.append, now=real.clock)
+    ro.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    ro.receive(frame(lease=lease))
+    assert sent == [] and ro._state()['posture_result'] is None
+
+
+def test_child_posture_reaches_agent_state_posture_and_expires(tmp_path):
+    """Child posture -> the real agent's AgentState.posture (state, mode unknown in the sim)."""
+    from apps.contracts.models import AgentState
+    async def run():
+        bridge, _ = make(tmp_path, 'normal')
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.3)
+            s = Session(identity={'robot_model': 'unitree_go2'})
+            s.posture_handler = SimPosture(lambda a: None)
+            s.update_telemetry(bridge.inputs.telemetry.snapshot())
+            state = s._state()
+            assert state['posture'] == {'state': 'STANDING', 'mode': None} and state['posture_result'] is None
+            parsed = AgentState.model_validate({**state, 'stop_ref': 0, 'mode': 'IDLE'})
+            assert parsed.posture.state == 'STANDING' and parsed.posture.mode is None
+            stale = SimTelemetry(now=lambda: time.monotonic() + 5)
+            stale.posture = bridge.inputs.telemetry.posture
+            assert 'posture' not in stale.snapshot()
+        finally:
+            bridge.close()
+    asyncio.run(run())
+
+
+def test_bridge_sends_the_posture_line_to_the_child(tmp_path):
+    async def run():
+        bridge, log = make(tmp_path, 'normal')
+        try:
+            await started(bridge, [])
+            bridge.posture('stand_down')
+            await asyncio.sleep(.2)
+        finally:
+            bridge.close()
+        assert {'t': 'posture', 'action': 'stand_down'} in lines(log)
+    asyncio.run(run())

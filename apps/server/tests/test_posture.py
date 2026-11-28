@@ -59,14 +59,13 @@ def prepare(relay):
 
 
 @pytest.mark.parametrize('gate', ['other_connection', 'wrong_lease', 'approval', 'changed',
-    'simulation', 'switch', 'auth', 'owner', 'stale', 'applied', 'input'])
+    'switch', 'auth', 'owner', 'stale', 'applied', 'input'])
 def test_posture_rechecks_all_server_gates(relay, gate):
     realtime, rid, peer, actor, msg = prepare(relay)
     if gate == 'other_connection': actor = replace(actor, connection='other')
     if gate == 'wrong_lease': msg = msg.model_copy(update={'lease_id': uuid4()})
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
-    if gate == 'simulation': peer.simulation = True
     if gate == 'switch': peer.server_drive = False
     if gate == 'auth': peer.auth_checked = -1
     if gate == 'owner': realtime.owner_uncertain = True
@@ -75,6 +74,28 @@ def test_posture_rechecks_all_server_gates(relay, gate):
     if gate == 'input': peer.server_drive_axes = (1.5, 0, 0)
     with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)
     assert peer.queue.empty()
+
+
+def test_simulation_posture_is_delivered_without_field_approval_or_switch(relay):
+    # 11/29: 시뮬 (MuJoCo) 로봇도 실기처럼 엎드리기 · 일어서기 (mujoco_bridge/posture.py). 걷기 모드와 같은 관문.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    realtime.field_approved = lambda rid: False
+    realtime.send_posture(rid, actor, msg)
+    assert peer.queue._queue[0] == dict(t='posture', request_id='request', lease_id=str(msg.lease_id), action='stand_up')
+    # 시뮬이라도 lease · 인증 · 주인 확인 · 움직임 관문은 그대로
+    realtime.owner_uncertain = True
+    assert realtime.blocked_agent_control(peer, peer.queue._queue[0])
+    realtime.owner_uncertain = False
+    peer.state['applied'] = [.1, 0, 0]
+    with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)
+
+
+def test_simulation_action_stays_blocked(relay):
+    # 순정 동작 (action) 은 시뮬에 없다: 지금처럼 실기 관문만.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation = True
+    assert realtime.blocked_agent_control(peer, {'t': 'action', 'lease_id': str(msg.lease_id)})
 
 
 @pytest.mark.parametrize('transition', ['stop', 'release', 'approval', 'lease'])

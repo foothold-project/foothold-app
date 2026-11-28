@@ -10,7 +10,7 @@
 export const BATTERY = {
   capacityWh: 236.8, // [제원] 표준 배터리 8000 mAh · 236.8 Wh (X 와 같음, EDU 15000 mAh 는 우리 기체 아님)
   standbyW: 38.8,    // [실측] 서 있고 관절이 멈춘 (max|dq| < 0.1 rad/s, Στ² > 30) 59.6 만 줄의 power_v·power_a 중앙값.
-                     //        (엎드려 모터 힘 뺀 때는 9.0 W 이나 시뮬 몸은 늘 정책이 세워 둔다)
+  restingW: 9.0,     // [실측] 같은 기록에서 엎드려 모터 힘을 뺀 때. 시뮬 몸이 엎드려 관절 힘을 뺐을 때 (posture.mjs LYING) 만 쓴다.
   mechToElec: 1.04,  // [실측] 서기 + 걷기 77 만 줄에서 P_elec = P0 + k·Σ|τ·dq| 최소제곱: P0 40.5 W · k 1.04
 };
 
@@ -54,8 +54,8 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC
     });
   }
   return {
-    /** 물리 한 걸음: tau · omega = MuJoCo 순서 12 관절 (N·m · rad/s), dt = 시뮬 초 */
-    add(tau, omega, dt) {
+    /** 물리 한 걸음: tau · omega = MuJoCo 순서 12 관절 (N·m · rad/s), dt = 시뮬 초. resting = 엎드려 관절 힘을 뺌 */
+    add(tau, omega, dt, resting = false) {
       if (!(dt > 0 && dt < 1) || tau?.length !== 12 || omega?.length !== 12) throw new Error('vitals.add 입력 모양');
       let mech = 0;
       for (let i = 0; i < 12; i++) {
@@ -65,7 +65,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, jointStartC
         const p = THERMAL[KIND[i % 3]];
         temp[i] += (p.heatKps * t * t - (temp[i] - ambientC) / p.tauS) * dt;
       }
-      powerW = BATTERY.standbyW + BATTERY.mechToElec * mech;
+      powerW = (resting ? BATTERY.restingW : BATTERY.standbyW) + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);
       energyWh = Math.max(0, energyWh - powerW * dt / 3600);
     },

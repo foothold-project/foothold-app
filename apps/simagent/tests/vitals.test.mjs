@@ -140,3 +140,11 @@ test('관절 시작 온도 · 쉰 시간: 같은 열 모형으로 주변 쪽으�
   assert.throws(() => createVitals({ jointStartC: start, restS: -1 }));
   assert.throws(() => createVitals({ jointStartC: [200, ...start.slice(1)] }));
 });
+
+test('엎드려 관절 힘을 뺀 동안 (resting) 은 실측 엎드림 대기 전력만 준다', () => {
+  const lying = createVitals({ socStart: 100 }), standing = createVitals({ socStart: 100 });
+  for (let k = 0, n = Math.round(600 / DT); k < n; k++) { lying.add(zeros(), zeros(), DT, true); standing.add(zeros(), zeros(), DT); }
+  assert.equal(lying.powerW(), BATTERY.restingW);
+  const expected = 100 - 100 * BATTERY.restingW * 600 / 3600 / BATTERY.capacityWh;
+  assert.ok(Math.abs(lying.soc() - expected) < 1e-9 && lying.soc() > standing.soc(), `${lying.soc()} vs ${expected}`);
+});
