@@ -28,7 +28,7 @@ def test_b3_nested_contract_timestamps_normalize_to_utc():
     from datetime import timedelta
     instant = datetime(2026, 10, 19, 14, 2, tzinfo=timezone(timedelta(hours=9)))
     battery = C.Battery(soc=82, updated_at=instant)
-    lease = C.Lease(holder_type='USER', user=None, since=instant)
+    lease = C.Lease(holder_type='USER', user=None, since=instant, driving=False)
     event = C.Event(id='1', at=instant, robot_at=instant, category='LINK', code='FAKE',
                     severity='INFO', message='시험', robot_id=None, user_id=None, run_id=None, data={})
     assert battery.model_dump(mode='json')['updated_at'] == '2026-10-19T05:02:00Z'

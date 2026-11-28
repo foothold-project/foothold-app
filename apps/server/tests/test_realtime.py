@@ -215,6 +215,40 @@ def test_command_relay_sequence_rate_and_unlock_cas(client, seeded, rt):
         assert db.scalar(select(Event).where(Event.code == 'TAKE')).category == 'LEASE'
 
 
+def test_robot_lease_driving_only_after_moving_cmd_within_window(client, seeded, rt):
+    # 관제 배지 「조종 중」 (팀장 11/29 01:19): robots[].lease.driving 은 움직이는 입력이 2 초 안에 있을 때만.
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    clock = Clock()
+    rt.clock = rt.arbiter.clock = clock
+
+    def lease():
+        return client.get(f'/api/v1/robots/{rid}', headers=headers).json()['lease']
+
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert lease() is None
+        lid = take(ws, ag, rid)
+        assert lease()['driving'] is False  # 조종권만 쥠
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=0, axes=[0, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is False  # 0 입력 (조종권 유지) 은 조종이 아니다
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=1, axes=[.5, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is True
+        # Hub 가 서버 조종권 주인을 조종자로 올린 보고 (데모 Hub) 도 같은 서버 입력으로 판정한다.
+        ag.send_json(state(3, controller=str(seeded['users']['one']), controller_connected=True,
+                           controller_since='2026-01-01T00:00:00Z'))
+        deadline = time.monotonic() + 2
+        while lease()['since'] != '2026-01-01T00:00:00Z':
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert lease()['driving'] is True
+        clock.step(1.9)
+        assert lease()['driving'] is True
+        clock.step(.2)
+        assert lease()['driving'] is False  # 2 초 넘게 움직이는 입력 없음
+
+
 def test_stop_and_cmd_while_organization_session_robot_and_audit_writes_locked(client, seeded, rt):
     headers = app_token(client)
     rid = seeded['robots']['mine']

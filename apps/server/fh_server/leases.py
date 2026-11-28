@@ -16,6 +16,10 @@ HOLD_CAUSES = frozenset({
     'run_finished', 'scheduled_run', 'run_paused',
     'admin_takeover',  # ORG_ADMIN force take (owner 11/28): the admin drives at once, still never unlocks
 })
+# 관제 배지 「조종 중」 (팀장 11/29 01:19): 조종권 보유만으로는 아니고, 움직이는 입력 (0 이 아닌 axes) 이
+# 이 초 안에 서버를 지났을 때만. 화면은 20 Hz 로 보내므로 2 초는 40 프레임, 주행 중 짧은 손 뗌 · 망 끊김은
+# 덮고, 조종권 유지용 0 입력 (데모 유지 스크립트 등) 은 세지 않는다. 0 입력도 heartbeat 라 15 초 만료와는 별개.
+DRIVING_WINDOW_S = 2.0
 
 
 class LeaseError(Exception):
@@ -43,6 +47,7 @@ class Holder:
     seq: int = -1
     last_cmd: float = float('-inf')
     tokens: float = 3.0
+    last_drive: float = float('-inf')  # last accepted non-zero cmd (DRIVING_WINDOW_S)
 
 
 @dataclass
@@ -255,7 +260,15 @@ class Arbiter:
 
     def cmd(self, robot, actor, lease_id, seq, axes):
         self.heartbeat(robot, actor, lease_id, seq, axes == [0, 0, 0])
+        if any(axes):
+            self.robot(robot).holder.last_drive = self.clock()
         return [self.effect('agent', robot, t='cmd', lease_id=lease_id, seq=seq, axes=axes)]
+
+    def driving(self, robot, user=None):
+        r = self.robots.get(robot)
+        h = r.holder if r else None
+        return bool(h and h.actor and (user is None or h.actor.user == user)
+                    and self.clock() - h.last_drive < DRIVING_WINDOW_S)
 
     def unlock(self, robot, actor, lease_id, stop_gen):
         r = self.robot(robot)
