@@ -423,7 +423,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {choose === ALL && cut.map((r) => <span key={r.id} style={LINE} data-stop-lost={r.id}>▲ {lostStop(r)}</span>)}
       {choose === ALL && unsure.map((r) => <span key={r.id} style={LINE} data-stop-unsure={r.id}>▲ {unsureStop(r)}</span>)}
     </div> : <div className="fh-pick" role="alertdialog" aria-label="멈출 로봇 없음" data-no-stop>
-      <span>▲ 이 앱으로 멈출 로봇이 없습니다 — 현장에서 로봇을 직접 멈추세요.</span>
+      <span>▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.</span>
       <button type="button" className="btn" onClick={() => setChoose(null)}>닫기</button>
     </div>);
   const bandEl = <Toasts pc={!phone}>{[   // PC = proto/toasts(오른쪽 위 · 겹쳐 쌓기 · 몇 초 뒤 사라짐), 폰 = 예전 띠

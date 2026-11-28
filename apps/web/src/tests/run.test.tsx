@@ -328,7 +328,7 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     const { run_id } = await startPhone(a) as unknown as { run_id: string };
     act(() => { sim.get().link!.exp = Math.floor(Date.now() / 1000) + 30; });
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
-    expect(visible()).toMatch(/출입증 \d+초 남음 — 만료되면 실행이 일시정지됩니다\. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요\./);
+    expect(visible()).toMatch(/출입증 \d+초 남음 · 만료되면 실행이 일시정지됩니다\. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요\./);
     expect(btn('새 출입증으로 다시 연결(실행 일시정지)')).toBeTruthy();   // 누르면 연결을 닫아 일시정지(QA R7)
   });
 });

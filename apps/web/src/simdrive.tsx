@@ -106,7 +106,7 @@ export function remainingTime(until: number | null, at = performance.now()) {
 }
 const minutes = (s: number) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
 export function timeNotice(left: number | null) {
-  return left === null || left > 300 ? '' : left === 0 ? '시간이 다 되었습니다 — 정리를 확인하고 있습니다.'
+  return left === null || left > 300 ? '' : left === 0 ? '시간이 다 되었습니다 · 정리를 확인하고 있습니다.'
     : left <= 60 ? '1분 안에 시뮬을 끝냅니다.' : '5분 안에 시뮬을 끝냅니다.';
 }
 export const short = (id: string) => simName(id, [id]);   // 16진 id 는 본문에 쓰지 않는다(U5)
@@ -153,7 +153,7 @@ export function stopText({ stop: p, link: l, step, slotBusy }: Sim) {
 }
 
 /** 잠금 사유 OUTPUT_STALLED(에이전트 출력 지연 → 0·STOP·잠금) 안내. 해제 판정은 에이전트 몫이라 단추 동작은 그대로 */
-export const STALLED = '출력이 늦어져 로봇을 멈췄습니다 — 다시 잠금 해제하면 이어집니다.';
+export const STALLED = '출력이 늦어져 로봇을 멈췄습니다 · 다시 잠금 해제하면 이어집니다.';
 
 /** MuJoCo 시뮬(mobile/sim) 열기 주소. 앱 안 = 앱 번들(앱 시작 화면과 같은 출처, from=server 면 «집» = 뒤로),
  *  웹 = 같은 출처 /sim/(배포가 싣는다, from=web 면 «집» = 웹 «시뮬» 화면) */
@@ -187,22 +187,22 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
   // 새로고침·나가기 뒤 다시 들어가기 — 새 연결이라 조종권·잠금 해제는 처음부터(자동 재개 없음)
   const resume = s.mine.find((r) => r.state === 'RUNNING' && r.owner_id === me);
   let body;
-  if (s.step === 'starting') body = <p className="lv-note" role="status" data-sim="starting">시뮬 로봇을 띄우는 중입니다 — {worldName(s, s.robot?.world_id ?? world)} ({Math.floor((performance.now() - s.since) / 1000)}초). 실제 시뮬은 2분 넘게 걸릴 수 있습니다.</p>;
-  else if (s.step === 'unsure') body = <><p className="fh-why" role="status" data-sim="unsure">확인 중 — {s.err} {s.slotBusy ? '남의 로봇일 수 있어 내 것으로 확인되기 전에는 정리하지 않습니다.' : '서버에는 «띄우는 중»으로 남았을 수 있습니다. 목록을 다시 확인하거나 정리하세요.'}</p>
+  if (s.step === 'starting') body = <p className="lv-note" role="status" data-sim="starting">시뮬 로봇을 띄우는 중입니다 · {worldName(s, s.robot?.world_id ?? world)} ({Math.floor((performance.now() - s.since) / 1000)}초). 실제 시뮬은 2분 넘게 걸릴 수 있습니다.</p>;
+  else if (s.step === 'unsure') body = <><p className="fh-why" role="status" data-sim="unsure">확인 중 · {s.err} {s.slotBusy ? '남의 로봇일 수 있어 내 것으로 확인되기 전에는 정리하지 않습니다.' : '서버에는 «띄우는 중»으로 남았을 수 있습니다. 목록을 다시 확인하거나 정리하세요.'}</p>
     <div className="fh-row"><button type="button" className="btn" onClick={() => sim.recheck()}>다시 확인</button>{!s.slotBusy && <button type="button" className="btn" onClick={() => sim.end()}>정리</button>}</div></>;
   else if (s.step === 'linking') body = l?.at === 'closed'
     ? <><p className="fh-why" role="status" data-sim="link-fail">{l.why}</p>
         <div className="fh-row">{l.code !== 403 && <button type="button" className="btn pri" disabled={!!wait} onClick={() => sim.connect()}>{wait ? `다시 연결(${wait}초 뒤)` : '다시 연결'}</button>}<button type="button" className="btn" onClick={() => sim.end()}>끝내기</button></div></>
     : <p className="lv-note" role="status" data-sim="linking">출입증을 받아 {s.robot && short(s.robot.robot_id)} 에 직접 연결하는 중입니다…</p>;
-  else if (s.step === 'drive') body = <p className="lv-note" role="status" data-sim="small">시뮬이 작은 창에 떠 있습니다 — 작은 창의 «크게 보기»로 조종 화면에 돌아갑니다.</p>;   // 나가기 뒤 작은 창(App SimPip)
+  else if (s.step === 'drive') body = <p className="lv-note" role="status" data-sim="small">시뮬이 작은 창에 떠 있습니다 · 작은 창의 «크게 보기»로 조종 화면에 돌아갑니다.</p>;   // 나가기 뒤 작은 창(App SimPip)
   else if (s.step === 'ending') body = <p className="lv-note" role="status" data-sim="ending">조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…</p>;
-  else if (s.step === 'checking') body = <><p className="fh-why" role="status" data-sim="checking">확인 중 — {s.err} {s.listed && s.robot && (s.mine.some((r) => r.robot_id === s.robot!.robot_id) ? '목록에 아직 있습니다.' : '목록에는 없지만 정리됐다고 단정할 수 없습니다.')}</p>
+  else if (s.step === 'checking') body = <><p className="fh-why" role="status" data-sim="checking">확인 중 · {s.err} {s.listed && s.robot && (s.mine.some((r) => r.robot_id === s.robot!.robot_id) ? '목록에 아직 있습니다.' : '목록에는 없지만 정리됐다고 단정할 수 없습니다.')}</p>
     <div className="fh-row"><button type="button" className="btn pri" onClick={() => sim.end()}>다시 끝내기</button><button type="button" className="btn" onClick={() => sim.load()}>다시 확인</button><button type="button" className="btn" onClick={() => sim.reset()}>처음으로</button></div></>;
   else body = <>
     {resume && <button type="button" className="btn pri dv-resume" data-sim-resume onClick={() => sim.attach(resume)}>{view ? '보기 화면 띄우기' : '조종 화면 띄우기'}</button>}
     {cleanup.length > 0 && <ul className="dv-cards" aria-label="정리할 내 시뮬 자리">{cleanup.map((r) => <li key={r.robot_id} className="card dv-card">
       <b>{short(r.robot_id)}</b><p className="fh-why">{s.managerError ? '관리자가 내 시뮬 자리를 확인하지 못했습니다.' : '이전 시뮬이 정리되지 않았습니다.'}</p>
-      {!r.can_recover && <p className="fh-why">이 시뮬 자리는 자동 정리할 수 없습니다 — 관리자에게 문의하세요.</p>}
+      {!r.can_recover && <p className="fh-why">이 시뮬 자리는 자동 정리할 수 없습니다 · 관리자에게 문의하세요.</p>}
       <button type="button" className="btn" onClick={() => sim.cleanupSlot(r)}>정리</button></li>)}</ul>}
     {s.mine.length > 0 && <ul className="dv-cards" aria-label="내 시뮬 로봇">{s.mine.map((r) => <li key={r.robot_id} className="card dv-card">
       <div className="fh-row"><b>{short(r.robot_id)}</b><Chip tone="off" text="시뮬" /><span className="lbl">{worldName(s, r.world_id)} · {STATE[r.state]}</span></div>
@@ -233,7 +233,7 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
   </section>;
 }
 
-export const CAM = { wait: '영상 기다리는 중', none: '영상 없음 — 로봇이 영상을 보내지 않습니다', lost: '영상 연결이 끊겼습니다. 조종·STOP 에는 영향이 없습니다', off: '이 로봇은 영상을 보내지 않습니다', frame: '' };
+export const CAM = { wait: '영상 기다리는 중', none: '영상 없음 · 로봇이 영상을 보내지 않습니다', lost: '영상 연결이 끊겼습니다. 조종·STOP 에는 영향이 없습니다', off: '이 로봇은 영상을 보내지 않습니다', frame: '' };
 export type Cam = 'rgb' | 'external';
 const CAM_NAME: Record<Cam, string> = { rgb: 'RGB 영상', external: '외부 카메라 영상' };
 /** 영상 한 칸: RGB 는 로봇이 media/1 로 알리면 그것, 아니면 옛 카메라 경로(§13.8). 외부 카메라는 media/1 만 — 없으면 이유 글(RGB 로 바꿔 끼우지 않음).
@@ -281,7 +281,7 @@ function ScenarioBar({ s, r, started }: { s: Sim; r: SimRobot; started: () => vo
 }
 
 export const EXP = '시뮬 시험용 · 후진·옆걸음·제자리 회전은 넘어질 수 있습니다';
-const SPIN = '제자리 회전 — 시뮬에서 아직 확인 안 됨. 앞으로 밀면서 돌리세요.';
+const SPIN = '제자리 회전 · 시뮬에서 아직 확인 안 됨. 앞으로 밀면서 돌리세요.';
 /** 직결 조종 화면(10-26 사용자 «쓸데없는 거 다 빼줘» — 참고 Unitree 앱 구도): 영상이 화면 전체(cover). 영상 위에는 왼쪽 위 «<»(나가기), 위 가운데 상태 알약 하나,
  *  오른쪽 위 STOP(App 머리줄 — 시뮬 조종 중에는 STOP 만 남아 영상 위에 뜬다, 메뉴·띠·시트가 덮지 못함), 아래 두 구석 조이스틱, 왼쪽 조이스틱 옆 메뉴 단추 하나
  *  (시나리오 띠·작은 지도 켜고 끄기(기본 꺼짐)·설정·정보·시뮬 끝내기·시험용 안내), 안내·단추는 카드 한 장(첫 줄 = 사유, 실행 다음 행동 줄은 그 아래 — 닫으면 글이 사라지고 단추는 남음).
@@ -373,10 +373,10 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
     stop,
     stalled && STALLED,
     leaving === 'wait' && '조종권을 반납하고 나가는 중입니다…',
-    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 — 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
+    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
     l.at === 'closed' && l.why,
-    open && left < 60 && (moving ? `출입증 ${Math.max(0, left)}초 남음 — 만료되면 실행이 일시정지됩니다. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요.`
-      : `출입증 ${Math.max(0, left)}초 남음 — 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`),
+    open && left < 60 && (moving ? `출입증 ${Math.max(0, left)}초 남음 · 만료되면 실행이 일시정지됩니다. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요.`
+      : `출입증 ${Math.max(0, left)}초 남음 · 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`),
     // 영상 자리 글을 안내 줄로 옮긴 것(알림 아님) · 영상 칸처럼 늘 보임
     hideCam && (cam === 'rgb' && !media.has('rgb') ? (l.cam === 'lost' || l.cam === 'none') && CAM[l.cam] : relink(cam) && why(media.get()[cam], cam)),
     ...run.notes.filter(linkLost),   // 실행 중 화면 연결 끊김(등급 2 · 다시 연결하는 동안 끊겼다는 유일한 안내 · 검수 #548 R1)
@@ -388,7 +388,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
     !SAFE_NOTICE.includes(l.notice) && l.notice,
     unsupported,
     fm.notice,
-    !unsupported && mine && clipNote && `명령 범위 조정 — 허용 범위로 잘랐습니다.${smooth || !can.spin ? '' : ' 끝까지 밀어야 움직입니다.'}`,
+    !unsupported && mine && clipNote && `명령 범위 조정 · 허용 범위로 잘랐습니다.${smooth || !can.spin ? '' : ' 끝까지 밀어야 움직입니다.'}`,
   ].filter(Boolean) as string[];
   const notes = [...safe, ...rest];
   const said = notes.length > 0 && notes.every((t) => shut.includes(t));   // 닫을 때 보이던 안내뿐이면 숨김(새 안내가 하나라도 생기면 다시 보임)

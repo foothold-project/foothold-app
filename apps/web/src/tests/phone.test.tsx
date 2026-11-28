@@ -327,7 +327,7 @@ describe('시뮬 상하좌우·회전 조이스틱(10-25)', () => {
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: 0.5 });
     ptr(turn, 'pointermove', 100, 50); await wait(80);
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: -0.5 });
-    expect(box.textContent).not.toContain('제자리 회전 — 시뮬에서 아직 확인 안 됨');
+    expect(box.textContent).not.toContain('제자리 회전 · 시뮬에서 아직 확인 안 됨');
     ptr(turn, 'pointerup', 0, 50); await wait(60);
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: 0 });
     expect($('[data-stop]')).toBeTruthy();
@@ -337,7 +337,7 @@ describe('시뮬 상하좌우·회전 조이스틱(10-25)', () => {
     expect($('[data-sim-exp]')).toBeNull();
     const turn = stick('회전');
     ptr(turn, 'pointerdown', 100, 50); await wait(80);
-    expect(box.textContent).toContain('제자리 회전 — 시뮬에서 아직 확인 안 됨. 앞으로 밀면서 돌리세요.');
+    expect(box.textContent).toContain('제자리 회전 · 시뮬에서 아직 확인 안 됨. 앞으로 밀면서 돌리세요.');
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: 0 });   // PR #88 B1: 허가 없으면 제자리 wz 를 보내지 않음
     ptr(turn, 'pointermove', 0, 50); await wait(80);
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: 0 });
@@ -347,7 +347,7 @@ describe('시뮬 상하좌우·회전 조이스틱(10-25)', () => {
     ptr(left, 'pointerup', 50, 0);
     ptr(turn, 'pointerup', 0, 50);
     await recv(a, { t: 'cmd.ack', clipped: true });
-    expect(box.textContent).toContain('명령 범위 조정 — 허용 범위로 잘랐습니다.');   // 10-25: 영상 위는 짧은 한 줄, 범위 숫자는 설정 시트
+    expect(box.textContent).toContain('명령 범위 조정 · 허용 범위로 잘랐습니다.');   // 10-25: 영상 위는 짧은 한 줄, 범위 숫자는 설정 시트
     expect(box.textContent).not.toContain('끝까지 밀어야');
     await menuItem('설정');
     expect($('[data-sim-range]')!.textContent).toBe('로봇 허용 범위(앞 1.00 m/s, 뒤 0.30 m/s, 옆 ±0.3 m/s, 회전 ±0.5 rad/s) 밖은 잘라 보냅니다. 제자리 회전은 앞으로 밀면서 돌리세요.');
@@ -463,7 +463,7 @@ describe('시뮬 로봇 직결 흐름', () => {
     ptr(fwd, 'pointerup', 50, 100);
     const turn = stick('회전');
     ptr(turn, 'pointerdown', 100, 50); await wait(80);
-    expect(box.textContent).toContain('제자리 회전 — 시뮬에서 아직 확인 안 됨');
+    expect(box.textContent).toContain('제자리 회전 · 시뮬에서 아직 확인 안 됨');
     expect(box.textContent).not.toContain('끝까지 밀어야 움직입니다');
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0, vy: 0, wz: 0 });   // 실기 limits: 제자리 wz 안 보냄(PR #88 B1)
     expect($('[data-stop]')).toBeTruthy();
@@ -702,7 +702,7 @@ describe('시뮬 직결 실패', () => {
     serve({ 'POST /simulation/robots': err(503, 'SIM_UNAVAILABLE', '시뮬 요청을 처리하지 못했습니다.', detail) });
     await mount();
     await start();
-    expect($('[data-sim="unsure"]')!.textContent).toContain('확인 중 — 시뮬 로봇이 떴는지 확인하지 못했습니다. 시뮬 요청을 처리하지 못했습니다.');
+    expect($('[data-sim="unsure"]')!.textContent).toContain('확인 중 · 시뮬 로봇이 떴는지 확인하지 못했습니다. 시뮬 요청을 처리하지 못했습니다.');
     expect(btn('정리')!.disabled).toBe(false);
   });
 
@@ -720,7 +720,7 @@ describe('시뮬 직결 실패', () => {
     await mount();
     const lists = calls.filter((c) => c.path === '/simulation/robots' && c.method === 'GET').length;
     await start();
-    expect($('[data-sim="unsure"]')!.textContent).toContain('확인 중 — 시뮬 로봇이 떴는지 확인하지 못했습니다. 시뮬 관리자에 닿지 못했습니다.');
+    expect($('[data-sim="unsure"]')!.textContent).toContain('확인 중 · 시뮬 로봇이 떴는지 확인하지 못했습니다. 시뮬 관리자에 닿지 못했습니다.');
     expect(calls.filter((c) => c.path === '/simulation/robots' && c.method === 'GET').length).toBeGreaterThan(lists);
     expect(agents()).toHaveLength(0);
     await click(btn('정리'));

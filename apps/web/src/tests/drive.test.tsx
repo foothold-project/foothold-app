@@ -488,7 +488,7 @@ describe('조종 화면', () => {
     w.auto = () => ({ ok: true });                         // 이번엔 정지 뒤 state 를 손으로 보낸다
     key('keydown', 'Space');
     expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);   // 타이머 없이 바로
-    expect(band()).toContain('Go2-7 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.');
+    expect(band()).toContain('Go2-7 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.');
     tick(100);
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.4, 0, 0] }));
     expect(band()).toContain('정지 잠금 · 출력이 아직 멈추지 않았습니다');
@@ -910,7 +910,7 @@ describe('실시간 연결(05 §9)', () => {
       click($('[data-stop]'));
       await settle();
       expect(f).toHaveBeenCalledWith('/api/v1/robots/r7/stop', expect.objectContaining({ method: 'POST' }));
-      expect(band()).toContain('Go2-7 정지 요청됨(대체 경로) — 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다.');
+      expect(band()).toContain('Go2-7 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다.');
       expect(band()).not.toContain('정지 잠금');
     });
   });
@@ -1034,7 +1034,7 @@ describe('PR #12 검토 1차', () => {
     tick(500);
     recv({ t: 'reply', id: w.of('stop')[0].id, ok: true });
     tick(STOP_HTTP_MS); await settle();
-    expect(band()).toContain('Go2-7 정지 요청됨 — 서버가 받았습니다.');
+    expect(band()).toContain('Go2-7 정지 요청됨 · 서버가 받았습니다.');
     expect(band()).not.toMatch(/보내지 못했습니다|확인하지 못했습니다/);
   });
   // Codex #536 M1 (11-28): 서버가 delivered=false(붙은 에이전트에 넣지 못함)를 돌려주면 «접수»와 같게 보이지 않는다. delivered 칸이 없는 옛 답은 그대로
@@ -1847,14 +1847,14 @@ describe('폰 조종 앱 틀', () => {
 
   // [r2 Y1] 반납 미확인은 로봇별로 남아 [연결 화면]으로 가도 카드에 보이고, 그동안 조종 시작은 요청을 보내지 않는다
   const toConnect = () => { click(btn('연결 화면')); expect(location.hash).toBe('#/drive'); expect($('main').getAttribute('aria-label')).toBe('로봇 연결'); };
-  it('반납 확인 못함 → [연결 화면]: 카드에 «이 창 — 반납 확인 중»·[다시 시도], STOP 그대로, 다시 들어가도 조종 시작은 요청을 안 보냄, 늦은 확인 뒤 풀림', () => {
+  it('반납 확인 못함 → [연결 화면]: 카드에 «이 창 · 반납 확인 중»·[다시 시도], STOP 그대로, 다시 들어가도 조종 시작은 요청을 안 보냄, 늦은 확인 뒤 풀림', () => {
     holding();
     const srv = releaseReply('none');
     click(endBtn());
     tick(3000);
     toConnect();
     const c = () => card('Go2-7');
-    expect(c().textContent).toContain('이 창 — 반납 확인 중');
+    expect(c().textContent).toContain('이 창 · 반납 확인 중');
     expect(c().textContent).not.toContain('다른 창에서 조종 중(나)');
     expect(c().querySelector('[data-releasing]')!.textContent).toContain('서버가 답하지 않습니다.');
     stopReachable();
@@ -1863,7 +1863,7 @@ describe('폰 조종 앱 틀', () => {
     expect($('main').getAttribute('aria-label')).toBe('조종');
     expect($('[data-end-fail]')).not.toBeNull();            // 조종 화면에서도 경고가 이어짐
     expect(btn('조종').disabled).toBe(true);
-    expect($('[data-why]').textContent).toBe('반납 확인 못함 — [다시 시도]');   // [r3 R11] 머리줄과 같은 말, 짧게
+    expect($('[data-why]').textContent).toBe('반납 확인 못함 · [다시 시도]');   // [r3 R11] 머리줄과 같은 말, 짧게
     const took = w.of('lease.take').length;
     click(btn('조종'));
     expect(w.of('lease.request')).toHaveLength(0);
@@ -1949,7 +1949,7 @@ describe('폰 조종 앱 틀', () => {
     key('keydown', 'Space'); key('keyup', 'Space');        // 그 로봇 정지
     expect(w.of('stop')).toHaveLength(2);
     expect(card('Go2-7').querySelector('[data-releasing]')).not.toBeNull();
-    expect(card('Go2-7').textContent).toContain('이 창 — 반납 확인 중');
+    expect(card('Go2-7').textContent).toContain('이 창 · 반납 확인 중');
     click([...card('Go2-7').querySelectorAll('button')].pop()!);
     expect(btn('조종').disabled).toBe(true);
     const took = w.of('lease.take').length;
@@ -3506,7 +3506,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(stopBtn().dataset.again).toBeUndefined();
   });
 
-  it('PC 는 u1_7 글로 바꾸지 않음: «정지 요청됨 — 로봇이 아직 잠금을 알리지 않았습니다.» · 정지 단추 글 그대로', () => {
+  it('PC 는 u1_7 글로 바꾸지 않음: «정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.» · 정지 단추 글 그대로', () => {
     mount(false, 'u-lee', '#/fleet');
     serve(LEE, 'r3', 'r1');
     click(row('Go2-7'));
@@ -3514,7 +3514,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     click($('[data-stop]'));
     tick(100);
     act(() => push('r7', { speed: 0.6, latched: false }));
-    expect(band()).toContain('Go2-7 정지 요청됨 — 로봇이 아직 잠금을 알리지 않았습니다.');
+    expect(band()).toContain('Go2-7 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.');
     expect(band()).not.toContain('명령이 닿지 않았습니다');
     expect($('[data-stop]').hasAttribute('data-again')).toBe(false);
   });

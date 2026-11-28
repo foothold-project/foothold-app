@@ -168,7 +168,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     <button type="submit" className={phone ? 'btn' : 'btn pri'} disabled={busy || code.length !== 6}>{busy ? '확인 중…' : '다음'}</button>
   </form>;
   const toMine = <button type="button" className="btn pri" onClick={() => { refresh(); close(); }}>내 로봇으로</button>;
-  const again = <p className="lbl">이미 등록한 로봇을 노트북에 다시 설치했으면 같은 방법으로 다시 연결하세요 — 같은 로봇으로 이어지고 옛 연결 키는 바로 폐기됩니다.</p>;
+  const again = <p className="lbl">이미 등록한 로봇을 노트북에 다시 설치했으면 같은 방법으로 다시 연결하세요 · 같은 로봇으로 이어지고 옛 연결 키는 바로 폐기됩니다.</p>;
   // 붙이기 끝 → 지도 스캔: 새 로봇 추가 카드를 스캔 칸으로 바꾼다(닫기 = 내 로봇으로와 같이 목록 다시 받기)
   if (step.at === 'scan' && user) return <ScanPanel user={user} robots={[step.robot]} close={() => { refresh(); close(); }} cancel={cancel} />;
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
@@ -184,7 +184,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
         <div className="fh-form" role="group" aria-label="코드 넣기"><b>노트북 화면의 코드 넣기</b>
           {/* 노트북에 설치된 연결 프로그램 창 띄우기(11-12 현민님 승인) — 설치 안 됐으면 아무 일도 없어 안내를 붙인다. 폰·앱 틀에는 없음 */}
           <div className="fh-form" style={{ gap: 6 }} data-agent-open><div className="fh-row"><a className="btn" href="foothold-robot://open">노트북 연결 프로그램 열기</a></div>
-            <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 — 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 «열까요?» 하고 물으니 «열기»를 누르세요.</span></div>
+            <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 · 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 «열까요?» 하고 물으니 «열기»를 누르세요.</span></div>
           {note}{form}
           {scan ? qr : <div className="fh-row">{qr}<span className="lbl">노트북 카메라로 QR 을 읽을 때</span></div>}{again}</div>
       </div>)}
@@ -201,7 +201,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     </form>}
     {step.at === 'done' && <>
       <p className="pair-one" role="status" data-pair-done>{step.again
-        ? `${step.name} — 기존 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다.`
+        ? `${step.name} · 기존 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다.`
         : `${step.name} 로봇을 등록했습니다.`} 노트북 화면에 «연결됨»이 뜨면 내 로봇에서 조종권을 잡으세요.</p>
       {phone ? toMine : <div className="fh-row">{toMine}</div>}
       {/* 붙이기 끝(u2_3): 이 로봇으로 바로 지도 스캔. 권한은 PhoneScan 과 같은 makers() */}
