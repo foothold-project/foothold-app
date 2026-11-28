@@ -10,6 +10,16 @@ import { LIGHT_FLOOR, feetUp, greyPadBody, lightFloor, lightRobot, padBodyCol, s
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
 const SIM = 0x4c9bff;
 const HOT: Record<string, number> = { warn: 0xf2b705, hot: 0xff4d4f, ok: 0x00c389 };
+/** 부위 색: 이름(warn · hot · ok) 또는 색 번호 글(로봇 탭은 jointheat heatPaint 로 단계 색을 줌 · D4) */
+const hotHex = (lvl: string) => HOT[lvl] ?? Number(lvl);
+/** 관절 자리(세계 좌표) → 캔버스 px(왼쪽 위 기준) · 카메라 앞인지. 라벨이 매 틀 관절을 따라가게 */
+export function spot(w: THREE.Vector3, cam: THREE.Camera, W: number, H: number) {
+  const p = w.clone().project(cam);
+  return { x: ((p.x + 1) / 2) * W, y: ((1 - p.y) / 2) * H, front: p.z > -1 && p.z < 1 };
+}
+/** 맞은 물체가 그 관절 마디 아래(자기 몸)인지. 다른 부위가 먼저 맞으면 관절이 몸 뒤에 가려진 것 */
+export const under = (o: THREE.Object3D | null, node: THREE.Object3D) => { for (let x = o; x; x = x.parent) if (x === node) return true; return false; };
+
 /** go2model JOINTS 순서(FR FL RR RL × hip thigh calf) → glb 마디 이름. 시안의 서 있는 자세(Isaac 기본값)와의 차만큼 돌린다 */
 const ORDER = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`));
 export const STAND = ORDER.map((n) => (n.endsWith('hip') ? (n[1] === 'R' ? -0.1 : 0.1) : n.endsWith('thigh') ? (n[0] === 'F' ? 0.8 : 1) : -1.5));
@@ -43,6 +53,24 @@ export function flow(g: { x: number; z: number; th: number }, d: { v: number; si
   const th = g.th - d.turn * dt, mx = -d.side * dt * UNIT, mz = -d.v * dt * UNIT, c = Math.cos(th), s = Math.sin(th);
   return { th, x: wrap(g.x + mx * c - mz * s), z: wrap(g.z + mx * s + mz * c) };
 }
+/** 매치무브(팀장 11-29 D5): 지도 자세(m · rad, x 동 · y 북 · yaw 0 = +x) → 무대 세계. 모형 앞은 +z 라 돌림 = yaw + π/2, 지도 y 는 -z.
+ *  로봇을 세계에서 옮기고 돌리며, 바닥 점은 세계에 붙어 있어 발과 바닥이 같은 좌표(미끄러짐 없음) */
+export type MapPose = { x: number; y: number; yaw: number };
+/** 서버 state.location → 지도 자세 · x · y · yaw 가운데 하나라도 없으면 null(바닥 흐름으로) */
+export const mapPose = (l: { x: number | null; y: number | null; yaw: number | null } | null | undefined): MapPose | null =>
+  l && l.x != null && l.y != null && l.yaw != null && Number.isFinite(l.x + l.y + l.yaw) ? { x: l.x, y: l.y, yaw: l.yaw } : null;
+export const CHASE = { back: 2, height: 0.55, look: 0.35, fov: 30 } as const;
+export function chase(p: MapPose) {
+  const at = new THREE.Vector3(p.x * UNIT, 0, -p.y * UNIT), rot = p.yaw + Math.PI / 2;
+  const back = new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot)).multiplyScalar(-CHASE.back);   // 로봇 앞의 반대쪽
+  return { at, rot, cam: at.clone().add(back).setY(CHASE.height), look: at.clone().setY(CHASE.look) };
+}
+/** 바닥 점을 세계에 붙인 채 로봇 둘레로 다시 감기: 점 무리 자리 = 로봇 자리, 셰이더 off = -자리 → 점 세계 좌표는 늘 같은 격자 */
+export const gridLock = (at: THREE.Vector3) => ({ x: at.x, z: at.z, off: [-at.x, -at.z] as [number, number] });
+/** 셰이더(vertexShader)와 같은 감기 · 시험용 */
+export const gridPoint = (p0: number, off: number, center: number) => center + wrap(p0 + off);
+/** 각도 차를 -π..π 로(돌 때 짧은 쪽) */
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 /** 멈춘 로봇 바닥 표시(시안 u5_1_tiles.html pad() 값 그대로 · 가는 선): 충전 = 받침 테두리 두 겹(초록) · 점검 = 점검대 네모 두 겹(회색).
  *  밝은 판 = 밝음 1 값(충전 #18A07E · 점검 #5E6662). 관제 타일(tileview)도 이것을 씀 */
 export type PadKind = 'charge' | 'maint';
@@ -65,6 +93,8 @@ function cyberMat() {
 export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
+  /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 뒤를 따라감(끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
 /** 맞은 물체에서 위로 올라가며 처음 만나는 관절 이름(FR_hip · FR_thigh · FR_calf) · 몸통이면 null */
@@ -76,7 +106,7 @@ export function jointOf(o: THREE.Object3D | null): string | null {
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, setHot, pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -91,7 +121,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const rim = new THREE.DirectionalLight(0x00c389, 1.6); rim.position.set(-1.5, 1.2, -1.8); scene.add(rim);
   const rim2 = new THREE.DirectionalLight(0x4c9bff, 0.8); rim2.position.set(1.6, 0.6, -1.4); scene.add(rim2);
   const rims: [THREE.DirectionalLight, number, number][] = [[rim, 1.6, 0x00c389], [rim2, 0.8, 0x4c9bff]];
-  const floor = lightFloor(); scene.add(floor);   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
+  const body = new THREE.Group(); scene.add(body);   // 로봇 · 발밑 표시가 함께 움직이는 틀(D5 매치무브)
+  const floor = lightFloor(); body.add(floor);   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
 
   const pools: THREE.Object3D[] = [];   // 어두운 판 바닥 빛 웅덩이(밝은 판에서는 회색 원으로 보여 끔)
   const N = GRID_N, step = GRID_STEP, pts = new Float32Array(N * N * 3);
@@ -112,11 +143,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   }
   if (opt.pin) {
     const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0);
-    pin.target.position.set(0, 0.2, 0); scene.add(pin, pin.target);
+    pin.target.position.set(0, 0.2, 0); body.add(pin, pin.target);
     const pool = new THREE.Mesh(new THREE.CircleGeometry(0.6, 64), new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       vertexShader: `varying vec2 u; void main(){ u=position.xy/0.6; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
       fragmentShader: `varying vec2 u; void main(){ float d=clamp(length(u),0.0,1.0); float a=(1.0-d)*(1.0-d); gl_FragColor=vec4(0.85,0.9,1.0,0.13*a);} ` }));
-    pool.rotation.x = -Math.PI / 2; pool.position.y = 0.0005; pool.renderOrder = -1; scene.add(pool);
+    pool.rotation.x = -Math.PI / 2; pool.position.y = 0.0005; pool.renderOrder = -1; body.add(pool);
     pools.push(pool);
   }
 
@@ -126,7 +157,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
   import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(opt.src || GO2_GLB, (g) => {
     if (!live) return;
-    root = g.scene; scene.add(root);
+    root = g.scene; body.add(root);
     let box = new THREE.Box3().setFromObject(root); const sz = box.getSize(new THREE.Vector3());
     const k = 0.62 / Math.max(sz.x, sz.z); root.scale.multiplyScalar(k);
     box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
@@ -142,18 +173,30 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       root.updateMatrixWorld(true); ground(root); posed = true;
     }
     if (opt.cyber) { root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; }); lit = null; }
-    else setHot(hotNow);
+    setHot(hotNow);   // 시뮬도 같은 열 색(D4)
   }, undefined, () => {})).catch(() => {});
 
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함
+  // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
+  const cyberHot = new Map<number, THREE.ShaderMaterial>();
+  const heatCyber = (hex: number) => { let m = cyberHot.get(hex); if (!m) { m = cm.clone(); m.uniforms = { col: { value: new THREE.Color(hex) }, t: cm.uniforms.t }; m.blending = cm.blending; cyberHot.set(hex, m); } return m; };
+  const ownMesh = (n: THREE.Object3D, m: THREE.Mesh) => m.parent === n || m === n || !/_(hip|thigh|calf)$/.test(m.parent?.name || '');
   function setHot(map: Record<string, string>) {
     hotNow = map;
-    if (!root || opt.cyber) return;
+    if (!root) return;
+    if (opt.cyber) {
+      root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; });
+      for (const [name, lvl] of Object.entries(map)) {
+        const n = root.getObjectByName(name); if (!n) continue;
+        n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) m.material = heatCyber(hotHex(lvl)); });
+      }
+      return;
+    }
     root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(!!api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
     for (const [name, lvl] of Object.entries(map)) {
       const n = root.getObjectByName(name); if (!n) continue;
-      n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.parent === n || m === n || !/_(hip|thigh|calf)$/.test(m.parent?.name || ''))) {
-        const mt = m.material as THREE.MeshStandardMaterial; mt.color.setHex(HOT[lvl] ?? Number(lvl)); if (mt.emissive) { mt.emissive.setHex(HOT[lvl] ?? Number(lvl)); mt.emissiveIntensity = 0.25; } } });
+      n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) {
+        const mt = m.material as THREE.MeshStandardMaterial; mt.color.setHex(hotHex(lvl)); if (mt.emissive) { mt.emissive.setHex(hotHex(lvl)); mt.emissiveIntensity = 0.25; } } });
     }
   }
 
@@ -175,26 +218,58 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const sl = simLook(l);
     grid.traverse((o) => { const m = (o as THREE.Points).material as THREE.ShaderMaterial | undefined; if (!m?.uniforms?.col) return;
       m.blending = opt.cyber ? sl.blend : l ? THREE.NormalBlending : dark.blend; m.uniforms.col.value.copy(opt.cyber ? new THREE.Color(sl.col) : l ? mint : dark.col); m.needsUpdate = true; });
-    if (opt.cyber) { cm.blending = sl.blend; cm.uniforms.col.value.setHex(sl.col); cm.needsUpdate = true; }
+    if (opt.cyber) { cm.blending = sl.blend; cm.uniforms.col.value.setHex(sl.col); cm.needsUpdate = true; cyberHot.forEach((m) => { m.blending = sl.blend; m.needsUpdate = true; }); }
     pools.forEach((o) => { o.visible = !l; });
     const k = lightRobot(l, hemi, key, rims); r.toneMappingExposure = k.exp;   // 판마다 나눈 로봇 라이팅(어둠 = 옛 값)
     (floor.material as THREE.ShaderMaterial).uniforms.op.value = l ? LIGHT_FLOOR.op : 0;   // 밝은 판 점 아래 회색 바닥
     padNow = null;   // 판이 바뀌면 바닥 표시 색도 다시
   };
+  // 라벨이 관절을 따라감(D4): 관절 자리를 화면에 투영, 카메라에서 관절로 쏜 빛이 다른 부위에 먼저 맞으면 몸 뒤 → data-behind(흐리게 · 선만)
+  const tray = new THREE.Raycaster(), wp = new THREE.Vector3(), dir = new THREE.Vector3();
+  function track() {
+    const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H || !root) return;
+    root.updateMatrixWorld();
+    api.tags.forEach((el, name) => {
+      const n = joints[name]?.o ?? root!.getObjectByName(name); if (!n) return;
+      n.getWorldPosition(wp);
+      const at = spot(wp, cam, W, H), d = wp.distanceTo(cam.position);
+      tray.set(cam.position, dir.copy(wp).sub(cam.position).normalize()); tray.far = d;
+      const hit = tray.intersectObject(root!, true)[0], behind = !at.front || (!!hit && hit.distance < d - 0.01 && !under(hit.object, n));
+      el.style.left = `${at.x.toFixed(1)}px`; el.style.top = `${at.y.toFixed(1)}px`;
+      if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
+    });
+  }
+  let seen = false; const look = new THREE.Vector3(0, CHASE.look, 0);
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
     if (opt.cyber) cm.uniforms.t.value = t;
     if (api.pad !== padNow || (api.pad && !padG)) {
-      if (padG) { scene.remove(padG); padG.traverse((o) => { const m = o as THREE.Line; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); padG = null; }
-      padNow = api.pad; if (padNow) { padG = padMesh(padNow, !!lit); scene.add(padG); }
+      if (padG) { body.remove(padG); padG.traverse((o) => { const m = o as THREE.Line; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); padG = null; }
+      padNow = api.pad; if (padNow) { padG = padMesh(padNow, !!lit); body.add(padG); }
       setHot(hotNow);   // 바닥 표시가 바뀌면 몸 바탕색(회색 · 원래)도 다시
     }
     if (padG) padTick(padG, t);
     lightRobot(!!lit, hemi, key, rims); greyPadBody(!!api.pad && !opt.cyber, hemi, rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌 · 관제 타일과 같은 값)   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
-    if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
+    const P = api.pose;
+    if (P) {
+      // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 뒤 · 로봇 방향에 붙어 같은 각도로
+      const c = chase(P), k = seen ? 1 - Math.exp(-dt * 6) : 1, kc = seen ? 1 - Math.exp(-dt * 4) : 1;
+      body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
+      const now = chase({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 });
+      cam.position.lerp(now.cam, kc); look.lerp(now.look, kc); cam.lookAt(look);
+      const gl = gridLock(body.position); grid.position.set(gl.x, 0, gl.z); grid.rotation.y = 0; gm.uniforms.off.value.set(...gl.off);
+      if (ctl) (ctl as { enabled?: boolean }).enabled = false;
+      seen = true;
+    } else {
+      if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데 · 끌어 돌리기)
+        seen = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
+        cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); cam.lookAt(0, 0.17, 0); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
+      }
+      if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
+    }
     const q = api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
     if (root && !posed && gait && legMode(q, api.down, api.walk) === 'walk') { walkPose(root, joints, gait, t); lastQ = null; }
@@ -202,7 +277,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       const want = poseQ(q, api.down);
       if (want !== lastQ && root && !posed) { applyQ(root, joints, want); lastQ = want; }
     }
-    ctl?.update();
+    if (!seen) ctl?.update();
+    if (api.tags.size && root) track();
     r.render(scene, cam);
     raf = requestAnimationFrame(frame);
   }
@@ -216,7 +292,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const fit = () => { const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H) return; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); };
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); ro?.observe(canvas);
   api.dispose = () => {
-    live = false; cancelAnimationFrame(raf); ro?.disconnect(); ctl?.dispose();
+    live = false; cancelAnimationFrame(raf); ro?.disconnect(); ctl?.dispose(); api.tags.clear(); cyberHot.forEach((m) => m.dispose());
     scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose()); });
     r.dispose(); r.forceContextLoss();
   };

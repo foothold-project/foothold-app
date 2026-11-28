@@ -16,17 +16,17 @@ import { AddRobot, AssignOwner, ManageRobot } from './pairing';
 import { Control } from './screens/control';
 import { later } from './later';
 // 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). App 의 같은 화면과 같은 조각
-const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals));
-const Maps = later(() => import('./screens/maps').then((m) => m?.Maps));
-const FloorMap = later(() => import('./screens/maps').then((m) => m?.FloorMap));
-const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab));
-const Settings = later(() => import('./screens/settings').then((m) => m?.Settings));
-const ScenarioPick = later(() => import('./screens/missions').then((m) => m?.ScenarioPick));
-const Trash = later(() => import('./screens/trash').then((m) => m?.Trash));
-const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab));
-const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain));
-const AdminFleet = later(() => import('./screens/fleet').then((m) => m?.AdminFleet));
-const OperatorRobot = later(() => import('./screens/fleet').then((m) => m?.OperatorRobot));
+const Approvals = later(() => import('./screens/approvals').then((m) => m?.Approvals), ['approval']);
+const Maps = later(() => import('./screens/maps').then((m) => m?.Maps), ['map']);
+const FloorMap = later(() => import('./screens/maps').then((m) => m?.FloorMap), ['map']);
+const MissionTab = later(() => import('./screens/missiontab').then((m) => m?.MissionTab), ['missions']);
+const Settings = later(() => import('./screens/settings').then((m) => m?.Settings), ['settings']);
+const ScenarioPick = later(() => import('./screens/missions').then((m) => m?.ScenarioPick), ['drive']);
+const Trash = later(() => import('./screens/trash').then((m) => m?.Trash), ['trash']);
+const SimTab = later(() => import('./screens/sim').then((m) => m?.SimTab), ['sim']);
+const Terrain = later(() => import('./screens/terrain').then((m) => m?.Terrain), ['terrain']);
+const AdminFleet = later(() => import('./screens/fleet').then((m) => m?.AdminFleet), ['fleet']);
+const OperatorRobot = later(() => import('./screens/fleet').then((m) => m?.OperatorRobot), ['fleet']);
 
 /** go(t, id): id 를 주면 그 로봇 화면을 바로 연다(#/drive/<id>). open = PC 조종 탭에서 로봇 화면이 열림. robots = 서버가 준 로봇 목록 그대로 */
 export type Ctx = { user: User; robot: Robot; robots: Robot[]; pick: (id: string) => void; go: (t: TabId, id?: string) => void; open: boolean; phone: boolean;

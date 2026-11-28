@@ -12,7 +12,7 @@ import { Clip } from './records';
 import { RunReport } from './runreport';
 import { later } from '../later';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
-const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8));
+const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
 
 /** 분류 7종(02 F-LG-01) · '' = 전체 */
@@ -74,8 +74,9 @@ function Photo({ e }: { e: Ev }) {
 /** 묶음 범위 «10/30 17:27~17:30»(같은 날이면 뒤는 시각만). lo·hi = 묶인 사건 중 표시 시각(stamp)이 가장 이른·늦은 것 */
 const span = (a: Ev, b: Ev) => { const x = when(stamp(a)), y = when(stamp(b)); return x.split(' ')[0] === y.split(' ')[0] ? `${x}~${y.split(' ')[1]}` : `${x}~${y}`; };
 /** 한 줄 = 한 사건(서랍 «최근 사건»·«최근 문제»): 위 = 심각도 + 문장, 아래 = 시각 · 분류(· 묶은 수). 좁은 서랍에서도 문장이 시각 밑으로 떨어지지 않게 */
-const Row = ({ e, n = 1, lo, hi }: { e: Ev; n?: number; lo?: Ev; hi?: Ev }) => <li className="hs-item"><span className="hs-said"><Sev e={e} /><Said e={e} /></span>
-  <span className="lbl hs-meta"><span className="mono">{n > 1 && lo && hi ? span(lo, hi) : when(stamp(e))}</span> · <Kind e={e} />{n > 1 && <span data-repeat={n}> · {n}번</span>}</span></li>;
+const Row = ({ e, n = 1, lo, hi, code = false }: { e: Ev; n?: number; lo?: Ev; hi?: Ev; code?: boolean }) => <li className="hs-item"><span className="hs-said"><Sev e={e} /><Said e={e} /></span>
+  <span className="lbl hs-meta"><span className="mono">{n > 1 && lo && hi ? span(lo, hi) : when(stamp(e))}</span> · <Kind e={e} />{n > 1 && <span data-repeat={n}> · {n}번</span>}
+    {code && e.code && <> · <span className="mono" data-ev-code>{e.code}</span></>}</span></li>;
 /** 사건의 로봇·사람 이름 · 화면이 아는 것만(로봇 목록·나·담당자). id 는 있는데 이름을 모르면 «이름 모름», 둘 다 없으면 빈 글 */
 export const NAMELESS = '이름 모름';
 export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined };
@@ -187,7 +188,8 @@ export function History(c: HistoryCtx) {
 const trouble = (e: Ev) => e.severity === 'ERROR' || e.severity === 'WARN' || FAILED.test(e.code ?? '');
 /** 서랍 «최근 사건»(03 §5.1) · 그 로봇의 최근 5개. 문제 사건(오류·주의·실패)은 늘 보이고, 5개 전체는 접는다.
  *  없거나 범위 밖(404)이면 칸을 숨긴다(U9 · 지어내지 않음), 못 받으면 접지 않고 보인다 */
-export function RecentEvents({ robot, cancel }: { robot: string; cancel?: AbortSignal }) {
+/** open = 「최근 사건」 을 펼친 채로 · code = 줄마다 사건 코드(로봇 탭 상세 D20) */
+export function RecentEvents({ robot, cancel, open = false, code = false }: { robot: string; cancel?: AbortSignal; open?: boolean; code?: boolean }) {
   const ev = useEvents({ ...NONE, robot }, cancel, 5);
   if (ev.err && ev.err.status !== 404) return <Line k="최근 사건"><span className="fh-msg" role="alert">최근 사건을 받지 못했습니다. {ev.err.message}</span>
     {!ev.busy && <button type="button" className="btn" onClick={ev.more}>다시 시도</button>}</Line>;
@@ -201,9 +203,9 @@ export function RecentEvents({ robot, cancel }: { robot: string; cancel?: AbortS
     return g;
   }, []);
   return <>
-    {hot.length > 0 && <Line k="최근 문제"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 문제" data-recent-trouble>{hot.map((h) => <Row key={h.e.id} {...h} />)}</ul></Line>}
-    <details className="fh-fold" data-events-more><summary>최근 사건 {ev.items.length}건</summary>
-      <Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} />)}</ul></Line></details>
+    {hot.length > 0 && <Line k="최근 문제"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 문제" data-recent-trouble>{hot.map((h) => <Row key={h.e.id} {...h} code={code} />)}</ul></Line>}
+    <details className="fh-fold" data-events-more open={open || undefined}><summary>최근 사건 {ev.items.length}건</summary>
+      <Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} code={code} />)}</ul></Line></details>
   </>;
 }
 
