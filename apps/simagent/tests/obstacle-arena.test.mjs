@@ -69,3 +69,17 @@ test('m15500 으로 경기장을 열고 출발점에서 5 초 서 있음 · 판 
     assert.ok(drift < 0.3, `제자리 밀림 ${drift.toFixed(3)} m`);
   } finally { w.dispose(); }
 });
+
+test('출발 방향: 앞으로 걸으면 세계 +y (지도 북쪽, 판 쪽) 로 간다', { skip }, async () => {
+  const w = await loadWorld({ simSrc, mapId: MAP, seed: 1, policyDir, ortNode, startMap: 'off', mapsDir });
+  try {
+    const { sim } = w;
+    await w.run(0.5, [0, 0, 0]);
+    const [x0, y0] = [sim.d.qpos[0], sim.d.qpos[1]];
+    await w.run(3.0, [0.5, 0, 0]);
+    const dx = sim.d.qpos[0] - x0, dy = sim.d.qpos[1] - y0;
+    console.log(`3 초 앞으로 0.5 m/s: dx ${dx.toFixed(3)} m · dy ${dy.toFixed(3)} m · 곧추섬 ${w.upright().toFixed(3)}`);
+    assert.ok(dy > 0.8 && Math.abs(dx) < 0.3, `dx ${dx.toFixed(3)} dy ${dy.toFixed(3)}`);
+    assert.ok(w.upright() > 0.9);
+  } finally { w.dispose(); }
+});

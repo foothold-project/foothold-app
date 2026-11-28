@@ -101,3 +101,25 @@ def test_robot_spawns_follow_name_order_in_the_local_up_form():
     assert {k: v['spawn_xyyaw'] for k, v in out['obstacle_arena/f1'].items()} == {'a': [63.5, -83.0, 1.5708], 'b': [65.5, -83.0, 1.5708]}
     with pytest.raises(SystemExit):
         robot_spawns(given, [[63.5, -83.0, 1.5708]])
+
+
+def test_spawn_yaw_sign_measured_in_mesh_coordinates():
+    """출발 방향 부호 근거 (메쉬 좌표로 잼): 판 39 개 꼭짓점은 모두 지도 y <= 75 m, 출발점은 지도 y 83 m. 경기장 json 의
+    yaw -pi/2 는 지도 틀 (x 동, y 남) 에서 (cos, sin) = (0, -1), 곧 판 쪽 (북쪽) 이다. 세계 틀 (x 동, y = -지도 y) 에서
+    같은 방향은 (0, +1) = +pi/2 라 import_arena 가 부호를 뒤집는다. 경기장 정본 자료가 없으면 건너뜀."""
+    import math
+    from apps.simmgr.tools.import_arena import SRC
+    if not (SRC / 'arena_tiles.npz').exists():
+        pytest.skip('경기장 정본 자료 없음')
+    site = json.loads((SRC / 'obstacle_arena.json').read_text())
+    tiles = np.load(SRC / 'arena_tiles.npz')
+    sx, sy, syaw = site['spawn']['xyyaw']
+    tile_y = [float(tiles[b['id'] + '_v'][:, 1].max()) for b in site['bays']]
+    assert max(tile_y) <= 75.0 < sy == 83.0
+    heading = (math.cos(syaw), math.sin(syaw))
+    assert heading[0] == pytest.approx(0, abs=1e-4) and heading[1] == pytest.approx(-1)
+    centre = (63.5, 45.0)   # 경기장 가운데 (glb_focus fx, fz)
+    assert heading[0] * (centre[0] - sx) + heading[1] * (centre[1] - sy) > 0   # 판 쪽을 본다
+    world = -syaw          # import_arena: 세계 yaw = -지도 yaw
+    assert (math.cos(world), math.sin(world)) == pytest.approx((heading[0], -heading[1]), abs=1e-6)
+    assert world == pytest.approx(math.pi / 2, abs=1e-4)
