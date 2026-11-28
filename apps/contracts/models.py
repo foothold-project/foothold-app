@@ -340,11 +340,17 @@ Go2JointName = Literal['FR_hip_joint', 'FR_thigh_joint', 'FR_calf_joint',
                        'RL_hip_joint', 'RL_thigh_joint', 'RL_calf_joint']
 
 
+# 관절 각 한 바퀴 (rad) 안만 받는다: 도 (deg) 로 잘못 보낸 값 · 엔코더 원값을 거른다. Go2 관절 범위 (뒷다리 허벅지 최대 약 4.54) 는 다 들어간다.
+Go2JointPosition = Annotated[float, Field(ge=-2 * math.pi, le=2 * math.pi)]
+
+
 class Go2Joints(Contract):
+    """Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.
+    Senders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo)."""
     received_at: UTCDateTime
     age_s: float = Field(ge=0)
     names: list[Go2JointName] = Field(min_length=12, max_length=12)
-    positions: list[float] = Field(min_length=12, max_length=12)
+    positions: list[Go2JointPosition] = Field(min_length=12, max_length=12)
 
     @model_validator(mode='after')
     def unique_names(self):
