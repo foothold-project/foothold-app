@@ -90,11 +90,19 @@ def from_proto(proto_dir):
             'clip_retention_days': int(keep[1])}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise SystemExit(f'{req.full_url} 가 {code} 로 다른 주소를 가리킵니다. 비밀번호 · 토큰을 실은 요청이라 따라가지 않습니다. --base 를 최종 주소로 주세요.')
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def http(base, method, path, body=None, token=None):
     request = urllib.request.Request(base.rstrip('/') + path, method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + token} if token else {})})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with _OPENER.open(request, timeout=15) as response:
         raw = response.read()
         return response.status, json.loads(raw) if raw else None
 

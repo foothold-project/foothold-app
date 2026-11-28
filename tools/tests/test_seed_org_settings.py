@@ -88,3 +88,35 @@ def test_refuses_plain_http_to_remote_before_asking_password(base, monkeypatch, 
 @pytest.mark.parametrize('base', ['http://127.0.0.1:8830', 'http://localhost:8830', 'http://[::1]:8830', 'https://demo.example'])
 def test_allows_loopback_http_and_any_https(base):
     seed.check_base(base)
+
+
+def test_authenticated_request_does_not_follow_redirect():
+    """로그인 토큰 · 비밀번호를 실은 요청이 30x 로 다른 주소에 다시 실려 가지 않는다 (Codex codexfix-1129 P2)."""
+    import http.server
+    import threading
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            hits.append(self.path)
+            if self.path == '/api/v1/auth/login':
+                self.send_response(302)
+                self.send_header('Location', '/elsewhere')
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+
+        do_GET = do_POST
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(SystemExit):
+            seed.http(f'http://127.0.0.1:{srv.server_port}', 'POST', '/api/v1/auth/login', {'password': 'x'})
+    finally:
+        srv.shutdown()
+    assert hits == ['/api/v1/auth/login']
