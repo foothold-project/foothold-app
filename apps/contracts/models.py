@@ -253,6 +253,8 @@ class Lease(Contract):
     holder_type: Literal['USER', 'RUN']
     user: Person | None
     since: UTCDateTime
+    driving: bool = Field(default=False, description='조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. '
+                          '조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false')
 
 
 class Progress(Contract):

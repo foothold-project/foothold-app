@@ -347,3 +347,30 @@ def test_zero_command_remains_valid_after_motion_budget_is_spent(rig):
     except LeaseError as error:
         pytest.fail(f'Neutral input must remain valid: {error.code}')
     assert effects[0].body['axes'] == [0, 0, 0]
+
+
+def test_driving_only_within_two_seconds_of_a_moving_command(rig):
+    # 관제 배지 「조종 중」 (팀장 11/29 01:19): 조종권만 쥐고 입력이 없으면 조종 중이 아니다.
+    c, a, owner, other = rig
+    assert a.driving('r') is False  # 조종권 없음
+    held(rig)
+    lease = a.robot('r').holder.lease_id
+    assert a.driving('r') is False  # 조종권만 쥠, 명령 0 번
+    for seq in range(40):  # 조종권 유지용 0 입력만 계속 와도 조종 중이 아니다
+        c.step(.5)
+        a.cmd('r', owner, lease, seq, [0, 0, 0])
+        assert a.driving('r') is False
+    c.step(.5)
+    a.cmd('r', owner, lease, 40, [0, .3, 0])
+    assert a.driving('r') is True
+    c.step(1.99)
+    assert a.driving('r') is True  # 막대를 놓은 뒤 2 초 안은 조종 중
+    a.cmd('r', owner, lease, 41, [0, 0, 0])
+    assert a.driving('r') is True
+    c.step(.01)
+    assert a.driving('r') is False  # 2 초가 지나면 내림
+    with pytest.raises(LeaseError):  # 남의 거절된 명령은 세지 않는다
+        a.cmd('r', other, lease, 42, [1, 0, 0])
+    assert a.driving('r') is False
+    a.release('r', owner)
+    assert a.driving('r') is False

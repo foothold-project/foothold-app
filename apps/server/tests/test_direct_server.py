@@ -142,6 +142,7 @@ def test_real_summary_uses_phone_reports_and_marks_stale_transport_online(client
         assert detail['controller']['id'] == str(seeded['users']['one'])
         assert detail['controller_device'] == device and detail['controller_connected'] is True
         assert detail['lease']['holder_type'] == 'RUN'
+        assert detail['lease']['driving'] is False  # 폰 직결 입력은 서버를 지나지 않는다 (11/29 한계)
         assert detail['current_run']['id'] == run_id and detail['current_run']['progress'] == {'done':1,'total':3}
         assert detail['last_state_received_at'] is not None and detail['state_stale'] is False
         assert client.get('/api/v1/dashboard', headers=admin).json()['robots_running'] == 1

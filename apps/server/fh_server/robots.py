@@ -222,13 +222,17 @@ def robot_objects(db, robots, user, realtime):
         if holder and (robot.simulation is True or server_drive) and not state.get('phone_reported'):
             lease = C.Lease(holder_type=holder.holder_type,
                 user=C.Person(id=holder.actor.user, display_name=holder.actor.display_name) if holder.actor else None,
-                since=now() - timedelta(seconds=max(0, realtime.clock() - holder.since)))
+                since=now() - timedelta(seconds=max(0, realtime.clock() - holder.since)),
+                driving=realtime.arbiter.driving(str(robot.id)))
         controller = owners.get(UUID(state['controller'])) if state.get('controller') else None
         if (controller is not None and state.get('controller_since')
                 and state.get('controller_connected') is True):
             lease = C.Lease(holder_type='RUN' if state.get('mode') == 'RUN' else 'USER',
                 user=C.Person(id=controller.id, display_name=controller.display_name),
-                since=state['controller_since'])
+                since=state['controller_since'],
+                # Hub 가 올린 조종자가 서버 조종권 주인일 때만 (데모 Hub · 서버 경유) 입력이 서버를 지난다.
+                # 폰 직결 조종은 서버가 입력을 보지 못하므로 false 로 남는다.
+                driving=realtime.arbiter.driving(str(robot.id), str(controller.id)))
         current_run = current_runs.get(robot.id) if full else None
         reported_run = state.get('reported_run')
         if state.get('phone_reported') and reported_run is None:
