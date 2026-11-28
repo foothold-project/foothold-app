@@ -401,6 +401,9 @@ def test_wire_return_reaches_holder_whose_borrowed_view_was_revoked(client, seed
         loose['latched'] = False
         ag.send_json(loose)
         back = receive(ag, 'lease')['lease_id']
+        # 3447b19b 검토 P2: 정지 세대 (stop_gen) 가 든 state 도 lease 프레임 앞에 온다 (풀기에 필요).
+        confirmed = receive(two, 'state')
+        assert confirmed['robot'] == str(rid) and confirmed['stop_gen'] is not None
         assert receive(two, 'lease', predicate=lambda m: m.get('lease_id') == back)['lease_actions'] == 'none'
         assert reply(two, send(two, 'cmd', rid, lease_id=back, seq=2, axes=[0, 0, 0]))['ok']
 
@@ -468,3 +471,20 @@ def test_migration_lifts_stored_old_default_only(seeded):
         assert got[orgs[1]] == {'lease_request_timeout_s': 7}
     finally:
         engine.dispose()
+
+
+def test_wire_lease_notice_is_rechecked_inside_the_send_lock(client, seeded, rt):
+    """3447b19b 검토 P2: notice 관문은 send_lock 안에서 본다. 그 사이 조종권이 바뀌면 옛 lease_id 는 나가지 않는다."""
+    import asyncio
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one:
+        lease = take(one, ag, rid)
+        peer = next(p for p in rt.screens.values() if p.actor.user == str(seeded['users']['one']))
+        body = {'t': 'lease', 'robot': str(rid), 'holder': None, 'lease_id': lease, 'since': None}
+        async def race():
+            async with peer.send_lock:
+                sending = asyncio.create_task(rt.send_body(peer, body, notice=(None,)))
+                await asyncio.sleep(0.05)
+                rt.apply(rt.arbiter.release(str(rid), peer.actor))  # 기다리는 동안 조종권이 끝남
+            return await sending
+        assert client.portal.call(race) is False

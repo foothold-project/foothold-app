@@ -379,3 +379,23 @@ def test_wire_real_robot_without_field_approval_admin_cannot_force(trial, seeded
             # 다시 눌러도 같은 관문. 확인 대기 넘김도, 총괄 조종권도 생기지 않는다.
             assert reply(boss, send(boss, 'lease.take', rid))['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
             assert rt.arbiter.robot(str(rid)).transfer is None
+
+
+def test_wire_legacy_request_meets_field_approval_gate(trial, seeded):
+    """3447b19b 검토 P2: 옛 웹의 lease.request 를 잡기 · 회수로 바꾸는 갈래도 현장 승인 관문을 지난다.
+    승인이 없으면 FIELD_APPROVAL_REQUIRED 이고, STOP 도 ok 도 내지 않는다."""
+    client, rid = trial, seeded['robots']['mine']
+    rt = client.app.state.realtime
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease')
+        receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
+            rt.field_approvals[str(rid)] = None  # 현장 승인 아직
+            before = rt.arbiter.robot(str(rid)).stop_ref
+            for ws in (one, boss):
+                denied = reply(ws, send(ws, 'lease.request', rid))
+                assert denied['error']['code'] == 'FIELD_APPROVAL_REQUIRED', denied
+            record = rt.arbiter.robot(str(rid))
+            assert record.transfer is None and record.holder is None and record.stop_ref == before
