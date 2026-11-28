@@ -1,4 +1,5 @@
-import { beforeEach, vi } from 'vitest';
+import { beforeAll, beforeEach, vi } from 'vitest';
+import { preloadLater } from '../later';
 import { FakeWS } from './fakeWs';
 
 // 시험마다 새 가짜 WebSocket(unstubAllGlobals 뒤에도 다시 끼운다)
@@ -18,3 +19,7 @@ if (typeof Blob !== 'undefined' && typeof FileReader !== 'undefined') {
   Blob.prototype.text ??= function (this: Blob) { return read<string>(this, 'readAsText'); };
   Blob.prototype.arrayBuffer ??= function (this: Blob) { return read<ArrayBuffer>(this, 'readAsArrayBuffer'); };
 }
+
+// 길별로 나중에 받는 화면(later.tsx · 11-29): 실제 브라우저는 관제가 뜬 뒤 쉴 때 미리 받는다. 시험은 그 파일이 가져온 화면을 시작 전에 받아 둔다
+// (beforeAll = 시험 파일의 가져오기 · vi.mock 뒤. App 을 안 가져온 파일은 받을 것이 없어 비용 0)
+beforeAll(() => preloadLater(), 60_000);

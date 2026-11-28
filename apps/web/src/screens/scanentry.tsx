@@ -5,7 +5,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { Robot, User } from '../fake';
 import { makers } from './mapmake';
-import { floorsOf, purposeOf, useTree } from './maps';
+import { floorsOf, purposeOf, useTree } from './mapbase';
 import { CLOSE_IC, PhoneScan, ScanFrame, SideBtn } from './phonescan';
 
 export const SCAN_NO = '지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.';
