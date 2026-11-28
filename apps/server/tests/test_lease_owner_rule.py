@@ -488,3 +488,25 @@ def test_wire_lease_notice_is_rechecked_inside_the_send_lock(client, seeded, rt)
                 rt.apply(rt.arbiter.release(str(rid), peer.actor))  # 기다리는 동안 조종권이 끝남
             return await sending
         assert client.portal.call(race) is False
+
+
+def test_wire_state_sent_with_a_lease_needs_fresh_read(client, seeded, rt):
+    """3847b26b 검토 P2: 새 lease 와 함께 가는 state 는 지금 쥔 사람 검사에 더해 신선한 ROBOT_READ 를 본다.
+    snapshot 이 낡으면 나가지 않고 (POLICY_STALE), 신선해지면 나간다."""
+    from dataclasses import replace
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as one:
+        lease = take(one, ag, rid)
+        peer = next(p for p in rt.screens.values() if p.actor.user == str(seeded['users']['one']))
+        body = rt.screen_state(str(rid))
+        async def stale_then_fresh():
+            fresh = peer.policy
+            peer.policy = replace(fresh, checked=rt.clock() - 1.0)
+            try:
+                await rt.send_body(peer, body, notice=(lease,), read=True)
+                stale = 'sent'
+            except LeaseError as exc:
+                stale = exc.code
+            peer.policy = replace(fresh, checked=rt.clock())
+            return stale, await rt.send_body(peer, body, notice=(lease,), read=True)
+        assert client.portal.call(stale_then_fresh) == ('POLICY_STALE', True)

@@ -1538,12 +1538,14 @@ class Realtime:
                 body.get('t') not in ('lease', 'cmd', 'unlock', 'stop') or
                 (body.get('t') == 'lease' and body.get('holder_type') not in (None, 'USER'))))
 
-    async def send_body(self, peer, body, delivery=None, notice=None):
+    async def send_body(self, peer, body, delivery=None, notice=None, read=False):
         async with peer.send_lock:
             # A lease notice is checked here, under the lock: a recall or release while this send waited
             # must not let an old lease_id out (3447b19b 검토 P2). notice = (lease_id it depends on or None,).
             if notice is not None and not self.notice_allowed(peer, body, notice[0]):
                 return False
+            if read:
+                self.cached_access(peer, [str(body['robot'])], 'ROBOT_READ')  # fresh (<=0.5 s) effective read
             if body.get('t') == 'slam':
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
                 if not await self.read(self.mapping.authorized, rid, body):
@@ -1583,7 +1585,29 @@ class Realtime:
             while True:
                 queued = await peer.queue.get()
                 if '_notice' in queued:
-                    await self.send_body(peer, queued['_notice'], notice=(queued.get('_lease'),))
+                    body = queued['_notice']
+                    if body.get('t') != 'state':
+                        await self.send_body(peer, body, notice=(queued.get('_lease'),))
+                        continue
+                    # The state sent with a new lease is telemetry: besides the holder check it needs fresh
+                    # effective ROBOT_READ (05-API-SPEC 115-119, 3847b26b 검토 P2). A stale snapshot waits for
+                    # a refresh like a '_delivery' frame; a denial drops it. The old subscription stays gone.
+                    try:
+                        async with asyncio.timeout(DB_RETRY_GRACE):
+                            while True:
+                                try:
+                                    await self.send_body(peer, body, notice=(queued.get('_lease'),), read=True)
+                                    break
+                                except LeaseError:
+                                    try:
+                                        await self.refresh_policy(peer)
+                                        await asyncio.sleep(.005)
+                                    except TRANSIENT_DB:
+                                        await asyncio.sleep(0.1)
+                    except self.api_error as exc:
+                        if exc.status == 401:
+                            await self.deny_screen(peer, 4401)
+                            return
                     continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
                 private = '_delivery' in queued or (screen and 'robot' in body
