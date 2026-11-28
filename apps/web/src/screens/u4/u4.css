@@ -229,3 +229,4 @@
 .u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
 .proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
 .proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
+.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk{top:-190px}   /* 다시 시작 하나(96)면 평소 자리 */

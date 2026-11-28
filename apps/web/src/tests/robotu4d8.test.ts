@@ -57,3 +57,10 @@ describe('D12 확대 조종', () => {
     expect(px(rule('.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]'), 'right')).toBeGreaterThan(172);
   });
 });
+
+describe('D10 뒤따름: 정지 잠금 「하나」 꼴(다시 시작만 96)', () => {
+  it('다시 시작 하나면 말하기는 그 위 8 px(평소 자리) · 둘(52 + 8 + 96)이면 그 위 8 px', () => {
+    const one = rule('.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk'), h = px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
+    expect((600 - 16 - 96) - (614 + px(one, 'top') + h)).toBe(8);
+  });
+});
