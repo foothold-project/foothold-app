@@ -471,7 +471,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           <button type="button" className="btn" aria-pressed={tool === t} title={text} disabled={lock} onClick={() => pick(t)}>{ICON[t]}<span className="mx-sr">{text}</span></button></span>)}
         <hr />
         <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
-        <button type="button" className="btn" title="다시 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시</span></button>
+        <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
         <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || JSON.stringify(f) === base0} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
           go: () => { put(JSON.parse(base0) as MapFeatures); setPts([]); setSel(''); setUndo(null); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>

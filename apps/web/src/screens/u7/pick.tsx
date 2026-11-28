@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import type { MapFloor, MapSite, MapVersion, TrashItem } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
 import { inApp } from '../../screens';
+import { useLang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
 import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, type Kind, type Msg, type Place, type useTree } from '../maps';
@@ -222,13 +223,15 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
   const demo = !!cur && demoBoard(cur.site, cur.building), none = !!t.tree && !places.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
+  // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
+  const lang = useLang();
   const [adding, setAdding] = useState(false), [added, setAdded] = useState('');
   const scan = (id: string) => { if (maker) choose(id, 'robot'); else setWhy('지도 스캔은 담당 실기 로봇이 있어야 합니다. 지도 파일은 「파일 올리기」 로 올립니다.'); };
   const msg = why || added || note?.text;
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 고르기" data-u7={manage ? 'u7_2_manage' : 'u7_1_pick'}>
     <LineDefs />
     <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span><span className="row" style={{ gap: '10px' }}>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}
-        <span className="btns" role="button" tabIndex={0} aria-pressed={adding} style={{ height: '32px', padding: '0 12px', fontSize: '12.5px', borderRadius: '10px' }} data-add-place {...press(() => { setManage(false); setAdding(true); setWhy(''); setAdded(''); })}>{ic(14, PLUS)}추가</span></span></div>
+        <span className="btns" role="button" tabIndex={0} aria-pressed={adding} style={{ height: '32px', padding: '0 12px', fontSize: '12.5px', borderRadius: '10px' }} data-add-place {...press(() => { setManage(false); setAdding(true); setWhy(''); setAdded(''); })}>{ic(14, PLUS)}{lang === 'en' ? <span translate="no">Add</span> : '추가'}</span></span></div>
       {/* 시안 u7_1 두 묶음: 지도가 있는 건물(머리 = 그 장소 이름들 「국내 · 해외 · 시험」) · 실제 현장인데 지도 0 개(「실제 현장 · 아직 스캔 전」 · 점선 · 층 이름).
           「스캔 예정 월 · 화」 는 서버 값이 없어 뺌 */}
       {t.tree && rail.map((g, k) => <div key={g.late ? 'late' : 'maps'} aria-label={g.head || '현장'} data-rail-group={g.late ? 'late' : 'maps'}><div className="h3" style={k ? { marginTop: '14px' } : undefined}>{g.head}</div>

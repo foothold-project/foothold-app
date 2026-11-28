@@ -16,6 +16,7 @@ import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
 import { SITE_TOP } from '../proto/site';
 import { setThemePref } from '../theme';
+import { setLang } from '../lang';
 /** 훅을 쓰는 작은 svg 조각을 그려 html 로 (renderToStaticMarkup 은 useSyncExternalStore 서버 값이 없어 못 씀) */
 const svgHtml = (el: React.ReactElement) => { const d = document.createElement('div'), r = createRoot(d); act(() => r.render(el)); const h = d.innerHTML; act(() => r.unmount()); return h; };
 import { leaving } from '../menu';
@@ -973,7 +974,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect($('[data-u7="u7_5_edit"]')).toBeTruthy();   // 편집 = 시안 u7_5 화면
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
     expect($('[data-history]')).toBeNull(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽', '되돌리기', '다시', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
+    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽', '되돌리기', '다시 실행', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
     expect(canvas().querySelectorAll('[data-zone], [data-waypoint], [data-connector], [data-edit]')).toHaveLength(4);   // 지금 판 요소 그대로(벽 선 포함)
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기…')).toBe(true);
@@ -1402,8 +1403,8 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
   const moveWp = async (x: number, y: number) => { await ptr('pointerdown', 1.5, 0, wp()); await ptr('pointermove', 2, 0.5); await ptr('pointermove', x, y); await ptr('pointerup', x, y); };
   it('Ctrl+Z · Ctrl+Shift+Z(· 단추): 끌기 한 번 = 한 단계 · 되돌리고 다시 · 입력 칸 안에서는 그 칸 몫', async () => {
     serve(editSrv()); await startEdit();
-    expect(btn('되돌리기', tools())!.disabled).toBe(true); expect(btn('다시', tools())!.disabled).toBe(true);
-    expect(btn('되돌리기', tools())!.title).toBe('되돌리기 (Ctrl+Z)'); expect(btn('다시', tools())!.title).toBe('다시 (Ctrl+Shift+Z)');
+    expect(btn('되돌리기', tools())!.disabled).toBe(true); expect(btn('다시 실행', tools())!.disabled).toBe(true);
+    expect(btn('되돌리기', tools())!.title).toBe('되돌리기 (Ctrl+Z)'); expect(btn('다시 실행', tools())!.title).toBe('다시 실행 (Ctrl+Shift+Z)');
     expect(wpx()).toBe('50');
     await moveWp(2.5, 0.5);
     expect(wpx()).toBe('70');
@@ -1412,7 +1413,7 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     key('z', { ctrlKey: true, shiftKey: true }); await flush();
     expect(wpx()).toBe('70');
     await click(btn('되돌리기', tools())); expect(wpx()).toBe('50');
-    await click(btn('다시', tools())); expect(wpx()).toBe('70');
+    await click(btn('다시 실행', tools())); expect(wpx()).toBe('70');
     key('z', { metaKey: true }); await flush(); expect(wpx()).toBe('50');     // 맥 Cmd 도 같음
     key('y', { ctrlKey: true }); await flush(); expect(wpx()).toBe('70');     // Ctrl+Y = 다시
     key('z', { ctrlKey: true }, field('바꾼 이유', card('지도 저장'))); await flush();
@@ -2832,6 +2833,8 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     expect($('[data-make-robot]')).toBeNull();
     expect($('.head')!.textContent).not.toContain('새 지도 만들기');
     expect(card('현장').querySelector('[data-add-place]')!.textContent).toBe('추가');
+    act(() => setLang('en'));
+    try { expect(card('현장').querySelector('[data-add-place] [translate="no"]')!.textContent).toBe('Add'); } finally { act(() => setLang('ko')); }
   });
   it('추가 → 새 현장: 장소 · 건물(같은 이름) · 층을 차례로 만들고 그 층을 고른 채 오른쪽 「지도 스캔」 → 그 층의 u7_6', async () => {
     let made = false;
