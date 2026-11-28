@@ -17,7 +17,7 @@ import { driveBlock, type Robot, type Tone } from './fake';
 import { api } from './api';
 import { ActionTrial } from './screens/actiontrial';
 import { GAIT_KEYS, gaitKey, useGait } from './gait';
-import { realCaps, simTune, useTuneSettings } from './phone';
+import { effectiveSettings, realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
 import type { GaitName, OrgSettings, UnlockRefused } from '../../contracts/ts';
 import orgSettingsSchema from '../../contracts/schema/OrgSettings.json';
@@ -64,10 +64,15 @@ export const command = (held: Iterable<Tok>) => TABLE[id(held)] ?? TABLE[''];
 /** 시뮬(데모 포함) 서버 경유 = 공용 식 contracts/teleop(폰 데모 drive.tsx · 직결 phone.ts · 에이전트 · 리모컨과 같은 식). 실기는 위 고정 명령표 그대로 */
 const TOK_KEY: Record<Tok, TeleopKey> = { up: 'forward', down: 'back', left: 'left', right: 'right', rotl: 'turn_left', rotr: 'turn_right' };
 const asRec = (o: Partial<OrgSettings> | null) => o as Record<string, unknown> | null;
+/** 서버가 띄우는 시뮬 몸의 정책(서버 apps/contracts/teleop.py SERVER_SIM_POLICY · mujoco_bridge start-m15500). 서버는 서버 경유 시뮬 cmd 를
+ *  공통 값 위에 model_overrides['start-demo'] 를 합친 값으로 검사하므로, 이 길(로봇 탭 · 폰 데모)의 끝값 · 상한 검사도 같은 실효값을 쓴다.
+ *  직결 시뮬(phone.ts tuned · 에이전트가 알린 w.policy.name)은 따로 */
+export const SERVER_SIM_POLICY = 'start-demo';
+const simRec = (o: Partial<OrgSettings> | null) => asRec(o && effectiveSettings(o, SERVER_SIM_POLICY));
 /** 누른 키 · 단추 → 막대 자리 [전후, 옆, 돌기](teleop keyStick · 화면 손잡이도 이 자리에 그림). 실기는 부호만(고정 표라 끝까지) */
 export function tokStick(held: Iterable<Tok>, o: Partial<OrgSettings> | null, sim: boolean): TeleStick {
   const k = [...held];
-  if (sim) return keyStick(k.map((t) => TOK_KEY[t]), teleopCaps(asRec(o), true), o?.sim_key_vx as number);
+  if (sim) { const e = simRec(o); return keyStick(k.map((t) => TOK_KEY[t]), teleopCaps(e, true), e?.sim_key_vx as number); }
   const d = (a: Tok, b: Tok) => Number(k.includes(a)) - Number(k.includes(b));
   return [d('up', 'down'), d('left', 'right'), d('rotl', 'rotr')];
 }
@@ -76,12 +81,12 @@ export function axesOf(held: Iterable<Tok>, o: Partial<OrgSettings> | null, sim:
   if (!sim) return command(held);
   // 시뮬 · 데모는 표에 없는 조합(옆 + 돌기 · 앞 + 옆 …)도 막지 않음 — 팀장 결정: 축을 앱이 막지 않고 조합은 정책 몫(반대 키는 keyStick 이 0)
   const k = tokStick(held, o, true), m: TeleStick = an ? [an[0] || k[0], an[1] || k[1], an[2] || k[2]] : k;   // 손잡이가 민 축은 그 기울기(비례), 아니면 키 자리
-  return stickVelocity(m, teleopCaps(asRec(o), true), deadzone(asRec(o))).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
+  return stickVelocity(m, teleopCaps(simRec(o), true), deadzone(simRec(o))).map((v) => Math.round(v * 1e6) / 1e6 || 0) as [number, number, number];
 }
 /** 상한 검사: 시뮬 = teleopCaps 안 · 실기 = permitted(조직 real_* · 빠른 조종 끔) */
 export function allowedAxes(a: [number, number, number], o: Partial<OrgSettings> | null, sim: boolean) {
   if (!sim) return permitted(a, o);
-  const [vx, vy, wz] = a, c = teleopCaps(asRec(o), true);
+  const [vx, vy, wz] = a, c = teleopCaps(simRec(o), true);
   return vx <= c.max_vx && vx >= -c.max_vx_back && Math.abs(vy) <= c.max_vy && Math.abs(wz) <= c.max_wz;
 }
 /** 누른 것이 있는데 표에 없는 조합인가 */
