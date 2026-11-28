@@ -751,7 +751,7 @@ class Realtime:
                 Session.org_id == self.settings.org_id)).all()
             robots = db.execute(select(Robot.id, Robot.org_id, Robot.archived_at,
                 Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation,
-                Robot.field_approval_expires_at, Robot.serial).where(Robot.org_id == self.settings.org_id,
+                Robot.field_approval_expires_at, Robot.serial, Robot.disconnected_at).where(Robot.org_id == self.settings.org_id,
                                                      Robot.archived_at.is_(None))).all()
             rows = {str(row.session_id): row for row in rows}
             result = PolicyBatch()

@@ -70,7 +70,10 @@ async def confirm_revocations(rt, org_id, rid, wait=None):
         peer = rt.agents.get(rid)
         if peer is None or peer.closing:
             break  # 선이 이미 없다: 남은 취소는 다음 연결의 첫 전달로 간다
-        left = await asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock)
+        try:
+            left = await asyncio.to_thread(phone_pass.unconfirmed, rt.factory, org_id, rid, clock)
+        except Exception:
+            break  # 셀 수 없으면 「확인 못 함」. 선은 그래도 닫는다 (Codex b383132e P2)
         if not left:
             return True
         if loop.time() >= deadline:
