@@ -3728,6 +3728,32 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(more.getAttribute('aria-label')).toBe('설정 · 더 보기');
     expect(more.textContent).not.toContain('⋯');
   });
+  it('알림 누름(Codex P2): 조종 중 STOP · 결재 · 기록 알림은 조종 화면에 남고 조종권을 놓지 않는다 · 까닭 한 줄. 조종 전이면 폰 경로로', async () => {
+    const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
+    const items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('stop1', '#/drive?robot_id=r1&stop_request_id=s2'), n('appr', '#/approvals?approval_id=a1'), n('ev', '#/history?event_id=5')];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 4, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
+    const note = () => box.querySelector('.u1-bell [data-bell-why]')?.textContent ?? '';
+    for (const [id, why] of [['stop7', ''], ['stop1', '조종 중'], ['appr', 'PC'], ['ev', '조종 중']] as const) {
+      click(item(id)); tick(50);
+      expect(location.hash).toBe('#/drive/r7');
+      expect(w.of('lease.release').length).toBe(0);
+      expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
+      if (why) expect(note()).toContain(why);
+    }
+  });
+  it('알림 누름: 조종권이 없으면 STOP 알림은 그 로봇 폰 조종 경로(#/drive/<id>)로 · 쿼리 id 그대로 가지 않는다', async () => {
+    const items = [{ id: 'stop1', title: 'stop1', body: '', link: '#/drive?robot_id=r1&stop_request_id=s2', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1');
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    expect(location.hash).toBe('#/drive/r1');
+  });
   it('로봇이 끊기면 Wi-Fi 칸이 빗금 · 글 「로봇 연결 끊김」', async () => {
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
     act(() => push('r7', { connection: 'OFFLINE' }));

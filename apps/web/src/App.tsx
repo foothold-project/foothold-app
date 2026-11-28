@@ -37,6 +37,19 @@ import { setStage } from './stage';
 import { Control5 } from './proto/u5';
 import { EmptyRobots, PcAsk } from './proto/u11';
 
+/** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
+ *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
+export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝낸 뒤 알림에서 여세요';
+export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
+export function phoneBellRoute(link: string, here: string | undefined, holding: boolean, can: (id: string) => boolean): { go?: string; why?: string } {
+  const [path, q = ''] = link.replace(/^#\/?/, '').split('?'), p = new URLSearchParams(q), id = p.get('robot_id') ?? '';
+  if (path === 'drive' && id && id === here) return {};
+  if (path === 'approvals') return { why: BELL_NO_APPROVAL };
+  if (holding) return { why: BELL_HELD };
+  if (path === 'drive') return { go: id && can(id) ? `#/drive/${encodeURIComponent(id)}` : '#/drive' };
+  return link.startsWith('#/') ? { go: link } : {};
+}
+
 /** 그 단계가 된 뒤 지난 초(1 초마다 다시 그림 · rt 단조 시계) */
 function Ago({ at }: { at: number }) {
   const [, tick] = useState(0);
@@ -500,7 +513,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
         {/* 시안 u1_2: 알림 종(PC 머리줄과 같은 Bell · 안 읽은 수) · 상태 줄 Wi-Fi(로봇 연결) · 구름(서버 연결) · 설정(⋯ 메뉴) */}
-        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard></div>
+        <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`}
+          route={(link) => phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, (id) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)))} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone

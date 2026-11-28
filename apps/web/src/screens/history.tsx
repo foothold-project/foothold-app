@@ -212,8 +212,10 @@ export const BELL_MS = 15_000;
 /** face = 종 겉모양을 바꿀 때(PC 시안 머리줄 · proto/bar BellFace), pop = 펼친 칸에 더할 class(시안 틀 밖 옛 색 변수 .fh · 테마) — 받기 · 읽음 · 차림 동작은 그대로 */
 /** PC 머리줄 종 칸에 보이는 최근 알림 수. 무대(1920 × 1080) 안 칸 높이 640 에 스크롤 없이 들어가는 수, 나머지는 기록 탭에서 */
 const BELL_TOP = 5;
-export function Bell({ cancel, face, pop }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string }) {
-  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState('');
+/** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
+export type BellRoute = (link: string) => { go?: string; why?: string };
+export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute }) {
+  const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState('');
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
   // 한 번에 한 요청: 앞 요청이 끝나야(제한시간은 api) 다음을 BELL_MS 뒤에 예약 · 느린 정상 답도 버리지 않고, 요청이 쌓여 STOP 과 연결을 다투지 않게.
   // 진행 중에 읽음이 끝나면 그 요청 뒤 한 번 더 받는다. 화면을 떠나거나 로그인 세션이 끝나면 진행 중 요청을 거둔다
@@ -247,14 +249,17 @@ export function Bell({ cancel, face, pop }: { cancel?: AbortSignal; face?: (unre
   const read = (p: NotificationsRead) => api.readNotifications(p, cancel).then(() => get.current(), (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(`읽음으로 바꾸지 못했습니다. ${e.message}`); });
   const open = (x: Notification) => {
     if (!x.read_at) read({ ids: [x.id] });
-    if (box.current) box.current.open = false;
-    if (x.link.startsWith('#/')) location.hash = x.link;
+    const to = route ? route(x.link) : { go: x.link.startsWith('#/') ? x.link : undefined };
+    setWhy(to.why ?? '');
+    if (!to.why && box.current) box.current.open = false;   // 못 여는 까닭이 있으면 창을 연 채 그 한 줄
+    if (to.go) location.hash = to.go;
   };
   const unread = list?.unread_count ?? 0;
   return <details ref={box} className={face ? 'ap-bell' : 'fh-more'} data-bell onKeyDown={(e) => { if (e.key === 'Escape' && box.current?.open) { box.current.open = false; box.current.querySelector('summary')?.focus(); } }}>
     <summary aria-label={list ? `알림 안 읽음 ${unread}건` : '알림'}>{face ? face(unread) : <><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>{unread > 0 && <span className="fh-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</>}</summary>
     <div className={pop ? `card ${pop}` : 'card'} style={{ whiteSpace: 'normal', width: 'min(360px, 80vw)', maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }} aria-label="알림 목록">
       <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread} onClick={() => read({ all: true })}>모두 읽음</button></div>
+      {why && <p className="lv-note" role="status" data-bell-why>{why}</p>}
       {err && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => get.current()}>다시 시도</button></div>}
       {list && !list.items.length && <p className="lv-note">알림이 없습니다.</p>}
       {!list && !err && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
