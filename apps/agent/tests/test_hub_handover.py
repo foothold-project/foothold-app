@@ -176,3 +176,58 @@ def test_safe_alone_refuses_a_resume_on_a_latched_robot(r):
     answer = resume(r)
     assert not answer['ok'], answer
     assert r.runs.snapshot()['status'] == 'PAUSED' and latched(r) and len(r.actions.goals) == 1
+
+
+
+def far_start(r, metres):
+    """Robot stands `metres` from the first goal (x=0, y=0): a run restarted mid-route (8830 11/28 23:39)."""
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(), body_still=True,
+        pose=dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'], x=metres, y=0., yaw=0., confidence=1.))
+    binding = start(r)
+    walking = r.state
+    def state(stop=False, **extra):  # Nav2 keeps walking: a fresh intent every state frame, no deadman expiry
+        r.runs.nav.intent(binding, (.6, 0., 0.))
+        return walking(stop, **extra)
+    r.state = state
+    return binding
+
+
+def test_far_first_goal_gets_time_for_its_distance(r):
+    far_start(r, 100.)  # K-01 abb487cc: first goal 286 to 425 m away, 0.6 m/s, 120 s budget -> NAV_TIMEOUT
+    assert r.runs.goal_timeout == 400.  # 4 s per straight metre (0.25 m/s)
+    r.advance(r.runs.nav_timeout + .5)
+    assert r.runs.snapshot()['status'] == 'MOVING', r.runs.snapshot()['fail_code']
+    r.advance(400. - .5)
+    assert r.runs.snapshot()['status'] == 'MOVING'
+    r.advance(400. + .5)  # then the plain fault rule: zero and stand
+    assert r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
+    assert not latched(r) and r.outputs[-1].velocity == (0, 0, 0)
+
+
+def test_far_goal_budget_is_capped(r):
+    far_start(r, 100.)
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(),
+        pose=dict(x=5000., y=0., yaw=0.))  # K-01 425 m -> 1700 s; the map diagonal is about 1060 m
+    assert r.runs._goal_budget(dict(x=0., y=0.)) == 3600.
+
+
+def test_near_goal_keeps_the_plain_budget(r):
+    far_start(r, 10.)  # designed legs (VIA_M 40 m) keep nav_timeout_s
+    r.advance(r.runs.nav_timeout - .5)
+    assert r.runs.snapshot()['status'] == 'MOVING'
+    r.advance(r.runs.nav_timeout + .5)
+    assert r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
+
+
+def test_no_pose_keeps_the_plain_budget(r):
+    far_start(r, 400.)
+    r.runs.arrival = lambda b, goal: None  # recompute with no measured pose
+    r.runs.goal_timeout = r.runs._goal_budget(dict(x=0., y=0.))
+    assert r.runs.goal_timeout == r.runs.nav_timeout
+
+
+def test_far_goal_budget_uses_the_straight_line(r):
+    far_start(r, 10.)
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(),
+        pose=dict(x=30., y=40., yaw=0.))  # diagonal 50 m (x alone 30 m would keep 120 s)
+    assert r.runs._goal_budget(dict(x=0., y=0.)) == 200.
