@@ -173,6 +173,13 @@ def test_go2_observer_body_temperature_after_projection_and_gated():
         assert frame['robot_info']['temperature']['body'] == [41, 39]
         assert frame['metrics']['body_temp_c'] == 41
         AgentState.model_validate(frame)
+        # 다시 연결: 첫 ping (알림) 전까지는 싣지 않는다 (되돌린 옛 서버일 수 있음 · Session 쪽 시험과 같음)
+        reconnect = states(observer.connect())
+        h.clock.t += .2
+        assert all('metrics' not in m for m in reconnect + states(observer.tick()))
+        observer.receive(ping(features=[FEATURE]))
+        h.clock.t += .2
+        assert 'metrics' in states(observer.tick())[0]
     finally:
         h.hub.close()
         h.verifier.close()
@@ -186,5 +193,8 @@ def test_depth_fps_unknown_until_measured_before_preview_sampler():
         clock.t += 1 / 30
         rates.tick('depth')
     assert live_metrics({}, rates)['depth_fps'] is None
-    assert 'RATES' not in open(__import__('foothold_agent.link.metrics', fromlist=['x']).__file__.replace(
-        'link/metrics.py', 'depth/source.py')).read()
+    # 깊이 소스 (cv2 가 필요해 여기서 띄우지 않음) 가 RATES 를 세지 않는지: 경로는 pathlib · UTF-8 로 읽는다
+    from pathlib import Path
+    import foothold_agent.link.metrics as metrics
+    source = Path(metrics.__file__).resolve().parents[1] / 'depth' / 'source.py'
+    assert 'RATES' not in source.read_text(encoding='utf-8')

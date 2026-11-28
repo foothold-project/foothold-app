@@ -8,7 +8,7 @@ import unicodedata
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, WrapValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
 from .teleop import sim_box, within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
@@ -1287,20 +1287,12 @@ class LiveMetrics(Contract):
     body_temp_c: _display_number(-40, 150) = None
 
 
-def _lenient_metrics(value, handler):
-    """보기 전용: metrics 칸이 틀린 형이면 None. 상태 (latched · stop_gen) 전체를 버리지 않는다."""
-    try:
-        return handler(value)
-    except ValidationError:
-        return None
-
-
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
-    metrics: Annotated[LiveMetrics | None, WrapValidator(_lenient_metrics)] = Field(default=None, exclude_if=lambda value: value is None)
+    metrics: LiveMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
     gait_result: GaitResult | None = Field(default=None, exclude_if=lambda value: value is None)
     run_result: RunCommandResult | None = Field(default=None, exclude_if=lambda value: value is None)
     action_result: ActionResult | None = None
@@ -1311,6 +1303,20 @@ class AgentState(AgentInput):
     controller_connected: bool = False
     controller_since: UTCDateTime | None = None
     reported_run: 'RunSnapshot | None' = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def drop_bad_metrics(cls, value):
+        """보기 전용 metrics 가 틀리면 (형 · 모르는 칸 · NUL · 깊은 중첩) 그 칸만 None.
+        Contract.reject_nul 의 재귀 검사보다 먼저 돌아 상태 (latched · stop_gen) 전체를 버리지 않는다.
+        나머지 칸은 그대로 reject_nul · 칸 검사를 받는다."""
+        if isinstance(value, dict) and value.get('metrics') is not None:
+            try:
+                LiveMetrics.model_validate(value['metrics'])
+            except (ValidationError, ValueError, RecursionError):
+                value = {**value, 'metrics': None}
+        return value
+
     t: Literal['state']
     pose: AgentPose
     speed: float | None

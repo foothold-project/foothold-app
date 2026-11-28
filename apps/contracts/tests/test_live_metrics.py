@@ -78,3 +78,30 @@ def test_agent_state_survives_malformed_metrics_object(bad):
 def test_cam_fps_description_says_app_fetch_count():
     doc = LiveMetrics.model_fields['cam_fps'].description or ''
     assert '앱이 받아 온 그림 횟수' in doc and '5' in doc
+
+
+def deep(n):
+    value = 1
+    for _ in range(n):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize('bad', [dict(link='wi\x00fi'), dict(gait_mode='\x00'), ['\x00'], 'x\x00',
+                                 dict(cam_fps=deep(70))])
+def test_nul_or_deep_metrics_drop_only_metrics_before_nul_check(bad):
+    """보기 칸의 NUL · 깊은 중첩: 재귀 NUL 검사 (reject_nul) 보다 먼저 metrics 만 버린다 (서버 AgentMessage 길도)."""
+    from pydantic import TypeAdapter
+    from apps.contracts.models import AgentMessage
+    raw = json.dumps(agent_state(metrics=bad))  # NUL 은 \u0000 으로 escape 된 JSON
+    assert '\\u0000' in raw or 'cam_fps' in raw
+    for parsed in (AgentState.model_validate(agent_state(metrics=bad)), AgentState.model_validate_json(raw),
+                   TypeAdapter(AgentMessage).validate_json(raw)):
+        assert parsed.metrics is None and parsed.latched is True and parsed.stop_gen == 0
+
+
+def test_nul_outside_metrics_is_still_rejected():
+    with pytest.raises(ValidationError):
+        AgentState.model_validate(agent_state(metrics=dict(cam_fps=5)) | {'mode': 'F\x00'})
+    with pytest.raises(ValidationError):
+        AgentState.model_validate_json(json.dumps(agent_state(metrics=dict(link='\x00')) | {'mode': 'F\x00'}))
