@@ -66,7 +66,8 @@ export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RIS
     const l = new Line2(geo, new LineMaterial({ color: c.getHex(), linewidth: w, transparent: true, opacity: op, depthWrite: false })); l.computeLineDistances(); return l;
   };
   const up = new THREE.Group(); up.name = 'rise'; g.add(up);
-  const soft = new THREE.Color(col).lerp(new THREE.Color(PAD_RISE.grey), PAD_RISE.desat);
+  // 밝은 판 회색 줄은 밝은 바닥에서 대비가 약해(04:46) 짙은 회색 #5E6662(밝음 1 점검 색 토큰)로 · 어둠 판은 #8D9590 그대로
+  const soft = new THREE.Color(col).lerp(new THREE.Color(light && PAD_RISE.desat === 1 ? PAD_LIGHT.check : PAD_RISE.grey), PAD_RISE.desat);
   for (let k = 1; k < rise.scale.length; k++) {
     const layer = new THREE.Group(); layer.name = `rise-${k}`;
     layer.scale.set(rise.scale[k], 1, rise.scale[k]); layer.position.y = rise.dy * k; layer.visible = false;
