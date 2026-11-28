@@ -5,11 +5,17 @@ sink.request_posture / _posture_step), so a screen sees the same posture_result
 from a simulated and a real robot:
   REJECTED  BUSY (a posture still running) · NOT_AUTHORIZED (no USER lease of that id)
             · MOVING (an input or output not zero) · WRONG_POSTURE (stand_up only from
-            LYING, stand_down only from STANDING, measured)
+            LYING, stand_down only from STANDING, measured; both from a held TRANSITIONING body)
   RUNNING   STARTED; the caller latches (STOP, cause posture_requested) like the real agent
   SUCCEEDED CONFIRMED once a child state newer than the request shows the target, still
   FAILED    TIMEOUT (15 s, the real sink's deadline) · STOPPED · LEASE_CHANGED · DISCONNECTED
 sdk_code stays None: no Unitree SDK call is made here.
+Every FAILED end (STOP, lease change, disconnect, timeout) also sends the child 'halt': the body stops
+where it is and holds those joint angles (review 4abf7b6e #1; the screen's FAILED is the body's stop).
+The held body reports TRANSITIONING and, like the real Go2's measured joint lock (sink._posture_start_allowed
+standing_locked), takes stand_up and stand_down. With no job here, a still TRANSITIONING body is held:
+this class sends halt on every FAILED end. The child's STOP line does not halt a posture: the accept
+itself latches with a STOP that RosSink publishes after (and retries every 0.5 s until confirmed).
 The physical motion is the child's (apps/simagent/posture.mjs); its reported posture
 reaches the screen as AgentState.posture (node.SimTelemetry).
 """
@@ -45,7 +51,8 @@ class SimPosture:
         reason = ('BUSY' if self.job is not None or busy else
                   'NOT_AUTHORIZED' if not authorized else
                   'MOVING' if moving or (sample is not None and sample[1] is not True) else
-                  'WRONG_POSTURE' if state != ('LYING' if action == 'stand_up' else 'STANDING') else None)
+                  'WRONG_POSTURE' if state not in ('LYING' if action == 'stand_up' else 'STANDING', 'TRANSITIONING')
+                  else None)
         if reason is not None:
             self.result = dict(request_id=request_id, action=action, status='REJECTED', code=reason, sdk_code=None)
             return False
@@ -76,6 +83,11 @@ class SimPosture:
         request_id, action = self.job[:2]
         self.job = None
         self.result = dict(request_id=request_id, action=action, status=status, code=code, sdk_code=None)
+        if status == 'FAILED':
+            try:
+                self.send('halt')  # the body stops where it is, not only the result
+            except (OSError, ValueError):
+                pass  # child pipe already closed: the child exits on stdin EOF (no body left to stop)
 
 
 def sample_of(telemetry):

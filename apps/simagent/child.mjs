@@ -40,7 +40,7 @@ const addVitals = () => vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18
   posture?.state === 'LYING');
 sim.physStep = () => { physStep(); addVitals(); };
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
-const POSTURE_ACTIONS = ['stand_down', 'stand_up'];
+const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0;
 
 const now = () => performance.now() / 1000;
@@ -57,7 +57,10 @@ function onLine(line) {
   } else if (kind === 'stop') stop();
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
   else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
-    if (!resetting) posture.request(m.action); // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모)
+    // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
+    // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
+    if (m.action === 'halt') posture.halt();
+    else if (!resetting) posture.request(m.action);
   } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다

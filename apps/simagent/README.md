@@ -21,6 +21,7 @@
 | `{"t":"stop"}` | `stop_requested=true`, 명령 0. 이미 STOP 이어도 같다 |
 | `{"t":"resume"}` | `stop_requested=false`. 명령은 0 에서 다시 시작 (재개 허가 판단은 부모 Core 가 이미 했다) |
 | `{"t":"posture","action":"stand_down"\|"stand_up"}` | 실기 StandDown · StandUp 과 같은 자세 (`posture.mjs`). 엎드리기: 정책을 멈추고 관절 목표를 1 s 동안 Unitree SDK 엎드림 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다. 일어서기: 1 s 동안 정책 기본 자세로 · 0.5 s 버틴 뒤 정책 보행. 지금 자세에서 할 수 없는 쪽 (서 있는데 일어서기 등) 은 아무것도 안 한다. 수락 · 거절 · 결과 (`posture_result`) 는 부모 `mujoco_bridge/posture.py` 가 실기 규칙대로. 모르는 `action` 은 잘못된 줄 |
+| `{"t":"posture","action":"halt"}` | 옮기는 중이면 그 자리 관절 각을 옮길 때와 같은 PD 로 붙잡는다 (`posture: TRANSITIONING`, 정책 안 돎). 거기서 일어서기 · 엎드리기 둘 다 받는다. 부모가 STOP · 조종권 바뀜 · 끊김 · 시간 초과로 자세를 실패로 끝낼 때 보낸다. `{"t":"stop"}` 줄은 자세를 멈추지 않는다 (부모가 자세를 받으며 잠그는 STOP 이 뒤따라 오고 0.5 s 마다 다시 오기 때문) |
 | `{"t":"reset"}` | STOP · `reset_in_progress=true` 한 번 내보낸 뒤 출발 자리로 되돌리고 `episode+1`. 리셋 뒤에도 STOP |
 | 그 밖 (JSON 아님 · 모르는 `t` · 범위 밖 · 칸 수 틀림) | **STOP** 으로 잠그고 stderr 에 `{"error":"bad_line",...}` |
 

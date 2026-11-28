@@ -71,3 +71,40 @@ test('일어서기: 엎드림에서만 · 정책 기본 자세로 일어서 정�
     assert.ok(Math.hypot(w.sim.d.qpos[0] - x0, w.sim.d.qpos[1] - y0) > 0.5 && w.upright() > 0.8);
   } finally { w.dispose(); }
 });
+
+test('멈춤 (halt): 옮기는 도중 그 자리 관절 각을 붙잡고 (TRANSITIONING) · 거기서 일어서기 · 엎드리기 둘 다', { skip, timeout: 600000 }, async () => {
+  const w = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: 'collapsed-house-v2', seed: 0 });
+  const q = () => Array.from(w.sim.d.qpos.subarray(7, 19));
+  const moved = (a, b) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+  try {
+    const p = createPosture(w.mj, w.sim);
+    await w.run(0.5, [0, 0, 0]);
+    assert.equal(p.halt(), false); // 서 있음: 멈출 것 없음
+    for (const [first, then, end] of [['stand_down', 'stand_up', 'STANDING'], ['stand_down', 'stand_down', 'LYING']]) {
+      if (p.state === 'LYING') { p.request('stand_up'); while (!p.policy) p.tick(); await w.run(0.5, [0, 0, 0]); }
+      assert.equal(p.request(first), true);
+      for (let k = 0; k < 20; k++) p.tick(); // 0.4 s: 반쯤
+      assert.equal(p.halt(), true);
+      assert.equal(p.state, 'TRANSITIONING');
+      assert.equal(p.policy, false);
+      for (let k = 0; k < 10; k++) p.tick(); // 붙잡힌 자세가 가라앉을 때까지
+      const held = q();
+      for (let k = 0; k < 25; k++) p.tick(); // 0.5 s 더
+      assert.ok(moved(q(), held) < 0.02, `붙잡은 뒤 관절이 ${moved(q(), held).toFixed(3)} rad 움직임`);
+      assert.equal(p.request(then), true, `붙잡힘에서 ${then}`);
+      while (p.state === 'TRANSITIONING') p.tick();
+      assert.equal(p.state, end);
+    }
+    // 일어서는 도중 멈춤도 같다
+    assert.equal(p.request('stand_up'), true);
+    for (let k = 0; k < 30; k++) p.tick();
+    assert.equal(p.halt(), true);
+    for (let k = 0; k < 25; k++) p.tick(); // 반쯤 선 몸은 무게로 조금 더 가라앉는다 (붙잡은 목표는 그대로)
+    const held = q();
+    for (let k = 0; k < 25; k++) p.tick();
+    assert.ok(moved(q(), held) < 0.02 && p.state === 'TRANSITIONING', `일어서기 붙잡음 ${moved(q(), held).toFixed(3)}`);
+    assert.equal(p.request('stand_up'), true);
+    while (!p.policy) p.tick();
+    assert.ok(w.baseHeight() > 0.25 && w.upright() > 0.95);
+  } finally { w.dispose(); }
+});

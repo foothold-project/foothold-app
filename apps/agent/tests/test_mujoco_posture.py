@@ -179,3 +179,86 @@ def test_bridge_sends_the_posture_line_to_the_child(tmp_path):
             bridge.close()
         assert {'t': 'posture', 'action': 'stand_down'} in lines(log)
     asyncio.run(run())
+
+
+def test_cancel_halts_the_child_where_it_is_and_held_accepts_both_ways():
+    """Review 4abf7b6e #1: STOP · lease change · disconnect · timeout also stop the body (child 'halt'),
+    not only the result. A held body reports TRANSITIONING; stand_up and stand_down both start from it."""
+    clock, sent = Clock(), []
+    s = Session(now=clock)
+    s.posture_handler = SimPosture(sent.append, now=clock)
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('LYING', clock.t))
+    s.receive(frame('stand_up', lease=lease, rid='up'))
+    s.receive({'t': 'stop', 'stop_ref': 1})
+    assert sent == ['stand_up', 'halt'] and s._state()['posture_result']['code'] == 'STOPPED'
+    clock.t += .5
+    s.update_telemetry(telemetry('TRANSITIONING', clock.t))  # held half way, still
+    s.receive(frame('stand_up', lease=lease, rid='up-2'))
+    assert sent[-1] == 'stand_up' and s._state()['posture_result']['code'] == 'STARTED'
+    clock.t += 2
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    assert s._state()['posture_result']['code'] == 'CONFIRMED'
+    # held again (lease change), then stand_down from there
+    s.receive(frame('stand_down', lease=lease, rid='down'))
+    s.receive({'t': 'lease', 'lease_id': str(uuid4()), 'holder_type': 'USER'})
+    assert sent[-2:] == ['stand_down', 'halt'] and s._state()['posture_result']['code'] == 'LEASE_CHANGED'
+    lease = s.lease_id
+    clock.t += .5
+    s.update_telemetry(telemetry('TRANSITIONING', clock.t))
+    s.receive(frame('stand_down', lease=lease, rid='down-2'))
+    assert sent[-1] == 'stand_down' and s._state()['posture_result']['code'] == 'STARTED'
+    clock.t += 2
+    s.update_telemetry(telemetry('LYING', clock.t))
+    assert s._state()['posture_result']['code'] == 'CONFIRMED'
+    # timeout and disconnect halt too; nothing to halt when no job runs
+    s.receive(frame('stand_up', lease=lease, rid='late'))
+    clock.t += TIMEOUT_S
+    assert s._state()['posture_result']['code'] == 'TIMEOUT' and sent[-1] == 'halt'
+    n = len(sent)
+    s.shutdown()
+    assert len(sent) == n  # no job: no line
+    p = SimPosture(sent.append, now=clock)
+    p.request(frame(), authorized=True, moving=False, telemetry=telemetry('STANDING', clock.t))
+    p.cancel('DISCONNECTED')
+    assert sent[-2:] == ['stand_down', 'halt']
+
+
+def test_session_unlock_while_posture_runs_is_ignored_even_with_a_fresh_stop_confirmed_state():
+    """Review A5: the busy check itself (not the policy_not_running refusal) blocks unlock."""
+    from foothold_agent.safety.core import SCHEMA
+    clock = Clock()
+    s = Session(now=clock)
+    s.posture_handler = SimPosture(lambda a: None, now=clock)
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    s.receive(frame(lease=lease))
+    assert s.posture_handler.busy
+    s.on_robot_state({'schema': SCHEMA, 'episode': 0, 'sim_t': 1., 'stop_requested': True,
+                      'reset_in_progress': False, 'policy_running': True, 'fallen': False, 'body_still': True})
+    s.receive({'t': 'unlock', 'lease_id': lease, 'stop_gen': s.core.stop_gen})
+    assert s.core.resume_pending is None
+    s.posture_handler.cancel()
+    s.receive({'t': 'unlock', 'lease_id': lease, 'stop_gen': s.core.stop_gen})
+    assert s.core.resume_pending is not None  # same frame passes once no posture runs
+
+
+def test_hub_path_refuses_posture_while_a_run_drives_the_robot():
+    """Review A7: a running scenario run (not paused) makes posture BUSY even with the server lease."""
+    h, o, sent = cloud()
+    lease = str(uuid4())
+    o.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    h.hub.session.update_telemetry(telemetry('STANDING', h.clock()))
+    h.hub.runs.current = {'status': 'MOVING'}
+    try:
+        o._posture(frame(lease=lease))
+        assert h.hub.session.posture_handler.result['code'] == 'BUSY' and sent == []
+        h.hub.runs.current = {'status': 'PAUSED'}
+        o._posture(frame(lease=lease, rid='r-2'))
+        assert h.hub.session.posture_handler.result['code'] == 'STARTED'
+    finally:
+        h.hub.runs.current = None

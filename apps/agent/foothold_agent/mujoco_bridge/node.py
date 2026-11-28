@@ -235,7 +235,7 @@ class MujocoNode:
         return self.sink
 
     def posture(self, action):
-        """One child posture line (stand_down / stand_up); acceptance is posture.SimPosture's."""
+        """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
         self._send({'t': 'posture', 'action': action})
 
     async def wait_failure(self):

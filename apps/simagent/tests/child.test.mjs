@@ -224,3 +224,29 @@ test('자세: 모르는 action 은 잘못된 줄 (STOP)', { skip, timeout: 60000
     assert.match(c.stderr(), /bad_line/);
   } finally { c.p.kill(); }
 });
+
+test('자세 멈춤: 일어서는 도중 {"t":"posture","action":"halt"} 면 몇 줄 안에 관절이 멈추고 TRANSITIONING · STOP 줄만으로는 자세가 멈추지 않는다', { skip, timeout: 240000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until((s) => s.sim_t >= 0.5, 60000);
+    c.send({ t: 'posture', action: 'stand_down' });
+    const going = await c.until((s) => s.posture === 'TRANSITIONING', 30000);
+    c.send({ t: 'stop' }); // 수락 때 부모가 잠그며 보내는 STOP · 0.5 s 재전송과 같은 줄: 자세를 끊지 않는다
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    assert.ok(lying.sim_t - going.sim_t < 1.5);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const half = await c.until((s) => s.posture === 'TRANSITIONING' && s.sim_t >= lying.sim_t + 0.05, 30000);
+    c.send({ t: 'posture', action: 'halt' });
+    const a = await c.until((s) => s.sim_t >= half.sim_t + 0.3, 30000); // 멈춤 뒤 몇 줄
+    const b = await c.until((s) => s.sim_t >= a.sim_t + 0.5, 30000);
+    const drift = Math.max(...a.joint_q.map((x, i) => Math.abs(x - b.joint_q[i])));
+    assert.ok(drift < 0.02, `멈춘 뒤 관절 ${drift.toFixed(3)} rad`);
+    assert.equal(b.posture, 'TRANSITIONING');
+    assert.equal(b.policy_running, false);
+    assert.deepEqual(b.cmd_applied, [0, 0, 0]);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const up = await c.until((s) => s.posture === 'STANDING', 60000);
+    assert.equal(up.policy_running, true);
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
