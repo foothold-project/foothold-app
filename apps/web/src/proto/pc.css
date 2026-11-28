@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
 /* PC 공통 틀 · 1920×1080 · 어두운 바탕. 유리 값은 ui.css 그대로 쓰고 여기서는 배치만 */
 body{width:1920px;height:1080px;background:radial-gradient(1400px 700px at 50% -10%,#111312,#000000 70%);color:#ffffff;word-break:keep-all}
 :root{--line:rgba(255,255,255,.08);--mu2:#9aa19d;--pr3:#00c389}

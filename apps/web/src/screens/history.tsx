@@ -10,7 +10,9 @@ import './history.css';
 import { Empty } from '../empty';
 import { Clip } from './records';
 import { RunReport } from './runreport';
-import { HistoryU8 } from './historyu8';
+import { later } from '../later';
+// PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
+const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8));
 import { PhoneHistory } from './phonehistory';
 
 /** 분류 7종(02 F-LG-01) · '' = 전체 */

@@ -22,7 +22,7 @@ import { LidarMap } from '../../lidarmap';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, jointName } from '../../go2model';
 import { actionResultText } from '../actiontrial';
 import { ACTS, STANDUP_WHY, actOff, actWhy, stickTok, useRestartAsk } from '../../robotact';
-import { floorsOf, isVersion, shape, toPixel, useTree } from '../maps';
+import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
@@ -74,20 +74,7 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 /** 시안 u11_2 ~ u11_4 조종 단추 글: 내 조종권 = 「조종 중」(리모컨 우선이어도 조종권은 내 것) · 내가 보낸 요청을 기다림 = 「요청 보냄」 ·
  *  다른 사람이 조종권을 가짐(넘겨준 뒤 보기 전용 포함) = 「조종권 요청」 · 그 밖 = 「조종 시작」 */
 export const driveLabel = (o: { mine: boolean; asking: boolean; otherHolds: boolean }) => (o.mine ? '조종 중' : o.asking ? '요청 보냄' : o.otherHolds ? '조종권 요청' : '조종 시작');
-/** 시안 u11_2 ~ u11_4 머리줄 칩: 로봇 탭에서 보는 로봇이 리모컨 우선(내 조종) = 「K-01 리모컨 우선」 · 넘겨준 뒤 = 「K-01 보기 전용」 ·
- *  내 요청을 기다리는 동안 = 「(지금 조종자) 조종 중」. 그 밖 = 내 조종권 로봇들(「K-01 조종 중」 · 「K-01 외 n 대 조종 중」) · 없으면 칩 없음 */
-export function barChipText(o: { at: 'link' | 'remote' | 'ask' | 'handed' | null; name: string; holder: string | null; driving: string[] }) {
-  if (o.at === 'remote') return `${o.name} 리모컨 우선`;
-  if (o.at === 'handed') return `${o.name} 보기 전용`;
-  if (o.at === 'ask' && o.holder) return `${o.holder} 조종 중`;
-  return !o.driving.length ? null : o.driving.length > 1 ? `${o.driving[0]} 외 ${o.driving.length - 1} 대 조종 중` : `${o.driving[0]} 조종 중`;
-}
-/** 머리줄 칩(App PcBar 자리): 로봇 탭에서 보는 로봇(robot)의 u11 한 줄 상태 + 내 조종권 로봇들 */
-export function BarChip({ robot, me, driving }: { robot: Robot | null; me: string; driving: string[] }) {
-  const f = useRobotLine(robot?.id ?? '', me), l = useLive(robot?.id ?? ''), h = l.holder ?? robot?.holder ?? null;
-  const t = barChipText({ at: robot ? f?.at ?? null : null, name: robot?.name ?? '', holder: h?.type === 'USER' && h.id !== me ? h.name || null : null, driving });
-  return t ? <span className="livechip" role="status" data-driving={driving.join(' ')} data-bar-chip={robot ? f?.at ?? '' : ''}><i></i>{t}</span> : null;
-}
+export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */

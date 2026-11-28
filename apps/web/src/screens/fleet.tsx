@@ -15,11 +15,12 @@ import { canDrive, keepDrive, stopLine } from '../serverdrive';
 import { ActionTrial } from './actiontrial';
 import { MapFrame, MapImage } from '../mapframe';
 import { Guard } from '../App';
-import { Shapes, floorsOf, isVersion, shape, toPixel, useFit, useTree } from './maps';
+import { Shapes, floorsOf, isVersion, shape, toPixel, useFit, useTree } from './mapbase';
 import { FallChip, pickInfo, sdeg } from '../go2status';
 import { ReadyCheck } from './readycheck';
 import { RobotTiles } from './robottiles';
-import { useSimAt } from './missions';
+import { useSimAt } from './simat';
+import { realDash } from '../fleetorder';
 import { ManageRobot } from '../pairing';
 import { RobotTab } from './u4/robotu4';
 import { pcBoard } from '../pcboard';
@@ -338,12 +339,7 @@ export function AdminBoard(c0: Ctx) {
 
 /** 서버 요약(/dashboard)은 시뮬(끝낸 슬롯 포함)까지 센다 — 로봇 탭 요약·운영 관리자 표는 서버 값에서 받은 목록의 시뮬 몫만 뺀다(시뮬이 없으면 서버 값 그대로, 결재 대기는 늘 그대로).
  *  all = 끝낸 시뮬 슬롯(IDLE)까지 든 목록(App 이 로봇 탭에 슬롯 포함 목록을 넘긴다 — 로봇 0대 EmptyFleet 도 같음) */
-export function realDash(d: Dashboard | null, all: Robot[]): Dashboard | null {
-  const sims = all.filter((x) => x.sim), n = (f: (x: Robot) => boolean) => sims.filter(f).length, less = (v: number, k: number) => Math.max(0, v - k);
-  return d && sims.length ? { ...d, robots_total: less(d.robots_total, sims.length), robots_online: less(d.robots_online, n((x) => x.online)),
-    robots_running: less(d.robots_running, n((x) => x.online && !!x.mission && x.status !== 'PAUSED')), robots_attention: less(d.robots_attention, n((x) => !!x.attention?.length)),
-    operators: d.operators.map((o) => ({ ...o, robot_count: less(o.robot_count, n((x) => x.owner === o.user_id)) })) } : d;
-}
+export { realDash } from '../fleetorder';   // 관제 수 칸 요약(11-29: fleetorder.ts 로 · 관제 묶음이 로봇 탭 없이 쓰게)
 
 /** 운영 관리자(PC): 고르기(실기 2대 이상만) → 머리·큰 상태 안내·상태 한 줄 → 로봇 관측(지도·카메라·라이다)·로봇 상태 | 조종 준비·현재 임무(상세)+실기 보기 → 다른 로봇.
  *  «로봇 설정»(이름·담당 넘기기·연결 끊기·지우기 — pairing.tsx 그대로)·«연결 방법»은 화면 위 창 */

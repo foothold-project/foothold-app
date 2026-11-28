@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MapVersion, RobotSummary, SiteTree, Terrain as ServerTerrain, User, VoxelMapSummary } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import '../screens/maps';   // 지도 탭 화면도 파일을 읽을 때 함께(11-29 길별 쪼개기 뒤 나중 받기로는 voxel3d vi.mock 이 서지 않음)
 import { api } from '../api';
 import { Terrain, terrainAsk } from '../screens/terrain';
 import { BANDS, HEX, LEGEND_BG, levelOf } from '../heightcolor';
