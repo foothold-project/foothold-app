@@ -6,7 +6,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { Control } from '../screens/control';
 import { Fix } from '../screens/missionsu6';
-import { Hint, KEY_HINT, KEY_HINT_ZOOM } from '../screens/u4/robotu4';
+import { Hint, KEY_HINT, KEY_HINT_ZOOM, One, VIEWS } from '../screens/u4/robotu4';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
@@ -126,6 +126,12 @@ describe('영어판 화면에 남는 한글', () => {
     await act(async () => {});
     expect(box.querySelector('[data-k="s"]')!.textContent).toBe('↑↓←→MoveADTurnSpaceStop1~4ViewShift1~4Mode');
     expect(box.querySelector('[data-k="z"]')!.textContent).toBe('↑↓←→MoveADTurn1Camera2Map3LiDAR4DepthShift1~4Mode');
+  });
+  it('조종 칸 보기 고르개 · 작은 칸 이름: 「지도」 단추도 한 칸 표지라 Map(W2 점검 06:57)', async () => {
+    box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
+    act(() => { root = createRoot(box); root.render(<p data-k="v">{VIEWS.map(([k, t]) => <span key={k}><One t={t} /></span>)}</p>); });
+    await act(async () => {});
+    expect([...box.querySelectorAll('[data-k="v"] > span')].map((e) => e.textContent)).toEqual(['Camera', 'Map', 'LiDAR', 'Depth']);
   });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     seen.clear();
