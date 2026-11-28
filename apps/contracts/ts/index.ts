@@ -1151,6 +1151,53 @@ export interface MappingPointLioStatus {
   cloud_hz: number;
 }
 
+export interface MappingPostJob {
+  session_id: string;
+  state: "WAITING_UPLOAD" | "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+  stage: "GLIM" | "TOPVIEW" | "POINTS" | "SPLAT" | null;
+  stages: Record<string, "PENDING" | "DONE" | "SKIPPED" | "FAILED">;
+  input_kind: "rosbag" | "glim_dump" | null;
+  progress: number;
+  received_bytes: number | null;
+  outputs: Record<string, string>;
+  summary: MappingPostSummary | null;
+  splat: MappingPostSplat | null;
+  error_code: string | null;
+  reason: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MappingPostSplat {
+  status: "DONE" | "SKIPPED" | "FAILED" | "미구현";
+  reason: string | null;
+  code: string | null;
+  gaussians: number | null;
+  iterations: number | null;
+  frames: number | null;
+  train_frames: number | null;
+  test_frames: number | null;
+  image_size: [number, number] | null;
+  psnr_train: number | null;
+  psnr_test: number | null;
+  extrinsic: "configured" | "guess" | null;
+  clock_offset_s: number | null;
+  seconds: number | null;
+  gpu_peak_mib: number | null;
+}
+
+export interface MappingPostSummary {
+  raw_points: number;
+  points: number;
+  poses: number;
+  floor_z: number;
+  leveled_deg: number;
+  grid: [number, number];
+  resolution: number;
+  path_length_m: number;
+}
+
 export interface MappingPreview {
   resolution: number;
   cells: [number, number][];
@@ -1188,6 +1235,22 @@ export interface MappingProgress {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+}
+
+export interface MappingRawComplete {
+  files: MappingRawFile[];
+}
+
+export interface MappingRawFile {
+  name: string;
+  size: number;
+  sha256: string;
+}
+
+export interface MappingRawStatus {
+  session_id: string;
+  state: "WAITING_UPLOAD" | "QUEUED" | "RUNNING" | "DONE" | "FAILED" | null;
+  files: Record<string, number>;
 }
 
 export interface MappingReportRejection {

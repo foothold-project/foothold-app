@@ -1,0 +1,68 @@
+{
+  "$id": "fh-app/1/MappingPostSummary",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "floor_z": {
+      "title": "Floor Z",
+      "type": "number"
+    },
+    "grid": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "title": "Grid",
+      "type": "array"
+    },
+    "leveled_deg": {
+      "maximum": 90,
+      "minimum": 0,
+      "title": "Leveled Deg",
+      "type": "number"
+    },
+    "path_length_m": {
+      "minimum": 0,
+      "title": "Path Length M",
+      "type": "number"
+    },
+    "points": {
+      "minimum": 0,
+      "title": "Points",
+      "type": "integer"
+    },
+    "poses": {
+      "minimum": 0,
+      "title": "Poses",
+      "type": "integer"
+    },
+    "raw_points": {
+      "minimum": 0,
+      "title": "Raw Points",
+      "type": "integer"
+    },
+    "resolution": {
+      "exclusiveMinimum": 0,
+      "title": "Resolution",
+      "type": "number"
+    }
+  },
+  "required": [
+    "raw_points",
+    "points",
+    "poses",
+    "floor_z",
+    "leveled_deg",
+    "grid",
+    "resolution",
+    "path_length_m"
+  ],
+  "title": "MappingPostSummary",
+  "type": "object"
+}

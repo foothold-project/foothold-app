@@ -1,4 +1,7 @@
-"""Optional local rosbag lane. No discovery, uploads, or recording deletion.
+"""Optional local rosbag lane. No discovery or recording deletion.
+
+Upload happens only when an uploader is given (FH_MAPPING_RAW_UPLOAD_ENABLED=true
+in onboard.py) and only after a save request, once the bag is flushed.
 
 Only the Popen handle created here owns a process group. All filesystem work,
 process launch, size polling and SIGINT finalization stay off the control loop.
@@ -33,8 +36,12 @@ def recording_size(folder):
 class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
                  disk_usage=shutil.disk_usage, size=recording_size,
-                 killpg=os.killpg, poll_interval=.25):
+                 killpg=os.killpg, poll_interval=.25, uploader=None,
+                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10):
         self.env, self.allowed, self.services = env, allowed, services
+        self.uploader = uploader
+        self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
+        self.uploads = {}
         self.popen = popen or subprocess.Popen
         self.disk_usage, self.size, self.killpg = disk_usage, size, killpg
         self.poll_interval = poll_interval
@@ -80,7 +87,47 @@ class RawRecorder:
             self.stop_reason = cause
             if self.state['status'] == 'STARTING':
                 self.state.update(status='STOPPED', cause=cause)
+            session = self.state['session_id']
+            upload = (cause == 'save_requested' and self.uploader is not None and session is not None
+                      and session not in self.uploads and self.state['status'] not in ('DISABLED', 'SKIPPED'))
+            if upload:
+                self.uploads[session] = 'WAITING'
         self.wake.set()
+        if upload:
+            threading.Thread(target=self.upload_when_flushed, args=(session,), daemon=True,
+                             name='slam-raw-upload').start()
+
+    def upload_when_flushed(self, session):
+        """Wait for SIGINT flush of this session's bag, then hand the folder to the uploader."""
+        deadline = time.monotonic() + self.upload_wait_s
+        while True:
+            state = self.snapshot()
+            if state['session_id'] != session or state['status'] not in ('STARTING', 'RECORDING', 'STOPPING'):
+                break
+            if time.monotonic() > deadline:
+                self.uploads[session] = 'FLUSH_TIMEOUT'
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=FLUSH_TIMEOUT', session)
+                return
+            time.sleep(min(self.poll_interval, .5))
+        root = Path(self.env.get('FH_MAPPING_RAW_RECORD_DIR', '~/foothold-slam/sessions')).expanduser()
+        folder = root / ('map-' + session) / 'raw'
+        if not folder.is_dir():
+            self.uploads[session] = 'NO_RECORDING'
+            LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING', session)
+            return
+        for attempt in range(1, self.upload_retries + 1):
+            try:
+                result = self.uploader(session, folder) or {}
+                self.uploads[session] = 'UPLOADED'
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=UPLOADED job=%s path=%s',
+                            session, result.get('state'), folder)
+                return
+            except Exception as error:  # keep the bag; a later manual raw_upload resumes
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=RETRY attempt=%d error=%s',
+                            session, attempt, type(error).__name__)
+                if attempt < self.upload_retries:
+                    time.sleep(self.upload_backoff_s * attempt)
+        self.uploads[session] = 'FAILED'
 
     def close(self):
         with self.lock:

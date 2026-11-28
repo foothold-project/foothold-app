@@ -1,0 +1,482 @@
+{
+  "$defs": {
+    "MappingPostSplat": {
+      "additionalProperties": false,
+      "properties": {
+        "clock_offset_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clock Offset S"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "extrinsic": {
+          "anyOf": [
+            {
+              "enum": [
+                "configured",
+                "guess"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extrinsic"
+        },
+        "frames": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frames"
+        },
+        "gaussians": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gaussians"
+        },
+        "gpu_peak_mib": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gpu Peak Mib"
+        },
+        "image_size": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Size"
+        },
+        "iterations": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Iterations"
+        },
+        "psnr_test": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Psnr Test"
+        },
+        "psnr_train": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Psnr Train"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "status": {
+          "enum": [
+            "DONE",
+            "SKIPPED",
+            "FAILED",
+            "미구현"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "test_frames": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Test Frames"
+        },
+        "train_frames": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Train Frames"
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "code",
+        "gaussians",
+        "iterations",
+        "frames",
+        "train_frames",
+        "test_frames",
+        "image_size",
+        "psnr_train",
+        "psnr_test",
+        "extrinsic",
+        "clock_offset_s",
+        "seconds",
+        "gpu_peak_mib"
+      ],
+      "title": "MappingPostSplat",
+      "type": "object"
+    },
+    "MappingPostSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "floor_z": {
+          "title": "Floor Z",
+          "type": "number"
+        },
+        "grid": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Grid",
+          "type": "array"
+        },
+        "leveled_deg": {
+          "maximum": 90,
+          "minimum": 0,
+          "title": "Leveled Deg",
+          "type": "number"
+        },
+        "path_length_m": {
+          "minimum": 0,
+          "title": "Path Length M",
+          "type": "number"
+        },
+        "points": {
+          "minimum": 0,
+          "title": "Points",
+          "type": "integer"
+        },
+        "poses": {
+          "minimum": 0,
+          "title": "Poses",
+          "type": "integer"
+        },
+        "raw_points": {
+          "minimum": 0,
+          "title": "Raw Points",
+          "type": "integer"
+        },
+        "resolution": {
+          "exclusiveMinimum": 0,
+          "title": "Resolution",
+          "type": "number"
+        }
+      },
+      "required": [
+        "raw_points",
+        "points",
+        "poses",
+        "floor_z",
+        "leveled_deg",
+        "grid",
+        "resolution",
+        "path_length_m"
+      ],
+      "title": "MappingPostSummary",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/MappingPostJob",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET /robots/{r}/slam/{s}/post. progress = finished stages / 4; outputs maps a file name to its download path.",
+  "properties": {
+    "attempts": {
+      "minimum": 0,
+      "title": "Attempts",
+      "type": "integer"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Error Code"
+    },
+    "input_kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "rosbag",
+            "glim_dump"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Input Kind"
+    },
+    "outputs": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "topview.png",
+          "topview.json",
+          "points.ply",
+          "points.glb",
+          "splat.ply"
+        ]
+      },
+      "title": "Outputs",
+      "type": "object"
+    },
+    "progress": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Progress",
+      "type": "number"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reason"
+    },
+    "received_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Received Bytes"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "splat": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MappingPostSplat"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stage": {
+      "anyOf": [
+        {
+          "enum": [
+            "GLIM",
+            "TOPVIEW",
+            "POINTS",
+            "SPLAT"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Stage"
+    },
+    "stages": {
+      "additionalProperties": {
+        "enum": [
+          "PENDING",
+          "DONE",
+          "SKIPPED",
+          "FAILED"
+        ],
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "GLIM",
+          "TOPVIEW",
+          "POINTS",
+          "SPLAT"
+        ]
+      },
+      "title": "Stages",
+      "type": "object"
+    },
+    "state": {
+      "enum": [
+        "WAITING_UPLOAD",
+        "QUEUED",
+        "RUNNING",
+        "DONE",
+        "FAILED"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MappingPostSummary"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "state",
+    "stage",
+    "stages",
+    "input_kind",
+    "progress",
+    "received_bytes",
+    "outputs",
+    "summary",
+    "splat",
+    "error_code",
+    "reason",
+    "attempts",
+    "created_at",
+    "updated_at"
+  ],
+  "title": "MappingPostJob",
+  "type": "object"
+}

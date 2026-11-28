@@ -23,53 +23,19 @@ import hashlib
 import os
 import subprocess
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from apps.contracts import models as C
 from .models import MappingSession
 from . import slam_post_job as J
 
 REPO = Path(__file__).resolve().parents[3]
 UPLOADABLE = ('SAVING', 'FINALIZING', 'SAVED', 'RECEIVED_ONLY', 'UNKNOWN', 'FAILED')
-
-
-class RawFile(BaseModel):
-    name: str = Field(min_length=1, max_length=129)
-    size: int = Field(ge=0, le=J.MAX_RAW_BYTES)
-    sha256: str = Field(pattern=r'^[0-9a-fA-F]{64}$')
-
-
-class RawComplete(BaseModel):
-    files: list[RawFile] = Field(min_length=1, max_length=J.MAX_FILES)
-
-
-class RawStatus(BaseModel):
-    session_id: UUID
-    state: Literal[J.STATES] | None
-    files: dict[str, int]
-
-
-class PostJob(BaseModel):
-    session_id: UUID
-    state: Literal[J.STATES]
-    stage: Literal[J.STAGES] | None
-    stages: dict[str, Literal['PENDING', 'DONE', 'SKIPPED', 'FAILED']]
-    input_kind: Literal[J.INPUT_KINDS] | None
-    progress: float
-    received_bytes: int | None
-    outputs: dict[str, str]
-    summary: dict | None = None
-    splat: dict | None = None
-    error_code: str | None
-    reason: str | None
-    attempts: int
-    created_at: str
-    updated_at: str
 
 
 def sha256_file(path):
@@ -144,11 +110,11 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
         owner_scope(db, settings.org_id, robot_id, user, fail, row.floor_id)
         return row
 
-    @app.get('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw', response_model=RawStatus)
+    @app.get('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw', response_model=C.MappingRawStatus)
     async def raw_status(robot_id: UUID, session_id: UUID, request: Request):
         await agent_session(robot_id, session_id, request)
         job = J.read(folder(session_id))
-        return RawStatus(session_id=session_id, state=job['state'] if job else None,
+        return C.MappingRawStatus(session_id=session_id, state=job['state'] if job else None,
                          files=J.raw_sizes(folder(session_id)))
 
     @app.put('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw', status_code=200)
@@ -182,8 +148,8 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
         return {'name': name, 'size': size}
 
     @app.post('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw/complete', status_code=202,
-              response_model=PostJob)
-    async def raw_complete(robot_id: UUID, session_id: UUID, body: RawComplete, request: Request):
+              response_model=C.MappingPostJob)
+    async def raw_complete(robot_id: UUID, session_id: UUID, body: C.MappingRawComplete, request: Request):
         await agent_session(robot_id, session_id, request)
         lock = locks.setdefault(str(session_id), asyncio.Lock())
         async with lock:
@@ -198,13 +164,13 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
     def base(robot_id, session_id):
         return f'/api/v1/robots/{robot_id}/slam/{session_id}/post/files'
 
-    @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=PostJob | None)
+    @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=C.MappingPostJob | None)
     def post_status(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity):
         user_session(db, robot_id, session_id, auth[0])
         response.headers['Cache-Control'] = 'private, no-store'
         return J.public(J.read(folder(session_id)), base(robot_id, session_id))
 
-    @app.post('/api/v1/robots/{robot_id}/slam/{session_id}/post/retry', status_code=202, response_model=PostJob)
+    @app.post('/api/v1/robots/{robot_id}/slam/{session_id}/post/retry', status_code=202, response_model=C.MappingPostJob)
     def post_retry(robot_id: UUID, session_id: UUID, db: DB, auth: Identity):
         lock_organization(db, settings.org_id)
         row = user_session(db, robot_id, session_id, auth[0])

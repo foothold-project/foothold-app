@@ -438,3 +438,50 @@ def test_recording_outcomes_do_not_prevent_live_mapping_and_reason_fits_contract
         rt.raw.thread.join(2)
         rt.services.thread.join(2)
         rt.io.shutdown(wait=True)
+
+
+def test_save_uploads_after_flush_and_cancel_does_not(recorder):
+    rec, lane, _ = recorder
+    seen, gate = [], threading.Event()
+    rec.uploader = lambda session, folder: (seen.append((session, folder, rec.snapshot()['status'])),
+                                            gate.set(), {'state': 'QUEUED'})[2]
+    lane.hold_flush = True
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    time.sleep(.05)
+    assert not seen  # never while the bag is still flushing
+    lane.processes[-1].release.set()
+    assert gate.wait(2)
+    session, folder, status = seen[0]
+    assert session == sid and folder.name == 'raw' and (folder / 'sample.db3').exists()
+    assert status not in ('RECORDING', 'STOPPING') and rec.uploads[sid] == 'UPLOADED'
+    rec.stop('save_requested')  # repeated save: one upload only
+    time.sleep(.05)
+    assert len(seen) == 1
+
+    lane.hold_flush = False
+    other = str(uuid4())
+    rec.start(other)
+    wait_for(lambda: rec.snapshot()['session_id'] == other and rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('cancelled')
+    wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
+    time.sleep(.05)
+    assert len(seen) == 1 and other not in rec.uploads
+
+
+def test_upload_failure_retries_and_keeps_the_bag(recorder):
+    rec, lane, _ = recorder
+    calls = []
+    def broken(session, folder):
+        calls.append(session)
+        raise OSError('link down')
+    rec.uploader, rec.upload_backoff_s = broken, 0
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    wait_for(lambda: rec.uploads.get(sid) == 'FAILED')
+    assert calls == [sid] * 3
+    assert (Path(rec.env['FH_MAPPING_RAW_RECORD_DIR']) / f'map-{sid}' / 'raw' / 'sample.db3').exists()

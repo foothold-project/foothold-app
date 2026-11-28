@@ -207,13 +207,15 @@ def test_rosbag_runs_glim_then_splat_and_splat_failure_keeps_map(tmp_path, monke
         import json, sys
         from pathlib import Path
         out = Path(sys.argv[3]); out.write_bytes(b'ply\\n')
-        (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 1, 'psnr': 20.0}))
+        (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 1, 'psnr_test': 20.0, 'extra': 'x'}))
     '''))
     J.retry(folder)  # DONE → QUEUED reprocess
     W.run_all(tmp_path)
     job = J.read(folder)
     assert job['state'] == 'DONE' and job['stages']['SPLAT'] == 'DONE' and job['attempts'] == 2
-    assert job['splat'] == {'status': 'DONE', 'gaussians': 1, 'psnr': 20.0}
+    assert job['splat'] == {'status': 'DONE', 'gaussians': 1, 'psnr_test': 20.0}
+    from apps.contracts import models as C
+    C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})  # contract holds worker output
     assert 'splat.ply' in job['outputs']
 
 

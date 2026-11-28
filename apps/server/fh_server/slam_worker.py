@@ -290,7 +290,10 @@ def stage_splat(folder, job, dump):
         raise StageError('SPLAT_EMPTY', '3DGS 결과 파일이 없습니다.')
     report = folder / 'out' / 'splat.json'
     detail = json.loads(report.read_text()) if report.is_file() else {}
-    return 'DONE', dict(status='DONE', **detail)
+    # Only the fields of the MappingPostSplat contract; a custom trainer's extras stay in splat.json.
+    keep = ('gaussians', 'iterations', 'frames', 'train_frames', 'test_frames', 'image_size', 'psnr_train',
+            'psnr_test', 'extrinsic', 'clock_offset_s', 'seconds', 'gpu_peak_mib')
+    return 'DONE', dict(status='DONE', **{k: v for k, v in detail.items() if k in keep})
 
 
 def process(folder):
