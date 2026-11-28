@@ -8,7 +8,7 @@ import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
 import { now } from './rt';
 import { useTheme } from './theme';
-import { reloading } from './chunkreload';
+import { reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -158,7 +158,8 @@ function LgStage({ fh, label, children }: { fh: string; label: string; children:
 
 /** 첫 확인(세션 · 로봇 목록 받는 중) = 시안 밖 · 새로 그림: 로그인과 같은 바탕 · 같은 카드 자리에 FOOTHOLD 글자 · 「불러오는 중…」 · 시안 u11 .tbar 결 진행 줄 */
 /** 앱 틀 조각을 끝내 못 받으면(자동 새로 고침 한 번 뒤 · 저장소 못 씀) 빈 화면 대신 안내 + 다시 시도(Codex P2-7 · 11-29).
- *  첫 묶음(이 파일)에 있어 App 을 못 받아도 그린다. 이때는 App 이 없어 조종 중일 수 없으니 다시 시도 = 새로 고침(새 index.html) */
+ *  첫 묶음(이 파일)에 있어 App 을 못 받아도 그린다. App 통째를 감싸 조종 화면의 그림 오류도 여기로 온다:
+ *  조종 중(reloadHeld)이면 단추 대신 멈추라는 안내 · 새로 고침은 조종이 끝난 뒤 한 번(chunkreload 미룸). STOP 은 여기서 새로 만들지 않는다 */
 export class AppGuard extends Component<{ children: ReactNode }, { broken: boolean }> {
   static reload = () => location.reload();
   state = { broken: false };
@@ -166,12 +167,14 @@ export class AppGuard extends Component<{ children: ReactNode }, { broken: boole
   render() { return this.state.broken ? <Broken /> : this.props.children; }
 }
 function Broken() {
-  const fh = useTheme()[1] ? 'fh light' : 'fh';
+  const fh = useTheme()[1] ? 'fh light' : 'fh', [held] = useState(reloadHeld);
+  useEffect(() => { if (held) reloadSafely(AppGuard.reload); }, [held]);
   return <LgStage fh={fh} label="화면 오류">
     <div className="lg-card" data-wait role="alert"><div className="lg-logo">FOOTHOLD</div>
       <p className="lg-sub" style={{ marginTop: 26 }}>화면을 불러오지 못했습니다</p>
       <p className="lg-sub">망 연결을 확인한 뒤 다시 시도하세요.</p>
-      <div className="lg-mbtns"><button type="button" className="mbtn pri" data-retry onClick={() => AppGuard.reload()}>다시 시도</button></div></div>
+      {held ? <p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p>
+        : <div className="lg-mbtns"><button type="button" className="mbtn pri" data-retry onClick={() => reloadSafely(AppGuard.reload)}>다시 시도</button></div>}</div>
   </LgStage>;
 }
 

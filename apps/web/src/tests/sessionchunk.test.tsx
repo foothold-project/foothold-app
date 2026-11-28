@@ -30,3 +30,34 @@ it('앱 틀 조각 실패 → 로그인 무대 위 안내 · 다시 시도 단�
   expect(reload).toHaveBeenCalledTimes(1);
   err.mockRestore();
 });
+
+it('조종 중(reloadHeld)에 앱 오류 → 단추 대신 멈추라는 안내 · 새로 고침은 조종이 끝난 뒤 한 번', async () => {
+  vi.resetModules();
+  vi.doMock('../App', () => { throw new Error('render fail'); });
+  const { Root, AppGuard } = await import('../session');
+  const { api } = await import('../api');
+  const { holdReload, DEFER_MS } = await import('../chunkreload');
+  vi.spyOn(api, 'session').mockResolvedValue({} as never);
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'u1', display_name: '가', role: 'OPERATOR' } as never);
+  vi.spyOn(api, 'robots').mockResolvedValue([] as never);
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const reload = vi.fn();
+  AppGuard.reload = reload;
+  let driving = true;
+  const off = holdReload(() => driving);
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box!); root.render(<Root />); });
+    await flush();
+    expect(box.querySelector('.fh.lg [role="alert"]')?.textContent).toContain('화면을 불러오지 못했습니다');
+    expect(box.querySelector('button[data-retry]')).toBeNull();
+    expect(box.querySelector('[data-retry-held]')?.textContent).toBe('조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다');
+    act(() => { vi.advanceTimersByTime(DEFER_MS * 5); });
+    expect(reload).not.toHaveBeenCalled();
+    driving = false;
+    act(() => { vi.advanceTimersByTime(DEFER_MS); });
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); off(); err.mockRestore(); }
+});

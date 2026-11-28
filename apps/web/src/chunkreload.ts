@@ -23,7 +23,7 @@ const gate: Gate = { quiet: () => quiet(), held: reloadHeld };
 /** 새로 고쳤으면 true(오류는 삼킴), 아니면 false(오류가 그대로 올라감) */
 export function onChunkFail(e: Event, store: Store | null = safeStore(), reload: () => void = () => location.reload(), now = Date.now(), g: Gate = gate): boolean {
   if (g.quiet()) return false;
-  if (g.held()) { defer(store, reload, g); return false; }
+  if (g.held()) { defer(() => { tryReload(null, store, reload, Date.now()); }, g); return false; }
   return tryReload(e, store, reload, now);
 }
 function tryReload(e: Event | null, store: Store | null, reload: () => void, now: number) {
@@ -38,14 +38,22 @@ function tryReload(e: Event | null, store: Store | null, reload: () => void, now
   return true;
 }
 let deferred: ReturnType<typeof setInterval> | null = null;
-/** 조종이 끝나면(held 가 풀리면) 한 번 새로 고침. 미룬 것은 하나만 */
-function defer(store: Store | null, reload: () => void, g: Gate) {
+/** 조종이 끝나면(held 가 풀리면) go 를 한 번. 미룬 것은 하나만 */
+let deferredGo: () => void = () => {};
+function defer(go: () => void, g: Gate) {
+  deferredGo = go;   // 나중에 온 것(사람이 누른 다시 시도)이 이김
   if (deferred) return;
   deferred = setInterval(() => {
     if (g.held()) return;
     clearInterval(deferred!); deferred = null;
-    tryReload(null, store, reload, Date.now());
+    deferredGo();
   }, DEFER_MS);
+}
+/** 사람이 누른 새로 고침(오류 안내의 다시 시도): 조종 중이면 미루고 'later', 아니면 바로 'now'. 고리 막기 표시는 보지 않는다(사람이 눌렀으므로) */
+export function reloadSafely(reload: () => void = () => location.reload(), g: Gate = gate): 'now' | 'later' {
+  if (g.held()) { defer(reload, g); return 'later'; }
+  reload();
+  return 'now';
 }
 function safeStore(): Store | null { try { return sessionStorage; } catch { return null; } }
 /** 새로 고치는 중이라 import 가 빈 값으로 끝난 것 — 받는 쪽은 그동안 기다림(Suspense 그대로) */

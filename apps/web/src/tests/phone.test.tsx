@@ -10,6 +10,7 @@ import { FakeWS, type Msg } from './fakeWs';
 import { DEAD, NUDGE, allowed, sim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
 import { newer } from '../simmap';
+import { reloadHeld } from '../chunkreload';
 import driveCss from '../drive.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1692,5 +1693,26 @@ describe('시뮬 직결 「다시 시작」 확인 창', () => {
     await recv(a, phoneState({ ...HELD, latched: true, stop_gen: 3 }));
     expect(ask()).toBeNull();
     expect(unlocks(a)).toHaveLength(0);
+  });
+});
+
+// Codex P1-1 뒤 reviewer(11-29): 폰 · PC 시뮬 직결 조종 중에도 조각 실패의 새로 고침을 미룬다(step drive · lease)
+describe('시뮬 직결 조종 중 새로 고침 미룸', () => {
+  it('띄우기 전은 잡지 않고, 조종 화면(step drive) · 조종권이면 잡고, 닫으면 풂', async () => {
+    serve(); await mount();
+    expect(sim.get().step).not.toBe('drive');
+    expect(reloadHeld()).toBe(false);   // 폰 조종 탭이 열려 있어도 띄우기 전(rt.watch 없음)
+    await start();
+    const a = agents()[0]; a.auto = agentAuto;
+    act(() => a.open()); await flush();
+    await recv(a, welcome());
+    expect(sim.get().step).toBe('drive');
+    expect(reloadHeld()).toBe(true);
+    await drive(a);
+    expect(sim.get().link?.lease).toBeTruthy();
+    expect(reloadHeld()).toBe(true);
+    act(() => { sim.clear(); }); await flush();   // 시뮬을 끝내고 조종 화면을 떠남(close 만은 조종 화면이 남아 그대로 잡음)
+    expect(sim.get().step).not.toBe('drive');
+    expect(reloadHeld()).toBe(false);
   });
 });
