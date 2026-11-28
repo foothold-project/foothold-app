@@ -1869,6 +1869,18 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(diffSvg().style.getPropertyValue('--fh-map-a')).toBe('0.45'); own();
   });
 
+  it('③ u7_9 비교 지도는 칸 안(위 띠 70 px 아래 · 칸 높이에 맞춤 · 확대 단추도 칸 안) · 「첫 저장이라…」 는 지도 위 상자가 아니라 오른쪽 위 꼬리표 · 바뀐 것 없으면 떠 있는 칸 없음', async () => {
+    serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: { ...DIFF, against: null, changes: [] } } }));
+    await open('#/map');
+    await click($('[data-open-u79]'));
+    const svg = diffSvg(), pic = $('[data-u7="u7_9_history"] .u7-pic')!;
+    expect(svg.parentElement).toBe(pic);                                   // 높이 없는 감싸개 없이 칸에 바로(높이 100% 가 칸 높이)
+    expect(svg.style.height).toBe('calc(100% - 70px)'); expect(svg.style.marginTop).toBe('70px');
+    expect(pic.querySelector('[data-map-ctl]')!.getAttribute('style')).toContain('position: absolute');
+    expect($('[data-diff-note]')!.textContent).toBe('첫 저장이라 빈 지도와 비교합니다. 모든 요소가 추가로 보입니다.');
+    expect($('[data-diff-note]')!.getAttribute('style')).toContain('right: 20px');
+    expect($('[data-diff-float]')).toBeNull();
+  });
   it('u7_9 비교 그림: 바뀌지 않은 벽은 「같음」 회색 한 가지(판 글자색 아님 · 테마마다 뒤집히지 않음) · 차이 목록(시안 밖)은 접힌 채 시작', async () => {
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: DIFF } }));
     await open('#/map');
@@ -1924,7 +1936,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect($$('[data-save]').map((r) => r.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'true']);
     expect(card('기록 비교').textContent).toContain('지도 그림은 같습니다.');
     expect(diffSvg().querySelectorAll('image')).toHaveLength(1);
-    expect(card('기록 비교').textContent).toContain('바뀐 것이 없습니다.');
+    expect(card('바뀐 것').textContent).toContain('바뀌지 않음'); expect($('[data-diff-float]')).toBeNull();   // 바뀐 것 없음 = 아래 「바뀐 것」 칸(지도 위 떠 있는 칸 없음 · ③)
     act(() => slow[0]({ status: 200, body: { ...DIFF, version: V3, against: V2s } })); await flush();   // 기준 판 비교가 늦게 와도 덮지 않음
     expect(pair()).toBe('v1 와 v3 비교'); expect(card('기록 비교').textContent).toContain('지도 그림은 같습니다.');
   });
