@@ -19,7 +19,7 @@ import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { FINISH } from './missions';
-import { DAY_FROM, DAY_TO, Guess, KIND, MODES, STATE, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
@@ -266,6 +266,8 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
   const e = slot ? null : p.est, avail = p.avail ?? [], sims = robots.filter((r) => r.sim);
   // u6_8: 오늘 일정에서 고른(또는 방금 넣은) 칸이면 그 칸의 시각 · 로봇 · 걷기 모드를 보인다(읽기만 · 「새로 넣기 ›」 로 돌아감)
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
+  // 혼잡 시간 겹침(W4 ④): 서버 예상 busy_overlaps(UTC) · 알리기만 하고 막지 않음(일정에 추가 단추 그대로)
+  const crowd = e ? busyOverlaps(e) : [];
   const time = (k: 'start' | 'end') => (slot ? <span data-slot-time={k}>{hm(slot[k])}</span> : <TimeBox k={k} value={k === 'start' ? p.start : p.end} set={k === 'start' ? p.setStart : p.setEnd} />);
   const why = slot ? null : p.past ? <Why alert data-past>지난 시각은 고를 수 없습니다. 지금({p.nowM}) 뒤로 시작을 고르세요.</Why>
     : !p.ok ? <Why alert>마감은 시작보다 뒤여야 합니다.</Why>
@@ -273,7 +275,8 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
     : p.msg && !p.msg.ok ? <Why alert data-add-msg>{p.msg.text}</Why>
     : !e ? <><Why data-est-why>{p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : x ? '로봇과 걷기 모드를 고르면 예상이 나옵니다.' : '임무를 고르세요.'}</Why>
       {x && p.rid && p.gait && <Why data-add-why>예상을 받은 뒤에 넣을 수 있습니다(마감 넘음을 확인해야 함).</Why>}</>
-    : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why> : null;
+    : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why>
+    : crowd.length ? <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>혼잡 시간과 겹침 · {crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다</p> : null;
   return <div className="pane" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label="일정에 추가">
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">일정에 추가</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>

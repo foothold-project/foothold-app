@@ -225,6 +225,12 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
 export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'TABLE_UNMEASURED' ? <small className="mt-guess" data-guess title="재지 않은 표 값으로 낸 예상입니다">추정</small> : null);
 
 /** 일정 칸 상태: 시작 · 마감(오늘) · 로봇 · 걷기 모드 → 가용 · 예상 · 일정 추가 · 오늘 일정(겹침 표시) */
+/** 예상 응답의 혼잡 시간 겹침(서버 local/robot-admin-1129 새 칸 · 계약 ts 에 아직 없음). 옛 서버 · 모양이 다르면 빈 목록 */
+export type BusyOverlap = { label: string; start: string; end: string };
+export const busyOverlaps = (e: Estimate): BusyOverlap[] => {
+  const l = (e as { busy_overlaps?: unknown }).busy_overlaps;
+  return Array.isArray(l) ? l.filter((b): b is BusyOverlap => !!b && typeof b.label === 'string' && typeof b.start === 'string' && typeof b.end === 'string') : [];
+};
 export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   // 지금 시각은 분마다 다시 잰다(폼을 열어 둔 채 시각이 지나도 «지난 시각»이 걸리게)
   const [nowM, setNowM] = useState(nowHm);

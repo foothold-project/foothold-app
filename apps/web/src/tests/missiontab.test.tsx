@@ -348,6 +348,19 @@ describe('임무 탭(W2)', () => {
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);
   });
 
+  it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
+    await mount('#/missions');
+    await setTime('end', '13:30'); await setTime('start', '12:00');
+    srv.est = { ...EST, eta: at(12, 40), busy_overlaps: [{ label: '점심', start: at(12, 0), end: at(13, 0) }] } as Estimate;
+    await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
+    const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+    expect($('[data-busy-overlap]')!.textContent).toBe(`혼잡 시간과 겹침 · 점심 ${hm(at(12, 0))}~${hm(at(13, 0))} · 그래도 넣을 수 있습니다`);
+    expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
+    srv.est = { ...EST, eta: at(12, 40) };
+    await click($('[data-mode="Sport"]'));
+    expect($('[data-busy-overlap]')).toBeNull();
+  });
+
   it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 «실제 로봇 시작 전 점검»', async () => {
     await mount('#/missions');
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);   // 로봇 · 걷기 모드 전
