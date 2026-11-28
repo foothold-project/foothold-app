@@ -98,8 +98,9 @@ def test_d_sim_agent_denial_revokes_immediately(client, seeded, rt, monkeypatch)
     assert 'agent_auth_revoked' in causes
 
 
-def screen_watch(client, rt, monkeypatch, rid, *, simulation, ages, mode='stale', changed=False):
-    """mode: 'stale' 낡은 스냅샷이 성공으로 옴 · 'db' 읽기 실패 · 'deny' 스냅샷 결과가 O_OWN 없음."""
+def screen_watch(client, rt, monkeypatch, rid, *, simulation, ages, mode='stale', changed=False, mark=None):
+    """mark: 'changes' robot_changes · 'deleted' deleted_robots · 'closing' 에이전트 닫히는 중.
+    mode: 'stale' 낡은 스냅샷이 성공으로 옴 · 'db' 읽기 실패 · 'deny' 스냅샷 결과가 O_OWN 없음."""
     clock = [1000.0]
     monkeypatch.setattr(rt, 'clock', lambda: clock[0])
     causes = record_revokes(rt, monkeypatch)
@@ -123,6 +124,12 @@ def screen_watch(client, rt, monkeypatch, rid, *, simulation, ages, mode='stale'
         hold(rt, rid, actor)
         if changed:
             rt.robot_changed_at[(rid, actor.user)] = clock[0] + .001
+        if mark == 'changes':
+            rt.robot_changes.add(rid)
+        elif mark == 'deleted':
+            rt.deleted_robots.add(rid)
+        elif mark == 'closing':
+            rt.agents[rid].closing = True
         task = asyncio.create_task(rt.screen_watch(peer))
         try:
             for age in ages:
@@ -135,6 +142,8 @@ def screen_watch(client, rt, monkeypatch, rid, *, simulation, ages, mode='stale'
             await asyncio.gather(task, return_exceptions=True)
             rt.agents.pop(rid, None)
             rt.robot_changed_at.pop((rid, actor.user), None)
+            rt.robot_changes.discard(rid)
+            rt.deleted_robots.discard(rid)
             rt.arbiter.revoke(rid, op=None)
     run(client, check)
     return seen, causes
@@ -177,6 +186,14 @@ def test_e_sim_screen_owner_change_revokes_immediately(client, seeded, rt, monke
     seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True, ages=[0], changed=True)
     assert seen == [(False, [])], seen
     assert 'screen_policy_stale' in causes
+
+
+@pytest.mark.parametrize('mark', ['changes', 'deleted', 'closing'])
+def test_e_sim_screen_marked_robot_not_spared(client, seeded, rt, monkeypatch, mark):
+    """검토 G3 · G7: 담당 변경 중 · 삭제됨 · 에이전트가 닫히는 중인 시뮬은 유예 없이 지금처럼 뺏는다."""
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True, ages=[.6], mark=mark)
+    assert seen[0][0] is False, (seen, causes)
 
 
 # 선 위 (wire): 유예 동안 cmd 는 503 으로 막히고 STOP 은 지나간다.
