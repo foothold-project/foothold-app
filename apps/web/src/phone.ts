@@ -203,6 +203,8 @@ function send(m: Record<string, unknown>, wait?: (ok: boolean, r?: PhoneReply) =
 export const DEAD = 0.1;
 /** 시뮬 눌린 데드존 wz: 에이전트 회전 문턱(±0.5 rad/s) 훨씬 아래라 돌지 않고, 정확한 0 이 아니라 손 뗌으로 보지 않음 */
 export const NUDGE = 0.001;
+/** 왼쪽 조이스틱 축 고정(실기 직결만): 작은 축이 큰 축의 이 비율 미만이면 0 — 10-25 실폰 앞 밀기 옆 흔들림 |옆| ≤ 0.25(vy ≤ 0.05)·|전후| ≥ 0.5 */
+export const AXIS_LOCK = 0.5;
 /** 조직 시뮬 조작값(05 §8 OrgSettings sim_*·stick_deadzone, 설정 › 시뮬)의 계약 범위(apps/contracts/models.py OrgSettings) */
 const TUNE = { sim_max_vx: [0.2, 1.5], sim_min_vx: [0, 0.5], sim_max_vy: [0, 0.5], sim_max_wz: [0, 1.2], sim_key_vx: [0.1, 1.5], stick_deadzone: [0, 0.5] } as const;
 export const REAL_CAPS = { real_max_vx: 1.5, real_max_vx_back: 1.5, real_max_vy: 1, real_max_wz: 2.5 } as const;
@@ -262,8 +264,6 @@ export function tuned(w: PhoneWelcome) {
 }
 /** [전후, 회전, 옆(왼쪽 +)] -1..1. 옆은 없으면 0 */
 export type Axes = [number, number, number?];
-/** 왼쪽 조이스틱 축 고정(실기 직결만): 작은 축이 큰 축의 이 비율 미만이면 0 — 10-25 실폰 앞 밀기 옆 흔들림 |옆| ≤ 0.25(vy ≤ 0.05)·|전후| ≥ 0.5 */
-export const AXIS_LOCK = 0.5;
 /** 실기 직결(simulation 아님) = 옛 식 그대로(로봇 limits 비례 · 옆 데드존 밖 비례 · 축 고정). 실기 고정 명령표(serverdrive command)처럼 teleop 로 바꾸지 않음(a388a36c · 6de6ae9f 와 같은 선) */
 function realVelocity([f0, t, y0 = 0]: Axes, w: PhoneWelcome) {
   const s = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v >= 0 ? v * hi : -v * lo));
