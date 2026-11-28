@@ -88,19 +88,23 @@ test('잘못된 줄은 STOP 으로 잠그고 stderr 에 알린다', { skip, time
 
 test('cmd 가 0.5 s 넘게 안 오면 (부모 늦음) 0 으로', { skip, timeout: 30000 }, async () => {
   const c = startChild();
+  let keep = null, lastSent = null;
   try {
     await c.until(() => true);
     c.send({ t: 'resume' });
     await c.until((s) => s.stop_requested === false);
-    // 반듯이 서 있던 몸은 관절이 멈추는 대로 (길어야 0.3 s) 정책에 넘긴 뒤 명령을 물리에 넣는다: 걷기가 시작될 때까지 보낸다.
-    const keep = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    keep = setInterval(() => { c.send({ t: 'cmd', v: [0.6, 0, 0] }); lastSent = performance.now(); }, 50);
     await c.until((s) => s.cmd_applied[0] === 0.6, 30000);
     clearInterval(keep);
     const on = c.states.filter((s) => s.cmd_applied[0] === 0.6).at(-1);
     const off = await c.until((s) => s.cmd_applied[0] === 0 && s.ttl_expired === true);
-    const gap = off._rx - on._rx;
-    assert.ok(gap > 300 && gap < 800, `끊김 → 0 ${gap.toFixed(0)} ms`);
-  } finally { c.p.kill(); }
+    // 벽시계: 마지막 cmd 를 보낸 뒤 0 줄까지 = TTL 0.5 s + 상태 줄 간격 한 번 (STATE_S 0.05 s) + 여유 0.25 s (줄 전달 · 루프 한 번) → 0.8 s 안.
+    // 부하로 정책 걸음이 느리면 이 값이 늘어난다 (11/29 스텁 잼: 걸음 100 ms 면 1.17 s, 제품 성질). 규칙 자체는 아래 cmd_age_s 로도 본다.
+    const wall = (off._rx - lastSent) / 1000;
+    assert.ok(wall > 0.5 && wall < 0.8, `마지막 cmd → 0 ${wall.toFixed(3)} s`);
+    assert.ok(on.cmd_age_s <= on.ttl_s, `마지막 0.6 줄 cmd_age_s ${on.cmd_age_s}`);
+    assert.ok(off.cmd_age_s > off.ttl_s && off.cmd_age_s < 3, `첫 0 줄 cmd_age_s ${off.cmd_age_s}`);
+  } finally { clearInterval(keep); c.p.kill(); }
 });
 
 test('cmd_applied 는 받은 cmd (TTL 안 · STOP 아님 · 정책 걸음): 다음 물리 걸음을 기다리지 않는다 (f46daf04 회귀, 11/29 06:54)', { skip, timeout: 60000 }, async () => {
