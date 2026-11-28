@@ -122,7 +122,7 @@ def test_n5_overflow_free_follows_entire_accepted_effect_batch(client, seeded, r
             arb.respond(rid, one, arb.robot(rid).request.id, True)
             rt.apply(arb.state(rid, True, [0, 0, 0], 2, stop_ref=2))
             for peer in (a, b):
-                frames = [peer.queue.get_nowait()['_delivery'] for _ in range(peer.queue.qsize())]
+                frames = [(lambda q: q.get('_delivery') or q.get('_notice'))(peer.queue.get_nowait()) for _ in range(peer.queue.qsize())]  # 11/29 D11: lease frames go as '_notice'
                 accepted = next(i for i, frame in enumerate(frames) if frame.get('result') == 'ACCEPTED')
                 free = max(i for i, frame in enumerate(frames) if frame['t'] == 'lease' and frame['holder'] is None)
                 assert accepted < free

@@ -182,7 +182,7 @@ def test_disconnect_pending_request_is_canceled(client, seeded, rt):
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as owner:
         take(owner, ag, rid)
-        with screen(client, app_token(client, 'admin')) as requester:
+        with screen(client, app_token(client, 'two')) as requester:
             assert reply(requester, send(requester, 'lease.request', rid))['ok']
             req = receive(owner, 'lease.requested')
         assert receive(owner, 'lease.result', predicate=lambda x: x['request_id'] == req['request_id'])['result'] == 'CANCELED'
@@ -194,7 +194,7 @@ def test_disconnected_requester_cannot_be_granted_even_before_cleanup(client, se
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, screen(client, app_token(client, 'admin')) as requester:
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, screen(client, app_token(client, 'two')) as requester:
         take(owner, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(owner, 'lease.requested')

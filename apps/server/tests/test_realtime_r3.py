@@ -380,7 +380,7 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 await client._replay(client._outgoing, history)
             async with httpx.AsyncClient() as http:
                 response = await http.post(server['base'].replace('ws://', 'http://') + '/api/v1/auth/login',
-                    json={'username': 'admin', 'password': 'fake-test-password', 'client': 'app'})
+                    json={'username': 'two', 'password': 'fake-test-password', 'client': 'app'})  # 11/29 D11: 비담당 요청자
                 response.raise_for_status()
                 admin = response.json()['access_token']
             async with connect(server['base'] + '/api/v1/ws', additional_headers={

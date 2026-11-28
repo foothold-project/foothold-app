@@ -1544,6 +1544,8 @@ class Realtime:
             # must not let an old lease_id out (3447b19b 검토 P2). notice = (lease_id it depends on or None,).
             if notice is not None and not self.notice_allowed(peer, body, notice[0]):
                 return False
+            if notice is not None and self.clock() - peer.policy.checked > 0.5:
+                raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
             if read:
                 self.cached_access(peer, [str(body['robot'])], 'ROBOT_READ')  # fresh (<=0.5 s) effective read
             if body.get('t') == 'slam':
@@ -1586,17 +1588,15 @@ class Realtime:
                 queued = await peer.queue.get()
                 if '_notice' in queued:
                     body = queued['_notice']
-                    if body.get('t') != 'state':
-                        await self.send_body(peer, body, notice=(queued.get('_lease'),))
-                        continue
-                    # The state sent with a new lease is telemetry: besides the holder check it needs fresh
-                    # effective ROBOT_READ (05-API-SPEC 115-119, 3847b26b 검토 P2). A stale snapshot waits for
-                    # a refresh like a '_delivery' frame; a denial drops it. The old subscription stays gone.
+                    # Every notice waits for a fresh (<=0.5 s) snapshot like a '_delivery' frame; a denial drops
+                    # it. The state sent with a new lease is telemetry: besides the holder check it needs fresh
+                    # effective ROBOT_READ (05-API-SPEC 115-119, 3847b26b 검토 P2). The old subscription stays gone.
                     try:
                         async with asyncio.timeout(DB_RETRY_GRACE):
                             while True:
                                 try:
-                                    await self.send_body(peer, body, notice=(queued.get('_lease'),), read=True)
+                                    await self.send_body(peer, body, notice=(queued.get('_lease'),),
+                                                         read=body.get('t') == 'state')
                                     break
                                 except LeaseError:
                                     try:
