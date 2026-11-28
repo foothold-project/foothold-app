@@ -39,3 +39,38 @@ describe('later 받기 차례', () => {
       .toEqual([false, false, false, true, true, true]);
   });
 });
+
+// Codex P1-1(11-29): 미리 받기 실패는 조용히 · 화면이 기다리는 받기만 오류로(Guard 안내)
+describe('later 미리 받기 실패', () => {
+  it('미리 받기만 도는 동안 preloadingOnly · 화면이 기다리면 아님', async () => {
+    const L = await fresh(), a = gate(), b = gate();
+    let n = 0;
+    const P = L.later(() => (n++ === 0 ? a.p : b.p).then(() => () => null), ['map']);
+    expect(L.preloadingOnly()).toBe(false);
+    const run = L.preloadLater(); await flush();
+    expect(L.preloadingOnly()).toBe(true);
+    let thrown: unknown; try { P({}); } catch (x) { thrown = x; }
+    expect(thrown).toBeInstanceOf(Promise);   // 화면이 같은 받기에 붙음
+    expect(L.preloadingOnly()).toBe(false);
+    a.open(); await run; await flush();
+    expect(L.preloadingOnly()).toBe(false);
+  });
+  it('미리 받기 실패는 남기지 않음: 탭을 열면 오류 대신 새로 받기', async () => {
+    const L = await fresh(), load = vi.fn().mockRejectedValueOnce(new Error('net')).mockReturnValue(new Promise<never>(() => {}));
+    const P = L.later(load, ['map']);
+    await L.preloadLater(); await flush();
+    expect(L.preloadingOnly()).toBe(false);
+    let thrown: unknown; try { P({}); } catch (x) { thrown = x; }
+    expect(thrown).toBeInstanceOf(Promise);   // 앞 실패를 던지지 않고 다시 받는 중
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+  it('화면이 기다리던 받기가 실패하면 다음 그림에서 오류(Guard) · 그다음은 다시 받기', async () => {
+    const L = await fresh(), load = vi.fn().mockRejectedValueOnce(new Error('net')).mockReturnValue(new Promise<never>(() => {}));
+    const P = L.later(load);
+    const first = (() => { try { P({}); } catch (x) { return x; } })();
+    await (first as Promise<unknown>); await flush();
+    expect(() => P({})).toThrow('net');
+    const again = (() => { try { P({}); } catch (x) { return x; } })();
+    expect(again).toBeInstanceOf(Promise); expect(load).toHaveBeenCalledTimes(2);
+  });
+});

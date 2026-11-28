@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status } from './fake';
+import { holdReload } from './chunkreload';
+
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
 export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, CMD_MS = 50;
@@ -102,6 +104,8 @@ const last = new Map<string, { status: Status | null; battery: number | null; at
 /** 마지막으로 본 stop_gen(끊김 state 는 null 이라 덮지 않음). 끊긴 로봇 STOP 의 g0 = 끊기기 전 세대 (Codex #535 H2 · 조정 11:09) */
 const gens = new Map<string, number>();
 const active = new Set<string>();   // 조종 화면이 열린 로봇 — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
+// 조종 화면이 열렸거나 내 lease 가 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
+holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease));
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
 const waiting = new Map<string, (r: ScreenReply) => void>();
 // 구독을 거둔 로봇 → 그 시각. 그 뒤에 요청한 목록이 다시 볼 수 있다고 할 때까지 sub 에 넣지 않는다(범위 밖 sub 는 서버가 4403 으로 연결 전체를 닫는다)

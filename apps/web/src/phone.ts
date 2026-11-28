@@ -8,6 +8,8 @@ import { ApiFail, api, authMark } from './api';
 import { media } from './media';
 import { phoneUrl } from './phoneTransport';
 import { GAP_MS, bumpInputs } from './rt';
+import { holdReload } from './chunkreload';
+
 
 /** pick 고르기 · starting 띄우는 중 · unsure 시작 확인 안 됨(서버 STARTING 일 수 있음) · linking 출입증·연결 · drive 조종 화면 · ending 끝내는 중 · checking 정리 확인 안 됨 */
 export type Step = 'pick' | 'starting' | 'unsure' | 'linking' | 'drive' | 'ending' | 'checking';
@@ -82,6 +84,8 @@ function seeRun(r: RunSnapshot | null) {
 }
 const subs = new Set<() => void>();
 const emit = () => { S = { ...S }; subs.forEach((f) => f()); };
+// 폰 · PC 시뮬 조종 화면이거나 조종권이 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
+holdReload(() => S.step === 'drive' || !!S.link?.lease);
 const set = (p: Partial<Sim>) => { Object.assign(S, p); emit(); };
 const setLink = (p: Partial<Link>) => { if (S.link) { S.link = { ...S.link, ...p }; emit(); } };
 const fresh = (): Link => ({ at: 'connecting', welcome: null, st: null, stAt: 0, lease: null, why: '', code: 0, notice: '', busy: '', giving: false, clipped: false, rtt: null, cam: 'wait', img: '', ask: null, exp: 0, run: null, arrived: '', navOff: false, held: null });
