@@ -376,7 +376,7 @@ export function Runs({ x, robots, user, cancel }: { x?: Scenario; robots: Robot[
       {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} data-assign-msg>{msg.text}</p>}
     </div>
     <p className="lbl">지금 실행</p>
-    {mine.map((a) => <RunCtl key={a.id} robot={robots.find((r) => r.id === a.robot_id)!} scen={x} assign={a} watch />)}
+    {mine.map((a) => <RunCtl key={a.id} robot={robots.find((r) => r.id === a.robot_id)!} scen={x} assign={a} watch user={user} />)}
     {waiting.map((a) => <p key={a.id} className="lv-note" data-assign-wait>{robots.find((r) => r.id === a.robot_id)?.name} · 배정 결재를 기다립니다.</p>)}
     {all && !mine.length && !waiting.length && <p className="lv-note">이 임무가 배정된 로봇이 없습니다. 위에서 로봇에 배정하면 여기서 실행합니다.</p>}
     {!all && !err && <p className="lv-note" role="status">배정을 불러오는 중…</p>}

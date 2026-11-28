@@ -97,7 +97,7 @@ export type ScenarioList = ReturnType<typeof useScenarios>;
 
 /** 폰 조종 화면 «시나리오» 시트(RB-MAP-NO-SCEN 11-18 — 배정 대신 조종할 때 고름): 이 로봇이 있는 층의 실기 시나리오(실기 장소 층, 휴지통 제외).
  *  층을 모르거나 실기 장소 층이 아니면 실기 장소 시나리오 전체 + 안내 한 줄. 실행은 실기 실행기 전이라 «준비 중» 비활성(고르기만) */
-export function ScenarioPick({ robot, cancel }: Pick<Ctx, 'robot' | 'cancel'>) {
+export function ScenarioPick({ robot, cancel, user }: Pick<Ctx, 'robot' | 'cancel'> & { user?: Ctx['user'] }) {
   useRt();
   const s = robot.unknown ? null : rt.get(robot.id).state, at = (s ? s.location : robot.location)?.floor_id;
   const t = useTree(cancel), real = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), here = real.find((p) => p.floor.id === at);
@@ -119,7 +119,7 @@ export function ScenarioPick({ robot, cancel }: Pick<Ctx, 'robot' | 'cancel'>) {
         <b>{x.name}</b><span className="fh-grow" /><span className="lbl">{w ? `${w.building.name} ${w.floor.name} · ` : ''}지점 {x.waypoints.length}</span></button></li>; })}</ul>}
     {list && !list.length && <p className="lv-note">{here ? '이 층에는 시나리오가 없습니다.' : '실기 장소에 시나리오가 없습니다.'} 시나리오는 PC «시뮬» 탭에서 만듭니다.</p>}
     {/* 실행 · 일시정지 · 이어 가기 · 취소(05 §6.5 서버 길). 이 시트는 조종 화면 안이라 조종권은 조종 화면 것을 그대로 쓴다(watch 안 함) */}
-    {chosen ? <RunCtl robot={robot} scen={chosen} assign={assign} /> : list && !!list.length && <p className="lv-note" data-run-pick>시나리오를 고르면 실행할 수 있습니다.</p>}
+    {chosen ? <RunCtl robot={robot} scen={chosen} assign={assign} user={user} /> : list && !!list.length && <p className="lv-note" data-run-pick>시나리오를 고르면 실행할 수 있습니다.</p>}
     {!list && !err && !t.err && <p className="lv-note" role="status">시나리오를 불러오는 중…</p>}
     {(err || t.err) && <div className="fh-row"><p className="fh-msg" role="alert">시나리오를 받지 못했습니다. {err || t.err}</p>
       <button type="button" className="btn" onClick={() => { if (err) setN((x) => x + 1); if (t.err) t.again(); }}>다시 시도</button></div>}

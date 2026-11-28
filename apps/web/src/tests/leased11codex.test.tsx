@@ -8,7 +8,8 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
-import { FAIL_TEXT, rt } from '../rt';
+import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { leaseGate } from '../screens/missionrun';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -175,5 +176,74 @@ describe('[P2] 폰 돌려주기 전 누르던 입력 지움(neutral)', () => {
     const after = w.of('cmd').slice(before).map((m) => m.axes as number[]);
     expect(w.of('lease.return').length).toBe(1);
     expect(after.every((a) => a.every((x) => x === 0))).toBe(true);
+  });
+});
+
+describe('총괄은 요청하지 않음(lead 07:28): 남이 쥐면 조종 시작은 막고 「조종권 회수」 한 줄 · 단추는 lease_actions 대로', () => {
+  it('PC 로봇 탭: lease_actions recall · 조종 시작을 눌러도 lease.request · lease.take 없음', () => {
+    mount('u-kim', ON());
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
+    expect($('[data-u4-drive-why]')?.textContent).toBe(USE_RECALL);
+    click($('[data-u4-drive]')!);
+    expect(w.of('lease.request')).toEqual([]);
+    expect(w.of('lease.take')).toEqual([]);
+    expect(btn()?.getAttribute('data-u4-lease')).toBe('recall');
+  });
+  it('rt.take 가 LEASE_HELD 를 받아도 총괄 · 담당자는 요청으로 바꾸지 않음', () => {
+    mount('u-kim', ON());
+    serve('r7', 'r3', 'r1');
+    reply = (m) => (m.t === 'lease.take' ? { ok: false, error: { code: 'LEASE_HELD', message: '', detail: {} } } : { ok: true });
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    act(() => rt.take('r7', false));
+    expect(w.of('lease.request')).toEqual([]);
+  });
+});
+
+describe('D11 A(lead 07:31 · 07:32): 담당 아닌 운영자 요청 → 허가 → 실제 조종 → 끝나면 0 · 떼기', () => {
+  it('요청 진행 중 조각을 붙이고, 내 lease_id 프레임이 오면 쥐고(돌려주지 않음) 구독, 끝나면 떼고 구독도 뺌', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    expect($('.right[data-u4-can]')).toBeNull();                       // 보기만
+    click(btn()!);
+    expect($('.right[data-u4-can]')).not.toBeNull();                   // 요청 진행 중 = 조각을 붙임(허가 뒤 lease 를 놓치지 않게)
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    expect(rt.get('r7').lease).toBe('L-lee');
+    expect(w.of('hidden')).toEqual([]);
+    expect(w.of('sub').pop()!.robots).toContain('r7');
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
+    act(() => { push('r7', { latched: false }); });
+    tick(200);
+    const before = w.of('cmd').length;
+    act(() => { w.recv(leaseA('r7', KIM, null, 'request')); });            // 회수 · 돌려줌 · 시간 끝 = 내 lease 없음
+    tick(300);
+    expect(w.of('cmd').length).toBe(before);                           // 끝난 뒤 cmd 없음
+    expect($('.right[data-u4-can]')).toBeNull();                       // 조각을 뗌
+    expect(w.of('sub').pop()!.robots).not.toContain('r7');
+  });
+});
+
+describe('임무 화면 조종권 단추(lead 07:28): 담당자 take · 담당 아닌 운영자 request · 총괄 lease_actions', () => {
+  const R = { id: 'r9', name: 'S-9', owner: 'u-park', battery: 80, online: true, seenAt: '', status: 'IDLE', sim: true } as Robot;
+  const PK = USERS.find((u) => u.id === 'u-park')!, LE = USERS.find((u) => u.id === 'u-lee')!, KM = USERS.find((u) => u.id === 'u-kim')!;
+  const L = (p: Partial<ReturnType<typeof rt.get>>) => ({ ...rt.get('none'), ...p });
+  const USER = { type: 'USER' as const, id: 'u-lee', name: '이OO' };
+  it('담당자: 남이 쥐어도 되찾기(take)', () => {
+    expect(leaseGate(L({ holder: USER }), R, PK)).toMatchObject({ op: 'take', label: '조종권 되찾기' });
+    expect(leaseGate(L({ holder: null }), R, PK)).toMatchObject({ op: 'take', label: '조종권 잡기' });
+  });
+  it('담당 아닌 운영자: 비었든 쥐었든 요청', () => {
+    expect(leaseGate(L({ holder: { ...USER, id: 'u-park', name: '박OO' } }), R, LE)).toMatchObject({ op: 'request', label: '조종권 요청' });
+    expect(leaseGate(L({ holder: null }), R, LE)).toMatchObject({ op: 'request' });
+    expect(leaseGate(L({ holder: null, outgoing: { until: 1 } }), R, LE)).toMatchObject({ op: 'request', busy: true });
+  });
+  it('총괄: lease_actions 대로(recall · return) · 남이 쥐었는데 recall 이 아니면 단추 없음 · 비었으면 잡기', () => {
+    expect(leaseGate(L({ holder: USER, actions: 'recall' }), R, KM)).toMatchObject({ op: 'recall', label: '조종권 회수' });
+    expect(leaseGate(L({ holder: USER, actions: 'recall', busy: 'take' }), R, KM)).toMatchObject({ op: 'recall', busy: true });
+    expect(leaseGate(L({ holder: USER, actions: 'none' }), R, KM)).toBeNull();
+    expect(leaseGate(L({ holder: null }), R, KM)).toMatchObject({ op: 'take' });
   });
 });

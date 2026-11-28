@@ -52,7 +52,11 @@ export type Live = {
 export type LeaseAction = 'none' | 'request' | 'cancel' | 'recall' | 'return';
 const LEASE_ACTIONS: readonly string[] = ['none', 'request', 'cancel', 'recall', 'return'];
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
-export const leaseNow = (r: { id: string; leaseActions?: string | null }) => get(r.id).actions ?? leaseAction(r.leaseActions);
+/** 이 로봇에 조종 조각을 붙일 서버 신호(웹에서 규칙을 계산하지 않음): 마지막 lease 프레임이 내 lease_id · 내 요청 진행 중(lease_actions cancel) · 허가 뒤 정지 확인 중(내 요청 뒤 lease null) */
+/** 총괄은 요청하지 않는다(lead 07:28 · 05:24 규칙): 남이 쥐면 조종 시작 대신 이 한 줄, 단추는 서버 lease_actions(회수 · 돌려주기) */
+export const USE_RECALL = '다른 사람이 조종 중입니다 · 「조종권 회수」 를 쓰세요.';
+export const leaseParty = (id: string) => { const l = get(id); return !!l.lease || l.actions === 'cancel' || !!l.outgoing; };   // 보낸 요청(답 전 · 허가 뒤 정지 확인 중 포함)
+export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); return l.actions ?? (l.lease ? null : leaseAction(r.leaseActions)); };   // 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음
 export const leaseAction = (v: unknown): LeaseAction | null => (typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
 const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 
@@ -117,6 +121,8 @@ const last = new Map<string, { status: Status | null; battery: number | null; at
 /** 마지막으로 본 stop_gen(끊김 state 는 null 이라 덮지 않음). 끊긴 로봇 STOP 의 g0 = 끊기기 전 세대 (Codex #535 H2 · 조정 11:09) */
 const gens = new Map<string, number>();
 const active = new Set<string>();   // 조종 화면이 열린 로봇 — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
+// 담당 아닌 사람이 허가로 쥔(또는 넘겨받는 중인) 로봇(D11 A · lead 07:31/07:32): 서버가 그동안 ROBOT_READ 를 빌려준다 — 목록 구독에 더하고, 조종권이 끝나면 뺀다
+const lent = new Set<string>();
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
 const waiting = new Map<string, (r: ScreenReply) => void>();
 // 구독을 거둔 로봇 → 그 시각. 그 뒤에 요청한 목록이 다시 볼 수 있다고 할 때까지 sub 에 넣지 않는다(범위 밖 sub 는 서버가 4403 으로 연결 전체를 닫는다)
@@ -339,6 +345,8 @@ function onLease(m: ScreenLeaseUpdate) {
   const r = l.releasing;
   if (r && m.lease_id !== r.lease && (!holder || holder.type === 'RUN' || holder.id !== r.me)) Object.assign(p, { releasing: null, released: l.released + 1 });
   set(m.robot, p);
+  if (lease && !robots.includes(m.robot)) { lent.add(m.robot); robots = [...robots, m.robot]; subscribe(); }   // 허가로 쥠 = 상태를 받음(서버가 ROBOT_READ 를 빌려줌)
+  else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); subscribe(); }
   if (lease && (!active.has(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
 }
 
@@ -381,7 +389,7 @@ function onRevoked(m: ScreenSubscriptionRevoked) {
   if (l.lease) gone.add(l.lease);
   live.set(m.robot, { ...EMPTY, stop: l.stop }); last.delete(m.robot); gens.delete(m.robot);
   revoked.set(m.robot, now());
-  robots = robots.filter((id) => id !== m.robot); held = held.filter((id) => id !== m.robot);
+  robots = robots.filter((id) => id !== m.robot); held = held.filter((id) => id !== m.robot); lent.delete(m.robot);
   lastRevoked = { robot: m.robot, reason: m.reason === 'ROBOT_DELETED' ? 'ROBOT_DELETED' : 'ACCESS_REVOKED', n: (lastRevoked?.n ?? 0) + 1 };
   emit();
 }
@@ -417,7 +425,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); waiting.clear(); revoked.clear(); lastRevoked = null;
+    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null;
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -425,6 +433,7 @@ export const rt = {
   follow(ids: string[], at = 0) {
     for (const [id, t] of revoked) if (t < at) revoked.delete(id);
     ids = ids.filter((id) => !revoked.has(id));
+    for (const id of lent) if (!ids.includes(id) && !revoked.has(id)) ids = [...ids, id];   // 허가로 쥔 로봇은 목록 갱신에도 놓지 않음
     if (ids.join() === robots.join()) return;
     for (const id of robots) if (!ids.includes(id)) { leave(id); live.delete(id); last.delete(id); gens.delete(id); }
     robots = ids;

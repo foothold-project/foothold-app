@@ -6,7 +6,7 @@ import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
 import { rt, runSay, useLive, type RunReq } from '../rt';
-import { useAssign, useRef0 } from './missionrun';
+import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
 import { IC, Ic } from './missionsu6';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
@@ -64,7 +64,8 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   else if (!robot.sim) why = '실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다.';
   else if (!l.lease) {
     why = l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중입니다.` : l.holder ? '다른 실행이 조종권을 쥐고 있습니다.' : '실행은 조종권이 있어야 보냅니다.';
-    act = l.holder?.type === 'USER' ? { label: '조종권 요청', run: () => rt.request(robot.id), busy: !!l.outgoing } : l.holder ? null : { label: '조종권 잡기', run: () => rt.take(robot.id), busy: l.busy === 'take' };
+    const g = l.holder?.type === 'RUN' ? null : leaseGate(l, robot, user);   // 담당자 take · 담당 아닌 운영자 request · 총괄 lease_actions(lead 07:28)
+    act = g && { label: g.busy && g.op === 'recall' ? '회수 중…' : g.label, run: () => gateGo(robot.id, g), busy: g.busy };
   } else if (s?.latched) { why = '로봇이 정지 잠금 상태입니다.'; act = { label: '잠금 해제', run: () => rt.unlock(robot.id) }; }
   else if (!on && assign === undefined) why = '배정을 확인하는 중…';
   else if (!on && !ref) why = '배정 · 지도 판을 확인하는 중…';
