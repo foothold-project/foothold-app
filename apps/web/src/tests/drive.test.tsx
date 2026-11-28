@@ -257,6 +257,22 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     expect(talkBottom).toBeGreaterThanOrEqual(stopTop + 8);   // 둘 다 아래 기준이라 어떤 높이(320 포함)에서도 틈 8 px 넘게
     for (const h of [320, 390]) expect(h - talkBottom).toBeLessThanOrEqual(h - stopTop - 8);
   });
+  it('높이 320 화면: 오른쪽 열 아래 끝 < 말하기 위 끝 (걷기 모드 칸을 접음 · 정책 시트로 그대로 열림)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const h = 320, talkTop = h - 94 - 44;   // 말하기 = bottom 94 · 높이 44(위 시험)
+    const short = [...css.matchAll(/@media \(max-height:(\d+)px\)\{([^@]*?)\}\}/g)].filter((m) => +m[1] >= h && `${m[2]}}`.includes('.u1d .u1-col .u1-mode{display:none}'));
+    expect(short.length).toBe(1);
+    const lim = +short[0][1];
+    const px = (re: RegExp) => +(re.exec(css)?.[1] ?? NaN);
+    const top = px(/\.u1d \.u1-col\{top:calc\((\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = px(/\.u1d \.u1-views\{position:relative;height:(\d+)px/), go = 44;
+    // 접는 높이(lim) 아래: 보기 줄 + 조종(또는 임무 단추 둘) · 위: 걷기 모드까지 셋 — 어느 쪽이든 말하기 위 8 px 넘게 비움
+    expect(top + views + gap + go).toBeLessThan(talkTop - 8);
+    expect(top + go + gap + go).toBeLessThan(talkTop - 8);
+    expect(top + mode + gap + views + gap + go).toBeLessThan(lim + 1 - 94 - 44 - 8);
+    // 걷기 모드는 아래 줄 「정책」 시트로 그대로 열린다
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    expect(btn('정책')).toBeTruthy();
+  });
   it('정지 잠금(「다시 시작」 자리)이면 말하기 숨김 · 조종 전에도 보임', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');

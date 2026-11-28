@@ -56,6 +56,8 @@
 .u1d .u1-mode b{font-size:13.5px;font-weight:800;letter-spacing:.02em}
 .u1d .u1-mode span{font-size:10.5px;font-weight:600;opacity:.7}
 .u1d .u1-mode[aria-expanded="true"]{border-color:#18a07e}
+/* 낮은 화면(높이 380 이하 · 가로 폰): 오른쪽 열이 말하기 · STOP 을 덮지 않게 걷기 모드 칸을 접는다(아래 줄 「정책」 시트로 그대로 열림 · 56 + 44 + 8 + 44 = 152 < 320 - 94 - 44) */
+@media (max-height:380px){.u1d .u1-col .u1-mode{display:none}}
 /* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
 .u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
 .u1d .u1-views button{flex:1;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
