@@ -1,0 +1,83 @@
+// 영어판 로봇 탭 · 폰 조종(11/29): 그린 화면에 남는 한글은 이름 · 지도 이름 · 서버 값뿐(조종 · 과열 · 정지 잠금 · 끊김 상태까지)
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenState } from '../../../contracts/ts';
+import { App } from '../App';
+import { ROBOTS, USERS, type Robot } from './fixtures';
+import { FakeWS, lease, state } from './fakeWs';
+import { simTune } from '../phone';
+import { api } from '../api';
+import { setLang, syncLang } from '../lang';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {}, stop: (() => void) | null = null;
+const PARK = { id: 'u-park', name: '박OO' };
+const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
+let sm: { mockRestore(): void };
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  sm = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+});
+afterEach(() => { act(() => root?.unmount()); sm.mockRestore(); simTune(null); root = null; box?.remove(); stop?.(); stop = null; act(() => setLang('ko')); vi.useRealTimers(); });
+const $ = (s: string) => box.querySelector<HTMLElement>(s);
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
+function mount(user: string, robots: Robot[], hash: string, phone = false) {
+  window.matchMedia = ((q: string) => ({ matches: phone && /max-width|pointer: coarse|hover: none/.test(q), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = hash;
+  box = document.createElement('div'); document.body.append(box);
+  stop = syncLang(box); act(() => setLang('en'));
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+}
+function serve(...ids: string[]) {
+  w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
+  w.auto = (m) => {
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    const r = m.robot as string;
+    if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'stop' && st[r]) push(r, { latched: true, stop_gen: st[r].stop_gen! + 1 });
+    if (m.t === 'lease.release') w.recv(lease(r, null));
+  };
+  act(() => { w.open(); ids.forEach((id) => push(id)); });
+}
+const seen = new Set<string>();
+/** 남아도 되는 한글: 사람 · 지도 · 층 이름(시험 자료)과 그것이 섞인 글 */
+const NAMES = /박OO|김OO|창고|공장|공정동|지형|코스|순찰| · draft$/;
+async function dump(_tag: string) {
+  await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+  const left: string[] = [], tw = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/[가-힣]/.test(n.nodeValue!) && !n.parentElement!.closest('[translate="no"]')) left.push(n.nodeValue!.trim());
+  box.querySelectorAll('[aria-label],[title],[placeholder]').forEach((e) => { for (const a of ['aria-label', 'title', 'placeholder']) { const v = e.getAttribute(a); if (v && /[가-힣]/.test(v) && !e.closest('[translate="no"]')) left.push('@' + v); } });
+  for (const x of left) seen.add(x);
+}
+const HOT = (t: number) => ({ temperature: [40, 41, 42, 43, t, 44, 45, 46, 47, 48, 49, 50] });
+
+describe('영어판 화면에 남는 한글', () => {
+  it('로봇 탭(대기 · 조종 · 과열 · 정지 잠금 · 끊김 · 단추)', async () => {
+    seen.clear();
+    const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)).concat([{ id: 's9', name: 'K-09', owner: 'u-park', ownerName: '박OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', sim: true, serverDrive: true } as Robot]);
+    mount('u-park', robots, '#/fleet'); serve('r7', 'r3', 's9');
+    tick(500); await dump('u4-idle');
+    click($('[data-u4-drive="take"]')!); act(() => { push('r7', { latched: false }); }); tick(300); await dump('u4-drive');
+    act(() => push('r7', { robot_info: HOT(63) } as never)); tick(300); await dump('u4-hot');
+    act(() => push('r7', { latched: true } as never)); tick(300); await dump('u4-latched');
+    act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(300); await dump('u4-off');
+    for (const r of [...box.querySelectorAll<HTMLElement>('.rail .rcard')]) { click(r); tick(400); await dump('u4-pick'); }
+    for (const b of [...box.querySelectorAll<HTMLElement>('button, [role="button"]')].slice(0, 80)) { try { click(b); tick(200); await dump('u4-btn'); } catch { /* */ } }
+    expect([...seen].filter((x) => !NAMES.test(x))).toEqual([]);
+  });
+  it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
+    const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
+    mount('u-park', robots, '#/drive/r7', true); serve('r7');
+    tick(500); await dump('ph-0');
+    const b = [...box.querySelectorAll<HTMLElement>('button')].find((x) => /Drive|조종/.test(x.textContent!)); if (b) click(b);
+    act(() => push('r7', { latched: false })); tick(500); await dump('ph-drive');
+    act(() => push('r7', { robot_info: HOT(63) } as never)); tick(300); await dump('ph-hot');
+    act(() => push('r7', { run: { run_id: 'r', status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never)); tick(300); await dump('ph-run');
+    act(() => push('r7', { latched: true } as never)); tick(300); await dump('ph-latched');
+    for (const x of [...box.querySelectorAll<HTMLElement>('button')].slice(0, 60)) { try { click(x); tick(200); await dump('ph-btn'); } catch { /* */ } }
+    expect([...seen].filter((x) => !NAMES.test(x))).toEqual([]);
+  });
+});

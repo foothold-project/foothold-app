@@ -22,3 +22,20 @@ describe('컴포넌트 글 사전', () => {
     for (const k of ['조종 화면 열기 — 카메라·라이다·조작부', '— 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) expect(en(k), k).not.toContain('—');
   });
 });
+
+describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
+  it('정지 · 조종권 글은 뜻 그대로 영어로 · 긴 줄표 없음', () => {
+    const want: Record<string, string> = {
+      '조종권을 받았습니다. 잠금 해제 후 조종하세요.': 'You have control. Release the latch, then drive.',
+      '정지 요청 실패 — 현장 확인': 'Stop request failed · check on site',
+      '로봇 정지 확인 — 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · ground speed 0',
+      '현장에서 로봇을 직접 멈추세요.': 'Stop the robot directly on site.',
+      '조종하는 사람 없음': 'No one driving', '조종 중(나)': 'Driving (me)', '엎드려 힘 빼기': 'Lie down and go limp',
+      '일시정지하고 조종': 'Pause and drive',
+    };
+    for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
+    expect(en('박OO님 조종 중')).toBe('박OO is driving');
+    expect(en('■ K-09 정지 요청됨 — 서버가 받았습니다. 로봇 확인을 기다립니다.')).toBe('■ K-09 stop requested · the server received it. Waiting for robot confirmation.');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다.')).toBe('Waiting to release · unlocks once the robot confirms stop.');
+  });
+});
