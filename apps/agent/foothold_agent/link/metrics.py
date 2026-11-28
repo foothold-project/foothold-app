@@ -1,10 +1,10 @@
 """D6 실시간 지표 (AgentState.metrics). 보기 전용: Core · 조종권 · 잠금 풀기 · 어떤 관문도 읽지 않는다.
 
 받는 자리에서 tick(이름) 만 부르고, 상태를 낼 때 주기를 잰다. 재지 못한 값은 None (0 을 지어내지 않는다).
-  cam   go2_direct/media.py Source._read_camera  앞 카메라 프레임 (GetImageSample 성공)
+  cam   go2_direct/media.py Source._read_camera  앱이 받아 온 앞 카메라 그림 (GetImageSample 성공 · 0.2 s 마다라 최대 약 5)
   lidar go2_direct/media.py Source.cloud         원시 점군 콜백 (deskew 아님 · 줄이기 전)
-  depth depth/source.py Source.run               D435i 깊이 프레임 도착
   imu   go2_direct/feedback.py Feedback.lowstate 받아들인 LowState (IMU 가 함께 온다)
+D435i 깊이는 200 ms 미리보기 샘플러 (take(1)) 뒤에서만 보여 실제 주기를 잴 자리가 없다: depth_fps 는 null.
 정책 주기는 이 과정에서 돌지 않는다: 시뮬 자식이 잰 값 (snapshot metrics) 만 쓴다. rtt 는 서버가 잰다.
 옛 서버는 모르는 칸이 든 상태 프레임 전체를 거절한다: 서버가 ping 으로 알린 연결에서만 싣는다 (attach).
 """
@@ -17,7 +17,7 @@ WINDOW_S = 2.0   # 이 안의 도착만 센다
 STALE_S = 1.0    # 마지막 도착이 이보다 오래면 모름
 KEYS = ('rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
         'gait_mode', 'link', 'body_temp_c')
-RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'depth': 'depth_fps', 'imu': 'imu_hz'}
+RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'imu': 'imu_hz'}
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
 FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
 

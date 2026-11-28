@@ -176,3 +176,15 @@ def test_go2_observer_body_temperature_after_projection_and_gated():
     finally:
         h.hub.close()
         h.verifier.close()
+
+
+def test_depth_fps_unknown_until_measured_before_preview_sampler():
+    """D435i 깊이는 200 ms 미리보기 샘플러 (take(1)) 뒤에서만 보여 최대 5 · 실제 주기가 아니다: 재지 않음 (null)."""
+    clock = Clock()
+    rates = Rates(now=clock)
+    for _ in range(30):
+        clock.t += 1 / 30
+        rates.tick('depth')
+    assert live_metrics({}, rates)['depth_fps'] is None
+    assert 'RATES' not in open(__import__('foothold_agent.link.metrics', fromlist=['x']).__file__.replace(
+        'link/metrics.py', 'depth/source.py')).read()

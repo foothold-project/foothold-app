@@ -63,3 +63,18 @@ def test_screen_state_metrics_optional_in_generated_schema():
                  stop_gen=None, applied=None)
     assert ScreenState.model_validate(frame).metrics is None
     assert ScreenState.model_validate({**frame, 'metrics': FULL}).metrics == LiveMetrics(**FULL)
+
+
+@pytest.mark.parametrize('bad', [[1, 2], 'fast', 3, True, dict(extra=1), dict(cam_fps=5, nope=None)])
+def test_agent_state_survives_malformed_metrics_object(bad):
+    """metrics 칸 자체가 틀린 형이어도 상태 (latched · stop_gen) 는 받고 metrics 만 None."""
+    state = AgentState.model_validate(agent_state(metrics=bad))
+    assert state.metrics is None and state.latched is True and state.stop_gen == 0
+    assert 'metrics' not in state.model_dump(mode='json')
+    parsed = AgentState.model_validate_json(json.dumps(agent_state(metrics=bad)))
+    assert parsed.metrics is None and parsed.latched is True
+
+
+def test_cam_fps_description_says_app_fetch_count():
+    doc = LiveMetrics.model_fields['cam_fps'].description or ''
+    assert '앱이 받아 온 그림 횟수' in doc and '5' in doc

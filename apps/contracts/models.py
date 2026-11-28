@@ -8,7 +8,7 @@ import unicodedata
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import AfterValidator, BeforeValidator, WrapValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
 from .teleop import sim_box, within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
@@ -1277,9 +1277,9 @@ class LiveMetrics(Contract):
         'gait_mode', 'link', 'body_temp_c'))
     rtt_ms: DisplayMs = None
     cam_latency_ms: DisplayMs = None
-    cam_fps: DisplayHz = None
+    cam_fps: DisplayHz = Field(default=None, description='앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다.')
     lidar_hz: DisplayHz = None
-    depth_fps: DisplayHz = None
+    depth_fps: DisplayHz = Field(default=None, description='D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null).')
     imu_hz: DisplayHz = None
     policy_hz: DisplayHz = None
     gait_mode: _display_choice(*get_args(GaitName)) = None
@@ -1287,12 +1287,20 @@ class LiveMetrics(Contract):
     body_temp_c: _display_number(-40, 150) = None
 
 
+def _lenient_metrics(value, handler):
+    """보기 전용: metrics 칸이 틀린 형이면 None. 상태 (latched · stop_gen) 전체를 버리지 않는다."""
+    try:
+        return handler(value)
+    except ValidationError:
+        return None
+
+
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
-    metrics: LiveMetrics | None = Field(default=None, exclude_if=lambda value: value is None)
+    metrics: Annotated[LiveMetrics | None, WrapValidator(_lenient_metrics)] = Field(default=None, exclude_if=lambda value: value is None)
     gait_result: GaitResult | None = Field(default=None, exclude_if=lambda value: value is None)
     run_result: RunCommandResult | None = Field(default=None, exclude_if=lambda value: value is None)
     action_result: ActionResult | None = None

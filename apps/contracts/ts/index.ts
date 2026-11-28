@@ -855,8 +855,10 @@ export interface Lease {
 export interface LiveMetrics {
   rtt_ms?: number | null;
   cam_latency_ms?: number | null;
+  /** 앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다. */
   cam_fps?: number | null;
   lidar_hz?: number | null;
+  /** D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null). */
   depth_fps?: number | null;
   imu_hz?: number | null;
   policy_hz?: number | null;
