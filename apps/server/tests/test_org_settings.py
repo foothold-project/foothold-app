@@ -97,7 +97,8 @@ def test_browser_settings_cover_but_do_not_change_agent_final_envelope(monkeypat
                                    ('sim_max_wz', 'wz_max', 1.2), ('sim_key_vx', 'vx_max', 1.5)):
         assert schema[setting]['maximum'] == maximum
         assert min(maximum, limits[axis]) == limits[axis]
-    assert limits['vy_max'] == .3 and limits['wz_max'] == .5
+    # a388a36c (팀장 11/28 23:08): the agent envelope is now the organization setting ceiling itself.
+    assert limits['vy_max'] == .5 and limits['wz_max'] == 1.2
 
 
 @pytest.mark.parametrize('field', ['sim_max_vx', 'sim_key_vx', 'sim_runner_vx'])

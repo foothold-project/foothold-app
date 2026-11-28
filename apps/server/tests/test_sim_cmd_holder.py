@@ -73,3 +73,13 @@ def test_simulation_cmd_carries_the_screen_si_unchanged():
     body, _, _ = sent_cmd(True)
     assert body['axes'] == [.5, 0, 0]
     assert isinstance(TypeAdapter(C.ServerAgentMessage).validate_python({**body, 'axes': [1.5, -.5, 1.2]}), C.AgentCommand)
+
+
+@pytest.mark.parametrize('axes,ok', [([1.0, 0, 0], True), ([1.01, 0, 0], False), ([-1.0, 0, 0], True),
+                                     ([-1.01, 0, 0], False), ([0, .2, 0], True), ([0, -.21, 0], False),
+                                     ([0, 0, .6], True), ([0, 0, -.61], False)])
+def test_simulation_cmd_obeys_lowered_organization_caps(axes, ok):
+    """An admin's lower sim_max_* binds a cmd sent outside the web screen too, as real within_caps does."""
+    from apps.server.fh_server.realtime import screen_cmd_axes_ok
+    settings = SimpleNamespace(sim_max_vx=1.0, sim_max_vy=.2, sim_max_wz=.6)
+    assert screen_cmd_axes_ok(axes, simulation=True, settings=settings) is ok

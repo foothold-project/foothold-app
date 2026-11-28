@@ -160,6 +160,19 @@ def test_simulation_takes_screen_si_within_the_ceiling(client, seeded, rt):
         assert receive(ag,'cmd')['axes']==[1.5,0,0]
 
 
+def test_simulation_cmd_obeys_a_lowered_organization_cap(client, seeded, rt):
+    # An admin's lower sim_max_vx binds any cmd to a sim robot (not only the web's own stick math).
+    assert client.patch('/api/v1/org/settings', headers=app_token(client, 'admin'),
+                        json={'sim_max_vx': 1.0, 'sim_key_vx': 1.0}).status_code == 200
+    rid=seeded['robots']['mine']
+    with agent(client,seeded) as ag, screen(client,app_token(client)) as ws:
+        lease=take(ws,ag,rid)
+        rejected=reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=1,axes=[1.5,0,0]))
+        assert rejected['error']['code']=='VALIDATION'
+        assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=2,axes=[1.0,0,0]))['ok']
+        assert receive(ag,'cmd')['axes']==[1.0,0,0]
+
+
 @pytest.mark.parametrize('no_fast', [False, True])
 def test_org_fast_drive_restriction_only_narrows_existing_table(trial, seeded, no_fast):
     rid = seeded['robots']['mine']
@@ -316,7 +329,7 @@ def test_browser_org_caps_do_not_change_physical_server_drive_alphabet(trial, se
             result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=len(ALLOWED)+1, axes=[0, 0, 1.2]))
             # A real trial robot still refuses it and STOPs: the screen schema now admits simulation SI
             # (11/29), so the refusal comes from the trial table instead of the schema.
-            assert result['error']['code'] in ('VALIDATION', 'SERVER_DRIVE_COMMAND')
+            assert result['error']['code'] == 'SERVER_DRIVE_COMMAND'
             receive(ag, 'stop')
 
 

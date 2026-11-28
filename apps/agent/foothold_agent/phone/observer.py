@@ -43,7 +43,8 @@ class Observer:
         self.run_result = None
         self.relay = None  # ServerRelay key, registered in the Hub only when the server path is used
         self.relay_seq = 0
-        self.server_seq = -1  # last accepted server cmd seq for the current server lease
+        self.server_seq = -1  # last accepted server cmd seq for seq_lease
+        self.seq_lease = None  # last lease UUID seen: a reconnect clears authority, not the seq (rule 10)
         self._cmd_ack = None  # latest relayed cmd outcome, sent with the next state (05 §10 cmd.ack)
         self.server_lease = self.relay_lease = self.server_run = None
         from uuid import uuid5, NAMESPACE_URL
@@ -137,6 +138,7 @@ class Observer:
         # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
         self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
         self.server_lease = self.relay_lease = self.server_run = None
+        self._cmd_ack = None
         self.phone.runs.execution_disconnected()
         self.connected = False
         return Effects(())
@@ -276,8 +278,10 @@ class Observer:
         if malformed:
             self._event('LEASE_INVALID')
             lease = run = None
-        if lease != self.server_lease:
-            self.server_seq = -1  # seq counts from the start only when the lease changes (rule 10)
+        if lease is not None and lease != self.seq_lease:
+            self.seq_lease, self.server_seq = lease, -1  # a different lease counts from the start (rule 10)
+        if lease is None or lease != self.server_lease:
+            self._cmd_ack = None  # an ack carries no lease: never report it under another authority
         self.server_lease = lease
         self.server_run = run if self.server_lease else None
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
@@ -340,8 +344,10 @@ class Observer:
         if h.owner is not None and h.owner is not self.relay:
             return  # a phone holds the Hub: nothing of this frame touches it
         ok_seq = sequence(seq)
+        # Bound ints before any float math: a huge JSON int would overflow math.isfinite (Codex 2 차).
         valid = (ok_seq and seq > self.server_seq and isinstance(axes, list) and len(axes) == 3
-                 and all(type(a) in (int, float) and math.isfinite(a) for a in axes))
+                 and all((type(a) is int and -10 <= a <= 10) or (type(a) is float and math.isfinite(a))
+                         for a in axes))
         if not valid:
             if h.owner is self.relay:
                 h.hold()  # zero now and a fresh neutral before the next motion (no latch)

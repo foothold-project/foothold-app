@@ -146,12 +146,18 @@ class ReadAhead:
         await asyncio.gather(self.task, return_exceptions=True)
 
 
-def screen_cmd_axes_ok(axes, *, simulation):
+def screen_cmd_axes_ok(axes, *, simulation, settings=None):
     """A screen cmd's axes for a non-trial agent. A simulation robot takes the screen SI unchanged within
-    the simulation ceiling (apps/contracts/teleop.py SIM_CEILING, 11/29 조종 길 통일: the web sends
-    teleop stick_velocity SI, as a real server-drive robot gets). Other robots keep -1..1."""
-    from apps.contracts.teleop import within_sim_ceiling
-    return within_sim_ceiling(axes) if simulation else not any(abs(axis) > 1 for axis in axes)
+    the organization's simulation caps (apps/contracts/teleop.py teleop_caps: sim_max_vx · vy · wz, never
+    past SIM_CEILING). 11/29 조종 길 통일: the web sends teleop stick_velocity SI, as a real server-drive
+    robot gets, and a lowered cap binds a cmd sent outside the web too (real: within_caps). Others keep -1..1."""
+    if not simulation:
+        return not any(abs(axis) > 1 for axis in axes)
+    from apps.contracts.teleop import teleop_caps, within_sim_ceiling
+    c = teleop_caps(settings if settings is not None else {}, simulation=True)
+    vx, vy, wz = axes
+    return (within_sim_ceiling(axes) and -c['max_vx_back'] <= vx <= c['max_vx']
+            and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz'])
 
 
 def run_assignment_valid(factory, org_id, rid, msg):
@@ -1676,7 +1682,8 @@ class Realtime:
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)
-                            elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation):
+                            elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation,
+                                                        settings=settings):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')
                             self.apply(self.arbiter.cmd(rid, actor, str(msg.lease_id), msg.seq, msg.axes))
                         elif msg.t == 'action':

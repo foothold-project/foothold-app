@@ -79,12 +79,16 @@ def key_stick(keys, caps, key_vx):
     return (stick_f + 0.0, float(('left' in keys) - ('right' in keys)), float(('turn_left' in keys) - ('turn_right' in keys)))
 
 
+def sim_box():
+    """The simulation SI box as per-axis (low, high), from SIM_CEILING (schema and check share it)."""
+    c = SIM_CEILING
+    return ((-c['max_vx_back'], c['max_vx']), (-c['max_vy'], c['max_vy']), (-c['max_wz'], c['max_wz']))
+
+
 def within_sim_ceiling(axes):
     """SI (vx, vy, wz) inside the simulation ceiling: what a screen may send a simulation robot (11/29).
     The server checks this; the simulation agent still clips to its own SIMULATION_LIMITS."""
     if not isinstance(axes, (list, tuple)) or len(axes) != 3 or not all(
             type(v) in (int, float) and math.isfinite(v) for v in axes):
         return False
-    vx, vy, wz = axes
-    c = SIM_CEILING
-    return -c['max_vx_back'] <= vx <= c['max_vx'] and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz']
+    return all(lo <= v <= hi for v, (lo, hi) in zip(axes, sim_box()))

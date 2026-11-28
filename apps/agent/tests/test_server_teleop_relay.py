@@ -178,7 +178,8 @@ def test_out_of_range_seq_voids_input(h, seq):
     assert server_cmd(h, [1, 0, 0]) == list(Z)
 
 
-@pytest.mark.parametrize('axes', [[1, 0], [1, 0, 0, 0], ['1', 0, 0], [float('nan'), 0, 0], None, 'x', [True, 0, 0]])
+@pytest.mark.parametrize('axes', [[1, 0], [1, 0, 0, 0], ['1', 0, 0], [float('nan'), 0, 0], None, 'x', [True, 0, 0],
+                                  [10**400, 0, 0], [0, -10**400, 0]])
 def test_malformed_axes_zero_the_relay_at_once(h, axes):
     driving(h)
     assert server_cmd(h, axes) == list(Z)  # not only after the 0.3 s deadman
@@ -208,10 +209,10 @@ def test_malformed_user_lease_never_drives(h, lease):
 
 def test_malformed_lease_while_driving_takes_the_lease_loss_path(h):
     driving(h)
-    h.observer.receive({'t': 'lease', 'lease_id': '', 'holder_type': 'USER'})
-    h.state(True)
+    h.observer.receive({'t': 'lease', 'lease_id': '', 'holder_type': 'USER', 'cause': 'lease_transfer'})
+    h.state(False)  # the sim reports no STOP of its own: any latch here is the agent's
     assert h.hub.owner is None and list(h.hub.session.core.out) == list(Z)
-    assert h.hub.session.core.latch  # a malformed lease is not a normal handover
+    assert h.hub.session.core.latch  # a malformed lease is the lease-loss path, even with a handover cause
 
 
 def test_cmd_ack_reports_the_server_seq(h):
@@ -244,7 +245,8 @@ def test_server_cmd_heartbeats_never_touch_a_running_run(cloud):
     assert r.runs.snapshot()['status'] == 'MOVING'
 
 
-# ---- 끝에서 끝: 웹 키 → 화면 cmd (teleop 정본 식) → 서버 관문 · 전달 → 이 Hub ----
+# ---- 서버 → Hub 범위 (11/29 Codex 2 차): teleop 정본 식으로 낸 화면 SI → 화면 계약 → 서버 검사 · 전달 → 이 Hub.
+# 브라우저가 /api/v1/ws 로 실제 보내는 cmd 프레임은 이 시험 범위 밖이다 (미확인, 재기동 뒤 브라우저로 잰다).
 
 def screen_to_agent(axes, lease, user):
     """Screen cmd through the server's own check and delivery, as the 8830 server does for a sim agent."""
@@ -274,7 +276,7 @@ def screen_to_agent(axes, lease, user):
 
 @pytest.mark.parametrize('keys', [{'forward'}, {'back'}, {'left'}, {'right'}, {'turn_left'}, {'turn_right'},
                                   {'forward', 'left', 'turn_right'}, {'back', 'right', 'turn_left'}])
-def test_web_key_reaches_the_hub_as_the_same_si(h, keys):
+def test_server_to_hub_keeps_the_teleop_si_of_a_key(h, keys):
     from apps.contracts.teleop import DEFAULT_DEADZONE, key_stick, stick_velocity, teleop_caps
     caps = teleop_caps({}, simulation=True)  # no organization row: the ceiling (SIM_CEILING)
     screen = list(stick_velocity(key_stick(keys, caps, caps['max_vx']), caps, DEFAULT_DEADZONE))
@@ -286,3 +288,48 @@ def test_web_key_reaches_the_hub_as_the_same_si(h, keys):
     h.observer.receive(body)
     h.state(False)
     assert list(h.hub.session.core.out) == screen
+
+
+def test_pending_ack_is_dropped_when_the_lease_ends(h):
+    driving(h)
+    h.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'})
+    h.observer.last_report = float('-inf')
+    assert not [m for m in h.observer.tick().messages if m.get('t') == 'cmd.ack']
+
+
+def test_pending_ack_is_dropped_on_disconnect(h):
+    driving(h)
+    h.observer.disconnect()
+    h.observer.connect()
+    h.observer.last_report = float('-inf')
+    assert not [m for m in h.observer.tick().messages if m.get('t') == 'cmd.ack']
+
+
+def test_same_lease_reconfirmed_after_reconnect_keeps_the_seq(h):
+    """05 §10.3 rule 10: seq counts from the start only when the lease changes; a reconnect keeps it."""
+    driving(h)
+    last = h.seq
+    h.observer.disconnect()
+    h.observer.connect()
+    server_lease(h)  # the server reconfirms the same lease UUID
+    assert server_cmd(h, Z, seq=last) == list(Z)            # already seen: rejected
+    assert server_cmd(h, [.5, 0, 0], seq=last + 1) == list(Z)  # the replayed neutral did not count
+    assert server_cmd(h, Z, seq=last + 2) == list(Z)
+    assert server_cmd(h, [.5, 0, 0], seq=last + 3) == [.5, 0, 0]
+
+
+def test_a_new_lease_counts_seq_from_the_start(h):
+    driving(h)
+    # The server's handover: lease null (cause lease_take), then the new grant.
+    h.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_take'})
+    h.lease = uid()
+    server_lease(h)
+    assert server_cmd(h, Z, seq=0) == list(Z)
+    assert server_cmd(h, [.5, 0, 0], seq=1) == [.5, 0, 0]
+
+
+def test_small_forward_below_vx_min_moving_passes_unchanged(h):
+    """SIMULATION_LIMITS vx_min_moving 0.2 is a display hint: a light push (0.1 m/s) reaches the body as is;
+    whether the policy walks at that speed is the policy's limit (팀장 11/28 23:08), not the app's."""
+    driving(h)
+    assert server_cmd(h, [.1, 0, 0]) == [.1, 0, 0]
