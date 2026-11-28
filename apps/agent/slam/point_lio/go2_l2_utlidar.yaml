@@ -41,7 +41,7 @@
             satu_acc: 30.0 # the saturation value of IMU's acceleration. not related to the units
             satu_gyro: 35.0 # the saturation value of IMU's angular velocity. not related to the units
             acc_norm: 9.81 # 1.0 for g as unit, 9.81 for m/s^2 as unit of the IMU's acceleration
-            lidar_meas_cov: 0.01 # 0.001
+            lidar_meas_cov: 0.003 # 11/29 비교: 0.01 걷기 끝점 5.05 m · 0.003 3.85 m (README 표)
             acc_cov_output: 500.0
             gyr_cov_output: 1000.0
             b_acc_cov: 0.0001 
