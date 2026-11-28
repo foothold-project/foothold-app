@@ -145,3 +145,34 @@ def test_a_fault_still_latches(r):
 def test_hub_stop_always_latches_even_with_a_handover_cause(r):
     r.hub.stop(cause='lease_release')  # a STOP call is a STOP; handovers go through hold()
     assert latched(r)
+
+
+def other_gates_open(r):
+    """Every _safe condition but the latch: the neutral gate is forced open so only the latch is left."""
+    r.state(True)
+    core = r.hub.session.core
+    core.need_neutral = False
+    core.intent, core.intent_t = (0, 0, 0), r.hub.now()
+    assert not core.sim_block() and core.resume_pending is None and core.reset_pending is None
+
+
+def test_safe_alone_refuses_a_start_on_a_latched_robot(r):
+    """_safe by itself (not the PAUSED halt, Core's latch or the neutral gate) refuses a latched start."""
+    assert r.send(r.peer, 'stop')['ok'] and latched(r)
+    other_gates_open(r)
+    assert not r.runs._safe()
+    answer = r.send(r.peer, 'run.start', **r.start)
+    assert not answer['ok'] and answer['error']['code'] == 'NOT_CONTROLLER', answer
+    assert r.runs.current is None and latched(r) and not r.actions.goals
+
+
+def test_safe_alone_refuses_a_resume_on_a_latched_robot(r):
+    start(r)
+    pause(r)
+    assert r.take(r.peer)['ok']
+    assert r.send(r.peer, 'stop')['ok'] and latched(r)
+    other_gates_open(r)
+    assert not r.runs._safe()
+    answer = resume(r)
+    assert not answer['ok'], answer
+    assert r.runs.snapshot()['status'] == 'PAUSED' and latched(r) and len(r.actions.goals) == 1
