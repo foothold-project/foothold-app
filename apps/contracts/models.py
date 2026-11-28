@@ -1978,8 +1978,26 @@ class MapName(Contract):
     name: MapNameText = Field(min_length=1, max_length=128, pattern=r'\S')
 
 
+# Map tab display fields (u7_1). All optional; null = not shown. /sites orders by
+# sort_order ascending (null last), then name.
+SiteRegion = Literal['DOMESTIC', 'OVERSEAS', 'TEST']
+SiteScanPlan = Annotated[str, Field(min_length=1, max_length=64, pattern=r'\S'), AfterValidator(map_name)]
+SiteSortOrder = Annotated[int, Field(strict=True, ge=0, le=100_000)]
+
+
 class SiteCreate(MapName):
     purpose: SitePurpose = 'REAL'
+    region: SiteRegion | None = None
+    scan_plan: SiteScanPlan | None = None
+    sort_order: SiteSortOrder | None = None
+
+
+class SitePatch(Contract):
+    # name cannot be null; region · scan_plan · sort_order take null to clear.
+    name: MapNameText = omitted(min_length=1, max_length=128, pattern=r'\S')
+    region: SiteRegion | None = omitted()
+    scan_plan: SiteScanPlan | None = omitted()
+    sort_order: SiteSortOrder | None = omitted()
 
 
 TerrainNumber = Annotated[float, Field(strict=True)]
@@ -2134,8 +2152,11 @@ class MapBuilding(Contract):
 
 
 class MapSite(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('archived_at'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('archived_at', 'region', 'scan_plan', 'sort_order'))
     archived_at: UTCDateTime | None = None
+    region: SiteRegion | None = None
+    scan_plan: str | None = None
+    sort_order: int | None = None
     id: UUID
     name: str
     purpose: SitePurpose
@@ -2269,11 +2290,35 @@ def approval_text(value):
 ApprovalText = Annotated[str, AfterValidator(approval_text)]
 
 
+# Map version display facts (u7_1). Display only, not part of the immutable
+# snapshot content: PATCH /map-versions/{id}/meta may set or clear them later.
+# origin_kind: FIELD_SCAN (현장 스캔) · IMPORTED (가져온 지도) · TEST_TERRAIN (시험 지형).
+MapOriginKind = Literal['FIELD_SCAN', 'IMPORTED', 'TEST_TERRAIN']
+MapPointCount = Annotated[int, Field(strict=True, ge=0, le=10**12)]
+MapArea = Annotated[float, Field(strict=True, gt=0, le=1e8, allow_inf_nan=False)]
+MapVersionLabel = Annotated[str, Field(min_length=1, max_length=32, pattern=r'\S'), AfterValidator(map_name)]
+MAP_VERSION_META = ('point_count', 'area_m2', 'origin_kind', 'label', 'captured_on')
+
+
 class MapVersionCreate(Contract):
     base_version_id: UUID | None
     image: UUID
     features: MapFeatures
     reason: ApprovalText = Field(min_length=1, max_length=2000, pattern=r'\S')
+    point_count: MapPointCount | None = None
+    area_m2: MapArea | None = None
+    origin_kind: MapOriginKind | None = None
+    label: MapVersionLabel | None = None
+    captured_on: date | None = None
+
+
+class MapVersionMetaPatch(Contract):
+    # Omitted keeps, null clears.
+    point_count: MapPointCount | None = omitted()
+    area_m2: MapArea | None = omitted()
+    origin_kind: MapOriginKind | None = omitted()
+    label: MapVersionLabel | None = omitted()
+    captured_on: date | None = omitted()
 
 
 class MappingBundleLink(Contract):
@@ -2291,8 +2336,14 @@ class MappingBundleLink(Contract):
 class MapVersion(Contract):
     slam_bundle: MappingBundleLink | None = Field(default=None, exclude_if=lambda value: value is None)
     voxel_map: VoxelMapSummary | None = Field(default=None, exclude_if=lambda value: value is None)
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z', *MAP_VERSION_META))
     provenance: Literal['HUMAN', 'SIMULATION'] = 'HUMAN'
+    # Display facts; null = unknown. See MapVersionCreate.
+    point_count: int | None = None
+    area_m2: float | None = None
+    origin_kind: MapOriginKind | None = None
+    label: str | None = None
+    captured_on: date | None = None
     terrain_spec: TerrainSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     # One indoor 3D model (GLB) of this version's floor, served by GET .../model
     # with ETag = this hex sha256. null: no 3D, clients show the 2D map only.
@@ -4031,6 +4082,7 @@ TOP = {name: value for name, value in list(globals().items())
 
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
+REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})

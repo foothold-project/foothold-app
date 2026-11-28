@@ -205,6 +205,47 @@
           ],
           "title": "Purpose",
           "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "enum": [
+                "DOMESTIC",
+                "OVERSEAS",
+                "TEST"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "scan_plan": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scan Plan"
+        },
+        "sort_order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort Order"
         }
       },
       "required": [

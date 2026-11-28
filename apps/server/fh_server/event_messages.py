@@ -98,6 +98,8 @@ TEMPLATES = {
     'FLOOR_DELETED': '{person}님이 층 {place}을(를) 휴지통으로 옮겼습니다.',
     'MAP_VERSION_ROLLED_BACK': '{person}님이 {copied_from_number}판을 복사한 {number}판으로 되돌렸습니다. 이유: {reason}.',
     'MAP_VERSION_APPROVED': '{person}님이 지도 {number}판을 승인했습니다.',
+    'MAP_VERSION_UPDATED': '{person}님이 지도 {number}판 표시 정보를 변경했습니다.',
+    'MAP_VERSION_MODEL_ATTACHED': '{person}님이 지도 {number}판에 3D 모형을 붙였습니다.',
     'LOGIN': '{person}님이 로그인했습니다.',
     'LOGIN_FAILED': '로그인에 실패했습니다.',
     'LOGOUT': '{person}님이 로그아웃했습니다.',

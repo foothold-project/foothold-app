@@ -190,19 +190,26 @@
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/sites` | 장소 → 건물 → 층 나무 (층마다 승인 판, 대기 요청 수) | 로그인 |
+| GET | `/sites` | 장소 → 건물 → 층 나무 (층마다 승인 판, 대기 요청 수). 장소 순서는 `sort_order` 오름차순 (null 은 뒤), 같으면 이름 | 로그인 |
 | POST | `/sites` · `/sites/{id}/buildings` · `/buildings/{id}/floors` | 만들기 `{name}` / 층은 `{name, level}` | A |
-| PATCH/DELETE | `/sites/{id}` · `/buildings/{id}` · `/floors/{id}` | 이름 바꾸기·휴지통 이동(사용 중이면 409, 아래 §5.1) | A, O |
+| PATCH/DELETE | `/sites/{id}` · `/buildings/{id}` · `/floors/{id}` | 이름 바꾸기·휴지통 이동(사용 중이면 409, 아래 §5.1). 장소는 `{name?, region?, scan_plan?, sort_order?}` (표시 칸 셋은 null 로 지움) | A, O |
 | GET | `/floors/{id}/map-versions` | 판 목록 | 로그인 |
 | GET | `/map-versions/{id}` | 판 정보 + 지도 요소(구역·지점·연결점) | 로그인 |
 | GET | `/map-versions/{id}/image` | 지도 이미지(png) | 로그인 |
+| PATCH | `/map-versions/{id}/meta` | 판 표시 칸만 고침 `{point_count?, area_m2?, origin_kind?, label?, captured_on?}`, null 은 지움. 판 내용(그림·요소)은 그대로. 휴지통 층은 409 | A, O |
+| GET | `/map-versions/{id}/model` | 3D 모형(GLB, `model/gltf-binary`, ETag = `model_sha256`). 없으면 404 `MODEL_NOT_FOUND` | 로그인 |
+| PUT | `/map-versions/{id}/model` | 실측(REAL 장소) 판에 GLB 붙이기. 본문 = GLB 그대로, `content-type: model/gltf-binary`. 64 MiB 넘으면 413 `UPLOAD_TOO_LARGE`, glTF 2 머리·길이·JSON 조각이 틀리면 422 `INVALID_MODEL`, SIM 장소는 409 `SIM_PLACE_BY_TERRAIN`(시뮬 월드 동기화로만). 같은 바이트는 그대로, 새 바이트는 바꿔 끼움. 응답은 판 | A, O |
 | GET | `/map-versions/{id}/diff?base={id}` | 두 판 차이(요소 목록 + 바뀐 칸 이미지) | 로그인 |
-| POST | `/floors/{id}/map-versions` | 새 판 저장 `{base_version_id, image(업로드 ID), features, reason}`. A → 바로 `APPROVED`. O → `PENDING` + 결재 생성 | A, O |
+| POST | `/floors/{id}/map-versions` | 새 판 저장 `{base_version_id, image(업로드 ID), features, reason}` + 선택 표시 칸 (아래). A → 바로 `APPROVED`. O → `PENDING` + 결재 생성 | A, O |
 | POST | `/floors/{id}/map-versions/{vid}/rollback` | 이 판으로 되돌리기. O → 결재 생성 | A, O |
 | POST | `/uploads` | 큰 파일 올리기(지도 이미지·사진) → `{upload_id, sha256}` | 로그인 |
 | POST | `/robots/{id}/slam/start` | SLAM 새 지도 시작 `{floor_id}` | A, O(내) |
 | POST | `/robots/{id}/slam/save` | 지금 SLAM 결과를 새 판으로 저장 요청 | A, O(내) |
 | GET | `/floor-connectors?building_id=` | 층 연결점 목록 | 로그인 |
+
+**지도 탭 표시 칸 (2026-11-28, 시안 u7_1, alembic 0042)** 모두 선택 칸이고 옛 응답·요청은 그대로 맞다. 값이 없으면 null.
+- 장소 `MapSite`: `region` = `DOMESTIC`(국내) · `OVERSEAS`(해외) · `TEST`(시험), `scan_plan` = 짧은 글 1~64 자 (예 «스캔 예정 월 · 화»), `sort_order` = 정수 0~100000.
+- 판 `MapVersion`: `point_count` = 정수 0~10^12 (점 수, 화면이 «9.6 억 점» 으로 줄여 씀), `area_m2` = 실수 > 0 (m²), `origin_kind` = `FIELD_SCAN`(현장 스캔) · `IMPORTED`(가져온 지도) · `TEST_TERRAIN`(시험 지형), `label` = 짧은 글 1~32 자 (예 «11/20 · v3»), `captured_on` = 날짜 `YYYY-MM-DD`. 되돌리기 판은 원래 판의 `point_count` · `area_m2` · `origin_kind` · `captured_on` 을 물려받고 `label` 은 물려받지 않는다.
 
 **지도 요소(features)**
 ```json
@@ -626,6 +633,7 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 ## 12. 변경 이력
 | 판 | 날짜 | 내용 |
 |---|---|---|
+| 0.29 | 2026-11-29 | 지도 탭 표시 칸 (u7_1): 장소 `region` · `scan_plan` · `sort_order` (`/sites` 정렬), 판 `point_count` · `area_m2` · `origin_kind` · `label` · `captured_on` + `PATCH /map-versions/{id}/meta`, 실측 판 3D `PUT /map-versions/{id}/model` (§5, alembic 0042) |
 | 0.28 | 2026-11-28 | 팀장 22:22: 총괄 강제 가져오기 (`lease.take`, cause `admin_takeover`, 앞 조종권자 `lease.cause`), 총괄도 `lease.respond` 로 승인 · 거절, `lease.requested` 를 총괄 화면에도 (§9.2 · §9.3). 0.27 과 합치며 `admin_takeover` 도 `HOLD_CAUSES` (서기만, 잠금 풀지 않음) |
 | 0.27 | 2026-11-28 | 19:24 팀장: 정상 넘김 STOP 은 잠그지 않음 (`HOLD_CAUSES`, 계약 `AgentLockCause` 에 `scheduled_run` · `run_paused`), 넘김 확인은 잠김 대신 0 출력, 예약 미리 풀기 (`FH_SCHEDULE_PRE_UNLOCK`) 지움. `run.control` resume 에 `resume_from` (선택, 재개 지점 순번) · 사건 `RUN_WAYPOINT_SKIPPED` (`MANUAL_CONTROL` · `OPERATOR_SELECTED`), 건너뛴 단계는 SKIPPED. 자세한 것은 `apps/contracts/README.md` «일정» · PRD SF-02 · SF-07 |
 | 0.26 | 2026-11-28 | Codex 검토 (#537): `run.*` reply 는 보낸 뒤 · `RUN_NOT_DELIVERED`, 보내기 앞 배정 재확인, 데모 화면 끊김 즉시 회수, 늦은 unlock 의 `stop_gen` 확인 (§6.5) |

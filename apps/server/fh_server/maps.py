@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 import shutil
+import struct
 from typing import Annotated
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 import math
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import delete, func, select
 
 from apps.contracts import models as C
-from .map_files import MAX_IMAGE, MAX_YAML, image_bytes, map_yaml, sha256, yaml_bytes
+from .map_files import MAX_IMAGE, MAX_MODEL, MAX_YAML, image_bytes, map_yaml, sha256, yaml_bytes
 from . import idempotency
 from .resource_archive import require_unused
 from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Robot, Site, Terrain, Upload, now
@@ -28,6 +29,37 @@ MAX_FEATURE_VERTICES = 4096
 # 4 * (1768 * (2 * 128 * 6 + 1536) + 4096 * 3 * 32) + 128 KiB
 # = 23,429,120 bytes < 32 MiB, including edit indices and escaped change keys.
 MAX_DIFF_BYTES = 32 * 1024 * 1024
+MODEL_TYPES = ('model/gltf-binary', 'application/octet-stream')
+# Scan facts a rollback copies with the image; the label names the old version, so it does not.
+ROLLBACK_META = ('point_count', 'area_m2', 'origin_kind', 'captured_on')
+
+
+def site_object(row, **extra):
+    return C.MapSite(id=row.id, name=row.name, purpose=row.purpose, archived_at=row.archived_at,
+        region=row.region, scan_plan=row.scan_plan, sort_order=row.sort_order, **extra)
+
+
+def check_glb(data):
+    """Container check for an uploaded GLB: glTF 2 header, exact length, JSON chunk with asset.version 2.x.
+
+    Real scans carry no catalogue floor node, so the sim frame check does not apply here.
+    """
+    if len(data) < 20 or data[:4] != b'glTF':
+        raise ValueError('glTF 2 바이너리 (GLB) 가 아닙니다.')
+    version, length = struct.unpack_from('<II', data, 4)
+    if version != 2:
+        raise ValueError('glTF 2 바이너리만 받습니다.')
+    if length != len(data):
+        raise ValueError('GLB 머리의 길이가 본문과 다릅니다.')
+    size, kind = struct.unpack_from('<II', data, 12)
+    if kind != 0x4E4F534A or 20 + size > len(data):
+        raise ValueError('GLB 첫 조각이 JSON 이 아닙니다.')
+    try:
+        gltf = json.loads(data[20:20 + size])
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError('GLB JSON 을 읽을 수 없습니다.') from None
+    if not isinstance(gltf, dict) or not str((gltf.get('asset') or {}).get('version', '')).startswith('2.'):
+        raise ValueError('GLB asset.version 이 2.x 가 아닙니다.')
 
 
 def require_real_site(site, fail):
@@ -182,7 +214,8 @@ def version_object(row, floor, upload, db):
         model_floor_z=floor.floor_z if row.model_sha256 else None, width=row.width, height=row.height, resolution=row.resolution,
         origin=(row.origin_x, row.origin_y, row.origin_yaw), features=row.features, reason=row.reason,
         source=row.source, provenance=row.provenance, terrain_spec=terrain_spec, voxel_map=voxel_summary(db, row, upload),
-        slam_bundle=bundle_link, created_by=row.created_by, created_at=row.created_at)
+        slam_bundle=bundle_link, created_by=row.created_by, created_at=row.created_at,
+        **{key: getattr(row, key) for key in C.MAP_VERSION_META})
 
 
 def bounded_features(row, fail):
@@ -256,7 +289,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         user = auth[0]
         floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id, True if archived else Floor.archived_at.is_(None)).order_by(Floor.level, Floor.id)))
         buildings = list(db.scalars(select(Building).where(Building.org_id == user.org_id, True if archived else Building.archived_at.is_(None)).order_by(Building.name, Building.id)))
-        sites = list(db.scalars(select(Site).where(Site.org_id == user.org_id, True if archived else Site.archived_at.is_(None)).order_by(Site.name, Site.id)))
+        sites = list(db.scalars(select(Site).where(Site.org_id == user.org_id, True if archived else Site.archived_at.is_(None)).order_by(
+            Site.sort_order.asc().nulls_last(), Site.name, Site.id)))
         counts = dict(db.execute(select(MapVersion.floor_id, func.count()).join(Approval,
             (Approval.org_id == MapVersion.org_id) & (Approval.target_id == MapVersion.id)).where(
             Approval.org_id == user.org_id, Approval.status == 'PENDING').group_by(MapVersion.floor_id)).all())
@@ -264,7 +298,7 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         demo_worlds = set(db.scalars(select(Robot.sim_world_id).where(Robot.org_id == user.org_id,
             Robot.demo.is_(True), Robot.simulation.is_(True), Robot.archived_at.is_(None))))
         demo = lambda s: s.purpose == 'SIM' and any(b.sim_world_id in demo_worlds for b in buildings if b.site_id == s.id)
-        return C.SiteTree(items=[C.MapSite(id=s.id, name=s.name, purpose=s.purpose, archived_at=s.archived_at, demo=demo(s), buildings=[C.MapBuilding(id=b.id,
+        return C.SiteTree(items=[site_object(s, demo=demo(s), buildings=[C.MapBuilding(id=b.id,
             site_id=b.site_id, name=b.name, archived_at=b.archived_at, sim_world_id=b.sim_world_id, demo=s.purpose == 'SIM' and b.sim_world_id in demo_worlds, floors=[floor_object(f, counts.get(f.id, 0)) for f in floors if f.building_id == b.id])
             for b in buildings if b.site_id == s.id]) for s in sites])
 
@@ -274,11 +308,12 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         authorize(user, 'O')
         if body.purpose == 'SIM':
             fail(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 지도는 «지형 만들기» 저장으로만 만듭니다')
-        row = Site(org_id=user.org_id, name=body.name, purpose=body.purpose)
+        row = Site(org_id=user.org_id, name=body.name, purpose=body.purpose, region=body.region,
+            scan_plan=body.scan_plan, sort_order=body.sort_order)
         db.add(row)
         db.flush()
         record(db, user, 'SITE_CREATED', row)
-        return C.MapSite(id=row.id, name=row.name, purpose=row.purpose)
+        return site_object(row)
 
     @app.post('/api/v1/sites/{site_id}/buildings', response_model=C.MapBuilding, status_code=201)
     def building_create(site_id: UUID, body: C.MapName, auth: Identity, db: DB):
@@ -304,13 +339,13 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         record(db, user, 'FLOOR_CREATED', row)
         return floor_object(row)
 
-    def mutable_routes(model, path, patch_model, response_model, serialize, prefix):
+    def mutable_routes(model, path, patch_model, response_model, serialize, prefix, clearable=()):
         def patch(identifier: UUID, body: patch_model, auth: Identity, db: DB):
             user = auth[0]
             row = own(db, model, identifier, user, lock=True, live=True)
             authorize(user, 'O')
             for key, value in body.model_dump(exclude_unset=True).items():
-                if value is None:
+                if value is None and key not in clearable:
                     fail(400, 'VALIDATION', '빈 값으로 바꿀 수 없습니다.')
                 setattr(row, key, value)
             record(db, user, prefix + '_UPDATED', row)
@@ -346,7 +381,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         app.patch(path, response_model=response_model, name=prefix.lower() + '_patch')(patch)
         app.delete(path, status_code=204, name=prefix.lower() + '_delete')(remove)
 
-    mutable_routes(Site, '/api/v1/sites/{identifier}', C.MapName, C.MapSite, lambda row: C.MapSite(id=row.id, name=row.name, purpose=row.purpose), 'SITE')
+    mutable_routes(Site, '/api/v1/sites/{identifier}', C.SitePatch, C.MapSite, site_object, 'SITE',
+        clearable=('region', 'scan_plan', 'sort_order'))
     mutable_routes(Building, '/api/v1/buildings/{identifier}', C.MapName, C.MapBuilding,
         lambda row: C.MapBuilding(id=row.id, site_id=row.site_id, name=row.name), 'BUILDING')
     mutable_routes(Floor, '/api/v1/floors/{identifier}', C.FloorPatch, C.MapFloor, floor_object, 'FLOOR')
@@ -445,7 +481,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             status='APPROVED', upload_id=upload.id, image_path=str(relative), image_sha256=upload.png_sha256,
             width=upload.width, height=upload.height, resolution=metadata['resolution'], origin_x=origin[0],
             origin_y=origin[1], origin_yaw=origin[2], features=body.features.model_dump(mode='json', exclude_none=True), reason=body.reason,
-            source='IMPORT' if body.base_version_id is None else 'EDIT', created_by=user.id)
+            source='IMPORT' if body.base_version_id is None else 'EDIT', created_by=user.id,
+            **{key: getattr(body, key) for key in C.MAP_VERSION_META})
         created = []
         try:
             ensure_space(root, (root / upload.image_path).stat().st_size + MAX_YAML, fail)
@@ -533,7 +570,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             copied_from_id=original.id, status='APPROVED', upload_id=original.upload_id,
             image_path=original.image_path, image_sha256=original.image_sha256, width=original.width, height=original.height,
             resolution=original.resolution, origin_x=original.origin_x, origin_y=original.origin_y, origin_yaw=original.origin_yaw,
-            features=copy.deepcopy(original.features), reason=body.reason, source='ROLLBACK', created_by=user.id)
+            features=copy.deepcopy(original.features), reason=body.reason, source='ROLLBACK', created_by=user.id,
+            **{key: getattr(original, key) for key in ROLLBACK_META})
         # Immutable content-addressed snapshot file may be shared; never use a
         # possibly expired temporary upload or mutate the old snapshot/file.
         try:
@@ -593,6 +631,70 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         if not path.is_file():
             fail(503, 'FILE_STORAGE_ERROR', '3D 모형 파일을 찾을 수 없습니다.')
         return FileResponse(path, media_type='model/gltf-binary', headers={'Cache-Control': 'private, no-store', 'ETag': '"' + row.model_sha256.hex() + '"'})
+
+    @app.patch('/api/v1/map-versions/{version_id}/meta', response_model=C.MapVersion)
+    def version_meta(version_id: UUID, body: C.MapVersionMetaPatch, auth: Identity, db: DB):
+        # Display facts only (0042 column grant); the snapshot content stays insert-only.
+        user = auth[0]
+        row = own(db, MapVersion, version_id, user, lock=True)
+        floor = own(db, Floor, row.floor_id, user, live=True)
+        authorize(user, 'O')
+        changes = body.model_dump(mode='json', exclude_unset=True)
+        for key in changes:
+            setattr(row, key, getattr(body, key))
+        db.flush()
+        record(db, user, 'MAP_VERSION_UPDATED', row, fields=sorted(changes))
+        return version_object(row, floor, own(db, Upload, row.upload_id, user), db)
+
+    @app.put('/api/v1/map-versions/{version_id}/model', response_model=C.MapVersion)
+    async def model_put(version_id: UUID, request: Request, auth: UploadIdentity):
+        # REAL places only; SIM floors get their model from the sim world sync.
+        content_type = request.headers.get('content-type', '').split(';')[0].strip().lower()
+        if content_type not in MODEL_TYPES:
+            fail(422, 'INVALID_MODEL', '3D 모형은 GLB (model/gltf-binary) 로 올려 주세요.')
+        limit = MAX_MODEL
+        length = request.headers.get('content-length')
+        if length is not None:
+            if len(length) > 20 or not length.isdecimal():
+                fail(422, 'INVALID_MODEL', '파일 길이가 올바르지 않습니다.')
+            if int(length) > limit:
+                fail(413, 'UPLOAD_TOO_LARGE', '올릴 수 있는 파일 크기를 넘었습니다.')
+        data = bytearray()
+        try:
+            async with asyncio.timeout(UPLOAD_BODY_SECONDS * 4):
+                async for part in request.stream():
+                    if len(data) + len(part) > limit:
+                        fail(413, 'UPLOAD_TOO_LARGE', '올릴 수 있는 파일 크기를 넘었습니다.')
+                    data.extend(part)
+        except TimeoutError:
+            fail(408, 'UPLOAD_TIMEOUT', '파일 수신 시간이 초과되었습니다.')
+        if length is not None and int(length) != len(data):
+            fail(422, 'INVALID_MODEL', '파일 길이가 본문과 다릅니다.')
+        data = bytes(data)
+
+        def process():
+            try:
+                check_glb(data)
+            except ValueError as exc:
+                fail(422, 'INVALID_MODEL', str(exc))
+            def write(db, user):
+                row = own(db, MapVersion, version_id, user, lock=True)
+                floor = own(db, Floor, row.floor_id, user, live=True)
+                authorize(user, 'O')
+                require_real_site(own(db, Site, own(db, Building, floor.building_id, user).site_id, user), fail)
+                from .sim_maps import attach_model
+                previous = row.model_sha256
+                try:
+                    ensure_space(root, len(data), fail)
+                    attach_model(row, data, root, prefix='maps/models')
+                except (OSError, ValueError):
+                    fail(503, 'FILE_STORAGE_ERROR', '3D 모형 파일을 저장할 수 없습니다.')
+                if row.model_sha256 != previous:
+                    db.flush()
+                    record(db, user, 'MAP_VERSION_MODEL_ATTACHED', row, model_sha256=row.model_sha256.hex())
+                return version_object(row, floor, own(db, Upload, row.upload_id, user), db)
+            return upload_write(request, auth, write)
+        return await upload_work(conversion_slot, process, fail)
 
     @app.get('/api/v1/floor-connectors', response_model=C.FloorConnectorList)
     def connectors(building_id: UUID, auth: Identity, db: DB):

@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import re
 from uuid import UUID, uuid4
 
 from sqlalchemy import event as sa_event
-from sqlalchemy import BigInteger, Boolean, Computed, Float, Integer, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, Computed, Date, Float, Integer, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -298,10 +298,17 @@ class Site(Tenant, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = 'sites'
     __table_args__ = (ForeignKeyConstraint(['org_id'], ['organizations.id']), UniqueConstraint('org_id', 'id'),
-        CheckConstraint("purpose IN ('SIM','REAL')", name='site_purpose'))
+        CheckConstraint("purpose IN ('SIM','REAL')", name='site_purpose'),
+        CheckConstraint("region IS NULL OR region IN ('DOMESTIC','OVERSEAS','TEST')", name='site_region'),
+        CheckConstraint('scan_plan IS NULL OR char_length(scan_plan) BETWEEN 1 AND 64', name='site_scan_plan'),
+        CheckConstraint('sort_order IS NULL OR sort_order BETWEEN 0 AND 100000', name='site_sort_order'))
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(Text)
     purpose: Mapped[str] = mapped_column(Text, default='REAL', server_default=text("'REAL'"))
+    # Map tab display (0042): null = not shown.
+    region: Mapped[str | None] = mapped_column(Text)
+    scan_plan: Mapped[str | None] = mapped_column(Text)
+    sort_order: Mapped[int | None] = mapped_column(Integer)
 
 
 class Building(Tenant, Base):
@@ -386,6 +393,10 @@ class MapVersion(Tenant, Base):
         CheckConstraint("source IN ('SLAM','EDIT','ROLLBACK','IMPORT')", name='map_version_source'),
         CheckConstraint('(model_path IS NULL) = (model_sha256 IS NULL) AND (model_sha256 IS NULL OR length(model_sha256) = 32)',
                         name='map_version_model'),
+        CheckConstraint('point_count IS NULL OR point_count BETWEEN 0 AND 1000000000000', name='map_version_point_count'),
+        CheckConstraint("area_m2 IS NULL OR (area_m2 > 0 AND area_m2 <= 100000000)", name='map_version_area'),
+        CheckConstraint("origin_kind IS NULL OR origin_kind IN ('FIELD_SCAN','IMPORTED','TEST_TERRAIN')", name='map_version_origin_kind'),
+        CheckConstraint('label IS NULL OR char_length(label) BETWEEN 1 AND 32', name='map_version_label'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     floor_id: Mapped[UUID] = mapped_column(PGUUID)
@@ -408,6 +419,12 @@ class MapVersion(Tenant, Base):
     # Optional indoor 3D model (GLB); display only, attachable after insert.
     model_path: Mapped[str | None] = mapped_column(Text)
     model_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Display facts (0042); updatable like the model columns, never the snapshot.
+    point_count: Mapped[int | None] = mapped_column(BigInteger)
+    area_m2: Mapped[float | None] = mapped_column(Float)
+    origin_kind: Mapped[str | None] = mapped_column(Text)
+    label: Mapped[str | None] = mapped_column(Text)
+    captured_on: Mapped[date | None] = mapped_column(Date)
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
 

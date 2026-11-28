@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from alembic import op
 from pydantic import ValidationError
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from apps.contracts.models import TerrainSpec
 from apps.server.fh_server.maps import refresh_connectors
@@ -199,7 +199,9 @@ def upgrade():
             if db.scalar(select(Floor.id).where(Floor.building_id == building.id, Floor.archived_at.is_(None)).limit(1)) is None:
                 change(building, 'archived_at', now(), 'no_live_floors')
         db.flush()
-        for site in db.scalars(select(Site).where(Site.purpose == 'SIM', Site.archived_at.is_(None))):
+        # load_only: later columns (0042 region · scan_plan · sort_order) do not exist yet at 0027.
+        for site in db.scalars(select(Site).options(load_only(Site.id, Site.org_id, Site.archived_at))
+                .where(Site.purpose == 'SIM', Site.archived_at.is_(None))):
             if site.id == identifier(site.org_id, 'site'):
                 continue
             if db.scalar(select(Floor.id).join(Building, Building.id == Floor.building_id).where(

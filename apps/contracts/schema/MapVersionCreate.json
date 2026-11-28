@@ -300,6 +300,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "area_m2": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 100000000.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Area M2"
+    },
     "base_version_id": {
       "anyOf": [
         {
@@ -312,6 +326,19 @@
       ],
       "title": "Base Version Id"
     },
+    "captured_on": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Captured On"
+    },
     "features": {
       "$ref": "#/$defs/MapFeatures"
     },
@@ -319,6 +346,52 @@
       "format": "uuid",
       "title": "Image",
       "type": "string"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Label"
+    },
+    "origin_kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "FIELD_SCAN",
+            "IMPORTED",
+            "TEST_TERRAIN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Origin Kind"
+    },
+    "point_count": {
+      "anyOf": [
+        {
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Point Count"
     },
     "reason": {
       "maxLength": 2000,

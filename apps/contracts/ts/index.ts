@@ -958,6 +958,9 @@ export interface MapSimulationTwin {
 
 export interface MapSite {
   archived_at?: string | null;
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
   id: string;
   name: string;
   purpose: "SIM" | "REAL";
@@ -979,6 +982,11 @@ export interface MapVersion {
   slam_bundle?: MappingBundleLink | null;
   voxel_map?: VoxelMapSummary | null;
   provenance?: "HUMAN" | "SIMULATION";
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
   terrain_spec?: TerrainSpec | null;
   model_sha256?: string | null;
   model_floor_z?: number | null;
@@ -1006,11 +1014,24 @@ export interface MapVersionCreate {
   image: string;
   features: MapFeatures;
   reason: string;
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
 }
 
 export interface MapVersionList {
   items: MapVersion[];
   next_cursor: string | null;
+}
+
+export interface MapVersionMetaPatch {
+  point_count?: number | null;
+  area_m2?: number | null;
+  origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
+  label?: string | null;
+  captured_on?: string | null;
 }
 
 export interface MapWaypoint {
@@ -2857,6 +2878,16 @@ export interface SimWorldStart {
 export interface SiteCreate {
   name: string;
   purpose?: "SIM" | "REAL";
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
+}
+
+export interface SitePatch {
+  name?: string;
+  region?: "DOMESTIC" | "OVERSEAS" | "TEST" | null;
+  scan_plan?: string | null;
+  sort_order?: number | null;
 }
 
 export interface SiteTree {

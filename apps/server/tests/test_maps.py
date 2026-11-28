@@ -18,6 +18,8 @@ P = '/api/v1'
 PGM = b'P5\n# synthetic test only\n4 4\n255\n' + bytes(range(16))
 YAML = b'image: synthetic.pgm\nresolution: 0.5\norigin: [0, 0, 0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.2\n'
 FEATURES = {'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}
+# Smallest container the model PUT accepts: glTF 2 header + JSON chunk {"asset":{"version":"2.0"}}.
+TINY_GLB = b'glTF\x02\x00\x00\x00\x30\x00\x00\x00\x1c\x00\x00\x00JSON' + b'{"asset":{"version":"2.0"}} '
 
 
 def auth(http, name='admin'):
@@ -183,6 +185,8 @@ def test_foreign_and_absent_ids_same_404(maps, seeded):
         ('get', '/map-versions/{}', 'version', {}),
         ('get', '/map-versions/{}/image', 'version', {}),
         ('get', '/map-versions/{}/model', 'version', {}),
+        ('patch', '/map-versions/{}/meta', 'version', {'json': {'label': '금지'}}),
+        ('put', '/map-versions/{}/model', 'version', {'content': TINY_GLB, 'headers': {**headers, 'content-type': 'model/gltf-binary'}}),
         ('get', '/floor-connectors?building_id={}', 'building', {}),
         ('patch', '/sites/{}', 'site', {'json': {'name': '금지'}}),
         ('delete', '/buildings/{}', 'building', {}),
@@ -191,8 +195,9 @@ def test_foreign_and_absent_ids_same_404(maps, seeded):
         ('post', '/buildings/{}/floors', 'building', {'json': {'name': '금지', 'level': 1}}),
     ]
     for method, path, key, kwargs in calls:
-        absent = getattr(http, method)(P + path.format(missing), headers=headers, **kwargs)
-        outside = getattr(http, method)(P + path.format(foreign[key]), headers=headers, **kwargs)
+        kwargs = {'headers': headers, **kwargs}
+        absent = getattr(http, method)(P + path.format(missing), **kwargs)
+        outside = getattr(http, method)(P + path.format(foreign[key]), **kwargs)
         assert absent.status_code == outside.status_code == 404, (path, outside.text)
         assert absent.json() == outside.json()
     assert save(http, headers, foreign['floor'], local_upload).status_code == 404

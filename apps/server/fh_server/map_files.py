@@ -7,6 +7,7 @@ import zlib
 
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_YAML = 16 * 1024
+MAX_MODEL = 64 * 1024 * 1024  # one GLB per map version (sim world sync and PUT .../model)
 MAX_DIMENSION = 4096
 MAX_DECODED = 32 * 1024 * 1024
 DECODE_CHUNK = 64 * 1024

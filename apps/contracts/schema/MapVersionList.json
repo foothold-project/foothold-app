@@ -155,6 +155,18 @@
     "MapVersion": {
       "additionalProperties": false,
       "properties": {
+        "area_m2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Area M2"
+        },
         "base_version_id": {
           "anyOf": [
             {
@@ -166,6 +178,19 @@
             }
           ],
           "title": "Base Version Id"
+        },
+        "captured_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captured On"
         },
         "copied_from_id": {
           "anyOf": [
@@ -210,6 +235,18 @@
         "image_sha256": {
           "title": "Image Sha256",
           "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
         },
         "model_floor_z": {
           "anyOf": [
@@ -256,6 +293,35 @@
           ],
           "title": "Origin",
           "type": "array"
+        },
+        "origin_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIELD_SCAN",
+                "IMPORTED",
+                "TEST_TERRAIN"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin Kind"
+        },
+        "point_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Point Count"
         },
         "provenance": {
           "default": "HUMAN",

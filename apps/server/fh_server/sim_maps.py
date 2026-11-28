@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
-from .map_files import MAX_IMAGE, gray_pixels, map_yaml, png_image, pgm_png, sha256, yaml_bytes
+from .map_files import MAX_IMAGE, MAX_MODEL, gray_pixels, map_yaml, png_image, pgm_png, sha256, yaml_bytes
 from .maps import refresh_connectors
 from .models import (Building, Event, Floor, MapVersion, Mission, MissionVersion,
                      Organization, Scenario, ScenarioVersion, Site, Terrain, Upload, User, now)
@@ -121,9 +121,6 @@ def local_file(root, path):
     if not result.is_relative_to(root.resolve()):
         raise ValueError('World asset escapes catalogue directory')
     return result
-
-
-MAX_MODEL = 64 * 1024 * 1024
 
 
 def load_model(root, entry, metadata, width, height):
@@ -416,14 +413,14 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
     return changed
 
 
-def attach_model(version, data, files_root):
+def attach_model(version, data, files_root, prefix='maps/simulation'):
     """Content-addressed GLB copy; the version keeps the last declared model."""
     if data is None:
         return
     digest = sha256(data)
     if version.model_sha256 == digest:
         return
-    path = Path('maps/simulation') / str(version.floor_id) / (digest.hex() + '.glb')
+    path = Path(prefix) / str(version.floor_id) / (digest.hex() + '.glb')
     destination = Path(files_root) / path
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() and destination.read_bytes() != data:
