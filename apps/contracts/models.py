@@ -14,6 +14,8 @@ from .teleop import sim_box, within_sim_ceiling
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
+# 걷기 모드 이름 (#525). 로봇 기본 걷기 (RobotSummary.default_gait) 와 실시간 gait 명령이 같은 목록을 쓴다.
+GaitName = Literal['classic', 'sport', 'start', 'ame2']
 
 
 def omitted(**constraints):
@@ -467,7 +469,8 @@ EquipmentTier = Literal['STANDARD', 'UPPER']
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
-        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier'))
+        'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
+        'default_gait'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -484,6 +487,9 @@ class RobotSummary(Contract):
     simulation: bool = False
     demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
+    default_gait: GaitName | None = Field(default=None, description=(
+        '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
+        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
     server_drive_allowed: bool = False
     server_drive_blocked: list[Literal['SWITCH_OFF', 'NO_OWNER', 'NO_SERIAL', 'AGENT_OFFLINE', 'FIELD_GATE_CLOSED']] | None = Field(
         default=None, description='표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. '
@@ -996,7 +1002,7 @@ class ScreenPosture(ScreenRobot):
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
-GaitName = Literal['classic', 'sport', 'start', 'ame2']
+# GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.
 GAIT_ORDER = ('classic', 'sport', 'start', 'ame2')
 GaitRejectCode = Literal['GAIT_MOVING', 'GAIT_NOT_STANDING', 'GAIT_NOT_READY', 'GAIT_LATCHED', 'GAIT_BUSY',
                          'GAIT_UNSUPPORTED', 'GAIT_CANCELLED', 'GAIT_LEASE_LOST', 'GAIT_TIMEOUT', 'GAIT_SDK_ERROR',
@@ -1958,6 +1964,23 @@ class RobotPatch(Contract):
         '같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다.'))
     demo: bool = omitted(description='시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
+    default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
+
+
+class ArchivedRobot(Contract):
+    """보관한 로봇 (로봇 설정 「삭제」, 11/29 D22). 지우지 않고 archived_at 만 찍는다. 되살리기는 POST /robots/{id}/restore."""
+    id: UUID
+    name: str
+    model: str
+    simulation: bool
+    demo: bool
+    robot_serial: str | None
+    owner: Person | None = Field(description='보관 때 담당. 그 사람이 잠겼거나 보관됐으면 null.')
+    archived_at: UTCDateTime
+
+
+class ArchivedRobotList(Contract):
+    items: list[ArchivedRobot]
 
 
 class RobotCreated(Contract):
@@ -3120,13 +3143,23 @@ class EstimateRequest(Contract):
     scenario_id: UUID
     scenario_version: int | None = Field(default=None, ge=1, le=2147483647)
     robot_id: UUID
-    gait: GaitName
+    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait. 둘 다 없으면 400.')
     start: UTCDateTime | None = None
     # 이미 넣은 칸을 다시 예상할 때 그 칸 자신은 「다음 칸」 에서 뺀다.
     exclude_slot_id: UUID | None = None
+    tz: str = Field(default='Asia/Seoul', min_length=1, max_length=64,
+                    description='혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대.')
+
+
+class BusyOverlap(Contract):
+    """예상 [start, eta] 와 겹치는 현장 혼잡 시간 한 구간 (UTC 로 바꾼 값)."""
+    label: str
+    start: UTCDateTime
+    end: UTCDateTime
 
 
 class Estimate(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('busy_overlaps'))
     length_m: float = Field(ge=0)
     walk_s: float = Field(ge=0)
     task_s: float = Field(ge=0)
@@ -3134,6 +3167,8 @@ class Estimate(Contract):
     margin_s: float | None
     end_battery_pct: float | None
     estimate_source: EstimateSource
+    busy_overlaps: list[BusyOverlap] = Field(default_factory=list, description=(
+        '예상 구간과 겹치는 현장 혼잡 시간 (11/29 D17). 비면 겹침 없음. 막지 않고 알리기만 한다.'))
 
 
 # FH-SPEC-05 §13: phone -> robot, never routed through the control server.

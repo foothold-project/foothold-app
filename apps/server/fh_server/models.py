@@ -76,6 +76,7 @@ class Robot(Tenant, Base):
     # Demo robots run the day cycle in simulation; real robots stay false (0039).
     demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     equipment_tier: Mapped[str | None] = mapped_column(Text)  # 'STANDARD' | 'UPPER' | null, admin-set display attribute
+    default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
     sim_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.
@@ -95,6 +96,7 @@ class Robot(Tenant, Base):
         CheckConstraint("last_floor_source IN ('HUMAN','AUTO')", name='floor_source'),
         CheckConstraint('simulation OR NOT demo', name='robot_demo_simulation'),
         CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
+        CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(Text)

@@ -650,6 +650,53 @@ def create_app(settings: Settings | None = None):
     from . import schedule
     schedule.install(app, DB, Identity, fail)
 
+    def gone_owner(db, row):
+        # 보관 때 담당이 지금도 담당이 될 수 있는 사람인지 (check_owner 와 같은 조건).
+        return row.owner_user_id is None or db.scalar(select(User.id).where(User.id == row.owner_user_id,
+            User.org_id == row.org_id, User.role == 'OPERATOR', User.locked.is_(False),
+            User.archived_at.is_(None))) is None
+
+    # 보관 로봇 (로봇 설정 「삭제」 = 보관, 11/29 D22). /robots/{robot_id} 보다 먼저 등록한다.
+    @app.get(prefix + '/robots/archived', response_model=C.ArchivedRobotList)
+    def archived_robots(auth: Identity, db: DB):
+        user = auth[0]
+        authorize(user, 'O')
+        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_not(None))
+        if user.role != 'ORG_ADMIN':
+            query = query.where(Robot.owner_user_id == user.id)
+        rows = list(db.scalars(query.order_by(Robot.archived_at.desc(), Robot.id)))
+        people = {u.id: u for u in db.scalars(select(User).where(User.org_id == user.org_id,
+            User.id.in_({r.owner_user_id for r in rows if r.owner_user_id})))} if rows else {}
+        return C.ArchivedRobotList(items=[C.ArchivedRobot(id=r.id, name=r.name, model=r.model,
+            simulation=r.simulation, demo=r.demo, robot_serial=r.serial, archived_at=r.archived_at,
+            owner=None if gone_owner(db, r) else C.Person(id=r.owner_user_id,
+                display_name=people[r.owner_user_id].display_name)) for r in rows])
+
+    @app.post(prefix + '/robots/{robot_id}/restore', response_model=C.RobotSummary)
+    def restore_robot(robot_id: UUID, auth: Identity, db: DB):
+        user = auth[0]
+        authorize(user, 'O')
+        row = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
+            Robot.archived_at.is_not(None)).with_for_update())
+        # 남의 보관 로봇은 있는지도 알리지 않는다 (ROBOT_READ 와 같은 가림).
+        if row is None or (user.role != 'ORG_ADMIN' and row.owner_user_id != user.id):
+            fail(404, 'NOT_FOUND', '보관한 로봇을 찾을 수 없습니다.')
+        if row.simulation:
+            fail(409, 'SIM_ROBOT_MANAGED', '시뮬 로봇은 시뮬 관리자에서 다시 띄웁니다.')
+        active = select(Robot.id).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
+        if db.scalar(active.where(Robot.name == row.name).limit(1)):
+            fail(409, 'ROBOT_NAME_TAKEN', '같은 이름의 로봇이 있습니다. 그 로봇 이름을 먼저 바꾸세요.')
+        if row.serial and db.scalar(select(Robot.id).where(Robot.serial == row.serial,
+                Robot.archived_at.is_(None)).limit(1)):
+            fail(409, 'ROBOT_SERIAL_TAKEN', '같은 기체번호로 연결된 로봇이 있습니다.')
+        if gone_owner(db, row):
+            row.owner_user_id = None
+        # 연결 키는 보관 때 폐기됐다. 실기는 연결 코드로 다시 붙인다 (같은 기체번호면 이 로봇으로 이어진다).
+        row.archived_at = None
+        robot_event(db, user, row, 'ROBOT_RESTORED', {})
+        db.commit()
+        return robot_object(db, row, user, app.state.realtime)
+
     @app.get(prefix + '/robots', response_model=C.RobotList)
     def robots(auth: Identity, db: DB, scope: Literal['mine', 'all'] | None = None,
                limit: Limit = 50, cursor: str | None = None):
@@ -748,6 +795,7 @@ def create_app(settings: Settings | None = None):
                     fail(400, 'VALIDATION', '이름을 입력하세요.')
                 if 'demo' in values and values['demo'] is None:
                     fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
+                # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.
                 if 'owner_user_id' in values:
                     if not row.simulation and values['owner_user_id'] is None:
                         fail(400, 'VALIDATION', '담당 운영자를 선택하세요.')
@@ -766,7 +814,8 @@ def create_app(settings: Settings | None = None):
                         robot_event(db, user, row, 'FIELD_APPROVAL_REVOKED', {'reason': 'OWNER_CHANGED'})
                     row.field_approval_expires_at = None
                 robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'old_owner_user_id': str(old_owner) if old_owner else None,
-                     'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None})
+                     'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
+                     **({'default_gait': row.default_gait} if 'default_gait' in values else {})})
                 db.commit()
                 return row, old_owner
             row, old_owner = await asyncio.to_thread(write)

@@ -66,7 +66,10 @@ def test_create_day_boundary_conflict_and_permissions(maps, seeded):
     assert ids(day(http, two, '2026-11-28', 'UTC')) == [first['id'], midnight.json()['id']]
     assert ids(day(http, two, '2026-11-29', 'UTC')) == []
     assert http.get(P + '/schedule', headers=two, params={'day': '2026-11-28', 'tz': 'Mars/Base'}).status_code == 400
-    assert http.get(P + '/schedule', headers=two, params={'tz': 'UTC'}).status_code == 400
+    # 11/29 D18: day 생략 = 그 시간대의 오늘 (예전에는 400).
+    from datetime import datetime as _dt, timezone as _tz
+    today = http.get(P + '/schedule', headers=two, params={'tz': 'UTC'})
+    assert today.status_code == 200 and today.json()['day'] in {_dt.now(_tz.utc).date().isoformat()}
     # 같은 로봇 겹침은 409 와 겹친 칸 id. 끝과 시작이 맞닿는 칸은 겹침이 아니다.
     clash = slot(http, admin, mine, '2026-11-28T15:00:00Z', '2026-11-28T17:00:00Z', value, kind='DRAFT')
     assert clash.status_code == 409
