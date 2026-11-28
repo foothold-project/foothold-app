@@ -1,5 +1,5 @@
 // 시뮬 열기 규칙(11-29 가볍게): 층 → 시뮬 열 곳 + 지형 확인(useSimAt)과 시뮬 이동(simNav). 관제 · 로봇 탭이 임무 화면(missions.tsx) 없이 쓰게 여기로 옮겼다.
-// 값과 동작은 missions.tsx 때 그대로이고 missions.tsx 가 다시 내보낸다(simNav 는 같은 객체 — 시험이 바꿔 끼움)
+// 값과 동작은 missions.tsx 때 그대로이고 missions.tsx 가 다시 내보낸다(simNav 는 같은 객체 · 시험이 바꿔 끼움)
 import { useEffect, useState } from 'react';
 import type { MapFloor, MapVersion, Terrain } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
