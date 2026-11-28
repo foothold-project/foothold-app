@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.safety.core import Core, SCHEMA, Z
-from foothold_agent.safety.lock_log import LockLog, SERVER_CAUSES
+from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SERVER_CAUSES
 from foothold_agent.link.session import Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
@@ -19,7 +19,8 @@ def records(caplog, *, kind=None):
             and (kind is None or f'kind={kind} ' in r.getMessage())]
 
 
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES))
+# Normal handovers stand without a latch (owner 11/28 19:24): test_handover_hold.py.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:

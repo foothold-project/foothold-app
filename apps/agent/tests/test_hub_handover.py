@@ -1,0 +1,147 @@
+"""Hub · Observer · ScenarioRun: normal handovers stand without a latch (owner 11/28 19:24).
+
+A person taking control pauses the run and the robot stands; releasing leaves it standing; resume and
+the next schedule start need no unlock. A person's STOP (phone · screen button) is never cleared by a
+schedule start, a resume or a handover, even one that arrived after the RUN lease. Fake Nav2 only.
+"""
+from test_scenario_run import r, uid, start, pause, resume  # noqa: F401  (fixture reuse)
+from test_run_relay import cloud, free_phone, send_run, wait_moving  # noqa: F401
+from foothold_agent.executor.scenario_run import ServerRelay
+
+
+def latched(h):
+    return h.hub.session.core.latch
+
+
+def arrive(h, binding):
+    h.runs.arrival = lambda b, goal: dict(binding=b, received_at=h.clock(), body_still=True,
+        pose=dict(floor_id=h.start['floor_id'], map_version_id=h.start['map_version_id'], x=0., y=0., yaw=0., confidence=1.))
+    assert h.runs.nav.feedback(binding, 'SUCCEEDED')
+    h.hub.tick()
+
+
+def test_pause_then_resume_without_unlock(r):
+    start(r)
+    pause(r)
+    assert r.runs.snapshot()['status'] == 'PAUSED' and not latched(r)
+    assert r.outputs[-1].velocity == (0, 0, 0)
+    assert r.take(r.peer)['ok'] and not latched(r)
+    r.cmd(r.peer, 0)
+    answer = resume(r)
+    assert answer['ok'], answer
+    assert r.runs.snapshot()['status'] == 'MOVING' and len(r.actions.goals) == 2
+
+
+def test_release_leaves_robot_standing_and_next_take_drives_without_unlock(r):
+    start(r)
+    pause(r)
+    assert r.take(r.peer)['ok']
+    assert r.send(r.peer, 'lease.release')['ok']
+    assert r.hub.owner is None and not latched(r)
+    assert r.take(r.peer)['ok']
+    r.cmd(r.peer, 0)
+    assert r.cmd(r.peer)['applied'] == [.6, 0., 0.]
+
+
+def test_another_person_takes_a_moving_run_it_pauses_and_they_drive(r):
+    binding = start(r)
+    other, _, _ = r.connect(surface='pc', exp=int(r.clock.wall())+600)
+    assert r.take(other)['ok'], 'take during a run'
+    assert r.hub.owner is other
+    assert r.runs.snapshot()['status'] == 'PAUSED' and binding in r.actions.cancels
+    assert not latched(r) and r.outputs[-1].velocity == (0, 0, 0)
+    r.cmd(other, 0)
+    assert r.cmd(other)['applied'] == [.6, 0., 0.]
+
+
+def test_completed_run_leaves_robot_unlatched(r):
+    binding = start(r)
+    arrive(r, binding)
+    assert r.runs.snapshot()['status'] == 'COMPLETED'
+    assert not latched(r) and r.hub.owner is None and r.outputs[-1].velocity == (0, 0, 0)
+
+
+def test_phone_stop_latch_survives_pause_release_take_and_resume(r):
+    start(r)
+    assert r.send(r.peer, 'stop')['ok']
+    assert latched(r) and r.runs.snapshot()['status'] == 'PAUSED'
+    assert r.take(r.peer)['ok']
+    r.cmd(r.peer, 0)
+    assert not resume(r)['ok']
+    assert r.send(r.peer, 'lease.release')['ok'] and r.take(r.peer)['ok']
+    assert latched(r)
+    r.cmd(r.peer, 0)
+    assert r.cmd(r.peer)['applied'] == [0, 0, 0]  # only a person's unlock clears it
+
+
+# -- server path: the relay (schedule RUN lease or a person's USER lease) --
+
+def server_lease(r, lease, holder='USER'):
+    r.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': holder})
+    r.state(False)
+
+
+def server_handover(r, cause, ref):
+    r.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': cause})
+    r.observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': ref, 'cause': cause})
+
+
+def relay_started(r):
+    """Robot unlocked once after connect (the fixture); a schedule RUN lease starts the run, no unlock."""
+    free_phone(r)
+    assert not latched(r)
+    r.run_id = uid()
+    server_handover(r, 'scheduled_run', 1)
+    assert r.observer._state()['stop_ref'] == 1 and not latched(r)  # the server may grant now
+    server_lease(r, r.lease, 'RUN:' + r.run_id)
+    got = send_run(r, 'run.start')
+    assert (got['status'], got['code']) == ('SUCCEEDED', 'OK'), got
+    assert isinstance(r.hub.owner, ServerRelay) and wait_moving(r) == 'MOVING'
+
+
+def test_schedule_start_takeover_and_resume_need_no_unlock(cloud):
+    r = cloud
+    relay_started(r)
+    server_handover(r, 'run_takeover', 2)  # a person takes the server lease from the RUN holder
+    assert r.runs.snapshot()['status'] == 'PAUSED' and not latched(r)
+    assert r.observer._state()['stop_ref'] == 2 and r.hub.owner is None
+    r.lease = uid()
+    server_lease(r, r.lease)
+    got = send_run(r, 'run.control', op='resume')
+    assert (got['status'], got['code']) == ('SUCCEEDED', 'OK'), got
+    assert r.runs.snapshot()['status'] == 'MOVING' and not latched(r)
+
+
+def test_phone_stop_after_the_run_lease_is_never_cleared_by_the_server(cloud):
+    r = cloud
+    relay_started(r)
+    stop_gen = r.hub.session._generation()
+    r.hub.stop(cause='user_stop')  # the phone · screen STOP button on the Hub itself
+    assert latched(r) and r.runs.snapshot()['status'] == 'PAUSED'
+    assert r.hub.session._generation() > stop_gen
+    # Nothing the server sends for a schedule or a resume clears it.
+    server_handover(r, 'run_takeover', 2)
+    r.lease = uid()
+    server_lease(r, r.lease)
+    got = send_run(r, 'run.control', op='resume')
+    assert got['status'] == 'REJECTED' and latched(r)
+    server_handover(r, 'scheduled_run', 3)
+    server_lease(r, r.lease, 'RUN:' + r.run_id)
+    got = send_run(r, 'run.control', op='resume')
+    assert got['status'] == 'REJECTED' and latched(r)
+    assert r.runs.snapshot()['status'] == 'PAUSED'
+    # The old CAS still holds: an unlock that names the pre-STOP generation does nothing.
+    r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': stop_gen, 'user_id': r.user})
+    assert latched(r)
+
+
+def test_a_fault_still_latches(r):
+    start(r)
+    r.advance(r.runs.nav_timeout + .5)  # Nav2 never finished the goal: a fault, not a handover
+    assert r.runs.snapshot()['status'] == 'FAILED' and r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
+    assert latched(r) and r.outputs[-1].velocity == (0, 0, 0)
+
+
+def test_hub_stop_always_latches_even_with_a_handover_cause(r):
+    r.hub.stop(cause='lease_release')  # a STOP call is a STOP; handovers go through hold()
+    assert latched(r)

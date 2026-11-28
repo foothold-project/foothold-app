@@ -26,13 +26,20 @@ def test_boot_lock_reports_startup_and_unlock_reports_null():
     ({'t': 'stop', 'stop_ref': 3, 'cause': 'user_stop'}, 'user_stop'),
     ({'t': 'stop', 'stop_ref': 3, 'cause': 'agent_policy_stale'}, 'agent_policy_stale'),
     ({'t': 'stop', 'stop_ref': 3}, 'unknown'),
-    ({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'}, 'lease_release'),
+    ({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_expired'}, 'lease_expired'),
     ({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'screen_hidden'}, 'screen_hidden'),
 ])
 def test_server_causes_reach_state(frame, expected):
     h = Harness()
     h.s.receive(frame)
     assert h.s.core.latch and cause(h.s) == expected
+
+
+def test_a_handover_lease_null_does_not_latch_and_reports_no_cause():
+    # Normal handover (owner 11/28 19:24): zero and stand, no latch, so no latch_cause either.
+    h = Harness()
+    h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'})
+    assert not h.s.core.latch and cause(h.s) is None
 
 
 @pytest.mark.parametrize('who, expected', [

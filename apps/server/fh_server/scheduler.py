@@ -13,17 +13,14 @@
 - 시계는 clock 으로 바꿔 끼운다 (시험).
 - STARTED 칸은 끝없이 두지 않는다: end_at + 60 초가 지나고 이 프로세스가 60 초 넘게 보고를 못 보면 FAILED
   RUN_REPORT_LOST (사건). 그 뒤 늦게 온 끝 보고는 SCHEDULE_RUN_LATE_REPORT 사건만 남기고 칸은 그대로.
-- 잠금은 사람만 푼다 (PRD SF-02 · ADR-003, 11/28 S1). 칸 시각에 로봇이 잠겨 있으면 (latched=True, 새 state
-  가 없음도 잠김으로 본다) stop_ref · safety_reason 과 상관없이 SKIPPED STOP_LATCHED, unlock 을 보내지 않는다.
-  잠금이 남아 있는 동안 다음 칸도 건너뛰고, 사람이 풀면 그다음 칸부터 돈다.
-  서버가 보내는 unlock 은 RUN lease 를 넘겨받을 때 서버가 스스로 낸 STOP (이미 풀려 있던 로봇) 만 푼다.
-  그 사이 사람 STOP 이 오면 (stop_ref 가 바뀜) unlock · run.start 없이 SKIPPED STOP_LATCHED.
-  예외 하나 (①, 시뮬만 · 실기는 위 설정 뒤): 칸을 CONFIRMED 로 만든 사람 (confirmed_by) 이 잠금 해제를 미리
-  누른 것으로 본다. 단 그 잠금이 «사람이 풀어 둔 로봇을 서버가 조종권을 놓으며 잠근 것» 일 때만
-  (Realtime.release_latched_only). 다시 붙음 · 재시작 · 사람 STOP · 에이전트 스스로 잠금 · safety 잠금은 그대로
-  STOP_LATCHED. 해제는 그 사람 권한으로 (지금도 담당 또는 총괄, 잠기지 않은 계정) 하고 사건
-  SCHEDULE_PRE_UNLOCK 를 남긴다. 권한이 없으면 SKIPPED CONFIRMER_NOT_ALLOWED.
-  PR #549 본문 «정한 것» 에 같은 규칙.
+- 잠금은 사람만 푼다 (PRD SF-02 · ADR-003). 잠금은 STOP 버튼 · 넘어짐 · 고장 · 연결 끊김에만 걸린다 (팀장
+  11/28 19:24). 조종권 놓기 · 넘김 · 임무 끝은 0 으로 세우기만 하고 잠그지 않으므로, 사람이 쥐고 있지 않은
+  잠기지 않은 로봇이면 칸이 바로 시작한다. 칸 시각에 로봇이 잠겨 있으면 (latched=True, 새 state 가 없음도
+  잠김으로 본다) SKIPPED STOP_LATCHED 이고 서버는 unlock 을 보내지 않는다. 사람이 풀면 그다음 칸부터 돈다.
+  RUN lease 를 넘겨받을 때 서버가 내는 STOP 도 넘김 (cause scheduled_run) 이라 잠그지 않는다. 그 사이 사람
+  STOP 이 오면 (stop_ref 가 바뀜) run.start 없이 SKIPPED STOP_LATCHED, 넘겨받은 뒤 로봇이 잠겨 있으면 (넘어짐 ·
+  고장 · 옛 에이전트) 역시 SKIPPED STOP_LATCHED. 예약 «미리 풀기» (FH_SCHEDULE_PRE_UNLOCK) 는 이 규칙으로
+  필요 없어져 지웠다.
 """
 import asyncio
 import logging
@@ -34,7 +31,6 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 from .event_messages import render
-from .leases import Effect
 from .models import Assignment, Event, Robot, ScenarioVersion, ScheduleSlot, User, now
 
 log = logging.getLogger(__name__)
@@ -130,10 +126,6 @@ def write(factory, org_id, outcomes):
         for slot_id, state, code in outcomes:
             row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id)
                             .with_for_update())
-            if state == 'PRE_UNLOCK':
-                if row is not None:  # who pre-pressed unlock: the confirmer (event user_id)
-                    note(db, org_id, row, 'SCHEDULE_PRE_UNLOCK', user=UUID(code), confirmer=code)
-                continue
             if state == 'LATE':
                 # A report after RUN_REPORT_LOST: record it once, never change the slot state again.
                 if row is not None and row.run_code == 'RUN_REPORT_LOST' and not any(
@@ -166,12 +158,9 @@ def started(factory, org_id, at):
 
 
 class Scheduler:
-    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False, pre_unlock=False):
+    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
         self.real_enabled = real_enabled  # the one switch for real robots (default off)
-        # Pre-unlock of a release latch (11/28 10:58) is off unless FH_SCHEDULE_PRE_UNLOCK=1: Codex review of
-        # #633 (11/28 15:20) found paths where it can clear a STOP. Off = only a person unlocks (local integration).
-        self.pre_unlock = pre_unlock
         self.clock = clock or (lambda: now().astimezone(timezone.utc))
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
@@ -189,7 +178,7 @@ class Scheduler:
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
 
-    # -- start state machine (GRANT -> UNLOCK -> RESULT) --
+    # -- start state machine (GRANT -> START -> RESULT) --
 
     def begin(self, item, at):
         rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
@@ -207,18 +196,15 @@ class Scheduler:
         if r.holder or (reported and reported.get('status') not in TERMINAL) or rid in rt.scheduled_runs:
             return [(slot_id, 'SKIPPED', 'RUN_ACTIVE')]
         fresh = 0 <= rt.clock() - peer.state_received_at <= .5
-        pre_unlock = False
         if not fresh or peer.state.get('latched') is not False:
-            if not (self.pre_unlock and fresh and rt.release_latched_only(rid)):
-                return [(slot_id, 'SKIPPED', 'STOP_LATCHED')]  # only a person unlocks (SF-02); never auto-resume
-            pre_unlock = True  # the confirmer pre-pressed unlock (1); audited below
+            return [(slot_id, 'SKIPPED', 'STOP_LATCHED')]  # only a person unlocks (SF-02); never auto-resume
         if peer.state.get('safety_reason') is not None:
             return [(slot_id, 'SKIPPED', 'SAFETY_STOP')]
         rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
         self.pending[slot_id] = dict(item, phase='GRANT', lease=None, ref=r.stop_ref,  # our own STOP's ref
                                      deadline=at + timedelta(seconds=START_TIMEOUT_S))
-        return [(slot_id, 'STARTING', None)] + ([(slot_id, 'PRE_UNLOCK', str(item['user_id']))] if pre_unlock else [])
+        return [(slot_id, 'STARTING', None)]
 
     def _end(self, slot_id, p, state, code):
         self.pending.pop(slot_id, None)
@@ -251,10 +237,8 @@ class Scheduler:
             return self._end(slot_id, p, 'SKIPPED', 'STOP_LATCHED')  # a person's STOP since ours: no unlock
         if p['phase'] == 'GRANT':
             if holder and holder.holder_type == 'RUN' and holder.actor is None:
-                p['lease'], p['phase'] = holder.lease_id, 'UNLOCK'
-                # Server-side unlock for the RUN holder; same frame shape as a person's unlock.
-                rt.apply([Effect('agent', rid, {'t': 'unlock', 'lease_id': holder.lease_id,
-                    'stop_gen': r.stop_gen, 'user_id': str(p['user_id'])})])
+                # Our STOP was a handover (scheduled_run): nothing to unlock, the robot only stands.
+                p['lease'], p['phase'] = holder.lease_id, 'START'
                 return []
             if holder is not None:
                 return self._end(slot_id, p, 'SKIPPED', 'LEASE_HELD')
@@ -263,8 +247,11 @@ class Scheduler:
             return []
         if holder is None or holder.lease_id != p['lease']:
             return self._end(slot_id, p, 'FAILED', 'LEASE_LOST')
-        if p['phase'] == 'UNLOCK':
+        if p['phase'] == 'START':
             fresh = 0 <= rt.clock() - peer.state_received_at <= .5
+            if fresh and peer.state.get('latched') is True:
+                # A latch after the grant is a fall · fault · old agent: only a person clears it.
+                return self._end(slot_id, p, 'SKIPPED', 'STOP_LATCHED')
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
                 body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),

@@ -498,7 +498,7 @@ def test_stop_before_proven_start_is_local_only_without_orphan_reports(r,operati
     if operation=='stop': assert r.send(r.peer,'stop')['ok']
     else: pause(r)
     assert r.runs.snapshot()['status']=='PAUSED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity==Z
+    assert r.hub.session.core.latch==(operation=='stop') and r.outputs[-1].velocity==Z  # pause: no latch
     assert not r.actions.goals and r.runs.journal.entries=={}
     assert not r.runs.journal.has_quarantine
     assert any(m['t']=='run.update' and m['status']=='PAUSED' for m in r.hub.drain(r.peer))

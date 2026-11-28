@@ -94,4 +94,4 @@ def test_simulation_state_authority_and_reset_gates_still_block(h):
     assert h.cmd(owner, *velocity)['applied'] == list(Z)
     h.hub.session.core.reset_pending = None
     h.send(owner, 'lease.release')
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.latch
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.latch and h.hub.owner is None

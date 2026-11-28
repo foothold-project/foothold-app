@@ -236,7 +236,9 @@
                 "archive_blocked",
                 "drive_command_rejected",
                 "drive_frame_invalid",
-                "drive_settings_changed"
+                "drive_settings_changed",
+                "scheduled_run",
+                "run_paused"
               ],
               "type": "string"
             },
@@ -506,6 +508,20 @@
           "title": "Request Id",
           "type": "string"
         },
+        "resume_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume From"
+        },
         "run_id": {
           "format": "uuid",
           "title": "Run Id",
@@ -699,7 +715,9 @@
                 "archive_blocked",
                 "drive_command_rejected",
                 "drive_frame_invalid",
-                "drive_settings_changed"
+                "drive_settings_changed",
+                "scheduled_run",
+                "run_paused"
               ],
               "type": "string"
             },

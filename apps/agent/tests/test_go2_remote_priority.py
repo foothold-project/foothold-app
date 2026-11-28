@@ -111,12 +111,15 @@ def test_setup_idle_and_web_watchdog_yield_but_operator_stop_persists_until_unlo
     sink.check_watchdog()
     sink.drain()
     assert sink.client.calls == sink.emergency_client.calls == [('Move', ZERO), ('StopMove', ())]
-    frame('stop', cause='lease_take')  # a later routine stop cannot demote the emergency
+    frame('stop', cause='lease_take')  # a later handover cannot demote the emergency (11/28 19:24)
     sink.client.calls.clear()
     sink.emergency_client.calls.clear()
     sink.check_watchdog()
     sink.drain()
-    assert ('StopMove', ()) in sink.emergency_client.calls and ('StopMove', ()) in sink.client.calls
+    # A handover STOP no longer bumps the generation, so the held emergency STOP is not re-sent;
+    # it stays an emergency (not an ordinary hold) and the Core latch stays.
+    assert sink.latched and not sink._ordinary_hold and session.core.latch and session.operator_stop
+    assert all(c == ('Move', ZERO) for c in sink.client.calls if c[0] == 'Move')
     assert session.connected and session.core.controller == 'fake-lease' and session.lease_confirmed
     assert gate.allowed() and gate.active is active and gate.epoch == epoch
     assert session._state()['battery']['soc'] == 75
@@ -124,7 +127,12 @@ def test_setup_idle_and_web_watchdog_yield_but_operator_stop_persists_until_unlo
 
 def test_confirmed_ordinary_hold_quiets_both_lanes_and_new_requests_send_immediately():
     _, sink, normal, emergency, session, client, _, frame = drive_rig()
+    # A handover STOP (lease_take, 11/28 19:24) is zero only: no StopMove, no latch.
     frame('stop', cause='lease_take')
+    sink.drain()
+    sink.check_watchdog()
+    assert ('StopMove', ()) not in normal.calls + emergency.calls and not session.core.latch
+    frame('stop', cause='drive_command_rejected')  # an ordinary (non-operator) STOP that latches
     for seq in range(100, 110):
         sample(session.feedback, seq, packet())
         session.feedback.consume(client)
@@ -137,7 +145,7 @@ def test_confirmed_ordinary_hold_quiets_both_lanes_and_new_requests_send_immedia
             sink.drain()
             sink.check_watchdog()
     assert not normal.calls and not emergency.calls
-    frame('stop', cause='lease_take')
+    frame('stop', cause='drive_command_rejected')
     sink.drain()
     sink.check_watchdog()
     assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]

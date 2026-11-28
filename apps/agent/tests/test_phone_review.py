@@ -391,6 +391,7 @@ def test_intermediate_input_preserves_confirmed_neutral_but_never_creates_it(phy
 
 def test_observer_server_stop_reference_never_uses_phone_counter(h):
     h.moving()
+    h.hub.stop()
     observer = Observer(h.hub)
     assert observer.connect().messages[1]['stop_ref'] == 0
     assert h.hub.session.stop_ref > 0
@@ -634,7 +635,7 @@ def test_nonself_cancellation_does_not_penalize_requester(h, monkeypatch, cause)
     else:
         with monkeypatch.context() as patch:
             original = h.hub.session._state
-            patch.setattr(h.hub.session, '_state', lambda: {**original(), 'stop_ref': -1})
+            patch.setattr(h.hub.session, '_state', lambda: {**original(), 'applied': [.6, 0., 0.]})
             response = h.send(owner, 'lease.respond', request_id=request, accept=True)
             assert not response['ok'] and response['error']['code'] == 'STOP_CONFIRM_FAILED'
     assert h.hub.pending is None and identity not in h.hub.cooldowns
@@ -1103,7 +1104,7 @@ def test_owner_release_ignores_limits_after_role_change_and_does_not_count(h, ac
     assert h.cmd(peer)['applied'] == [.6, 0, 0]
     assert h.send(peer, kind)['ok']
     assert p.release_count == 0  # Owner's safety release is never counted.
-    assert h.hub.owner is None and h.hub.session.lease_id is None and h.hub.session.core.latch
+    assert h.hub.owner is None and h.hub.session.lease_id is None and not h.hub.session.core.latch
     assert h.hub.session.core.out == Z and h.outputs[-1].velocity == Z
     reply = h.send(peer, 'cmd', lease_id=lease, seq=1000, vx=.6, vy=0, wz=0)
     assert not reply['ok'] and reply['error']['code'] == 'NOT_CONTROLLER'
@@ -1119,7 +1120,7 @@ def test_owner_repeated_take_release_is_never_rate_limited(h, kind):
         assert h.take(peer)['ok']
         h.unlock(peer); h.cmd(peer, 0); h.cmd(peer)
         assert h.send(peer, kind)['ok']
-        assert h.hub.owner is None and h.hub.session.core.latch and h.hub.session.core.out == Z
+        assert h.hub.owner is None and not h.hub.session.core.latch and h.hub.session.core.out == Z
         assert p.release_count == 0
 
 
@@ -1148,14 +1149,15 @@ def test_ws_owner_release_after_view_taps_stops_locks_and_clears(h, acquire, kin
                     lease = h.hub.session.lease_id
                 p = h.hub.peers[h.hub.owner]
                 assert p.release_count == 0
-                h.state(True)
-                assert (await rpc(h, ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
-                h.state(False)
+                if h.hub.session.core.latch:  # a take/transfer is a handover: unlatched (11/28 19:24)
+                    h.state(True)
+                    assert (await rpc(h, ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
+                    h.state(False)
                 for seq, vx in ((0, 0), (1, .6)):
                     ack = await rpc(h, ws, 'cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)
                 assert ack['applied'] == [.6, 0, 0]
                 assert (await rpc(h, ws, kind))['ok']
-                assert h.hub.owner is None and h.hub.session.lease_id is None and h.hub.session.core.latch
+                assert h.hub.owner is None and h.hub.session.lease_id is None and not h.hub.session.core.latch
                 assert h.hub.session.core.out == Z and h.outputs[-1].velocity == Z and p.release_count == 0
                 reply = await rpc(h, ws, 'cmd', lease_id=lease, seq=2, vx=.6, vy=0, wz=0)
                 assert not reply['ok'] and reply['error']['code'] == 'NOT_CONTROLLER'
@@ -1199,7 +1201,7 @@ def test_owner_release_is_safe_even_if_window_is_already_exhausted(h, kind):
     # Safety release must tolerate any counter state, including a stale role window.
     p.release_window, p.release_count = h.clock(), 8
     reply = h.send(owner, kind)
-    assert reply['ok'] and h.hub.owner is None and h.hub.session.core.latch
+    assert reply['ok'] and h.hub.owner is None and not h.hub.session.core.latch
     assert h.hub.session.lease_id is None and h.hub.session.core.out == Z
     assert h.outputs[-1].velocity == Z and p.release_count == 8
 

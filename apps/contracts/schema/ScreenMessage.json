@@ -564,6 +564,20 @@
           "title": "Proto",
           "type": "string"
         },
+        "resume_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume From"
+        },
         "robot": {
           "format": "uuid",
           "title": "Robot",

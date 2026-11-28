@@ -402,7 +402,8 @@ def apply_report(db, robot, msg, received, capabilities=None):
             raise ReportRejected('RUN_REPORT_STEP')
         if msg.status == 'COMPLETED' and run.plan.get('run_contract') == 'scenario/2':
             steps = list(db.scalars(select(RunStep).where(RunStep.run_id == run.id)))
-            if len(steps) != total or any(s.status != 'DONE' for s in steps):
+            # A waypoint skipped on resume (RUN_WAYPOINT_SKIPPED, 11/28 19:24) counts as finished.
+            if len(steps) != total or any(s.status not in ('DONE', 'SKIPPED') for s in steps):
                 raise ReportRejected('RUN_REPORT_STATE')
         run.status, run.step = msg.status, msg.step
         run.progress = msg.progress.model_dump() if msg.progress else None
@@ -411,9 +412,9 @@ def apply_report(db, robot, msg, received, capabilities=None):
             run.ended_at = received
             run.wait_reason = None
     elif msg.t == 'event':
-        if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
-            body = (C.RunWaypointArrived if msg.code == 'RUN_WAYPOINT_ARRIVED'
-                    else C.RunWaypointRecorded).model_validate(msg.data)
+        if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+            body = {'RUN_WAYPOINT_ARRIVED': C.RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': C.RunWaypointRecorded,
+                    'RUN_WAYPOINT_SKIPPED': C.RunWaypointSkipped}[msg.code].model_validate(msg.data)
             if run is None or run.status in TERMINAL:
                 raise ReportRejected('RUN_REPORT_STATE')
             step = db.get(RunStep, (run.id, body.idx))
@@ -427,6 +428,12 @@ def apply_report(db, robot, msg, received, capabilities=None):
             if msg.code == 'RUN_WAYPOINT_ARRIVED':
                 if step.status == 'PENDING':
                     step.status, step.arrived_at = 'ARRIVED', received
+            elif msg.code == 'RUN_WAYPOINT_SKIPPED':
+                # Resume went past it (reached by hand, or chosen on the screen); its mission steps did not run.
+                if step.status in ('DONE', 'FAILED'):
+                    raise ReportRejected('RUN_REPORT_STATE')
+                step.status, step.done_at = 'SKIPPED', received
+                step.results = {'mode': 'SKIPPED', 'reason': body.reason}
             else:
                 if step.status not in ('ARRIVED', 'DONE'):
                     raise ReportRejected('RUN_REPORT_STATE')

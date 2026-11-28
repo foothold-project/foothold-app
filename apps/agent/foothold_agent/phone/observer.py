@@ -7,7 +7,7 @@ from copy import deepcopy
 
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
-from foothold_agent.safety.lock_log import server_cause
+from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
 
@@ -46,6 +46,12 @@ class Observer:
         self.server_lease = self.relay_lease = self.server_run = None
         from uuid import uuid5, NAMESPACE_URL
         self.relay_device = str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(phone.robot)))
+
+    def _hold(self, f):
+        """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24), or on a
+        simulation robot the server's reconnect revoke (agent_connected, owner 11/28 20:45)."""
+        cause = server_cause(f)
+        return cause in HOLD_CAUSES or (cause == 'agent_connected' and self.phone.simulation is True)
 
     @property
     def run(self):
@@ -121,7 +127,9 @@ class Observer:
         return Effects((), (hello, self._state()))
 
     def disconnect(self):
-        self._relay_release()  # server link loss is the relay's link loss
+        # Server link loss is the relay's link loss. On a simulation robot it is a server restart, not a
+        # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
+        self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
         self.server_lease = self.relay_lease = self.server_run = None
         self.phone.runs.execution_disconnected()
         self.connected = False
@@ -164,9 +172,15 @@ class Observer:
             return self.tick()
         if isinstance(f, dict):
             if f.get('t') == 'stop':
-                self.phone.stop(cause=server_cause(f))  # malformed STOP also only moves toward safety
+                # A server handover STOP (lease null came first) stands the robot; anything else latches.
+                # Malformed STOP also only moves toward safety.
+                hold = self._hold(f)
+                if hold:
+                    self.phone.hold()
+                else:
+                    self.phone.stop(cause=server_cause(f))
                 ref = f.get('stop_ref')
-                if sequence(ref) and ref > 0 and self.core.latch and not any(self.core.out):
+                if sequence(ref) and ref > 0 and (self.core.latch or hold) and not any(self.core.out):
                     self.server_stop_ref = ref
             elif f.get('t') == 'phone.revoke' and self.connected:
                 self.phone.revoke(f)
@@ -219,10 +233,13 @@ class Observer:
             p.name = name  # display only: the person behind the relay, from the server unlock
         return p
 
-    def _relay_release(self):
+    def _relay_release(self, *, hold=False, reason=None):
         h = self.phone
         if self.relay is not None and self.relay in h.peers:
-            h.disconnect(self.relay, reserve=False)  # STOP/zero; an owned run pauses LINK_LOST
+            if hold:
+                h.let_go(self.relay, reason=reason)  # a server handover: zero, an owned run pauses, no latch
+            else:
+                h.disconnect(self.relay, reserve=False)  # STOP/zero; an owned run pauses LINK_LOST
 
     def _relay_control(self):
         """Hub lease for the relay if the server lease is valid and no phone holds the Hub."""
@@ -248,7 +265,7 @@ class Observer:
         self.server_run = run if self.server_lease else None
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
             if self.server_lease is None or lease != self.relay_lease:
-                self._relay_release()
+                self._relay_release(hold=self._hold(f))
         self.relay_lease = self.server_lease
 
     def _server_unlock(self, f):
@@ -308,6 +325,12 @@ class Observer:
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         try:
+            if h.simulation is True and op in ('start', 'resume') and h.owner is None:
+                # No unlock comes for a handover any more (11/28 19:24): the relay takes the free Hub here.
+                # A latch (a person's STOP) stays; the run gates below refuse to move while latched.
+                code = self._relay_control()
+                if code is not None:
+                    return done(code)
             if h.simulation is True and op in ('start', 'resume') and h.owner is self.relay:
                 # Safety-reducing neutral from the relay itself: the run gate wants fresh ZERO.
                 self._hub('cmd', lease_id=h.session.lease_id, seq=h.session.last_seq + 1, vx=0, vy=0, wz=0)

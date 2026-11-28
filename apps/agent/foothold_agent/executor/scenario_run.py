@@ -162,13 +162,18 @@ class ScenarioRun:
             c['pause_deadline'] = None
         self._publish({'t': 'run.update', **self.snapshot()})
 
-    def _halt(self, status, reason=None, *, report=True):
+    def _halt(self, status, reason=None, *, report=True, hold=False):
         # Block output before requesting asynchronous cancel. Invalidate binding
         # before any late action callback can be considered by tick().
+        # hold: a normal handover or end (pause · person takes over · completed · abort, owner 11/28 19:24)
+        # zeroes and stands without a latch. Faults, a lost link and a STOP keep the latch.
         if reason == 'NAV_GOAL_REJECTED' and self.nav is not None and self.nav.first_rejection is not None:
             self.current['failure_detail'] = deepcopy(self.nav.first_rejection)
         s = self.hub.session
-        s.core.stop(reason or status)
+        if hold:
+            s.core._void()
+        else:
+            s.core.stop(reason or status)
         s.run = None
         binding, self.binding = self.binding, None
         self.hub.owner = self.hub.reservation = None
@@ -176,7 +181,9 @@ class ScenarioRun:
         self.next_goal_pending = False
         self.success_at = None
         try:
-            self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None}))
+            self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
+                                      **({'cause': 'run_finished' if status == 'COMPLETED' else 'run_paused'}
+                                         if hold else {})}))
         finally:
             if binding is not None:
                 self.cancel_binding = binding
@@ -217,6 +224,11 @@ class ScenarioRun:
     def lost(self, peer):
         if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')
+
+    def handover(self, peer, reason=None):
+        """The run's owner lets go or a person takes control: PAUSED, robot stands, no latch."""
+        if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
+            self._halt('PAUSED', reason, hold=True)
 
     def _latch_reason(self):
         return 'SIM_SELF_STOP' if self.hub.session.core.latch_cause in SIM_SELF_STOPS else 'STOPPED_BY_USER'
@@ -299,7 +311,7 @@ class ScenarioRun:
                      else peer is c['peer'] and self.identity(h.peers[peer]) == c['identity'])
             if not owner and not (c['status'] == 'PAUSED' and h.peers[peer].run_cancel):
                 return 'FORBIDDEN', None
-            self._halt('CANCELED', 'OPERATOR_ABORT')
+            self._halt('CANCELED', 'OPERATOR_ABORT', hold=True)
             return None, None
         if not self.owns(peer, f, token=op == 'resume'):
             return 'RUN_OWNER_MISMATCH', None
@@ -308,7 +320,7 @@ class ScenarioRun:
                 return None, None
             if h.owner is not peer or f['lease_id'] != h.session.lease_id:
                 return 'NOT_CONTROLLER', None
-            self._halt('PAUSED')
+            self._halt('PAUSED', hold=True)
             return None, None
         if c['status'] != 'PAUSED':
             return 'RUN_STATE_CONFLICT', None
@@ -319,18 +331,91 @@ class ScenarioRun:
             return 'RECORDING_UNAVAILABLE', None
         if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
             return 'RESUME_REJECTED', None
+        # Resume point (owner 11/28 19:24): the screen's choice, else the next waypoint when the person
+        # reached the current one by hand while paused, else the current one.
+        target = f.get('resume_from')
+        if target is None:
+            target = c['step'] + (c.get('manual') == c['step'] and not c['ending'])
+        elif c['ending'] or not c['step'] <= target <= c['progress']['total']:
+            return 'RESUME_REJECTED', None
         token = secrets.token_urlsafe(32)
         c['token_hash'] = hashlib.sha256(token.encode()).digest()
         h.peers[peer].run_start_reply = None  # rotated proof is never exposed by start replay
         self._promote(peer)
-        if self.execution is not None:
+        if target > c['step']:
+            self._skip_to(target)
+        elif self.execution is not None:
+            c.pop('manual', None)
             if self.performer is not None:
                 self.performer.resume()
             self.execution['cancel_started'] = h.now()
             self._status('PERFORMING')
         else:
+            c.pop('manual', None)
             self._goal()
         return None, dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
+
+    def _skip_to(self, target):
+        """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""
+        c, s = self.current, self.hub.session
+        goals = c['plan']['segments'][0]['goals']
+        for idx in range(c['step'], target):
+            goal, manual = goals[idx], c.get('manual') == idx
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'],
+                        reason='MANUAL_CONTROL' if manual else 'OPERATOR_SELECTED',
+                        pose=deepcopy(c.get('manual_pose')) if manual else None)
+            self._event('RUN_WAYPOINT_SKIPPED', data)
+            if not self.active or self.storage_failed:
+                return
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.execution = self.performer = None
+        c.pop('manual', None)
+        c.pop('manual_pose', None)
+        c['progress']['done'] = target
+        if target < c['progress']['total']:
+            c['step'] = s.run['step'] = target
+            self._goal()
+        elif c['end'] is not None:
+            c['ending'] = True
+            self._goal()
+        else:
+            self._halt('COMPLETED', hold=True)
+
+    def _arrived_pose(self, binding, goal, proof):
+        """The current arrival condition: fresh measured pose for this binding, same floor and map, 0.5 m."""
+        c, h = self.current, self.hub
+        if (not isinstance(proof, dict) or not isinstance(proof.get('pose'), dict)
+                or type(proof.get('received_at')) not in (int, float)
+                or not 0 <= h.now() - proof['received_at'] <= self.arrival_pose_max_age_s
+                or proof.get('binding') != binding):
+            return None
+        pose = proof['pose']
+        if (pose.get('floor_id') != c['request']['floor_id']
+                or pose.get('map_version_id') != c['request']['map_version_id']
+                or not all(type(pose.get(k)) in (int, float) and math.isfinite(pose[k]) for k in ('x', 'y', 'yaw'))
+                or math.hypot(pose['x']-goal['x'], pose['y']-goal['y']) > .5):
+            return None
+        return pose
+
+    def _watch_manual(self):
+        """While PAUSED under a person's control, note when the robot meets the current waypoint's arrival
+        condition. Only on the way to it (not during its mission steps, not the end goal)."""
+        c, s = self.current, self.hub.session
+        if (self.arrival is None or c['plan'] is None or c['ending'] or self.execution is not None
+                or c.get('manual') == c['step']):
+            return
+        goal = c['plan']['segments'][0]['goals'][c['step']]
+        probe = Binding(c['run_id'], 'manual', s.core.episode, s.core.stop_gen, c['plan'].map_proof['world_id'],
+                        c['request']['floor_id'], c['plan'].map_proof['image_sha256'])
+        try:
+            pose = self._arrived_pose(probe, goal, self.arrival(probe, goal))
+        except Exception:
+            return
+        if pose is not None:
+            c['manual'], c['manual_pose'] = c['step'], deepcopy(pose)
 
     def _goal(self):
         c, s = self.current, self.hub.session
@@ -372,6 +457,7 @@ class ScenarioRun:
             return
         h, c, s = self.hub, self.current, self.hub.session
         if c['status'] == 'PAUSED':
+            self._watch_manual()
             self.expire()
             return
         if s.core.latch:
@@ -470,16 +556,8 @@ class ScenarioRun:
             proof = self.arrival(self.binding, goal) if self.arrival is not None else None
             if proof is None:
                 return
-            if (not isinstance(proof, dict) or not isinstance(proof.get('pose'), dict)
-                    or type(proof.get('received_at')) not in (int, float)
-                    or not 0 <= h.now() - proof['received_at'] <= self.arrival_pose_max_age_s
-                    or proof.get('binding') != self.binding):
-                return
-            pose = proof['pose']
-            if (pose.get('floor_id') != c['request']['floor_id']
-                    or pose.get('map_version_id') != c['request']['map_version_id']
-                    or not all(type(pose.get(k)) in (int, float) and math.isfinite(pose[k]) for k in ('x', 'y', 'yaw'))
-                    or math.hypot(pose['x']-goal['x'], pose['y']-goal['y']) > .5):
+            pose = self._arrived_pose(self.binding, goal, proof)
+            if pose is None:
                 return
             s.core._void()
             h._emit(s.tick())
@@ -487,7 +565,7 @@ class ScenarioRun:
             self.binding = None
             self.nav.revoke('ARRIVED')
             if c['ending']:
-                self._halt('COMPLETED')
+                self._halt('COMPLETED', hold=True)
                 return
             self._status('AT_WAYPOINT')
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
@@ -583,4 +661,4 @@ class ScenarioRun:
             c['ending'] = True
             self._goal()
         else:
-            self._halt('COMPLETED')
+            self._halt('COMPLETED', hold=True)

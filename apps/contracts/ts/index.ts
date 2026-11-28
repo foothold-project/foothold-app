@@ -104,7 +104,7 @@ export interface AgentInput {
 }
 
 export interface AgentLease {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | null;
   t: "lease";
   lease_id: string | null;
   holder_type: "USER" | string | null;
@@ -205,6 +205,7 @@ export interface AgentRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface AgentRunStart {
@@ -296,7 +297,7 @@ export interface AgentState {
 }
 
 export interface AgentStop {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | null;
   t: "stop";
   by_user_id: string | null;
   stop_ref: number;
@@ -1756,6 +1757,8 @@ export interface PhoneRunControl {
   screen_id?: string;
   /** 같은 화면 재개의 비밀 증명. 에이전트는 해시만 보관하고 재바인딩 때 회전한다. */
   resume_token?: string;
+  /** 재개할 지점 순번 (ScreenRunControl.resume_from 과 같음). resume 때만. */
+  resume_from?: number;
 }
 
 export interface PhoneRunStart {
@@ -2318,6 +2321,22 @@ export interface RunWaypointRecorded {
   results: RunDisplayResults | RunExecutedResults;
 }
 
+export interface RunWaypointSkipped {
+  run_id: string;
+  idx: number;
+  waypoint_ref: string | null;
+  mission_id: string;
+  mission_version: number;
+  mission_name: string;
+  floor_id: string;
+  map_version_id: string;
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED";
+  pose: AgentPose | null;
+  agent_instance_id: string;
+  report_seq: number;
+  monotonic_s: number;
+}
+
 export interface Scenario {
   name: string;
   waypoints: ScenarioWaypoint[];
@@ -2566,6 +2585,7 @@ export interface ScreenRunControl {
   run_id: string;
   screen_id: string;
   op: "pause" | "resume" | "abort";
+  resume_from?: number | null;
 }
 
 export interface ScreenRunStart {

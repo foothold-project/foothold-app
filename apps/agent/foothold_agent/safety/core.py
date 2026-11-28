@@ -23,6 +23,10 @@ Z = (0.0, 0.0, 0.0)
 MAX_TURN_RATE = 2.5
 
 
+# 시뮬 기동 풀기가 살아 있는 잠금 원인 (lock_log 이름): 기동과 Hub 의 첫 연결뿐.
+BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
+
+
 class _SafetyLog:
     """Diagnostic only: fixed labels, eight lines/key/second, no input values.
 
@@ -137,6 +141,9 @@ class Core:
         self.controller = None      # 조종권을 가진 연결 id
         self.latch = False          # 앱 STOP 래치
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
+        # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
+        # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
+        self.boot_release = False
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
                                     # «조종 시작» 확인 때 본 값과 resume 의 stop_gen 이 다르면 거부 — 확인 뒤 끼어든 STOP 을 풀지 않는다(CAS)
         self.need_neutral = True    # 손 뗌(0) 한 번을 받아야 움직임
@@ -167,6 +174,8 @@ class Core:
         if not self.latch:
             self.latch_cause = cause
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
+        if cause not in BOOT_LOCK_CAUSES:
+            self.boot_release = False
         self.lock_log.emit('stop', cause, source)
         self.lock_log.emit('lock', cause, source)
         self._safety_log.emit('lock', 'lock_transition', _log_source(2), stop_gen=self.stop_gen)
@@ -204,7 +213,7 @@ class Core:
             self.ev('warn', f'새 에피소드 {d["episode"]} · STOP 유지')
         self.episode = d['episode']
         if self.resume_pending and self.state_seq > self.resume_pending[1] and not d['stop_requested']:
-            self.resume_pending = None; self.latch = False; self._void()
+            self.resume_pending = None; self.latch = False; self._void(); self.boot_release = False
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다
@@ -228,6 +237,14 @@ class Core:
             self.controller = None; self._lock(cause, source)
             self.lock_log.emit("release", cause, source)
             self.ev('warn', f'조종권 해제 · {why} → 명령 0 · STOP 잠금')
+
+    def release(self, cid, why, *, cause, source="agent"):
+        """정상 넘김 (팀장 11/28 19:24): 조종권만 놓는다. 0 · 입력 폐기 · 다음 비영은 새 손 뗌 뒤. 잠그지 않고,
+        이미 있던 잠금 (STOP · 넘어짐 · 고장 · 끊김) 은 그대로 둔다."""
+        if self.controller == cid:
+            self.controller = None; self._void()
+            self.lock_log.emit("release", cause, source)
+            self.ev('ok', f'조종권 넘김 · {why} → 명령 0 · 잠금 없음')
 
     def cmd(self, cid, axes):
         """axes = valid_axes() 결과. None(형식 오류)이면 그 요청은 0 + 무효화."""
@@ -285,6 +302,18 @@ class Core:
         self.resume_pending = (self.now(), self.state_seq); self._void()
         self._safety_log.emit('resume', 'requested', _log_source(), stop_gen=self.stop_gen)
         self.ev('ok', 'STOP 해제 요청 · 시뮬 확인 대기(0 유지)')
+        return True
+
+    def boot_resume(self):
+        """시뮬 기동 잠금만 걸린 로봇을 사람 없이 푼다 (팀장 11/28 20:45). resume 과 같은 확인: 시뮬이 STOP 을
+        확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없음. 조종권자가 있으면 그 사람이 푼다.
+        성공해도 시뮬 해제 확인 전까지 0 이고, 그사이 STOP 이 오면 취소된다."""
+        if (not self.boot_release or not self.latch or self.controller is not None or self.resume_pending
+                or self.reset_pending or self.sim_block() or not self.st['stop_requested']):
+            return False
+        self.resume_pending = (self.now(), self.state_seq); self._void()
+        self._safety_log.emit('resume', 'sim_boot_release', _log_source(), stop_gen=self.stop_gen)
+        self.ev('ok', '시뮬 기동 잠금 풀기 요청 · 시뮬 확인 대기(0 유지)')
         return True
 
     def reset_begin(self, cid, ready):

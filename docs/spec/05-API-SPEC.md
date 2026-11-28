@@ -345,8 +345,10 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
   - 쥔 쪽이 RUN (예약 실행 · 다시 붙은 run) 이면 그 로봇 담당 (O_OWN) 누구나 lease_id 없이 pause 한다.
     `{"t":"run.control","id":"<요청>","robot":"<로봇>","run_id":"<그 run>","screen_id":"<화면>","op":"pause"}`
     (필수 t · id · robot · run_id · screen_id · op, lease_id 는 생략 또는 무시). run_id 가 RUN lease 의 run 과 같아야 한다.
-    서버는 RUN lease 를 푼다 (lease null → STOP). 중계가 Hub 를 놓아 속도 0 · 잠김, run 은 PAUSED 로 남는다.
-    이어 가기는 사람이 USER lease 를 잡고 그 lease 로 resume (아래 «이어 가기 증명»). RUN lease 는 다시 잡지 않는다.
+    서버는 RUN lease 를 푼다 (lease null → STOP, 원인 `run_paused`). 중계가 Hub 를 놓아 속도 0 · 잠금 없음 (11/28 19:24),
+    run 은 PAUSED 로 남는다. 이어 가기는 사람이 USER lease 를 잡고 그 lease 로 resume (아래 «이어 가기 증명»), 잠금 해제는
+    필요 없다. RUN lease 는 다시 잡지 않는다. resume 에는 `resume_from` (선택, 0 부터 지점 순번, 지금 지점 이상 지점 수 이하)
+    을 실을 수 있고, 없으면 에이전트가 사람이 조종한 동안의 도착 조건으로 정한다. 건너뛴 지점은 `RUN_WAYPOINT_SKIPPED`.
   - 쥔 쪽이 USER 면 그 lease 를 쥔 화면 (같은 연결 · lease_id 맞춤) 만 pause 한다. 다른 화면 (같은 사람의 다른
     기기 포함) 은 `LEASE_MISMATCH`. 그 화면이 멈추려면 STOP (누구나, 잠김) 또는 `lease.request` (넘겨받기) 를 쓴다.
   - resume · abort 는 그대로 (lease_id 필수). STOP 잠금이 우선이다. pause 도 resume 도 잠금을 풀지 않는다.
@@ -624,6 +626,7 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 ## 12. 변경 이력
 | 판 | 날짜 | 내용 |
 |---|---|---|
+| 0.27 | 2026-11-28 | 19:24 팀장: 정상 넘김 STOP 은 잠그지 않음 (`HOLD_CAUSES`, 계약 `AgentLockCause` 에 `scheduled_run` · `run_paused`), 넘김 확인은 잠김 대신 0 출력, 예약 미리 풀기 (`FH_SCHEDULE_PRE_UNLOCK`) 지움. `run.control` resume 에 `resume_from` (선택, 재개 지점 순번) · 사건 `RUN_WAYPOINT_SKIPPED` (`MANUAL_CONTROL` · `OPERATOR_SELECTED`), 건너뛴 단계는 SKIPPED. 자세한 것은 `apps/contracts/README.md` «일정» · PRD SF-02 · SF-07 |
 | 0.26 | 2026-11-28 | Codex 검토 (#537): `run.*` reply 는 보낸 뒤 · `RUN_NOT_DELIVERED`, 보내기 앞 배정 재확인, 데모 화면 끊김 즉시 회수, 늦은 unlock 의 `stop_gen` 확인 (§6.5) |
 | 0.25 | 2026-11-28 | 10:58: 실기 칸 예약 실행 안 함 (`REAL_ROBOT_SCHEDULE_DISABLED`, 설정 하나 기본 꺼짐), 시뮬은 확정한 사람이 잠금 해제를 미리 누른 것으로 봄 (조종권을 놓으며 생긴 잠금만, `SCHEDULE_PRE_UNLOCK`). 자세한 것은 `apps/contracts/README.md` «일정» |
 | 0.24 | 2026-11-28 | #542 R5: §6.5 일시정지 · RUN 이 쥔 run 은 담당 누구나 lease_id 없이 pause, USER 는 쥔 화면만, 모든 pause 사건 `RUN_PAUSE_REQUESTED`. 예약 실행은 잠긴 로봇을 풀지 않음 (`SKIPPED STOP_LATCHED`) |
