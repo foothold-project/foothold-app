@@ -1025,3 +1025,19 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
   });
 });
 
+
+describe('확대 PC 보기 · 정지 잠금 때 말하기가 다시 시작을 가리지 않음 (Codex P2 u4.css)', () => {
+  /** 마지막에 맞는 규칙 값(같은 고르개 · 뒤가 이김) */
+  const val = (sel: string, prop: string) => {
+    let v: string | null = null;
+    for (const m of u4css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].split(',').map((s) => s.trim()).includes(sel)) { const g = new RegExp(`(?:^|;)\\s*${prop}:([^;]+)`).exec(m[2]); if (g) v = g[1].trim(); }
+    return v;
+  };
+  it('잠금(ctl.dim) 이면 확대 조작 칸 단추가 눌리지 않고, 말하기는 다시 시작 · 엎드려 힘 빼기 칸 위로 비켜 선다', () => {
+    expect(val('.u4 .right[data-u4-zoom] .ctl.dim>*', 'pointer-events')).toBe('none');
+    const slotTop = 24 + 52 + 8 + 96;   // 확대 vslot bottom 24 + 다시 시작(vgo 52) + 틈 8 + 힘 빼기(stop 96)
+    const b = val('.u4 .right[data-u4-zoom] .ctl.dim .talk', 'bottom');
+    expect(b).toMatch(/^\d+px$/);
+    expect(parseInt(b!, 10)).toBeGreaterThan(slotTop);
+  });
+});
