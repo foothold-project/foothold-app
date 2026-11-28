@@ -1,0 +1,234 @@
+"""시뮬 로봇: 권한 스냅샷 읽기가 늦기만 하면 조종권을 DB_RETRY_GRACE 까지 둔다 (팀장 11/28).
+
+읽기가 늦는 동안 cmd 는 지금처럼 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 통과한다.
+실기 로봇은 지금처럼 0.5 초에 뺏고, 권한이 실제로 바뀐 결과(거부 · 담당 변경)는 시뮬도 바로 뺏는다.
+"""
+import asyncio
+from dataclasses import replace
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from apps.server.fh_server.leases import Actor
+from apps.server.fh_server.realtime import DB_RETRY_GRACE, Peer
+from .test_realtime import agent, app_token, receive_open, reply, rt, screen, send, take
+from .test_realtime_r2 import temporary_db_error
+from .test_realtime_review import Sink, run
+
+
+def hold(rt, rid, actor):
+    rt.arbiter.take(rid, actor)
+    rt.arbiter.state(rid, True, [0, 0, 0], 1, rt.arbiter.robot(rid).stop_ref)
+    assert rt.arbiter.robot(rid).holder is not None
+
+
+def record_revokes(rt, monkeypatch):
+    causes = []
+    original = rt.arbiter.revoke
+    def revoke(robot, actor=None, op='RELEASE', *, cause=None):
+        causes.append(cause)
+        return original(robot, actor, op, cause=cause)
+    monkeypatch.setattr(rt.arbiter, 'revoke', revoke)
+    return causes
+
+
+def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False):
+    """가짜 시계로 에이전트 인증 나이를 ages 로 옮기며, 각 나이에서 조종권이 남았는지 본다."""
+    clock = [1000.0]
+    monkeypatch.setattr(rt, 'clock', lambda: clock[0])
+    monkeypatch.setattr(rt, 'policy_pipelines', {})
+    causes = record_revokes(rt, monkeypatch)
+    seen = []
+    async def check():
+        peer = Peer(Sink(), auth_checked=clock[0], last_rx=clock[0], last_ping=clock[0], simulation=simulation)
+        rt.agents[rid] = peer
+        hold(rt, rid, Actor(str(uuid4()), str(uuid4()), 'grace'))
+        async def failing():
+            await asyncio.sleep(0)
+            raise temporary_db_error()
+        alive = asyncio.create_task(asyncio.Event().wait())
+        latest = {rid: (rt.api_error(403, 'FORBIDDEN', 'revoked'), peer)} if denial else None
+        pending = SimpleNamespace(task=alive, latest=latest, stamp=clock[0], next=failing)
+        saved, rt.agent_pipeline = rt.agent_pipeline, pending
+        task = asyncio.create_task(rt._agent_watch(rid, peer, pending))
+        try:
+            for age in ages:
+                clock[0] = 1000.0 + age
+                peer.last_rx = peer.last_ping = clock[0]  # 링크는 살아 있다: 읽기만 늦다
+                await asyncio.sleep(.05)
+                seen.append((rt.arbiter.robot(rid).holder is not None, list(peer.socket.closed)))
+        finally:
+            task.cancel()
+            alive.cancel()
+            await asyncio.gather(task, alive, return_exceptions=True)
+            rt.agent_pipeline = saved
+            rt.agents.pop(rid, None)
+            rt.arbiter.revoke(rid, op=None)
+    run(client, check)
+    return seen, causes
+
+
+def test_a_sim_agent_snapshot_0_6s_old_keeps_lease(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=True, ages=[.6, 2.0, 4.5])
+    assert seen == [(True, [])] * 3, seen
+    assert 'agent_policy_stale' not in causes
+
+
+def test_b_sim_agent_snapshot_past_grace_expires_as_before(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=True, ages=[.6, DB_RETRY_GRACE + .1])
+    assert seen[0] == (True, [])
+    assert seen[1] == (False, [1013]), seen
+    assert 'agent_policy_stale' in causes
+
+
+def test_c_real_agent_snapshot_0_6s_old_expires_as_before(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6])
+    assert seen == [(False, [])], seen
+    assert causes.count('agent_policy_stale') == 1
+
+
+def test_d_sim_agent_denial_revokes_immediately(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=True, ages=[0], denial=True)
+    assert seen == [(False, [4403])], seen
+    assert 'agent_auth_revoked' in causes
+
+
+def screen_watch(client, rt, monkeypatch, rid, *, simulation, ages, mode='stale', changed=False):
+    """mode: 'stale' 낡은 스냅샷이 성공으로 옴 · 'db' 읽기 실패 · 'deny' 스냅샷 결과가 O_OWN 없음."""
+    clock = [1000.0]
+    monkeypatch.setattr(rt, 'clock', lambda: clock[0])
+    causes = record_revokes(rt, monkeypatch)
+    actor = rt.identity(app_token(client), {}, 'grace-screen')
+    base = rt.load_policy(actor)
+    checked = [clock[0]]
+    async def refresh(peer, **kwargs):
+        await asyncio.sleep(0)
+        if mode == 'db':
+            raise temporary_db_error()
+        rights = base.rights
+        if mode == 'deny':
+            rights = {key: frozenset(v - {'O_OWN'}) for key, v in base.rights.items()}
+        peer.policy = replace(base, rights=rights, checked=checked[0])
+    monkeypatch.setattr(rt, 'refresh_policy', refresh)
+    seen = []
+    async def check():
+        peer = Peer(Sink(), actor=actor, policy=replace(base, checked=clock[0]))
+        rt.agents[rid] = Peer(Sink(), auth_checked=clock[0], last_rx=clock[0], last_ping=clock[0],
+                              simulation=simulation)
+        hold(rt, rid, actor)
+        if changed:
+            rt.robot_changed_at[(rid, actor.user)] = clock[0] + .001
+        task = asyncio.create_task(rt.screen_watch(peer))
+        try:
+            for age in ages:
+                clock[0] = checked[0] + age
+                rt.agents[rid].auth_checked = rt.agents[rid].last_rx = rt.agents[rid].last_ping = clock[0]
+                await asyncio.sleep(.05)
+                seen.append((rt.arbiter.robot(rid).holder is not None, list(peer.socket.closed)))
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            rt.agents.pop(rid, None)
+            rt.robot_changed_at.pop((rid, actor.user), None)
+            rt.arbiter.revoke(rid, op=None)
+    run(client, check)
+    return seen, causes
+
+
+@pytest.mark.parametrize('mode', ['stale', 'db'])
+def test_e_sim_screen_snapshot_0_6s_old_keeps_lease(client, seeded, rt, monkeypatch, mode):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True, ages=[.6, 2.0, 4.5], mode=mode)
+    assert seen == [(True, [])] * 3, seen
+    assert 'screen_policy_stale' not in causes
+
+
+@pytest.mark.parametrize('mode', ['stale', 'db'])
+def test_e_sim_screen_snapshot_past_grace_revokes_as_before(client, seeded, rt, monkeypatch, mode):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True,
+                                ages=[.6, DB_RETRY_GRACE + .1], mode=mode)
+    assert seen[0] == (True, [])
+    assert seen[1][0] is False, seen
+
+
+@pytest.mark.parametrize('mode', ['stale', 'db'])
+def test_e_real_screen_snapshot_0_6s_old_revokes_as_before(client, seeded, rt, monkeypatch, mode):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6], mode=mode)
+    assert seen == [(False, [])], seen
+    assert 'screen_policy_stale' in causes
+
+
+def test_e_sim_screen_denial_revokes_immediately(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True, ages=[0], mode='deny')
+    assert seen == [(False, [])], seen
+    assert 'access_revoked' in causes
+
+
+def test_e_sim_screen_owner_change_revokes_immediately(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    seen, causes = screen_watch(client, rt, monkeypatch, rid, simulation=True, ages=[0], changed=True)
+    assert seen == [(False, [])], seen
+    assert 'screen_policy_stale' in causes
+
+
+# 선 위 (wire): 유예 동안 cmd 는 503 으로 막히고 STOP 은 지나간다.
+
+def test_a_wire_sim_agent_stale_keeps_lease_rejects_cmd_passes_stop(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        original_policy = rt.load_policy_batch
+        def acl_only(lane):
+            batch = original_policy(lane)
+            batch.agents = None
+            return batch
+        def unavailable():
+            raise temporary_db_error()
+        monkeypatch.setattr(rt, 'load_policy_batch', acl_only)
+        monkeypatch.setattr(rt, 'load_agent_batch', unavailable)
+        async def age():
+            peer = rt.agents[rid]
+            assert peer.simulation
+            # 고장 전에 읽어 둔 read-ahead 결과가 빠질 때까지 기다린 뒤 인증을 낡게 둔다.
+            await asyncio.sleep(.5)
+            peer.auth_checked = rt.clock() - .7
+            await asyncio.sleep(.2)
+            assert rt.clock() - peer.auth_checked > .6, '읽기 실패가 이어져 인증이 낡은 상태여야 한다'
+            assert rt.arbiter.robot(rid).holder is not None
+            assert not peer.closing
+        run(client, age)
+        result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=0, axes=[1, 0, 0]))
+        assert not result['ok'] and result['error']['code'] == 'ROBOT_AUTH_PENDING', result
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        receive_open(ag, 'stop', timeout=.5)
+
+
+def test_e_wire_sim_screen_stale_keeps_lease_rejects_cmd_passes_stop(client, seeded, rt, monkeypatch):
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        original = rt.refresh_policy
+        async def old_snapshot(peer, **kwargs):
+            await asyncio.sleep(.01)
+            peer.policy = replace(peer.policy, checked=rt.clock() - .7)
+        monkeypatch.setattr(rt, 'refresh_policy', old_snapshot)
+        async def wait():
+            await asyncio.sleep(.3)
+            assert rt.arbiter.robot(rid).holder is not None
+            # 선 위 cmd 도 낡은 스냅샷을 보게 화면의 policy 를 낡게 둔다.
+            for peer in rt.screens.values():
+                peer.policy = replace(peer.policy, checked=rt.clock() - .7)
+        run(client, wait)
+        result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=0, axes=[1, 0, 0]))
+        assert not result['ok'] and result['error']['code'] == 'POLICY_STALE', result
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        receive_open(ag, 'stop', timeout=.5)
+        monkeypatch.setattr(rt, 'refresh_policy', original)

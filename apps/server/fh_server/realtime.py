@@ -1006,8 +1006,36 @@ class Realtime:
                 raise self.api_error(403, 'FIELD_APPROVAL_REQUIRED', '로봇 연결과 담당 정보를 확인하고 있습니다.')
         return policy.settings
 
-    def revoke_actor(self, actor, *, cause="screen_auth_revoked"):
+    def sim_stale_spare(self, peer):
+        """읽기가 늦을 뿐인 화면 스냅샷에서 조종권을 남길 시뮬 로봇 (팀장 11/28).
+
+        DB 가 시뮬로 확인한 에이전트, 스냅샷 나이 DB_RETRY_GRACE 미만, 담당 변경 · 삭제 표시 없음.
+        그동안 cmd 는 cached_access 의 POLICY_STALE 로 막히고 STOP 은 지나간다. 실기는 비지 않는다.
+        """
+        policy = peer.policy
+        if policy is None or self.clock() - policy.checked >= DB_RETRY_GRACE:
+            return frozenset()
+        spare = set()
+        for rid in self.arbiter.robots:
+            agent = self.agents.get(rid)
+            if (agent is not None and agent.simulation and not agent.closing
+                    and rid not in self.robot_changes and rid not in self.deleted_robots
+                    and policy.checked >= self.robot_changed_at.get((rid, peer.actor.user), float('-inf'))):
+                spare.add(rid)
+        return frozenset(spare)
+
+    def agent_auth_stale(self, peer, age):
+        """에이전트 인증 읽기가 늦을 때 조종권을 뺏을 나이인가 (팀장 11/28).
+
+        실기: 0.5 초 (그대로). 시뮬 (DB 의 robot.simulation): DB_RETRY_GRACE 까지 둔다.
+        그동안 cmd 는 ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
+        """
+        return age >= DB_RETRY_GRACE if peer.simulation else age > 0.5
+
+    def revoke_actor(self, actor, *, cause="screen_auth_revoked", spare=frozenset()):
         for rid, r in self.arbiter.robots.items():
+            if rid in spare:
+                continue
             if (r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor):
                 self.apply(self.arbiter.revoke(rid, actor, cause=cause))
             elif r.request and r.request.actor == actor:
@@ -1958,7 +1986,8 @@ class Realtime:
                 except TRANSIENT_DB:
                     age = self.clock() - peer.policy.checked
                     if age > 0.5 and not peer.stale_revoked:
-                        self.revoke_actor(peer.actor, cause="screen_policy_stale")
+                        # 실기는 여기서 뺏는다. 시뮬은 아래 DB_RETRY_GRACE 의 deny_screen 까지 둔다 (11/28).
+                        self.revoke_actor(peer.actor, cause="screen_policy_stale", spare=self.sim_stale_spare(peer))
                         peer.stale_revoked = True
                     if age >= DB_RETRY_GRACE:
                         await self.deny_screen(peer, 1013)
@@ -1966,7 +1995,7 @@ class Realtime:
                     continue
                 except LeaseError:
                     # A stale snapshot is uncertainty, not an authorization denial.
-                    self.revoke_actor(peer.actor, cause="screen_policy_stale")
+                    self.revoke_actor(peer.actor, cause="screen_policy_stale", spare=self.sim_stale_spare(peer))
                     if self.clock() - peer.policy.checked >= DB_RETRY_GRACE:
                         await self.deny_screen(peer, 1013)
                         return
@@ -2087,7 +2116,7 @@ class Realtime:
                 if self.agents.get(rid) is not peer:
                     return
                 age = self.clock() - peer.auth_checked
-                if age > 0.5 and not peer.stale_revoked:
+                if self.agent_auth_stale(peer, age) and not peer.stale_revoked:
                     self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_policy_stale'))
                     peer.stale_revoked = True
                 if age < DB_RETRY_GRACE:
