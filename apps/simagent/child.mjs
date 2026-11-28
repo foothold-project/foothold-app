@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
+import { createPosture } from './posture.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -41,10 +42,14 @@ const sim = world.sim;
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
 const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak });
 const physStep = sim.physStep, physDt = sim.m.opt.timestep;
-sim.physStep = () => {
-  physStep();
-  vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt);
-};
+// 자세 (엎드리기 · 일어서기, posture.mjs). 서 있지 않으면 정책을 돌리지 않고 이동 명령은 0 (실기 엎드림과 같은 뜻).
+// 엎드려 힘을 뺀 동안 (LYING) 은 배터리 대기 전력도 실측 엎드림 값 (vitals.mjs restingW).
+let posture = null;
+const addVitals = () => vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt,
+  posture?.state === 'LYING');
+sim.physStep = () => { physStep(); addVitals(); };
+posture = createPosture(world.mj, sim, { onPhys: addVitals });
+const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0;
 
 const now = () => performance.now() / 1000;
@@ -60,7 +65,12 @@ function onLine(line) {
     if (!stopRequested && !resetting) { cmd = m.v.slice(); cmdAt = now(); }
   } else if (kind === 'stop') stop();
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
-  else if (kind === 'reset') {
+  else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
+    // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
+    // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
+    if (m.action === 'halt') posture.halt();
+    else if (!resetting) posture.request(m.action);
+  } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
   } else { stop(); warn('bad_line', String(line).slice(0, 80)); }
@@ -69,9 +79,11 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
-  const applied = stopRequested || resetting || ttlExpired ? Z : cmd;
+  const applied = stopRequested || resetting || ttlExpired || !posture.policy ? Z : cmd;
   const s = {
-    schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: true,
+    schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.policy,
+    // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
+    posture: up < 0.5 ? 'UNKNOWN' : posture.state,
     x: q[0], y: q[1], z: q[2], yaw: Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6])),
     vx: sim.linB[0], vy: sim.linB[1], wz: sim.angB[2], tilt_deg: Math.acos(Math.max(-1, Math.min(1, up))) * 180 / Math.PI,
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
@@ -112,9 +124,10 @@ const loop = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
-    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); episode++; resetting = false; }
+    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); episode++; resetting = false; }
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
+      if (!posture.policy) { sim.cmd = Z.slice(); posture.tick(); continue; } // 엎드리는 중 · 엎드림 · 일어서는 중
       const applied = stopRequested || resetting || now() - cmdAt > CMD_TTL_S ? Z : cmd;
       sim.cmd = applied.slice();
       const t0 = performance.now();

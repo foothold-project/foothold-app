@@ -110,6 +110,9 @@ class Session:
         self.unlock_refused = None
         # 걷기 모드: 이 기본 Session (gazebo ros_bridge · mujoco_bridge) 은 바꿀 길이 없다. 받은 척하지 않는다.
         self.gait_result = None
+        # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
+        self.posture_handler = None
+        self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
         self._still_axes = []
         self.ack_pending = False
         self._messages = History(MAX_BUFFER - 1, lambda m: m.get('code') in SAFETY_EVENTS or m.get('t') == 'run.update'
@@ -236,6 +239,9 @@ class Session:
         self._sync_output_hold()
         from .telemetry import project
         measured = project(self._telemetry, self.now())
+        self._posture_watch()
+        if self.posture_handler is not None:
+            measured["posture_result"] = deepcopy(self.posture_handler.refresh(self._telemetry))
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
                 "latched": self.core.latch, "stop_gen": self._generation(),
@@ -247,6 +253,15 @@ class Session:
                 **({"gait": measured.get("gait") or {"gait": None, "available": []},
                     "gait_result": deepcopy(self.gait_result)}
                    if self.gait_result is not None else {})}
+
+    def _posture_watch(self):
+        """A lock the agent took by itself after the posture's own latch (a new stop_gen: episode change,
+        robot STOP, output stall) or a fall ends the running posture and halts the body (review (1), 05ebc6df)."""
+        handler = self.posture_handler
+        if handler is None or not handler.busy:
+            return
+        if (self.core.st or {}).get('fallen') or self.core.stop_gen != self._posture_gen:
+            handler.cancel('STOPPED')
 
     def _latch_cause(self):
         """Report only: the first lock cause name of the current latch, or None when unlatched.
@@ -264,6 +279,8 @@ class Session:
         if sequence != self._output_stall_seen:
             self._output_stall_seen = sequence
             self._output_stall_locked = True
+            if self.posture_handler is not None:
+                self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
             self.core.stop("output stalled")
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
@@ -425,6 +442,8 @@ class Session:
 
     def shutdown(self):
         self.connected = False
+        if self.posture_handler is not None:
+            self.posture_handler.cancel('DISCONNECTED')
         self.core.stop("client shutdown")
         self._pause("CLIENT_SHUTDOWN", preserve_reason=True)
         return self._finish((MotionCommand("stop"),))
@@ -444,6 +463,7 @@ class Session:
                 return self._finish()
         sequence = self.core.state_seq
         self.core.on_state(raw)
+        self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
         if self.core.state_seq != sequence:
             # Private producer measurements, never arbitrary bridge keys/identity.
             from .telemetry import number
@@ -478,6 +498,8 @@ class Session:
             lease, holder, run_id = None, None, None
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
+            if self.posture_handler is not None:
+                self.posture_handler.cancel('LEASE_CHANGED')
             if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
@@ -560,6 +582,8 @@ class Session:
         if kind == "lease":
             self._lease(frame)
         elif kind == "stop":
+            if self.posture_handler is not None and not hold:
+                self.posture_handler.cancel('STOPPED')  # same as go2_direct DriveSession: STOP ends the job
             self._pause("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
             if (type(ref) is int and 0 < ref <= MAX_SEQ
@@ -568,6 +592,12 @@ class Session:
                 self.stop_ref = ref
             # A handover adds no robot STOP; a robot already latched keeps getting its STOP refreshed.
             actions = () if hold and not self.core.latch else (MotionCommand("stop"),)
+        elif kind == "unlock" and self.posture_handler is not None and self.posture_handler.busy:
+            pass  # go2_direct: no unlock while a posture runs
+        elif kind == "posture" and self.posture_handler is not None:
+            if self.posture_handler.valid(frame):
+                actions = self._posture(frame, self.lease_confirmed and self.holder_type == "USER"
+                                        and frame.get("lease_id") == self.lease_id)
         elif kind == "unlock":
             gen = frame.get("stop_gen")
             self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
@@ -648,11 +678,26 @@ class Session:
                 # return needs a planner: unsupported, never creates motion.
         # Echo only the opaque challenge; the server measures on its own clock.
         # No command authority, lease heartbeat or Core feedback is created.
-        effects = self._finish(actions, state=kind in {"lease", "stop", "unlock"})
+        effects = self._finish(actions, state=kind in {"lease", "stop", "unlock", "posture"})
         ping_id = frame.get('ping_id')
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
             return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
         return effects
+
+    def _posture(self, frame, authorized, busy=False):
+        """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""
+        if self.posture_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
+                                        moving=self.core.intent != Z or self.core.out != Z):
+            self.core.stop("posture requested")
+            self._posture_gen = self.core.stop_gen
+            return (MotionCommand("stop"),)
+        return ()
+
+    def posture(self, frame, authorized, busy=False):
+        """Hub path (mujoco_bridge Observer): the caller decided authority from the server lease."""
+        self._advance()
+        actions = self._posture(frame, authorized, busy) if self.posture_handler.valid(frame) else ()
+        return self._finish(actions, state=True)
 
     def executor_command(self, run_id, axes):
         """Local normalized axes (including 0 at 20 Hz); never a server cmd."""

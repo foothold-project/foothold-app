@@ -27,6 +27,7 @@ import signal
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from .node import MujocoNode
+from .posture import SimPosture
 
 CHILD = Path(__file__).resolve().parents[3] / 'simagent' / 'child.mjs'  # apps/simagent
 VERSION = 'mujoco-bridge/0.1.0'
@@ -263,6 +264,8 @@ async def run(settings, command, cfg=None):
             session = ReadySession(identity=identity(loop.time),  # always starts latched
                                    ready_file=os.environ.get('FH_SIM_READY_FILE'))
             client = Client(session, sink, settings)
+        # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
+        (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),

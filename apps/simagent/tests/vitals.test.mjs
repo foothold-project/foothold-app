@@ -301,3 +301,11 @@ test('개체 차이가 온도에 보인다: 8 대 임무 걸음 2 시간 엉덩�
   const hips = IDS.map((id) => { const t = walk(individualThermal(id), MISSION, [7200]).at[7200]; return Math.max(t[0], t[3], t[6], t[9]); });
   assert.ok(Math.max(...hips) - Math.min(...hips) >= 4, `${Math.min(...hips)}~${Math.max(...hips)}`);
 });
+
+test('엎드려 관절 힘을 뺀 동안 (resting) 은 실측 엎드림 대기 전력만 준다', () => {
+  const lying = createVitals({ socStart: 100 }), standing = createVitals({ socStart: 100 });
+  for (let k = 0, n = Math.round(600 / DT); k < n; k++) { lying.add(zeros(), zeros(), DT, true); standing.add(zeros(), zeros(), DT); }
+  assert.equal(lying.powerW(), BATTERY.restingW);
+  const expected = 100 - 100 * BATTERY.restingW * 600 / 3600 / BATTERY.capacityWh;
+  assert.ok(Math.abs(lying.soc() - expected) < 1e-9 && lying.soc() > standing.soc(), `${lying.soc()} vs ${expected}`);
+});

@@ -50,6 +50,16 @@ def joint_positions(raw):
     return [float(v) for v in values]
 
 
+POSTURES = ('UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING')  # contract PostureState.state
+
+
+def posture(raw):
+    """Child posture (apps/simagent/posture.mjs) and body_still -> (state, still), or None."""
+    if not isinstance(raw, dict) or raw.get('posture') not in POSTURES:
+        return None
+    return raw['posture'], raw.get('body_still') if type(raw.get('body_still')) is bool else None
+
+
 def attitude(raw):
     """Child roll/pitch (rad, body quaternion) and fallen -> ((roll, pitch), fallen) or None."""
     if not isinstance(raw, dict):
@@ -70,6 +80,7 @@ class SimTelemetry(Telemetry):
     joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
     policy = None  # (policy_running bool, received_monotonic_s)
+    posture = None  # (state, body_still bool | None, received_monotonic_s)
 
     def _fresh(self, sample, at):
         return sample is not None and 0 <= self.now() - sample[at] <= STATE_STALE
@@ -83,6 +94,11 @@ class SimTelemetry(Telemetry):
             snapshot['battery'] = {'soc': self.battery[0], 'minutes_left': self.battery[2]}
         # The child only ever runs the START m15500 policy (world.mjs checks its sha256) and
         # Session rejects every gait request (GAIT_UNSUPPORTED): nothing is selectable.
+        if self._fresh(self.posture, 2):
+            # Same PostureState as the real agent (go2_direct server._state); the sim has no
+            # Unitree sport mode, so mode stays unknown. posture_sample feeds posture.SimPosture only.
+            snapshot['posture'] = {'state': self.posture[0], 'mode': None}
+            snapshot['posture_sample'] = self.posture
         if self._fresh(self.policy, 1):
             snapshot['gait'] = {'gait': 'start' if self.policy[0] else None, 'available': []}
         temperature, pose = self._fresh(self.temperature, 1), self._fresh(self.attitude, 2)
@@ -124,6 +140,9 @@ class SimInputs(Inputs):
         policy = bundle.pop('policy', None)
         if policy is not None:
             self.telemetry.policy = policy
+        measured = bundle.pop('posture', None)
+        if measured is not None:
+            self.telemetry.posture = measured
         super()._consume(bundle)
 
     def device_snapshot(self):
@@ -215,6 +234,10 @@ class MujocoNode:
         await self._ready
         return self.sink
 
+    def posture(self, action):
+        """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
+        self._send({'t': 'posture', 'action': action})
+
     async def wait_failure(self):
         error = await self._failure
         raise RuntimeError('MuJoCo bridge failed') from error
@@ -253,6 +276,9 @@ class MujocoNode:
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))
+                measured = posture(raw)
+                if measured is not None:
+                    self.inputs.mailbox.put(posture=(*measured, received))
                 if isinstance(raw, dict) and type(raw.get('policy_running')) is bool:
                     self.inputs.mailbox.put(policy=(raw['policy_running'], received))
                 temperature = joint_temperatures(raw)
