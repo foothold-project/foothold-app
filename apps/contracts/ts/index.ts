@@ -538,8 +538,8 @@ export interface CurrentRun {
   status: "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
   scenario_name: string;
   progress: Progress;
-  assignment_id?: string | null;
-  scenario_version_id?: string | null;
+  assignment_id: string | null;
+  scenario_version_id: string | null;
 }
 
 export interface Dashboard {

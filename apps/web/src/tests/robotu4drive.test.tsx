@@ -29,7 +29,7 @@ let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string,
 const PARK = { id: 'u-park', name: '박OO' };
 const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
 /** 임무 중 r7: 작은 칸 = 지도(팀장 23:07 · 실기 · 임무 없음이면 작은 칸이 라이다라 라이다를 늘 받음). 채널 열기 · 닫기 규칙 시험은 이 꼴로 */
-const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 } } } : r));
+const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } } : r));
 function mount(user: string, robots: Robot[] = ON) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';

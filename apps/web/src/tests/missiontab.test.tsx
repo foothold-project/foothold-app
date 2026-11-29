@@ -601,8 +601,8 @@ describe('임무 탭(W2)', () => {
     const t0 = new Date(Date.now() - 30 * 60_000).toISOString();
     runStarts = { run1: t0, run2: t0 };
     fresh(); srv.slots = [...srv.slots, { ...slot('sl9', 'r1', 'CONFIRMED', 0, 0, 23, 50), run_id: 'run2', run_state: 'STARTED' }];
-    const robots: Robot[] = [...ROBOTS.slice(0, 2), { ...ROBOTS[2], online: true, status: 'RUNNING', run: { id: 'run1', status: 'MOVING', scenario_name: '야간 순찰', progress: { done: 1, total: 2 } } },
-      { ...ROBOTS[0], id: 'r4', name: 'K-04', run: { id: 'run2', status: 'MOVING', scenario_name: '공정 순찰', progress: { done: 1, total: 4 } } }];
+    const robots: Robot[] = [...ROBOTS.slice(0, 2), { ...ROBOTS[2], online: true, status: 'RUNNING', run: { id: 'run1', status: 'MOVING', scenario_name: '야간 순찰', progress: { done: 1, total: 2 }, assignment_id: null, scenario_version_id: null } },
+      { ...ROBOTS[0], id: 'r4', name: 'K-04', run: { id: 'run2', status: 'MOVING', scenario_name: '공정 순찰', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } }];
     await mount('#/missions', 'u-kim', robots); await flush();
     expect(calls.filter((c) => c.path === '/runs/run1/history').length).toBe(1);
     expect(calls.filter((c) => c.path === '/runs/run2/history').length).toBe(0);   // 칸(sl9)이 그 실행을 이미 그림

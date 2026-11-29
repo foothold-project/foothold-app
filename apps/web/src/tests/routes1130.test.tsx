@@ -120,10 +120,11 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
     expect('wps' in await routeOf('k1', '순찰', undefined, 'zz')).toBe(true);
     expect(P.mock.lastCall?.[1]).toBe('s1');
   });
-  it('runOf 가 current_run.assignment_id 를 넘김(없으면 키 없음)', () => {
+  it('runOf 가 current_run.assignment_id 를 넘김(없음 · null 이면 키 없음)', () => {
     const r = { run: { ...cur('순찰'), assignment_id: 'a2', scenario_version_id: 'v2' } } as unknown as Robot;
     expect(runOf(r, null)?.assignment).toBe('a2');
     expect(runOf({ run: cur('순찰') } as unknown as Robot, null)).not.toHaveProperty('assignment');
+    expect(runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: null } } as unknown as Robot, null)).not.toHaveProperty('assignment');   // 서버 null = 없음과 같음
   });
   it('지도 보기: 같은 이름 넷 + assignment_id = 동선 그림 · 「임무 중 1 대」 · assignment_id 없으면 동선 0', async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;

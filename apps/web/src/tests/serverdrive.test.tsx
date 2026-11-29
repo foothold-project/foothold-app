@@ -25,7 +25,7 @@ let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string,
 const PARK = { id: 'u-park', name: '박OO' };
 const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString() } : r));
 /** 임무 중 r7: 로봇 탭 작은 칸 = 지도(실기 · 임무 없음이면 작은 칸이 깊이 · 라이다를 받음 · 팀장 23:07). 조종 칸 채널 수 시험은 이 꼴로 로봇 탭 소켓을 빼고 센다 */
-const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 } } } : r));
+const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } } : r));
 /** panel = 서버가 허용한 내 로봇이면 작은 패널을 App 옆에 붙이고, 로봇 탭에는 허용을 숨긴다(세 칸 화면과 패널이 같이 뜨지 않게 — 키·조종권은 하나) */
 /** quiet = App 쪽 같은 로봇의 담당을 비워 로봇 탭의 실기 보기(s20 · 조종 관문 없이 rgb 를 엶)가 옆 패널 소켓 수에 섞이지 않게 */
 function mount(user: string, robots: Robot[] = ON, panel = true, inline = false, quiet = false) {
