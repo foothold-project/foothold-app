@@ -116,28 +116,43 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['W']));
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['S']));
   });
-  it('처음엔 숨김 · 조종 시작에 3 초 보임 · ? 로 다시 3 초 · 마우스 올림도', () => {
+  const esc = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); });
+  const zoomed = () => !!$('.right[data-u4-zoom]');
+  // 팀장 02:50(31.png): 「여기를 3초 있다 없애라는게 아니잖아. 조종 시 전체 화면일 때 계속 떠있으니깐 한 말이잖아」 → 숨김은 큰 보기 + 조종 중일 때만
+  it('보통 로봇 탭: 조종 전 · 조종 중 모두 10 초 뒤에도 키 안내가 보임', () => {
     mount(); serve('r7');
-    expect(hidden()).toBe(true);
+    expect(zoomed()).toBe(false); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(10_000); }); expect(hidden()).toBe(false);
     click($('[data-u4-drive]')!);
-    expect($('[data-u4-drive]')!.dataset.u4Drive).toBe('mine'); expect(hidden()).toBe(false);
+    expect($('[data-u4-drive]')!.dataset.u4Drive).toBe('mine');
+    if (zoomed()) esc();
+    expect(zoomed()).toBe(false);
+    act(() => { vi.advanceTimersByTime(10_000); }); expect(hidden()).toBe(false);
+  });
+  it('큰 보기 + 조종 중: 처음 3 초 보이고 4 초 뒤 숨음 · ? · 마우스 올림으로 다시 3 초', () => {
+    mount(); serve('r7');
+    click($('[data-u4-drive]')!);
+    if (!zoomed()) act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(zoomed()).toBe(true); expect(hidden()).toBe(false);
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS - 1); }); expect(hidden()).toBe(false);
-    act(() => { vi.advanceTimersByTime(1); }); expect(hidden()).toBe(true);
+    act(() => { vi.advanceTimersByTime(4000 - KEY_SHOW_MS + 1); }); expect(hidden()).toBe(true);
     key('?'); expect(hidden()).toBe(false);
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
     act(() => { $('[data-u4-keys]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); }); expect(hidden()).toBe(false);
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
+    esc(); expect(zoomed()).toBe(false); expect(hidden()).toBe(false);   // 큰 보기를 닫으면 다시 늘 보임
   });
-  it('큰 보기에 들어가면 3 초 보임', () => {
+  it('큰 보기라도 조종하지 않으면 숨기지 않음', () => {
     mount(); serve('r7');
     act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect($('.right[data-u4-zoom]')).not.toBeNull(); expect(hidden()).toBe(false);
-    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
+    expect(zoomed()).toBe(true);
+    act(() => { vi.advanceTimersByTime(10_000); }); expect(hidden()).toBe(false);
   });
   it('CSS: 숨김은 흐려짐(opacity 전환) · 움직임 줄이기면 전환 없음 · 까닭 줄은 남김', () => {
     expect(u4css).toContain('.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}');
     expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
     expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}');
+    expect(u4css).toContain('.u4 .ctl .keys.haswhy[data-u4-keys-hide] .khint{display:none}');   // 빈 칸 없음: 까닭 줄만 남으면 키 줄 자리를 비우지 않고 없앰(31.png)
     expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });

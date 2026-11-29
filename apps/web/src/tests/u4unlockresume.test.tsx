@@ -21,7 +21,9 @@ import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
-const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
+// 목록 current_run 도 있음(임무 칸 「임무 없음」 이면 멈춘 임무 단추가 없다 · 팀장 11/30 02:48 30.png). 진행 · 상태는 실시간 state.run 이 먼저
+const LIST_RUN = { id: 'run1', status: 'PAUSED', scenario_name: '순찰 A', progress: { done: 1, total: 4 } } as unknown as Robot['run'];
+const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, run: LIST_RUN } : r));
 function mount(user: string, robots: Robot[] = ON) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
@@ -662,7 +664,8 @@ describe('조종 큰 보기(팀장 11/30 00:53): 조종권을 받으면 카메�
 
 
 describe('큰 보기 실시간 정보 표(mai 01:43 3)', () => {
-  it('인라인 zIndex 3 을 이겨 큰 보기 칸(z 6) 위 z 7 · !important', () => {
-    expect(u4css).toMatch(/:has\(\.right\[data-u4-zoom\]\) \.stage3d \[data-u4-leftcol\]\{[^}]*z-index:7!important/);
+  it('큰 보기에서는 실시간 정보가 보기 칸 안 왼쪽 칸(zleft) 흐름에 · 3D 칸 줄 칸(무대 고정 자리)은 쓰지 않음(팀장 11/30 02:48)', () => {
+    expect(u4css).not.toMatch(/:has\(\.right\[data-u4-zoom\]\) \.stage3d \[data-u4-leftcol\]/);
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .zleft{position:absolute;left:24px;top:76px;width:380px;z-index:3;display:flex;flex-direction:column');
   });
 });
