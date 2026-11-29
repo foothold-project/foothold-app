@@ -208,7 +208,7 @@ export const api = {
   simTwin: (id: string, cancel?: AbortSignal) => call<SimTwin>('GET', `/map-versions/${encodeURIComponent(id)}/simulation-twin`, undefined, { cancel, ms: 10_000 }),
   /** 로봇으로 지도 만들기(apps/server/MAPPING.md) — 담당 운영자만(남은 403 MAPPING_OWNER_ONLY). 진행은 1초마다 slam() 으로(없으면 null) */
   slam: (robot: string, cancel?: AbortSignal) => call<MappingProgress | null>('GET', `/robots/${encodeURIComponent(robot)}/slam`, undefined, { cancel, ms: 10_000 }),
-  slamDo: (robot: string, op: 'start' | 'save' | 'cancel', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
+  slamDo: (robot: string, op: 'start' | 'save' | 'cancel' | 'pause' | 'resume', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
     call<MappingProgress>('POST', `/robots/${encodeURIComponent(robot)}/slam/${op}`, body, { cancel, ms: 20_000 }),
   /** 진행 중 2D 조각(apps/server/SLAM-CONTRACT.md tiles) — 한 쪽 4조각, next_cursor null = 끝. 판(revision)이 바뀌었으면 409 */
   slamTiles: (robot: string, session: string, revision: number, cursor: number, since: number, cancel?: AbortSignal) =>

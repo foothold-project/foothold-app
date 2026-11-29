@@ -11,7 +11,8 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_WHY, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL } from '../occmap';
 import { api } from '../api';
@@ -402,6 +403,48 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     await click(btn('취소', dlg())); await click(btn('버리고 취소', dlg()));
     expect(dlg().textContent).toContain('지도 만들기를 취소했습니다.');
     expect(btn('스캔 시작', dlg())).toBeTruthy();
+  });
+});
+
+describe('A1 잠시 멈춤 · 이어 하기 · 서버 거절 쉬운 글', () => {
+  it('스캔 중 「잠시 멈춤」 = POST pause {session_id} → paused: 「이어 하기」 · 멈춤 줄 · 왼쪽 위 글 · 「이어 하기」 = POST resume → 다시 「잠시 멈춤」', async () => {
+    let now: MappingProgress = prog('RUNNING');
+    serve(signedIn(LEE, true, () => now, {
+      'POST /robots/r-a/slam/pause': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('RUNNING', { paused: true }); return { status: 200, body: now }; },
+      'POST /robots/r-a/slam/resume': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('RUNNING', { paused: false }); return { status: 200, body: now }; },
+    }));
+    await open(); await live(true); await openMake();
+    expect(off(btn('잠시 멈춤', dlg()))).toBe(false);
+    await click(btn('잠시 멈춤', dlg()));
+    expect(posts().map((c) => c.path)).toEqual(['/robots/r-a/slam/pause']);
+    expect(btn('잠시 멈춤', dlg())).toBeUndefined();
+    expect(off(btn('이어 하기', dlg()))).toBe(false);
+    expect($('[data-paused]')!.textContent).toBe(PAUSED_TEXT);
+    expect($('[data-running]')).toBeNull();
+    expect($('[data-scan-view] .tl')!.textContent).toBe('잠시 멈춤');
+    await click(btn('이어 하기', dlg()));
+    expect(posts().map((c) => c.path)).toEqual(['/robots/r-a/slam/pause', '/robots/r-a/slam/resume']);
+    expect(btn('잠시 멈춤', dlg())).toBeTruthy(); expect($('[data-paused]')).toBeNull();
+  });
+  it('저장 중 · 시작 전에는 「잠시 멈춤」 꺼짐 · 409 MAPPING_STATE_CONFLICT · PAUSE_UNSUPPORTED 는 쉬운 글', async () => {
+    let now: MappingProgress = prog('RUNNING');
+    serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/pause': () => err(409, 'MAPPING_STATE_CONFLICT', 'state conflict') }));
+    await open(); await live(true); await openMake();
+    await click(btn('잠시 멈춤', dlg()));
+    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_STATE_CONFLICT);
+    expect(dlg().textContent).not.toContain('state conflict');
+    now = prog('STARTING', { voxels: null, odom: null });
+    await wait(1100); await flush();
+    expect(off(btn('잠시 멈춤', dlg()))).toBe(false);   // 켜는 중도 서버가 받음(MAPPING.md)
+    expect(actFail({ code: 'MAPPING_PAUSE_UNSUPPORTED', message: 'x', status: 409 } as never)).toBe(MAKE_FAIL.MAPPING_PAUSE_UNSUPPORTED);
+    expect(actFail({ code: 'MAPPING_OWNER_ONLY', message: 'x', status: 403 } as never)).toBe('지도 스캔은 이 로봇의 담당 운영자만 할 수 있습니다. 담당 운영자 계정으로 하세요.');
+  });
+  it('시작이 403 MAPPING_OWNER_ONLY 로 거절되면 서버 글 대신 쉬운 글', async () => {
+    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+    await open(); await live(true); await openMake();
+    await click(btn('스캔 시작', dlg()));
+    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect(dlg().textContent).not.toContain('owner only');
   });
 });
 

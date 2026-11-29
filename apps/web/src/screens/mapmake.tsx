@@ -30,7 +30,13 @@ export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확�
 export const makers = (u: User, robots: Robot[]) => (u.role === 'OPERATOR' ? robots.filter((r) => r.owner === u.id && !r.sim) : []);
 
 export const failText = (p: MappingProgress) => (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.');
-export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : e.message);
+/** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
+export const MAKE_FAIL: Record<string, string> = {
+  MAPPING_OWNER_ONLY: '지도 스캔은 이 로봇의 담당 운영자만 할 수 있습니다. 담당 운영자 계정으로 하세요.',
+  MAPPING_STATE_CONFLICT: '지금은 스캔 중이 아니라 멈추거나 이어 할 수 없습니다. 화면을 다시 받았습니다.',
+  MAPPING_PAUSE_UNSUPPORTED: '이 로봇의 지도 방식은 잠시 멈춤을 지원하지 않습니다. 끝내거나 취소하세요.',
+};
+export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
 /** SAVED 알림 글 — 시뮬 지형은 저장 뒤 따로 만든다(terrain_status) */
 const savedText = (p: MappingProgress) => (p.terrain_id || p.terrain_status === 'READY' ? MADE
   : p.terrain_status === 'FAILED' ? '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 만들지 못했습니다.' : '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 이어서 만듭니다.');
@@ -181,7 +187,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     const v = list.find((x) => x.id === id);
     if (id !== approved && (!v || v.status === 'APPROVED')) madeRef.current(id, savedText(prog!));
   }, [prog, list, approved]);
-  const act = async (op: 'start' | 'save' | 'cancel') => {
+  const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
     if (busy) return;
     setBusy(true); setMsg(null); setAsk(false);
     try {

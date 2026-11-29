@@ -17,6 +17,9 @@ import '../../proto/light.pv.css';
 import './u7.css';
 
 const NOPE = '확인 안 됨';
+/** 서버가 잠시 멈춤 · 이어 하기를 받는 상태(MAPPING.md A1 · 그 밖 409 MAPPING_STATE_CONFLICT) */
+const PAUSABLE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
+export const PAUSED_TEXT = '잠시 멈춤 · 점을 더하지 않습니다(위치 · 녹화는 이어 감). 「이어 하기」 를 누르면 다시 모읍니다.';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 const Ic = ({ d, s = 17 }: { d: string; s?: number }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
@@ -28,6 +31,7 @@ const I = {
   flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
   pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+  play: '<path d="M6 3l14 9-14 9z"/>',
   warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   chip: '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   cam: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
@@ -76,7 +80,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
     [st === 'STARTING', 'starting', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
-    [st === 'RUNNING' && !lost, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
+    [!!p?.paused, 'paused', PAUSED_TEXT, false],
+    [st === 'RUNNING' && !lost && !p?.paused, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
     [st === 'UNKNOWN' || st === 'FAILED', st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.msg, 'msg', m.msg?.text ?? '', !m.msg?.ok],
@@ -159,7 +164,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
       {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty="아직 받은 지도가 없습니다." />}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
-        <i className="dot" />{st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : st ? (p ? failText(p) : '') : '스캔 전'}</div>
+        <i className="dot" />{p?.paused ? '잠시 멈춤' : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : st ? (p ? failText(p) : '') : '스캔 전'}</div>
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
         : <div className="g dk tl" style={{ right: '20px', top: '20px', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
@@ -175,7 +180,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <div className="rcol">
       {m.open && !m.here ? null : !st
         ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot?.online || m.prog === undefined })
-        : <>{rbtn('pause', I.pause, '잠시 멈춤', () => {}, { off: true })}
+        : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
+          {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
+            : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
           {!m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel')) : rbtn('cancel', I.x, '취소', () => m.setAsk(true))}</>}
     </div>
