@@ -241,6 +241,16 @@ def scripted_local(texts):
     return lambda pcm: next(it, '음')
 
 
+THREADED = {'test_slow_speaker_does_not_block_the_mic_thread', 'test_echo_window_starts_after_the_reply_is_played'}
+
+
+@pytest.fixture(autouse=True)
+def inline_replies(monkeypatch, request):
+    # 시험의 가짜 시계는 실제 시간보다 빨리 가므로, 대답 스레드를 기다리지 않게 그 자리에서 낸다 (threaded 표시 시험만 스레드).
+    if request.node.name not in THREADED:
+        monkeypatch.setattr(Runner, 'threaded_replies', False)
+
+
 def make_runner(h, local, relay, files=None, pcm=None):
     io = sound.Recorded(files or [])
     clock = Clock()
@@ -544,9 +554,8 @@ def test_control_change_mid_utterance_is_stop_only(h, said, want):
     # Codex 6 차 P1: 그래도 그 말이 정지면 정지는 그대로 (조종권이 넘어가는 순간의 「멈춰」 를 버리지 않음).
     relay = fake_relay([FORWARD])
     io, clock, flow, a = make_runner(h, scripted_local([said]), relay)
-    gen, marks = [0], []
+    gen = [0]
     a.mark = lambda: ('gen', gen[0])
-    io.boundary = lambda: marks.append(True)
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
         pcm = tone(0.7) + quiet(1)
@@ -555,9 +564,6 @@ def test_control_change_mid_utterance_is_stop_only(h, said, want):
                 gen[0] += 1  # 말 도중 남이 쥠 · 풀기
             clock.t += 0.1
             r.feed(pcm[i:i + 3200])
-        assert marks == [True] and r.stop_only_backlog  # 경계가 나올 때까지 쌓인 소리는 정지만 (Codex 7 차 P1)
-        r.feed(None)
-        assert not r.stop_only_backlog
     assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == want, r.log
 
 
@@ -595,7 +601,7 @@ def test_worker_reply_keeps_the_mic_segment(h):
         r.say('done', worker=True)
         assert r.segmenter.speaking and r.mute_until == 0.0 and r.busy_until > clock.t
         r.say('wake')  # 마이크 스레드 자기 대답도 듣던 말을 지우지 않음. 메아리 창 동안은 정지만 (Codex 8 차 P2)
-        assert r.segmenter.speaking and r.echo_until > clock.t
+        assert r.segmenter.speaking and (r.replying() or r.echo_until > clock.t)
 
 
 def test_server_stt_hears_and_commands_with_one_request(h):
@@ -623,23 +629,20 @@ def test_server_stt_down_hears_nothing_and_never_moves(h):
     assert stt2.send(sound.to_wav(a))['command'] == 'stop' and len(relay2.sent) == 2  # 캐시에서 (한 번 쓰면 비움)
 
 
-def test_two_boundaries_keep_backlog_stop_only_until_the_last(h):
-    # Codex 8 차 P1: 경계가 둘이면 둘 다 나올 때까지 정지만.
-    relay = fake_relay([])
-    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
-    gen = [0]
-    a.mark = lambda: ('gen', gen[0])
-    io.boundary = lambda: None
+@pytest.mark.parametrize('said,want', [('헤이 풋홀드 앞으로 가', []), ('멈춰', ['stopped'])])
+def test_queued_audio_from_before_a_control_change_is_stop_only(h, said, want):
+    # Codex 7 ~ 10 차 P1: 바뀌기 전에 받아 큐에 쌓인 소리 (조각에 옛 세대가 붙음) 로는 움직이지 않는다. 정지는 그대로.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local([said]), relay)
+    a.mark = lambda: ('gen', 1)
+    io.last_marks = frozenset({('gen', 0)})  # 모두 바뀌기 전에 받은 소리
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
-        for g in (0, 1, 2):
-            gen[0] = g
-            r.feed(quiet(0.1))
-        assert r.stop_only_backlog == 2
-        r.feed(None)
-        assert r.stop_only_backlog == 1
-        r.feed(None)
-        assert r.stop_only_backlog == 0
+        for part in (quiet(0.5), tone(0.7), quiet(1)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == want, r.log
 
 
 def test_addressed_stop_with_extra_words_is_stop():
@@ -679,20 +682,45 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
         r.close()
 
 
-def test_utterance_crossing_a_boundary_is_stop_only(h):
-    # Codex 9 차 P1: 경계 표시를 지나는 말 (앞쪽이 바뀌기 전 소리) 은 통째로 정지만.
+def test_utterance_crossing_a_control_change_is_stop_only(h):
+    # Codex 9 · 10 차 P1: 앞쪽이 바뀌기 전 소리인 말은 뒤쪽이 새 세대여도 통째로 정지만 (작업 중이든 아니든).
     relay = fake_relay([FORWARD])
     io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    a.mark = lambda: ('gen', 1)
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
+        io.last_marks = frozenset({('gen', 1)})
         r.feed(quiet(0.5))
         speech = tone(0.7)
+        io.last_marks = frozenset({('gen', 0)})
         r.feed(speech[:6400])
-        r.feed(None)  # 경계
+        io.last_marks = frozenset({('gen', 1)})
         r.feed(speech[6400:])
         for i in range(0, len(quiet(1)), 3200):
             r.feed(quiet(1)[i:i + 3200])
     assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_echo_window_starts_after_the_reply_is_played(h):
+    # Codex 10 차 P2: 메아리 창은 실제로 다 낸 뒤부터 (늦게 난 대답의 메아리를 명령으로 받지 않게).
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gate, played = threading.Event(), threading.Event()
+
+    def slow(pcm):
+        gate.wait(5)
+        clock.t += 10  # 대답이 10 s 늦게 끝남
+        played.set()
+    io.play = slow
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.say('wake')
+        assert r.replying()
+        gate.set()
+        played.wait(5)
+        r.play_q.put(None)
+        r.player.join(5)
+        assert not r.replying() and r.echo_until == pytest.approx(clock.t + 0.6)
 
 
 def test_slow_speaker_does_not_block_the_mic_thread(h):
@@ -706,7 +734,31 @@ def test_slow_speaker_does_not_block_the_mic_thread(h):
         r = Runner(io, flow, relay, a, loop, now=clock)
         t0 = _t.monotonic()
         r.say('wake')
-        assert _t.monotonic() - t0 < 0.5 and r.echo_until > clock.t
+        assert _t.monotonic() - t0 < 0.5 and r.replying()
         gate.set()
         r.play_q.put(None)
         r.player.join(5)
+
+
+def test_attach_with_a_broken_model_turns_voice_off(h, monkeypatch):
+    # Codex 10 차 P2: 모델 파일이 있어도 올리지 못하면 (깨짐) 음성 끔 + 까닭 no_model (조용히 멈추지 않게).
+    from foothold_agent.voice import runner as R
+
+    class Broken:
+        def load(self):
+            raise RuntimeError('corrupt model.bin')
+
+        def __call__(self, pcm):
+            raise AssertionError('not reached')
+    monkeypatch.setattr(R, 'Local', lambda *a, **k: Broken())
+    io = sound.Recorded([])
+    monkeypatch.setattr(R, 'make_io', lambda env, report: io)
+    env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool'}
+    with LoopThread() as loop:
+        R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        for _ in range(50):
+            if [e for e in h.events if e.get('code') == 'VOICE_SOURCE']:
+                break
+            __import__('time').sleep(0.05)
+    events = [e['data'] for e in h.events if e.get('code') == 'VOICE_SOURCE']
+    assert events and events[-1].get('why') == 'no_model', events

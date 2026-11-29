@@ -127,11 +127,12 @@ class RepoPath(ValueError):
 
 def git_exposed(path, run=subprocess.run):
     """path 가 git 작업 사본 안에 있고 .gitignore 에 걸리지 않으면 True (커밋될 수 있음 · Codex 4 차 P2)."""
-    folder = os.path.dirname(os.path.abspath(path))
+    real = os.path.realpath(path)  # 이어 붙인 폴더 · 파일 (symlink) 이면 실제 자리로 본다 (Codex 10 차 P2)
+    folder = os.path.dirname(real)
     if not os.path.isdir(folder):
         return False
     try:
-        r = run(['git', '-C', folder, 'check-ignore', '-q', os.path.abspath(path)], capture_output=True, timeout=10)
+        r = run(['git', '-C', folder, 'check-ignore', '-q', real], capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False  # git 이 없으면 저장소도 아님
     return r.returncode == 1  # 0 무시됨 · 1 저장소 안인데 안 무시됨 · 128 저장소 아님

@@ -128,14 +128,12 @@ def test_no_sdk_falls_back_to_app_sound():
     dds.play(pcm_of(0.1))  # 스피커 없음: 조용히 아무것도 안 함
 
 
-def test_play_keeps_mic_audio_and_runner_flushes_only_its_own_reply():
-    # Codex 6 차 P2: 명령 스레드의 대답 뒤에는 쌓인 마이크 소리 (정지 말일 수 있음) 를 비우지 않는다.
+def test_play_keeps_mic_audio():
+    # Codex 6 차 P2: 대답 뒤에도 쌓인 마이크 소리 (정지 말일 수 있음) 를 비우지 않는다.
     dds, box, _ = make()
     dds.hub.sleep = lambda s: box['cb'](b'\0' * 3200)  # 대답 동안 마이크로 들어온 것
     dds.play(pcm_of(0.2))
     assert not dds.q.empty()
-    dds.flush()
-    assert dds.q.empty() and dds.backlog_s() == 0
 
 
 def test_speaker_failure_reports_app_and_mic_does_not_restore_it():
@@ -251,15 +249,24 @@ def test_full_queue_keeps_fresh_audio_and_marks_the_gap():
     assert got[:1] == bytes([3])  # 1 · 2 는 버리고 3 부터
 
 
-def test_boundary_marker_comes_after_queued_audio():
+def test_each_chunk_carries_the_marks_it_was_captured_under():
+    # Codex 5 ~ 10 차 P1: 큐에 쌓인 소리는 받은 순간의 세대를 지닌다 (나중에 바뀐 세대로 움직이지 않게).
     dds, box, _ = make()
-    box['cb'](b'\1' * 1600)
-    dds.boundary()
-    box['cb'](b'\2' * 1600)
+    gen_box = {'m': 'a'}
+    dds.mark_fn = lambda: gen_box['m']
+    box['cb'](b'\1' * 800)
+    box['cb'](b'\1' * 800)
+    box['cb'](b'\2' * 800)
+    gen_box['m'] = 'b'
+    box['cb'](b'\2' * 800)
+    box['cb'](b'\3' * 1600)
     gen = dds.chunks()
-    first, second, third = next(gen), next(gen), next(gen)
+    got = []
+    for _ in range(3):
+        c = next(gen)
+        got.append((c[:1], dds.last_marks))
     dds.close()
-    assert first[:1] == b'\1' and second is None and third[:1] == b'\2'
+    assert got == [(b'\1', {'a'}), (b'\2', {'a', 'b'}), (b'\3', {'b'})]
 
 
 def test_pin_binds_only_the_calling_thread():
@@ -278,17 +285,3 @@ def test_pin_binds_only_the_calling_thread():
     t.start()
     t.join()
     assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
-
-
-def test_evicted_boundaries_are_all_delivered():
-    # Codex 9 차 P2: 넘쳐 버린 경계 표시가 둘이면 None 도 둘.
-    dds, box, _ = make()
-    dds.q = __import__('queue').Queue(maxsize=2)
-    dds.boundary()
-    dds.boundary()
-    for i in range(3):
-        box['cb'](bytes([i + 1]) * 1600)
-    gen = dds.chunks()
-    out = [next(gen) for _ in range(3)]
-    dds.close()
-    assert out[0] == b'' and out[1] is None and out[2] is None

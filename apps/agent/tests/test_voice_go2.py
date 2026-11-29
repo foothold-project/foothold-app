@@ -105,6 +105,12 @@ class FakeRobot:
                 'unitree_webrtc_connect.webrtc_driver': driver, 'unitree_webrtc_connect.webrtc_audio': audio}
 
 
+@pytest.fixture(autouse=True)
+def inline_replies(monkeypatch):
+    # 가짜 시계가 실제보다 빨리 가므로 대답은 그 자리에서 낸다 (스레드 대답은 test_voice_wake 의 따로 시험).
+    monkeypatch.setattr(Runner, 'threaded_replies', False)
+
+
 @pytest.fixture
 def robot(monkeypatch):
     r = FakeRobot()
@@ -486,3 +492,16 @@ def test_private_write_leaves_no_temp_file_on_failure(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         go2_key.write_text(str(target), 'GO2_WEBRTC_AES_KEY=' + KEY + '\n')
     assert list(tmp_path.iterdir()) == []
+
+
+def test_key_env_behind_a_symlinked_folder_is_still_checked(tmp_path):
+    # Codex 10 차 P2: 저장소 안 폴더를 이어 붙인 (symlink) 길로 불러도 저장소 안으로 보고 쓰지 않는다.
+    import subprocess
+    repo = tmp_path / 'repo'
+    (repo / 'conf').mkdir(parents=True)
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    link = tmp_path / 'outside'
+    link.symlink_to(repo / 'conf')
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(link / 'foothold.env'), KEY)
+    assert not (repo / 'conf' / 'foothold.env').exists()

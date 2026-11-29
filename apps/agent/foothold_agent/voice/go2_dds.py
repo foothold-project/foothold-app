@@ -123,7 +123,9 @@ class Go2Dds:
         self.q = queue.Queue(maxsize=500)  # 10 s
         self.hub = None
         self.speaker_ok = True
-        self.dropped, self._requeue_boundary = False, 0  # 버린 경계 표시 수 (하나도 잃지 않게 · Codex 9 차 P2)
+        self.dropped = False
+        self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
+        self.last_marks = frozenset()
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
             self.decoder = decoder()
@@ -147,7 +149,12 @@ class Go2Dds:
         except Exception:
             return
         if pcm:
-            self._put(pcm)
+            mark_fn = self.mark_fn
+            try:
+                mark = mark_fn() if mark_fn is not None else None
+            except Exception:
+                mark = ('unavailable',)
+            self._put((mark, pcm))  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
 
     def _put(self, item):
         """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
@@ -157,49 +164,41 @@ class Go2Dds:
                 return
             except queue.Full:
                 try:
-                    old = self.q.get_nowait()
+                    self.q.get_nowait()
                 except queue.Empty:
                     continue
-                if old is None:  # 경계 표시는 버리지 않고 앞으로 (아래에서 다시 넣음)
-                    self._requeue_boundary += 1
                 self.dropped = True
 
-    def boundary(self):
-        """Runner: 조종권 · 정지 세대가 바뀜. 지금까지 쌓인 소리 뒤에 경계 (None) 를 넣는다."""
-        self._put(None)
-
     def chunks(self):
+        """0.1 s 조각. 조각마다 그 소리를 받은 순간의 세대 모음을 self.last_marks 에 둔다 (Runner 가 읽음)."""
         if self.sub is None:
             return
-        buf, last = b'', self.now()
+        buf, marks, last = b'', set(), self.now()
         while not self.closed.is_set():
-            if self.dropped or self._requeue_boundary:
-                self.dropped, buf = False, b''
+            if self.dropped:
+                self.dropped, buf, marks = False, b'', set()
                 yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
-                while self._requeue_boundary:
-                    self._requeue_boundary -= 1
-                    yield None
             try:
-                item = self.q.get(timeout=0.2)
-                if item is None:
-                    yield None
-                    continue
-                buf += item
+                mark, pcm = self.q.get(timeout=0.2)
             except queue.Empty:
                 if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
                     self._set('app', 'lost')
-                    buf = b''
+                    buf, marks = b'', set()
                     yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
                 continue
+            buf += pcm
+            marks.add(mark)
             last = self.now()
             if self.speaker_ok:
                 self._set('go2', None)
             while len(buf) >= CHUNK * 2:
+                self.last_marks = frozenset(marks)
                 yield buf[:CHUNK * 2]
                 buf = buf[CHUNK * 2:]
+                marks = {mark} if buf else set()
 
     def play(self, pcm):
-        """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
+        """대답 소리. 마이크 소리는 비우지 않는다 (Codex 6 차 P2).
         스피커가 받지 않으면 앱 소리 길로 알리고, 다음에 낼 수 있을 때까지 「본체」 로 되돌리지 않는다."""
         if self.hub is None:
             return
@@ -212,18 +211,6 @@ class Go2Dds:
         if not self.speaker_ok:
             self.speaker_ok = True
             self._set('go2', None)
-
-    def backlog_s(self):
-        return self.q.qsize() * CHUNK / RATE  # 조각 하나 ≈ 0.1 s 이하 (Opus 20 ms 를 풀면 320 표본)
-
-    def flush(self):
-        """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
-        while True:
-            try:
-                if self.q.get_nowait() is None:
-                    self._requeue_boundary += 1  # 경계는 지우지 않는다
-            except queue.Empty:
-                break
 
     def close(self):
         self.closed.set()

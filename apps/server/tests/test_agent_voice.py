@@ -152,3 +152,11 @@ def test_follow_up_command_keeps_a_name_like_word(client, seeded, rt, monkeypatc
     with agent(client, seeded):
         rt.voice = Fake('전진')
         assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'forward'
+
+
+def test_one_shot_command_without_hey_drops_the_name(client, seeded, rt, monkeypatch):
+    # Codex 10 차 P2: 「헤이」 없이 이름으로 시작한 한숨 명령도 이름을 뺀 뒤 고른다 (이름에 명령 낱말이 있어도).
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '전진이')
+    with agent(client, seeded):
+        rt.voice = Fake('전진이 뒤로 가')
+        assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'back'
