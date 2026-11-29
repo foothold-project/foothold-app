@@ -20,11 +20,11 @@ JOINT_LOG_NOT_BUILT = '관절 기록 재생은 아직 서버에 없습니다.'
 
 
 def install(app, DB, Identity, fail, authorize):
-    def readable(db, user, robot_id):
+    def readable(db, user, robot_id, *, history=True):
         row = db.get(Robot, robot_id)
         if row is None:
             fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
-        authorize(user, 'ROBOT_READ', row)
+        authorize(user, 'ROBOT_HISTORY_READ' if history else 'ROBOT_READ', row)
         return row
 
     def videos(user, robot_id):
@@ -42,7 +42,7 @@ def install(app, DB, Identity, fail, authorize):
     @app.post('/api/v1/robots/{robot_id}/records/mark-now', status_code=201, response_model=C.RecordMarkResult)
     def mark_now(robot_id: UUID, body: C.RecordMarkRequest, auth: Identity, db: DB):
         user = auth[0]
-        readable(db, user, robot_id)
+        readable(db, user, robot_id, history=False)
         wanted = C.clip_wanted(body.severity, body.clip)
         row = render(db, Event(org_id=user.org_id, robot_id=robot_id, user_id=user.id, category='RUN',
             code='RECORD_MARKED', severity=body.severity, data={'note': body.note, 'clip': wanted}))

@@ -17,7 +17,7 @@ MUTATIONS = [
     ('history_at may be in the future', RUNS, 'history_at.tzinfo is None or history_at > received', 'history_at.tzinfo is None', T + '::test_history_at_cannot_be_in_the_future'),
     ('history rings the bell', RUNS, 'if msg.code in AGENT_CODES and not history:', 'if msg.code in AGENT_CODES:', T + '::test_completed_run_is_backdated_through_the_report_path'),
     ('history time not used', RUNS, '        received = history_at\n', '', T + '::test_completed_run_is_backdated_through_the_report_path'),
-    ('real robot accepted', H, "    with factory() as db:\n        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))\n        if robot is None or robot.simulation is not True or robot.archived_at is not None:\n            raise HistoryRefused('history is written for live simulation robots only')\n        user",
+    ('real robot accepted', H, "    with factory() as db:\n        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))\n        if robot is None or robot.simulation is not True or (robot.archived_at and not robot.history_only):\n            raise HistoryRefused('history requires an active or history-only simulation robot')\n        user",
      "    with factory() as db:\n        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))\n        user", T + '::test_guards_real_robot_future_rerun_and_busy'),
     ('future end accepted', H, 'start_at + timedelta(seconds=end_t) > now()', 'start_at > now()', T + '::test_guards_real_robot_future_rerun_and_busy'),
     ('busy robot overwritten', H, [("\n            return dict(status='BUSY', run_id=str(run_id))", '\n            pass'),

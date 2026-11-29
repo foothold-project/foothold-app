@@ -96,13 +96,16 @@ def test_live_demo_fleet_ids_and_names_are_excluded(tmp_path):
     assert not daily.is_live_demo(UUID(int=1), 'S30 오전', {other})
 
 
-def test_full_roster_has_one_slot_each_day_and_defined_site_incidents():
-    robots = list(range(4))
+@pytest.mark.parametrize('robot_count', [2, 3, 4, 6])
+def test_full_roster_has_one_slot_each_day_and_defined_site_incidents(robot_count):
+    robots = list(range(robot_count))
     conditions = ['forklift', 'shift handoff', 'person']
     schedule = list(daily.roster_calendar(1129, date(2026, 11, 28), robots, OrgSettings(), conditions, demo=True))
     assert len(schedule) == 30
-    for _, shifts in schedule:
+    for day, shifts in schedule:
         assert [shift[0] for shift in shifts] == robots
+        assert all(shift[1].date() == day for shift in shifts)
+        assert len({shift[1] for shift in shifts}) == robot_count - int(shifts[0][-1] == 'opposing')
     assert schedule[0][1][0][-1] == 'demo'
     assert sum(shift[-1] == 'battery' for _, shifts in schedule for shift in shifts) == len(robots)
     assert sum(shift[-1] == 'opposing' for _, shifts in schedule for shift in shifts) == 2
@@ -133,7 +136,11 @@ def test_ui1_history_uses_original_visible_simulator_uuids(tmp_path):
     rosters = {}
     for robot, world in links.items():
         rosters.setdefault(world, []).append(robot)
-    validate_fleet_roster(rosters, links, excluded)
+    validate_fleet_roster(rosters, links, excluded, s8_only=True)
+    with pytest.raises(BatchError, match='exactly the seven'):
+        validate_fleet_roster({**rosters, 'extra/f1': [UUID(int=9)]}, links, excluded, s8_only=True)
+    with pytest.raises(BatchError, match='exactly the seven'):
+        validate_fleet_roster({**rosters, 'extra/f1': []}, links, excluded, s8_only=True)
     with pytest.raises(BatchError, match='assigned history maps'):
         validate_fleet_roster({daily.PLANT_ENTRY: list(links)}, links, excluded)
     with pytest.raises(BatchError, match='off-screen'):

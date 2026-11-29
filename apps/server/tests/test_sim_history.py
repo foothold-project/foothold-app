@@ -16,7 +16,9 @@ from sqlalchemy.orm import sessionmaker
 
 from apps.contracts import models as C
 from apps.server.fh_server import sim_history as H
-from apps.server.fh_server.models import Event, Notification, Robot, Run, RunStep, now
+from apps.server.fh_server.models import Event, Mission, Notification, Robot, Run, RunStep, Scenario, ScheduleSlot, now
+from apps.server.fh_server.security import digest
+from apps.server.tools import sim_daily_history as daily
 from .test_runs import scenario, event, save, stored  # noqa: F401 (fixture)
 from .test_maps import P, auth, maps  # noqa: F401 (fixture)
 from .test_realtime import rt  # noqa: F401 (fixture)
@@ -77,6 +79,92 @@ def test_completed_run_is_backdated_through_the_report_path(scenario):
     assert done.data['sim_history']['source'] == H.SOURCE and done.data['sim_history']['batch'] == 'test-batch'
     assert done.data['clip'] is False
     assert notices is None  # 30 days of past runs never ring today's bell
+
+
+def test_s30_resources_stay_in_history_and_out_of_operational_lists(scenario):
+    s = scenario
+    org = s['seeded']['org']
+    robot, owner = s['seeded']['robots']['mine'], s['seeded']['users']['one']
+    start = (now().astimezone(H.ZONE) - timedelta(days=3)).replace(hour=9, minute=0)
+    standard_scenario = UUID(s['started']['scenario_id'])
+    batch = 's30-test'
+    day = start.date().isoformat()
+    history_scenario = daily.resource_id(org, batch, day, robot, 'scenario')
+    history_mission = daily.resource_id(org, batch, day, robot, 'mission')
+    plan = plan_of(s)
+    plan.update(scenario_id=str(history_scenario), name='S30 history')
+    for point in plan['waypoints']:
+        point.update(mission_id=str(history_mission), mission_version=1, mission_name='S30 history')
+    spec = dict(plan=plan, robot=str(robot), owner=str(owner), day=day, start=start.isoformat(),
+                mission=dict(name='S30 history', steps=[]), spawn=(.1, .1), busy_label=None)
+    measured = episode()
+    result = H.write_run(s['factory'], org, robot, plan, measured, start, batch=batch,
+                         files_root=s['client'].app.state.realtime.settings.files_root,
+                         prepare=lambda db, run_id: daily.persist(db, org, batch, spec, measured, run_id))
+    assert result['status'] == 'WRITTEN', result
+    with s['factory'].begin() as db:
+        slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.run_id == UUID(result['run_id'])))
+        assert slot.sim_history and db.get(Scenario, history_scenario).sim_history
+        assert db.get(Mission, history_mission).sim_history
+        ordinary = ScheduleSlot(org_id=org, robot_id=robot, scenario_id=standard_scenario, scenario_version=1,
+            start_at=start + timedelta(hours=1), end_at=start + timedelta(hours=2), kind='DRAFT',
+            memo='', created_by=owner)
+        db.add(ordinary)
+        db.flush()
+        ordinary_id = str(ordinary.id)
+    client, headers = s['client'], auth(s['client'])
+    for path, hidden in [('missions', history_mission), ('scenarios', history_scenario)]:
+        listed = client.get(P + '/' + path, headers=headers)
+        assert listed.status_code == 200 and listed.json()['items']
+        assert str(hidden) not in {row['id'] for row in listed.json()['items']}
+        assert client.get(P + f'/{path}/{hidden}', headers=headers).status_code == 200
+    schedule = client.get(P + '/schedule', params={'day': day}, headers=headers)
+    assert schedule.status_code == 200, schedule.text
+    assert [slot['id'] for slot in schedule.json()['slots']] == [ordinary_id]
+    records = client.get(P + '/events', params={'source': 'sim_history', 'robot_id': str(robot)}, headers=headers)
+    assert records.status_code == 200
+    assert {event['run_id'] for event in records.json()['items']} == {result['run_id']}
+
+
+def test_history_only_robot_is_record_readable_and_hidden_from_live_fleet(scenario):
+    s = scenario
+    client, admin = s['client'], auth(s['client'])
+    owner, other = auth(client, 'one'), auth(client, 'two')
+    org, owner_id = s['seeded']['org'], s['seeded']['users']['one']
+    baseline = client.get(P + '/dashboard', headers=admin).json()['robots_total']
+    with s['factory'].begin() as db:
+        robot = Robot(org_id=org, name='history only', model='unitree_go2', owner_user_id=owner_id,
+                      agent_token_hash=digest('fake-unusable-history'), simulation=True,
+                      history_only=True, archived_at=now())
+        db.add(robot)
+        db.flush()
+        rid = robot.id
+    start = now() - timedelta(days=3)
+    plan = H.scenario_plan(s['factory'], org, rid, UUID(s['started']['scenario_id']), 1)
+    written = H.write_run(s['factory'], org, rid, plan, episode(), start, batch='record-only',
+                          files_root=client.app.state.realtime.settings.files_root)
+    assert written['status'] == 'WRITTEN', written
+    for path in ['/robots', '/robots/archived', '/robots/availability', '/simulation/robots']:
+        params = {'start': start.isoformat(), 'end': (start + timedelta(hours=1)).isoformat()}
+        response = client.get(P + path, headers=admin, params=params if path.endswith('/availability') else None)
+        assert response.status_code == 200, (path, response.text)
+        assert str(rid) not in response.text
+    assert client.get(P + '/dashboard', headers=admin).json()['robots_total'] == baseline
+    assert client.get(P + f'/robots/{rid}', headers=admin).status_code == 404
+    assert client.post(P + f'/robots/{rid}/restore', headers=admin).status_code == 404
+    assert client.post(P + f'/robots/{rid}/records/mark-now', headers=admin, json={'note': 'live'}).status_code == 404
+    for reader in (admin, owner):
+        history = client.get(P + '/robots/history', params={'floor_id': plan['floor_id']}, headers=reader)
+        assert history.status_code == 200
+        assert {r['id'] for r in history.json()['items']} == {str(rid)}
+        records = client.get(P + '/events', params={'source': 'sim_history', 'robot_id': str(rid)}, headers=reader)
+        assert records.status_code == 200 and records.json()['items']
+        clips = client.get(P + f'/robots/{rid}/records/clips', headers=reader,
+                           params={'event_id': records.json()['items'][0]['id']})
+        assert clips.status_code == 200
+    assert client.get(P + '/robots/history', headers=other).json()['items'] == []
+    assert client.get(P + f'/robots/{rid}/records/clips', headers=other).status_code == 404
+    assert client.get(P + '/events', params={'source': 'sim_history', 'robot_id': str(rid)}, headers=other).status_code == 404
 
 
 def test_alerts_and_fall_carry_codes_severity_and_joint_logs(scenario):

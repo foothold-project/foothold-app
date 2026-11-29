@@ -73,6 +73,7 @@ class Session(Tenant, Base):
 
 class Robot(Tenant, Base):
     simulation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    history_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     # Demo robots run the day cycle in simulation; real robots stay false (0039).
     demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     equipment_tier: Mapped[str | None] = mapped_column(Text)  # 'STANDARD' | 'UPPER' | null, admin-set display attribute
@@ -98,6 +99,9 @@ class Robot(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'last_floor_id'], ['floors.org_id', 'floors.id'], name='robots_last_floor_fk'),
         CheckConstraint("last_floor_source IN ('HUMAN','AUTO')", name='floor_source'),
         CheckConstraint('simulation OR NOT demo', name='robot_demo_simulation'),
+        CheckConstraint("NOT history_only OR (simulation AND NOT demo AND archived_at IS NOT NULL "
+                        "AND serial IS NULL AND sim_state = 'IDLE')", name='robot_history_only'),
+        Index('robots_history_org_name', 'org_id', 'name', unique=True, postgresql_where=text('history_only')),
         CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
         CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
         CheckConstraint('max_speed_mps IS NULL OR (simulation AND max_speed_mps > 0 AND max_speed_mps <= 1.5)', name='robot_max_speed'),
@@ -551,6 +555,7 @@ class VersionedResource(Tenant):
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
 
 
 class Mission(VersionedResource, Base):
@@ -672,6 +677,7 @@ class ScheduleSlot(Tenant, Base):
     kind: Mapped[str] = mapped_column(Text)
     assignment_id: Mapped[UUID | None] = mapped_column(PGUUID)
     memo: Mapped[str] = mapped_column(Text)
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     # 예약 실행 (11/28): 시각 -> STARTING -> STARTED -> DONE | FAILED, 또는 SKIPPED | MISSED. 비어 있을 때만 잡는다.

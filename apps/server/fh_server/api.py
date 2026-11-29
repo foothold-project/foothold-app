@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session as DBSession, sessionmaker
 from starlette.exceptions import HTTPException
 
 from apps.contracts import models as C
-from .models import Event, Organization, Robot, RobotDevice, Session, User, now
+from .models import Event, Organization, Robot, RobotDevice, Run, Session, User, now
 from .security import digest, hash_password, token, verify_password, web_csrf
 from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
@@ -95,7 +95,8 @@ def fail(status, code, message, detail=None):
 
 def authorize(user: User, permission: str, robot: Robot | None = None):
     """One A/O policy, used on every request (no cached role/ownership claims)."""
-    if robot is not None and (robot.org_id != user.org_id or getattr(robot, 'archived_at', None)):
+    archived_history_read = permission == 'ROBOT_HISTORY_READ' and getattr(robot, 'history_only', False)
+    if robot is not None and (robot.org_id != user.org_id or (getattr(robot, 'archived_at', None) and not archived_history_read)):
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
     valid_role = user.role in ('ORG_ADMIN', 'OPERATOR')
     owns = user.role == 'ORG_ADMIN' or (robot is not None and robot.owner_user_id == user.id)
@@ -103,7 +104,7 @@ def authorize(user: User, permission: str, robot: Robot | None = None):
     # assignments and robot configuration must not use it as a management gate.
     # ORG_ADMIN holds O_OWN/ROBOT_STOP on real robots too (운영 결정 2026-11-28). Safety
     # gates (drive setting, field approval, STOP latch, single lease) stay elsewhere.
-    if permission == 'ROBOT_READ' and not owns:
+    if permission in ('ROBOT_READ', 'ROBOT_HISTORY_READ') and not owns:
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
     if permission == 'O_OWN' and not owns:
         fail(403, 'NOT_ROBOT_OWNER', '담당 로봇만 조종하거나 배정할 수 있습니다.')
@@ -117,6 +118,7 @@ def authorize(user: User, permission: str, robot: Robot | None = None):
             user.role == 'OPERATOR' and robot.owner_user_id == user.id)),
         'ROBOT_SUMMARY': valid_role and robot is not None,
         'ROBOT_READ': valid_role and robot is not None and owns,
+        'ROBOT_HISTORY_READ': valid_role and robot is not None and owns,
         'O_OWN': valid_role and robot is not None and owns,
         # Operators retain STOP on other operators' robots in the organization.
         'ROBOT_STOP': valid_role and robot is not None,
@@ -699,7 +701,8 @@ def create_app(settings: Settings | None = None):
     def archived_robots(auth: Identity, db: DB):
         user = auth[0]
         authorize(user, 'O')
-        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_not(None))
+        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_not(None),
+                                    Robot.history_only.is_(False))
         if user.role != 'ORG_ADMIN':
             query = query.where(Robot.owner_user_id == user.id)
         rows = list(db.scalars(query.order_by(Robot.archived_at.desc(), Robot.id)))
@@ -731,7 +734,7 @@ def create_app(settings: Settings | None = None):
 
     def restorable(db, user, robot_id, lock=False):
         query = select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
-            Robot.archived_at.is_not(None))
+            Robot.archived_at.is_not(None), Robot.history_only.is_(False))
         row = db.scalar(query.with_for_update() if lock else query)
         # 남의 보관 로봇은 있는지도 알리지 않는다 (ROBOT_READ 와 같은 가림).
         if row is None or (user.role != 'ORG_ADMIN' and row.owner_user_id != user.id):
@@ -764,6 +767,23 @@ def create_app(settings: Settings | None = None):
             scope = 'all' if user.role == 'ORG_ADMIN' else 'mine'
         query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
         if scope == 'mine':
+            query = query.where(Robot.owner_user_id == user.id)
+        return page(db, query, Robot, limit, cursor, None,
+            lambda db, rows: robot_objects(db, rows, user, app.state.realtime, str(auth[1].id)))
+
+    @app.get(prefix + '/robots/history', response_model=C.RobotList)
+    def history_robots(auth: Identity, db: DB, floor_id: UUID | None = None,
+                       limit: Limit = 50, cursor: str | None = None):
+        from .sim_history import HISTORY_DEVICE
+
+        user = auth[0]
+        authorize(user, 'O')
+        runs = select(Run.robot_id).where(Run.org_id == user.org_id, Run.simulation.is_(True),
+                                          Run.device_id == HISTORY_DEVICE)
+        if floor_id is not None:
+            runs = runs.where(Run.floor_id == floor_id)
+        query = select(Robot).where(Robot.org_id == user.org_id, Robot.history_only.is_(True), Robot.id.in_(runs))
+        if user.role != 'ORG_ADMIN':
             query = query.where(Robot.owner_user_id == user.id)
         return page(db, query, Robot, limit, cursor, None,
             lambda db, rows: robot_objects(db, rows, user, app.state.realtime, str(auth[1].id)))

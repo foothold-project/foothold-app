@@ -131,7 +131,7 @@ def visible_events(user):
     query = select(Event).where(Event.org_id == user.org_id)
     if user.role != 'ORG_ADMIN':
         owned = select(Robot.id).where(Robot.org_id == user.org_id,
-            Robot.owner_user_id == user.id, Robot.archived_at.is_(None))
+            Robot.owner_user_id == user.id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))
         query = query.where(or_(Event.robot_id.in_(owned), Event.user_id == user.id))
     return query
 
@@ -179,7 +179,8 @@ def install(app, DB, Identity, fail):
             if robot is None or (user.role != 'ORG_ADMIN' and not db.scalar(
                     query.where(Event.robot_id == robot_id).with_only_columns(Event.id).limit(1)) and
                     not db.scalar(select(Robot.id).where(Robot.id == robot_id, Robot.org_id == user.org_id,
-                        Robot.owner_user_id == user.id, Robot.archived_at.is_(None)))):
+                        Robot.owner_user_id == user.id,
+                        or_(Robot.archived_at.is_(None), Robot.history_only.is_(True))))):
                 missing()
         if values['user_id'] and not db.scalar(select(User.id).where(
                 User.org_id == user.org_id, User.id == values['user_id'])):
