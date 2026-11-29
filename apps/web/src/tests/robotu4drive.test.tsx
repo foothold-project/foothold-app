@@ -11,8 +11,8 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 /** 정지 확인 근거(stop_applied true)를 갖춘 상태가 기본(05 API 「사람 STOP 확인은 true 일 때만」 · 「다시 시작」 은 확인 뒤에만 · 조정 14:49) */
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
-import { api } from '../api';
-import { SD_NOTE, measLog } from '../serverdrive';
+import { api, featuresOf } from '../api';
+import { SD_NOTE, measLog, measRobot } from '../serverdrive';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
 import u4css from '../screens/u4/u4.css?raw';
@@ -555,6 +555,10 @@ describe('D11 · 결정 81 · 시뮬 · 데모 조종 관문', () => {
 
 // 고정 속도 측정(조정 18:36 · mai 결정): 총괄 · 로봇 탭 · 접힌 「측정」 칸. 보통 조종과 같은 cmd 틱으로 [0, vy, 0] 그대로 10 초 · 끝에 0
 describe('고정 속도 측정 단추', () => {
+  // 서버 측정판(features.measure_vy) + 로봇별 칸이 둘 다 참인 경우를 잰다(로봇 칸 이름이 오기 전 실제 앱은 늘 잠금 · 아래 시험 둘)
+  const realOk = measRobot.ok;
+  beforeEach(() => { featuresOf({ features: { voice: false, measure_vy: true } as never }); measRobot.ok = () => true; });
+  afterEach(() => { featuresOf(null); measRobot.ok = realOk; });
   const KIM = { id: 'u-kim', name: '김OO' };
   const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
   const serveAs = (me: { id: string; name: string }, ...ids: string[]) => {
@@ -671,6 +675,27 @@ describe('고정 속도 측정 단추', () => {
     force(b);
     tick(500);
     expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+  });
+  it('서버 기능 칸 measure_vy 가 없으면 시뮬 · 데모도 모든 단추 꺼짐 「서버가 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
+    featuresOf({ features: { voice: false } });
+    const sent = go(0.1);   // 꺼진 단추 click 은 React 가 버림
+    const all = [0.1, -0.1, 0.15, -0.15].map((v) => $(`[data-u4-meas="${v}"]`) as HTMLButtonElement);
+    expect(all.map((b) => [b.disabled, b.title])).toEqual(all.map(() => [true, '서버가 측정 값을 아직 받지 않습니다']));
+    expect($('[data-u4-meas-why]')!.textContent).toBe('서버가 측정 값을 아직 받지 않습니다');
+    expect(en('서버가 측정 값을 아직 받지 않습니다')).toBe('The server does not accept measurement values yet');
+    force(all[0]); tick(1000);
+    expect(sent().every((a) => a.every((v) => v === 0))).toBe(true);
+    expect($('[data-u4-meas-line]')).toBeNull();
+  });
+  it('세션 measure_vy 참이어도 로봇 칸이 없으면(지금 앱) 모든 단추 꺼짐 「이 로봇은 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
+    measRobot.ok = realOk;
+    const sent = go(0.1);
+    const all = [0.1, -0.1, 0.15, -0.15].map((v) => $(`[data-u4-meas="${v}"]`) as HTMLButtonElement);
+    expect(all.map((b) => [b.disabled, b.title])).toEqual(all.map(() => [true, '이 로봇은 측정 값을 아직 받지 않습니다']));
+    expect(en('이 로봇은 측정 값을 아직 받지 않습니다')).toBe('This robot does not accept measurement values yet');
+    force(all[0]); tick(1000);
+    expect(sent().every((a) => a.every((v) => v === 0))).toBe(true);
+    expect($('[data-u4-meas-line]')).toBeNull();
   });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');

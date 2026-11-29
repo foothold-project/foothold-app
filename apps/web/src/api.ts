@@ -56,7 +56,16 @@ let csrf: string | null = null;
 let voiceOn = false;
 const voiceSubs = new Set<() => void>();
 const setVoiceOn = (v: boolean) => { if (v !== voiceOn) { voiceOn = v; voiceSubs.forEach((f) => f()); } };
-const featuresOf = (r: Partial<Pick<SessionInfo, 'features'>> | null | undefined) => setVoiceOn(r?.features?.voice === true);
+/** 고정 속도 측정(서버 measure-vy): SessionInfo.features.measure_vy 가 true 일 때만 측정 단추를 연다(조정 19:18 · 계약 생성물에 칸이 오기 전에도 읽음). 없으면 실기 · 시뮬 · 데모 모두 잠금 */
+let measureOn = false;
+const measureSubs = new Set<() => void>();
+export const measureFeature = { get: () => measureOn, sub: (f: () => void) => { measureSubs.add(f); return () => { measureSubs.delete(f); }; } };
+/** 세션 기능 칸을 읽는다(로그인 뒤 GET /auth/session · 실패 = 모두 끔) */
+export const featuresOf = (r: Partial<Pick<SessionInfo, 'features'>> | null | undefined) => {
+  setVoiceOn(r?.features?.voice === true);
+  const m = (r?.features as { measure_vy?: boolean } | undefined)?.measure_vy === true;   // 계약 칸(선택 · 없으면 false) · 생성물에 오기 전
+  if (m !== measureOn) { measureOn = m; measureSubs.forEach((f) => f()); }
+};
 export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voiceSubs.add(f); return () => { voiceSubs.delete(f); }; }, off: () => setVoiceOn(false) };
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */
