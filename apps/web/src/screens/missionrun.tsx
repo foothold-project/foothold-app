@@ -6,7 +6,7 @@ import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { api } from '../api';
 import type { Robot, User } from '../fake';
 import { leaseAction, rt, runSay, useLive, type Live, type RunReq } from '../rt';
-import { RestartAskBox, useRestartAsk } from '../robotact';
+import { DupAskBox, RestartAskBox, useRestartAsk } from '../robotact';
 import './missiontab.css';   // .mr 틀(폰 시나리오 시트에서도)
 
 const DONE = ['COMPLETED', 'FAILED', 'CANCELED'];
@@ -94,7 +94,8 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   else if (!on && assign === null) gate = <span>이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.</span>;
   else if (!on && !ref) gate = <span role="status">배정 · 지도 판을 확인하는 중…</span>;
 
-  const say = q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name) : busy ? '보내는 중…' : q?.phase === 'done' ? OK[q.op] : '';
+  const dup = q?.phase === 'rejected' ? q.dup : undefined;   // 중복 점검(u9_8): 거절 줄 대신 확인 창
+  const say = dup ? '' : q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name) : busy ? '보내는 중…' : q?.phase === 'done' ? OK[q.op] : '';
   const main = on ? (r!.status === 'PAUSED' ? ['resume', '이어 가기'] : ['pause', '일시정지']) : ['start', '실행'];
   return <div className="mr" data-run-ctl={robot.id}>
     <div className="mr-head"><b>{robot.name}</b>{r && <span className="lbl" data-run-status>{STATUS[r.status]}{on ? ` · ${r.progress.done}/${r.progress.total}` : ''}</span>}</div>
@@ -106,6 +107,7 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
       </div>}
     {ask && on && !gate && <p className="mr-gate" data-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>
       <button type="button" className="btn" onClick={() => send('abort')}>취소 확정</button><button type="button" className="btn" onClick={() => setAsk(false)}>아니오</button></p>}
+    {dup && <DupAskBox dup={dup} cancel={() => rt.runDupCancel(robot.id)} go={() => rt.runDupGo(robot.id)} />}
     {say && <p className={q?.phase === 'rejected' ? 'fh-msg' : 'lv-note'} role={q?.phase === 'rejected' ? 'alert' : 'status'} data-run-say>{say}</p>}
   </div>;
 }

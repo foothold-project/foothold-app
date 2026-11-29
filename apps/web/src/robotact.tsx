@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ScreenAction } from '../../contracts/ts';
 import type { Tok } from './serverdrive';
-import { ASK_APPROVAL, type Live } from './rt';
+import { ASK_APPROVAL, type DupInspect, type Live } from './rt';
 import { ACTION_NAMES, FACTORY_OFF, LOWLEVEL } from './screens/actiontrial';
 import { eulReul } from './fake';
 
@@ -144,5 +144,18 @@ export function RestartAskBox({ name, cancel, go, inline }: { name: string; canc
     <b id="restart-ask-t">{RESTART_ASK(name)}</b><p>{RESTART_TEXT}</p>
     <div className="fh-row"><button type="button" className="btn" onClick={cancel}>취소</button>
       <button type="button" className="btn pri" data-restart-go onClick={go}>일어서기</button></div>
+  </div>;
+}
+
+/** 중복 점검 확인(u9_8 · 서버 RUN_DUPLICATE_INSPECTION): 제목 · 지난 점검 끝 · 겹치지 않는 시각(이 기기 시각 HH:MM). 글 마디마다 한 덩이(영어 규칙 lang.en) */
+const hhmm = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '--:--' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export const dupText = (d: DupInspect) => ({ title: `같은 시나리오를 ${d.dup_inspect_min}분 안에 다시 점검합니다`, last: `지난 점검이 끝난 시각 ${hhmm(d.last_ended_at)}`, allowed: `겹치지 않고 시작할 수 있는 시각 ${hhmm(d.allowed_at)}` });
+/** 임무 실행 칸(RunCtl)의 중복 점검 확인 창 · 꼴은 「다시 시작」 창(.dv-ask inline) 그대로. 취소 = 아무것도 보내지 않음 */
+export function DupAskBox({ dup, cancel, go }: { dup: DupInspect; cancel: () => void; go: () => void }) {
+  const t = dupText(dup);
+  return <div className="dv-ask" role="alertdialog" aria-labelledby="dup-ask-t" data-dup-ask style={{ position: 'static', transform: 'none', width: 'auto' }}>
+    <b id="dup-ask-t">{t.title}</b><p data-dup-last>{t.last}</p><p data-dup-allowed>{t.allowed}</p>
+    <div className="fh-row"><button type="button" className="btn" data-dup-cancel onClick={cancel}>취소</button>
+      <button type="button" className="btn pri" data-dup-go onClick={go}>그래도 시작</button></div>
   </div>;
 }

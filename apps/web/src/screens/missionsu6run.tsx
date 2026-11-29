@@ -13,7 +13,7 @@ import { DAY_KEYS, busyDuring, busyOverlap, busyText, durText, useOrgBusy } from
 import { floorName } from './maps';
 import { hm, MODES, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RouteStage, Why, type Fix } from './missionsu6';
-import { REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
+import { DupAsk, REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
 import type { Rehearse as AtMap } from './keep';
 import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
@@ -85,6 +85,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
         <Done robot={sim} run={g.own} go={toResult} /></div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close} data-rehearse-close>‹ 임무 목록</button>
+    {g.dup && <DupAsk dup={g.dup} cancel={g.dupCancel} go={g.dupGo} />}
   </>;
 }
 

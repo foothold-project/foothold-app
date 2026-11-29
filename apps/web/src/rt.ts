@@ -2,7 +2,7 @@
 // 조종권·넘김·정지 확인 판정은 서버 중재기가 한다. 여기는 서버가 준 lease·state 를 그대로 들고,
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
 import { useSyncExternalStore } from 'react';
-import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
+import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import { type Holder, type Robot, type Status, type Tone } from './fake';
 import { eulReul, iGa } from './josa';
@@ -35,8 +35,15 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null; held?: boolean };   // held = RUN 이 쥔 임무를 조종권 없이 멈춤(pauseRun · 로봇 run_result 없음 → state.run PAUSED 가 끝)   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null; held?: boolean; dup?: DupInspect; ref?: RunRef };   // held = RUN 이 쥔 임무를 조종권 없이 멈춤(pauseRun · 로봇 run_result 없음 → state.run PAUSED 가 끝)   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
+type RunRef = { run_id: string } & Partial<RunStartRef>;
+/** 중복 점검 거절(u9_8 · 서버 RUN_DUPLICATE_INSPECTION 409 detail). 화면이 사람에게 묻고 「그래도 시작」 이면 같은 run.start 에 confirm_duplicate 를 한 번 */
+export type DupInspect = { last_run_id?: string; last_ended_at: string; allowed_at: string; retry_after_s?: number; dup_inspect_min: number };
+const dupOf = (d: unknown): DupInspect | undefined => {
+  const x = d as Partial<DupInspect> | null | undefined;
+  return x && typeof x.last_ended_at === 'string' && typeof x.allowed_at === 'string' && typeof x.dup_inspect_min === 'number' ? x as DupInspect : undefined;
+};
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
   state: ScreenState | null;
@@ -828,18 +835,31 @@ export const rt = {
   },
   /** 임무 실행 시작 · 일시정지 · 이어 가기 · 취소(05 §6.5 · 서버 실시간 길). 조종권(USER lease)이 있어야 보낸다 — 없으면 false(보내지 않음).
    *  서버 답이 거절이면 rejected(code), 접수면 sent. 로봇 결과는 state.run_result(같은 request_id) · 진행은 state.run */
-  run(id: string, op: RunReq['op'], ref: { run_id: string } & Partial<RunStartRef>) {
+  run(id: string, op: RunReq['op'], ref: RunRef, confirmDup = false) {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return false;
     const rid = crypto.randomUUID(), q: RunReq = { op, id: rid, run_id: ref.run_id, phase: 'sending', stopN: l.stop?.n ?? null };
     set(id, { runReq: q });
-    const body = op === 'start' ? { t: 'run.start', ...ref } : { t: 'run.control', op, run_id: ref.run_id };
+    const dupOk: Pick<ScreenRunStart, 'confirm_duplicate'> = confirmDup ? { confirm_duplicate: true } : {};
+    const body = op === 'start' ? { t: 'run.start', ...ref, ...dupOk } : { t: 'run.control', op, run_id: ref.run_id };
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
-      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
+      // 중복 점검(u9_8): 확인하지 않은 시작만 묻는다(다시 보낸 시작이 또 거절되면 그 거절 줄 그대로 · 되풀이 없음)
+      const dup = !r.ok && op === 'start' && !confirmDup && r.error?.code === 'RUN_DUPLICATE_INSPECTION' ? dupOf(r.error.detail) : undefined;
+      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp(), ...(dup && { dup, ref }) } });
     }, rid);
   },
+  /** 중복 점검 창 「그래도 시작」: 거절된 그 run.start 를 그대로(같은 run_id · 배정 · 판) + confirm_duplicate 로 한 번. 창은 새 요청으로 바로 닫힌다 */
+  runDupGo(id: string) {
+    const q = get(id).runReq;
+    if (!q?.dup || !q.ref) return false;
+    const ok = rt.run(id, 'start', q.ref, true);
+    if (ok === false && get(id).runReq === q) set(id, { runReq: { ...q, dup: undefined } });   // 조종권 · 연결이 없어 못 보냄 → 창을 닫고 거절 줄
+    return ok;
+  },
+  /** 중복 점검 창 「취소」: 아무것도 보내지 않고 창만 닫는다 */
+  runDupCancel(id: string) { if (get(id).runReq?.dup) set(id, { runReq: null }); },
   /** A3 Codex P2: 임무(RUN)가 조종권을 쥔 로봇(탭 숨김 넘김 · 예약 칸)의 일시정지 = 내 조종권 없이 run.control pause(lease_id 없이 · 그 run_id).
    *  서버 4f9580fa schedule_pause: RUN holder · 같은 run 이면 RUN lease 를 run_paused 로 거두고 임무는 PAUSED. 담당 · 총괄(O_OWN)만. 그 밖은 서버가 거절 */
   pauseRun(id: string, run_id: string) {

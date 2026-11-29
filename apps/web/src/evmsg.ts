@@ -67,6 +67,7 @@ export const EN_MSG: Record<string, string> = {
   SCHEDULE_RUN_FAILED: '{person}\'s scheduled mission failed on {robot} ({reason}).',
   SCHEDULE_RUN_SKIPPED: 'Skipped {person}\'s scheduled mission on {robot} ({reason}).',
   SCHEDULE_RUN_MISSED: 'Missed {person}\'s scheduled mission on {robot} ({reason}).',
+  SCHEDULE_RUN_DUPLICATE: 'Starting {person}\'s scheduled mission on {robot}. The same place is inspected again within the duplicate-inspection window.',
   SCHEDULE_BATTERY_SWAP_NEXT: 'The next {robot} schedule is a battery swap.',
   SCHEDULE_PRE_UNLOCK: 'Unlocking {robot} and starting the mission on the schedule {person} confirmed.',
   SCHEDULE_RUN_LATE_REPORT: 'The report for {person}\'s scheduled mission came late ({reason}). The schedule state is left as is.',

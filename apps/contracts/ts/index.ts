@@ -4240,6 +4240,7 @@ export interface ScreenRunStart {
   floor_id: string;
   map_version_id: string;
   assignment_id: string;
+  confirm_duplicate?: boolean;
 }
 
 export interface ScreenServerPing {
