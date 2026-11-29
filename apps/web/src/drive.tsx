@@ -420,7 +420,7 @@ function Screen(c: Ctx) {
   // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(robotact 막음 → rt.action). 결과는 로봇 보고(state.action_result)
   const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
   // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit · 앉은 채 몸짓 막음 · 실기 START 엎드림 뒤 서기만 막음
-  const realLow = lowlevel && !r.sim, pose = usePoseActs(realLow, l.state?.posture?.state), canUp = !!pose.up;
+  const realLow = lowlevel && !r.sim, pose = usePoseActs(realLow, l.state?.posture?.state, r.id), canUp = !!pose.up;
   const doAct = (name: (typeof ACTS)[number][0]) => {
     if (!mine) return say(ACT_NEED_LEASE);
     const no = actWhy(name, realLow, canUp) || pose.restWhy(name); if (no) return say(no);
