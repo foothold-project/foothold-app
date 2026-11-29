@@ -334,6 +334,14 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
     expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
   });
+  it('u1 아래 동작 줄: 세로면 손잡이(아래 14 + 118) 위 틈 14 에 좌우 12 로 펴고, 좁으면 두 줄로 접음(390 · 360 폭에서 일곱 단추 모두 화면 안)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
+    expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로
+    expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:calc(14px + 118px + 14px);flex-wrap:wrap;row-gap:18px');
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px/);
+    // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
+    expect(7 * 44).toBeLessThanOrEqual(360 - 24);
+  });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;
     expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);

@@ -1562,6 +1562,14 @@ describe('폰 조종 앱 틀', () => {
     expect(cmds()).toHaveLength(n);
   });
 
+  it('아래 동작 줄(시안 .act): 일곱 단추가 줄 바로 아래 형제로만 · 감싸는 칸 없음(세로 폰에서 u1.app.css 가 줄을 좌우 12 로 펴고 넘치면 두 줄로 접음)', () => {
+    mount(true, 'u-kim', '#/drive'); serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!); ready();
+    const row = $('.u1d > .act[aria-label="동작"]');
+    expect([...row.children].map((b) => `${b.tagName}:${(b as HTMLElement).dataset.act}`)).toEqual(
+      ['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'].map((a) => `BUTTON:${a}`));
+    expect(row.closest('[data-sheet]')).toBeNull();
+  });
   /** 진짜 PointerEvent 대신 pointerId 를 단 MouseEvent(jsdom) */
   const pe = (type: string, el: Element, x: number, y: number, id = 1) => act(() => {
     const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
