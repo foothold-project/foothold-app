@@ -4,7 +4,7 @@ import sys
 import time
 
 from apps.contracts.models import AgentState
-from foothold_agent.link.metrics import FEATURE, KEYS, Rates, live_metrics
+from foothold_agent.link.metrics import FEATURE, KEYS, RATES, Rates, live_metrics
 from foothold_agent.link.session import Session
 from foothold_agent.link.telemetry import project
 from foothold_agent.mujoco_bridge.__main__ import identity
@@ -69,6 +69,8 @@ def test_project_passes_producer_metrics_only_when_fresh():
 
 
 def run_sim(tmp_path, fake, wait=.3):
+    RATES._seen.clear()  # 같은 과정의 앞 시험이 센 도착을 섞지 않는다 (시뮬 에이전트는 로봇마다 한 과정)
+
     async def go():
         bridge = MujocoNode([sys.executable, '-c', fake, 'normal', str(tmp_path / 'stdin.log')])
         try:
@@ -88,11 +90,20 @@ def test_sim_policy_hz_from_child_and_null_when_child_does_not_say(tmp_path):
     state = run_sim(tmp_path, FAKE.replace("'posture': 'STANDING'", "'posture': 'STANDING', 'policy_hz': 49.5"))
     m = state['metrics']
     assert m['policy_hz'] == 49.5 and m['gait_mode'] == 'classic'
-    for key in ('cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'cam_latency_ms', 'link', 'rtt_ms', 'body_temp_c'):
-        assert m[key] is None, key  # 시뮬 자식이 재지 않는 값
+    # imu: 자식 상태 줄 (20 Hz · 가짜 자식은 0.05 s 쉼) 이 싣는 몸 자세 (roll · pitch) 도착 주기
+    assert m['imu_hz'] is not None and 10 <= m['imu_hz'] <= 21
+    # 시뮬이 만들지 않는 값: 카메라 그림 · 깊이 · 본체 온도 · 링크 종류. lidar 는 media.py 가 따로 센다 (여기선 안 띄움)
+    for key in ('cam_fps', 'lidar_hz', 'depth_fps', 'cam_latency_ms', 'link', 'rtt_ms', 'body_temp_c'):
+        assert m[key] is None, key
     parsed = AgentState.model_validate({**state, 'stop_ref': 0, 'mode': state.get('mode') or 'IDLE'})
     assert parsed.metrics.policy_hz == 49.5
     assert run_sim(tmp_path, FAKE)['metrics']['policy_hz'] is None
+
+
+def test_sim_imu_hz_unknown_when_child_sends_no_attitude(tmp_path):
+    fake = FAKE.replace("'roll': 0.01, 'pitch': -0.02, ", "")
+    assert fake != FAKE
+    assert run_sim(tmp_path, fake)['metrics']['imu_hz'] is None
 
 
 def with_policy_hz(value):

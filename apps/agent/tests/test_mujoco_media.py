@@ -305,3 +305,25 @@ def test_main_run_starts_and_cancels_media_and_survives_its_failure(monkeypatch,
     asyncio.run(asyncio.wait_for(main.run(settings, ['unused']), timeout=5))
     assert isinstance(seen['started'], main.Pose)
     assert seen.get('cancelled', False) is (mode == 'on')
+
+
+# D6 lidar_hz -------------------------------------------------------------------
+
+def test_lidar_hz_counts_only_rings_the_sim_produced(tmp_path):
+    """시뮬 지도 광선 고리를 실제로 만든 때만 센다 (실기 Source.cloud 의 RATES.tick('lidar') 와 같은 자리)."""
+    from foothold_agent.link.metrics import Rates, live_metrics
+    clock = [100.]
+    now = lambda: clock[0]
+    cfg = M.media_config(env_for(tmp_path))
+
+    def run(x=0., age=0.):
+        rates = Rates(now=now)
+        source = M.ScanSource(cfg, lambda: (0, x, 0., 0., clock[0] - age), now=now, rates=rates)
+        for _ in range(5):
+            source.scan_once()
+            clock[0] += .5
+        return live_metrics({}, rates)['lidar_hz']
+
+    assert run() == 2.0
+    assert run(age=5.) is None  # 낡은 자세: 고리를 안 만들었으니 주기도 모름
+    assert run(x=4.0 + .025) is None  # 벽 안에서 시작: 점 없음

@@ -21,6 +21,7 @@ import threading
 import time
 
 from foothold_agent.go2_readonly.state import SDK_JOINTS
+from foothold_agent.link.metrics import RATES
 from foothold_agent.safety.core import STATE_STALE, finite
 from foothold_agent.ros_bridge.diagnostics import StallDiagnostics
 from foothold_agent.ros_bridge.node import Inputs
@@ -143,7 +144,7 @@ class SimTelemetry(Telemetry):
             snapshot['posture_sample'] = self.posture
         if self._fresh(self.policy, 1):
             if len(self.policy) > 2 and self.policy[2] is not None:
-                snapshot['metrics'] = {'policy_hz': self.policy[2]}  # D6 · 나머지 주기는 시뮬이 재지 않는다
+                snapshot['metrics'] = {'policy_hz': self.policy[2]}  # D6 · imu · lidar 는 RATES (link/metrics.py) 가 잰다
         temperature, pose = self._fresh(self.temperature, 1), self._fresh(self.attitude, 2)
         joints = self._fresh(self.joints, 1)
         if temperature or pose or joints:
@@ -199,8 +200,8 @@ class SimInputs(Inputs):
 class MujocoNode:
     """Same surface as ros_bridge.node.RosNode: start() -> sink, inputs, wait_failure(), close()."""
 
-    def __init__(self, command, *, env=None, now=time.monotonic, cwd=None, state_log=None, map_binding=None):
-        self.command, self.env, self.cwd, self.now = list(command), env, cwd, now
+    def __init__(self, command, *, env=None, now=time.monotonic, cwd=None, state_log=None, map_binding=None, rates=RATES):
+        self.command, self.env, self.cwd, self.now, self.rates = list(command), env, cwd, now, rates
         # ros_bridge MapBinding of the floor the MuJoCo body walks. The child's body pose is the
         # simulation ground truth in that map's frame (Gazebo's 'gt_identity'), so it goes through
         # the same v2_map_status/1 -> Telemetry.location -> AgentState.pose path as Gazebo.
@@ -351,6 +352,10 @@ class MujocoNode:
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))
+                    if None not in pose[0]:
+                        # D6 imu_hz 보기 전용: 몸 자세 (MuJoCo 몸 사원수의 roll · pitch, 실기 IMU rpy 와 같은 뜻) 가
+                        # 실린 자식 줄의 도착. 실기 Feedback.lowstate 의 RATES.tick('imu') 와 같은 셈 (20 Hz 상태 줄)
+                        self.rates.tick('imu')
                 measured = posture(raw)
                 if measured is not None:
                     self.inputs.mailbox.put(posture=(*measured, received), action_sample=child_result(raw))
