@@ -140,7 +140,14 @@ class Relay:
         finally:
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            # Not asyncio.gather: if this task is itself cancelled while the children
+            # unwind, gather raises a new CancelledError without the canceller's
+            # identity, so an enclosing cancel scope cannot recognise and absorb it
+            # and the socket task ends as cancelled instead of closed.
+            await asyncio.wait(tasks)
+            for task in tasks:
+                if not task.cancelled():
+                    task.exception()
 
     async def upload(self, request: Request, channel: str):
         authenticated = False
