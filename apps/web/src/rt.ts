@@ -4,7 +4,8 @@
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
-import { eulReul, iGa, type Holder, type Robot, type Status, type Tone } from './fake';
+import { type Holder, type Robot, type Status, type Tone } from './fake';
+import { eulReul, iGa } from './josa';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
