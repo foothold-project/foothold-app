@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
+import { CLIPS_EMPTY } from '../screens/historyu8';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,6 +27,7 @@ const ITEMS = [
 const HIST = { id: 'run-1', scenario_version_id: 'sv1', floor_id: 'f1', map_version_id: 'm1', scenario_name: '공정 순찰 A', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null,
   status: 'COMPLETED', started_at: AT, ended_at: AT };
 
+let NOCLIP = false, ACCT = false;
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
 // S8: 서버 한국어 문장 + message_code/params · 0046 이전 행(코드 없음)
 const S8EV = [ev('s1', { category: 'RUN', code: 'RUN_PAUSE_REQUESTED', severity: 'INFO', message: '14:20 이운영님이 Go2-A 임무를 일시정지했습니다.',
@@ -44,7 +46,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -57,12 +59,36 @@ async function open(phone: boolean) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 
 describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', () => {
+  it('[#19] 폰 기록 영어: 사람이 있는 계정 사건 「이름 · 계정」 에서 「계정」 이 Account 로 · 한국어 「계정」 이 남지 않음', async () => {
+    ACCT = true; serve(); await open(true);
+    expect($('[data-tile-sub]')!.textContent).toMatch(/ · 계정$/);
+    const off = syncLang(box); act(() => setLang('en')); await flush();
+    try {
+      expect(box.textContent).toContain('Account');
+      expect(box.textContent).not.toContain('계정');
+    } finally { act(() => setLang('ko')); off(); }
+  });
+  it('[#26] 「재생 가능한 클립만」: 서버가 has_clip 을 몰라 전부 돌려줘도 클립을 남긴 사건(data.clip 참)만 · 하나도 없으면 빈 글', async () => {
+    serve(); await open(false);
+    await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
+    expect(asked[asked.length - 1].get('has_clip')).toBe('true');
+    const rows = () => box.querySelectorAll('[data-rows] .ev').length;
+    expect(rows()).toBe(1);
+    expect($('[data-empty-rows]')).toBeNull();
+  });
+  it('[#26] 「재생 가능한 클립만」 인데 클립을 남긴 사건이 없으면 「재생할 수 있는 클립이 없습니다」', async () => {
+    NOCLIP = true; serve(); await open(false);
+    await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
+    expect(box.querySelectorAll('[data-rows] .ev').length).toBe(0);
+    expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY);
+  });
+
   it('맨 위 = .proto.pv.u8, 왼쪽 판에 묶음 · 등급 · 실제/모의 실행 · 로봇, 오른쪽 판에 찾기 · 기간 · 지금 장면 저장 · 내보내기 · 표 머리 (판이 먼저)', async () => {
     serve(); await open(false);
     const frame = $('[data-hs-frame]')!;
