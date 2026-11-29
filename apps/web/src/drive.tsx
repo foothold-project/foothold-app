@@ -176,7 +176,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
       : view === 'menu' ? <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="로봇 연결하기">
         <div className="fh-row"><h2 className="fh-grow">로봇 연결하기</h2><button type="button" className="btn" onClick={() => setView(null)}>닫기</button></div>
         <button type="button" className="btn pri" onClick={() => setView('pair')} data-pair-start>새 로봇 추가</button>
-        <span className="lbl">노트북 화면의 QR 또는 6자리 코드로 등록합니다. 다시 설치한 로봇도 여기서 다시 연결합니다.</span>
+        <span className="lbl">폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다. 노트북의 6자리 코드로도 됩니다. 다시 설치한 로봇도 여기서 다시 연결합니다.</span>
         {app ? <button type="button" className="btn" onClick={() => setView('nearby')}>주변 로봇 찾기</button>
           : <p className="lv-note" data-robot-connect-note>주변 로봇 찾기(Wi-Fi·블루투스)는 FOOTHOLD Android 앱에서만 됩니다 · 브라우저는 블루투스·같은 망 기기를 찾을 수 없습니다.</p>}
       </section>
@@ -185,7 +185,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
       {/* 한 사실은 한 곳: 남 담당 실기 관리(2 차) 까닭은 카드마다가 아니라 목록 머리 아래 한 번 */}
       {!live && add(true)}
       {c.robots.length ? <ul className="dv-cards">{c.robots.map((r) => <Card key={r.id} c={c} r={r} refresh={refresh} />)}</ul>
-        : <p className="lv-note">{c.user.role === 'ORG_ADMIN' ? '로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.' : NO_ROBOT}</p>}
+        : <p className="lv-note">{c.user.role === 'ORG_ADMIN' ? '로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 노트북의 6자리 코드로도 됩니다.' : '담당 로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 노트북의 6자리 코드로도 됩니다.'}</p>}
       {live && add(false)}
     </section>}
     {view === null && !s.real && !!c.borrowable?.length && <section className="lv-card" aria-labelledby="borrow-robots" style={{ flexBasis: '100%' }}>
