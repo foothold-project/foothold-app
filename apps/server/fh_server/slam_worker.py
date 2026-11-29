@@ -957,7 +957,19 @@ def run_job(folder, timeout, lock_fd):
         recover(folder, attempts_before, 'SLAM_POST_JOB_TIMEOUT', f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
     elif child.returncode != 0:
         recover(folder, attempts_before, 'SLAM_POST_INTERNAL', '후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+    else:
+        confirm(folder, attempts_before + 1)
     return True
+
+
+def confirm(folder, attempt):
+    """Supervisor-confirmed DONE: the child ended cleanly and no tool of this attempt survived.
+    Only a confirmed attempt is published as a map version (mapping_post)."""
+    with J.locked(folder):
+        job = J.read(folder)
+        if job and job['state'] == 'DONE' and job['attempts'] == attempt:
+            job['confirmed_attempt'] = attempt
+            _save(folder, job)
 
 
 def _job_child(folder, supervisor_pid):

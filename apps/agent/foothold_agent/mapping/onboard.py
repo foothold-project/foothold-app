@@ -302,6 +302,7 @@ class OnboardRuntime(MappingRuntime):
             # The raw recording keeps running so the server GLIM sees one continuous bag.
             self.paused=op=='pause' and self.save_requested is None
             self.next_report=float('-inf')
+            return  # reports keep the session's start/save command_id
         elif op=='cancel':
             self.raw.stop('cancelled')
             self.core.status='CANCELLED'

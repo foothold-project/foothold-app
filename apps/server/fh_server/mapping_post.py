@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -139,13 +140,31 @@ def publish_job(db, row, folder, root, event, fail, created):
     reason_code is None when published (or already published), else why it was not."""
     from .maps import ensure_space, refresh_connectors
     from .sim_maps import attach_model
+    from fastapi import HTTPException
+    from .api import APIError
+    from .mapping import owner_scope
     job = J.read(folder)
-    if job is None or job['state'] != 'DONE':
-        return None, 'NOT_DONE'
+    if job is None or job['state'] != 'DONE' or job.get('confirmed_attempt') != job['attempts']:
+        return None, 'NOT_DONE'  # the supervisor has not confirmed this attempt yet
     key = post_key(job)
     existing = published_version(db, row.org_id, key)
     if existing is not None:
         return existing, None
+    if row.status == 'CANCELLED':
+        return None, 'CANCELLED'
+    try:
+        owner_scope(db, row.org_id, row.robot_id, db.get(User, row.owner_id), fail, row.floor_id)
+    except (APIError, HTTPException):
+        return None, 'OWNER_CHANGED'  # reassigned robot, locked account, archived floor
+    floor = db.get(Floor, row.floor_id)
+    own = set(db.scalars(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
+        .where(MapVersion.org_id == row.org_id, MapVersion.floor_id == row.floor_id,
+               Upload.metadata_json['slam_post']['session_id'].astext == str(row.id))))
+    if row.result and row.result.get('map_version_id'):
+        own.add(UUID(str(row.result['map_version_id'])))
+    if floor.approved_version_id is not None and floor.approved_version_id != row.base_version_id \
+            and floor.approved_version_id not in own:
+        return None, 'STALE'  # the floor got a newer map (edit or another scan) after this scan started
     out = Path(folder) / 'out'
     try:
         png = (out / 'topview.png').read_bytes()
@@ -200,8 +219,10 @@ def publish_job(db, row, folder, root, event, fail, created):
         created_by=user.id, point_count=summary.get('raw_points'),
         area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
     if glb is not None:
+        shared = (root / 'maps/models' / str(floor.id) / (sha256(glb).hex() + '.glb')).exists()
         attach_model(version, glb, root, prefix='maps/models')
-        created.append(root / version.model_path)
+        if not shared:  # a GLB another version already uses is never removed on rollback
+            created.append(root / version.model_path)
     db.add(version)
     db.flush()
     floor.approved_version_id = version.id
@@ -226,7 +247,8 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
         """Publish one DONE job; records map_version_id (or why not) on the job file."""
         job_folder = folder(session_id)
         job = J.read(job_folder)
-        if job is None or job['state'] != 'DONE' or job.get('published_key') == post_key(job):
+        if job is None or job['state'] != 'DONE' or job.get('published_key') == post_key(job) \
+                or job.get('publish_error_key') == post_key(job):
             return
         created = []
         try:
@@ -242,14 +264,18 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
             for path in created:
                 path.unlink(missing_ok=True)
             raise
-        latest = J.read(job_folder)
-        if latest is None or latest['state'] != 'DONE' or post_key(latest) != post_key(job):
+        if code == 'NOT_DONE':
             return
-        if code is None:
-            latest.update(map_version_id=str(version_id), published_key=post_key(job), publish_error=None)
-        elif code != 'NOT_DONE':
-            latest['publish_error'] = code
-        J.write_json(job_folder / 'job.json', latest)
+        with J.locked(job_folder):  # a retry accepted meanwhile must not be overwritten
+            latest = J.read(job_folder)
+            if latest is None or latest['state'] != 'DONE' or post_key(latest) != post_key(job):
+                return
+            if code is None:
+                latest.update(map_version_id=str(version_id), published_key=post_key(job), publish_error=None)
+            else:
+                # Cancelled · owner changed · newer floor map: final for this attempt (no 5 s retries).
+                latest.update(publish_error=code, publish_error_key=post_key(job))
+            J.write_json(job_folder / 'job.json', latest)
 
     def publish_all():
         base_dir = root / 'slam-post'
@@ -263,10 +289,12 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                 try:
                     publish(path.name)
                 except Exception:
-                    latest = J.read(path)
-                    if latest and latest['state'] == 'DONE' and post_key(latest) == post_key(job):
-                        latest['publish_error'] = 'PUBLISH_FAILED'
-                        J.write_json(path / 'job.json', latest)
+                    with J.locked(path):
+                        latest = J.read(path)
+                        if latest and latest['state'] == 'DONE' and post_key(latest) == post_key(job):
+                            latest['publish_error'] = 'PUBLISH_FAILED'  # transient: retried next pass
+                            latest['publish_exception'] = repr(sys.exc_info()[1])[:200]
+                            J.write_json(path / 'job.json', latest)
 
     async def watch():
         while True:
