@@ -410,6 +410,11 @@ export const DEL_409: Record<string, string> = {
   VERSION_CONFLICT: '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다',
 };
 const delFail = (e: unknown) => { const f = e as ApiFail; return (f.status === 409 && DEL_409[f.code]) || robotFail(e); };
+/** 속도 한도(S19 RobotSummary · RobotPatch max_speed_mps): 0.2 ~ 1.5 m/s · null = 기본. 시뮬만 적용(실기 409) · 시뮬도 총괄만(담당 운영자 403) */
+export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
+export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
+export const SPEED_ADMIN = '총괄만 바꿀 수 있습니다';
+export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
@@ -431,7 +436,24 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   /** 기본 걷기 모드(W4 ②): PATCH default_gait · null = 정하지 않음(일정 · 임무가 모드를 안 고르면 서버 기본) */
   const setGait = (g: GaitName | null) => { if (g !== r.defaultGait) run(() => api.saveRobot(r.id, { default_gait: g }, c.cancel), '기본 걷기 모드를 바꿨습니다.'); };
   const look = useSimLook()(r);
-  // D22: 속도 한도 · 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
+  // 속도 한도(S19): 시뮬 · 총괄만 씀. 실기는 처음부터 잠금(서버 409 SPEED_CAP_REQUIRES_SIMULATION) · 담당 운영자도 잠금(403).
+  //   서버가 잠금 까닭으로 거절하면 그 자리에서 잠금. 옛 서버(칸 없음 = undefined)는 「서버에 아직 없음」
+  const [speed, setSpeed] = useState(r.maxSpeed == null ? '' : String(r.maxSpeed)), [speedLock, setSpeedLock] = useState('');
+  const speedWhy = speedLock || (!r.sim ? SPEED_REAL : !admin ? SPEED_ADMIN : '');
+  const speedFail = (e: unknown) => {
+    const f = e as ApiFail, lock = f.status === 409 && f.code === 'SPEED_CAP_REQUIRES_SIMULATION' ? SPEED_REAL : f.status === 403 ? SPEED_ADMIN : '';
+    if (lock) setSpeedLock(lock);
+    setSpeed(r.maxSpeed == null ? '' : String(r.maxSpeed));
+    return lock || robotFail(e);
+  };
+  const saveSpeed = () => {
+    if (speedWhy) return;
+    const v = speed.trim(), n = v === '' ? null : Number(v);
+    if (n !== null && !(n >= SPEED_MIN && n <= SPEED_MAX)) return setMsg({ text: SPEED_RANGE });
+    if (n === (r.maxSpeed ?? null)) return;
+    run(() => api.saveRobot(r.id, { max_speed_mps: n }, c.cancel), n === null ? '속도 한도를 기본으로 돌렸습니다.' : '속도 한도를 바꿨습니다.', speedFail);
+  };
+  // D22: 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
   const linkNow = (useLive(r.id).state as { metrics?: { link?: string | null } | null } | null | undefined)?.metrics?.link;
   const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
@@ -465,7 +487,12 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>속도 한도</span>
-      <div className="fld mu2" data-u4-limit>서버에 아직 없음</div>
+      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit>서버에 아직 없음</div>
+        : speedWhy ? <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={speedWhy} data-u4-limit>{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
+          <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-u4-limit-why>{speedWhy}</span></div>
+        : <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={saveSpeed} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(); }} data-u4-limit />}
       <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
       <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
       <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>
