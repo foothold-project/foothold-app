@@ -4358,9 +4358,32 @@ class SimWorldStart(Contract):
         return self
 
 
+class SimStartPoint(Contract):
+    """시뮬 몸의 처음 자리. 띄울 층 승인 지도 판의 지점 ID 하나, 또는 그 지도 틀 (= 시뮬 월드 틀) 의 x · y (· yaw) m · rad.
+    서버는 지도 밖 · 막힌 칸 · 진입 금지 구역이면 띄우지 않고 거절한다 (옮겨 맞추지 않는다)."""
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
+    waypoint_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
+    x: float | None = Field(default=None, strict=True, allow_inf_nan=False, exclude_if=lambda value: value is None)
+    y: float | None = Field(default=None, strict=True, allow_inf_nan=False, exclude_if=lambda value: value is None)
+    yaw: float | None = Field(default=None, strict=True, allow_inf_nan=False, exclude_if=lambda value: value is None)
+
+    @model_validator(mode='after')
+    def one_kind(self):
+        if self.waypoint_id is not None:
+            if self.x is not None or self.y is not None or self.yaw is not None:
+                raise ValueError('waypoint_id or x/y/yaw, not both')
+        elif self.x is None or self.y is None:
+            raise ValueError('start point needs waypoint_id or both x and y')
+        return self
+
+
 class SimStartRequest(SimWorldStart):
     robot_id: UUID
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
+    name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
+        description='로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.')
+    start: SimStartPoint | None = Field(default=None, exclude_if=lambda value: value is None,
+        description='처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다.')
 
 
 class SimOwnerChange(Contract):

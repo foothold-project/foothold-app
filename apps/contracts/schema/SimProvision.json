@@ -120,6 +120,64 @@
       "title": "SimMapBinding",
       "type": "object"
     },
+    "SimStartPoint": {
+      "additionalProperties": false,
+      "description": "시뮬 몸의 처음 자리. 띄울 층 승인 지도 판의 지점 ID 하나, 또는 그 지도 틀 (= 시뮬 월드 틀) 의 x · y (· yaw) m · rad.\n서버는 지도 밖 · 막힌 칸 · 진입 금지 구역이면 띄우지 않고 거절한다 (옮겨 맞추지 않는다).",
+      "properties": {
+        "waypoint_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Waypoint Id"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        }
+      },
+      "title": "SimStartPoint",
+      "type": "object"
+    },
     "SimVitalsStart": {
       "additionalProperties": false,
       "description": "Same body restart (11/29): the server's last received state report, never invented.\n\njoint_temp_c is the SDK order of Go2Temperature.joints (null = not reported). rest_s is the time\nsince that report; the simulator cools the joints over it with its own thermal model.",
@@ -208,6 +266,21 @@
       "title": "Map Bindings",
       "type": "array"
     },
+    "name": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.",
+      "title": "Name"
+    },
     "org_id": {
       "format": "uuid",
       "title": "Org Id",
@@ -239,6 +312,18 @@
       ],
       "default": null,
       "title": "Spawn Floor Id"
+    },
+    "start": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimStartPoint"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다."
     },
     "vitals": {
       "anyOf": [
