@@ -182,6 +182,8 @@ def main(argv=None):
         s.add_argument('--email', required=True)
         s.add_argument('--region', choices=['global', 'cn'], default='global')
         s.add_argument('--impersonate', default=None, help='WAF 에 막히면 chrome120')
+        if name == 'list':
+            s.add_argument('--fields', action='store_true', help='클라우드 칸 이름 · 비었는지 (값 없음)')
         if name == 'save':
             s.add_argument('--sn', required=True)
             s.add_argument('--out')
@@ -222,6 +224,9 @@ def main(argv=None):
             online = '?' if d.online is None else ('켜짐' if d.online else '꺼짐')
             print(f'  SN {d.sn} · 별명 {d.alias or "-"} · {d.series or "-"} {d.model or ""} · {online} · '
                   f'키 {"있음" if d.key else "없음 (펌웨어 1.1.15 아래면 필요 없음)"}')
+            if args.fields:  # 클라우드가 돌려준 칸 이름과 비었는지만 (값은 찍지 않음): 키가 다른 이름 칸에 오는지 보려고
+                raw = getattr(d, 'raw', None) or {}
+                print('    칸: ' + ' · '.join(f'{k}({"값" if raw[k] not in (None, "", [], {}) else "빔"})' for k in sorted(raw)))
         return 0
     for d in devices:
         if d.sn == args.sn:

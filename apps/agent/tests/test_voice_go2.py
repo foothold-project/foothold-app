@@ -316,20 +316,24 @@ class FakeCloud:
 
 
 def device(sn, key):
-    return types.SimpleNamespace(sn=sn, alias='우리 Go2', series='Go2', model='EDU', online=True, key=key)
+    return types.SimpleNamespace(sn=sn, alias='우리 Go2', series='Go2', model='EDU', online=True, key=key,
+                                 raw={'sn': sn, 'key': key, 'gcm_key': ''})
 
 
 def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
     cloud = FakeCloud([device('B42D0000TEST0001', KEY)])
     monkeypatch.setattr(go2_key, 'load_cloud', cloud.module)
     monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
-    assert go2_key.main(['list', '--email', 'a@b.c']) == 0
+    assert go2_key.main(['list', '--email', 'a@b.c', '--fields']) == 0
+    listed = capsys.readouterr().out
+    assert 'gcm_key(빔) · key(값) · sn(값)' in listed and 'B42D0000TEST0001' in listed and '키 있음' in listed
+    assert KEY not in listed
     out = tmp_path / 'private' / 'go2_aes.key'
     assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--out', str(out)]) == 0
     assert go2_key.main(['check', str(out)]) == 0
     printed = capsys.readouterr()
     assert KEY not in printed.out + printed.err
-    assert 'B42D0000TEST0001' in printed.out and '키 있음' in printed.out and '저장함' in printed.out
+    assert '저장함' in printed.out
     assert oct(os.stat(out).st_mode & 0o777) == '0o600' and out.read_text().strip() == KEY
     assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'NOPE', '--out', str(out)]) == 1
 
