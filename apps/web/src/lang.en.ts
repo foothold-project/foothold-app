@@ -855,7 +855,7 @@ export const EN: Record<string, string> = {
   '남길 로봇이 없습니다': 'No robot to record', '맞는 사건': 'Matching events', '고른 기간': 'Selected period', '모든 기간': 'All periods', '고른 묶음': 'Selected group', '모든 묶음': 'All groups',
   '서버에 당시 모드 값이 없습니다': 'The server has no mode value for that time', '실행 기록 보기': 'View run record', '이 사건 내보내기': 'Export this event', '로봇이 없는 사건이라 클립을 찾을 수 없습니다.': 'This event has no robot, so no clip can be found.',
   '로봇이 없는 사건입니다.': 'This event has no robot.', '클립을 확인하는 중…': 'Checking for a clip…', '이 사건의 클립이 아직 없습니다.': 'No clip for this event yet.', '영상을 볼 수 없습니다.': 'Video unavailable.', '시뮬 화면 녹화': 'Sim screen recording',
-  '서버가 만든 클립 ·': 'Server-made clip ·','관절 기록을 확인하는 중…': 'Checking the joint log…', '관절 재현을 볼 수 없습니다.': 'Joint replay unavailable.',
+  '관절 기록을 확인하는 중…': 'Checking the joint log…', '관절 재현을 볼 수 없습니다.': 'Joint replay unavailable.',
   '받은 관절 기록: 관절': 'Joint log received: joints', '개 ·': '·', '프레임 ·': 'frames ·', '사건 기준': 'Event time', '5 초 뒤': '5 s after', '일어섬': 'Stood up', '일어설 때까지': 'until standing up', '위치 기록 없음': 'No position log',
   '속도 기록 없음': 'No speed log', '5 초 뒤까지': 'to 5 s after', '10 초 전부터': 'From 10 s before', '시뮬 기록으로 만듦': 'Made from the sim log',
   '로봇은 기록만 보냄': 'The robot only sends logs', '사건별 알림 기록 없음': 'No per-event alert log', '정보 단계 사건은 영상 없이 기록만 남깁니다': 'Info-level events keep only a record, no video',
