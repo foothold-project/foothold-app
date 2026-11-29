@@ -196,11 +196,13 @@ const char* AppInput::receive(Tick now, std::string_view datagram, std::uint16_t
 void AppInput::apply(Tick now, LowState& state) {
     remote_ = remote_active(state.remote);
     std::optional<std::size_t> key;
+    bool stop_pressed = false;
     for (auto& entry : pending_) {
         // App STOP is not yielded to the physical remote (11/28).
         if (!entry.packet.stop) continue;
         if (*entry.packet.stop) {
             stop_ = true;
+            stop_pressed = true;
             stop_id_ = std::max(stop_id_, entry.packet.stop_id);
             entry.applied = true;
         } else if (entry.packet.stop_id < stop_id_) {
@@ -236,6 +238,7 @@ void AppInput::apply(Tick now, LowState& state) {
     if (stop_ || remote_ || (velocity_ && now - velocity_stamp_ > app_velocity_timeout)) velocity_.reset();
     state.app_want = velocity_;
     state.app_stop = stop_;
+    state.app_stop_pressed = stop_pressed;
     state.app_start = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];

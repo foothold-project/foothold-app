@@ -168,9 +168,10 @@ struct Rig {
         require(runner.phase() == Phase::policy, "stand and blend did not enter policy");
     }
     // One control tick with the app channel, in the same order as main.cpp.
-    std::vector<AppAck> app_tick(AppInput& app, std::vector<std::string> packets = {}, int keys = 0, float ly = 0) {
+    std::vector<AppAck> app_tick(AppInput& app, std::vector<std::string> packets = {}, int keys = 0, float ly = 0,
+                                 bool fresh = true) {
         time += 5ms;
-        state.stamp = time;
+        if (fresh) state.stamp = time;
         state.remote.keys = keys;
         state.remote.ly = ly;
         for (const auto& packet : packets) app.receive(time, packet, 40000);
@@ -187,8 +188,9 @@ struct Rig {
         return "{\"seq\":" + std::to_string(seq(back)) + ",\"token\":\"" + token + "\",\"key\":\"" + name + "\",\"action\":\"" + action +
                "\",\"request_id\":\"" + id + "\"}";
     }
-    std::string stop(bool on, std::int64_t id = 1, const std::string& with = token) const {
-        return "{\"seq\":" + std::to_string(seq()) + ",\"token\":\"" + with + "\",\"stop\":" + (on ? "1" : "0") +
+    std::string stop(bool on, std::int64_t id = 1, const std::string& with = token,
+                     std::chrono::nanoseconds back = {}) const {
+        return "{\"seq\":" + std::to_string(seq(back)) + ",\"token\":\"" + with + "\",\"stop\":" + (on ? "1" : "0") +
                ",\"id\":" + std::to_string(id) + "}";
     }
     // The runner starts with the app STOP held (SF-02): release it the way the connector's unlock does.
@@ -873,13 +875,53 @@ int main() {
         // Codex r5 P2: the damp ends the app's ownership. A physical L2+A restand under the still-held app
         // STOP is the remote's own START and is not cancelled as the app's.
         for (int i = 0; i < 20; ++i) live.app_tick(app);
-        if (live.runner.phase() == Phase::damping) {
-            live.app_tick(app, {}, lie);
-            for (int i = 0; i < 20; ++i) live.app_tick(app);
-            require(live.runner.phase() != Phase::sitting &&
-                        std::count(live.events.seen.begin(), live.events.seen.end(), Event::app_start_cancelled) == 0,
-                    "a physical restand after the emergency is not cancelled by the app STOP");
+        // Codex r6 P3: the restand must actually reach policy, not merely avoid a cancel.
+        require(live.runner.phase() == Phase::damping, "the emergency leaves the runner damping");
+        live.app_tick(app, {}, lie);
+        for (int i = 0; i < 700; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::policy &&
+                    std::count(live.events.seen.begin(), live.events.seen.end(), Event::app_start_cancelled) == 0,
+                "a physical restand after the emergency reaches policy under the held app STOP");
+    }
+    {
+        // Codex e3daa4d7 P1: STOP and its unlock drained in the same batch still cancel the app START,
+        // both while taking over (acquiring) and while standing up. The unlock cannot resume it.
+        for (const bool wait_stand : {false, true}) {
+            Rig live(true);
+            AppInput app(live.events, token);
+            live.open(app);
+            require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "b1")}), "STARTED"), "app START");
+            for (int i = 0; wait_stand && i < 800 && live.runner.phase() != Phase::standing &&
+                            live.runner.phase() != Phase::folding; ++i)
+                live.app_tick(app);
+            const auto at = live.runner.phase();
+            require(!wait_stand || at == Phase::standing || at == Phase::folding, "standing up");
+            live.app_tick(app, {live.stop(true, 2, token, 1us), live.stop(false, 2)});
+            require(live.events.ordered({Event::app_start_cancelled}), "STOP + unlock in one batch must cancel");
+            for (int i = 0; i < 1600; ++i) live.app_tick(app);
+            require(live.runner.phase() == Phase::high && live.robot.factory &&
+                        !live.events.ordered({Event::policy_start}),
+                    "a START cancelled in the same batch as the unlock never enters policy");
         }
+    }
+    {
+        // Codex e3daa4d7 P1: LowState going stale on the same tick as app STOP during an app stand-up damps
+        // (the stale guard), never a blind position-controlled sit on the last joint sample.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.app_tick(app, {live.key("START+UP", "StartPolicy", "s1")});
+        for (int i = 0; i < 800 && live.runner.phase() != Phase::standing && live.runner.phase() != Phase::folding; ++i)
+            live.app_tick(app);
+        require(live.runner.phase() == Phase::standing || live.runner.phase() == Phase::folding, "standing up");
+        for (int i = 0; i < 10; ++i) live.app_tick(app, {}, 0, 0, false);   // 50 ms: not yet stale
+        live.app_tick(app, {live.stop(true, 2)}, 0, 0, false);              // 55 ms: stale on the STOP tick
+        require(live.runner.phase() != Phase::sitting && live.robot.position_gain == 0,
+                "app STOP with stale LowState damps instead of a blind sit");
+        require(live.events.ordered({Event::app_start_cancelled}), "and still cancels the app START");
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory && !live.events.ordered({Event::policy_start}),
+                "and returns to factory without policy");
     }
     {
         // A7 dry-run: the same app START reaches the start branch with zero LowCmd writes.

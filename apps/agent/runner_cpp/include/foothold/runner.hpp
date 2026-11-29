@@ -41,6 +41,9 @@ struct LowState {
     std::optional<Wanted> app_want;
     // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
     bool app_stop = false;
+    // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
+    // It cancels an app-started START (Codex e3daa4d7 P1).
+    bool app_stop_pressed = false;
     // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
     bool app_start = false;
 };
