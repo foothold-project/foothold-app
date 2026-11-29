@@ -251,9 +251,12 @@ def damage(root, catalog, how):
         image.unlink()
     elif how == 'bad_hash':
         image.write_bytes(image.read_bytes() + b'\0')
+    elif how == 'duplicate':  # reviewer 11/29 ③: the same world floor listed twice
+        catalog['worlds']['factory_zone/f2-again'] = dict(entry)
+        (root / 'worlds.json').write_text(json.dumps(catalog))
 
 
-@pytest.mark.parametrize('how', ['missing_asset', 'bad_hash'])
+@pytest.mark.parametrize('how', ['missing_asset', 'bad_hash', 'duplicate'])
 def test_damaged_catalogue_refused_by_0028_before_any_archive(seeded, monkeypatch, tmp_path, how):
     """Codex P2 (d26c27d9): a damaged or partial packaged list must not make its worlds look removed."""
     migration = import_module('apps.server.migrations.versions.0028_sim_orphan_worlds')
@@ -269,7 +272,9 @@ def test_damaged_catalogue_refused_by_0028_before_any_archive(seeded, monkeypatc
         with engine.begin() as conn:
             for world in ('factory_zone', 'warehouse', 'rubble-gone'):
                 place(conn, seeded['org'], world, world=world, provenance='SIMULATION')
-        with pytest.raises((ValueError, OSError)):
+        expected = {'missing_asset': (FileNotFoundError, ''), 'bad_hash': (ValueError, 'does not match'),
+            'duplicate': (ValueError, 'Duplicate world floor')}[how]
+        with pytest.raises(expected[0], match=expected[1]):
             command.upgrade(config, 'head')
         with engine.connect() as conn:
             assert one(conn, 'SELECT version_num FROM alembic_version') == '0027'

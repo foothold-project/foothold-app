@@ -403,3 +403,79 @@ def test_0027_ownership_errors_print_and_continue(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(Path, 'stat', root_failure)
     migration.match_files_owner(root, [png])
     assert 'synthetic root failure' in capsys.readouterr().out
+
+
+# --- reviewer 11/29 (07144548): mutations that survived ---
+
+# Old ORM 0027 (terrains.publish_terrain_map) on SPEC, measured in the one-off old/new comparison.
+SPEC_MAP_SHA256 = '8527df2ff9def66b9db3ef690e499cd09f25afa370b2f48c7211d649eb593228'
+
+
+def test_0027_rebuilt_terrain_map_is_pinned_to_old_bytes(maps, seeded, monkeypatch):
+    _, _, root = maps
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    config = Config(str(CONFIG))
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            add_terrain(conn, seeded['org'], SPEC['id'], SPEC)
+        command.upgrade(config, 'head')
+        with Session(engine) as db:
+            floor = db.scalar(select(Floor).where(Floor.terrain_id == SPEC['id']))
+            version = db.get(MapVersion, floor.approved_version_id)
+            assert (version.resolution, version.width, version.height) == (.05, 160, 120)
+            assert (version.origin_x, version.origin_y, version.origin_yaw) == (-4, -3, 0)
+            assert version.image_sha256.hex() == SPEC_MAP_SHA256
+            assert __import__('hashlib').sha256((root / version.image_path).read_bytes()).hexdigest() == SPEC_MAP_SHA256
+    finally:
+        command.upgrade(config, 'head')
+        engine.dispose()
+
+
+def test_0027_connector_projection_keeps_mixed_active(maps, seeded, monkeypatch):
+    """Archiving a floor re-projects its building's connectors: matched pair active, kind mismatch inactive."""
+    http, headers, root = maps
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    config = Config(str(CONFIG))
+    site, building, f1 = tree(http, headers)
+    v1 = save(http, headers, f1, upload(http, headers)).json()['id']
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            org = seeded['org']
+            conn.execute(text("UPDATE sites SET purpose='SIM' WHERE id=:id"), {'id': site})
+            f2, f3 = (one(conn, 'INSERT INTO floors (org_id, building_id, name, level) VALUES (:o, :b, :n, :l) RETURNING id',
+                o=org, b=building, n=n, l=l) for n, l in (('F2', 2), ('F3', 3)))
+            def link(cid, pair, kind, x):
+                return {'id': cid, 'kind': kind, 'pair_floor_id': str(pair), 'x': x, 'y': 2.0, 'yaw': .5}
+            for floor, connectors in ((f1, [link('c1', f2, 'STAIRS', 1.0), link('c2', f2, 'STAIRS', 1.5),
+                                            link('c3', f3, 'STAIRS', 2.0)]),
+                                      (f2, [link('c1', f1, 'STAIRS', 3.0), link('c2', f1, 'ELEVATOR', 3.5)])):
+                version = one(conn, 'INSERT INTO map_versions (org_id, floor_id, number, upload_id, status, image_path, '
+                    'image_sha256, width, height, resolution, origin_x, origin_y, origin_yaw, features, reason, source, '
+                    'created_by) SELECT org_id, :f, 50, upload_id, status, image_path, image_sha256, width, height, '
+                    'resolution, origin_x, origin_y, origin_yaw, CAST(:features AS jsonb), reason, source, created_by '
+                    'FROM map_versions WHERE id=:v RETURNING id', f=floor, v=v1, features=json.dumps(
+                    {'zones': [], 'waypoints': [], 'connectors': connectors, 'edits': []}))
+                conn.execute(text('UPDATE floors SET approved_version_id=:v WHERE id=:f'), dict(v=version, f=floor))
+            # F1 and F2 are in use (robots stand there) and stay; F3 is unused and gets archived.
+            for robot, floor in (('mine', f1), ('theirs', f2)):
+                conn.execute(text("UPDATE robots SET last_floor_id=:f, last_floor_source='HUMAN' WHERE id=:r"),
+                    dict(f=floor, r=seeded['robots'][robot]))
+        command.upgrade(config, 'head')
+        with engine.connect() as conn:
+            assert one(conn, 'SELECT archived_at IS NOT NULL FROM floors WHERE id=:f', f=f3)
+            rows = list(conn.execute(text('SELECT kind, floor_a_id, floor_b_id, a_pose, b_pose, active '
+                'FROM floor_connectors WHERE building_id=:b ORDER BY active'), {'b': building}))
+        assert [r.active for r in rows] == [False, True]
+        inactive, active = rows
+        assert {active.floor_a_id, active.floor_b_id} == {UUID(f1), f2} and active.kind == 'STAIRS'
+        assert {active.a_pose['x'], active.b_pose['x']} == {1.0, 3.0}
+        assert inactive.b_pose is None and f3 not in (inactive.floor_a_id, inactive.floor_b_id)
+    finally:
+        command.upgrade(config, 'head')
+        engine.dispose()
