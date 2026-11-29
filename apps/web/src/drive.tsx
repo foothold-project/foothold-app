@@ -15,7 +15,6 @@ import { AddRobot, ManageRobot } from './pairing';
 import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
-import { inOperatorApp } from './stage';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { COMBO_BLOCK, DriveView, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
@@ -145,7 +144,9 @@ export function Drive(c: Ctx) {
  *  «+ 로봇 연결하기»: 연결된 실기가 없으면 목록 위에 크게, 있으면 목록 아래 작게 → 앱 안은 고르기: «새 로봇 추가»(운영 관리자 — pairing.tsx, ROBOT-PAIRING) · «주변 로봇 찾기»(nearby.tsx).
  *  앱 밖은 고를 것이 «새 로봇 추가»뿐(단추도 운영 관리자만)이라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR).
  *  총괄도 로봇을 붙인다(11/28 · 서버 #544). 내가 담당인 실기 카드에는 «관리», 총괄이 보는 남 담당 실기는 2 차 전이라 까닭 한 줄 */
-export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ctx, 'refresh' | 'cancel' | 'phone'>>) {
+export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ctx, 'refresh' | 'cancel' | 'phone'>> & {
+  nativePair?: { open: boolean; setOpen: (open: boolean) => void };
+}) {
   useRt();
   const s = useSim(), light = useTheme()[1];
   const [view, setView] = useState<'menu' | 'pair' | 'nearby' | null>(null), app = inApp();   // 운영 관리자 · 총괄 모두 붙임(11/28)
@@ -153,9 +154,10 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
   const live = c.robots.some((r) => (!r.sim || r.demo === true) && (r.online || !!r.unknown));   // 상태 모름(실시간 끊김·첫 상태 전)은 «연결 없음»으로 단정하지 않는다 — 깜빡임 방지
   const add = (pri: boolean) => <button type="button" className={`btn${pri ? ' pri' : ''}`} onClick={() => setView(app ? 'menu' : 'pair')} data-robot-connect>+ 로봇 연결하기</button>;
   const refresh = c.refresh ?? (() => {});
-  if (inOperatorApp()) return view === 'pair'
-    ? <AddRobot user={c.user} mine={c.robots.map((r) => r.id)} close={() => setView(null)} refresh={refresh} cancel={c.cancel} />
-    : <NoRobot role={c.user.role} light={light} add={() => setView('pair')} native />;
+  const pairing = c.nativePair;
+  if (pairing) return pairing.open
+    ? <AddRobot user={c.user} mine={c.robots.map((r) => r.id)} close={() => pairing.setOpen(false)} refresh={refresh} cancel={c.cancel} />
+    : <NoRobot role={c.user.role} light={light} add={() => pairing.setOpen(true)} native />;
 
   // 폰 · 로봇 0대 · 시뮬도 고르기 단계에 아무것도 없으면 시안 u13_4. 시뮬을 띄우는 중 · 띄운 시뮬 · 정리할 자리가 있으면 그 칸이 보이는 옛 배치
   const bare = !!c.phone && !c.robots.length && view === null && !simWant && !s.real && s.step === 'pick' && !s.mine.length && !s.cleanup.length;

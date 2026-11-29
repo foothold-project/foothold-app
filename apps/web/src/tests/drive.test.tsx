@@ -286,6 +286,12 @@ describe('설치형 앱의 첫 화면', () => {
     click($('[data-robot-connect]'));
     expect($('.u2-offer')).not.toBeNull();
     expect($('[data-pair-start]')).toBeNull();
+    const newlyAssigned = { ...SD_ROBOTS[0], id: 'r7', name: 'K-01', owner: PARK.id };
+    act(() => root?.render(<App {...as(PARK.id, [newlyAssigned])} />));
+    expect($('.u2-offer')).not.toBeNull();
+    expect($('.u1-chip')).toBeNull();
+    click($('.u2-offer button[aria-label="닫기"]'));
+    expect($('.u1-chip .chipnum').textContent).toBe('K-01');
   });
 });
 
