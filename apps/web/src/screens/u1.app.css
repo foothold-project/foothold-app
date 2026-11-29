@@ -228,3 +228,6 @@
 .fh-sheet[data-act-sheet] .btn em{font-style:normal;font-size:11px;opacity:.75}
 .fh-sheet[data-act-sheet] .na{opacity:.42;filter:grayscale(1)}
 .fh-sheet[data-act-sheet] .run{border-color:var(--accent)}
+/* A24 「부르기」 알약: 말하기(오른쪽 24 · 폭 68 · 높이 44) 왼쪽 옆 같은 가운데 · 켜면 파랑(--ok) */
+.u1d .u1-wake{position:absolute;bottom:100px;height:32px;padding:0 12px;border-radius:16px;font-size:12px;white-space:nowrap}
+.u1d .u1-wake:is([data-wake="listen"],[data-wake="send"]){border-color:var(--ok);background:var(--ok-bg);color:var(--text)}

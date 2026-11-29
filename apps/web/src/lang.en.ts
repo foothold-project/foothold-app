@@ -1288,6 +1288,11 @@ export const EN: Record<string, string> = {
   '마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.': 'The microphone is unavailable. Check the browser microphone permission.', '이 브라우저는 녹음을 지원하지 않습니다.': 'This browser cannot record audio.',
   '말을 보내지 못했습니다. 서버 연결을 확인하세요.': 'Could not send the speech. Check the server connection.', '복귀를 시작했습니다.': 'Return started.',
   '지금은 움직일 수 없어 버림': 'Dropped because the robot cannot move right now',
+  // 부르기 A24 (wake.tsx) · 화면 글과 앱 스피커가 하는 말
+  '부르기': 'Wake word', '듣는 중 · 헤이': 'Listening · Hey', '부르기: 네, 말씀하세요': 'Wake word: Yes, go ahead', '이 브라우저는 마이크 듣기를 지원하지 않습니다.': 'This browser cannot listen to the microphone.',
+  '실기는 말로 움직이지 않습니다': 'Real robots do not move by voice', '네': 'Yes', '잘 못 들었어요': 'Sorry, I did not catch that', '정지합니다': 'Stopping', '조종권이 없어서 못 해요': 'I cannot without control',
+  '지금은 못 해요': 'I cannot right now', '알겠습니다': 'Okay', '앞으로 갑니다': 'Going forward', '뒤로 갑니다': 'Going back', '왼쪽으로 갑니다': 'Going left', '오른쪽으로 갑니다': 'Going right',
+  '왼쪽으로 돕니다': 'Turning left', '오른쪽으로 돕니다': 'Turning right', '뒤로 돕니다': 'Turning around', '재개합니다': 'Resuming', '복귀합니다': 'Returning', '앉습니다': 'Sitting down',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

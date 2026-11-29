@@ -3,16 +3,21 @@
 // 서버가 이름을 들으면: 앱 스피커가 「네」 → 다음 한 마디 (6 초 안) 는 A6 말하기와 같은 길 (api.voice → applyVoice).
 // 한숨 말 (「헤이 풋홀드 앞으로」) 이면 서버 답을 바로 applyVoice. 조종권 규칙은 applyVoice 그대로 (정지는 언제나, 나머지는 조종권 있을 때만).
 // 결과는 화면 한 줄 (say) 과 앱 스피커의 짧은 말 (speechSynthesis, 이 기기 안 목소리).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { en, langPref } from './lang';
 import { api, ApiFail } from './api';
-import { applyVoice, dropVoiceDrive, voiceAt, voiceFail, VOICE_NAME, VOICE_REAL_DRIVE, VOICE_STALE } from './voice';
+import { applyVoice, dropVoiceDrive, voiceAt, voiceFail, VOICE_NOT_READY, VOICE_REAL_DRIVE, VOICE_STALE, type VoiceGate } from './voice';
 import { ACT_NEED_LEASE } from './robotact';
-import type { VoiceResult } from '../../contracts/ts';
+import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
 export const WAKE_LISTEN_MS = 6_000;
 /** 실기에 말 이동이 오면 (A6 과 같이 보내지 않음 · app-design-lx 18:24) */
 export const WAKE_REAL = '실기는 말로 움직이지 않습니다';
-export const WAKE_SPOKEN = ['네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요'] as const;
+/** 앱 스피커가 하는 짧은 말 (영어판은 lang.en.ts 키로 바꿔 읽음) */
+export const WAKE_SAY: Partial<Record<VoiceCommand, string>> = {
+  forward: '앞으로 갑니다', back: '뒤로 갑니다', left: '왼쪽으로 갑니다', right: '오른쪽으로 갑니다', turn_left: '왼쪽으로 돕니다', turn_right: '오른쪽으로 돕니다',
+  turn_around: '뒤로 돕니다', resume: '재개합니다', return: '복귀합니다', sit: '앉습니다', stand: '일어섭니다',
+};
 const RATE = 16_000, FRAME_S = 0.03;
 
 /** 소리 크기로 말 한 토막씩 자른다 (에이전트 voice/wake.py Segmenter 와 같은 규칙). feed(표본, 표본률) → 끝난 말 목록 */
@@ -73,16 +78,16 @@ export function spoken(v: VoiceResult, line: string): string {
   if (v.command === 'stop') return '정지합니다';
   if (line.includes(VOICE_REAL_DRIVE)) return WAKE_REAL;
   if (line.includes(ACT_NEED_LEASE)) return '조종권이 없어서 못 해요';
-  if (line.includes(VOICE_STALE) || line.includes('없습니다') || line.includes('확인하세요')) return '지금은 못 해요';
-  return `${VOICE_NAME[v.command] ?? v.command} 합니다`;
+  if (line.includes(VOICE_STALE) || line.includes(VOICE_NOT_READY) || line.includes('없습니다') || line.includes('확인하세요')) return '지금은 못 해요';
+  return WAKE_SAY[v.command] ?? '알겠습니다';
 }
 
 export function speak(text: string, done: () => void) {
   const s = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
   if (!s || typeof SpeechSynthesisUtterance === 'undefined') { done(); return; }
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ko-KR'; u.rate = 1.1;
-  const voice = s.getVoices().find((x) => x.lang?.startsWith('ko') && x.localService);   // 이 기기 안 목소리만 (서버 목소리는 소리를 밖으로 보냄)
+  const eng = langPref() === 'en', u = new SpeechSynthesisUtterance(eng ? en(text) ?? text : text);
+  u.lang = eng ? 'en-US' : 'ko-KR'; u.rate = 1.1;
+  const voice = s.getVoices().find((x) => x.lang?.startsWith(eng ? 'en' : 'ko') && x.localService);   // 이 기기 안 목소리만 (서버 목소리는 소리를 밖으로 보냄)
   if (voice) u.voice = voice;
   let end = false; const fin = () => { if (!end) { end = true; done(); } };
   u.onend = fin; u.onerror = fin; window.setTimeout(fin, 4000);
@@ -93,21 +98,22 @@ export type WakePhase = 'off' | 'listen' | 'woke' | 'send';
 type Deps = { voiceWake: typeof api.voiceWake; voice: typeof api.voice; speak: typeof speak; now: () => number };
 
 /** 말 한 토막을 처리하는 흐름 (마이크와 떼어 시험한다). 돌려주는 값 = 다음 단계 */
-export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean, deps: Deps) {
+export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean, gate: () => VoiceGate | undefined, deps: Deps) {
   let until = 0;
   const finish = (v: VoiceResult, at: ReturnType<typeof voiceAt>, mute: (on: boolean) => void) => {
-    const line = applyVoice(id, v, say, real, at);
+    const line = applyVoice(id, v, say, real, at, gate());
     say(line);
     mute(true); deps.speak(spoken(v, line), () => mute(false));
   };
   return {
     listening: () => deps.now() < until,
     async utterance(u: Blob, mute: (on: boolean) => void): Promise<WakePhase> {
+      const follow = deps.now() < until;
+      if (follow) dropVoiceDrive(id);   // 새 말 = 앞 말 이동 버림 (A6 누름과 같음) · 맥락은 그 뒤에 잰다 (먼저 재면 자기 자신이 「그 사이 정지」)
       const at = voiceAt(id);
       try {
-        if (deps.now() < until) {
+        if (follow) {
           until = 0;
-          dropVoiceDrive(id);
           finish(await deps.voice(id, u), at, mute);
           return 'listen';
         }
@@ -128,10 +134,11 @@ export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean
 }
 
 /** 켜기 · 끄기 단추에 붙인다. on 동안 마이크를 연다 (켤 때 권한을 묻는다). 화면은 on 이면 늘 「듣는 중」 을 보인다 */
-export function useWake(id: string, say: (m: string) => void, real: boolean) {
+/** gate = 조종 화면의 지금 상태 (A6 useVoice 와 같은 것을 넘긴다) */
+export function useWake(id: string, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
   const [phase, setPhase] = useState<WakePhase>('off');
-  const sayRef = useRef(say);
-  sayRef.current = say;
+  const sayRef = useRef(say), gateRef = useRef(gate);
+  sayRef.current = say; gateRef.current = gate;
   const stopRef = useRef<(() => void) | null>(null);
   const off = () => { stopRef.current?.(); stopRef.current = null; setPhase('off'); };
   // 화면을 떠나거나 (언마운트 · 로봇 바뀜) 탭을 숨기면 끄고 마이크를 놓는다 (app-design-lx 18:24)
@@ -150,7 +157,7 @@ export function useWake(id: string, say: (m: string) => void, real: boolean) {
     const seg = new Segmenter(ctx.sampleRate);
     let muted = false, busy = false, alive = true;
     const mute = (m: boolean) => { if (m) muted = true; else window.setTimeout(() => { muted = false; seg.reset(); }, 300); };
-    const flow = makeWakeFlow(id, (m) => sayRef.current(m), real, { voiceWake: api.voiceWake, voice: api.voice, speak, now: () => performance.now() });
+    const flow = makeWakeFlow(id, (m) => sayRef.current(m), real, () => gateRef.current, { voiceWake: api.voiceWake, voice: api.voice, speak, now: () => performance.now() });
     node.onaudioprocess = (e) => {
       if (!alive || muted || busy) return;
       for (const u of seg.feed(e.inputBuffer.getChannelData(0).slice())) {
@@ -164,4 +171,11 @@ export function useWake(id: string, say: (m: string) => void, real: boolean) {
     setPhase('listen');
   };
   return { phase, on: phase !== 'off', toggle: () => (phase === 'off' ? void on() : off()) };
+}
+
+/** 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 옆 · 끔이 기본 · 켜면 늘 「듣는 중 · 헤이 <이름>」 (파랑) · 이름을 들은 뒤 한 마디 동안은 A6 「듣는 중」 모양 */
+export function WakePill({ w, name, className = '', style }: { w: ReturnType<typeof useWake>; name: string; className?: string; style?: CSSProperties }) {
+  return <div className={`g dk btn wake ${className}`} style={style} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake"
+    data-voice={w.phase === 'woke' ? 'listen' : undefined} onClick={w.toggle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) w.toggle(); }}>
+    {w.phase === 'off' ? '부르기' : w.phase === 'listen' ? <>듣는 중 · 헤이 <span translate="no">{name}</span></> : w.phase === 'woke' ? '듣는 중' : '보내는 중'}</div>;
 }
