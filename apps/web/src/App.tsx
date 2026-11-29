@@ -206,8 +206,6 @@ const serverDrive = (r: Robot, me: string) => !r.sim || r.demo === true || r.own
 const noServerStop = (r: Robot) => !r.sim && r.serverDrive !== true;
 /** 서버가 받은 정지(WS 접수 · 대체 경로). 거절 · 불확실 · 보내는 중이면 그 결과 글이 앞선다(r2 M2) */
 const taken = (l: Live) => l.stop?.phase === 'sent' || l.stop?.phase === 'fallback';
-/** 서버 경유 정지가 꺼진 실기(SWITCH_OFF): 서버가 STOP 을 PHONE_DIRECT_REQUIRED 로 거절한다 · 현장 폰에서만 (Codex #535 M4) */
-const phoneOnly = (r: Robot) => !r.sim && !!r.serverDriveBlocked?.includes('SWITCH_OFF');
 
 /** place = 'screen': 폰 실기 조종 화면(시안 u1)의 화면 안 오른쪽 아래 정지(u1.app.css). 누름 · 대상 · 결과는 같고 자리 · 글만 다르다 */
 export function Stop({ phone, onStop, place, again }: { phone: boolean; onStop: () => void; place?: 'screen'; again?: boolean }) {
@@ -343,21 +341,22 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const stops = pool.filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
   // r2 H1: 관제 고르기 · 모두 정지 후보에서 서버 경유 여부로 빼지 않는다. 꺼져 있을 수 있는 실기는 안내 한 줄(보냄 · 결과는 정지 띠)
   const here = stops;
-  const noSrv = ctl ? stops.filter((r) => noServerStop(r) && !phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
+  const noSrv = ctl ? stops.filter((r) => noServerStop(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
   // 모두 정지 = 정지 가능한 로봇 중 붙어 있거나 실시간으로 끊김이 확인된 로봇(lost · 연결 전과 구독 밖 요약 로봇은 뺌, R1 · app-lx: 서버는 끊긴 로봇 정지를 받아 두고 다시 붙으면 먼저 멈춤).
   // 끊긴 로봇은 고르기 창 · 정지띠에서 «아직 닿지 않음»으로 따로 보인다(서버 delivered 값 전까지 화면 online 으로 가름). 연결 전(상태 0)은 뺀다
   // A1: 실시간 링크 끊김 · 거부(unknown 'link')와 첫 state 전('wait')도 넣는다. 그 줄은 «상태 모름»으로 따로
   // 「모두」 에 드는가 = 한 함수(inAll). 모두 정지 수와 「모두 정지에서 빠짐」 줄이 같은 판정에서 나옴(reviewer 17:46 낮음 3)
   const shownR = (r: Robot) => r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait', inAll = mayStop;
   const allPool = ctl ? pool.filter(inAll) : [];   // 「모두」 = 한 대 범위(옛 mayStop) ∪ 권한 범위 · 줄이지 않음(조정 17:20)
-  const every = ctl ? allPool.filter((r) => !phoneOnly(r) && shownR(r)) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
+  // bundle5e 7b5a89eb: SWITCH_OFF 실기도 서버가 STOP 을 넘김 = 모두 정지 · 한 대 정지에 듦(조종 · 해제는 그대로 막힘)
+  const every = ctl ? allPool.filter(shownR) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
   // 관제에서 떠 있는 내 시뮬(Sonnet 3)은 모두 정지에 든다. 목록에 아직 없으면(띄우는 중) 한 대로 더 센다
   const mySim = ctl ? sim.live() : null, simX = !!mySim && !every.some((r) => r.id === mySim.robot_id), allN = every.length + (simX ? 1 : 0);
   // 후속 1: 화면의 실기 중 이 계정이 못 세우는 것(총괄 = 실기 STOP 없음, 10-25). 있으면 라벨을 실제 대상대로 · 그 수를 한 줄로. 0 대면 줄 없음
   const realOff = ctl ? pool.filter((r) => !r.sim && !inAll(r) && shownR(r)) : [];
   // t21 · 07:09: 연결 전 로봇(상태 보고 0 · 마지막 상태 없음, 구독 밖 요약 로봇은 아님)은 모두 정지 수에 넣지 않고 그 수만 한 줄로. 총괄도 같음
   const pre = ctl ? pool.filter((r) => !r.online && !r.unknown && !lost(r)) : [];
-  const fieldOnly = ctl ? allPool.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
+  const off = realOff.length;
   // 이름 = 「모두 정지 (N 대)」(결정 76 · 이름에 범위를 지어 붙이지 않음). 든 것의 종류는 고르기 창의 한 줄(data-stop-kinds)에 실제 수대로
   const kindN = { 시뮬: every.filter((r) => r.sim && r.demo !== true).length + (simX ? 1 : 0), 데모: every.filter((r) => r.demo === true).length, 실기: every.filter((r) => !r.sim && r.demo !== true).length };
   const kinds = (Object.entries(kindN) as [string, number][]).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ');
@@ -542,7 +541,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <button type="button" className="fh-stop" disabled={!choose} ref={pickBtn} {...pickPress} {...pickKeys}>정지</button>
       <button type="button" className="btn" onClick={() => setChoose(null)}>닫기</button>
       {noSrv.map((r) => <span key={r.id} style={LINE} data-stop-noserver={r.id}>실기 <span translate="no">{r.name}</span> 는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요</span>)}
-      {!!fieldOnly.length && <span style={LINE} data-phone-only>{fieldOnly.map((r) => r.name).join(' · ')} 은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요</span>}
       {!!realOff.length && <span style={LINE} data-cant-real>실기 로봇 {realOff.length} 대는 모두 정지에서 빠짐 · 운영자 폰이나 현장에서 멈추세요</span>}
       {choose === ALL && !!kinds && <span style={LINE} data-stop-kinds>{kinds}</span>}
       {choose === ALL && !!pre.length && <span style={LINE} data-stop-pre>연결 전 로봇 {pre.length} 대 · 정지를 보낼 수 없음</span>}
@@ -554,8 +552,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div>);
   const bandBody = <Toasts pc={!phone}>{[   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
       note && <span key="note">▲ {note}</span>,
-      // 시안 밖 · 새로 그림 (reviewer 20:30): 서버 경유 정지가 꺼진 실기 한 대를 고른 동안 · 단추 글은 «K-07 정지» 그대로, 누르기 전에 서버로는 못 멈춘다는 것을 알림(모두 정지의 data-phone-only 와 같은 뜻)
-      ctlPick && phoneOnly(ctlPick) && <span key="phone-only-pick" data-phone-only-pick data-persist>{ctlPick.name} {eunNeun(ctlPick.name)} 현장 폰에서만 멈출 수 있습니다</span>,
       gone && <span key="revoked" data-revoked data-persist>▲ {gone} <button type="button" className="btn" onClick={() => setGone('')}>닫기</button></span>,
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,

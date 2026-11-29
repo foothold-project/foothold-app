@@ -61,7 +61,7 @@ export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
 /** 정지 결과 줄(App 의 data-stop-band · 시뮬 정지 data-sim-stop-band): 로봇마다 카드가 아니라 «정지 결과» 한 장에 로봇마다 한 줄 */
 const isStopLine = (el: ReactElement) => { const p = el.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
 /** 풀릴 때까지 남는 경고(팀장 · lead 14:40 · 14:48 · 14:52): 넣는 쪽(App)이 data-persist 를 단 카드. 글 첫 글자로 정하지 않는다.
- *  정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」 · 로봇마다 연결 끊김 · 「현장 폰에서만 멈출 수 있습니다」 · 조종권 회수.
+ *  정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」 · 로봇마다 연결 끊김 · 조종권 회수.
  *  같은 자리 · 같은 움직임, 닫기 가능 */
 const holds = (el: ReactElement) => (el.props as Record<string, unknown>)['data-persist'] !== undefined && (el.props as Record<string, unknown>)['data-persist'] !== false;
 

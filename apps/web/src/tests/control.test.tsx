@@ -1331,33 +1331,33 @@ describe('관제 탭', () => {
     act(() => { tile('g6').click(); });
     expect(stopBtn().textContent).toBe(`${T.find((r) => r.id === 'g6')!.name} 정지`);
   });
-  // Codex #535 M4: 서버 경유가 꺼진(SWITCH_OFF) 실기는 서버가 STOP 을 PHONE_DIRECT_REQUIRED 로 거절한다 → 모두 정지에 세지 않고 «현장 폰» 한 줄
-  it('M4: 서버 경유 정지가 꺼진 실기는 «모두 정지» 대수 · 보냄에서 빠지고 현장 폰 안내 한 줄', () => {
+  // bundle5e 서버 7b5a89eb: 서버 경유 조종이 꺼진(SWITCH_OFF) 실기도 user_stop STOP 은 에이전트로 넘김(WS · REST · 모두 정지) → 모두 정지에 다시 듦 · 현장 폰 줄 없음
+  it('SWITCH_OFF 실기도 «모두 정지» 대수 · 보냄에 듦(STOP 한 번) · 현장 폰 안내 없음', () => {
     const T = TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
     mount('u-lee', T); feed(T);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
-    expect(pick.querySelector('select')!.options[0].textContent).toBe('모두 정지 (9 대)');   // 결정 76: 이름에 범위를 붙이지 않음
-    expect(pick.querySelector('[data-phone-only]')!.textContent).toBe('K-07 은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요');
+    expect(pick.querySelector('select')!.options[0].textContent).toBe('모두 정지 (10 대)');   // 결정 76: 이름에 범위를 붙이지 않음
+    expect(pick.querySelector('[data-phone-only]')).toBeNull();
+    expect(pick.textContent).not.toContain('현장 폰');
     press(stopBtn());
     const sent = FakeWS.last.of('stop').map((m) => m.robot);
-    expect(sent).toHaveLength(9);
-    expect(sent).not.toContain('g6');
+    expect(sent).toHaveLength(10);
+    expect(sent.filter((x) => x === 'g6')).toHaveLength(1);
   });
   // reviewer 20:30 (SWITCH_OFF 한 대 고름): 글은 「K-07 정지」 그대로(누르면 가는 대상이 그 한 대) · 누르기 전에 현장 폰 안내 한 줄 · 거절은 실패 줄
   const OFF = () => TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
-  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 «K-07 정지» · 현장 폰에서만 멈출 수 있다는 안내 한 줄(누르기 전)', () => {
+  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 «K-07 정지» · 현장 폰 안내 없음 · 누르면 그 한 대 STOP', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
-    expect($('[data-phone-only-pick]')).toBeNull();
     act(() => { tile('g6').click(); });
     expect(stopBtn().textContent).toBe('K-07 정지');
-    expect($('[data-phone-only-pick]')!.textContent).toBe('K-07 은 현장 폰에서만 멈출 수 있습니다');
+    expect($('[data-phone-only-pick]')).toBeNull();
+    expect(document.body.textContent).not.toContain('현장 폰에서만');
     // 조사는 이름 끝 소리 받침대로(조정 22:34 · 「Go2 X 은」 이 틀렸던 것)
     expect(['Go2 X', 'K-01', 'K-02', 'K-05', 'K-10', '데모', '현장', 'Go2-L', 'Robot A'].map(eunNeun)).toEqual(['는', '은', '는', '는', '은', '는', '은', '은', '는']);
-    expect(en('Go2 X 는 현장 폰에서만 멈출 수 있습니다')).toBe('Go2 X can only be stopped from the field phone');
-    act(() => { tile('g4').click(); });   // 다른 로봇으로 바꾸면 안내가 사라짐
-    expect($('[data-phone-only-pick]')).toBeNull();
+    press(stopBtn());
+    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
   });
   it('알림 자리는 머리줄(.bar)과 같은 층의 형제 · z 가 머리줄보다 위(.ap-in 안이면 z 를 올려도 머리줄 밑 · Codex P1)', () => {
     const T = OFF();
@@ -1393,20 +1393,6 @@ describe('관제 탭', () => {
     expect(z('.proto>.fh.ap-in:has(>.fh-pick)')).toBeGreaterThan(z('.proto>.fh.ap-top'));
     expect(z('.proto>.fh.ap-in')).toBeLessThan(z('.proto>.fh.ap-top'));   // 고르기가 없으면 알림이 위(평소)
   });
-  it('「현장 폰에서만 멈출 수 있습니다」 는 고른 동안 알림 자리에 남음(몇 초 뒤 사라지지 않음 · reviewer 14:51) · 고름이 풀리면 사라짐', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const T = OFF();
-      mount('u-lee', T); feed(T);
-      act(() => { tile('g6').click(); });
-      act(() => { vi.advanceTimersByTime(TOAST_MS * 3 + TOAST_LEAVE_MS); });
-      const p = $('[data-phone-only-pick]')!;
-      expect(p.textContent).toBe('K-07 은 현장 폰에서만 멈출 수 있습니다');
-      expect(p.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
-      act(() => { tile('g4').click(); });
-      expect($('[data-phone-only-pick]')).toBeNull();
-    } finally { vi.useRealTimers(); }
-  });
   it('SWITCH_OFF 실기 한 대 고름 → 누름 → 서버 PHONE_DIRECT_REQUIRED 거절이면 띠는 실패 줄 · 잠금 · 멈춤 같은 성공 줄 아님', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
@@ -1420,17 +1406,17 @@ describe('관제 탭', () => {
     expect(b.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(속성으로 · lead 14:52)
   });
   // 조정 12:01 · reviewer: SWITCH_OFF 실기(#535 M4)는 서버 경유 조종도 꺼져 있다(serverDrive false). #529 H1 «보내고 안내» 줄이 같이 뜨면 「보낸다」 와 「못 멈춘다」 가 겹친다
-  it('M4 + H1: SWITCH_OFF 실기(serverDrive false)는 현장 폰 줄만 · 다른 serverDrive false 실기는 보내고 안내 줄', () => {
+  it('M4 + H1: SWITCH_OFF 실기(serverDrive false)도 다른 serverDrive false 실기와 같게 보내고 안내 줄 (bundle5e)', () => {
     const T = TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r.id === 'g8' ? { ...r, serverDrive: false } : r));
     mount('u-lee', T); feed(T);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
-    expect(pick.querySelector('[data-phone-only]')!.textContent).toContain('K-07');
-    expect(pick.querySelector('[data-stop-noserver="g6"]')).toBeNull();
+    expect(pick.querySelector('[data-phone-only]')).toBeNull();
+    expect(pick.querySelector('[data-stop-noserver="g6"]')).not.toBeNull();
     expect(pick.querySelector('[data-stop-noserver="g8"]')).not.toBeNull();
     press(stopBtn());
     const sent = FakeWS.last.of('stop').map((m) => m.robot);
-    expect(sent).not.toContain('g6');
+    expect(sent).toContain('g6');
     expect(sent).toContain('g8');
   });
   it('정지 한 줄: 타일 상태 표지 · 선택 칸에 serverdrive stopLine 과 같은 판정 · 정지 전에는 없음', () => {

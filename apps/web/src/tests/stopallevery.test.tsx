@@ -322,7 +322,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
   });
 
   // reviewer 16:31 실화면 1: 총괄에게 데모는 「내 시뮬」 이 아님 · 고르기 맨 위 글 = 실제로 멈출 것(대수 · 이름)
-  const G = R('gx', { owner: 'u-lee', ownerName: '이OO', serverDriveBlocked: ['SWITCH_OFF'] });   // 현장 폰에서만 · 이 누름이 멈추지 못함(off)
+  const G = R('gx', { owner: 'u-lee', ownerName: '이OO', serverDriveBlocked: ['SWITCH_OFF'] });   // 서버 경유 조종이 꺼진 실기 · bundle5e 7b5a89eb 부터 STOP 은 넘김 = 모두 정지에 듦
   const pickAt = (list: Robot[]) => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = '#/control';
@@ -337,28 +337,28 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
   const D = (id: string) => R(id, { sim: true, demo: true, owner: 'u-lee', ownerName: '이OO' }), S = (id: string) => R(id, { sim: true, demo: false, owner: 'u-kim', ownerName: '김OO' });
   // 결정 76: 이름에 범위를 지어 붙이지 않음 · 늘 「모두 정지 (N 대)」 · 든 종류는 고르기 창 한 줄(data-stop-kinds)에 실제 수대로
   const kindsLine = () => box.querySelector('[data-stop-kinds]')?.textContent;
-  it('[결정 76] 데모만 + 못 멈추는 실기: 「모두 정지 (2 대)」 · 종류 줄 「데모 2」 · 누르면 그 둘', () => {
-    expect(pickAt([D('d1'), D('d2'), G])).toBe('모두 정지 (2 대)');
-    expect(kindsLine()).toBe('데모 2');
+  it('[결정 76 · bundle5e] 데모 + SWITCH_OFF 실기: 「모두 정지 (3 대)」 · 종류 줄 「데모 2 · 실기 1」 · 누르면 셋(실기도 STOP 한 번)', () => {
+    expect(pickAt([D('d1'), D('d2'), G])).toBe('모두 정지 (3 대)');
+    expect(kindsLine()).toBe('데모 2 · 실기 1');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
-    expect(sent()).toEqual(['d1', 'd2']);
+    expect(sent()).toEqual(['d1', 'd2', 'gx']);
   });
   it('[결정 76] 내 시뮬만: 「모두 정지 (2 대)」 · 종류 줄 「시뮬 2」(「내 시뮬 모두」 글 없음)', () => {
-    expect(pickAt([S('s1'), S('s2'), G])).toBe('모두 정지 (2 대)');
+    expect(pickAt([S('s1'), S('s2')])).toBe('모두 정지 (2 대)');
     expect(kindsLine()).toBe('시뮬 2');
     expect(box.textContent).not.toContain('내 시뮬 모두');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['s1', 's2']);
   });
   it('[결정 76] 데모 + 내 시뮬 섞임: 「모두 정지 (2 대)」 · 종류 줄 「시뮬 1 · 데모 1」', () => {
-    expect(pickAt([D('d1'), S('s1'), G])).toBe('모두 정지 (2 대)');
+    expect(pickAt([D('d1'), S('s1')])).toBe('모두 정지 (2 대)');
     expect(kindsLine()).toBe('시뮬 1 · 데모 1');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['d1', 's1']);
   });
   it('[결정 76 · 조정 17:18] 총괄: 남의 시뮬(임무 없음)도 「모두」 에 듦 · 그 타일을 고르면 한 대 STOP 도 그 로봇(「정지할 수 없어」 줄 없음)', () => {
     const X = R('x9', { sim: true, demo: false, owner: 'u-lee', ownerName: '이OO' });
-    expect(pickAt([D('d1'), D('d2'), G, X])).toBe('모두 정지 (3 대)');
+    expect(pickAt([D('d1'), D('d2'), X])).toBe('모두 정지 (3 대)');
     act(() => { [...box.querySelectorAll<HTMLButtonElement>('.fh-pick button')].find((b) => b.textContent === '닫기')!.click(); });
     act(() => { controlPick.set('x9'); });
     expect(box.querySelector('[data-cant-stop]')).toBeNull();
