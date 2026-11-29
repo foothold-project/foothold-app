@@ -5,7 +5,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { pcBoard } from '../pcboard';
+import { controlPick } from '../screens/control';
 import { App } from '../App';
+import { holderOf, rt } from '../rt';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 
@@ -17,7 +19,7 @@ const R = (id: string, p: Partial<Robot>): Robot => ({ id, name: id.toUpperCase(
 const ROBOTS: Robot[] = [R('k1', { sim: true }), R('k2', { sim: true, owner: 'u-lee', ownerName: '이OO', demo: false }), R('k3', { sim: true }),
   R('k4', { sim: true }), R('k5', { owner: 'u-lee', ownerName: '이OO' }), R('k6', { sim: true, owner: 'u-lee', ownerName: '이OO', demo: false })];
 beforeEach(() => { pcBoard.on = true; vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] }); });
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); pcBoard.on = false; vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { controlPick.set(''); act(() => root?.unmount()); root = null; box?.remove(); pcBoard.on = false; vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
 function mount(p: Record<string, Partial<ScreenState>> = {}, held: string[] = ['k1', 'k2']) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/control';
@@ -79,6 +81,64 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { w.recv(state('k3', { latched: false, speed: 0.06 })); });
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k3', 'k5']);
+  });
+  // Codex ae6b4573 P1(App 고르기 창): 창을 연 뒤 고른 타일이 lease · 움직임으로 정지 가능해져도 두 번째 누름은 창의 대상(모두 정지)
+  it('고른 타일(정지 못 함)로 창을 연 뒤 그 타일이 lease 로 정지 가능해져도 두 번째 누름 = 모두 정지', () => {
+    mount({}, ['k1', 'k2']);
+    act(() => { controlPick.set('k6'); });   // 타일에 보이는 남의 시뮬 · 임무 없음 · holder 없음 = 정지 대상 아님
+    act(() => { bar().click(); });
+    expect(w.of('stop').length).toBe(0); expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
+    act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
+  });
+  it('고른 타일(남의 시뮬)이 움직임(speed)으로 정지 가능해져도 두 번째 누름 = 모두 정지', () => {
+    mount({}, ['k1', 'k2']);
+    act(() => { controlPick.set('k6'); });
+    act(() => { bar().click(); });
+    expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
+    act(() => { w.recv(state('k6', { latched: false, speed: 0.4 })); });
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
+  });
+  // reviewer ae6b4573 낮음: 끊기면(closed) 실시간 lease 기록을 비움 → 다시 붙은 뒤 lease 프레임 전에는 목록 요약 holder 로 판정
+  it('끊긴 뒤 다시 붙으면 lease 프레임 전에는 목록 holder 가 다시 쓰임', () => {
+    const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={listed} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k4', null)); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)).toBeNull();
+    act(() => { w.close(); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)?.id).toBe('u-hold');
+  });
+  // Codex ae6b4573 P2: 로그아웃(rt.disconnect)이면 실시간 lease 기록을 비움 → 다시 로그인한 뒤 lease 프레임 전에는 목록 holder
+  it('로그아웃 뒤에는 옛 실시간 lease 기록이 남지 않음', () => {
+    const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={listed} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k4', null)); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)).toBeNull();
+    act(() => { rt.disconnect(); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)?.id).toBe('u-hold');
+  });
+  // reviewer ae6b4573 낮음: subscription.revoked 면 그 로봇의 실시간 lease 기록을 지움 → 목록 holder 로 돌아감
+  it('구독 거둠(revoked) 뒤에는 그 로봇의 목록 holder 가 다시 쓰임', () => {
+    const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={listed} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k4', null)); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)).toBeNull();
+    act(() => { w.recv({ t: 'subscription.revoked', robot: 'k4', reason: 'ROBOT_REMOVED' }); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)?.id).toBe('u-hold');
   });
   // Codex dc43e90a P1-1: 쥔(또는 움직이는) 끝낸 슬롯이 App 의 고른 로봇(로봇 탭 STOP 대상)이 되면 로봇 탭도 그 로봇을 보임(보이는 로봇 = STOP 대상)
   it('로봇 탭: 쥔 끝낸 슬롯만 남아도 그 로봇을 보이고 STOP 은 그 로봇으로', async () => {
