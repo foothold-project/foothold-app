@@ -629,6 +629,28 @@ it('[Codex r2 P2 새 조종권] 끊긴 뒤 새 소켓에서 새 조종권을 받
   } finally { t.done(); }
 });
 
+it('[reviewer 낮음 · 로그아웃] A 가 쥔 채 끊긴 뒤 로그아웃 · 다른 계정 B 로 다시 들어옴 → 옛 끊김 기록(lost)이 남지 않아 나가기는 B 의 조종권을 반납하고 15 초 줄 없이 바로 새로 고침', async () => {
+  const t = await crashMountedDrive();
+  try {
+    act(() => { t.w.drop(1006); });   // A 연결 끊김 = r7 끊김 기록(15 초 창)
+    act(() => { t.rt.disconnect(); });   // 로그아웃
+    act(() => { t.rt.connect(['r7', 'r3']); });   // 다른 계정 B 로 다시 들어옴(창 안)
+    const w3 = t.FakeWS.last; expect(w3).not.toBe(t.w);
+    w3.auto = () => ({ ok: true });
+    act(() => { w3.open(); });
+    const off = t.rt.watch('r7'), off3 = t.rt.watch('r3');   // B 는 r3 조종 화면 · r7 은 보기만(서버는 아직 A 의 조종권을 쥠 · B 에게는 lease_id 없음)
+    act(() => { w3.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: null, since: null }); });
+    act(() => { w3.recv({ t: 'lease', robot: 'r3', holder: { holder_type: 'USER', user: { id: 'u2', display_name: '나' } }, lease_id: 'L5', since: null }); });   // B 가 쥔 조종권
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); }); await flush();
+    expect(w3.sent.filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r3']);
+    expect(box!.querySelector('[data-held-note]')).toBeNull();   // A 의 15 초 줄이 B 에게 남지 않음
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+    off(); off3();
+  } finally { t.done(); }
+});
+
 // Codex 68efd6ee (P2 둘 · P3): 끊김 기록이 다른 로봇의 반납을 막지 않음 · 끊긴 때는 처음 한 번 · 빈 조종권 보고면 지움
 it('[Codex 68efd6ee P2 다른 로봇] A 는 옛 연결에서 끊김 · B 는 새 소켓에서 새 조종권 → 나가기는 15 초 줄과 함께 B 를 반납하고 답 뒤 새로 고침', async () => {
   const t = await crashMountedDrive({ ids: ['r7', OTHER], summaries: SUMS });
