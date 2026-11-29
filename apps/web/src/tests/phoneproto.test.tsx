@@ -351,9 +351,18 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     const dark = [...css.matchAll(/([^{}]*:not\(\.light\)[^{}]*)\{([^}]*)\}/g)].map((m) => [m[1].trim().replace(/^\/\*[\s\S]*?\*\/\s*/, ''), m[2]] as const);
     const at = (sel: string) => dark.find(([k]) => k === sel)?.[1];
     expect(at('.proto.pv.u2:not(.light)')).toBe('background:var(--paper);--ink:inherit;--mu:var(--ink-3)');   // --ink: 칸이 덮은 시안 값 대신 html 의 브랜드 토큰을 물려받음
-    expect(at('.proto.pv.u2:not(.light) .g:not(.dk)')).toBe('background:var(--card);border-color:var(--rule)');
+    expect(at('.proto.pv.u2:not(.light) .g:not(.dk)')).toBe('background:var(--card);border-color:var(--rule);box-shadow:none');
     expect(at('.proto.pv.u2:not(.light) .sub')).toBe('color:var(--ink-2);opacity:1');
     for (const [k, v] of dark) expect(v, k).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);   // 어둠 판 규칙은 토큰만(#fff 등 없음)
+    // 물려받은 시안 그림자: 밝은 칸 꼴(.g · .sec · .field)의 시안 규칙에 흰 안쪽 윗줄(inset … rgba(255,255,255 …))이 있으면 어둠 판 규칙이 그림자를 지워야 함(어둠 칸 위 흰 줄)
+    const pvCss = (await import('../proto/u2.pv.css?raw')).default;
+    const darkOf: Record<string, string> = { '.u2 .g': '.proto.pv.u2:not(.light) .g:not(.dk)', '.u2 .sec': '.proto.pv.u2:not(.light) .sec', '.u2 .field': '.proto.pv.u2:not(.light) .field' };
+    let whiteInset = 0;
+    for (const [base, d] of Object.entries(darkOf)) {
+      const body = [...pvCss.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].trim() === base).map((m) => m[2]).join(';');
+      if (/box-shadow:[^;]*inset[^;]*rgba\(255,255,255/.test(body)) { whiteInset++; expect(at(d), base).toMatch(/(?:^|;)box-shadow:none(?:;|$)/); }
+    }
+    expect(whiteInset).toBeGreaterThan(0);   // .u2 .g 는 흰 윗줄이 있음(시험이 헛돌지 않게)
     const brand = (await import('../../../../ui/public/brand/tokens/foothold.tokens.css?raw')).default;
     const blk = /:root\[data-theme="dark"\]\{([^}]*)\}/.exec(brand)![1], tok = (n: string) => new RegExp(`--${n}:(#[0-9a-f]{6})`).exec(blk)![1];
     const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -365,7 +374,13 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     for (const n of ['ink', 'ink-2', 'ink-3', 'dim-ink', 'stop']) expect(ratio(tok(n), card), n).toBeGreaterThanOrEqual(4.5);
     for (const n of ['paper-2']) expect(ratio(tok('ink'), tok(n)), `ink on ${n}`).toBeGreaterThanOrEqual(4.5);   // 이름 칸 · 처음으로 바탕
     // 칸 안 밝은 판 전용 색(흰 입력 · 흰 단추 · 어두운 초록 · 어두운 빨강)도 어둠 판에서는 토큰으로
-    expect(at('.proto.pv.u2:not(.light) :is(.field,.sec)')).toBe('background:var(--paper-2)');   // 이름 칸 초록 테두리(--pr)는 시안 그대로
+    expect(at('.proto.pv.u2:not(.light) .field')).toBe('background:var(--paper-2)');   // 이름 칸 초록 테두리(--pr)는 시안 그대로
+    // «처음으로»(.sec): --paper-2 는 --card 와 거의 같아(#191e27 · #181d26) 글만 떠 보였다(reviewer · 실화면 어둠). 칸보다 어두운 --paper 바탕 + --rule 테두리로 단추 꼴
+    expect(at('.proto.pv.u2:not(.light) .sec')).toBe('background:var(--paper);border:1px solid var(--rule)');
+    const lum2 = (n: string) => lum(rgb(tok(n)));
+    expect(Math.abs(lum2('paper-2') - lum2('card'))).toBeLessThan(0.002);   // 옛 바탕은 칸과 구분 안 됨(고친 까닭)
+    expect(ratio(tok('rule'), tok('card'))).toBeGreaterThan(ratio(tok('paper-2'), tok('card')));   // 테두리가 칸 위에서 더 보임
+    expect(ratio(tok('ink'), tok('paper'))).toBeGreaterThanOrEqual(4.5);
     expect(at('.proto.pv.u2:not(.light) .scanb')).toBe('color:var(--dim-ink)!important');
     expect(at('.proto.pv.u2:not(.light) :is(.chk .bad,.chk .bad small,.u2-msg)')).toBe('color:var(--stop)');
     expect(at('.proto.pv.u2:not(.light) .kv2 div+div')).toBe('border-top-color:var(--rule)');
