@@ -447,6 +447,29 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
   const withRun = () => ON.map((r) => (r.id === 'r7' ? { ...r, run: RUN } : r));
 
+  it('3D 판 WebGL 맥락을 잃으면(숨긴 탭 · 맥락 수 한도 · 8830 순간 빈 칸 후보) 새 캔버스로 다시 그림(예전: 빈 판이 그대로)', () => {
+    mount('u-park'); serve('r7');
+    const before = $('canvas[data-robot-3d]')!;
+    act(() => { before.dispatchEvent(new Event('webglcontextlost', { cancelable: true })); });
+    tick(500);
+    const after = $('canvas[data-robot-3d]')!;
+    expect(after).not.toBe(before); expect(before.isConnected).toBe(false);
+  });
+
+  it('지도판 받기가 한 번 실패해도(서버 잠깐 끊김 · 8830 순간 빈 칸 후보) 다시 받아 지도 칸이 채워짐(예전: 다시 받지 않아 「현장 모름」 · 빈 칸이 남음)', async () => {
+    board([], []);
+    const ver = vi.spyOn(api, 'version').mockRejectedValueOnce(new Error('net')).mockResolvedValue(V as never);
+    spies.push(ver);
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    click($('[data-view="map"]')!);
+    expect($('[data-u4-map]')!.getAttribute('data-u4-map')).toBe('');
+    tick(3000); await flush();
+    expect(ver.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect($('[data-u4-map]')!.getAttribute('data-u4-map')).toBe('v1');
+  });
+
   it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
@@ -869,6 +892,23 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     expect($('[data-robot-3d]')).not.toBe(before);
     expect(before!.isConnected).toBe(false);
     a.mockRestore();
+  });
+
+  it('현장 목록 받기가 한 번 실패해도 다시 받아 지도 이름에 현장이 나옴(예전: 「현장 모름」 · 이름 없음이 남음 · 팀장 23:41)', async () => {
+    const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+      width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+      reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
+    const tree = { items: [{ id: 's1', name: '공장 터', purpose: 'SIM', demo: false, buildings: [{ id: 'b1', site_id: 's1', name: '초안 마당', floors: [
+      { id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null };
+    const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 100, y: -200, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+    const s = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'sites').mockRejectedValueOnce({ code: 'NETWORK', message: 'net' }).mockResolvedValue(tree as never)];
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+    await flush(); await flush();
+    expect(text($('[data-u4-mapname]'))).not.toContain('초안 마당');
+    tick(3000); await flush(); await flush();
+    expect(text($('[data-u4-mapname]'))).toContain('초안 마당 1층');
+    s.forEach((x) => x.mockRestore());
   });
 
   it('지도 칸: 데모 현장(sites demo) 층의 승인 판이면 시안 공장 그림 위에 시안 변환(25 + 3.5 x, 20 − 3.5 y) · 아니면 서버 판 그림', async () => {

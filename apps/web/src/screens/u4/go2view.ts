@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
+import { go2Body, loadGo2 } from '../../go2model';
 import { LIGHT_FLOOR, feetUp, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
@@ -103,6 +104,13 @@ export function mountModel(body: THREE.Object3D, root: THREE.Object3D) {
   root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y;
   body.add(root);
 }
+/** 현장 자산(go2_isaac.glb)을 못 받으면(자산 폴더 없음 · 404 · 팀장 23:41 「이 공간은 무조건」) 앱에 든 공개 메시(public/go2/go2.glb)로 선 몸을,
+ *  그것도 없으면 상자 · 막대 몸을 그린다. 관절은 움직이지 않는 선 자세 · 몸 · 바닥 격자 · 지도 자세 따라가기는 그대로 */
+export async function fallbackModel(mat: THREE.Material | null): Promise<THREE.Group> {
+  const b = go2Body(await loadGo2(), mat ?? new THREE.MeshStandardMaterial({ color: 0xb4bcc4, metalness: 0.35, roughness: 0.5 }));
+  b.body.rotation.x = -Math.PI / 2;   // 로봇 좌표(z 위) → three(y 위)
+  const g = new THREE.Group(); g.name = 'go2-fallback'; g.add(b.body); return g;
+}
 export function ground(root: THREE.Object3D) {
   root.position.y = 0; root.updateMatrixWorld(true);
   root.position.y = -new THREE.Box3().setFromObject(root, true).min.y; root.updateMatrixWorld(true);
@@ -195,7 +203,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     pools.push(pool);
   }
 
-  const cm = cyberMat();   // 시뮬 로봇 재질(opt.cyber 일 때만 씀)
+    const cm = cyberMat();   // 시뮬 로봇 재질(opt.cyber 일 때만 씀)
   const joints: Joints = {};
   let root: THREE.Object3D | null = null, posed = false, live = true, gait: Walk | null = null;
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
@@ -214,7 +222,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     }
     if (opt.cyber) { root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; }); lit = null; }
     setHot(hotNow);   // 시뮬도 같은 열 색(D4)
-  }, undefined, () => {})).catch(() => {});
+  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => { if (!live || root) return; root = g; posed = true; mountModel(body, g); setHot(hotNow); }); })).catch(() => {});
 
   // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
   const cyberHot = new Map<number, THREE.ShaderMaterial>();

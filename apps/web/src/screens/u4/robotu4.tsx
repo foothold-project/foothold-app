@@ -135,14 +135,20 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
 }
 
 /** 이 로봇의 서버 위치와 그 지도판(받는 중 · 없음 = null). 지도 칸 · 지도 이름 · 시뮬 시점이 같은 값을 쓴다 */
+/** 3D 판 맥락을 잃은 뒤 새 캔버스로 다시 그리기까지 */
+const STAGE_REVIVE_MS = 300;
+/** 지도판 받기 실패 뒤 다시 받기까지 */
+const BOARD_RETRY_MS = 3000;
 function useBoard(c: Ctx, r: Robot) {
   const loc = rt.get(r.id).state?.location ?? r.location ?? null, vid = loc?.map_version_id ?? null;
   const [v, setV] = useState<MapVersion | null>(null);
   useEffect(() => {
     setV(null); if (!vid) return;
-    let alive = true;
-    api.version(vid, c.cancel).then(shape(isVersion)).then((x) => { if (alive) setV(x); }, () => {});
-    return () => { alive = false; };
+    // 한 번 실패하면(서버 잠깐 끊김 · 재기동) 3 초 뒤 다시: 예전엔 그대로 두어 지도 칸 · 시뮬 시점 · 「현장」 이 판이 바뀔 때까지 비었음(팀장 23:41)
+    let alive = true, t = 0;
+    const get = () => api.version(vid, c.cancel).then(shape(isVersion)).then((x) => { if (alive) setV(x); }, () => { if (alive) t = window.setTimeout(get, BOARD_RETRY_MS); });
+    get();
+    return () => { alive = false; clearTimeout(t); };
   }, [vid]);
   return { loc, v: v && v.id === vid ? v : null };
 }
@@ -212,6 +218,8 @@ function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Boar
 /** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가(관제 작은 지도와 같은 기준 · 크기로 판별하지 않음) */
 function usePlace(c: Ctx, b: Board) {
   const t = useTree(c.cancel), p = floorsOf(t.tree).find((x) => x.floor.id === b.loc?.floor_id);
+  const lost = !!t.err && !t.tree;
+  useEffect(() => { if (!lost) return; const x = window.setInterval(t.again, BOARD_RETRY_MS); return () => clearInterval(x); }, [lost]);   // 현장 목록 받기 실패면 다시(「현장 모름」 이 남지 않게 · 팀장 23:41)
   const demo = !!b.v && (t.tree?.items ?? []).some((s) => (s as { demo?: boolean }).demo === true && s.buildings.some((d) => d.floors.some((f) => f.approved_version_id === b.v!.id)));
   return [p ? `${p.building.name} ${p.floor.name}` : '', demo] as const;
 }
@@ -297,13 +305,20 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
   /** 지도 자세(D5 매치무브, state.location x · y · yaw) · 없으면 바닥 흐름 */ at?: MapPose | null; /** 그 자세의 updated_at(묵으면 걸음 멈춤) */ atAt?: string | null;
   /** 관절을 따라가는 경고 라벨(D4) · j = glb 마디 이름 */ track?: { j: string; text: string; color: string } | null;
   /** 점검 탭: 관절 온도(JOINTS 순서) · 주면 마우스를 올린 관절의 이름 · 온도를 띄움(시안 u4_4) */ temps?: (number | null)[] | null }) {
-  const cv = useRef<HTMLCanvasElement>(null), g = useRef<Go2Api | null>(null), sim = useSimLook()(r), [tip, setTip] = useState<{ j: string; x: number; y: number } | null>(null);
+  const cv = useRef<HTMLCanvasElement>(null), g = useRef<Go2Api | null>(null), sim = useSimLook()(r), [gen, setGen] = useState(0), [tip, setTip] = useState<{ j: string; x: number; y: number } | null>(null);
+  // WebGL 맥락을 잃으면(숨긴 탭 · 맥락 수 한도) 새 캔버스 · 새 렌더러로 다시(예전: 빈 판이 그대로 · 팀장 23:41 10-hidden)
+  useEffect(() => {
+    const el = cv.current; if (!el) return;
+    let t = 0; const lost = (e: Event) => { e.preventDefault(); clearTimeout(t); t = window.setTimeout(() => setGen((n) => n + 1), STAGE_REVIVE_MS); };
+    el.addEventListener('webglcontextlost', lost);
+    return () => { el.removeEventListener('webglcontextlost', lost); clearTimeout(t); };
+  }, [r.id, sim, gen]);
   useEffect(() => {
     if (typeof WebGLRenderingContext === 'undefined' || !cv.current) return;
     const a = mount(cv.current, { pin: true, orbit: true, glow: true, cyber: sim }); g.current = a;
     if (a.fallback) cv.current.style.visibility = 'hidden';   // WebGL 을 못 만든 캔버스는 숨겨 시안 어두운 바탕 그대로
     return () => { a.dispose(); g.current = null; };
-  }, [r.id, sim]);
+  }, [r.id, sim, gen]);
   useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; g.current.view = view; } });
   const pin = useRef<HTMLSpanElement>(null);
   useEffect(() => { const a = g.current, el = pin.current; if (!a || !el || !track) return; a.tags.set(track.j, el); return () => { a.tags.delete(track.j); }; }, [track?.j, r.id, sim]);
@@ -316,7 +331,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
     const j = g.current.pick(x, y); setTip(j ? { j, x, y } : null);
   };
   const tv = tip && temps ? temps[JOINTS.indexOf(`${tip.j}_joint`)] : null;
-  return <><canvas key={`${r.id}:${sim}`} id="go2" ref={cv} data-robot-3d={r.id} onPointerMove={temps ? move : undefined} onPointerLeave={() => setTip(null)} />
+  return <><canvas key={`${r.id}:${sim}:${gen}`} id="go2" ref={cv} data-robot-3d={r.id} onPointerMove={temps ? move : undefined} onPointerLeave={() => setTip(null)} />
     {track && <span className="jpin" ref={pin} style={{ left: '150px', top: '300px' }} data-u4-pin={track.j}><svg className="jline" viewBox="0 0 40 40" aria-hidden="true"><path d="M0 40 L26 14" /></svg>
       <span className="g dk tag warntag" style={{ left: '26px', top: '-39px', color: track.color }} data-u4-hot>{track.text}</span></span>}
     {tip && <span className="g dk tag" style={{ left: `${tip.x + 14}px`, top: `${tip.y - 16}px`, pointerEvents: 'none', color: tv == null ? undefined : tv >= 60 ? '#ff4d4f' : tv >= 50 ? '#f2b705' : '#00c389' }} data-u4-jtip={tip.j}>{jointTip(tip.j, tv)}</span>}</>;
