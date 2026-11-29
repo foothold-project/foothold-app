@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = '0049'
-down_revision = '0047'  # 합칠 때 A6 의 0048_robot_charge_pose 뒤면 '0048' 로 이 한 줄만 바꾼다
+down_revision = '0048'  # bundle5d: A6 0048_robot_charge_pose 뒤로 (머리 하나)
 branch_labels = None
 depends_on = None
 
