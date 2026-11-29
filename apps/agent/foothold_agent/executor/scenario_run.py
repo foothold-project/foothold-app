@@ -152,8 +152,8 @@ class ScenarioRun:
                     self.hub._notify(peer, stamped)
         return stamped
 
-    def _event(self, code, data):
-        return self._publish({'t': 'event', 'code': code, 'severity': 'info', 'robot_at': None, 'data': deepcopy(data)})
+    def _event(self, code, data, *, severity='info'):
+        return self._publish({'t': 'event', 'code': code, 'severity': severity, 'robot_at': None, 'data': deepcopy(data)})
 
     def _status(self, status, *, reason=None):
         c = self.current

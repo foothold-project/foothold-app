@@ -1431,6 +1431,141 @@
       "title": "MessageParamsDecline",
       "type": "object"
     },
+    "MessageParamsDemoPersonStop": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsDemoPersonStop",
+      "type": "object"
+    },
+    "MessageParamsDemoTempCaution": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsDemoTempCaution",
+      "type": "object"
+    },
+    "MessageParamsDemoTempWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsDemoTempWarning",
+      "type": "object"
+    },
     "MessageParamsEmergencyRun": {
       "additionalProperties": false,
       "properties": {
@@ -3289,6 +3424,24 @@
       "additionalProperties": false,
       "properties": {},
       "title": "MessageParamsNoticeBatteryLow",
+      "type": "object"
+    },
+    "MessageParamsNoticeDemoPersonStop": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoPersonStop",
+      "type": "object"
+    },
+    "MessageParamsNoticeDemoTempCaution": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoTempCaution",
+      "type": "object"
+    },
+    "MessageParamsNoticeDemoTempWarning": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoTempWarning",
       "type": "object"
     },
     "MessageParamsNoticeLeaseOwnerChanged": {
@@ -6802,6 +6955,15 @@
     "DECLINE": {
       "$ref": "#/$defs/MessageParamsDecline"
     },
+    "DEMO_PERSON_STOP": {
+      "$ref": "#/$defs/MessageParamsDemoPersonStop"
+    },
+    "DEMO_TEMP_CAUTION": {
+      "$ref": "#/$defs/MessageParamsDemoTempCaution"
+    },
+    "DEMO_TEMP_WARNING": {
+      "$ref": "#/$defs/MessageParamsDemoTempWarning"
+    },
     "EMERGENCY_RUN": {
       "$ref": "#/$defs/MessageParamsEmergencyRun"
     },
@@ -6969,6 +7131,15 @@
     },
     "NOTICE_BATTERY_LOW": {
       "$ref": "#/$defs/MessageParamsNoticeBatteryLow"
+    },
+    "NOTICE_DEMO_PERSON_STOP": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoPersonStop"
+    },
+    "NOTICE_DEMO_TEMP_CAUTION": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoTempCaution"
+    },
+    "NOTICE_DEMO_TEMP_WARNING": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoTempWarning"
     },
     "NOTICE_LEASE_OWNER_CHANGED": {
       "$ref": "#/$defs/MessageParamsNoticeLeaseOwnerChanged"
@@ -7302,6 +7473,9 @@
     }
   },
   "required": [
+    "DEMO_TEMP_CAUTION",
+    "DEMO_TEMP_WARNING",
+    "DEMO_PERSON_STOP",
     "GO2_ACTION",
     "ACTION_NOT_ALLOWED",
     "ACTION_MOVING",
@@ -7486,6 +7660,9 @@
     "SIM_MAP_REGISTERED",
     "SIM_MODEL_REJECTED",
     "SIM_MODEL_REJECTED_DETACHED",
+    "NOTICE_DEMO_TEMP_CAUTION",
+    "NOTICE_DEMO_TEMP_WARNING",
+    "NOTICE_DEMO_PERSON_STOP",
     "NOTICE_STOP_REQUESTED",
     "NOTICE_STOP_CONFIRMED",
     "NOTICE_APPROVAL_REQUESTED",

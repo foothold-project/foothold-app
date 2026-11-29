@@ -9,6 +9,9 @@ from .models import Notification, Robot, User, now
 
 # Notice title code -> Korean title (S8). Codes live in apps/contracts/messages.py.
 TITLES = {
+    'NOTICE_DEMO_TEMP_CAUTION': '관절 온도 주의',
+    'NOTICE_DEMO_TEMP_WARNING': '관절 온도 경고',
+    'NOTICE_DEMO_PERSON_STOP': '사람 감지 정지',
     'NOTICE_STOP_REQUESTED': '정지 요청',
     'NOTICE_STOP_CONFIRMED': '정지 확인',
     'NOTICE_APPROVAL_REQUESTED': '결재 요청',
@@ -28,6 +31,9 @@ TITLES = {
 
 # F-COM-03; emergency execution is connected by its S7 owner. event code -> (kind, title code)
 KINDS = {
+    'DEMO_TEMP_CAUTION': ('DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_CAUTION'),
+    'DEMO_TEMP_WARNING': ('DEMO_TEMP_WARNING', 'NOTICE_DEMO_TEMP_WARNING'),
+    'DEMO_PERSON_STOP': ('DEMO_PERSON_STOP', 'NOTICE_DEMO_PERSON_STOP'),
     'STOP_REQUESTED': ('STOP_REQUESTED', 'NOTICE_STOP_REQUESTED'),
     'STOP_REQUEST_CONFIRMED': ('STOP_REQUEST_CONFIRMED', 'NOTICE_STOP_CONFIRMED'),
     'APPROVAL_REQUESTED': ('APPROVAL_REQUESTED', 'NOTICE_APPROVAL_REQUESTED'),

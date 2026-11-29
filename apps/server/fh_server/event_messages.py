@@ -19,6 +19,9 @@ MAX_VALUE_LENGTH = 128
 UNKNOWN = '확인되지 않음'
 
 TEMPLATES = {
+    'DEMO_TEMP_CAUTION': '{robot} 관절 온도 주의 · {temperature} °C.',
+    'DEMO_TEMP_WARNING': '{robot} 관절 온도 경고 · {temperature} °C.',
+    'DEMO_PERSON_STOP': '{robot} 사람 감지 정지 (시연).',
     'REMOTE_HELD': '{robot}{object_particle} 리모컨으로 조종 중이어서 앱 입력을 거절했습니다.',
     'REMOTE_CONTROL_CHANGED': '{robot} 리모컨 조종 상태가 바뀌었습니다.',
     'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action}을 요청했습니다. 실제 동작 완료 확인 아님.',
@@ -216,6 +219,7 @@ CATEGORIES = {
 # HISTORY_STORAGE_BLOCKED is also emitted by agent Session.storage_blocked:
 # its local archival fault uses an explicitly different sentence from the server.
 AGENT_CODES = frozenset({
+    'DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP',
     'REMOTE_CONTROL_CHANGED',
     'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED', 'PROTOCOL_MISMATCH',
     'TRANSPORT_BACKPRESSURE', 'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
@@ -274,7 +278,7 @@ KO = {**TEMPLATES, **VARIANTS}
 
 # Numbers travel twice: the JSON number and the exact text the sentence shows (`<name>_text`),
 # because a JSON parser folds 100.0 into 100 (S8 review P2).
-NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')
+NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')
 # Approval type label (approvals.py uses the same table for data['kind']).
 APPROVAL_LABELS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정',
                    'LEASE_REQUEST': '조종권'}
@@ -362,7 +366,8 @@ def render(db, ev, *, agent=False, other_user_id=None):
         minutes=number_param(data.get('minutes')), step=number_param(data.get('step')),
         compensation=compensation if compensation in COMPENSATION else None,
         reason=text_value(data.get('reason'), None), distance=number_param(data.get('distance_m')),
-        battery=number_param(data.get('soc')), kind=text_value(data.get('kind'), None),
+        battery=number_param(data.get('soc')), temperature=number_param(data.get('temperature_c')),
+        kind=text_value(data.get('kind'), None),
         approval_kind=data.get('approval_kind') if data.get('approval_kind') in APPROVAL_LABELS else None,
         approved=approved if isinstance(approved, bool) else None)
     for key in NUMBER_PARAMS:
