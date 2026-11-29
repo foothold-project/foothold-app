@@ -331,7 +331,10 @@ export const TEMP_LIMITS = '시뮬은 50 · 60 °C 를 넘을 때만 보고해 5
 /** 관절 온도 기준을 고칠 수 있나(app-lx reviewer 조건 11/30): 시뮬 데모 에이전트는 50 · 60 °C 를 처음 넘을 때만 보고해 기준을 올리면 알림이 빠진다.
  *  시뮬 보고를 고친 판이 배포되면 live = true 로 연다(값 보이기 · 화면 검사 코드는 그대로 둠). 시험은 이 값을 바꿔 열린 판을 본다 */
 export const TEMP_EDIT = { live: false };
-export const TEMP_LOCKED = '시뮬이 50 · 60 °C 를 처음 넘을 때만 알려 기준을 올리면 알림이 빠집니다. 시뮬 보고를 고친 뒤 열립니다.';
+/** 잠긴 동안 한 줄(TEMP_LIMITS 와 겹치던 50 · 60 을 한 번만): 올리면 알림 빠짐 · 50 아래는 효과 없음 · 위험은 표시만 · 실기 알림 없음 */
+export const TEMP_LOCKED = '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기는 서버 온도 알림이 아직 없습니다.';
+/** 다시 알림 준비(app-lx reviewer): 한 번 알린 뒤 온도가 48 °C 아래로 내려가야 다시 알린다. 48 은 고정 값 */
+export const TEMP_REARM = '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).';
 export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
 /** 소리 스위치(alert_sound): 값은 저장되지만 소리를 내는 곳이 아직 없다(서버 ed292210) → 스위치는 열고 「저장만」 을 밝힌다 */
 export const SOUND_STORED = '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.';
@@ -391,7 +394,8 @@ function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       {tempWhy && <div id="u9-temp-why" role="alert" className="why" style={{position:"absolute",left:`${tempWhy.x - 56}px`,top:"100px",margin:0,whiteSpace:"nowrap",color:"#ff4d4f",fontSize:"12.5px"}} data-why>{why(tempWhy.k)}</div>}</div>
     <div className="row" style={{gap:"28px",marginTop:"22px",fontSize:"14.5px",fontWeight:700}}><span className="row" style={{gap:"8px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>모터 보호 기능이 작동하면 온도와 상관없이 위험</span><span className="row mu2" style={{gap:"8px",fontWeight:600}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>알림은 로봇을 세우지 않고, 멈출지 물어봅니다.</span></div>
     {org.v && temps && !edit && <div className="why" style={{marginTop:"12px",color:"#f2b705"}} data-u9-temp-admin>{TEMP_EDIT.live ? ONLY_ADMIN : TEMP_LOCKED}</div>}
-    {org.v && <p className="why" style={{marginTop:temps && !edit ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-note data-why>{temps ? TEMP_LIMITS : TEMP_NO_SERVER}</p>}</div>
+    {org.v && temps && TEMP_EDIT.live && <p className="why" style={{marginTop:!edit ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-note data-why>{TEMP_LIMITS}</p>}
+    {org.v && <p className="why" style={{marginTop:temps ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-rearm={temps ? '' : undefined} data-u9-temp-note={temps ? undefined : ''} data-why>{temps ? TEMP_REARM : TEMP_NO_SERVER}</p>}</div>
   <div className="pane" style={{left:"368px",top:"464px",width:"560px",height:"300px"}}>
     <div className="ph"><span className="ttl">이상 감지</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="rw" style={{minHeight:"76px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>

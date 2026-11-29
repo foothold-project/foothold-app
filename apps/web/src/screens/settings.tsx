@@ -126,7 +126,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {panel('clip', <>
       {org.saved && org.saved.clip_retention_days == null
         ? <Later label="클립 보관 기간" items={[['클립 보관 기간', '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.']]} />
-        : card({ id: 'clip', label: '클립 보관 기간', note: '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.', fields: CLIP })}
+        : card({ id: 'clip', label: '클립 보관 기간', note: CLIP_NOTE, fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) })}
       <section className="lv-card st-records-link" aria-label="기록에서 클립 보기">
         <h2>기록에서 클립 보기</h2>
         <p className="st-note">기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.</p>
@@ -232,7 +232,11 @@ const COMMON = [
   num('run_min_battery_pct', '실행 시작 최소 배터리', '%', 10, 90, 1),
   num('deviation_m', '경로 이탈 거리', 'm', 0.5, 5, 0.1),
 ];
-const CLIP = [num('clip_retention_days', '클립 보관 기간', '일', 1, 365, 1, { hint: '기본 30' })];
+/** 클립 보관(서버 단위 6 df5f78ed): 값을 저장한 조직만 서버가 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다(사건 기록은 남음).
+ *  저장하기 전에는 지우지 않는다 · GET 의 30 은 보이기 기본값일 뿐. 그래서 같은 30 도 «저장» 으로 보낼 수 있고(always), 보내기 전에 되돌릴 수 없다는 확인을 받는다 */
+const CLIP = [num('clip_retention_days', '클립 보관 기간', '일', 1, 365, 1, { hint: '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값' })];
+export const CLIP_NOTE = '저장하면 서버가 10 분마다 보관 기간이 지난 사건 영상을 지웁니다(사건 기록은 남음). 값을 저장하기 전에는 아무것도 지우지 않습니다.';
+export const clipWarn = (n: unknown) => `저장하면 ${n} 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다.`;
 const DEMO = [num('show_demo_label', '데모 로봇에 「데모」 표시', '', 0, 1, 1, { kind: 'switch' })];
 const LEASE = [
   num('lease_request_timeout_s', '조종권 요청 응답 시간', '초', 5, 30, 1),
@@ -280,11 +284,12 @@ function useOrg(cancel?: AbortSignal) {
 }
 
 /** model: 고치는 모델 id(없으면 공통 값). 초안의 null = 저장하면 그 칸을 공통으로 되돌림(모델 칸만) */
-/** confirm = 실기 값: 저장 전에 바뀌는 값(지금 → 새 값)을 보이고 «이대로 저장»을 한 번 더 받는다 */
-type CardProps = { org: Org; admin: boolean; id: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; fields: Field[]; top?: ReactNode } & Cancel;
-function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, fields, top, cancel }: CardProps) {
+/** confirm = 실기 값: 저장 전에 바뀌는 값(지금 → 새 값)을 보이고 «이대로 저장»을 한 번 더 받는다.
+ *  always = 값이 같아도 보냄(기본 표시값과 저장한 값이 뜻이 다른 칸) · warn = 확인 단계에 보일 되돌릴 수 없는 일 한 줄 */
+type CardProps = { org: Org; admin: boolean; id: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[]; top?: ReactNode } & Cancel;
+function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, always, warn, fields, top, cancel }: CardProps) {
   const { saved } = org, [draft, setDraft] = useState<Record<string, string | boolean | null>>({});
-  const [msg, setMsg] = useState<Msg>(null), [errs, setErrs] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [check, setCheck] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Msg>(null), [errs, setErrs] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [check, setCheck] = useState<string | null>(null), [warned, setWarned] = useState('');
   const over: Record<string, number | boolean> = (model && saved?.model_overrides?.[model]) || {};
   const current = (f: Field) => over[f.key] ?? saved?.[f.key] ?? REAL_CAPS[f.key as keyof typeof REAL_CAPS];   // 저장된 실효값(공통 화면이면 공통 값)
   const shown = (f: Field) => {
@@ -294,7 +299,7 @@ function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, fields
     return f.kind === 'switch' ? !!v : String(v ?? '');
   };
   const value = (f: Field) => { const v = shown(f); return typeof v === 'boolean' ? v : v.trim() === '' ? NaN : Number(v); };
-  const pending = (f: Field) => f.key in draft && (draft[f.key] === null ? f.key in over : value(f) !== current(f));
+  const pending = (f: Field) => (always && !model) || f.key in draft && (draft[f.key] === null ? f.key in over : value(f) !== current(f));
   const own = (f: Field) => draft[f.key] !== null && (f.key in over || (f.key in draft && value(f) !== saved?.[f.key]));
   const edit = (f: Field, v: string | boolean) => { setDraft({ ...draft, [f.key]: v }); setErrs({ ...errs, [f.key]: '' }); setCheck(null); };
   const say = (f: Field, v: unknown) => (typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v ?? '기본값'}${f.unit ? ` ${f.unit}` : ''}`);
@@ -311,7 +316,7 @@ function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, fields
     // 확인 카드도 «→ NaN» 확인 대신 칸 옆에 알린다(Codex 검토 R2)
     const empty = model || confirm ? fields.filter((f) => Number.isNaN(patch[f.key])) : [];
     if (empty.length) return setErrs(Object.fromEntries(empty.map((f) => [f.key, `값을 입력하세요. 허용 범위: ${f.label} ${range(f)}`])));
-    if (confirm && check === null) return setCheck(fields.filter(pending).map((f) => `${f.label} ${say(f, current(f))} → ${draft[f.key] === null ? '공통 값' : say(f, value(f))}`).join(' · '));
+    if (confirm && check === null) { setWarned(warn?.(patch) ?? ''); return setCheck(fields.filter(pending).map((f) => `${f.label} ${say(f, current(f))} → ${draft[f.key] === null ? '공통 값' : say(f, value(f))}`).join(' · ')); }
     setCheck(null); setBusy(true); setMsg(null);
     try { org.put(await api.saveSettings((model ? { model_overrides: { [model]: patch } } : patch) as OrgSettingsPatch, cancel)); setDraft({}); setMsg({ text: '저장했습니다. 다음 실행부터 적용됩니다.', ok: true }); }
     catch (err) {
@@ -356,6 +361,7 @@ function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, fields
       {fields.map(model ? modelRow : row)}
       <div className="fh-row">
         {check !== null && <p className="fh-msg warn" role="status" data-save-check>바뀌는 값: {check}</p>}
+        {check !== null && warned && <p className="fh-msg warn" role="alert" data-save-warn>{warned}</p>}
         <button type="submit" className="btn pri" disabled={!admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>
         {check !== null && <button type="button" className="btn" onClick={() => setCheck(null)}>취소</button>}
         {!admin && <span id={why} className="fh-why" data-why>{NO_EDIT}</span>}

@@ -8,12 +8,15 @@ import { ApiFail, records } from '../api';
 import './records.css';
 
 /** 까닭 코드 → 문장. 서버 501 문장(records.py)과 같은 말 */
+/** 보관 기간이 지나 서버가 지운 클립(서버 단위 6 df5f78ed: GET 클립 · 영상 410 CLIP_EXPIRED, 목록은 FAILED · reason CLIP_EXPIRED) */
+export const CLIP_EXPIRED = '보관 기간이 지나 삭제된 클립입니다.';
 const REASON: Record<string, string> = { CLIP_PIPELINE_NOT_BUILT: '사건 영상 만들기는 아직 서버에 없습니다.', JOINT_LOG_NOT_BUILT: '관절 기록 재생은 아직 서버에 없습니다.' };
 export const reason = (c: Pick<EventClip, 'status' | 'reason'>) =>
-  c.status === 'PENDING' ? '서버가 클립을 만드는 중입니다.'
+  c.reason === 'CLIP_EXPIRED' ? CLIP_EXPIRED
+  : c.status === 'PENDING' ? '서버가 클립을 만드는 중입니다.'
     : c.status === 'FAILED' ? `클립을 만들지 못했습니다.${c.reason && REASON[c.reason] ? ` ${REASON[c.reason]}` : ''}`
       : c.reason && REASON[c.reason] ? REASON[c.reason] : '클립이 아직 없습니다.';
-export const fail = (e: unknown) => (e instanceof ApiFail ? e.message : '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.');
+export const fail = (e: unknown) => (e instanceof ApiFail ? (e.code === 'CLIP_EXPIRED' ? CLIP_EXPIRED : e.message) : '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.');
 
 export const videoOf = (e: Ev) => {
   const log = e.data?.joint_log;
