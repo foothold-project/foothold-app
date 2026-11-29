@@ -7,7 +7,7 @@ import { useLang } from '../../lang';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api } from '../../api';
-import { leaseNow, leaseParty, rt, shownDriveBlocked, useLive, useRt, type LeaseAction } from '../../rt';
+import { inUse, leaseNow, leaseParty, rt, shownDriveBlocked, useLive, useRt, type LeaseAction } from '../../rt';
 import { useStopPress } from '../../App';
 import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -761,7 +761,8 @@ function Empty({ add, none }: { add: () => void; none?: ReactNode }) {
 /** 목록 = 시안 u4 처럼 실기 + 시뮬(시뮬 줄은 rehearse 파란 점선). 끝낸 시뮬 슬롯(fake idleSim: 담당 없음 · 데모 아님 · 임무 없음)만 뺀다.
  *  임무 판정 state 는 App 고르기와 같게(요약만 받는 로봇은 목록 current_run). 고른 로봇이 목록에 없으면 첫 줄로(머리줄 STOP 대상 = 화면) */
 function Real({ c, add }: { c: Ctx; add: () => void }) {
-  const robots = c.robots.filter((x) => !idleSim(x, x.unknown === 'summary' ? null : rt.get(x.id).state)), robot = robots.find((x) => x.id === c.robot.id) ?? robots[0], demo = useDemo(c.cancel);
+  // 쥔 · 움직이는 끝낸 슬롯은 빼지 않음: App pool(STOP 대상)과 같은 판정(Codex dc43e90a P1-1)
+  const robots = c.robots.filter((x) => inUse(x) || !idleSim(x, x.unknown === 'summary' ? null : rt.get(x.id).state)), robot = robots.find((x) => x.id === c.robot.id) ?? robots[0], demo = useDemo(c.cancel);
   useEffect(() => { if (robot && robot.id !== c.robot.id) c.pick(robot.id); }, [robot?.id, c.robot.id]);
   if (!robot) return <Empty add={add} />;
   const rc = { ...c, robot, robots };

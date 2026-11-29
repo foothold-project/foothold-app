@@ -120,6 +120,14 @@ export const stopReach = (s: Pick<ScreenState, 'field_gate' | 'stop_applied'> | 
 /** 조종 준비에 보일 조종 불가 이유: 허용이 아니면 서버 목록 그대로, 허용이어도 FIELD_GATE_CLOSED(앱 STOP 이 로봇에 안 감)만은 보인다. 허용 판단은 바꾸지 않는다 */
 export const shownDriveBlocked = (allowed: boolean | undefined, blocked: RobotSummary['server_drive_blocked'] | undefined): NonNullable<RobotSummary['server_drive_blocked']> | null =>
   !allowed ? blocked ?? null : blocked?.includes('FIELD_GATE_CLOSED') ? ['FIELD_GATE_CLOSED'] : null;
+/** 움직임 문턱(관제 걷기 · 모두 정지 후보 · 변화 감지가 같은 값 · Codex dc43e90a P1-2) */
+export const MOVE_MIN = 0.05;
+export const movingNow = (s: Pick<ScreenState, 'speed'> | null | undefined) => (s?.speed ?? 0) > MOVE_MIN;
+/** 이 연결에서 lease 프레임을 받은 로봇: 그 뒤에는 실시간 holder 가 이김(null = 놓음 · Codex dc43e90a P2). 받기 전에는 목록 요약 holder */
+const leaseSeen = new Set<string>();
+export const holderOf = (r: Pick<Robot, 'id' | 'holder'>) => (leaseSeen.has(r.id) ? get(r.id).holder : get(r.id).holder ?? r.holder ?? null);
+/** 쓰이는 중 = 조종권 holder 가 있거나 움직임. 끝낸 시뮬 슬롯 · 총괄에게 남의 시뮬도 이러면 정지 후보 · 로봇 탭에서 빼지 않음(조정 14:48 B) */
+export const inUse = (r: Pick<Robot, 'id' | 'holder'>) => !!holderOf(r) || movingNow(get(r.id).state);
 const clock = () => new Date().toTimeString().slice(0, 8);   // 13:40:05 — 목록의 seenAt 과 같은 꼴
 /** 출력 0 보고(빈 목록은 보고 없음이라 0 아님 · 정지띠가 [] ↔ [0,0,0] 바뀜을 다시 그리게) */
 const zero = (a: number[] | null | undefined) => !!a?.length && a.every((v) => v === 0);
@@ -246,7 +254,7 @@ function probe() {
 
 /** 연결이 끝남(upMs = 열려 있던 시간, -1 = 수락 전): 조종권·요청은 연결에 묶여 있어 모두 비운다(서버도 이 연결의 lease 를 쓰지 못하게 한다) */
 function closed(code: number, upMs: number) {
-  sock = null;
+  sock = null; leaseSeen.clear();   // 새 연결의 lease 프레임 전까지는 목록 요약 holder
   // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
   for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
   if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
@@ -343,7 +351,7 @@ function onState(s: ScreenState) {
     && JSON.stringify([p.posture?.state, p.posture_result, p.action_result]) === JSON.stringify([s.posture?.state, s.posture_result, s.action_result])   // 자세·자세 명령 결과(contracts PostureState·PostureResult)
     && JSON.stringify([p.gait ?? null, p.gait_result ?? null]) === JSON.stringify([s.gait ?? null, s.gait_result ?? null])   // 걷기 모드 · 바꾸기 결과(contracts GaitState · GaitResult)
     && JSON.stringify([p.run ?? null, p.run_result ?? null]) === JSON.stringify([s.run ?? null, s.run_result ?? null])   // 임무 실행 · 실행 명령 결과(contracts RunSnapshot · RunCommandResult)
-    && p.stop_gen === s.stop_gen && zero(p.applied) === zero(s.applied) && (p.speed ?? 0).toFixed(1) === (s.speed ?? 0).toFixed(1)
+    && p.stop_gen === s.stop_gen && zero(p.applied) === zero(s.applied) && (p.speed ?? 0).toFixed(1) === (s.speed ?? 0).toFixed(1) && movingNow(p) === movingNow(s)
     && !(l.stop && l.stateAt <= l.stop.at);   // STOP 뒤 첫 state 는 그려야 «로봇 보고»가 보인다
   if (same) { l.state = s; l.stateAt = now(); return; }
   // 같은 소켓에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다.
@@ -358,6 +366,7 @@ function onState(s: ScreenState) {
 }
 
 function onLease(m: ScreenLeaseUpdate) {
+  if (typeof m.robot === 'string') leaseSeen.add(m.robot);
   const h = m.holder as { holder_type?: string; user?: { id: string; display_name: string } | null } | null;
   const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '' } : null;
   const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
@@ -420,7 +429,7 @@ function onRevoked(m: ScreenSubscriptionRevoked) {
   if (typeof m.robot !== 'string') return;
   const l = get(m.robot);
   if (l.lease) gone.add(l.lease);
-  live.set(m.robot, { ...EMPTY, stop: l.stop }); last.delete(m.robot); gens.delete(m.robot);
+  live.set(m.robot, { ...EMPTY, stop: l.stop }); last.delete(m.robot); gens.delete(m.robot); leaseSeen.delete(m.robot);
   revoked.set(m.robot, now());
   robots = robots.filter((id) => id !== m.robot); held = held.filter((id) => id !== m.robot); lent.delete(m.robot);
   lastRevoked = { robot: m.robot, reason: m.reason === 'ROBOT_DELETED' ? 'ROBOT_DELETED' : 'ACCESS_REVOKED', n: (lastRevoked?.n ?? 0) + 1 };

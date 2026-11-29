@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { now, rt, useRt, withLive, type Live } from './rt';
+import { inUse, now, rt, useRt, withLive, type Live } from './rt';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
@@ -262,7 +262,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 고를 수 있는 로봇: PC 는 받은 목록(총괄 전체, 운영 관리자 내 로봇), 폰은 내 로봇(총괄은 전체 · 11/28). 끝낸 시뮬 슬롯(idleSim)은 둘 다 뺀다. 고른 값이 범위 밖이면 첫 로봇
   const liveOf = (r: Robot) => (r.unknown === 'summary' ? null : rt.get(r.id).state);   // 임무 판정용 state(요약만 받는 로봇은 목록 current_run)
   // 조정 14:48 B(팀장 14:33:57 모두 정지에서 K-01 빠짐): 조종권 holder 가 있거나 움직이는(speed > 0.05) 로봇은 끝낸 슬롯 · 남의 시뮬 조건으로 빼지 않는다
-  const inUse = (r: Robot) => { const l = rt.get(r.id); return !!(l.holder ?? r.holder) || (l.state?.speed ?? 0) > 0.05; };
   const pool = (phone ? myRobots(user, robots) : robotsFor(user, robots)).filter((r) => inUse(r) || !idleSim(r, liveOf(r)));
   // 기록 탭 로봇 거르기·배정 해제는 끝낸 시뮬 슬롯도 찾아야 한다(지난 시뮬 기록·슬롯에 남은 배정) — PC 의 그 두 탭만 슬롯을 남긴 목록(새 배정·임무 로봇 고르기는 그 화면이 뺀다)
   // 로봇 탭도 슬롯을 남긴 목록 — 화면은 시뮬을 모두 빼고, 요약(서버 /dashboard 는 슬롯도 셈)에서 그 몫을 뺀다(REVIEW-315 2)
