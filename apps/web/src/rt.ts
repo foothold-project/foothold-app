@@ -136,8 +136,9 @@ export const GATE_STOP_TEXT = '현장 승인이 닫혀 정지가 로봇에 가�
 export const STOP_UNKNOWN_TEXT = '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)';   // «로봇 정지 확인» 글귀를 넣지 않는다(훑어 읽다 확인으로 오해 · Codex 97309640)
 /** 이 상태에서 사람 STOP 을 어떻게 읽나(#602): gate = field_gate CLOSED 라 STOP 이 로봇에 가지 않음, other = 잠금이 사람 STOP 이 아닌 다른 까닭(stop_applied false),
  *  applied = 사람 STOP 을 반영한 잠금(stop_applied true 만), unknown = 값 없음(undefined · null) · 확인으로 읽지 않음. «로봇 정지 확인»은 applied 일 때만 */
-export const stopReach = (s: Pick<ScreenState, 'field_gate' | 'stop_applied'> | null | undefined): 'gate' | 'other' | 'applied' | 'unknown' =>
-  s?.field_gate === 'CLOSED' ? 'gate' : s?.stop_applied === true ? 'applied' : s?.stop_applied === false ? 'other' : 'unknown';
+// stop_applied 는 잠긴 동안(latched true)만 읽는다. 서버는 풀린 뒤에도 앞 STOP 의 true 를 남김(app-lx 09:57 · S11 에서 null 로) → 풀린 동안은 unknown
+export const stopReach = (s: Pick<ScreenState, 'field_gate' | 'stop_applied' | 'latched'> | null | undefined): 'gate' | 'other' | 'applied' | 'unknown' =>
+  s?.field_gate === 'CLOSED' ? 'gate' : s?.latched !== true ? 'unknown' : s.stop_applied === true ? 'applied' : s.stop_applied === false ? 'other' : 'unknown';
 /** 조종 준비에 보일 조종 불가 이유: 허용이 아니면 서버 목록 그대로, 허용이어도 FIELD_GATE_CLOSED(앱 STOP 이 로봇에 안 감)만은 보인다. 허용 판단은 바꾸지 않는다 */
 export const shownDriveBlocked = (allowed: boolean | undefined, blocked: RobotSummary['server_drive_blocked'] | undefined): NonNullable<RobotSummary['server_drive_blocked']> | null =>
   !allowed ? blocked ?? null : blocked?.includes('FIELD_GATE_CLOSED') ? ['FIELD_GATE_CLOSED'] : null;
@@ -432,13 +433,9 @@ function onRequested(m: ScreenLeaseRequested) {
   set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }
 
-/** 거절 글(lead 09:31): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). 서버 lease.result 가 route 를 실으면 그 역할,
- *  없으면(지금 서버는 요청자에게 경로를 보내지 않음) 역할을 꾸미지 않는다 */
-export const DECLINE_TEXT = { OWNER: '담당자가 거절했습니다.', ADMIN: '총괄이 거절했습니다.', none: '조종권 요청이 거절되었습니다.' } as const;
-const declinedBy = (m: ScreenLeaseResult): keyof typeof DECLINE_TEXT => {
-  const route = (m as unknown as { route?: unknown }).route;
-  return route === 'OWNER' || route === 'ADMIN' ? route : 'none';
-};
+/** 거절 글(lead 09:31 · Codex a93b9c18 P3): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11)인데,
+ *  lease.result 계약에 거절자 · 경로가 없음(S10 전). 역할을 꾸미지 않는 한 글만 쓴다. S10 뒤 app-lx 신호로 역할 글을 켬 */
+export const DECLINE_TEXT = '조종권 요청이 거절되었습니다.';
 /** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
 const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
@@ -459,7 +456,7 @@ function onResult(m: ScreenLeaseResult) {
   }
   if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : undefined });
   set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
-    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[declinedBy(m)] });
+    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT });
 }
 
 /** 구독 회수: 서버가 조종권을 먼저 비우고(lease null → 정지) 보낸다. 이 로봇의 조종권·요청·상태를 버리고 구독에서 뺀다 — STOP 결과 줄만 남긴다.

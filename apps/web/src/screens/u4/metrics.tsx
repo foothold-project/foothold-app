@@ -55,10 +55,11 @@ export function metricRows(s: St): { chips: Row[]; rest: Row[] } {
 showMetrics((s) => JSON.stringify(metricRows(s as St)));
 const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">없음</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
-export function LiveMetrics({ s, top, robot }: { s: St; top: number; robot?: string }) {
+/** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
+export function LiveMetrics({ s, top, robot }: { s: St; top?: number; robot?: string }) {
   const [open, setOpen] = useState(false), { chips, rest } = metricRows(s);
   useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
-  return <div className="lmx" style={{ top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
+  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
     <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title="실시간 정보 · 누르면 펼침" onClick={() => setOpen(!open)}>
       {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
     </button>

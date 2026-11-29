@@ -364,8 +364,10 @@ export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
 /** 로봇 탭 STOP 뒤 입력 0 안내: 정지 확인 줄은 로봇 그림 왼쪽 위(SD_NOTE.stop 의 «STOP 옆» 은 서버 조종 판 자리 · lead 09:14 Q2) */
+/** 왼쪽 위 줄 칸 폭: 말풍선(left 58%)보다 12px 앞에서 끝남. 칸 안의 줄은 static · 줄바꿈 */
+const LEFT_COL = 'calc(58% - 36px)';
+const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
 export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 정지 확인은 로봇 그림 왼쪽 위 상태 줄을 보세요 · 잠금 해제 뒤 새로 누르세요.';
-const TAG_STEP = 46;   // 왼쪽 위 상태 줄 한 칸 높이(줄 사이 포함)
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -375,7 +377,7 @@ const lentBlocked = (r: Robot) => {
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
 type Look = { view: View; setView: (v: View) => void; fs: Feeds };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
-  const d = useServerDrive(c, r, undefined, lent), z = useRef(d.zero); z.current = d.zero;
+  const d = useServerDrive(c, r, undefined, lent, U4_STOP_NOTE), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
   return <Body c={c} r={r} d={d} can o={o} />;
 }
@@ -660,7 +662,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { setMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setMsg(''), 2600); };
   const talk = useVoice(r.id, say, !r.sim, d.voiceGate), voiceOn = useVoiceOn();
-  useEffect(() => { if (d.why) say(d.why === SD_NOTE.stop ? U4_STOP_NOTE : d.why); }, [d.why]);   // 로봇 탭의 STOP 상태 줄은 STOP 옆이 아니라 로봇 그림 왼쪽 위
+  useEffect(() => { if (d.why && d.why !== U4_STOP_NOTE) say(d.why); }, [d.why]);   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
   useEffect(() => { if (pending && res?.request_id === pending && res.status !== 'RUNNING') { say(actionResultText(res)); setPending(null); } }, [res?.request_id, res?.status]);
@@ -759,9 +761,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
     setArm(-Infinity); d.zero(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(`거부 · ${why}`); else setPending(id ?? null); });
   };
+  // 「정지됨」 은 잠긴 채 서버가 stop_applied true 를 알릴 때만. 아니면 잠금 상태만(위 줄이 「정지 확인 대기」 인데 「정지됨」 이 같이 뜨지 않게 · Codex a93b9c18 P2)
+  const stopSure = stopReach(s) === 'applied';
   const stopTag = !latched ? null : d.unlockState === 'unconfirmed' ? `미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. ${d.refused || '현장에서 로봇이 완전히 멈췄는지 확인한 뒤 다시 누르세요.'}`
     : d.unlockState === 'wait' ? `해제 대기 · 로봇이 정지를 확인하면 풀립니다.${d.refused ? ` ${d.refused}` : ''}`
-    : lying ? '정지됨 · 엎드린 뒤 다리 힘을 뺐습니다' : '정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다';
+    : `${stopSure ? '정지됨' : '정지 잠금'} · ${lying ? '엎드린 뒤 다리 힘을 뺐습니다' : '한 번 더 누르면 엎드려 힘을 뺍니다'}`;
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
@@ -774,15 +778,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const offTag = can && d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 «조종 시작»을 다시 누르세요' : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
   const tagTop = line ? 92 : 24;
-  // 정지 줄 아래 칸: 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸(정지 줄이 있으면 그 아래 한 칸)
+  // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸
   // 옛 내 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘(oldGate)이면 옛 정지 줄은 내리고 지금 잠금 줄만(Codex P2 · 위 gapTag)
   const stopRow = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
-  const belowTop = `${tagTop + (stopRow ? TAG_STEP : 0)}px`;
-  const below = stopTag ? <div className="g dk tag" style={{ left: '24px', top: belowTop, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused ? ' · 잠금을 풀면 임무를 이어 갈 수 있습니다' : ''}</div>
-    : lockTag ? <div className="g dk tag" style={{ left: '24px', top: belowTop, color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-lock-how>{lockTag}</div>
-    : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ left: '24px', top: belowTop, color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-resume-why>{resumeWhy}</div>
-    : gapTag ? <div className="g dk tag" style={{ left: '24px', top: belowTop, color: '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>
-    : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ left: '24px', top: belowTop, color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
+  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused ? ' · 잠금을 풀면 임무를 이어 갈 수 있습니다' : ''}</div>
+    : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how>{lockTag}</div>
+    : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div>
+    : gapTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>
+    : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
   const hotTag = hotJ != null && hotJ >= 60 ? `${jointName(JOINTS[temps!.hot])} ${Math.round(hotJ)} °C · 경고` : null;
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
@@ -834,10 +837,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <span className="g dk tag hint"><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>끌어서 돌려 보기</span>
       {mapPose(online ? s?.location : null) && <button type="button" className="g dk tag" style={{ right: '24px', top: '64px', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
         onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{stageView === 'front' ? '뒤따라 보기' : '앞에서 보기'}</button>}
-      {offTag ? <div className="g dk tag" style={{ left: '24px', top: `${tagTop}px`, color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-offline>{offTag}</div>
-        : <>{stopRow && <div className="g dk tag" style={{ left: '24px', top: `${tagTop}px`, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}>{stopRow.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>}
-          {below}</>}
-      <LiveMetrics s={online ? s : null} robot={r.id} top={tagTop + TAG_STEP * (offTag ? 1 : (stopRow ? 1 : 0) + (below ? 1 : 0))} />{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
+      {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
+      <div style={{ position: 'absolute', left: '24px', top: `${tagTop}px`, width: LEFT_COL, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px', zIndex: 3 }} data-u4-leftcol>
+        {offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline>{offTag}</div>
+          : <>{stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}>{stopRow.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>}
+            {below}</>}
+        <LiveMetrics s={online ? s : null} robot={r.id} />
+      </div>{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{hotTag && <span data-u4-hotbub>{hotBub(jointName(JOINTS[temps!.hot]), hotJ!)}<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small></span>}{d.notes}</div>
       {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 50 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('bad') }}>경고 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
       : sim ? <div className="foot" data-u4-simfoot><span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{`시뮬 · ${place || '현장 모름'}`}</span>

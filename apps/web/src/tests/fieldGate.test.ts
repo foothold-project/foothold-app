@@ -15,6 +15,10 @@ it('stopReach: CLOSED 는 gate, stop_applied true 만 applied, false 는 other, 
   expect(stopReach(state('r1'))).toBe('unknown');
   expect(stopReach(state('r1', { field_gate: 'OPEN', stop_applied: null }))).toBe('unknown');
   expect(stopReach(null)).toBe('unknown');
+  // app-lx 09:57: 풀린 동안의 stop_applied(앞 STOP 이 남긴 true)는 읽지 않음
+  expect(stopReach(state('r1', { latched: false, stop_applied: true }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: null, stop_applied: false }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: true, stop_applied: true }))).toBe('applied');
 });
 
 const stop = { phase: 'sent' as const, at: 0, n: 1, g0: 1, conn: 1, rev: 0, latched: true as const };

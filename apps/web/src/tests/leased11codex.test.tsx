@@ -506,42 +506,78 @@ describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + le
   });
 });
 
-describe('[Q2 lead 09:14] 로봇 탭 STOP 뒤: 정지 상태 줄(stopLine)이 잠금 안내보다 먼저 · 안내 글은 그 자리를 가리킴', () => {
-  it('잠김 · stop_applied true · 출력 0 · 속도 0 → 「로봇 정지 확인」 이 보이고 잠금 안내보다 앞(위) · 입력 0 안내는 왼쪽 위 줄을 가리킴', () => {
+describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 줄 → 잠금 안내 → 실시간 정보 · 말풍선과 안 겹침 · 안내 한 곳', () => {
+  const stopNow = (applied: boolean | null) => {
     mount('u-park', ON());
     serve('r7', 'r3', 'r1');
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
     act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 1 })); });
     expect(w.of('stop').length).toBe(1);
-    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: true, latch_reason: 'USER_STOP' } as never); });
-    const line = $('[data-sd-stop-phase]'), latch = $('[data-u4-stopped]');
-    expect(line?.textContent).toContain('로봇 정지 확인');
-    expect(latch).not.toBeNull();
-    expect(line!.compareDocumentPosition(latch!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(parseInt(line!.style.top, 10)).toBeLessThan(parseInt(latch!.style.top, 10));
-    expect($('[data-u4-why]')!.textContent).toBe(U4_STOP_NOTE);
+    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: applied, latch_reason: 'USER_STOP' } as never); });
+    return { line: $('[data-sd-stop-phase]')!, latch: $('[data-u4-stopped]')!, col: $('[data-u4-leftcol]')!, metrics: $('[data-u4-metrics]')! };
+  };
+  it('잠김 · stop_applied true → 「로봇 정지 확인」 이 잠금 안내 위 · 실시간 정보는 둘 아래 · 셋이 한 칸에서 흐름으로 쌓임', () => {
+    const { line, latch, col, metrics } = stopNow(true);
+    expect(line.textContent).toContain('로봇 정지 확인');
+    expect(latch.textContent).toMatch(/^정지됨 · /);
+    expect(line.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(latch.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const el of [line, latch, metrics]) expect(el.parentElement).toBe(col);   // K5: 고정 46 px 대신 흐름 · 두 줄로 꺾여도 아래가 밀림
+    for (const el of [line, latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
+    expect(metrics.style.position).toBe('static');
+  });
+  it('왼쪽 위 칸 폭은 말풍선(left 58%) 앞에서 끝남 · 긴 잠금 경고도 그 안에서 줄바꿈(Codex P2 겹침)', () => {
+    const { col } = stopNow(true);
+    expect(col.style.left).toBe('24px');
+    expect(col.style.width).toBe('calc(58% - 36px)');
+    expect($('[data-u4-notes]')!.style.left).toBe('58%');
+  });
+  it('STOP 안내는 말풍선 한 곳 · 글은 왼쪽 위 줄을 가리킴 · 「STOP 옆」 은 화면에 없음(Codex P2)', () => {
+    stopNow(true);
+    expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
+    expect($('[data-u4-why]')!.textContent).not.toBe(U4_STOP_NOTE);
+    expect(document.body.textContent).not.toContain('STOP 옆');
     expect(U4_STOP_NOTE).toContain('왼쪽 위');
+  });
+  it('잠김인데 stop_applied 가 true 가 아님(false · 없음) → 둘째 줄은 「정지 잠금」 · 「정지됨」 없음(Codex P2)', () => {
+    for (const v of [false, null]) {
+      const { line } = stopNow(v);
+      expect(line.textContent).not.toContain('로봇 정지 확인 ·');
+      expect($('[data-u4-stopped]')).toBeNull();   // 묶음: 정지 잠금 줄 · 「다시 시작」 은 stop_applied true 확인 뒤에만(조정 14:49 stopConfirmed) · 그 전에는 위 정지 줄 한 줄
+      expect($('[data-u4-leftcol]')!.textContent).not.toContain('정지됨');
+      act(() => root?.unmount()); root = null; box?.remove();
+    }
   });
 });
 
-describe('[lead 09:31 ②] 거절 글은 거절한 사람 역할로 · 「조종권자님이 거절했습니다」 없음', () => {
-  const decline = (extra: object) => {
+describe('[lead 09:31 ② · Codex a93b9c18 P3] 거절 글: 「조종권자님이 거절했습니다」 없음 · 계약대로(경로 없음) 한 글', () => {
+  it('lease.result DECLINED(계약 그대로 · route 없음) → 역할을 꾸미지 않은 글', () => {
     mount('u-lee', ON({ leaseActions: 'request' }));
     serve('r3', 'r1');
     pick('Go2-7');
     click(btn()!);
-    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', ...extra } as never); });
-    return rt.get('r7').notice;
-  };
-  it('route OWNER → 담당자가 거절했습니다', () => { expect(decline({ route: 'OWNER' })).toBe(DECLINE_TEXT.OWNER); expect(DECLINE_TEXT.OWNER).toBe('담당자가 거절했습니다.'); });
-  it('route ADMIN → 총괄이 거절했습니다', () => { expect(decline({ route: 'ADMIN' })).toBe(DECLINE_TEXT.ADMIN); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
-  it('거절자 정보 없음(지금 서버) → 역할을 꾸미지 않은 글 · 조종권자 · 담당자 · 총괄 이름 없음', () => {
-    const t = decline({});
-    expect(t).toBe(DECLINE_TEXT.none);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null }); });
+    const t = rt.get('r7').notice;
+    expect(t).toBe(DECLINE_TEXT);
     expect(t).not.toMatch(/조종권자|담당자|총괄|님이/);
   });
-  it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 모두 번역됨', () => {
-    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE]) expect(en(k)).toBeTruthy();
+  it('영어 사전: 거절 글 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
+    for (const k of [DECLINE_TEXT, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
+  });
+});
+
+describe('[app-lx ②] 회수 순간 날아가던 cmd 의 NOT_ROBOT_OWNER 답은 화면에 빨간 글로 나오지 않음(코드: 콜백 없는 답은 버림)', () => {
+  it('보통 조종권자가 쥔 채 남의 cmd 답 거절이 와도 「담당자가 아닙니다」 · 경고 글 없음', () => {
+    mount('u-park', ON());
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
+    tick(200);
+    const id = w.of('cmd').slice(-1)[0]?.id;
+    expect(id).toBeTruthy();
+    act(() => { w.recv(lease('r7', null)); w.recv({ t: 'reply', id, ok: false, error: { code: 'NOT_ROBOT_OWNER', message: '로봇 접근 권한이 없습니다.', detail: { status: 403 } } } as never); });
+    expect(document.body.textContent).not.toContain('담당자가 아닙니다');
+    expect(document.body.textContent).not.toContain('로봇 접근 권한이 없습니다');
   });
 });
