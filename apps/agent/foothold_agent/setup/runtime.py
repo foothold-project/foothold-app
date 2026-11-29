@@ -215,6 +215,24 @@ class Inputs(Measurements):
             sum(drops.values()), ','.join(f'{key}:{drops[key]}' for key in sorted(drops)) or 'none')
 
 
+class ApprovedRecording:
+    """View media flow on the connection session; disk recording stays approval-scoped."""
+    def __init__(self, recorder, allowed):
+        self.recorder, self.allowed = recorder, allowed
+
+    def start(self):
+        if self.allowed():
+            self.recorder.start()
+
+    def rgb(self, data):
+        if self.allowed():
+            self.recorder.rgb(data)
+
+    def lidar(self, raw):
+        if self.allowed():
+            self.recorder.lidar(raw)
+
+
 class GatedSession(DriveSession):
     def __init__(self, feedback, gate):
         self.gate = gate
@@ -487,7 +505,11 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     client = client_factory(session, gate, credentials.link)
     network = asyncio.create_task(client.run())
     recorder = recorder_factory(os.environ, status=status)
-    media = media_task = media_epoch = None
+    media = media_task = motion_epoch = None
+    # rgb/lidar view media follow the authenticated connection session (79a),
+    # not the field-motion approval. One publisher per connected session.
+    media_session = media_started = 0
+    link_up = False
     mapping_task = None
     retired_media = []
     if depth_source is not None:
@@ -577,15 +599,28 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                         credentials.robot_id, os.environ, **options)
                 except Exception:
                     pass
-            # Observations follow an approval epoch but are never part of the
-            # control health/lifetime task set. Close signals only; no SDK join.
-            if gate.active is not media_epoch:
+            # Approval epochs still scope legacy mapping motion and disk recording.
+            if gate.active is not motion_epoch:
                 mapper = getattr(session, 'mapping', None)
-                if mapper is not None and media_epoch is not None:
+                if mapper is not None and motion_epoch is not None:
                     # Existing legacy scans retain their approval lifetime;
                     # onboard observations keep the confirmed-body scope.
                     suspend = getattr(mapper, 'suspend_motion', None) or mapper.suspend
                     suspend()
+                motion_epoch = gate.active
+                if motion_epoch is not None:
+                    try:
+                        recorder.start()
+                    except Exception:
+                        # Recording never ends the motion session.
+                        logging.getLogger(__name__).warning('GO2_MEDIA start_failed reason=source')
+            # View media are never part of the control health/lifetime task set
+            # and never open motion. Close signals only; no SDK join.
+            up = bool(session.connected and not session.link_lost and not session.reconnect_required)
+            if up and not link_up:
+                media_session += 1
+            link_up = up
+            if not up:
                 if media is not None:
                     media.source.close()
                     media = None
@@ -593,19 +628,21 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                     media_task.cancel()
                     retired_media.append(media_task)
                     media_task = None
-                media_epoch = gate.active
-                if media_epoch is not None:
-                    try:
-                        recorder.start()
-                        approval = Approval(nic.name, identity.serial if identity is not None
-                                            else credentials.robot_serial, gate.last_expiry)
-                        active = media_epoch
-                        media = media_factory(credentials, approval, subscriptions, recorder,
-                                              lambda active=active: gate.active is active and gate.valid())
-                        media_task = asyncio.create_task(media.run())
-                    except Exception as error:
-                        reason = 'identity' if isinstance(error, PermissionError) else 'source'
-                        logging.getLogger(__name__).warning('GO2_MEDIA start_failed reason=%s', reason)
+            elif media_started != media_session and observation_enabled():
+                media_started = current = media_session
+                try:
+                    # Body binding only (NIC and serial); its expiry is never read.
+                    binding = Approval(nic.name, identity.serial if identity is not None
+                                       else credentials.robot_serial, float('-inf'))
+                    media = media_factory(credentials, binding, subscriptions,
+                                          ApprovedRecording(recorder, lambda: gate.active is not None),
+                                          lambda current=current: (link_up and media_session == current
+                                                                   and observation_enabled()))
+                    media_task = asyncio.create_task(media.run())
+                except Exception as error:
+                    media = None
+                    reason = 'identity' if isinstance(error, PermissionError) else 'source'
+                    logging.getLogger(__name__).warning('GO2_MEDIA start_failed reason=%s', reason)
             if gate.active is not None:
                 if gate.active.sink.error is not None:
                     raise RuntimeError('motion output failed') from gate.active.sink.error

@@ -330,8 +330,9 @@ def test_setup_approval_starts_shared_observations_and_failure_does_not_affect_s
             motion.append(pair)
             return pair
         def media_factory(creds, approval, subscriptions, shared, enabled):
-            assert shared is recorder and enabled() and depth.recording_allowed()
-            publishers.append(dict(enabled=enabled, closed=False))
+            # View media start on the connected session; disk recording stays approval-scoped.
+            assert shared.recorder is recorder and enabled() and not depth.recording_allowed()
+            publishers.append(dict(enabled=enabled, closed=False, shared=shared))
             if media_failure == 'factory': raise OSError('camera absent')
             item = publishers[-1]
             class BrokenPublisher:
@@ -349,21 +350,23 @@ def test_setup_approval_starts_shared_observations_and_failure_does_not_affect_s
             await wait_for(lambda: 'client' in captured)
             await asyncio.sleep(.06)
             client = captured['client']
-            assert not publishers and not motion and not depth.recording_allowed() and recorder.path is None
-            client._emit(client.session.receive(dict(t='field_approval', expires_at=time.time()+.5)))
             await wait_for(lambda: bool(publishers))
-            assert depth.recorder is recorder and client.sink.active is not None
+            assert not motion and not depth.recording_allowed() and recorder.path is None
+            client._emit(client.session.receive(dict(t='field_approval', expires_at=time.time()+.5)))
+            await wait_for(lambda: client.sink.active is not None)
+            assert len(publishers) == 1 and depth.recorder is recorder and depth.recording_allowed()
             await asyncio.sleep(.06)
             assert not task.done() and client.sink.active is not None
             client._emit(client.session.receive(dict(t='stop', stop_ref=42)))
             client.sink.active.sink.check_watchdog()
             assert motion[0][1].calls[-1] == ('StopMove', ())
             await wait_for(lambda: client.sink.active is None)
-            assert not publishers[0]['enabled']() and not depth.recording_allowed()
-            assert client.session.core.latch
-            if media_failure == 'worker':
-                await wait_for(lambda: publishers[0]['closed'])
+            # Motion and recording end with the approval; view media stay on the session.
+            assert publishers[0]['enabled']() and not depth.recording_allowed()
+            assert len(publishers) == 1 and client.session.core.latch
         finally:
             stop.set(); await asyncio.wait_for(task, 2)
+        if media_failure == 'worker':
+            assert publishers[0]['closed']
         assert recorder.stopped.is_set() and motion[0][1].calls[-1] == ('StopMove', ())
     asyncio.run(scenario())

@@ -253,3 +253,64 @@ def test_cancelled_upload_worker_eventually_closes_response():
         release.set()
         publisher.executor.shutdown(wait=True)
     assert closed.is_set()
+
+
+@pytest.mark.parametrize('expires', [None, 'past'])
+def test_view_media_uploads_without_field_approval(monkeypatch, expires):
+    """승인 값이 없거나 지난 뒤에도 연결 세션 · 몸 확인만으로 rgb · lidar 를 서버에 올린다."""
+    import foothold_agent.go2_direct.media as media
+    inputs = Inputs()
+    inputs.lowstate(low(1, sn=(0, 0)))
+    rows = [dict(dst='192.168.123.161', lladdr=MAC, state=['REACHABLE'])]
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs,
+        query=lambda nic: neighbor_identity(nic, entries=rows))
+    identity.check()
+    creds = replace(credentials(), robot_serial=identity.serial, robot_mac=MAC,
+                    identity_source='mac', mounted_binding=mounted_binding(NIC_VALUE, MAC, computer=lambda:'a'*64))
+    subscriptions = Subscriptions(inputs, NIC_VALUE.name)
+    subscriptions._started = True
+    class Subscription:
+        def Close(self): pass
+    def subscribe(topic, callback):
+        callback(cloud())
+        return Subscription()
+    subscriptions.cloud = subscribe
+    subscriptions.odometry = lambda _: Subscription()
+    class Camera:
+        def SetTimeout(self, _): pass
+        def Init(self): pass
+        def GetImageSample(self): return 0, b'fake-jpeg'
+    original = builtins.__import__
+    def fake_import(name, *args, **kwargs):
+        if name == 'unitree_sdk2py.go2.video.video_client': return NS(VideoClient=Camera)
+        assert not name.startswith(('unitree_sdk2py', 'cyclonedds'))
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', fake_import)
+    monkeypatch.setattr(socket, 'if_nameindex', lambda: [(7, NIC_VALUE.name)])
+    monkeypatch.setattr(media, 'video', lambda _: (dict(t='media.video'), None))
+    expiry = float('-inf') if expires is None else time.time()-1
+    session = [True]
+    publisher = approved_publisher(creds, Approval(NIC_VALUE.name, identity.serial, expiry),
+                                   subscriptions, recorder(), lambda: session[0])
+    uploads = []
+    publisher.upload = lambda channel, header, payload, attempt=None: uploads.append((channel, header['t']))
+    source = publisher.source
+    source.last_odom_points = float('-inf')
+
+    async def scenario():
+        task = asyncio.create_task(publisher.run())
+        async with asyncio.timeout(3):
+            while not ({('rgb', 'media.video'), ('lidar', 'media.points')} <= set(uploads)):
+                assert not task.done()
+                await asyncio.sleep(.01)
+        # 연결 세션이 끊기면 몸 확인 전에 막힌다.
+        session[0] = False
+        with pytest.raises(PermissionError): source.factory({}, subscriptions, identity.serial)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    try:
+        asyncio.run(scenario())
+    finally:
+        source.close()
+        for thread in source.threads: thread.join(timeout=.5)
+        publisher.executor.shutdown(wait=True)

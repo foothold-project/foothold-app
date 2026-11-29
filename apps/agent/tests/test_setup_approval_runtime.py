@@ -205,9 +205,11 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
             return sink
         depth_source = NS() if depth else None
         def media_factory(_credentials, approval, subscriptions, recorder, enabled):
+            # View media start on the connected session, before any field approval.
             assert enabled() and approval.robot_serial == creds.robot_serial
             if depth:
-                assert depth_source.recorder is recorder and depth_source.recording_allowed()
+                # Media share the run's recorder behind the approval-scoped view.
+                assert depth_source.recorder is recorder.recorder and not depth_source.recording_allowed()
             item = NS(closed=False, enabled=enabled)
             media.append(item)
             class Publisher:
@@ -248,7 +250,16 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
             await until(finished.is_set, task)
             if change:
                 await asyncio.sleep(.1)
-                assert not outputs and not media and client.sink.active is None
+                assert not outputs and client.sink.active is None
+                # View media never install output; they stop only with the
+                # connection or body evidence, not with the approval.
+                assert len(media) == 1
+                if change == 'disconnect':
+                    assert media[0].closed and not media[0].enabled()
+                elif change in ('mac', 'serial', 'nic'):
+                    assert not media[0].enabled()
+                else:
+                    assert media[0].enabled() and not media[0].closed
                 assert client.session.core.latch and client.session.lease_id is None
                 if change in ('mac', 'serial'): assert inputs.mac_identity.fault
                 assert all(not sport_client.calls for sport_client in made)
@@ -256,6 +267,9 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
                 await until(lambda: bool(media), task)
                 await asyncio.sleep(.25)
                 assert client.sink.active is not None and client.session.connected and not task.done()
+                assert len(media) == 1 and media[0].enabled() and not media[0].closed
+                if depth:
+                    assert depth_source.recording_allowed()
                 assert status.snapshot()['connected'] and status.snapshot()['field_approval_expires_at']
                 assert outputs[0].latched and client.session.core.latch
                 assert client.session.lease_id is None
@@ -439,3 +453,102 @@ def test_partial_sport_initialization_retries_same_reader_only_for_same_particip
     other._started = True
     next_pair = connect_approved(approval, SERIAL, other)
     assert len(opened) == 4 and [boundary.client for boundary in next_pair] == opened[2:]
+
+
+def test_view_media_follows_connection_session_not_field_approval(monkeypatch):
+    """rgb · lidar 보기 매체는 현장 승인 없이 연결 세션에 묶여 흐르고, 운동 길은 승인 없이 열리지 않는다."""
+    inputs = Inputs()
+
+    async def scenario():
+        stop, seen, sequence = asyncio.Event(), dict(up=True), [0]
+        media, sdk_calls, recorded = [], [], []
+
+        def pulse():
+            sequence[0] += 1
+            inputs.lowstate(low(sequence[0]))
+            inputs.sportmodestate(sport(sequence[0]))
+            seen['pulse'] = asyncio.get_running_loop().call_later(.01, pulse)
+
+        class FakeClient(Client):
+            async def run(self):
+                seen['client'] = self
+                self._emit(self.session.connect())
+                while not stop.is_set():
+                    if seen['up']:
+                        self._emit(self.session.receive(dict(t='ping', seq=sequence[0])))
+                    await asyncio.sleep(.02)
+
+        def connect(*args):
+            sdk_calls.append(args)
+            return FakeSport(), FakeSport()
+
+        def media_factory(_credentials, approval, subscriptions, shared, enabled):
+            item = NS(enabled=enabled, closed=False, recorder=shared, approval=approval)
+            media.append(item)
+            class Publisher:
+                source = NS(close=lambda: setattr(item, 'closed', True))
+                async def run(self):
+                    await stop.wait()
+            return Publisher()
+
+        recorder = NS(notice='', stopped=threading.Event(), start=lambda: recorded.append('start'),
+                      rgb=lambda data: recorded.append(('rgb', data)),
+                      lidar=lambda raw: recorded.append(('lidar', raw)), close=lambda: None)
+        pulse()
+        task = asyncio.create_task(run(credentials(), NIC_VALUE, inputs, object(), ready=True,
+            check_nic=lambda: True, status=Status(), stop=stop, client_factory=FakeClient,
+            connect=connect, sink_factory=OfflineSink, media_factory=media_factory,
+            recorder_factory=lambda *args, **kwargs: recorder))
+        try:
+            # 1. 승인 없음: 보기 매체는 시작하고, 운동 SDK · 출력 · 승인은 그대로 닫혀 있다.
+            await until(lambda: 'client' in seen and bool(media), task)
+            client = seen['client']
+            gate = client.sink
+            await asyncio.sleep(.1)
+            assert len(media) == 1 and media[0].enabled() and not media[0].closed
+            assert media[0].approval.robot_serial == SERIAL and media[0].approval.nic == NIC_VALUE.name
+            assert not sdk_calls and gate.active is None and gate.pending is None and not gate.allowed()
+            assert client.session.core.latch and client.session.lease_id is None
+            assert gate.last_expiry == float('-inf')  # 보기 매체가 승인 값을 만들지 않는다
+            # 디스크 기록은 지금처럼 승인 동안만.
+            media[0].recorder.start(); media[0].recorder.rgb(b'view'); media[0].recorder.lidar(('raw',))
+            assert recorded == []
+            # 2. 승인이 켜져도 보기 매체는 같은 발행기로 이어진다.
+            client._emit(client.session.receive(dict(t='field_approval', expires_at=time.time()+60)))
+            await until(lambda: gate.active is not None, task)
+            assert len(sdk_calls) == 1
+            assert len(media) == 1 and media[0].enabled() and not media[0].closed
+            media[0].recorder.rgb(b'approved')
+            assert ('rgb', b'approved') in recorded
+            # 3. 승인이 꺼져도 끊기지 않는다.
+            gate.revoke()
+            await until(lambda: gate.active is None, task)
+            await asyncio.sleep(.06)
+            assert len(media) == 1 and media[0].enabled() and not media[0].closed
+            recorded.clear()
+            media[0].recorder.rgb(b'revoked')
+            assert recorded == []
+            # 4. 다시 켜도 같은 발행기.
+            client._emit(client.session.receive(dict(t='field_approval', expires_at=time.time()+90)))
+            await until(lambda: gate.active is not None, task)
+            assert len(media) == 1 and media[0].enabled() and not media[0].closed
+            # 5. 연결이 끊기면 보기 매체도 닫히고 운동 승인도 풀린다.
+            seen['up'] = False
+            client._emit(client.session.disconnect())
+            await until(lambda: media[0].closed, task)
+            assert not media[0].enabled() and gate.active is None
+            # 6. 새 연결 세션에서 깨끗이 다시 붙는다. 운동은 새 승인 없이는 닫힌 채.
+            calls = len(sdk_calls)
+            seen['up'] = True
+            client._emit(client.session.connect())
+            await until(lambda: len(media) == 2, task)
+            await asyncio.sleep(.1)
+            assert media[1].enabled() and not media[1].closed and not media[0].enabled()
+            assert len(sdk_calls) == calls and gate.active is None and not gate.allowed()
+        finally:
+            stop.set()
+            seen['pulse'].cancel()
+            await asyncio.wait_for(task, 3)
+        assert media[-1].closed
+
+    asyncio.run(scenario())
