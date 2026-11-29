@@ -33,3 +33,18 @@ export function TakeoverAsk({ id, title, left, bar, give, keep, chief = false }:
     </div>
   </div>;
 }
+
+/** 넘겨받기 확인(mai 20:09): 같은 사람이 다른 기기에서 조종 중일 때 「조종 시작」 뒤. 글 = rt HANDOVER_ASK(쥔 기기) · 취소는 아무것도 보내지 않음 */
+export function HandoverAsk({ text, take, cancel }: { text: string; take: MouseEventHandler; cancel: MouseEventHandler }) {
+  const light = useTheme()[1];
+  return <div className={`proto pv u135${light ? ' light' : ''}`} role="dialog" aria-labelledby="handover-t" aria-live="assertive" data-handover>
+    <div className="veil" />
+    <div className="g" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(600px, calc(100vw - 32px))', padding: '18px 20px', borderRadius: '22px', zIndex: 6 }}>
+      <div id="handover-t" style={{ fontSize: '15.5px', fontWeight: 800 }}>{text}</div>
+      <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
+        <button type="button" className="sec" style={{ flex: '1 1 0' }} data-handover-btn="cancel" onClick={cancel}>취소</button>
+        <button type="button" className="prim" style={{ flex: '1 1 0' }} data-handover-btn="take" onClick={take}>가져오기</button>
+      </div>
+    </div>
+  </div>;
+}

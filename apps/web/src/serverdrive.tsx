@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
+import { CMD_MS, GATE_STOP_TEXT, HANDOVER_ASK, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -17,6 +17,7 @@ import { DEPTH_HINT, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, t
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
+import { HandoverAsk } from './screens/takeover';
 import { GAIT_KEYS, gaitKey, useGait } from './gait';
 import { realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
@@ -506,6 +507,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
     {why && <p className="dv-note" role="status" data-sd-why>{why}</p>}
     {l.notice && <p className="dv-note" role="status">{l.notice}</p>}
+    {l.handover && <HandoverAsk text={HANDOVER_ASK[l.handover.kind]} take={() => rt.handover(r.id, c.user.id)} cancel={() => rt.keepOther(r.id)} />}
     {stalled && <p className="dv-note" role="status">{STALLED}</p>}</>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
@@ -520,7 +522,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const end = <button type="button" className="btn" onClick={() => { zero(); rt.release(r.id); }}>조종 끝내기</button>;
   // 담당자는 남이 쥐어도 lease.take(D11 Codex P1 · 서버 S1: 담당자 = 허가 없이 되찾음). 담당 아닌 사람만 요청
   const hold = mine ? '' : holdWhy(r, c.user.id);   // D11 같은 막음(남이 쥠 · 걸린 요청 · request · recall) — 지도 스캔 등 이 패널을 붙이는 곳도 PC 로봇 탭 · 폰과 같게(reviewer 16:55)
-  const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee) rt.request(r.id); else rt.take(r.id, !assignee && !admin); };
+  const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee && l.holder.id !== c.user.id) rt.request(r.id); else rt.take(r.id, !assignee && !admin, c.user.id); };   // 내 다른 기기가 쥠 = take → 409 → 「가져오기」 창(넘겨받기)
   const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait || hold} onClick={take} />;
   const poseRow = mine && <div className="fh-row" role="group" aria-label="로봇 자세" style={{ flexWrap: 'wrap' }} data-sd-posture>
     {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && s?.control === 'LOWLEVEL'}
