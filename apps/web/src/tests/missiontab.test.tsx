@@ -55,6 +55,7 @@ const ALL = [S1, S2, S3];
 let moreJobs: Mission[] = [];
 /** GET /sites 늦추기(ms · 시험이 바꿈) */
 let floor2 = false;
+let effective: Scenario | null = null;
 let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
@@ -106,12 +107,12 @@ function serve() {
     if (path === '/missions') return ok({ items: [M1, ...moreJobs], next_cursor: null });
     const m = path.match(/^\/scenarios\/(s\d)$/);
     if (m && method === 'PUT') { const x = ALL.find((s) => s.id === m[1])!; return ok({ ...x, ...body, version: x.version + 1 }); }
-    if (m) { const x = ALL.find((s) => s.id === m[1]); return x ? ok(x) : new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 }); }
+    if (m) { const x = effective?.id === m[1] && new URLSearchParams(qs).get('version') === String(effective.version) ? effective : ALL.find((s) => s.id === m[1]); return x ? ok(x) : new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 }); }
     if (method === 'POST' && path === '/scenarios/preview') return ok({ reachable: true, points: [], segments: [], floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: 3, distance_note: '' });
     if (path === '/actions') return ok([]);
     if (path === '/org/settings' && srv.org) return ok(srv.org);
     if (path === '/assignments') { const rid = new URLSearchParams(qs).get('robot_id');   // 서버처럼 robot_id 로 거른다
-      return ok({ items: [{ id: 'as1', robot_id: 'r2', scenario_id: 's1', scenario_version: 1, status: 'ACTIVE' }, { id: 'as2', robot_id: 'r1', scenario_id: 's1', scenario_version: 1, status: 'REMOVED' },
+      return ok({ items: [{ id: 'as1', robot_id: 'r2', scenario_id: 's1', scenario_version: 1, effective_scenario_version: effective?.version, status: 'ACTIVE' }, { id: 'as2', robot_id: 'r1', scenario_id: 's1', scenario_version: 1, status: 'REMOVED' },
       { id: 'as3', robot_id: 'r1', scenario_id: 's2', scenario_version: 1, status: 'ACTIVE' }].filter((x) => !rid || x.robot_id === rid), next_cursor: null }); }
     return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 });
   });
@@ -741,6 +742,18 @@ describe('임무 탭(W2)', () => {
       expect(keptMission.rehearse).toBeNull();
     } finally { floor2 = false; }
   });
+  it('A17 임무가 없는 층의 선택한 v9 지도를 새 임무에서도 그대로 연다', async () => {
+    const all = ALL.splice(0);
+    try {
+      keptMission.rehearse = { floor: 'f1', version: 'v9' };
+      await mount('#/missions'); await flush();
+      expect($('[data-u6="plan"]')).toBeTruthy();
+      const images = $$('[data-u6="plan"] image').map((i) => i.getAttribute('href'));
+      expect(images).toContain('/api/v1/map-versions/v9/image');
+      expect(images).not.toContain('/api/v1/map-versions/v1/image');
+    } finally { ALL.push(...all); }
+  });
+
   it('임무 없는 층 안내는 그 층에 첫 임무가 생기면(저장 뒤 목록 다시 받음) 내려감 · 「임무가 없습니다」 를 다시 띄우지 않음(Codex P3)', async () => {
     floor2 = true;
     try {
@@ -759,6 +772,29 @@ describe('임무 탭(W2)', () => {
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');
     expect($('[data-u6="rehearse"]')!.textContent).toContain('판 9');
     expect($$('[data-mission-map] image').map((i) => i.getAttribute('href'))).toContain('/api/v1/map-versions/v9/image');
+    expect($('[data-rehearse-map-mismatch]')).toBeTruthy();
+    expect($('[data-rehearse-start]')!.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('A17 배정의 실제 실행 지도 판이 다르면 모의 실행을 막는다', async () => {
+    effective = { ...S1, version: 2, waypoints: S1.waypoints.map((p) => ({ ...p, map_version_id: 'v9' })), map_version_ids: ['v9'] };
+    try {
+      keptMission.rehearse = { floor: 'f1', version: 'v1' };
+      await mount('#/missions'); await flush();
+      expect(calls.some((c) => c.path === '/scenarios/s1' && c.q.get('version') === '2')).toBe(true);
+      expect($('[data-rehearse-map-mismatch]')).toBeTruthy();
+      expect($('[data-rehearse-start]')!.hasAttribute('disabled')).toBe(true);
+    } finally { effective = null; }
+  });
+
+  it('A17 고른 지도 판에 저장한 임무를 같은 층의 다른 판 임무보다 먼저 연다', async () => {
+    ALL.push(scen('s9', '9판 점검', [{ ...wp(0, 0), map_version_id: 'v9' }], { map_version_ids: ['v9'] }));
+    try {
+      keptMission.rehearse = { floor: 'f1', version: 'v9' };
+      await mount('#/missions'); await flush();
+      expect($('[aria-label="모의 실행"]')!.textContent).toContain('9판 점검');
+      expect($('[data-rehearse-map-mismatch]')).toBeNull();
+    } finally { ALL.pop(); }
   });
 
 

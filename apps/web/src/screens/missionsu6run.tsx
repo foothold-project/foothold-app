@@ -13,7 +13,8 @@ import { DAY_KEYS, busyDuring, busyOverlap, busyText, durText, useOrgBusy } from
 import { floorName } from './maps';
 import { hm, MODES, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RouteStage, Why, type Fix } from './missionsu6';
-import { useRunGate } from './missionsu6pre';
+import { REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
+import type { Rehearse as AtMap } from './keep';
 import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
 
@@ -44,8 +45,9 @@ function Dot({ robot, route }: { robot: Robot; route: Route }) {
 }
 
 /** u6_6 모의 실행 중 */
-export function Rehearse({ x, route, robots, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
-  const sims = useSimRobot(robots), sim = sims[0], g = useRunGate(sim, x, user, cancel);
+export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; chosenMap: AtMap | null; savedMapMismatch: boolean; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
+  const sims = useSimRobot(robots), sim = sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);
+  const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
   // 혼잡 = 조직 설정 busy_hours 가운데 오늘 요일 · 이 일정 시간(p.start ~ p.end)과 겹치는 것(웹 계산 · 서버 판정 아님). 중복은 점검 기록 판정이라 서버 몫(아직 없음)
   const org = useOrgBusy(cancel), todayBusy = org.busy?.filter((b) => b.day === DAY_KEYS[new Date().getDay()]), hits = org.busy && busyOverlap(org.busy, DAY_KEYS[new Date().getDay()], p.start, p.end);
   return <>
@@ -71,14 +73,15 @@ export function Rehearse({ x, route, robots, user, cancel, p, close, result: toR
           <span className="lab">물리</span><span>MuJoCo{p.gait ? ` · ${MODES.find(([, v]) => v === p.gait)?.[0] ?? p.gait} Mode` : ''}</span>
           <span className="lab">중복</span><span className="mu2">{org.dup != null ? `같은 곳을 ${durText(org.dup)} 안에 다시 점검하면 겹침` : NO}</span>
           <span className="lab">혼잡</span><span className="mu2">{todayBusy ? (todayBusy.length ? `오늘 ${todayBusy.length} 번 · ${todayBusy.map(busyText).join(' · ')}` : '오늘 없음') : NO}</span></div></div>
+      {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
       {!sim && <Why alert>이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.</Why>}
-      {sim && !g.on && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
+      {sim && !mapMismatch && !g.on && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
         <p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-rehearse-gate>{g.say || g.why}</p>
         {g.act && <button type="button" className="btns" style={{ height: '40px', padding: '0 14px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-rehearse-act><Ic d={IC.warn} />{g.act.label}</button>}</div>}
       <div className="row" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px' }}>
         {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !g.lease} title={g.lease ? undefined : '멈춤 · 이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
             onClick={() => g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
-          : <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={!g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
+          : <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
         <Done robot={sim} run={g.own} go={toResult} /></div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close} data-rehearse-close>‹ 임무 목록</button>

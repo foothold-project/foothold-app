@@ -8,18 +8,19 @@ import { ACT, FINISH } from './missions';
 import { hm, useRoute, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RobotPill, RouteStage, Why } from './missionsu6';
 import type { Place } from './maps';
+import type { Rehearse as AtMap } from './keep';
 
 export type Look = 'list' | 'node' | 'map';
 type Edit = { body: ScenarioWrite; put: (b: ScenarioWrite) => void; ro: boolean; jobs: Record<string, Mission> };
 
 /** 초안을 경로 지도(useRoute)에 넣을 모양으로. 층 = 첫 지점의 층, 지점이 없으면 새 임무에서 고른 층 */
-export function useDraftRoute(body: ScenarioWrite | null, id: string, floor: string, places: Place[], cancel?: AbortSignal) {
+export function useDraftRoute(body: ScenarioWrite | null, id: string, floor: string, places: Place[], cancel?: AbortSignal, at?: AtMap | null) {
   const fl = body?.waypoints[0]?.floor_id ?? floor, place = places.find((p) => p.floor.id === fl);
   const raw = body ? JSON.stringify([body.waypoints, body.finish]) : '', [key, setKey] = useState(raw);
   useEffect(() => { const t = setTimeout(() => setKey(raw), 400); return () => clearTimeout(t); }, [raw]);   // 미리 확인은 손을 멈춘 뒤 한 번
   const x = useMemo(() => (body ? { id: id || 'new', version: 0, name: body.name, waypoints: body.waypoints, finish: body.finish ?? { mode: 'STAY', target: null }, notes: body.notes ?? '',
     floor_ids: [fl], map_version_ids: place?.floor.approved_version_id ? [place.floor.approved_version_id] : [] } as unknown as Scenario : undefined), [body, id, fl, place?.floor.approved_version_id]);
-  const route = useRoute(x, places, cancel, `draft:${key}`);
+  const route = useRoute(x, places, cancel, `draft:${key}`, at);
   return { x, route, checking: raw !== key };
 }
 

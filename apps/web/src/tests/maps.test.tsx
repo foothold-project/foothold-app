@@ -979,12 +979,11 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기…')).toBe(true);
   });
-  it('시안 u7_5: 지형 추가 · 물체 추가 · 점 정리는 꺼 둠(서버 기능 없음, 확인 안 됨) · 금지 구역 = 접근 금지 그리기 · 바꾸면 «편집 중 · 저장 안 됨»', async () => {
+  it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 «편집 중 · 저장 안 됨»', async () => {
     serve(editSrv());
     await startEdit();
     const t = (k: string) => $(`[data-u7-tool="${k}"]`)!;
-    expect(['terrain', 'object', 'points'].map((k) => t(k).getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true']);
-    expect([...box.querySelectorAll('[data-terrain]')].map((x) => x.textContent)).toEqual(['E2 계단확인 안 됨', 'E3 경사확인 안 됨', 'E4 자갈 · 틈확인 안 됨', 'E5 섞임확인 안 됨']);
+    expect(['object', 'points'].map((k) => t(k).getAttribute('aria-disabled'))).toEqual(['true', 'true']);
     expect($('[data-editing]')!.textContent).toBe('편집 중');
     await click(t('nogo'));
     expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');
@@ -1420,6 +1419,65 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     expect(wpx()).toBe('70');                                                   // 이유 칸 안 Ctrl+Z 는 글자 되돌리기
     expect(writes()).toEqual([]);
   });
+  it('A17 지우기 알림으로 복원하면 앞서 쌓인 편집을 Ctrl+Z 로 한 단계씩 되돌린다', async () => {
+    serve(editSrv()); await startEdit();
+    await moveWp(2.5, 0.5);
+    await tool('접근 금지'); await drag(1, -1.5, 2, -0.5);
+    await tool('고르기'); await tap(2.5, 0.5, wp());
+    key('Delete'); await flush();
+    expect(wp()).toBeNull();
+    await click(btn('되돌리기', $('[data-undo]')!));
+    expect(wpx()).toBe('70');
+    key('z', { ctrlKey: true }); await flush();
+    expect(wpx()).toBe('70');
+    expect(canvas().querySelectorAll('[data-zone]')).toHaveLength(1);
+    key('z', { ctrlKey: true }); await flush();
+    expect(wpx()).toBe('50');
+  });
+
+  it('A17 원본 복원은 그리던 점도 지우며 Ctrl+Z 로 복원 전 점을 돌려준다', async () => {
+    serve(editSrv()); await startEdit();
+    await tool('벽'); await tap(0, 1); await tap(1, 1);
+    expect(card('지도 편집').textContent).toContain('점 2개');
+    await click(btn('원본으로', tools()));
+    await click(btn('원본으로 되돌리기', card('확인')));
+    expect(card('지도 편집').textContent).toContain('점 0개');
+    key('z', { ctrlKey: true }); await flush();
+    expect(card('지도 편집').textContent).toContain('점 2개');
+  });
+
+  it('A17 지도에서 계단 지형 추가는 새 지형을 열고, 기존 지형을 유지한다', async () => {
+    const old = { schema: 'fh_custom_terrain/1', id: 't-old', name: '기존 지형', size: [12, 12], spawn: [-4.5, 0, 0], items: [] };
+    localStorage.setItem('fh.customTerrainLast', old.id);
+    localStorage.setItem(`fh.customTerrain.${old.id}`, JSON.stringify(old));
+    serve(editSrv({ 'GET /terrains': { status: 200, body: { items: [], next_cursor: null } } })); await startEdit();
+    await click($('[aria-label="2번 요소 지우기"]'));
+    await click($('[data-terrain="stairs"]'));
+    expect(location.hash).toBe('#/map');
+    await click(btn('계속 편집', card('확인')));
+    expect(wp()).toBeNull();
+    await click($('[data-terrain="stairs"]'));
+    await click(btn('지형 만들기로', card('확인')));
+    await hashed(); await flush();
+    expect(location.hash).toBe('#/terrain?add=stairs');
+    expect($<HTMLInputElement>('[data-terrain-name]')!.value).toBe('새 지형');
+    expect($('[data-terrain-tool="stairs"]')!.getAttribute('aria-pressed')).toBe('true');
+    const board = $('[data-terrain-board]')!, b = board.getBoundingClientRect();
+    vi.spyOn(board, 'getBoundingClientRect').mockReturnValue({ ...b, left: 0, top: 0, width: 400, height: 400 });
+    act(() => board.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200 })));
+    await flush();
+    expect($('[data-terrain-item="0"]')!.getAttribute('data-kind')).toBe('stairs');
+    const link = $<HTMLAnchorElement>('[data-terrain-open]')!;
+    expect(link.textContent).toBe('이 지형으로 모의 실행');
+    const sim = new URL(link.href);
+    expect(sim.searchParams.get('map')).toBe('custom');
+    const id = sim.searchParams.get('terrain');
+    expect(id).toBeTruthy();
+    expect(id).not.toBe(old.id);
+    expect(JSON.parse(localStorage.getItem(`fh.customTerrain.${id}`)!).items[0].kind).toBe('stairs');
+    expect(localStorage.getItem(`fh.customTerrain.${old.id}`)).toBe(JSON.stringify(old));
+  });
+
   it('Delete(· Backspace): 고른 요소를 지움 · Ctrl+Z 로 돌아옴 · 안 고르면 아무것도 안 함', async () => {
     serve(editSrv()); await startEdit();
     key('Delete'); await flush();
