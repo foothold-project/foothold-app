@@ -417,6 +417,8 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     run(() => api.saveRobot(r.id, { name: v }, c.cancel), '이름을 바꿨습니다.');
   };
   const why = (t: string) => setMsg({ text: t });
+  /** 기본 걷기 모드(W4 ②): PATCH default_gait · null = 정하지 않음(일정 · 임무가 모드를 안 고르면 서버 기본) */
+  const setGait = (g: GaitName | null) => { if (g !== r.defaultGait) run(() => api.saveRobot(r.id, { default_gait: g }, c.cancel), '기본 걷기 모드를 바꿨습니다.'); };
   const look = useSimLook()(r);
   const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   const press = (k: 'cut' | 'delete') => (own ? !busy && setAsk(k) : why(not));
@@ -432,12 +434,19 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
       {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{ownerName(r)}</div>}
+      <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
+      {own && r.defaultGait !== undefined ? <select className="fld" style={{ font: 'inherit', fontSize: '15px', fontWeight: 800, color: 'inherit' }} aria-label="기본 걷기 모드" disabled={busy}
+        value={r.defaultGait ?? ''} onChange={(e) => setGait((e.target.value || null) as GaitName | null)} data-u4-gait>
+        <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
+        : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
     </div>
 {may && <>    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!own || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
         aria-disabled={!own || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
     </div>
+    {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!own || busy || undefined}
+      onClick={() => (own ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}
     <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'

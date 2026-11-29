@@ -334,9 +334,12 @@ describe('임무 탭(W2)', () => {
     const q = last(calls.filter((c) => c.path === '/robots/availability'))!.q;
     expect(new Date(q.get('end')!).getTime() - new Date(q.get('start')!).getTime()).toBeGreaterThan(0);
     const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2']);   // D17: 두 대씩 · 옆으로 넘기기
+    expect($('[data-u6-pager="로봇"] .lab')!.textContent).toBe('1 / 2');
     expect(row('r1').disabled).toBe(false); expect(row('r1').textContent).toContain('비어 있음'); expect(row('r1').textContent).toContain('86 %');
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
+    await click($('[aria-label="로봇 다음 쪽"]'));
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
     expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
@@ -375,6 +378,19 @@ describe('임무 탭(W2)', () => {
     expect($('[data-est="margin"]')!.className).toContain('mt-bad');
     // 걷기 모드는 예상 · 일정 본문에만 · 로봇 명령은 보내지 않는다
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);
+  });
+
+  it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
+    await mount('#/missions');
+    await setTime('end', '13:30'); await setTime('start', '12:00');
+    srv.est = { ...EST, eta: at(12, 40), busy_overlaps: [{ label: '점심', start: at(12, 0), end: at(13, 0) }] } as Estimate;
+    await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
+    const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+    expect($('[data-busy-overlap]')!.textContent).toBe(`혼잡 시간과 겹침 · 점심 ${hm(at(12, 0))}~${hm(at(13, 0))} · 그래도 넣을 수 있습니다`);
+    expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
+    srv.est = { ...EST, eta: at(12, 40) };
+    await click($('[data-mode="Sport"]'));
+    expect($('[data-busy-overlap]')).toBeNull();
   });
 
   it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 «실제 로봇 시작 전 점검»', async () => {

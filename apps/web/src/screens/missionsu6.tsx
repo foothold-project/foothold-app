@@ -19,7 +19,7 @@ import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { FINISH } from './missions';
-import { DAY_FROM, DAY_TO, Guess, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
@@ -257,7 +257,7 @@ export function stateText(a: RobotAvailability, robots: Robot[]) {
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
 }
-const ROBOTS_PER = 4;
+const ROBOTS_PER = 2;   // D17: 쓸 수 있는 로봇은 두 대씩 · 옆으로 넘기기(Pager)
 
 /** 오른쪽 일정에 추가(u6_1 · u6_8): 시작 · 마감 · 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행 · 일정에 추가 */
 function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: Scenario; robots: Robot[]; p: Plan; slot?: ScheduleSlot; rehearse: () => void; made: boolean; preflight: () => void; unpick: () => void }) {
@@ -266,6 +266,8 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
   const e = slot ? null : p.est, avail = p.avail ?? [], sims = robots.filter((r) => r.sim);
   // u6_8: 오늘 일정에서 고른(또는 방금 넣은) 칸이면 그 칸의 시각 · 로봇 · 걷기 모드를 보인다(읽기만 · 「새로 넣기 ›」 로 돌아감)
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
+  // 혼잡 시간 겹침(W4 ④): 서버 예상 busy_overlaps(UTC) · 알리기만 하고 막지 않음(일정에 추가 단추 그대로)
+  const crowd = e ? busyOverlaps(e) : [];
   const time = (k: 'start' | 'end') => (slot ? <span data-slot-time={k}>{hm(slot[k])}</span> : <TimeBox k={k} value={k === 'start' ? p.start : p.end} set={k === 'start' ? p.setStart : p.setEnd} />);
   const why = slot ? null : p.past ? <Why alert data-past>지난 시각은 고를 수 없습니다. 지금({p.nowM}) 뒤로 시작을 고르세요.</Why>
     : !p.ok ? <Why alert>마감은 시작보다 뒤여야 합니다.</Why>
@@ -273,7 +275,8 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
     : p.msg && !p.msg.ok ? <Why alert data-add-msg>{p.msg.text}</Why>
     : !e ? <><Why data-est-why>{p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : x ? '로봇과 걷기 모드를 고르면 예상이 나옵니다.' : '임무를 고르세요.'}</Why>
       {x && p.rid && p.gait && <Why data-add-why>예상을 받은 뒤에 넣을 수 있습니다(마감 넘음을 확인해야 함).</Why>}</>
-    : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why> : null;
+    : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why>
+    : crowd.length ? <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>혼잡 시간과 겹침 · {crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다</p> : null;
   return <div className="pane" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label="일정에 추가">
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">일정에 추가</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>
@@ -281,6 +284,11 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
     <div className="row" style={{ gap: '8px', marginTop: '14px' }}>
       <label className="fld"><div className="lab">시작</div><b className="num">{time('start')}</b></label>
       <label className="fld"><div className="lab">마감</div><b className="num">{time('end')}</b></label></div>
+    <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>{/* D17: 걷기 모드를 로봇 고르기 위로 */}
+    {/* AME-2 는 서버가 확정 일정을 거절한다(GAIT_NOT_READY) · 흐리게 «준비 중». 예상과 일정에만 쓰고 로봇에 보내지 않는다 */}
+    <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => g === 'ame2'
+      ? <button key={g} type="button" disabled data-mode={t} title="AME-2 는 아직 일정에 넣을 수 없습니다">{t}<small className="u6-soon">준비 중</small></button>
+      : <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
     <div className="row" style={{ margin: '14px 0 8px', justifyContent: 'space-between' }}><div className="lab">이 시간에 쓸 수 있는 로봇</div>
       <Pager n={avail.length} per={ROBOTS_PER} at={page} go={setPage} label="로봇" /></div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="로봇">
@@ -295,12 +303,7 @@ function Side({ x, robots, p, slot, rehearse, made, preflight, unpick }: { x?: S
       {!p.avail && !p.availErr && p.ok && <Why>로봇 일정을 불러오는 중…</Why>}
       {p.availErr && <p className="lab u6-why" role="alert">로봇 일정을 받지 못했습니다. {p.availErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
     </div>
-    <div className="lab" style={{ margin: '12px 0 8px' }}>걷기 모드</div>
-    {/* AME-2 는 서버가 확정 일정을 거절한다(GAIT_NOT_READY) · 흐리게 «준비 중». 예상과 일정에만 쓰고 로봇에 보내지 않는다 */}
-    <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => g === 'ame2'
-      ? <button key={g} type="button" disabled data-mode={t} title="AME-2 는 아직 일정에 넣을 수 없습니다">{t}<small className="u6-soon">준비 중</small></button>
-      : <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
-    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '12px', justifyContent: 'space-between' }} aria-label="예상">
+    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '18px', padding: '14px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)' }} aria-label="예상">{/* D17: 예상 끝 · 여유 · 끝 배터리를 넉넉히 */}
       <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: '22px' }} data-est="eta">{e ? hm(e.eta) : '없음'}</b>{e && <Guess e={e} />}</div>
       <div><div className="lab" title="다음 일정까지 여유">여유</div><b className={`num${e?.margin_s != null && e.margin_s < 0 ? ' bad mt-bad' : ''}`} style={{ fontSize: e && (e.margin_s == null || e.margin_s < 0) ? '15px' : '22px' }} data-est="margin">
         {!e ? '없음' : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : <>{mins(e.margin_s)}<small className="mu2"> 분</small></>}</b>{e && e.margin_s != null && e.margin_s >= 0 && <Guess e={e} />}</div>

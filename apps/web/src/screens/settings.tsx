@@ -1,7 +1,7 @@
 // 설정 탭(02 F-ST-01·02, 03 UX §5). 묶음은 시안 u9 배치(U9-04, 11-28): 나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기. 조직 값은 서버(05 §8)가 범위·교차 검사,
 // 고치기는 총괄만(운영 관리자는 보기만). 계정 관리(05 §2 /users)·시뮬 로봇 이름(05 §3)은 총괄에게만 보인다(01 AU-04: 권한 없는 기능은 숨김).
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import type { OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
+import type { BusyHour, OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
 import { api, expireAuth, type ApiFail } from '../api';
 import { ROLE_NAME, robotName, type Role, type User } from '../fake';
 import orgSettingsSchema from '../../../contracts/schema/OrgSettings.json';
@@ -10,6 +10,8 @@ import { Chip, type Ctx } from '../screens';
 import { ControlsGuide } from './controls';
 import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
+import { durText } from '../orgbusy';
+import { ROBOT_409 } from './robotarchive';
 
 const NO_VALUE = '값을 받지 못했습니다';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
@@ -37,6 +39,17 @@ type Tab = (typeof GROUPS)[number][1][number][0];
 const Later = ({ items, label }: { label: string; items: [string, string][] }) => <section className="lv-card" aria-label={label}>
   {(items.length > 1 || items[0][0] !== label) && <h2>{label}</h2>}
   {items.map(([name, why]) => <div key={name} className="st-later" data-later><b>{name}</b><span className="st-note" data-why>{why}</span></div>)}
+</section>;
+
+/** 현장 혼잡 시간(조직 설정 busy_hours · dup_inspect_min): 서버 값을 보기만 한다. 고치기는 PC 설정(시안 u9_8)에서.
+ *  옛 서버라 busy_hours 칸이 없을 때만 위 Later(「서버 값이 아직 없습니다」) */
+const DAY_KO: Record<BusyHour['day'], string> = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
+const Crowd = ({ busy, dup }: { busy: BusyHour[]; dup: number | null }) => <section className="lv-card" aria-label="현장 혼잡 시간">
+  <h2>현장 혼잡 시간</h2>
+  {busy.length ? busy.map((b, i) => <div key={i} className="st-row" data-busy><span>{DAY_KO[b.day]}{' '}{`${b.start} ~ ${b.end}`}</span>{' '}<b>{b.label}</b></div>)
+    : <p className="st-note" data-busy-none>정한 혼잡 시간이 없습니다</p>}
+  <div className="st-row"><span>중복 점검 기준</span>{' '}<b data-dup>{dup == null ? '서버에 값 없음' : durText(dup)}</b></div>
+  <p className="st-note">고치기는 PC 설정 「현장 혼잡 시간」 에서 총괄이 합니다.</p>
 </section>;
 
 /** 시뮬 탭에서 고를 모델: 등록부(mobile/sim/policy-modes.js) 정식 id·이름. go2-demo 는 명령·물리 없는 보기 전용이라 고칠 값이 없어 뺀다.
@@ -90,7 +103,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {panel('net', <Later label="현장 연결" items={[
       ['현장 네트워크 목록', '현장 네트워크를 저장하는 서버 값이 아직 없어 목록을 보일 수 없습니다. 연결 상태는 위쪽 줄에서 봅니다.'],
       ['현장 확인 자동 통과', '로봇을 처음 연결할 때 현장 승인을 켜고 끄는 설정은 서버 권한 결정을 기다립니다.']]} />)}
-    {panel('crowd', <Later label="현장 혼잡 시간" items={[
+    {panel('crowd', org.saved?.busy_hours ? <Crowd busy={org.saved.busy_hours} dup={org.saved.dup_inspect_min ?? null} /> : <Later label="현장 혼잡 시간" items={[
       ['혼잡 시간', '사람이 많은 시간을 저장하는 서버 값이 아직 없습니다.'],
       ['중복 점검 기준', '같은 곳을 다시 점검하는 기준(시안 기본 4 시간)을 저장하는 서버 값이 아직 없습니다.']]} />)}
     {panel('robot', <>
@@ -499,7 +512,7 @@ export const ROBOT_GONE = '이 로봇은 이미 지워졌습니다. 목록을 �
 export const ROBOT_BUSY = '서버가 이 로봇의 다른 변경을 처리하는 중입니다. 잠시 뒤 다시 누르세요.';
 export const robotFail = (e: unknown) => {
   const f = e as ApiFail;
-  return f.code === 'VERSION_CONFLICT' ? ROBOT_IN_USE : f.status === 404 ? ROBOT_GONE : f.code === 'SERVER_BUSY' ? ROBOT_BUSY : f.message;
+  return f.status === 409 && ROBOT_409[f.code] ? ROBOT_409[f.code] : f.code === 'VERSION_CONFLICT' ? ROBOT_IN_USE : f.status === 404 ? ROBOT_GONE : f.code === 'SERVER_BUSY' ? ROBOT_BUSY : f.message;
 };
 
 /** 담당 고르기: 잠기지 않은 운영 관리자 + «담당 없음». 지금 담당이 목록에 없으면(잠김 등) 그 이름도 둔다 */
