@@ -55,8 +55,8 @@ def request_id_for(slot_id):
     return 'schedule:' + str(slot_id)
 
 
-def note(db, org_id, row, code, *, user=None, **data):
-    db.add(render(db, Event(org_id=org_id, category='RUN', code=code, user_id=user or row.created_by,
+def note(db, org_id, row, code, *, user=None, severity='INFO', **data):
+    db.add(render(db, Event(org_id=org_id, category='RUN', code=code, severity=severity, user_id=user or row.created_by,
         robot_id=row.robot_id, data={'slot_id': str(row.id), 'run_id': str(row.run_id) if row.run_id else None,
                                      'action': data.get('reason'), **data})))
 
@@ -113,9 +113,11 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
             if len(version.floor_ids) != 1 or len(version.map_version_ids) != 1:
                 settle(db, org_id, row, 'SKIPPED', 'MULTI_FLOOR')
                 continue
-            if recent_inspection(db, org_id, row.robot_id, row.scenario_id, at) is not None:
-                settle(db, org_id, row, 'SKIPPED', 'DUPLICATE_INSPECTION')  # 중복 점검 기준 (u9_8): 사람이 다시 누름
-                continue
+            repeat = recent_inspection(db, org_id, row.robot_id, row.scenario_id, at)
+            if repeat is not None:
+                # 중복 점검 기준 (u9_8 「알려 줍니다」): 확정된 칸은 건너뛰지 않고 시작하며 WARN 사건만 남긴다.
+                note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE', severity='WARN',
+                     **{k: repeat[k] for k in ('last_run_id', 'last_ended_at', 'dup_inspect_min')})
             row.run_state = 'STARTING'
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,

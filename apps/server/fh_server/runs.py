@@ -237,7 +237,8 @@ def recent_inspection(db, org_id, robot_id, scenario_id, at):
     """중복 점검 기준 (설정 u9_8 · OrgSettings.dup_inspect_min, 11/30).
 
     같은 곳 = 같은 시나리오 (판 무관 · 어느 로봇이든). 점검 = 시뮬 여부가 이 로봇과 같은 COMPLETED run.
-    그 끝 시각 (ended_at) 이 at 기준 dup_inspect_min 분 안이면 거절 detail, 아니면 None."""
+    그 끝 시각 (ended_at) 이 at 기준 dup_inspect_min 분 안이면 거절 detail, 아니면 None.
+    「같은 곳」 = 같은 시나리오는 알고 쓰는 단순화다. 더 엄격한 읽기는 같은 지점 (waypoint) 이 겹치는지 보는 것이다."""
     org = db.get(Organization, org_id)
     minutes = C.OrgSettings.from_stored(org.settings or {}).dup_inspect_min
     simulation = db.scalar(select(Robot.simulation).where(Robot.org_id == org_id, Robot.id == robot_id))

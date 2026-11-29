@@ -2,10 +2,11 @@
 
 규칙: 같은 시나리오 (판 무관 · 로봇 무관) 가 시뮬 여부가 같은 로봇에서 COMPLETED 로 끝난 지
 dup_inspect_min 분이 안 됐으면 run.start 는 RUN_DUPLICATE_INSPECTION (409) 로 거절한다. 화면이
-confirm_duplicate=true 로 다시 보내면 시작한다. 예약 칸은 SKIPPED DUPLICATE_INSPECTION (사건 남김).
+confirm_duplicate=true 로 다시 보내면 시작한다. 예약 칸은 건너뛰지 않고 시작하며 WARN 사건
+SCHEDULE_RUN_DUPLICATE 를 남긴다 (화면 글 「알려 줍니다」).
 STOP · 일시정지 · 중단 · 복귀 (run.control) · 수동 조종은 이 규칙을 보지 않는다.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session as DBSession, sessionmaker
 
 from apps.server.fh_server import runs as RN
 from apps.server.fh_server import scheduler as S
-from apps.server.fh_server.models import Organization, Run, ScenarioVersion, now
+from apps.server.fh_server.models import Event, Organization, Run, ScenarioVersion, now
 from .test_server_drive import trial
 from .test_realtime import app_token, hello, receive, reply, screen, send, state, take
 from .test_run_relay import synthetic_assignment
@@ -123,21 +124,31 @@ def test_screen_start_refused_then_confirmed_and_stop_untouched(trial, seeded):
             receive(ag, 'stop')
 
 
-def test_scheduled_slot_inside_window_is_skipped_with_event(demo, seeded):
+def event_rows(seeded, code):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        rows = [(e.severity, e.data, e.message) for e in db.scalars(select(Event).where(Event.code == code))]
+    engine.dispose()
+    return rows
+
+
+def test_scheduled_slot_inside_window_starts_and_warns(demo, seeded):
+    """「알려 줍니다」 (coordinator 03:48): a confirmed slot is never skipped; it starts and leaves a WARN event."""
     client, sched, clock = demo
     good = synthetic_assignment(seeded)
-    add_run(seeded, good, simulation=True, ended=T0 - timedelta(minutes=10))
+    last = add_run(seeded, good, simulation=True, ended=T0 - timedelta(minutes=10))
     slot_id = add_slot(seeded, good)
     clock[0] = T0 + timedelta(minutes=3)
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
         agent = FakeAgent(ws)
-        run_ticks(client, sched, agent, 5)
-        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == (
-            'SKIPPED', 'DUPLICATE_INSPECTION')
-        assert 'run.start' not in agent.kinds()
-    skipped = [d for _, d in events(seeded, 'SCHEDULE_RUN_SKIPPED')]
-    assert [(d['slot_id'], d['reason']) for d in skipped] == [(str(slot_id), 'DUPLICATE_INSPECTION')]
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        assert agent.kinds().count('run.start') == 1
+    assert events(seeded, 'SCHEDULE_RUN_SKIPPED') == []
+    [(severity, data, message)] = event_rows(seeded, 'SCHEDULE_RUN_DUPLICATE')
+    assert severity == 'WARN' and data['slot_id'] == str(slot_id) and data['last_run_id'] == str(last)
+    assert data['dup_inspect_min'] == 240 and datetime.fromisoformat(data['last_ended_at']) == T0 - timedelta(minutes=10)
+    assert '중복 점검' in message
 
 
 def test_scheduled_slot_outside_window_starts(demo, seeded):
@@ -150,3 +161,4 @@ def test_scheduled_slot_outside_window_starts(demo, seeded):
         ws.send_json(hello())
         agent = FakeAgent(ws)
         assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+    assert event_rows(seeded, 'SCHEDULE_RUN_DUPLICATE') == []

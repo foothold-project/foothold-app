@@ -97,6 +97,7 @@ EVENT_MESSAGE_PARAMS = {
     'SCHEDULE_RUN_FAILED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_SKIPPED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_MISSED': ('time', 'person', 'reason', 'robot'),
+    'SCHEDULE_RUN_DUPLICATE': ('time', 'person', 'robot'),
     'SCHEDULE_BATTERY_SWAP_NEXT': ('time', 'robot'),
     'SCHEDULE_PRE_UNLOCK': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_LATE_REPORT': ('time', 'person', 'reason'),
