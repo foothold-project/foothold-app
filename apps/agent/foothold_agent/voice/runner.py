@@ -26,19 +26,40 @@ class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
     def __init__(self, model_dir, names, threads=2):
-        from faster_whisper import WhisperModel
+        import importlib.util
+        if importlib.util.find_spec('faster_whisper') is None:
+            raise ImportError('faster_whisper')
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
-        self.model = WhisperModel(model_dir, device='cpu', compute_type='int8', cpu_threads=threads)
+        # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
+        self.model_dir, self.threads, self.model = model_dir, threads, None
+        self.lock = threading.Lock()
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
         self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
     def __call__(self, pcm):
         import numpy as np
+        with self.lock:
+            if self.model is None:
+                from faster_whisper import WhisperModel
+                self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
                                             condition_on_previous_text=False, vad_filter=False)
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
+
+
+def pin(cpus=None, nice=None):
+    """이 스레드 (와 여기서 생기는 스레드) 를 코어 · nice 에 묶는다 (JETSON-CORES-1129: 음성 모델은 코어 1 · nice +10).
+    리눅스만 · 실패해도 음성은 그대로 돈다."""
+    tid = threading.get_native_id()
+    try:
+        if cpus:
+            os.sched_setaffinity(tid, {int(c) for c in str(cpus).split(',') if c.strip()})
+        if nice:
+            os.setpriority(os.PRIO_PROCESS, tid, int(nice))
+    except (AttributeError, OSError, ValueError) as error:
+        log.warning('voice pin failed: %s', type(error).__name__)
 
 
 class Runner:
@@ -282,6 +303,11 @@ def attach(hub, env, *, token, ws_url, loop=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
-    threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
+    cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
+
+    def run():
+        pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
+        runner.run()
+    threading.Thread(target=run, name='fh-voice', daemon=True).start()
     log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
     return runner

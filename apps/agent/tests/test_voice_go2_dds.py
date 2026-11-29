@@ -260,3 +260,21 @@ def test_boundary_marker_comes_after_queued_audio():
     first, second, third = next(gen), next(gen), next(gen)
     dds.close()
     assert first[:1] == b'\1' and second is None and third[:1] == b'\2'
+
+
+def test_pin_binds_only_the_calling_thread():
+    import os
+    from foothold_agent.voice.runner import pin
+    if not hasattr(os, 'sched_getaffinity'):
+        pytest.skip('리눅스만')
+    before, box = os.sched_getaffinity(0), {}
+    one = sorted(before)[0]
+
+    def work():
+        pin(str(one), '5')
+        tid = threading.get_native_id()
+        box['aff'], box['nice'] = os.sched_getaffinity(tid), os.getpriority(os.PRIO_PROCESS, tid)
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
