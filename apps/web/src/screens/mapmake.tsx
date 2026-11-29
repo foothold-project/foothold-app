@@ -198,7 +198,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const saved = prog?.status === 'SAVED' && prog.floor_id === floor ? prog : null, sid = saved?.session_id ?? '';
   const [post, setPost] = useState<MappingPostJob | null | undefined>(), [pn, setPn] = useState(0), [postMsg, setPostMsg] = useState('');
   useEffect(() => {
-    setPost(undefined); if (!sid || !rid) return;
+    setPost(undefined); setPostMsg(''); if (!sid || !rid) return;   // 후처리 글은 이 로봇 · 이 저장 세션 것만(로봇 · 세션이 바뀌면 지움 · Codex 51637300 P2)
     const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined, bad = 0;   // bad = 잇달아 실패한 5xx · 끊김 수(성공하면 0)
     const go = async () => {
       try {
