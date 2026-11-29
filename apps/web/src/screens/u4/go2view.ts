@@ -149,6 +149,7 @@ export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamer
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
+  let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
   const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
@@ -215,7 +216,6 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     setHot(hotNow);   // 시뮬도 같은 열 색(D4)
   }, undefined, () => {})).catch(() => {});
 
-  let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함
   // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
   const cyberHot = new Map<number, THREE.ShaderMaterial>();
   const heatCyber = (hex: number) => { let m = cyberHot.get(hex); if (!m) { m = cm.clone(); m.uniforms = { col: { value: new THREE.Color(hex) }, t: cm.uniforms.t }; m.blending = cm.blending; cyberHot.set(hex, m); } return m; };
