@@ -69,6 +69,12 @@ describe('층 썸네일(Thumb)', () => {
     const img = box.querySelector<HTMLImageElement>('[data-thumb3d] img');
     expect(img?.getAttribute('src')).toMatch(/^data:image\/png/); expect(box.querySelector('svg')).toBeNull();
   });
+  it('top(층 칸 · D13 탑뷰 FIT): 모형이 있어도 3D 정지 그림 없이 평면도(svg · 칸 안에 맞춤)', async () => {
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<Thumb id="a" v={V('a', 'aa')} top />); }); for (let k = 0; k < 4; k++) await act(async () => {});
+    expect(box.querySelector('[data-thumb3d]')).toBeNull();
+    expect(box.querySelector('[data-thumb="a"] svg')!.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+  });
   it('모형 없음 = 지금 평면도(svg) · 3D 그림 없음', async () => {
     await mount(V('b', null));
     expect(box.querySelector('[data-thumb3d]')).toBeNull(); expect(box.querySelector('[data-thumb="b"] svg')).not.toBeNull();

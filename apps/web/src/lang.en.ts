@@ -244,7 +244,7 @@ export const EN: Record<string, string> = {
   '정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.': 'Stop latched · the robot reported latch and stop output.', '정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.': 'Stop latched · output has not stopped yet. Check on site.',
   '조종권을 넘기는 중입니다. 로봇 정지를 확인하고 있습니다.': 'Handing over control. Confirming the robot is stopped.', '조종권 반납을 확인하는 중입니다. 확인되면 다시 누르세요.': 'Confirming control release. Press again once confirmed.',
   '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
-  // 지도 탭 D13 · D15(W1 지도 가지, 합쳐지면 langkeys 기다림 목록에서 뺌) · 조종 칸 D7(합침)
+  // 지도 탭 D13 · D15(W1 지도 가지) · 조종 칸 D7
   '현장 · 층 추가': 'Add site · floor',
   '스캔 전에 먼저 등록합니다': 'Register before scanning',
   '추가할 것': 'What to add',
@@ -698,9 +698,9 @@ export const EN: Record<string, string> = {
   '저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response to the save. It may have been saved, so the save history is reloading. If a new record appears, do not upload again.',
   '지도 그림(pgm·png)': 'Map image (pgm · png)', '지도 설정(yaml)': 'Map settings (yaml)', '지금 지도의 구역·지점·연결점 그대로 두기': 'Keep current zones, waypoints and connectors',
   '끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.': 'If off, the new map has no no-go or slow zones, waypoints, or connectors.',
-  '지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map\'s zones, waypoints and connectors have loaded.', '올리기': 'Upload', '· 전체 층 겹쳐 보기': '· all floors overlaid',
-  '겹쳐 볼 승인 지도가 없습니다.': 'No approved maps to overlay.', '범례': 'Legend', '받지 못함': 'Not loaded', '보기만 합니다. 편집은 위에서 한 층을 고르세요.': 'View only. To edit, pick a single floor above.',
-  '건물 각 층 지도의 벽만 층 색으로 겹칩니다.': 'Only the walls of each floor map are overlaid, in floor colors.', '아직 지도가 없습니다.': 'No map yet.',
+  '지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map\'s zones, waypoints and connectors have loaded.', '올리기': 'Upload', 
+  '범례': 'Legend', '받지 못함': 'Not loaded', 
+  '아직 지도가 없습니다.': 'No map yet.',
   '등록된 층이 없습니다. 지도 탭에서 장소·층을 만들면 여기에 보입니다.': 'No floors registered. Create places and floors in the Maps tab to see them here.', '층 목록을 받지 못했습니다.': 'Could not load the floor list.', '층 목록을 불러오는 중…': 'Loading floors…',
   '지도 요소': 'Map elements', '창 접기': 'Collapse panel', '지도 창 접기': 'Collapse map panel', '지도 접기': 'Collapse map', '접기 ▾': 'Collapse ▾', '끌어 크기 조절': 'Drag to resize', '지도 창 펼치기': 'Expand map panel', '지도 ▴': 'Map ▴',
   '통신': 'Comms', '운행 준비': 'Run prep', '복귀·종료': 'Return · finish', '예외 처리': 'Exceptions', '연결 대상 · 인증 · 상태 수신': 'Target · auth · status feed', '복귀 · 도착 확인 · 결과 기록': 'Return · arrival check · result record',
@@ -849,7 +849,7 @@ export const EN: Record<string, string> = {
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
   '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted', '복원 중…': 'Restoring…',
-  '지도 만들기는 담당 실기 로봇이 있어야 합니다. 지도 파일은 「관리」 의 「3D 지도 올리기」 로 올립니다.': 'Creating a map needs a real robot you own. Upload map files via «Manage» › «Upload 3D map».',
+  
   '아직 층이 있는 건물이 없습니다. 「관리」 에서 장소 · 건물 · 층을 만듭니다.': 'No building has floors yet. Create sites · buildings · floors in «Manage».', '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.': 'Drive the robot around once and a map is made.',
   '이 층은 아직 스캔하지 않았습니다.': 'This floor has not been scanned yet.', '장소 · 건물 · 층 편집': 'Edit sites · buildings · floors', '＋ 장소': '＋ Site', '＋ 건물': '＋ Building', '＋ 층': '＋ Floor',
   '이름 바꾸기 · 삭제는 바로 서버에 저장됩니다. 지운 것은 휴지통에서 되돌립니다.': 'Renames · deletions are saved to the server right away. Restore deleted items from the trash.',
@@ -1831,6 +1831,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^기본값 ([^\s·]+)$/, (m) => `Default ${m[1] === '일' ? 'days' : m[1] === '초' ? 's' : part(m[1])}`],
   [/^«(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `«${part(m[1])}» cannot run in sim.`],
   [/^대기 (.+?)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Wait ${m[1]} s · sim waits up to ${m[2]} s at a time.`],
+  // 지도 가지(W1 · D13 지하 층 이름 · u7_9 차이 목록 단추 · 지도 탭 → 임무 탭 임무 없음 안내)
+  [/^차이 목록 보기 \((\d+)\)$/, (m) => `Show changes (${m[1]})`],
+  [/^지하 (\d+)층$/, (m) => `Basement ${m[1]}`],
+  [/^(.+) 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요$/, (m) => `${part(m[1])} has no missions · Make a mission, then simulate`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],

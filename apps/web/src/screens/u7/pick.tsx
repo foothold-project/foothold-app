@@ -1,15 +1,16 @@
 // 지도 탭 첫 화면 = 시안 u7_1(고르기) · u7_2(관리). 시안 body 를 JSX 로 옮김(태그 · class · 순서 · 글 그대로, 시안 머리줄 .bar 는 앱 머리줄 몫).
 // 고정 글 자리는 서버 나무(장소 · 건물 · 층) · 지도 판 값으로만. 서버에 없는 값(점 개수 · 내려받기)은 칸을 비우거나 그 칸을 뺀다.
 // 「새 지도 만들기」 = 시안 u7_6(로봇으로 그리기). 파일 · 3D 지도 올리기는 관리(u7_2) 「3D 지도 올리기」 칸 → 올리기 화면.
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import type { MapFloor, MapSite, MapVersion, TrashItem } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
 import { inApp } from '../../screens';
+import { useLang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
-import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, type Msg, type Place, type useTree } from '../maps';
+import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { voxelOf } from '../voxelmap';
-import { ART, DOG } from '../../proto/u11';
+
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
 import '../../proto/light.pv.css';
@@ -27,6 +28,8 @@ const DOTS = <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><c
 const BAN = <><circle cx="12" cy="12" r="10" /><path d="M4.929 4.929 19.07 19.071" /></>;
 export const HIST = <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></>;
 export const EDIT = <><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></>;
+/** 지도 없음(관리 층 줄 작은 그림 자리): 접힌 지도 + 빗금 */
+const MAP_OFF = <><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" /><path d="m2 2 20 20" /></>;
 const TRASH = <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></>;
 const MOUNT = <path d="m8 3 4 8 5-5 5 15H2L8 3z" />;
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
@@ -89,19 +92,75 @@ function useInk(id?: string | null) {
 const Th = ({ children, id }: { children: ReactNode; id?: string | null }) => <div className="th" data-ink={useInk(id)}>{children}</div>;
 const LineDefs = () => <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" data-u7-linedefs dangerouslySetInnerHTML={{ __html: `<defs>${LINE_DEFS}</defs>` }} />;
 
-/** 지도 빈 칸 하나(시안 u11_7 · .empty 짜임): 그림 · 제목 · 한 줄 · 칠한 「로봇 탭으로」 + 보조 「지도 만들기」(담당 실기 있음) / 「파일 올리기」.
- *  지도 0 개 칸(data-empty="map" · 보조 단추 = 「어느 층에?」)과 지도 탭 미리 보기의 판 없는 층(data-empty="pick-floor" · 보조 단추 = 이 층에서 바로)이 같이 씀. acts 없으면 단추 없음 */
-export function MapEmpty({ kind, className, style, title, why, acts }: { kind: string; className: string; style: CSSProperties; title: string; why: string; acts?: { maker: boolean; go: () => void } }) {
-  const go = () => acts?.go();
+/** 지도 없음 그림(D13 · 시안 u7_6_scan 결): 위에서 본 층 · 빗금 = 스캔 안 한 곳 · 점선 벽 = 스캔한 벽 · 출발점 깃발에서 로봇까지 걸은 길.
+ *  선 · 채움 값은 u11.css 밝은 판 규칙이 받는 값만 씀(밝은 판에서 흐린 글자색 · 밝음 강조로 바뀜) */
+const hatch = (w: number, h: number) => Array.from({ length: Math.ceil((w + h) / 14) }, (_, k) => `M${k * 14} 0 l-${h} ${h}`).join(' ');
+export const SCAN_ART = `<g stroke="rgba(255,255,255,.07)" stroke-width="1">${Array.from({ length: 13 }, (_, k) => `<path d="M${k * 46 + 4} 10 v320" />`).join('')}${Array.from({ length: 8 }, (_, k) => `<path d="M10 ${k * 46 + 10} h540" />`).join('')}</g>
+<rect x="30" y="20" width="500" height="300" rx="14" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.16)" stroke-width="1.5" />
+<svg x="190" y="40" width="320" height="110" overflow="hidden"><path d="${hatch(320, 110)}" stroke="rgba(255,255,255,.16)" stroke-width="1.2" /></svg>
+<rect x="190" y="40" width="320" height="110" rx="8" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-dasharray="4 6" />
+<svg x="50" y="220" width="130" height="80" overflow="hidden"><path d="${hatch(130, 80)}" stroke="rgba(255,255,255,.16)" stroke-width="1.2" /></svg>
+<rect x="50" y="220" width="130" height="80" rx="8" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-dasharray="4 6" />
+<g fill="none" stroke="rgba(255,255,255,.30)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 7"><path d="M52 40 v160 h120" /><path d="M52 200 v100 h140" /><path d="M200 170 h300" /><path d="M260 170 v130" /><path d="M330 230 h190 v70" /></g>
+<path d="M92 270 V120 h210 v80 h80" fill="none" stroke="#00c389" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="382" cy="200" r="40" fill="rgba(0,195,137,.10)" /><circle cx="382" cy="200" r="15" fill="#00c389" /><path d="M382 191 l7 13 h-14 z" fill="#0b0f0d" />
+<circle cx="92" cy="270" r="16" fill="rgba(0,195,137,.10)" stroke="#00c389" stroke-width="2.5" /><path d="M86 279 v-18 h11 l-3 4 3 4 h-11" fill="none" stroke="#00c389" stroke-width="2" stroke-linejoin="round" />`;
+const SCAN = <><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>;
+/** 지도 빈 칸 하나(시안 u11_7 · .empty 짜임): 그림(SCAN_ART) · 제목 · 한 줄 · 단추(children).
+ *  지도 0 개 칸(data-empty="map" · 「현장 · 층 추가」)과 지도 탭 미리 보기의 판 없는 층(data-empty="pick-floor" · 「지도 스캔」 + 「파일 올리기」)이 같이 씀 */
+export function MapEmpty({ kind, className, style, title, why, children }: { kind: string; className: string; style: CSSProperties; title: string; why: string; children?: ReactNode }) {
   return <div className={className} style={style} aria-label={title} data-empty={kind}>
-    <svg className="art" data-empty-icon viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ART.map }} />
-    <h2>{title}</h2><p>{why}</p>
-    {acts && <><a className="btnp" href="#/fleet" data-empty-go>{ic(18, DOG)}로봇 탭으로</a>
-      <div className="btns" role="button" tabIndex={0} style={{ height: '44px', padding: '0 18px', fontSize: '13.5px', marginTop: '12px' }} data-empty-act data-off-proto
-        onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }}>{ic(16, PLUS)}{acts.maker ? '지도 만들기' : '파일 올리기'}</div></>}</div>;
+    <svg className="art" data-empty-icon data-scan-art viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: SCAN_ART }} />
+    <h2>{title}</h2><p>{why}</p>{children}</div>;
 }
-/** 판 없는 층 썸네일 = 같은 ART.map 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
-const ThArt = () => <div className="th empty" data-th-art><svg className="art" viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ART.map }} /></div>;
+/** role=button 칸의 Enter · Space = 누름 */
+const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
+/** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
+const ThArt = () => <div className="th empty" data-th-art><svg className="art" data-scan-art viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: SCAN_ART }} /></div>;
+const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
+const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
+/** D13 「추가」: 스캔 전에 현장 · 층 등록. 새 현장 = 장소 → 같은 이름 건물 → 층 차례로(중간 실패 뒤 다시 누르면 만든 것은 건너뜀), 이 건물에 층 = 층만.
+ *  권한 · 이름 규칙은 서버(만들기 'O' · 보이지 않는 글자 422)와 같은 검사를 먼저 */
+function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; building: Place['building'] }; cancel?: AbortSignal; done: (bid: string, fid: string, name: string) => void; close: () => void }) {
+  const next = cur ? Math.max(0, ...cur.building.floors.map((f) => f.level)) + 1 : 1;
+  const [mode, setMode0] = useState<'floor' | 'site'>(cur ? 'floor' : 'site'), [site, setSite] = useState(''), [name, setName] = useState(levelName(next)), [level, setLevel] = useState(String(next));
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), prog = useRef<{ key?: string; site?: string; building?: string }>({});
+  const setMode = (m: 'floor' | 'site') => { setMode0(m); setErr(''); const n = m === 'floor' ? next : 1; setName(levelName(n)); setLevel(String(n)); };
+  const bad = (x: string) => (!x.trim() ? '이름을 입력하세요.' : /[\p{Cc}\p{Cf}]/u.test(x) ? '이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.' : '');
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault(); if (busy) return;
+    const why = (mode === 'site' ? bad(site) : '') || bad(name) || (/^\s*-?\d+\s*$/.test(level) && Math.abs(Number(level)) <= 1000 ? '' : BAD_LEVEL);
+    if (why) return setErr(why);
+    setBusy(true); setErr('');
+    let k: Kind = 'sites';
+    try {
+      let bid = cur?.building.id ?? '';
+      if (mode === 'site') {
+        const key = site.trim(); if (prog.current.key !== key) prog.current = { key };
+        if (!prog.current.site) prog.current.site = (await api.createSite(key, 'REAL', cancel)).id;
+        k = 'buildings'; if (!prog.current.building) prog.current.building = (await api.createBuilding(prog.current.site, key, cancel)).id;
+        bid = prog.current.building;
+      }
+      k = 'floors'; const f = await api.createFloor(bid, { name: name.trim(), level: Number(level) }, cancel);
+      prog.current = {}; done(bid, f.id, mode === 'site' ? `${site.trim()} ${name.trim()}` : `${cur!.building.name} ${name.trim()}`);
+    } catch (x) { const f = x as ApiFail; if (f.code !== 'CANCELED') setErr(placeFail(f, k)); }
+    finally { setBusy(false); }
+  };
+  const field = (label: string, v: string, set: (x: string) => void, more: Record<string, unknown> = {}) => <label className="fh-field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px', fontWeight: 700, color: 'var(--mu2)' }}>
+    <span>{label}</span><input className="inp" maxLength={128} value={v} onChange={(e) => set(e.target.value)} style={{ height: '44px', fontSize: '15px' }} {...more} /></label>;
+  return <form className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 22px', display: 'flex', flexDirection: 'column', gap: '16px' }} aria-label="현장 · 층 추가" data-add-pane onSubmit={save} noValidate>
+    <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">현장 · 층 추가</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>스캔 전에 먼저 등록합니다</span></div>
+    <div className="seg2" role="group" aria-label="추가할 것" style={{ alignSelf: 'flex-start' }}>
+      {cur && <span className={mode === 'floor' ? 'on' : ''} role="button" tabIndex={0} aria-pressed={mode === 'floor'} data-add-mode="floor" {...press(() => setMode('floor'))}>{cur.building.name} 에 층</span>}
+      <span className={mode === 'site' ? 'on' : ''} role="button" tabIndex={0} aria-pressed={mode === 'site'} data-add-mode="site" {...press(() => setMode('site'))}>새 현장</span></div>
+    {mode === 'site' && field('현장 이름', site, setSite, { autoFocus: true, placeholder: '예: 큰 공장' })}
+    <div className="row" style={{ gap: '12px', alignItems: 'flex-end' }}><div style={{ flex: 1 }}>{field('층 이름', name, setName)}</div><div style={{ width: '150px' }}>{field('층 번호', level, setLevel, { inputMode: 'numeric' })}</div></div>
+    <p className="mu2" style={{ fontSize: '12.5px', lineHeight: '1.55', margin: 0 }}>지하 1층 = -1. 등록하면 그 층을 골라 「지도 스캔」 으로 지도를 만듭니다.</p>
+    {err && <p role="alert" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--bad, #ff6b57)', margin: 0 }}>{err}</p>}
+    <div className="row" style={{ gap: '10px', marginTop: 'auto' }}><button type="submit" className="btnp" style={{ height: '48px', flex: 1, fontSize: '15px', border: 0 }} disabled={busy} data-add-save>{busy ? '추가하는 중…' : '추가'}</button>
+      <button type="button" className="btns" style={{ height: '48px', width: '120px', fontSize: '14px' }} onClick={close} data-add-close>취소</button></div>
+  </form>;
+}
 
 /** 층 겹친 그림(시안 u7_1 가운데 아래 svg 값 그대로): 위층이 위, 고른 층만 민트. 누르면 그 층 */
 function Stack({ floors, sel, pick }: { floors: MapFloor[]; sel?: string; pick: (id: string) => void }) {
@@ -152,7 +211,7 @@ export function railGroups(sites: MapSite[], blds: { site: Place['site']; buildi
     ...(late.length ? [{ head: '실제 현장 · 아직 스캔 전', rows: late, late: true }] : [])];
 }
 
-export function PickU7({ maker, t, places, vers, choose, make, note, manage, setManage, ed, children }: { maker: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
+export function PickU7({ maker, t, places, vers, choose, make, note, manage, setManage, ed, cancel, children }: { cancel?: AbortSignal; maker: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
   choose: (id: string, then?: 'history' | 'robot' | 'file') => void; make: (k: 'robot' | 'file') => void; note: Msg; manage: boolean; setManage: (m: boolean) => void; ed: Ed; children: ReactNode }) {
   const blds = places.reduce<{ site: Place['site']; building: Place['building'] }[]>((a, p) => (a.some((x) => x.building.id === p.building.id) ? a : [...a, { site: p.site, building: p.building }]), []);
   // 처음 고른 건물 = 왼쪽 목록 첫 줄(지도 있는 현장 먼저 · 시안 u7_1 첫 줄 on). 서버 /sites 는 이름순이라 blds[0] 은 스캔 전 현장일 수 있음
@@ -165,11 +224,16 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
   const demo = !!cur && demoBoard(cur.site, cur.building), none = !!t.tree && !places.length;
-  const newMap = () => { if (maker) make('robot'); else setWhy('지도 만들기는 담당 실기 로봇이 있어야 합니다. 지도 파일은 「관리」 의 「3D 지도 올리기」 로 올립니다.'); };
-  const msg = why || note?.text;
+  // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
+  // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
+  const lang = useLang();
+  const [adding, setAdding] = useState(false), [added, setAdded] = useState('');
+  const scan = (id: string) => { if (maker) choose(id, 'robot'); else setWhy('지도 스캔은 담당 실기 로봇이 있어야 합니다. 지도 파일은 「파일 올리기」 로 올립니다.'); };
+  const msg = why || added || note?.text;
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 고르기" data-u7={manage ? 'u7_2_manage' : 'u7_1_pick'}>
     <LineDefs />
-    <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}</div>
+    <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span><span className="row" style={{ gap: '10px' }}>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}
+        <span className="btns" role="button" tabIndex={0} aria-pressed={adding} style={{ height: '32px', padding: '0 12px', fontSize: '12.5px', borderRadius: '10px' }} data-add-place {...press(() => { setManage(false); setAdding(true); setWhy(''); setAdded(''); })}>{ic(14, PLUS)}{lang === 'en' ? <span translate="no">Add</span> : '추가'}</span></span></div>
       {/* 시안 u7_1 두 묶음: 지도가 있는 건물(머리 = 그 장소 이름들 「국내 · 해외 · 시험」) · 실제 현장인데 지도 0 개(「실제 현장 · 아직 스캔 전」 · 점선 · 층 이름).
           「스캔 예정 월 · 화」 는 서버 값이 없어 뺌 */}
       {t.tree && rail.map((g, k) => <div key={g.late ? 'late' : 'maps'} aria-label={g.head || '현장'} data-rail-group={g.late ? 'late' : 'maps'}><div className="h3" style={k ? { marginTop: '14px' } : undefined}>{g.head}</div>
@@ -180,39 +244,44 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
       {t.tree && !blds.length && <p className="mu2" style={{ fontSize: '13px', margin: '14px 6px' }}>아직 층이 있는 건물이 없습니다. 「관리」 에서 장소 · 건물 · 층을 만듭니다.</p>}
       <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>로봇이 현장을 걸으며 스캔한 3D 지도입니다. 층마다 따로 만듭니다.</div></div>
     <div className="head"><span className="ttl" style={{ fontSize: '26px' }}>지도</span>{cur && <span className="mu2" style={{ fontSize: '14px', fontWeight: 600 }} data-u7-sub>{cur.site.name === cur.building.name ? cur.building.name : `${cur.building.name} · ${cur.site.name}`}</span>}
+      {/* 알림 한 줄: 머리 줄 안(제목 뒤 · 고르기/관리 앞) 흐름 칸이라 아래 카드 위 테두리를 덮지 않는다 */}
+      {msg && <p className="g dk" role={!why && (added || note?.ok) ? 'status' : 'alert'} style={{ position: 'static', margin: '0 0 0 8px', minWidth: 0, flex: '0 1 auto', height: 'auto', padding: '6px 14px', fontSize: '12.5px', lineHeight: '1.45', fontWeight: 600 }} data-u7-note>{msg}
+        {!why && !added && note?.act && <span role="button" tabIndex={0} style={{ marginLeft: '10px', color: 'var(--pr3)', fontWeight: 800, cursor: 'pointer' }} onClick={note.act.run}>{note.act.label}</span>}</p>}
       <div className="seg2" style={{ marginLeft: 'auto' }} role="group" aria-label="고르기 · 관리"><span className={manage ? '' : 'on'} role="button" tabIndex={0} aria-pressed={!manage} data-seg="고르기" onClick={() => setManage(false)}>고르기</span>
         <span className={manage ? 'on' : ''} role="button" tabIndex={0} aria-pressed={manage} data-seg="관리" onClick={() => setManage(true)}>관리</span></div>
-      <div className="btnp" role="button" tabIndex={0} style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} aria-disabled={!maker || undefined} data-make-robot onClick={newMap}>{ic(17, PLUS)}새 지도 만들기</div></div>
-    {msg && <p className="g dk" role={note?.ok && !why ? 'status' : 'alert'} style={{ left: '348px', right: '24px', top: '146px', height: 'auto', padding: '4px 14px', fontSize: '12.5px', fontWeight: 600, zIndex: 3 }} data-u7-note>{msg}
-      {!why && note?.act && <span role="button" tabIndex={0} style={{ marginLeft: '10px', color: 'var(--pr3)', fontWeight: 800, cursor: 'pointer' }} onClick={note.act.run}>{note.act.label}</span>}</p>}
+</div>
     {t.err && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
       <div className="btns" role="button" tabIndex={0} style={{ position: 'absolute', right: '22px', top: '30px', height: '44px', width: '120px' }} data-retry onClick={t.again}>다시 시도</div></div>}
     {!t.tree && !t.err && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중…</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
         아래 보조 단추(지도 만들기 · 파일 올리기)는 시안 밖 · 새로 그림: 지도 0 개 조직이 지도를 시작할 길(조정 22:27) */}
-    {none && !manage && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
-      why="로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다." acts={{ maker, go: () => make(maker ? 'robot' : 'file') }} />}
+    {adding && !manage && <AddPlace key={cur?.building.id ?? ''} cur={cur} cancel={cancel} close={() => setAdding(false)}
+      done={(b, f, n) => { setAdding(false); setBid(b); setFid(f); setWhy(''); setAdded(`«${n}» 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.`); t.again(); }} />}
+    {none && !manage && !adding && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
+      why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
+      <div className="btnp" role="button" tabIndex={0} data-empty-add {...press(() => setAdding(true))}>{ic(18, PLUS)}현장 · 층 추가</div></MapEmpty>}
     {manage ? <Manage t={t} vers={vers} ed={ed} make={make} />
-      : cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px' }} aria-label="층 목록">
+      : cur && <>{!adding && <div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{cur.building.name} · 층</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>층마다 지도 하나</span></div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
-          return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => setFid(f.id)}>
-            {f.approved_version_id ? <Th id={f.approved_version_id}><Thumb id={f.approved_version_id} v={x} demo={demo} /></Th> : <ThArt />}
+          return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); }}>
+            {f.approved_version_id ? <Th id={f.approved_version_id}><Thumb id={f.approved_version_id} v={x} demo={demo} top /></Th> : <ThArt />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{f.name}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta"><span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
             {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</div>; })}</div>
         {floors.length >= 2 && <Stack floors={floors} sel={fl?.id} pick={setFid} />}
         <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12.5px', color: 'var(--mu2)', fontWeight: 600 }} data-legend>
-          <span className="tag m">실측 지도</span>현장 스캔<span className="tag">가져온 지도</span>외부 3D 파일<span className="tag d">시험 지형</span>직접 만든 지형</div></div>
+          <span className="tag m">실측 지도</span>현장 스캔<span className="tag">가져온 지도</span>외부 3D 파일<span className="tag d">시험 지형</span>직접 만든 지형</div></div>}
       {fl && <div className="pane" style={{ left: '992px', top: '160px', right: '24px', bottom: '24px', overflow: 'hidden', padding: 0 }} aria-label="미리 보기">
         {/* 시안 u7_1 「3D 보기 · 미리 보기」: 판에 서버 3D 모형이 있으면 그 모형(Map3D still · 점토 결), 없으면 판의 2D 그림을 점토로 세운 비스듬한 위 시점(ClayMap). 시뮬 월드 · 로봇 실시간은 그리지 않음(팀장 22:37).
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} robots={[]} still missing={() => setNo3(v.id)} />
           : v ? <ClayMap key={v.id} v={v} light={light()} />
           : fl.approved_version_id ? <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>지도를 불러오는 중…</p>
-          : <MapEmpty kind="pick-floor" className="empty" style={{ top: '40px', bottom: '110px' }} title="지도 없음" why="이 층은 아직 스캔하지 않았습니다."
-            acts={purposeOf(cur.site) === 'REAL' ? { maker, go: () => choose(fl.id, maker ? 'robot' : 'file') } : undefined} />}</div>
+          : <MapEmpty kind="pick-floor" className="empty" style={{ top: '40px', bottom: '110px' }} title="지도 없음" why="이 층은 아직 스캔하지 않았습니다. 로봇으로 걸으며 지도를 만듭니다.">
+            {purposeOf(cur.site) === 'REAL' && <><div className="btnp" role="button" tabIndex={0} aria-disabled={!maker || undefined} data-scan-start {...press(() => scan(fl.id))}>{ic(18, SCAN)}지도 스캔</div>
+              <div className="btns" role="button" tabIndex={0} style={{ height: '44px', padding: '0 18px', fontSize: '13.5px', marginTop: '12px' }} data-empty-act {...press(() => choose(fl.id, 'file'))}>{ic(16, UP)}파일 올리기</div></>}</MapEmpty>}</div>
         {v && <div className="pv-fade" data-pv-fade />}
         {v && <div className="g dk" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700 }} data-tag3d>
           {ic(16, CUBE)}3D 보기 · 미리 보기</div>}
@@ -248,7 +317,8 @@ function Manage({ t, vers, ed, make }: { t: ReturnType<typeof useTree>; vers: Re
             <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{b.floors.length} 층</span>{add('＋ 층', () => ed.add('floors', b))}{tool('buildings', b)}</div>
           {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
             return <div key={f.id} className="row" style={{ height: '46px', gap: '10px', padding: '0 12px 0 44px', fontSize: '13.5px', fontWeight: 600, borderBottom: '1px solid var(--line)' }} data-manage-floor={f.id}>
-              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }}><Thumb id={f.approved_version_id} v={x} /></span>{f.name}
+              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 없음'}>
+                {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} top /> : <span className="th-none" data-thumb-none aria-hidden="true">{ic(18, MAP_OFF)}</span>}</span>{f.name}
               {x ? <span className={tagOf(x)[0]} style={{ marginLeft: '6px' }}>{tagOf(x)[1]}</span> : <span className="tag" style={{ marginLeft: '6px' }}>지도 없음</span>}
               {x && <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{md(x.created_at)} · v{x.number}</span>}{tool('floors', f)}</div>; })}
           {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}
