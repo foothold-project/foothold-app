@@ -65,6 +65,10 @@ const isStopLine = (el: ReactElement) => { const p = el.props as Record<string, 
  *  같은 자리 · 같은 움직임, 닫기 가능 */
 const holds = (el: ReactElement) => (el.props as Record<string, unknown>)['data-persist'] !== undefined && (el.props as Record<string, unknown>)['data-persist'] !== false;
 
+/** 남은 시간 표(인스턴스마다)를 모아 셈 · 시험용(빠진 알림의 남은 시간이 쌓이지 않는지 · Codex 46ae926e P3) */
+const lefts = new Set<Map<string, number>>();
+export const savedToastTimers = () => [...lefts].reduce((n, m) => n + m.size, 0);
+
 function PcToasts({ children }: { children: ReactNode }) {
   const all = toCards(children);
   // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
@@ -77,12 +81,14 @@ function PcToasts({ children }: { children: ReactNode }) {
   const born = useRef(new Map<string, number>());   // 알림(열쇠 + 글) → 처음 보인 차례
   // 머무는 시간: 마우스를 올린 동안은 멈추고, 떼면 남은 시간부터
   const left = useRef(new Map<string, number>());
+  useEffect(() => { const m = left.current; lefts.add(m); return () => { lefts.delete(m); }; }, []);
   const [done, setDone] = useState<string[]>([]);   // 보여 주고 사라진 알림 · 닫은 알림
   const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false), [open, setOpen] = useState(false);
   // 차례 번호는 늘기만(빠진 뒤 다시 들어온 같은 알림도 새 번호 · 남은 시간 열쇠가 겹치지 않게 · Codex P3)
   const seq = useRef(0);
   for (const s of sigs) if (!born.current.has(s)) born.current.set(s, ++seq.current);
-  for (const s of [...born.current.keys()]) if (!sigs.includes(s)) born.current.delete(s);   // 풀렸다 다시 생기면 새 알림
+  // 풀렸다 다시 생기면 새 알림 · 그 알림의 남은 시간도 함께 지움(일찍 빠진 알림이 표에 쌓이지 않게 · Codex 46ae926e P3)
+  for (const s of [...born.current.keys()]) if (!sigs.includes(s)) { left.current.delete(`${s}\u0002${born.current.get(s)}`); born.current.delete(s); }
   useEffect(() => { setDone((d) => { const k = d.filter((s) => sigs.includes(s)); return k.length === d.length ? d : k; }); }, [sigs.join('|')]);   // eslint-disable-line react-hooks/exhaustive-deps
   const live = cards.filter((c) => !done.includes(c.sig));
   // 남는 경고: 한 장 위에 「경고 N」 · 펼치기(머리줄 오른쪽 상태 칸을 덮지 않게 한 자리)
@@ -96,9 +102,10 @@ function PcToasts({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!cur || hover || leaving === cur.sig) return;
     // 남은 시간은 「이번에 나온 그 알림」 것만(열쇠 = 글 + 처음 보인 차례). 넣는 쪽이 뺐다가 다시 넣으면 새 차례라 TOAST_MS 를 다 씀(Codex P3)
-    const s = cur.sig, k = `${s}\u0002${born.current.get(s)}`, ms = left.current.get(k) ?? TOAST_MS, at = Date.now(); let fired = false;
+    const s = cur.sig, n = born.current.get(s), k = `${s}\u0002${n}`, ms = left.current.get(k) ?? TOAST_MS, at = Date.now(); let fired = false;
     const t = setTimeout(() => { fired = true; left.current.delete(k); leave(s); }, ms);
-    return () => { clearTimeout(t); if (!fired) left.current.set(k, Math.max(0, ms - (Date.now() - at))); };
+    // 넣는 쪽이 이미 뺀 알림(차례 번호가 지워짐)은 남은 시간을 다시 적지 않음
+    return () => { clearTimeout(t); if (!fired && born.current.get(s) === n) left.current.set(k, Math.max(0, ms - (Date.now() - at))); };
   }, [cur?.sig, hover, leaving]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!leaving) return;

@@ -3522,6 +3522,11 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
     expect(line()!.textContent).toContain('Go2-7 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.');
     expect(line()!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    act(() => push('r7', { speed: 0.6, latched: true, applied: [0.3, 0, 0] }));   // 잠금은 알렸지만 출력이 남음 = 남김(reviewer 46ae926e 낮음)
+    expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+    expect(line()!.hasAttribute('data-persist')).toBe(true);
+    tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
+    expect(line()!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
     act(() => push('r7', { speed: 0, latched: true, applied: [0, 0, 0] }));
     expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     expect(line()!.hasAttribute('data-persist')).toBe(false);

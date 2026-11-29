@@ -1,6 +1,9 @@
 /* 시안 틀(.proto)에 앱을 꽂는 자리만. 시안 값(ui.proto.css · pc.proto.css)은 건드리지 않고, 시안에 없던 것(단추 기본값 · 펼침 차림 · 옛 화면 자리)만 둔다 */
 /* 시안 «모두 정지» 는 span 이지만 앱은 눌러야 해서 button: 브라우저 기본 테두리 · 글꼴만 지운다(값은 .allstop 그대로) */
 .proto .bar button.allstop{border:0;font-family:inherit;letter-spacing:inherit;line-height:inherit;cursor:pointer;touch-action:manipulation}
+/* STOP 은 늘 눌려야 한다(F-COM-01 · Codex 46ae926e P1): 이름이 길어도 단추가 가운데 알림 자리(머리줄 위 층 · 620 px)까지 넓어지지 않게 폭 상한 · 이름은 말줄임 */
+.proto .bar button.allstop{max-width:240px;flex:none}
+.proto .bar button.allstop>.allstop-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto .bar .tabs span,.proto .bar .who{cursor:pointer;user-select:none}
 .proto .bar .ap-whobox{position:relative;display:flex}
 .proto .bar .ap-menu{position:absolute;right:0;top:calc(100% + 12px);z-index:30;min-height:0;display:flex;flex-direction:column;gap:8px;padding:12px;min-width:220px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow);color:var(--text)}
@@ -53,6 +56,9 @@
 .proto>.fh.ap-top>.fh-band .ap-held-t{flex:none;height:28px;padding:0 10px;border-radius:8px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;background:rgba(255,77,79,.22);border:1px solid rgba(255,77,79,.5);color:inherit}
 /* 정지 결과 한 장: 로봇마다 한 줄(이름 · 결과) */
 .proto>.fh.ap-top>.fh-band [data-stop-result]{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px}
+/* 로봇이 많아도 카드는 무대 안: 줄은 높이 상한 안에서 스크롤 · 「닫기」 는 카드 위쪽에 늘 보임(Codex 46ae926e P2) */
+.proto>.fh.ap-top>.fh-band [data-stop-result]{max-height:420px;overflow-y:auto;overscroll-behavior:contain}
+.proto>.fh.ap-top>.fh-band .ap-toast:has(>[data-stop-result])>.ap-toast-x{align-self:flex-start}
 .proto>.fh.ap-top>.fh-band [data-stop-result]>.ap-line+.ap-line{padding-top:4px;border-top:1px solid rgba(255,255,255,.12)}
 .proto.light>.fh.ap-top>.fh-band [data-stop-result]>.ap-line+.ap-line{border-top-color:#DCE0DE}
 @keyframes ap-toast-down{from{opacity:0;transform:translateY(-110%)}to{opacity:1;transform:none}}

@@ -1053,6 +1053,22 @@ describe('관제 탭', () => {
   // C2 · D1(app-design-lx 05:12 결정): 관제 탭 STOP 은 고른 타일 로봇을 한 번에 · 고른 것이 없으면 첫 누름 = 고르기, 맨 위 «모두 정지 (N 대)»
   const stopBtn = () => $('[aria-label="비상 정지"]');
   const press = (b: HTMLElement) => act(() => { b.click(); });
+  it('긴 이름을 고른 STOP 도 가운데 알림 자리(620 px)까지 넓어지지 않음: 폭 상한 · 이름은 말줄임 · 누르면 그 로봇 정지 (F-COM-01 · Codex 46ae926e P1)', () => {
+    const LONG = '아주 긴 이름의 창고 순찰 로봇 일곱 번째 동쪽 구역 담당 기체';
+    const R = TWENTY.map((r) => (r.id === 'g6' ? { ...r, name: LONG } : r));
+    mount('u-lee', R); feed(R);
+    act(() => { tile('g6').click(); });
+    const t = stopBtn().querySelector('.allstop-t')!;
+    expect(t.textContent).toBe(`${LONG} 정지`);
+    const line = (sel: string) => frameCss.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
+    const maxw = Number(/max-width:(\d+)px/.exec(line('.proto .bar button.allstop'))![1]);
+    expect(line('.proto .bar button.allstop')).toContain('flex:none');
+    expect(line('.proto .bar button.allstop>.allstop-t')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+    const band = line('.proto>.fh.ap-top>.fh-band'), bw = Number(/width:(\d+)px/.exec(band)![1]);
+    expect(1920 - 24 - maxw).toBeGreaterThan(1920 / 2 + bw / 2);   // STOP 왼쪽 끝(오른쪽 여백 24) > 알림 자리 오른쪽 끝
+    press(stopBtn());
+    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
+  });
   it('관제 STOP: 타일에서 고른 로봇이 있으면 한 번 누름으로 그 로봇만 정지(로봇 탭의 ctx.robot 이 다른 로봇이어도)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     expect(stopBtn().textContent).toBe('모두 정지');

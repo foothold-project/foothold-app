@@ -4,7 +4,7 @@ import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
-import { TOAST_LEAVE_MS, TOAST_MS, Toasts, useToast } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastTimers, useToast } from '../proto/toasts';
 import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -222,5 +222,31 @@ describe('알림 한 자리', () => {
     draw([note(1), stop('■ K-03 정지 잠금')], false);
     expect(band().querySelector('.ap-toast')).toBeNull();
     expect(band().textContent).toContain('안내 1'); expect(band().textContent).toContain('K-03');
+  });
+});
+
+describe('Codex 46ae926e P2 · P3', () => {
+  it('P2: 정지 결과 카드는 로봇이 많아도 높이 상한 안에서 줄만 스크롤 · 「닫기」 는 스크롤 칸 밖(카드 바로 아래 자식) · 위쪽', () => {
+    const lines = Array.from({ length: 40 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{`■ K-${i} 정지 요청됨 · 서버가 받았습니다.`}</span>);
+    draw(lines);
+    const res = host.querySelector('[data-stop-result]')!, card = res.closest('.ap-toast')!;
+    expect(res.querySelectorAll('.ap-line')).toHaveLength(40);
+    const x = card.querySelector(':scope > .ap-toast-x');
+    expect(x).not.toBeNull(); expect(res.contains(x)).toBe(false);
+    const rule = (sel: string) => css.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
+    expect(rule('.proto>.fh.ap-top>.fh-band [data-stop-result]')).toMatch(/max-height:420px;overflow-y:auto/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast:has(>[data-stop-result])>.ap-toast-x')).toContain('align-self:flex-start');
+  });
+  it('P3: 넣는 쪽이 일찍 뺀 알림의 남은 시간은 표에 남지 않음(마우스를 올려 멈춘 채 빠져도)', () => {
+    draw([note(1)]); tick(1000);
+    draw([note(2)]);   // 1 이 남은 시간을 쓰기 전에 빠짐 → 2 가 나옴
+    expect(shown()).toEqual(['안내 2']);
+    expect(savedToastTimers()).toBe(0);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    tick(1000);
+    draw([note(3)]);   // 멈춘 채 빠짐
+    expect(savedToastTimers()).toBe(0);
+    draw([]);
+    expect(savedToastTimers()).toBe(0);
   });
 });
