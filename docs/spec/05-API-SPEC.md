@@ -77,6 +77,7 @@
 | POST | `/users` | 계정 만들기 `{username, display_name, role, temp_password}` | A |
 | PATCH | `/users/{id}` | 이름·역할·잠금. 잠그면 그 사용자의 세션을 모두 끝낸다 | A |
 | DELETE | `/users/{id}` | 지우기(보관 처리, 세션 모두 끝). 담당 로봇이 있으면 409 `VERSION_CONFLICT` | A |
+| POST | `/users/{id}/password` | 임시 비밀번호 다시 정하기 `{temp_password}` → 204 (규칙은 `POST /users` 와 같음 · 응답 · 사건에 비밀번호 없음). 그 사용자의 세션을 모두 끝낸다. 잠긴 계정은 잠긴 채 둔다. 내 계정이면 409 `SELF_PASSWORD_RESET` (`/me/password` 사용) | A |
 | GET | `/users/{id}/sessions` | 로그인 기기 목록 | A |
 | DELETE | `/users/{id}/sessions/{sid}` | 강제 로그아웃 | A |
 

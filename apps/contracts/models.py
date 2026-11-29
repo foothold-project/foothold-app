@@ -198,6 +198,11 @@ class UserPatch(Contract):
     locked: bool = omitted()
 
 
+class UserPasswordReset(Contract):
+    # 총괄이 남의 임시 비밀번호를 다시 정한다. 규칙은 UserCreate.temp_password 와 같다 (화면이 만들어 한 번만 보인다).
+    temp_password: str = Field(min_length=1, max_length=1024)
+
+
 class Session(Contract):
     id: UUID
     client: Literal['web', 'app']
@@ -4673,7 +4678,7 @@ TOP = {name: value for name, value in list(globals().items())
        if isinstance(value, type) and issubclass(value, Contract) and value is not Contract}
 
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
-                  UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
+                  UserCreate, UserPatch, UserPasswordReset, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
 REQUEST_MODELS.update({PushSubscribe, PushUnsubscribe})
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})

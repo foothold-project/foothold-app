@@ -660,6 +660,20 @@ def create_app(settings: Settings | None = None):
               {'user_id': str(user.id), **values})
         return user_object(db, user)
 
+    @app.post(prefix + '/users/{user_id}/password', status_code=204)
+    def reset_password(user_id: UUID, body: C.UserPasswordReset, auth: Identity, db: DB):
+        actor = auth[0]
+        user = find_user(db, actor, user_id, admin_change=True)
+        if user.id == actor.id:
+            fail(409, 'SELF_PASSWORD_RESET', '내 비밀번호는 «내 정보»에서 바꾸세요.')
+        # /me/password 와 같은 계정 잠금 (조직 잠금 뒤) 으로 본인 변경과 겹치지 않게 한다.
+        db.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
+                   {'key': f'password:{user.org_id}:{user.id}'})
+        # 잠긴 계정은 잠긴 채 둔다 (풀기는 PATCH locked). 비밀번호는 사건 · 응답에 남기지 않는다.
+        user.password_hash = hash_password(body.temp_password)
+        revoke_user_sessions(db, user, clock=issuer.clock)
+        event(db, actor.org_id, 'USER_UPDATED', actor.id, {'user_id': str(user.id), 'password_reset': True})
+
     @app.delete(prefix + '/users/{user_id}', status_code=204)
     def delete_user(user_id: UUID, auth: Identity, db: DB):
         actor = auth[0]
