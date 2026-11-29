@@ -520,12 +520,12 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>속도 한도</span>
-      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit>서버에 아직 없음</div>
-        : speedWhy ? <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={speedWhy} data-u4-limit>{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
+      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">서버에 아직 없음</div>
+        : speedWhy ? <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
           <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-u4-limit-why>{speedWhy}</span></div>
         : <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
-          onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit />}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />}
       <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
       <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
       <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>
