@@ -143,14 +143,14 @@ export type TileFacts = {
   act: ReturnType<typeof actOf>; walk: boolean; paused: string | null;
   /** 머리표 · 최근 경고 제목이 관절 온도에서 왔음(아니면 잠금 · 상태 · 주의 코드) */ byTemp: boolean;
   /** 조종 중 = 서버 목록 lease.driving === true(사람 조종권 · 입력 2 초 안). 값이 없으면 false */ driving: boolean;
-  /** 그 로봇에 진행 중인 임무(state.run · 끝남 · 실패 · 취소 아님)가 있음 = 임무 중 보기(뒤 1 m + 현장). 팀장 21:16 */ onRun: boolean;
+  /** 그 로봇에 진행 중인 임무(state.run · 끝남 · 실패 · 취소 아님)가 있음 = 임무 중 보기(뒤 2.0 m + 현장 · 0db6092c). 팀장 21:16 */ onRun: boolean;
   /** 정지 한 줄(serverdrive stopLine 과 같은 판정 · 미전달 · 현장 관문 포함). 정지를 보낸 적 없으면 null */ stop: { tone: string; text: string } | null;
   mode: string; mission: { name: string; done: number; total: number } | null; place: string;
   incident?: Event;
   bat: [string, string]; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null;
 };
 export function facts(x: Robot, me: string, places: Map<string, string>, av?: Avail, incident?: Event): TileFacts {
-  // 데모 로봇(가용 demo = true)은 시뮬이어도 실기 타일과 똑같이(1 m 뒤 모형 · 배터리 · 온도 · 연결 · 걸음 · 담당), 차이는 «데모» 칩 하나. 시뮬 꼴은 사용자 시뮬만
+  // 데모 로봇(가용 demo = true)은 시뮬이어도 실기 타일과 똑같이(2.0 m 뒤 모형 · 배터리 · 온도 · 연결 · 걸음 · 담당), 차이는 «데모» 칩 하나. 시뮬 꼴은 사용자 시뮬만
   const s = stateOf(x), h = hotJoint(x), lvTemp = tempLevel(h?.t ?? null), gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
   // 테두리 · 머리표: 관절 온도 단계, 아니면 연결 중인 로봇의 기존 경고(잠금 · 오류 = 빨강, 배터리 낮음 · 일시정지 · 남은 주의 코드 = 주황). 끊김은 칸 위 «다시 연결 중»(시안 K-07)
   // 팀장 21:26: 정지 잠금이면 머리표 = 잠금(+ 서버가 준 까닭). 관절 온도는 위험(70 °C ~)일 때만 잠금보다 앞서고, 그 아래 온도는 온도 칩에만 단계 색
@@ -245,7 +245,7 @@ function fitGrid(n: number): { cols: number; rows: number; zoom: number } {
 // ── 타일 ──────────────────────────────────────────────────
 /** 타일 · 작은 지도 공통: 데모 현장 승인 판(boards)의 위치만 현장 좌표로. 판 id 가 다르거나 없으면 null(엉뚱한 자리보다 뺌) */
 export const tilePose = (l: Location | null | undefined, boards: Set<string>) => (l?.map_version_id && boards.has(l.map_version_id) ? sitePose(l) : null);
-/** 타일 시점(팀장 21:16): 임무 중 = 뒤 1 m 따라가기 + 현장 glb(서버 위치 그대로), 임무 전 = 늘 정면 + 초록 점 바닥(현장 · 가림 당김 없음).
+/** 타일 시점(팀장 21:16): 임무 중 = 뒤 2.0 m 따라가기(0db6092c) + 현장 glb(서버 위치 그대로), 임무 전 = 늘 정면 + 초록 점 바닥(현장 · 가림 당김 없음).
  *  뒤집기(정면)는 임무 중이어도 시안 u5_4 대로 현장 없이 어두운 바탕(조정 22:03) */
 export const tileView = (f: TileFacts, front: boolean, l: Location | null | undefined, boards: Set<string>) =>
   ({ front: front || !f.onRun, pose: f.onRun && !front ? tilePose(l, boards) : null });
@@ -283,7 +283,7 @@ function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap
   </div>;
 }
 
-/** 실기 카메라: 받은 영상(drive-media rgb)이 있으면 칸을 덮어 보여 주고, 없으면 1 m 뒤 모형 위에 «카메라 신호 없음 · 까닭» */
+/** 실기 카메라: 받은 영상(drive-media rgb)이 있으면 칸을 덮어 보여 주고, 없으면 2.0 m 뒤 모형(REAR_DIST · 0db6092c) 위에 «카메라 신호 없음 · 까닭» */
 function RealCam({ id }: { id: string }) {
   const feed = useDriveFeed(id, 'rgb'), [, tick] = useState(0), text = driveFeedText(feed, 'rgb');
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);   // 2 초 넘게 새 판이 없으면 «신호 없음» 으로 바뀌게
