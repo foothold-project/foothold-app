@@ -53,7 +53,7 @@ export const EN: Record<string, string> = {
   // 로봇 등록 · 현장 설정
   '출발점': 'Start point', '이전': 'Back', '연결 코드': 'Connection code',
   '로봇 몸통 아래 기체번호와 같은지 확인하세요.': 'Check that it matches the serial under the robot’s body.',
-  '큰 공장': 'Big Factory', '장애물 경기장': 'Obstacle Arena', '인공지능사관학교': 'AI Academy',
+  '큰 공장': 'Large Factory', '배관 층': 'Piping Level', '장애물 경기장': 'Obstacle Arena', '인공지능사관학교': 'AI Academy',
   '지붕': 'Roof', '설정 열기': 'Open settings', '우선': 'Priority',
   '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.': 'The organization saves this period. Automatic expiration is pending.',
   "실기 로봇 추가": "Add a physical robot",
