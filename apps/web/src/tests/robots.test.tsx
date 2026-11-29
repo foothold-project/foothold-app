@@ -609,7 +609,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       const pair = $('[data-charge-save]')!.parentElement!;
       expect(pair.contains($('[data-charge-cancel]'))).toBe(true); expect(pair.style.whiteSpace).toBe('nowrap');
       const modal = $('[data-u4-settings]')!.closest('.modal') as HTMLElement;
-      expect(modal.style.maxHeight).toBe('calc(100vh - 144px)'); expect(modal.style.overflowY).toBe('auto');   // 머리줄(64 px) 아래에 머리가 보이게
+      expect(modal.style.maxHeight).toBe('calc(100vh - 144px)'); expect(modal.style.overflowY).toBe('auto'); expect(modal.style.scrollbarColor).toBe('var(--muted) transparent');   // 머리줄(64 px) 아래에 머리가 보이게
       expect($('[data-charge-map]')!.style.height).toBe('220px');   // 지도 높이는 svg 에: 감싼 칸이 높이를 모르면 svg 가 아래 줄(지금 링크)을 덮음
     });
     it('정해 둔 자리의 층이 지금 승인 지도가 없으면(승인이 빠짐) 그대로 다시 저장해도 보내지 않고 까닭', async () => {
