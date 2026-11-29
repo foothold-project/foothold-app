@@ -1,0 +1,93 @@
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
+
+from apps.server.fh_server.models import Robot, User
+from apps.server.fh_server.org_roster_0052 import REHEARSAL, WORLD_SITE
+from .conftest import CONFIG
+from .postgres import temporary_postgres
+from .test_lease_admin_route import granted
+from .test_realtime import agent, app_token, receive, reply, rt, screen, send
+
+
+def test_0052_preserves_profiles_and_assigns_rehearsal(monkeypatch):
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        config = Config(str(CONFIG))
+        command.upgrade(config, 's30_history_robots')
+        engine = create_engine(urls['migrate'])
+        try:
+            with engine.begin() as conn:
+                org = conn.scalar(text("INSERT INTO organizations(name) VALUES ('한결현장운영') RETURNING id"))
+                names = (
+                    '정하윤', '김도윤', '이서연', '박지훈', '최유진', '한민재',
+                    '김도윤 · 시험', '이서연 · 시험', '박지훈 · 시험', '최유진 · 시험',
+                )
+                ids = {}
+                for index, name in enumerate(names):
+                    ids[name] = conn.scalar(text("""
+                        INSERT INTO users(org_id, username, display_name, role, password_hash)
+                        VALUES (:org,:login,:name,:role,'synthetic-hash') RETURNING id
+                    """), dict(org=org, login=f'profile-{index}', name=name,
+                               role='OPERATOR' if index else 'ORG_ADMIN'))
+                rid = conn.scalar(text("""
+                    INSERT INTO robots(org_id,name,model,simulation,agent_token_hash,owner_user_id)
+                    VALUES (:org,'K-08','unitree_go2',true,decode('00','hex'),:owner) RETURNING id
+                """), dict(org=org, owner=ids['정하윤']))
+                before = conn.execute(text('SELECT id, username, password_hash FROM users ORDER BY id')).all()
+            command.upgrade(config, 'head')
+            with Session(engine) as db:
+                assert db.execute(select(User.id, User.username, User.password_hash).order_by(User.id)).all() == before
+                assert db.get(User, ids['정하윤']).display_name == '오흥재'
+                assert db.get(User, ids['김도윤 · 시험']).display_name == '오현민'
+                assert db.get(User, ids['김도윤 · 시험']).lease_site == 'factory'
+                assert db.get(User, ids['이서연 · 시험']).lease_site == 'tunnel'
+                assert db.get(User, ids['박지훈 · 시험']).lease_site == 'overseas'
+                assert db.get(Robot, rid).owner_user_id == ids['최유진 · 시험']
+                assert db.get(Robot, rid).lease_site == 'factory'
+            command.downgrade(config, 's30_history_robots')
+            with engine.connect() as conn:
+                assert conn.scalar(text('SELECT owner_user_id FROM robots WHERE id=:id'), {'id': rid}) == ids['정하윤']
+                assert conn.scalar(text('SELECT display_name FROM users WHERE id=:id'),
+                                   {'id': ids['정하윤']}) == '정하윤'
+        finally:
+            engine.dispose()
+
+
+def test_rehearsal_has_two_operating_shifts_at_each_floor():
+    assert len(REHEARSAL) == 9
+    assert sum(map(len, REHEARSAL.values())) == 27
+    assert all(len({operator for _, operator in rows}) == 2 for rows in REHEARSAL.values())
+    assert len(WORLD_SITE) == 7
+
+
+def test_factory_supervisor_can_approve_and_recall_only_factory(client, seeded, rt):
+    rid, other = seeded['robots']['mine'], seeded['robots']['theirs']
+    with Session(client.app.state.engine) as db, db.begin():
+        db.get(Robot, rid).lease_site = 'factory'
+        db.get(Robot, other).lease_site = 'tunnel'
+        db.get(Robot, other).owner_user_id = seeded['users']['one']
+        db.get(User, seeded['users']['two']).lease_site = 'factory'
+        db.get(User, seeded['users']['one']).lease_site = 'tunnel'
+        user = User(org_id=seeded['org'], username='requester', display_name='운영자 E',
+                    role='OPERATOR', password_hash=db.get(User, seeded['users']['one']).password_hash)
+        db.add(user)
+    supervisor_token = app_token(client, 'two')
+    assert client.get('/api/v1/robots/' + str(rid), headers=supervisor_token).status_code == 200
+    assert client.get('/api/v1/robots/' + str(rid) + '/owner-candidates', headers=supervisor_token).status_code == 403
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as owner, \
+            screen(client, supervisor_token) as supervisor, screen(client, app_token(client, 'requester')) as asker:
+        assert reply(supervisor, send(supervisor, 'lease.take', rid))['error']['code'] == 'LEASE_REQUEST_REQUIRED'
+        assert reply(supervisor, send(supervisor, 'lease.recall', rid))['error']['code'] == 'LEASE_FREE'
+        assert reply(supervisor, send(supervisor, 'lease.recall', other))['error']['code'] == 'NOT_ROBOT_OWNER'
+        assert reply(asker, send(asker, 'lease.request', rid, duration='H1'))['ok']
+        request = receive(supervisor, 'lease.requested')
+        assert request['route'] == 'ADMIN'
+        assert not reply(owner, send(owner, 'lease.respond', rid, request_id=request['request_id'], accept=True))['ok']
+        assert reply(supervisor, send(supervisor, 'lease.respond', rid,
+                                     request_id=request['request_id'], accept=True))['ok']
+        granted(ag, asker)
+        assert reply(supervisor, send(supervisor, 'lease.recall', rid))['ok']
+        granted(ag, supervisor, gen=5)
+        assert reply(supervisor, send(supervisor, 'lease.return', rid))['ok']

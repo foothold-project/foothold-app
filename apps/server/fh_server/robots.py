@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 from .models import Organization, Robot, RobotDevice, Run, ScenarioVersion, User, now
+from .org_roster_0052 import manages_lease
 
 
 def _names(reason, names):
@@ -174,7 +175,8 @@ def server_drive_allowed(robot, realtime):
 def robot_objects(db, robots, user, realtime, session=None):
     if not robots:
         return []
-    full_ids = [r.id for r in robots if user.role == 'ORG_ADMIN' or r.owner_user_id == user.id]
+    lease_admin_ids = {robot.id for robot in robots if manages_lease(user, robot)}
+    full_ids = [r.id for r in robots if r.id in lease_admin_ids or r.owner_user_id == user.id]
     snapshots = {str(rid): live_state(realtime, str(rid)) for rid in full_ids}
     owner_ids = {r.owner_user_id for r in robots if r.owner_user_id}
     owner_ids.update(UUID(state['controller']) for _, state in snapshots.values() if state.get('controller'))
@@ -203,7 +205,8 @@ def robot_objects(db, robots, user, realtime, session=None):
         approval = None
         server_drive = server_drive_allowed(robot, realtime)
         owner = owners.get(robot.owner_user_id)
-        full = user.role == 'ORG_ADMIN' or robot.owner_user_id == user.id
+        lease_admin = robot.id in lease_admin_ids
+        full = str(robot.id) in snapshots
         # Display only: keep the existing permission calculation and gates above.
         server_drive_blocked = None
         if robot.simulation is not True and full:
@@ -273,13 +276,14 @@ def robot_objects(db, robots, user, realtime, session=None):
             robot_info=state.get('robot_info'),
             phone_relay=phone_relay(realtime, str(robot.id)) if full else None,
             owner=C.Person(id=owner.id, display_name=owner.display_name) if owner else None,
+            lease_supervisor=True if lease_admin and user.role != 'ORG_ADMIN' else None,
             connection=('ONLINE' if online else 'OFFLINE') if full else 'UNKNOWN', status=state.get('status'),
             status_since=state.get('status_since') if full else None,
             latch_reason=state.get('latch_reason') if full else None,
             battery=state.get('battery'), location=state.get('location'), lease=lease,
             lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
                 owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN',
-                session=session),
+                supervisor=lease_admin, session=session),
             last_state_received_at=getattr(realtime, 'last_state_received', {}).get(str(robot.id)) if full else None,
             state_stale=(not bool(state)) if full else None,
             controller=C.Person(id=controller.id, display_name=controller.display_name) if controller else None,

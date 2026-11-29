@@ -17,7 +17,7 @@ from uuid import UUID
 from sqlalchemy import create_engine, func, or_, select
 from sqlalchemy.orm import sessionmaker
 
-from apps.server.fh_server.models import Building, Floor, MapVersion, Robot, Site, Upload, User, now
+from apps.server.fh_server.models import Building, Floor, MapVersion, Organization, Robot, Site, Upload, User, now
 from apps.server.fh_server.sim_maps import identifier
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
@@ -96,6 +96,9 @@ def lock_rehearsal_registry(db, org):
 
 def provision_history_robots(db, org, roster, manifest):
     """Create or verify only the auxiliary records named in the reviewed roster."""
+    from apps.server.fh_server.demo_org import COMPANY
+    from apps.server.fh_server.org_roster_0052 import DIRECTOR, REHEARSAL, WORLD_SITE
+
     requested = {world: [UUID(row['id']) for row in rows] for world, rows in manifest.items()}
     if requested != roster:
         raise B.BatchError('the history robot manifest does not match the roster')
@@ -103,14 +106,20 @@ def provision_history_robots(db, org, roster, manifest):
     if len(set(names)) != len(names):
         raise B.BatchError('history robot names must be unique in the roster')
     lock_rehearsal_registry(db, org)
-    for rows in manifest.values():
+    organization = db.get(Organization, org)
+    scoped_org = organization is not None and organization.name == COMPANY and db.scalar(select(User.id).where(
+        User.org_id == org, User.role == 'ORG_ADMIN', User.display_name == DIRECTOR,
+        User.archived_at.is_(None)).limit(1)) is not None
+    for world, rows in manifest.items():
+        labels = dict(REHEARSAL.get(world, ())) if scoped_org else {}
         for row in rows:
             robot_id = UUID(row['id'])
             name = row['name'].strip()
             if (not name or name != row['name'] or len(name) > 64 or name == 'Go2 X'
                     or D.is_live_demo(robot_id, name, set())):
                 raise B.BatchError('the history robot manifest contains an invalid robot name')
-            owners = db.scalars(select(User.id).where(User.org_id == org, User.display_name == row['owner'],
+            display = f'운영자 {labels[name]}' if name in labels else row['owner']
+            owners = db.scalars(select(User.id).where(User.org_id == org, User.display_name == display,
                 User.archived_at.is_(None), User.locked.is_(False))).all()
             if len(owners) != 1:
                 raise B.BatchError(f'{name}: expected exactly one active owner in the organization')
@@ -121,6 +130,7 @@ def provision_history_robots(db, org, roster, manifest):
                     raise B.BatchError(f'{name}: an existing robot already uses this name')
                 db.add(Robot(id=robot_id, org_id=org, name=name, model='unitree_go2',
                     simulation=True, history_only=True, archived_at=now(), owner_user_id=owners[0],
+                    lease_site=WORLD_SITE.get(world) if name in labels else None,
                     agent_token_hash=hashlib.sha256(secrets.token_bytes(32)).digest()))
             elif (robot.org_id != org or not robot.history_only or robot.name != name
                     or robot.owner_user_id != owners[0]):

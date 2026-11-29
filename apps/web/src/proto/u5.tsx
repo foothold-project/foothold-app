@@ -173,7 +173,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const holder = x.holder ?? rt.get(x.id).holder;
   // 사람 칸(팀장 02:21 · 조정 02:38): RUN = «임무», USER + driving = «조종»(배지 «조종 중» 과 같은 판정), USER 이고 driving 아님 = «조종권»
   const driving = holder?.type === 'USER' && x.holder?.driving === true;
-  const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : '없음', '담당자'];
+  const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? ownerName(x) : '없음', '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;

@@ -80,8 +80,11 @@ def append_for_event(db, event, *, other_user_id=None):
         people = [UUID(v) for v in (event.data.get('old_owner_user_id'), event.data.get('owner_user_id')) if v]
         recipients = select(User).where(User.id.in_(people))
     elif kind == 'LEASE_REQUESTED':
-        # 팀장 11/29 18:04: 조종권 요청은 총괄에게만 (담당자 · 쥔 사람에게 가지 않는다).
-        recipients = select(User).where(User.role == 'ORG_ADMIN', User.id != event.user_id)
+        site = select(Robot.lease_site).where(Robot.org_id == event.org_id,
+            Robot.id == event.robot_id, Robot.simulation.is_(True),
+            Robot.archived_at.is_(None)).scalar_subquery()
+        scoped = User.lease_site == site if event.data.get('duration') != 'PERMANENT' else False
+        recipients = select(User).where(or_(User.role == 'ORG_ADMIN', scoped), User.id != event.user_id)
     else:
         owner = select(Robot.owner_user_id).where(Robot.org_id == event.org_id,
             Robot.id == event.robot_id, Robot.archived_at.is_(None)).scalar_subquery()

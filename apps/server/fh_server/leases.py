@@ -323,10 +323,16 @@ class Arbiter:
         r.recall = None
         return self.begin(robot, actor)
 
-    def recall(self, robot, actor):
+    def recall(self, robot, actor, *, scoped=False):
         """ORG_ADMIN 「조종권 회수」 (11/29): the force take. Zero and STOP first, the lease only after
         the agent confirms zero on that stop_ref; remembered for lease.return."""
-        return self.take(robot, actor, force=True)
+        r = self.robot(robot)
+        if scoped and not (r.holder or r.transfer):
+            raise LeaseError('LEASE_FREE', '회수할 조종권이 없습니다.')
+        effects = self.take(robot, actor, force=True)
+        if scoped and r.recall is None:
+            r.recall = (actor, None, False, None)
+        return effects
 
     def return_(self, robot, actor, *, reachable=lambda actor, granted: True):
         """ORG_ADMIN 「돌려주기」: hand a recalled lease back to the user it was taken from, through the
@@ -346,7 +352,7 @@ class Arbiter:
             r.transfer.period = period  # 기간 (A4) 은 사람을 따라간다: 끝 시각 그대로
         return effects
 
-    def lease_actions(self, robot, user, *, owner, admin, connection=None, session=None):
+    def lease_actions(self, robot, user, *, owner, admin, supervisor=False, connection=None, session=None):
         """The one lease button a viewer may see (11/29 D11). The web never computes this policy.
         none: nothing to press (assignee, or the current holder or handover target).
         take: ORG_ADMIN, nobody holds and no handover is in flight (decision 81, 11/29: 총괄 =
@@ -366,12 +372,13 @@ class Arbiter:
                 return 'take'
         def others(slot):
             return slot is not None and (slot.actor is None or slot.actor.user != user)
-        if admin:
+        if admin or supervisor:
             if others(h) or others(tr):
                 return 'recall'
             if h and r.recall and r.recall[0].user == user and h.actor == r.recall[0]:
                 return 'return'
-            return 'take' if h is None and tr is None else 'none'
+            if admin:
+                return 'take' if h is None and tr is None else 'none'
         if owner:
             return 'none'
         if r and r.request and r.request.actor.user == user:

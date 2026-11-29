@@ -1225,6 +1225,19 @@
       "title": "Lease Actions",
       "type": "string"
     },
+    "lease_supervisor": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Supervisor"
+    },
     "location": {
       "anyOf": [
         {

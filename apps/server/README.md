@@ -62,8 +62,8 @@ PYTHONPATH=.:apps/agent python -m apps.server.tools.sim_daily_history \
   --end-date "$FH_HISTORY_LAST_KST_DATE" --robot "$FH_AM_SIM_ROBOT" "$FH_PM_SIM_ROBOT" --dry-run
 ```
 
-`--demo-roster`를 사용하면 `--robot` 없이 한결현장운영의 K-03(김도윤)과
-K-05(박지훈)를 조회한다. 두 시뮬과 현재 담당자가 조직표와 일치해야 예행을 시작한다.
+`--demo-roster`를 사용하면 `--robot` 없이 한결현장운영의 K-03(운영자 A)과
+K-05(운영자 C)를 조회한다. 두 시뮬과 현재 담당자가 조직표와 일치해야 예행을 시작한다.
 결과의 `operator`에는 담당자 표시 이름을, DB의 일정·실행·기록에는 해당 계정 ID를 남긴다.
 
 `FH_DATABASE_URL`, `FH_ORG_ID`, `FH_FILES_ROOT`를 격리 사본에 맞춘다.

@@ -20,8 +20,12 @@ def visible(user):
     query = select(Approval).where(Approval.org_id == user.org_id)
     if user.role != 'ORG_ADMIN':
         # 조종권 요청 (A4 #643) 은 그 로봇 담당 (요청 때) 도 본다.
+        scoped = (Approval.kind == 'LEASE_REQUEST') & Approval.target_id.in_(
+            select(Robot.id).where(Robot.org_id == user.org_id, Robot.simulation.is_(True),
+                                   Robot.archived_at.is_(None), Robot.lease_site == user.lease_site))
         query = query.where(or_(Approval.requester_id == user.id,
-                                (Approval.kind == 'LEASE_REQUEST') & (Approval.assignee_id == user.id)))
+                                (Approval.kind == 'LEASE_REQUEST') & (Approval.assignee_id == user.id),
+                                scoped if user.lease_site else False))
     return query
 
 

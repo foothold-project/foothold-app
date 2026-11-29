@@ -34,11 +34,13 @@ class User(Tenant, Base):
         ForeignKeyConstraint(['org_id'], ['organizations.id']),
         UniqueConstraint('org_id', 'id'),
         CheckConstraint("role IN ('ORG_ADMIN','OPERATOR')", name='user_role'),
+        CheckConstraint("lease_site IN ('factory','tunnel','overseas')", name='users_lease_site'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     username: Mapped[str] = mapped_column(Text)
     display_name: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
+    lease_site: Mapped[str | None] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     notify_prefs: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
@@ -85,6 +87,7 @@ class Robot(Tenant, Base):
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.
     sim_world_id: Mapped[str | None] = mapped_column(Text, deferred=True)
+    lease_site: Mapped[str | None] = mapped_column(Text)
     sim_manager_instance_id: Mapped[UUID | None] = mapped_column(PGUUID)
     __tablename__ = 'robots'
     __table_args__ = (
@@ -99,6 +102,7 @@ class Robot(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'last_floor_id'], ['floors.org_id', 'floors.id'], name='robots_last_floor_fk'),
         CheckConstraint("last_floor_source IN ('HUMAN','AUTO')", name='floor_source'),
         CheckConstraint('simulation OR NOT demo', name='robot_demo_simulation'),
+        CheckConstraint("lease_site IN ('factory','tunnel','overseas')", name='robots_lease_site'),
         CheckConstraint("NOT history_only OR (simulation AND NOT demo AND archived_at IS NOT NULL "
                         "AND serial IS NULL AND sim_state = 'IDLE')", name='robot_history_only'),
         Index('robots_history_org_name', 'org_id', 'name', unique=True, postgresql_where=text('history_only')),

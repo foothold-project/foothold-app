@@ -298,13 +298,14 @@ def policy_rights(authorize, api_error, user_values, robot_values):
     Role/owner/archive/token/simulation changes select a new key; session validity and LOGIN
     are still checked on every batch. Cached maps cannot be mutated by a peer.
     """
-    user = SimpleNamespace(**dict(zip(('id', 'org_id', 'role', 'locked', 'archived_at'), user_values)))
+    user = SimpleNamespace(**dict(zip(('id', 'org_id', 'role', 'locked', 'archived_at', 'lease_site'), user_values)))
     rights = {}
     for values in robot_values:
         robot = SimpleNamespace(**dict(zip(
-            ('id', 'org_id', 'archived_at', 'owner_user_id', 'agent_token_hash', 'simulation'), values)))
+            ('id', 'org_id', 'archived_at', 'owner_user_id', 'agent_token_hash', 'simulation',
+             'lease_site'), values)))
         allowed = set()
-        for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A'):
+        for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A', 'LEASE_ADMIN'):
             try:
                 authorize(user, permission, robot)
                 allowed.add(permission)
@@ -816,7 +817,7 @@ class Realtime:
             for robot in db.scalars(select(Robot).where(Robot.org_id == self.settings.org_id,
                                                         Robot.archived_at.is_(None))):
                 allowed = set()
-                for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A'):
+                for permission in ('ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN', 'ROBOT_STOP', 'A', 'LEASE_ADMIN'):
                     try:
                         self.authorize(user, permission, robot)
                         allowed.add(permission)
@@ -844,14 +845,14 @@ class Realtime:
             # Plain immutable SQL rows avoid constructing ORM identity graphs
             # for every overlapping read of the same organization.
             rows = db.execute(select(User.id.label('user_id'), User.org_id,
-                User.role, User.locked, User.archived_at.label('user_archived_at'),
+                User.role, User.locked, User.archived_at.label('user_archived_at'), User.lease_site,
                 Session.id.label('session_id'), Session.revoked_at, Session.expires_at,
                 Organization.settings).join(Session, Session.user_id == User.id).join(
                 Organization, Organization.id == User.org_id).where(
                 Session.id.in_([UUID(a.session) for a in actors]), User.org_id == self.settings.org_id,
                 Session.org_id == self.settings.org_id)).all()
             robots = db.execute(select(Robot.id, Robot.org_id, Robot.archived_at,
-                Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation,
+                Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation, Robot.lease_site,
                 Robot.field_approval_expires_at, Robot.serial, Robot.disconnected_at).where(Robot.org_id == self.settings.org_id,
                                                      Robot.archived_at.is_(None))).all()
             rows = {str(row.session_id): row for row in rows}
@@ -865,14 +866,16 @@ class Realtime:
                     if not row:
                         raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
                     user = SimpleNamespace(id=row.user_id, org_id=row.org_id, role=row.role,
-                                           locked=row.locked, archived_at=row.user_archived_at)
+                                           locked=row.locked, archived_at=row.user_archived_at,
+                                           lease_site=row.lease_site)
                     if (str(user.id) != actor.user or user.locked or user.archived_at
                             or row.revoked_at or row.expires_at <= now()):
                         raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
                     self.authorize(user, 'LOGIN')
                     if user.id not in user_rights:
                         user_rights[user.id] = policy_rights(self.authorize, self.api_error,
-                            (user.id, user.org_id, user.role, user.locked, user.archived_at), robot_values)
+                            (user.id, user.org_id, user.role, user.locked, user.archived_at,
+                             user.lease_site), robot_values)
                     rights = user_rights[user.id]
                     result[actor.session] = Policy(rights, C.OrgSettings.from_stored(row.settings),
                                                    row.expires_at, checked)
@@ -973,6 +976,10 @@ class Realtime:
         the lease; every other gate (field approval, PHONE_DIRECT_REQUIRED, staleness) still applies."""
         policy = policy or peer.policy
         rights = policy.rights.get(rid, frozenset()) if policy is not None else frozenset()
+        if 'LEASE_ADMIN' in rights and 'O_OWN' not in rights:
+            robot = self.arbiter.robots.get(rid)
+            if robot is not None and robot.recall and robot.recall[0] == peer.actor:
+                return rights | {'O_OWN'}
         if handover and 'ROBOT_SUMMARY' in rights and 'O_OWN' not in rights \
                 and self.lease_party(rid, peer.actor, handover=True):
             return rights | {'O_OWN'}  # only for that take; the new device is a lease party after it
@@ -988,18 +995,18 @@ class Realtime:
         admin = 'A' in rights
         return ('O_OWN' in rights and not admin), admin
 
-    def lease_approvers(self, rid, actor):
-        """Who is asked (팀장 11/29 18:04, replacing D11's assignee-first): ORG_ADMIN open screens only,
-        never the assignee's. While an ORG_ADMIN holds (a recall), only that admin's screen is asked.
-        No admin connected: no approver, so the request fails at once (LEASE_NO_APPROVER)."""
+    def lease_approvers(self, rid, actor, *, duration=None):
+        """A supervisor can answer for their site. Permanent reassignment remains with the director."""
         r = self.arbiter.robots.get(rid)
         held = r.holder.actor if r and r.holder else None
         if held is not None and held.role == 'ORG_ADMIN':
             peer = self.screens.get(held.connection)
             return ([held.connection] if peer and not peer.closing and peer.actor == held else []), 'ADMIN'
+        permission = 'A' if duration == 'PERMANENT' else 'LEASE_ADMIN'
         admins = [cid for cid, peer in self.screens.items()
                   if not peer.closing and peer.policy is not None and peer.actor != actor
-                  and self.owner_role(peer, rid)[1]]
+                  and (permission in peer.policy.rights.get(rid, ())
+                       or self.owner_role(peer, rid)[1])]
         return admins, 'ADMIN'
 
     async def start_request(self, peer, rid, actor, msg):
@@ -1016,7 +1023,7 @@ class Realtime:
                 raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
             self.check_remote_control(rid)
             self.apply(self.arbiter.tick())
-            approvers, route = self.lease_approvers(rid, actor)
+            approvers, route = self.lease_approvers(rid, actor, duration=msg.duration)
             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s, approvers=approvers,
                                             route=route, assignee=assignee, robot_name=name, duration=msg.duration,
                                             hold_s=period_seconds(msg.duration, now())))
@@ -1691,9 +1698,10 @@ class Realtime:
                     for cid, peer in recipients:
                         if not peer or (target == 'screens' and rid not in peer.subscriptions and cid != owner):
                             continue
-                        # 'admins': ORG_ADMIN screens watching this robot, from the latest policy snapshot.
+                        # 'admins': people who can manage this robot's lease, from the current snapshot.
                         if target == 'admins' and (cid in skip or rid not in peer.subscriptions
-                                or peer.policy is None or 'A' not in peer.policy.rights.get(rid, ())):
+                                or peer.policy is None or not {'A', 'LEASE_ADMIN'}.intersection(
+                                    peer.policy.rights.get(rid, ()))):
                             continue
                         outgoing = dict(body)
                         if body['t'] == 'lease' and cid != owner:
@@ -1701,7 +1709,8 @@ class Realtime:
                         if body['t'] == 'lease' and peer.policy is not None:
                             assignee, admin = self.owner_role(peer, rid)
                             outgoing['lease_actions'] = self.arbiter.lease_actions(
-                                rid, peer.actor.user, owner=assignee, admin=admin, connection=cid)
+                                rid, peer.actor.user, owner=assignee, admin=admin, connection=cid,
+                                supervisor='LEASE_ADMIN' in peer.policy.rights.get(rid, ()))
                         # Delivery checks the latest authorization snapshot; no
                         # per-message SQL can block the safety path.
                         if body['t'] == 'lease' and outgoing.get('lease_id'):
@@ -2007,6 +2016,10 @@ class Realtime:
                     # lease.request (11/29 D11): any org user may ask for someone else's robot.
                     policy = ('ROBOT_READ' if msg.t == 'sub' else 'ROBOT_STOP' if msg.t == 'stop'
                               else 'ROBOT_SUMMARY' if msg.t == 'lease.request' else 'O_OWN' if rid else 'LOGIN')
+                    base_rights = peer.policy.rights.get(rid, ()) if peer.policy is not None else ()
+                    scoped = 'LEASE_ADMIN' in base_rights and 'A' not in base_rights
+                    if scoped and msg.t in ('lease.recall', 'lease.return', 'lease.respond'):
+                        policy = 'LEASE_ADMIN'
                     safe = msg.t in ('stop', 'lease.release', 'hidden', 'lease.cancel')
                     if msg.t == 'sub':
                         if peer.subscription_task and not peer.subscription_task.done():
@@ -2076,10 +2089,10 @@ class Realtime:
                         if msg.t == 'lease.take':
                             self.apply(self.arbiter.take(rid, actor, force=admin, owner=owner,
                                                          handover=msg.handover))
-                        elif msg.t in ('lease.recall', 'lease.return') and not admin:
-                            raise LeaseError('LEASE_ADMIN_ONLY', '총괄만 회수 · 돌려주기를 합니다.', 403)
+                        elif msg.t in ('lease.recall', 'lease.return') and not (admin or scoped):
+                            raise LeaseError('LEASE_ADMIN_ONLY', '총괄 또는 해당 현장 책임자만 회수 · 돌려주기를 합니다.', 403)
                         elif msg.t == 'lease.recall':
-                            self.apply(self.arbiter.recall(rid, actor))
+                            self.apply(self.arbiter.recall(rid, actor, scoped=scoped))
                         elif msg.t == 'lease.return':
                             self.apply(self.arbiter.return_(rid, actor, reachable=lambda a, granted: self.can_receive(a, rid, granted)))
                         elif msg.t == 'lease.request' and (admin or owner):
@@ -2096,7 +2109,9 @@ class Realtime:
                         elif msg.t == 'lease.respond':
                             pending = self.arbiter.robot(rid).request
                             def eligible(route):  # A4 P1: the answerer's role now, not when asked
-                                return admin if route == 'ADMIN' else owner
+                                if route == 'ADMIN':
+                                    return admin or (scoped and pending and pending.duration != 'PERMANENT')
+                                return owner
                             if pending and actor.connection in pending.approvers and not eligible(pending.route):
                                 raise LeaseError('LEASE_NOT_APPROVER', '권한이 바뀌어 이 요청을 허가할 수 없습니다.', 403)
                             if msg.accept and pending:

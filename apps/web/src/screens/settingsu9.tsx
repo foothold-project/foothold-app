@@ -64,6 +64,7 @@ export const NO = '서버에 값 없음';
  *  알림 · 조작 시안에 자리가 없는 조직 기준값 · 시뮬 속도 칸은 «로봇» 묶음에 함께 둔다(값 고치기를 잃지 않게) */
 const LEGACY: Record<string, [string, string[]]> = { robot: ['로봇', ['robot', 'alert', 'ctl']], safety: ['안전', ['safety']], clip: ['기록과 클립', ['clip']], system: ['시스템', ['sys']] };
 const ROLE: Record<string, string> = { ORG_ADMIN: '총괄', OPERATOR: '운영자' };
+const LEASE_SITE = { factory: '큰 공장', tunnel: '지하 공동구', overseas: '해외 플랜트' };
 /** 내 최근 활동에 보이는 계정 사건(서버 event code) */
 const ACT: Record<string, string> = { LOGIN: '로그인', LOGOUT: '로그아웃', PASSWORD_CHANGED: '비밀번호 바꿈' };
 /** 머리글자: 마지막 낱말의 첫 글자(시안 「운영자 A」 → A, 「나」 → 나) */
@@ -201,14 +202,14 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   const changes = (log.v?.items ?? []).filter((e) => CHANGE.includes(e.code));
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span>
-    <p>계정은 총괄과 운영자 두 가지입니다. 권한은 총괄이 가장 넓습니다.</p></div>
+    <p>현장 책임자는 맡은 현장의 조종권을 허가하고 회수합니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
     <div className="ph"><span className="ttl">사용자</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
     {data.err && <Why alert>{data.err}</Why>}
     <table className="tbl"><tbody>
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = users.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
-        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2">{initial(u.display_name)}</span>{u.display_name}</button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
+        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2">{initial(u.display_name)}</span>{u.display_name}</button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{u.lease_site ? `${LEASE_SITE[u.lease_site]} 책임자` : ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
         <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} aria-disabled="true" onClick={() => setWhy(NO_TEMP)}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>

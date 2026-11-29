@@ -10,17 +10,21 @@ from uuid import UUID
 # The operator roster is also consumed by the server seed.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from apps.server.fh_server.demo_org import COMPANY, DIRECTOR, demo_operator  # noqa: E402
+from apps.server.fh_server.org_roster_0052 import REHEARSAL, SUPERVISORS, WORLD_SITE  # noqa: E402
 
 HELD = ('K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08')
 MISSIONS = ('K-02', 'K-03', 'K-05', 'K-08')
 
 
 def roster():
+    supervisor = {name: SUPERVISORS.get(WORLD_SITE.get(world), DIRECTOR)
+                  for world, members in REHEARSAL.items() for name, _ in members}
     assignments = []
     for name in ('Go2 X', *HELD):
         person = demo_operator(name)
         assignments.append(dict(robot=name, operator=person.name, title=person.title, site=person.site,
-                                hours_kst=person.hours, screen_owner=DIRECTOR if name == 'K-08' else person.name))
+                                hours_kst=person.hours, screen_owner=person.name,
+                                supervisor=supervisor.get(name, DIRECTOR)))
     return dict(company=COMPANY, director=DIRECTOR, assignments=assignments)
 
 

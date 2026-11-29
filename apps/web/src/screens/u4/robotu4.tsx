@@ -448,7 +448,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
       <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
-      {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+      {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{ownerName(r)}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
       {own && r.defaultGait !== undefined ? <select className="fld" style={{ font: 'inherit', fontSize: '15px', fontWeight: 800, color: 'inherit' }} aria-label="기본 걷기 모드" disabled={busy}

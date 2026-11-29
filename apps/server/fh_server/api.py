@@ -100,11 +100,14 @@ def authorize(user: User, permission: str, robot: Robot | None = None):
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
     valid_role = user.role in ('ORG_ADMIN', 'OPERATOR')
     owns = user.role == 'ORG_ADMIN' or (robot is not None and robot.owner_user_id == user.id)
+    from .org_roster_0052 import manages_lease
+    lease_admin = valid_role and manages_lease(user, robot)
     # A/ROBOT_READ manage/view the full fleet. O_OWN is motion authority only;
     # assignments and robot configuration must not use it as a management gate.
     # ORG_ADMIN holds O_OWN/ROBOT_STOP on real robots too (운영 결정 2026-11-28). Safety
     # gates (drive setting, field approval, STOP latch, single lease) stay elsewhere.
-    if permission in ('ROBOT_READ', 'ROBOT_HISTORY_READ') and not owns:
+    if (permission == 'ROBOT_READ' and not (owns or lease_admin)
+            or permission == 'ROBOT_HISTORY_READ' and not owns):
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
     if permission == 'O_OWN' and not owns:
         fail(403, 'NOT_ROBOT_OWNER', '담당 로봇만 조종하거나 배정할 수 있습니다.')
@@ -117,7 +120,8 @@ def authorize(user: User, permission: str, robot: Robot | None = None):
         'ROBOT_WRITE': robot is not None and (user.role == 'ORG_ADMIN' or (
             user.role == 'OPERATOR' and robot.owner_user_id == user.id)),
         'ROBOT_SUMMARY': valid_role and robot is not None,
-        'ROBOT_READ': valid_role and robot is not None and owns,
+        'ROBOT_READ': valid_role and robot is not None and (owns or lease_admin),
+        'LEASE_ADMIN': lease_admin,
         'ROBOT_HISTORY_READ': valid_role and robot is not None and owns,
         'O_OWN': valid_role and robot is not None and owns,
         # Operators retain STOP on other operators' robots in the organization.
@@ -136,7 +140,8 @@ def user_object(db, user):
     robots = db.scalars(select(Robot.id).where(Robot.org_id == user.org_id,
                           Robot.owner_user_id == user.id, Robot.archived_at.is_(None))).all()
     return C.User(id=user.id, username=user.username, display_name=user.display_name,
-                  role=user.role, locked=user.locked, robot_ids=robots, created_at=user.created_at)
+                  role=user.role, lease_site=user.lease_site, locked=user.locked,
+                  robot_ids=robots, created_at=user.created_at)
 
 
 
@@ -693,7 +698,7 @@ def create_app(settings: Settings | None = None):
     def gone_owner(db, row):
         # 보관 때 담당이 지금도 담당이 될 수 있는 사람인지 (check_owner 와 같은 조건).
         return row.owner_user_id is None or db.scalar(select(User.id).where(User.id == row.owner_user_id,
-            User.org_id == row.org_id, User.role == 'OPERATOR', User.locked.is_(False),
+            User.org_id == row.org_id, User.role == 'OPERATOR', User.lease_site.is_(None), User.locked.is_(False),
             User.archived_at.is_(None))) is None
 
     # 보관 로봇 (로봇 설정 「삭제」 = 보관, 11/29 D22). /robots/{robot_id} 보다 먼저 등록한다.
@@ -813,7 +818,7 @@ def create_app(settings: Settings | None = None):
         authorize(user, 'ROBOT_WRITE', row)
         authorize(user, 'A')  # 담당 바꾸기는 총괄만 (A9). 후보 목록도 총괄에게만.
         query = select(User).where(User.org_id == user.org_id, User.archived_at.is_(None),
-            User.locked.is_(False), User.role == 'OPERATOR', User.id != user.id)
+            User.locked.is_(False), User.role == 'OPERATOR', User.lease_site.is_(None), User.id != user.id)
         return page(db, query, User, limit, cursor,
             lambda db, row: C.RobotOwnerCandidate(user_id=row.id, display_name=row.display_name),
             sort_field='display_name')
@@ -835,7 +840,7 @@ def create_app(settings: Settings | None = None):
 
     def check_owner(db, user, owner_id):
         if owner_id is not None and db.scalar(select(User.id).where(User.id == owner_id,
-                User.org_id == user.org_id, User.role == 'OPERATOR',
+                User.org_id == user.org_id, User.role == 'OPERATOR', User.lease_site.is_(None),
                 User.locked.is_(False), User.archived_at.is_(None))) is None:
             fail(400, 'VALIDATION', '담당 운영 관리자를 확인하세요.')
 
@@ -1065,7 +1070,8 @@ def create_app(settings: Settings | None = None):
         operators = []
         if user.role == 'ORG_ADMIN':
             for operator in db.scalars(select(User).where(User.org_id == user.org_id,
-                    User.role == 'OPERATOR', User.archived_at.is_(None)).order_by(User.created_at, User.id)):
+                    User.role == 'OPERATOR', User.lease_site.is_(None),
+                    User.archived_at.is_(None)).order_by(User.created_at, User.id)):
                 operators.append(C.OperatorCount(user_id=operator.id, display_name=operator.display_name,
                     robot_count=sum(row.owner_user_id == operator.id for row in rows)))
         return C.Dashboard(robots_total=len(rows), robots_online=sum(online for _, online, _ in snapshots),

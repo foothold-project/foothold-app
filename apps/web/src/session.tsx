@@ -50,7 +50,7 @@ const ENDED = '로그인이 끝났습니다. 다시 로그인하세요.';
 /** 운영 관리자의 로봇 목록(새로 배정된 로봇·목록 요약)을 다시 받는 간격 */
 export const LIST_MS = 10_000;
 
-const toUser = (u: ApiUser): User => ({ id: u.id, name: u.display_name, role: u.role });
+const toUser = (u: ApiUser): User => ({ id: u.id, name: u.display_name, role: u.role, leaseSite: u.lease_site });
 
 /** cancel = 이 로그인 세션에 묶인 취소 신호(화면 요청에 넘김) — 세션이 끝나면 거둬, 늦게 온 답(앞 세션의 401 등)이 다음 세션의 인증을 건드리지 않게.
  *  fresh = 지금 robots 를 요청한 시각(now()) — 더 늦게 요청한 목록만 덮어쓴다. stale = 마지막 다시 받기가 실패(다시 성공하면 거둠 — 폰 홈 STOP 숨김을 막는다) */

@@ -22,7 +22,7 @@ def test_demo_roster_resolves_same_tenant_and_active_assignees(seeded):
     try:
         with Session(engine) as db, db.begin():
             db.get(Organization, org).name = COMPANY
-            for rid, name, operator in ((morning, 'K-03', '김도윤'), (afternoon, 'K-05', '박지훈')):
+            for rid, name, operator in ((morning, 'K-03', '운영자 A'), (afternoon, 'K-05', '운영자 C')):
                 robot = db.get(Robot, rid)
                 robot.name, robot.simulation = name, True
                 db.get(User, robot.owner_user_id).display_name = operator
