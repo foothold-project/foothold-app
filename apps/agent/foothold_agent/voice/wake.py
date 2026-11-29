@@ -18,6 +18,21 @@ _T = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋ�
 HEY = ('헤이', '에이', '해이', 'hey', 'hay', 'hi', '하이')
 # 정지 말은 이름 없이도 받는다 (정지 우선 · mai 11/29 20:19). 서버 voice.STOP_WORDS 와 같음.
 STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
+# 이름 없이 받는 정지는 「정지 말만」 일 때 (그만큼 · 정지선 같은 보통 말에 섞인 낱말은 아님 · Codex P1).
+_STOP_PHRASE = re.compile(r'(?:(?:멈춰|멈춤|멈추|정지|스톱|스탑|그만)(?:해|해요|하세요|해라|요|라|세요)?(?:주세요|줘|줘요)?){1,3}')
+
+
+def stop_phrase(text):
+    """들린 글 전체가 정지 말 (한두 번 되풀이까지) 이면 True. 앱 · 로봇 마이크 둘 다 이 함수로."""
+    return bool(_STOP_PHRASE.fullmatch(flat(text)))
+
+
+def stop_said(text, names, threshold=0.75):
+    """정지 말만 이거나 「헤이 <이름> + 정지 말」 이면 True (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1)."""
+    if stop_phrase(text):
+        return True
+    hit = match(text, names, threshold)
+    return hit is not None and stop_phrase(hit[1])
 
 
 def flat(text):
@@ -152,15 +167,19 @@ class Flow:
     def step(self, utterance):
         if self.until is not None and self.now() < self.until:
             self.until = None
+            heard = self.local(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
+            self.last = {'heard': heard, 'score': None}
+            if stop_phrase(heard):
+                return 'stop', utterance
             return 'command', utterance
         self.until = None
         heard = self.local(utterance)
+        if stop_phrase(heard):  # 정지 말이 먼저 (이름 · 별명이 「정지」 여도 깨움이 아니라 정지)
+            self.last = {'heard': heard, 'score': None}
+            return 'stop', utterance
         hit = match(heard, self.names, self.threshold)
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
-            if any(w in flat(heard) for w in STOP_WORDS):
-                self.last = {'heard': heard, 'score': None}
-                return 'stop', utterance  # 이름 없는 정지: 서버에 묻지 않고 로봇 안에서 바로 (runner)
             return 'ignore', None
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
             return 'command', utterance

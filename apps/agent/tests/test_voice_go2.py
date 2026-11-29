@@ -234,10 +234,13 @@ def test_go2_mic_wakes_and_answers_on_go2_speaker(robot, key, h):
             n += len(chunk)
             yield chunk
             if n >= len(robot.frames):
+                if box['r'].worker is not None:  # 명령 스레드의 대답까지 본체로 나간 뒤 끝냄
+                    box['r'].worker.join(10)
                 return
     voice.chunks = chunks
+    box = {}
     with LoopThread() as loop:
-        r = Runner(voice, flow, relay, actor(h), loop, now=clock)
+        r = box['r'] = Runner(voice, flow, relay, actor(h), loop, now=clock)
         r.run()  # 끝나면 io.close()
     assert robot.keys == [KEY]  # 파일의 키가 연결에 그대로 (값은 출력하지 않음)
     assert reports[0] == ('go2', None)
@@ -317,7 +320,7 @@ class FakeCloud:
 
 def device(sn, key):
     return types.SimpleNamespace(sn=sn, alias='우리 Go2', series='Go2', model='EDU', online=True, key=key,
-                                 raw={'sn': sn, 'key': key, 'gcm_key': ''})
+                                 raw={'sn': sn, 'key': key, 'gcm_key': '', 'packageVersion': '1.1.15', 'iccid': 'SECRETISH'})
 
 
 def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
@@ -326,7 +329,8 @@ def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
     assert go2_key.main(['list', '--email', 'a@b.c', '--fields']) == 0
     listed = capsys.readouterr().out
-    assert 'gcm_key(빔) · key(값) · sn(값)' in listed and 'B42D0000TEST0001' in listed and '키 있음' in listed
+    assert 'gcm_key(빔) · iccid(값) · key(값) · packageVersion(값) · sn(값)' in listed and 'packageVersion 1.1.15' in listed
+    assert 'SECRETISH' not in listed and 'B42D0000TEST0001' in listed and '키 있음' in listed
     assert KEY not in listed
     out = tmp_path / 'private' / 'go2_aes.key'
     assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--out', str(out)]) == 0
@@ -388,5 +392,81 @@ def test_key_sync_env_to_jetson_and_back(tmp_path):
     env2.write_text('X=1\n')
     code, said = go2_key.sync(str(env2), 'nvidia@jetson', run=fake)
     assert code == 0 and 'Jetson → foothold.env' in said and go2_key.env_get(str(env2)) == KEY
+    upper = FakeSsh((KEY.upper() + '\n').encode())  # Jetson 파일이 대문자여도 같음으로 (Codex 재검토)
+    code, said = go2_key.sync(str(tmp_path / 'up.env'), 'h', run=upper)
+    assert code == 0 and '같음' in said and go2_key.env_get(str(tmp_path / 'up.env')) == KEY
     code, said = go2_key.sync(str(tmp_path / 'none.env'), 'h', run=FakeSsh())
     assert code == 1 and '양쪽 다 키 없음' in said
+
+
+def test_key_check_needs_a_target():
+    with pytest.raises(SystemExit) as error:
+        go2_key.main(['check'])
+    assert error.value.code == 2
+
+
+def test_key_check_env_rejects_readable_file(tmp_path, capsys):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\n')
+    os.chmod(env, 0o644)
+    assert go2_key.main(['check', '--env', str(env)]) == 1
+    assert '600' in capsys.readouterr().out
+
+
+def test_key_sync_pull_without_trailing_newline(tmp_path):
+    fake = FakeSsh(KEY.encode())  # 끝 줄바꿈 없는 Jetson 파일
+    code, said = go2_key.sync(str(tmp_path / 'a.env'), 'h', run=fake)
+    assert code == 0 and '같음' in said
+
+
+def test_key_env_duplicate_lines_refused(tmp_path):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\nGO2_WEBRTC_AES_KEY={"e" * 32}\n')
+    os.chmod(env, 0o600)
+    fake = FakeSsh()
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and '둘 이상' in said and fake.commands == []  # Jetson 은 건드리지 않음
+    assert go2_key.main(['check', '--env', str(env)]) == 1
+
+
+def test_key_sync_pull_leaves_env_alone_when_remote_changes(tmp_path):
+    class Changing(FakeSsh):
+        def __call__(self, argv, **kw):
+            out = super().__call__(argv, **kw)
+            if argv[-1].startswith('test '):
+                self.remote = ('e' * 32 + '\n').encode()  # 읽은 직후 바뀜
+            return out
+    env = tmp_path / 'a.env'
+    env.write_text('X=1\n')
+    code, said = go2_key.sync(str(env), 'h', run=Changing((KEY + '\n').encode()))
+    assert code == 1 and env.read_text() == 'X=1\n'
+
+
+@pytest.mark.parametrize('line', [f'export GO2_WEBRTC_AES_KEY={KEY}', f'  GO2_WEBRTC_AES_KEY={KEY}', f'GO2_WEBRTC_AES_KEY = {KEY}'])
+def test_key_env_shell_style_line_refused(tmp_path, line):
+    # Codex 4 차 P2: export · 들여쓴 줄을 「없음」 으로 보고 Jetson 키를 끌어와 두 번째 줄을 더하면 안 된다.
+    env = tmp_path / 'foothold.env'
+    env.write_text('X=1\n' + line + '\n')
+    os.chmod(env, 0o600)
+    fake = FakeSsh((('e' * 32) + '\n').encode())
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and 'export' in said and KEY not in said and fake.commands == []
+    assert env.read_text() == 'X=1\n' + line + '\n'
+    with pytest.raises(go2_key.DuplicateKey):
+        go2_key.env_set(str(env), 'e' * 32)
+
+
+def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
+    # Codex 4 차 P2: 저장소 안의 무시되지 않은 파일 (other.env) 에는 키를 쓰지 않는다. 저장소 밖 · .gitignore 에 걸린 파일은 쓴다.
+    import subprocess
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('foothold.env\n')
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'other.env'), KEY)
+    assert not (repo / 'other.env').exists()
+    code, said = go2_key.sync(str(repo / 'other.env'), 'h', run=FakeSsh((KEY + '\n').encode()))
+    assert code == 1 and 'git' in said and not (repo / 'other.env').exists()
+    go2_key.env_set(str(repo / 'foothold.env'), KEY)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == KEY
