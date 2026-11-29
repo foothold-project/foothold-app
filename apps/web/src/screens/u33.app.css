@@ -28,9 +28,12 @@
 .u33 .det{overflow-y:auto;scrollbar-width:none}
 .u33 .det .row b{min-width:0;overflow-wrap:anywhere}
 .u33 .det button.act2{text-align:center}
-/* 칸이 줄면(가로 · 조종 종료 안내 뜸) 고정 위치 지도 단추가 본문 끝 실행 기록 단추를 덮음(GATE a78f5504 · 33~36px). 본문이 칸보다 길면 지도 단추는 스크롤 칸 아래에 붙고(sticky) 실행 기록은 그 위 본문 흐름에 남음 */
-.u33 .det:has(.act2){padding-bottom:14px}
-.u33 .det button.act2{position:sticky;left:auto;right:auto;bottom:0;width:100%;margin-top:10px;z-index:1}
+/* 칸이 줄면(가로 · 조종 종료 안내 뜸) 본문 위에 뜬 지도 단추가 실행 기록 단추를 덮음(absolute GATE a78f5504 · sticky GATE 2af11511 · 33~36px).
+   지도 단추를 본문 흐름에 두고 칸을 세로 flex 로: 본문이 짧으면 margin-top:auto 로 칸 바닥(시안 bottom 14 자리), 길면 실행 기록 아래 줄 · 칸 안 스크롤로 둘 다 닿음. 겹침 0 */
+.u33 .det:has(.act2){display:flex;flex-direction:column}
+.u33 .det:has(.act2)>*{flex:none}
+.u33 .det>:has(+button.act2){margin-bottom:10px}
+.u33 .det button.act2{position:static;width:100%;margin-top:auto}
 /* 「실행 기록 보기」(시안 밖 · 둘째 단추): 시안 .sbtn 결, 본문 끝 줄 */
 .u33 .det button.u33-run{margin-top:10px;width:100%;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:800;text-align:center}
 /* 클립 칸: 시안 사진(cam.jpg)은 견본이라 서버 클립 · 사진이 없을 때 쓰지 않는다. 받은 클립은 칸 안에서 튼다 */

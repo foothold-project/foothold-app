@@ -30,8 +30,18 @@ describe('GATE a78f5504', () => {
     expect(en('로봇 연결됨')).toBe('Robot connected');
     expect(en('로봇 연결됨')).not.toBe(en('로봇 연결'));
   });
-  it('지도에서 보기 = 스크롤 칸 아래 sticky(본문 위로 겹쳐 고정되지 않음)', () => {
-    expect(u33css).toContain('.u33 .det button.act2{position:sticky;');
-    expect(u33css).not.toContain('.u33 .det:has(.act2){padding-bottom:62px}');
+});
+
+// GATE 2af11511: sticky 지도 단추도 가로 · 조종 종료 안내에서 실행 기록 단추를 덮음 → 본문 흐름(static) + 세로 flex 칸 바닥
+describe('GATE 2af11511', () => {
+  const css = u33css.replace(/\/\*[\s\S]*?\*\//g, '');
+  it('지도에서 보기 = 본문 흐름(static · margin-top:auto) · absolute · sticky 아님', () => {
+    expect(css).toContain('.u33 .det button.act2{position:static;width:100%;margin-top:auto}');
+    expect(css).not.toMatch(/\.act2\{[^}]*position:(sticky|absolute|fixed)/);
+  });
+  it('지도 단추가 있는 칸 = 세로 flex · 자식은 줄지 않음 · 앞 줄과 10 px', () => {
+    expect(css).toContain('.u33 .det:has(.act2){display:flex;flex-direction:column}');
+    expect(css).toContain('.u33 .det:has(.act2)>*{flex:none}');
+    expect(css).toContain('.u33 .det>:has(+button.act2){margin-bottom:10px}');
   });
 });
