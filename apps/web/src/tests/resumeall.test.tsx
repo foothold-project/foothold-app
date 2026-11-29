@@ -460,6 +460,15 @@ describe('결정 78 · 「모두 재개」', () => {
     const c = of('d1').filter((t) => t === 'cmd').length; tick(1000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBe(c);
   });
+  it('[reviewer M6] 로그아웃(disconnect) 은 남은 조종 고리 등록도 비움 → 다음 세션 모두 재개 뒤 0 이 나감', () => {
+    mount();
+    rt.driving('d1');   // 풀지 않은 등록(화면이 내려가지 못한 채 로그아웃)
+    act(() => root?.unmount()); root = null; box.remove();   // App 이 내려가며 rt.disconnect
+    heldD1();
+    const c0 = cmds('d1').length;
+    tick(2000);
+    expect(cmds('d1').length - c0).toBeGreaterThan(10);
+  });
   it('[reviewer F5] 사람이 원래 쥔 조종권으로 모두 재개 → 임무가 끝나도 돌려주지 않음', () => {
     mount();
     const un = rt.watch('d1');   // 조종 화면을 열고 사람이 직접 받음(모두 재개가 받은 것 아님)
