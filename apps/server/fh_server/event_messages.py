@@ -81,6 +81,7 @@ TEMPLATES = {
     'SIM_ROBOT_REGISTERED': '{person}님이 시뮬 로봇을 등록했습니다.',
     'SIM_ROBOT_RESUMED': '{person}님이 시뮬 관리자 재시작 뒤 같은 시뮬 로봇을 다시 붙였습니다.',
     'SIM_ROBOT_REMOVED': '{person}님이 시뮬 로봇을 종료했습니다.',
+    'SIM_VITALS_ADJUSTED': '재기동 보정: {robot}의 시작 배터리를 정했습니다.',
     'PHONE_PASS_ISSUED': '{person}님의 폰 출입증을 발급했습니다.',
     'PHONE_PASS_DENIED': '폰 출입증 발급을 거절했습니다.',
     'MISSION_CREATED': '{person}님이 임무 {place} {number}판을 만들었습니다.',
@@ -245,7 +246,6 @@ VARIANTS = {
 }
 # Events written without render() (sim_maps.py): fixed sentence, no time prefix, no params.
 PLAIN = {
-    'SIM_VITALS_ADJUSTED': '재기동 보정: 시뮬 로봇의 시작 배터리를 정했습니다.',
     'SIM_PAIR_REPAIRED': '시뮬 지형·지도 짝 정리',
     'SIM_MAP_REGISTERED': '시뮬 월드 지도를 결재 없이 승인 등록했습니다.',
     'SIM_MODEL_REJECTED': '시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.',
