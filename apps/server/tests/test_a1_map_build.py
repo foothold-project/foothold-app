@@ -409,3 +409,23 @@ def test_p3_agent_report_cannot_clear_the_server_pause(setup):
     peer.last_rx = rt.clock()
     assert report(s, initial, paused=False).status_code == 202
     assert current(s)['paused'] is True
+
+
+def test_r2_p1_an_edit_of_the_scan_map_is_not_scan_owned(setup, tmp_path):
+    """Codex r2 c7bd9eab P1: an edit reuses the scan version's upload; a later retry must not replace it."""
+    from .test_maps import save
+    s = setup
+    http, headers, floor, rid, *_ = s
+    session = _done_job(s, tmp_path)
+    first = _post(s, session)['map_version_id']
+    assert first
+    admin = auth(http)
+    scan = http.get(P + f'/map-versions/{first}', headers=admin).json()
+    edit = save(http, admin, floor, scan['upload_id'], base=first)
+    assert edit.status_code == 201, edit.text
+    assert http.post(P + f'/robots/{rid}/slam/{session}/post/retry', headers=headers).status_code == 202
+    job = _post(s, session)
+    assert job['map_version_id'] is None and job['error_code'] == 'SLAM_POST_NOT_PUBLISHED_STALE', job
+    approved = next(f for site in http.get(P + '/sites', headers=admin).json()['items']
+                    for b in site['buildings'] for f in b['floors'] if f['id'] == floor)['approved_version_id']
+    assert approved == edit.json()['id']
