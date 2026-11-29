@@ -64,6 +64,18 @@ const LEASE_ACTIONS: readonly string[] = ['none', 'request', 'cancel', 'recall',
 export const USE_RECALL = '다른 사람이 조종 중입니다 · 「조종권 회수」 를 쓰세요.';
 export const leaseParty = (id: string) => { const l = get(id); return !!l.lease || l.actions === 'cancel' || !!l.outgoing; };   // 보낸 요청(답 전 · 허가 뒤 정지 확인 중 포함)
 export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); return l.actions ?? (l.lease ? null : leaseAction(r.leaseActions)); };   // 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음
+/** D11 한 규칙(lead 16:00 · 16:21 나 · 16:34 폰도): 조종 단추를 막는 실제 조종권 상태와 그 까닭(다음 할 일). '' = 막지 않음. 내가 쥐었는지는 부르는 쪽이 먼저 본다.
+ *  막음: 남이 쥠 · 걸린 요청(내 기록 또는 서버 action cancel · Codex P2) · 서버 action request · recall. 까닭도 같은 상태에서(P3: 회수 중 · 답 기다림)
+ *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
+export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '옆 조종권 요청을 누르세요', recall: '옆 조종권 회수를 누르세요' };
+export const LEASE_HELD = '다른 사람이 조종 중입니다', LEASE_OWNER = '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요';   // action none · 없음이면 조종권 단추가 없으니 가리키지 않음(Codex P3 16:41)
+export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
+export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {
+  const l = get(r.id), la = leaseNow(r), h = holderOf({ id: r.id, holder: r.holder ?? null }),   // 실시간 lease 프레임을 받았으면 그 값(holder null = 아무도 안 쥠 · 낡은 목록 값으로 막지 않음 · Codex P2 16:41)
+    otherHolds = h?.type === 'USER' && h.id !== me, asked = !!l.outgoing || la === 'cancel';
+  if (!(otherHolds || asked || (!!h && (la === 'request' || la === 'recall')))) return '';   // request · recall 은 쥔 사람이 있을 때만 뜻이 있음(요청이 끝난 뒤 rt 가 미리 둔 request 로 빈 로봇을 막지 않음)
+  return otherHolds && l.busy === 'take' ? LEASE_RECALLING : asked ? LEASE_WAIT : LEASE_NEXT[la ?? 'none'] ?? (r.owner === me ? LEASE_OWNER : LEASE_HELD);
+}
 export const leaseAction = (v: unknown): LeaseAction | null => (typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
 const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 

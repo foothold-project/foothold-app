@@ -658,7 +658,9 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     expect(text()).toContain('로봇 정지를 확인한 뒤 조종권을 받습니다.');
@@ -678,7 +680,9 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' });
@@ -693,7 +697,9 @@ describe('조종 화면', () => {
     slowTake();
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED' });

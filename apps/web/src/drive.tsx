@@ -3,7 +3,7 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
-import { CMD_MS, USE_RECALL, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CMD_MS, USE_RECALL, holdWhy, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -347,6 +347,7 @@ function Screen(c: Ctx) {
   const start = (pauseRun = false) => {
     setAsk(false);
     if (rt.get(r.id).releasing) return;   // 반납 확인 전에는 요청·받기를 보내지 않는다(내게 요청하게 됨)
+    if (holdWhy(r, c.user.id)) return;   // D11: 남이 쥠 · 걸린 요청이면 조종 단추는 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만)
     if (l.holder?.type === 'RUN' && !pauseRun) return setAsk(true);
     // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
@@ -391,7 +392,9 @@ function Screen(c: Ctx) {
   };
 
   // 꼴 = 시안 u1_2(조종 판 안 시안 겹 .proto.pv.u1d · 마크업은 시안 그대로, 단추 div 는 button). 글 · 단추 · 동작 · 표지(data-*)는 옛 상태 판 그대로
-  const why = mine ? null : driveBlock(c.user, r) ?? (wait || null), whyId = `why-${r.id}`;
+  // D11 폰도 PC 와 같은 막음 · 까닭(rt.holdWhy · lead 16:34): 연결 끊김 · 반납 확인 · 내 요청 줄(남은 초)이 먼저, 그다음 조종권 상태, 그다음 담당 · 기체 관문
+  const hold = mine ? '' : holdWhy(r, c.user.id);
+  const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || (l.outgoing && requestLine(l, now)) || hold || (driveBlock(c.user, r) ?? (wait || null)), whyId = `why-${r.id}`;
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
     {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).map(([v, t]) =>

@@ -123,7 +123,8 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', PARK, null, 'none')); });
     expect(drive().getAttribute('aria-disabled')).toBe('true');
-    expect(why()).toContain('다른 사람이 조종권을 쥐고 있습니다. 옆 조종권 단추를 쓰세요.');
+    expect(why()).toBe('다른 사람이 조종 중입니다');   // action none = 조종권 단추 없음 → 단추를 가리키지 않음(Codex P3 16:41)
+    expect(leases()).toBe(0);
     click(drive());
     for (const t of ['lease.request', 'lease.take', 'lease.recall']) expect(w.of(t)).toHaveLength(0);
   });
@@ -152,6 +153,14 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
     expect(w.of('lease.recall')).toHaveLength(1);
     for (const t of ['lease.request', 'lease.take']) expect(w.of(t)).toHaveLength(0);
   });
+  it('목록 holder 는 남인데 실시간 lease 프레임이 holder null(놓음): 낡은 목록 값으로 막지 않음 · 「조종 시작」 누를 수 있음 (Codex P2 16:41)', () => {
+    mount('u-park', ON({ holder: { id: 'u-lee', name: '이OO', type: 'USER' } as Robot['holder'], leaseActions: 'none' }));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    expect(drive().getAttribute('aria-disabled')).toBeNull();
+    expect(why()).toBe('');
+  });
   it('데모 로봇(남의 담당): 까닭이 「내 담당 데모 로봇만 조종할 수 있습니다.」(시뮬이라 하지 않음)', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', state: 'IDLE', demo: true, location_label: null, busy_label: null, busy_slot_id: null }] } as never);
     try {
@@ -161,5 +170,55 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
       pick('Go2-7');
       expect(why()).toBe('내 담당 데모 로봇만 조종할 수 있습니다.');
     } finally { av.mockRestore(); }
+  });
+});
+
+// D11 폰 u1(lead 16:34): PC 와 같은 막음 · 같은 까닭 규칙. 조종권 일은 u1-lease 단추에만
+describe('D11 폰 u1: 조종 단추 막음 · 까닭은 PC 와 같은 규칙', () => {
+  const go = () => $('.u1-go') as HTMLButtonElement;
+  const pwhy = () => $('[data-why]')?.textContent ?? '';
+  const sent0 = () => { for (const t of ['lease.request', 'lease.take', 'lease.recall']) expect(w.of(t)).toHaveLength(0); };
+  // 폰은 담당 아닌 운영자에게 남의 로봇 조종 화면을 열지 않는다(「담당 로봇이 아닙니다」) — 운영자 경우는 PC 시험만, 폰은 담당자 · 총괄
+  const phone = (user: string, a?: string) => { mount(user, ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(a ? { leaseActions: a } : {}) })), true, '#/drive/r7'); serve('r7'); };
+  for (const a of ['none', 'return', 'cancel', undefined]) it(`담당 본인 · 남(이OO)이 쥠 · action ${a ?? '없음'}: 「조종」 흐림 · 보냄 0`, () => {
+    phone('u-park', a);
+    act(() => { w.recv(leaseA('r7', LEE, null, a)); });
+    expect(go().disabled).toBe(true);
+    expect(pwhy()).toBe(a === 'cancel' ? '조종권 요청의 답을 기다리는 중입니다.' : '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요');
+    click(go()); sent0();
+  });
+  it('목록 holder 는 남인데 실시간 holder null: 「조종」 누를 수 있음 · lease.take (Codex P2 16:41)', () => {
+    mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(r.id === 'r7' ? { holder: { id: 'u-lee', name: '이OO', type: 'USER' } as Robot['holder'], leaseActions: 'none' } : {}) })), true, '#/drive/r7'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    expect(go().disabled).toBe(false);
+    click(go());
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+  });
+  it('총괄 · 아무도 안 쥠 · 서버 action cancel(걸린 요청 · 내 기록 없음): 「조종」 흐림 · 「답을 기다리는 중」 · 보냄 0', () => {
+    phone('u-kim', 'cancel');
+    act(() => { w.recv(leaseA('r7', null, null, 'cancel')); });
+    expect(go().disabled).toBe(true);
+    expect(pwhy()).toBe('조종권 요청의 답을 기다리는 중입니다.');
+    click(go()); sent0();
+  });
+  it('총괄 · 회수를 누른 뒤(답 전): 까닭 「회수하는 중」 · 「조종」 으로 보냄 0', () => {
+    phone('u-kim', 'recall');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    expect(pwhy()).toBe('옆 조종권 회수를 누르세요');
+    reply = (m) => (m.t === 'lease.recall' ? null : { ok: true });
+    click($('[data-u1-lease]')!);
+    expect(w.of('lease.recall')).toHaveLength(1);
+    expect(pwhy()).toBe('조종권을 회수하는 중입니다.');
+    expect(go().disabled).toBe(true);
+    click(go());
+    expect(w.of('lease.recall')).toHaveLength(1);
+    for (const t of ['lease.request', 'lease.take']) expect(w.of(t)).toHaveLength(0);
+  });
+  it('담당 본인 · 아무도 안 쥠(action none): 「조종」 누를 수 있음 · lease.take', () => {
+    phone('u-park', 'none');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    expect(go().disabled).toBe(false);
+    click(go());
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
   });
 });

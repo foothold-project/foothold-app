@@ -135,12 +135,12 @@ describe('[P1] 담당자가 조종 시작하면 lease.take(남이 쥐어도 · �
     expect(w.of('lease.take')).toEqual([]);
     expect(w.of('lease.request')).toEqual([]);
   });
-  it('폰 조종: 남이 쥔 내 로봇 → lease.take', () => {
+  it('폰 조종: 남이 쥔 내 로봇 → 「조종」 흐림 · 보냄 0 (D11 폰도 같은 규칙 · lead 16:34)', () => {
     mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/drive/r7');
     serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'none')); });
     click($('.u1-go')!);
-    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(w.of('lease.take')).toEqual([]);
     expect(w.of('lease.request')).toEqual([]);
   });
   it('담당 아닌 사람은 그대로 요청(남이 쥠)', () => {

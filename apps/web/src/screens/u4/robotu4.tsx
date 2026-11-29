@@ -7,7 +7,7 @@ import { useLang } from '../../lang';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api } from '../../api';
-import { inUse, leaseNow, leaseParty, rt, shownDriveBlocked, useLive, useRt, type LeaseAction } from '../../rt';
+import { holdWhy, inUse, leaseNow, leaseParty, rt, shownDriveBlocked, useLive, useRt, type LeaseAction } from '../../rt';
 import { useStopPress } from '../../App';
 import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -78,12 +78,6 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 /** 조종 단추 글: 내 조종권 = 「조종 중」(리모컨 우선이어도 조종권은 내 것) · 그 밖 = 「조종 시작」.
  *  D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만 — 조종 단추는 조종만 */
 export const driveLabel = (o: { mine: boolean }) => (o.mine ? '조종 중' : '조종 시작');
-/** 남이 쥔 로봇에서 조종 단추 까닭 = 다음 할 일(조종권 단추가 무엇을 하는지 · 서버 action 기준). 그 밖 action(none · return · cancel · 없음)은 일반 한 줄 (lead 16:22 나) */
-export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '옆 조종권 요청을 누르세요', recall: '옆 조종권 회수를 누르세요' };
-export const LEASE_HELD = '다른 사람이 조종권을 쥐고 있습니다. 옆 조종권 단추를 쓰세요.';
-/** 담당자(총괄 아님): 서버가 늘 none 을 주고 되찾기 단추가 없다(leases.py · app-lx 16:21) — 조종권 단추를 가리키지 않음 */
-export const LEASE_OWNER = '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요';
-export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
 export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
@@ -648,13 +642,8 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
   useEffect(() => { if (!ticking) return; const t = setInterval(() => setTickN((n) => n + 1), 250); return () => clearInterval(t); }, [ticking]);
   const askLine = borrower ? [requestLine(l, now), l.notice].filter(Boolean).join(' · ') : '';
-  // D11: 남이 쥔 로봇이면 조종 단추는 흐리고 까닭에 다음 할 일(옆 조종권 단추 · 서버 action 그대로) — 조종 단추는 요청 · 회수를 부르지 않음
-  // 막는 조건은 실제 조종권 상태로(Codex P2 16:25): 남이 쥠 · 보낸 요청이 걸려 있음(내 기록 또는 서버 action cancel) · 서버 action request · recall.
-  // 까닭도 같은 상태에서(P3): 회수 중이면 「회수하는 중」, 요청이 걸려 있으면 「답을 기다리는 중」
-  const otherHolds = holder?.type === 'USER' && holder.id !== c.user.id, la = leaseNow(r), asked = !!l.outgoing || la === 'cancel';
-  const next = mine || !(otherHolds || asked || la === 'request' || la === 'recall') ? ''
-    : otherHolds && l.busy === 'take' ? LEASE_RECALLING : asked ? LEASE_WAIT
-    : LEASE_NEXT[la ?? 'none'] ?? (r.owner === c.user.id ? LEASE_OWNER : LEASE_HELD);
+  // D11: 남이 쥐거나 요청이 걸렸으면 조종 단추는 흐리고 까닭에 다음 할 일(rt.holdWhy · 폰 u1 과 같은 규칙) — 조종 단추는 요청 · 회수를 부르지 않음
+  const next = mine ? '' : holdWhy(r, c.user.id);
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || ''));
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
