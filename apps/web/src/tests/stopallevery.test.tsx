@@ -270,7 +270,9 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     expect(bar().title).toBe(`${LONG} 정지`);
     expect(bar().querySelector('.allstop-t .allstop-n')?.textContent).toBe(LONG);   // 말줄임은 이름 칸만 · 「정지」 는 칸 밖(Codex 31e82e66 P2)
     const rule = (sel: string) => { const i = frameCss.lastIndexOf(`${sel}{`); expect(i, sel).toBeGreaterThanOrEqual(0); return frameCss.slice(i, frameCss.indexOf('}', i)); };
-    expect(rule('.proto .bar button.allstop')).toMatch(/max-width:240px/);
+    expect(rule('.proto .bar button.allstop')).toMatch(/max-width:340px/);   // 팀장 20:03: 짧은 이름이 잘리지 않게 넓힘
+    expect(rule('.proto .bar button.allstop .allstop-n')).not.toMatch(/max-width:calc\(100%/);   // % 상한 = 줄어드는 부모 기준이라 「G… 정지」 로 잘림
+    expect(rule('.proto .bar button.allstop>.allstop-t')).toMatch(/display:flex/); expect(rule('.proto .bar button.allstop .allstop-n')).toMatch(/flex:0 1 auto;min-width:0/);
     expect(rule('.proto .bar button.allstop>.allstop-t')).toMatch(/white-space:nowrap/);
     expect(rule('.proto .bar button.allstop>.allstop-t')).not.toMatch(/text-overflow/);
     expect(rule('.proto .bar button.allstop .allstop-n')).toMatch(/overflow:hidden;text-overflow:ellipsis/);

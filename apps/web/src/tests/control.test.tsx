@@ -10,7 +10,7 @@ import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
-import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, labelsBelow, tempLevel, tileBadge, tileView, wallGrid, wallPick, walking } from '../proto/u5';
+import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallPick, walking } from '../proto/u5';
 import { JOINTS } from '../go2model';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -355,6 +355,15 @@ describe('관제 탭', () => {
   it('작은 지도 이름표: 가까운 두 점(r0118 K-02 · K-04)은 아래쪽 점 이름표를 점 아래로 · 먼 점은 둘 다 위', () => {
     expect([...labelsBelow([{ id: 'k2', x: 100, y: 120, w: 40 }, { id: 'k4', x: 102, y: 108, w: 40 }])]).toEqual(['k2']);   // 위쪽 K-04 는 위 · 아래쪽 K-02 는 아래
     expect(labelsBelow([{ id: 'a', x: 0, y: 100, w: 40 }, { id: 'b', x: 80, y: 100, w: 40 }]).size).toBe(0);
+  });
+  it('[팀장 20:03] 작은 지도 이름표 자리: 한 자리에 몰린 점 다섯도 이름표끼리 겹치지 않음 · 고른 로봇 이름표가 먼저 점 위', () => {
+    const items = ['k1', 'k2', 'k3', 'k4', 'k5'].map((id, i) => ({ id, x: 100 + i, y: 100 + i, w: 40, first: id === 'k4' }));
+    const sp = labelSpots(items), box = (id: string) => { const it = items.find((x) => x.id === id)!, s = sp.get(id)!; return { x: it.x + s.dx, y: it.y + s.dy, w: it.w }; };
+    expect(sp.get('k4')).toEqual({ dx: 0, dy: -28, dn: false });
+    for (const a of items) for (const b of items) if (a.id < b.id) {
+      const p = box(a.id), q = box(b.id);
+      expect(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= 19, `${a.id}-${b.id}`).toBe(true);
+    }
   });
   it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 «시뮬» 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
@@ -881,6 +890,30 @@ describe('관제 탭', () => {
     act(() => { seg('보기', 0).click(); });
     act(() => { seg('보기', 1).click(); });
     expect($('.u5 .big')!.hasAttribute('data-from-mini')).toBe(false);
+  });
+  it('[팀장 20:03] 작은 지도: 모든 점 옆에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 칸 같은 로봇) · 고른 이름 다시 = 풂', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
+    const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
+    try {
+      const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(101) });
+      await act(async () => {});
+      const name = (id: string) => EIGHT.find((r) => r.id === id)!.name;
+      const lab = (id: string) => $(`.u5 .mini [data-dot-label="${id}"]`);
+      expect(lab('k3')!.textContent).toBe(name('k3')); expect(lab('k4')!.textContent).toBe(name('k4'));   // 고르기 전에도 이름
+      expect(lab('k3')!.style.top).not.toBe(lab('k4')!.style.top);   // 붙은 두 점 이름표가 같은 자리에 겹치지 않음
+      act(() => { $('.u5 .mini .dotm[data-dot="k4"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      expect(controlPick.get()).toBe('k4');
+      expect(tile('k4').dataset.sel).toBe('true');
+      expect($('.u5 .side')!.textContent).toContain(name('k4'));
+      act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true'); expect(lab('k3')!.getAttribute('aria-pressed')).toBe('true');
+      act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      act(() => { vi.advanceTimersByTime(UNPICK_MS + 10); });
+      expect(controlPick.get()).toBe('');
+    } finally { sites.mockRestore(); vi.useRealTimers(); }
   });
   it('고른 로봇: 작은 지도에서 그 점만 강조(나머지 흐림 · 이름표) · 작은 지도 더블클릭 = 지도 보기에서 그 로봇으로 다가감(data-focus)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });

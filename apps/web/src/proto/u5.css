@@ -117,6 +117,10 @@
 .u5 .dotl{position:absolute;transform:translate(-50%,-150%);font-size:11px;font-weight:800;color:#1f2421;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.9);white-space:nowrap}
 .u5 .dotl.sel{background:#00c389;color:#fff;transform:translate(-50%,-180%)}
 .u5 .dotl.dn{transform:translate(-50%,40%)}
+/* 팀장 20:03: 모든 점 이름표 · 자리는 labelSpots 가 left · top 로(가운데 기준) · 점 · 이름 누르면 고름 */
+.u5 .dotl.at,.u5 .dotl.at.sel,.u5 .dotl.at.dn{transform:translate(-50%,-50%)}
+.u5 .dotm,.u5 .dotl.at{cursor:pointer}
+.u5 .dotl.at:not(.sel){z-index:1}.u5 .dotl.at.sel{z-index:2}
 .u5 .al{display:flex;gap:11px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:700;align-items:flex-start}
 .u5 .al:last-child{border-bottom:0}
 .u5 .al .ic{margin-top:1px}
