@@ -247,7 +247,7 @@ function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number;
     return () => { alive = false; };
   }, [key]);
   useEffect(() => { h.current?.set(s, pose); });
-  return <>{why ? <NoFeed ch="rgb" why={why} /> : <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} data-u4-simcam={key ?? ''} aria-label="시뮬 시점" />}
+  return <>{why ? <NoFeed ch="rgb" why={why} /> : <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} data-u4-simcam={key ?? ''} aria-label={sim ? '시뮬 시점' : '앞 카메라'} />}
     {/* 보기 표지(D8 · Codex 16a04452 P2-5 · lead 14:32): 사용자 시뮬 · RGB 없는 실기의 3D 대체 그림 = 「시뮬 시점」(파랑) · 실제 영상으로 오해하지 않게.
         데모(가용 demo = 실기 꼴 · 목록 아이콘 · 칩과 같은 useSimLook 판정)의 3D 그림 = 「앞 카메라」 */}
     {sim ? <span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span> : <span className="g dk tag simtag" data-u4-simtag>앞 카메라</span>}</>;
