@@ -13,10 +13,17 @@ from pathlib import Path
 import secrets
 from uuid import UUID, uuid5
 
+from apps.server.fh_server.demo_org import COMPANY, DIRECTOR, LEGACY_COMPANY, OPERATORS
 
 
-ACCOUNTS = (('local-operator', '로컬 운영자', 'OPERATOR'),
-            ('local-operator-2', '로컬 운영자 2', 'OPERATOR'))
+ACCOUNTS = tuple(
+    (username, person.name, 'OPERATOR')
+    for username, person in zip(
+        ('local-operator', 'local-operator-2', 'local-demo-operator-3',
+         'local-demo-operator-4', 'local-demo-operator-5'), OPERATORS, strict=True,
+    )
+)
+LEGACY_OPERATOR_NAMES = ('로컬 운영자', '로컬 운영자 2')
 SIM_ROBOT_NAME = '시뮬 로봇 1'
 NAMESPACE = UUID('3f0c7a52-6f7e-4d36-9b8f-2a51c4d0e9a1')
 BOOTSTRAP_KEYS = ('FH_DB_PASSWORD', 'FH_BOOTSTRAP_PASSWORD')
@@ -90,19 +97,34 @@ def seed(database_url, org_id, files_root, admin_username, passwords, worlds=Non
     engine = create_engine(database_url)
     try:
         with Session(engine) as db, db.begin():
-            db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
+            org = db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
             admin = db.scalar(select(User).where(User.org_id == org_id, User.role == 'ORG_ADMIN',
                 func.lower(User.username) == admin_username.lower(), User.archived_at.is_(None)))
             if admin is None:
                 raise ValueError('로컬 총괄 계정이 없습니다; 서버 초기화를 먼저 하세요')
-            for username, display_name, role in ACCOUNTS:
-                if db.scalar(select(User.id).where(User.org_id == org_id,
-                        func.lower(User.username) == username.lower())) is None:
-                    user = User(org_id=org_id, username=username, display_name=display_name, role=role,
-                                password_hash=hash_password(passwords[password_key(username)]))
-                    db.add(user)
-                    db.flush()
-                    event(db, org_id, 'USER_CREATED', admin.id, {'user_id': str(user.id), 'role': role})
+            if org.name == LEGACY_COMPANY:
+                org.name = COMPANY
+            if org.name == COMPANY and admin.display_name == '로컬 총괄':
+                admin.display_name = DIRECTOR
+            active_operators = set(db.scalars(select(User.display_name).where(
+                User.org_id == org_id, User.role == 'OPERATOR', User.archived_at.is_(None),
+                User.locked.is_(False))))
+            for index, (username, display_name, role) in enumerate(ACCOUNTS):
+                existing = db.scalar(select(User).where(User.org_id == org_id,
+                    func.lower(User.username) == username.lower()))
+                if existing is not None:
+                    if (org.name == COMPANY and index < len(LEGACY_OPERATOR_NAMES)
+                            and existing.display_name == LEGACY_OPERATOR_NAMES[index]):
+                        existing.display_name = (display_name + ' · 시험'
+                                                 if display_name in active_operators else display_name)
+                    continue
+                if index >= len(LEGACY_OPERATOR_NAMES) and display_name in active_operators:
+                    continue
+                user = User(org_id=org_id, username=username, display_name=display_name, role=role,
+                            password_hash=hash_password(passwords[password_key(username)]))
+                db.add(user)
+                db.flush()
+                event(db, org_id, 'USER_CREATED', admin.id, {'user_id': str(user.id), 'role': role})
             sync_worlds(db, org_id, admin.id, worlds or WORLD_FOLDER, files_root)
             robot_id = sim_robot_id(org_id)
             if db.get(Robot, robot_id) is None:
