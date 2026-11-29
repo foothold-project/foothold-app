@@ -3,7 +3,6 @@ import { create } from 'qrcode';
 import type { PairingClaimed, PairingOffered } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
-import './phone-offer.css';
 
 const RETRY_MS = 1000;
 const READ_WAIT_MS = 30000;
