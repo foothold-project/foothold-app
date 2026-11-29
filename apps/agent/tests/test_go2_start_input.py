@@ -43,7 +43,11 @@ class FakeRunner:
                 self.keys.append(msg)
                 ack = dict(seq=msg['seq'], result=key_result, request_id=msg['request_id'], phase=phase, remote=False)
                 if reason: ack['reason'] = reason
+                if self.locked and msg['key'] == 'START+UP':   # app_input.cpp: app STOP wins over app START
+                    ack.update(result='IGNORED', reason='stopped')
             elif 'stop' in msg:
+                if not (type(msg['id']) is int and msg['id'] > 0):
+                    continue   # app_input.cpp parse_app_packet: a STOP without a positive id is dropped (Codex r4)
                 self.stops.append(msg['stop'])
                 ack = dict(seq=msg['seq'], result='ACCEPTED', phase=phase, remote=False)
                 if msg['stop']:
@@ -243,7 +247,8 @@ def test_drive_under_start_stops_when_runner_goes_quiet_or_leaves_policy(tmp_pat
 
 
 def test_factory_path_unchanged_without_start_flag(tmp_path, monkeypatch, runner):
-    # 포트를 정해도 START 표시 파일이 없으면 순정 SportClient 길 그대로 (실행기에 아무것도 안 보냄)
+    # 포트를 정해도 START 표시 파일이 없으면 순정 SportClient 길 그대로. 실행기에는 속도 · 키를 보내지 않고,
+    # 잠금 풀기 뒤 정지 잠금 풀기만 1 초 창 동안 보낸다 (A7 Codex r3 P1 #1: 새로 뜬 실행기는 잠긴 채)
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
     monkeypatch.setenv('FH_START_MOVE_PORT', str(runner.port))
@@ -251,7 +256,9 @@ def test_factory_path_unchanged_without_start_flag(tmp_path, monkeypatch, runner
     now, sink, normal, _, session, _, measured, frame = rig()
     actual = hold_for(now, sink, session, measured, frame, (1.5, 0., 0.))
     assert actual[0] > 1.4 and sink.client.calls[-1][0] == 'Move'
-    assert runner.serve(wait=False) == []
+    sent = [msg for msg, _ in runner.serve(wait=False)]
+    assert sent and all(set(msg) == {'seq', 'stop', 'id'} and msg['stop'] == 0 for msg in sent)
+    assert sink._runner_release_until is None   # 응답 없는 실행기: 창이 끝나면 그만 보낸다
 
 
 class HeldRemote:

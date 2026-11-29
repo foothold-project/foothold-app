@@ -2015,7 +2015,7 @@ class Realtime:
                         else reported == sent)
         return C.ScreenState(robot=rid, connection='ONLINE' if online else 'OFFLINE',
             slam_pose=media.slam_pose(rid) if media else None,
-            robot_info=state.get('robot_info'),
+            robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
             posture=state.get('posture'), posture_result=state.get('posture_result'),
             run=state.get('reported_run'), run_result=state.get('run_result'),
             gait=state.get('gait'), gait_result=state.get('gait_result'),
@@ -2881,6 +2881,7 @@ class Realtime:
         data = msg.model_dump(mode='json')
         peer.state.update({k: data[k] for k in ('speed', 'latched', 'safety_reason', 'field_gate', 'unlock_refused', 'stop_gen', 'stop_ref', 'applied')})
         peer.state['robot_info'] = data.get('robot_info')
+        peer.state['policy_map'] = data.get('policy_map')
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')

@@ -61,7 +61,9 @@ Shaped shape_command(const Wanted& want, double top) {
     if(std::abs(x)>.6 && std::abs(v[1])>=.2){x=std::copysign(.6,x);mark=Mark::clip;}
     const double ax=std::abs(x),e=1e-4;
     const double ycap=x==0?.8:(.3-e<=ax && ax<=.6+e)?.5:ax>.6+e?0.:.8;
-    const double y=std::clamp(v[1],-ycap,ycap);
+    double y=std::clamp(v[1],-ycap,ycap);
+    // Side below lateral_min is raised to it (lead-lx 11/29: lateral steps under 0.15 m/s barely move).
+    if(y!=0 && std::abs(y)<lateral_min)y=std::copysign(lateral_min,y);
     const double zcap=x==0 && y==0?1.5:x<0 || y!=0?.6:(.3-e<=x && x<=1.2+e)?1.:x>1.2+e?0.:1.5;
     const double z=std::clamp(v[2],-zcap,zcap);
     if(mark==Mark::none && (std::abs(x-v[0])>1e-6 || std::abs(y-v[1])>1e-6 || std::abs(z-v[2])>1e-6))mark=Mark::clip;
@@ -70,7 +72,7 @@ Shaped shape_command(const Wanted& want, double top) {
 }
 void slew_command(Vec3& current,const Vec3& goal) {
     constexpr double up[]{.5,.5,2.4},down[]{1.2,1.25,3.};
-    constexpr double pos[]{.1,.1,.15},neg[]{.2,.1,.15};
+    constexpr double pos[]{.1,lateral_min,.15},neg[]{.2,lateral_min,.15};
     for(int i=0;i<3;++i){
         const bool slowing=std::abs(goal[i])<std::abs(current[i]) || current[i]*goal[i]<0;
         const double lim=(slowing?down:up)[i]*.02;
@@ -81,20 +83,23 @@ void slew_command(Vec3& current,const Vec3& goal) {
         else if(goal[i]==0 && 0<std::abs(c) && std::abs(c)<floor)current[i]=0;
     }
 }
-void Memory::reset(){step_=0;initialized_=false;inputs_=Inputs{};captured_.fill(0);}
-bool Memory::depth_needed()const{return mode_==MapMode::reconstruction && (!initialized_ || step_%5==0);}
+void Memory::reset(){step_=0;initialized_=false;depth_ready_=false;inputs_=Inputs{};captured_.fill(0);}
+bool Memory::depth_needed()const{return takes_depth() && (!depth_ready_ || step_%5==0);}
 const Inputs& Memory::prepare(const Obs& obs,const Depth* frame,const HeightMap* gt) {
-    if(mode_==MapMode::reconstruction && !initialized_ && !frame)
+    if(mode_==MapMode::reconstruction && !depth_ready_ && !frame)
         throw std::invalid_argument("reconstruction needs the first depth frame");
     inputs_.obs=obs;
     if(!initialized_)for(int i=0;i<10;++i)std::copy(obs.begin(),obs.end(),inputs_.hist.begin()+45*i);
     else {std::copy_backward(inputs_.hist.begin(),inputs_.hist.begin()+405,inputs_.hist.end());std::copy(obs.begin(),obs.end(),inputs_.hist.begin());}
     inputs_.depth_tick=step_%5==0;inputs_.first_after_reset=step_==0;inputs_.use_gt=mode_==MapMode::gt;
+    inputs_.map_off=mode_==MapMode::off;
     inputs_.gt_map=inputs_.use_gt && gt?*gt:HeightMap{};
-    if(mode_==MapMode::reconstruction){
-        if(!initialized_){captured_=*frame;std::copy(frame->begin(),frame->end(),inputs_.depth2.begin());std::copy(frame->begin(),frame->end(),inputs_.depth2.begin()+3600);}
+    if(takes_depth() && (frame || depth_ready_)){
+        // First frame (episode start, or the first one while filling in off): both slots.
+        const bool first=!depth_ready_;
+        if(first){captured_=*frame;std::copy(frame->begin(),frame->end(),inputs_.depth2.begin());std::copy(frame->begin(),frame->end(),inputs_.depth2.begin()+3600);depth_ready_=true;}
         else if(inputs_.depth_tick){std::copy_n(inputs_.depth2.begin(),3600,inputs_.depth2.begin()+3600);std::copy(captured_.begin(),captured_.end(),inputs_.depth2.begin());}
-        if(frame && inputs_.depth_tick && step_!=0)captured_=*frame;
+        if(frame && inputs_.depth_tick && !first)captured_=*frame;
     }
     initialized_=true;return inputs_;
 }

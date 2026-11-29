@@ -211,6 +211,8 @@ const char* event_name(Event event) {
     case Event::app_drop: return "APP_DROP";
     case Event::handover_refused: return "HANDOVER_REFUSED";
     case Event::gait_cancelled: return "GAIT_CANCELLED";
+    case Event::app_start_cancelled: return "APP_START_CANCELLED";
+    case Event::map_switch: return "MAP_SWITCH";
     }
     return "UNKNOWN";
 }
@@ -262,12 +264,69 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
 }
 
 Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes)
-    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map) {
+    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map, options.auto_map) {
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
     if (options_.live && options_.map == MapMode::gt)
         throw std::invalid_argument("ground truth map mode is for replay");
+    if (options_.auto_map && options_.map != MapMode::off)
+        throw std::invalid_argument("auto map starts each policy session in off");
+}
+
+const char* depth_link_name(DepthLink link) {
+    switch (link) {
+    case DepthLink::usb3: return "usb3";
+    case DepthLink::usb2: return "usb2";
+    case DepthLink::none: return "none";
+    }
+    return "none";
+}
+
+void MapSwitch::restart(Tick now) {
+    mode_ = MapMode::off;
+    session_ = now;
+}
+
+bool MapSwitch::update(Tick now, std::optional<Tick> newest, DepthLink link, bool slow, bool hold) {
+    if (newest && (!newest_ || *newest > *newest_)) {
+        if (!newest_ || *newest - *newest_ > limits_.gap) clean_since_ = *newest;
+        newest_ = newest;
+    }
+    if (!newest_ || now - *newest_ > limits_.gap) clean_since_.reset();
+    if (hold) return false;
+    if (mode_ == MapMode::reconstruction) {
+        if (newest_ && now - *newest_ <= limits_.off_after) return false;
+        mode_ = MapMode::off;
+        return true;
+    }
+    if (link != DepthLink::usb3 || !slow || !clean_since_) return false;
+    if (now - std::max(*clean_since_, session_) <= limits_.on_after) return false;
+    mode_ = MapMode::reconstruction;
+    return true;
+}
+
+std::optional<double> MapSwitch::gap_s(Tick now) const {
+    if (!newest_) return std::nullopt;
+    return std::chrono::duration<double>(now - *newest_).count();
+}
+
+double MapSwitch::filled_s(Tick now) const {
+    if (!clean_since_) return 0;
+    return std::max(0., std::chrono::duration<double>(now - std::max(*clean_since_, session_)).count());
+}
+
+void Runner::depth_status(std::optional<Tick> newest, DepthLink link, bool hold) {
+    depth_newest_ = newest;
+    depth_link_ = link;
+    map_hold_ = hold;
+}
+
+MapStatus Runner::map_status(Tick now) const {
+    std::optional<double> gap;
+    if (depth_newest_) gap = std::chrono::duration<double>(now - *depth_newest_).count();
+    return {options_.auto_map, options_.auto_map ? memory_.mode() : options_.map, depth_link_,
+            gap, phase_ == Phase::policy ? map_switch_.filled_s(now) : 0., map_hold_};
 }
 
 void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
@@ -276,6 +335,9 @@ void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
 }
 
 void Runner::damp(Tick now, const char* reason) {
+    // Any damp ends an app START transition: a later physical restand is not the app's (Codex r5 P2).
+    app_started_ = false;
+    app_cancel_on_low_ = false;
     pending_sample_.reset();
     phase_ = Phase::damping;
     send(Joints{}, 0, 3);
@@ -326,7 +388,7 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
     const auto operation = mode_pending_.value_or(ModeCall::check_acquire);
     auto result = options_.live ? mode_step(now, operation)
                                 : std::optional<ModeResult>{ModeResult{RobotMode::low}};
-    if (result && result->mode == RobotMode::factory && !abort_acquire_ &&
+    if (result && result->mode == RobotMode::factory && !abort_acquire_ && !app_cancel_on_low_ &&
         operation == ModeCall::check_acquire)
         result = mode_step(now, ModeCall::release_factory);
     if (!result) return;
@@ -337,6 +399,12 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
             return_to_factory(now);
             return;
         }
+        if (app_cancel_on_low_) {
+            app_cancel_on_low_ = false;
+            return_after_sit_ = true;
+            sit(now, q, false);
+            return;
+        }
         from_ = q;
         started_ = now;
         // Already sitting (L2+A sit): stand straight up. Fold only from a flat damped pose.
@@ -345,7 +413,8 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
         const bool fold = restand_ && sit_gap > .25f;
         phase_ = fold ? Phase::folding : Phase::standing;
         if (fold) observer_.event(now, Event::stand_fold, {nullptr, 1.});
-    } else if (abort_acquire_) {
+    } else if (abort_acquire_ || app_cancel_on_low_) {
+        app_cancel_on_low_ = false;
         observer_.event(now, Event::mode_low_failed);
         if (result->mode == RobotMode::factory) complete_return(now);
         else return_to_factory(now);
@@ -407,7 +476,13 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
     next_policy_ = scheduled + 20ms;
     fall_since_.reset();
     phase_ = Phase::policy;
-    observer_.event(now, Event::policy_start, {options_.map == MapMode::off ? "off" : "reconstruction"});
+    app_started_ = false;  // in policy app STOP zeroes the walk like any START (infer)
+    if (options_.auto_map) {
+        memory_.set_mode(MapMode::off);
+        map_switch_.restart(now);
+    }
+    observer_.event(now, Event::policy_start,
+                    {options_.auto_map ? "auto" : options_.map == MapMode::off ? "off" : "reconstruction"});
 }
 
 // Factory move replay (same keys as the factory remote). From policy: two diagonal taps to the
@@ -456,6 +531,8 @@ void Runner::run_move(Tick now, Tick scheduled, const LowState& state, const Vec
 }
 
 void Runner::return_to_factory(Tick now) {
+    app_started_ = false;
+    app_cancel_on_low_ = false;
     phase_ = Phase::returning;
     attempts_ = 0;
     confirm_return_ = false;
@@ -662,6 +739,34 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         recover_gait(now);
         return;
     }
+    // App STOP cancels an app-started START before policy (A7 Codex r3 P1, SF-02 · SF-04): acquisition
+    // aborts back to factory; a stand-up sits down under control and returns to factory. A START from the
+    // physical remote is not cancelled here (app STOP still zeroes its walk in policy).
+    // The physical remote's L2+B (emergency) runs first: it damps below on the same tick (Codex r4 P1).
+    if (app_started_ && (state.app_stop || state.app_stop_pressed) && !emergency) {
+        if (phase_ == Phase::acquiring) {
+            // Recorded at once (Codex r4 P1), even with a mode call in flight: no new mode call for this
+            // START, and a later unlock cannot revive it. No call in flight: give up in factory. A call in
+            // flight that lands in low sits down (acquire) instead of the damp an abort does from standing.
+            observer_.event(now, Event::app_start_cancelled, {"acquiring"});
+            app_started_ = false;
+            if (mode_pending_) app_cancel_on_low_ = true;
+            else abort_acquire_ = true;
+        } else if (standing_up && !invalid) {
+            observer_.event(now, Event::app_start_cancelled, {"standing_up"});
+            app_started_ = false;
+            return_after_sit_ = true;
+            // Same freshness gate as the remote's stand-up (Codex e3daa4d7 P1): stale feedback damps
+            // instead of a blind position-controlled sit on the last joint sample.
+            if (stale) {
+                damp(now, phase_ == Phase::folding ? "fold interrupted" : "stand-up interrupted");
+                return_to_factory(now);
+            } else {
+                sit(now, q, false);
+            }
+            return;
+        }
+    }
     if (phase_ == Phase::acquiring) {
         acquire(now, q, shutdown_ || emergency || stale || invalid ||
                         (options_.map == MapMode::reconstruction && !frame));
@@ -774,7 +879,10 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if ((phase_ == Phase::high || phase_ == Phase::damping) &&
         pressed(keys, start_button | up_button)) {
+        const auto from = phase_;
+        app_started_ = state.app_start;
         start(now, q, grav);
+        if (phase_ == from) app_started_ = false;  // refused (tilted): nothing started
         return;
     }
     if (pressed(keys, start_button | down_button)) {
@@ -813,6 +921,18 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if (phase_ == Phase::policy) {
         collect(now);
+        if (phase_ == Phase::policy && options_.auto_map) {
+            const auto& limits = map_switch_.limits();
+            const bool slow = std::hypot(command_[0], command_[1]) < limits.slow_speed &&
+                              std::abs(command_[2]) < limits.slow_turn && std::abs(state.gyro[2]) < limits.slow_turn;
+            const auto filled = map_switch_.filled_s(now);
+            if (map_switch_.update(now, depth_newest_, depth_link_, slow, map_hold_)) {
+                memory_.set_mode(map_switch_.mode());
+                const bool on = map_switch_.mode() == MapMode::reconstruction;
+                observer_.event(now, Event::map_switch,
+                                {on ? "on" : "off", on ? filled : map_switch_.gap_s(now).value_or(-1)});
+            }
+        }
         if (phase_ == Phase::policy) infer(now, scheduled, state, grav, q, frame);
         if (phase_ == Phase::policy) send(target_, kp, kd);
     }

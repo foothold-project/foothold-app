@@ -89,16 +89,24 @@ struct FakeModes final : ModeExecutor {
     }
 };
 
+struct Fed {
+    bool map_off, first, tick;
+    float h_prop, depth;
+};
+
 struct FakePolicy final : PolicyExecutor {
     float next_action = 1;
     int calls = 0;
     bool delayed = false;
     Outputs result;
+    std::vector<Fed> fed;
     void submit(const Inputs& in) override {
         require(in.obs[33] == (calls == 0 || in.first_after_reset ? 0 : 1),
                 "previous action missing from observation");
         ++calls;
+        fed.push_back({in.map_off, in.first_after_reset, in.depth_tick, in.h_prop[0], in.depth2[0]});
         result.action.fill(next_action);
+        result.h_prop.fill(float(calls));   // GRU state the runner must feed back
     }
     Inference poll(Outputs& out) override {
         if (delayed) return Inference::pending;
@@ -142,6 +150,9 @@ struct Rig {
     explicit Rig(bool live, MapMode mode = MapMode::off) : runner(robot, policy, events, {live, mode}, &modes) {
         state.q = to_sdk(sit_pose);
     }
+    explicit Rig(Options options) : runner(robot, policy, events, options, &modes) {
+        state.q = to_sdk(sit_pose);
+    }
     void tick(int keys = 0, bool fresh = true, bool shutdown = false) {
         time += 5ms;
         if (fresh) state.stamp = time;
@@ -157,9 +168,10 @@ struct Rig {
         require(runner.phase() == Phase::policy, "stand and blend did not enter policy");
     }
     // One control tick with the app channel, in the same order as main.cpp.
-    std::vector<AppAck> app_tick(AppInput& app, std::vector<std::string> packets = {}, int keys = 0, float ly = 0) {
+    std::vector<AppAck> app_tick(AppInput& app, std::vector<std::string> packets = {}, int keys = 0, float ly = 0,
+                                 bool fresh = true) {
         time += 5ms;
-        state.stamp = time;
+        if (fresh) state.stamp = time;
         state.remote.keys = keys;
         state.remote.ly = ly;
         for (const auto& packet : packets) app.receive(time, packet, 40000);
@@ -176,8 +188,9 @@ struct Rig {
         return "{\"seq\":" + std::to_string(seq(back)) + ",\"token\":\"" + token + "\",\"key\":\"" + name + "\",\"action\":\"" + action +
                "\",\"request_id\":\"" + id + "\"}";
     }
-    std::string stop(bool on, std::int64_t id = 1, const std::string& with = token) const {
-        return "{\"seq\":" + std::to_string(seq()) + ",\"token\":\"" + with + "\",\"stop\":" + (on ? "1" : "0") +
+    std::string stop(bool on, std::int64_t id = 1, const std::string& with = token,
+                     std::chrono::nanoseconds back = {}) const {
+        return "{\"seq\":" + std::to_string(seq(back)) + ",\"token\":\"" + with + "\",\"stop\":" + (on ? "1" : "0") +
                ",\"id\":" + std::to_string(id) + "}";
     }
     // The runner starts with the app STOP held (SF-02): release it the way the connector's unlock does.
@@ -195,6 +208,54 @@ bool acked(const std::vector<AppAck>& acks, const char* result, const char* reas
 }
 
 int main() {
+    {
+        // --mode auto inside the runner: start off with fill, on after 3 s, off after 1 s gap, carry state.
+        Options options;
+        options.auto_map = true;
+        Rig dry(options);
+        Depth frame{};
+        frame.fill(.3f);
+        dry.depth = &frame;
+        const auto report = [&](bool fresh_frame, DepthLink link = DepthLink::usb3, bool hold = false) {
+            static std::optional<Tick> newest;
+            if (fresh_frame) newest = dry.time;
+            dry.runner.depth_status(newest, link, hold);
+        };
+        dry.tick(start);
+        for (int i = 0; i < 700; ++i) { report(true); dry.tick(); }
+        require(dry.runner.phase() == Phase::policy, "auto map must arm without waiting for depth");
+        dry.policy.fed.clear();
+        for (int i = 0; i < 560; ++i) { report(true); dry.tick(); }   // 2.8 s of policy
+        require(!dry.policy.fed.empty() && dry.policy.fed.front().map_off && dry.policy.fed.back().map_off,
+                "first 3 s of a session run map_off");
+        bool filled = false;
+        for (const auto& f : dry.policy.fed) filled = filled || (f.tick && f.depth == .3f);
+        require(filled, "map_off is fed fresh depth on depth ticks while filling");
+        for (int i = 0; i < 200; ++i) { report(true); dry.tick(); }
+        require(!dry.policy.fed.back().map_off && dry.runner.map_status(dry.time).map == MapMode::reconstruction,
+                "switch to map_on after 3 s fill");
+        require(dry.events.ordered({Event::policy_start, Event::map_switch}), "map switch recorded");
+        for (std::size_t i = 1; i < dry.policy.fed.size(); ++i) {
+            require(!dry.policy.fed[i].first, "first_after_reset stays false across the switch");
+            require(dry.policy.fed[i].h_prop == dry.policy.fed[i - 1].h_prop + 1,
+                    "GRU state continues across the switch");
+        }
+        dry.depth = nullptr;
+        for (int i = 0; i < 180; ++i) { report(false); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "under 1 s without depth keeps map_on");
+        for (int i = 0; i < 30; ++i) { report(false); dry.tick(); }
+        require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy,
+                "over 1 s without depth: map_off, policy keeps running (no sit)");
+        require(dry.robot.calls == 0 && dry.robot.writes == 0, "auto map dry-run touched the robot");
+        dry.depth = &frame;
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
+        require(dry.policy.fed.back().map_off, "usb2 keeps map_off");
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb3, true); dry.tick(); }
+        require(dry.policy.fed.back().map_off, "narrow hold keeps the current map");
+        const auto status = dry.runner.map_status(dry.time);
+        require(status.automatic && status.hold && status.link == DepthLink::usb3 && status.filled_s > 3,
+                "map status for the app");
+    }
     {
         Rig live(true);
         live.modes.delayed = true;
@@ -723,6 +784,157 @@ int main() {
                 "app handover after the deadman stop and 1 s still must start");
     }
 
+    {
+        // A7 11/29: app StartPolicy (START+UP) from factory takes the remote's Up+START branch: same start()
+        // and gates. App STOP held wins (IGNORED stopped), a remote in use wins (IGNORED remote).
+        Rig live(true);
+        AppInput app(live.events, token);
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "s0")}), "IGNORED", "stopped") &&
+                    live.runner.phase() == Phase::high && live.robot.writes == 0,
+                "app START while the app STOP is held must be ignored");
+        live.open(app);
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "s1")}, dog), "IGNORED", "remote") &&
+                    live.runner.phase() == Phase::high && live.robot.writes == 0,
+                "app START while the remote is in use must be ignored");
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "s2")}), "STARTED") &&
+                    live.runner.phase() != Phase::high,
+                "app START from factory must start the policy like the remote Up+START");
+        live.wait(3500ms);
+        require(live.runner.phase() == Phase::policy, "app START must reach policy like the remote");
+        Rig remote(true);
+        remote.enter();
+        require(remote.runner.phase() == live.runner.phase(), "app and remote START end in the same phase");
+    }
+    {
+        // A7 Codex r3 P1: app STOP cancels an app-started START before policy. The stand-up sits down under
+        // control and returns to factory; it never reaches policy. A START from the remote is not cancelled.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "x1")}), "STARTED"), "app START");
+        live.app_tick(app);
+        const auto before = live.runner.phase();
+        require(before == Phase::acquiring || before == Phase::standing || before == Phase::folding, "taking over");
+        live.app_tick(app, {live.stop(true)});
+        require(live.events.ordered({Event::app_start_cancelled}), "app STOP must cancel the app START");
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory &&
+                    !live.events.ordered({Event::policy_start}),
+                "a cancelled app START sits and returns to factory without entering policy");
+        Rig remote(true);
+        AppInput remote_app(remote.events, token);
+        remote.app_tick(remote_app, {}, start);
+        remote.app_tick(remote_app, {remote.stop(true)});
+        for (int i = 0; i < 800; ++i) remote.app_tick(remote_app);
+        require(remote.runner.phase() == Phase::policy && !remote.events.ordered({Event::app_start_cancelled}),
+                "app STOP does not cancel a START from the physical remote (it zeroes the walk in policy)");
+    }
+    {
+        // Codex r4 P1: app STOP while the START's mode call is in flight is recorded at once. A pending
+        // check that returns factory submits no release; a later unlock cannot revive the request.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.modes.delayed_call = ModeCall::check_acquire;
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "p1")}), "STARTED"), "app START");
+        live.app_tick(app, {live.stop(true, 2)});
+        require(live.events.ordered({Event::app_start_cancelled}), "cancel recorded while the check is in flight");
+        live.app_tick(app, {live.stop(false, 2)});   // the operator unlocks before the RPC returns
+        live.modes.delayed_call.reset();
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory && live.robot.writes == 0 &&
+                    !live.events.ordered({Event::policy_start}),
+                "a cancelled START never releases factory or stands after the unlock");
+        // A release already in flight that lands in low sits down under control and returns to factory.
+        Rig rel(true);
+        AppInput rapp(rel.events, token);
+        rel.open(rapp);
+        rel.modes.delayed_call = ModeCall::release_factory;
+        rel.app_tick(rapp, {rel.key("START+UP", "StartPolicy", "p2")});
+        for (int i = 0; i < 30; ++i) rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::acquiring, "release in flight");
+        rel.app_tick(rapp, {rel.stop(true, 2)});
+        rel.modes.delayed_call.reset();
+        rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::sitting, "a release landing in low after app STOP sits down");
+        for (int i = 0; i < 1600; ++i) rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::high && rel.robot.factory && !rel.events.ordered({Event::policy_start}),
+                "and returns to factory without policy");
+    }
+    {
+        // Codex r4 P1: the physical L2+B on the same tick as app STOP during an app stand-up still damps.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.app_tick(app, {live.key("START+UP", "StartPolicy", "e1")});
+        live.app_tick(app);
+        require(live.runner.phase() == Phase::standing || live.runner.phase() == Phase::folding, "standing up");
+        live.app_tick(app, {live.stop(true, 2)}, emergency);
+        require(live.runner.phase() != Phase::sitting && live.robot.position_gain == 0,
+                "remote L2+B wins over the app START cancel: damp at once");
+        // Codex r5 P2: the damp ends the app's ownership. A physical L2+A restand under the still-held app
+        // STOP is the remote's own START and is not cancelled as the app's.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        // Codex r6 P3: the restand must actually reach policy, not merely avoid a cancel.
+        require(live.runner.phase() == Phase::damping, "the emergency leaves the runner damping");
+        live.app_tick(app, {}, lie);
+        for (int i = 0; i < 700; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::policy &&
+                    std::count(live.events.seen.begin(), live.events.seen.end(), Event::app_start_cancelled) == 0,
+                "a physical restand after the emergency reaches policy under the held app STOP");
+    }
+    {
+        // Codex e3daa4d7 P1: STOP and its unlock drained in the same batch still cancel the app START,
+        // both while taking over (acquiring) and while standing up. The unlock cannot resume it.
+        for (const bool wait_stand : {false, true}) {
+            Rig live(true);
+            AppInput app(live.events, token);
+            live.open(app);
+            require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "b1")}), "STARTED"), "app START");
+            for (int i = 0; wait_stand && i < 800 && live.runner.phase() != Phase::standing &&
+                            live.runner.phase() != Phase::folding; ++i)
+                live.app_tick(app);
+            const auto at = live.runner.phase();
+            require(!wait_stand || at == Phase::standing || at == Phase::folding, "standing up");
+            live.app_tick(app, {live.stop(true, 2, token, 1us), live.stop(false, 2)});
+            require(live.events.ordered({Event::app_start_cancelled}), "STOP + unlock in one batch must cancel");
+            for (int i = 0; i < 1600; ++i) live.app_tick(app);
+            require(live.runner.phase() == Phase::high && live.robot.factory &&
+                        !live.events.ordered({Event::policy_start}),
+                    "a START cancelled in the same batch as the unlock never enters policy");
+        }
+    }
+    {
+        // Codex e3daa4d7 P1: LowState going stale on the same tick as app STOP during an app stand-up damps
+        // (the stale guard), never a blind position-controlled sit on the last joint sample.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.app_tick(app, {live.key("START+UP", "StartPolicy", "s1")});
+        for (int i = 0; i < 800 && live.runner.phase() != Phase::standing && live.runner.phase() != Phase::folding; ++i)
+            live.app_tick(app);
+        require(live.runner.phase() == Phase::standing || live.runner.phase() == Phase::folding, "standing up");
+        for (int i = 0; i < 10; ++i) live.app_tick(app, {}, 0, 0, false);   // 50 ms: not yet stale
+        live.app_tick(app, {live.stop(true, 2)}, 0, 0, false);              // 55 ms: stale on the STOP tick
+        require(live.runner.phase() != Phase::sitting && live.robot.position_gain == 0,
+                "app STOP with stale LowState damps instead of a blind sit");
+        require(live.events.ordered({Event::app_start_cancelled}), "and still cancels the app START");
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory && !live.events.ordered({Event::policy_start}),
+                "and returns to factory without policy");
+    }
+    {
+        // A7 dry-run: the same app START reaches the start branch with zero LowCmd writes.
+        Rig dry(false);
+        AppInput app(dry.events, token);
+        dry.open(app);
+        const auto acks = dry.app_tick(app, {dry.key("START+UP", "StartPolicy", "d1")});
+        dry.wait(3500ms);
+        require(acks.size() == 1 && dry.robot.writes == 0, "dry-run app START must write no LowCmd");
+        std::cout << "A7_DRY_RUN app_start ack=" << acks[0].result << " reason=" << (acks[0].reason ? acks[0].reason : "-")
+                  << " phase=" << acks[0].phase << " final_phase=" << static_cast<int>(dry.runner.phase())
+                  << " lowcmd_writes=" << dry.robot.writes << '\n';
+    }
     // App input (APP-MOVES.md): the same handling as the physical remote.
     {
         // App key outside policy is ignored by the runner's own guard; from policy it starts the move.

@@ -49,6 +49,10 @@ python apps/agent/runner_cpp/tests/vector_replay.py \
 
 지도 복원 입력은 `--mode reconstruction --depth-socket "$private_dir/depth.sock"`로 받는다. 소켓 디렉터리는 실행 사용자가 소유하고 접근 모드는 0700이어야 한다. 기존 카메라와 기준 Python 패키지가 있는 환경에서 `depth_bridge.py --socket "$private_dir/depth.sock"`를 실행하면 ROS 2 로컬 구독으로 정규화한 프레임을 보낸다. 재표본화는 기준 `DepthResampler`를 쓴다. 수신기는 250 ms 안의 유효한 프레임만 받아들이고 정책의 한 장 지연을 적용한다. 지도 복원 진입 후 유효 프레임을 잃으면 앉기와 순정 복귀 경로를 사용한다. `--benchmark --mode reconstruction`에 소켓을 생략하면 정규화된 합성 깊이를 쓴다. GT는 벡터 시험에서만 지원한다.
 
+## 지도 자동 켬/끔 (`--mode auto`, 11/29)
+
+`--mode auto --depth-socket PATH` 는 map_on 과 map_off ONNX 를 함께 올리고 정책 한 걸음마다 하나를 고른다. 규칙과 근거는 `../POLICY-RUNTIME.md` 의 「지도 자동 켬/끔」. 정책 세션은 늘 map_off 로 시작하고, 깊이를 3 초 채운 뒤 켬으로 간다. 깊이가 1 초 넘게 끊기면 앉지 않고 map_off 로 걷기를 이어 간다. D435i USB 속도는 sysfs 에서 0.25 초마다 읽는다. `--map-hold-file` (기본 `/tmp/foothold-map-hold`) 이 있으면 좁은 지형이라 보고 전환하지 않는다. live 일 때만 `/tmp/foothold-start-map.json` 을 1 초마다 바꿔 쓰고, 에이전트는 이것을 state.policy_map 으로 보고한다. `--assume-depth-link` 는 `--benchmark` 시험 전용이다.
+
 ## 적용 범위와 되돌림
 
 Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·다리 모으기·일어서기 중 실제 목표를 50 Hz로 기록한다. 표본에는 `h_kin`과 `bat`가, 상태 줄에는 `bat`와 `jetson_c`가 들어간다.

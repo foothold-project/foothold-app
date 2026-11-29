@@ -57,6 +57,7 @@
 | Heart | R2+Y | 정책 중이면 하트 |
 | Damp | L2+B | 바로 감쇠 (비상) |
 | FreeWalk · ClassicWalk | START+LEFT · START+RIGHT | 멈춘 뒤 1 초 지났을 때만 엎드려 순정 free walk · Classic 으로 넘김. 실행기만 받음 (아래 「정할 것」) |
+| StartPolicy | START+UP | 순정 (high) · 감쇠에서 START 정책 시작. 리모컨 위+Start 와 같은 start() 길과 관문. 앱 STOP 중이면 `IGNORED stopped` (A7 11/29). 앱 키로 시작한 START 는 policy 전에 앱 STOP 이 오면 끊는다: 넘겨받기 중이면 순정에 남고, 서는 중이면 앉아 순정으로 돌아감 (`APP_START_CANCELLED`). 같은 묶음에 STOP 과 풀기가 함께 와도 끊는다. 서는 중 LowState 가 오래됐으면 (50 ms) 앉지 않고 감쇠한 뒤 순정으로 돌아감 (리모컨 서기와 같은 신선도 관문). 리모컨으로 시작한 START 는 끊지 않음. 새로 뜬 실행기는 잠긴 채라, 에이전트는 순정 중에도 조종권자의 잠금 풀기 때 풀기 묶음을 보낸다 |
 
 Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지 정한다 (리모컨과 같음).
 
@@ -101,4 +102,4 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 - START 중 화면의 비상 정지를 속도 0 (지금) 으로 둘지, 엎드리기 (L2+A) 로 할지
 - 리모컨 우선 규칙 (지금: 리모컨이 중립이 아니면 앱 버림, 앱 Damp 만 예외)
 - AME-2 실행기도 같은 표시 파일 · 같은 묶음을 쓸지
-- 걷기 모드 (계약 #525 `gait`, 연결 프로그램 `go2_direct/gait.py`): START 중 `classic` 은 위 `ClassicWalk` 키 (START+RIGHT) 로 보낸다. 실행기에 아직 없는 것: 순정 기본 걸음 (`sport`) 으로 넘기는 키 (앉기 · 순정 모드 선택 · 다시 서기 · 걸음 선택 없음), 순정 중 START 정책 시작 키 (START+UP 은 키표에 없음), AME-2 (START+DOWN 은 지금 `ame2_unavailable`). 그때까지 연결 프로그램은 `GAIT_UNSUPPORTED` · `GAIT_NOT_READY` 로 답한다
+- 걷기 모드 (계약 #525 `gait`, 연결 프로그램 `go2_direct/gait.py`): START 중 `classic` 은 위 `ClassicWalk` 키 (START+RIGHT) 로 보낸다. 실행기에 아직 없는 것: 순정 기본 걸음 (`sport`) 으로 넘기는 키 (앉기 · 순정 모드 선택 · 다시 서기 · 걸음 선택 없음), AME-2 (START+DOWN 은 지금 `ame2_unavailable`). 그때까지 연결 프로그램은 `GAIT_UNSUPPORTED` · `GAIT_NOT_READY` 로 답한다

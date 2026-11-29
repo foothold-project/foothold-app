@@ -124,3 +124,60 @@ def test_link_loss_cancels_a_running_switch_and_keeps_the_old_mode():
         s.connect()
         state = s._state()
         assert (state['gait_result']['code'], state['control']) == ('GAIT_CANCELLED', 'FACTORY')
+
+
+def moving_session():
+    """A Session that drove forward (test_link_session Harness), stopped, and runs SimGait on its clock."""
+    from test_link_session import Harness, N
+    h = Harness()
+    h.cmd(N)
+    assert h.s.tick().motion[-1].velocity == (0, 0, 0)
+    h.s.gait_handler = SimGait(now=lambda: h.t)
+    h.s.update_telemetry(telemetry('STANDING', h.t))
+    return h
+
+
+def test_held_stick_through_the_switch_never_moves_after_it():
+    # Codex A7 P2 #1 (90ab940f): before, a held stick became Z inside the switch and cleared need_neutral
+    from test_link_session import F, N
+    h = moving_session()
+    h.s.receive(frame(lease=h.s.lease_id))
+    assert h.s.gait_handler.busy
+    h.cmd(N)   # even a neutral inside the switch is dropped: the release must come after it
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0, 0, 0) and h.s.core.need_neutral
+    h.t += SWITCH_S
+    h.state()
+    h.cmd(F)   # the switch ended, the stick is still held
+    assert h.s._state()['gait_result']['code'] == 'OK' and h.s._state()['control'] == 'LOWLEVEL'
+    assert h.s.tick().motion[-1].velocity == (0, 0, 0) and h.s.core.need_neutral
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)  # released once after the switch: moves
+
+
+def test_new_stop_generation_or_fall_during_the_switch_cancels_it():
+    # Codex A7 P2 #2 (90ab940f): episode change (robot locks itself) and a fall end the switch, mode stays
+    for event in (lambda h: h.state(episode=1), lambda h: h.state(fallen=True),
+                  lambda h: h.s.core.stop('output stalled')):
+        h = moving_session()
+        h.s.receive(frame(lease=h.s.lease_id))
+        assert h.s.gait_handler.busy
+        event(h)
+        h.t += SWITCH_S
+        state = h.s._state()
+        assert (state['gait_result']['status'], state['gait_result']['code']) == ('FAILED', 'GAIT_CANCELLED')
+        assert (state['control'], state['gait']['gait']) == ('FACTORY', 'classic')
+
+
+def test_stale_posture_sample_is_not_standing():
+    # Codex A7 P2 #5 (90ab940f): a cached STANDING sample older than STATE_STALE never passes
+    from foothold_agent.safety.core import STATE_STALE
+    clock = Clock()
+    g = SimGait(now=clock)
+    gate = dict(authorized=True, moving=False, latched=False)
+    assert not g.request(frame(), telemetry=telemetry('STANDING', clock.t - STATE_STALE - .01), **gate)
+    assert (g.result['code'], g.busy) == ('GAIT_NOT_STANDING', False)
+    assert not g.request(frame(), telemetry=telemetry('STANDING', clock.t + 5), **gate)  # from the future
+    assert g.result['code'] == 'GAIT_NOT_STANDING'
+    assert g.request(frame(), telemetry=telemetry('STANDING', clock.t - STATE_STALE + .01), **gate)

@@ -1,6 +1,9 @@
 """Optional registered-server telemetry; no second Core or cloud motion port."""
 from copy import deepcopy
+import json
 import math
+from pathlib import Path
+import time
 
 from foothold_agent.go2_readonly.state import STALE_S as REPLAY_STALE_S
 from foothold_agent.link.client import Client
@@ -14,6 +17,26 @@ def fresh(snapshot, topic, *, max_age_s=STALE_S):
     value = snapshot.get('sources', {}).get(topic, {})
     age = value.get('age_s')
     return value.get('fresh') is True and number(age) and 0 <= age <= max_age_s
+
+
+# START C++ 실행기 --mode auto 가 1 초마다 바꿔 쓰는 지도 켬/끔 상태 (live 일 때만 · 순정 복귀 때 지움).
+START_MAP = Path('/tmp/foothold-start-map.json')
+START_MAP_STALE_S = 3.0
+
+
+def start_map(path=START_MAP, wall=time.time):
+    """StartMapState 꼴 (보고만) 또는 None. 오래됐거나 (3 초) 꼴이 틀리면 버린다."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(data, dict) or not number(data.get('wall')) or not 0 <= wall() - data['wall'] <= START_MAP_STALE_S
+            or data.get('policy_map') not in ('on', 'off') or data.get('depth_link') not in ('usb3', 'usb2', 'none')
+            or type(data.get('map_hold')) is not bool):
+        return None
+    gap = data.get('depth_gap_s')
+    return dict(policy_map=data['policy_map'], depth_link=data['depth_link'],
+                depth_gap_s=round(gap, 3) if number(gap) and 0 <= gap <= 86400 else None, map_hold=data['map_hold'])
 
 
 def project(snapshot, now):
@@ -48,6 +71,8 @@ def project(snapshot, now):
             number(speed.get('received')) and 0 <= now-speed['received'] <= STALE_S and
             number(speed.get('speed')) and speed['speed'] >= 0):
         result['speed'] = speed['speed']
+    if (mapped := start_map()) is not None:
+        result['policy_map'] = mapped
     return result
 
 

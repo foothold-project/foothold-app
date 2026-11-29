@@ -13,6 +13,9 @@ if(BUILD_TESTING)
     add_executable(runner_test tests/runner_test.cpp)
     target_link_libraries(runner_test PRIVATE foothold_core)
     add_test(NAME runner_transitions COMMAND runner_test)
+    add_executable(map_switch_test tests/map_switch_test.cpp)
+    target_link_libraries(map_switch_test PRIVATE foothold_core)
+    add_test(NAME map_switch COMMAND map_switch_test)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(Threads REQUIRED)
         add_executable(mode_worker_test tests/mode_worker_test.cpp src/mode_worker.cpp src/thread_schedule.cpp)
@@ -72,6 +75,10 @@ if(FOOTHOLD_WITH_ORT)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_cli.py"
             "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}")
         set_tests_properties(runner_cli_dry_run PROPERTIES TIMEOUT 25)
+        add_test(NAME runner_auto_map COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_auto.py"
+            "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}")
+        set_tests_properties(runner_auto_map PROPERTIES TIMEOUT 120)
         add_test(NAME runner_schedule COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_schedule.py"
             "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}")

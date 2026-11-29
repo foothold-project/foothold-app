@@ -18,7 +18,7 @@ enum class Event {
     robot_fall_recovery_stand, factory_handover, mode_high, mode_high_retry,
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
-    app_key, app_drop, handover_refused, gait_cancelled
+    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -41,6 +41,11 @@ struct LowState {
     std::optional<Wanted> app_want;
     // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
     bool app_stop = false;
+    // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
+    // It cancels an app-started START (Codex e3daa4d7 P1).
+    bool app_stop_pressed = false;
+    // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
+    bool app_start = false;
 };
 struct Estimate {
     float raw_vx;
@@ -134,9 +139,55 @@ public:
     virtual void sample(const Sample&) {}
 };
 
+// D435i USB link as enumerated (sysfs speed): 5000+ Mbps usb3, below usb2, absent none.
+enum class DepthLink { none, usb2, usb3 };
+const char* depth_link_name(DepthLink);
+
+// --mode auto: map_on while depth streams, map_off (proprioception) when it drops (lead-lx 11/29 05:58).
+//  on -> off: no new depth frame for more than off_after.
+//  off -> on: frames without a gap longer than gap for more than on_after, USB3, slow, and the
+//             map_off ONNX has been fed those frames (depth_tick true) for on_after in this policy session.
+//  hold (narrow terrain marker): no switch in either direction.
+// History, h_prop, h_terr and the step counter carry across a switch; first_after_reset stays false.
+struct MapSwitchLimits {
+    Tick::duration off_after = std::chrono::milliseconds(1000), on_after = std::chrono::milliseconds(3000),
+                   gap = std::chrono::milliseconds(200);
+    double slow_speed = .2, slow_turn = .3;   // |vx,vy| m/s · |wz| rad/s (command and measured yaw rate)
+};
+
+class MapSwitch {
+public:
+    explicit MapSwitch(MapSwitchLimits limits = {}) : limits_(limits) {}
+    // A new policy session starts in off; filling counts from here.
+    void restart(Tick now);
+    // newest: stamp of the newest received frame. Returns true when the map changed.
+    bool update(Tick now, std::optional<Tick> newest, DepthLink link, bool slow, bool hold);
+    MapMode mode() const { return mode_; }
+    std::optional<double> gap_s(Tick now) const;
+    // Seconds of gap-free depth fed in this session (0 when none).
+    double filled_s(Tick now) const;
+    const MapSwitchLimits& limits() const { return limits_; }
+
+private:
+    MapSwitchLimits limits_;
+    MapMode mode_ = MapMode::off;
+    std::optional<Tick> newest_, clean_since_;
+    Tick session_{};
+};
+
+struct MapStatus {
+    bool automatic = false;
+    MapMode map = MapMode::off;
+    DepthLink link = DepthLink::none;
+    std::optional<double> gap_s;
+    double filled_s = 0;
+    bool hold = false;
+};
+
 struct Options {
     bool live = false;
     MapMode map = MapMode::off;
+    bool auto_map = false;
     double fwd_max = 1.5;
     bool stand_only = false;
 };
@@ -154,6 +205,9 @@ public:
     bool stopped() const { return stopped_; }
     std::uint64_t commands() const { return commands_; }
     std::uint64_t policy_steps() const { return policy_steps_; }
+    // --mode auto inputs, read before each tick (newest depth stamp, USB link, narrow-terrain hold).
+    void depth_status(std::optional<Tick> newest, DepthLink link, bool hold);
+    MapStatus map_status(Tick now) const;
 
 private:
     void send(const Joints&, float position_gain, float velocity_gain);
@@ -182,9 +236,18 @@ private:
     ModeExecutor* modes_;
     std::optional<ModeCall> mode_pending_;
     Memory memory_;
+    MapSwitch map_switch_;
+    std::optional<Tick> depth_newest_;
+    DepthLink depth_link_ = DepthLink::none;
+    bool map_hold_ = false;
     Phase phase_ = Phase::high;
     Gait gait_ = Gait::none;
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
+    // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
+    bool app_started_ = false;
+    // App STOP seen while a mode call of that START was in flight (Codex r4 P1): no new mode call; a
+    // release already in flight that lands in low sits down under control.
+    bool app_cancel_on_low_ = false;
     bool lie_latched_ = false, ame2_latched_ = false, move_latched_ = false, handover_latched_ = false;
     const char* refusal_ = nullptr;
     std::optional<Tick> still_since_;

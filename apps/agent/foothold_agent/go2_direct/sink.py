@@ -188,6 +188,7 @@ class Go2Sink:
         self._runner_stop_id = 0
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
+        self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -238,6 +239,9 @@ class Go2Sink:
                     return 'START 저수준 제어 중이라 화면 조종 · 순정 동작은 멈춰 있습니다 (리모컨 L2+A 앉기 · start+좌/우 로 순정 넘김)'
                 if self.runner.status() is None:
                     return 'START 실행기 응답이 없어 화면 조종은 멈춰 있습니다 (리모컨으로 조종하세요)'
+            if self.gait.start_key_pending():
+                # Codex r3 P1 #3: 앱 START 넘김 중에는 화면 조종을 붙잡고, 끝난 뒤 손 뗌 한 번을 받는다
+                return 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
             if active:
                 if self.remote.state_active():
                     return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'
@@ -329,14 +333,25 @@ class Go2Sink:
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
         # 앱 STOP 과 같은 정지 묶음이 실행기의 다시 서기 · 걸음 선택을 지운다. 풀기는 조종권자의 잠금 풀기.
         # Caller owns the memory lock.
-        if self.gait.runner_pending():
+        # 앱 START 키 (A7 · Codex r3 P1 #2) 도 같다: 정지 묶음은 순정 중에도 실행기로 간다 (_runner_sync), 실행기는
+        # 앱이 시작한 START 의 넘겨받기 · 서기를 그 정지에 끊는다 (runner.cpp app_started_).
+        # 조종권 넘김도 같다 (Codex r5 결정): 저수준으로 넘어가는 중인 실행기를 끊는 일은 보통 주행의 넘김이
+        # 아니라 정지 사건으로 다룬다. 잠금 없는 정지 · 자동 풀기 (r4 의 펄스) 는 만료 · 재시작 · 막힌 길에서
+        # 남의 잠금을 풀 수 있어 (r5 P1 셋) 두지 않는다. 다음 조종권자는 명시적 잠금 풀기로 시작한다.
+        # 세션도 잠근다 (Codex r6 P2): 보통 넘김 STOP 은 세션을 잠그지 않으므로, 이쪽만 잠기면 다음 조종권자가
+        # 잠금 풀기를 못 본다 (NOT_LATCHED). ServerSink 가 take_session_latch 로 core 잠금에 올린다.
+        if self.gait.runner_pending() or self.gait.start_key_pending():
             self._operator_stop = True
             self._wait_operator_neutral = True
+            self._session_latch_due = True
             self.gait.cancel()
             self._stop_requested.set()
-        elif self.gait.pending is not None and self.gait.pending['route'] == 'remote':
-            # 리모컨 기다림 (A7): 보낸 키 · 띄운 서비스가 없다. 앱 STOP 잠금은 남아 START 가 붙어도 실행기에 정지 묶음이 간다.
-            self.gait.cancel()
+
+    def take_session_latch(self):
+        """True once after this sink latched on its own (handover cancel) and the session must latch too."""
+        with self._lock:
+            due, self._session_latch_due = self._session_latch_due, False
+            return due and self._operator_stop
 
     def _posture_finish(self, status, code, sdk_code):
         job, self._posture = self._posture, None
@@ -490,7 +505,8 @@ class Go2Sink:
         if self._app_control is False and not self._operator_stop:
             return False
         if ((self._remote_active() or self._wait_operator_neutral) and not self._operator_stop
-                and not self.actions.busy and self._posture is None):
+                and not self.actions.busy and self._posture is None
+                and not self.gait.start_key_pending()):   # Codex r4 P1: 앱 START 넘김 중에는 감시를 켠 채
             # No lower-priority stream owns movement or needs a deadman STOP.
             return False
         return (stamp-self._last_apply >= DEADLINE_S or
@@ -554,6 +570,13 @@ class Go2Sink:
                         0 <= self.now()-self._feedback_received <= FEEDBACK_MAX_AGE_S):
                     self._operator_stop = False
                     self._runner_relatched = False
+                    self._session_latch_due = False
+                    if self.runner is not None and not self._runner_stopping:
+                        # 실행기는 id 0 정지 묶음을 버린다 (Codex r4 P1): 한 번도 정지를 안 보냈으면 지금 번호를 정한다
+                        self._runner_stop_id = max(self._runner_stop_id, time.monotonic_ns())
+                        # 실행기는 잠긴 채 뜬다 (H4). 조종권자의 명시적 풀기가 순정 중에도 실행기 잠금을 풀게 한다
+                        # (Codex r3 P1 #1). START 중이면 _runner_output 의 _runner_stopping 길이 같은 창을 연다.
+                        self._runner_release_until = self.now() + RUNNER_RELEASE_S
                     self.latched = False
                     self._posture_stop_only = False
                     self._neutral_required = True
@@ -855,6 +878,25 @@ class Go2Sink:
         """START 이고 실행기 길이 있으면 참: 순정 SDK 이동 · 정지 RPC 를 보내지 않고 실행기로만 낸다."""
         return self.runner is not None and start_active()
 
+    def _runner_stop_now(self):
+        with self._lock:
+            if not self._operator_stop:
+                return
+            if not self._runner_stopping:
+                self._runner_stopping = True
+                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
+            self._runner_release_until = None
+            # 결정과 보냄을 한 잠금 안에서 (Codex r5 P2 · H2 와 같음): 잠시 멈춘 비상 작업자가 그 사이의 잠금 풀기
+            # 뒤에 옛 정지를 보내 실행기를 다시 잠그지 않게. UDP 한 묶음이라 막히지 않는다.
+            self.runner.stop(True, self._runner_stop_id)
+
+    def _runner_sync(self):
+        """순정 중 (START 표시 파일 없음) 실행기 정지 잠금 맞추기 (Codex r3 P1 #1 · #2): 속도는 보내지 않고 정지 묶음 ·
+        풀기만 START 때와 같은 규칙으로 보낸다. 새로 뜬 실행기는 잠긴 채라, 조종권자의 명시적 잠금 풀기 뒤에야
+        앱 START 키가 받아진다. 실행기가 없으면 (FH_START_MOVE_PORT 없음) 아무것도 안 한다."""
+        if self.runner is not None:
+            self._runner_output(None)
+
     def _runner_output(self, velocity, movement_epoch=None):
         # Move RPC 와 같은 관문: 리모컨 · 잠금 · 새 STOP 세대 · 손 떼기 대기면 0.
         # 앱 STOP 은 리모컨에 양보하지 않는다 (팀장 11/28): 실행기가 막대보다 먼저 받는 정지 묶음.
@@ -888,9 +930,11 @@ class Go2Sink:
             if not self._operator_stop and self._runner_release_until is not None:
                 if status is not None and not locked:
                     self._runner_release_until = None   # 실행기가 풀림을 알려 옴
+                elif velocity is None and now >= self._runner_release_until:
+                    self._runner_release_until = None   # 순정 중: 응답 없는 실행기에 풀기를 끝없이 보내지 않는다
                 else:
                     self.runner.stop(False, self._runner_stop_id)
-            if not self._operator_stop:
+            if not self._operator_stop and velocity is not None:
                 ok = (velocity != ZERO and not self._remote_active() and not self.latched
                       and not self._closed.is_set() and not self._wait_operator_neutral
                       and movement_epoch == (self.generation, self._last_remote_activity))
@@ -907,6 +951,10 @@ class Go2Sink:
             if not releasing:
                 self._runner_output(ZERO)
             return
+        if self.runner is not None and not releasing:
+            # Codex r4 P1: 순정 중에도 두 길 (정상 · 비상) 모두 SDK 호출 전에 실행기 정지 묶음을 보낸다.
+            # 정상 길이 SDK 호출에 막혀도 비상 길이 실행기의 앱 START 넘겨받기 · 서기를 끊는다.
+            self._runner_stop_now()
         if releasing:
             return self._release_output(client)
         first = None
@@ -1033,8 +1081,11 @@ class Go2Sink:
                     self._runner_output(velocity if moving else ZERO, movement_epoch)
                 elif urgent or self.latched:
                     self._stop_output(self.client)
+                    self._runner_sync()
                 elif self._posture is None and not self.actions.busy and self._walkable():
                     self._movement_rpc(self.client, 'Move', velocity, movement_epoch=movement_epoch)
+                if not self._start_route() and not (urgent or self.latched):
+                    self._runner_sync()
                 self._posture_step()
                 self.actions.step()
                 self.actions.runner_acks()

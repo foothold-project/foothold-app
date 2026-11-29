@@ -1152,11 +1152,14 @@ class ScreenPosture(ScreenRobot):
 #   비동기 gait_result (status REJECTED · FAILED, 에이전트가 막음): GAIT_MOVING (실측 속도),
 #     GAIT_NOT_STANDING, GAIT_NOT_READY, GAIT_BUSY (다른 전환 중), GAIT_CANCELLED (STOP · lease 전환으로 취소),
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
-#   순정 -> start (실기, A7 11/29): 기존 길 그대로. 실행기 서비스는 Jetson 이 켜질 때 떠서 순정으로 기다리고, 저수준
-#     진입은 현장 사람의 리모컨 위+Start 다. 에이전트는 멈춰 서 있음을 확인하고 RUNNING · RUNNER_WAIT_REMOTE
-#     (리모컨을 누르세요) 로 60 초 기다린다. START 표시 파일이 생기면 SUCCEEDED · OK, 없으면 GAIT_TIMEOUT.
+#   순정 -> start (실기, A7 11/29): 실행기 키 START+UP (리모컨 위+Start 와 같은 길). RUNNING · RUNNER_SENT ->
+#     RUNNING · RUNNER_STARTED -> 실행기 상태 (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님).
+#     실행기 거절은 REJECTED (앱 STOP 중 GAIT_LATCHED, 리모컨 쓰는 중 GAIT_BUSY), 보낸 뒤 20 초 안에 policy 가
+#     아니면 FAILED GAIT_TIMEOUT. 리모컨 단추를 기다리는 코드는 없다 (옛 RUNNER_WAIT_REMOTE 는 3 판에서 없앰).
 #   시뮬 · 데모 (mujoco_bridge.gait): 처음 classic (FACTORY). 어느 모드든 같은 ONNX 가 걷고 control 과 서버 관문만 바뀐다.
-#     바꾸는 1 초 동안 입력 0 (정지 잠금은 걸지 않음), 끊김 · STOP · 조종권 바뀜이면 GAIT_CANCELLED.
+#     바꾸는 1 초 동안 입력을 버린다 (정지 잠금은 걸지 않음, 끝난 뒤 손 뗌 한 번이 있어야 움직임). 끊김 · STOP ·
+#     새 정지 세대 (episode 바뀜 등) · 넘어짐 · 조종권 바뀜이면 GAIT_CANCELLED. 1 초보다 오래된 자세 표본은
+#     GAIT_NOT_STANDING. 바꾸는 중 시나리오 run 시작 · 재개는 run_result GAIT_BUSY.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
 # GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.
@@ -1457,8 +1460,17 @@ class LiveMetrics(Contract):
     body_temp_c: _display_number(-40, 150) = None
 
 
+class StartMapState(Contract):
+    """Display only (START 실행기 --mode auto 보고): 지도 켬/끔과 D435i 깊이 연결. STOP · 임대 · 준비 판단에 쓰지 않는다."""
+    policy_map: Literal['on', 'off'] = Field(description='on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만)')
+    depth_link: Literal['usb3', 'usb2', 'none'] = Field(description='D435i USB 연결 (sysfs 속도). none = 장치 없음')
+    depth_gap_s: float | None = Field(ge=0, le=86400, description='마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null')
+    map_hold: bool = Field(strict=True, description='좁은 지형 표시: 켬/끔 전환을 멈춤')
+
+
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
+    policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -2262,7 +2274,8 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map'))
+    policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None

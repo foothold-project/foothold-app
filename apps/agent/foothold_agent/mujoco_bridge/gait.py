@@ -12,18 +12,22 @@ It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: �
 Rules (go2_direct.gait.Gait.request order, sim gates):
   REJECTED GAIT_BUSY (a switch or a run already drives) · GAIT_LATCHED · GAIT_NOT_READY (ame2)
            · GAIT_LEASE_LOST (no USER lease of that id) · GAIT_MOVING (input · output not zero, or the
-           measured body not still) · GAIT_NOT_STANDING (body TRANSITIONING or unknown)
+           measured body not still) · GAIT_NOT_STANDING (body TRANSITIONING or unknown, or the posture
+           sample older than safety.core.STATE_STALE)
   A lying, still body may switch: the real START lying body re-stands with the StandDown key, which the
   sim does not take, so without this a lying sim robot in START could never stand again.
   SUCCEEDED OK at once when the gait is already the current one.
-  RUNNING STARTED, the caller zeroes input and holds zero while it runs, without a persistent latch (Codex
-  A7 P2), then SUCCEEDED OK after SWITCH_S (the real runner handover waits 1 s still before it hands over).
-  FAILED GAIT_CANCELLED on STOP · lease change · link loss · output watchdog: the mode stays the old one.
+  RUNNING STARTED, the caller drops every input while it runs and keeps need_neutral, without a persistent
+  latch (Codex A7 P2), then SUCCEEDED OK after SWITCH_S (the real runner handover waits 1 s still first).
+  FAILED GAIT_CANCELLED on STOP · any new stop generation (episode change, output stall) · a fall · lease
+  change · link loss (link.session._gait_watch): the mode stays the old one. A scenario run never starts or
+  resumes during it (phone.observer run_result GAIT_BUSY).
 sdk_code stays None: no Unitree SDK call is made here.
 """
 
 import time
 
+from ..safety.core import STATE_STALE
 from .posture import sample_of
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
@@ -61,6 +65,9 @@ class SimGait:
         self.refresh()
         request_id, gait = frame['request_id'], frame['gait']
         sample = sample_of(telemetry)
+        if sample is not None and not (isinstance(sample[2], (int, float))
+                                       and 0 <= self.now() - sample[2] <= STATE_STALE):
+            sample = None  # Codex A7 P2 #5: a cached sample from stalled child feedback is no posture
         code = ('GAIT_BUSY' if self.job is not None or busy else
                 'GAIT_LATCHED' if latched else
                 'GAIT_NOT_READY' if gait == 'ame2' else

@@ -11,7 +11,7 @@ namespace foothold {
 namespace {
 // Same bits as runner.cpp (Unitree wireless_remote key bits).
 constexpr std::uint16_t r1 = 1 << 0, l1 = 1 << 1, r2 = 1 << 4, l2 = 1 << 5;
-constexpr std::uint16_t a = 1 << 8, b = 1 << 9, y = 1 << 11, start = 1 << 2, right = 1 << 13, left = 1 << 15;
+constexpr std::uint16_t a = 1 << 8, b = 1 << 9, y = 1 << 11, start = 1 << 2, up = 1 << 12, right = 1 << 13, left = 1 << 15;
 constexpr std::uint16_t damp_keys = l2 | b;
 
 struct KeyName {
@@ -22,12 +22,13 @@ constexpr KeyName key_table[]{
     {"R1+B", r1 | b}, {"L2+A", l2 | a}, {"R2+A", r2 | a}, {"R2+B", r2 | b},
     {"R2+Y", r2 | y}, {"L1+A", l1 | a}, {"L2+B", damp_keys},
     {"START+LEFT", start | left}, {"START+RIGHT", start | right},  // factory handover (only when stopped)
+    {"START+UP", start | up},  // policy start from high/damping: the same press as the remote (A7 11/29)
 };
 // App action -> key (apps/agent foothold_agent/go2_direct/actions.py LOWLEVEL).
 constexpr std::pair<const char*, const char*> action_table[]{
     {"Sit", "R1+B"}, {"RiseSit", "R1+B"}, {"StandDown", "L2+A"}, {"Stretch", "R2+A"},
     {"Hello", "R2+B"}, {"Heart", "R2+Y"}, {"Damp", "L2+B"}, {"Greet", "L1+A"},
-    {"FreeWalk", "START+LEFT"}, {"ClassicWalk", "START+RIGHT"},
+    {"FreeWalk", "START+LEFT"}, {"ClassicWalk", "START+RIGHT"}, {"StartPolicy", "START+UP"},
 };
 
 constexpr unsigned f_seq = 1, f_key = 2, f_action = 4, f_request = 8, f_vx = 16, f_vy = 32, f_wz = 64, f_stop = 128, f_token = 256, f_id = 512;
@@ -195,11 +196,13 @@ const char* AppInput::receive(Tick now, std::string_view datagram, std::uint16_t
 void AppInput::apply(Tick now, LowState& state) {
     remote_ = remote_active(state.remote);
     std::optional<std::size_t> key;
+    bool stop_pressed = false;
     for (auto& entry : pending_) {
         // App STOP is not yielded to the physical remote (11/28).
         if (!entry.packet.stop) continue;
         if (*entry.packet.stop) {
             stop_ = true;
+            stop_pressed = true;
             stop_id_ = std::max(stop_id_, entry.packet.stop_id);
             entry.applied = true;
         } else if (entry.packet.stop_id < stop_id_) {
@@ -235,13 +238,17 @@ void AppInput::apply(Tick now, LowState& state) {
     if (stop_ || remote_ || (velocity_ && now - velocity_stamp_ > app_velocity_timeout)) velocity_.reset();
     state.app_want = velocity_;
     state.app_stop = stop_;
+    state.app_stop_pressed = stop_pressed;
+    state.app_start = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.velocity || entry.packet.stop) continue;
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
+        else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
         else {
             state.remote.keys |= entry.packet.keys;
+            state.app_start = entry.packet.keys == (start | up);
             entry.applied = true;
         }
     }

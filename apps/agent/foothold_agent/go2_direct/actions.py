@@ -116,6 +116,10 @@ class Actions:
         s = self.sink
         if s.runner is None:
             return
+        with s._lock:   # Codex r3 P2: 한 번에 읽는다 (세션 스레드가 사이에 pending 을 지울 수 있다)
+            waiting = s.gait.start_key_pending()
+        if waiting:
+            s.runner.poll()   # 순정 중에는 실행기 출력 길이 poll 하지 않는다: 앱 START 키 응답만 받는다 (A7)
         for ack in s.runner.take_acks():
             with s._lock:
                 s.gait.runner_ack(ack)   # 걷기 모드 넘김 키 (gait.py)

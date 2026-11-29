@@ -119,6 +119,7 @@ class Session:
         self.posture_handler = None
         self.run_gate = None  # () -> refusal code or None for run.start / resume (MuJoCo battery, S16)
         self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
+        self._gait_gen = None     # Core.stop_gen when the running gait switch was accepted
         self._still_axes = []
         self.ack_pending = False
         self._messages = History(MAX_BUFFER - 1, lambda m: m.get('code') in SAFETY_EVENTS or m.get('t') == 'run.update'
@@ -236,8 +237,13 @@ class Session:
             self.core.reason = reason
 
     def _command_input(self, axes):
-        if self.gait_handler is not None and self.gait_handler.busy:
-            axes = Z  # a simulated gait switch holds zero without a persistent latch (Codex A7 P2)
+        if self.gait_switching():
+            # A running switch drops every input, zero included, and keeps need_neutral (Codex A7 P2 #1,
+            # 90ab940f): a stick still held through the switch never moves the body after it, only a
+            # neutral sent once the switch ended does. No persistent latch (SF-02).
+            if self.lease_id == self.core.controller:
+                self.core._void()
+            return
         self.core.cmd(self.lease_id, axes)
 
     def _cancel_gait(self):
@@ -273,6 +279,7 @@ class Session:
     def _gait_report(self, measured):
         handler = self.gait_handler
         if handler is not None:
+            self._gait_watch()
             result = deepcopy(handler.refresh())  # first: a finished switch is the current mode in this same frame
             return {"gait": handler.state(), "control": handler.control, "gait_result": result}
         return ({"gait": measured.get("gait") or {"gait": None, "available": []},
@@ -286,6 +293,25 @@ class Session:
             return
         if (self.core.st or {}).get('fallen') or self.core.stop_gen != self._posture_gen:
             handler.cancel('STOPPED')
+
+    def gait_switching(self):
+        """True while a simulated gait switch still runs. Safety first (Codex A7 r3 P2): the output watchdog
+        and any new stop generation cancel it before a due timer may report SUCCEEDED."""
+        if self.gait_handler is None:
+            return False
+        self._sync_output_hold()
+        self._gait_watch()
+        self.gait_handler.refresh()
+        return self.gait_handler.busy
+
+    def _gait_watch(self):
+        """Any lock taken while a switch runs (STOP from any path, episode change, output stall: a new
+        stop_gen) or a fall cancels it before its timer can report SUCCEEDED (Codex A7 P2 #2, 90ab940f)."""
+        handler = self.gait_handler
+        if handler is None or not handler.busy:
+            return
+        if (self.core.st or {}).get('fallen') or self.core.stop_gen != self._gait_gen:
+            handler.cancel()
 
     def _latch_cause(self):
         """Report only: the first lock cause name of the current latch, or None when unlatched.
@@ -498,6 +524,7 @@ class Session:
         sequence = self.core.state_seq
         self.core.on_state(raw)
         self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
+        self._gait_watch()
         if self.core.state_seq != sequence:
             # Private producer measurements, never arbitrary bridge keys/identity.
             from .telemetry import number
@@ -769,6 +796,7 @@ class Session:
         if self.gait_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
                                      latched=self.core.latch, moving=self.core.intent != Z or self.core.out != Z):
             self.core._void()
+            self._gait_gen = self.core.stop_gen
         return ()
 
     def gait(self, frame, authorized, busy=False):
