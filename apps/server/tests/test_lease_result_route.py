@@ -166,3 +166,18 @@ def test_wire_owner_who_is_admin_answers_as_admin(client, seeded, rt):
         result = receive(two, 'lease.result')
         assert (result['result'], result['route']) == ('DECLINED', 'ADMIN')
         C.ScreenLeaseResult.model_validate(result)
+
+
+# --- 옛 「쥔 사람에게 묻기」 경로 (approvers 없음, reviewer 11/29 low ①) ---
+
+@pytest.mark.parametrize('holder_role,route', [('OPERATOR', 'OWNER'), ('ORG_ADMIN', 'ADMIN')])
+def test_holder_asks_path_route_follows_holder_role(arb, holder_role, route):
+    """approvers 없이 쥔 사람에게 물으면 route 는 고정 OWNER 가 아니라 쥔 사람의 역할을 따른다."""
+    _, a, owner, admin, other = arb
+    holder = owner if holder_role == 'OPERATOR' else admin
+    grant(a, holder, owner=True) if holder is owner else (a.recall('r', admin), confirm(a))
+    effects = a.request('r', other)
+    asked = [e for e in effects if e.body.get('t') == 'lease.requested']
+    assert [(e.target, e.body['route']) for e in asked] == [(holder.connection, route)]
+    effects = a.respond('r', holder, a.robot('r').request.id, False)
+    assert results(effects) == sorted([(holder.connection, 'DECLINED', route), ('c2', 'DECLINED', route)])

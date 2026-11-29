@@ -298,10 +298,11 @@ class Arbiter:
             return 'none'
         return 'request'
 
-    def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route='OWNER'):
+    def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None):
         """A non-assignee asks for someone else's robot (11/29 D11), free or held. approvers: the
         connections asked, chosen by the transport: the assignee's screens, or ORG_ADMIN screens when the
-        assignee is not connected (route ADMIN). Only they may answer. None keeps the old holder-asks rule."""
+        assignee is not connected (route ADMIN). Only they may answer. None keeps the old holder-asks rule;
+        then the route follows the holder's role (ADMIN for an ORG_ADMIN holder), never a fixed OWNER."""
         r = self.robot(robot)
         if self.clock() < r.cooldown.get(actor.user, float('-inf')):
             raise LeaseError('LEASE_REQUEST_COOLDOWN', '30초 뒤 다시 요청하세요.', 429)
@@ -314,11 +315,13 @@ class Arbiter:
             if holder is None:
                 raise LeaseError('LEASE_FREE', '조종권 상태가 바뀌었습니다.')
             approvers = [holder.connection]
+            route = route or ('ADMIN' if holder.role == 'ORG_ADMIN' else 'OWNER')
         if (holder and (holder == actor or holder.user == actor.user)) or r.request:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
         approvers = tuple(dict.fromkeys(c for c in approvers if c != actor.connection))
         if not approvers:
             raise LeaseError('LEASE_NO_APPROVER', '허가할 담당자 · 총괄이 접속해 있지 않습니다.')
+        route = route or 'OWNER'
         req = Request(self.ids(), actor, holder, self.clock() + timeout, approvers=approvers, route=route)
         r.request = req
         body = dict(t='lease.requested', request_id=req.id, route=route,

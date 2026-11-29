@@ -518,7 +518,7 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 |---|---|---|
 | `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied`, `field_gate`(`OPEN`\|`CLOSED`\|`null`, 에이전트 값 그대로. 옛 에이전트·오래된 상태는 `null`), `stop_applied`(true\|false\|null, 서버의 마지막 STOP 을 에이전트가 적용했다고 보고했는가. 사람 STOP 확인은 true 일 때만) | 구독 로봇마다 10 Hz |
 | `lease` | `{robot, holder, lease_id(조종권자 연결에만), since, cause?}`. `cause:"admin_takeover"` 는 총괄에게 빼앗긴 앞 조종권자 연결에 가는 한 frame 에만 붙는다 | 바뀔 때 |
-| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at}` | 조종권자에게, 그 로봇을 구독한 총괄 화면에도 (요청자 · 조종권자 연결 빼고) |
+| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at, route}`. `route`(`"OWNER"`\|`"ADMIN"`, 11/29 D11)는 이 화면이 왜 묻는가: `OWNER` 그 로봇 담당자, `ADMIN` 총괄(담당자 미접속, 총괄이 회수해 쥔 동안, 담당자가 총괄인 로봇). 같은 요청의 `lease.result` `route` 와 같다 | 그 로봇 담당자의 열린 화면에만. 담당자 화면이 없으면 같은 조직 총괄 화면에, 총괄이 회수해 쥔 동안은 그 총괄 화면에만 (요청자 연결 빼고). 받은 화면만 `lease.respond` 로 답한다 |
 | `lease.result` | `{robot, request_id, result: "ACCEPTED"|"DECLINED"|"TIMEOUT"|"CANCELED", error?, route?}`. 정지 확인 실패([02 F-TO-04](02-FUNCTIONAL-SPEC.md#f-to-04-조종권-요청-sf-05sf-08--확정--제안-보완) 넘김 순서 4)는 `CANCELED` + `error:"STOP_CONFIRM_FAILED"`. `route`(`"OWNER"`\|`"ADMIN"`, 11/29 S10)는 누가 답했는가: `OWNER` 그 로봇 담당자, `ADMIN` 총괄(담당자 미접속, 총괄이 회수해 쥔 동안, 담당자가 총괄인 로봇. 총괄 권한이 담당보다 먼저다). 그 요청의 `lease.requested` `route` 와 같고 `ACCEPTED`·`DECLINED` 에만 온다. `TIMEOUT`·`CANCELED`(요청 취소, 회수로 거둔 요청, 정지 확인 실패)에는 답한 사람이 없어 빠진다. 없는 옛 frame 도 유효하다 | 요청자·조종권자에게 |
 | `run` | `{run_id, robot, status, progress, current_step, wait: null|"FLOOR_CONFIRM"|"OPERATOR_CONFIRM"}` | 바뀔 때 |
 | `event` | 사건 객체(§8) | 생길 때(권한 범위만) |
