@@ -3569,8 +3569,8 @@ class PhoneRunControl(PhoneEnvelope):
 
     @model_validator(mode='after')
     def controller_proof(self):
-        if self.op in ('pause', 'resume') and (self.lease_id is None or self.screen_id is None):
-            raise ValueError('pause/resume require lease_id and screen_id')
+        if self.op in ('pause', 'resume', 'return') and (self.lease_id is None or self.screen_id is None):
+            raise ValueError('pause/resume/return require lease_id and screen_id')
         if self.op == 'resume' and self.resume_token is None:
             raise ValueError('resume requires same-screen proof')
         if self.resume_from is not None and self.op != 'resume':

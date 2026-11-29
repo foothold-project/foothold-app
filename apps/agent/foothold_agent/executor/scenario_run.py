@@ -387,15 +387,22 @@ class ScenarioRun:
         else:
             if h.owner is not peer or f['lease_id'] != h.session.lease_id:
                 return 'NOT_CONTROLLER', None
+            # Zero output first, synchronously, then cancel the leg (Codex P1). _goal() keeps ZERO until the
+            # cancel is confirmed (next_goal_pending).
+            s = h.session
+            s.core._void()
+            h._emit(s.executor_command(c['run_id'], Z))
             binding, self.binding = self.binding, None
             if binding is not None:
                 self.cancel_binding = binding
                 self.nav.revoke('OPERATOR_RETURN')
+        # A waypoint whose RUN_WAYPOINT_RECORDED waits for its ACK is done, never skipped (Codex P2).
+        recorded = self.execution is not None and self.execution.get('phase') == 'RECORDED'
         if self.performer is not None:
             self.performer.interrupt()
         self.execution = self.performer = None
         goals = c['plan']['segments'][0]['goals']
-        for idx in range(c['step'], 0 if c['ending'] else len(goals)):
+        for idx in range(c['step'] + recorded, 0 if c['ending'] else len(goals)):
             goal = goals[idx]
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
             data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
@@ -405,6 +412,8 @@ class ScenarioRun:
                 return None, None
         c.pop('manual', None)
         c.pop('manual_pose', None)
+        if not c['ending']:
+            c['progress']['done'] = len(goals)  # every waypoint is settled: recorded or skipped (Codex P3)
         charge = getattr(c['plan'], 'charge', None)
         c['end'] = deepcopy(charge) if charge is not None else deepcopy(goals[0])
         c['ending'] = c['returning'] = True

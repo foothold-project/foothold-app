@@ -1,6 +1,8 @@
 """복귀 (run.control op 'return', A6 11/29): skip what is left, go to the end place, end CANCELED · OPERATOR_RETURN."""
 from copy import deepcopy
 
+from foothold_agent.safety.core import Z
+
 from test_scenario_run import r, start, pause, uid  # noqa: F401  (fixture and helpers)
 
 
@@ -36,6 +38,8 @@ def test_return_while_moving_goes_to_start_and_ends_canceled(r):
     answer = back(r)
     assert answer['ok'], answer
     assert first in r.actions.cancels  # the leg in progress is cancelled
+    assert r.outputs[-1].velocity == Z  # zero is out before (and while) the leg is cancelled (Codex P1)
+    assert r.runs.snapshot()['progress'] == {'done': 2, 'total': 2}  # every waypoint settled (Codex P3)
     binding, point = r.actions.goals[-1]
     assert binding is r.runs.binding and binding is not first
     assert (point['x'], point['y']) == (0., 0.)  # no finish target: the first waypoint (start point)

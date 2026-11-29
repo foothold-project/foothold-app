@@ -18,6 +18,8 @@ FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app
     ('멈춰', 'stop'), ('정지.', 'stop'), ('스톱', 'stop'), ('그만!', 'stop'), ('전진 말고 멈춰', 'stop'),
     ('재개', 'resume'), ('복귀', 'return'), ('돌아와', 'return'), ('앉아', 'sit'), ('일어나', 'stand'),
     ('안녕하세요', None), ('', None), ('전진 후진', None),
+    ('전진하지 마', None), ('전진 하지 말고', None), ('앞으로 가지 마', None), ('복귀 안 돼', None), ('돌지 마', None),
+    ('후진 금지', None), ('멈추지 마', 'stop'), ('전진하지 말고 멈춰', 'stop'),
 ])
 def test_words(text, command):
     assert V.parse(text) == command
@@ -135,3 +137,68 @@ def test_real_stt_silence_gives_no_command():
 def test_real_stt_rejects_garbage():
     with pytest.raises(ValueError):
         _transcriber()._run(b'not audio at all')
+
+
+def test_real_stt_mobile_upload_formats(client, seeded, rt):
+    """(2) 모바일: 폰 앱 토큰 (Bearer) 으로 iOS Safari (audio/mp4 AAC) · Android Chrome (audio/webm opus) 녹음이
+    같은 /voice 길을 탄다. 진짜 STT."""
+    import av, wave
+    path = FIXTURES / 'forward.wav'
+    if not path.exists():
+        pytest.skip('녹음 파일 없음')
+    t = _transcriber()
+    rt.voice = t
+    rid = seeded['robots']['mine']
+    headers = app_token(client)
+    with wave.open(str(path)) as w:
+        rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+    import numpy as np
+    samples = np.frombuffer(pcm, '<i2').reshape(1, -1)
+    for fmt, codec, kind in (('mp4', 'aac', 'audio/mp4'), ('webm', 'libopus', 'audio/webm')):
+        import io
+        buf = io.BytesIO()
+        with av.open(buf, 'w', format=fmt) as c:
+            s = c.add_stream(codec, rate=48000)
+            s.layout = 'mono'
+            frame = av.AudioFrame.from_ndarray(samples, format='s16', layout='mono')
+            frame.sample_rate = rate
+            for f in av.AudioResampler(format='fltp' if codec == 'aac' else 's16', layout='mono', rate=48000).resample(frame):
+                for p in s.encode(f):
+                    c.mux(p)
+            for p in s.encode(None):
+                c.mux(p)
+        body = post(client, rid, headers, body=buf.getvalue(), kind=kind).json()
+        assert body['command'] == 'forward', (kind, body)
+
+
+def test_long_clip_rejected_while_decoding():
+    import io, wave
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as f:
+        f.setnchannels(1); f.setsampwidth(1); f.setframerate(8000); f.writeframes(b'\x80' * 8000 * 30)  # 30 s, 240 KB
+    with pytest.raises(ValueError, match='length'):
+        V.Transcriber.decode(buf.getvalue())
+
+
+def test_slot_held_until_work_ends():
+    import asyncio, threading
+    gate = threading.Event()
+    t = V.Transcriber(waiting=0)
+    t._run = lambda audio: gate.wait(5) and 'ok'
+    async def scenario():
+        first = asyncio.create_task(t(b'a'))
+        await asyncio.sleep(.05)
+        first.cancel()
+        await asyncio.sleep(.05)
+        with pytest.raises(BlockingIOError):  # the cancelled caller's work still runs
+            await t(b'b')
+        gate.set()
+        await asyncio.sleep(.2)
+        assert t.busy == 0
+    asyncio.run(scenario())
+
+
+def test_missing_tokenizer_is_unavailable(tmp_path):
+    (tmp_path / 'model.bin').write_bytes(b'x')
+    with pytest.raises(V.Unavailable):
+        V.Transcriber(model_dir=str(tmp_path))._load()

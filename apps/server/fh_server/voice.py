@@ -49,6 +49,8 @@ WORDS = {
 # 더 긴 뜻이 짧은 뜻을 덮는다 (왼쪽으로 돌아 = turn_left, 돌아와 = return, 뒤로 돌아 = turn_around).
 COVERS = {'turn_left': {'left', 'turn_around'}, 'turn_right': {'right', 'turn_around'},
           'return': {'turn_around'}, 'turn_around': {'back'}}
+# 부정 · 금지 (Codex P1): 「전진하지 마」 를 전진으로 읽지 않는다. 정지는 이것과 상관없이 늘 정지 (안전 쪽).
+NEGATIONS = ('하지마', '지마', '지말', '하지말', '말고', '말아', '안돼', '안되', '금지', '않', '못', '안가', '안돌')
 PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 일어나.'
 
 
@@ -58,6 +60,8 @@ def parse(text):
     found = {name for name, words in WORDS.items() if any(w in flat for w in words)}
     if 'stop' in found:
         return 'stop'
+    if any(n in flat for n in NEGATIONS):
+        return None
     for name, covered in COVERS.items():
         if name in found:
             found -= covered
@@ -85,7 +89,7 @@ class Transcriber:
         self.model_dir = model_dir or os.environ.get('FH_VOICE_MODEL', MODEL_DIR)
         self.threads = int(threads or os.environ.get('FH_VOICE_THREADS', '4'))
         self.executor = ThreadPoolExecutor(1, thread_name_prefix='fh-voice')
-        self.slots = asyncio.Semaphore(1 + waiting)
+        self.capacity, self.busy = 1 + waiting, 0
         self.model = None
 
     def _load(self):
@@ -94,30 +98,58 @@ class Transcriber:
                 from faster_whisper import WhisperModel
             except ImportError as exc:
                 raise Unavailable('faster_whisper not installed') from exc
-            if not os.path.isfile(os.path.join(self.model_dir, 'model.bin')):
+            # tokenizer.json 이 없으면 faster-whisper 가 HF 에서 내려받는다: 밖으로 나가지 않게 여기서 거절 (Codex P2).
+            if not all(os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json')):
                 raise Unavailable('model missing')
             self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         return self.model
 
-    def _run(self, audio):
-        model = self._load()
-        from faster_whisper.audio import decode_audio
+    @staticmethod
+    def decode(audio):
+        """16 kHz mono float32, stopping as soon as MAX_SECONDS is passed (Codex P2: a long compressed clip
+        must not hold the only worker while a spoken STOP waits)."""
+        import av
+        import numpy as np
+        limit, total, chunks = int(MAX_SECONDS * RATE), 0, []
         try:
-            samples = decode_audio(io.BytesIO(audio), sampling_rate=RATE)
+            with av.open(io.BytesIO(audio), mode='r') as container:
+                resampler = av.AudioResampler(format='s16', layout='mono', rate=RATE)
+                def take(frames):
+                    nonlocal total
+                    for out in frames:
+                        pcm = out.to_ndarray().reshape(-1)
+                        total += len(pcm)
+                        if total > limit:
+                            raise OverflowError()
+                        chunks.append(pcm)
+                for frame in container.decode(audio=0):
+                    take(resampler.resample(frame))
+                take(resampler.resample(None))
+        except OverflowError:
+            raise ValueError('length') from None
         except Exception as exc:
             raise ValueError('decode') from exc
-        if not 0 < len(samples) <= MAX_SECONDS * RATE:
+        if not total:
             raise ValueError('length')
+        return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+    def _run(self, audio):
+        model = self._load()
+        samples = self.decode(audio)
         segments, _ = model.transcribe(samples, language='ko', beam_size=5, initial_prompt=PROMPT,
                                        condition_on_previous_text=False, vad_filter=False)
         # 말이 없는 조각에서 지어낸 글 (낱말표 단어 포함) 로 움직이지 않게 no_speech 가 높은 토막은 버린다.
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
     async def __call__(self, audio):
-        if self.slots.locked():
+        # A slot lives as long as the executor work, not the request (Codex P2): a caller that goes away
+        # does not free room while its clip is still queued or being transcribed.
+        if self.busy >= self.capacity:
             raise BlockingIOError()
-        async with self.slots:
-            return await asyncio.get_running_loop().run_in_executor(self.executor, self._run, audio)
+        self.busy += 1
+        work = asyncio.get_running_loop().run_in_executor(self.executor, self._run, audio)
+        work.add_done_callback(lambda _: setattr(self, 'busy', self.busy - 1))
+        return await asyncio.shield(work)
 
 
 async def read_audio(request, api_error):

@@ -63,7 +63,9 @@ def test_control_proof_and_reserved_operations():
     with pytest.raises(ValidationError):
         C.PhoneRunControl(**resume)
     assert C.PhoneRunControl(**resume, resume_token='memory-only')
-    assert C.PhoneRunControl(**{**abort, 'op': 'return'})
+    with pytest.raises(ValidationError):  # 복귀 needs the controller proof like pause (Codex P2)
+        C.PhoneRunControl(**{**abort, 'op': 'return'})
+    assert C.PhoneRunControl(**{**abort, 'op': 'return', 'lease_id': U, 'screen_id': U})
     assert C.PhoneRunConfirm(**BASE, t='run.confirm', lease_id=U, run_id=U, kind='OPERATOR', data={})
     assert 'UNSUPPORTED_OPERATION' in get_args(C.RunRejectCode)
 

@@ -2031,6 +2031,12 @@ class Realtime:
                 not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('RUN_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
+        # 복귀 (Codex P2): never while a person drives. From PAUSED it starts motion like resume, so it needs
+        # the same fresh stationary feedback; while the run moves, the run's own motion is not a person's input.
+        if msg.t == 'run.control' and msg.op == 'return' and (peer.server_drive_axes != (0, 0, 0) or (
+                (peer.state.get('reported_run') or {}).get('status') == 'PAUSED'
+                and (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]))):
+            raise LeaseError('RUN_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
         if enqueue:
             if reply_to is not None:
                 peer.run_replies[body['request_id']] = reply_to
