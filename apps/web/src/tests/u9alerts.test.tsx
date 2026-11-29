@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { SimAdd } from '../screens/u2/sim-add';
+import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { SOUND_STORED, SettingsU9, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
@@ -186,5 +186,79 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
       act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush();
       expect($('[role="alert"]', document)!.textContent, code).toBe(ADD_FAIL[code]);
     }
+  });
+});
+
+describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () => {
+  const WP = [{ id: 'wp-a', name: '입구', x: 1, y: 2, yaw: 0 }, { id: 'wp-b', name: '창고 앞', x: 3, y: 4, yaw: 1 }];
+  const ver = (status = 'APPROVED') => ({ id: 'mv-1', floor_id: 'fl-1', status, width: 100, height: 80, resolution: 0.05, origin: [0, 0, 0], features: { zones: [], waypoints: WP, connectors: [], edits: [] } });
+  async function openAdd(status = 'APPROVED') {
+    vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', description: '', spawn_floor_ids: ['l1'], floors: [{ floor_id: 'fl-1', name: '1층', floor_z: 0, map_version_id: 'mv-1', ros_floor_id: 'l1' }] }], slots: ['s1'] } as never);
+    vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
+    vi.spyOn(api, 'version').mockResolvedValue(ver(status) as never);
+    vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    await flush();
+    await choose('지도', 'w1');
+    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+    return start;
+  }
+  const choose = async (label: string, v: string) => { act(() => $<HTMLButtonElement>(`button[aria-label="${label}"]`, document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
+  const go = async () => { act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush(); };
+  const body = (s: { mock: { calls: unknown[][] } }) => s.mock.calls[0][0] as Record<string, unknown>;
+
+  it('startOf: 기본 = 빈 칸 · 지점 = waypoint_id 만 · 좌표 = x · y 만 · 빈 좌표 = 까닭', () => {
+    expect(startOf({ kind: 'default' })).toEqual({});
+    expect(startOf({ kind: 'waypoint', id: 'wp-a' })).toEqual({ start: { waypoint_id: 'wp-a' } });
+    expect(startOf({ kind: 'xy', x: '1.5', y: '-2' })).toEqual({ start: { x: 1.5, y: -2 } });
+    expect(startOf({ kind: 'xy', x: '', y: '2' })).toBe(XY_WHY);
+    expect(startOf({ kind: 'xy', x: 'a', y: '2' })).toBe(XY_WHY);
+  });
+  it('기본 출발점은 start 키를 보내지 않음', async () => {
+    const start = await openAdd();
+    await go();
+    expect(body(start)).toEqual({ world_id: 'w1', robot_id: 's1', spawn_floor_id: 'l1' });
+  });
+  it('승인 지도 지점을 고르면 start = { waypoint_id } 만', async () => {
+    const start = await openAdd();
+    expect([...document.querySelectorAll('[data-pick]')]).toHaveLength(0);
+    await choose('출발점', 'wp:wp-b');
+    await go();
+    expect(body(start).start).toEqual({ waypoint_id: 'wp-b' });
+  });
+  it('지도에서 찍기는 start = { x, y } 만 · 비면 보내지 않고 까닭', async () => {
+    const start = await openAdd();
+    await choose('출발점', 'xy');
+    expect($('[data-start-xy] svg[aria-label="시작 자리 찍기"]', document)).toBeTruthy();
+    await go();
+    expect(start).not.toHaveBeenCalled();
+    expect($('[role="alert"]', document)!.textContent).toBe(XY_WHY);
+    setVal($<HTMLInputElement>('input[name="start_x"]', document)!, '1.25');
+    setVal($<HTMLInputElement>('input[name="start_y"]', document)!, '2.5');
+    await go();
+    expect(body(start).start).toEqual({ x: 1.25, y: 2.5 });
+  });
+  it('시작 자리를 보낸 400 VALIDATION = START_400 · 시작 자리 거절 코드 = 읽을 글', async () => {
+    const start = await openAdd();
+    await choose('출발점', 'wp:wp-a');
+    start.mockRejectedValueOnce(new ApiFail(400, 'VALIDATION', 'server x'));
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(START_400);
+    start.mockRejectedValueOnce(new ApiFail(409, 'SIM_SPAWN_UNSUPPORTED', 'server x'));
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(ADD_FAIL.SIM_SPAWN_UNSUPPORTED);
+  });
+  it('이름 128 자 넘으면 보내지 않음 · 승인 판이 아니면 기본 출발점만', async () => {
+    const start = await openAdd('PENDING');
+    expect($<HTMLButtonElement>('button[aria-label="출발점"]', document)!.disabled).toBe(true);
+    expect($('[data-start-why]', document)!.textContent).toContain('승인 판이 아니라');
+    const input = $<HTMLInputElement>('input[name="name"]', document)!;
+    input.removeAttribute('maxlength');
+    setVal(input, 'x'.repeat(129));
+    await go();
+    expect(start).not.toHaveBeenCalled();
+    expect($('[role="alert"]', document)!.textContent).toBe(NAME_WHY);
   });
 });
