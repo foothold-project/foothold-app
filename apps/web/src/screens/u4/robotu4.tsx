@@ -579,7 +579,9 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
   const posture = s?.posture?.state;
-  const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : '';
+  // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
+  const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';
+  const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
     || postureWhy(name, posture)
     || actWhy(name, lowlevel);
@@ -588,7 +590,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
   useEffect(() => { if (!ticking) return; const t = setInterval(() => setTickN((n) => n + 1), 250); return () => clearInterval(t); }, [ticking]);
   const askLine = borrower ? [requestLine(l, now), l.notice].filter(Boolean).join(' · ') : '';
-  const lentWhy = borrower && mine && !r.sim ? lentBlocked(r) : '';   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
+  const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : !can ? noDrive(c, r) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || '');
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);

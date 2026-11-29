@@ -11,6 +11,7 @@ import { api } from '../api';
 import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED } from '../screens/u4/robotu4';
+import { DRIVE_BLOCKED } from '../screens/fleet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -357,4 +358,27 @@ describe('[실서버 W2 cand-real] 총괄이 로봇 탭에서 남의 로봇을 �
       expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
     });
   }
+});
+
+describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐 · ONLINE: 조종은 막고 까닭 · 돌려주기는 됨', () => {
+  it('막대 · 키 입력이 0 · 까닭(server_drive_blocked) 한 줄 · 동작 단추 막힘 · 돌려주기 누를 수 있음', () => {
+    mount('u-kim', ON({ serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] }));
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); push('r7', { latched: false }); });
+    tick(200);
+    expect($('[data-u4-deck]')!.hasAttribute('data-ready')).toBe(false);
+    expect($('[data-u4-keys]')).toBeNull();
+    expect($('[data-u4-drive-why]')!.textContent).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    expect($('[data-u4-act="Hello"]')!.getAttribute('aria-disabled')).toBe('true');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(300);
+    expect(w.of('cmd').every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+    expect(btn()?.textContent).toBe('돌려주기');
+    expect(btn()?.getAttribute('aria-disabled')).toBeNull();
+    click(btn()!);
+    expect(w.of('lease.return').length).toBe(1);
+  });
 });
