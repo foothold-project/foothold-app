@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { Event } from '../../contracts/ts';
 import { api } from './api';
-import { sentence } from './screens/history';
+import { evText } from './screens/history';
 
 const codes = ['DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP'];
 const empty: Event[] = [];
@@ -55,7 +55,8 @@ export function useDemoIncidents(enabled: boolean, userId: string, cancel?: Abor
   return { items, fresh, close: (id: string) => setClosed((c) => new Set(c).add(id)) };
 }
 
-export const incidentText = (event: Event) => sentence(event.message);
+/** 띠 · 로봇 꼬리표 글: 영어면 message_code 글(실패 53), 아니면 서버 글(evText 가 sentence 로) */
+export const incidentText = (event: Event) => evText(event);
 export const incidentLink = (event: Event) => `#/history?event_id=${event.id}`;
 
 export function RobotDemoIncident({ robotId }: { robotId: string }) {

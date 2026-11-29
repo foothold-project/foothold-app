@@ -203,7 +203,7 @@ export const EN_MSG: Record<string, string> = {
 
 const KIND: Record<string, string> = { MAP_REVISION: 'map revision', MAP_ROLLBACK: 'map rollback', SCENARIO_ASSIGNMENT: 'scenario assignment', LEASE_REQUEST: 'lease' };
 const COMP: Record<string, string> = { NOT_CREATED: 'Nothing was created, so there is no robot to clean up.', REMOVED_OR_ABSENT: 'The previous-generation robot was removed or is already gone.' };
-const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance'];
+const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'temperature'];   // 서버 NUMBER_PARAMS 와 같게 · `${k}_text`(실패 53: 온도가 빈 칸)
 
 /** 영어 사건 글. 코드를 모르거나 틀의 자리값을 채울 수 없으면 null(호출하는 곳은 서버 한국어 문장을 씀) */
 export function enMessage(code: string | null | undefined, params: Params): string | null {
