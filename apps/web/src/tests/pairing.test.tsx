@@ -327,7 +327,7 @@ describe('PC 웹 운영 관리자', () => {
     await seg('로봇 설정');
     expect($('[aria-label="로봇 설정"] [data-manage]')).not.toBeNull();   // 내 로봇 관리는 «로봇 설정» 창(시안 u4_5)
     expect($('[aria-label="로봇 설정"]')!.textContent).toContain(SERIAL);
-    await click($('[data-u4-close]'));
+    await seg('조종');   // 로봇 설정은 오른쪽 칸(팀장 20:03 · 16) · 닫기 대신 다른 탭
     expect($('[aria-label="로봇 설정"]')).toBeNull();
     await click($('[data-u4-add]')); await click($('[data-u4-next]'));   // 시안 u4_6: 실제 고르고 다음 → u2_1
     expect($('[data-u2]')!.dataset.u2).toBe('u2_1_scan');
@@ -512,6 +512,21 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     expect($('[data-transfer]')).not.toBeNull();
   });
 
+  it('후보가 많아도(20명) 목록은 칸 안 상자에서 스크롤(아래로 쏟아지지 않음 · 팀장 20:03 · 16) · 로봇 설정 오른쪽 칸 안에서 · 고르고 넘기기는 그대로', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ user_id: `o${i + 10}`, display_name: `운영${i + 1}` }));
+    serve(signedIn(KIM, [RA], { [CAND]: cands(many), 'PATCH /robots/r-a': { status: 200, body: { ...RA, owner: { id: 'o12', display_name: '운영3' } } } }));
+    await open('#/fleet', false); await seg('로봇 설정');
+    expect(transfer().closest('[data-u4-tab="settings"]')!.closest('.right')).not.toBeNull();
+    await click(btn('담당 넘기기', transfer()));
+    const lst = transfer().querySelector<HTMLElement>('[data-transfer-list]')!;
+    expect(lst.querySelectorAll('input[type="radio"]')).toHaveLength(20);
+    expect([lst.style.maxHeight, lst.style.overflowY]).toEqual(['200px', 'auto']);
+    expect(btn('넘기기…', transfer())!.closest('[data-transfer-list]')).toBeNull();   // 넘기기 단추는 스크롤 상자 밖(늘 보임)
+    pick('운영3'); await flush();
+    await click(btn('넘기기…', transfer()));
+    await click(btn('넘기기', card('담당 넘기기 확인')));
+    expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ owner_user_id: 'o12' }]);
+  });
   it('후보 0명 = 안내, 목록 실패 = 서버 문구 + 다시 불러오기, 넘기기 실패 = 서버 문구 그대로', async () => {
     let list: Reply = cands([]);
     serve(signedIn(KIM, [RA], {

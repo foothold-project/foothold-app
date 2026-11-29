@@ -31,7 +31,7 @@ describe('로봇 탭 u4 밝은 판 = DESIGN.md 밝음 1', () => {
 describe('로봇 설정 창 어둠 판 (lead 15:30)', () => {
   const css = readFileSync(join(__dirname, '..', 'screens', 'u4', 'u4.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const at = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? '';
-  const S = '.proto:not(.light) .u4 .modal[data-u4-tab="settings"]';
+  const S = '.proto:not(.light) .u4 .set[data-u4-tab="settings"]';
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   it('창은 어두운 바탕(밝은 유리 아님) · 제목 · 칸 글자 흰색', () => {

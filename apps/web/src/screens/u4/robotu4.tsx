@@ -36,6 +36,7 @@ import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { ChargePoseField } from './chargepose';
+import { Pick } from './pick';
 import { checks, hotJoint } from '../readycheck';
 import { robotFail } from '../settings';
 import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
@@ -57,6 +58,8 @@ import './u4.css';
 /** 값 없음 표시(시안 u4_8 배터리 칸 「없음」) · em dash 는 쓰지 않는다 */
 const NONE = '없음';
 const IC17: CSSProperties = { width: '17px', height: '17px' }, IC24: CSSProperties = { width: '24px', height: '24px' };
+/** 머리 칸 배터리(팀장 20:03 · 14): 옆 칸처럼 선 아이콘 + 글(「79 %」) · 아이폰식 그림은 왼쪽 목록에만 */
+const BAT_IC = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></svg>;
 
 /** 데모 로봇(가용 RobotAvailability.demo = true)은 시뮬이어도 실기와 같은 꼴(개 그림 · 배터리 · 연결 ms · 걷기 · 위치 알약 · 실기 모형), 차이는 「데모」 칩 하나. 시뮬 꼴은 사용자 시뮬만 */
 const Demo = createContext<ReadonlySet<string>>(new Set());
@@ -113,7 +116,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={look(x) ? 'sim' : demo.has(x.id) ? 'demo' : 'real'} /></span>
     <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
-    <span className="mu2" style={{ fontSize: '13px', whiteSpace: 'nowrap' }}>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
+    <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
@@ -544,9 +547,8 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
-      {may && r.defaultGait !== undefined ? <select className="fld" style={{ font: 'inherit', fontSize: '15px', fontWeight: 800, color: 'inherit' }} aria-label="기본 걷기 모드" disabled={busy}
-        value={r.defaultGait ?? ''} onChange={(e) => setGait((e.target.value || null) as GaitName | null)} data-u4-gait>
-        <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
+      {may && r.defaultGait !== undefined ? <Pick label="기본 걷기 모드" disabled={busy} value={r.defaultGait ?? ''} onChange={(v) => setGait((v || null) as GaitName | null)} attrs={{ 'data-u4-gait': '' }}
+        items={[{ value: '', label: '정하지 않음' }, ...GAITS.map((x) => ({ value: x.g, label: x.name }))]} />
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>속도 한도</span>
       {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">서버에 아직 없음</div>
@@ -585,7 +587,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
 }
 
 /** 점검(시안 u4_4): 오른쪽 칸 = 순서 점검 일곱 줄(readycheck checks 그대로 · 보기 전용) + 다시 점검. 시안에 없는 «조종 준비» 세 단계 · 실기 보기는 같은 줄 모양으로 그 아래 */
-function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
+function Check({ c, r, guide, meas }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode }) {
   useRt();
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
   const { pill, steps, net } = prepSteps(c, r), list = checks(r, net), bad = list.filter((x) => x.state === 'blocked').length, unknown = list.filter((x) => x.state === 'none').length;
@@ -598,6 +600,7 @@ function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
     <div className="row" style={{ justifyContent: 'space-between', padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
       <div className="seg2 chksub" role="tablist" aria-label="점검 보기">{([['list', '순서 점검'], ['detail', '상세']] as const).map(([k, t]) =>
         <span key={k} className={sub === k ? 'on' : ''} role="tab" tabIndex={0} aria-selected={sub === k} data-u4-sub={k} onClick={() => setSub(k)}>{t}</span>)}</div>
+      {meas}{/* 측정은 「순서 점검 · 상세」 옆(팀장 20:03 · 15) */}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} data-u4-check-head>{mineOrAdmin ? `${at} · ${bad ? `${bad} 곳 막힘` : unknown ? `${unknown} 곳 확인 전` : '모두 통과'}` : ''}</span></div>
     {sub === 'detail' ? <Detail c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p> : <>
       <div data-readycheck-list>{list.map((x) => row(x.key, x.state, CHECK_NAME[x.key] ?? x.name, checkShort(x.key, x.state, x.why, r), { 'data-check': x.key, 'data-state': x.state, title: x.why }))}</div>
@@ -613,21 +616,24 @@ function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
     <div className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} role="button" tabIndex={0} onClick={c.refresh} data-u4-recheck>다시 점검</div>
   </div>;
 }
-/** 고정 속도 측정(조정 18:36 · 총괄만 · 접힌 칸): vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」(이 탭 메모리의 마지막 20 개) */
+/** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 단추 → 아래 칸(vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개) */
 function Measure({ m }: { m: NonNullable<D['measure']> }) {
+  const [open, setOpen] = useState(false);
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(measLog(), null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = `measure-${Date.now()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  return <details className="g dk" style={{ position: 'absolute', right: '12px', top: '12px', zIndex: 3, padding: '6px 10px', borderRadius: '12px', fontSize: '12.5px', maxWidth: '360px' }} data-u4-measure>
-    <summary style={{ cursor: 'pointer', fontWeight: 700 }}>측정</summary>
-    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+  return <span className="meas" data-u4-measure data-open={open || undefined}>
+    <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)} data-u4-meas-open>측정</button>
+    {open && <div className="g dk measpop" role="group" aria-label="측정">
+    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
       {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
       <button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button>
     </div>
     {MEAS_VY.some((v) => m.why(v)) && <div className="mu2" style={{ marginTop: '6px' }} data-u4-meas-why>{[...new Set(MEAS_VY.map((v) => m.why(v)).filter(Boolean))].join(' · ')}</div>}
     {m.now && <div className="mono" style={{ marginTop: '6px' }} role="status" data-u4-meas-line>{measLine(m.now)}</div>}
-  </details>;
+    </div>}
+  </span>;
 }
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
@@ -822,7 +828,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <span className="g dk st" data-cell="link"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>{cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김'}<small>{cut ? '' : sim && online ? '서버 계산' : ms}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{noGait ? '바꿀 수 있는 모드 없음' : controlText(s?.control)}</small></span>
-      <span className="g dk st" data-cell="battery">{r.unknown !== 'summary' && soc != null ? <Battery v={soc} charging={!!av?.charging} /> : <><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></svg>{r.unknown === 'summary' ? '확인 안 됨' : NONE}</>}<small>{sim ? '시뮬' : soc == null ? '배터리' : left != null ? `약 ${left} 분` : ''}</small></span>
+      <span className="g dk st" data-cell="battery">{r.unknown !== 'summary' && soc != null ? <>{BAT_IC}<span data-bat={batPct(soc)} data-charging={av?.charging || undefined}>{batPct(soc)} %</span></> : <><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></svg>{r.unknown === 'summary' ? '확인 안 됨' : NONE}</>}<small>{sim ? '시뮬' : soc == null ? '배터리' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : ''}</small></span>
       <span className={`g dk st${hotTag ? ' bad warncell' : ''}`} data-cell="temp"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>{hotJ == null ? NONE : `${Math.round(hotJ)} °C`}<small>{hotJ != null && hotJ >= 60 ? jointName(JOINTS[temps!.hot]) : '최고 관절 온도'}</small></span>
       <span className="g dk st" data-cell="holder"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>{who}<small>조종자</small></span>
       <div className="seg2" style={{ marginLeft: 'auto' }} role="tablist">
@@ -836,9 +842,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(pose?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={pose?.q ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
       at={mapPose(online ? s?.location : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       track={hotTag && temps ? { j: JOINTS[temps.hot].replace(/_joint$/, ''), text: hotTag, color: heatCss(tempLevel(hotJ) ?? 'bad') } : null} />
-      <span className="g dk tag hint"><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>끌어서 돌려 보기</span>
-      {mapPose(online ? s?.location : null) && <button type="button" className="g dk tag" style={{ right: '24px', top: '64px', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
+      <div className="stagetr" data-u4-stagetr>{mapPose(online ? s?.location : null) && <button type="button" className="g dk tag" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
         onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{stageView === 'front' ? '뒤따라 보기' : '앞에서 보기'}</button>}
+      <span className="g dk tag hint" style={{ position: 'static' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>끌어서 돌려 보기</span></div>
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
       <div style={{ position: 'absolute', left: '24px', top: `${tagTop}px`, width: LEFT_COL, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px', zIndex: 3 }} data-u4-leftcol>
         {offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline>{offTag}</div>
@@ -853,7 +859,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       : <div className="foot"><span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk data-a23="speed">{walk}</span>
         <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{located ? '위치 추정 켜짐' : '위치 추정 없음'}</span>
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : '관절값을 받지 않아 서 있는 모양 그대로'}</span></div>}</div>
-    {tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} /></div>
+    {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
+      <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
+        <div className="row" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span></div>
+        <Settings c={c} r={r} /></div></div>
+      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} /> : view === 'rgb' ? <Cam fs={fs} big can={can} see={see} b={b} demo={demo} /> : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}
@@ -904,7 +914,6 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg}</div>
         {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}
-        {c.user.role === 'ORG_ADMIN' && can && d.measure && <Measure m={d.measure} />}
       </div>
     </div>}
     {modeNow && <><div className="veil" onClick={closeMode} />
@@ -933,11 +942,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
             onClick={() => { if (askNow && !lentWhy && stopHeld(rt.get(r.id).state)) restart.go(() => resumeNow(askOp.current)); else restart.close(); }}>일어서기</button>
         </div>
       </div></>}
-    {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />
-      <div className="g modal" style={{ maxHeight: 'calc(1080px - 144px)', overflowY: 'auto', scrollbarColor: 'var(--muted) transparent' }} role="dialog" aria-label={guide ? '로봇 연결 방법' : '로봇 설정'} data-u4-tab={guide ? 'guide' : tab}>
-        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{r.name} {guide ? '연결 방법' : '로봇 설정'}</span>
-          <span data-go="u4_1_robot" className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-close onClick={() => { if (guide) setGuide(false); else setTab('drive'); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span></div>
-        {guide ? <Guide r={r} /> : <Settings c={c} r={r} />}
+    {guide && <><div className="veil" onClick={() => setGuide(false)} />
+      <div className="g modal" style={{ maxHeight: 'calc(1080px - 144px)', overflowY: 'auto', scrollbarColor: 'var(--muted) transparent' }} role="dialog" aria-label="로봇 연결 방법" data-u4-tab="guide">
+        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{r.name} 연결 방법</span>
+          <span data-go="u4_1_robot" className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-close onClick={() => setGuide(false)}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span></div>
+        <Guide r={r} />
       </div></>}
   </>;
 }

@@ -1320,6 +1320,8 @@ export const EN: Record<string, string> = {
   '왼쪽으로 돕니다': 'Turning left', '오른쪽으로 돕니다': 'Turning right', '뒤로 돕니다': 'Turning around', '재개합니다': 'Resuming', '복귀합니다': 'Returning', '앉습니다': 'Sitting down',
   '실기는 이 말로 움직이지 않음 · 왼쪽 · 오른쪽으로 돌기를 쓰세요': 'Real robots do not move by this phrase · use turn left or turn right',
   '일으키고 재개': 'Stand up and resume', '실기 일으키기 확인': 'Confirm standing up real robots',
+  // 팀장 20:03 로봇 탭(W3)
+  '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.': 'The saved spot is on an older map version. Pick it again on the current map.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

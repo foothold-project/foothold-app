@@ -219,7 +219,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   it('조종하는 사람 칩 = 나 · 동작 단추는 조종 중에만 보냄(그 전엔 까닭)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { posture: { state: 'STANDING', mode: 1 }, battery: { soc: 64, updated_at: '2026-11-19T00:00:00Z' }, applied: [1.5, 0, 0.5] }));
-    expect($('[data-cell="battery"] .bat')!.getAttribute('data-bat')).toBe('64');
+    expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('64');
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
     expect($('[data-cell="holder"]')!.textContent).toMatch(/^나/);
@@ -576,13 +576,20 @@ describe('고정 속도 측정 단추', () => {
     click($('.rail .rcard[data-r="Go2-7"]')!);
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
     click(begin()); unlock(); tick(200);
-    expect($('[data-u4-measure]')).not.toBeNull();
-    expect(($('[data-u4-measure]') as HTMLDetailsElement).open).toBe(false);   // 처음엔 접힘
+    expect($('[data-u4-measure]')).toBeNull();   // 팀장 20:03 · 15: 측정은 조종 칸이 아니라 점검 칸 머리
+    toCheck(false);
+    expect($('.chk [data-u4-measure]')).not.toBeNull();
+    expect($('[data-u4-meas-open]')!.getAttribute('aria-expanded')).toBe('false');   // 처음엔 닫힘
+    expect($('[data-u4-meas="0.1"]')).toBeNull();
+    click($('[data-u4-meas-open]')!);
     const n = w.of('cmd').length;
     click($(`[data-u4-meas="${vy}"]`)!);
     return () => w.of('cmd').slice(n).map((m) => m.axes as number[]);
   };
-  const line = () => $('[data-u4-meas-line]')!.textContent!;
+  /** 점검 탭으로 · open = 측정 칸 펼침 */
+  const toCheck = (open = true) => { click($('[data-seg="점검"]')!); if (open && $('[data-u4-meas-open]')!.getAttribute('aria-expanded') !== 'true') click($('[data-u4-meas-open]')!); };
+  const toDrive = () => click($('[data-seg="조종"]')!);
+  const line = () => { if (!$('[data-u4-meas-line]')) toCheck(); return $('[data-u4-meas-line]')!.textContent!; };
   /** 꺼진 단추를 억지로: React 는 disabled 단추의 click 을 버리므로 그 단추의 onClick 을 바로 부름(훅 쪽 관문을 따로 잼) */
   const force = (el: HTMLElement) => act(() => { (Object.entries(el).find(([k]) => k.startsWith('__reactProps'))![1] as { onClick: () => void }).onClick(); });
   for (const vy of [0.1, -0.15]) {
@@ -611,6 +618,7 @@ describe('고정 속도 측정 단추', () => {
   it('측정 중 손잡이 입력도 바로 끝내고 0', () => {
     const sent = go(0.1);
     tick(500);
+    toDrive();   // 측정은 탭을 옮겨도 이어짐 · 손잡이는 조종 탭
     const n = sent().length, st0 = $('[data-u4-stick="L"]')!;
     act(() => { st0.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 0 })); });
     tick(300);
@@ -629,6 +637,7 @@ describe('고정 속도 측정 단추', () => {
     sent = go(-0.1);
     tick(500);
     n = sent().length;
+    toDrive();
     act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
     tick(300);
     expect(w.of('stop').map((m) => m.robot)).toContain('r7');
@@ -667,6 +676,7 @@ describe('고정 속도 측정 단추', () => {
     click($('.rail .rcard[data-r="Go2-7"]')!);
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
     click(begin()); unlock(); tick(200);
+    toCheck();
     return $('[data-u4-meas="0.1"]') as HTMLButtonElement;
   };
   // 실기 = 세션 measure_vy · 로봇 칸 · 실기 잠금 셋을 차례로(먼저 막는 까닭 하나)
@@ -712,5 +722,7 @@ describe('고정 속도 측정 단추', () => {
     click(begin()); unlock(); tick(200);
     expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
     expect($('[data-u4-measure]')).toBeNull();
+    click($('[data-seg="점검"]')!);
+    expect($('.chk')).not.toBeNull(); expect($('[data-u4-measure]')).toBeNull();
   });
 });

@@ -126,7 +126,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
     expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
-    expect($('[data-cell="battery"] .bat')!.getAttribute('data-bat')).toBe('80');
+    expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('80');
+    expect($('[data-cell="battery"] .bat')).toBeNull();   // 팀장 20:03 · 14: 머리 칸은 아이폰식 그림 말고 옆 칸처럼 글(「80 %」)
     expect(text($('[data-cell="holder"]'))).toMatch(/^없음/);
     expect($$('.hdr .seg2 span').map(text)).toEqual(['조종', '점검', '로봇 설정']);
     act(() => { push('r7', { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
@@ -458,6 +459,25 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text(b())).toBe('앞에서 보기');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
+  });
+
+  it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {
+    board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
+    await flush();
+    const tr = $('[data-u4-stagetr]')!;
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤따라 보기', '끌어서 돌려 보기']);
+    expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
+    const flat = u4css.replace(/\s+/g, ' ');
+    expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
+    expect(flat).toContain('.u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));');   // 다섯 칩 한 줄 · 같은 폭(줄바꿈 없음)
+    expect(flat).not.toMatch(/\.u4 \.rchips\{[^}]*flex-wrap:wrap/);
+    const card = $('.rail .rcard[data-r="Go2-7"]')!, rb = card.querySelector('[data-rail-bat]')!;
+    expect(rb.classList.contains('rbat')).toBe(true); expect(rb.querySelector('.bat')).not.toBeNull();   // 목록은 아이폰식 그림 그대로
+    expect(flat).toContain('.u4 .rcard .rbat{position:absolute;right:12px;top:11px;');   // 아래 줄 글이 배터리 밑으로 들어가지 않게
+    expect(text($('[data-cell="battery"]'))).toBe('79 %약 292 분');
+    expect($('[data-cell="battery"] .bat')).toBeNull();
   });
 
   it('기본 화면 글 · 읽어 주는 이름에 em dash 없음', () => {

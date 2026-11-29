@@ -60,8 +60,9 @@ const Sev = ({ e }: { e: Ev }) => {
 /** 분류: 작은 회색 글(색 없음 · 빨강은 오류·정지만 뜻하게) */
 const Kind = ({ e }: { e: Ev }) => <span className="hs-kind" data-kind={e.category}>{KIND_NAME[e.category] ?? '기타'}</span>;
 /** 서버가 저장한 문장. 서버가 모르는 로봇 사건이면 코드 원문은 접힌 상세에만 */
-const Said = ({ e }: { e: Ev }) => { const t = told(e.message);
-  return <><span className="fh-wide">{t ? t.text : sentence(e.message)}</span>{t && <details className="lbl"><summary>상세</summary><span className="mono">{e.code || t.code}</span></details>}</>; };
+/** plain = 접지 않음(로봇 탭 점검 상세 · 팀장 20:03): 코드는 줄 아래 작은 글(Row code)에 이미 있어 「상세」 접힘을 두지 않음 */
+const Said = ({ e, plain = false }: { e: Ev; plain?: boolean }) => { const t = told(e.message);
+  return <><span className="fh-wide">{t ? t.text : sentence(e.message)}</span>{t && !plain && <details className="lbl"><summary>상세</summary><span className="mono">{e.code || t.code}</span></details>}</>; };
 /** 사진 사건: PHOTO_STORED = 썸네일(누르면 원본 크기), 못 받으면 글로. PHOTO_STORE_FAILED = 사진 없음(성공처럼 보이지 않게). 이미지는 늦게 받아도 표·STOP 을 막지 않는다 */
 function Photo({ e }: { e: Ev }) {
   const [big, setBig] = useState(false), [bad, setBad] = useState(false), id = e.data?.photo_id;
@@ -74,9 +75,9 @@ function Photo({ e }: { e: Ev }) {
 /** 묶음 범위 «10/30 17:27~17:30»(같은 날이면 뒤는 시각만). lo·hi = 묶인 사건 중 표시 시각(stamp)이 가장 이른·늦은 것 */
 const span = (a: Ev, b: Ev) => { const x = when(stamp(a)), y = when(stamp(b)); return x.split(' ')[0] === y.split(' ')[0] ? `${x}~${y.split(' ')[1]}` : `${x}~${y}`; };
 /** 한 줄 = 한 사건(서랍 «최근 사건»·«최근 문제»): 위 = 심각도 + 문장, 아래 = 시각 · 분류(· 묶은 수). 좁은 서랍에서도 문장이 시각 밑으로 떨어지지 않게 */
-const Row = ({ e, n = 1, lo, hi, code = false }: { e: Ev; n?: number; lo?: Ev; hi?: Ev; code?: boolean }) => <li className="hs-item"><span className="hs-said"><Sev e={e} /><Said e={e} /></span>
+const Row = ({ e, n = 1, lo, hi, code = false }: { e: Ev; n?: number; lo?: Ev; hi?: Ev; code?: boolean }) => <li className="hs-item"><span className="hs-said"><Sev e={e} /><Said e={e} plain={code} /></span>
   <span className="lbl hs-meta"><span className="mono">{n > 1 && lo && hi ? span(lo, hi) : when(stamp(e))}</span> · <Kind e={e} />{n > 1 && <span data-repeat={n}> · {n}번</span>}
-    {code && e.code && <> · <span className="mono" data-ev-code>{e.code}</span></>}</span></li>;
+    {code && (e.code || told(e.message)?.code) && <> · <span className="mono" data-ev-code>{e.code || told(e.message)?.code}</span></>}</span></li>;
 /** 사건의 로봇·사람 이름 · 화면이 아는 것만(로봇 목록·나·담당자). id 는 있는데 이름을 모르면 «이름 모름», 둘 다 없으면 빈 글 */
 export const NAMELESS = '이름 모름';
 export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined };
@@ -204,8 +205,9 @@ export function RecentEvents({ robot, cancel, open = false, code = false }: { ro
   }, []);
   return <>
     {hot.length > 0 && <Line k="최근 문제"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 문제" data-recent-trouble>{hot.map((h) => <Row key={h.e.id} {...h} code={code} />)}</ul></Line>}
-    <details className="fh-fold" data-events-more open={open || undefined}><summary>최근 사건 {ev.items.length}건</summary>
-      <Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} code={code} />)}</ul></Line></details>
+    {open ? <div data-events-more data-events-flat><Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} code={code} />)}</ul></Line></div>   /* open = 접지 않고 바로(로봇 탭 점검 상세 · 팀장 20:03) */
+    : <details className="fh-fold" data-events-more><summary>최근 사건 {ev.items.length}건</summary>
+      <Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} code={code} />)}</ul></Line></details>}
   </>;
 }
 
