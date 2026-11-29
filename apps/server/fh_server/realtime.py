@@ -2938,7 +2938,8 @@ class Realtime:
             return C.Event(
                 id=str(ev.id), at=ev.at, robot_at=ev.robot_at, category=ev.category, code=ev.code,
                 severity=ev.severity, message=ev.message, robot_id=rid, user_id=user,
-                run_id=None, data=ev.data).model_dump(mode='json')
+                run_id=None, data=ev.data, message_code=ev.message_code,
+                message_params=ev.message_params).model_dump(mode='json')
 
     @staticmethod
     def permanent_audit_error(exc):

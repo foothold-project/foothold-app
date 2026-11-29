@@ -17,6 +17,7 @@ from .maps import refresh_connectors
 from .models import (Building, Event, Floor, MapVersion, Mission, MissionVersion,
                      Organization, Scenario, ScenarioVersion, Site, Terrain, Upload, User, now)
 from .resource_archive import require_unused
+from .event_messages import PLAIN, plain
 
 NAMESPACE = UUID('7cf30f97-697d-4f02-a196-635970db0246')
 WORLD_FOLDER = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
@@ -67,8 +68,10 @@ def archive_removed_worlds(db, world_ids, *, org_id=None, migration=None):
             reason=reason, before={'archived_at': None},
             after={'archived_at': row.archived_at.isoformat()})
         data.update(context)
+        # Migration 0028 runs this before 0046 adds the message code columns: text only there.
+        written = plain('SIM_PAIR_REPAIRED') if migration is None else {'message': PLAIN['SIM_PAIR_REPAIRED']}
         db.add(Event(org_id=row.org_id, category='ACCOUNT', code='SIM_PAIR_REPAIRED',
-            severity='INFO', message='시뮬 지형·지도 짝 정리', data=data))
+            severity='INFO', **written, data=data))
         logs.append(data)
 
     for building in buildings:
@@ -399,7 +402,7 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
             db.flush()
             refresh_connectors(db, floor)
             db.add(Event(org_id=org_id, category='ACCOUNT', code='SIM_MAP_REGISTERED', user_id=actor.id,
-                message='시뮬 월드 지도를 결재 없이 승인 등록했습니다.',
+                **plain('SIM_MAP_REGISTERED'),
                 data={'world_id': world_id, 'floor_id': str(floor.id), 'map_version_id': str(version.id), 'provenance': 'SIMULATION'}))
             changed.append(str(version.id))
         attach_model(version, entry.get('model_glb'), files_root)
@@ -443,8 +446,7 @@ def reject_model(db, actor, world_id, floor, version, entry):
         Event.data.contains(key)).limit(1))
     if seen is None or detached is not None:
         db.add(Event(org_id=actor.org_id, category='ACCOUNT', code='SIM_MODEL_REJECTED', user_id=actor.id,
-            message='시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.' if detached is None
-                else '시뮬 월드 3D 모형을 검사에서 거절해 이전 모형을 떼고 2D 로 되돌렸습니다.',
+            **plain('SIM_MODEL_REJECTED' if detached is None else 'SIM_MODEL_REJECTED_DETACHED'),
             data={**key, 'world_id': world_id, 'floor_id': str(floor.id), 'model': entry.get('model'),
                   'detached_sha256': detached}))
 

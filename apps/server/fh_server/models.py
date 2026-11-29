@@ -188,6 +188,11 @@ class Event(Tenant, Base):
     run_id: Mapped[UUID | None] = mapped_column(PGUUID)
     approval_id: Mapped[UUID | None] = mapped_column(PGUUID)
     data: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    # S8 (0046): stable code + flat params that rebuild `message`; null on rows written before.
+    # evaluates_none keeps an unset code out of the INSERT (as JSONB already is): migrations
+    # 0027/0028 add events with this model before 0046 creates the column.
+    message_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
+    message_params: Mapped[dict | None] = mapped_column(JSONB)
 
 
 # #552 records tab: a failure code is never stored below WARN, whoever wrote it.
@@ -252,6 +257,10 @@ class Notification(Tenant, Base):
     title: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text)
     link: Mapped[str] = mapped_column(Text)
+    # S8 (0046): title code and the event's message code/params beside the Korean title/body.
+    title_code: Mapped[str | None] = mapped_column(Text)
+    message_code: Mapped[str | None] = mapped_column(Text)
+    message_params: Mapped[dict | None] = mapped_column(JSONB)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
 

@@ -3,9 +3,12 @@
 Server codes are closed: missing templates raise. Agent event codes are an open
 wire extension; unknown ones use the explicit AGENT_EVENT template and retain
 the original code/data. Reading never regenerates historical messages.
+S8: each rendered event also stores message_code + flat message_params, from which
+render_ko rebuilds the same Korean text (and a web build its own language).
 """
 from sqlalchemy import select
 import math
+import string
 import unicodedata
 from datetime import timedelta
 from zoneinfo import ZoneInfo
@@ -234,46 +237,116 @@ def particle(word, consonant, vowel):
     return consonant if closed else vowel
 
 
-def render(db, ev, *, agent=False, other_user_id=None):
+# Same event code, different sentence: each sentence keeps its own message code (S8).
+VARIANTS = {
+    'SCENARIO_VERSION_AUTO_MAP': '{person}님이 시나리오 {place} {number}판을 지도 구역 변경으로 자동 갱신했습니다.',
+    'APPROVAL_STALE_ASSIGNMENT': '{other}님의 시나리오 배정 {number}판 요청 이후 대상이 바뀌어 승인을 막았습니다. 배정을 다시 요청하세요.',
+    'ROBOT_DISCONNECTED_SIM': '{robot} 연결을 끊었습니다. 다시 연결할 때까지 서버가 이 시뮬 로봇의 연결을 받지 않습니다.',
+}
+# Events written without render() (sim_maps.py): fixed sentence, no time prefix, no params.
+PLAIN = {
+    'SIM_PAIR_REPAIRED': '시뮬 지형·지도 짝 정리',
+    'SIM_MAP_REGISTERED': '시뮬 월드 지도를 결재 없이 승인 등록했습니다.',
+    'SIM_MODEL_REJECTED': '시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.',
+    'SIM_MODEL_REJECTED_DETACHED': '시뮬 월드 3D 모형을 검사에서 거절해 이전 모형을 떼고 2D 로 되돌렸습니다.',
+}
+
+
+def plain(code):
+    """Event columns for a fixed sentence: message, message_code, message_params."""
+    return dict(message=PLAIN[code], message_code=code, message_params={})
+
+
+# message_code -> Korean sentence. The contract registry (apps/contracts/messages.py) holds the same
+# codes with their params; tests/test_message_codes.py keeps the two equal.
+KO = {**TEMPLATES, **VARIANTS}
+
+# Template placeholder -> flat param. Particles and Korean defaults are derived here, never sent.
+PLACEHOLDER_PARAM = {
+    'robot': 'robot', 'subject': 'robot', 'with_particle': 'robot', 'object_particle': 'robot',
+    'person': 'person', 'other': 'other', 'action': 'action', 'copied_from_number': 'copied_from_number',
+    'place': 'place', 'number': 'number', 'code': 'code', 'count': 'count', 'status': 'status',
+    'scenario': 'scenario', 'points': 'points', 'minutes': 'minutes', 'step': 'step',
+    'compensation': 'compensation', 'reason': 'reason', 'distance': 'distance', 'battery': 'battery',
+    'kind': 'kind', 'decision': 'approved',
+}
+FIELDS = {code: frozenset(PLACEHOLDER_PARAM[name] for _, name, _, _ in string.Formatter().parse(template) if name)
+          for code, template in KO.items()}
+COMPENSATION = {
+    'NOT_CREATED': '생성되지 않아 정리할 로봇이 없습니다.',
+    'REMOVED_OR_ABSENT': '이전 세대 로봇이 제거되었거나 이미 없습니다.',
+}
+
+
+def number_param(value):
+    return value if number_value(value) != UNKNOWN else None
+
+
+def or_default(value, default):
+    return default if value is None else str(value)
+
+
+def message_code(ev, agent):
     if agent:
-        template = TEMPLATES.get(ev.code) if ev.code in AGENT_CODES else TEMPLATES['AGENT_EVENT']
+        code = ev.code if ev.code in AGENT_CODES and ev.code in TEMPLATES else 'AGENT_EVENT'
     else:
-        template = TEMPLATES[ev.code]
+        TEMPLATES[ev.code]  # server codes are closed: a missing template raises KeyError
+        code = ev.code
     if not agent and ev.code == 'SCENARIO_VERSION_CREATED' and ev.data.get('auto_map_from_number') is not None:
-        template = '{person}님이 시나리오 {place} {number}판을 지도 구역 변경으로 자동 갱신했습니다.'
+        code = 'SCENARIO_VERSION_AUTO_MAP'
     if ev.code == 'APPROVAL_STALE' and ev.data.get('approval_kind') == 'SCENARIO_ASSIGNMENT':
-        template = '{other}님의 시나리오 배정 {number}판 요청 이후 대상이 바뀌어 승인을 막았습니다. 배정을 다시 요청하세요.'
+        code = 'APPROVAL_STALE_ASSIGNMENT'
     if not agent and ev.code == 'ROBOT_DISCONNECTED' and (ev.data or {}).get('simulation') is True:
-        template = '{robot} 연결을 끊었습니다. 다시 연결할 때까지 서버가 이 시뮬 로봇의 연결을 받지 않습니다.'
-    if template is None:
-        template = TEMPLATES['AGENT_EVENT']
+        code = 'ROBOT_DISCONNECTED_SIM'
     if agent and ev.code in AGENT_CODES and ev.code == 'HISTORY_STORAGE_BLOCKED':
-        template = TEMPLATES['AGENT_HISTORY_STORAGE_BLOCKED']
+        code = 'AGENT_HISTORY_STORAGE_BLOCKED'
+    return code
+
+
+def render_ko(code, params):
+    """Korean sentence from a message code and its flat params (the text the server stores)."""
+    robot = or_default(params.get('robot'), '로봇')
+    values = dict(
+        time=params['time'], robot=robot, subject=particle(robot, '이', '가'),
+        with_particle=particle(robot, '과', '와'), object_particle=particle(robot, '을', '를'),
+        person=or_default(params.get('person'), '운영자'), other=or_default(params.get('other'), '운영자'),
+        scenario=or_default(params.get('scenario'), '시나리오'), kind=or_default(params.get('kind'), '결재'),
+        compensation=COMPENSATION.get(params.get('compensation'), '이전 세대 로봇 정리를 확인하지 못했습니다.'),
+        decision={True: '승인', False: '반려'}.get(params.get('approved'), '처리'),
+        **{key: or_default(params.get(key), UNKNOWN) for key in (
+            'action', 'copied_from_number', 'place', 'number', 'code', 'count', 'status',
+            'points', 'minutes', 'step', 'reason', 'distance', 'battery')})
+    return values['time'] + ' ' + KO[code].format(**values)
+
+
+def render(db, ev, *, agent=False, other_user_id=None):
+    code = message_code(ev, agent)
     data = ev.data or {}
     # Lookup is tenant-bound; names are frozen into the message at INSERT time.
-    def name(model, identifier, default, column):
+    def name(model, identifier, column):
         if identifier is None:
-            return default
-        return text_value(db.scalar(select(column).where(model.org_id == ev.org_id, model.id == identifier)), default)
-    robot = name(Robot, ev.robot_id, '로봇', Robot.name)
-    person = name(User, ev.user_id, '운영자', User.display_name)
-    other = name(User, other_user_id, '운영자', User.display_name)
-    values = dict(action=text_value(data.get('action')), copied_from_number=number_value(data.get('copied_from_number')), place=text_value(data.get('name')), number=number_value(data.get('number')), robot=robot, person=person, other=other, code=text_value(ev.code),
-        subject=particle(robot, '이', '가'), with_particle=particle(robot, '과', '와'),
-        object_particle=particle(robot, '을', '를'),
-        count=number_value(data.get('count', 1)), status=text_value(data.get('last_status')),
-        scenario=text_value(data.get('scenario_name'), '시나리오'), points=number_value(data.get('points')),
-        minutes=number_value(data.get('minutes')), step=number_value(data.get('step')),
-        compensation={
-            'NOT_CREATED': '생성되지 않아 정리할 로봇이 없습니다.',
-            'REMOVED_OR_ABSENT': '이전 세대 로봇이 제거되었거나 이미 없습니다.',
-        }.get(text_value(data.get('compensation')), '이전 세대 로봇 정리를 확인하지 못했습니다.'),
-        reason=text_value(data.get('reason')), distance=number_value(data.get('distance_m')),
-        battery=number_value(data.get('soc')), kind=text_value(data.get('kind'), '결재'),
-        decision='승인' if data.get('approved') is True else '반려' if data.get('approved') is False else '처리')
+            return None
+        return text_value(db.scalar(select(column).where(model.org_id == ev.org_id, model.id == identifier)), None)
+    compensation = text_value(data.get('compensation'), None)
+    approved = data.get('approved')
+    raw = dict(
+        robot=name(Robot, ev.robot_id, Robot.name), person=name(User, ev.user_id, User.display_name),
+        other=name(User, other_user_id, User.display_name), action=text_value(data.get('action'), None),
+        copied_from_number=number_param(data.get('copied_from_number')), place=text_value(data.get('name'), None),
+        number=number_param(data.get('number')), code=text_value(ev.code, None),
+        count=number_param(data.get('count', 1)), status=text_value(data.get('last_status'), None),
+        scenario=text_value(data.get('scenario_name'), None), points=number_param(data.get('points')),
+        minutes=number_param(data.get('minutes')), step=number_param(data.get('step')),
+        compensation=compensation if compensation in COMPENSATION else None,
+        reason=text_value(data.get('reason'), None), distance=number_param(data.get('distance_m')),
+        battery=number_param(data.get('soc')), kind=text_value(data.get('kind'), None),
+        approved=approved if isinstance(approved, bool) else None)
     ev.at = ev.at or now()
     stamp = ev.at
     if ev.robot_at is not None and timedelta(0) <= ev.at - ev.robot_at <= timedelta(hours=24):
         stamp = ev.robot_at
-    ev.message = stamp.astimezone(MESSAGE_TIMEZONE).strftime('%H:%M') + ' ' + template.format(**values)
+    params = {'time': stamp.astimezone(MESSAGE_TIMEZONE).strftime('%H:%M'),
+              **{key: raw[key] for key in sorted(FIELDS[code])}}
+    ev.message_code, ev.message_params = code, params
+    ev.message = render_ko(code, params)
     return ev
