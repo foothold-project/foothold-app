@@ -12,6 +12,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
+import { RUN_NAME_WAIT } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -156,6 +157,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     expect(val(`${Z} .zdock`, 'flex-direction')).toBe('column');
     expect(val(`${Z} .ctl`, 'flex-direction')).toBe('column');
     expect(val(`${Z} .ztoast`, 'white-space')).toBe('nowrap');
+    expect(val(`${Z} .ztoast`, 'position')).toBe('relative');   // 흐름 안(키 줄 아래) · 다른 규칙의 absolute 가 키 줄 위에 얹었음(실측 1920 · 03:2x)
     expect(val(`${Z} .zleft>*`, 'position')).toBe('static');
     expect(val(`${Z} .zdock>.vstop`, 'position')).toBe('relative');
     for (const gone of [`${Z} .ctl .talk`, `${Z} .ctl.dim .talk`, `${Z} .vgos`, `${Z} .job`, `${Z} .mapname`, `${Z} .ctl .btn.lease`]) expect(val(gone, 'bottom') ?? val(gone, 'top'), gone).toBeNull();
@@ -204,15 +206,23 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     act(() => { w.recv(lease('r7', KIM, 'Lkim')); push('r7', { latched: true, stop_gen: 5 }); }); tick(100);
     check('회수 뒤');
   });
-  it('30.png: 시뮬 · 임무 없음(목록) · 조종 중 STOP 뒤 · 실시간 run 만 PAUSED → 멈춘 임무 단추 · 카드 「취소」 없음', () => {
+  it('30.png: 시뮬 · 임무 없음(목록 · 실시간 모두) · 조종 중 · STOP 뒤 → 카드 「임무 없음」 · 멈춘 임무 단추 · 카드 「취소」 · 복귀 없음', () => {
+    mount('u-park', R7({ sim: true, run: null })); serve('r7');
+    begin(); unlock(); zoomIn();
+    key('keydown', 'ArrowUp'); tick(60);
+    expect($('[data-u4-job]')!.textContent).toContain('임무 없음');
+    expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-runctl]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
+    check('30.png 조종 중'); key('keyup', 'ArrowUp'); tick(100);
+    click($('.vstop')!); tick(100);
+    expect($('[data-u4-return]')).toBeNull(); expect($('[data-u4-vgos]')).toBeNull();
+    check('30.png STOP 뒤');
+  });
+  it('목록이 아직 안 따라옴(실시간 run PAUSED · 목록 current_run 없음) → 카드가 실시간 임무를 보이고 멈춘 임무 단추도 있음(카드와 단추가 같은 판단)', () => {
     mount('u-park', R7({ sim: true, run: null })); serve('r7');
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
-    expect($('[data-u4-job]')!.textContent).toContain('임무 없음');
-    expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-runctl]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
-    check('30.png 조종 중');
-    click($('.vstop')!); tick(100);
-    expect($('[data-u4-return]')).toBeNull();
-    check('30.png STOP 뒤');
+    expect($('[data-u4-job]')!.textContent).toContain(RUN_NAME_WAIT);
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 재개', '충전 자리로 복귀', '임무 취소']);
+    check('목록 늦음 · 멈춘 임무');
   });
 });
