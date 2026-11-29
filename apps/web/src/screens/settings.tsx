@@ -538,7 +538,7 @@ function Devices({ u, cancel }: { u: ApiUser } & Cancel) {
     <h2>로그인 기기{list ? ` (${list.length})` : ''}</h2>
     {list && !list.length && <p className="lv-note">로그인한 기기가 없습니다.</p>}
     {list && !!list.length && <ul className="fh-form" style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((s) => <li key={s.id} className="fh-row">
-      <b style={WRAP}>{s.device_label}</b><span className="lbl">{s.client === 'web' ? '웹' : '앱'}</span><span className="fh-grow lbl">마지막 사용 {when(s.last_seen_at)}</span>
+      <b style={WRAP}>{s.device_label}</b><span className="lbl">{s.client === 'web' && !s.device_label.startsWith('FOOTHOLD 앱') ? 'PC' : '앱'}</span><span className="fh-grow lbl">마지막 사용 {when(s.last_seen_at)}</span>
       <button type="button" className="btn" disabled={!!busy} onClick={() => setAsk(s)}>로그아웃시키기</button></li>)}</ul>}
     {ask && <div className="fh-row" role="group" aria-label="확인">
       <span style={WRAP}>{`${u.display_name}의 «${ask.device_label}» 로그인을 끝낼까요? 그 기기는 바로 로그아웃되어 다시 로그인해야 합니다.`}</span>

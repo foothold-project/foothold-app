@@ -1130,7 +1130,7 @@ export const EN: Record<string, string> = {
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 목록을 다시 받습니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Reloading the list.',
   '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.': 'No robots registered. Robots appear here when an operator connects a real robot or you launch one from the «Sim» tab.', '로봇이 없습니다': 'No robots',
   '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
-  '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not process the request. Try again shortly.', '웹 브라우저': 'Web browser',
+  '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not process the request. Try again shortly.', 'PC 브라우저': 'PC browser',
   '뎁스 카메라 영상이 아직 오지 않습니다. 로봇 컴퓨터의 뎁스 카메라 프로그램이 켜져 있는지 확인하세요': 'No depth camera video yet. Check that the depth camera program is running on the robot computer',
   '로봇 연결 정보가 바뀌어 받지 않습니다. 랜선을 확인한 뒤 로봇 프로그램을 다시 실행하세요': 'The robot connection info changed, so data is not accepted. Check the LAN cable, then restart the robot program',
   '받은 자료가 media/1 약속과 다릅니다': 'Received data does not match the media/1 contract', '받은 자료를 읽지 못했습니다': 'Could not read the received data', '순번이 어긋났습니다': 'Sequence out of order', '연결이 끊겼습니다': 'Disconnected',
