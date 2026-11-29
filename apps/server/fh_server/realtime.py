@@ -1243,8 +1243,10 @@ class Realtime:
         run = state.get('reported_run') or {}
         if (not 0 <= self.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5
                 or state.get('latched') is not False or not run.get('run_id')
-                or run.get('status') in TERMINAL or run.get('status') == 'PAUSED'):
+                or run.get('status') in TERMINAL or (run.get('status') == 'PAUSED' and not self.resuming(peer, run))):
             return False
+        if any(peer.server_drive_axes) or self.person_moved_lately(peer):
+            return False  # Codex r8 P1: a fresh MOVING frame may predate a just-sent pause or manual steering
         device = state.get('controller_device')
         if device is not None and str(device) != str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(rid))):
             return False  # the Hub runs someone else's (a phone's) mission, not this server lease's (Codex r2 P2)
@@ -1263,6 +1265,34 @@ class Realtime:
             peer.queue.put_nowait(item)
         peer.server_drive_axes = (0, 0, 0)
         return True
+
+    RESUME_WINDOW = 1.0  # s: the agent's next reports (100 ms) confirm a sent resume well inside this
+
+    def resuming(self, peer, run):
+        """Codex r6 P2: a resume of THIS run already left for the agent less than RESUME_WINDOW ago, so a PAUSED
+        report may just predate it. Only a sent one (run_delivered): a queued resume is dropped under a RUN holder."""
+        sent = peer.__dict__.get('resumed')
+        return bool(sent and sent[0] == str(run.get('run_id')) and 0 <= self.clock() - sent[1] <= self.RESUME_WINDOW)
+
+    def person_moved_lately(self, peer):
+        """A pause · abort or a non-zero manual input left less than RESUME_WINDOW ago, and no resume after it."""
+        last = max(peer.__dict__.get('halted_at', float('-inf')), peer.__dict__.get('manual_at', float('-inf')))
+        sent = peer.__dict__.get('resumed')
+        return 0 <= self.clock() - last <= self.RESUME_WINDOW and not (sent and sent[1] >= last)
+
+    def accept_resume_result(self, peer, result):
+        """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window."""
+        sent = peer.__dict__.get('resumed')
+        if (sent and result and result.get('op') == 'resume' and result.get('status') == 'REJECTED'
+                and result.get('request_id') == sent[2]):
+            peer.__dict__.pop('resumed', None)
+
+    def manual_input(self, peer, axes):
+        """Codex r7 P2: a person drives again, so leaving stops the robot (no resume window)."""
+        peer.server_drive_axes = tuple(axes)
+        if any(axes):
+            peer.__dict__.pop('resumed', None)
+            peer.manual_at = self.clock()
 
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
@@ -1564,9 +1594,10 @@ class Realtime:
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
-                            peer.server_drive_axes = tuple(body['axes'])
+                            self.manual_input(peer, body['axes'])
                         elif body['t'] in ('stop', 'lease'):
                             peer.server_drive_axes = (0, 0, 0)
+                            peer.__dict__.pop('resumed', None)  # A3 (Codex r6 P2): STOP · lease change end the window
                         # Safety transitions discard any unsent movement inputs. They
                         # keep lease-null/stop order and bypass queued telemetry/ping.
                         if body['t'] in ('stop', 'lease', 'cmd'):
@@ -2207,6 +2238,12 @@ class Realtime:
     # an agent loss answers ok:false with a reason. The agent's own run_result follows as before.
     def run_delivered(self, peer, body, sent, code='RUN_NOT_DELIVERED'):
         peer.__dict__.get('halts', set()).discard(body.get('request_id'))
+        if body.get('t') == 'run.control' and sent:  # A3 (Codex r6 P2): the resume window, closed by pause/abort
+            if body.get('op') == 'resume':
+                peer.resumed = (str(body.get('run_id')), self.clock(), body.get('request_id'))
+            elif body.get('op') in ('pause', 'abort'):
+                peer.__dict__.pop('resumed', None)
+                peer.halted_at = self.clock()
         screen = peer.run_replies.pop(body.get('request_id'), None)
         if screen is None:
             return
@@ -2649,8 +2686,12 @@ class Realtime:
             self.handoffs.pop(rid, None)  # taken, stopped or released by another path
             return
         run = peer.state.get('reported_run') or {}
-        if str(run.get('run_id')) == handed[0] and run.get('status') not in TERMINAL and run.get('status') != 'PAUSED':
-            return
+        if str(run.get('run_id')) == handed[0] and run.get('status') not in TERMINAL:
+            if run.get('status') != 'PAUSED':
+                peer.__dict__.pop('resumed', None)  # confirmed: a later PAUSED is a real pause
+                return
+            if self.resuming(peer, run):
+                return  # Codex r6 P2: a report from before the agent took the resume
         self.handoffs.pop(rid, None)
         self.apply(self.arbiter.revoke(rid, cause='run_paused' if run.get('status') == 'PAUSED' else 'run_finished'))
 
@@ -3062,6 +3103,7 @@ class Realtime:
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')
+        self.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
         peer.state['gait_result'] = data.get('gait_result')
         peer.state['action_result'] = data.get('action_result')
