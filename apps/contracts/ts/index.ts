@@ -4765,6 +4765,10 @@ export interface UserList {
   next_cursor: string | null;
 }
 
+export interface UserPasswordReset {
+  temp_password: string;
+}
+
 export interface UserPatch {
   display_name?: string;
   role?: "ORG_ADMIN" | "OPERATOR";

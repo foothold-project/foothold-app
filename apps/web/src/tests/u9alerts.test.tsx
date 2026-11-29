@@ -9,7 +9,7 @@ import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
-import { SOUND_STORED, SettingsU9, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
+import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -260,5 +260,80 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
     await go();
     expect(start).not.toHaveBeenCalled();
     expect($('[role="alert"]', document)!.textContent).toBe(NAME_WHY);
+  });
+});
+
+describe('임시 비밀번호 다시 발급(서버 단위 4 · 배포 전)', () => {
+  const FAKE = 'fake-temp-0000';   // 시험용 가짜 글(실제 비밀번호 아님)
+  const UU = (id: string, name: string, role: string) => ({ id, username: id, display_name: name, role, locked: id === 'u-b', robot_ids: [], created_at: '2026-11-01T00:00:00Z' });
+  let rep: Rep = { status: 204 };
+  function serveUsers() {
+    calls = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://x').pathname.replace('/api/v1', ''), method = init?.method ?? 'GET';
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const r: Rep = path === '/users' ? { status: 200, body: { items: [UU('u-lead', '나', 'ORG_ADMIN'), UU('u-b', '운영자 B', 'OPERATOR')], next_cursor: null } }
+        : path === '/robots' || path.endsWith('/sessions') || path === '/events' ? { status: 200, body: { items: [], next_cursor: null } }
+        : method === 'POST' && path === '/users/u-b/password' ? rep : { status: 404, body: { error: { code: 'NOT_FOUND', message: 'x', detail: {} } } };
+      return new Response(r.status === 204 ? null : typeof r.body === 'string' ? r.body : JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+    });
+  }
+  async function openReset() {
+    serveUsers();
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SettingsU9 user={ADMIN} setMe={() => {}} refresh={() => {}} initial="users" />); });
+    await flush();
+    act(() => $<HTMLElement>('[data-u9-reset="u-b"]')!.click()); await flush();
+    return $<HTMLFormElement>('form[data-u9-reset-form]')!;
+  }
+  const pw = () => $<HTMLInputElement>('form[data-u9-reset-form] input[name="temp_password"]');
+  const send = async () => { act(() => { $<HTMLFormElement>('form[data-u9-reset-form]')!.requestSubmit(); }); await flush(); };
+  const posts = () => calls.filter((c) => c.method === 'POST');
+
+  it('창: 세션이 끝나고 잠긴 계정은 잠긴 채라고 알림 · 칸은 password 꼴 · 내 줄에는 없음', async () => {
+    const form = await openReset();
+    expect($('[data-u9-reset="u-lead"]')).toBeNull();
+    expect(form.querySelector('[data-u9-reset-warn]')!.textContent).toContain('로그인이 모두 끝납니다');
+    expect(form.querySelector('[data-u9-reset-warn]')!.textContent).toContain('잠긴 계정은 잠긴 채로');
+    expect(pw()!.type).toBe('password');
+  });
+  it('보내면 POST /users/{id}/password { temp_password } · 204 면 창이 닫히고 값이 어디에도 남지 않음', async () => {
+    const log = vi.spyOn(console, 'log'), info = vi.spyOn(console, 'info');
+    rep = { status: 204 };
+    await openReset();
+    setVal(pw()!, FAKE); await send();
+    expect(posts()).toEqual([{ method: 'POST', path: '/users/u-b/password', body: { temp_password: FAKE } }]);
+    expect($('form[data-u9-reset-form]')).toBeNull();
+    expect(box.textContent).toContain(PW_RESET_DONE);
+    expect(document.body.innerHTML).not.toContain(FAKE);
+    expect([...log.mock.calls, ...info.mock.calls].flat().join(' ')).not.toContain(FAKE);
+  });
+  it('닫으면 칸을 비움(다시 열면 빈 칸)', async () => {
+    await openReset();
+    setVal(pw()!, FAKE);
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('form[data-u9-reset-form] button')].find((b) => b.textContent === '취소')!.click()); await flush();
+    expect($('form[data-u9-reset-form]')).toBeNull();
+    act(() => $<HTMLElement>('[data-u9-reset="u-b"]')!.click()); await flush();
+    expect(pw()!.value).toBe('');
+    expect(posts()).toHaveLength(0);
+  });
+  it('거절 글: 403 · 409 SELF_PASSWORD_RESET · 404(봉투 있음) · 경로 없는 옛 서버(404 · 405 봉투 없음)', () => {
+    expect(resetFail(new ApiFail(403, 'FORBIDDEN', 'x', true))).toBe('총괄만 임시 비밀번호를 다시 발급할 수 있습니다.');
+    expect(resetFail(new ApiFail(409, 'SELF_PASSWORD_RESET', 'x', true))).toContain('내 계정은');
+    expect(resetFail(new ApiFail(404, 'NOT_FOUND', 'x', true))).toContain('이 사용자를 찾을 수 없습니다');
+    expect(resetFail(new ApiFail(404, 'INTERNAL_ERROR', 'x', false))).toBe(PW_NO_SERVER);
+    expect(resetFail(new ApiFail(405, 'INTERNAL_ERROR', 'x', false))).toBe(PW_NO_SERVER);
+    for (const t of [PW_NO_SERVER, PW_RESET_DONE, resetFail(new ApiFail(409, 'SELF_PASSWORD_RESET', 'x', true)), '임시 비밀번호 다시 발급', '이 사용자의 로그인이 모두 끝납니다(휴대폰 출입증 포함). 잠긴 계정은 잠긴 채로 둡니다.'])
+      expect(en(t), t).toMatch(/^[^가-힣]+$/);
+  });
+  it('배포 전 서버(경로 없음 404 · 본문 FastAPI 꼴): 깨지지 않고 「서버가 아직 이 기능을 주지 않습니다」 · 칸은 비움', async () => {
+    rep = { status: 404, body: '{"detail":"Not Found"}' };
+    await openReset();
+    setVal(pw()!, FAKE); await send();
+    expect($('form[data-u9-reset-form] [role="alert"]')!.textContent).toBe(PW_NO_SERVER);
+    expect(pw()!.value).toBe('');
+    rep = { status: 405, body: '{"detail":"Method Not Allowed"}' };
+    setVal(pw()!, FAKE); await send();
+    expect($('form[data-u9-reset-form] [role="alert"]')!.textContent).toBe(PW_NO_SERVER);
   });
 });

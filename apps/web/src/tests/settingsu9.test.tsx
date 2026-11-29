@@ -206,17 +206,16 @@ describe('사용자와 권한(u9_3)', () => {
     serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN', ['k1']), U('u-e', 'op-e', '운영자 E', 'OPERATOR')]), 'GET /robots': list([{ id: 'k1', name: 'K-01' }]),
       'GET /users/u-lead/sessions': list([S('s1', 'web', new Date(Date.now() - 30000).toISOString())]), 'GET /users/u-e/sessions': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'users');
-    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호', ''))).toEqual(['나나총괄lead01K-01지금', `E운영자 E운영자op-e없음${NO}`]);
+    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', `E운영자 E운영자op-e없음${NO}`]);
     expect(calls.find((c) => c.url.pathname.endsWith('/robots'))!.url.searchParams.get('scope')).toBe('all');
   });
-  it('임시 비밀번호 다시 만들기는 서버 기능이 없어 누르면 까닭만, 요청 없음', async () => {
+  it('임시 비밀번호 다시 발급: 내 줄에는 단추 없음 · 남의 줄은 창을 연다(요청은 보내기 전까지 없음)', async () => {
     serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN'), U('u-a', 'op-a', '운영자 A', 'OPERATOR')]), 'GET /robots': list([]), 'GET /users/u-lead/sessions': list([]), 'GET /users/u-a/sessions': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'users');
-    const b = [...box.querySelectorAll('button')].find((x) => x.textContent === '임시 비밀번호')!;
-    expect(b.getAttribute('aria-disabled')).toBe('true');
-    const before = calls.length; await click(b);
+    expect($('[data-u9-reset="u-lead"]')).toBeNull();
+    const before = calls.length; await click($('[data-u9-reset="u-a"]'));
     expect(calls.length).toBe(before);
-    expect(pane('사용자').querySelector('[role="alert"]')!.textContent).toContain('서버 기능이 아직 없습니다');
+    expect($('form[data-u9-reset-form]')).toBeTruthy();
   });
   it('운영자에게는 메뉴 항목이 없다', async () => {
     serve({ 'GET /events': list([]), 'GET /me': { status: 200, body: U('u-a', 'op-a', '운영자 A', 'OPERATOR') } }); await open(OP);

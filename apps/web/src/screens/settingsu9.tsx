@@ -84,7 +84,14 @@ const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now)
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
 const FIXED_SETTING = <span className="mu2">설정에서 변경할 수 없음</span>;
-const NO_TEMP = '임시 비밀번호를 다시 만드는 서버 기능이 아직 없습니다. 새 계정을 만들 때만 임시 비밀번호를 줍니다.';
+/** 임시 비밀번호 다시 발급(서버 단위 4 cf56cf89, 배포 전): 거절 → 읽을 글. 경로가 없는 옛 서버(봉투 없는 404 · 405)는 기능 없음 */
+export const PW_NO_SERVER = '서버가 아직 이 기능을 주지 않습니다';
+export const PW_RESET_DONE = '임시 비밀번호를 다시 정했습니다. 그 사용자는 새 임시 비밀번호로 다시 로그인해야 합니다.';
+export const resetFail = (f: ApiFail) => (f.status === 404 || f.status === 405) && !f.said ? PW_NO_SERVER
+  : f.code === 'SELF_PASSWORD_RESET' ? '내 계정은 여기서 바꿀 수 없습니다. 계정 화면의 비밀번호 바꾸기를 쓰세요.'
+  : f.status === 403 ? '총괄만 임시 비밀번호를 다시 발급할 수 있습니다.'
+  : f.status === 404 ? '이 사용자를 찾을 수 없습니다. 목록을 새로 받은 뒤 다시 하세요.'
+  : f.status === 400 ? '임시 비밀번호는 1 ~ 1024 자로 넣으세요.' : f.message;
 const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
   <div {...ni('account')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>계정</div><h5>현장</h5>
@@ -163,7 +170,7 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
 }
 
 function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
-  const [n, setN] = useState(0), [at, setAt] = useState(0), [logAt, setLogAt] = useState(0), [adding, setAdding] = useState(false), [why, setWhy] = useState(''), [sel, setSel] = useState(''), [made, setMade] = useState('');   // made = 방금 만든 계정, 창을 닫으면 바로 고친다(지금 판처럼 만든 계정을 고름)
+  const [n, setN] = useState(0), [at, setAt] = useState(0), [logAt, setLogAt] = useState(0), [adding, setAdding] = useState(false), [why, setWhy] = useState(''), [sel, setSel] = useState(''), [made, setMade] = useState(''), [reset, setReset] = useState<ApiUser | null>(null);   // made = 방금 만든 계정, 창을 닫으면 바로 고친다(지금 판처럼 만든 계정을 고름)
   const data = useLoad(async () => {
     const [users, robots] = await Promise.all([api.users(cancel), api.robots('all', cancel)]);
     const seen = await Promise.all(users.map(async (u) => (await api.sessions(u.id, cancel)).reduce((m, x) => (x.last_seen_at > m ? x.last_seen_at : m), '')));
@@ -183,7 +190,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = users.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
         <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
-        <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} aria-disabled="true" onClick={() => setWhy(NO_TEMP)}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호</button>}</td></tr>; })}</tbody></table>
+        <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
     : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.</p>}</div>
   <div className="pane" style={{left:"1332px",top:"160px",width:"564px",height:"640px"}} aria-label="권한">
@@ -204,9 +211,38 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     {log.err && <Why alert>{log.err}</Why>}
     {log.v && !changes.length && <Why>바꾼 기록이 없습니다.</Why>}
     {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
+  {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && users.some((u) => u.id === sel) && <EditUser u={users.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
     put={() => setN(n + 1)} gone={(t) => { setSel(''); setWhy(t); setN(n + 1); }} />}
+  </>;
+}
+
+/** 임시 비밀번호 다시 발급 창(u9_2 창 꼴): 총괄이 남의 임시 비밀번호를 직접 넣는다. 칸은 password 꼴 · 보낸 뒤 · 닫으면 비움 · 어디에도 적지 않음.
+ *  창이 사라지면(닫기 · 성공) 값도 함께 사라진다(상태가 이 창 안에만 있음) */
+function ResetPassword({ u, close, done, cancel }: { u: ApiUser; close: () => void; done: () => void; cancel?: AbortSignal }) {
+  const [pw, setPw] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const shut = () => { setPw(''); close(); };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!pw || pw.length > 1024) return setMsg('임시 비밀번호는 1 ~ 1024 자로 넣으세요.');
+    setBusy(true); setMsg('');
+    try { await api.resetPassword(u.id, pw, cancel); setPw(''); done(); }
+    catch (err) { setPw(''); setMsg(resetFail(err as ApiFail)); }
+    finally { setBusy(false); }
+  };
+  return <>
+  <div className="scrim" onClick={shut} />
+  <form className="g modal" style={{width:"560px"}} role="dialog" aria-modal="true" aria-label="임시 비밀번호 다시 발급" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') shut(); }} noValidate data-u9-reset-form>
+    <div className="row" style={{justifyContent:"space-between"}}><span className="ttl">임시 비밀번호 다시 발급</span><span className="mu2" translate="no">{u.display_name}</span></div>
+    <p style={{fontSize:"14px",fontWeight:700,marginTop:"18px",lineHeight:1.6}} data-u9-reset-warn>이 사용자의 로그인이 모두 끝납니다(휴대폰 출입증 포함). 잠긴 계정은 잠긴 채로 둡니다.</p>
+    <label style={{display:"block",marginTop:"18px"}}><div className="lab">새 임시 비밀번호</div><div className="inp"><input type="password" name="temp_password" autoComplete="new-password" maxLength={1024} value={pw} autoFocus onChange={(e) => setPw(e.target.value)} /></div></label>
+    {msg ? <p role="alert" style={{fontSize:"13px",color:"#b8361f",fontWeight:700,marginTop:"14px"}}>{msg}</p>
+    : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px",lineHeight:1.6}}>보낸 뒤에는 다시 보이지 않습니다. 본인에게 전할 방법을 먼저 정하세요.</p>}
+    <div style={{display:"flex",gap:"10px",marginTop:"22px"}}>
+      <button type="button" className="mbtn sec" style={{flex:1}} onClick={shut}>취소</button>
+      <button type="submit" className="btnp mbtn" style={{flex:1}} disabled={busy}>다시 발급</button></div></form>
   </>;
 }
 
