@@ -1628,7 +1628,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
-  [/^(.+) \(마지막 위치\)$/, (m) => `${m[1]} (last known)`],   // 지도 보기 오른쪽 칸(현장 이름은 그대로)
+  [/^(.+) \(마지막 위치\)$/, (m) => `${part(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)
   [/^(.+) · 다시 연결 중$/, (m) => `${m[1]} · Reconnecting`],   // 관제 알림 카드(앞은 현장 · 충전소 이름)
   [/^(.+) 연결을 끊을까요\? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다\. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다\.$/, (m) => `Disconnect ${m[1]}? The connection key is revoked and any driving in progress is stopped and latched. To use it again, reconnect via «Add new robot».`],
   [/^(.+) 로봇을 지울까요\? 연결 키가 폐기되고 되돌릴 수 없습니다\. 기록은 남습니다\.$/, (m) => `Delete robot ${m[1]}? The connection key is revoked and this cannot be undone. History is kept.`],
