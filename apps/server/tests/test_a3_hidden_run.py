@@ -308,3 +308,17 @@ def test_handoff_drops_queued_manual_input_and_send_gate_rechecks_holder():
     assert [item['t'] for item in peer.queue._queue] == ['stop']
     assert rt.blocked_agent_control(peer, {'t': 'cmd', 'lease_id': 'L', 'axes': [0.3, 0, 0]})
     assert rt.blocked_agent_control(peer, {'t': 'unlock', 'lease_id': 'L', 'stop_gen': 1})
+
+
+def test_pause_taken_by_writer_but_not_sent_still_wins():
+    """Codex r4 P1: 기록기가 대기열에서 꺼내 보냄 잠금을 기다리는 pause 도 넘김을 막는다 (STOP). 보낸 뒤엔 다시 넘김 가능."""
+    rt, peer, owner, sent = _bare()
+    peer.halts = {'req-1'}
+    assert [e.body['t'] for e in rt.arbiter.hidden('r', owner) if e.target == 'agent'] == ['lease', 'stop']
+    rt2, peer2, owner2, _ = _bare()
+    peer2.halts = {'req-2'}
+    peer2.run_replies = {}
+    rt2.run_delivered(peer2, {'request_id': 'req-2'}, True)
+    assert not peer2.halts
+    rt2.arbiter.hidden('r', owner2)
+    assert rt2.arbiter.robot('r').holder.holder_type == 'RUN'

@@ -1194,6 +1194,8 @@ class Realtime:
         if any(item.get('t') == 'run.control' and item.get('op') in ('pause', 'abort')
                for item in list(getattr(peer.queue, '_queue', ()))):
             return False  # a queued pause/abort wins: it would be refused under a RUN holder
+        if peer.__dict__.get('halts'):
+            return False  # Codex r4 P1: a pause/abort the writer already took, still waiting for its send
         self.__dict__.setdefault('handoffs', {})[rid] = (str(run['run_id']), record.holder.lease_id)
         # Codex r3 P1: the person's queued manual inputs never reach the agent after the handoff.
         kept = [item for item in list(getattr(peer.queue, '_queue', ()))
@@ -2085,6 +2087,8 @@ class Realtime:
         if enqueue:
             if reply_to is not None:
                 peer.run_replies[body['request_id']] = reply_to
+            if body.get('t') == 'run.control' and body.get('op') in ('pause', 'abort'):
+                peer.__dict__.setdefault('halts', set()).add(body['request_id'])  # A3: until it is sent or dropped
             self.put(peer, body)
             if peer.closing and peer.run_replies.get(body['request_id']) is reply_to:
                 self.run_delivered(peer, body, False, 'ROBOT_OFFLINE')  # the queue refused it
@@ -2096,6 +2100,7 @@ class Realtime:
     # ok:true only once the agent socket took the frame; a frame the final gate drops, a STOP/lease purge or
     # an agent loss answers ok:false with a reason. The agent's own run_result follows as before.
     def run_delivered(self, peer, body, sent, code='RUN_NOT_DELIVERED'):
+        peer.__dict__.get('halts', set()).discard(body.get('request_id'))
         screen = peer.run_replies.pop(body.get('request_id'), None)
         if screen is None:
             return
