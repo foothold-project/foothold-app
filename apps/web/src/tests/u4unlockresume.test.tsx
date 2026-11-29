@@ -629,12 +629,25 @@ describe('조종 큰 보기(팀장 11/30 00:53): 조종권을 받으면 카메�
     click(begin()); tick(50); tick(300);
     expect(begin().getAttribute('data-u4-drive')).toBe('mine');
     expect($('[data-u4-zoom]')).not.toBeNull();
-    expect($('[data-u4-rear]')).not.toBeNull();
+    expect($('[data-u4-rear]')).toBeNull();   // 실기는 앞 카메라 (뒤 2 m 은 데모 · 시뮬만 · mai 01:43)
     expect($('[data-u4-zname]')!.textContent).toBe('Go2-7실제');
     key('keydown', 'Escape'); tick(50);
     expect($('[data-u4-zoom]')).toBeNull();
     expect($('[data-u4-rear]')).toBeNull();
     expect($('[data-u4-zname]')).toBeNull();
+  });
+  it('[01:38 1] 받기 → 큰 보기 길에서도 키 안내는 3 초 뒤 숨음(남의 시뮬 · Viewed → Driven 다시 마운트 · null 프레임 먼저)', () => {
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true, leaseActions: 'take' } : r))); serve('r7');
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); push('r7', { latched: false }); });
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ ...lease('r7', null), lease_actions: 'none' }); setTimeout(() => auto(m), 200); return; } return auto(m); };
+    click(box.querySelector('.rail .rcard[data-r="Go2-7"]')!);
+    click(begin()); tick(50); tick(400);
+    expect(begin().getAttribute('data-u4-drive')).toBe('mine'); expect($('[data-u4-zoom]')).not.toBeNull();
+    const hidden = () => $('[data-u4-keys]')!.hasAttribute('data-u4-keys-hide');
+    expect(hidden()).toBe(false);
+    for (let i = 0; i < 16; i++) tick(250);
+    expect(hidden()).toBe(true);
   });
   it('이미 쥔 조종권으로 화면을 연 때 · 받기가 거절된 때는 열지 않음', () => {
     mount('u-park'); serve('r7');
@@ -647,3 +660,9 @@ describe('조종 큰 보기(팀장 11/30 00:53): 조종권을 받으면 카메�
   });
 });
 
+
+describe('큰 보기 실시간 정보 표(mai 01:43 3)', () => {
+  it('인라인 zIndex 3 을 이겨 큰 보기 칸(z 6) 위 z 7 · !important', () => {
+    expect(u4css).toMatch(/:has\(\.right\[data-u4-zoom\]\) \.stage3d \[data-u4-leftcol\]\{[^}]*z-index:7!important/);
+  });
+});

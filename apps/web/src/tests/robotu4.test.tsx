@@ -314,7 +314,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   // 키 배치(팀장 11-28 17:25): ↑ · W 앞 · ↓ · S 뒤 · ← → 옆걸음 · A D 돌기 · Q E 는 아무 동작 없음. 떼면 0 · 창 흐림에 0
   it('키 뜻: ↑ · W 앞으로 · ↓ · S 뒤로 · ← → 옆걸음 · A D 돌기 · Q E 없음 · 창 흐림이면 0', () => {
     mount('u-park'); serve('r7'); drive();
-    expect(text($('[data-u4-drive]'))).toBe('조종 중');
+    expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
@@ -1029,6 +1029,31 @@ describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 
   });
 });
 
+describe('큰 보기 뒤 2 m 배경(mai 01:43 2 · 검은 빈 공간에 몸만)', () => {
+  const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+  const dbl = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  it('시뮬 로봇 · 데모 현장 승인 판이면 더블클릭 큰 보기 카메라 칸이 현장 배경(site) · 데모 아닌 판이면 점 바닥(dots)', async () => {
+    const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+      width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+      reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
+    const tree = (demo: boolean) => ({ items: [{ id: 's1', name: '공장 터', purpose: 'SIM', demo, buildings: [{ id: 'b1', site_id: 's1', name: '초안 마당', floors: [
+      { id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null });
+    const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 100, y: -200, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+    for (const demo of [true, false]) {
+      const s = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'sites').mockResolvedValue(tree(demo) as never)];
+      mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r))); serve('r7');
+      act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+      await flush(); await flush();
+      dbl($('.right .views')!);
+      key('keydown', 'Digit1'); key('keyup', 'Digit1');
+      expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true);
+      expect($('[data-u4-rear]')?.getAttribute('data-u4-rear')).toBe(demo ? 'site' : 'dots');
+      act(() => root?.unmount()); root = null; box?.remove();
+      s.forEach((x) => x.mockRestore());
+    }
+  });
+});
+
 describe('메인 칸 더블클릭 = 무대 안 확대(시안 밖 · 새로 그림)', () => {
   const dbl = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
   it('더블클릭 · Esc · 「돌아가기」 · 다시 더블클릭으로 나감 · 확대 중에도 정지 · 손잡이 · 키 줄 · 1~4 · 조종 그대로', () => {
@@ -1350,7 +1375,7 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
   it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
-    expect(driveLabel({ mine: true })).toBe('조종 중');
+    expect(driveLabel({ mine: true })).toBe('조종 끝내기');
     expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {

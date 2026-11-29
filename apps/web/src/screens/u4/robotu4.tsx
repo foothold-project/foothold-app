@@ -88,7 +88,8 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 /** 목록 한 줄의 작은 글: 실제/데모/시뮬 · 지금 하는 일 · 조종하는 사람 */
 /** 조종 단추 글: 내 조종권 = 「조종 중」(리모컨 우선이어도 조종권은 내 것) · 그 밖 = 「조종 시작」.
  *  D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만 — 조종 단추는 조종만 */
-export const driveLabel = (o: { mine: boolean }) => (o.mine ? '조종 중' : '조종 시작');
+/** 조종 단추 이름: 쥐고 있으면 누르면 끝나는 일 그대로(팀장 · mai 11/30 01:38 「조종 중」 이 상태처럼 보임). 영어는 사전 End control */
+export const driveLabel = (o: { mine: boolean }) => (o.mine ? '조종 끝내기' : '조종 시작');
 export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
@@ -286,9 +287,10 @@ function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number;
 }
 /** 조종 큰 보기의 뒤 2.0 m(팀장 11/30 00:53): 관제 타일과 같은 그리개 · 같은 시점 값(REAR_DIST · 높이 0.55 · 가림 당김). 현장은 그 판이 시안 공장 터 좌표일 때만(관제 타일과 같은 현장 glb),
  *  아니면 점 바닥 위 로봇. 열릴 때 앞 카메라 자리에서 뒤 2.0 m 로 날아온다(FLY_MS · 컷 없음) */
-function RearCam({ r, b, cyber, down, walk }: { r: Robot; b: Board; cyber: boolean; down: boolean; walk: boolean }) {
+function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: boolean; cyber: boolean; down: boolean; walk: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now());
-  const pose = b.v && factoryFrame(b.v) ? sitePose(b.loc) : null;
+  // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
+  const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   const look = useRef<TileLook>({ pose, front: false, cyber, walk, down, hot: {}, fly: at.current });
   look.current = { pose, front: false, cyber, walk, down, hot: {}, fly: at.current };
   const id = r.id;
@@ -394,10 +396,16 @@ export const KEY_HINT_ZOOM: [string, string][] = [['↑↓←→', '이동'], ['
 /** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
 export const KEY_SHOW_MS = 3000;
 /** 키 안내 보이기: 조종 시작(mine 이 켜질 때) · 큰 보기에 들어갈 때 KEY_SHOW_MS 보이고 숨김. 돌려준 show 는 마우스 올림 · ? 키(입력 칸 밖)에 다시 */
+/** 조종권이 이보다 짧게 꺼졌다 켜지면(받기 중 holder 없는 프레임 · 다시 마운트) 새 조종 시작으로 보지 않음 → 키 안내를 다시 켜지 않음(mai 11/30 01:38 「3 초 숨김 안 먹음」) */
+export const KEY_REARM_MS = KEY_SHOW_MS;
 export function useKeyShow(mine: boolean, zoom: boolean): [boolean, () => void] {
-  const [on, setOn] = useState(false), t = useRef(0), was = useRef({ mine, zoom });
+  const [on, setOn] = useState(false), t = useRef(0), was = useRef({ mine, zoom }), off = useRef(-Infinity);
   const show = useCallback(() => { setOn(true); clearTimeout(t.current); t.current = window.setTimeout(() => setOn(false), KEY_SHOW_MS); }, []);
-  useEffect(() => { const p = was.current; was.current = { mine, zoom }; if ((mine && !p.mine) || (zoom && !p.zoom)) show(); }, [mine, zoom, show]);
+  useEffect(() => {
+    const p = was.current, now = performance.now(); was.current = { mine, zoom };
+    if (!mine && p.mine) off.current = now;
+    if ((mine && !p.mine && now - off.current >= KEY_REARM_MS) || (zoom && !p.zoom)) show();
+  }, [mine, zoom, show]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key !== '?' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]')) return; show(); };
     addEventListener('keydown', k); return () => { removeEventListener('keydown', k); clearTimeout(t.current); };
@@ -446,8 +454,8 @@ const lentBlocked = (r: Robot) => {
 };
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
 type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기도 여기(실패 50: 큰 보기에서 조종권을 받아 Viewed → Driven 이 바뀌면 닫혔음) */ zoom: boolean; setZoom: (on: boolean) => void;
-  /** 조종 큰 보기(팀장 11/30 00:53): 조종권 회수 · 조종 시작이 받아지면 카메라 칸이 큰 보기 + 뒤 2.0 m. go = 열어 달라는 한 번 신호(Body 가 받아 펼침) · rear = 지금 뒤 2.0 m 보기 */
-  go: boolean; setGo: (on: boolean) => void; rear: boolean; setRear: (on: boolean) => void };
+  /** 조종 큰 보기(팀장 11/30 00:53): 조종권 회수 · 조종 시작이 받아지면 카메라 칸이 큰 보기. go = 열어 달라는 한 번 신호(Body 가 받아 펼침) */
+  go: boolean; setGo: (on: boolean) => void };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
   const d = useServerDrive(c, r, undefined, lent, U4_STOP_NOTE), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
@@ -470,7 +478,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
   const sensor = r.sim !== true && !runOf(r, rt.get(r.id).state?.run);   // 실기 · 임무 없음 = 작은 칸 센서(팀장 23:07)
-  const [go, setGo] = useState(false), [rear, setRear] = useState(false);
+  const [go, setGo] = useState(false);
   // 조종 큰 보기: 이 화면에서 받기(조종 시작 take · 조종권 회수 recall = busy take)를 보낸 뒤 내 조종권이 오면 한 번
   const lz = rt.get(r.id), asked = useRef(false), had = useRef(!!lz.lease), open = useRef(false);
   // 받기를 보냄(busy take)은 rt 가 바뀔 때마다 바로 본다: 답이 같은 틱에 오면 그리기 사이에 busy 를 못 볼 수 있음
@@ -478,7 +486,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   if (lz.lease && !had.current) { open.current = asked.current; asked.current = false; }
   had.current = !!lz.lease;
   useEffect(() => { if (open.current) { open.current = false; setGo(true); } });
-  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, rear, setRear, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
+  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
   // 실패 57: take 를 보낸 뒤 서버는 내 holder 프레임 전에 take 없는 lease 프레임(holder null · none)을 먼저 보낸다. 그 사이 canDrive 가 잠깐 거짓이 되어
   // Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일 · 열린 창 · 확인 줄 · 입력이 모두 사라졌음. 받는 중(busy take)에는 앞 조각을 그대로 둔다
   const was = useRef<'own' | 'lent' | null>(null), taking = rt.get(r.id).busy === 'take';
@@ -725,7 +733,7 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
   const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false);
-  const { view, setView, fs, zoom, setZoom, go, setGo, rear, setRear } = o;
+  const { view, setView, fs, zoom, setZoom, go, setGo } = o;
   // 메인 칸 확대(팀장 11-28 17:33 · 시안 밖 · 새로 그림): 더블클릭 · Esc · 「돌아가기」. 브라우저 전체 화면이 아니라 무대 안에서 제자리 → 무대 전체로(FLIP · transform 만)
   const viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
   const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); setZoom(on); };
@@ -738,8 +746,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   }, [zoom]);
   useEffect(() => { if (tab !== 'drive') setZoom(false); }, [tab]);
   const [keysOn, showKeys] = useKeyShow(mine, zoom);   // 키 안내: 조종 시작 · 큰 보기에 3 초(팀장 01:06)
-  useEffect(() => { if (!go) return; setGo(false); setTab('drive'); setView('rgb'); setRear(true); if (!zoom) flip(true); }, [go]);   // 조종권을 받음 → 카메라 칸 큰 보기 + 뒤 2.0 m
-  useEffect(() => { if (!zoom) setRear(false); }, [zoom]);
+  useEffect(() => { if (!go) return; setGo(false); setTab('drive'); setView('rgb'); if (!zoom) flip(true); }, [go]);   // 조종권을 받음 → 카메라 칸 큰 보기(데모 · 시뮬 = 뒤 2.0 m 현장 · 실기 = 앞 카메라)
   useEffect(() => {
     if (!zoom) return;
     const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) flip(false); };
@@ -987,7 +994,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {zoom && <span className="g dk zname" data-u4-zname><b translate="no">{r.name}</b><span>{KIND_NAME[robotKind(r, demo)]}</span></span>}
-      {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : view === 'rgb' ? (zoom && rear ? <RearCam r={r} b={b} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}
+      {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : view === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={onFactory} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && <MapSplat key={splat} version={b.v.id} />}
       <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : subV === 'depth' ? '깊이' : '지도'} />}</span></div>
