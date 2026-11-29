@@ -125,13 +125,14 @@ def git_exposed(path, run=subprocess.run):
 def env_set(path, value, name=ENV_KEY):
     """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
     git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
-    if git_exposed(path):
-        raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {path}')
+    backup = f'{path}.bak-{time.strftime("%H%M")}'
+    for target in (path, backup) if os.path.exists(path) else (path,):  # 백업에도 옛 키가 들어가므로 같은 검사 (Codex 5 차 P2)
+        if git_exposed(target):
+            raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {target}')
     env_get(path, name)  # 고칠 수 없는 꼴이면 여기서 멈춘다
     try:
         with open(path, encoding='utf-8') as f:
             lines = f.readlines()
-        backup = f'{path}.bak-{time.strftime("%H%M")}'
         if not os.path.exists(backup):
             write_text(backup, ''.join(lines))
     except FileNotFoundError:
@@ -182,7 +183,7 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     q = shlex.quote(remote)
     folder = shlex.quote(os.path.dirname(remote))
     if local:
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && cat > {q}.new && chmod 600 {q}.new && mv {q}.new {q}',
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode:
             return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'

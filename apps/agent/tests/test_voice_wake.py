@@ -89,8 +89,10 @@ def test_flow_wake_then_one_command_then_back_to_sleep():
 
 def test_flow_one_breath_and_timeout():
     clock = Clock()
-    flow = Flow(lambda pcm: {b'1': '헤이 풋홀드 멈춰', b'2': '헤이 풋홀드'}.get(pcm, '음'), NAMES, now=clock, listen_s=5)
+    flow = Flow(lambda pcm: {b'1': '헤이 풋홀드 앞으로 가', b'2': '헤이 풋홀드', b'4': '헤이 풋홀드 멈춰'}.get(pcm, '음'),
+                NAMES, now=clock, listen_s=5)
     assert flow.step(b'1') == ('command', b'1')
+    assert flow.step(b'4') == ('stop', b'4')  # 이름 붙인 정지도 서버 없이 (Codex 5 차 P2)
     assert flow.step(b'2') == ('wake', None)
     clock.t = 6
     assert flow.expired()
@@ -534,3 +536,36 @@ def test_relay_fallback_uses_its_own_transcript_not_a_later_stop(h):
     outcomes = [o for k, o in r.log if k == 'command']  # 두 스레드라 기록 순서는 정해지지 않음
     assert sorted(outcomes) == ['server_error', 'stopped'], r.log  # 예전: 정지가 두 번 (실패한 명령이 뒤 정지 글을 씀)
     assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('stopped', None), ('server_error', 'SERVER_UNREACHABLE')]
+
+
+def test_control_change_mid_utterance_drops_it_and_flushes_io(h):
+    # Codex 5 차 P1: 말을 듣는 도중 정지 · 풀기 · 반납이 끼면 그 말 조각과 io 에 쌓인 소리를 버린다 (풀린 뒤 옛 말로 안 움직임).
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    flushed = []
+    io.flush = lambda: flushed.append(True)
+    gen = [0]
+    a.mark = lambda: ('gen', gen[0])
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = tone(0.7) + quiet(1)
+        for i in range(0, len(pcm), 3200):
+            if i == 3200 * 3:
+                gen[0] += 1  # 말 도중 STOP → 풀기
+            clock.t += 0.1
+            r.feed(pcm[i:i + 3200])
+    assert flushed == [True] and relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_worker_reply_keeps_the_mic_segment(h):
+    # Codex 5 차 P1: 명령 스레드의 대답이 마이크 스레드가 듣던 말 (정지일 수 있음) 을 지우지 않는다.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.segmenter.feed(tone(0.3))
+        assert r.segmenter.speaking
+        r.say('done', worker=True)
+        assert r.segmenter.speaking and r.mute_until == 0.0 and r.busy_until > clock.t
+        r.say('wake')  # 마이크 스레드 자기 대답은 예전처럼 비우고 잠깐 막음
+        assert not r.segmenter.speaking and r.mute_until > clock.t

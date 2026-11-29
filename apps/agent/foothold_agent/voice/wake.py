@@ -174,7 +174,7 @@ class Flow:
             return 'command', utterance
         self.until = None
         heard = self.local(utterance)
-        if stop_phrase(heard):  # 정지 말이 먼저 (이름 · 별명이 「정지」 여도 깨움이 아니라 정지)
+        if stop_said(heard, self.names, self.threshold):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
             self.last = {'heard': heard, 'score': None}
             return 'stop', utterance
         hit = match(heard, self.names, self.threshold)

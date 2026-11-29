@@ -468,5 +468,12 @@ def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
     assert not (repo / 'other.env').exists()
     code, said = go2_key.sync(str(repo / 'other.env'), 'h', run=FakeSsh((KEY + '\n').encode()))
     assert code == 1 and 'git' in said and not (repo / 'other.env').exists()
-    go2_key.env_set(str(repo / 'foothold.env'), KEY)
+    go2_key.env_set(str(repo / 'foothold.env'), KEY)  # 처음 쓰기: 백업 없음
     assert go2_key.env_get(str(repo / 'foothold.env')) == KEY
+    # Codex 5 차 P2: 두 번째 쓰기는 옛 키를 .bak-HHMM 에 남기므로, 백업이 무시되지 않으면 쓰지 않는다.
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'foothold.env'), 'e' * 32)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == KEY and not list(repo.glob('*.bak-*'))
+    (repo / '.gitignore').write_text('foothold.env\nfoothold.env.*\n')
+    go2_key.env_set(str(repo / 'foothold.env'), 'e' * 32)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == 'e' * 32

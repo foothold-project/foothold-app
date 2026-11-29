@@ -167,11 +167,15 @@ class Go2Dds:
     def play(self, pcm):
         if self.hub is not None:
             self.hub.play(pcm)
-            while True:  # 내 대답이 마이크로 다시 들어온 것은 버린다
-                try:
-                    self.q.get_nowait()
-                except queue.Empty:
-                    break
+            self.flush()  # 내 대답이 마이크로 다시 들어온 것은 버린다
+
+    def flush(self):
+        """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
+        while True:
+            try:
+                self.q.get_nowait()
+            except queue.Empty:
+                break
 
     def close(self):
         self.closed.set()

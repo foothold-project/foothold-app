@@ -49,14 +49,23 @@ class Runner:
         self.mute_until = 0.0
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
+        self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
+        self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
+        self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
+        self.discard_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 버린다
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
-    def say(self, *names):
+    def say(self, *names, worker=False):
         pcm = self.replies.pcm(*names)
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
             log.warning('voice reply failed: %s', type(error).__name__)
+        if worker:
+            # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
+            # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
+            self.busy_until = self.now() + 0.6
+            return
         # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
         self.mute_until = self.now() + 0.6
         self.segmenter.reset()
@@ -92,21 +101,53 @@ class Runner:
                 self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
                                                        error_code=error.code))
             self.log.append(('command', outcome))
-            self.say(outcome, REPLY.get(outcome, 'error'))
+            self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
             return outcome
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
-        self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'))
+        self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
 
+    def _busy(self):
+        return (self.worker is not None and self.worker.is_alive()) or self.now() < self.busy_until
+
+    def _mark_now(self):
+        try:
+            return self.actor.mark()  # 수 몇 개 읽기 (Hub 루프를 기다리지 않음)
+        except Exception:
+            return ('unavailable',)
+
     def feed(self, chunk):
+        busy = self._busy()
+        mark = self._mark_now()
+        if mark != self.cur_mark:
+            # 정지 · 풀기 · 반납 · 남이 쥠: 그 전에 듣던 말 조각과 io 에 쌓인 소리는 버린다 (Codex 5 차 P1, 다시 풀어도 옛 말로 안 움직임).
+            # 명령 스레드가 도는 동안의 바뀜 (우리 명령이 쥐고 놓음) 은 버리지 않는다: 그동안 말은 정지만 받으므로.
+            if self.cur_mark is not None and not busy:
+                self.discard_tail = self.segmenter.speaking  # 말 도중이면 남은 꼬리도 버림 (꼬리만 「앞으로 가」 가 되지 않게)
+                self.segmenter.reset()
+                self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
+                flush = getattr(self.io, 'flush', None)
+                if flush is not None:
+                    flush()
+            self.cur_mark = mark
         if self.now() < self.mute_until:
             return
+        if busy:
+            self.seg_busy = True
+        elif not self.segmenter.speaking:
+            self.seg_busy = False
         if self.flow.expired():
             self.log.append(('timeout', None))
-        for utterance in self.segmenter.feed(chunk):
-            if self.worker is not None and self.worker.is_alive():
+        utterances = self.segmenter.feed(chunk)
+        if self.discard_tail:
+            if utterances or not self.segmenter.speaking:  # 꼬리가 끝났거나 (버림) 이미 조용함
+                self.discard_tail = False
+                utterances = utterances[1:]
+        for utterance in utterances:
+            stop_only, self.seg_busy = self.seg_busy or self._busy(), busy
+            if stop_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 heard = self.flow.local(utterance)
                 if stop_said(heard, self.flow.names, self.flow.threshold):
@@ -114,8 +155,7 @@ class Runner:
                     return
                 continue
             t0 = self.now()
-            # 받아쓰기 (로봇 안 · 서버) 전에 붙잡는다. 못 잡으면 (루프가 늦음) 움직임은 버리게 (정지는 그대로)
-            mark = self._on_loop(self.actor.mark) or ('unavailable',)
+            # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
             kind, audio = self.flow.step(utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':
