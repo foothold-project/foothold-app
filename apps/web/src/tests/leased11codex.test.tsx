@@ -382,3 +382,51 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     expect(w.of('lease.return').length).toBe(1);
   });
 });
+
+describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 · 보통 조종권자와 같은 조직 상한 · 돌려주면 닫히고 입력 멈춤', () => {
+  const SIM = { sim: true, serverDrive: false } as const;
+  const drive = () => {
+    act(() => { push('r7', { latched: false }); });
+    tick(200);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(200);
+    const moving = w.of('cmd').map((m) => m.axes as number[]).filter((a) => a.some((x) => x !== 0));
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(100);
+    return moving[moving.length - 1];
+  };
+  let ref: number[] | undefined;
+  it('보통 조종권자(허가로 쥔 운영자 이)가 남의 시뮬 로봇 ↑ = 기준 값', () => {
+    mount('u-lee', ON({ ...SIM, leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    ref = drive();
+    expect(ref?.some((x) => x !== 0)).toBe(true);
+  });
+  it('총괄 회수(남의 시뮬) → 조종 조각 · 첫 cmd 0 · ↑ 는 같은 값 · 돌려주기 → 조각 닫힘 · cmd 멈춤', () => {
+    mount('u-kim', ON(SIM));
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    const n0 = w.of('cmd').length;
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
+    expect($('.right[data-u4-can]')).not.toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
+    tick(100);
+    const first = w.of('cmd').slice(n0)[0]?.axes as number[] | undefined;
+    expect(first?.every((x) => x === 0)).toBe(true);
+    expect(drive()).toEqual(ref);
+    expect(btn()?.textContent).toBe('돌려주기');
+    click(btn()!);
+    expect(w.of('lease.return').length).toBe(1);
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    expect($('.right[data-u4-can]')).toBeNull();
+    const n1 = w.of('cmd').length;
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(300);
+    expect(w.of('cmd').length).toBe(n1);
+  });
+});
