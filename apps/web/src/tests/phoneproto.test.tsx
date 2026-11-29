@@ -418,11 +418,26 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
       expect(actB, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(TALK_TOP + 8);
     }
   });
-  it('u1 동작 줄(세로 · Codex P2): 지도 스캔 겹의 창(층 고르기 · 취소 확인) · 진행 판이 열려 있으면 동작 줄을 숨겨 그 창이 손가락을 받음', async () => {
-    const p = portrait((await import('../screens/u1.app.css?raw')).default);
-    expect(rule(p, '.dv-stage:has(.u142-over :is(.dlg,.sp))>.u1d .act')).toBe('visibility:hidden');
+  it('u1 동작 줄(세로 · Codex P2 2 차): 지도 스캔 겹의 창(층 고르기 · 취소 확인)이 열려 있을 때만 숨김 · 진행 판(.sp)만 있으면 그대로(엎드리기 등 일곱 동작을 스캔 내내 누를 수 있음)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css);
+    expect(rule(p, '.dv-stage:has(.u142-over .dlg)>.u1d .act')).toBe('visibility:hidden');
+    expect(p).not.toMatch(/:has\([^)]*\.sp\b[^{]*\{visibility:hidden/);   // 진행 판으로는 숨기지 않음(옛 :is(.dlg,.sp))
+    // 진행 판 자리(겹 u1 규칙 bottom 80 · u142.css height 62) 위끝 142 < 동작 줄 가장 낮은 아래끝 146 → 겹치지 않아 숨길 까닭이 없음
+    const sp = /\.dv-stage:has\(\.u1d\) \.u142-over \.sp\{bottom:(\d+)px\}/.exec(css)!, base = (await import('../screens/u142.css?raw')).default;
+    const h = /\.u142 \.sp\{[^}]*height:(\d+)px/.exec(base)!, floor = /--u1-act-b:max\([^,]*\),(\d+)px\)/.exec(p)!;
+    expect(+sp[1] + +h[1]).toBeLessThan(+floor[1]);
+    // 실제 css 로 그 상태의 DOM 을 그려 계산된 모양을 본다(jsdom :has)
+    const st = document.createElement('style'); st.textContent = p.replace(/^@media \(orientation:portrait\)\{|\n\}$/gm, ''); document.head.append(st);
+    const host = document.createElement('div');
+    const draw = (inner: string) => { host.innerHTML = `<div class="dv-stage"><section class="proto pv u142 u142-over" data-scan-panel>${inner}</section><div class="proto pv u1d"><div class="act" aria-label="동작"><button type="button" data-act="StandDown">엎드리기</button></div></div></div>`; document.body.append(host);
+      return getComputedStyle(host.querySelector('.act')!).visibility; };
+    try {
+      expect(draw('<div class="sp"><div class="bb"><button type="button" data-scan-cancel>취소</button></div></div>')).not.toBe('hidden');   // 스캔 중: 엎드리기 보임
+      expect(draw('<div class="g dlg" aria-label="스캔 시작"><label>층<select data-scan-floor><option>1층</option></select></label></div>')).toBe('hidden');   // 층 고르기 창: 줄 숨김 → 고르기가 손가락을 받음
+      expect(draw('<div class="sp"></div><div class="g dlg" role="group" aria-label="확인" data-scan-ask></div>')).toBe('hidden');   // 진행 중 취소 확인 창도 같은 자리(겹 .dlg bottom 80)
+    } finally { host.remove(); st.remove(); }
     const src = (await import('../screens/phonescan.tsx?raw')).default;
-    expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");   // 겹 = ScanFrame over
+    expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");
     expect(src).toMatch(/<select data-scan-floor/);
   });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
