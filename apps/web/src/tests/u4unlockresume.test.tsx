@@ -102,6 +102,39 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(resume()!.getAttribute('aria-busy')).toBeNull();
     expect($('[data-u4-resume-why]')?.textContent ?? '').not.toBe('');
   });
+  // reviewer 3418ef3e 높음: 재개 · 다시 시작 단추는 STOP 누름 자리(.vstop · useStopPress) 밖 · 누름(pointerdown → pointerup → click)이 stop 을 보내지 않음
+  const press = (el: HTMLElement) => act(() => {
+    for (const t of ['pointerdown', 'pointerup']) el.dispatchEvent(Object.assign(new MouseEvent(t, { bubbles: true, button: 0 }), { pointerId: 1 }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  });
+  it('풀린 뒤 「임무 재개」 누름 = stop 0 · run.control resume 1 · 단추는 STOP 칸 밖', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    act(() => { push('r7', PAUSED); });
+    click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(50);
+    expect(resume()!.closest('.vstop, [data-stop-press]')).toBeNull();
+    const stops = w.of('stop').length;
+    press(resume()!); tick(50);
+    expect(w.of('stop').length).toBe(stops); expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+  });
+  it('잠긴 채 「임무 재개」 · 「다시 시작」 누름도 stop 0', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    act(() => { push('r7', PAUSED); });
+    const stops = w.of('stop').length;
+    for (const el of [resume()!, $('[data-u4-unlock]')!]) expect(el.closest('.vstop, [data-stop-press]')).toBeNull();
+    press(resume()!); tick(50); press($('[data-u4-unlock]')!); tick(50);
+    expect(w.of('stop').length).toBe(stops); expect(w.of('run.control').length).toBe(1);
+  });
+  // reviewer 3418ef3e 중간(지금 동작 기록 · app-lx 답 기다림): 계약상 applied 는 null 일 수 있음. 지금은 null 이면 정지 확인으로 치지 않아 단추가 없음
+  it('지금 동작 기록: applied null · speed null 이면 「다시 시작」 · 재개 없음 · STOP 칸 그대로', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    act(() => { push('r7', { applied: null, ...PAUSED }); });
+    expect($('[data-u4-unlock]')).toBeNull(); expect(resume()).toBeNull(); expect($('.views .vstop')).not.toBeNull();
+    act(() => { push('r7', { applied: [0, 0, 0], speed: null }); });
+    expect($('[data-u4-unlock]')).toBeNull();
+  });
   it('멈춘 임무 없음 → 재개 단추 없음', () => {
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
@@ -126,6 +159,6 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       lockHow(c, r, { type: 'USER', id: 'u-kim', name: 'Kim' }, true), lockHow(c, r, { type: 'USER', id: 'u-kim', name: '' }, true), lockHow(c, r, { type: 'RUN', id: null, name: '' }, true), lockHow(c, r, null, true),
       lockHow(c, { ...r, owner: 'u-lee' }, null, false), '임무 재개', '재개 보내는 중…'];
     expect(new Set(lines).size).toBe(lines.length);
-    for (const t of lines) expect([t, en(t)]).toEqual([t, expect.not.stringMatching(/[가-힣]/)]);
+    for (const t of lines) expect([t, en(t)]).toEqual([t, expect.stringMatching(/^[^가-힣]+$/)]);
   });
 });

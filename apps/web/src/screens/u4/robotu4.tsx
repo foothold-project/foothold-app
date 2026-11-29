@@ -702,8 +702,8 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         {latched && paused && <button type="button" className="vgo" onClick={resumeGo} aria-disabled={lentWhy ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || undefined} data-u4-resume>{resumeBusy ? '재개 보내는 중…' : '임무 재개'}</button>}
       </div>
         : <div data-go="u4_9_stopped" className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress}>
-        {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || undefined} data-u4-resume>{resumeBusy ? '재개 보내는 중…' : '임무 재개'}</button>}
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
+      {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || undefined} data-u4-resume>{resumeBusy ? '재개 보내는 중…' : '임무 재개'}</button>}
     </div>
       <div className={`ctl${latched ? ' dim' : ''}`}>
         <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy)) || undefined} title={driveWhy || undefined}
