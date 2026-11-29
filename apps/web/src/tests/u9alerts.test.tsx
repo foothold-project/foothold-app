@@ -9,7 +9,7 @@ import { ADD_FAIL } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { SimAdd } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
-import { SOUND_STORED, SettingsU9, TEMP_LIMITS, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
+import { SOUND_STORED, SettingsU9, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,7 +36,8 @@ async function open(who: User) {
   act(() => { root = createRoot(box); root.render(<SettingsU9 user={who} setMe={() => {}} refresh={() => {}} initial="alerts" />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const LIVE0 = TEMP_EDIT.live;   // 배포 판의 값(지금 false) · 시험마다 되돌림
+afterEach(() => { TEMP_EDIT.live = LIVE0; act(() => root?.unmount()); root = null; box?.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
 const setVal = (el: HTMLInputElement, v: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
@@ -44,6 +45,7 @@ const setVal = (el: HTMLInputElement, v: string) => act(() => {
 });
 const blur = async (el: HTMLElement) => { act(() => { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); }); await flush(); };
 const temp = (k: string) => $<HTMLInputElement>(`input[data-u9-temp="${k}"]`)!;
+const TEMPS_SHOWN = () => [...box.querySelectorAll('[data-u9-temp]')].map((e) => e.textContent);
 const patches = () => calls.filter((c) => c.method === 'PATCH');
 
 describe('관절 온도 기준 순서 검사(tempCheck)', () => {
@@ -68,7 +70,18 @@ describe('관절 온도 기준 순서 검사(tempCheck)', () => {
 });
 
 describe('알림(u9_5) 화면', () => {
-  it('총괄: 세 칸에 서버 값, 순서가 틀리면 칸 옆 글 · 보내지 않음, 맞으면 그 칸만 PATCH', async () => {
+  it('지금(TEMP_EDIT.live = false): 총괄도 세 기준을 고칠 수 없음 · 값은 보이고 잠근 까닭 한 줄 · 소리는 그대로 저장', async () => {
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect(TEMPS_SHOWN()).toEqual(['45 °C', '60 °C', '70 °C']);
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(TEMP_LOCKED);
+    expect($('[data-u9-sound]')!.getAttribute('aria-disabled')).toBeNull();
+    act(() => $('[data-u9-sound]')!.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
+  });
+  it('총괄(열린 판): 세 칸에 서버 값, 순서가 틀리면 칸 옆 글 · 보내지 않음, 맞으면 그 칸만 PATCH', async () => {
+    TEMP_EDIT.live = true;
     serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
     await open(ADMIN);
     expect(temp('joint_temp_caution_c').value).toBe('45');
@@ -83,7 +96,8 @@ describe('알림(u9_5) 화면', () => {
     expect($('#u9-temp-why')).toBeNull();
     expect($('[data-u9-temp-note]')!.textContent).toBe(TEMP_LIMITS);
   });
-  it('서버 422 는 순서 글로, 400 은 범위 글로 칸 옆에', async () => {
+  it('서버 422 는 순서 글로, 400 은 범위 글로 칸 옆에(열린 판)', async () => {
+    TEMP_EDIT.live = true;
     let rep = err(422, 'VALIDATION');
     serve(NEW, () => rep);
     await open(ADMIN);
@@ -100,11 +114,18 @@ describe('알림(u9_5) 화면', () => {
     await open(OP);
     expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
     expect($('[data-u9-temp="joint_temp_caution_c"]')!.textContent).toBe('45 °C');
-    expect($('[data-u9-temp-admin]')!.textContent).toBe(ONLY_ADMIN);
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(TEMP_LOCKED);
     const sw = $('[data-u9-sound]')!;
     expect(sw.getAttribute('aria-disabled')).toBe('true');
     act(() => sw.click()); await flush();
     expect(patches()).toHaveLength(0);
+  });
+  it('운영자(열린 판): 그래도 읽기만 · 까닭은 「총괄만」', async () => {
+    TEMP_EDIT.live = true;
+    serve(NEW);
+    await open(OP);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(ONLY_ADMIN);
   });
   it('소리: 스위치는 저장만 된다고 밝히고, 누르면 alert_sound 만 PATCH', async () => {
     serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
@@ -124,7 +145,7 @@ describe('알림(u9_5) 화면', () => {
     expect($('[data-u9-sound]')).toBeNull();
   });
   it('새 글은 모두 영어 사전에 있다', () => {
-    for (const k of [TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
+    for (const k of [TEMP_LOCKED, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
       expect(en(k), k).toMatch(/^[^가-힣]+$/);
   });
 });

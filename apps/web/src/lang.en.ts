@@ -176,6 +176,7 @@ export const EN: Record<string, string> = {
   '범위 밖 값이라 저장하지 않았습니다. 주의 · 경고는 30 ~ 100, 위험은 30 ~ 110 °C 정수입니다.': 'Not saved: out of range. Caution and Warning take 30 to 100, Danger 30 to 110 °C, whole numbers.',
   '시뮬은 50 · 60 °C 를 넘을 때만 보고해 50 °C 아래 기준은 아직 효과가 없습니다. 위험 단계는 화면 표시만 합니다. 실기는 서버 온도 알림이 아직 없습니다.': 'The sim only reports above 50 and 60 °C, so levels below 50 °C have no effect yet. Danger is shown on screen only. Physical robots have no server temperature alerts yet.',
   '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).': 'The server cannot store joint temperature levels yet (design defaults 50 · 60 · 70 °C).',
+  '시뮬이 50 · 60 °C 를 처음 넘을 때만 알려 기준을 올리면 알림이 빠집니다. 시뮬 보고를 고친 뒤 열립니다.': 'The sim alerts only when it first passes 50 and 60 °C, so raising a level would drop alerts. Editing opens once the sim report is fixed.',
   '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.': 'Stored only. Nothing plays a sound yet.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
   // 로봇 추가 거절(pairing.tsx ADD_FAIL · 서버 단위 1 · 2)
   '고른 시작 지점이 이 층 지도에 없습니다. 지도에서 지점을 다시 고르세요.': 'That start point is not on this floor map. Pick a point on the map again.',
