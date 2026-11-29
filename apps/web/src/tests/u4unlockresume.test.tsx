@@ -201,7 +201,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', { applied: null }); });
     expect(gap()).toBe('정지 잠금 · 출력 확인 못 함'); expect(how()).toBeNull();
     act(() => { push('r7', { applied: [0, 0, 0] }); });
-    expect(gap()).toBeNull(); expect(how()).toContain('조종 시작');
+    expect(gap()).toBeNull(); expect(how()).toContain('「재개」');   // A3 P0: 내 담당 · 빈 조종권 = 「재개」 한 번
     // 왼쪽 위 줄 칸은 흐름으로 쌓음(012b268d): 실시간 칸이 풀 길 줄 뒤(아래)
     expect($('[data-u4-lock-how]')!.compareDocumentPosition($('[data-u4-metrics]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect($('[data-u4-metrics]')!.parentElement).toBe($('[data-u4-lock-how]')!.parentElement);
@@ -445,12 +445,25 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     expect($('[data-u4-unlock]')).not.toBeNull(); expect(resume()).toBeNull();
   });
-  it('조종권 없음 · 정지 확인됨 → 단추 없이 무엇을 하면 풀 수 있는지 한 줄', () => {
+  it('[A3 P0 팀장 14:33] 조종권 없음 · 정지 확인됨 · 내 담당 → 「재개」 단추 · 누르면 조종권 받기 → 잠금 풀기 → 0 → 임무 재개', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', PAUSED); });   // 임무(RUN)가 쥐던 로봇을 STOP → 서버가 조종권을 비움
+    const go = $('[data-u4-take-resume]');
+    expect(go?.textContent).toContain('재개');
+    expect(how()).not.toContain('임무 실행이 조종권을 쥐고 있습니다');   // 빈 조종권을 옛 RUN 으로 말하지 않음
+    click(go!); tick(50);
+    expect(w.of('lease.take').length).toBe(1);
+    tick(300);
+    click($('[data-u4-restart-go]')!); tick(50);   // 실기(r7)는 「일으킬까요?」 창 그대로(시뮬 · 데모는 창 없이 바로)
+    expect(w.of('unlock').length).toBe(1);
+    tick(1000);
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+  });
+  it('조종권 없음 · 남이 쥠 → 재개 단추 없이 무엇을 하면 풀 수 있는지 한 줄', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', PAUSED); });
-    expect($('[data-u4-unlock]')).toBeNull(); expect(resume()).toBeNull();
-    expect(how()).toContain('조종 시작');
     act(() => { w.recv(lease('r7', { id: 'u-kim', name: '김OO' })); });
+    expect($('[data-u4-take-resume]')).toBeNull(); expect(resume()).toBeNull();
     expect(how()).toBe('정지 잠금 · 내 담당 로봇 · «조종 시작» 으로 조종권을 되찾으면 풀 수 있습니다');   // 담당자는 되찾는 길 먼저(Codex P3)
   });
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
