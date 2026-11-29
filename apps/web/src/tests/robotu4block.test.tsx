@@ -10,7 +10,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
 import u4css from '../screens/u4/u4.css?raw';
-import { KEY_HINT, hintText } from '../screens/u4/robotu4';
+import { KEY_HINT, KEY_HINT_ZOOM, KEY_SHOW_MS, hintText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -102,5 +102,42 @@ describe('「조종 시작」 을 못 누르는 까닭', () => {
     mount(); serve('r7');
     expect($('[data-u4-drive-why]')).toBeNull();
     expect($('[data-u4-keys]')).not.toBeNull();
+  });
+});
+
+// 팀장 01:06 「이동에서 W,S 는 빼줄래? 단축키는 계속 떠 있어야 하겠어? 3 초 있다 없어지게」: 안내에서 W S 글쇠를 빼고(키는 그대로 동작),
+// 키 안내는 조종 시작 · 큰 보기에 들어갈 때 3 초 보이고 흐려지며 숨음. 키 안내 칸에 마우스를 올리거나 ? 를 누르면 다시 3 초
+describe('키 안내 보이기(팀장 01:06)', () => {
+  const hidden = () => $('[data-u4-keys]')!.hasAttribute('data-u4-keys-hide');
+  const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
+  it('이동 안내에 W S 글쇠 없음(↑ ↓ ← → 만) · 큰 보기 안내도', () => {
+    expect(KEY_HINT[0]).toEqual(['↑↓←→', '이동']); expect(KEY_HINT_ZOOM[0]).toEqual(['↑↓←→', '이동']);
+    mount(); serve('r7');
+    expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['W']));
+    expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['S']));
+  });
+  it('처음엔 숨김 · 조종 시작에 3 초 보임 · ? 로 다시 3 초 · 마우스 올림도', () => {
+    mount(); serve('r7');
+    expect(hidden()).toBe(true);
+    click($('[data-u4-drive]')!);
+    expect($('[data-u4-drive]')!.dataset.u4Drive).toBe('mine'); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS - 1); }); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(1); }); expect(hidden()).toBe(true);
+    key('?'); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
+    act(() => { $('[data-u4-keys]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); }); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
+  });
+  it('큰 보기에 들어가면 3 초 보임', () => {
+    mount(); serve('r7');
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect($('.right[data-u4-zoom]')).not.toBeNull(); expect(hidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
+  });
+  it('CSS: 숨김은 흐려짐(opacity 전환) · 움직임 줄이기면 전환 없음 · 까닭 줄은 남김', () => {
+    expect(u4css).toContain('.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}');
+    expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
+    expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}');
+    expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });

@@ -5,7 +5,7 @@
 // 조종 · STOP 은 serverdrive.tsx useServerDrive 하나(이 파일은 자리만): 키는 ↑ 앞으로 · ↓ 뒤로 · ← → 옆걸음 · A D 돌기 · Space 정지(팀장 11-28 17:25 · Q · E 없음).
 import { useLang } from '../../lang';
 import { RobotDemoIncident } from '../../demoIncidents';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent as PEv, type ReactNode, type SetStateAction } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent as PEv, type ReactNode, type SetStateAction } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
@@ -375,8 +375,21 @@ export const VIEWS: [View, string][] = [['rgb', '카메라'], ['map', '지도'],
 /** 숫자 줄 물리 키(e.code) → 메인 칸 */
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
-export const KEY_HINT: [string, string][] = [['W S ↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
-export const KEY_HINT_ZOOM: [string, string][] = [['W S ↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
+export const KEY_HINT: [string, string][] = [['↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
+export const KEY_HINT_ZOOM: [string, string][] = [['↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
+/** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
+export const KEY_SHOW_MS = 3000;
+/** 키 안내 보이기: 조종 시작(mine 이 켜질 때) · 큰 보기에 들어갈 때 KEY_SHOW_MS 보이고 숨김. 돌려준 show 는 마우스 올림 · ? 키(입력 칸 밖)에 다시 */
+export function useKeyShow(mine: boolean, zoom: boolean): [boolean, () => void] {
+  const [on, setOn] = useState(false), t = useRef(0), was = useRef({ mine, zoom });
+  const show = useCallback(() => { setOn(true); clearTimeout(t.current); t.current = window.setTimeout(() => setOn(false), KEY_SHOW_MS); }, []);
+  useEffect(() => { const p = was.current; was.current = { mine, zoom }; if ((mine && !p.mine) || (zoom && !p.zoom)) show(); }, [mine, zoom, show]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key !== '?' || e.repeat || (e.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]')) return; show(); };
+    addEventListener('keydown', k); return () => { removeEventListener('keydown', k); clearTimeout(t.current); };
+  }, [show]);
+  return [on, show];
+}
 export const hintText = (h: [string, string][]) => h.map(([k, t]) => `${k} ${t}`).join(' · ');
 const ARROW_NAME: Record<string, string> = { '↑': '위', '↓': '아래', '←': '왼쪽', '→': '오른쪽' };
 const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
@@ -384,7 +397,7 @@ const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
   return one;
 });
 /** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
-const HINT_TITLE: Record<string, string> = { 이동: 'W ↑ 앞 · S ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
+const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
   화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드' };
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
@@ -708,6 +721,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, [zoom]);
   useEffect(() => { if (tab !== 'drive') setZoom(false); }, [tab]);
+  const [keysOn, showKeys] = useKeyShow(mine, zoom);   // 키 안내: 조종 시작 · 큰 보기에 3 초(팀장 01:06)
   useEffect(() => {
     if (!zoom) return;
     const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) flip(false); };
@@ -1013,7 +1027,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</div>}
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
-        <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>
+        <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys data-u4-keys-hide={!keysOn || undefined} onMouseEnter={showKeys} title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>
           {driveWhy && <div className="dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>}
           <KeyLine><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></KeyLine></div>
       </div>

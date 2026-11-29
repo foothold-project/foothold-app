@@ -33,12 +33,15 @@ describe('D10 말하기 · 단축키', () => {
     const d = rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk'), slotTop = 600 - 16 - (52 + 8 + 96);
     expect(slotTop - (ctlTop + px(d, 'top') + h)).toBe(8);
   });
-  it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 도 적음(실패 49) · 확대도 같은 틀', () => {
-    expect(hintText(KEY_HINT)).toBe('W S ↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
-    expect(hintText(KEY_HINT_ZOOM)).toBe('W S ↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
+  it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내에서 뺌(팀장 01:06 · 키는 그대로) · 확대도 같은 틀', () => {
+    expect(hintText(KEY_HINT)).toBe('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+    expect(hintText(KEY_HINT_ZOOM)).toBe('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
     const shown = (h: [string, string][]) => h.map(([k]) => k).join(' ');
     const glyph: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
-    for (const code of Object.keys(KEY)) for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h), code).toContain(glyph[code] ?? code.replace('Key', ''));
+    // 팀장 01:06: 안내에서 W S 글쇠는 뺌(↑ ↓ 와 같은 뜻) · 키 W S 자체는 그대로 동작
+    expect(Object.keys(KEY)).toEqual(expect.arrayContaining(['KeyW', 'KeyS']));
+    for (const code of Object.keys(KEY).filter((c) => c !== 'KeyW' && c !== 'KeyS')) for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h), code).toContain(glyph[code] ?? code.replace('Key', ''));
+    for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h)).not.toMatch(/\b[WS]\b/);
     expect(Object.keys(KEY).some((c) => c === 'KeyQ' || c === 'KeyE')).toBe(false);   // Q · E 는 쓰지 않는 키(팀장 11-28 17:25) · 안내에도 없음
     expect(shown(KEY_HINT)).not.toMatch(/\b[QE]\b/);
   });

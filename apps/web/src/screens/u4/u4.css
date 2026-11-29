@@ -320,3 +320,8 @@
 /* 실패 45 (W1 s33_lidar): 큰 칸 라이다 「자세 정보 없음」(lidar3d 인라인 오른쪽 아래 bottom 46)이 정지 · 말하기 단추에 가려 잘림 → 오른쪽 위 작은 칸(right 16 · top 16 · 248 × 150) 바로 아래 */
 .u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}
 .u4 .deck .why:has(.ap-note-b){white-space:normal;width:max-content;max-width:440px;border-radius:12px;padding:8px 12px}   /* 제목 + 설명 두 줄이면 알약 대신 둥근 칸(팀장 23:41) */
+/* 키 안내 보이기(팀장 01:06): 조종 시작 · 큰 보기에 3 초 뒤 흐려지며 숨음(robotu4 useKeyShow · 마우스 올림 · ? 로 다시). 까닭 줄(.dwhy)은 남김 · 움직임 줄이기면 전환 없이 */
+.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}
+.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}
+.u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}
+@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
