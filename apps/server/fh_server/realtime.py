@@ -1340,8 +1340,10 @@ class Realtime:
         sent = peer.__dict__.get('resumed')
         return 0 <= self.clock() - last <= self.RESUME_WINDOW and not (sent and sent[1] >= last)
 
-    def accept_resume_result(self, peer, result):
-        """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window."""
+    @staticmethod
+    def accept_resume_result(peer, result):
+        """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window.
+        Static: accept_state is also called with a stand-in self in tests (reviewer 11/29 23:41)."""
         sent = peer.__dict__.get('resumed')
         if (sent and result and result.get('op') == 'resume' and result.get('status') == 'REJECTED'
                 and result.get('request_id') == sent[2]):
@@ -3164,7 +3166,7 @@ class Realtime:
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')
-        self.accept_resume_result(peer, data.get('run_result'))
+        Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
         peer.state['gait_result'] = data.get('gait_result')
         peer.state['action_result'] = data.get('action_result')
@@ -3216,7 +3218,7 @@ class Realtime:
         peer.state.update({k: data[k] for k in ('controller', 'controller_device',
             'controller_connected', 'controller_since', 'reported_run', 'mode')})
         peer.state['phone_reported'] = 'reported_run' in msg.model_fields_set
-        self.handoff_live(rid)  # A3: a handed run that paused or ended gives its lease back (live state)
+        Realtime.handoff_live(self, rid)  # A3: a handed run that paused or ended gives its lease back (class call: test stand-ins have no handoffs)
         peer.state_received_at = self.clock()
         self.last_state_received[rid] = received
         if msg.remote_held is not None:
