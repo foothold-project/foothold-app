@@ -4149,7 +4149,7 @@ export interface ScreenLeaseRequested {
   request_id: string;
   requester: Record<string, string>;
   expires_at: string;
-  route: "OWNER" | "ADMIN";
+  route: "OWNER" | "ADMIN" | "SITE";
   assignee?: Person | null;
   robot_name?: string | null;
   duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
@@ -4161,7 +4161,7 @@ export interface ScreenLeaseResult {
   request_id: string | null;
   result: "ACCEPTED" | "DECLINED" | "TIMEOUT" | "CANCELED";
   error?: string | null;
-  route?: "OWNER" | "ADMIN" | null;
+  route?: "OWNER" | "ADMIN" | "SITE" | null;
 }
 
 export interface ScreenLeaseUpdate {

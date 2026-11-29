@@ -1,5 +1,6 @@
 from alembic import command
 from alembic.config import Config
+import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
@@ -8,7 +9,7 @@ from apps.server.fh_server.org_roster_0052 import REHEARSAL, WORLD_SITE
 from .conftest import CONFIG
 from .postgres import temporary_postgres
 from .test_lease_admin_route import granted
-from .test_realtime import agent, app_token, receive, reply, rt, screen, send
+from .test_realtime import agent, app_token, drain_audit, receive, reply, rt, screen, send
 
 
 def test_0052_preserves_profiles_and_assigns_rehearsal(monkeypatch):
@@ -83,7 +84,7 @@ def test_factory_supervisor_can_approve_and_recall_only_factory(client, seeded, 
         assert reply(supervisor, send(supervisor, 'lease.recall', other))['error']['code'] == 'NOT_ROBOT_OWNER'
         assert reply(asker, send(asker, 'lease.request', rid, duration='H1'))['ok']
         request = receive(supervisor, 'lease.requested')
-        assert request['route'] == 'ADMIN'
+        assert request['route'] == 'SITE'
         assert not reply(owner, send(owner, 'lease.respond', rid, request_id=request['request_id'], accept=True))['ok']
         assert reply(supervisor, send(supervisor, 'lease.respond', rid,
                                      request_id=request['request_id'], accept=True))['ok']
@@ -91,3 +92,89 @@ def test_factory_supervisor_can_approve_and_recall_only_factory(client, seeded, 
         assert reply(supervisor, send(supervisor, 'lease.recall', rid))['ok']
         granted(ag, supervisor, gen=5)
         assert reply(supervisor, send(supervisor, 'lease.return', rid))['ok']
+
+
+@pytest.mark.parametrize(('site', 'duration', 'route'), [
+    ('factory', 'H1', 'SITE'),
+    ('tunnel', 'H1', 'ADMIN'),
+    ('factory', 'PERMANENT', 'ADMIN'),
+])
+def test_a4_site_routing_and_director_visibility(client, seeded, rt, site, duration, route):
+    rid = seeded['robots']['mine']
+    with Session(client.app.state.engine) as db, db.begin():
+        db.get(Robot, rid).lease_site = 'factory'
+        db.get(User, seeded['users']['two']).lease_site = site
+        db.add(User(org_id=seeded['org'], username='requester', display_name='요청한 운영자',
+                    role='OPERATOR', password_hash=db.get(User, seeded['users']['one']).password_hash))
+    director_token = app_token(client, 'admin')
+    with agent(client, seeded) as ag, screen(client, director_token) as director, \
+            screen(client, app_token(client, 'two')) as supervisor, \
+            screen(client, app_token(client, 'requester')) as asker:
+        assert reply(asker, send(asker, 'lease.request', rid, duration=duration))['ok']
+        chosen, other = (supervisor, director) if route == 'SITE' else (director, supervisor)
+        request = receive(chosen, 'lease.requested')
+        assert request['route'] == route
+        assert request['duration'] == duration
+        drain_audit(client, rt)
+        response = client.get('/api/v1/approvals?status=PENDING', headers=director_token)
+        assert response.status_code == 200
+        (pending,) = response.json()['items']
+        assert pending['target']['id'] == str(rid)
+        assert not reply(other, send(other, 'lease.respond', rid,
+                                     request_id=request['request_id'], accept=True))['ok']
+        assert reply(chosen, send(chosen, 'lease.respond', rid,
+                                  request_id=request['request_id'], accept=True))['ok']
+        granted(ag, asker)
+        drain_audit(client, rt)
+        detail = client.get('/api/v1/approvals/' + pending['id'], headers=director_token).json()
+        assert detail['status'] == 'APPROVED'
+        assert detail['decider']['id'] == str(seeded['users']['two' if route == 'SITE' else 'admin'])
+
+
+@pytest.fixture
+def factory_supervisor(client, seeded):
+    rid = seeded['robots']['mine']
+    with Session(client.app.state.engine) as db, db.begin():
+        db.get(Robot, rid).lease_site = 'factory'
+        db.get(User, seeded['users']['two']).lease_site = 'factory'
+        db.add(User(org_id=seeded['org'], username='requester', display_name='요청한 운영자',
+                    role='OPERATOR', password_hash=db.get(User, seeded['users']['one']).password_hash))
+    return rid
+
+
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_supervisor_cannot_recall_director_lease(client, rt, seeded, factory_supervisor, confirmed):
+    rid = factory_supervisor
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as director, \
+            screen(client, app_token(client, 'two')) as supervisor:
+        assert reply(director, send(director, 'lease.take', rid))['ok']
+        if confirmed:
+            granted(ag, director)
+        out = reply(supervisor, send(supervisor, 'lease.recall', rid))
+        assert not out['ok'], 'supervisor took the director lease'
+        slot = rt.arbiter.robot(str(rid))
+        assert (slot.holder if confirmed else slot.transfer).actor.role == 'ORG_ADMIN'
+        summary = client.get('/api/v1/robots/' + str(rid), headers=app_token(client, 'two')).json()
+        assert summary['lease_actions'] != 'recall'
+
+
+@pytest.mark.parametrize(('holder', 'route'), [('admin', 'ADMIN'), ('one', 'SITE')])
+def test_held_robot_routes_by_director_precedence(client, rt, seeded, factory_supervisor, holder, route):
+    rid = factory_supervisor
+    with agent(client, seeded) as ag, screen(client, app_token(client, holder)) as holding, \
+            screen(client, app_token(client, 'admin')) as other_director, \
+            screen(client, app_token(client, 'two')) as supervisor, \
+            screen(client, app_token(client, 'requester')) as asker:
+        assert reply(holding, send(holding, 'lease.take', rid))['ok']
+        granted(ag, holding)
+        assert reply(asker, send(asker, 'lease.request', rid, duration='TODAY'))['ok']
+        request = rt.arbiter.robot(str(rid)).request
+        assert request.route == route
+        chosen, excluded = (holding, supervisor) if route == 'ADMIN' else (supervisor, holding)
+        notice = receive(chosen, 'lease.requested')
+        for other in (excluded, other_director):
+            assert not reply(other, send(other, 'lease.respond', rid,
+                                         request_id=notice['request_id'], accept=True))['ok']
+        assert reply(chosen, send(chosen, 'lease.respond', rid,
+                                  request_id=notice['request_id'], accept=True))['ok']
+        granted(ag, asker, gen=5)

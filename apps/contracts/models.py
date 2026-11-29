@@ -2332,8 +2332,8 @@ class ScreenLeaseRequested(Contract):
     # id · display_name · role (id 는 11/29 18:04 부터)
     requester: dict[str, str]
     expires_at: UTCDateTime
-    # 팀장 11/29 18:04: 요청은 늘 총괄에게 (ADMIN). OWNER 는 옛 프레임 (11/29 D11 담당자에게) 호환으로만 남는다.
-    route: Literal['OWNER', 'ADMIN'] = 'OWNER'
+    # SITE: 해당 현장 책임자, ADMIN: 총괄, OWNER: 옛 담당자 프레임.
+    route: Literal['OWNER', 'ADMIN', 'SITE'] = 'OWNER'
     # 총괄 알림 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」: 요청 때 그 로봇 담당자 (없으면 null) · 로봇 이름.
     assignee: Person | None = None
     robot_name: str | None = None
@@ -2349,9 +2349,9 @@ class ScreenLeaseResult(Contract):
     request_id: UUID | None
     result: Literal['ACCEPTED', 'DECLINED', 'TIMEOUT', 'CANCELED']
     error: str | None = None
-    # 누가 답했는가 (S10, 11/29). OWNER: 그 로봇 담당자 · ADMIN: 총괄 (담당자 미접속 · 총괄이 쥔 회수 · 담당자가
-    # 총괄인 경우). ACCEPTED · DECLINED 에만 오고 TIMEOUT · CANCELED 에는 없다. 없는 옛 프레임도 유효하다.
-    route: Literal['OWNER', 'ADMIN'] | None = None
+    # 누가 답했는가. SITE: 현장 책임자 · ADMIN: 총괄 · OWNER: 옛 담당자 프레임.
+    # ACCEPTED · DECLINED 에만 오고 TIMEOUT · CANCELED 에는 없다.
+    route: Literal['OWNER', 'ADMIN', 'SITE'] | None = None
 
 
 class ScreenState(Contract):
