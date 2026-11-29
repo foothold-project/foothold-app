@@ -1,7 +1,9 @@
 // 결정 78(조정 16:53 · 16:54): 관제 「모두 정지」 뒤 같은 자리 「모두 재개 (N 대)」. 확인 창 없음(lead 11/28 05:31 · 시뮬 · 데모만)
 // 그 누름이 멈춘 로봇 전부 · 시뮬 · 데모 · 실기 같은 규칙(lead 17:13 · 조정 17:14). 예외는 STOP 확인이 안 된 실기(stop_applied false · null · LTE 중계 등)뿐 = 빼고 현장 폰 줄. 조종권: 이미 쥠 = 그대로 · 바로 받을 수 있음 = 받아서 하고 재개 확인 뒤 바로 반납 · 그 밖 = 「조종권 필요」 줄
 // 계약 LeaseAction 에 'take' 값이 없음(rt.ts LeaseAction): 「바로 받을 수 있음」 = 쥔 사람 없음 · 서버 lease_actions 가 요청 · 취소 · 회수 · 돌려주기가 아님 · 조종 권한(driveBlock) 있음
-// 로봇마다: (take) → unlock → 풀림 보고 → 0 입력 10 Hz 를 0.3 s 이상(에이전트 규칙) → resume → 답 + lease 프레임 holder RUN → 반납(그 전에 돌려주면 재개가 취소됨 · app-lx 17:08 · Codex c856e6f4 P1).
+// 로봇마다: (take) → unlock(이 STOP 이 건 세대만) → 풀림 보고 → 0 입력 10 Hz 를 0.3 s 이상(에이전트 규칙) → resume → 답 → 다시 돎.
+// 이어 가기는 사람 USER lease 로 돎(05-API §6.5 · RUN lease 를 다시 잡지 않음 · app-lx 17:49) → 재개 뒤에도 조종권을 쥔 채 0 입력(heartbeat = cmd)을 이어 보냄. 돌려주면 lease 마감 15 s 뒤 멈춤.
+// 재개 뒤 반납은 사람이 「돌려주기」 로만 · 재개 전 실패와 임무 끝은 받은 조종권을 바로 돌려줌.
 // 한 대가 실패하면 그 로봇만 멈추고 받은 조종권을 돌려줌 · 나머지는 그대로
 import { RUN_END, driveBlock, type Robot, type User } from './fake';
 import { holderOf, leaseNow, rt, runSay, stopReach } from './rt';
@@ -9,9 +11,10 @@ import { stopConfirmed } from './serverdrive';
 
 export const NEED_LEASE = '조종권 필요 · 로봇 탭에서 재개';
 export const NOT_OURS = '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐';
+export const NEWER = '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐';
 export const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 /** 로봇마다 결과 한 줄(모두 정지 결과 줄과 같은 꼴) */
-export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' | 'warn' | 'bad' };
+export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' | 'warn' | 'bad'; /** 재개 뒤 조종권을 쥔 채(「돌려주기」 단추) */ held?: true };
 const OTHER: readonly string[] = ['request', 'cancel', 'recall', 'return'];
 /** 지금 바로 조종권을 받을 수 있는가. 서버 lease_actions 'take'(s20 · 결정 81)가 오면 그 값 · 그 전에는 쥔 사람 없음 · 요청/취소/회수/돌려주기 아님 · 조종 권한.
  *  s20 이 합쳐지면 `la === 'take' || (r.owner === user.id && la === 'none' && !holderOf(r))` 로 줄임(조정 17:18) */
@@ -23,8 +26,10 @@ export function resumePlan(user: User, robots: Robot[], sent?: Record<string, nu
   const go: { r: Robot; take: boolean }[] = [], no: { r: Robot; why: string }[] = [];
   for (const r of robots) {
     const l = rt.get(r.id), s = l.state;
-    const ours = !sent || (sent[r.id] != null && l.stop?.n === sent[r.id] && !!l.stop.latched);   // 이 묶음이 보낸 STOP 이 건 잠금(새 세대 잠김을 이 소켓에서 받음)
+    // 이 묶음이 보낸 STOP 이 건 잠금 = 그 STOP 뒤 처음 받은 잠김 세대(rt stop.gen). 지금 세대가 더 새로우면(다른 화면 STOP · 에이전트가 올림) 빠짐(Codex 2bf41b7d P1)
+    const ours = !sent || (sent[r.id] != null && l.stop?.n === sent[r.id] && !!l.stop.latched && l.stop.gen != null);
     if (!ours) no.push({ r, why: NOT_OURS });
+    else if (sent && s?.stop_gen !== l.stop!.gen) no.push({ r, why: NEWER });
     else if (isReal(r) && s?.connection === 'ONLINE' && s.latched === true && stopReach(s) !== 'applied') no.push({ r, why: FIELD_PHONE });
     else if (!stopConfirmed(s)) no.push({ r, why: s?.connection !== 'ONLINE' ? '연결 끊김 · 상태 모름' : s.latched === false ? '잠기지 않음' : '정지 확인 전' });
     else if (l.lease) go.push({ r, take: false });
@@ -36,6 +41,12 @@ export function resumePlan(user: User, robots: Robot[], sent?: Record<string, nu
 
 /** 각 단계 답 기다림 상한 · 0 입력 간격(약 10 Hz) */
 export const STEP_WAIT_MS = 5_000, ZERO_MS = 100;
+/** 다시 돎 = 이 상태 · wait_reason 없음(app-lx 17:19) */
+const GOING = new Set(['MOVING', 'AT_WAYPOINT', 'PERFORMING']);
+/** resume 접수 뒤 다시 돎을 기다리는 상한 · 넘으면 확인만 멈추고 조종권 · 0 입력은 그대로(reviewer 17:46 낮음 2 · 조정 17:50) */
+export const RUN_WAIT_MS = 10_000;
+export const HELD = '재개함 · 조종권은 내가 쥔 채(임무 중) · 끝나면 돌려주기';
+export const NO_RUN_HOLD = '재개 접수 · 다시 돎 확인 못 함 · 조종권은 쥔 채 · 상태 확인 뒤 돌려주기';
 /** 풀린 뒤 resume 전에 0 입력을 이어 보낼 최소 시간(에이전트 _safe · app-lx 17:08) */
 export const ZERO_HOLD_MS = 300;
 
@@ -46,28 +57,35 @@ export function resumeAll(go: { r: Robot; take: boolean }[], note: (n: FleetNote
 }
 
 function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
-  const id = r.id, stopN = rt.get(id).stop?.n ?? null, fail0 = rt.get(id).fail?.seq ?? null;
-  let end = false, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
+  const id = r.id, stopN = rt.get(id).stop?.n ?? null, gen = rt.get(id).stop?.gen ?? null, fail0 = rt.get(id).fail?.seq ?? null;
+  let held = false, hold = 0, end = false, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
   const unwatch = rt.watch(id);   // 관제 탭은 조종 화면이 아니라 받은 lease 를 바로 돌려줌(rt watch · active) → 이 차례 동안만 조종 화면처럼 엶
   const arm = (why: string) => { clearTimeout(wait); wait = window.setTimeout(() => finish(why, 'warn'), STEP_WAIT_MS); };
   function finish(text: string, tone: FleetNote['tone']) {
-    if (end) return; end = true; off(); clearTimeout(wait); clearInterval(beat);
+    if (end) return; end = true; off(); clearTimeout(wait); clearTimeout(hold); clearInterval(beat);
     if (take && rt.get(id).lease) rt.release(id);   // 받은 조종권은 성공 · 실패 모두 바로 돌려줌(lease.release)
     unwatch();
     note({ robot: id, name: r.name, text, tone });
   }
+  // 재개 뒤: 조종권 · 0 입력(heartbeat)을 쥔 채 확인 고리만 끝냄. 조종권이 사라지면(사람 「돌려주기」 · 서버 회수) 0 입력 · rt 지켜보기를 풂
+  function keep(text: string, tone: FleetNote['tone']) {
+    if (end) return; end = true; held = true; off(); clearTimeout(wait); clearTimeout(hold);
+    const gone = rt.subscribe(() => { if (!rt.get(id).lease) { gone(); clearInterval(beat); unwatch(); } });
+    note({ robot: id, name: r.name, text, tone, held: true });
+  }
   function unlock() {
     step = 'unlock'; arm('잠금 해제 확인 안 옴');
+    if (gen != null && rt.get(id).state?.stop_gen !== gen) return finish(NEWER, 'warn');   // 이 STOP 이 건 세대만 풂(unlock 은 지금 stop_gen 을 실음)
     rt.unlock(id, (why) => { if (why) finish(`잠금 풀기 거절 · ${why}`, 'bad'); });
   }
   function zero() {
-    if (end) return;
+    if (end && !held) return;   // 재개 뒤 쥔 채(keep)면 0 입력(heartbeat)을 이어 감
     rt.cmd(id, [0, 0]);
     const l = rt.get(id);
     if (step !== 'zero' || l.state?.latched !== false || !l.zeroed) return;
     if (!z0) z0 = rt.now();   // 풀린 뒤 실제로 보낸 첫 0
     if (rt.now() - z0 >= ZERO_HOLD_MS) {   // 0 을 0.3 s 이상 보낸 뒤 · 마지막 0 바로 다음 resume
-      step = 'resume'; arm('재개 답 안 옴'); clearInterval(beat);   // resume 뒤에는 0 을 더 보내지 않음(임무 주행과 겹치지 않게)
+      step = 'resume'; arm('재개 답 안 옴');   // 0 입력은 resume 뒤에도 이어 감(USER lease heartbeat = cmd · 05-API §6.5)
       if (rt.run(id, 'resume', { run_id: runId }) === false) finish('잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)', 'bad');
     }
   }
@@ -75,13 +93,14 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
     if (end) return;
     const l = rt.get(id);
     if (l.stop && l.stop.n !== stopN) return finish('STOP 으로 멈춤', 'warn');   // 새 STOP(받은 lease 가 stop 기록을 비우는 것은 새 STOP 이 아님)
-    if (step === 'running') {   // resume 접수 뒤(app-lx 17:19 · models.py RunStatus): 다시 돎을 본 뒤에만 반납 · 그 사이 조종권이 임무로 넘어가도 괜찮음
+    // 풀기 전: 지금 잠김 세대가 이 STOP 의 세대보다 새로우면(다른 화면 STOP · 에이전트가 올림) 풀지 않음(Codex 2bf41b7d P1)
+    if ((step === 'take' || step === 'unlock') && gen != null && l.state?.latched !== false && l.state?.stop_gen !== gen) return finish(NEWER, 'warn');
+    if (step === 'running') {   // resume 접수 뒤(app-lx 17:19 · models.py RunStatus): 다시 돎 = 조종권 쥔 채 끝(반납 없음) · 임무 끝 = 반납
       const q = l.runReq, run = l.state?.run;
       // 전달 뒤 에이전트 거절(state.run_result REJECTED → rt runReq rejected) = 거절과 까닭(시간 넘김 아님 · Codex c856e6f4 P2)
       if (q?.op === 'resume' && q.run_id === runId && q.phase === 'rejected') return finish(`잠금 풀림 · 재개 거절 · ${runSay(q.code ?? '', r.name)}`, 'bad');
-      // 반납 = 서버 lease 프레임이 holder RUN(임무가 조종권을 쥠)을 알린 뒤에만. 그 전에 돌려주면 lease null → STOP 이 되어 재개가 취소됨(Codex c856e6f4 P1 · app-lx 17:31)
-      if (l.holder?.type === 'RUN') return finish('재개함', 'ok');
       if (run?.run_id !== runId) return;
+      if (GOING.has(run.status) && !run.wait_reason) return keep(HELD, 'ok');   // USER lease 로 돎 · 반납 없음(app-lx 17:49)
       if (RUN_END.has(run.status)) return finish(`재개 접수 · 임무 끝남(${run.status})`, 'warn');
       // PAUSED 그대로(STOPPED_BY_USER · 배터리 등) = 조종권을 쥔 채 까닭만 알림 · PREPARING · WAIT_CONFIRM = 아직 · 둘 다 계속 지켜봄(반납하면 재개가 취소될 수 있음)
       if (run.status === 'PAUSED' && (run.wait_reason || run.fail_code)) { clearTimeout(wait); note({ robot: id, name: r.name, text: `재개 접수 · 멈춤 그대로 · ${run.wait_reason ?? run.fail_code} · 조종권은 쥔 채`, tone: 'warn' }); }
@@ -104,7 +123,9 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
       const q = l.runReq;
       if (!q || q.op !== 'resume' || q.run_id !== runId || q.phase === 'sending') return;
       if (q.phase === 'rejected') return finish(`잠금 풀림 · 재개 거절 · ${runSay(q.code ?? '', r.name)}`, 'bad');
-      step = 'running'; clearTimeout(wait); wait = window.setTimeout(() => { if (!end) note({ robot: id, name: r.name, text: '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채', tone: 'warn' }); }, STEP_WAIT_MS); return check();
+      step = 'running'; clearTimeout(wait);
+      // 10 s 안에 다시 돎이 안 보이면: 확인(구독 · 타이머)만 멈춤 · 조종권 · 0 입력 그대로. rt.watch 는 조종권이 사라질 때까지 둠(풀면 leave = 반납)
+      hold = window.setTimeout(() => keep(NO_RUN_HOLD, 'warn'), RUN_WAIT_MS); wait = window.setTimeout(() => { if (!end) note({ robot: id, name: r.name, text: '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채', tone: 'warn' }); }, STEP_WAIT_MS); return check();
     }
   }
   const off = rt.subscribe(check);

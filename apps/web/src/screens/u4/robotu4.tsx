@@ -382,6 +382,8 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
 export const stopHeld = stopConfirmed;
+/** 시뮬 · 데모에서 정지 확인 전에 「재개」 를 누름 = 할 것 없음 한 줄(reviewer 17:46 낮음 1) */
+export const NOTHING_HELD = '멈춰 있지 않아 재개할 것이 없습니다';
 /** 정지 잠금 보고는 왔는데 확인 근거가 모자람(조정 14:47 · 14:49 Codex P1-2): 단추 없이 무엇이 없는지 한 줄 */
 /** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
 const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
@@ -626,7 +628,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   // op = 풀린 뒤 보낼 임무 명령(재개 resume · 복귀 return). 실기 창은 누른 단추의 op 를 기억했다가 「일어서기」 때 그대로
   const [autoRes, setAutoRes] = useState<{ op: Op; n: number | null; at: number; z0?: number } | null>(null), [, kick] = useState(0), askOp = useRef<Op>('resume');
   const resumeNow = (op: Op = 'resume') => { setAutoRes({ op, n: l.stop?.n ?? null, at: rt.now() }); d.unlockAsk(); };
-  const openRestart = (op: Op = 'resume') => (lentWhy ? say(lentWhy) : unlockBusy ? undefined : noAsk ? (stopHeld(rt.get(r.id).state) ? resumeNow(op) : undefined) : (askOp.current = op, restart.open()));
+  const openRestart = (op: Op = 'resume') => (lentWhy ? say(lentWhy) : unlockBusy ? undefined : noAsk ? (stopHeld(rt.get(r.id).state) ? resumeNow(op) : say(NOTHING_HELD)) : (askOp.current = op, restart.open()));
   // 멈춘 임무 재개(run.control resume · 임무 탭과 같은 길): 보낸 뒤 서버 답 · 상태 바뀜 전 = 눌림, 거절 = 까닭 글
   // 잠금 확인됨(latched) 또는 풀린 뒤(잠금 아님 보고) · 내 조종권 · 연결. 잠김 보고는 왔으나 정지 확인 전에는 없음
   // 재개는 잠금이 풀렸다는 보고(latched false) 뒤에만(05 API: resume 은 잠금을 풀지 않고 잠긴 채면 거절 · Codex P2). 잠긴 동안은 정지 줄에 다음 할 일만

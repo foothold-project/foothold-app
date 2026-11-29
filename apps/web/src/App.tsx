@@ -326,12 +326,14 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 모두 정지 = 정지 가능한 로봇 중 붙어 있거나 실시간으로 끊김이 확인된 로봇(lost · 연결 전과 구독 밖 요약 로봇은 뺌, R1 · app-lx: 서버는 끊긴 로봇 정지를 받아 두고 다시 붙으면 먼저 멈춤).
   // 끊긴 로봇은 고르기 창 · 정지띠에서 «아직 닿지 않음»으로 따로 보인다(서버 delivered 값 전까지 화면 online 으로 가름). 연결 전(상태 0)은 뺀다
   // A1: 실시간 링크 끊김 · 거부(unknown 'link')와 첫 state 전('wait')도 넣는다. 그 줄은 «상태 모름»으로 따로
-  const allPool = ctl ? stops : [];   // 「모두」 = 한 대 범위(옛 mayStop) ∪ 권한 범위 · 줄이지 않음(조정 17:20)
-  const every = ctl ? allPool.filter((r) => !phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
+  // 「모두」 에 드는가 = 한 함수(inAll). 모두 정지 수와 「모두 정지에서 빠짐」 줄이 같은 판정에서 나옴(reviewer 17:46 낮음 3)
+  const shownR = (r: Robot) => r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait', inAll = mayStop;
+  const allPool = ctl ? pool.filter(inAll) : [];   // 「모두」 = 한 대 범위(옛 mayStop) ∪ 권한 범위 · 줄이지 않음(조정 17:20)
+  const every = ctl ? allPool.filter((r) => !phoneOnly(r) && shownR(r)) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
   // 관제에서 떠 있는 내 시뮬(Sonnet 3)은 모두 정지에 든다. 목록에 아직 없으면(띄우는 중) 한 대로 더 센다
   const mySim = ctl ? sim.live() : null, simX = !!mySim && !every.some((r) => r.id === mySim.robot_id), allN = every.length + (simX ? 1 : 0);
   // 후속 1: 화면의 실기 중 이 계정이 못 세우는 것(총괄 = 실기 STOP 없음, 10-25). 있으면 라벨을 실제 대상대로 · 그 수를 한 줄로. 0 대면 줄 없음
-  const realOff = ctl ? pool.filter((r) => !r.sim && !mayAll(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
+  const realOff = ctl ? pool.filter((r) => !r.sim && !inAll(r) && shownR(r)) : [];
   // t21 · 07:09: 연결 전 로봇(상태 보고 0 · 마지막 상태 없음, 구독 밖 요약 로봇은 아님)은 모두 정지 수에 넣지 않고 그 수만 한 줄로. 총괄도 같음
   const pre = ctl ? pool.filter((r) => !r.online && !r.unknown && !lost(r)) : [];
   const fieldOnly = ctl ? allPool.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
@@ -426,6 +428,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const stopOpens = !stopGoes && !toSim && canStop && !(phone && down) && !(choose === ALL && allN), tr = (k: string) => (lang === 'en' ? en(k) ?? k : k);
   useEffect(() => { if (!down && noWay === 'down') setNoWay('back'); }, [down]);
   const stop = () => {
+    if (realAsk) setRealAsk(null);   // 실기 확인 창이 열린 채 STOP · Space = 재개 취소 · 바로 STOP 흐름(고르기 · Codex 2bf41b7d P2)
     // Q1(11-28): 폰 · 서버 끊김 · 대상 없음 · 시뮬 화면 밖에서 내 시뮬이 떠 있으면 내 시뮬(sim.stop · 직결이면 직결 먼저)과 정지 가능한 실기(B1) 둘 다
     const real = stops.filter((r) => !r.sim);
     if (toSim && phone && down && !open && !simOpen && real.length) { try { haltDown(real); } finally { setSimStop(true); sim.stop(); } return; }   // 실기 먼저 · 한쪽이 던져도 다른 쪽은 나간다
@@ -549,7 +552,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band>{simStopText(sim.get())}</span>,
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
-      ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
+      ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}{n.held && !!rt.get(n.robot).lease && <>{' '}<button type="button" className="btn" data-resume-give={n.robot} onClick={() => rt.release(n.robot)}>돌려주기</button></>}</span>),   // 재개 뒤 USER lease 를 쥔 채 → 사람이 돌려줌(app-lx 17:49)
       ...problems.map((r) => <span key={r.id} data-tone="warn">▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
     ].filter(Boolean)}</Toasts>;
   // 폰 u1 세로: 띠는 조종 화면 위 띠 줄(.u1-says) 맨 위 칸에 · 끊김 「다시 연결」과 한 줄로 쌓여 덮지 않음(Codex 715442e0 P2). 가로(시안 u1_7) · 다른 화면은 그대로
@@ -588,8 +591,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={<>{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopOpens ? `${tr('비상 정지')} · ${tr('정지할 로봇 고르기')}` : stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
-          {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginLeft: 8 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}</>}
+        stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}{!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopOpens ? `${tr('비상 정지')} · ${tr('정지할 로봇 고르기')}` : stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}

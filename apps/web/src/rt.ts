@@ -25,7 +25,7 @@ const LINK_LOST = '서버 연결이 끊겼습니다.';
 /** idle = 연결 안 함, connecting = 첫 연결 중, lost = 끊김(다시 연결 중), denied = 서버가 거부(다시 연결 안 함) */
 export type Link = { at: 'idle' | 'connecting' | 'open' | 'lost' | 'denied'; why?: string; retryAt?: number; latencyMs?: number; latencyAt?: number };
 /** sending → sent(서버 접수) | fallback(HTTP 대체 경로 접수) | unsure(보냈지만 접수 답을 못 받음) | failed(보내지 못함). 로봇이 멈췄는지는 state 로만 본다 */
-export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
+export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false; /** 처음 잠김을 받은 세대(이 STOP 이 건 잠금의 stop_gen · 모두 재개는 이 세대만 풂) */ gen?: number };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
@@ -360,7 +360,7 @@ function onState(s: ScreenState) {
   // 옛 세대·옛 소켓의 보고로는 지우지 않고, OFFLINE(latched=null)은 해제가 아니라 확인 기록만 버린다(«상태 알 수 없음» 안내는 남음)
   let stop = l.stop;
   if (stop && s.latched === null) stop = { ...stop, latched: undefined };
-  else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true } : stop.latched ? null : stop;
+  else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true, gen: stop.gen ?? s.stop_gen ?? undefined } : stop.latched ? null : stop;
   // 내 실행 명령의 로봇 결과(같은 request_id 만)
   const q = l.runReq, rr = s.run_result;
   const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
