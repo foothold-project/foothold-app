@@ -38,9 +38,10 @@
 .proto>.fh.ap-in>.fh-pick>.fh-stop{order:3;flex:1 1 0;height:52px;border-radius:14px;border:0;font:inherit;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(180deg,#ff4d4f,#e04a2f);box-shadow:0 8px 20px rgba(214,47,51,.35),inset 0 1px 0 rgba(255,255,255,.35);cursor:pointer}
 /* 알림 한 자리(proto/toasts.tsx · 팀장 11-29 14:33): 머리줄 가운데(메뉴와 「로봇 n 대 연결」 사이 빈 자리)에서 위에서 아래로 내려오고,
    몇 초 뒤 위로 올라가 사라짐. 한 번에 한 장(차례로). 움직임 줄이기면 나타나기 · 사라지기만.
-   카드 꼴은 시안 u11 화면 위 한 줄(.line1.err 56 · 16 둥근 · 빨강 유리) 그대로. 내용은 그대로 */
+   카드 꼴은 시안 u11 화면 위 한 줄(.line1.err 56 · 16 둥근 · 빨강 유리) 그대로. 내용은 그대로.
+   단추(다시 연결 · 닫기)는 글 옆 한 줄에: 줄바꿈은 글 안에서만(끊김 카드에서 「닫기」 가 둘째 줄로 내려가 122 px 이던 것) */
 .proto>.fh.ap-top>.fh-band{position:fixed;left:50%;top:4px;width:620px;margin-left:-310px;z-index:35;display:flex;flex-direction:column;padding:0;border:0;background:none;pointer-events:none}
-.proto>.fh.ap-top>.fh-band .ap-toast{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;pointer-events:auto;
+.proto>.fh.ap-top>.fh-band .ap-toast{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;pointer-events:auto;
   background:linear-gradient(180deg,rgba(255,77,79,.3),rgba(255,77,79,.2)),rgba(12,15,20,.82);border:1px solid rgba(255,77,79,.5);box-shadow:0 10px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:ap-toast-down .28s ease-out both}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-leave]{animation:ap-toast-away .28s ease-in both}

@@ -37,6 +37,7 @@ describe('알림 한 자리', () => {
     const b = rule('.proto>.fh.ap-top>.fh-band');
     expect(b).toContain('left:50%'); expect(b).toContain('top:4px'); expect(b).toContain('margin-left:-310px'); expect(b).toContain('width:620px');
     expect(b).not.toContain('right:');
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast')).toContain('flex-wrap:nowrap');   // 단추는 글 옆 한 줄(「닫기」 가 둘째 줄로 내려가지 않게 · Chrome 사진으로 잼)
     expect(css).toMatch(/@keyframes ap-toast-down\{from\{opacity:0;transform:translateY\(-110%\)\}to\{opacity:1;transform:none\}\}/);
     expect(css).toMatch(/@keyframes ap-toast-away\{from\{opacity:1;transform:none\}to\{opacity:0;transform:translateY\(-110%\)\}\}/);
     expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
