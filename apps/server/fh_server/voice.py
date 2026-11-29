@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import io
 import os
 import re
+import threading
 from uuid import UUID
 
 from fastapi import Request
@@ -37,17 +38,17 @@ STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그�
 # 읽지 않는다. 「전진하지 마」 · 「전진 후진」 도 명령 없음).
 WORDS = {
     'stop': STOP_WORDS,
-    'return': ('복귀', '돌아와', '귀환', '충전하러가', '집으로가', '집으로'),
-    'resume': ('재개', '계속', '계속가'),
+    'return': ('복귀', '돌아와', '돌아오세요', '귀환', '충전하러가', '충전하러가세요', '집으로가', '집으로가세요', '집으로'),
+    'resume': ('재개', '계속', '계속가', '계속가세요'),
     'turn_left': ('왼쪽으로돌아', '좌회전', '왼쪽돌아'),
     'turn_right': ('오른쪽으로돌아', '우회전', '오른쪽돌아'),
     'turn_around': ('돌아', '뒤로돌아', '반대로', '반대로돌아'),
-    'left': ('왼쪽', '왼쪽으로', '좌로', '왼쪽으로가'),
-    'right': ('오른쪽', '오른쪽으로', '우로', '오른쪽으로가'),
-    'back': ('후진', '뒤로', '뒤로가'),
-    'forward': ('전진', '앞으로', '앞으로가', '직진'),
-    'sit': ('앉아', '엎드려'),
-    'stand': ('일어나', '일어서'),
+    'left': ('왼쪽', '왼쪽으로', '좌로', '왼쪽으로가', '왼쪽으로가세요'),
+    'right': ('오른쪽', '오른쪽으로', '우로', '오른쪽으로가', '오른쪽으로가세요'),
+    'back': ('후진', '뒤로', '뒤로가', '뒤로가세요'),
+    'forward': ('전진', '앞으로', '앞으로가', '앞으로가세요', '직진'),
+    'sit': ('앉아', '앉으세요', '엎드려', '엎드리세요'),
+    'stand': ('일어나', '일어나세요', '일어서', '일어서세요'),
 }
 ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
 PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
@@ -86,14 +87,26 @@ class Transcriber:
         self.executor = ThreadPoolExecutor(1, thread_name_prefix='fh-voice')
         self.capacity, self.busy = 1 + waiting, 0
         self.model = None
+        self.ready = None  # available(): unknown until checked
+        self.loading = threading.Lock()  # /auth/session and the worker may both load first
 
     def available(self):
-        """STT can run here: the package imports and the model files are local. Cheap: does not load the model."""
-        import importlib.util
-        return all(importlib.util.find_spec(m) is not None for m in ('faster_whisper', 'av')) and all(
-            os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json'))
+        """STT can run here (Codex daee1e88 P2): av imports and the model actually initializes. The first call loads
+        the model (once, a few seconds on CPU); the answer is kept, so later calls are free."""
+        if self.ready is None:
+            try:
+                import av  # noqa: F401
+                self._load()
+                self.ready = True
+            except (ImportError, Unavailable):
+                self.ready = False
+        return self.ready
 
     def _load(self):
+        with self.loading:
+            return self._load_once()
+
+    def _load_once(self):
         if self.model is None:
             try:
                 from faster_whisper import WhisperModel
@@ -102,7 +115,10 @@ class Transcriber:
             # tokenizer.json 이 없으면 faster-whisper 가 HF 에서 내려받는다: 밖으로 나가지 않게 여기서 거절 (Codex P2).
             if not all(os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json')):
                 raise Unavailable('model missing')
-            self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+            try:
+                self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+            except Exception as exc:  # broken or partial model files: no voice here, never a 500
+                raise Unavailable('model failed to load') from exc
         return self.model
 
     @staticmethod

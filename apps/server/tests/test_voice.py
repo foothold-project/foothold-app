@@ -22,6 +22,8 @@ FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app
     ('후진 금지', None), ('멈추지 마', 'stop'), ('전진하지 말고 멈춰', 'stop'),
     ('앞으로도 잘 부탁해', None), ('왼쪽에 뭐가 있어', None), ('돌아가신 분', None), ('계속 그러면 곤란해', None),
     ('전진해 주세요', 'forward'), ('복귀해', 'return'), ('앉아요.', 'sit'),
+    ('앞으로 가세요', 'forward'), ('일어나세요', 'stand'), ('뒤로 가세요', 'back'), ('앉으세요', 'sit'),
+    ('왼쪽으로 가세요', 'left'), ('계속 가세요', 'resume'), ('돌아오세요', 'return'),
 ])
 def test_words(text, command):
     assert V.parse(text) == command
@@ -223,8 +225,13 @@ def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
     rt.voice = V.Transcriber(model_dir=str(tmp_path))  # no model files here
     body = client.get('/api/v1/auth/session', headers=headers).json()
     assert body['features'] == {'voice': False}
-    (tmp_path / 'model.bin').write_bytes(b'x'); (tmp_path / 'tokenizer.json').write_text('{}')
-    import importlib.util
-    expected = importlib.util.find_spec('faster_whisper') is not None
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': expected}
+    # Codex daee1e88 P2: files present but not a model (empty or broken) is not voice either.
+    (tmp_path / 'model.bin').write_bytes(b''); (tmp_path / 'tokenizer.json').write_text('')
+    rt.voice = V.Transcriber(model_dir=str(tmp_path))
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    real = V.Transcriber()
+    if not real.available():
+        pytest.skip('로컬 STT 없음')
+    rt.voice = real
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True}
     C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())

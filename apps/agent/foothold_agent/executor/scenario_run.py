@@ -386,12 +386,19 @@ class ScenarioRun:
                 return 'RECORDING_UNAVAILABLE', None
             if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
                 return 'RESUME_REJECTED', None
+            # Same proof rotation and reply as Resume (Codex daee1e88 P2): the old token dies here, the
+            # (possibly reconnected) screen gets the new one.
+            token = secrets.token_urlsafe(32)
+            c['token_hash'] = hashlib.sha256(token.encode()).digest()
+            h.peers[peer].run_start_reply = None
+            detail = dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
             self._promote(peer)
             if c.get('returning'):
                 # A paused return leg (Codex 07203ea8 P2): restart the same return goal, no skips again.
                 self._goal()
-                return None, None
+                return None, detail
         else:
+            detail = None
             if h.owner is not peer or f['lease_id'] != h.session.lease_id:
                 return 'NOT_CONTROLLER', None
             # Zero output first, synchronously, then cancel the leg (Codex P1). _goal() keeps ZERO until the
@@ -425,7 +432,7 @@ class ScenarioRun:
         c['end'] = deepcopy(charge) if charge is not None else deepcopy(goals[0])
         c['ending'] = c['returning'] = True
         self._goal()
-        return None, None
+        return None, detail
 
     def _skip_to(self, target):
         """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""

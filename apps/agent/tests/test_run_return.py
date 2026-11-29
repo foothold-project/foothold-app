@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from foothold_agent.safety.core import Z
 
-from test_scenario_run import r, start, pause, uid  # noqa: F401  (fixture and helpers)
+from test_scenario_run import r, start, pause, resume, uid  # noqa: F401  (fixture and helpers)
 
 
 def two_points(h, finish=None):
@@ -135,5 +135,16 @@ def test_reconnected_screen_returns_with_resume_token(r):
     r.cmd(peer, 0)
     assert back(r)['error']['code'] == 'RUN_OWNER_MISMATCH'  # no proof: refused
     assert back(r, resume_token='wrong')['error']['code'] == 'RUN_OWNER_MISMATCH'
-    assert back(r, resume_token=r.detail['resume_token'])['ok']
+    old = r.detail['resume_token']
+    answer = back(r, resume_token=old)
+    assert answer['ok'], answer
     assert r.runs.snapshot()['status'] == 'MOVING'
+    # Codex daee1e88 P2: the proof rotates as on Resume. The old token is dead, the reply carries the new one.
+    new = answer['detail']['resume_token']
+    assert new != old
+    pause(r)
+    assert r.take(peer)['ok']
+    r.unlock(peer)
+    r.cmd(peer, 0)
+    assert resume(r, resume_token=old)['error']['code'] == 'RUN_OWNER_MISMATCH'
+    assert resume(r, resume_token=new)['ok']

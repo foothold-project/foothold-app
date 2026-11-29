@@ -49,3 +49,19 @@ def test_charge_target_only_on_the_mission_floor():
     point = dict(floor_id=floor, map_version_id=version, x=0.0, y=0.0, waypoint_ref='p0',
                  mission_id=uuid4(), mission_version=1, mission_name='임무')
     assert C.AgentScenario(id=uuid4(), number=1, waypoints=[point], finish={'mode': 'STAY'}, charge_target=target).charge_target == target
+
+
+def test_legacy_charge_pose_without_map_version_reads_as_none(simulation_context, seeded):
+    """Codex daee1e88 P1: a pose saved before map_version_id existed must not break robot reads (list or one).
+    Its coordinate frame is unknown, so it reads as no charge place (Return goes to the mission start point)."""
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).charge_pose = {'floor_id': str(uuid4()), 'x': 1.0, 'y': 2.0, 'yaw': 0.0}
+        db.commit()
+    one = client.get(f'{P}/robots/{rid}', headers=admin)
+    assert one.status_code == 200, one.text
+    assert one.json()['charge_pose'] is None
+    listed = client.get(f'{P}/robots', headers=admin)
+    assert listed.status_code == 200, listed.text
