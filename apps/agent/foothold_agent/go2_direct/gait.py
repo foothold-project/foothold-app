@@ -4,7 +4,13 @@
   순정 (FACTORY, START 표시 파일 없음)
     classic -> 순정 SDK ClassicWalk(True), sport -> ClassicWalk(False). 기존 동작 일감 (actions.py) 을 그대로 써서
     정지 · 서 있음 · 조종권 · STOP 취소 관문이 같다. SDK 접수가 끝 (SUCCEEDED · OK), 실제 걸음 바뀜 확인 아님.
-    start -> GAIT_UNSUPPORTED: 실행기 앱 키표에 START+UP (정책 시작) 이 없다 (C++ 남은 일).
+    start -> 기존 길 그대로 (JETSON-AUTOSTART.md, 팀장 11/29 17:13): 실행기 서비스는 Jetson 이 켜질 때 이미 떠서
+      순정으로 기다리고, 현장 사람이 리모컨 위+Start 를 눌러야 START 로 넘겨받는다 (--armed-by-remote).
+      이 프로그램은 서비스를 띄우거나 키를 보내지 않는다. 멈춰 서 있음 (순정 동작과 같은 실측 관문) 을 확인한 뒤
+      RUNNING · RUNNER_WAIT_REMOTE (「리모컨 위+Start 를 누르세요」) 로 기다리고, START 표시 파일이 생기면 SUCCEEDED · OK.
+      60 초 안에 없으면 GAIT_TIMEOUT. 기다리는 중 앱 STOP · 조종권 회수면 GAIT_CANCELLED: 앱 STOP 잠금 (_operator_stop)
+      은 남아, 그 뒤 리모컨으로 START 가 붙어도 실행기에 정지 묶음이 가 걷기 목표 0 으로 잠근다 (APP-MOVES.md).
+      실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 전처럼 GAIT_UNSUPPORTED.
   START (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk). 실행기가 멈춘 뒤 1 초를 다시 확인하고 앉아 순정 Classic 으로 넘긴다.
       보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> 표시 파일이 사라지면 SUCCEEDED · OK.
@@ -23,6 +29,7 @@ ACTION_CODES = {
     'NOT_AUTHORIZED': 'GAIT_LEASE_LOST', 'AUTHORITY_LOST': 'GAIT_LEASE_LOST', 'TIMEOUT': 'GAIT_TIMEOUT',
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
 }
+ACQUIRE_S = 60.   # 현장 사람이 리모컨 위+Start 를 누를 시간
 RUNNER_REASONS = {'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING'}
 
 
@@ -54,7 +61,11 @@ class Gait:
                     'GAIT_MOVING' if moving else None)
             if code is None and not start_active():
                 if gait == 'start':
-                    code = 'GAIT_UNSUPPORTED'
+                    code = 'GAIT_UNSUPPORTED' if s.runner is None else self._still_standing()
+                    if code is None:
+                        self.pending = dict(request_id=request_id, gait=gait, route='remote', deadline=s.now()+ACQUIRE_S)
+                        self._own(self.pending, 'RUNNING', 'RUNNER_WAIT_REMOTE')
+                        return False
                 else:
                     queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
                     self.pending = dict(request_id=request_id, gait=gait, route='factory', deadline=None)
@@ -83,13 +94,21 @@ class Gait:
             self._report(request_id, gait, 'REJECTED', code)
             return False
 
+    def _still_standing(self):
+        """순정 동작 일감 (Actions.reason) 과 같은 실측 관문: 명령 · 경사 속도 0, 몸 정지, 서 있음."""
+        s = self.sink
+        sample = s._posture_sample()
+        return ('GAIT_MOVING' if sample.get('sequence', -1) < 0 or s.pending != (0., 0., 0.)
+                or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
+                'GAIT_NOT_STANDING' if sample['state'] != 'STANDING' else None)
+
     def runner_pending(self):
         return self.pending is not None and self.pending['route'] == 'runner'
 
     def cancel(self):
         """실행기 넘김을 끊었다 (앱 STOP · 조종권 회수). 실행기 쪽은 정지 묶음이 다시 서기를 지운다."""
         p = self.pending
-        if p is not None and p['route'] == 'runner':
+        if p is not None and p['route'] in ('runner', 'remote'):
             self.pending = None
             self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_CANCELLED')
 
@@ -130,6 +149,15 @@ class Gait:
                 # 일감 결과를 다른 요청이 덮었고 일감도 끝났다: 결과를 모르니 끝난 척하지 않는다.
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_CANCELLED')
+        elif p['route'] == 'remote':
+            if start_active():
+                self.pending = None
+                self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
+            elif self.sink._operator_stop:
+                self.cancel()
+            elif self.sink.now() >= p['deadline']:
+                self.pending = None
+                self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_TIMEOUT')
         elif self.sink._operator_stop:
             self.cancel()
         elif not start_active() and p.get('code') == 'RUNNER_STARTED':
@@ -145,7 +173,7 @@ class Gait:
         from .sink import start_active
         s = self.sink
         if not start_active():
-            return dict(gait=None, available=['classic', 'sport'])
+            return dict(gait=None, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
         status = s.runner.status() if s.runner is not None else None
         return dict(gait='start' if status is not None and status['phase'] == 'policy' else None,
                     available=['classic', 'start'] if s.runner is not None else [])

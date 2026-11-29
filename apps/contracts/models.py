@@ -1092,6 +1092,11 @@ class ScreenPosture(ScreenRobot):
 #   비동기 gait_result (status REJECTED · FAILED, 에이전트가 막음): GAIT_MOVING (실측 속도),
 #     GAIT_NOT_STANDING, GAIT_NOT_READY, GAIT_BUSY (다른 전환 중), GAIT_CANCELLED (STOP · lease 전환으로 취소),
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
+#   순정 -> start (실기, A7 11/29): 기존 길 그대로. 실행기 서비스는 Jetson 이 켜질 때 떠서 순정으로 기다리고, 저수준
+#     진입은 현장 사람의 리모컨 위+Start 다. 에이전트는 멈춰 서 있음을 확인하고 RUNNING · RUNNER_WAIT_REMOTE
+#     (리모컨을 누르세요) 로 60 초 기다린다. START 표시 파일이 생기면 SUCCEEDED · OK, 없으면 GAIT_TIMEOUT.
+#   시뮬 · 데모 (mujoco_bridge.gait): 처음 classic (FACTORY). 어느 모드든 같은 ONNX 가 걷고 control 과 서버 관문만 바뀐다.
+#     바꾸는 1 초 동안 입력 0 (정지 잠금은 걸지 않음), 끊김 · STOP · 조종권 바뀜이면 GAIT_CANCELLED.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
 # GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.

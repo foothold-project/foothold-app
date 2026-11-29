@@ -111,8 +111,10 @@ class Session:
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
-        # 걷기 모드: 이 기본 Session (gazebo ros_bridge · mujoco_bridge) 은 바꿀 길이 없다. 받은 척하지 않는다.
+        # 걷기 모드: MuJoCo bridge 만 mujoco_bridge.gait.SimGait 를 꽂는다 (A7). 없으면 (gazebo ros_bridge)
+        # 바꿀 길이 없어 받은 척하지 않는다 (GAIT_UNSUPPORTED).
         self.gait_result = None
+        self.gait_handler = None
         # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
         self.posture_handler = None
         self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
@@ -233,7 +235,13 @@ class Session:
             self.core.reason = reason
 
     def _command_input(self, axes):
+        if self.gait_handler is not None and self.gait_handler.busy:
+            axes = Z  # a simulated gait switch holds zero without a persistent latch (Codex A7 P2)
         self.core.cmd(self.lease_id, axes)
+
+    def _cancel_gait(self):
+        if self.gait_handler is not None:
+            self.gait_handler.cancel()
 
     def _report(self):
         """서버로 가는 상태: 마지막 _state (하위 클래스 투영 뒤) 에 metrics 를 붙인다."""
@@ -259,9 +267,15 @@ class Session:
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
                 "stop_ref": self.stop_ref, "applied": list(self.core.out), "mode": self.holder_type or "FREE",
-                **({"gait": measured.get("gait") or {"gait": None, "available": []},
-                    "gait_result": deepcopy(self.gait_result)}
-                   if self.gait_result is not None else {})}
+                **self._gait_report(measured)}
+
+    def _gait_report(self, measured):
+        handler = self.gait_handler
+        if handler is not None:
+            result = deepcopy(handler.refresh())  # first: a finished switch is the current mode in this same frame
+            return {"gait": handler.state(), "control": handler.control, "gait_result": result}
+        return ({"gait": measured.get("gait") or {"gait": None, "available": []},
+                 "gait_result": deepcopy(self.gait_result)} if self.gait_result is not None else {})
 
     def _posture_watch(self):
         """A lock the agent took by itself after the posture's own latch (a new stop_gen: episode change,
@@ -290,6 +304,8 @@ class Session:
             self._output_stall_locked = True
             if self.posture_handler is not None:
                 self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
+            if self.gait_handler is not None:
+                self.gait_handler.cancel()
             self.core.stop("output stalled")
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
@@ -386,6 +402,7 @@ class Session:
 
     def protocol_mismatch(self):
         self.protocol_rejected = True
+        self._cancel_gait()
         self.core.stop("protocol mismatch")
         self._pause("PROTOCOL_MISMATCH", preserve_reason=True)
         self.lease_confirmed = False
@@ -397,6 +414,7 @@ class Session:
         # This is a local storage fault, not the link-loss Q7 policy. No later
         # recovery may reuse this lease or replay its motion/unlock intent.
         self.connected = False
+        self._cancel_gait()
         self.core.stop('history storage blocked')
         if self.core.controller is not None:
             self.core.drop(self.core.controller, 'history storage blocked')
@@ -410,6 +428,7 @@ class Session:
     def transport_overflow(self):
         """Drop this transport, retain a stopped snapshot for the next hello."""
         self.connected = False
+        self._cancel_gait()
         self.core.stop("outgoing queue full")
         self._pause("TRANSPORT_BACKPRESSURE", preserve_reason=True)
         self.lease_confirmed = False
@@ -421,10 +440,12 @@ class Session:
         # A socket close doesn't restart the last-frame grace clock. The caller
         # must continue tick() while connecting/backing off.
         self.connected = False
+        self._cancel_gait()  # a switch never completes across a link loss: the old mode stays (Codex A7 P2)
         return self._finish()
 
     def transport_closed(self, close_code, *, retry):
         self.connected = False
+        self._cancel_gait()
         self._event("SERVER_CLOSED", close_code=close_code, retry=retry)
         if not retry:
             self.core.stop("server authorization rejected")
@@ -454,6 +475,8 @@ class Session:
         self.connected = False
         if self.posture_handler is not None:
             self.posture_handler.cancel('DISCONNECTED')
+        if self.gait_handler is not None:
+            self.gait_handler.cancel()
         self.core.stop("client shutdown")
         self._pause("CLIENT_SHUTDOWN", preserve_reason=True)
         return self._finish((MotionCommand("stop"),))
@@ -510,6 +533,8 @@ class Session:
         if lease is None or changed:
             if self.posture_handler is not None:
                 self.posture_handler.cancel('LEASE_CHANGED')
+            if self.gait_handler is not None:
+                self.gait_handler.cancel()
             if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
@@ -594,6 +619,8 @@ class Session:
         elif kind == "stop":
             if self.posture_handler is not None and not hold:
                 self.posture_handler.cancel('STOPPED')  # same as go2_direct DriveSession: STOP ends the job
+            if self.gait_handler is not None and not hold:
+                self.gait_handler.cancel()
             self._pause("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
             if (type(ref) is int and 0 < ref <= MAX_SEQ
@@ -630,6 +657,10 @@ class Session:
                 self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
                                            axes=deepcopy(violations))
                 self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+        elif kind == "gait" and self.gait_handler is not None:
+            if self.gait_handler.valid(frame):
+                actions = self._gait(frame, self.lease_confirmed and self.holder_type == "USER"
+                                     and frame.get("lease_id") == self.lease_id)
         elif kind == "gait":
             request_id, gait = frame.get("request_id"), frame.get("gait")
             if (isinstance(request_id, str) and 1 <= len(request_id) <= 128
@@ -717,6 +748,21 @@ class Session:
         """Hub path (mujoco_bridge Observer): the caller decided authority from the server lease."""
         self._advance()
         actions = self._posture(frame, authorized, busy) if self.posture_handler.valid(frame) else ()
+        return self._finish(actions, state=True)
+
+    def _gait(self, frame, authorized, busy=False):
+        """Accepted simulated gait switch: zero now and while it runs (_command_input), never a persistent
+        latch (Codex A7 P2: the child walks the same policy in every mode; SF-02 keeps latches for STOP
+        and faults). The next motion needs a fresh neutral, as after any voided input."""
+        if self.gait_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
+                                     latched=self.core.latch, moving=self.core.intent != Z or self.core.out != Z):
+            self.core._void()
+        return ()
+
+    def gait(self, frame, authorized, busy=False):
+        """Hub path (mujoco_bridge Observer): the caller decided authority from the server lease."""
+        self._advance()
+        actions = self._gait(frame, authorized, busy) if self.gait_handler.valid(frame) else ()
         return self._finish(actions, state=True)
 
     def executor_command(self, run_id, axes):

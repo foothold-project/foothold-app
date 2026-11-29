@@ -322,3 +322,63 @@ def test_start_handover_is_cancelled_by_emergency_stop(tmp_path, monkeypatch, ru
     runner.serve(key_result='STARTED'); sink.drain()
     sink.emergency_stop()
     assert result(sink) == ('FAILED', 'GAIT_CANCELLED')
+
+
+# ---- 순정 -> START: 기존 길 (부팅 때 뜬 실행기 + 리모컨 위+Start) 을 기다린다 (A7 11/29). 실기 0 회 ----
+
+def factory_with_runner(tmp_path, monkeypatch, runner):
+    from foothold_agent.policy import trace
+    monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')   # 없음 = 순정
+    monkeypatch.setenv('FH_START_MOVE_PORT', str(runner.port))
+    return rig(0), tmp_path / 'foothold-start-active'
+
+
+def test_factory_start_waits_for_the_remote_and_sends_nothing(tmp_path, monkeypatch, runner):
+    import subprocess
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **k: pytest.fail('no systemctl: the runner is already up'))
+    (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
+    normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
+    state = session._state()
+    assert state['gait'] == dict(gait=None, available=['classic', 'sport', 'start']) and state['control'] == 'FACTORY'
+    gait(frame, 'start', request_id='w1')
+    assert result(sink) == ('RUNNING', 'RUNNER_WAIT_REMOTE')
+    assert not session.core.latch and not runner.keys
+    assert all(name == 'Move' and args == (0., 0., 0.) for name, args in normal.calls)   # 0 출력뿐
+    gait(frame, 'start', request_id='w2')
+    assert result(sink) == ('REJECTED', 'GAIT_BUSY')
+    flag.touch()   # 현장 사람이 리모컨 위+Start: 실행기가 표시 파일을 만든다
+    state = session._state()
+    assert state['control'] == 'LOWLEVEL' and sink.gait.pending is None
+    assert sink.gait.result == dict(request_id='w1', gait='start', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert not runner.keys   # 앱은 저수준 키를 보내지 않았다
+
+
+@pytest.mark.parametrize('condition,code', [('input', 'GAIT_MOVING'), ('ramp', 'GAIT_MOVING'), ('moving', 'GAIT_MOVING'),
+                                            ('lying', 'GAIT_NOT_STANDING')])
+def test_factory_start_keeps_the_measured_motion_gate(tmp_path, monkeypatch, runner, condition, code):
+    # Codex A7 P1: 앱 입력이 0 이어도 몸이 미끄러지는 중 · 리모컨으로 걷는 중이면 기다림을 시작하지 않는다
+    (_, sink, _, _, session, _, measured, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    if condition == 'input': sink.pending = (.1, 0, 0)
+    if condition == 'ramp': sink._ramp_velocity = (.1, 0, 0)
+    if condition == 'moving': measured(0, velocity=(.1, 0, 0))
+    if condition == 'lying': measured(5, body_height=.1)
+    gait(frame, 'start', request_id='m1')
+    assert result(sink) == ('REJECTED', code) and sink.gait.pending is None
+
+
+def test_factory_start_stop_cancels_the_wait_and_keeps_the_app_stop(tmp_path, monkeypatch, runner):
+    (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='c1')
+    frame('stop')
+    sink.drain()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink.gait.pending is None
+    # 앱 STOP 잠금은 남는다: 그 뒤 리모컨으로 START 가 붙어도 실행기 출력 길이 정지 묶음을 낸다 (APP-MOVES.md)
+    assert sink._operator_stop
+
+
+def test_factory_start_times_out_without_the_remote(tmp_path, monkeypatch, runner):
+    from foothold_agent.go2_direct.gait import ACQUIRE_S
+    (clock, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='t1')
+    clock.value += ACQUIRE_S
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')

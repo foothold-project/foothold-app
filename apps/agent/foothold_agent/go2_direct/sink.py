@@ -331,6 +331,9 @@ class Go2Sink:
             self._wait_operator_neutral = True
             self.gait.cancel()
             self._stop_requested.set()
+        elif self.gait.pending is not None and self.gait.pending['route'] == 'remote':
+            # 리모컨 기다림 (A7): 보낸 키 · 띄운 서비스가 없다. 앱 STOP 잠금은 남아 START 가 붙어도 실행기에 정지 묶음이 간다.
+            self.gait.cancel()
 
     def _posture_finish(self, status, code, sdk_code):
         job, self._posture = self._posture, None
