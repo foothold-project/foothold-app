@@ -14,7 +14,9 @@ export type DriveCh = 'rgb' | 'lidar' | 'depth';
 /** 뎁스: 색 범위(m) — 가까움 빨강 min · 멀리 파랑 max. 다른 채널은 null */
 export type Pose = { x: number; y: number; z: number; yaw: number };
 /** pose = frame 'odom' 판의 로봇 위치(그 밖은 null) */
-export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string };
+/** body = 시뮬 라이다 판: 머리는 frame lidar_link 지만 점은 이미 몸 좌표(agent mujoco_bridge/media.py scan · x 앞 y 왼쪽 z 0 · 지도 격자 고리).
+ *  실기 L1 장착 회전(lidarmount inBase)을 씌우지 않는다(팀장 01:06 「시뮬 라이다 제대로 들어오는 거 맞아?」) */
+export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string; body?: boolean };
 type Raw = DriveFeed;
 /** 5 cm 칸(3D «상자» 한 변 — lidar3d.tsx) · 로봇보다 이만큼 높은 점(천장)은 위에서 본 그림(lidarmap.tsx)에서만 숨긴다 */
 export const CELL_M = 0.05, CEIL_M = 1.2;
@@ -130,7 +132,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
         if (dup) return;   // 이미 그린 판·버린 판
         reportTiming(timing);
         const lidarStream = ROBOTS.find((r) => r.id === robot)?.sim ? undefined : `${robot}/${h.epoch}`;
-        return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, lidarStream, ver: ++ver });
+        return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, lidarStream, body: sim && h.frame === 'lidar_link', ver: ++ver });
       }
       let m: Record<string, unknown>;
       try { m = JSON.parse(data); } catch { return again('bad', '받은 자료를 읽지 못했습니다'); }
@@ -175,7 +177,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
     document.addEventListener('visibilitychange', vis);
     hold.current(now.current);
     return () => { alive = false; hold.current = () => {}; close(); document.removeEventListener('visibilitychange', vis); setFeed(blank()); };
-  }, [robot, ch, on, simOff]);
+  }, [robot, ch, on, simOff, sim]);
   useEffect(() => hold.current(gate), [gate]);
   return simOff ? blank('none', simMedia.on ? SIM_CAM_NONE : SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
 }
