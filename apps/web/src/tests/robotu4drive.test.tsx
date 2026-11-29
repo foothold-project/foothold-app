@@ -12,7 +12,7 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api, expireAuth, featuresOf, measureFeature } from '../api';
-import { SD_NOTE, measLog } from '../serverdrive';
+import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
@@ -602,6 +602,24 @@ describe('고정 속도 측정 단추', () => {
       expect(en(line())).toMatch(/cmd sent$/);
     });
   }
+  // 조정 21:03 · app-lx: deadman 뒤 에이전트가 need_neutral 을 세우고 정확한 0 이 와야 풂 → state.safety_reason = 'NEED_NEUTRAL'
+  it('NEED_NEUTRAL: 측정 중에 오면 측정을 끝내고 0 · 줄 끝 · 단추 옆 · 조종 칸 말풍선에 「손을 떼고 다시 누르세요」 · 영어 · 풀리면 사라짐', () => {
+    const sent = go(0.1);
+    tick(500);
+    act(() => { push('r7', { latched: false, safety_reason: 'NEED_NEUTRAL' } as never); });
+    tick(200);
+    const ax = sent(), k = ax.findIndex((a) => a[1] === 0);
+    expect(k).toBeGreaterThan(0); expect(ax.slice(k).every((a) => a.every((v) => v === 0))).toBe(true);
+    expect(line()).toMatch(/ · 손을 떼고 다시 누르세요$/);
+    expect(en(line())).toMatch(/ · release and press again$/);
+    expect($('[data-u4-meas-why]')?.textContent).toContain(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect(en(NEED_NEUTRAL)).toBe('Release and press again');
+    const n = w.of('cmd').length; force($('[data-u4-meas="0.1"]')!); tick(200);
+    expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);   // 그동안 측정을 다시 시작하지 않음
+    act(() => { push('r7', { latched: false, safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+  });
   it('측정 중 다른 키(↑)는 바로 끝내고 0 · 그 키로도 움직이지 않음(뗄 때까지)', () => {
     const sent = go(0.1);
     tick(500);
