@@ -3,7 +3,7 @@
 // 버튼은 기존 동작만 부른다(rt.respond · rt.cancel). Enter · Space 로는 고르지 않는다(Space = 정지 키, 시안 u11_1 문구).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Device } from '../../../contracts/ts';
-import { rt, useLive, type Link, type Live } from '../rt';
+import { ASK_CHIEF, chiefAsk, rt, useLive, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
 import { TakeoverAsk as PhoneAsk } from '../screens/takeover';
@@ -22,18 +22,18 @@ const noKey = (e: { key: string; preventDefault: () => void }) => { if (e.key ==
 
 /** u11_1 조종권 요청 창(내가 조종 중일 때 rt.incoming). 남은 시간 막대 · 계속 조종 = 거절 · 넘기기 = 수락(rt.respond) */
 export function TakeoverAsk({ robot, q, now, answer }: { robot: string; q: NonNullable<Live['incoming']>; now: number; answer: (accept: boolean) => void }) {
-  const left = Math.max(0, q.until - now), s = Math.ceil(left / 1000);
+  const left = Math.max(0, q.until - now), s = Math.ceil(left / 1000), chief = q.route === 'ADMIN';   // A4: 총괄에게 온 요청 = 수락 · 거절(쥔 사람 말 「계속 조종 · 넘기기」 아님)
   return <>
     <div className="veil" />
     <div className="g modal" style={{ width: '600px', zIndex: 6 }} role="dialog" aria-modal="true" aria-label="조종권 요청" data-takeover-ask>
       <div className="row" style={{ gap: '14px' }}><span style={{ width: '48px', height: '48px', borderRadius: '15px', background: 'var(--u11-ok-bg)', color: 'var(--u11-ok)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{I(24, HAND)}</span>
-        <div><div style={{ fontSize: '20px', fontWeight: 800, color: '#1f2421' }}>{q.name} 님이 <span translate="no">{robot}</span> 조종권을 요청했습니다</div><div style={{ fontSize: '14.5px', fontWeight: 600, color: '#5e6662', marginTop: '4px' }}>넘겨주시겠습니까?</div></div></div>
+        <div><div style={{ fontSize: '20px', fontWeight: 800, color: '#1f2421' }} data-ask-title>{chief ? chiefAsk(q, robot) : <>{q.name} 님이 <span translate="no">{robot}</span> 조종권을 요청했습니다</>}</div><div style={{ fontSize: '14.5px', fontWeight: 600, color: '#5e6662', marginTop: '4px' }}>{chief ? '수락하시겠습니까?' : '넘겨주시겠습니까?'}</div></div></div>
       <div className="tbar"><i style={{ width: `${Math.round((left / q.ms) * 100)}%` }}></i></div>
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: '8px', fontSize: '12.5px', fontWeight: 600, color: '#5e6662' }}><span>{s} 초 안에 답하지 않으면 조종권을 넘기지 않습니다</span><span>Enter · Space 키로는 선택되지 않습니다</span></div>
+      <div className="row" style={{ justifyContent: 'space-between', marginTop: '8px', fontSize: '12.5px', fontWeight: 600, color: '#5e6662' }}><span>{s}{chief ? ' 초 안에 답하지 않으면 요청이 끝납니다' : ' 초 안에 답하지 않으면 조종권을 넘기지 않습니다'}</span><span>Enter · Space 키로는 선택되지 않습니다</span></div>
       <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
-        <button type="button" className="mbtn sec" style={{ flex: '1 1 0' }} onKeyDown={noKey} onClick={(e) => { if (e.detail) answer(false); }} data-keep>계속 조종</button>
-        <button type="button" className="btnp mbtn" style={{ flex: '1 1 0' }} onKeyDown={noKey} onClick={(e) => { if (e.detail) answer(true); }} data-give>{I(18, SWAP)}넘기기</button></div>
-      <p style={{ fontSize: '12.5px', color: '#5e6662', fontWeight: 600, marginTop: '14px' }}>넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.</p>
+        <button type="button" className="mbtn sec" style={{ flex: '1 1 0' }} onKeyDown={noKey} onClick={(e) => { if (e.detail) answer(false); }} data-keep>{chief ? '거절' : '계속 조종'}</button>
+        <button type="button" className="btnp mbtn" style={{ flex: '1 1 0' }} onKeyDown={noKey} onClick={(e) => { if (e.detail) answer(true); }} data-give>{I(18, SWAP)}{chief ? '수락' : '넘기기'}</button></div>
+      <p style={{ fontSize: '12.5px', color: '#5e6662', fontWeight: 600, marginTop: '14px' }}>{chief ? '수락하면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.' : '넘기면 로봇을 그 자리에 세워 잠근 뒤 조종권이 넘어갑니다.'}</p>
     </div></>;
 }
 
@@ -41,15 +41,16 @@ export function TakeoverAsk({ robot, q, now, answer }: { robot: string; q: NonNu
 export const askShown = new Set<string>();
 /** PC 시안 틀 어느 탭에서나 u11_1: 내가 조종 중인 로봇에 온 요청(rt.incoming). 답은 rt.respond 만. 남은 시간이 지나면 창을 내림(판정은 서버) */
 /** phone: 폰 틀은 폰 조종 화면과 같은 창(screens/takeover · 손가락 누름만) — 조종 화면 밖(연결 목록 · 기록 · 다른 로봇)에서도(D11 Codex P2) */
-export function PcAsk({ robots, phone }: { robots: readonly { id: string; name: string }[]; phone?: boolean }) {
-  const r = robots.find((x) => { const l = rt.get(x.id); return (!!l.lease || !!l.incoming?.route) && !!l.incoming && !askShown.has(x.id); });   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
+export function PcAsk({ robots, phone, admin = false }: { robots: readonly { id: string; name: string }[]; phone?: boolean; admin?: boolean }) {
+  // 총괄로 온 요청(route ADMIN)은 총괄 화면만(A4 · 운영자 화면에 총괄 창 없음)
+  const r = robots.find((x) => { const l = rt.get(x.id), q = l.incoming; return !!q && (q.route === 'ADMIN' ? admin : !!l.lease || !!q.route) && !askShown.has(x.id); });   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
   const q = r ? rt.get(r.id).incoming : null;
   const [now, setNow] = useState(() => rt.now());
   useEffect(() => { if (!q) return; setNow(rt.now()); const t = setInterval(() => setNow(rt.now()), 250); return () => clearInterval(t); }, [q?.id]);
   if (!r || !q || q.until <= now) return null;
   if (phone) {
     const tap = (accept: boolean) => (e: { detail: number }) => { if (e.detail > 0) rt.respond(r.id, accept); };
-    return <PhoneAsk id="app-ask-t" title={`${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다`}
+    return <PhoneAsk id="app-ask-t" chief={q.route === 'ADMIN'} title={q.route === 'ADMIN' ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다`}
       left={Math.max(0, Math.ceil((q.until - now) / 1000))} bar={(Math.max(0, q.until - now) / q.ms) * 100} give={tap(true)} keep={tap(false)} />;
   }
   return <TakeoverAsk robot={r.name} q={q} now={now} answer={(accept) => rt.respond(r.id, accept)} />;
@@ -66,7 +67,7 @@ export function driveLine(o: { link: Link; l: Live; me: string; now: number; han
   if (link.at === 'lost' || link.at === 'denied') return { kind: 'err', title: '서버와 연결이 끊겼습니다', sub: link.at === 'denied' ? '서버가 연결을 받지 않습니다' : '다시 연결하는 중입니다', at: 'link' };
   const remote = o.fresh ? remoteWhy(l.state?.devices) : null;
   if (remote) return { kind: 'amb', title: '리모컨이 우선입니다', sub: remote, at: 'remote' };
-  if (l.outgoing && !l.lease) return { kind: 'amb', title: `${l.holder?.name || '조종하는 사람'} 님에게 조종권을 요청했습니다`, sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };
+  if (l.outgoing && !l.lease) return { kind: 'amb', title: ASK_CHIEF, /* A4: 요청은 총괄에게만 */ sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };
   if (o.handedTo && !l.lease) return { kind: 'ok', title: `조종권을 ${o.handedTo} 님에게 넘겼습니다`, sub: '보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다', at: 'handed' };
   return null;
 }

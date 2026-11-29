@@ -22,11 +22,11 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); settingsMock.mockRestore(); simTune(null); vi.useRealTimers(); });
 
-function mount() {
+function mount(user = 'u-park') {
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/drive/r7';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
 }
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 function serve() {
@@ -104,5 +104,30 @@ describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 �
     const by = (n: string) => acts().find((a) => a.dataset.act === n)!;
     expect(by('Sit').title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
     expect(by('StandUp').getAttribute('aria-disabled')).toBeNull();
+  });
+});
+
+describe('[A4] 폰 조종 화면: 총괄 경로 요청은 총괄만', () => {
+  const askA4 = () => ({ t: 'lease.requested', robot: 'r7', request_id: 'qa', route: 'ADMIN', requester: { id: 'u-lee', display_name: '운영자 A', role: 'OPERATOR' },
+    assignee: { id: 'u-park', display_name: '운영자 B' }, robot_name: 'K-08', expires_at: new Date(Date.now() + 30_000).toISOString() });
+  it('운영자 폰 = 창 없음', () => {
+    mount(); serve();
+    act(() => { w.recv(leaseA(PARK, 'L1', 'return')); });
+    act(() => { w.recv(askA4()); });
+    expect($('[data-takeover]')).toBeNull();
+    expect(box.textContent).not.toContain('조종권을 요청했습니다');
+  });
+  it('총괄 폰 = 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 · 거절 · 거절 = accept false', () => {
+    mount('u-kim'); serve();
+    act(() => { w.recv(leaseA(LEE, null, 'recall')); });
+    act(() => { w.recv(askA4()); });
+    const ask = $('[data-takeover]')!;
+    expect(ask.textContent).toContain('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect(ask.textContent).toContain('수락하시겠습니까? 30 초 안에 답하지 않으면 요청이 끝납니다');
+    expect($('[data-ask="give"]')!.textContent).toBe('수락');
+    const keep = $('[data-ask="keep"]')!;
+    expect(keep.textContent).toBe('거절');
+    act(() => { keep.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    expect(w.of('lease.respond').map((m) => [m.request_id, m.accept])).toEqual([['qa', false]]);
   });
 });

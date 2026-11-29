@@ -47,7 +47,7 @@ describe('u11 겹 부품', () => {
     expect(driveLine({ ...base, fresh: false, l: L({ state: drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다') }) })).toBeNull();   // 오래된 상태의 글은 안 씀
     expect(remoteWhy(drive('비상정지가 걸려 있습니다')!.devices)).toBeNull();
     expect(driveLine({ ...base, now: 2_100, l: L({ holder: { type: 'USER', id: 'u-a', name: '운영자 A' }, outgoing: { until: 10_000 } }) }))
-      .toEqual({ kind: 'amb', title: '운영자 A 님에게 조종권을 요청했습니다', sub: '답을 기다리는 중 · 8 초', at: 'ask' });
+      .toEqual({ kind: 'amb', title: '총괄에게 조종권을 요청했습니다', sub: '답을 기다리는 중 · 8 초', at: 'ask' });   // A4: 요청은 총괄에게만
     expect(driveLine({ ...base, handedTo: '운영자 A', l: L({ holder: { type: 'USER', id: 'u-a', name: '운영자 A' } }) }))
       .toEqual({ kind: 'ok', title: '조종권을 운영자 A 님에게 넘겼습니다', sub: '보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다', at: 'handed' });
     draw(<DriveLine f={driveLine({ ...base, handedTo: '운영자 A', l: L() })!} />);
@@ -136,7 +136,7 @@ describe('u11_2 ~ u11_5 조종 화면 위 한 줄(RobotLine) · rt 값으로만'
     act(() => { FakeWS.last.recv(state('r1')); FakeWS.last.recv(lease('r1', { id: 'u-park', name: '박OO' })); });
     act(() => { rt.request('r1'); });
     expect(at()!.dataset.driveLine).toBe('ask');
-    expect(at()!.textContent).toMatch(/^박OO 님에게 조종권을 요청했습니다답을 기다리는 중 · \d+ 초$/);
+    expect(at()!.textContent).toMatch(/^총괄에게 조종권을 요청했습니다답을 기다리는 중 · \d+ 초$/);
     act(() => { FakeWS.last.recv(lease('r1', { id: 'u-lee', name: '이OO' }, 'L1')); });   // 받음 = 줄 없음
     expect(at()).toBeNull();
     act(() => { FakeWS.last.recv({ t: 'lease.requested', robot: 'r1', request_id: 'q9', requester: { display_name: '박OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 10_000).toISOString() }); });

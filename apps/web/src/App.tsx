@@ -651,7 +651,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {/* 알림 자리: 머리줄과 같은 층(.proto 바로 아래) · 머리줄 위에 보이고 눌림(Codex P1) */}
       <div className={`fh ap-top${light ? ' light' : ''}`}>{bandEl}</div>
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
-      <Guard quiet><PcAsk robots={pool} /></Guard>
+      <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       {!inApp() && <Guard quiet><SimWindow /></Guard>}
     </div></div>;
   }
@@ -700,7 +700,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {simUp && small && <Guard quiet><SimPip cam={small} held={open} big={() => { setSmall(null); go('drive'); }} /></Guard>}
     {/* 브라우저 시뮬 창(RB-WEBSIM-PIP): PC 웹만 — 폰 틀·앱 안은 옛 그대로 페이지 이동(simwin.tsx) */}
     {/* 담당자 · 총괄 경로 허가 요청(D11 Codex P2): 폰도 어느 화면에서나 창. 그 로봇 조종 화면이 열려 있으면 그 화면 창(askShown)이 그린다 */}
-    <Guard quiet><PcAsk robots={pool} phone={phone} /></Guard>
+    <Guard quiet><PcAsk robots={pool} phone={phone} admin={user.role === 'ORG_ADMIN'} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div>;
 }

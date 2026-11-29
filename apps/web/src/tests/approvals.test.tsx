@@ -634,3 +634,43 @@ describe('null 참조는 끝난 결재에만(PR #230 검토)', () => {
     await stopSends();
   });
 });
+
+describe('[A4] 조종권 요청 결재(LEASE_REQUEST · app-lx 19:13)', () => {
+  const PARK = { id: 'o2', display_name: '박운영' };
+  const lr = (id: string, p: Partial<ApprovalDetail> = {}): ApprovalDetail => ap(id, 1, { kind: 'LEASE_REQUEST', status: 'APPROVED', decider: who(KIM), decided_at: '2026-10-20T01:00:30Z',
+    target: { type: 'robot', id: 'r-a' }, base_ref: null, preview: { robot_id: 'r-a', robot_name: 'K-08', assignee: PARK, duration: null }, ...p });
+  it('목록 줄 = 「조종권 요청」 · 로봇 · 담당 · 상태(승인 · 반려) · 상세 = 로봇 · 담당자 · 요청자 · 결과 · 시각, 지도 비교 · 처리 단추 없음', async () => {
+    serve(KIM, [lr('l1'), lr('l2', { status: 'REJECTED', preview: { robot_id: 'r-a', robot_name: 'K-08', assignee: null, duration: null } })]);
+    await open('#/approval');
+    await click(btn('전체'));
+    expect(rows()[0].textContent).toContain('조종권 요청');
+    expect(rows()[0].textContent).toContain('승인');
+    expect(rows()[0].querySelector('.fh-wide')!.textContent).toBe('K-08 · 박운영 담당');
+    expect(rows()[1].textContent).toContain('반려');
+    expect(rows()[1].querySelector('.fh-wide')!.textContent).toBe('K-08 · 담당 없음');
+    await pick('l1');
+    const pv = $('[data-lease-preview]', detail())!;
+    expect(pv.textContent).toContain('로봇K-08'); expect(pv.textContent).toContain('담당자박운영');
+    expect(pv.textContent).toContain('요청자이운영'); expect(pv.textContent).toContain('결과승인');
+    expect(pv.textContent).toContain('답한 시각');
+    expect(detail().textContent).not.toContain('아직 처리할 수 없는 종류');
+    expect(btn('승인', detail())).toBeUndefined(); expect(btn('반려', detail())).toBeUndefined(); expect(btn('요청 취소', detail())).toBeUndefined();
+    expect(calls.filter((c) => c.path.startsWith('/map-versions'))).toHaveLength(0);
+    expect(writes()).toEqual([]);
+  });
+  it('대기 중인 조종권 요청도 REST 승인 · 반려 단추 없음(서버 409 · 알림 창 lease.respond 로만)', async () => {
+    serve(KIM, [lr('l3', { status: 'PENDING', decider: null, decided_at: null })]);
+    await open('#/approval');
+    await pick('l3');
+    expect($('[data-lease-where]', detail())!.textContent).toBe('조종권 요청은 알림 창에서 수락하거나 거절합니다.');
+    expect(btn('승인', detail())).toBeUndefined(); expect(btn('반려', detail())).toBeUndefined();
+    expect(writes()).toEqual([]);
+  });
+  it('preview 모양이 어긋나면(robot_name 없음) 오류 한 줄', async () => {
+    serve(KIM, [lr('l4', { preview: { robot_id: 'r-a', assignee: null, duration: null } as never })]);
+    await open('#/approval');
+    await click(btn('전체'));
+    await pick('l4');
+    expect(alertText()).toContain('받은 결재 형식이 맞지 않습니다');
+  });
+});

@@ -512,7 +512,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     : admin && othersHold && l.busy !== 'take' ? USE_RECALL
     : l.releasing ? '조종권 반납을 확인하는 중입니다.'
     : l.busy ? '로봇 정지를 확인한 뒤 조종권을 받습니다.'
-    : l.outgoing ? `${l.holder?.name || '조종하는 사람'}님에게 조종권을 요청했습니다.`
+    : l.outgoing ? '총괄에게 조종권을 요청했습니다.' /* A4: 총괄에게(ASK_CHIEF) */
     : l.cooldown > rt.now() ? '잠시 뒤 다시 요청할 수 있습니다.'
     : l.holder?.type === 'RUN' ? '시나리오 실행 중에는 이 시험 화면에서 조종을 시작하지 않습니다.' : '';
   // 조종 시작/끝내기 — 조각으로 돌려주고 붙이는 쪽이 배치(같은 단추를 두 번 그리지 않게). 권한·기다릴 이유는 DriveButton 이 글로
