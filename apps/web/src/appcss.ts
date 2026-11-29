@@ -45,3 +45,5 @@ import './screens/missionsu6.app.css';
 import './screens/settingsu9.css';
 import './screens/settingsu9.app.css';
 import './proto/frame.pv.css';
+import './screens/simhistory.css';
+import './screens/pushSettings.css';
