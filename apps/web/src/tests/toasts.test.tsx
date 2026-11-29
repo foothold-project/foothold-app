@@ -13,6 +13,9 @@ const draw = (items: ReactNode[], pc = true, more: ReactNode = null) => act(() =
 const band = () => host.querySelector<HTMLElement>('[data-band]')!;
 const cards = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-toast')];
 const shown = () => cards().map((c) => c.textContent!.replace(/닫기$/, ''));
+/** 지나가는 알림(정보) */
+const note = (i: number) => <span key={`n${i}`} data-tone="info">안내 {i}</span>;
+/** 로봇마다 연결 끊김(App problems · data-tone=warn) = 풀릴 때까지 남는 경고 */
 const lostOne = (i: number) => <span key={`r${i}`} data-tone="warn">▲ Go2-{i} 연결 끊김.</span>;
 const stop = (t: string) => <span key="stop-k3" data-stop-band>{t}</span>;
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
@@ -37,25 +40,25 @@ describe('알림 한 자리', () => {
     expect(rule('.proto>.fh.ap-in>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
     expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-in>\.fh-band \.ap-toast,\.proto>\.fh\.ap-in>\.fh-band \.ap-toast\[data-leave\]\{animation:none/);
     expect(css).not.toContain('ap-stack');
-    draw([lostOne(1)]);
+    draw([note(1)]);
     expect(band().dataset.at).toBe('top-center');
   });
 
   it(`${TOAST_MS / 1000} 초 뒤 올라가는 움직임(data-leave) → 사라짐`, () => {
-    draw([lostOne(1)]);
-    expect(shown()).toEqual(['▲ Go2-1 연결 끊김.']);
+    draw([note(1)]);
+    expect(shown()).toEqual(['안내 1']);
     tick(TOAST_MS - 1); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
     tick(1); expect(cards()[0].hasAttribute('data-leave')).toBe(true);
     tick(TOAST_LEAVE_MS); expect(cards()).toHaveLength(0);
   });
 
   it('여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로', () => {
-    draw([lostOne(1)]); tick(1000);
-    draw([lostOne(1), lostOne(2), lostOne(3)]);
-    expect(cards()).toHaveLength(1); expect(shown()).toEqual(['▲ Go2-1 연결 끊김.']);
+    draw([note(1)]); tick(1000);
+    draw([note(1), note(2), note(3)]);
+    expect(cards()).toHaveLength(1); expect(shown()).toEqual(['안내 1']);
     expect(band().dataset.wait).toBe('2');
-    tick(TOAST_MS - 1000); tick(TOAST_LEAVE_MS); expect(shown()).toEqual(['▲ Go2-2 연결 끊김.']);
-    away(); expect(shown()).toEqual(['▲ Go2-3 연결 끊김.']);
+    tick(TOAST_MS - 1000); tick(TOAST_LEAVE_MS); expect(shown()).toEqual(['안내 2']);
+    away(); expect(shown()).toEqual(['안내 3']);
     away(); expect(cards()).toHaveLength(0);
   });
 
@@ -98,10 +101,20 @@ describe('알림 한 자리', () => {
     draw([]); expect(cards()).toHaveLength(0);
   });
 
+  it('로봇마다 「▲ 연결 끊김」 도 풀릴 때까지 남음(lead 14:48) · 여럿이면 「경고 N」 · 다시 붙으면(띠에서 빠짐) 사라짐', () => {
+    draw([lostOne(1), lostOne(2)]);
+    tick(TOAST_MS * 5);
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held().map((c) => c.textContent!.replace(/닫기$/, '').replace(/^경고 2 · 펼치기/, ''))).toEqual(['▲ Go2-1 연결 끊김.', '▲ Go2-2 연결 끊김.']);
+    expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 2 · 펼치기');
+    draw([lostOne(2)]); expect(held()).toHaveLength(1);
+    draw([]); expect(cards()).toHaveLength(0);
+  });
+
   it('「모두 정지」 결과는 로봇마다 한 장이 아니라 한 장에 로봇마다 한 줄 · 경고 줄이 있으면 그 한 장이 남음 · 다른 알림보다 먼저', () => {
-    draw([lostOne(9)]); tick(1000);
+    draw([note(9)]); tick(1000);
     const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
-    draw([lostOne(9), ...lines]);
+    draw([note(9), ...lines]);
     const one = host.querySelectorAll('[data-band] [data-stop-result]');
     expect(one).toHaveLength(1);
     expect(one[0].querySelectorAll('.ap-line > [data-stop-band]')).toHaveLength(10);
@@ -109,14 +122,14 @@ describe('알림 한 자리', () => {
     expect(one[0].textContent).toContain('▲ K-07 정지 요청을 보내지 못했습니다.');
     // 경고 줄 없음 = 지나가는 알림이지만 끊김 알림보다 먼저
     act(() => root.unmount()); root = createRoot(host);
-    draw([lostOne(9)]); tick(1000);
-    draw([lostOne(9), <span key="stop-k5" data-stop-band>K-05 정지 요청을 보내는 중입니다</span>]);
+    draw([note(9)]); tick(1000);
+    draw([note(9), <span key="stop-k5" data-stop-band>K-05 정지 요청을 보내는 중입니다</span>]);
     expect(shown()).toEqual(['K-05 정지 요청을 보내는 중입니다']);
-    away(); expect(shown()).toEqual(['▲ Go2-9 연결 끊김.']);
+    away(); expect(shown()).toEqual(['안내 9']);
   });
 
   it('마우스를 올려 둔 동안은 멈추고, 떼면 남은 시간만큼 더 있다가 사라짐', () => {
-    draw([lostOne(1)]); tick(2000);
+    draw([note(1)]); tick(2000);
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
     tick(TOAST_MS * 3); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
@@ -125,25 +138,25 @@ describe('알림 한 자리', () => {
   });
 
   it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {
-    draw([lostOne(1), lostOne(2)]);
+    draw([note(1), note(2)]);
     const x = host.querySelector<HTMLButtonElement>('.ap-toast-x')!;
     expect(x.getAttribute('aria-label')).toBe('알림 닫기');
     act(() => x.click()); tick(TOAST_LEAVE_MS);
-    expect(shown()).toEqual(['▲ Go2-2 연결 끊김.']);
+    expect(shown()).toEqual(['안내 2']);
     act(() => root.unmount()); root = createRoot(host);
     draw([<span key="revoked" data-revoked>▲ 조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
     expect(host.querySelectorAll('.ap-toast button')).toHaveLength(1);
   });
 
   it('풀렸다가 다시 생기면 새 알림으로 다시 나옴', () => {
-    draw([lostOne(1)]); away(); expect(cards()).toHaveLength(0);
-    draw([]); draw([lostOne(1)]);
-    expect(shown()).toEqual(['▲ Go2-1 연결 끊김.']);
+    draw([note(1)]); away(); expect(cards()).toHaveLength(0);
+    draw([]); draw([note(1)]);
+    expect(shown()).toEqual(['안내 1']);
   });
 
   it('움직임 줄이기: 올라가는 움직임 없이 바로 사라짐', () => {
     reduce = true;
-    draw([lostOne(1)]);
+    draw([note(1)]);
     tick(TOAST_MS);
     expect(cards()).toHaveLength(0);
   });
@@ -151,8 +164,8 @@ describe('알림 한 자리', () => {
   it('화면 안 알림(useToast)도 같은 자리 · 같은 차례 · 화면이 빼면 빠짐', () => {
     let set: (v: boolean) => void = () => {};
     function Screen() { const [on, setOn] = useState(true); set = setOn; useToast('screen-msg', on ? <span data-screen-msg data-tone="info">일정에 넣었습니다</span> : null); return null; }
-    draw([lostOne(1)], true, <Screen />);
-    expect(shown()).toEqual(['▲ Go2-1 연결 끊김.']);
+    draw([note(1)], true, <Screen />);
+    expect(shown()).toEqual(['안내 1']);
     away();
     expect(host.querySelector('[data-band] > .ap-toast [data-screen-msg]')!.textContent).toBe('일정에 넣었습니다');
     expect(cards()[0].dataset.toast).toBe('info');
@@ -161,8 +174,8 @@ describe('알림 한 자리', () => {
   });
 
   it('폰은 예전 띠 그대로(카드 틀 없음)', () => {
-    draw([lostOne(1), stop('■ K-03 정지 잠금')], false);
+    draw([note(1), stop('■ K-03 정지 잠금')], false);
     expect(band().querySelector('.ap-toast')).toBeNull();
-    expect(band().textContent).toContain('Go2-1'); expect(band().textContent).toContain('K-03');
+    expect(band().textContent).toContain('안내 1'); expect(band().textContent).toContain('K-03');
   });
 });

@@ -60,10 +60,11 @@ export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
 
 /** 정지 결과 줄(App 의 data-stop-band · 시뮬 정지 data-sim-stop-band): 로봇마다 카드가 아니라 «정지 결과» 한 장에 로봇마다 한 줄 */
 const isStopLine = (el: ReactElement) => { const p = el.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
-/** 풀릴 때까지 남는 경고(팀장 · lead 14:40): ▲ 정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」. 같은 자리 · 같은 움직임, 닫기 가능 */
+/** 풀릴 때까지 남는 경고(팀장 · lead 14:40 · 14:48): ▲ 정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」 · 로봇마다 연결 끊김(data-tone=warn).
+ *  같은 자리 · 같은 움직임, 닫기 가능 */
 const holds = (el: ReactElement) => {
   const p = el.props as Record<string, unknown>, warn = /^\s*▲/.test(textOf(el));
-  return warn && (isStopLine(el) || p['data-link-band'] !== undefined || p['data-stop-none'] !== undefined);
+  return p['data-tone'] === 'warn' || (warn && (isStopLine(el) || p['data-link-band'] !== undefined || p['data-stop-none'] !== undefined));
 };
 
 function PcToasts({ children }: { children: ReactNode }) {
