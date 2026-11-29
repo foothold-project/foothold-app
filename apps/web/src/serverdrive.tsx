@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
+import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, simDriveOk, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -246,7 +246,9 @@ export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <
  *  시뮬 · 데모 로봇(r.sim === true)은 서버가 server_drive_allowed 를 늘 거짓으로 준다(실기 전용 값) — 「내 것 && 연결됨」 으로 연다(총괄도 남의 시뮬은 막힘). 조종권 · 인증 · 주인은 서버 WS 가 다시 본다 */
 const linked = (r: Robot) => (r.sim === true ? r.online : !!r.serverDrive);
 export const canDrive = (c: Pick<Ctx, 'user' | 'phone'>, r: Robot) => linked(r) && !c.phone && !inApp()
-  && (r.sim === true ? r.owner === c.user.id : r.owner === c.user.id || c.user.role === 'ORG_ADMIN');
+  && (r.sim === true ? simDriveOk(r, c.user.id) : r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && (leaseNow(r) === 'take' || !!rt.get(r.id).lease)));
+   // 시뮬 · 데모: 담당 또는 서버 take(결정 81). 실기: 담당, 또는 총괄 + 서버 take(아무도 안 쥠) · 이미 쥔 조종권. none = 누를 것 없음(쥔 사람 있음 · 넘기는 중 · s20)이라 총괄도 바로 조종 아님
+   // 실기는 take 여도 server_drive_allowed 거짓이면 linked 에서 막힘(서버 PHONE_DIRECT_REQUIRED · FIELD_APPROVAL_REQUIRED · 쉬운 글은 rt TEXT)
 /** 이 로그인 세션(사용자·세션 취소 신호)에서 한 번이라도 canDrive 였던 로봇 id — RB-PC-DRIVE-OFFLINE. 사용자가 바뀌거나 로그아웃(세션 신호 끝남)하면 비운다(RB-PC-DRIVE-OFFLINE-FIX) */
 let drove = { user: '', cancel: undefined as AbortSignal | undefined, ids: new Set<string>() };
 const droveIds = (c: Pick<Ctx, 'user' | 'cancel'>) => {
@@ -468,8 +470,9 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const hint = <span className="lbl fh-grow">W·↑ / S·↓ 앞뒤 1.5 m/s · ← / → 옆걸음 1.0 m/s · A / D 제자리 회전 최대 {MAX_TURN_RATE} rad/s · Space 정지 · {GAIT_KEYS}. 누르고 있으면 2초에 걸쳐 최고 속도까지 올라가고, 떼면 바로(약 0.3초) 멈춥니다. ↑+A/D로 전진하며 회전합니다. 다른 조합을 누르면 입력은 0입니다. 조직 상한을 넘는 단추는 비활성입니다.</span>;
   const end = <button type="button" className="btn" onClick={() => { zero(); rt.release(r.id); }}>조종 끝내기</button>;
   // 담당자는 남이 쥐어도 lease.take(D11 Codex P1 · 서버 S1: 담당자 = 허가 없이 되찾음). 담당 아닌 사람만 요청
-  const take = () => { setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee) rt.request(r.id); else rt.take(r.id, !assignee && !admin); };
-  const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait} onClick={take} />;
+  const hold = mine ? '' : holdWhy(r, c.user.id);   // D11 같은 막음(남이 쥠 · 걸린 요청 · request · recall) — 지도 스캔 등 이 패널을 붙이는 곳도 PC 로봇 탭 · 폰과 같게(reviewer 16:55)
+  const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee) rt.request(r.id); else rt.take(r.id, !assignee && !admin); };
+  const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait || hold} onClick={take} />;
   const poseRow = mine && <div className="fh-row" role="group" aria-label="로봇 자세" style={{ flexWrap: 'wrap' }} data-sd-posture>
     {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && s?.control === 'LOWLEVEL'}
       onClick={() => askPose(k)}>{POSE[k].name}</button>)}

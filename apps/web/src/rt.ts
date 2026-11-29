@@ -57,14 +57,29 @@ export type Live = {
   /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
   actions: LeaseAction | null;
 };
-export type LeaseAction = 'none' | 'request' | 'cancel' | 'recall' | 'return';
-const LEASE_ACTIONS: readonly string[] = ['none', 'request', 'cancel', 'recall', 'return'];
+export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
+const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
 /** 이 로봇에 조종 조각을 붙일 서버 신호(웹에서 규칙을 계산하지 않음): 마지막 lease 프레임이 내 lease_id · 내 요청 진행 중(lease_actions cancel) · 허가 뒤 정지 확인 중(내 요청 뒤 lease null) */
 /** 총괄은 요청하지 않는다(lead 07:28 · 05:24 규칙): 남이 쥐면 조종 시작 대신 이 한 줄, 단추는 서버 lease_actions(회수 · 돌려주기) */
 export const USE_RECALL = '다른 사람이 조종 중입니다 · 「조종권 회수」 를 쓰세요.';
 export const leaseParty = (id: string) => { const l = get(id); return !!l.lease || l.actions === 'cancel' || !!l.outgoing; };   // 보낸 요청(답 전 · 허가 뒤 정지 확인 중 포함)
-export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); return l.actions ?? (l.lease ? null : leaseAction(r.leaseActions)); };   // 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음
+/** 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음. 실시간 lease 프레임을 받았으면 그 값만(프레임에 lease_actions 가 없으면 목록 값 · 다만 목록 cancel 은 걸린 요청 기록이라 실시간 프레임을 받은 뒤에는 모름 = null · 낡은 cancel 로 막지 않음 · Codex P2 17:08) */
+export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); if (l.actions || l.lease) return l.actions ?? null; const x = leaseAction(r.leaseActions); return x === 'cancel' && leaseSeen.has(r.id) ? null : x; };
+/** 시뮬 · 데모 로봇의 조종 관문(결정 81): 담당자, 또는 서버가 take 를 줌(아무도 안 쥔 로봇 · 총괄). 회수 · 허가로 쥔 남의 로봇은 robotu4 빌린 조종 길(leaseParty)이 따로. 실기는 늘 참(실기 관문은 따로) */
+export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null; leaseActions?: string | null }, me: string) => r.sim !== true || r.owner === me || leaseNow(r) === 'take';
+/** D11 한 규칙(lead 16:00 · 16:21 나 · 16:34 폰도): 조종 단추를 막는 실제 조종권 상태와 그 까닭(다음 할 일). '' = 막지 않음. 내가 쥐었는지는 부르는 쪽이 먼저 본다.
+ *  막음: 남이 쥠 · 걸린 요청(내 기록 또는 서버 action cancel · Codex P2) · 서버 action request · recall. 까닭도 같은 상태에서(P3: 회수 중 · 답 기다림)
+ *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
+export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '옆 조종권 요청을 누르세요', recall: '옆 조종권 회수를 누르세요' };
+export const LEASE_HELD = '다른 사람이 조종 중입니다', LEASE_OWNER = '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요';   // action none · 없음이면 조종권 단추가 없으니 가리키지 않음(Codex P3 16:41)
+export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
+export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {
+  const l = get(r.id), la = leaseNow(r), h = holderOf({ id: r.id, holder: r.holder ?? null }),   // 실시간 lease 프레임을 받았으면 그 값(holder null = 아무도 안 쥠 · 낡은 목록 값으로 막지 않음 · Codex P2 16:41)
+    otherHolds = h?.type === 'USER' && h.id !== me, asked = !!l.outgoing || la === 'cancel';
+  if (!(otherHolds || asked || (!!h && (la === 'request' || la === 'recall')))) return '';   // request · recall 은 쥔 사람이 있을 때만 뜻이 있음(요청이 끝난 뒤 rt 가 미리 둔 request 로 빈 로봇을 막지 않음)
+  return otherHolds && l.busy === 'take' ? LEASE_RECALLING : asked ? LEASE_WAIT : LEASE_NEXT[la ?? 'none'] ?? (r.owner === me ? LEASE_OWNER : LEASE_HELD);
+}
 export const leaseAction = (v: unknown): LeaseAction | null => (typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
 const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 

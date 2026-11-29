@@ -32,7 +32,7 @@ afterEach(() => {
 
 /** Go2-7 = 박OO 담당 · 서버 경유 허용, Go2-A = 총괄(김OO) 담당 실기 */
 const MINE: Robot = { id: 'ra', name: 'Go2-A', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', serverDrive: true };
-const LIST = [ROBOTS[0], { ...ROBOTS[1], serverDrive: true }, MINE];
+const LIST = [ROBOTS[0], { ...ROBOTS[1], serverDrive: true, leaseActions: 'take' }, MINE];   // take = 아무도 안 쥔 로봇을 총괄이 받음(s20 · 결정 81)
 function mount(phone: boolean, user: typeof KIM, hash: string, robots: Robot[] = LIST) {
   window.matchMedia = ((q: string) => ({ matches: phone, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = hash;
@@ -69,8 +69,9 @@ describe('총괄 = 모든 권한: 조종 판정', () => {
     expect(driveBlock(LEE, LIST[1])).toContain('내 로봇만 조종할 수 있습니다');
   });
   it('PC 서버 경유 조종: 총괄은 서버가 허용한 실기면 담당이 아니어도 · 서버가 허용하지 않은 실기 · 남의 로봇 운영자는 그대로 없음', () => {
-    expect(canDrive({ user: KIM, phone: false }, LIST[1])).toBe(true);
-    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], serverDrive: false })).toBe(false);   // 서버 조종 스위치 · 연결 확인 관문(목록 server_drive_allowed)
+    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: 'none' })).toBe(false);   // s20: 남 담당 실기 · 서버 action none = 누를 것 없음(쥔 사람 있음 · 넘기는 중)
+    expect(canDrive({ user: KIM, phone: false }, LIST[1])).toBe(true);   // 아무도 안 쥠 = 서버 take
+    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], serverDrive: false, leaseActions: 'take' })).toBe(false);   // 서버 조종 스위치 · 연결 확인 관문(목록 server_drive_allowed)
     expect(canDrive({ user: LEE, phone: false }, LIST[1])).toBe(false);
     expect(canDrive({ user: PARK, phone: false }, LIST[1])).toBe(true);
   });

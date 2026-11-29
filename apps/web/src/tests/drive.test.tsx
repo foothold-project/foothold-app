@@ -176,11 +176,11 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
     expect($('.dv-stage [data-feed-held]').textContent).toContain('2초 넘게 새 자료가 없습니다');
   });
-  it('서버 경유가 아닌 로봇은 영상 연결을 열지 않는다', () => {
+  it('서버 경유 조종이 아닌 실기도 보기 영상 연결은 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
     mount(true, 'u-kim', '#/drive', ROBOTS);
     serve(KIM, 'r3', 'r7', 'r1');
     click(card('Go2-7').querySelector('button')!);
-    expect(FakeWS.all.some((x) => x.url.includes('/drive-media/'))).toBe(false);
+    expect(FakeWS.all.some((x) => x.url.includes('/robots/r7/drive-media/'))).toBe(true);
   });
 });
 
@@ -671,7 +671,9 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     expect(text()).toContain('로봇 정지를 확인한 뒤 조종권을 받습니다.');
@@ -691,7 +693,9 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' });
@@ -700,13 +704,81 @@ describe('조종 화면', () => {
     expect(btn('조종').disabled).toBe(false);
   });
 
+  // Codex P2 17:08: 폰 UI 의 실제 「조종권 회수」 단추로 회수 → 잠긴 채 받음 / 정지 확인 실패
+  const recallFrom = () => {
+    mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1');
+    act(() => push('r7', { latched: false }));
+    recv({ ...lease('r7', PARK), lease_actions: 'recall' });
+    const b = $<HTMLButtonElement>('[data-u1-lease]')!;
+    expect(b.textContent).toBe('조종권 회수');
+    click(b);
+    expect(w.of('lease.recall')).toMatchObject([{ robot: 'r7' }]);
+    expect(w.of('lease.take')).toHaveLength(0);
+  };
+  it('총괄 폰 「조종권 회수」 단추 → 정지 확인 넘김 → 잠긴 채 받음 → 잠금 해제 뒤 조종 (Codex P2 17:08)', () => {
+    recallFrom();
+    recv(lease('r7', null));
+    act(() => push('r7', { latched: true, stop_gen: 2 }));
+    recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' });
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
+    expect(text()).toContain('조종권을 받았습니다. 잠금 해제 후 조종하세요.');
+    expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
+    unlock();
+    expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
+  });
+  it('총괄 폰 「조종권 회수」 단추 → 정지 확인 실패(CANCELED STOP_CONFIRM_FAILED): 「정지 확인 실패」 + 할 일 (Codex P2 17:08)', () => {
+    recallFrom();
+    recv(lease('r7', null));
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' });
+    expect($('.u1d .u1-chip .u1-st').textContent).toContain('정지 확인 실패');
+    expect(text()).toContain(FAIL_TEXT);
+  });
+  it('폰 총괄 · 남의 데모(아무도 안 쥠): 서버 action none 이면 「조종」 흐림 · take 0, take 면 눌러 take 1 (결정 81)', () => {
+    const DEMO = SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } as Robot : r));
+    mount(true, ADMIN, '#/drive/r7', DEMO); serve(KIM, 'r7');
+    recv({ ...lease('r7', null), lease_actions: 'none' });
+    const go = $<HTMLButtonElement>('.u1-go')!;
+    expect(go.disabled).toBe(true);
+    expect($('[data-why]')!.textContent).toBe('내 담당 데모 로봇만 조종할 수 있습니다.');
+    click(go); expect(w.of('lease.take')).toHaveLength(0);
+    recv({ ...lease('r7', null), lease_actions: 'take' });
+    expect($<HTMLButtonElement>('.u1-go')!.disabled).toBe(false);
+    click($('.u1-go')!); expect(w.of('lease.take')).toHaveLength(1);
+  });
+  it('폰: 서버 경유 조종이 꺼진 내 실기도 카메라 · 라이다 보기는 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
+    mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r))); serve(PARK, 'r7');
+    const urls = FakeWS.all.map((x) => x.url).filter((u) => u.includes('/drive-media/'));
+    expect(urls.some((u) => u.endsWith('/robots/r7/drive-media/rgb'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/robots/r7/drive-media/lidar'))).toBe(true);
+  });
+  it('A23 실기 시험표 자리(data-a23): 폰 이동 막대 stick · 적용 속도 speed · 조종권 회수 recall (17:18)', () => {
+    mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1');
+    act(() => push('r7', { latched: false, speed: 0.4 } as never));
+    recv({ ...lease('r7', PARK), lease_actions: 'recall' });
+    expect($('[data-a23="recall"]')?.textContent).toBe('조종권 회수');
+    click($('.u1-chip')!);
+    expect($('[data-a23="speed"]')?.textContent).toBe('0.4 m/s');
+    click($('[data-a23="recall"]')!);
+    recv(lease('r7', null)); recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' });
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
+    expect(box.querySelectorAll('[data-a23="stick"]')).toHaveLength(1);
+  });
+  it('폰: 남이 쥐어도 로봇 끊김이 먼저(조종권 까닭이 끊김을 가리지 않음 · Codex P2 17:08)', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    recv({ ...lease('r7', LEE), lease_actions: 'none' });
+    act(() => push('r7', { connection: 'OFFLINE' } as never));
+    expect($<HTMLButtonElement>('.u1-go')!.disabled).toBe(true);
+    expect($('[data-why]')!.textContent).toBe('연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.');
+  });
   it('담당자 되찾기가 취소됨(CANCELED): 조종권 비워짐 알림', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     slowTake();
     recv(lease('r7', PARK));
     click(btn('조종'));
-    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.take')).toHaveLength(0);   // D11 lead 16:21 나 · 16:34: 남이 쥐면 「조종」 은 흐림 · 보냄 0 (되찾기는 총괄에게)
+    act(() => rt.take('r7', false));   // 정지 확인 넘김(rt.take · 그대로) 길만 직접 본다
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
     expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED' });
@@ -1300,7 +1372,7 @@ describe('PR #12 검토 1차', () => {
     expect(end(w.of('sub'))).toMatchObject({ robots: ['r3', 'r1'] });
     expect(w.of('hidden')).toMatchObject([{ robot: 'r7' }]);
     expect(location.hash).toBe('#/drive');                 // 조종 화면을 닫고 로봇 연결로
-    expect(FakeWS.all).toHaveLength(1);
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 실시간 소켓은 하나(실기 보기 영상은 따로 · s20)
   });
 
   it('[C1] 3 s 를 못 버틴 연결이 끊기면 재시도 간격을 늘리고, 3 s 넘게 유지된 뒤 끊기면 1 s 부터', () => {
@@ -2688,6 +2760,47 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     click(btn('일시정지하고 조종'));
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('run.control')).toHaveLength(0);   // 조종권 없는 run.control 길은 쓰지 않음
+  });
+  it('총괄 · 임무가 쥠(RUN) · 서버 action recall: 「조종」 은 흐림 · 「옆 조종권 회수를 누르세요」(D11) · 「일시정지」 는 그대로 누를 수 있고 창 → take (reviewer 16:55)', async () => {
+    apis();
+    mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r7');
+    recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'recall' }); act(() => push('r7', { run: RUN, latched: false } as never));
+    await act(async () => {}); await act(async () => {});
+    const go = $<HTMLButtonElement>('.u1-go'), pause = $<HTMLButtonElement>('[data-u1-pause]');
+    expect(go.disabled).toBe(true);
+    expect($('[data-why]')!.textContent).toBe('옆 조종권 회수를 누르세요');
+    expect(pause.disabled).toBe(false);   // 임무 일시정지는 조종권 일이 아님 · holdWhy 로 닫지 않음(79ae27fd 전 조건)
+    click(pause);
+    expect($('.dv-ask[role="dialog"]')!.textContent).toContain('일시정지하고 조종');
+    click(btn('일시정지하고 조종'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('lease.request')).toHaveLength(0);
+  });
+  const chiefRun = () => {
+    apis();
+    mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r7');
+    recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'recall' }); act(() => push('r7', { run: RUN, latched: false } as never));
+  };
+  it('일시정지 창은 연 임무에만: 임무 A 창 → 임무 B 로 바뀌면 창이 닫히고 확인 없이 B 를 멈추지 않음 (Codex P2 17:30)', async () => {
+    chiefRun(); await act(async () => {}); await act(async () => {});
+    click($('[data-u1-pause]')!);
+    expect($('.dv-ask[role="dialog"]')).not.toBeNull();
+    act(() => push('r7', { run: { ...RUN, run_id: 'run-B' } } as never));
+    expect($('.dv-ask[role="dialog"]')).toBeNull();
+    expect(w.of('lease.take')).toHaveLength(0);
+    click($('[data-u1-pause]')!);   // B 에서 다시 누르면 B 의 창이 새로 뜸
+    expect($('.dv-ask[role="dialog"]')).not.toBeNull();
+    expect(w.of('lease.take')).toHaveLength(0);
+  });
+  it('회수가 걸린 동안 일시정지 확인은 두 번째 lease.take 를 보내지 않음 (Codex P2 17:30)', async () => {
+    chiefRun(); await act(async () => {}); await act(async () => {});
+    slowTake();
+    click($('[data-u1-pause]')!);
+    click($('[data-u1-lease]')!);   // 조종권 회수 = take 진행 중(답 전)
+    const n = w.of('lease.take').length + w.of('lease.recall').length;
+    expect(n).toBeGreaterThan(0);
+    click(btn('일시정지하고 조종'));
+    expect(w.of('lease.take').length + w.of('lease.recall').length).toBe(n);
   });
   it('시안 u1_11 일시정지된 임무(조종권 쥔 사람 없음) 받기 단추 = 조종권 받기부터(조종과 같은 길) · run.control 은 아직 0 · 실기 글 「조종 받기」 (65d8fae1 짚을 것 1)', async () => {
     await open({ ...RUN, status: 'PAUSED' });

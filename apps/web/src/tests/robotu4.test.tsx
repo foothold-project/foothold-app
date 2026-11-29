@@ -979,7 +979,10 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
     expect(canDrive({ user: park, phone: false }, { ...r7, serverDrive: false })).toBe(false);   // 실기 Go2 X · 서버 허용 없음 = 그대로 막힘
     expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: false })).toBe(false);
     expect(canDrive({ user: park, phone: false }, { ...r7, serverDrive: true })).toBe(true);
-    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true })).toBe(true);    // 총괄 · 실기 규칙 그대로
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true, leaseActions: 'take' })).toBe(true);    // 총괄 · 남 담당 실기: 서버 take(아무도 안 쥠)일 때만(s20)
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true, leaseActions: 'none' })).toBe(false);   // none = 누를 것 없음(쥔 사람 있음 · 넘기는 중)
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: false, leaseActions: 'take' })).toBe(false);  // take 여도 서버 경유 조종 꺼짐이면 막힘
+    expect(canDrive({ user: kim, phone: false }, { ...sim, leaseActions: 'take' })).toBe(true);                     // 결정 81: 총괄 · 아무도 안 쥔 남의 시뮬
     expect(canDrive({ user: park, phone: false }, sim)).toBe(true);
     expect(canDrive({ user: park, phone: false }, { ...sim, online: false })).toBe(false);
     expect(canDrive({ user: park, phone: true }, sim)).toBe(false);
@@ -1110,11 +1113,9 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 });
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
-  it('단추: 내 조종 = 조종 중 · 요청 대기 = 요청 보냄 · 남이 가짐 = 조종권 요청 · 그 밖 = 조종 시작', () => {
-    expect(driveLabel({ mine: true, asking: false, otherHolds: false })).toBe('조종 중');
-    expect(driveLabel({ mine: false, asking: true, otherHolds: true })).toBe('요청 보냄');
-    expect(driveLabel({ mine: false, asking: false, otherHolds: true })).toBe('조종권 요청');
-    expect(driveLabel({ mine: false, asking: false, otherHolds: false })).toBe('조종 시작');
+  it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
+    expect(driveLabel({ mine: true })).toBe('조종 중');
+    expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {
     expect(barChipText({ at: 'remote', name: 'K-01', holder: null, driving: ['K-01'] })).toBe('K-01 리모컨 우선');

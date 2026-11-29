@@ -495,3 +495,60 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(go2Pose(state('r7', { robot_info: rev }), true)!.q).toEqual(NAMES.map((_, i) => i));
   });
 });
+
+// 결정 81(17:08): 아무도 안 쥔 데모 · 시뮬은 서버가 take 를 주면 총괄도 받아 조종 · Codex P2: 실시간 lease 프레임에 lease_actions 가 없으면 낡은 목록 값으로 막지 않음
+describe('D11 · 결정 81 · 시뮬 · 데모 조종 관문', () => {
+  const KIM = { id: 'u-kim', name: '김OO' };
+  const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
+  const serveAs = (me: { id: string; name: string }, ...ids: string[]) => {
+    w = rtSock(); st = {};
+    w.auto = (m) => {
+      w.recv({ t: 'reply', id: m.id, ok: true });
+      const r = m.robot as string;
+      if (m.t === 'lease.take') { w.recv({ ...lease(r, me, `L${m.id}`), lease_actions: 'return' }); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+      if (m.t === 'unlock') push(r, { latched: false });
+    };
+    act(() => { w.open(); ids.forEach((id) => push(id)); });
+  };
+  it('총괄 · 아무도 안 쥔 남의 데모 · 서버 action take: 「조종 시작」 → take → 잠금 해제 → ↑ 키 cmd 가 0 이 아님', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    expect(disabled(begin())).toBe(false);
+    click(begin());
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    unlock(); tick(100);
+    const n = w.of('cmd').length;
+    key('keydown', 'ArrowUp'); tick(200);
+    expect(w.of('cmd').slice(n).some((m) => (m.axes as number[])[0] > 0)).toBe(true);
+    key('keyup', 'ArrowUp');
+  });
+  it('A2 실측(총괄 회수 뒤 입력 0 증상): 총괄이 담당자(박)에게서 데모를 회수 → 잠금 해제 → ↑ 키 cmd 가 0 이 아님(내 lease = 조종 관문 통과)', () => {
+    const SD = DEMO.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
+    mount('u-kim', SD); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    act(() => { w.recv({ ...lease('r7', PARK, null), lease_actions: 'recall' }); });
+    click($('[data-u4-lease]')!);
+    expect(w.of('lease.recall').map((m) => m.robot)).toEqual(['r7']);
+    act(() => { w.recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' }); w.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' }); push('r7', { latched: true }); });
+    unlock(); tick(300);
+    const n = w.of('cmd').length;
+    key('keydown', 'ArrowUp'); tick(300);
+    expect(w.of('cmd').slice(n).some((m) => (m.axes as number[])[0] > 0)).toBe(true);
+    key('keyup', 'ArrowUp');
+  });
+  it('총괄 · 아무도 안 쥔 남의 데모 · 서버 action none: 「조종 시작」 흐림 · take 0', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'none' }); });
+    expect(disabled(begin())).toBe(true);
+    click(begin());
+    expect(w.of('lease.take')).toHaveLength(0);
+  });
+  it('목록 lease_actions cancel(낡음) · 실시간 lease 프레임은 holder null 에 lease_actions 없음: 담당자 「조종 시작」 누를 수 있음 (Codex P2 17:08)', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'cancel' } : r))); serve('r7');
+    act(() => { w.recv(lease('r7', null)); });
+    expect(disabled(begin())).toBe(false);
+    expect($('[data-u4-drive-why]')?.textContent ?? '').toBe('');
+  });
+});

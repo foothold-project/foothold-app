@@ -10,7 +10,7 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api } from '../api';
-import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { FAIL_TEXT, rt } from '../rt';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -129,20 +129,20 @@ describe('[P2] 회수는 정지 확인 성공 · 실패까지 따라감', () => 
 });
 
 describe('[P1] 담당자가 조종 시작하면 lease.take(남이 쥐어도 · 요청 아님)', () => {
-  it('PC 로봇 탭: 남(LEE)이 쥔 내 로봇 r7 → lease.take', () => {
+  it('PC 로봇 탭: 남(LEE)이 쥔 내 로봇 r7 → 조종 단추는 흐림 · 보냄 0 (D11 lead 16:21 결정 나 · 서버는 담당자에게 되찾기를 주지 않음)', () => {
     mount('u-park', ON());
     serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'none')); });
     click($('[data-u4-drive]')!);
-    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(w.of('lease.take')).toEqual([]);
     expect(w.of('lease.request')).toEqual([]);
   });
-  it('폰 조종: 남이 쥔 내 로봇 → lease.take', () => {
+  it('폰 조종: 남이 쥔 내 로봇 → 「조종」 흐림 · 보냄 0 (D11 폰도 같은 규칙 · lead 16:34)', () => {
     mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/drive/r7');
     serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'none')); });
     click($('.u1-go')!);
-    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(w.of('lease.take')).toEqual([]);
     expect(w.of('lease.request')).toEqual([]);
   });
   it('담당 아닌 사람은 그대로 요청(남이 쥠)', () => {
@@ -190,7 +190,7 @@ describe('총괄은 요청하지 않음(lead 07:28): 남이 쥐면 조종 시작
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-u4-drive-why]')?.textContent).toBe(USE_RECALL);
+    expect($('[data-u4-drive-why]')?.textContent).toBe('옆 조종권 회수를 누르세요');   // D11 한 규칙(lead 16:00): 까닭 = 다음 할 일
     click($('[data-u4-drive]')!);
     expect(w.of('lease.request')).toEqual([]);
     expect(w.of('lease.take')).toEqual([]);
