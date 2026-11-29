@@ -81,3 +81,21 @@ def test_go2_display_values_reach_rest_and_screen_ws_without_changing_safety(cli
             assert detail['robot_info'] == wanted
             assert detail['status'] == 'STOP_LATCHED' and detail['lease'] is None
             assert detail['phone_relay'] is None
+
+
+def test_start_map_state_reaches_screen_and_a_later_frame_clears_it(client, seeded, rt):
+    """START --mode auto 지도 켬/끔 (StartMapState · 보고만) 이 화면 state 로 간다. 없는 frame 은 지운다."""
+    rid = seeded['robots']['mine']
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).simulation = False
+        db.commit()
+    headers = app_token(client)
+    mapped = {'policy_map': 'off', 'depth_link': 'none', 'depth_gap_s': None, 'map_hold': False}
+    with agent(client, seeded, direct=True, robot_model='unitree_go2') as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        for value in (mapped, None):
+            frame = state()
+            if value is not None:
+                frame['policy_map'] = value
+            ag.send_text(json.dumps(frame))
+            receive(ws, 'state', predicate=lambda row: row.get('policy_map') == value)

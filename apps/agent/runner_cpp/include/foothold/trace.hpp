@@ -21,6 +21,8 @@ private:
     std::array<double, 250> recent_{};
 };
 
+inline constexpr const char* map_status_path = "/tmp/foothold-start-map.json";
+
 class Trace final : public Observer {
 public:
     Trace(std::filesystem::path directory, bool live, std::filesystem::path status_log = {});
@@ -29,7 +31,9 @@ public:
     void sample(const Sample&) override;
     void status(Tick, Phase, std::uint64_t commands, std::uint64_t writes,
                 const PeriodStats& policy, const PeriodStats& control, std::uint64_t resyncs,
-                const std::optional<Battery>& battery);
+                const std::optional<Battery>& battery, const MapStatus& map = {});
+    // --mode auto: live runs also write map_status_path (atomic) for the agent's state report.
+    void map(Tick, const MapStatus&);
     pthread_t thread() const;
     void close();
     bool failed() const;

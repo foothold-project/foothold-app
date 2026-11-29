@@ -10,6 +10,7 @@
 #include "foothold/unitree_robot.hpp"
 #endif
 
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <csignal>
@@ -32,7 +33,9 @@ volatile std::sig_atomic_t interrupted = 0;
 void request_stop(int) { interrupted = 1; }
 
 struct Config {
-    std::filesystem::path bundle, trace, depth_socket, debug_est, status_log;
+    std::filesystem::path bundle, trace, depth_socket, debug_est, status_log,
+        map_hold_file = "/tmp/foothold-map-hold";
+    std::optional<DepthLink> assume_link;
     std::string nic, factory_mode = "mcf";
     Options runner;
     bool benchmark = false, armed = false, lock_memory = false;
@@ -44,7 +47,7 @@ struct Config {
 };
 
 const char* usage = "foothold_start --folder BUNDLE [--nic NIC | --benchmark] "
-    "[--mode off|reconstruction] [--debug-est DIR] [--depth-socket PATH] [--seconds N] [--status N] [--status-log FILE] [--trace-dir DIR] "
+    "[--mode off|reconstruction|auto] [--map-hold-file PATH] [--assume-depth-link usb3|usb2|none] [--debug-est DIR] [--depth-socket PATH] [--seconds N] [--status N] [--status-log FILE] [--trace-dir DIR] "
     "[--cpu-range FIRST-LAST | --control-cpus CPUSET --sensing-cpus CPUSET --io-cpus CPUSET] "
     "[--rt-priority N] [--sensing-rt-priority N] [--mlock] [--fwd-max N] "
     "[--stand-only] [--stop-mode sit] [--app-port PORT] [--live --armed-by-remote]";
@@ -89,7 +92,18 @@ Config parse(int argc, char** argv) {
         else if (option == "--stop-mode") {
             if (value() != "sit") throw std::invalid_argument("C++ runner supports only --stop-mode sit");
         } else if (option == "--sport-mode") config.factory_mode = value();
-        else if (option == "--mode") config.runner.map = parse_map_mode(value());
+        else if (option == "--mode") {
+            const auto mode = value();
+            config.runner.auto_map = mode == "auto";
+            config.runner.map = config.runner.auto_map ? MapMode::off : parse_map_mode(mode);
+        } else if (option == "--map-hold-file") config.map_hold_file = value();
+        else if (option == "--assume-depth-link") {
+            const auto link = value();
+            if (link == "usb3") config.assume_link = DepthLink::usb3;
+            else if (link == "usb2") config.assume_link = DepthLink::usb2;
+            else if (link == "none") config.assume_link = DepthLink::none;
+            else throw std::invalid_argument("invalid --assume-depth-link");
+        }
         else if (option == "--seconds") config.seconds = number(value());
         else if (option == "--status-log") config.status_log = value();
         else if (option == "--status") config.status = number(value());
@@ -126,8 +140,12 @@ Config parse(int argc, char** argv) {
         throw std::invalid_argument("gt is vector-replay only");
     if (config.runner.map == MapMode::reconstruction && !config.benchmark && config.depth_socket.empty())
         throw std::invalid_argument("reconstruction requires --depth-socket");
-    if (config.runner.map == MapMode::off && !config.depth_socket.empty())
-        throw std::invalid_argument("--depth-socket requires reconstruction");
+    if (config.runner.map == MapMode::off && !config.runner.auto_map && !config.depth_socket.empty())
+        throw std::invalid_argument("--depth-socket requires reconstruction or auto");
+    if (config.runner.auto_map && !config.benchmark && config.depth_socket.empty())
+        throw std::invalid_argument("auto requires --depth-socket");
+    if (config.assume_link && !config.benchmark)
+        throw std::invalid_argument("--assume-depth-link is for --benchmark only");
     if (config.benchmark && config.runner.stand_only)
         throw std::invalid_argument("benchmark requires policy inference");
     if (config.runner.live) {
@@ -205,6 +223,43 @@ bool realtime(const Config& config) {
     return locked && fifo;
 }
 
+// D435i USB link and narrow-terrain hold marker, polled off the control thread (--mode auto).
+class LinkWatch {
+public:
+    LinkWatch(std::optional<DepthLink> assumed, std::filesystem::path hold_file)
+        : hold_file_(std::move(hold_file)) {
+        if (assumed) { link_.store(*assumed); poll_hold(); return; }
+        poll();
+        worker_ = std::thread([this] {
+            name_thread("fh-depth-link");
+            while (!stop_.load(std::memory_order_acquire)) {
+                poll();
+                std::this_thread::sleep_for(250ms);
+            }
+        });
+    }
+    ~LinkWatch() {
+        stop_.store(true, std::memory_order_release);
+        if (worker_.joinable()) worker_.join();
+    }
+    DepthLink link() const { return link_.load(std::memory_order_acquire); }
+    bool hold() const { return hold_.load(std::memory_order_acquire); }
+
+private:
+    void poll_hold() {
+        std::error_code error;
+        hold_.store(std::filesystem::exists(hold_file_, error), std::memory_order_release);
+    }
+    void poll() {
+        link_.store(read_depth_link(), std::memory_order_release);
+        poll_hold();
+    }
+    std::filesystem::path hold_file_;
+    std::atomic<DepthLink> link_{DepthLink::none};
+    std::atomic<bool> hold_{false}, stop_{false};
+    std::thread worker_;
+};
+
 Tick::duration interval(double seconds) {
     return std::chrono::duration_cast<Tick::duration>(std::chrono::duration<double>(seconds));
 }
@@ -213,6 +268,10 @@ template<class DepthRead, class Read, class Writes>
 int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace,
         DepthRead read_depth, Read read, Writes writes, ModeExecutor* modes = nullptr) {
     Runner runner(robot, policy, trace, config.runner, modes);
+    std::optional<LinkWatch> link_watch;
+    if (config.runner.auto_map) link_watch.emplace(config.assume_link, config.map_hold_file);
+    std::optional<Tick> depth_newest;
+    auto next_map = Tick{};
     // App input (APP-MOVES.md): off unless --app-port. Bound before the first tick so a bind
     // failure stops the runner while it is still in factory mode.
     std::optional<AppSocket> app;
@@ -230,7 +289,8 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
     bool saw_state = false, benchmark_armed = false, benchmark_in_policy = false;
     Depth synthetic_depth;
     synthetic_depth.fill(1.f);
-    const auto* replay_depth = config.runner.map == MapMode::reconstruction ? &synthetic_depth : nullptr;
+    const auto* replay_depth = config.runner.map == MapMode::reconstruction || config.runner.auto_map
+                                   ? &synthetic_depth : nullptr;
     auto next = std::chrono::steady_clock::now();
     const auto begin = next;
     const auto end = config.seconds ? begin + interval(config.seconds) : Tick::max();
@@ -247,7 +307,11 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         }
         if (!saw_state && now - begin >= 10s)
             throw std::runtime_error("no LowState received in ten seconds");
-        const auto* depth = config.depth_socket.empty() ? replay_depth : read_depth(now);
+        Tick stamp{};
+        const auto* depth = config.depth_socket.empty() ? replay_depth : read_depth(now, &stamp);
+        if (config.depth_socket.empty() && depth) stamp = now;
+        if (stamp != Tick{}) depth_newest = stamp;
+        if (link_watch) runner.depth_status(depth_newest, link_watch->link(), link_watch->hold());
         const bool shutdown = interrupted || now >= end || control_failure;
         if (config.benchmark) {
             // Only simulate the local arming input. Dry-run never opens write clients.
@@ -298,14 +362,20 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
             next += skipped * 5ms;
             ++resyncs;
         }
+        if (link_watch && runner.phase() == Phase::policy && now >= next_map) {
+            trace.map(now, runner.map_status(now));
+            next_map = now + 1s;
+        }
         if (now >= next_status) {
-            trace.status(now, runner.phase(), runner.commands(), writes(), policy_period, control_period, resyncs, state.battery);
+            trace.status(now, runner.phase(), runner.commands(), writes(), policy_period, control_period, resyncs, state.battery,
+                         runner.map_status(now));
             next_status = now + status_interval;
         }
     }
 
-    trace.status(std::chrono::steady_clock::now(), runner.phase(), runner.commands(), writes(),
-                 policy_period, control_period, resyncs, state.battery);
+    const auto finished = std::chrono::steady_clock::now();
+    trace.status(finished, runner.phase(), runner.commands(), writes(),
+                 policy_period, control_period, resyncs, state.battery, runner.map_status(finished));
     trace.close();
     if (control_failure) std::rethrow_exception(control_failure);
     if (runner.phase() != Phase::high || (config.benchmark && policy_period.count == 0)) return 1;
@@ -335,15 +405,19 @@ int main(int argc, char** argv) {
             if (layout.split) sampler.emplace(config.depth_socket);
             else depth.emplace(config.depth_socket);
         }
-        const auto read_depth = [&](Tick now) {
-            return sampler ? sampler->latest(now) : depth->latest(now);
+        const auto read_depth = [&](Tick now, Tick* stamp) {
+            return sampler ? sampler->latest(now, stamp) : depth->latest(now, stamp);
         };
-        OrtPolicy policy(config.bundle, config.runner.map, config.debug_est);
+        OrtPolicy policy(config.bundle, config.runner.map, config.debug_est, config.runner.auto_map);
         Inputs warm_input{};
         Outputs warm_output{};
         warm_input.first_after_reset = true;
         warm_input.depth_tick = true;
         policy.infer(warm_input, warm_output);
+        if (config.runner.auto_map) {
+            warm_input.map_off = true;
+            policy.infer(warm_input, warm_output);
+        }
         const auto sensing_priority = config.sensing_priority.value_or(
             config.priority > 1 ? config.priority - 1 : config.priority);
         PolicyWorker worker(policy, sensing_priority);

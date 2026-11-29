@@ -89,16 +89,24 @@ struct FakeModes final : ModeExecutor {
     }
 };
 
+struct Fed {
+    bool map_off, first, tick;
+    float h_prop, depth;
+};
+
 struct FakePolicy final : PolicyExecutor {
     float next_action = 1;
     int calls = 0;
     bool delayed = false;
     Outputs result;
+    std::vector<Fed> fed;
     void submit(const Inputs& in) override {
         require(in.obs[33] == (calls == 0 || in.first_after_reset ? 0 : 1),
                 "previous action missing from observation");
         ++calls;
+        fed.push_back({in.map_off, in.first_after_reset, in.depth_tick, in.h_prop[0], in.depth2[0]});
         result.action.fill(next_action);
+        result.h_prop.fill(float(calls));   // GRU state the runner must feed back
     }
     Inference poll(Outputs& out) override {
         if (delayed) return Inference::pending;
@@ -140,6 +148,9 @@ struct Rig {
     const Depth* depth = nullptr;
 
     explicit Rig(bool live, MapMode mode = MapMode::off) : runner(robot, policy, events, {live, mode}, &modes) {
+        state.q = to_sdk(sit_pose);
+    }
+    explicit Rig(Options options) : runner(robot, policy, events, options, &modes) {
         state.q = to_sdk(sit_pose);
     }
     void tick(int keys = 0, bool fresh = true, bool shutdown = false) {
@@ -195,6 +206,54 @@ bool acked(const std::vector<AppAck>& acks, const char* result, const char* reas
 }
 
 int main() {
+    {
+        // --mode auto inside the runner: start off with fill, on after 3 s, off after 1 s gap, carry state.
+        Options options;
+        options.auto_map = true;
+        Rig dry(options);
+        Depth frame{};
+        frame.fill(.3f);
+        dry.depth = &frame;
+        const auto report = [&](bool fresh_frame, DepthLink link = DepthLink::usb3, bool hold = false) {
+            static std::optional<Tick> newest;
+            if (fresh_frame) newest = dry.time;
+            dry.runner.depth_status(newest, link, hold);
+        };
+        dry.tick(start);
+        for (int i = 0; i < 700; ++i) { report(true); dry.tick(); }
+        require(dry.runner.phase() == Phase::policy, "auto map must arm without waiting for depth");
+        dry.policy.fed.clear();
+        for (int i = 0; i < 560; ++i) { report(true); dry.tick(); }   // 2.8 s of policy
+        require(!dry.policy.fed.empty() && dry.policy.fed.front().map_off && dry.policy.fed.back().map_off,
+                "first 3 s of a session run map_off");
+        bool filled = false;
+        for (const auto& f : dry.policy.fed) filled = filled || (f.tick && f.depth == .3f);
+        require(filled, "map_off is fed fresh depth on depth ticks while filling");
+        for (int i = 0; i < 200; ++i) { report(true); dry.tick(); }
+        require(!dry.policy.fed.back().map_off && dry.runner.map_status(dry.time).map == MapMode::reconstruction,
+                "switch to map_on after 3 s fill");
+        require(dry.events.ordered({Event::policy_start, Event::map_switch}), "map switch recorded");
+        for (std::size_t i = 1; i < dry.policy.fed.size(); ++i) {
+            require(!dry.policy.fed[i].first, "first_after_reset stays false across the switch");
+            require(dry.policy.fed[i].h_prop == dry.policy.fed[i - 1].h_prop + 1,
+                    "GRU state continues across the switch");
+        }
+        dry.depth = nullptr;
+        for (int i = 0; i < 180; ++i) { report(false); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "under 1 s without depth keeps map_on");
+        for (int i = 0; i < 30; ++i) { report(false); dry.tick(); }
+        require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy,
+                "over 1 s without depth: map_off, policy keeps running (no sit)");
+        require(dry.robot.calls == 0 && dry.robot.writes == 0, "auto map dry-run touched the robot");
+        dry.depth = &frame;
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
+        require(dry.policy.fed.back().map_off, "usb2 keeps map_off");
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb3, true); dry.tick(); }
+        require(dry.policy.fed.back().map_off, "narrow hold keeps the current map");
+        const auto status = dry.runner.map_status(dry.time);
+        require(status.automatic && status.hold && status.link == DepthLink::usb3 && status.filled_s > 3,
+                "map status for the app");
+    }
     {
         Rig live(true);
         live.modes.delayed = true;

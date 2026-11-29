@@ -1492,6 +1492,58 @@
       "title": "RunSnapshot",
       "type": "object"
     },
+    "StartMapState": {
+      "additionalProperties": false,
+      "description": "Display only (START 실행기 --mode auto 보고): 지도 켬/끔과 D435i 깊이 연결. STOP · 임대 · 준비 판단에 쓰지 않는다.",
+      "properties": {
+        "depth_gap_s": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null",
+          "title": "Depth Gap S"
+        },
+        "depth_link": {
+          "description": "D435i USB 연결 (sysfs 속도). none = 장치 없음",
+          "enum": [
+            "usb3",
+            "usb2",
+            "none"
+          ],
+          "title": "Depth Link",
+          "type": "string"
+        },
+        "map_hold": {
+          "description": "좁은 지형 표시: 켬/끔 전환을 멈춤",
+          "title": "Map Hold",
+          "type": "boolean"
+        },
+        "policy_map": {
+          "description": "on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만)",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Policy Map",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy_map",
+        "depth_link",
+        "depth_gap_s",
+        "map_hold"
+      ],
+      "title": "StartMapState",
+      "type": "object"
+    },
     "UnlockAxis": {
       "additionalProperties": false,
       "properties": {
@@ -1814,6 +1866,17 @@
       "maxLength": 64,
       "title": "Mode",
       "type": "string"
+    },
+    "policy_map": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StartMapState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "pose": {
       "$ref": "#/$defs/AgentPose"

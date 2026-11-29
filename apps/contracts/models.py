@@ -1456,8 +1456,17 @@ class LiveMetrics(Contract):
     body_temp_c: _display_number(-40, 150) = None
 
 
+class StartMapState(Contract):
+    """Display only (START 실행기 --mode auto 보고): 지도 켬/끔과 D435i 깊이 연결. STOP · 임대 · 준비 판단에 쓰지 않는다."""
+    policy_map: Literal['on', 'off'] = Field(description='on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만)')
+    depth_link: Literal['usb3', 'usb2', 'none'] = Field(description='D435i USB 연결 (sysfs 속도). none = 장치 없음')
+    depth_gap_s: float | None = Field(ge=0, le=86400, description='마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null')
+    map_hold: bool = Field(strict=True, description='좁은 지형 표시: 켬/끔 전환을 멈춤')
+
+
 class AgentState(AgentInput):
     response_health: RobotResponseHealth | None = None
+    policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -2256,7 +2265,8 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map'))
+    policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
