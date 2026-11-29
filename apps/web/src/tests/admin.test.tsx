@@ -12,7 +12,7 @@ import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { driveBlock, toRobot } from '../fake';
 import { canDrive } from '../serverdrive';
-import { serverTakes } from '../rt';
+import { rt, serverTakes } from '../rt';
 import { api } from '../api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,15 +71,23 @@ describe('총괄 = 모든 권한: 조종 판정', () => {
   });
   it('PC 서버 경유 조종: 총괄은 서버가 허용한 실기면 담당이 아니어도 · 서버가 허용하지 않은 실기 · 남의 로봇 운영자는 그대로 없음', () => {
     expect(serverTakes()).toBe(false);
-    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: 'none' })).toBe(true);   // 옛 서버(take 를 한 번도 안 보냄) = 옛 규칙(Codex D11 P1)
-    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'none' } as never).leaseActions).toBe('none'); expect(serverTakes()).toBe(false);
-    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'take' } as never).leaseActions).toBe('take');   // 목록에 take = s20 판 서버 → 아래는 새 규칙
+    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: null })).toBe(true);   // 옛 서버(lease_actions 를 한 번도 안 보냄) = 옛 규칙(Codex D11 P1)
+    expect(serverTakes()).toBe(false);
+    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE' } as never).leaseActions).toBe(null); expect(serverTakes()).toBe(false);   // lease_actions 없음 = 옛 서버
+    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'none' } as never).leaseActions).toBe('none');   // 어떤 값이든 오면 새 서버(take 만 기다리지 않음 · reviewer D11b)
     expect(serverTakes()).toBe(true);
     expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: 'none' })).toBe(false);   // s20: 남 담당 실기 · 서버 action none = 누를 것 없음(쥔 사람 있음 · 넘기는 중)
     expect(canDrive({ user: KIM, phone: false }, LIST[1])).toBe(true);   // 아무도 안 쥠 = 서버 take
     expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], serverDrive: false, leaseActions: 'take' })).toBe(false);   // 서버 조종 스위치 · 연결 확인 관문(목록 server_drive_allowed)
     expect(canDrive({ user: LEE, phone: false }, LIST[1])).toBe(false);
     expect(canDrive({ user: PARK, phone: false }, LIST[1])).toBe(true);
+  });
+  it('로그아웃하면 새 서버 기억(serverTakes)을 지움 · 다음 로그인은 다시 서버 값부터', () => {
+    toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'request' } as never);
+    expect(serverTakes()).toBe(true);
+    act(() => rt.disconnect());   // 로그아웃 길(App 이 rt.disconnect)
+    expect(serverTakes()).toBe(false);
+    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: null })).toBe(true);   // 다시 옛 규칙(서버 값을 받기 전)
   });
 });
 

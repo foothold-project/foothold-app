@@ -448,7 +448,7 @@ const delFail = (e: unknown) => { const f = e as ApiFail; return (f.status === 4
 /** 속도 한도(S19 RobotSummary · RobotPatch max_speed_mps): 0.2 ~ 1.5 m/s · null = 기본. 시뮬만 적용(실기 409) · 시뮬도 총괄만(담당 운영자 403) */
 export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
 export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
-export const SPEED_ADMIN = '총괄만 바꿀 수 있습니다';
+export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
@@ -477,7 +477,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   // 확정 값: 저장이 끝나면 PATCH 답 값 · 목록이 새 값을 가져오면 그 값(목록이 늦어도 옛 값 기준으로 비교하지 않게 · Codex P2)
   const [speedNow, setSpeedNow] = useState(r.maxSpeed ?? null);
   useEffect(() => { setSpeedNow(r.maxSpeed ?? null); }, [r.maxSpeed]);
-  const speedWhy = speedLock || (!r.sim ? SPEED_REAL : !admin ? SPEED_ADMIN : '');
+  const speedWhy = speedLock || (!r.sim ? SPEED_REAL : !may ? SPEED_ADMIN : '');
   const speedFail = (e: unknown) => {
     const f = e as ApiFail, lock = f.status === 409 && f.code === 'SPEED_CAP_REQUIRES_SIMULATION' ? SPEED_REAL : f.status === 403 ? SPEED_ADMIN : '';
     if (lock) setSpeedLock(lock);

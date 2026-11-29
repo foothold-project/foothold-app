@@ -84,7 +84,7 @@ export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: s
 let takeOn = false;
 export const serverTakes = () => takeOn;
 /** 서버 값(목록 lease_actions · lease 프레임)을 받을 때 부른다 */
-export const noteTake = (v: unknown) => { if (v === 'take') takeOn = true; };
+export const noteTake = (v: unknown) => { if (typeof v === 'string' && LEASE_ACTIONS.includes(v)) takeOn = true; };   // 어떤 lease_actions 값이든 받으면 새 서버(reviewer · take 만 기다리지 않음)
 export const leaseAction = (v: unknown): LeaseAction | null => (noteTake(v), typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
 const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 
@@ -521,7 +521,8 @@ export const rt = {
       if (r.ok) return;
       set(id, { busy: null });
       if (ask && r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
-      leaseFail(id, say(r.error));
+      // 담당이 바뀐 뒤 옛 담당(A9 · 서버 LEASE_REQUEST_REQUIRED): 목록이 새로 오기 전에도 [조종권 요청] 단추를 바로 보인다
+      leaseFail(id, say(r.error), r.error?.code === 'LEASE_REQUEST_REQUIRED' ? { actions: 'request' } : {});
     });
   },
   request(id: string) {

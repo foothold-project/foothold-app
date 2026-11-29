@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RobotSummary, User } from '../../../contracts/ts';
 import { LIST_MS, Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { ROBOT_IN_USE } from '../screens/settings';
+import { ROBOT_IN_USE, robotFail } from '../screens/settings';
+import { ROBOT_409 } from '../screens/robotarchive';
+import { en } from '../lang';
 import { FakeWS, state } from './fakeWs';
 import { pcBoard } from '../pcboard';
 /** 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비)을 앱 맥락 안에서 직접 그린다 — W1 u5(관제)로 옮겨 갈 부품 */
@@ -259,7 +261,8 @@ describe('폰 운영 관리자 — 내 로봇 관리', () => {
     await unfold('관리');
     const g = card('내 로봇 관리');
     expect(g.textContent).toContain(SERIAL);
-    expect(g.querySelector('select')).toBeNull();   // 담당 넘기기는 접혀 있음(펼치면 라디오 — PC 웹 운영 관리자 담당 넘기기 시험)
+    expect(g.querySelector('select')).toBeNull();
+    expect(g.querySelector('[data-transfer]')).toBeNull();   // 폰 카드 관리(drive.tsx) · 운영자 = 담당 넘기기 없음(A9 · 서버 owner-candidates 403)
     setVal($<HTMLInputElement>('input[name="name"]', g)!, ' Go2-새 ');
     await submit(g.querySelector('form')!);
     expect(sent('PATCH', '/robots/r-a')[0].body).toEqual({ name: 'Go2-새' });
@@ -436,7 +439,8 @@ describe('PC 운영 관리자 실기 상세 — 11-11 시안 배치(연결 전·
     await click(opener);
     expect(set.hidden).toBe(false);
     expect(document.activeElement).toBe(set);
-    expect(set.querySelector('[data-manage]')).not.toBeNull();   // 이름·연결 끊기·지우기·담당 넘기기 = 기존 내 로봇 관리 그대로
+    expect(set.querySelector('[data-manage]')).not.toBeNull();   // 이름·연결 끊기·지우기 = 기존 내 로봇 관리 그대로
+    expect(set.querySelector('[data-transfer]')).toBeNull();   // 운영자 로봇 설정 창(fleet.tsx) = 담당 넘기기 없음(A9)
     const stop = $<HTMLButtonElement>('[data-stop]')!;
     expect(stop.disabled).toBe(false); expect(stop.closest('[inert]')).toBeNull();
     act(() => { set.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
@@ -567,6 +571,28 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     answer({ status: 409, body: { error: { code: 'VERSION_CONFLICT', message: '-', detail: {} } } }); await flush();
   });
 
+  it('쉬는 시뮬 자리 담당 넘기기 409 SIM_ROBOT_IDLE = 한국어 한 줄 · 그 밖 409 는 서버 글 그대로', async () => {
+    const SIM = robot('s-1', '창고 시뮬', LEE, { simulation: true });
+    serve(signedIn(KIM, [SIM], {
+      'GET /robots/s-1/owner-candidates': cands([{ user_id: 'o2', display_name: '박운영' }]),
+      'PATCH /robots/s-1': err(409, 'SIM_ROBOT_IDLE', 'simulation slot is idle'),
+    }));
+    await open('#/fleet', false);
+    await click($('.u4 .rail .rcard[data-r="창고 시뮬"]')); await seg('로봇 설정');
+    const tr = () => $('[data-u4-settings] [data-transfer]') as HTMLElement;
+    await click(btn('담당 넘기기', tr()));
+    act(() => { tr().querySelector<HTMLInputElement>('input[type="radio"]')!.click(); }); await flush();
+    await click(btn('넘기기…', tr())); await click(btn('넘기기', card('담당 넘기기 확인')));
+    expect(sent('PATCH', '/robots/s-1')[0].body).toEqual({ owner_user_id: 'o2' });
+    expect(tr().textContent).toContain(ROBOT_409.SIM_ROBOT_IDLE);
+    expect(tr().textContent).not.toContain('simulation slot is idle');
+  });
+  it('데모 표시 409 DEMO_REQUIRES_SIMULATION = 한국어 한 줄 · 영어 글도 있음', () => {
+    const t = robotFail({ status: 409, code: 'DEMO_REQUIRES_SIMULATION', message: 'demo requires simulation' });
+    expect(t).toBe('데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.');
+    expect(en(t)).not.toBeNull();
+    expect(en(ROBOT_409.SIM_ROBOT_IDLE)).not.toBeNull();
+  });
   it('담당 넘기기는 총괄만(A9): 운영자는 내 시뮬 · 내 실기 · 남의 실기 모두 없음 · 총괄은 남 담당 실기에 있음', async () => {
     const SIM = robot('s-1', '창고 시뮬', LEE, { simulation: true }), RP = robot('r-p', 'Go2-P', PARK);
     serve(signedIn(LEE, [SIM, RP, RA]));

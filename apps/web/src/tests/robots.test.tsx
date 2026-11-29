@@ -584,12 +584,19 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       }
       expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
     });
-    it('시뮬 담당 운영자는 잠금 + 까닭(서버 403) · null 은 「기본」', async () => {
-      serve(signedIn(LEE, [SIMC(null)]));
+    it('시뮬 담당 운영자도 바꿈(A9 서버 087e97bc · 200) · 남 담당 운영자는 잠금 + 까닭', async () => {
+      serve(signedIn(LEE, [SIMC(null)], { 'PATCH /robots/s-1': { status: 200, body: SIMC(0.6) } }));
       await open('#/fleet');
       await settings();
-      expect(lim().tagName).not.toBe('INPUT');
-      expect(lim().textContent).toBe(`기본${SPEED_ADMIN}`);
+      expect(lim().tagName).toBe('INPUT');
+      await enter(lim(), '0.6');
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.6 }]);
+      act(() => root?.unmount()); root = null; box.remove();
+      serve(signedIn(PARK, [SIMC(null)]));
+      await open('#/fleet');
+      const s0 = await settings();
+      expect(s0.querySelector('[data-u4-limit]')).not.toBeNull(); expect(lim().tagName).not.toBe('INPUT'); expect(lim().textContent).toBe(`기본${SPEED_ADMIN}`);
+      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
     });
     it('서버 거절로 잠금: 409 SPEED_CAP_REQUIRES_SIMULATION → 「실기는 아직 상한 적용 안 됨」 · 403 → 총괄만 · 값은 되돌림', async () => {
       for (const [st, code, why] of [[409, 'SPEED_CAP_REQUIRES_SIMULATION', SPEED_REAL], [403, 'FORBIDDEN', SPEED_ADMIN]] as const) {
@@ -824,6 +831,17 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await open('#/fleet');
       expect([me.username, look(await settings())]).toEqual([me.username, want]);
       expect(calls.some((c) => c.path.includes('owner-candidates'))).toBe(false);   // 펼치기 전엔 후보를 부르지 않음(운영자는 늘 0)
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('A9 시뮬 · 데모 담당 운영자: 이름 · 걷기 · 속도 한도 · 끊기 · 다시 연결 · 지우기 모두 켜짐 · 담당 바꾸기 없음', async () => {
+    for (const demo of [false, true]) {
+      serve(signedIn(LEE, [robot('s-3', '시뮬 셋', LEE, { simulation: true, demo, default_gait: 'classic', max_speed_mps: null, disconnected_at: AT } as Partial<RobotSummary>)]));
+      await open('#/fleet');
+      const s = await settings(), on = (q: string) => !!s.querySelector(q) && s.querySelector(q)!.getAttribute('aria-disabled') == null;
+      expect([demo, !!s.querySelector('input[aria-label="로봇 이름"]'), !!s.querySelector('select[data-u4-gait]'), s.querySelector('[data-u4-limit]')!.tagName,
+        on('[data-u4-cut]'), on('[data-u4-reconnect]'), on('[data-u4-delete]'), !!s.querySelector('[data-transfer]')])
+        .toEqual([demo, true, true, 'INPUT', true, true, true, false]);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
