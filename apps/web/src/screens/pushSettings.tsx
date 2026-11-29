@@ -32,6 +32,8 @@ type State = {
   subscription: PushSubscription | null;
   registered: boolean;
   key: Uint8Array;
+  /** 열 때 다시 등록이 실패한 까닭(서버 글 · 없으면 null) */
+  why: string | null;
 } | { kind: 'pending' | 'unavailable' | 'unsupported' | 'iphone' | 'failed' };
 
 function supportsPush() {
@@ -87,8 +89,16 @@ export function PushSettings({ cancel }: { cancel?: AbortSignal }) {
         const key = applicationKey(config.public_key);
         const registration = await readyRegistration();
         const subscription = await registration.pushManager.getSubscription();
-        if (current && !cancel?.aborted) setState({ kind: 'ready', registration, subscription,
-                                                   key, registered: config.registered === true });
+        if (!current || cancel?.aborted) return;
+        // 서버 config 에는 등록 여부가 없음(contracts PushConfig = public_key 뿐). 서버는 끝난 세션의 구독을 지우므로
+        // 브라우저에 구독이 있으면 열 때 한 번 다시 등록(endpoint upsert · 권한 창 없음 · 조정 00:01). 다시 그려도 이 effect 는 cancel · retry 가 바뀔 때만
+        let registered = false, why: string | null = null;
+        if (subscription) {
+          try { await api.registerPush(subscription.toJSON(), cancel); registered = true; }
+          catch (e) { why = (e as Error)?.message || copy.updateFailed; }
+          if (!current || cancel?.aborted) return;
+        }
+        setState({ kind: 'ready', registration, subscription, key, registered, why });
       } catch {
         if (current && !cancel?.aborted) setState({ kind: 'failed' });
       }
@@ -103,6 +113,7 @@ export function PushSettings({ cancel }: { cancel?: AbortSignal }) {
   const message = state.kind === 'ready'
     ? (busy ? copy.pending : denied ? copy.denied : enabled ? copy.on : copy.off)
     : copy[state.kind];
+  const again = state.kind === 'failed' || state.kind === 'unavailable' || (state.kind === 'ready' && !!state.why);   // 서버가 다시 뜬 뒤 · 등록 실패 뒤 다시 읽기
 
   async function toggle() {
     if (state.kind !== 'ready' || busy || cancel?.aborted) return;
@@ -111,9 +122,9 @@ export function PushSettings({ cancel }: { cancel?: AbortSignal }) {
     try {
       if (enabled && state.subscription) {
         await api.removePush(state.subscription.endpoint, cancel);
-        if (!cancel?.aborted) setState({ ...state, registered: false });
+        if (!cancel?.aborted) setState({ ...state, registered: false, why: null });
         await state.subscription.unsubscribe();
-        if (!cancel?.aborted) setState({ ...state, subscription: null, registered: false });
+        if (!cancel?.aborted) setState({ ...state, subscription: null, registered: false, why: null });
       } else {
         if (state.subscription) await state.subscription.unsubscribe();
         cancel?.throwIfAborted();
@@ -123,7 +134,7 @@ export function PushSettings({ cancel }: { cancel?: AbortSignal }) {
         });
         cancel?.throwIfAborted();
         await api.registerPush(subscription.toJSON(), cancel);
-        if (!cancel?.aborted) setState({ ...state, subscription, registered: true });
+        if (!cancel?.aborted) setState({ ...state, subscription, registered: true, why: null });
       }
     } catch {
       if (!cancel?.aborted) setFailed(true);
@@ -138,9 +149,10 @@ export function PushSettings({ cancel }: { cancel?: AbortSignal }) {
       <button type="button" className="btn" role="switch" aria-label={copy.label} aria-checked={enabled}
         aria-disabled={blocked} disabled={blocked} title={blocked ? message : undefined}
         onClick={() => void toggle()}>{enabled ? copy.disable : copy.enable}</button>
-      {state.kind === 'failed' && <button type="button" className="btn" onClick={() => setRetry(retry + 1)}>{copy.retry}</button>}
+      {again && <button type="button" className="btn" onClick={() => setRetry(retry + 1)}>{copy.retry}</button>}
     </div>
     <p className="lv-note" role="status">{message}</p>
+    {state.kind === 'ready' && state.why && <p className="fh-msg" role="alert" data-push-why>{state.why}</p>}
     {failed && <p className="fh-msg" role="alert">{copy.updateFailed}</p>}
   </div>;
 }
