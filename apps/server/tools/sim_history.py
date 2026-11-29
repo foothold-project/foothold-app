@@ -243,8 +243,14 @@ def episode_videos(episode, folder, *, render):
             B.replace_json(spec, metadata)
         else:
             raise B.BatchError('the reviewed video cache is incomplete; re-run the dry run')
-        with (folder / f"{metadata['sha256']}.mp4").open('rb') as stream:
-            if hashlib.file_digest(stream, 'sha256').hexdigest() != metadata['sha256']:
+        checksum = metadata.get('sha256', '')
+        if not re.fullmatch(r'[a-f0-9]{64}', checksum) or metadata != dict(sha256=checksum, first=first, length=len(frames) / rate):
+            raise B.BatchError('the reviewed video metadata does not match its event window')
+        media = folder / f'{checksum}.mp4'
+        if not media.is_file():
+            raise B.BatchError('the reviewed video file is missing')
+        with media.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != checksum:
                 raise B.BatchError('the reviewed video cache checksum differs')
         videos[key] = metadata
     return videos

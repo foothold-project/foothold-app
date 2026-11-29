@@ -28,6 +28,11 @@ def test_dry_run_backup_apply_retry_and_rollback(scenario, tmp_path, monkeypatch
     monkeypatch.setattr(T, 'load_grid', lambda *args: None)
     monkeypatch.setattr(T, 'run_episode', lambda *args: episode(
         alerts=[dict(code='BATTERY_LOW', t=30., soc=19.4)], wall_s=0.1))
+    renderer = tmp_path / 'render-fixture'
+    renderer.write_text("#!/usr/bin/env python3\nfrom pathlib import Path\nfrom sys import argv\n"
+                        "Path(argv[2]).write_bytes(b'fixture video')\n")
+    renderer.chmod(0o700)
+    monkeypatch.setenv('FH_VIDEO_PYTHON', str(renderer))
     with scenario['factory'].begin() as db:
         start = now() + timedelta(days=1)
         db.add(ScheduleSlot(org_id=seed['org'], robot_id=seed['robots']['mine'],
@@ -42,14 +47,15 @@ def test_dry_run_backup_apply_retry_and_rollback(scenario, tmp_path, monkeypatch
 
     headers = auth(scenario['client'], 'one')
     initial = snapshot()
-    args = ['--batch', 'test-batch', '--out', str(tmp_path), '--episodes', '1']
+    args = ['--batch', 'test-batch', '--out', str(tmp_path), '--episodes', '1', '--video']
     batch = tmp_path / 'test-batch'
     with pytest.raises(SystemExit):
         T.main([*args, '--apply'])
     assert snapshot() == initial
     assert T.main(args) == 0  # dry run is the default
     assert snapshot() == initial
-    assert not list(Path(files).glob('sim-history/**/*.json'))
+    assert not list(Path(files).glob('sim-history/**/*'))
+    monkeypatch.setenv('FH_VIDEO_PYTHON', str(tmp_path / 'offline-encoder-absent'))
 
     with pytest.raises(SystemExit):  # a changed date range needs its own review
         T.main([*args, '--apply', '--days', '7'])
@@ -62,6 +68,7 @@ def test_dry_run_backup_apply_retry_and_rollback(scenario, tmp_path, monkeypatch
     imported = snapshot()
     assert len(imported[0]) == len(initial[0]) + 30
     assert len(list(Path(files).glob('sim-history/**/*.json'))) == 30
+    assert len(list(Path(files).glob('sim-history/**/*.mp4'))) == 30
     (backup,) = batch.glob('*.pgdump')
     assert backup.stat().st_mode & 0o777 == 0o600
     check = subprocess.run([str(pg_bin / 'pg_restore'), '--list', str(backup)],
@@ -87,6 +94,7 @@ def test_dry_run_backup_apply_retry_and_rollback(scenario, tmp_path, monkeypatch
     assert T.main([*args, '--rollback']) == 0
     assert snapshot() == initial
     assert not list(Path(files).glob('sim-history/**/*.json'))
+    assert not list(Path(files).glob('sim-history/**/*.mp4'))
 
 
 def test_simulated_video_is_private_and_addressable_by_event(scenario, tmp_path):
