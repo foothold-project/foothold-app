@@ -1278,7 +1278,7 @@ export const EN: Record<string, string> = {
   '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
   '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
   // 속도 한도(S19 · W3 · lead 15:54)
-  '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots',
+  '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
 };

@@ -615,8 +615,30 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect((lim() as HTMLInputElement).value).toBe('0.5');
       expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(ROBOT_BUSY);
     });
+    it('Codex P2: 숫자로 읽을 수 없는 입력(0.5e · badInput)은 Enter · 칸 벗어남 모두 보내지 않고 까닭 한 줄(빈 칸 = null 로 읽어 상한을 지우지 않게)', async () => {
+      serve(signedIn(KIM, [SIMC(0.5)], { 'PATCH /robots/s-1': () => ({ status: 200, body: SIMC(null) }) }));
+      await open('#/fleet');
+      await settings();
+      const bad = (el: Element) => Object.defineProperty(el, 'validity', { configurable: true, value: { badInput: true, valid: false } });
+      bad(lim()); await enter(lim(), '');
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(SPEED_RANGE);
+      bad(lim()); setVal(lim() as HTMLInputElement, ''); act(() => { lim().dispatchEvent(new FocusEvent('focusout', { bubbles: true })); }); await flush();
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(SPEED_RANGE);
+      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+    });
+    it('Codex P2: 저장이 끝나면 PATCH 답 값이 확정 값 · 목록이 아직 옛 값이어도 그 값 기준으로 다음 저장(비우면 null 을 보냄)', async () => {
+      // 목록(GET /robots)은 옛 값(null) 그대로 · PATCH 답만 새 값
+      serve(signedIn(KIM, [SIMC(null)], { 'PATCH /robots/s-1': () => ({ status: 200, body: SIMC((calls[calls.length - 1].body as { max_speed_mps: number | null }).max_speed_mps) }) }));
+      await open('#/fleet');
+      await settings();
+      await enter(lim(), '0.8');
+      await enter(lim(), '');
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.8 }, { max_speed_mps: null }]);
+      await enter(lim(), '');   // 확정 값(null)과 같으면 다시 보내지 않음
+      expect(sent('PATCH', '/robots/s-1')).toHaveLength(2);
+    });
     it('영어', () => {
-      for (const k of [SPEED_REAL, SPEED_ADMIN, SPEED_RANGE, '속도 한도를 바꿨습니다.', '속도 한도를 기본으로 돌렸습니다.', '기본']) expect(en(k)).not.toMatch(/[가-힣]/);
+      for (const k of [SPEED_REAL, SPEED_ADMIN, SPEED_RANGE, '속도 한도 m/s(비우면 기본)', '속도 한도를 바꿨습니다.', '속도 한도를 기본으로 돌렸습니다.', '기본']) expect(en(k)).not.toMatch(/[가-힣]/);
     });
   });
   /** 서버 api.py authorize ROBOT_WRITE 와 같은 표: 시뮬은 총괄만(담당과 무관) · 실기는 총괄 또는 담당 운영자. 아니면 403 */
