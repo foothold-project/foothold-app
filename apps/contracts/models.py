@@ -948,7 +948,7 @@ class OrgSettings(Contract):
     busy_hours: BusyHours = Field(default_factory=list, description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.")
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
-    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
+    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다 (사건 기록은 남음). 값을 저장하지 않았으면 지우지 않는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
     # Alert policy (u9_5). Defaults are the former fixed tiers (agent demo 50 / 60, web 50 / 60 / 70).
     # Alerts only: motor protection and robot stopping thresholds are not here.

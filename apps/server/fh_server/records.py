@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from apps.contracts import models as C
+from .clip_retention import expired_ids
 from .event_messages import render
 from .events_api import event_object, visible_events
 from .models import Event, Robot, Run
@@ -17,6 +18,7 @@ from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
 JOINT_LOG_NOT_BUILT = '관절 기록 재생은 아직 서버에 없습니다.'
+CLIP_EXPIRED = '보관 기간이 지나 사건 영상을 지웠습니다. 사건 기록은 남아 있습니다.'
 
 
 def install(app, DB, Identity, fail, authorize):
@@ -33,8 +35,12 @@ def install(app, DB, Identity, fail, authorize):
         return visible_events(user).where(Event.robot_id == robot_id, Event.run_id.in_(runs),
                                           Event.data['joint_log']['video']['id'].as_string().is_not(None))
 
-    def clip_object(row):
+    def clip_object(row, expired=False):
         video = row.data['joint_log']['video']
+        if expired:  # unit 6: media removed by clip_retention, the event itself stays
+            return C.EventClip(clip_id=video['id'], event_id=str(row.id), robot_id=row.robot_id,
+                               start_at=video['start_at'], end_at=video['end_at'], status='FAILED',
+                               reason='CLIP_EXPIRED', url=None)
         return C.EventClip(clip_id=video['id'], event_id=str(row.id), robot_id=row.robot_id,
                            start_at=video['start_at'], end_at=video['end_at'], status='READY', reason=None,
                            url=f'/api/v1/robots/{row.robot_id}/records/clips/{video["id"]}/media')
@@ -70,7 +76,9 @@ def install(app, DB, Identity, fail, authorize):
         rows = db.scalars(query.order_by(Event.at.desc(), Event.id.desc()).limit(50)).all()
         if not rows and event_id is None:
             fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
-        return C.EventClipList(items=[clip_object(row) for row in rows], next_cursor=None)
+        gone = expired_ids(db, auth[0].org_id, robot_id, [row.data['joint_log']['video']['id'] for row in rows])
+        return C.EventClipList(items=[clip_object(row, row.data['joint_log']['video']['id'] in gone) for row in rows],
+                               next_cursor=None)
 
     @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}', response_model=C.EventClip)
     def clip(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
@@ -79,6 +87,8 @@ def install(app, DB, Identity, fail, authorize):
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
         if row is None:
             fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+        if expired_ids(db, auth[0].org_id, robot_id, [clip_id]):
+            fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
         return clip_object(row)
 
     @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}/media')
@@ -88,6 +98,8 @@ def install(app, DB, Identity, fail, authorize):
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
         if row is None:
             fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
+        if expired_ids(db, auth[0].org_id, robot_id, [clip_id]):
+            fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
         log = row.data['joint_log']
         root = FilePath(app.state.realtime.settings.files_root).resolve()
         try:

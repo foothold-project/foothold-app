@@ -64,6 +64,8 @@ TEMPLATES = {
     'STOP_REQUESTED': '{person}님이 {robot} 정지를 요청했습니다. 요청 전달됨. 실제 정지 확인 아님.',
     'STOP_REQUEST_CONFIRMED': '{robot} 정지 확인: 에이전트가 STOP 적용을 보고했습니다.',
     'RECORD_MARKED': '{person}님이 {robot} 기록을 지금 남겼습니다.',
+    'CLIP_EXPIRED': '{robot} 사건 영상 {count}개를 보관 기간이 지나 지웠습니다. 사건 기록은 남습니다.',
+    'CLIP_EXPIRE_REFUSED': '{robot} 사건 영상 {count}개는 저장 자리 밖이거나 지우지 못해 남겼습니다 ({reason}). 다시 시도하지 않습니다.',
     'PHOTO_STORED': '{robot} 사진을 저장했습니다.',
     'PHOTO_STORE_FAILED': '{robot} 사진 저장에 실패했습니다. 이유: {reason}.',
     'ASSIGNMENT_CREATED': '{person}님이 {robot}에 시나리오 {scenario} {number}판을 배정했습니다.',

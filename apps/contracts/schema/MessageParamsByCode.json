@@ -1311,6 +1311,126 @@
       "title": "MessageParamsBuildingUpdated",
       "type": "object"
     },
+    "MessageParamsClipExpireRefused": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "count",
+        "count_text",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsClipExpireRefused",
+      "type": "object"
+    },
+    "MessageParamsClipExpired": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "count",
+        "count_text",
+        "robot"
+      ],
+      "title": "MessageParamsClipExpired",
+      "type": "object"
+    },
     "MessageParamsCmdDropped": {
       "additionalProperties": false,
       "properties": {
@@ -7117,6 +7237,12 @@
     "BUILDING_UPDATED": {
       "$ref": "#/$defs/MessageParamsBuildingUpdated"
     },
+    "CLIP_EXPIRED": {
+      "$ref": "#/$defs/MessageParamsClipExpired"
+    },
+    "CLIP_EXPIRE_REFUSED": {
+      "$ref": "#/$defs/MessageParamsClipExpireRefused"
+    },
     "CMD_DROPPED": {
       "$ref": "#/$defs/MessageParamsCmdDropped"
     },
@@ -7707,6 +7833,8 @@
     "STOP_REQUESTED",
     "STOP_REQUEST_CONFIRMED",
     "RECORD_MARKED",
+    "CLIP_EXPIRED",
+    "CLIP_EXPIRE_REFUSED",
     "PHOTO_STORED",
     "PHOTO_STORE_FAILED",
     "ASSIGNMENT_CREATED",
