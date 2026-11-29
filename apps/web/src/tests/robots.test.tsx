@@ -661,6 +661,13 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.5 }, { max_speed_mps: 0.8 }, { max_speed_mps: 0.5 }]);
       await reply(2, 0.5);
     });
+    it('A23 시험표 이름: 속도 한도 칸은 입력 · 잠김 어느 꼴이든 data-a23="speedcap" 하나', async () => {
+      serve(signedIn(KIM, [SIMC(null)]));
+      await open('#/fleet');
+      await settings();
+      expect(document.querySelectorAll('[data-a23="speedcap"]')).toHaveLength(1);
+      expect(lim()).toBe(document.querySelector('[data-a23="speedcap"]'));
+    });
     it('영어', () => {
       for (const k of [SPEED_REAL, SPEED_ADMIN, SPEED_RANGE, '속도 한도 m/s(비우면 기본)', '속도 한도를 바꿨습니다.', '속도 한도를 기본으로 돌렸습니다.', '기본']) expect(en(k)).not.toMatch(/[가-힣]/);
     });
