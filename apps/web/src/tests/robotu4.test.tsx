@@ -139,6 +139,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(legs()).toBe('walk');
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['walk', '관절값이 없어 걷는 속도로 걷기 꼴을 그림']);
     expect(text($('[data-u4-walk]'))).toContain('걷는 중 · 0.3 m/s');
+    expect($('[data-a23="speed"]')).toBe($('[data-u4-walk]'));   // A23 실기 시험표 자리: PC 적용 속도 칸(폰 속도 칸과 같은 이름)
     act(() => { push('r7', { speed: WALK_MIN_SPEED - 0.01 }); }); expect(legs()).toBe('stand');
     act(() => { push('r7', { speed: WALK_MIN_SPEED }); }); expect(legs()).toBe('walk');
     act(() => { push('r7', { speed: 0 }); });
