@@ -1243,6 +1243,25 @@ export const EN: Record<string, string> = {
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
   '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
   '이 로봇은 서버를 거친 정지가 꺼져 있습니다.': 'Server-relayed stop is turned off for this robot.', '지금 리모컨이나 현장에서 멈추세요.': 'Now use the remote or stop it on site.',
+  '정한 혼잡 시간이 없습니다': 'No busy hours set', '고치기는 PC 설정 「현장 혼잡 시간」 에서 총괄이 합니다.': 'The admin edits these in PC settings, Site busy hours.', '기본 걷기 모드': 'Default gait', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
+  // S2 2 단계(W4 07:14): 로봇 409 쉬운 글 · 현장 네트워크 칸
+  '쉬고 있는 시뮬 자리라 담당을 바꿀 수 없습니다. 시뮬을 띄운 뒤 다시 바꾸세요.': 'This sim slot is idle, so its owner cannot change. Start the sim, then try again.',
+  '시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.': 'The sim is starting or shutting down. Try again when it finishes.',
+  '이 로봇 자리의 앞선 변경이 아직 끝나지 않았습니다. 시뮬 자리가 쉬게 된 뒤 다시 시도하세요.': 'An earlier change to this robot slot is still running. Try again once the sim slot is idle.',
+  '실기는 다시 연결할 때 노트북 화면의 연결 코드가 필요합니다. 로봇 연결에서 코드로 연결하세요.': 'A real robot needs the pairing code from the laptop screen to reconnect. Pair it with the code in Robot connection.',
+  '비밀번호를 적지 마세요': 'Do not enter passwords', '저장된 현장 네트워크가 없습니다.': 'No saved site networks.', '메모 없음': 'No note',
+  '우선순위': 'Priority', '메모(64 자까지)': 'Note (up to 64 chars)', '네트워크 고치기': 'Edit network',
+  'Wi-Fi 이름(SSID)': 'Wi-Fi name (SSID)', '현장 네트워크는 32 개까지 넣을 수 있습니다.': 'You can add up to 32 site networks.',
+  'Wi-Fi 이름(SSID)을 넣으세요.': 'Enter the Wi-Fi name (SSID).', 'Wi-Fi 이름(SSID)은 32 자까지입니다.': 'The Wi-Fi name (SSID) can be up to 32 characters.',
+  'LTE APN 을 넣으세요.': 'Enter the LTE APN.', 'LTE APN 은 64 자까지입니다.': 'The LTE APN can be up to 64 characters.',
+  '우선순위는 1 ~ 99 사이 정수로 넣으세요.': 'Enter a whole number from 1 to 99 for priority.', '메모는 64 자까지입니다.': 'The note can be up to 64 characters.',
+  '같은 네트워크가 이미 있습니다.': 'This network is already in the list.',
+  // 다시 연결(W4 07:24)
+  '다시 연결했습니다.': 'Reconnected.',
+  // 시뮬 연결은 총괄만(W3 09:50 · 서버 ROBOT_WRITE)
+  '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
+  // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
+  '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1836,6 +1855,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^차이 목록 보기 \((\d+)\)$/, (m) => `Show changes (${m[1]})`],
   [/^지하 (\d+)층$/, (m) => `Basement ${m[1]}`],
   [/^(.+) 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요$/, (m) => `${part(m[1])} has no missions · Make a mission, then simulate`],
+  // S2 2 단계(W4 07:14)
+  [/^우선 (\d+)$/, (m) => `Priority ${m[1]}`],
+  [/^되살리지 못했습니다\. ([\s\S]+)$/, (m) => `Could not restore. ${en0(m[1])}`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
