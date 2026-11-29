@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
+import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
@@ -21,7 +22,7 @@ import u5MapSrc from '../proto/u5map.tsx?raw';
 import { fleetRow } from './fleetRow';
 import { en } from '../lang';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
-beforeEach(() => { pcBoard.on = true; });
+beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; });
 afterEach(() => { pcBoard.on = false; });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -530,6 +531,21 @@ describe('관제 탭', () => {
   });
 
   // 팀장 13:58: 지도 보기 «선택된 로봇». 길 넷(타일 · 오른쪽 줄 · 지도 위 로봇 · 이름표) · 줄과 지도 강조가 같은 로봇 · 고르면 머리 줄 «로봇 탭에서 열기»
+  describe('W6 낮음 (app-lx 14:49)', () => {
+    it('지도 보기를 고른 뒤 로봇 탭에 갔다가 관제로 돌아오면 지도 보기 그대로', async () => {
+      mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
+      act(() => { seg('보기', 1).click(); });
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');
+      act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(document.querySelector('.u5')).toBeNull();
+      act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');
+      act(() => { seg('보기', 0).click(); });
+      act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');
+    });
+  });
   describe('지도 보기 선택된 로봇', () => {
     const S8 = () => TWENTY.slice(0, 8);
     const toMap = () => act(() => { seg('보기', 1).click(); });
@@ -610,6 +626,13 @@ describe('관제 탭', () => {
       expect(controlPick.get()).toBe('g4');   // 두 번째 click(detail 2) 은 고르기를 바꾸지 않음
       press('dblclick', [200, 180]);
       expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
+    });
+    it('W5: A 를 고른 뒤 빈 곳을 두 번 누르면 아무 로봇 탭도 열리지 않음(먼저 고른 A 도 아님 · app-lx 14:49)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('click', [200, 180]);
+      expect(controlPick.get()).toBe('g4');
+      press('click', [800, 700]); press('click', [800, 700], [800, 700], 2); press('dblclick', [800, 700]);
+      expect(location.hash).toBe('#/control');
     });
     it('남의 로봇(가린 요약)도 고르고 열림 · 로봇 탭은 그 화면 규칙대로', () => {
       pcBoard.on = false;
@@ -1648,6 +1671,7 @@ describe('관제 탭', () => {
       expect(localStorage.getItem('fh-control-demo')).toBe('0');
       act(() => { seg('보기', 1).click(); });
       expect($$('.u5 .mks .mk3').map((e) => e.dataset.r3)).not.toContain('k1');
+      act(() => { seg('보기', 0).click(); });   // 고른 보기는 다시 열어도 남으므로(W6 낮음) 타일로 돌려 둠
       act(() => root?.unmount()); box.parentNode?.removeChild(box);
       mount('u-kim', EIGHT); feed(EIGHT); await act(async () => {});   // 다시 열어도 꺼진 채
       expect(sw().getAttribute('aria-checked')).toBe('false'); expect(tile('k1')).toBeNull();
