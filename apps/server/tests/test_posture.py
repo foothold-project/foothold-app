@@ -131,3 +131,22 @@ def test_lowlevel_simulation_may_stand_up_but_real_lowlevel_only_stands_down(rel
     assert e.value.code == 'LOWLEVEL_UNSUPPORTED' and peer.queue.empty()
     realtime.send_posture(rid, actor, msg.model_copy(update={'action': 'stand_down'}))
     assert peer.queue.get_nowait()['action'] == 'stand_down'
+
+
+@pytest.mark.parametrize('control', ['LOWLEVEL', 'FACTORY'])
+def test_simulation_gates_do_not_depend_on_control(relay, control):
+    # 11/29 mai 20:29: START 시뮬이 LOWLEVEL 로 보고해도 임무 · 걷기 · 동작 관문 결과는 FACTORY 때와 같다.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    realtime.field_approved = lambda rid: False
+    peer.state.update(control=control, latched=False)
+    lease = str(msg.lease_id)
+    assert not realtime.blocked_agent_control(peer, {'t': 'run.start', 'lease_id': lease})
+    assert not realtime.blocked_agent_control(peer, {'t': 'run.control', 'lease_id': lease})
+    realtime.queue_audit = lambda effect: True
+    realtime.send_gait(rid, actor, C.ScreenGait(t='gait', id='g', robot=rid, lease_id=lease, gait='classic'))
+    assert peer.queue.get_nowait()['gait'] == 'classic'
+    # 순정 동작 (action) 은 시뮬에 원래 없다: 어느 control 이든 같은 ACTION_NOT_ALLOWED
+    action = C.ScreenAction(t='action', id='a', robot=rid, lease_id=lease, action='Hello')
+    with pytest.raises(LeaseError) as e: realtime.send_action(rid, actor, action)
+    assert e.value.code == 'ACTION_NOT_ALLOWED' and peer.queue.empty()
