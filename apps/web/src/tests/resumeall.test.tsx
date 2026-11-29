@@ -350,7 +350,9 @@ describe('결정 78 · 「모두 재개」', () => {
     expect(k).toBeGreaterThanOrEqual(15); expect(k).toBeLessThanOrEqual(16);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
     tick(2000);   // 고리가 멈춤(화면은 열린 채 · 등록 안 한 곳 뒤 안전망 1 s)
     expect(cmds('d1').slice(c0 + k).length).toBeGreaterThan(5);
-    expect(cmds('d1').slice(c0 + k).every((m) => m.axes.every((v) => v === 0))).toBe(true);
+    const tail = cmds('d1').slice(c0 + k), z = tail.findIndex((m) => m.axes.every((v) => v === 0));
+    expect(z).toBeGreaterThanOrEqual(0); expect(z).toBeLessThanOrEqual(1);   // 한도로 미뤄 둔 마지막 입력 한 번까지만 · 그 뒤 0(워커 펌프와 같음 · 조정 21:27)
+    expect(tail.slice(z).every((m) => m.axes.every((v) => v === 0))).toBe(true);
     un();
   });
   it('[reviewer c2b00e99] 안전망: 등록 안 한 곳이 400 ms 늦게 보내도 그 사이 0 없음(1 s)', () => {
@@ -372,7 +374,9 @@ describe('결정 78 · 「모두 재개」', () => {
     const c1 = cmds('d1').length;
     tick(1100);
     expect(cmds('d1').length).toBeGreaterThan(c1);
-    expect(cmds('d1').slice(c1).every((m) => m.axes.every((v) => v === 0))).toBe(true);
+    const tail = cmds('d1').slice(c1), z = tail.findIndex((m) => m.axes.every((v) => v === 0));
+    expect(z).toBeGreaterThanOrEqual(0); expect(z).toBeLessThanOrEqual(1);   // 한도로 미뤄 둔 마지막 입력 한 번까지만 · 그 뒤 0(워커 펌프와 같음 · 조정 21:27)
+    expect(tail.slice(z).every((m) => m.axes.every((v) => v === 0))).toBe(true);
     un();
   });
   it('[reviewer c2b00e99] 두 대 이상 쥐면 「돌려주기 (N 대)」 한 단추 · 누르면 그 lease 들만 돌려줌 · 한 대면 「D1 돌려주기」', () => {

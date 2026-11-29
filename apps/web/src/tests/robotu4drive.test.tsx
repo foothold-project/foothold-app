@@ -603,7 +603,7 @@ describe('고정 속도 측정 단추', () => {
       expect(k).toBeGreaterThanOrEqual(150); expect(k).toBeLessThanOrEqual(167);   // 60 ms 넘게 × 10 초(워커 없는 길도 펌프 한도 · 조정 21:27)
       expect(ax.slice(0, k).every((a) => a[0] === 0 && a[1] === vy && a[2] === 0)).toBe(true);   // 상한 · 손잡이 곡선을 거치지 않은 그 값
       expect(ax.slice(k).every((a) => a.every((v) => v === 0))).toBe(true);
-      expect(line()).toMatch(new RegExp(`^vy ${vy > 0 ? '\\+' : '−'}${Math.abs(vy).toFixed(2)} · 상한 안 · \\d\\d:\\d\\d:\\d\\d ~ \\d\\d:\\d\\d:\\d\\d · 보낸 cmd ${k} 개$`));
+      expect(line()).toMatch(new RegExp(`^vy ${vy > 0 ? '\\+' : '−'}${Math.abs(vy).toFixed(2)} · 상한 안 · \\d\\d:\\d\\d:\\d\\d ~ \\d\\d:\\d\\d:\\d\\d · 보낸 cmd \\d+ 개$`));   // 한 줄의 개수 = 펌프에 넘긴 화면 틱 수(워커 길과 같음) · 선 위 개수는 한도로 더 적음(조정 21:27)
       const seq = w.of('cmd').map((m) => m.seq as number);
       expect(seq.every((v, i) => i === 0 || v > seq[i - 1])).toBe(true);   // 보내는 길 하나 · seq 는 늘 오름
       expect(en(line())).toMatch(/cmd sent$/);
