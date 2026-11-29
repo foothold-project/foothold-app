@@ -392,6 +392,8 @@ export const EN: Record<string, string> = {
   '로봇을 다시 연결해야 조종권을 줄 수 있습니다. 현장에서 로봇 연결을 확인하세요.': 'The robot must reconnect before control can be given. Check the robot connection on site.', '조종권을 넘겼습니다. 보는 중입니다.': 'Control handed over. You are watching.',
   '요청이 취소되었습니다. 계속 조종합니다.': 'The request was canceled. You keep driving.', '요청자가 넘김을 취소했습니다. 조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.': 'The requester canceled the handover. Control is free. Take it with [Start driving].',
   '요청이 취소되었습니다.': 'The request was canceled.', '요청을 취소했습니다.': 'Request canceled.', '요청을 취소했습니다. 조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.': 'Request canceled. Control is free. Take it with [Start driving].',
+  '담당자가 거절했습니다.': 'The owner declined.', '총괄이 거절했습니다.': 'The admin declined.', '조종권 요청이 거절되었습니다.': 'Your control request was declined.',
+  '조종 입력을 0으로 보냈습니다. 정지 확인은 로봇 그림 왼쪽 위 상태 줄을 보세요 · 잠금 해제 뒤 새로 누르세요.': 'Drive input sent as 0. Check the status line at the top left of the robot view to confirm the stop · press again after releasing the latch.',
   '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.': 'No answer, so the request ended. You keep driving.', '응답이 없어 요청이 끝났습니다.': 'No answer, so the request ended.', '조종권자님이 거절했습니다.': 'The control holder refused.',
   '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.': 'Control arrived before the cancel. If you do not want to drive, press [End driving].', '조종권과 서버 연결을 확인하세요.': 'Check control and the server connection.',
   '동작 정지 요청': 'Stop motion request', '조종권 또는 현장 승인이 유효하지 않습니다': 'Control or site approval is not valid', '조종권 또는 현장 승인이 만료되어 취소했습니다': 'Canceled: control or site approval expired', 'STOP으로 취소했습니다': 'Canceled by STOP',

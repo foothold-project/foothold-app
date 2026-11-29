@@ -432,6 +432,13 @@ function onRequested(m: ScreenLeaseRequested) {
   set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }
 
+/** 거절 글(lead 09:31): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). 서버 lease.result 가 route 를 실으면 그 역할,
+ *  없으면(지금 서버는 요청자에게 경로를 보내지 않음) 역할을 꾸미지 않는다 */
+export const DECLINE_TEXT = { OWNER: '담당자가 거절했습니다.', ADMIN: '총괄이 거절했습니다.', none: '조종권 요청이 거절되었습니다.' } as const;
+const declinedBy = (m: ScreenLeaseResult): keyof typeof DECLINE_TEXT => {
+  const route = (m as unknown as { route?: unknown }).route;
+  return route === 'OWNER' || route === 'ADMIN' ? route : 'none';
+};
 /** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
 const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
@@ -452,7 +459,7 @@ function onResult(m: ScreenLeaseResult) {
   }
   if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : undefined });
   set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
-    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : `${l.holder?.name || '조종권자'}님이 거절했습니다.` });
+    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[declinedBy(m)] });
 }
 
 /** 구독 회수: 서버가 조종권을 먼저 비우고(lease null → 정지) 보낸다. 이 로봇의 조종권·요청·상태를 버리고 구독에서 뺀다 — STOP 결과 줄만 남긴다.

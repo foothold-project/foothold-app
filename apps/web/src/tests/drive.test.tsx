@@ -4569,3 +4569,20 @@ describe('폰 조종 왼쪽 위 칩이 종을 덮지 않음 (W2 사진 long_go2x
     expect(name).toMatch(/min-width:0/); expect(name).toMatch(/text-overflow:ellipsis/); expect(name).toMatch(/overflow:hidden/);
   });
 });
+
+describe('[lead 09:31 ①] 폰 u1: STOP 결과 띠가 잠금 안내(Damping 첫 누름 글)보다 먼저', () => {
+  it('잠김 · stop_applied true → 띠(STOP 결과)가 문서 차례로 잠금 안내 앞', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    w.auto = () => ({ ok: true });
+    click($('[data-stop]'));
+    tick(100);
+    act(() => push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: true } as never));
+    click($('[data-u1-damp]'));
+    const band = $('[data-stop-band]'), latch = $('[data-act-msg]');
+    expect(band.textContent).toContain('정지 잠금');
+    expect(latch.textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
+    expect(band.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

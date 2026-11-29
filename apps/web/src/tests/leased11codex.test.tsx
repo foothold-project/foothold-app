@@ -10,9 +10,10 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api } from '../api';
-import { FAIL_TEXT, rt } from '../rt';
+import { DECLINE_TEXT, FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { en } from '../lang';
 import { leaseGate } from '../screens/missionrun';
-import { LENT_BLOCKED } from '../screens/u4/robotu4';
+import { LENT_BLOCKED, U4_STOP_NOTE } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -502,5 +503,45 @@ describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + le
     click($('[data-seg="로봇 설정"]')!);
     expect($('[data-u4-cut]')).not.toBeNull();
     expect($('[data-u4-delete]')).not.toBeNull();
+  });
+});
+
+describe('[Q2 lead 09:14] 로봇 탭 STOP 뒤: 정지 상태 줄(stopLine)이 잠금 안내보다 먼저 · 안내 글은 그 자리를 가리킴', () => {
+  it('잠김 · stop_applied true · 출력 0 · 속도 0 → 「로봇 정지 확인」 이 보이고 잠금 안내보다 앞(위) · 입력 0 안내는 왼쪽 위 줄을 가리킴', () => {
+    mount('u-park', ON());
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
+    act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 1 })); });
+    expect(w.of('stop').length).toBe(1);
+    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: true, latch_reason: 'USER_STOP' } as never); });
+    const line = $('[data-sd-stop-phase]'), latch = $('[data-u4-stopped]');
+    expect(line?.textContent).toContain('로봇 정지 확인');
+    expect(latch).not.toBeNull();
+    expect(line!.compareDocumentPosition(latch!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(parseInt(line!.style.top, 10)).toBeLessThan(parseInt(latch!.style.top, 10));
+    expect($('[data-u4-why]')!.textContent).toBe(U4_STOP_NOTE);
+    expect(U4_STOP_NOTE).toContain('왼쪽 위');
+  });
+});
+
+describe('[lead 09:31 ②] 거절 글은 거절한 사람 역할로 · 「조종권자님이 거절했습니다」 없음', () => {
+  const decline = (extra: object) => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', ...extra } as never); });
+    return rt.get('r7').notice;
+  };
+  it('route OWNER → 담당자가 거절했습니다', () => { expect(decline({ route: 'OWNER' })).toBe(DECLINE_TEXT.OWNER); expect(DECLINE_TEXT.OWNER).toBe('담당자가 거절했습니다.'); });
+  it('route ADMIN → 총괄이 거절했습니다', () => { expect(decline({ route: 'ADMIN' })).toBe(DECLINE_TEXT.ADMIN); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
+  it('거절자 정보 없음(지금 서버) → 역할을 꾸미지 않은 글 · 조종권자 · 담당자 · 총괄 이름 없음', () => {
+    const t = decline({});
+    expect(t).toBe(DECLINE_TEXT.none);
+    expect(t).not.toMatch(/조종권자|담당자|총괄|님이/);
+  });
+  it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 모두 번역됨', () => {
+    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE]) expect(en(k)).toBeTruthy();
   });
 });
