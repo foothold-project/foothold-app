@@ -138,6 +138,21 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
   });
 });
 
+describe('말하기 (A6 · 폰 준비)', () => {
+  it('폰: 조종 준비 안 됨(연결 끊김)일 때 받은 이동은 받는 순간 버림 · 다시 준비돼도 그 말로 움직이지 않음 (Codex A6 2차 P2 · drive.tsx gate)', async () => {
+    mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    push('r7', { connection: 'OFFLINE' } as never); tick(100);   // 폰 준비 = 잠금 칩 「조종 중」 (엎드림은 폰 준비를 바꾸지 않음)
+    const n0 = w.of('cmd').length;
+    await speak(ok(FWD));
+    expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로: ${VOICE_NOT_READY}`);
+    expect(voiceAxes('r7')).toBeNull();
+    tick(300);
+    push('r7', { connection: 'ONLINE' } as never);
+    tick(500); expect(w.of('cmd').slice(n0).every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+  });
+});
+
 describe('말하기 (A6 · 폰 실기)', () => {
   it('폰 실기도 들린 이동은 「실기는 음성 이동 안 됨 · 정지 · 자세만」 · 축 0', async () => {
     r7 = {}; mountPhone(); serve(FakeWS.last);
