@@ -453,7 +453,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     return <span className={`u1-link${cls ? ` ${cls}` : ''}`} data-u1-robot-link title={t}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
       <path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><circle cx="12" cy="19.5" r="1" />{cls === 'bad' && <path d="M3 3l18 18" />}</svg><span className="fh-dot-t">{t}</span></span>;
   })();
-  const moreEl = <details className="fh-more" ref={more}>{u1   // 시안 u1_2 셋째 칸(설정) = 이 ⋯ 메뉴
+  // Escape 는 메뉴 안에서도 닫는다(로봇 연결 · 기록 머리에는 data-u1 이 없어 문서 Escape 가 닿지 않음 · Codex 3e9de32d P3)
+  const moreEl = <details className="fh-more" ref={more} onKeyDown={(e) => { const d = more.current; if (e.key === 'Escape' && d?.open) { d.open = false; d.querySelector('summary')?.focus(); } }}>{u1   // 시안 u1_2 셋째 칸(설정) = 이 ⋯ 메뉴
         ? <summary aria-label="설정 · 더 보기"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg></summary>
         : <summary aria-label="더 보기">⋯</summary>}
         <div className="card">{u1 && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => robot && endDrive(robot.id, go))}>끝내기</button>}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>

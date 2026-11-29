@@ -2585,6 +2585,31 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d .u1-vcol')).not.toBeNull();
     expect($('[data-u1-talk]')).not.toBeNull();
   });
+  it('「일시정지하고 조종」 창이 열린 채 STOP 이 거절되면 실패 띠는 창 위 · 정지 단추는 그 위에서 그대로 누름 (Codex 3e9de32d P2)', async () => {
+    await open(RUN);
+    click($('[data-u1-pause]'));
+    const dlg = $('.dv-ask[role="dialog"]')!;
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    const stop = $<HTMLButtonElement>('[data-stop]')!;
+    click(stop);
+    expect($('.dv-ask[role="dialog"]')).toBe(dlg);   // 거절 뒤에도 창은 그대로
+    const stack = $('[data-u1-stack]')!, failBand = $('[data-stop-failed-phone]')!;
+    expect(failBand.closest('[data-u1-stack]')).toBe(stack);
+    expect(dlg.closest('.u1d')).toBe(stack.closest('.u1d'));   // 같은 층(조종 판) 안에서 z 로 가름
+    // 띠가 든 띠 줄의 z > 조종 판의 창 · 가림막 · 단추 줄 · 작은 지도 펼침, 정지 단추(머리 겹)는 조종 판 밖 그 위
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const lift = +(/\.u1d \.u1-says:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
+    const zOf = (sel: string) => +(new RegExp(`\\.u1d ${sel.replace(/\./g, '\\.')}\\{[^}]*z-index:(\\d+)`).exec(u1dCss)?.[1] ?? NaN);
+    for (const sel of ['.dlg', '.scrim', '.go', '.mm.full']) expect(lift).toBeGreaterThan(zOf(sel));
+    const head = +(/\.fh\.phone \.fh-head\[data-u1\]\{[^}]*z-index:(\d+)/.exec(u1AppCss)?.[1] ?? NaN);
+    expect(head).toBeGreaterThan(lift);
+    expect(stop.closest('.fh-head[data-u1]')).toBeTruthy();
+    expect(stop.closest('.u1d')).toBeNull();
+    expect(stop.disabled).toBe(false);
+    const n = w.of('stop').length;
+    click(stop);
+    expect(w.of('stop').length).toBe(n + 1);   // 다시 눌러 보냄
+  });
   it('시안 u1_1 「일시정지」 = 이미 있는 「일시정지하고 조종」 창(조종권 받기 · 서버가 임무를 멈춤). 창 전에는 보냄 0', async () => {
     await open(RUN);
     const pause = $<HTMLButtonElement>('[data-u1-pause]');
@@ -3908,6 +3933,18 @@ describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · S
       expect(d.open).toBe(false);
       expect(document.activeElement).toBe(d.querySelector('summary'));
     }
+  });
+  it('기록 화면(머리에 data-u1 없음)의 ⋯ 메뉴도 Escape 로 닫힘 · 초점은 그 단추 (Codex 3e9de32d P3)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/history'); serve(PARK, 'r7');
+    tick(50); await act(async () => {});
+    const more = box.querySelector<HTMLDetailsElement>('.fh-head details.fh-more')!;
+    expect(more.closest('.fh-head[data-u1]')).toBeNull();
+    act(() => { more.open = true; });
+    const sum = more.querySelector<HTMLElement>('summary')!; sum.focus();
+    esc(sum);
+    expect(more.open).toBe(false);
+    expect(document.activeElement).toBe(sum);
   });
   it('PC 화면의 Escape(창 · 입력 칸)는 알림 종을 건드리지 않음 · 폰 조종 화면(u1) 머리 메뉴만 (Codex 715442e0 P3)', async () => {
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
