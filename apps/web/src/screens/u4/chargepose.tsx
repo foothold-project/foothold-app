@@ -1,4 +1,5 @@
-// 로봇 설정 「충전 자리」 (RobotSummary.charge_pose · PATCH /robots/{id} {charge_pose} · threadfin 6e6b5fdc).
+// 로봇 설정 「충전 자리」 (RobotSummary.charge_pose · PATCH /robots/{id} {charge_pose} · threadfin 6e6b5fdc · map_version_id daee1e88).
+// 좌표는 찍은 층의 승인 지도 판(map_version_id) 틀이다. 그 판이 없으면 저장을 막고 까닭 한 줄.
 // 복귀(run.control return)는 같은 층이면 이 자리로, 없거나 다른 층이면 임무 출발점으로 간다(서버 몫).
 // 층을 고르고 → 그 층 승인 지도를 눌러 자리 → 방향(도) → 저장. 「지우기」 = null. 권한은 다른 로봇 설정과 같다(담당 또는 총괄 · 부르는 쪽 may).
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
@@ -11,6 +12,7 @@ import { fromScreen, inside } from '../mapedit';
 export const CHARGE_NONE = '정하지 않음 · 복귀는 임무 출발점으로';
 export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.';
 export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
+export const CHARGE_NO_FLOOR = '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.';
 export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
 const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
 const fix = (n: number) => Math.round(n * 100) / 100;
@@ -44,10 +46,11 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
   };
   const ok = () => {
     const d = Number(yaw);
-    if (!floor || !ver) return setNote(CHARGE_NO_MAP);
+    if (!floor) return setNote(CHARGE_NO_FLOOR);
+    if (!ver) return setNote(CHARGE_NO_MAP);
     if (!pt) return setNote(CHARGE_PICK);
     if (yaw.trim() === '' || !Number.isFinite(d)) return setNote('방향은 도 단위 숫자로 넣으세요 (예: 90).');
-    save({ floor_id: floor, x: pt[0], y: pt[1], yaw: Math.round(((((d % 360) + 540) % 360) - 180) * Math.PI / 180 * 1000) / 1000 });
+    save({ floor_id: floor, map_version_id: ver, x: pt[0], y: pt[1], yaw: Math.round(((((d % 360) + 540) % 360) - 180) * Math.PI / 180 * 1000) / 1000 });
     setOpen(false);
   };
   if (pose === undefined) return <div className="fld mu2" data-charge-pose>서버에 아직 없음</div>;
@@ -57,21 +60,23 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
   return <div data-charge-pose style={{ display: 'grid', gap: '6px' }}>
     <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
       <span style={{ fontWeight: 800 }} data-charge-now>{chargeText(pose, name(pose?.floor_id))}</span>
-      {!open && <button type="button" className="btn" disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>}
-      {!open && pose && <button type="button" className="btn" disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}
+      {!open && <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
+        <button type="button" className="btn" disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>
+        {pose && <button type="button" className="btn" disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}</span>}
     </div>
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-        <select className="fld" aria-label="충전 자리 층" value={floor} onChange={(e) => { setFloor(e.target.value); setPt(null); setNote(''); }} data-charge-floor>
+        <select className="fld" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="충전 자리 층" value={floor} onChange={(e) => { setFloor(e.target.value); setPt(null); setNote(''); }} data-charge-floor>
           <option value="">층 고르기</option>
           {places.map((p) => <option key={p.floor.id} value={p.floor.id}>{`${p.building.name} ${floorName(p.floor.name)}${p.floor.approved_version_id ? '' : ' (승인 지도 없음)'}`}</option>)}
         </select>
         <label className="mu" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>방향
           <input className="fld" type="number" inputMode="numeric" step={15} style={{ width: '72px' }} aria-label="충전 자리 방향 (도)" value={yaw} onChange={(e) => setYaw(e.target.value)} data-charge-yaw />°</label>
-        <button type="button" className="btn pri" disabled={busy} onClick={ok} data-charge-save>저장</button>
-        <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button>
+        <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
+          <button type="button" className="btn pri" disabled={busy || !ver} title={!floor ? CHARGE_NO_FLOOR : !ver ? CHARGE_NO_MAP : undefined} onClick={ok} data-charge-save>저장</button>
+          <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button></span>
       </div>
-      {floor && !ver && <p className="fh-msg" role="alert" data-charge-why>{CHARGE_NO_MAP}</p>}
+      {!ver && !note && <p className="fh-msg" role="alert" data-charge-why>{floor ? CHARGE_NO_MAP : CHARGE_NO_FLOOR}</p>}
       {v && <div style={{ height: '220px' }}>
         <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
           <MapImage id={v.id} width={v.width} height={v.height} />

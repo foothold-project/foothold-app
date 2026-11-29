@@ -14,7 +14,7 @@ import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
 import { en } from '../lang';
 import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL } from '../screens/u4/robotu4';
-import { CHARGE_NONE, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
+import { CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -583,7 +583,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect($('[data-charge-mark]')).not.toBeNull();
       setVal($('[data-charge-yaw]') as HTMLInputElement, '90');
       await click($('[data-charge-save]'));
-      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: { floor_id: 'f1', x: 1.5, y: 0, yaw: 1.571 } }]);
+      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: { floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: 1.571 } }]);
       expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 저장했습니다.');
     });
     it('승인 지도가 없는 층은 찍을 수 없고 저장도 안 보냄', async () => {
@@ -593,11 +593,26 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       setVal($('[data-charge-floor]') as HTMLSelectElement, 'f2'); await flush();
       expect($('[data-charge-map]')).toBeNull();
       expect(why()).toBe(CHARGE_NO_MAP);
+      expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);   // 승인 지도 판이 없으면 저장 막음 (daee1e88 map_version_id)
+      expect($('[data-charge-save]')!.getAttribute('title')).toBe(CHARGE_NO_MAP);
       await click($('[data-charge-save]'));
       expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      setVal($('[data-charge-floor]') as HTMLSelectElement, ''); await flush();
+      expect(why()).toBe(CHARGE_NO_FLOOR); expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);
+      setVal($('[data-charge-floor]') as HTMLSelectElement, 'f1'); await flush();
+      expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(false);
+    });
+    it('저장 · 취소는 한 짝(줄바꿈 안 함) · 설정 창은 화면 높이 안에서 안쪽 스크롤', async () => {
+      serve(signedIn(LEE, [RAP(null)], MAPS));
+      await open('#/fleet'); await settings();
+      await click($('[data-charge-edit]'));
+      const pair = $('[data-charge-save]')!.parentElement!;
+      expect(pair.contains($('[data-charge-cancel]'))).toBe(true); expect(pair.style.whiteSpace).toBe('nowrap');
+      const modal = $('[data-u4-settings]')!.closest('.modal') as HTMLElement;
+      expect(modal.style.maxHeight).toBe('calc(100vh - 32px)'); expect(modal.style.overflowY).toBe('auto');
     });
     it('정해 둔 자리의 층이 지금 승인 지도가 없으면(승인이 빠짐) 그대로 다시 저장해도 보내지 않고 까닭', async () => {
-      serve(signedIn(LEE, [RAP({ floor_id: 'f2', x: 1, y: 1, yaw: 0 })], MAPS));
+      serve(signedIn(LEE, [RAP({ floor_id: 'f2', map_version_id: 'v0', x: 1, y: 1, yaw: 0 })], MAPS));
       await open('#/fleet'); await settings();
       await click($('[data-charge-edit]'));
       expect(($('[data-charge-floor]') as HTMLSelectElement).value).toBe('f2');
@@ -606,7 +621,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(why()).toBe(CHARGE_NO_MAP);
     });
     it('정해진 자리는 층 · x · y · 방향 한 줄 · 「지우기」 = PATCH null', async () => {
-      serve(signedIn(LEE, [RAP({ floor_id: 'f1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
+      serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
       await open('#/fleet'); await settings();
       expect($('[data-charge-now]')!.textContent).toBe('본동 1층 · x 1.50 m · y 0.00 m · 방향 90°');
       await click($('[data-charge-clear]'));
@@ -618,7 +633,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await open('#/fleet'); await settings();
       expect($('[data-charge-edit]')).not.toBeNull();
       act(() => root?.unmount()); box.remove();
-      serve(signedIn(PARK, [{ ...RB, charge_pose: null } as RobotSummary, RAP({ floor_id: 'f1', x: 1, y: 2, yaw: 0 })], MAPS));
+      serve(signedIn(PARK, [{ ...RB, charge_pose: null } as RobotSummary, RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1, y: 2, yaw: 0 })], MAPS));
       await open('#/fleet'); await pick('Go2-A'); await settings();
       expect(cp().getAttribute('aria-disabled')).toBe('true');
       expect(cp().textContent).toBe('본동 1층 · x 1.00 m · y 2.00 m · 방향 0°');
@@ -629,7 +644,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(cp().textContent).toBe('서버에 아직 없음');
     });
     it('영어 사전에 새 글', () => {
-      for (const k of [CHARGE_NONE, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK, '충전 자리', '자리 정하기', '자리 바꾸기', '지우기', '충전 자리를 저장했습니다.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.', '층 고르기']) expect(en(k), k).toBeTruthy();
+      for (const k of [CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK, '충전 자리', '자리 정하기', '자리 바꾸기', '지우기', '충전 자리를 저장했습니다.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.', '층 고르기']) expect(en(k), k).toBeTruthy();
     });
   });
 

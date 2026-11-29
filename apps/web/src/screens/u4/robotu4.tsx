@@ -839,7 +839,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         </div>
       </div></>}
     {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />
-      <div className="g modal" role="dialog" aria-label={guide ? '로봇 연결 방법' : '로봇 설정'} data-u4-tab={guide ? 'guide' : tab}>
+      <div className="g modal" style={{ maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' }} role="dialog" aria-label={guide ? '로봇 연결 방법' : '로봇 설정'} data-u4-tab={guide ? 'guide' : tab}>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{r.name} {guide ? '연결 방법' : '로봇 설정'}</span>
           <span data-go="u4_1_robot" className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-close onClick={() => { if (guide) setGuide(false); else setTab('drive'); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span></div>
         {guide ? <Guide r={r} /> : <Settings c={c} r={r} />}

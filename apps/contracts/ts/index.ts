@@ -494,6 +494,7 @@ export interface CameraStatus {
 
 export interface ChargePose {
   floor_id: string;
+  map_version_id: string;
   x: number;
   y: number;
   yaw?: number;
@@ -4147,9 +4148,14 @@ export interface Session {
   revoked_at: string | null;
 }
 
+export interface SessionFeatures {
+  voice: boolean;
+}
+
 export interface SessionInfo {
   client: "web" | "app";
   csrf_token: string | null;
+  features: SessionFeatures;
 }
 
 export interface SessionList {

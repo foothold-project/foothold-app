@@ -139,9 +139,16 @@ class TokenResponse(Contract):
     refresh_token: str
 
 
+class SessionFeatures(Contract):
+    # voice: 이 서버에서 POST /robots/{id}/voice 를 쓸 수 있다 (STT 패키지 · 모델 파일이 이 서버에 있음).
+    # false 면 화면은 말하기 단추를 숨긴다. 필드가 없는 옛 서버도 false 로 본다.
+    voice: bool
+
+
 class SessionInfo(Contract):
     client: Literal['web', 'app']
     csrf_token: str | None
+    features: SessionFeatures
 
 
 class MePatch(Contract):
@@ -512,9 +519,11 @@ SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
 class ChargePose(Contract):
-    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad."""
+    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.
+    좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음)."""
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     floor_id: UUID
+    map_version_id: UUID
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
@@ -3569,8 +3578,8 @@ class PhoneRunControl(PhoneEnvelope):
 
     @model_validator(mode='after')
     def controller_proof(self):
-        if self.op in ('pause', 'resume') and (self.lease_id is None or self.screen_id is None):
-            raise ValueError('pause/resume require lease_id and screen_id')
+        if self.op in ('pause', 'resume', 'return') and (self.lease_id is None or self.screen_id is None):
+            raise ValueError('pause/resume/return require lease_id and screen_id')
         if self.op == 'resume' and self.resume_token is None:
             raise ValueError('resume requires same-screen proof')
         if self.resume_from is not None and self.op != 'resume':

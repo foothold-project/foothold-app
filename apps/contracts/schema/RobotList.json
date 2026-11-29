@@ -38,11 +38,16 @@
     },
     "ChargePose": {
       "additionalProperties": false,
-      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad.",
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.\n좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음).",
       "properties": {
         "floor_id": {
           "format": "uuid",
           "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
           "type": "string"
         },
         "x": {
@@ -61,6 +66,7 @@
       },
       "required": [
         "floor_id",
+        "map_version_id",
         "x",
         "y"
       ],
