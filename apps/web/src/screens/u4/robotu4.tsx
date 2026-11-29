@@ -6,7 +6,7 @@
 import { useLang } from '../../lang';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
-import { api } from '../../api';
+import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
 import { GATE_STOP_TEXT, holdWhy, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
@@ -450,10 +450,17 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
 /** A9(서버 ROBOT_WRITE 한 규칙 · 시뮬 · 데모 · 실기 같음): 이름 · 걷기 · 연결 끊기 · 다시 연결 · 보관(로봇 삭제)은 담당 운영자 또는 총괄. 담당 바꾸기는 총괄만 */
 /** 로봇 보관(DELETE /robots/{id} · 서버 ROBOT_WRITE): 시뮬 · 데모 · 실기 모두 담당 또는 총괄(lead 15:31). 409 는 이 글로 */
 export const DEL_409: Record<string, string> = {
-  SIM_SLOT_BUSY: '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시',
+  SIM_SLOT_BUSY: '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시',   // 서버 글이 있으면 그 글(lead 17:55) · 없을 때 이 글
   VERSION_CONFLICT: '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다',
+  SIM_GENERATION_MISMATCH: '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시',
 };
-const delFail = (e: unknown) => { const f = e as ApiFail; return (f.status === 409 && DEL_409[f.code]) || robotFail(e); };
+/** 보관 성공 한 줄(lead 17:55) */
+export const archivedText = (name: string) => `${name} 로봇을 보관했습니다 · 기록은 남습니다.`;
+const delFail = (e: unknown) => {
+  const f = e as ApiFail;
+  if (f.status === 409 && f.code === 'SIM_SLOT_BUSY') return f.message && f.message !== fallbackText(409) ? f.message : DEL_409.SIM_SLOT_BUSY;
+  return (f.status === 409 && DEL_409[f.code]) || robotFail(e);
+};
 /** 속도 한도(S19 RobotSummary · RobotPatch max_speed_mps): 0.2 ~ 1.5 m/s · null = 기본. 시뮬만 적용(실기 409) · 시뮬도 총괄만(담당 운영자 403) */
 export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
 export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
@@ -515,7 +522,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
   const send = (k: 'cut' | 'delete') => {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
-    return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`, delFail);
+    return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
   const owner = () => (admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);

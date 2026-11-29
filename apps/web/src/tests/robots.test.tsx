@@ -874,8 +874,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     const DEMO = robot('d-2', 'K-02', LEE, { simulation: true, demo: true } as Partial<RobotSummary>);
     const ALL = [[LEE, SIMR, true], [LEE, DEMO, true], [LEE, RA, false], [KIM, SIMR, true], [KIM, DEMO, true], [KIM, { ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary, false]] as const;
     for (const [me, r, sim] of ALL) {
-      let code = 204, why = '';
-      serve(signedIn(me, [r], { [`DELETE /robots/${r.id}`]: () => (code === 204 ? { status: 204 } : err(code, why, `server ${why}`)) }));
+      let code = 204, why = '', msg: string | null = null;
+      serve(signedIn(me, [r], { [`DELETE /robots/${r.id}`]: () => (code === 204 ? { status: 204 } : err(code, why, msg ?? `server ${why}`)) }));
       await open('#/fleet');
       const s = await settings();
       expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
@@ -887,7 +887,13 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);   // 확인 전에는 보내지 않음
       code = 409; why = 'SIM_SLOT_BUSY';
       await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('server SIM_SLOT_BUSY');   // 서버 글 그대로(lead 17:55)
+      why = 'SIM_SLOT_BUSY'; msg = '';   // 서버 글이 없으면 지금 글
+      await ask(); await go();
       expect(s.querySelector('.fh-msg')!.textContent).toBe('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시');
+      msg = null; why = 'SIM_GENERATION_MISMATCH';
+      await ask(); await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시');
       why = 'VERSION_CONFLICT';
       await ask(); await go();
       expect(s.querySelector('.fh-msg')!.textContent).toBe('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다');
@@ -896,13 +902,15 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(s.querySelector('.fh-msg')!.textContent).toBe('server FORBIDDEN');   // 권한 거절은 지금 글(서버 글) 그대로
       code = 204;
       await ask(); await go();
-      expect(sent('DELETE', `/robots/${r.id}`)).toHaveLength(4);
-      expect(s.querySelector('.fh-msg')!.textContent).toBe(`${r.name} 로봇을 지웠습니다.`);
+      expect(sent('DELETE', `/robots/${r.id}`)).toHaveLength(6);
+      expect(s.querySelector('.fh-msg')!.textContent).toBe(`${r.name} 로봇을 보관했습니다 · 기록은 남습니다.`);
       act(() => root?.unmount()); root = null; box.remove();
     }
     expect(en('K-02 로봇을 보관합니다 · 기록은 남습니다 · 시뮬 몸도 내려갑니다')).toBe('Archive robot K-02 · history is kept · the sim body is taken down too');
     expect(en('Go2-7 로봇을 보관합니다 · 기록은 남습니다')).toBe('Archive robot Go2-7 · history is kept');
     expect(en('보관')).toBe('Archive');   // 확인 단추(lead 15:57)
+    expect(en('K-02 로봇을 보관했습니다 · 기록은 남습니다.')).toBe('Archived robot K-02 · history is kept.');
+    expect(en('시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시')).not.toMatch(/[가-힣]/);
     expect(en('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다')).not.toMatch(/[가-힣]/);
     expect(en('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시')).not.toMatch(/[가-힣]/);
   });

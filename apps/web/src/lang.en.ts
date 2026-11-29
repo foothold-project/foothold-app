@@ -1306,6 +1306,7 @@ export const EN: Record<string, string> = {
   // 충전 자리 (chargepose.tsx)
   '정하지 않음 · 복귀는 임무 출발점으로': 'Not set · Return goes to the mission start', '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.': 'This floor has no approved map, so a spot cannot be picked.', '지도를 눌러 충전 자리를 찍으세요.': 'Click the map to pick the charging spot.', '충전 자리': 'Charging spot', '자리 정하기': 'Set spot', '자리 바꾸기': 'Change spot', '충전 자리를 저장했습니다.': 'Charging spot saved.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.': 'Charging spot cleared. Return goes to the mission start.', '방향': 'Heading', '방향은 도 단위 숫자로 넣으세요 (예: 90).': 'Enter the heading in degrees (e.g. 90).', '충전 자리 고르기': 'Pick charging spot', '충전 자리 층': 'Charging spot floor', '충전 자리 방향 (도)': 'Charging spot heading (degrees)', '충전 자리 지도': 'Charging spot map',
   '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.': 'Pick a floor to place the spot on its approved map.',
+  '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시': 'The sim body is changing · try again shortly',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1795,6 +1796,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^담당을 (.+)\(으\)로 지정했습니다\.$/, (m) => `${m[1]} assigned as owner.`],
   [/^(.+) 담당을 (.+)\(으\)로 지정할까요\? 지정한 뒤에는 담당 운영 관리자만 바꿀 수 있습니다\.$/, (m) => `Assign ${m[2]} as owner of ${m[1]}? After that, only the owning operator can change it.`],
   [/^(.+) 로봇을 지웠습니다\.$/, (m) => `Deleted robot ${m[1]}.`],
+  [/^(.+) 로봇을 보관했습니다 · 기록은 남습니다\.$/, (m) => `Archived robot ${m[1]} · history is kept.`],
   [/^요청을 처리하지 못했습니다\((.+)\)\.$/, (m) => `Could not process the request (${m[1]}).`],
   [/^지점 (\d+) 도착 · (.+?)( · 표시·기록만 했습니다\(실제 작업 없음\))?$/, (m) => `Arrived at point ${m[1]} · ${m[2] === '임무' ? 'mission' : m[2]}${m[3] ? ' · marked and recorded only (no real work)' : ''}`],
   [/^(.+)을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요\.$/, (m) => `Could not load ${low(m[1])} · check the server connection and reopen.`],
