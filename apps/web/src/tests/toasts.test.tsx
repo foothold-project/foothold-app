@@ -259,6 +259,14 @@ describe('Codex 46ae926e P2 · P3', () => {
     draw([note(1)]);   // 넣는 쪽은 그대로
     expect(savedToastTimers()).toBe(0);
   });
+  it('P3(a58b14f9): 움직임 줄이기에서 「닫기」(바로 end) 뒤 effect 정리가 남은 시간을 다시 적지 않음', () => {
+    reduce = true;
+    draw([note(1)]); tick(1000);
+    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });
+    expect(shown()).toEqual([]);
+    draw([note(1)]);   // 넣는 쪽은 그대로
+    expect(savedToastTimers()).toBe(0);
+  });
   it('P2(91f86314): 카드는 줄어드는 flex · 끊김 없는 긴 글도 아무 데서나 줄바꿈(「닫기」 가 카드 밖으로 밀리지 않게 · 브라우저 사진으로도 잼)', () => {
     const rule = css.split('\n').find((l) => l.startsWith('.proto>.fh.ap-top>.fh-band .ap-toast{'))!;
     expect(rule).toMatch(/flex-wrap:nowrap;[^}]*min-width:0;overflow-wrap:anywhere/);

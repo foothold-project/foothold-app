@@ -1165,6 +1165,16 @@ describe('관제 탭', () => {
     const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
     expect(z('.proto>.fh.ap-top')).toBeGreaterThan(z('.proto>.bar'));
   });
+  it('정지 고르기는 제 겹(.ap-pick)에만 · 옛 탭(지도 · .ap-in.old 불투명 본문)은 고르기를 열어도 알림 밑 그대로 (Codex a58b14f9 P2)', () => {
+    mount('u-lee', TWENTY, '#/map'); feed(TWENTY);
+    expect($('.proto > .fh.ap-in.old')).not.toBeNull();
+    press(stopBtn());
+    const pick = $('[aria-label="정지할 로봇 고르기"]');
+    expect(pick.parentElement!.matches('.proto > .fh.ap-pick')).toBe(true);
+    expect($('.proto > .fh.ap-in.old .fh-pick')).toBeNull();
+    expect($('.proto > .fh.ap-top [data-band]')).not.toBeNull();   // 알림 자리는 그대로
+    expect(document.querySelectorAll('.fh-pick')).toHaveLength(1);
+  });
   it('정지 고르기 창이 열려 있으면 그 겹(.ap-in)이 알림 층(.ap-top)보다 위 · 키 큰 정지 결과 카드가 고르기를 덮지 않게 (Codex 91f86314 P1)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     press(stopBtn());
