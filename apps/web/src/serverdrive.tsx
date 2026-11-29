@@ -67,7 +67,10 @@ export const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
 };
 /** 조직 설정은 계약(OrgSettings 스키마) 전체로 검증된 객체만 «받음» — 본문 없는 200·배열·필수 칸 빠짐·모르는 칸·타입 틀림(real_max_vx: "0")·범위 밖·
  *  model_overrides 안쪽 타입 틀림은 못 받음과 같다(RV-424·425·426 ①). 선택 칸이 빠지면 서버 기본값과 같은 상한으로 본다(realCaps) */
-export const isSettings = (o: unknown): o is OrgSettings => fits(orgSettingsSchema as Schema, o);
+/** 맨 위 칸 중 계약에 없는 칸(새 서버가 더한 칸)은 보지 않는다: bundle5g voice_reply_output · 앞서 busy_hours 처럼 서버가 칸을 하나 더하면 isSettings false → 입력 0 이 풀리지 않던 것(조정 22:43 #31).
+ *  아는 칸의 필수 · 타입 · 범위 · 안쪽 칸 엄격함은 그대로. 속도 상한은 서버도 따로 거른다 */
+const SETTINGS_SCHEMA = { ...(orgSettingsSchema as Schema), additionalProperties: true } as Schema;
+export const isSettings = (o: unknown): o is OrgSettings => fits(SETTINGS_SCHEMA, o);
 export const KEY: Record<string, Tok> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'rotl', KeyD: 'rotr' };
 /** 옆걸음(← / →)이 조직 속도 설정(옆 상한·빠른 조종 끔)에 막혀 0 을 보낼 때 까닭 한 줄. 폰(drive.tsx)·PC 같은 문구 */
 export const SIDE_BLOCK = '옆걸음은 조직 속도 설정(옆 상한)이 허락하지 않아 입력을 0으로 보냅니다.';

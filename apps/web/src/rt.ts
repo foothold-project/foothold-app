@@ -738,6 +738,7 @@ export const rt = {
     // 답이 아예 없으면(서버 멈춤 · 조정 22:33) 요청 창 남은 시간과 ANSWER_MS 중 짧은 쪽 뒤 넘기는 중을 풀고 같은 띠(TIMEOUT). 늦게 온 성공 답은 그 띠를 지움
     const k = (answers.get(id) ?? 0) + 1;
     answers.set(id, k);
+    const before = get(id).holder?.id ?? null;   // 수락 뒤 바뀌어야 할 쥔 사람
     let late = false;
     const t = setTimeout(() => {
       if (answers.get(id) !== k) return;
@@ -749,6 +750,12 @@ export const rt = {
       if (late && answers.get(id) !== k) return;   // 시간 넘긴 뒤 다른 응답이 시작됨 — 앞 답은 버림
       if (late && r.ok && get(id).answerFail?.code === 'TIMEOUT') set(id, { answerFail: null });
       if (!r.ok) return leaseFail(id, say(r.error), { ...(late ? {} : { busy: null }), answerFail: { accept, code: r.error?.code ?? '' } });
+      // 수락 접수(ok:true) 뒤 ANSWER_MS 안에 쥔 사람이 바뀌는 lease 프레임이 없으면 말없이 두지 않음(NO_GRANT · 조정 22:43 F12). 띠 글은 TIMEOUT 과 같은 「확인하세요」
+      if (accept) setTimeout(() => {
+        const c = get(id);
+        if (answers.get(id) !== k || c.answerFail || c.busy !== 'give' || (c.holder?.id ?? null) !== before) return;   // 넘김이 다른 결과(lease.result 실패 글 등)로 끝났으면 그 글을 둔다
+        set(id, { busy: null, answerFail: { accept, code: 'NO_GRANT' } });
+      }, ANSWER_MS);
       // A4 PERMANENT: 담당 바꾸기는 서버가 수락과 한 트랜잭션으로(894578c7 · LEASE_OWNER_CHANGED 알림) · 화면은 PATCH 를 보내지 않음
     });
   },

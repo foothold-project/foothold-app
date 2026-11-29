@@ -2881,6 +2881,7 @@ export interface OrgSettings {
   dup_inspect_min?: number;
   /** 클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다. */
   clip_retention_days?: number;
+  voice_reply_output?: "body" | "app";
 }
 
 export interface OrgSettingsPatch {

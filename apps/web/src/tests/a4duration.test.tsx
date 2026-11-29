@@ -230,14 +230,49 @@ describe('A4 요청 기간', () => {
     expect(band()!.getAttribute('data-answer-code')).toBe('POLICY_STALE');
     expect(band()!.textContent).toContain(ANSWER_FAIL.reject);   // 늦게라도 거절 답이 오면 「반영되지 않았습니다」
   });
-  it('[조정 22:33] 제때 온 성공 답 뒤에는 시간이 지나도 띠 없음', () => {
+  it('[조정 22:33] 제때 온 성공 답 + 쥔 사람이 바뀐 lease 프레임 뒤에는 시간이 지나도 띠 없음', () => {
     mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
     act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
     act(() => { w.recv(ask('H1')); });
     tap($('[data-takeover-ask] [data-give]')!);
+    tick(1_500);
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });   // 정지 확인 뒤 요청자에게
     tick(ANSWER_MS + 1_000);
     expect(band()).toBeNull();
   });
+  // 조정 22:43 F12: 수락 답 ok:true 인데 쥔 사람이 그대로(lease 프레임 없음) → 말없이 두지 않음
+  it(`[조정 22:43] 수락 ok:true 뒤 ${ANSWER_MS} ms 안에 쥔 사람이 바뀌지 않으면 띠 NO_GRANT(「확인하세요」 글) · 넘기는 중 풀림`, () => {
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap($('[data-takeover-ask] [data-give]')!);
+    tick(ANSWER_MS - 100);
+    expect(band()).toBeNull();
+    tick(200);
+    expect(band()!.getAttribute('data-answer-code')).toBe('NO_GRANT');
+    expect(band()!.textContent).toContain(ANSWER_LOST.accept);
+    expect(rt.get('r7').busy).toBeNull();
+  });
+  it('[조정 22:43] 거절 ok:true 는 쥔 사람이 그대로가 맞음 → 띠 없음', () => {
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap($('[data-takeover-ask] [data-keep]')!);
+    tick(ANSWER_MS + 1_000);
+    expect(band()).toBeNull();
+  });
+  // 조정 22:44 #30: 서버 앞 검사(realtime.py 2003-2051)는 WS 답만 ok:false 로 보냄 — 후보 코드마다 띠가 뜨고 코드가 남는다
+  for (const code of ['ROBOT_OFFLINE', 'ROBOT_AUTH_PENDING', 'REMOTE_HELD', 'LEASE_NOT_APPROVER', 'LEASE_REQUEST_STALE'] as const) {
+    it(`[조정 22:44 #30] 수락 답 ok:false ${code} → 띠 「반영되지 않았습니다」 · data-answer-code=${code}`, () => {
+      failWith(code);
+      mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+      act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+      act(() => { w.recv(ask('H1')); });
+      tap($('[data-takeover-ask] [data-give]')!);
+      expect(band()!.getAttribute('data-answer-code')).toBe(code);
+      expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
+    });
+  }
   it('[조정 22:21] 쥔 총괄 · 폰 수락 → ok:false POLICY_STALE → 띠에 실패 글', () => {
     failWith('POLICY_STALE');
     mount('u-kim', ON(), true, '#/fleet'); serve('r7');
