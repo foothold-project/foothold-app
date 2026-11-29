@@ -190,6 +190,9 @@ export function useWake(id: string, say: (m: string) => void, real: boolean, gat
 
 /** 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 옆 · 끔이 기본 · 켜면 늘 「듣는 중 · 헤이 <이름>」 (파랑) · 이름을 들은 뒤 한 마디 동안은 A6 「듣는 중」 모양 */
 export function WakePill({ w, name, className = '', style }: { w: ReturnType<typeof useWake>; name: string; className?: string; style?: CSSProperties }) {
+  // 알약이 화면에서 빠지면 (폰 정지 잠금 중 · 말하기 꺼짐 등) 마이크도 끈다: 「듣는 중」 이 안 보이는데 듣지 않게 (reviewer A24 낮음)
+  const offRef = useRef(w.off); offRef.current = w.off;
+  useEffect(() => () => offRef.current(), []);
   return <div className={`g dk btn wake ${className}`} style={style} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake"
     data-voice={w.phase === 'woke' ? 'listen' : undefined} onClick={w.toggle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) w.toggle(); }}>
     {w.phase === 'off' ? '부르기' : w.phase === 'listen' ? <>듣는 중 · 헤이 <span translate="no">{name}</span></> : w.phase === 'woke' ? '듣는 중' : '보내는 중'}</div>;

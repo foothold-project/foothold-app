@@ -1,5 +1,5 @@
 // A24 「헤이 <로봇 이름>」 부르기 (wake.tsx): 소리 토막 자르기 · wav · 앱 스피커 말 · 흐름(깨움 / 안 깨움 / 정지 / 조종권 없음 / 실기) · 알약 · 마이크 켜고 끄기
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceResult } from '../../../contracts/ts';
@@ -126,12 +126,13 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     const ctx = { sampleRate: RATE, destination: {}, close: vi.fn(async () => {}), createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }), createScriptProcessor: () => node };
     vi.stubGlobal('AudioContext', vi.fn(function () { return ctx; }));
     const said: string[] = [];
-    function T() { const w = useWake('rW', (x) => said.push(x), false); return <WakePill w={w} name="Go2-7" />; }
+    let show!: (on: boolean) => void, phase = '';
+    function T() { const w = useWake('rW', (x) => said.push(x), false), [on, setOn] = useState(true); show = setOn; phase = w.phase; return on ? <WakePill w={w} name="Go2-7" /> : null; }   // 폰은 정지 잠금 동안 알약을 숨김(drive.tsx)
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<T />); });
     /** 마이크에 말 한 토막을 흘려 넣는다 (Segmenter 가 끊어 서버로 보냄) */
     const hear = (x: Float32Array) => act(() => { for (let i = 0; i < x.length; i += 4096) (node.onaudioprocess as unknown as (e: object) => void)?.({ inputBuffer: { getChannelData: () => x.slice(i, i + 4096) } }); });
-    return { gum, tracks, hear, said, pill: () => box.querySelector<HTMLElement>('[data-a24="wake"]')! };
+    return { gum, tracks, hear, said, show: (on: boolean) => act(() => { show(on); }), phase: () => phase, pill: () => box.querySelector<HTMLElement>('[data-a24="wake"]')! };
   }
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
 
@@ -213,6 +214,14 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     act(() => { m.pill().click(); });
     await act(async () => { late({ woke: true, result: STOP }); }); await flush();
     expect(stop).toHaveBeenCalledWith('rW'); expect(m.said).toEqual([]);
+  });
+  it('알약이 화면에서 빠지면 (폰 정지 잠금 등) 훅은 남아도 마이크를 끔 · 다시 보이면 끔 상태 (reviewer A24 낮음)', async () => {
+    const m = mount();
+    act(() => { m.pill().click(); }); await flush();
+    expect(m.phase()).toBe('listen');
+    m.show(false);
+    expect(m.tracks[0].stop).toHaveBeenCalled(); expect(m.phase()).toBe('off');
+    m.show(true); expect(m.pill().textContent).toBe('부르기');
   });
   it('화면을 떠나면 (언마운트) 마이크를 놓음', async () => {
     const m = mount();
