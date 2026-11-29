@@ -1,5 +1,5 @@
 // 관제 타일 3D: 그리개(WebGL 문맥) 하나로 모든 타일 칸을 차례로 그려 칸마다 2D 캔버스에 옮긴다(타일이 22 대여도 문맥 1 개).
-// 칸 하나 = 그 로봇 한 대: 서버 위치가 있으면 시안 3D 현장을 그 로봇 자리 · 방향에 두고 뒤 1 m(또는 정면) 시점, 없으면 시안 타일 그대로 바닥 점 위의 로봇만.
+// 칸 하나 = 그 로봇 한 대: 서버 위치가 있으면 시안 3D 현장을 그 로봇 자리 · 방향에 두고 뒤 2.0 m(또는 정면) 시점, 없으면 시안 타일 그대로 바닥 점 위의 로봇만.
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
 import { STAND, ground } from '../screens/u4/go2view';
@@ -89,19 +89,19 @@ export const siteSimOf = (q: string): typeof SITE_SIM_BASE => {
 export const SITE_SIM = (() => { try { return siteSimOf(location.search || location.hash.split('?')[1] || ''); } catch { return SITE_SIM_BASE; } })();
 /** 시뮬 3D 파란 몸: 어둠 = 더하기 섞기 SIM · 밝음 = 보통 섞기 #4C9BFF(03:53 밝은 판 비글자 파랑 --u5-sim-vivid · 글은 #2F6FE0 그대로) */
 export const simLook = (light: boolean) => (light ? { blend: THREE.NormalBlending, col: 0x4c9bff } : { blend: THREE.AdditiveBlending, col: SIM });
-/** 따라가기 카메라 가림(K-08 이 건물 옆이라 뒤 2.1 m 카메라가 벽 안에 들어감): 로봇 머리 → 카메라로 광선 한 번, 현장 물체에 맞으면
+/** 따라가기 카메라 가림(K-08 이 건물 옆이라 뒤 2.0 m(REAR_DIST · 0db6092c) 카메라가 벽 안에 들어감): 로봇 머리 → 카메라로 광선 한 번, 현장 물체에 맞으면
  *  맞은 자리 0.15 m 앞으로 당긴다(머리에서 최소 0.6 m). 투명한 것(금지 구역 빨강)은 막지 않음. 돌려주는 값 = 머리 → 카메라 선 위 비율(1 = 그대로) */
 const HEAD = new THREE.Vector3(0, 0.3, 0), ray = new THREE.Raycaster();
 /** 타일 카메라 거리: 임무 중 뒤 따라가기 2.0 m(팀장 01:47 · 높이 0.55 · 보는 높이 SITE_AIM 0.35 · fov 30) · 정면 1.25 m(시안 go2view) */
 export const REAR_DIST = 2.0, FRONT_DIST = 1.25;
 /** 뒤 시점 칸 글(팀장 01:51 «뒤 2 m» · 거리 REAR_DIST 와 맞춤). 글은 이 상수 하나 · 영어는 lang.en.ts */
 export const REAR_LABEL = '뒤 2 m';
-/** 바라보는 높이(m): 점 바닥 · 정면 = 몸통(0.17 · 시안 go2view). 현장 위 뒤 1 m = SITE_AIM(00:53 사진: 0.17 이면 아래로 21° 라 화면이 로봇 앞 5 m 안 바닥만 · 흰 판처럼 보임 →
+/** 바라보는 높이(m): 점 바닥 · 정면 = 몸통(0.17 · 시안 go2view). 현장 위 뒤 2.0 m = SITE_AIM(00:53 사진: 0.17 이면 아래로 21° 라 화면이 로봇 앞 5 m 안 바닥만 · 흰 판처럼 보임 →
  *  지평선이 화면 위쪽에 들어오게 올려 앞쪽 배관 · 건물이 보이게) */
 export const BODY_AIM = 0.17, SITE_AIM = 0.35;
 export const aimY = (l: Pick<TileLook, 'pose' | 'front'>) => (l.pose && !l.front ? SITE_AIM : BODY_AIM);
 /** 그릴 층: 현장(임무 중 · 자리 있음 · glb 받음)이면 현장만, 아니면 점 바닥만(현장 바닥 위로 점이 비치지 않게 · 팀장 21:45).
- *  시뮬(cyber)도 임무 중이면 그 로봇이 선 판의 시뮬레이션 공간(현장)을 뒤 1 m 로 · 로봇만 파란 결(팀장 01:04). 점 바닥은 임무 없을 때만 */
+ *  시뮬(cyber)도 임무 중이면 그 로봇이 선 판의 시뮬레이션 공간(현장)을 뒤 2.0 m 로 · 로봇만 파란 결(팀장 01:04). 점 바닥은 임무 없을 때만 */
 export const layers = (pose: boolean, site: boolean) => { const w = pose && site; return { world: w, dots: !w }; };
 export function camPull(world: THREE.Object3D, cam: THREE.Vector3) {
   const to = cam.clone().sub(HEAD), len = to.length();
@@ -239,7 +239,7 @@ class Tiles {
         ctx.drawImage(look.video, 0, 0, v.c.width, v.c.height); continue;   // 시뮬 영상이 오면 그것을 먼저
       }
       r.setPixelRatio(dpr); r.setSize(w, h, false);
-      // 시점: 시안 go2view (뒤 = yaw π · 2.1 m · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
+      // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
       const yaw = look.front ? 0 : Math.PI, dist = look.front ? FRONT_DIST : REAR_DIST;
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
       const ty = aimY(look);
