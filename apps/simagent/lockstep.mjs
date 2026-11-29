@@ -14,6 +14,7 @@ const LIMIT = [1.5, 1.0, 2.0], MAX_STEPS = 500;
 const { values: a } = parseArgs({ options: {
   map: { type: 'string' }, seed: { type: 'string', default: '0' }, spawn: { type: 'string' },
   'battery-start': { type: 'string', default: '100' }, 'robot-id': { type: 'string' },
+  'hot-joint-start': { type: 'string' }, 'tip-at': { type: 'string' },
 } });
 const seed = Number(a.seed), socStart = Number(a['battery-start']);
 if (!a.map || !Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100)) throw new Error('--map · --seed 정수 · --battery-start 0~100');
@@ -23,7 +24,13 @@ const { ambientC, heatScale } = a['robot-id'] ? individualThermal(a['robot-id'])
 
 const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn });
 const sim = world.sim, physStep = sim.physStep, physDt = sim.m.opt.timestep;
-const vitals = createVitals({ socStart, ambientC, heatScale });
+const hotStart = a['hot-joint-start'] === undefined ? null : Number(a['hot-joint-start']);
+const tipAt = a['tip-at'] === undefined ? Infinity : Number(a['tip-at']);
+if (!(tipAt > 0)) throw new Error('--tip-at must be positive');
+// Offline rehearsal inputs: heat retained in RL hip and an external tip disturbance.
+const vitals = createVitals({ socStart, ambientC, heatScale,
+  jointStartC: hotStart === null ? null : [...Array(9).fill(null), hotStart, null, null] });
+let tipped = false;
 sim.physStep = () => { physStep(); vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt); };
 
 const r4 = (v) => +v.toFixed(4);
@@ -48,7 +55,14 @@ for await (const line of lines) {
     && Number.isInteger(m.n) && m.n >= 1 && m.n <= MAX_STEPS;
   if (!ok) bad(String(line).slice(0, 80));
   sim.cmd = m.v.slice();
-  for (let k = 0; k < m.n; k++) await sim.step();
+  for (let k = 0; k < m.n; k++) {
+    if (!tipped && sim.t >= tipAt) {
+      sim.d.qvel[2] += 1.8;
+      sim.d.qvel[3] += 32;
+      tipped = true;
+    }
+    await sim.step();
+  }
   process.stdout.write(JSON.stringify(state()) + '\n');
 }
 // stdin 이 열린 채 {"t":"end"} 만 와도 끝낸다 (readline 이 stdin 을 붙잡아 두지 않게)

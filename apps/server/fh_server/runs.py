@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from apps.contracts import models as C
 from apps.contracts.messages import DEMO_INCIDENT_CODES
-from .event_messages import render, CATEGORIES, AGENT_CODES
+from .event_messages import render, CATEGORIES, AGENT_CODES, HISTORY_ONLY_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
 from .resource_archive import require_live_floors
@@ -413,6 +413,9 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
 
 
 def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
+    offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
+    if offline_event and not history:
+        raise ReportRejected('RUN_REPORT_PROVENANCE')
     org_id = robot.org_id
     clean = public_data(msg.model_dump(mode='json', exclude_unset=True))
     run = None
@@ -509,7 +512,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
             code=msg.code, severity=msg.severity.upper(),
             category='SAFETY' if msg.code in DEMO_INCIDENT_CODES else 'RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
             data=public_data({**data, **{k: clean[k] for k in
-                ('agent_instance_id', 'report_seq', 'monotonic_s') if k in clean}})), agent=True)
+                ('agent_instance_id', 'report_seq', 'monotonic_s') if k in clean}})), agent=not offline_event)
         db.add(ev)
         if msg.code in AGENT_CODES and not history:
             append_for_event(db, ev)
