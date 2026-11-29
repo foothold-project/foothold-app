@@ -52,3 +52,46 @@ def test_admin_decision_leaves_approval_record(client, seeded, rt, accept):
     assert row.user_id == seeded['users']['admin']  # 누가 결재했나
     assert row.other_user_id == seeded['users']['two']  # 누구에게
     assert row.at is not None and row.at.tzinfo is not None  # 언제 (시각대 있는 시각)
+
+
+# --- 결재 목록 읽기 (총괄 결재 탭) ---
+
+def approvals_list(client, who='admin'):
+    return client.get('/api/v1/lease-approvals', headers=app_token(client, who))
+
+
+def test_lease_approvals_admin_only(client, seeded, rt):
+    for who in ('one', 'two'):
+        response = approvals_list(client, who)
+        assert response.status_code == 403, response.text
+    response = approvals_list(client)
+    assert response.status_code == 200, response.text
+    assert C.LeaseApprovalList.model_validate(response.json()) == C.LeaseApprovalList(pending=[], decided=[])
+
+
+@pytest.mark.parametrize('accept', [True, False])
+def test_lease_approvals_lists_pending_then_decision(client, seeded, rt, accept):
+    rid = seeded['robots']['mine']
+    users = seeded['users']
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'two')) as two, \
+            screen(client, app_token(client, 'admin')) as boss:
+        assert reply(two, send(two, 'lease.request', rid))['ok']
+        asked = receive(boss, 'lease.requested')
+        drain_audit(client, rt)
+        listed = C.LeaseApprovalList.model_validate(approvals_list(client).json())
+        assert listed.decided == [] and len(listed.pending) == 1
+        item = listed.pending[0]
+        assert (item.status, item.request_id, item.robot.id) == ('PENDING', asked['request_id'], UUID(str(rid)))
+        assert item.robot.name == 'mine'
+        assert (item.requester.id, item.owner.id, item.decider) == (users['two'], users['one'], None)
+        assert item.at is not None and item.expires_at is not None and item.duration is None
+        answer(ag, boss, rid, asked, accept)
+        assert receive(two, 'lease.result')['result'] == ('ACCEPTED' if accept else 'DECLINED')
+    drain_audit(client, rt)
+    listed = C.LeaseApprovalList.model_validate(approvals_list(client).json())
+    assert listed.pending == [] and len(listed.decided) == 1
+    item = listed.decided[0]
+    assert item.status == ('ACCEPTED' if accept else 'DECLINED') and item.request_id is None
+    assert (item.robot.id, item.requester.id, item.owner.id, item.decider.id) == (
+        UUID(str(rid)), users['two'], users['one'], users['admin'])
+    assert item.at is not None and item.expires_at is None
