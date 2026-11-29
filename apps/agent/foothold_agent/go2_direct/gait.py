@@ -8,7 +8,8 @@
       실행기는 Jetson 이 켜질 때 이미 순정으로 떠 있고, 앱 키를 그 주기 리모컨 키에 더한다: 리모컨 위+Start 와
       같은 runner start() 길과 관문 (LowState 신선도 · 기울기). 이쪽 관문: 조종권 · 정지 잠금 없음 · 앱 STOP 없음 ·
       서 있음 · 실측 정지 (순정 동작과 같음). 실행기는 앱 STOP 중이면 IGNORED stopped, 리모컨 쓰는 중이면 remote.
-      보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> START 표시 파일이 생기면 SUCCEEDED · OK.
+      보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> START 표시 파일이 있고 실행기 상태
+      (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님: 서기 전에 생긴다).
       20 초 안에 안 붙으면 GAIT_TIMEOUT. 실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 GAIT_UNSUPPORTED.
   START (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk). 실행기가 멈춘 뒤 1 초를 다시 확인하고 앉아 순정 Classic 으로 넘긴다.
@@ -155,7 +156,11 @@ class Gait:
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_CANCELLED')
         elif p['route'] == 'start_key':
-            if start_active():
+            # Codex A7 P2 #4 (90ab940f): the START marker appears when the runner takes low-level control,
+            # before it stands and enters policy. Success is a fresh runner status (0.2 s) in policy, the
+            # same test as the already-in-START path; an interrupted stand-up runs into GAIT_TIMEOUT.
+            status = self.sink.runner.status() if start_active() and self.sink.runner is not None else None
+            if status is not None and status['phase'] == 'policy':
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
             elif self.sink._operator_stop:

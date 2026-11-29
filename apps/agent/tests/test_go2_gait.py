@@ -354,6 +354,11 @@ def test_factory_start_sends_the_start_up_key_like_the_remote(tmp_path, monkeypa
     gait(frame, 'start', request_id='k2')
     assert result(sink) == ('REJECTED', 'GAIT_BUSY') and len(runner.keys) == 1
     flag.touch()   # 실행기가 START 로 넘겨받아 표시 파일을 만든다 (리모컨으로 바꿀 때와 같음)
+    # Codex A7 P2 #4 (90ab940f): 표시 파일은 서기 전에 생긴다. 실행기 상태가 policy 가 아니면 아직 RUNNING
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    state = session._state()
+    assert state['control'] == 'LOWLEVEL' and sink.gait.pending['code'] == 'RUNNER_STARTED'  # 결과 칸은 k2 거절
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
     state = session._state()
     assert state['control'] == 'LOWLEVEL' and sink.gait.pending is None
     assert sink.gait.result == dict(request_id='k1', gait='start', status='SUCCEEDED', code='OK', sdk_code=None)
@@ -401,3 +406,17 @@ def test_factory_start_times_out_when_the_runner_never_takes_over(tmp_path, monk
     gait(frame, 'start', request_id='t1')
     clock.value += DEADLINE_S
     assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')
+
+
+def test_factory_start_marker_without_policy_times_out_not_ok(tmp_path, monkeypatch, runner):
+    # Codex A7 P2 #4 (90ab940f): 서기가 끊겨 policy 에 못 닿으면 표시 파일이 있어도 성공이 아니다
+    from foothold_agent.go2_direct.gait import DEADLINE_S
+    (clock, sink, _, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='p1')
+    runner.serve(phase='high', key_result='STARTED'); sink.drain()
+    flag.touch()
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    clock.value += DEADLINE_S   # 실행기 상태도 낡음 (0.2 초 넘김)
+    session._state()
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT') and sink.gait.pending is None

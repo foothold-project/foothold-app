@@ -321,3 +321,26 @@ def test_schedule_run_paused_by_lease_loss_resumes_with_person_lease(cloud):
     server_control(r, person)
     got = send_run(r, 'run.control', lease=person, op='resume')
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK'), got
+
+
+def test_run_start_and_resume_refused_while_a_gait_switch_runs(cloud):
+    """Codex A7 P2 #3 (90ab940f): the executor writes past Session._command_input, so a run never starts or
+    resumes over a running simulated gait switch (run_result GAIT_BUSY); after the switch it starts."""
+    from foothold_agent.mujoco_bridge.gait import SimGait
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    server_control(r)
+    gait = r.hub.session.gait_handler = SimGait()
+    gait.job = ('g-1', 'start', time.monotonic() + 60)  # a switch in progress
+    got = send_run(r, 'run.start')
+    assert (got['status'], got['code']) == ('REJECTED', 'GAIT_BUSY') and r.actions.goals == []
+    gait.job = None
+    got = send_run(r, 'run.start')
+    assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
+    assert wait_moving(r) == 'MOVING'
+    assert send_run(r, 'run.control', op='pause')['code'] == 'OK'
+    gait.job = ('g-2', 'classic', time.monotonic() + 60)
+    got = send_run(r, 'run.control', op='resume')
+    assert (got['status'], got['code'], got['op']) == ('REJECTED', 'GAIT_BUSY', 'resume')
+    assert r.runs.snapshot()['status'] == 'PAUSED'
