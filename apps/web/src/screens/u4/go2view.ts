@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2 } from '../../go2model';
-import { LIGHT_FLOOR, feetUp, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
+import { LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
 const SIM = 0x4c9bff;
@@ -296,7 +296,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       setHot(hotNow);   // 바닥 표시가 바뀌면 몸 바탕색(회색 · 원래)도 다시
     }
     if (padG) padTick(padG, t);
-    lightRobot(!!lit, hemi, key, rims); greyPadBody(!!api.pad && !opt.cyber, hemi, rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌 · 관제 타일과 같은 값)   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
+    lightRobot(!!lit, hemi, key, rims); greyPadBody(greyPad(api.pad) && !opt.cyber, hemi, rims);   // 점검 몸만 회색(테두리 빛 뺌 · 관제 타일과 같은 값) · 충전은 보통 라이팅   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
     const P = api.pose;

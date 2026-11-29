@@ -54,20 +54,20 @@ export function lightRobot(light: boolean, hemi: THREE.HemisphereLight, key: THR
  *  #8D9590 은 판 빛을 받아 회백(화소 168,174,172)으로 하얗게 떠 되돌림(팀장 11/29 13:58 «점검중이 하얗게 밝아졌네» · mai 16:52 회색)
  *  hemi = 테두리 빛을 끄고 하늘 빛만 2.8 배(재질 색 그대로) · lit = 옛 꼴(테두리 빛 그대로) */
 export const PAD_GREY = { hemi: 2.8, col: 0x5e6662 } as const;   // 점검 몸(16:52 결정은 점검만)
-/** 충전 몸 회색: 결정 밖이라 a19ee567 값 그대로(lead 16:59) */
-export const CHARGE_GREY = 0x8d9590;
+/** 회색 · 쉐이딩은 점검만(팀장 11/30 00:47 «점검중은 쉐이딩만 있는 버전 · 충전중은 우리 라이팅 버전»). 충전은 모형 원래 색 · 테두리 빛 그대로 */
+export const greyPad = (pad: 'charge' | 'check' | 'maint' | null | undefined) => pad === 'check' || pad === 'maint';
 export type PadBody = 'mat' | 'hemi' | 'lit';
 export const padBodyOf = (q: string): PadBody => { const v = new URLSearchParams(q).get('padBody'); return v === 'hemi' || v === 'lit' ? v : 'mat'; };
 export const PAD_BODY: PadBody = (() => { try { return padBodyOf(location.search || location.hash.split('?')[1] || ''); } catch { return 'mat' as const; } })();
-/** 바닥 표시가 있는(충전 · 점검) 실기 · 데모 로봇이면 lightRobot 뒤에 불러 테두리 빛을 끔(hemi 면 하늘 빛도 올림) */
+/** 점검 중인 실기 · 데모 로봇이면 lightRobot 뒤에 불러 테두리 빛을 끔(hemi 면 하늘 빛도 올림) · 충전은 끄지 않음(greyPad) */
 export function greyPadBody(on: boolean, hemi: THREE.HemisphereLight, rims: [THREE.DirectionalLight, number, number][], body: PadBody = PAD_BODY) {
   if (!on || body === 'lit') return;
   for (const [l] of rims) l.intensity = 0;
   if (body === 'hemi') hemi.intensity *= PAD_GREY.hemi;
 }
-/** 몸 재질 바탕색: mat 이고 점검이면 PAD_GREY · 충전이면 CHARGE_GREY, 아니면 모형 원래 색 */
+/** 몸 재질 바탕색: mat 이고 점검이면 PAD_GREY, 아니면(충전 포함) 모형 원래 색 */
 export const padBodyCol = (pad: 'charge' | 'check' | 'maint' | null | undefined, c0: THREE.Color, body: PadBody = PAD_BODY) =>
-  (pad && body === 'mat' ? new THREE.Color(pad === 'charge' ? CHARGE_GREY : PAD_GREY.col) : c0);
+  (greyPad(pad) && body === 'mat' ? new THREE.Color(PAD_GREY.col) : c0);
 
 /** 밝은 판 점 바닥 아래 회색 바닥(팀장 03:31 «로봇이 떠 보이지 않게»): 발밑이 짙은 회색(#5E6662 · 밝음 1 점검 색) · 점과 같은 꼴(1 - smoothstep(0.35, 1.9, 거리))로 흐려짐.
  *  어둠 판은 끔(op 0). 관제 타일 · 로봇 탭이 같이 씀 */
@@ -124,6 +124,7 @@ export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | '
   if (look.q && look.q.length === 12) {
     ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`)).forEach((n, i) => { const j = b.joints[n]; if (!j) return; j.o.rotation.copy(j.r0); j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += look.q![i] - STAND[i]; });
     ground(b.root);   // 서버 자세는 엎드림 · 넘어짐일 수 있어 몸 전체 기준(로봇 탭 go2view 와 같음)
+    if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2;   // 임무 전 시뮬 숨: 관절이 오는 시뮬도(GAP 64 · 전에는 관절 갈래에서 빠짐)
   } else if (look.walk && walk) {
     applyWalk(b, walk, t); b.root.position.y = feetUp(b) + 0.003 * (1 + Math.sin(t * 14));
   } else if (look.down) { applyDown(b); at('down', () => { ground(b.root); return b.root.position.y; }); }
@@ -267,7 +268,7 @@ class Tiles {
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);
-      if (!ly.world) greyPadBody(!!look.pad && !look.cyber, this.hemi, this.rims);   // 충전 · 점검 몸 회색(테두리 빛 뺌)
+      if (!ly.world) greyPadBody(greyPad(look.pad) && !look.cyber, this.hemi, this.rims);   // 점검 몸만 회색(테두리 빛 뺌) · 충전은 보통 라이팅
       (this.floor.material as THREE.ShaderMaterial).uniforms.op.value = light && ly.dots ? LIGHT_FLOOR.op : 0;
       r.toneMappingExposure = ly.world ? TEX_LOOK[light ? 'light' : 'dark'].exp + 0.15 : rl.exp;   // 현장 위: 지도 보기 질감판 노출(어둠 0.72 · 밝음 0.9)보다 조금 밝게(로봇이 묻히지 않게) · 점 바닥은 그대로
       r.setClearColor(0x000000, 0); r.clear();
