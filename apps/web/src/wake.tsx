@@ -140,19 +140,26 @@ export function useWake(id: string, say: (m: string) => void, real: boolean, gat
   const sayRef = useRef(say), gateRef = useRef(gate);
   sayRef.current = say; gateRef.current = gate;
   const stopRef = useRef<(() => void) | null>(null);
-  const off = () => { stopRef.current?.(); stopRef.current = null; setPhase('off'); };
+  // 마이크 권한 창이 떠 있는 동안 (getUserMedia 기다림) 은 stopRef 가 없다. 그 사이 끄기 · 숨김 · 언마운트 · 두 번째 누름이 오면
+  // 세대(epoch)를 올려 두고, 권한이 늦게 풀리면 그 스트림을 바로 놓는다 (reviewer A24 중간 1 · 스트림은 늘 하나)
+  const epoch = useRef(0), asking = useRef(false), mounted = useRef(true);
+  const off = () => { epoch.current++; asking.current = false; stopRef.current?.(); stopRef.current = null; setPhase('off'); };
   // 화면을 떠나거나 (언마운트 · 로봇 바뀜) 탭을 숨기면 끄고 마이크를 놓는다 (app-design-lx 18:24)
   useEffect(() => {
     const hide = () => { if (document.hidden) off(); };
     document.addEventListener('visibilitychange', hide);
-    return () => { document.removeEventListener('visibilitychange', hide); off(); };
+    mounted.current = true;
+    return () => { document.removeEventListener('visibilitychange', hide); mounted.current = false; off(); };
   }, [id]);
   const on = async () => {
-    if (stopRef.current) return;
+    if (stopRef.current || asking.current) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') { say('이 브라우저는 마이크 듣기를 지원하지 않습니다.'); return; }
+    const my = ++epoch.current; asking.current = true;
     let stream: MediaStream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch { say('마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.'); return; }
+    catch { if (my === epoch.current) { asking.current = false; say('마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.'); } return; }
+    if (my !== epoch.current || !mounted.current || document.hidden) { stream.getTracks().forEach((k) => k.stop()); return; }   // 기다리는 사이 꺼짐 · 떠남 · 숨김
+    asking.current = false;
     const ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
     const seg = new Segmenter(ctx.sampleRate);
     let muted = false, busy = false, alive = true;
@@ -170,7 +177,8 @@ export function useWake(id: string, say: (m: string) => void, real: boolean, gat
     stopRef.current = () => { alive = false; node.disconnect(); src.disconnect(); stream.getTracks().forEach((k) => k.stop()); void ctx.close(); };
     setPhase('listen');
   };
-  return { phase, on: phase !== 'off', toggle: () => (phase === 'off' ? void on() : off()) };
+  // 권한을 기다리는 중에 다시 누르면 끄기 (두 번째 getUserMedia 를 열지 않음)
+  return { phase, on: phase !== 'off', off, toggle: () => (phase === 'off' && !asking.current ? void on() : off()) };
 }
 
 /** 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 옆 · 끔이 기본 · 켜면 늘 「듣는 중 · 헤이 <이름>」 (파랑) · 이름을 들은 뒤 한 마디 동안은 A6 「듣는 중」 모양 */

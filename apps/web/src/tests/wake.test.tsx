@@ -115,7 +115,7 @@ describe('흐름 (makeWakeFlow · 마이크와 뗌)', () => {
 
 describe('알약 · 마이크 (useWake · WakePill)', () => {
   let root: Root | null = null, box: HTMLDivElement;
-  afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+  afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });   // document.hidden 흉내가 다음 시험에 남지 않게
   function mount() {
     const tracks = [{ stop: vi.fn() }];
     const gum = vi.fn(async () => ({ getTracks: () => tracks }));
@@ -146,6 +146,38 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(m.tracks[0].stop).toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('off');
+  });
+  /** 권한 창이 떠 있는 동안: getUserMedia 가 아직 안 풀림. allow() 로 푼다. 부를 때마다 다른 스트림(트랙) */
+  function mountAsk() {
+    const m = mount(), opens: { stop: ReturnType<typeof vi.fn> }[] = [], waits: (() => void)[] = [];
+    m.gum.mockImplementation(() => new Promise((ok) => { const t = { stop: vi.fn() }; opens.push(t); waits.push(() => ok({ getTracks: () => [t] })); }) as never);
+    return { ...m, opens, allow: async () => { waits.splice(0).forEach((k) => k()); await flush(); } };
+  }
+  it('권한 창 중 언마운트 → 그 뒤 허용해도 트랙을 바로 놓음 (reviewer A24 P1)', async () => {
+    const m = mountAsk();
+    act(() => { m.pill().click(); }); await flush();
+    act(() => root?.unmount()); root = null;
+    await m.allow();
+    expect(m.opens).toHaveLength(1); expect(m.opens[0].stop).toHaveBeenCalled();
+  });
+  it('권한 창 중 탭 숨김 → 허용해도 듣지 않고 트랙을 놓음 · 알약 끔 (P2)', async () => {
+    const m = mountAsk();
+    act(() => { m.pill().click(); }); await flush();
+    const h = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await m.allow();
+    expect(m.opens[0].stop).toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('off');
+    h.mockRestore();
+  });
+  it('권한 창 중 두 번 누름 → getUserMedia 한 번 · 두 번째 누름은 끄기 · 허용되면 그 트랙도 놓음 (P3)', async () => {
+    const m = mountAsk();
+    act(() => { m.pill().click(); }); await flush();
+    act(() => { m.pill().click(); }); await flush();
+    expect(m.gum).toHaveBeenCalledTimes(1);
+    await m.allow();
+    expect(m.opens[0].stop).toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('off');
+    act(() => { m.pill().click(); }); await m.allow();   // 다시 켜면 새로 하나만 열고 듣는다
+    expect(m.gum).toHaveBeenCalledTimes(2); expect(m.opens[1].stop).not.toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('listen');
   });
   it('화면을 떠나면 (언마운트) 마이크를 놓음', async () => {
     const m = mount();
