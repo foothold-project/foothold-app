@@ -1,4 +1,5 @@
-// m13000 export contract. External models/vectors are never part of the bundle source.
+// start-F-Gamp3s2-m250 (정본 후보 1) export contract: inputs/outputs/action/state are
+// identical to the earlier m13000 contract.json. External models/vectors are never part of the bundle source.
 import { MODE_COMMAND_CAPS } from './manual-settings.js';
 import { START_KEYBOARD_RAMP, START_COMMAND_SLEW } from './keyboard-ramp.js';
 import { makeStartDemoMap } from './start-demo-sensors.js';
@@ -8,11 +9,11 @@ const joints = ['hip', 'thigh', 'calf'].flatMap((p) => ['FL', 'FR', 'RL', 'RR'].
 const defaults = Float64Array.of(.1, -.1, .1, -.1, .8, .8, 1, 1, -1.5, -1.5, -1.5, -1.5);
 const tensor = (name, dims, type = 'float32') => ({ name, dims, type });
 export const START_DEMO_ONNX = {
-  file: 'start-m13000_map_on.onnx',
-  files: { gt: 'start-m13000_map_on.onnx', reconstruction: 'start-m13000_map_on.onnx', off: 'start-m13000_map_off.onnx' },
+  file: 'start-F-Gamp3s2-m250_map_on.onnx',
+  files: { gt: 'start-F-Gamp3s2-m250_map_on.onnx', reconstruction: 'start-F-Gamp3s2-m250_map_on.onnx', off: 'start-F-Gamp3s2-m250_map_off.onnx' },
   sha256: {
-    'start-m13000_map_on.onnx': '4799677acdc9fbc22da28fd56fefa3181f24b38b198e3bea02270c1c1cd11d93',
-    'start-m13000_map_off.onnx': '8317548f51a046afb537c212eec47a12b2888b6ea049fa84361d83aa8c30849f',
+    'start-F-Gamp3s2-m250_map_on.onnx': 'b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1',
+    'start-F-Gamp3s2-m250_map_off.onnx': 'd2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf',
   },
   inputs: [tensor('obs45', [1,45]), tensor('hist', [1,10,45]), tensor('depth2', [1,2,60,60]),
     tensor('h_prop', [1,128]), tensor('h_terr', [1,128]), tensor('depth_tick', [1], 'bool'),

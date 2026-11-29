@@ -111,9 +111,15 @@ def test_onnx_hashes_match_provenance_and_browser_contract():
         assert digest in (root / "docs" / document).read_text()
         assert digest in adapters
     start = (root / "mobile/sim/start-demo-adapter.js").read_text()
-    for name in ("start-m13000_map_on.onnx", "start-m13000_map_off.onnx"):
-        assert prepare_sim.ONNX_SHA[name] in start
-        assert prepare_sim.ONNX_SHA[name] in (root / "docs/POLICY-PROVENANCE.md").read_text()
+    # 웹 시뮬 정본 후보 1 (팀장 11/29 17:13). 옛 m13000 은 되돌림용으로 목록에만 남는다.
+    candidate = {"start-F-Gamp3s2-m250_map_on.onnx": "b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1",
+                 "start-F-Gamp3s2-m250_map_off.onnx": "d2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf"}
+    for name, digest in candidate.items():
+        assert prepare_sim.ONNX_SHA[name] == digest
+        assert f"'{name}': '{digest}'" in start
+        assert digest in (root / "docs/POLICY-PROVENANCE.md").read_text()
+    assert "start-m13000_" not in start
+    assert prepare_sim.START_PREFIX == "start-F-Gamp3s2-m250_"
     lock = json.loads((root / "mobile/package-lock.json").read_text())
     assert lock["packages"]["node_modules/onnxruntime-web"]["version"] == "1.31.1"
     for digest in prepare_sim.ORT_SHA.values():

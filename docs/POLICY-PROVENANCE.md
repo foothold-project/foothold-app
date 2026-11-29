@@ -1,6 +1,25 @@
 # MVP foothold-v2 → policy_v2.f32 출처 기록
 
-## start-demo (m13000)
+## start-demo 정본 후보 1 (start-F-Gamp3s2-m250) · 2026-11-29 부터 웹 시뮬 기본
+
+팀장 11/29 17:13 지시로 앱 안 웹 시뮬의 start 정책을 m13000 에서 정본 후보 1 로 바꿨다. 묶음 `start-F-Gamp3s2-m250-app/` 의 ONNX 두 파일을 그대로 쓴다. 원본 checkpoint SHA-256 은 `3a5f4670d03a3f1e7f61eb5c9c6e58f92cb620599b8dbdc30ab2b384766b094e` 이다.
+
+| 파일 | bytes | SHA-256 |
+|---|---:|---|
+| `start-F-Gamp3s2-m250_map_on.onnx` | 5816755 | `b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1` |
+| `start-F-Gamp3s2-m250_map_off.onnx` | 5826586 | `d2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf` |
+
+contract.json 의 입력 9 개 · 출력 4 개 이름 · 순서 · 모양 · 형, `app_onnx`, `action` (clip ±17, 기본 자세 + 0.25 × 행동, ONNX 밖), `state`, `actor_input_order`, `map_on` · `map_off` 은 m13000 과 같다. 다른 점은 그래프 안쪽뿐이다: 지각 가중치가 EMA 평균값이고, 전진 속도 추정 (est 16 열) 보정 b 0.009 가 그래프 안에 들어 있다. 그래서 어댑터의 관측 조립 · 행동 처리는 바꾸지 않고 파일 이름 · SHA 만 바꿨다. m13000 두 파일은 되돌림용으로 아래 표와 `deploy/prepare_sim.py` 목록에 남긴다.
+
+2026-11-29 후보 1 벡터 20 스텝을 Node 24.22.2 / onnxruntime-web 1.31.1 WASM (단일 스레드) 에서 앱 실행기 (`checkPolicyVectors`, 상태 되먹임 · 재호출 · 리셋 확인 포함) 로 대조했다. 기록 입력과 어댑터가 다시 조립한 입력 모두 같은 값이고, 다시 조립한 obs45 · hist · depth2 · gt_map 차는 0 이다. 브라우저 · Worker 판은 이번에 돌리지 않았다.
+
+| 후보 1 벡터 | 행동 최대 차 | 모든 출력 최대 차 |
+|---|---:|---:|
+| reconstruction (= 기본 flat20) | 2.68220901e-6 | 2.68220901e-6 |
+| gt | 3.09944153e-6 | 3.09944153e-6 |
+| off | 2.38418579e-6 | 2.38418579e-6 |
+
+## start-demo (m13000) · 2026-11-29 이전 기본
 
 `start-m13000-app/CONTRACT.md` 및 `contract.json`의 m13000 ONNX 두 파일을 그대로 사용한다. 원본 checkpoint SHA-256은 `20365a2c6d70f94f65f1114471f7df198e56d86db6d02d89cea43c666b95e768`이며, checkpoint 재내보내기는 수행하지 않았다.
 
