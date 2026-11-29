@@ -540,6 +540,8 @@ export interface CurrentRun {
   progress: Progress;
   assignment_id?: string | null;
   scenario_version_id?: string | null;
+  scenario_id?: string | null;
+  scenario_version?: number | null;
 }
 
 export interface Dashboard {

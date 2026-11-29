@@ -97,9 +97,34 @@
         "progress": {
           "$ref": "#/$defs/Progress"
         },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Id"
+        },
         "scenario_name": {
           "title": "Scenario Name",
           "type": "string"
+        },
+        "scenario_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Version"
         },
         "scenario_version_id": {
           "anyOf": [

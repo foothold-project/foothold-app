@@ -315,7 +315,7 @@ class Progress(Contract):
 
 
 class CurrentRun(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignment_id', 'scenario_version_id'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignment_id', 'scenario_version_id', 'scenario_id', 'scenario_version'))
     id: UUID
     status: RunRecordStatus
     scenario_name: str
@@ -324,6 +324,9 @@ class CurrentRun(Contract):
     # 에이전트 보고 실행이 서버 DB 실행과 다르면 None.
     assignment_id: UUID | None = None
     scenario_version_id: UUID | None = None
+    # 그 판의 경유점은 GET /scenarios/{scenario_id}?version={scenario_version} 로 읽는다.
+    scenario_id: UUID | None = None
+    scenario_version: int | None = None
 
 
 class DeviceStatusCode(Contract):

@@ -198,7 +198,8 @@ def robot_objects(db, robots, user, realtime, session=None):
                 Run.status.not_in(TERMINAL_RUNS))):
             current_runs[run.robot_id] = C.CurrentRun(id=run.id, status=run.status,
                 scenario_name=version.name, assignment_id=run.assignment_id,
-                scenario_version_id=run.scenario_version_id, progress=run.progress or
+                scenario_version_id=run.scenario_version_id, scenario_id=version.scenario_id,
+                scenario_version=version.number, progress=run.progress or
                 {'done': min(run.step, len(version.waypoints)), 'total': len(version.waypoints)})
     result = []
     for robot in robots:
@@ -264,6 +265,8 @@ def robot_objects(db, robots, user, realtime, session=None):
                 scenario_name=current_run.scenario_name if same else '시나리오 이름 수신 대기',
                 assignment_id=current_run.assignment_id if same else None,
                 scenario_version_id=current_run.scenario_version_id if same else None,
+                scenario_id=current_run.scenario_id if same else None,
+                scenario_version=current_run.scenario_version if same else None,
                 progress=reported_run['progress'])
                 if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,

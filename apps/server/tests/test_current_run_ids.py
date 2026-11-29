@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as DBSession
 
-from apps.server.fh_server.models import Assignment, Run
+from apps.server.fh_server.models import Assignment, Run, ScenarioVersion
 from .test_direct_server import real_ping, real_robot, wait_detail
 from .test_realtime import app_token, hello, rt, state  # noqa: F401
 from .test_run_relay import synthetic_assignment
@@ -20,7 +20,8 @@ def add_active_run(seeded, good):
             started_by=seeded['users']['one'], device_id=uuid4(), surface='pc', screen_id=uuid4(),
             agent_instance_id=uuid4(), status='MOVING', plan={})
         db.add(row); db.commit()
-        result = str(row.id), str(assignment.id), str(assignment.scenario_version_id)
+        version = db.get(ScenarioVersion, assignment.scenario_version_id)
+        result = str(row.id), str(assignment.id), str(assignment.scenario_version_id), str(version.scenario_id), version.number
     engine.dispose()
     return result
 
@@ -34,17 +35,18 @@ def test_current_run_carries_assignment_and_version_of_same_named_assignments(cl
     rid = seeded['robots']['mine']
     admin = app_token(client, 'admin')
     other = synthetic_assignment(seeded)  # 같은 이름 'synthetic' 의 다른 배정
-    run_id, assignment_id, version_id = add_active_run(seeded, synthetic_assignment(seeded))
+    run_id, assignment_id, version_id, scenario_id, number = add_active_run(seeded, synthetic_assignment(seeded))
     assert assignment_id != other['assignment_id']
     for run in current(client, rid, admin):
         assert run['id'] == run_id and run['scenario_name'] == 'synthetic'
         assert run['assignment_id'] == assignment_id and run['scenario_version_id'] == version_id
+        assert run['scenario_id'] == scenario_id and run['scenario_version'] == number
 
 
 def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
     rid = real_robot(client, seeded)
     admin = app_token(client, 'admin')
-    run_id, assignment_id, version_id = add_active_run(seeded, synthetic_assignment(seeded))
+    run_id, assignment_id, version_id, scenario_id, number = add_active_run(seeded, synthetic_assignment(seeded))
     with client.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
         ag.send_json(hello())
@@ -57,6 +59,7 @@ def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
         for run in current(client, rid, admin):
             assert run['id'] == run_id and run['assignment_id'] == assignment_id
             assert run['scenario_version_id'] == version_id
+            assert run['scenario_id'] == scenario_id and run['scenario_version'] == number
         stranger = str(uuid4())
         payload['reported_run'].update(run_id=stranger)
         ag.send_json(payload)
@@ -64,3 +67,4 @@ def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
         for run in current(client, rid, admin):
             assert run['id'] == stranger and run['scenario_name'] == '시나리오 이름 수신 대기'
             assert run['assignment_id'] is None and run['scenario_version_id'] is None
+            assert run['scenario_id'] is None and run['scenario_version'] is None
