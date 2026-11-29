@@ -7,6 +7,12 @@ import { batPct } from './fake';
 type Params = Record<string, string | number | boolean | null> | null | undefined;
 
 export const EN_MSG: Record<string, string> = {
+  DEMO_TEMP_CAUTION: '{robot} joint temperature caution · {temperature} °C.',
+  DEMO_TEMP_WARNING: '{robot} joint temperature warning · {temperature} °C.',
+  DEMO_PERSON_STOP: '{robot} stopped on person detection (demo).',
+  CMD_DROPPED: 'Did not send the drive input because the {robot} connection check had not finished.',
+  SIM_JOINT_HOT: '{robot} joint temperature reached {reason} during the rehearsal.',
+  SIM_ROUTE_CONFLICT: '{robot} came within {distance} m of another robot on the rehearsal route.',
   REMOTE_HELD: 'Rejected the app input because {robot} is being controlled by the remote.',
   REMOTE_CONTROL_CHANGED: 'The remote control status of {robot} changed.',
   SIM_ACTION_UNSUPPORTED: 'This action is unavailable for {robot} in simulation.',
