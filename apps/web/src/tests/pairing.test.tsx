@@ -527,6 +527,17 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     await click(btn('넘기기', card('담당 넘기기 확인')));
     expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ owner_user_id: 'o12' }]);
   });
+  it('[A20 · reviewer b89d7c74 낮음] 담당 넘기기는 「담당」 줄 바로 아래(삭제 단추 밑이 아님) · 「담당자 바꾸기」 줄은 Enter 로도 펼침', async () => {
+    serve(signedIn(KIM, [RA], { [CAND]: cands([{ user_id: 'o2', display_name: '박운영' }]) }));
+    await open('#/fleet', false); await seg('로봇 설정');
+    const row = $('[data-u4-owner]')!, at = transfer().closest('[data-u4-transfer-row]')!;
+    expect(at).not.toBeNull();
+    expect(at.previousElementSibling?.previousElementSibling).toBe(row);   // 담당 줄(이름칸 · 값칸) 바로 다음 칸
+    expect(at.compareDocumentPosition($('[data-u4-delete]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await flush();
+    expect(sent('GET', '/robots/r-a/owner-candidates?limit=100')).toHaveLength(1);
+    expect(transfer().querySelectorAll('input[type="radio"]')).toHaveLength(1);
+  });
   it('후보 0명 = 안내, 목록 실패 = 서버 문구 + 다시 불러오기, 넘기기 실패 = 서버 문구 그대로', async () => {
     let list: Reply = cands([]);
     serve(signedIn(KIM, [RA], {

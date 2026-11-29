@@ -544,8 +544,10 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
       <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
-      {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+      {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
+      {/* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */}
+      {admin && (r.sim || !!r.owner) && <><span aria-hidden="true" /><div style={{ minWidth: 0 }} data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div></>}
       <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
       {may && r.defaultGait !== undefined ? <Pick label="기본 걷기 모드" disabled={busy} value={r.defaultGait ?? ''} onChange={(v) => setGait((v || null) as GaitName | null)} attrs={{ 'data-u4-gait': '' }}
         items={[{ value: '', label: '정하지 않음' }, ...GAITS.map((x) => ({ value: x.g, label: x.name }))]} />
@@ -581,7 +583,6 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
-    {admin && (r.sim || !!r.owner) && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
     {admin && !r.sim && !r.owner && <AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
   </div>;
 }
