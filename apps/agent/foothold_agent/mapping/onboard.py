@@ -317,7 +317,9 @@ class OnboardRuntime(MappingRuntime):
                 and self.services.glim in self.services.owned)
             self.services.stop()
             self.phase,self.core.status='SAVE_REQUESTED','SAVING'
-            if not self.dump_eligible:
+            if not self.dump_eligible and not self.services.onboard_glim:
+                self.problem('GLIM_SERVER_POST','실시간 지도를 먼저 저장합니다. GLIM 은 서버에서 원본 녹화로 다듬습니다.')
+            elif not self.dump_eligible:
                 self.problem('GLIM_FINAL_CONFIGURATION_REQUIRED','GLIM 최종 지도 규격과 좌표 설정 확인이 필요합니다. 받은 범위만 저장할 수 있습니다.')
         self.command_id=frame['command_id']
         self.times['agent_received_at']=frame['_received_utc']
@@ -483,7 +485,7 @@ class OnboardRuntime(MappingRuntime):
                 and self.core.session_id and self.core.status not in ('SAVED','CANCELLED','FAILED')):
             if self.services.pointlio_restarted:
                 self.services_fault='위치 계산이 다시 시작되어 기준을 확인할 수 없습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
-            elif self.pointlio.error or self.services.status!='STARTED' or self.services.glim not in self.services.owned:
+            elif self.pointlio.error or self.services.status!='STARTED' or not self.services.glim_ready():
                 self.services_fault=self.services_fault or self.pointlio.error or self.services.start_error or (
                     '지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.')
             elif not self.services.receiving_ready():

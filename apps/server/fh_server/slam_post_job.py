@@ -217,4 +217,6 @@ def public(job, base_url, received=None):
         outputs={name: f'{base_url}/{name}' for name in job.get('outputs', {}) if name in OUTPUTS},
         summary=job.get('summary'), splat=job.get('splat'),
         error_code=job['error_code'], reason=job['reason'], attempts=job['attempts'],
+        map_version_id=(job.get('map_version_id') if job['state'] == 'DONE'
+                        and job.get('published_key') == f"{job['session_id']}:{job['attempts']}" else None),
         created_at=job['created_at'], updated_at=job['updated_at'])

@@ -1218,6 +1218,7 @@ export interface MappingPostJob {
   error_code: string | null;
   reason: string | null;
   attempts: number;
+  map_version_id: string | null;
   created_at: string;
   updated_at: string;
 }

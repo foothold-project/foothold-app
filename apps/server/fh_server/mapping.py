@@ -600,4 +600,4 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
     from .mapping_storage import install as install_bundles
     install_bundles(app, DB, Identity, factory, settings, fail, event, lock_organization, mapping)
     from .mapping_post import install as install_post
-    install_post(app, DB, Identity, factory, settings, fail, lock_organization)
+    install_post(app, DB, Identity, factory, settings, fail, lock_organization, event)

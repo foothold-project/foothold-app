@@ -291,6 +291,9 @@ def create_app(settings: Settings | None = None):
         trash_task = asyncio.create_task(trash_collector())
         denial_task = asyncio.create_task(denial_auditor())
         simulation_task = asyncio.create_task(simulation.watch(app))
+        # SLAM post-processing results become map versions without anyone watching the page.
+        slam_post_task = asyncio.create_task(app.state.slam_post_watch() if hasattr(app.state, 'slam_post_watch')
+                                             else asyncio.sleep(0))
         schedule_task = asyncio.create_task(scheduler.watch(app) if settings.schedule_runner_enabled
                                             else asyncio.sleep(0))
         try:
@@ -300,7 +303,8 @@ def create_app(settings: Settings | None = None):
             denial_task.cancel()
             simulation_task.cancel()
             schedule_task.cancel()
-            await asyncio.gather(denial_task, simulation_task, trash_task, schedule_task, return_exceptions=True)
+            slam_post_task.cancel()
+            await asyncio.gather(denial_task, simulation_task, trash_task, schedule_task, slam_post_task, return_exceptions=True)
             await app.state.realtime.close()
             engine.dispose()
 

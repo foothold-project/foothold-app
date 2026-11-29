@@ -1774,6 +1774,8 @@ class MappingPostJob(Contract):
     error_code: str | None = Field(max_length=80)
     reason: str | None = Field(max_length=200)
     attempts: int = Field(ge=0)
+    # DONE and published: the floor's new approved map version (2D top view + 3D model). Open it in the map tab.
+    map_version_id: UUID | None = None
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
