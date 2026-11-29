@@ -1410,3 +1410,13 @@ def test_one_quiet_frame_does_not_drop_the_noise_floor():
         for i in range(0, len(pcm), 3200):
             out += list(zip(seg.feed(pcm[i:i + 3200]), seg.capped))
     assert any(not capped for _, capped in out)
+
+
+def test_mic_loss_during_drive_startup_is_kept(h):
+    # Codex 40 차 P1: 검사 뒤 · 첫 0 을 내는 사이에 마이크가 끊겨도 움직이지 않는다 (받은 때의 세대로 본다).
+    a = actor(h)
+    gen = [0]
+    a.mic_now = lambda: gen[0]
+    gen[0] = 1  # 검사 (mic=0) 뒤에 끊김
+    assert run(h, a.execute(FORWARD, mic=0)) == 'interrupted'
+    assert all(o.velocity in (Z, (0, 0, 0)) for o in h.outputs)

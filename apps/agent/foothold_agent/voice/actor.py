@@ -62,7 +62,13 @@ class Actor:
         return (core.stop_gen, core.control_gen, hub.session.lease_id, id(hub.owner) if hub.owner is not None else None,
                 core.latch)
 
-    async def execute(self, result, *, mark=None, **extra):
+    mic_now = None  # Runner 가 넣는다: 지금 마이크 세대 (끊김 횟수)
+
+    def _gen(self):
+        mic_now = self.mic_now
+        return (mic_now() if mic_now is not None else None, getattr(self, 'cut', 0))
+
+    async def execute(self, result, *, mark=None, mic=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, outcome = result.get('command'), None
         try:
@@ -76,7 +82,7 @@ class Actor:
             elif not result.get('drive'):
                 outcome = 'unsupported'
             else:
-                outcome = self.busy_reason() or await self._drive(result['drive'])
+                outcome = self.busy_reason() or await self._drive(result['drive'], mic)
             return outcome
         finally:
             self.audit(result, outcome or 'error', **extra)
@@ -97,11 +103,14 @@ class Actor:
         """마이크를 잃음 (정지를 못 들음): 움직이는 음성 명령을 바로 멈추게 한다 (Codex 39 차 P1 · SF-03)."""
         self.cut = getattr(self, 'cut', 0) + 1
 
-    async def _drive(self, drive):
+    async def _drive(self, drive, mic=None):
         axes, duration = [float(v) for v in drive['axes']], float(drive['duration_s'])
         if len(axes) != 3 or not 0 < duration <= 5:
             return 'unsupported'
         hub = self.hub
+        base = self._gen()  # 이 세대에서 바뀌면 (마이크를 잃음) 움직이지 않는다
+        if mic is not None:
+            base = (mic, base[1])  # 받아쓰기 전에 본 세대로 (그 사이 끊김도 · Codex 40 차 P1)
         self.key = object()
         hub.peers[self.key] = Peer(user=VOICE_USER, device=self.device, purpose='control', surface='phone',
                                    name='음성', deadline=float('inf'), last_ping=hub.now())
@@ -119,9 +128,8 @@ class Actor:
                 return self._send('cmd', lease_id=lease, seq=seq, vx=vx, vy=vy, wz=wz)
             cmd(*Z)  # 새 조종자는 0 부터 (fresh-neutral 관문)
             end = hub.now() + duration
-            cut = getattr(self, 'cut', 0)
             while hub.now() < end:
-                if getattr(self, 'cut', 0) != cut:
+                if self._gen() != base:
                     if hub.owner is self.key:
                         cmd(*Z)
                     return 'interrupted'  # 마이크를 잃음: 0 을 내고 멈춘다

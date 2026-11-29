@@ -74,6 +74,10 @@ class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         try:
+            actor.mic_now = lambda: self.mic_gap  # 움직이는 동안 마이크 세대를 보게 (Codex 40 차 P1)
+        except AttributeError:
+            pass
+        try:
             self.relay_followup = 'followup' in inspect.signature(relay).parameters  # 서버에 말의 자리를 알릴 수 있는지
         except (TypeError, ValueError):
             self.relay_followup = False
@@ -242,6 +246,8 @@ class Runner:
                 if moving and captured_at is not None and self.now() - captured_at > self.MOVE_MAX_AGE_S:
                     self.actor.audit(result, 'stale', error_code='VOICE_STALE_AUDIO')
                     return 'stale'
+                if mic is not None:
+                    return await self.actor.execute(result, mark=mark, mic=mic, server_ms=server_ms)
                 return await self.actor.execute(result, mark=mark, server_ms=server_ms)
             outcome = self._on_loop(go())
         self.log.append(('command', outcome))

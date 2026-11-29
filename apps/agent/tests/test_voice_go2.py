@@ -994,3 +994,18 @@ def test_webrtc_gap_seen_when_frames_resume():
     audio.frame_at = time.monotonic() - 0.58
     audio._stalled() if time.monotonic() - audio.frame_at > go2_webrtc.STALL_S and not audio.stall_told else None
     assert lost == [1] and audio.seq == 6
+
+
+def test_alsa_stall_notifies_loss_without_eof():
+    # Codex 40 차 P2: arecord 가 살아 있는데 소리를 안 내면 (읽기가 막힘) 감시가 loss_fn 을 부른다.
+    from foothold_agent.voice import sound as S
+    alsa = S.Alsa()
+    lost = threading.Event()
+    alsa.loss_fn = lost.set
+    alsa.read_at = time.monotonic() - 1.0
+    stop = threading.Event()
+    threading.Thread(target=alsa._watch, args=(stop,), daemon=True).start()
+    try:
+        assert lost.wait(1.0)
+    finally:
+        stop.set()

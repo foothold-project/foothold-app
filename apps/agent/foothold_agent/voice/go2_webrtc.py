@@ -24,6 +24,7 @@ SR = 48000
 KEY_FILE = os.path.expanduser('~/foothold-robot/private/go2_aes.key')
 # 까닭 → 다시 붙어 보기까지 (s). 순정 앱은 닫히면 바로 쓰고 싶으니 짧게.
 RETRY_S = {'no_key': 60.0, 'busy': 20.0, 'key_rejected': 300.0, 'unreachable': 30.0, 'lost': 5.0, 'error': 60.0}
+LOST_S = 3.0  # 소리 틀이 이만큼 안 오면 연결을 끊고 다시 붙음 (앱 소리 길로 알림)
 STALL_S = 0.5  # 연결은 살아 있는데 소리 틀이 이만큼 안 오면 끊김 (틀은 20 ms 마다)
 
 
@@ -163,6 +164,8 @@ class Go2Audio:
                 # 연결은 살아 있는데 소리가 멈춤: 바로 알리고 순번을 건너뛰어 이어지는 소리와 잇지 않게 (Codex 37 차 P1)
                 if self.frame_at is not None and time.monotonic() - self.frame_at > STALL_S and not self.stall_told:
                     self._stalled()
+                if self.frame_at is not None and time.monotonic() - self.frame_at > LOST_S:
+                    break  # 오래 멈춤: 끊긴 것으로 (앱에 알리고 다시 붙음 · Codex 40 차 P2)
             if not self.done.is_set():
                 self.error = 'lost'
                 loss_fn = self.loss_fn

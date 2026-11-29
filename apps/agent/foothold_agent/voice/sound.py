@@ -99,7 +99,8 @@ class Alsa:
     def __init__(self, capture='default', playback='default'):
         self.capture, self.playback = capture, playback
         self.play_lock = threading.Lock()
-        self.loss_fn = None  # Runner 가 넣는다 (arecord 가 끝나면 부름)
+        self.loss_fn = None  # Runner 가 넣는다 (arecord 가 끝나거나 멈추면 부름)
+        self.read_at = None  # 마지막으로 읽은 시각
         self.proc = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None
 
@@ -109,6 +110,7 @@ class Alsa:
         seq = 0
         while True:
             b = self.proc.stdout.read(CHUNK * 2)
+            self.read_at = time.monotonic()
             if not b:
                 loss_fn = getattr(self, 'loss_fn', None)
                 if loss_fn is not None:  # 받는 순간 알린다: 받아쓰는 중인 움직임을 버리게 (Codex 34 차 P1)
@@ -137,9 +139,26 @@ class Alsa:
             if item is None:
                 return
 
+    STALL_S = 0.5  # 0.1 s 조각이 이만큼 안 읽히면 멈춘 것
+
+    def _watch(self, stop):
+        """arecord 가 살아 있는데 소리를 안 냄 (읽기가 막힘): EOF 를 기다리지 않고 알린다 (Codex 40 차 P2)."""
+        told = False
+        while not stop.wait(0.1):
+            stalled = self.read_at is not None and time.monotonic() - self.read_at > self.STALL_S
+            if stalled and not told and self.loss_fn is not None:
+                try:
+                    self.loss_fn()
+                except Exception:
+                    pass
+            told = stalled
+
     def chunks(self):
         import queue
         import threading
+        self.read_at = time.monotonic()
+        self.watch_stop = threading.Event()
+        threading.Thread(target=self._watch, args=(self.watch_stop,), name='fh-voice-alsa-watch', daemon=True).start()
         self.proc = subprocess.Popen(['arecord', '-q', '-D', self.capture, '-f', 'S16_LE', '-r', str(RATE),
                                       '-c', '1', '-t', 'raw'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         q = queue.Queue(maxsize=100)  # 10 s
@@ -165,6 +184,9 @@ class Alsa:
             raise OSError(f'aplay {r.returncode}')
 
     def close(self):
+        stop = getattr(self, 'watch_stop', None)
+        if stop is not None:
+            stop.set()
         if self.proc is not None:
             self.proc.terminate()
 
