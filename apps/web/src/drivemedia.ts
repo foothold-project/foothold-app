@@ -60,15 +60,15 @@ export const driveMediaUrl = (robot: string, ch: DriveCh) =>
  *  그 로봇을 받는 훅이 하나도 없으면(화면 나감) 버린다 */
 type Eps = { epoch: number | null; gone: Set<number> };
 
-/** Queue time uses the server's monotonic clock. Wall-clock estimates require synchronized hosts. */
+/** captureMs estimates capture to relay enqueue. It uses the sender and server clocks.
+ *  queueMs uses the server's monotonic clock. deliveryMs still requires synchronized server and browser clocks. */
 export function driveMediaTiming(header: Record<string, unknown>, received = Date.now()) {
   const queueMs = header.relay_queue_ms;
   if (typeof queueMs !== 'number' || !Number.isFinite(queueMs) || queueMs < 0) return null;
-  const age = (value: unknown) => {
-    const delta = typeof value === 'string' ? received - Date.parse(value) : NaN;
-    return Number.isFinite(delta) && delta >= 0 ? delta : null;
-  };
-  return { captureMs: age(header.captured_at), deliveryMs: age(header.relay_sent_at), queueMs };
+  const timestamp = (value: unknown) => typeof value === 'string' ? Date.parse(value) : NaN;
+  const elapsed = (delta: number) => Number.isFinite(delta) && delta >= 0 ? delta : null;
+  const sent = timestamp(header.relay_sent_at);
+  return { captureMs: elapsed(sent - timestamp(header.captured_at) - queueMs), deliveryMs: elapsed(received - sent), queueMs };
 }
 const EPS = new Map<string, { users: number; ch: Partial<Record<DriveCh, Eps>> }>();
 const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(robot, (r = { users: 0, ch: {} })); return r; };
