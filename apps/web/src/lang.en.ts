@@ -1307,6 +1307,12 @@ export const EN: Record<string, string> = {
   '정하지 않음 · 복귀는 임무 출발점으로': 'Not set · Return goes to the mission start', '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.': 'This floor has no approved map, so a spot cannot be picked.', '지도를 눌러 충전 자리를 찍으세요.': 'Click the map to pick the charging spot.', '충전 자리': 'Charging spot', '자리 정하기': 'Set spot', '자리 바꾸기': 'Change spot', '충전 자리를 저장했습니다.': 'Charging spot saved.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.': 'Charging spot cleared. Return goes to the mission start.', '방향': 'Heading', '방향은 도 단위 숫자로 넣으세요 (예: 90).': 'Enter the heading in degrees (e.g. 90).', '충전 자리 고르기': 'Pick charging spot', '충전 자리 층': 'Charging spot floor', '충전 자리 방향 (도)': 'Charging spot heading (degrees)', '충전 자리 지도': 'Charging spot map',
   '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.': 'Pick a floor to place the spot on its approved map.',
   '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시': 'The sim body is changing · try again shortly',
+  // 부르기 A24 (wake.tsx) · 화면 글과 앱 스피커가 하는 말
+  '부르기': 'Wake word', '듣는 중 · 헤이': 'Listening · Hey', '부르기: 네, 말씀하세요': 'Wake word: Yes, go ahead', '이 브라우저는 마이크 듣기를 지원하지 않습니다.': 'This browser cannot listen to the microphone.',
+  '네': 'Yes', '잘 못 들었어요': 'Sorry, I did not catch that', '정지합니다': 'Stopping', '조종권이 없어서 못 해요': 'I cannot without control',
+  '지금은 못 해요': 'I cannot right now', '알겠습니다': 'Okay', '앞으로 갑니다': 'Going forward', '뒤로 갑니다': 'Going back', '왼쪽으로 갑니다': 'Going left', '오른쪽으로 갑니다': 'Going right',
+  '왼쪽으로 돕니다': 'Turning left', '오른쪽으로 돕니다': 'Turning right', '뒤로 돕니다': 'Turning around', '재개합니다': 'Resuming', '복귀합니다': 'Returning', '앉습니다': 'Sitting down',
+  '실기는 이 말로 움직이지 않음 · 왼쪽 · 오른쪽으로 돌기를 쓰세요': 'Real robots do not move by this phrase · use turn left or turn right',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
