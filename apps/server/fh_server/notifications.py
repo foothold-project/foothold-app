@@ -7,22 +7,39 @@ from apps.contracts import models as C
 from .events_api import cursor_decode, cursor_encode
 from .models import Notification, Robot, User, now
 
-# F-COM-03; emergency execution is connected by its S7 owner.
+# Notice title code -> Korean title (S8). Codes live in apps/contracts/messages.py.
+TITLES = {
+    'NOTICE_STOP_REQUESTED': '정지 요청',
+    'NOTICE_STOP_CONFIRMED': '정지 확인',
+    'NOTICE_APPROVAL_REQUESTED': '결재 요청',
+    'NOTICE_APPROVAL_DECIDED': '결재 결과',
+    'NOTICE_APPROVAL_CANCELED': '결재 취소',
+    'NOTICE_APPROVAL_STALE': '지도 변경으로 승인 불가',
+    'NOTICE_ASSIGNMENT_STALE': '배정 대상 변경으로 승인 불가',
+    'NOTICE_LEASE_REQUESTED': '조종권 요청',
+    'NOTICE_LINK_LOST': '연결 끊김',
+    'NOTICE_BATTERY_LOW': '배터리 부족',
+    'NOTICE_ROUTE_DEVIATION': '경로 이탈',
+    'NOTICE_RUN_FAILED': '실행 실패',
+    'NOTICE_RUN_COMPLETED': '실행 완료',
+}
+
+# F-COM-03; emergency execution is connected by its S7 owner. event code -> (kind, title code)
 KINDS = {
-    'STOP_REQUESTED': ('STOP_REQUESTED', '정지 요청'),
-    'STOP_REQUEST_CONFIRMED': ('STOP_REQUEST_CONFIRMED', '정지 확인'),
-    'APPROVAL_REQUESTED': ('APPROVAL_REQUESTED', '결재 요청'),
-    'APPROVAL_DECIDED': ('APPROVAL_DECIDED', '결재 결과'),
-    'APPROVAL_CANCELED': ('APPROVAL_DECIDED', '결재 취소'),
-    'APPROVAL_STALE': ('APPROVAL_DECIDED', '지도 변경으로 승인 불가'),
-    'REQUEST': ('LEASE_REQUESTED', '조종권 요청'),
-    'AGENT_DISCONNECTED': ('LINK_LOST', '연결 끊김'),
-    'LINK_LOST': ('LINK_LOST', '연결 끊김'),
-    'SERVER_LINK_LOST': ('LINK_LOST', '연결 끊김'),
-    'BATTERY_LOW': ('BATTERY_LOW', '배터리 부족'),
-    'ROUTE_DEVIATION': ('ROUTE_DEVIATION', '경로 이탈'),
-    'RUN_FAILED': ('RUN_FAILED', '실행 실패'),
-    'RUN_COMPLETED': ('RUN_COMPLETED', '실행 완료'),
+    'STOP_REQUESTED': ('STOP_REQUESTED', 'NOTICE_STOP_REQUESTED'),
+    'STOP_REQUEST_CONFIRMED': ('STOP_REQUEST_CONFIRMED', 'NOTICE_STOP_CONFIRMED'),
+    'APPROVAL_REQUESTED': ('APPROVAL_REQUESTED', 'NOTICE_APPROVAL_REQUESTED'),
+    'APPROVAL_DECIDED': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_DECIDED'),
+    'APPROVAL_CANCELED': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_CANCELED'),
+    'APPROVAL_STALE': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_STALE'),
+    'REQUEST': ('LEASE_REQUESTED', 'NOTICE_LEASE_REQUESTED'),
+    'AGENT_DISCONNECTED': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'SERVER_LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'BATTERY_LOW': ('BATTERY_LOW', 'NOTICE_BATTERY_LOW'),
+    'ROUTE_DEVIATION': ('ROUTE_DEVIATION', 'NOTICE_ROUTE_DEVIATION'),
+    'RUN_FAILED': ('RUN_FAILED', 'NOTICE_RUN_FAILED'),
+    'RUN_COMPLETED': ('RUN_COMPLETED', 'NOTICE_RUN_COMPLETED'),
 }
 
 
@@ -30,9 +47,10 @@ def append_for_event(db, event, *, other_user_id=None):
     definition = KINDS.get(event.code)
     if definition is None:
         return 0
-    kind, title = definition
+    kind, title_code = definition
     if event.code == 'APPROVAL_STALE' and event.data.get('approval_kind') == 'SCENARIO_ASSIGNMENT':
-        title = '배정 대상 변경으로 승인 불가'
+        title_code = 'NOTICE_ASSIGNMENT_STALE'
+    title = TITLES[title_code]
     if kind in ('STOP_REQUESTED', 'STOP_REQUEST_CONFIRMED'):
         recipients = select(User).where(User.id.in_([UUID(v) for v in event.data['recipients']]))
     elif event.code == 'APPROVAL_REQUESTED':
@@ -47,12 +65,15 @@ def append_for_event(db, event, *, other_user_id=None):
         recipients = select(User).where(or_(User.role == 'ORG_ADMIN', User.id == owner))
     recipients = recipients.where(User.org_id == event.org_id, User.locked.is_(False), User.archived_at.is_(None))
     db.flush()  # event ID is allocated inside the same audit transaction
+    # Only real values: an explicit None would still name the column (JSONB None is JSON null).
+    codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
+             if getattr(event, key, None) is not None}
     inserted = 0
     for user in db.scalars(recipients):
         if not kind.startswith('STOP_REQUEST') and user.notify_prefs.get(kind, True) is False:
             continue
         db.add(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
-            kind=kind, title=title, body=event.message, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
+            kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
                 if kind.startswith('STOP_REQUEST') else f'#/approvals?approval_id={event.approval_id}'
                 if event.approval_id else f'#/history?event_id={event.id}')))
         inserted += 1

@@ -5,14 +5,14 @@ from uuid import UUID
 from fastapi import Query
 from sqlalchemy import func, select
 from apps.contracts import models as C
-from .event_messages import render
+from .event_messages import APPROVAL_LABELS, render
 from .scenario_targets import require_assignable, simulation_only, site_purposes
 from .models import Approval, Assignment, Event, Floor, MapVersion, Robot, Scenario, ScenarioVersion, User, now
 from .notifications import append_for_event
 from .scenario_maps import effective_version
 
 
-KINDS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정'}
+KINDS = APPROVAL_LABELS
 
 
 def visible(user):

@@ -91,7 +91,8 @@ class CSVDownload(StreamingResponse):
 def write_csv(db, query, output):
     output.write('\ufeff')
     writer = csv.writer(output)
-    columns = list(C.Event.model_fields)
+    # S8 message_code / message_params stay out of the human CSV: its columns are unchanged.
+    columns = [key for key in C.Event.model_fields if key not in ('message_code', 'message_params')]
     writer.writerow(columns)
     for row in db.scalars(query.execution_options(yield_per=EXPORT_BATCH)):
         value = event_object(row).model_dump(mode='json')

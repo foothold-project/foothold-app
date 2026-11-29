@@ -122,3 +122,18 @@ def test_a_phone_stop_is_still_not_cleared_by_a_resume_point(r):
     r.hub.stop()
     answer = resume(r, resume_from=2)
     assert not answer['ok'] and r.hub.session.core.latch and skipped(r) == []
+
+
+def test_skipped_point_report_meets_the_durable_event_contract(r):
+    """K-03 11/29 09:45: the skip report lacked the identity fields in data, the server refused it
+    (RUN_REPORT_INVALID) and recording stayed off, so every later run.start was refused."""
+    from apps.contracts import models as C
+    three(r)
+    taken(r)
+    at(r, 0.3)
+    r.hub.tick()
+    go(r)
+    [message] = [m for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    C.DurableAgentEvent.model_validate(message)
+    for key in ('agent_instance_id', 'report_seq', 'monotonic_s'):
+        assert message['data'][key] == message[key]
