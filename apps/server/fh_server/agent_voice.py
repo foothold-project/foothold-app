@@ -55,9 +55,11 @@ def install(app, realtime, api_error, stop_records):
         hit = (None, transcript) if stop_phrase(transcript) else match(transcript, called)
         if hit is None:
             return C.VoiceWake(woke=False).model_dump(mode='json')
-        if len(hit[1]) < 2:
+        if len(hit[1]) < 2 and not stop_after_a_name(transcript, called):
             return C.VoiceWake(woke=True).model_dump(mode='json')
         command = parse(hit[1])  # 이름은 빼고 (로봇 이름에 명령 낱말이 들어 있어도 움직이지 않게)
+        if command != 'stop' and stop_after_a_name(transcript, called):
+            command = 'stop'  # 별명이 겹쳐 긴 별명이 정지를 먹어도 정지 (/agent/voice 와 같은 판정 · Codex 29 차 P1)
         delivered = None
         if command == 'stop':
             actor, epoch = await realtime.stop_actor(request.headers, request.cookies, robot_id)

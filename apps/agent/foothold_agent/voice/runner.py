@@ -490,9 +490,21 @@ class ServerSTT:
         return result
 
 
+MAX_NAMES, MAX_NAME_LEN = 8, 32  # 서버 /agent/voice 가 받는 한도 (X-FH-Voice-Names)
+
+
+def voice_names(env):
+    """FOOTHOLD_VOICE_NAME 의 이름들. 서버가 받지 않는 이름 (32 자 넘음 · 9 번째부터) 은 깨움에도 쓰지 않는다 (Codex 29 차 P2)."""
+    raw = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
+    names = [n for n in raw if len(n) <= MAX_NAME_LEN][:MAX_NAMES]
+    if len(names) < len(raw):
+        log.warning('voice names over the server limit are ignored (%d of %d kept)', len(names), len(raw))
+    return names
+
+
 def attach(hub, env, *, token, ws_url, loop=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
-    names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
+    names = voice_names(env)
     if not names:
         return None
     loop = loop or asyncio.get_running_loop()

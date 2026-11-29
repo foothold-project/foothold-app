@@ -1306,3 +1306,11 @@ def test_spool_input_still_ages_movement(h):
         if r.worker is not None:
             r.worker.join(2)
     assert seen and seen[0] is not None
+
+
+def test_voice_names_follow_the_server_limits():
+    # Codex 29 차 P2: 서버가 받는 이름 (8 개 · 32 자) 만 깨움에 쓴다.
+    from foothold_agent.voice.runner import voice_names
+    many = ','.join(f'이름{i}' for i in range(10)) + ',' + '가' * 33
+    assert voice_names({'FOOTHOLD_VOICE_NAME': many}) == [f'이름{i}' for i in range(8)]
+    assert voice_names({'FOOTHOLD_VOICE_NAME': '가' * 33 + ',풋홀드'}) == ['풋홀드']
