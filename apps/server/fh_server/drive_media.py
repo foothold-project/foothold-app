@@ -60,6 +60,27 @@ def jpeg_dimensions(data):
     raise ValueError('JPEG raster dimensions unavailable')
 
 
+def retrieve(task):
+    if not task.cancelled():
+        task.exception()
+
+
+async def settle(tasks):
+    """Wait for already-cancelled tasks to finish, keeping the waiter's own cancellation.
+
+    Not asyncio.gather: if the waiting task is itself cancelled while the children
+    unwind, gather raises a new CancelledError without the canceller's identity, so an
+    enclosing cancel scope cannot recognise and absorb it. Each child's error is read
+    by a done callback, so a child that ends after the waiter has left is not logged
+    as 'Task exception was never retrieved'.
+    """
+    tasks = [task for task in tasks if task is not None]
+    for task in tasks:
+        task.add_done_callback(retrieve)
+    if tasks:
+        await asyncio.wait(tasks)
+
+
 class Relay:
     def __init__(self, rt):
         self.rt = rt
@@ -140,14 +161,7 @@ class Relay:
         finally:
             for task in tasks:
                 task.cancel()
-            # Not asyncio.gather: if this task is itself cancelled while the children
-            # unwind, gather raises a new CancelledError without the canceller's
-            # identity, so an enclosing cancel scope cannot recognise and absorb it
-            # and the socket task ends as cancelled instead of closed.
-            await asyncio.wait(tasks)
-            for task in tasks:
-                if not task.cancelled():
-                    task.exception()
+            await settle(tasks)
 
     async def upload(self, request: Request, channel: str):
         authenticated = False
