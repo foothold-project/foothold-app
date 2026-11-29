@@ -606,6 +606,18 @@ describe('[52] 멈춘 임무 단추 · 겹침 없음 · 조종권 없이도 할 
     click($('[data-u4-resume]')!); tick(50);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
   });
+  it('[52-3] 내 조종권 · 정지 잠금 · 멈춘 임무: 재개 단추는 잠금 풀기 쪽 하나(.vgos 없음) · 누르면 풀기 길(창) · run.control 0', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    act(() => { push('r7', PAUSED); });
+    expect(st.r7.latched).toBe(true);
+    expect($('[data-u4-vgos]')).toBeNull();
+    expect([...box.querySelectorAll('.right button')].filter((x) => x.getAttribute('data-a23') === 'resume')).toHaveLength(1);
+    expect($('[data-u4-unlock]')).not.toBeNull();
+    click($('[data-u4-unlock]')!); tick(50);
+    expect($('[data-u4-restart-go]')).not.toBeNull();
+    expect(w.of('run.control')).toHaveLength(0);
+  });
   const free = () => act(() => { w.recv(lease('r7', null)); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
   it('[52-2] 조종권 없음 · 멈춘 임무(잠금 아님): 「재개」 · 「조종 받고 복귀」 · 「조종 받고 취소」 · 재개 = 받기 → 0 → resume(풀기 없음)', () => {
     mount('u-park'); serve('r7');
