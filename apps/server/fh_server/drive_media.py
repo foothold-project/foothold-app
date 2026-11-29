@@ -15,7 +15,6 @@ from sqlalchemy.orm import sessionmaker
 
 from apps.contracts import models as C
 from .models import Robot, now
-from .robots import server_drive_allowed
 from .security import digest
 
 FRAME = TypeAdapter(C.MediaMessage)
@@ -117,14 +116,14 @@ class Relay:
             return await asyncio.get_running_loop().run_in_executor(self.executor, function, *args)
 
     def require_eligible(self, robot):
-        # A simulation has no phone listener, so its video and lidar come only
-        # through this relay: org and archive checks apply (viewer ROBOT_READ is
-        # checked by the caller), the physical trial gates do not. A physical
-        # robot keeps server_drive_allowed (switch, owner, serial, field approval).
+        # Receive-only observation (decision 79a, 11/29): a robot registered in
+        # this org and not archived. The caller adds the rest: the agent's own
+        # token (agent_auth) or the viewer's ROBOT_READ (viewer_auth). Sim and
+        # physical alike; the drive gates (switch, owner, serial, field approval,
+        # server_drive_allowed) stay on the control path only, since nothing on
+        # this relay reaches the robot body.
         if robot is None or robot.org_id != self.rt.settings.org_id or robot.archived_at:
             raise ValueError('robot unavailable')
-        if robot.simulation is not True and not server_drive_allowed(robot, self.rt):
-            raise ValueError('physical trial unavailable')
 
     def viewer_auth(self, headers, cookies, rid):
         actor = self.rt.identity(headers, cookies, 'drive-media-'+str(uuid4()), factory=self.factory)
@@ -292,7 +291,7 @@ class Relay:
                     # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
                     raise Close(4401 if exc.status == 401 else 4403) from None
                 except ValueError:
-                    # require_eligible (org, archive, physical gates) or a malformed robot id.
+                    # require_eligible (org, archive) or a malformed robot id.
                     raise Close(4403) from None
             await check()
             # Per-robot limit only after Origin, login and ROBOT_READ: an outsider

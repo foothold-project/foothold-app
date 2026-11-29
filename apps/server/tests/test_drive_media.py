@@ -11,7 +11,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from .test_server_drive import trial as drive_trial
-from .test_realtime import agent, app_token, receive
+from .test_realtime import agent, app_token, receive, reply, screen, send
 
 
 @pytest.fixture
@@ -126,8 +126,11 @@ def test_lidar_relay_rejects_invalid_edge_length_or_base64(trial, seeded, edge):
     assert upload(trial, rid, header, struct.pack('<fff', 1., 2., 3.)).status_code == 400
 
 
+# 결정 79a (11/29): 보기 매체는 구동 관문 (스위치 · 소유 · 일련 · 현장 승인) 과 떨어진다.
+# 업로드 = 그 조직에 등록된 (보관 안 된) 로봇의 인증된 에이전트, 보기 = 그 로봇 ROBOT_READ 사용자.
+# 구동 (조종권 · cmd · STOP 중계) 은 그대로 server_drive_allowed 가 막는다.
 @pytest.mark.parametrize('enabled,listed', [(True, False), (False, True)])
-def test_media_follows_server_drive_permission(drive_trial, seeded, monkeypatch, enabled, listed):
+def test_media_does_not_follow_server_drive_permission(drive_trial, seeded, monkeypatch, enabled, listed):
     client = drive_trial
     rt = client.app.state.realtime
     rid = seeded['robots']['mine']
@@ -136,22 +139,26 @@ def test_media_follows_server_drive_permission(drive_trial, seeded, monkeypatch,
     owner = app_token(client)
     path = f'/api/v1/robots/{rid}'
 
-    def check_denied():
-        assert client.get(path, headers=owner).json()['server_drive_allowed'] is False
-        assert upload(client, rid, frame(rid)).status_code == 403
-        closed_after_accept(client, path + '/drive-media/rgb', owner, 4403)
+    def check_media(seq):
+        with client.websocket_connect(path + '/drive-media/rgb', headers=owner) as viewer:
+            receive(viewer, 'media.status')
+            assert upload(client, rid, frame(rid, seq=seq)).status_code == 202
+            assert receive(viewer, 'media.video')['robot'] == str(rid)
 
-    check_denied()
+    assert client.get(path, headers=owner).json()['server_drive_allowed'] is False
+    check_media(1)
     with agent(client, seeded, direct=not enabled) as ws:
         if enabled:
             receive(ws, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
             assert client.get(path, headers=owner).json()['server_drive_allowed'] is True
-            with client.websocket_connect(path + '/drive-media/rgb', headers=owner) as viewer:
-                assert upload(client, rid, frame(rid)).status_code == 202
-                assert receive(viewer, 'media.video')['robot'] == str(rid)
         else:
-            check_denied()
-    check_denied()
+            assert client.get(path, headers=owner).json()['server_drive_allowed'] is False
+            with screen(client, owner) as control:
+                # 연결된 실기 에이전트가 있어도 구동 관문이 닫혀 있으면 조종권을 주지 않는다.
+                refused = reply(control, send(control, 'lease.take', rid))
+                assert not refused['ok'] and refused['error']['code'] in ('PHONE_DIRECT_REQUIRED', 'FIELD_APPROVAL_REQUIRED')
+        time.sleep(.21)
+        check_media(2)
 
 
 @pytest.mark.parametrize('case', ['valid', 'missing-pose', 'map-version', 'map-frame'])
@@ -193,17 +200,24 @@ def test_three_channels_relay_media_one_without_control_socket(trial,seeded):
 
 
 @pytest.mark.parametrize('channel',['rgb','depth'])
-@pytest.mark.parametrize('case',['other-owner','foreign-robot','bad-origin','outside-list','no-login'])
+@pytest.mark.parametrize('case',['other-owner','foreign-robot','bad-origin','no-login'])
 def test_media_viewer_authentication_and_robot_scope(trial,seeded,case,channel):
     rid=seeded['robots']['mine']; headers=app_token(trial)
     path=f'/api/v1/robots/{rid}/drive-media/{channel}'
     if case=='other-owner': headers=app_token(trial,'two')
     elif case=='foreign-robot': path=f"/api/v1/robots/{seeded['robots']['foreign']}/drive-media/{channel}"
-    elif case=='outside-list': path=f"/api/v1/robots/{seeded['robots']['theirs']}/drive-media/{channel}"; headers=app_token(trial,'two')
     elif case=='bad-origin': headers={'origin':'https://untrusted.invalid'}
     elif case=='no-login': headers={'origin':'http://testserver'}
     # Permanent denials are browser-visible: 4401 login, 4403 scope or origin.
     closed_after_accept(trial,path,headers,4401 if case=='no-login' else 4403)
+
+
+@pytest.mark.parametrize('channel',['rgb','depth'])
+def test_owner_views_robot_outside_drive_list(trial,seeded,channel):
+    # 79a: 'theirs' is outside the drive list. Its owner still watches it (receive-only).
+    rid=seeded['robots']['theirs']
+    with trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}',headers=app_token(trial,'two')) as viewer:
+        assert receive(viewer,'media.status')['robot']==str(rid)
 
 
 @pytest.mark.parametrize('bad',['binding','oversize','rate','points','command','token','raster','replay'])
@@ -673,21 +687,76 @@ def test_archived_or_other_org_sim_refused(sim, seeded, case):
     refused_viewer(sim, rid, 'rgb', app_token(sim))
 
 
-@pytest.mark.parametrize('gate', ['drive-list', 'owner', 'serial', 'field'])
-def test_physical_robot_media_rules_unchanged(drive_trial, seeded, monkeypatch, gate):
+@pytest.mark.parametrize('channel', ['rgb', 'depth', 'lidar'])
+@pytest.mark.parametrize('gate', ['switch-off', 'drive-list', 'owner', 'serial', 'field'])
+def test_physical_robot_media_relays_with_drive_gate_closed(drive_trial, seeded, monkeypatch, gate, channel):
+    # 79a: 실기 Go2 X 는 구동 관문이 닫힌 채 카메라 · 깊이 · 라이다를 올리고 앱이 본다. 구동은 거절 그대로.
     rid = seeded['robots']['mine']
     rt = drive_trial.app.state.realtime
     monkeypatch.setattr(rt, 'field_approved', lambda r: gate != 'field')
-    if gate == 'drive-list':
+    if gate == 'switch-off':
+        monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_enabled=False))
+    elif gate == 'drive-list':
         monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_robots=frozenset()))
     elif gate == 'owner':
         set_robot(seeded, 'mine', owner_user_id=None)
     elif gate == 'serial':
         set_robot(seeded, 'mine', serial='')
-    assert upload(drive_trial, rid, frame(rid)).status_code == 403
-    refused_viewer(drive_trial, rid, 'rgb', app_token(drive_trial, 'admin'))
-    if gate != 'owner':
-        refused_viewer(drive_trial, rid, 'rgb', app_token(drive_trial))
+    admin = app_token(drive_trial, 'admin')
+    assert drive_trial.get(f'/api/v1/robots/{rid}', headers=admin).json()['server_drive_allowed'] is False
+    points = struct.pack('<fff', 1., 2., 3.) if channel == 'lidar' else None
+    viewers = ['admin'] if gate == 'owner' else ['admin', 'one']
+    for seq, name in enumerate(viewers, 1):
+        if seq > 1:
+            time.sleep(1.05)  # past the 1 s seed lifetime, so the next viewer starts from media.status
+        with drive_trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}',
+                                           headers=app_token(drive_trial, name)) as viewer:
+            receive(viewer, 'media.status')
+            assert upload(drive_trial, rid, frame(rid, channel, seq=seq), points).status_code == 202
+            got = receive(viewer, 'media.points' if channel == 'lidar' else 'media.video')
+            assert got['robot'] == str(rid) and got['channel'] == channel
+            if points:
+                assert viewer.receive_bytes() == points
+
+
+def test_physical_media_still_requires_read_rights_and_registration(drive_trial, seeded, monkeypatch):
+    from apps.server.fh_server.models import now
+    rid = seeded['robots']['mine']
+    rt = drive_trial.app.state.realtime
+    monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_enabled=False))
+    # 같은 조직이지만 담당이 아닌 운영자 · 모르는 에이전트 토큰 · 다른 조직 로봇 · 보관된 로봇.
+    refused_viewer(drive_trial, rid, 'depth', app_token(drive_trial, 'two'))
+    assert upload(drive_trial, rid, frame(rid, 'depth'), token='fake-test-unknown').status_code == 403
+    foreign = seeded['robots']['foreign']
+    assert upload(drive_trial, foreign, frame(foreign, 'depth')).status_code == 403
+    refused_viewer(drive_trial, foreign, 'depth', app_token(drive_trial, 'admin'))
+    set_robot(seeded, 'mine', archived_at=now())
+    assert upload(drive_trial, rid, frame(rid, 'depth')).status_code == 403
+    refused_viewer(drive_trial, rid, 'depth', app_token(drive_trial, 'admin'))
+
+
+def test_physical_battery_and_lidar_device_reach_screen_api_with_drive_gate_closed(drive_trial, seeded, monkeypatch):
+    # 79a: 배터리 · 라이다 상태는 에이전트 state 로 오고, 구동 관문이 닫혀도 화면용 API 에 실린다.
+    from .test_realtime import state as agent_state
+    rid = seeded['robots']['mine']
+    rt = drive_trial.app.state.realtime
+    monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_enabled=False))
+    admin = app_token(drive_trial, 'admin')
+    lidar = dict(key='go2-lidar', kind='LIDAR', label='라이다', state='OK')
+    with agent(drive_trial, seeded, direct=True) as ws:
+        report = agent_state(devices_changed=[lidar])
+        report['battery'] = {'soc': 61, 'voltage': 27.9}
+        ws.send_json(report)
+        deadline = time.monotonic() + 3
+        while True:
+            body = drive_trial.get(f'/api/v1/robots/{rid}', headers=admin).json()
+            if body.get('battery') or time.monotonic() > deadline:
+                break
+            time.sleep(.05)
+        assert body['server_drive_allowed'] is False and body['simulation'] is False
+        assert body['battery']['soc'] == 61
+        assert rt.screen_state(str(rid))['battery']['soc'] == 61
+        assert any(d['kind'] == 'LIDAR' and d['state'] == 'OK' for d in rt.screen_state(str(rid))['devices'])
 
 
 def test_physical_robot_media_still_allowed_when_every_gate_open(drive_trial, seeded, monkeypatch):
