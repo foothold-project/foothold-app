@@ -19,6 +19,7 @@ import './missiontab.css';
 /** 고른 임무 id · 옛 주소(#/mission/<id> · ?scenario_id=)면 App 이 넣고, 목록에서 고르면 탭이 넣는다(다른 탭에 갔다 와도 그대로) */
 /** sel = 고른 임무 · rehearse = 지도 탭 「이 지도로 모의 실행」 이 넘긴 층(임무 탭이 열리면 그 층 임무로 바로 모의 실행 · 한 번 쓰고 비움, 시안 u7_3 → u6_6) */
 import { keptMission } from './keep';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
+import { KIND_NAME, robotKind } from '../fleetorder';
 export { keptMission };
 /** 걷기 모드 넷(화면 이름 → 계약 값). 예상 · 일정 본문에만 쓰고 로봇에는 보내지 않는다(#525 전) */
 export const MODES = [['Classic', 'classic'], ['Sport', 'sport'], ['START', 'start'], ['AME-2', 'ame2']] as const;
@@ -317,7 +318,7 @@ function Side({ x, robots, p, run }: { x?: Scenario; robots: Robot[]; p: Plan; r
     {p.avail && !!p.avail.length && <ul className="mt-robots" aria-label="로봇">{p.avail.map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING';
       return <li key={a.robot_id}><button type="button" aria-pressed={p.rid === a.robot_id} data-robot={a.robot_id} data-state={a.state} disabled={!free} onClick={() => p.setRid(p.rid === a.robot_id ? '' : a.robot_id)}>
         <i className="mt-dot" data-state={a.state} aria-hidden="true" /><b>{a.robot_name}</b>
-        <span className="lbl">{a.sim ? '시뮬' : '실기'} · {state(a)}</span><span className="fh-grow" /><span className="mono">{pct(a.battery_pct == null ? null : Math.round(a.battery_pct))}</span></button></li>; })}</ul>}
+        <span className="lbl">{KIND_NAME[robotKind(a)]} · {state(a)}</span><span className="fh-grow" /><span className="mono">{pct(a.battery_pct == null ? null : Math.round(a.battery_pct))}</span></button></li>; })}</ul>}
     {p.avail && !p.avail.length && <p className="lv-note">이 조직에 보이는 로봇이 없습니다.</p>}
     {!p.avail && !p.availErr && p.ok && <p className="lv-note" role="status">로봇 일정을 불러오는 중…</p>}
     {p.availErr && <div className="fh-row"><p className="fh-msg" role="alert">로봇 일정을 받지 못했습니다. {p.availErr}</p><button type="button" className="btn" onClick={p.again}>다시 시도</button></div>}

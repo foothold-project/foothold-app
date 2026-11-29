@@ -13,6 +13,9 @@ const KIND: Record<FleetKind, number> = { real: 0, demo: 1, sim: 2 };
 
 /** 데모 표시(가용 demo)와 시뮬 여부로 종류를 정한다. 데모가 시뮬로 돌아도 데모로 센다 */
 export const fleetKind = (sim: boolean | undefined, demo: boolean | undefined): FleetKind => (demo ? 'demo' : sim ? 'sim' : 'real');
+/** 로봇 종류 한 규칙(실패 목록 38): 목록 요약 demo 또는 가용(RobotAvailability) demo 가 참이면 데모. 모든 화면의 실제 · 시뮬 · 데모 글은 이것으로 */
+export const robotKind = (x: { sim?: boolean; demo?: boolean }, availDemo?: boolean): FleetKind => fleetKind(x.sim, x.demo === true || availDemo === true);
+export const KIND_NAME: Record<FleetKind, string> = { real: '실제', sim: '시뮬', demo: '데모' };
 
 /** 정렬한 새 배열(원본 그대로). 긴급 단계 → 종류 → 받은 순서 */
 export function fleetOrder<T>(list: readonly T[], urgent: (t: T) => Urgent, kind: (t: T) => FleetKind): T[] {

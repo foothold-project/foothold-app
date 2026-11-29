@@ -36,6 +36,7 @@ import './screens/u1.app.css';
 import { askShown, remoteWhy } from './proto/u11';
 import { hotJoint, jointName, tempLevel, type Level } from './proto/u5';
 import { keyCode } from './padkeys';
+import { KIND_NAME, robotKind } from './fleetorder';
 
 /** 남은 시간을 그리려고 on 인 동안 0.2 s 마다 다시 그림. 시각은 단조 시계 */
 function useNow(on: boolean) {
@@ -469,7 +470,7 @@ function Screen(c: Ctx) {
     </div>
     {/* 칩 펼침(시안 u1_10 .pane): 조종권자 · 속도 · 지연 · 걷기 모드. 닫혀 있으면 hidden */}
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
-      <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{r.sim ? (r.demo ? '데모' : '시뮬') : '실제'}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
+      <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
       <div className="r"><span className="k">조종</span><span>{holderText(l, me, r)}</span></div>
       {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono" data-a23="speed">{speed.toFixed(1)} m/s</span></div>}
       {r.online && l.state?.latency_ms != null && <div className="r"><span className="k">지연</span><span className="mono">{l.state.latency_ms} ms</span></div>}
