@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Callable
 import sys
 
-from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, _log_source
+from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, speed_cap, _log_source
 
 LINK_TIMEOUT = 3.0
 REPORT_INTERVAL = 0.1
@@ -658,6 +658,8 @@ class Session:
                     self._run_server_cmd_reported = True
             else:
                 self.core._void()
+        elif kind == "limits":
+            self.limits(frame)
         elif kind == "run.start":
             policy = frame.get("policy", {})
             wait = policy.get("link_loss_wait_s", 30) if isinstance(policy, dict) else None
@@ -695,6 +697,12 @@ class Session:
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
             return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
         return effects
+
+    def limits(self, frame):
+        """로봇별 속도 상한 (서버 t='limits'). 칸이 없거나 형식 · 범위 밖이면 지금 상한을 그대로 둔다."""
+        accepted, cap = speed_cap(frame.get("max_speed_mps")) if "max_speed_mps" in frame else (False, None)
+        if accepted:
+            self.core.speed_cap = cap
 
     def _posture(self, frame, authorized, busy=False):
         """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""

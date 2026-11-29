@@ -833,6 +833,9 @@ def create_app(settings: Settings | None = None):
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
+        if not row.simulation and body.max_speed_mps is not None:
+            # 실기 server-drive 출력은 정해진 속도 표 (go2_direct SERVER_ALLOWED) 라 잘라 보낼 수 없다 (S19).
+            fail(409, C.SPEED_CAP_REQUIRES_SIMULATION, '속도 상한은 아직 시뮬 로봇에만 적용됩니다.')
         changing_owner = ('owner_user_id' in body.model_fields_set
                           and body.owner_user_id != row.owner_user_id)
         values = body.model_dump(exclude_unset=True)
@@ -893,7 +896,8 @@ def create_app(settings: Settings | None = None):
                         row.field_approval_expires_at = None
                     robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'old_owner_user_id': str(old_owner) if old_owner else None,
                          'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
-                         **({'default_gait': row.default_gait} if 'default_gait' in values else {})})
+                         **({'default_gait': row.default_gait} if 'default_gait' in values else {}),
+                         **({'max_speed_mps': row.max_speed_mps} if 'max_speed_mps' in values else {})})
                     db.commit()
                     return row
                 try:
@@ -917,6 +921,8 @@ def create_app(settings: Settings | None = None):
                 if old_owner != row.owner_user_id:
                     rt.set_field_approval(rid, None)
                     rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
+                if 'max_speed_mps' in values:
+                    rt.speed_cap_changed(rid, values['max_speed_mps'])  # 붙어 있는 시뮬 에이전트에 t='limits'
                 return row
 
             # 관리자 RPC · DB 쓰기 · 되돌림은 요청이 취소돼도 끝까지 간다. 되돌림은 취소가 아니라 실제 결과

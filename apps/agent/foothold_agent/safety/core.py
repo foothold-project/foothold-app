@@ -94,6 +94,30 @@ def clean_state(d):
     return out
 
 
+# 로봇별 속도 상한의 위 끝 (계약 RobotSpeedCap = teleop.SIM_CEILING max_vx).
+SPEED_CAP_MAX = 1.5
+
+
+def speed_cap(value):
+    """서버 t='limits' 의 max_speed_mps → (받음, 값). None = 상한 없음. 형식 · 범위 밖이면 받지 않는다."""
+    if value is None:
+        return True, None
+    if type(value) in (int, float) and math.isfinite(value) and 0 < value <= SPEED_CAP_MAX:
+        return True, float(value)
+    return False, None
+
+
+def cap_planar(velocity, cap):
+    """로봇별 속도 상한 (S19 · D22): 몸통 평면 속도 |(vx, vy)| 만 cap 으로 줄인다. 방향 그대로라 후진 · 옆 · 대각선이
+    막히지 않고, 돌기 wz 는 그대로. cap 이 None 이면 그대로."""
+    vx, vy, wz = velocity
+    planar = math.hypot(vx, vy)
+    if cap is None or planar <= cap:
+        return velocity
+    k = cap / planar
+    return (vx * k, vy * k, wz)
+
+
 def quantize(fx, fy, fw):
     """막대 입력(-1..1: 앞+, 왼쪽+, 왼회전+) → (명령, 이유). 시험한 값만 통과."""
     if abs(fx) < 0.2 and abs(fy) < 0.2 and abs(fw) < 0.2:
@@ -138,6 +162,7 @@ class Core:
         self._safety_log = _SafetyLog(now)
         self.lock_log = LockLog(now)
         self.velocity_projection = velocity_projection
+        self.speed_cap = None       # 로봇별 속도 상한 m/s (서버 t='limits'). applied() 의 |(vx, vy)| 를 자른다. None = 그대로
         self.controller = None      # 조종권을 가진 연결 id
         self.latch = False          # 앱 STOP 래치
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
@@ -376,4 +401,4 @@ class Core:
         if self.need_neutral and c != Z:
             self.reason = '손을 한 번 뗀 뒤 다시 누르세요'; return Z
         self.reason = why
-        return c
+        return cap_planar(c, self.speed_cap)

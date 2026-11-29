@@ -376,6 +376,37 @@
       "title": "AgentLease",
       "type": "object"
     },
+    "AgentLimits": {
+      "additionalProperties": false,
+      "description": "로봇별 속도 상한 (11/29 D22). 시뮬 에이전트가 붙을 때 한 번, 로봇 설정에서 바꿀 때마다 간다.\n에이전트는 적용 출력의 |(vx, vy)| 를 이 값으로 줄인다 (방향 · wz 그대로). null = 상한 없음. 옛 에이전트는 모르는 t 를 버린다.",
+      "properties": {
+        "max_speed_mps": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Speed Mps"
+        },
+        "t": {
+          "const": "limits",
+          "default": "limits",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "max_speed_mps"
+      ],
+      "title": "AgentLimits",
+      "type": "object"
+    },
     "AgentMappingCommand": {
       "additionalProperties": false,
       "properties": {
@@ -1222,6 +1253,7 @@
       "field_approval": "#/$defs/AgentFieldApproval",
       "gait": "#/$defs/AgentGait",
       "lease": "#/$defs/AgentLease",
+      "limits": "#/$defs/AgentLimits",
       "phone.revoke": "#/$defs/AgentPhoneRevoke",
       "ping": "#/$defs/AgentServerPing",
       "posture": "#/$defs/AgentPosture",
@@ -1284,6 +1316,9 @@
     },
     {
       "$ref": "#/$defs/AgentRunControl"
+    },
+    {
+      "$ref": "#/$defs/AgentLimits"
     }
   ]
 }
