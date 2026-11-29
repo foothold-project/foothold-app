@@ -294,7 +294,6 @@ export const EN: Record<string, string> = {
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',
   '계속 · 담당자를 나로 바꿈(총괄 결재)': 'Permanent · you become the owner (admin approves)', '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다': 'Your requested time is up. Control went back to the owner.',
-  '조종권은 넘겼지만 담당자는 바뀌지 않았습니다. 로봇 설정에서 담당자를 바꾸세요.': 'Control was handed over, but the owner is unchanged. Change the owner in robot settings.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',
