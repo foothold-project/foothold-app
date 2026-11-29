@@ -238,7 +238,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const stage = useStage(), lang = useLang();
   useEffect(() => { setRobotNames(listed.map((r) => r.name)); }, [listed]);   // 영어판 정지 띠 사유에서 이름을 가르는 목록
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
-  const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
+  const native = inApp(), coarse = useCoarse(), phone = usePhone() && (native || !(user.role === 'ORG_ADMIN' && !coarse)), full = useFull();
   useRt();
   useOneMenu();
   const bandSlot = useBandSlot(), tall = usePortrait();
@@ -252,7 +252,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   }, []);
   const robots = listed.map(withLive), net = rt.link();
   // 상태 구독은 볼 수 있는 로봇만: 총괄 전체, 운영 관리자는 담당 로봇(남의 로봇은 목록 요약만 — 구독하면 서버가 연결을 닫는다)
-  const mine = listed.filter((r) => user.role === 'ORG_ADMIN' || r.owner === user.id).map((r) => r.id).join();
+  const mine = listed.filter((r) => (!native && user.role === 'ORG_ADMIN') || r.owner === user.id).map((r) => r.id).join();
   useEffect(() => { rt.connect(mine ? mine.split(',') : []); return () => rt.disconnect(); }, []);
   useEffect(() => rt.follow(mine ? mine.split(',') : [], fresh), [mine, fresh]);   // 목록 갱신으로 담당이 바뀌면 구독도(소켓은 그대로)
   // 원하는 탭(주소)과 보이는 탭을 나눈다: 보이는 탭은 렌더마다 지금 틀(PC/폰)에서 도출 — 폭이 바뀌어 틀에 없는 탭이면 첫 탭(B1)
@@ -261,22 +261,27 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const fk = FOCUS[tab], focus = fk ? new URLSearchParams(want.split('?')[1] ?? '').get(fk) ?? undefined : undefined;
   // 고를 수 있는 로봇: PC 는 받은 목록(총괄 전체, 운영 관리자 내 로봇), 폰은 내 로봇(총괄은 전체 · 11/28). 끝낸 시뮬 슬롯(idleSim)은 둘 다 뺀다. 고른 값이 범위 밖이면 첫 로봇
   const liveOf = (r: Robot) => (r.unknown === 'summary' ? null : rt.get(r.id).state);   // 임무 판정용 state(요약만 받는 로봇은 목록 current_run)
-  const pool = (phone ? myRobots(user, robots) : robotsFor(user, robots)).filter((r) => !idleSim(r, liveOf(r)));
+  const pool = (native ? robots.filter((r) => r.owner === user.id && (!r.sim || r.demo === true))
+    : phone ? myRobots(user, robots) : robotsFor(user, robots)).filter((r) => !idleSim(r, liveOf(r)));
   // 기록 탭 로봇 거르기·배정 해제는 끝낸 시뮬 슬롯도 찾아야 한다(지난 시뮬 기록·슬롯에 남은 배정) — PC 의 그 두 탭만 슬롯을 남긴 목록(새 배정·임무 로봇 고르기는 그 화면이 뺀다)
   // 로봇 탭도 슬롯을 남긴 목록 — 화면은 시뮬을 모두 빼고, 요약(서버 /dashboard 는 슬롯도 셈)에서 그 몫을 뺀다(REVIEW-315 2)
   const withSlots = phone ? pool : robotsFor(user, robots);
   // 폰 #/drive/<로봇 id> = 그 로봇 조종 화면(시뮬 로봇은 서버 경유 조종 화면을 열지 않음 — 직결만), #/drive = 로봇 연결(ADR-002 §3.1). PC 에는 조종 화면이 없다
-  const open = phone && tab === 'drive' && pool.some((r) => r.id === sub && (!r.sim || r.demo === true)), path = open ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
+  const [rid, setRid] = useState('');
+  const requested = pool.find((r) => r.id === sub && (!r.sim || r.demo === true));
+  const selected = requested ?? (native ? pool.find((r) => r.id === rid) ?? pool[0] : undefined);
+  const open = phone && tab === 'drive' && !!selected;
+  const path = open ? `#/drive/${selected.id}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
   // 시뮬 직결 조종 화면(#/drive 그대로 — 시뮬 로봇은 서버 경유 조종 화면을 쓰지 않는다). 로그아웃·화면 내림이면 직결을 닫고 비운다
   // 작은 창(RB-SIM-PIP): 시뮬 조종 화면 나가기(반납 확인) 뒤 연결·영상은 그대로 구석에 — small = 그때 보던 영상. 시뮬 직결이 끝나면(끝내기·닫기·끊고 처음으로) 거둔다
   const sv = useSim(), simUp = phone && sv.step === 'drive' && !sv.real, [small, setSmall] = useState<Cam | null>(null);
-  const simOpen = phone && tab === 'drive' && !open && sv.step === 'drive' && !(simUp && small);
+  const simOpen = !native && phone && tab === 'drive' && !open && sv.step === 'drive' && !(simUp && small);
   useEffect(() => { if (!simUp) setSmall(null); }, [simUp]);
   // 두 영상 채널은 조종 화면·작은 창이 바뀌는 사이에도 받는다(일회 토큰 — 받는 칸이 0 이 되면 닫혀 부모 연결을 다시 열어야 함). 구독은 안 함(App 다시 그림 0)
   useEffect(() => { if (!simUp) return; media.want('external', 1); media.want('rgb', 1); return () => { media.want('external', -1); media.want('rgb', -1); }; }, [simUp]);
   useEffect(() => () => { if (!appDown.on) sim.clear(); }, []);   // 앱 전체 오류(AppGuard)로 내려가면 연결을 남김 · 안내 화면의 STOP · 나가기가 씀(Codex P1)
   useEffect(() => sim.as(user.name), [user.name]);   // 폰 · 시뮬 탭 hello.display_name(#537) · 받는 쪽 LEASE_HELD 안내의 «OO 님»
-  const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
+  const robot: Robot | undefined = open ? selected : pool.find((r) => r.id === rid) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
   const [later, setLater] = useState<string | null>(null), [laterWhy, setLaterWhy] = useState('');   // laterWhy = 미룬 곳을 열 수 없게 된 까닭   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)
@@ -289,8 +294,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 관제 탭(D1 · app-design-lx 05:12): 타일에서 고른 로봇(관제 안 고름 — 로봇 탭의 rid 가 아님)이 정지 가능하면 그 로봇이 대상(한 번 누름).
   // 고른 것이 없으면 대상 없음 → 첫 누름 = 고르기, 맨 위 «모두 정지(N 대)» = 정지 가능한 연결된 로봇 전부(같은 자리 두 번째 누름·Enter 로 보냄)
   const ctl = !phone && tab === 'control', ctlSel = useControlPick(), ctlPick = ctl ? pool.find((r) => r.id === ctlSel && mayStop(r)) : undefined;
-  const target = open || (!phone && tab === 'fleet') ? robot : ctlPick ?? (phone && pool.length === 1 ? pool[0] : null);
-  const stops = pool.filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
+  const target = open || (!phone && tab === 'fleet') ? robot : ctlPick ?? (!native && phone && pool.length === 1 ? pool[0] : null);
+  const stops = (native ? (open && robot ? [robot] : []) : pool).filter(mayStop);
+  const canStop = target ? mayStop(target) : !native && (user.role !== 'ORG_ADMIN' || !!stops.length);
   // r2 H1: 관제 고르기 · 모두 정지 후보에서 서버 경유 여부로 빼지 않는다. 꺼져 있을 수 있는 실기는 안내 한 줄(보냄 · 결과는 정지 띠)
   const here = stops;
   const noSrv = ctl ? stops.filter((r) => noServerStop(r) && !phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
@@ -370,8 +376,22 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 끝내기(drive.tsx endDrive) = 입력 0 → 조종권 반납 → 서버가 반납을 확인하면(rt releasing 이 지워지면) 로봇 연결로.
   // 거절·무응답이면 이 화면에 머물러 [다시 시도]·[연결 화면]. 연결 화면으로 가도 반납 확인 중은 그 로봇 카드에 남는다
   const rel = robot ? rt.get(robot.id).releasing : null, done = robot ? rt.get(robot.id).released : 0, seen = useRef<[string, number] | null>(null);
+  const nextDrive = useRef<{ from: string; to: string } | null>(null);
+  function pickDrive(id: string) {
+    if (!robot || robot.id === id || !pool.some((r) => r.id === id)) return;
+    const live = rt.get(robot.id);
+    if (live.releasing) return;
+    if (!live.lease) { go('drive', id); return; }
+    nextDrive.current = { from: robot.id, to: id };
+    endDrive(robot.id, go);
+  }
   useEffect(() => {
-    if (open && robot && seen.current?.[0] === robot.id && seen.current[1] < done) go('drive');
+    if (open && robot && seen.current?.[0] === robot.id && seen.current[1] < done) {
+      const next = nextDrive.current;
+      nextDrive.current = null;
+      if (!native || next?.from === robot.id) go('drive', next?.to);
+    }
+    if (nextDrive.current && robot?.id !== nextDrive.current.from) nextDrive.current = null;
     seen.current = robot ? [robot.id, done] : null;
   });
   // t21-1: 끊긴 채 보낸 정지는 그 로봇이 다시 붙으면(서버가 받아 둔 정지를 먼저 전함) 확인된 것. 다음 STOP 전까지 «아직 닿지 않음»을 다시 띄우지 않는다
@@ -424,8 +444,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [scan, setScan] = useState(false), more = useRef<HTMLDetailsElement>(null);   // ⋯ 지도 스캔: 로봇 연결 화면이면 스캔 칸, 실기 조종 화면이면 영상 칸 위 겹(u14_2)
   useEffect(() => setScan(false), [open, open && robot?.id]);   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
-  const problems = pool.filter(lost);
-  const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, go, open, phone, setMe, refresh, cancel, focus, dash,
+  const problems = (native ? (open && robot ? [robot] : []) : pool).filter(lost);
+  const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, pickDrive: native ? pickDrive : undefined, go, open, phone, setMe, refresh, cancel, focus, dash,
     scan: phone && open && scan ? <ScanOver key={robot.id} user={user} robot={robot} close={() => setScan(false)} cancel={cancel} /> : undefined } : null;
   const Body = BODY[tab];
   const none = <section className="lv-card" aria-label="로봇 없음"><h2>로봇이 없습니다</h2><p className="lv-note">{user.role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.' : NO_ROBOT}</p></section>;
@@ -587,7 +607,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone
         ? <>{open ? <button type="button" className="btn" disabled={!!rel} onClick={() => robot && endDrive(robot.id, go)}>끝내기</button>
-          : tab === 'history' && <button type="button" className="btn" onClick={() => go('drive')}>로봇 연결</button>}<h1>{title}</h1></>
+          : tab === 'history' && <button type="button" className="btn" onClick={() => go('drive')}>{native ? '조종 화면' : '로봇 연결'}</button>}<h1>{title}</h1></>
         : <><BrandLogo h={24} /><div className="fh-sep" /><h1>{title}</h1></>}
       <span className="fh-grow" />
       {dotEl}
@@ -599,9 +619,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </>}</header>
     {open && robot && rel && (rel.why
       ? <div className="fh-pick" role="alertdialog" aria-label="조종권 반납 확인 못함" data-end-fail>
-          <span>조종권 반납을 확인하지 못했습니다. {rel.why} 확인되면 로봇 연결로 넘어갑니다.</span>
+          <span>조종권 반납을 확인하지 못했습니다. {rel.why}{native ? '' : ' 확인되면 로봇 연결로 넘어갑니다.'}</span>
           <button type="button" className="btn pri" onClick={() => rt.release(robot.id)}>다시 시도</button>
-          <button type="button" className="btn" onClick={() => go('drive')}>연결 화면</button></div>
+          {!native && <button type="button" className="btn" onClick={() => go('drive')}>연결 화면</button>}</div>
       : <div className="fh-pick" role="status" data-ending>조종권을 반납하는 중입니다…</div>)}
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}

@@ -30,6 +30,7 @@ const OperatorRobot = later(() => import('./screens/fleet').then((m) => m?.Opera
 
 /** go(t, id): id 를 주면 그 로봇 화면을 바로 연다(#/drive/<id>). open = PC 조종 탭에서 로봇 화면이 열림. robots = 서버가 준 로봇 목록 그대로 */
 export type Ctx = { user: User; robot: Robot; robots: Robot[]; pick: (id: string) => void; go: (t: TabId, id?: string) => void; open: boolean; phone: boolean;
+  pickDrive?: (id: string) => void;
   /** 내 정보가 서버에서 바뀜(설정 탭 — 이름) */
   setMe: (u: ApiUser) => void;
   /** 로봇 목록을 서버에서 다시 받음(등록·바꿈·지움·구독 회수 뒤) */
@@ -48,7 +49,7 @@ const ICON: Record<Tone, string> = { off: '○', ok: '●', warn: '▲', bad: '�
 export const Chip = ({ tone, text }: { tone: Tone; text: string }) => <span className={`lv-chip ${tone}`} data-tone={tone}><span aria-hidden="true">{ICON[tone]}</span><span>{text}</span></span>;
 /** 아직 동작이 없는 단추: 비활성 + 본문 아래 «준비 중» 글에 이음(권한 때문인 비활성과 구분 — 권한은 DriveButton 처럼 자기 이유) */
 // FOOTHOLD Android 앱(mobile/ 껍데기)의 WebView 는 UA 끝에 FootholdApp/<판> 을 붙인다 — 앱에선 전체화면 단추·홈 화면 안내·파일 내려받기가 맞지 않음
-export const inApp = () => /\bFootholdApp\//.test(navigator.userAgent);
+export { inApp } from './stage';
 export const soon = { disabled: true, 'aria-describedby': 'fh-soon' } as const;
 export const pct = (b: number | null) => (b == null ? '없음' : `${batPct(b)}%`);
 

@@ -233,6 +233,58 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
   });
 });
 
+describe('설치형 앱의 첫 화면', () => {
+  beforeEach(() => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Chrome FootholdApp/1.3.2');
+    onTestFinished(() => ua.mockRestore());
+  });
+
+  it('담당 로봇을 바로 열고 로봇 칩에서만 바꾼다', () => {
+    const robots = [
+      { ...SD_ROBOTS[0], id: 'r7', name: 'K-01', owner: PARK.id },
+      { ...SD_ROBOTS[0], id: 'r8', name: 'K-02', owner: PARK.id },
+      { ...SD_ROBOTS[0], id: 'r9', name: 'K-03', owner: LEE.id },
+    ];
+    mount(false, PARK.id, '#/drive', robots);
+    expect($('[data-layout=phone]')).not.toBeNull();
+    expect($('.dv-cards')).toBeNull();
+    expect($('.u1-chip .chipnum').textContent).toBe('K-01');
+    click($('.u1-chip'));
+    expect($('[data-app-robot-picker]').textContent).not.toContain('K-03');
+    click($('[data-app-robot-picker] button'));
+    expect($('.u1-chip .chipnum').textContent).toBe('K-02');
+  });
+
+  it('다른 로봇으로 바꾸기 전에 입력을 0으로 보내고 반납 확인을 기다린다', () => {
+    const robots = [
+      { ...SD_ROBOTS[0], id: 'r7', name: 'K-01', owner: PARK.id },
+      { ...SD_ROBOTS[0], id: 'r8', name: 'K-02', owner: PARK.id },
+    ];
+    mount(true, PARK.id, '#/drive', robots);
+    serve(PARK, 'r7', 'r8');
+    ready();
+    const auto = w.auto;
+    w.auto = (frame) => { if (frame.t !== 'lease.release') auto?.(frame); };
+    click($('.u1-chip'));
+    click($('[data-app-robot-picker] button'));
+    const drop = w.of('lease.release').at(-1)!;
+    expect(drop.robot).toBe('r7');
+    expect(w.sent.at(-2)).toMatchObject({ t: 'cmd', robot: 'r7', axes: [0, 0, 0] });
+    expect($('.u1-chip .chipnum').textContent).toBe('K-01');
+    recv({ t: 'reply', id: drop.id, ok: true });
+    expect($('.u1-chip .chipnum').textContent).toBe('K-02');
+  });
+
+  it('담당 로봇이 없으면 u13_4에서 한 번 눌러 QR로 간다', () => {
+    mount(true, PARK.id, '#/drive', SD_ROBOTS.filter((r) => r.owner !== PARK.id));
+    expect($('[data-u13=no-robot]')).not.toBeNull();
+    expect($('[data-sim-open]')).toBeNull();
+    click($('[data-robot-connect]'));
+    expect($('.u2-offer')).not.toBeNull();
+    expect($('[data-pair-start]')).toBeNull();
+  });
+});
+
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {
   beforeEach(() => featuresOf({ features: { voice: true } } as never));
   afterEach(() => featuresOf(null));
