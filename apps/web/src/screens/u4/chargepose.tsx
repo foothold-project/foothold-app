@@ -77,8 +77,8 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
           <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button></span>
       </div>
       {!ver && !note && <p className="fh-msg" role="alert" data-charge-why>{floor ? CHARGE_NO_MAP : CHARGE_NO_FLOOR}</p>}
-      {v && <div style={{ height: '220px' }}>
-        <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
+      {v && <div data-charge-mapbox>
+        <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '220px', cursor: 'crosshair' }}>
           <MapImage id={v.id} width={v.width} height={v.height} />
           {at && <g data-charge-mark style={{ pointerEvents: 'none' }}>
             <circle cx={at[0]} cy={at[1]} r={r} style={{ fill: 'var(--accent)', stroke: 'var(--bg)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" />
