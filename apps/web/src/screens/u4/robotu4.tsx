@@ -520,7 +520,12 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const online = s?.connection === 'ONLINE';
   const lowlevel = s?.control === 'LOWLEVEL', mode = GAITS.find((x) => x.g === d.gait.cur)?.name ?? NONE;   // 걷기 모드(로봇 보고 state.gait) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
-  const modeTap = () => (noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : openMode());
+  // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
+  const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';
+  const borrower = r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN';
+  // 같은 관문으로 「다시 시작」(일어서기) · Damping · 걷기 모드도 막음 · 정지 · 돌려주기는 그대로(Codex P2 0b3264b4 · 05 API 실기 조종 규칙)
+  const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
+  const modeTap = () => (noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : openMode());
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = useContext(Demo).has(r.id), left = minutesLeft(s?.battery);
   const soc = s?.battery?.soc ?? (sim ? null : r.battery);
@@ -549,17 +554,19 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   // 보내는 단추는 누르는 순간 저장소 값으로 다시 봐서 같을 때만 보낸다. 걷기 모드 창은 잠김과 무관(잠김이면 stop_gen 이 바뀌어 닫힘)
   const askOf = () => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; };
   const restart = useRestartAsk(askOf), modeBind = useRestartAsk(() => ({ ...askOf(), latched: null }));
+  const openRestart = () => (lentWhy ? say(lentWhy) : restart.open());
   const askNow = restart.live && latched, modeNow = !!modeAsk && modeBind.live;
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
   const openMode = (g?: GaitName) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
-  if (d.gaitAsk) d.gaitAsk.current = (g) => (mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g) : d.gait.press(g));
+  if (d.gaitAsk) d.gaitAsk.current = (g) => (mine && lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g) : d.gait.press(g));
   const [arm, setArm] = useState(-Infinity);   // 처음 = 아직 안 누름(0 이면 페이지 연 뒤 3 초 안 첫 누름이 바로 Damp · 폰 drive 와 같게)
   // Damping 단추가 보이는 조건 하나(정지 잠금 = 내 조종 · 연결 · latched, 그리고 엎드리지 않음). 이 값이 바뀌거나 칸을 바꾸면 한 번 누른 것을 버림 —
   // 다시 나타난 뒤 첫 누름은 안내만(검토 00:41 · 00:47: 정지 풀림 · 엎드림 · 조종권 잃음 · 끊김 모두 이 한 조건으로)
   const dampShown = latched && !lying;
   useEffect(() => { setArm(-Infinity); }, [dampShown, tab]);
   const damp = () => {
+    if (lentWhy) return say(lentWhy);
     if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
     setArm(-Infinity); d.zero(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(`거부 · ${why}`); else setPending(id ?? null); });
   };
@@ -580,18 +587,15 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
   const posture = s?.posture?.state;
-  // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
-  const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';
   const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
     || postureWhy(name, posture)
     || actWhy(name, lowlevel);
   // D11 A 요청자(담당 아닌 운영자): 폰과 같은 요청 줄 + 서버 결과 글을 조종 시작 옆 한 줄에(조종 중이어도 · 남은 초는 250 ms 마다)
-  const borrower = r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN', [, setTickN] = useState(0);
+  const [, setTickN] = useState(0);
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
   useEffect(() => { if (!ticking) return; const t = setInterval(() => setTickN((n) => n + 1), 250); return () => clearInterval(t); }, [ticking]);
   const askLine = borrower ? [requestLine(l, now), l.notice].filter(Boolean).join(' · ') : '';
-  const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : !can ? noDrive(c, r) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || '');
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
@@ -637,9 +641,9 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
       <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i></div>
       <MapName place={place} b={b} />
       {latched ? <div className="vslot" data-u4-restart>
-        {!dampShown ? <button type="button" className="vgo big" onClick={restart.open} data-u4-unlock><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>다시 시작<small>일어섭니다</small></button>
-          : <><button type="button" className="vgo" onClick={restart.open} data-u4-unlock><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>다시 시작</button>
-            <button type="button" data-go="u4_10_restart" className="stop damp" onClick={damp} data-u4-damp><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Damping<small>엎드려 힘 빼기</small></button></>}
+        {!dampShown ? <button type="button" className="vgo big" onClick={openRestart} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-unlock><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>다시 시작<small>일어섭니다</small></button>
+          : <><button type="button" className="vgo" onClick={openRestart} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-unlock><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>다시 시작</button>
+            <button type="button" data-go="u4_10_restart" className="stop damp" onClick={damp} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-damp><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Damping<small>엎드려 힘 빼기</small></button></>}
       </div>
         : <div data-go="u4_9_stopped" className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
@@ -686,7 +690,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <div className="fld xclose" role="button" tabIndex={0} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px' }} data-u4-mode-cancel onClick={closeMode}>취소</div>
           <div className="btnp" role="button" tabIndex={0} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px' }} data-u4-mode-go
-            onClick={() => { const g = modeAsk!; setModeAsk(null); modeBind.go(() => d.gait.press(g)); }}>{GAITS.find((x) => x.g === modeAsk)!.name} 로 바꾸기</div>
+            onClick={() => { const g = modeAsk!; setModeAsk(null); if (lentWhy) say(lentWhy); else modeBind.go(() => d.gait.press(g)); }}>{GAITS.find((x) => x.g === modeAsk)!.name} 로 바꾸기</div>
         </div>
       </div></>}
     {askNow && <><div className="veil" onClick={restart.close} />
@@ -696,7 +700,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="fld xclose" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px', fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit', cursor: 'pointer' }} data-u4-restart-cancel onClick={restart.close}>취소</button>
           <button type="button" className="btnp" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px', fontFamily: 'inherit', border: '0', cursor: 'pointer' }} data-u4-restart-go
-            onClick={() => { if (askNow) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
+            onClick={() => { if (askNow && !lentWhy) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
         </div>
       </div></>}
     {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />
