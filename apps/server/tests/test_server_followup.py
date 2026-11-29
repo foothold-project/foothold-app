@@ -36,15 +36,17 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    own, other = app_token(client), app_token(client, 'two')  # 11/29 D11: 요청자는 비담당 운영자
-    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, screen(client, other) as other_tab:
+    # 11/29 D11: 요청자는 비담당 운영자. 팀장 18:04 (A4): 답하는 쪽은 담당자가 아니라 총괄 (boss).
+    own, other = app_token(client), app_token(client, 'two')
+    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, \
+            screen(client, other) as other_tab, screen(client, app_token(client, 'admin')) as boss:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
-        req = receive(holder, 'lease.requested')
+        req = receive(boss, 'lease.requested')
         bad = reply(other_tab, send(other_tab, 'lease.cancel', rid))
         assert not bad['ok'] and rt.arbiter.robot(rid).request
         if accepted:
-            assert reply(holder, send(holder, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
+            assert reply(boss, send(boss, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
             receive(ag, 'lease')
             stop = receive(ag, 'stop')
         ident = send(requester, 'lease.cancel', rid)
@@ -57,7 +59,7 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
                 response = frame
         assert response['ok']
         assert result['result'] == 'CANCELED' and result['request_id'] == req['request_id']
-        result = receive(holder, 'lease.result')
+        result = receive(boss, 'lease.result')
         assert result['result'] == 'CANCELED' and result['request_id'] == req['request_id']
         record = rt.arbiter.robot(rid)
         assert record.request is None and record.transfer is None
@@ -67,7 +69,7 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
             assert record.holder is None
         else:
             assert record.holder.lease_id == lease
-            assert not reply(holder, send(holder, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
+            assert not reply(boss, send(boss, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
         assert not reply(requester, send(requester, 'lease.cancel', rid))['ok']
 
 
@@ -78,18 +80,19 @@ def test_request_cancel_survives_archive_admission_closed(client, seeded, rt, mo
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
+    # 팀장 11/29 18:04 (A4): 요청은 총괄 (boss) 이 답한다.
     with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as holder, \
-            screen(client, app_token(client, 'two')) as requester:
+            screen(client, app_token(client, 'two')) as requester, screen(client, app_token(client, 'admin')) as boss:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
-        req = receive(holder, 'lease.requested')
+        req = receive(boss, 'lease.requested')
         if accepted:
-            assert reply(holder, send(holder, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
+            assert reply(boss, send(boss, 'lease.respond', rid, request_id=req['request_id'], accept=True))['ok']
             receive(ag, 'lease')
             stop = receive(ag, 'stop')
         monkeypatch.setattr(rt.audit, 'admission_open', lambda _: False)
         assert reply(requester, send(requester, 'lease.cancel', rid))['ok']
-        result = receive(holder, 'lease.result')
+        result = receive(boss, 'lease.result')
         assert result['result'] == 'CANCELED' and result['request_id'] == req['request_id']
         record = rt.arbiter.robot(rid)
         assert record.request is None and record.transfer is None

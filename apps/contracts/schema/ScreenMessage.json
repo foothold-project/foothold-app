@@ -371,6 +371,24 @@
     "ScreenLease": {
       "additionalProperties": false,
       "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "enum": [
+                "M30",
+                "H1",
+                "TODAY",
+                "URGENT10"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration"
+        },
         "id": {
           "maxLength": 128,
           "minLength": 1,

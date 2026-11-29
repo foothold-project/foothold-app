@@ -3950,6 +3950,7 @@ export interface ScreenLease {
   proto?: "fh-rt/1";
   robot: string;
   t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
+  duration?: "M30" | "H1" | "TODAY" | "URGENT10" | null;
 }
 
 export interface ScreenLeaseRequested {
@@ -3959,6 +3960,7 @@ export interface ScreenLeaseRequested {
   requester: Record<string, string>;
   expires_at: string;
   route: "OWNER" | "ADMIN";
+  duration?: "M30" | "H1" | "TODAY" | "URGENT10" | null;
 }
 
 export interface ScreenLeaseResult {

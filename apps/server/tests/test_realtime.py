@@ -417,16 +417,18 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
     with DBSession(client.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
-    # 11/29 D11: 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 담당자 (one). 시한 30 초.
+    # 팀장 11/29 18:04 (A4): 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 담당자 (one) 가 아니라 총괄. 시한 30 초.
     headers, other = app_token(client), app_token(client, 'two')
     rid = seeded['robots']['mine']
     clock = Clock()
     rt.arbiter.clock = clock
-    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, other) as requester:
+    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, other) as requester, \
+            screen(client, app_token(client, 'admin')) as boss:
         lease = take(ws, ag, rid)
         ident = send(requester, 'lease.request', rid)
         assert reply(requester, ident)['ok']
-        req = receive(ws, 'lease.requested')
+        req = receive(boss, 'lease.requested')
+        assert req['route'] == 'ADMIN'
         assert req['expires_at'].endswith('Z')
         for at, seq in ((10, 0), (20, 1)):  # 쥔 사람은 계속 조종한다 (15 초 heartbeat)
             clock.at = at
@@ -446,9 +448,9 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
             receive(ag, 'cmd')
         ident = send(requester, 'lease.request', rid)
         assert reply(requester, ident)['ok']
-        req = receive(ws, 'lease.requested')
-        ident = send(ws, 'lease.respond', rid, request_id=req['request_id'], accept=True)
-        assert reply(ws, ident)['ok']
+        req = receive(boss, 'lease.requested')
+        ident = send(boss, 'lease.respond', rid, request_id=req['request_id'], accept=True)
+        assert reply(boss, ident)['ok']
         assert receive(ag, 'lease')['lease_id'] is None
         receive(ag, 'stop')
         ag.send_json(state(3, stop_ref=ag.stop_ref - 1))  # earlier STOP cannot confirm this transfer

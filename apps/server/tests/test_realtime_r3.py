@@ -383,10 +383,15 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                     json={'username': 'two', 'password': 'fake-test-password', 'client': 'app'})  # 11/29 D11: 비담당 요청자
                 response.raise_for_status()
                 admin = response.json()['access_token']
+                response = await http.post(server['base'].replace('ws://', 'http://') + '/api/v1/auth/login',
+                    json={'username': 'admin', 'password': 'fake-test-password', 'client': 'app'})  # 팀장 18:04 (A4): 답하는 총괄
+                response.raise_for_status()
+                chief = response.json()['access_token']
             async with connect(server['base'] + '/api/v1/ws', additional_headers={
                     'authorization': 'Bearer ' + server['access']}) as one, connect(
-                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + admin}) as two:
-                for ws in (one, two):
+                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + admin}) as two, connect(
+                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + chief}) as boss:
+                for ws in (one, two, boss):
                     await reply(ws, await send(ws, 'ping', proto='fh-rt/1'))
                 prior_ref = session.stop_ref
                 await reply(one, await send(one, 'lease.take', robot=rid))
@@ -401,8 +406,9 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 await reply(one, await send(one, 'cmd', robot=rid, lease_id=lease, seq=1, axes=[1, 0, 0]))
                 await until(lambda: any(c.velocity[0] > 0 for c in bridge.commands))
                 await reply(two, await send(two, 'lease.request', robot=rid))
-                requested = await read(one, lambda m: m.get('t') == 'lease.requested')
-                await reply(one, await send(one, 'lease.respond', robot=rid, request_id=requested['request_id'], accept=True))
+                requested = await read(boss, lambda m: m.get('t') == 'lease.requested')
+                assert requested['route'] == 'ADMIN'
+                await reply(boss, await send(boss, 'lease.respond', robot=rid, request_id=requested['request_id'], accept=True))
                 newer = (await read(two, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']
                 await until(lambda: session.lease_id == newer)
                 assert newer != lease and session.stop_ref > first_ref

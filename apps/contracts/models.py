@@ -255,7 +255,7 @@ class Location(Contract):
 
 # 조종권 단추 (팀장 11/29 05:24 D11). 서버가 보는 사람마다 정해 주고, 화면은 정책을 계산하지 않는다.
 # none: 누를 것 없음 (담당자 본인 · 지금 쥔 사람 · 비어 있는 로봇의 총괄은 바로 조종)
-# request: 남의 로봇 → lease.request (담당자에게, 담당자가 접속해 있지 않으면 총괄에게. 30 초 안 답 없으면 거절)
+# request: 남의 로봇 → lease.request (담당자가 아니라 언제나 총괄에게 · 팀장 11/29 18:04 A4. 30 초 안 답 없으면 거절)
 # cancel: 내 요청이 기다리는 중 → lease.cancel
 # recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
 # return: 총괄이 회수해 쥔 중 → lease.return (원래 쥔 사람에게, 없으면 비움)
@@ -994,10 +994,23 @@ class ScreenSub(ScreenEnvelope):
     streams: list[Literal['state', 'rgb', 'depth', 'lidar', 'map']]
 
 
+# 조종권 요청 기간 (팀장 11/29 18:04 A4 「방향만」 · 팀장 확인 전). M30: 30 분 · H1: 1 시간 · TODAY: 오늘 끝까지 ·
+# URGENT10: 긴급 10 분 (사후 결재). 지금은 계약 칸만 있고 서버는 받아도 쓰지 않는다 (lease.requested 에는 늘 null).
+LeaseDuration = Literal['M30', 'H1', 'TODAY', 'URGENT10']
+
+
 class ScreenLease(ScreenRobot):
     # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
     t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
                'lease.recall', 'lease.return']
+    # lease.request 에만. 생략 · null = 기간 없음 (지금 동작). 다른 t 에 주면 거부한다.
+    duration: LeaseDuration | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode='after')
+    def duration_only_on_request(self):
+        if self.duration is not None and self.t != 'lease.request':
+            raise ValueError('duration is only for lease.request')
+        return self
 
 
 class ScreenRespond(ScreenRobot):
@@ -2140,13 +2153,16 @@ class ScreenLeaseUpdate(Contract):
 
 
 class ScreenLeaseRequested(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('duration'))
     t: Literal['lease.requested'] = 'lease.requested'
     robot: UUID
     request_id: UUID
     requester: dict[str, str]
     expires_at: UTCDateTime
-    # OWNER: 이 화면이 그 로봇 담당자 · ADMIN: 담당자가 접속해 있지 않아 총괄에게 옴 (11/29 D11)
+    # 팀장 11/29 18:04 (A4): 요청은 언제나 총괄 화면에 오므로 서버는 ADMIN 만 보낸다. OWNER 는 옛 프레임 호환.
     route: Literal['OWNER', 'ADMIN'] = 'OWNER'
+    # 요청한 기간 (LeaseDuration). 지금은 늘 null (구현은 다음 · 팀장 확인 뒤).
+    duration: LeaseDuration | None = None
 
 
 class ScreenLeaseResult(Contract):

@@ -180,12 +180,14 @@ def test_disconnect_pending_request_is_canceled(client, seeded, rt):
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner:
+    # 팀장 11/29 18:04 (A4): 요청은 담당자가 아니라 총괄 (boss) 에게 간다.
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, \
+            screen(client, app_token(client, 'admin')) as boss:
         take(owner, ag, rid)
         with screen(client, app_token(client, 'two')) as requester:
             assert reply(requester, send(requester, 'lease.request', rid))['ok']
-            req = receive(owner, 'lease.requested')
-        assert receive(owner, 'lease.result', predicate=lambda x: x['request_id'] == req['request_id'])['result'] == 'CANCELED'
+            req = receive(boss, 'lease.requested')
+        assert receive(boss, 'lease.result', predicate=lambda x: x['request_id'] == req['request_id'])['result'] == 'CANCELED'
         assert rt.arbiter.robot(rid).request is None
 
 
@@ -194,16 +196,17 @@ def test_disconnected_requester_cannot_be_granted_even_before_cleanup(client, se
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, screen(client, app_token(client, 'two')) as requester:
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, \
+            screen(client, app_token(client, 'two')) as requester, screen(client, app_token(client, 'admin')) as boss:
         take(owner, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
-        req = receive(owner, 'lease.requested')
+        req = receive(boss, 'lease.requested')
         async def remove_requester():
             connection = rt.arbiter.robot(rid).request.actor.connection
             return connection, rt.screens.pop(connection)
         key, peer = run(client, remove_requester)
         try:
-            result = reply(owner, send(owner, 'lease.respond', rid, request_id=req['request_id'], accept=True))
+            result = reply(boss, send(boss, 'lease.respond', rid, request_id=req['request_id'], accept=True))
             assert result['error']['code'] == 'LEASE_REQUEST_STALE'
             assert rt.arbiter.robot(rid).holder is not None
         finally:
