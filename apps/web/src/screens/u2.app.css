@@ -28,13 +28,16 @@
 .u23 .u2-no{bottom:22px;right:calc(50% + 4px)}
 /* 세로 폰(시안 밖 · 새로 그림 · 폰 단추 점검 11/29): 시안 u2 는 가로 폰(844 × 390)이라 두 칸이 404 px 씩 나란히 선다.
    세로 390 에서는 칸이 화면보다 넓어 왼쪽이 26 px 잘리고, 확인 칸이 이름 칸 뒤에 깔리고, 완료 오른쪽 칸(left 428)은 화면 밖이었다.
-   세로면 칸을 화면 폭(좌우 12 = 시안 여백)으로 펴서 위아래로 쌓는다: 알약 = 위 줄(12~56) 아래, 첫 칸 = 고정 높이, 둘째 칸 = 틈 12 아래. 가로는 시안 값 그대로 */
+   세로면 위 줄 · 알약 · 칸을 절대 자리에서 빼 한 흐름(제자리 · 높이 = 내용 · 틈 12)으로 쌓고 화면을 세로로 스크롤한다.
+   고정 자리 · 높이로 쌓으면 짧은 폰(360 × 640 · 320 × 568 · 320 × 500)에서 이름 입력이 단추 밑에 깔리고, 긴 이름(서버 100 자)이 완료 단추 뒤로 갔다(Codex P2 · reviewer).
+   칸 안 단추(아래 22 · 높이 52) · 확인 줄(아래 14 + 위 여백 8 + 줄 31)은 시안대로 칸 아래에 붙이고, 그 자리를 칸 아래 여백으로 비운다(단추 + 틈 14 · 확인 줄 + 틈 12). 사진 겹은 스크롤 길이를 늘리지 않게 오른 · 아래 0. 가로는 시안 값 그대로 */
 @media (orientation:portrait){
-.u2 [data-pair-pill]{left:12px!important;top:64px!important;transform:none!important}
-.u22 [data-pair-card]{left:12px!important;right:12px!important;width:auto!important}
-.u22 [data-pair-card="check"]{top:108px!important;bottom:auto!important;height:268px}
-.u22 [data-pair-card="name"]{top:388px!important}
-.u23 [data-pair-card]{left:12px!important;right:12px!important;width:auto!important}
-.u23 [data-pair-card="done"]{bottom:auto!important;height:292px}
-.u23 [data-pair-card="robot"]{top:372px!important;bottom:auto!important}
+.proto.pv.u2{overflow-x:hidden;overflow-y:auto;padding:12px}
+.u2 :is(.top,[data-pair-pill],[data-pair-card]){position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important}
+.u2 :is(.top,[data-pair-pill]){width:fit-content}
+.u2 [data-pair-pill]{margin-top:8px}
+.u2 [data-pair-card]{width:auto!important;height:auto!important;margin-top:12px}
+.u2 :is([data-pair-card="name"],[data-pair-card="done"]){padding-bottom:88px!important}
+.u22 [data-pair-card="check"]{padding-bottom:65px!important}
+.u2 :is(.bgcam,.bgmap){right:0;bottom:0}
 }

@@ -303,24 +303,35 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
 describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정지 위', () => {
   const portrait = (css: string) => [...css.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
   const rule = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
-  it('u2 확인(2/3): 세로면 두 칸을 화면 폭(좌우 12)으로 펴서 위아래로 쌓고, 알약은 위 줄 아래로. 가로 규칙은 그대로', async () => {
-    const css = (await import('../screens/u2.app.css?raw')).default, p = portrait(css);
-    for (const sel of ['.u22 [data-pair-card]', '.u23 [data-pair-card]']) expect(rule(p, sel)).toBe('left:12px!important;right:12px!important;width:auto!important');
-    expect(rule(p, '.u2 [data-pair-pill]')).toBe('left:12px!important;top:64px!important;transform:none!important');
-    const check = rule(p, '.u22 [data-pair-card="check"]')!, name = rule(p, '.u22 [data-pair-card="name"]')!;
-    const top = (r: string) => Number(/top:(\d+)px/.exec(r)![1]), h = (r: string) => Number(/height:(\d+)px/.exec(r)![1]);
-    expect(check).toContain('bottom:auto!important');
-    expect(top(name)).toBe(top(check) + h(check) + 12);   // 겹치지 않음 · 틈 = 시안 칸 틈 12
-    expect(top(check)).toBeGreaterThanOrEqual(64 + 34 + 10);   // 알약(높이 34) 아래
-    // 가로(시안 값)에는 손대지 않음: 세로 블록 밖에 data-pair-card 규칙 없음
-    expect(css.replace(/@media \(orientation:portrait\)\{[\s\S]*?\n\}/g, '')).not.toContain('data-pair-card');
+  // 세로 로봇 붙이기(Codex P2 · reviewer): 칸을 절대 자리로 쌓으면 짧은 폰(360×640 · 320×568 · 320×500)에서 이름 칸 입력이 단추 밑에 깔리고, 긴 이름이 완료 단추 뒤로 감.
+  // 세로면 위 줄 · 알약 · 칸이 한 흐름(제자리 · 높이 = 내용)으로 쌓이고 화면이 세로로 스크롤. 칸 안 절대 단추 자리는 칸 아래 여백으로 비워 둠 → 내용 아래끝과 단추 위끝 사이를 식으로 잰다
+  const portraitU2 = async () => portrait((await import('../screens/u2.app.css?raw')).default);
+  const px = (r: string, k: string) => Number(new RegExp(`(?:^|;)${k}:(?:calc\\()?([\\d.]+)px`).exec(r)?.[1] ?? NaN);
+  it('u2 세로: 화면은 세로 스크롤 · 위 줄 · 알약 · 칸은 흐름 안(절대 자리 · 고정 높이 없음)', async () => {
+    const p = await portraitU2();
+    expect(rule(p, '.proto.pv.u2')).toBe('overflow-x:hidden;overflow-y:auto;padding:12px');
+    expect(rule(p, '.u2 :is(.top,[data-pair-pill],[data-pair-card])')).toBe('position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important');
+    expect(rule(p, '.u2 [data-pair-card]')).toBe('width:auto!important;height:auto!important;margin-top:12px');
+    expect(rule(p, '.u2 :is(.top,[data-pair-pill])')).toBe('width:fit-content');
+    expect(rule(p, '.u2 :is(.bgcam,.bgmap)')).toBe('right:0;bottom:0');   // 사진 겹이 스크롤 길이를 늘리지 않게(왼 · 위 -20 은 스크롤 밖)
+    expect(p).not.toMatch(/data-pair-card[^{]*\{(?:[^}]*;)?top:\d/);       // 칸마다 고정 위 자리 없음(옛 108 · 388 · 372)
+    expect(p).not.toMatch(/data-pair-card[^{]*\{(?:[^}]*;)?height:\d/);    // 고정 높이 없음(옛 268 · 292)
+    const all = (await import('../screens/u2.app.css?raw')).default.replace(/@media \(orientation:portrait\)\{[\s\S]*?\n\}/g, '');
+    expect(all).not.toMatch(/data-pair-(card|pill)|\.u2 :is\(\.top/);   // 가로(시안 값)에는 손대지 않음
   });
-  it('u2 완료(3/3): 세로면 완료 칸 · 로봇 칸(시안 left 428 = 화면 밖)을 위아래로', async () => {
-    const p = portrait((await import('../screens/u2.app.css?raw')).default);
-    const done = rule(p, '.u23 [data-pair-card="done"]')!, robot = rule(p, '.u23 [data-pair-card="robot"]')!;
-    expect(done).toContain('bottom:auto!important');
-    expect(Number(/top:(\d+)px/.exec(robot)![1])).toBe(68 + Number(/height:(\d+)px/.exec(done)![1]) + 12);
-    expect(robot).toContain('bottom:auto!important');
+  it('u2 세로: 칸 아래 단추(아래 22 · 높이 52)와 확인 줄(아래 14 · 높이 39) 자리를 칸 아래 여백으로 비워, 내용(이름 입력 · 긴 이름)과 12 px 이상 떨어짐', async () => {
+    const p = await portraitU2(), base = (await import('../screens/u2.app.css?raw')).default;
+    const nameDone = rule(p, '.u2 :is([data-pair-card="name"],[data-pair-card="done"])')!, check = rule(p, '.u22 [data-pair-card="check"]')!;
+    // 단추 자리: 이름 칸 = tsx 인라인 bottom 22 · height 52, 완료 칸 = u2.app.css .u23 .scanb/.prim bottom 22 · height 52
+    const src = (await import('../screens/phonepair.tsx?raw')).default;
+    expect(src).toContain("className=\"sec\" style={{ left: '22px', bottom: '22px', width: '112px', height: '52px' }}");
+    expect(src).toContain("className=\"prim\" style={{ left: '146px', right: '22px', bottom: '22px', height: '52px' }}");
+    expect(base).toContain('.u23 .scanb{bottom:22px!important;right:calc(50% + 4px)!important;height:52px!important}');
+    const btnTop = 22 + 52;
+    expect(px(nameDone, 'padding-bottom') - btnTop).toBeGreaterThanOrEqual(12);
+    // 확인 줄 .chk: 인라인 bottom 14 · paddingTop 8 + 줄 높이 31(u2.css .chk div height 31)
+    expect(src).toContain("className=\"chk\" style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px'");
+    expect(px(check, 'padding-bottom') - (14 + 8 + 31)).toBeGreaterThanOrEqual(8);
   });
   it('u2 어둠 판: 사진 바탕이 없을 때 흰 바탕이 아니라 브랜드 바탕 토큰(--paper) · 밝은 판은 시안 흰 바탕 그대로', async () => {
     const css = (await import('../screens/u2.app.css?raw')).default;
