@@ -207,10 +207,14 @@ def test_pause_stops_adding_points_and_resume_continues(setup, agent_mapper):
         assert first > 0
         paused = call('pause')
         assert paused.status_code == 200 and paused.json()['paused'] is True, paused.text
-        assert call('pause').json()['paused'] is True          # repeat is the same answer, no second frame
-        assert len([x for x in peer.queue._queue if x.get('op') == 'pause']) == 1
+        assert call('pause').json()['paused'] is True          # repeat: same answer, same frame re-sent
+        sent = [x for x in peer.queue._queue if x.get('op') == 'pause']
+        assert len(sent) == 2 and sent[0]['command_id'] == sent[1]['command_id']
         frame = deliver('pause')
         assert frame['command_id'] != initial['command_id'] and mapper.paused
+        # The agent keeps reporting with the start command_id, so its progress is still accepted.
+        assert str(mapper.command_id) == initial['command_id']
+        assert current(s).get('pause_command_id') is None
         assert feed(2, 3.0) == first                            # no points while paused
         resumed = call('resume')
         assert resumed.status_code == 200 and resumed.json()['paused'] is False
@@ -224,3 +228,146 @@ def test_pause_stops_adding_points_and_resume_continues(setup, agent_mapper):
     finally:
         mapper.close()
         mapper.io.shutdown(wait=True)
+
+
+# ---------- Codex 검토 2204b8b9 (P1 둘 · P2 다섯 · P3 하나), 항목마다 시험 하나 ----------
+
+def _done_job(s, tmp_path, *, save=True):
+    """A session whose post job is supervisor-confirmed DONE but not yet published (nobody polled)."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = lambda root: W.run_all(root) or True
+    session = start(s)['session_id']
+    if save:
+        assert action(s, 'save', session).status_code == 202
+    _upload_dump(http, rid, session, dump_files(tmp_path, np))
+    return session
+
+
+def _post(s, session):
+    http, headers, _, rid, _, _, _ = s
+    return http.get(P + f'/robots/{rid}/slam/{session}/post', headers=headers).json()
+
+
+def _versions(s):
+    http, _, floor, *_ = s
+    return http.get(P + f'/floors/{floor}/map-versions', headers=auth(http)).json()['items']
+
+
+def test_p1_delayed_scan_never_replaces_a_newer_approved_map(setup, tmp_path):
+    from .test_maps import upload, save
+    s = setup
+    http, headers, floor, *_ = s
+    session = _done_job(s, tmp_path)
+    admin = auth(http)
+    newer = save(http, admin, floor, upload(http, admin))         # an edit approved after the scan started
+    assert newer.status_code == 201, newer.text
+    job = _post(s, session)
+    assert job['map_version_id'] is None and job['error_code'] == 'SLAM_POST_NOT_PUBLISHED_STALE', job
+    assert [v['id'] for v in _versions(s)] == [newer.json()['id']]
+    http.app.state.slam_post_publish_all()
+    assert len(_versions(s)) == 1
+
+
+def test_p1_cancelled_scan_is_not_published(setup, tmp_path):
+    s = setup
+    session = _done_job(s, tmp_path)
+    assert action(s, 'cancel', session).status_code == 200
+    job = _post(s, session)
+    assert job['map_version_id'] is None and job['error_code'] == 'SLAM_POST_NOT_PUBLISHED_CANCELLED', job
+    assert _versions(s) == []
+
+
+def test_p1_locked_owner_is_rechecked_before_publication(setup, tmp_path):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import User
+    s = setup
+    session = _done_job(s, tmp_path)
+    with Session(s[6]) as db:
+        for user in db.query(User).filter(User.role == 'OPERATOR'):
+            user.locked = True
+        db.commit()
+    s[0].app.state.slam_post_publish_all()
+    assert _versions(s) == []
+    folder = next(p / session for p in Path(tmp_path).rglob('slam-post') if (p / session).is_dir())
+    assert J.read(folder)['publish_error'] == 'OWNER_CHANGED'
+
+
+def test_p2_unconfirmed_child_done_is_not_published(setup, tmp_path, monkeypatch):
+    from apps.server.fh_server import slam_worker as W
+    monkeypatch.setattr(W, 'confirm', lambda folder, attempt: None)   # supervisor has not finished its checks
+    s = setup
+    session = _done_job(s, tmp_path)
+    job = _post(s, session)
+    assert job['state'] == 'DONE' and job['map_version_id'] is None
+    assert _versions(s) == []
+
+
+def test_p2_publication_marker_never_overwrites_a_retry(setup, tmp_path, monkeypatch):
+    import threading
+    s = setup
+    http = s[0]
+    session = _done_job(s, tmp_path)
+    root = None
+    for path in Path(tmp_path).rglob('slam-post'):
+        if (path / session).is_dir():
+            root = path / session
+    assert root is not None
+    with J.locked(root):
+        worker = threading.Thread(target=http.app.state.slam_post_publish_all)
+        worker.start()
+        time.sleep(1.0)            # the publisher reaches the marker write and waits for the lock
+        assert worker.is_alive()   # it does not write job.json while the retry holds the lock
+        J._retry(root)             # what POST .../post/retry does under the same lock
+    worker.join(10)
+    assert J.read(root)['state'] == 'QUEUED'
+
+
+def test_p2_pause_is_rejected_once_a_save_started_even_in_unknown(setup):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import MappingSession
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    session = start(s)['session_id']
+    assert action(s, 'save', session).status_code == 202
+    with Session(engine) as db:
+        row = db.get(MappingSession, session)
+        row.status = 'UNKNOWN'          # server-only GLIM mode reports UNKNOWN right after save
+        db.commit()
+    peer.last_rx = rt.clock()
+    r = http.post(P + f'/robots/{rid}/slam/pause', headers=headers, json={'session_id': session})
+    assert r.status_code == 409 and r.json()['error']['code'] == 'MAPPING_STATE_CONFLICT'
+
+
+def test_p2_failed_publication_keeps_a_shared_model_file(setup, tmp_path, monkeypatch):
+    from apps.server.fh_server import maps as M
+    s = setup
+    http = s[0]
+    session = _done_job(s, tmp_path)
+    first = _post(s, session)['map_version_id']
+    assert first
+    admin = auth(http)
+    assert http.get(P + f'/map-versions/{first}/model', headers=admin).status_code == 200
+    # Same points again (retry → same GLB bytes, same content path), and publication fails late.
+    assert http.post(P + f'/robots/{s[3]}/slam/{session}/post/retry', headers=s[1]).status_code == 202
+
+    def boom(db, floor):
+        raise RuntimeError('late failure')
+    monkeypatch.setattr(M, 'refresh_connectors', boom)
+    http.app.state.slam_post_publish_all()
+    assert len(_versions(s)) == 1
+    assert http.get(P + f'/map-versions/{first}/model', headers=admin).status_code == 200
+
+
+def test_p3_agent_report_cannot_clear_the_server_pause(setup):
+    from .test_slam_mapping import report, current
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    initial = start(s)
+    peer.last_rx = rt.clock()
+    assert http.post(P + f'/robots/{rid}/slam/pause', headers=headers,
+                     json={'session_id': initial['session_id']}).json()['paused'] is True
+    peer.last_rx = rt.clock()
+    assert report(s, initial, paused=False).status_code == 202
+    assert current(s)['paused'] is True

@@ -235,3 +235,12 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
   `GET /map-versions/{id}` · `/image` · `/model` 로 연다.
 - 로봇 쪽 bundle(Point-LIO 실시간 판)은 기존대로 먼저 올라간다(GLIM 미확인이면 RECEIVED_ONLY · 승인 대기 판).
   서버 GLIM 이 끝나면 그 뒤 판이 승인 판이 된다. GLIM 이 실패하면 Point-LIO 판이 남는다.
+
+게시 조건 (Codex 검토 2204b8b9 반영): 작업기 감독이 그 시도를 확인(`confirmed_attempt`)한 DONE 만,
+세션이 취소되지 않았고 시작 당시 담당자가 지금도 그 로봇 · 층의 담당 OPERATOR 일 때만,
+층의 지금 승인 판이 스캔 시작 때의 판(`base_version_id`) 이거나 이 세션이 만든 판일 때만 올린다.
+아니면 job 은 DONE 그대로 두고 `error_code` `SLAM_POST_NOT_PUBLISHED_STALE` · `_CANCELLED` · `_OWNER_CHANGED`
+와 쉬운 이유를 보인다 (결과 파일은 남음). job.json 의 읽기-쓰기는 `.job.lock` 으로 재시도와 직렬화한다.
+pause · resume 는 세션 command_id 를 바꾸지 않고 따로 `pause_command_id` 로 보내며, 같은 요청을 다시 하면
+같은 프레임을 다시 보낸다 (끊긴 연결 뒤 전달). 저장을 요청한 뒤(`save_requested_at`)에는 상태가 UNKNOWN 이어도 409.
+에이전트 보고의 `paused` 는 무시한다 (서버가 주인).

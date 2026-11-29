@@ -91,6 +91,7 @@ def owner_scope(db, org_id, robot_id, user, fail, floor_id=None):
 
 def progress(row):
     body = {**(row.progress or {}), 'session_id': row.id, 'floor_id': row.floor_id, 'status': row.status}
+    body.pop('pause_command_id', None)  # server bookkeeping of the last pause/resume frame
     if row.result and 'bundle' in row.result:
         body.update(map_version_id=row.result['map_version_id'], terrain_id=row.result.get('terrain_id'))
     elif row.result:
@@ -162,13 +163,13 @@ class Mapping:
                     server_time(row, body['op'] + '_forwarded_at')
                 db.commit()
 
-    def dispatch(self, row, op, *, actor_id=None):
+    def dispatch(self, row, op, *, actor_id=None, command_id=None):
         rid = str(row.robot_id)
         peer = self.realtime.agents.get(rid)
         if not self.connected(rid):
             self.fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         extra = dict(source=row.progress['source'], pipeline='point_lio+glim',
-            final_source=row.progress['final_source'], command_id=row.progress['command_id'],
+            final_source=row.progress['final_source'], command_id=command_id or row.progress['command_id'],
             requested_at=row.progress['times']['server_received_at'], revision=row.progress['revision']) if builtin(row) else {}
         body = C.AgentMappingCommand(op=op, session_id=row.id, floor_id=row.floor_id, **extra).model_dump(mode='json')
         # Preserve start→save ordering if both are queued before the first send.
@@ -311,7 +312,7 @@ class Mapping:
                     current.update_seq = msg.update_seq
                     current.frame_id, current.floor_z, current.cells = tile.frame_id, tile.floor_z, bytes(tile.cells)
                 supplied = msg.model_dump(mode='json', exclude_unset=True,
-                    exclude={'t', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
+                    exclude={'t', 'paused', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
                 times = dict(previous.get('times') or {})
                 if msg.times:
                     times.update(msg.times.model_dump(mode='json', exclude_none=True,
@@ -464,17 +465,19 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         row = selected(db, robot_id, body.session_id, auth[0])
         if not builtin(row):
             fail(409, 'MAPPING_PAUSE_UNSUPPORTED', '이 지도 만들기 방식은 잠시 멈춤을 지원하지 않습니다.')
-        if row.status not in ('STARTING', 'RUNNING', 'UNKNOWN'):
+        saving = ((row.progress or {}).get('times') or {}).get('save_requested_at')
+        if row.status not in ('STARTING', 'RUNNING', 'UNKNOWN') or saving:
             fail(409, 'MAPPING_STATE_CONFLICT', '스캔 중일 때만 멈추거나 이어 갈 수 있습니다.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         paused = op == 'pause'
-        if bool((row.progress or {}).get('paused')) == paused:
-            return progress(row)
-        row.progress = {**row.progress, 'command_id': str(uuid4()), 'paused': paused}
-        server_time(row, 'server_received_at')
-        db.commit()
-        mapping.dispatch(row, op)
+        if bool((row.progress or {}).get('paused')) != paused or not row.progress.get('pause_command_id'):
+            # The session's command_id stays the start's: the agent keeps reporting with it.
+            row.progress = {**row.progress, 'pause_command_id': str(uuid4()), 'paused': paused}
+            db.commit()
+        # A repeat re-sends the same frame (same id; the agent ignores a seen id), so a command
+        # lost on a dropped socket is delivered after reconnect.
+        mapping.dispatch(row, op, command_id=row.progress['pause_command_id'])
         return progress(row)
 
     @app.post('/api/v1/robots/{robot_id}/slam/pause', response_model=C.MappingProgress)
