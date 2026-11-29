@@ -1318,6 +1318,7 @@ export const EN: Record<string, string> = {
   '지금은 못 해요': 'I cannot right now', '알겠습니다': 'Okay', '앞으로 갑니다': 'Going forward', '뒤로 갑니다': 'Going back', '왼쪽으로 갑니다': 'Going left', '오른쪽으로 갑니다': 'Going right',
   '왼쪽으로 돕니다': 'Turning left', '오른쪽으로 돕니다': 'Turning right', '뒤로 돕니다': 'Turning around', '재개합니다': 'Resuming', '복귀합니다': 'Returning', '앉습니다': 'Sitting down',
   '실기는 이 말로 움직이지 않음 · 왼쪽 · 오른쪽으로 돌기를 쓰세요': 'Real robots do not move by this phrase · use turn left or turn right',
+  '일으키고 재개': 'Stand up and resume', '실기 일으키기 확인': 'Confirm standing up real robots',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1355,6 +1356,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
+  [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
   [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],

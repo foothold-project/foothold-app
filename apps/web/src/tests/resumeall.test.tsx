@@ -148,6 +148,52 @@ describe('결정 78 · 「모두 재개」', () => {
     expect(of('s2').length).toBe(s0);
     expect(bar()).not.toBeNull();
   });
+  it('[mai 19:34] 확인된 실기 · 확인 안 된 실기 · 시뮬이 섞임: 모두 정지는 셋 다 보냄 · 모두 재개는 시뮬 바로 · 확인 안 된 실기는 이름 줄로 건너뜀 · 「일으킬까요?」 창 한 번 뒤 확인된 실기만', () => {
+    const MIX = [R('s1', { sim: true, demo: false }), R('k1', {}), R('k2', {})];
+    mount('u-lee', MIX, {}, {});
+    stopAll();
+    expect(of('k1').filter((t) => t === 'stop')).toHaveLength(1); expect(of('k2').filter((t) => t === 'stop')).toHaveLength(1); expect(of('s1').filter((t) => t === 'stop')).toHaveLength(1);
+    act(() => { push('k2', { stop_applied: null } as Partial<ScreenState>); });   // k2 = 서버가 STOP 적용을 확인하지 못함
+    expect(resAll()?.textContent).toBe('모두 재개 (2 대)');
+    const k1 = of('k1').length, k2 = of('k2').length;
+    click(resAll()!); tick(50);
+    expect(res('s1')).toBe('■ S1 · 잠금 풀림');   // 시뮬은 창 없이
+    expect(res('k2')).toBe('▲ K2 · 현장 폰에서 정지 · 잠금 풀기');   // 건너뛴 실기 이름
+    expect(box.querySelectorAll('[data-real-ask]')).toHaveLength(1);
+    expect($('[data-real-ask]')!.textContent).toMatch(/^실기 1 대를 일으키고 재개합니다/);
+    expect(of('k1').length).toBe(k1);
+    click($('[data-real-ask-go]')!); tick(50);
+    expect(steps('k1').slice(k1)).toEqual(['lease.take', 'unlock', 'lease.release']);
+    expect(of('k2').length).toBe(k2);   // 확인 안 된 실기에는 보냄 0
+    expect($('[data-real-ask]')).toBeNull();
+  });
+  it('[mai 19:34] 창이 열린 사이 실기의 정지 확인이 사라지면(stop_applied null) 「일으키고 재개」 를 눌러도 그 실기는 보냄 0 · 이름 줄', () => {
+    mount('u-lee', [R('s1', { sim: true, demo: false }), R('k1', {})], {}, {});
+    stopAll();
+    click(resAll()!); tick(50);
+    expect($('[data-real-ask]')).not.toBeNull();
+    act(() => { push('k1', { stop_applied: null } as Partial<ScreenState>); });
+    const k1 = of('k1').length;
+    click($('[data-real-ask-go]')!); tick(500);
+    expect(of('k1').length).toBe(k1);
+    expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+  });
+  it('[mai 19:34] 영어판: 「일으킬까요?」 창 · 건너뛴 실기 줄도 영어', async () => {
+    const MIX = [R('s1', { sim: true, demo: false }), R('k1', {}), R('k2', {})];
+    mount('u-lee', MIX, {}, {});
+    stopAll();
+    act(() => { push('k2', { stop_applied: false } as Partial<ScreenState>); });
+    const off = syncLang(box);
+    try {
+      await act(async () => { setLang('en'); });
+      click(resAll()!); tick(50);
+      await act(async () => { setLang('ko'); }); await act(async () => { setLang('en'); });
+      const ask = $('[data-real-ask]')!;
+      expect(ask.textContent).not.toMatch(/[가-힣]/);
+      expect(ask.getAttribute('aria-label')).not.toMatch(/[가-힣]/);
+      expect(res('k2')!.replace('K2', '')).not.toMatch(/[가-힣]/);
+    } finally { await act(async () => { setLang('ko'); }); off(); }
+  });
   it('실기 창에서 「닫기」 = 실기에는 보냄 0 · 시뮬은 그대로 재개됨', () => {
     mount();
     stopAll();
