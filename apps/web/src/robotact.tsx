@@ -75,8 +75,8 @@ export function usePoseActs(realLow: boolean, posture: string | null | undefined
     why: st.why,
     /** 일어설 길이 없을 때 · 앉은 채 몸짓(서버 WRONG_POSTURE)을 화면이 먼저 막는 까닭 */
     restWhy: (name: ScreenAction['action']) => (standish(name) ? (up ? '' : st.why) : sitting && GESTURE.has(name) ? ACT_SITTING : ''),
-    /** 자세 보고 막음(postureWhy): 엎드린 뒤 엎드리기는 일어서기로 봄 */
-    poseWhy: (name: ScreenAction['action']) => postureWhy(standish(name) ? 'StandUp' : name, posture),
+    /** 자세 보고 막음(postureWhy): 엎드린 뒤 엎드리기는 일어서기로 봄. 앉기 접수 뒤 UNKNOWN(시뮬 4d39d467 · 실기 순정 앉음 보고) 이면 일어서기(RiseSit)만 엶 (app-lx 11/30 01:47) */
+    poseWhy: (name: ScreenAction['action']) => (standish(name) && up === 'RiseSit' && posture === 'UNKNOWN' ? '' : postureWhy(standish(name) ? 'StandUp' : name, posture)),
     /** 서버 접수 뒤 쉬는 자세 기억 */
     sent: (name: ScreenAction['action']) => setRest((r) => (standish(name) ? null : name === 'Sit' || name === 'StandDown' ? name : r)),
   };
