@@ -119,12 +119,12 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 const ThArt = () => <div className="th empty" data-th-art><svg className="art" data-scan-art viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: SCAN_ART }} /></div>;
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
-/** D13 「추가」: 스캔 전에 현장 · 층 등록. 새 현장 = 장소 → 같은 이름 건물 → 층 차례로(중간 실패 뒤 다시 누르면 만든 것은 건너뜀), 이 건물에 층 = 층만.
+/** D13 「추가」: 스캔 전에 현장 · 층 등록. 새 현장 = 장소 → 현장 층 추가 한 번(서버가 같은 이름 건물을 만듦 · A1 MAPPING.md · 중간 실패 뒤 다시 누르면 만든 장소는 건너뜀), 이 건물에 층 = 층만.
  *  권한 · 이름 규칙은 서버(만들기 'O' · 보이지 않는 글자 422)와 같은 검사를 먼저 */
 function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; building: Place['building'] }; cancel?: AbortSignal; done: (bid: string, fid: string, name: string) => void; close: () => void }) {
   const next = cur ? Math.max(0, ...cur.building.floors.map((f) => f.level)) + 1 : 1;
   const [mode, setMode0] = useState<'floor' | 'site'>(cur ? 'floor' : 'site'), [site, setSite] = useState(''), [name, setName] = useState(levelName(next)), [level, setLevel] = useState(String(next));
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), prog = useRef<{ key?: string; site?: string; building?: string }>({});
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), prog = useRef<{ key?: string; site?: string }>({});
   const setMode = (m: 'floor' | 'site') => { setMode0(m); setErr(''); const n = m === 'floor' ? next : 1; setName(levelName(n)); setLevel(String(n)); };
   const bad = (x: string) => (!x.trim() ? '이름을 입력하세요.' : /[\p{Cc}\p{Cf}]/u.test(x) ? '이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.' : '');
   const save = async (e?: FormEvent) => {
@@ -134,15 +134,14 @@ function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; b
     setBusy(true); setErr('');
     let k: Kind = 'sites';
     try {
-      let bid = cur?.building.id ?? '';
+      const p = { name: name.trim(), level: Number(level) };
+      let f: MapFloor;
       if (mode === 'site') {
         const key = site.trim(); if (prog.current.key !== key) prog.current = { key };
         if (!prog.current.site) prog.current.site = (await api.createSite(key, 'REAL', cancel)).id;
-        k = 'buildings'; if (!prog.current.building) prog.current.building = (await api.createBuilding(prog.current.site, key, cancel)).id;
-        bid = prog.current.building;
-      }
-      k = 'floors'; const f = await api.createFloor(bid, { name: name.trim(), level: Number(level) }, cancel);
-      prog.current = {}; done(bid, f.id, mode === 'site' ? `${site.trim()} ${name.trim()}` : `${cur!.building.name} ${name.trim()}`);
+        k = 'floors'; f = await api.createSiteFloor(prog.current.site, p, cancel);
+      } else { k = 'floors'; f = await api.createFloor(cur!.building.id, p, cancel); }
+      prog.current = {}; done(f.building_id, f.id, mode === 'site' ? `${site.trim()} ${name.trim()}` : `${cur!.building.name} ${name.trim()}`);
     } catch (x) { const f = x as ApiFail; if (f.code !== 'CANCELED') setErr(placeFail(f, k)); }
     finally { setBusy(false); }
   };

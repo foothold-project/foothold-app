@@ -189,6 +189,8 @@ export const api = {
   createSite: (name: string, purpose: 'SIM' | 'REAL', cancel?: AbortSignal) => call<MapSite>('POST', '/sites', { name, purpose }, { cancel }),   // purpose = 지도 탭 REAL·시뮬 탭 SIM(SIM-REAL-SPLIT)
   createBuilding: (site: string, name: string, cancel?: AbortSignal) => call<MapBuilding>('POST', `/sites/${encodeURIComponent(site)}/buildings`, { name }, { cancel }),
   createFloor: (building: string, p: FloorCreate, cancel?: AbortSignal) => call<MapFloor>('POST', `/buildings/${encodeURIComponent(building)}/floors`, p, { cancel }),
+  /** 현장 «층 추가» 한 번(A1 · MAPPING.md): 현장의 첫 건물에 · 건물이 없으면 현장 이름으로 만듦. 같은 층 번호 409 FLOOR_LEVEL_EXISTS */
+  createSiteFloor: (site: string, p: FloorCreate, cancel?: AbortSignal) => call<MapFloor>('POST', `/sites/${encodeURIComponent(site)}/floors`, p, { cancel }),
   savePlace: (kind: 'sites' | 'buildings' | 'floors', id: string, p: FloorPatch, cancel?: AbortSignal) => call<unknown>('PATCH', `/${kind}/${encodeURIComponent(id)}`, p, { cancel }),
   /** 휴지통으로 옮기기(204, §5.1 — 이미 휴지통이어도 204). 휴지통 밖 하위 건물·층이 있거나 로봇·시뮬·실행·배정이 쓰는 층이면 409 RESOURCE_IN_USE */
   deletePlace: (kind: 'sites' | 'buildings' | 'floors', id: string, cancel?: AbortSignal) => call<void>('DELETE', `/${kind}/${encodeURIComponent(id)}`, undefined, { cancel }),
@@ -218,7 +220,7 @@ export const api = {
   simTwin: (id: string, cancel?: AbortSignal) => call<SimTwin>('GET', `/map-versions/${encodeURIComponent(id)}/simulation-twin`, undefined, { cancel, ms: 10_000 }),
   /** 로봇으로 지도 만들기(apps/server/MAPPING.md) — 담당 운영자만(남은 403 MAPPING_OWNER_ONLY). 진행은 1초마다 slam() 으로(없으면 null) */
   slam: (robot: string, cancel?: AbortSignal) => call<MappingProgress | null>('GET', `/robots/${encodeURIComponent(robot)}/slam`, undefined, { cancel, ms: 10_000 }),
-  slamDo: (robot: string, op: 'start' | 'save' | 'cancel', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
+  slamDo: (robot: string, op: 'start' | 'save' | 'cancel' | 'pause' | 'resume', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
     call<MappingProgress>('POST', `/robots/${encodeURIComponent(robot)}/slam/${op}`, body, { cancel, ms: 20_000 }),
   /** 진행 중 2D 조각(apps/server/SLAM-CONTRACT.md tiles) — 한 쪽 4조각, next_cursor null = 끝. 판(revision)이 바뀌었으면 409 */
   slamTiles: (robot: string, session: string, revision: number, cursor: number, since: number, cancel?: AbortSignal) =>
