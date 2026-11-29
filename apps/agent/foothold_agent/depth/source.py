@@ -3,8 +3,9 @@
 It shares neither control locks nor executors. Close only signals; a native
 decoder or DDS operation that stalls can never delay the control watchdog/STOP.
 """
+import base64
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import secrets
 import threading
@@ -13,6 +14,7 @@ import time
 from foothold_agent.go2_direct.media import Publisher as MediaPublisher
 from .convert import colour, limits
 from .discovery import DEFAULT_TOPICS, Discovery, Images, choose, notice, shared_participant, UNAVAILABLE
+from .preview import HEIGHT, HIGH, LOW, WIDTH, read_preview
 
 STALL_SECONDS = 12.
 RETRY_SECONDS = 1.
@@ -54,6 +56,10 @@ class Source:
             self.status.update(depth_topics=rows, depth_selected=selected['name'] if selected else None, depth_notice=text)
 
     def run(self):
+        preview = self.env.get('FH_GO2_DEPTH_PREVIEW')
+        if preview:
+            self.run_preview(preview)
+            return
         discovery = images = None
         selected = None
         try:
@@ -205,6 +211,31 @@ class Source:
                         resource.close()
                     except Exception:
                         pass
+
+    def run_preview(self, path):
+        last_stamp = -1
+        watching = None
+        while not self.closing.is_set():
+            now = self.now()
+            packet = read_preview(path, int(now * 1e9), last_stamp)
+            if packet is not None:
+                observed, jpeg = packet
+                last_stamp = observed
+                received = observed / 1e9
+                captured_at = (datetime.now(timezone.utc) - timedelta(seconds=now-received)).isoformat()
+                with self.lock:
+                    if self.config is not None:
+                        self.seq += 1
+                        self.latest = received, dict(t='media.video', version='media/1', robot=self.config.robot,
+                            epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
+                            captured_at=captured_at, source='go2_depth', frame='depth_camera',
+                            mime='image/jpeg', width=WIDTH, height=HEIGHT,
+                            jpeg=base64.b64encode(jpeg).decode('ascii'), depth_min_m=LOW, depth_max_m=HIGH), None
+            live = 0 <= now - last_stamp / 1e9 <= 1 and last_stamp >= 0
+            if live != watching:
+                self.update([], None, 'D435i 미리보기 · 0.2–5 m · 가까움 빨강 / 멀리 파랑' if live else NO_IMAGE)
+                watching = live
+            self.closing.wait(.1)
 
     def sample(self, channel):
         if channel != 'depth':
