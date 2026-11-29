@@ -1341,6 +1341,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 고정 속도 측정 한 줄(serverdrive measLine)
   [/^vy ([+−]?[\d.]+) · (상한 안|상한 넘음) · (\d\d:\d\d:\d\d) ~ (\d\d:\d\d:\d\d|측정 중) · 보낸 cmd (\d+) 개( · 입력으로 끝남| · 정지로 끝남)?$/, (m) => `vy ${m[1]} · ${m[2] === '상한 안' ? 'within cap' : 'over cap'} · ${m[3]} ~ ${m[4] === '측정 중' ? 'measuring' : m[4]} · ${m[5]} cmd sent${m[6] === ' · 입력으로 끝남' ? ' · ended by input' : m[6] ? ' · ended by stop' : ''}`],
   [/^속도 상한 \(([\d.]+) m\/s\) 을 넘음$/, (m) => `Over the speed cap (${m[1]} m/s)`],
+  // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
+  [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
+  [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
   [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],

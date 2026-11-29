@@ -14,6 +14,7 @@ import { USERS, type Robot } from './fixtures';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { api } from '../api';
 import { rt } from '../rt';
+import { setLang, syncLang } from '../lang';
 import { HELD, NEWER, NO_RUN_HOLD, RUN_WAIT_MS, TAB_NOTE, ZERO_HOLD_MS, canTake } from '../fleetunlock';
 import { NOTHING_HELD, returnOp } from '../screens/u4/robotu4';
 
@@ -459,6 +460,61 @@ describe('결정 78 · 「모두 재개」', () => {
     expect($('[data-held-give="d1"]')).toBeNull();
     const c = of('d1').filter((t) => t === 'cmd').length; tick(1000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBe(c);
+  });
+  it('[조정 18:47] 영어: 「모두 재개 (N 대)」 = Resume all (N) · 「돌려주기 (N 대)」 = Give back (N)', async () => {
+    mount();
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); push('s1', PAUSED('s1')); });
+    const n = resAll()!.textContent!.match(/\((\d+) 대\)/)![1];
+    const off = syncLang(box);
+    await act(async () => { setLang('en'); });
+    try {
+      expect(resAll()!.textContent).toBe(`Resume all (${n})`);
+      await act(async () => { setLang('ko'); });
+      click(resAll()!); tick(500);
+      await act(async () => { setLang('en'); });
+      expect($('[data-held-give-all]')!.textContent).toBe('Give back (2)');
+    } finally { await act(async () => { setLang('ko'); }); off(); }
+  });
+  it('[reviewer M6] 로그아웃(disconnect) 은 남은 조종 고리 등록도 비움 → 다음 세션 모두 재개 뒤 0 이 나감', () => {
+    mount();
+    rt.driving('d1');   // 풀지 않은 등록(화면이 내려가지 못한 채 로그아웃)
+    act(() => root?.unmount()); root = null; box.remove();   // App 이 내려가며 rt.disconnect
+    heldD1();
+    const c0 = cmds('d1').length;
+    tick(2000);
+    expect(cmds('d1').length - c0).toBeGreaterThan(10);
+  });
+  it('[reviewer F5] 사람이 원래 쥔 조종권으로 모두 재개 → 임무가 끝나도 돌려주지 않음', () => {
+    mount();
+    const un = rt.watch('d1');   // 조종 화면을 열고 사람이 직접 받음(모두 재개가 받은 것 아님)
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') { order.push(m); w.recv({ t: 'reply', id: m.id, ok: true }); return void w.recv(lease('d1', LEE, 'T-own')); } a0(m); };
+    act(() => { rt.take('d1', false); }); tick(50);
+    expect(rt.get('d1').lease).toBe('T-own');
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(of('d1').slice(d0)).not.toContain('lease.take');
+    expect(of('d1').slice(d0)).toContain('run.control');   // 쥔 조종권으로 재개함
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'COMPLETED' } } as Partial<ScreenState>); }); tick(100);
+    expect(of('d1').slice(d0)).not.toContain('lease.release');
+    expect(rt.get('d1').lease).toBe('T-own');
+    un();
+  });
+  it('[reviewer F5] 모두 재개가 받은 lease 가 바뀐 뒤(다시 받음) 임무가 끝나면 새 lease 는 그대로', () => {
+    heldD1();
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') { order.push(m); w.recv({ t: 'reply', id: m.id, ok: true }); return void w.recv(lease('d1', LEE, 'T-new')); } a0(m); };
+    const un = rt.watch('d1');
+    act(() => { w.recv(lease('d1', LEE, 'T-new')); }); tick(50);   // 비는 틀 없이 새 lease 로 바뀜(같은 계정 다른 받기)
+    expect(rt.get('d1').lease).toBe('T-new');
+    const d0 = of('d1').length;
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'COMPLETED' } } as Partial<ScreenState>); }); tick(100);
+    expect(of('d1').slice(d0)).not.toContain('lease.release');
+    expect(rt.get('d1').lease).toBe('T-new');
+    un();
   });
   it('[Codex 88f4c870 P2] 「돌려주기」 는 결과 알림과 따로 · 알림이 사라져도 남음 · 그 lease 가 끝나면 사라지고 새로 받은 조종권에는 안 붙음', () => {
     heldD1();
