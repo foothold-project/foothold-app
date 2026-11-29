@@ -305,6 +305,7 @@ class Realtime:
         self.authorize, self.api_error, self.clock = relay_authorize, api_error, clock
         self.last_state_received = {}
         self.arbiter = Arbiter(clock)
+        self.arbiter.run_continues = self.run_continues
         self.screens: dict[str, Peer] = {}
         self.agents: dict[str, Peer] = {}
         self.robot_changes = set()
@@ -1171,8 +1172,25 @@ class Realtime:
             elif r.request and r.request.actor == actor:
                 self.apply(self.arbiter.cancel_request(rid))
 
+    def run_continues(self, rid):
+        """A3 (팀장 11/29 19:10): 이 로봇의 임무가 지금 돌고 있으면 사람이 떠나도 임무는 계속 (Arbiter.to_run).
+        멈춘 (PAUSED · 잠김) · 끝난 임무 · 연결 없는 로봇은 아님 = 지금 규칙 (lease null → STOP). 넘길 때 그 lease 를
+        임무에 적어 둔다: 임무가 끝나면 run_finished 로 반납되고, 임무 일시정지는 schedule_pause 길을 탄다."""
+        from .runs import TERMINAL
+        run = self.__dict__.get('runs', {}).get(rid)  # bare test rigs (Realtime.__new__) have no runs
+        peer, record = self.agents.get(rid), self.arbiter.robots.get(rid)
+        if (not run or run.get('status') in TERMINAL or run.get('status') == 'PAUSED' or not peer or peer.closing
+                or record is None or record.latched or record.holder is None):
+            return False
+        run['lease_id'], run['handoff'] = record.holder.lease_id, run.get('run_id')
+        return True
+
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
+            if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
+                    and rid in self.agents and self.run_continues(rid)):
+                self.apply(self.arbiter.to_run(rid))  # A3: a gone screen leaves the running mission going
+                continue
             if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
                     and rid in self.agents and self.agents[rid].simulation):
                 # Demo robot: this lease IS the relay's Hub controller, and server pings keep the relay
@@ -2465,6 +2483,19 @@ class Realtime:
                 peer.phone_ack_pending.discard(seq)
                 peer.phone_ack_queue.task_done()
 
+    def run_lease_end(self, rid):
+        """The run's RUN lease goes back when its run ends. A3: a lease a leaving person handed to the run
+        (run_continues) also goes back when that run pauses (STOP · 모두 정지 · 대기): a paused run cannot
+        resume on a RUN lease, a person takes the lease and resumes (모두 재개 · #537)."""
+        run = self.runs.get(rid)
+        holder = self.arbiter.robot(rid).holder
+        if not (run and holder and holder.holder_type == 'RUN' and run.get('lease_id') == holder.lease_id):
+            return
+        if run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+            self.apply(self.arbiter.revoke(rid, cause='run_finished'))
+        elif run['status'] == 'PAUSED' and run.get('handoff') == run.get('run_id') and holder.actor is None:
+            self.apply(self.arbiter.revoke(rid, cause='run_paused'))
+
     async def run_report_writer(self, rid, peer):
         from .runs import record, sample_path, snapshot, rejection, execution_capabilities
         while True:
@@ -2496,12 +2527,7 @@ class Realtime:
                               and previous['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
                             previous.update(status=payload.status, step=payload.step,
                                             wait_reason=payload.wait_reason, fail_code=payload.fail_code)
-                        run = self.runs.get(rid)
-                        holder = self.arbiter.robot(rid).holder
-                        if (run and run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
-                                and holder and holder.holder_type == 'RUN'
-                                and run.get('lease_id') == holder.lease_id):
-                            self.apply(self.arbiter.revoke(rid, cause='run_finished'))
+                        self.run_lease_end(rid)
             except Exception:
                 raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
                 retry = rejection(raw, 'RUN_REPORT_STORAGE') if kind == 'report' else None
