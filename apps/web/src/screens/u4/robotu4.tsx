@@ -392,7 +392,7 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
 /** 로봇 설정 창(시안 u4_5 칸 · 순서 · 글 그대로): 이름 · 기체번호 · 담당 | 연결 끊기 · 로봇 삭제 | 지우면 … 기록은 남습니다.
  *  논리는 pairing ManageRobot 과 같다(이름 PATCH · 연결 끊기 · 지우기 확인 · 담당 넘기기). 시안에 없는 것(확인 줄 · 결과 · 담당 넘기기 목록 · 총괄 담당 지정)은 그 아래 */
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
-  const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN';
+  const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string) => {
@@ -422,14 +422,15 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
       <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
-      <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+      {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+        : <div className="fld" data-u4-owner>{ownerName(r)}</div>}
     </div>
-    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
+{may && <>    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!own || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
         aria-disabled={!own || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
     </div>
-    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p>
+    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`

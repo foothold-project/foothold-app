@@ -199,10 +199,10 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
   const ROBOTS = [robot('r-b', 'Go2-B', 'o2', '박운영'), robot('r-a', 'Go2-A', 'o1', '이운영')];
   const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
   const row = (name: string) => fleetRow(box, name);
-  it('운영 관리자는 scope=mine: 내게 배정된 로봇만, 보는 중 없음, STOP 은 됨', async () => {
+  it('운영 관리자도 scope=all(D11 lead 11/29 09:14): 서버가 준 목록 그대로, STOP 은 됨', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')], { 'GET /dashboard': { status: 200, body: { robots_total: 1, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } } }));
     await open();
-    expect(calls.find((c) => c.path.startsWith('/robots?'))!.path).toBe('/robots?scope=mine&limit=100');
+    expect(calls.find((c) => c.path.startsWith('/robots?'))!.path).toBe('/robots?scope=all&limit=100');
     expect(fleetNames(box)).toEqual(['Go2-A']);
     expect($('main')!.textContent).not.toContain('보는 중');
     expect($('[aria-label="다른 로봇"]')).toBeNull();
@@ -216,7 +216,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(FakeWS.last.of('stop')).toMatchObject([{ robot: 'r-a' }]);
     expect($('a[href="#/drive"]')).toBeNull();
   });
-  it('역할 바꿔 다시 로그인: 운영 관리자 mine(주기 갱신·목록 다시 받기도) → 총괄 all → 운영 관리자 mine', async () => {
+  it('역할 바꿔 다시 로그인: 운영 관리자 all(주기 갱신·목록 다시 받기도 · 내 로봇이 위) → 총괄 all → 운영 관리자 all', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       let me = LEE;
@@ -230,7 +230,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       const scopes = () => calls.filter((c) => c.path.startsWith('/robots?')).map((c) => new URLSearchParams(c.path.split('?')[1]).get('scope'));
       const names = () => fleetNames(box);
       await open();
-      expect(names()).toEqual(['Go2-A']);
+      expect(names()).toEqual(['Go2-A', 'Go2-B']);
       act(() => { vi.advanceTimersByTime(LIST_MS); });   // 주기 갱신
       await flush();
       act(() => FakeWS.last.open());
@@ -238,7 +238,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       await flush();
       const n = scopes().length;
       expect(n).toBeGreaterThanOrEqual(3);   // 처음·주기 갱신·회수 뒤(그 밖의 다시 받기도 같은 범위)
-      expect(new Set(scopes())).toEqual(new Set(['mine']));
+      expect(new Set(scopes())).toEqual(new Set(['all']));
 
       openWho(); act(() => btn('로그아웃')!.click()); await flush();
       await login('kim', 'pw');
@@ -250,8 +250,8 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
 
       openWho(); act(() => btn('로그아웃')!.click()); await flush();
       await login('lee', 'pw');
-      expect(names()).toEqual(['Go2-A']);
-      expect(new Set(scopes().slice(m))).toEqual(new Set(['mine']));
+      expect(names()).toEqual(['Go2-A', 'Go2-B']);
+      expect(new Set(scopes().slice(m))).toEqual(new Set(['all']));
     } finally { vi.useRealTimers(); }
   });
   it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
@@ -376,10 +376,10 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(card.querySelector('button')!.textContent).toBe('보기만');
     expect(card.querySelector('[data-why]')!.textContent).toContain('아직 연결되지 않아');
   });
-  it('담당 로봇 0대(scope=mine 빈 목록): 빈 화면이 아니라 배정 요청 안내, 설정 탭은 열림', async () => {
+  it('담당 로봇 0대(빈 목록): 빈 화면이 아니라 배정 요청 안내, 설정 탭은 열림', async () => {
     serve(signedIn(LEE, []));
     await open();
-    expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=mine');
+    expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=all');
     expect($('[data-empty="robots"]')!.textContent).toContain('담당 로봇이 없습니다');   // PC: 연결 코드 등록·총괄에게 담당 요청·시뮬 안내(ROBOT-TAB 11-02)
     expect($('[data-empty="robots"]')!.textContent).toContain('총괄에게 담당 지정을 요청');
     expect($('[data-empty="robots"]')!.textContent).toContain('«시뮬 탭 열기»');   // 칠한 다음 할 일은 하나(U11-04): «+ 새 로봇 추가» · 시뮬은 칠하지 않은 «시뮬 탭 열기»(08:27)

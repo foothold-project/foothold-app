@@ -430,3 +430,25 @@ describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 
     expect(w.of('cmd').length).toBe(n1);
   });
 });
+
+describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + lease_actions 단추만 · 담당 전용 단추 없음', () => {
+  it('비담당 운영자: 남의 로봇 r7 에 요청 단추(request) · 로봇 설정에 연결 끊기 · 삭제 · 담당자 바꾸기 없음', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
+    click($('[data-seg="로봇 설정"]')!);
+    expect($('[data-u4-settings]')).not.toBeNull();
+    expect($('[data-u4-cut]')).toBeNull();
+    expect($('[data-u4-delete]')).toBeNull();
+    expect($('[data-u4-owner]')!.textContent).not.toContain('담당자 바꾸기');
+  });
+  it('담당 로봇에는 그대로 있음', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-3');
+    click($('[data-seg="로봇 설정"]')!);
+    expect($('[data-u4-cut]')).not.toBeNull();
+    expect($('[data-u4-delete]')).not.toBeNull();
+  });
+});

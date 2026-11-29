@@ -498,12 +498,12 @@ describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
     await click(btn('넘기기…', transfer()));
     const go = btn('넘기기', card('담당 넘기기 확인'))!;
-    const before = sent('GET', '/robots?scope=mine&limit=100').length;
+    const before = sent('GET', '/robots?scope=all&limit=100').length;
     act(() => { go.click(); go.click(); });   // 같은 틱 두 번 누름
     await flush();
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(1);
     expect(sent('PATCH', '/robots/r-a')[0].body).toEqual({ owner_user_id: 'o2' });
-    expect(sent('GET', '/robots?scope=mine&limit=100').length).toBeGreaterThan(before);   // refresh
+    expect(sent('GET', '/robots?scope=all&limit=100').length).toBeGreaterThan(before);   // refresh
     expect($('[data-manage]')).toBeNull();   // 이제 담당 아님 — 관리·넘기기 사라짐
     expect($('[data-transfer]')).toBeNull();
   });

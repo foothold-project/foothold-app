@@ -94,7 +94,8 @@ export function driveBlock(u: User, r: Robot): string | null {
 }
 
 /** 로봇 목록 범위(ADR-003 결정 2, 확정 10-25): 운영자는 내게 배정된 로봇만(scope=mine), 총괄은 전체(scope=all). 로그인·새로고침·목록 다시 받기 모두 이 값 */
-export const listScope = (u: Pick<User, 'role'>): 'mine' | 'all' => (u.role === 'ORG_ADMIN' ? 'all' : 'mine');
+/** 목록 범위: 모두 all(D11 lead 11/29 09:14 · 비담당 운영자도 남의 로봇에 조종권 요청). 남의 로봇은 보기 + 서버 lease_actions 단추만, 구독은 담당 로봇만(App mine) */
+export const listScope = (_u: Pick<User, 'role'>): 'mine' | 'all' => 'all';
 /** PC 관제 고르기(02 기능 §1.1): 받은 목록 그대로. 운영자 목록은 서버가 내 로봇만 주지만, 담당이 바뀌는 사이 남은 남의 로봇은 뒤로(보는 중) */
 export const robotsFor = (u: User, list = ROBOTS) => (u.role === 'ORG_ADMIN' ? list : [...myRobots(u, list), ...list.filter((r) => r.owner !== u.id)]);
 /** 폰·내 로봇 범위(02 기능 §1.2): 운영자는 담당 로봇만, 총괄은 전체(실기 포함 · 11/28) */
