@@ -381,7 +381,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     click($('[data-u4-damp]')!); expect(damps()).toBe(1);
   });
 
-  it('동작 단추: 조종 전이면 까닭만 · 조종 중이면 서버로 그 동작 하나 · START 중 일어서기는 시안 까닭', () => {
+  it('동작 단추: 조종 전이면 까닭만 · 조종 중이면 서버로 그 동작 하나 · START 중 앉은 뒤 일어서기 = RiseSit(팀장 11/30 01:12)', () => {
     mount('u-park'); serve('r7');
     click($('[data-u4-act="Sit"]')!);
     expect(text($('[data-u4-why]'))).toBe('조종 시작 후 사용할 수 있습니다.');
@@ -390,10 +390,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     click($('[data-u4-act="Sit"]')!);
     expect(w.of('action').map((m) => m.action)).toEqual(['Sit']);
     act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
-    expect($('[data-u4-act="StandUp"]')!.className).toBe('no');
+    expect($('[data-u4-act="StandUp"]')!.className).not.toBe('no');   // 앉은 뒤에는 START 에서도 막지 않음 · 선 채 START 막음은 robotu4pose 시험
     click($('[data-u4-act="StandUp"]')!);
-    expect(text($('[data-u4-why]'))).toBe('START 에서는 일어서기를 보낼 수 없습니다 · 앉은 뒤 「앉기」 를 다시 누르면 일어납니다');
-    expect(w.of('action').map((m) => m.action)).toEqual(['Sit']);
+    expect(w.of('action').map((m) => m.action)).toEqual(['Sit', 'RiseSit']);
   });
 
   it('로봇 0대: 시안 틀(목록 제목 · 추가 · 머리 칩 다섯 · 칸)은 그대로, 값만 「없음」', () => {

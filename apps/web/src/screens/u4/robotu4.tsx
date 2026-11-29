@@ -31,7 +31,7 @@ import { LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, jointName } from '../../go2model';
 import { actionResultText } from '../actiontrial';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, postureWhy, stickTok, useRestartAsk, RESTART_ASK } from '../../robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, ACT_SITTING, STANDUP_WHY, requestLine, actOff, actWhy, postureWhy, restOf, standCmd, stickTok, useRestartAsk, RESTART_ASK, type RestPose } from '../../robotact';
 import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
@@ -897,21 +897,33 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : gapTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
   const hotTag = hotJ != null && hotJ >= 60 ? `${jointName(JOINTS[temps!.hot])} ${Math.round(hotJ)} °C · 경고` : null;
+  // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
+  const posture = s?.posture?.state;
+  const [rest, setRest] = useState<RestPose>(null);
+  const realLow = lowlevel && !r.sim, st = standCmd(realLow, posture, rest), up = st.cmd, { sitting, lying: liesDown } = restOf(posture, rest);
+  /** 누른 단추 → 보낼 명령: 일어서기 = up, 엎드린 뒤 엎드리기 = 일어서기(조이스틱 L2+A 토글과 같게 · 단추 이름도 「일어서기」) */
+  const standish = (name: ScreenAction['action']) => name === 'StandUp' || (name === 'StandDown' && liesDown);
+  const sendOf = (name: ScreenAction['action']) => (standish(name) ? up : name);
+  const GESTURE = new Set<ScreenAction['action']>(['Sit', 'Stretch', 'Hello', 'Heart', 'Greet']);
+  /** 일어서기 길이 없을 때 · 앉은 채 몸짓(서버 WRONG_POSTURE: 몸짓은 선 채에서만)을 화면이 먼저 막는 까닭 */
+  const restWhy = (name: ScreenAction['action']) => (standish(name) ? (up ? '' : st.why) : sitting && GESTURE.has(name) ? ACT_SITTING : '');
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
-    const no = actWhy(name, lowlevel); if (no) return say(no);
+    const no = actWhy(name, realLow, !!up) || restWhy(name); if (no) return say(no);
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
+    const cmd = sendOf(name); if (!cmd) return say(st.why);
+    const stand = standish(name);
     d.zero(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); setRest(stand ? null : name === 'Sit' || name === 'StandDown' ? name : rest); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
-  const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
+  const offAct = (name: ScreenAction['action']) => actOff(name, realLow, !!up);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
-  const posture = s?.posture?.state;
   const actCommon = !can ? noDrive(c, r, demo) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
-    || postureWhy(name, posture)
-    || actWhy(name, lowlevel);
+    || postureWhy(standish(name) ? 'StandUp' : name, posture)   // 엎드린 뒤 엎드리기 = 일어서기로 봄
+    || restWhy(name)
+    || actWhy(name, realLow, !!up);
   // D11 A 요청자(담당 아닌 운영자): 폰과 같은 요청 줄 + 서버 결과 글을 조종 시작 옆 한 줄에(조종 중이어도 · 남은 초는 250 ms 마다)
   const [, setTickN] = useState(0);
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
@@ -1034,10 +1046,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
         <div className="act">{ACTS.map(([name, t, em, ic]) => {
-          const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
+          const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, !!up) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
           return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
             aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>
-            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}<em>{name === 'StandUp' && !lowlevel ? 'L2+A' : name === 'StandUp' ? em : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
+            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{name === 'StandDown' && liesDown ? '일어서기' : t}<em>{name === 'StandUp' ? (up === 'RiseSit' ? 'R1+B' : !realLow || up ? 'L2+A' : em) : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg && <NoteText t={msg} />}</div>
         {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}

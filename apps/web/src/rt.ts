@@ -161,6 +161,19 @@ const TEXT: Record<string, string> = {
   NOT_ROBOT_OWNER: '이 로봇의 담당자가 아닙니다.',
   NETWORK: `${LINK_LOST} 다시 연결되면 누르세요.`,
 };
+/** 동작 단추 거절 code → 사람 말(app-lx 11/30 01:15 서버 code 목록 · 단추 아래 까닭 한 줄). 없으면 위 TEXT · 서버 message */
+const ACT_TEXT: Record<string, string> = {
+  NOT_AUTHORIZED: '조종권 또는 현장 승인이 유효하지 않습니다. [조종 시작]부터 다시 하세요.',
+  BUSY: '다른 동작이나 자세 바꾸기가 끝난 뒤 다시 누르세요.',
+  DUPLICATE: '이미 접수한 요청입니다.',
+  STOPPED: '정지가 걸려 있어 동작을 보낼 수 없습니다.',
+  STALE_STATE: '로봇 상태가 늦게 와서 거절했습니다. 잠시 뒤 다시 누르세요.',
+  MOVING: '움직이는 중이라 거절했습니다. 완전히 멈춘 뒤 다시 누르세요.',
+  ACTION_MOVING: '정지가 확인되지 않아 거절했습니다. 완전히 멈춘 뒤 다시 누르세요.',
+  WRONG_POSTURE: '지금 자세에서는 할 수 없습니다. 일어서기는 엎드리거나 앉은 뒤, 몸짓은 선 채에서만 됩니다.',
+  LEASE_MISMATCH: '조종권을 받는 중입니다. 잠시 뒤 다시 누르세요.',
+  POLICY_STALE: '서버가 조종 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.',
+};
 /** 실행 명령 거절 문구 — 서버 event_messages 틀(RUN_*)을 그대로, 그 밖은 위 TEXT, 둘 다 없으면 코드 그대로 + 한 줄 */
 const RUN_TEXT: Record<string, string> = {
   RUN_NOT_ALLOWED: '{robot} 조종권 · 현장 승인을 확인할 수 없어 임무 실행 요청을 거절했습니다.',
@@ -811,7 +824,7 @@ export const rt = {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return done('조종권과 서버 연결을 확인하세요.');
     // Results can outlive a page reload; action IDs must not restart at 1.
-    send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : say(r.error), r.id), crypto.randomUUID());
+    send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : (r.error && ACT_TEXT[r.error.code]) || say(r.error), r.id), crypto.randomUUID());
   },
   /** 임무 실행 시작 · 일시정지 · 이어 가기 · 취소(05 §6.5 · 서버 실시간 길). 조종권(USER lease)이 있어야 보낸다 — 없으면 false(보내지 않음).
    *  서버 답이 거절이면 rejected(code), 접수면 sent. 로봇 결과는 state.run_result(같은 request_id) · 진행은 state.run */
