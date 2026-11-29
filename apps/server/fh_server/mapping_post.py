@@ -130,7 +130,8 @@ def post_key(job):
 
 def published_version(db, org_id, key):
     return db.scalar(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
-        .where(MapVersion.org_id == org_id, Upload.metadata_json['slam_post']['key'].astext == key).limit(1))
+        .where(MapVersion.org_id == org_id, MapVersion.source == 'SLAM',  # edits/rollbacks reuse the upload
+               Upload.metadata_json['slam_post']['key'].astext == key).limit(1))
 
 
 def publish_job(db, row, folder, root, event, fail, created):
@@ -158,8 +159,8 @@ def publish_job(db, row, folder, root, event, fail, created):
         return None, 'OWNER_CHANGED'  # reassigned robot, locked account, archived floor
     floor = db.get(Floor, row.floor_id)
     own = set(db.scalars(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
-        .where(MapVersion.org_id == row.org_id, MapVersion.floor_id == row.floor_id,
-               Upload.metadata_json['slam_post']['session_id'].astext == str(row.id))))
+        .where(MapVersion.org_id == row.org_id, MapVersion.floor_id == row.floor_id, MapVersion.source == 'SLAM',
+               Upload.metadata_json['slam_post']['session_id'].astext == str(row.id))))  # not its edits/rollbacks
     if row.result and row.result.get('map_version_id'):
         own.add(UUID(str(row.result['map_version_id'])))
     if floor.approved_version_id is not None and floor.approved_version_id != row.base_version_id \
