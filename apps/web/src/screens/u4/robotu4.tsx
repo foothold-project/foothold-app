@@ -767,8 +767,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const takeResume = (op: Op = 'resume') => { if (afterTake) return; setAfterTake({ op, at: rt.now() }); d.take(); };
   useEffect(() => {
     if (!afterTake) return;
-    if (rt.now() - afterTake.at > TAKE_RESUME_MS) return setAfterTake(null);
-    if (!mine) return;
+    const left = TAKE_RESUME_MS - (rt.now() - afterTake.at);
+    if (left < 0) return setAfterTake(null);
+    // 시한은 타이머로(재검토 B): 받기가 거절되고 상태(rev)가 그대로여도 15 초 뒤 「조종권 받는 중…」 을 풂
+    if (!mine) { const t = window.setTimeout(() => setAfterTake((x) => (x === afterTake ? null : x)), left + 1); return () => clearTimeout(t); }
     setAfterTake(null);
     if (stopHeld(rt.get(r.id).state)) openRestart(afterTake.op);
   }, [afterTake, mine, l.rev]);
