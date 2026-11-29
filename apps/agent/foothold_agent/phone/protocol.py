@@ -71,7 +71,7 @@ def frame(raw, robot):
     if kind == 'run.control':
         if value['op'] not in ('pause', 'resume', 'abort', 'return'):
             raise ValueError('VALIDATION')
-        if value['op'] in ('pause', 'resume') and not {'lease_id', 'screen_id'} <= value.keys():
+        if value['op'] in ('pause', 'resume', 'return') and not {'lease_id', 'screen_id'} <= value.keys():
             raise ValueError('VALIDATION')
         if 'resume_token' in value and (not isinstance(value['resume_token'], str) or not value['resume_token']):
             raise ValueError('VALIDATION')

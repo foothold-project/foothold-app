@@ -258,7 +258,7 @@ class ScenarioRun:
 
     def handle(self, peer, f):
         h, c, kind = self.hub, self.current, f['t']
-        if kind == 'run.confirm' or f.get('op') == 'return':
+        if kind == 'run.confirm':
             return 'UNSUPPORTED_OPERATION', None
         if kind == 'run.start':
             request = {k: v for k, v in f.items() if k not in ('id', 'proto')}
@@ -322,6 +322,8 @@ class ScenarioRun:
             return None, None
         if not self.owns(peer, f, token=op == 'resume'):
             return 'RUN_OWNER_MISMATCH', None
+        if op == 'return':
+            return self._return(peer, f)
         if op == 'pause':
             if c['status'] == 'PAUSED':
                 return None, None
@@ -361,6 +363,52 @@ class ScenarioRun:
             c.pop('manual', None)
             self._goal()
         return None, dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
+
+    def _return(self, peer, f):
+        """복귀 (A6 · 11/29): skip what is left and go to the scenario's end place (RETURN_TO_START: the
+        start point, else the finish target such as the charger), or the first waypoint when there is none.
+        Moving: the same gate as pause (this controller, this lease). PAUSED: the same gates as resume.
+        Arrival ends the run CANCELED · OPERATOR_RETURN. Already returning: OK, nothing changes."""
+        h, c = self.hub, self.current
+        if c['plan'] is None:
+            return 'RUN_STATE_CONFLICT', None
+        if c.get('returning'):
+            return None, None
+        if c['status'] == 'PAUSED':
+            if (not self.cancel_confirmed() or h.owner is not peer
+                    or f['lease_id'] != h.session.lease_id or not self._safe()):
+                return 'RESUME_REJECTED', None
+            if self.storage_failed or self.recording_rejected or self.journal is None or not self.journal.available:
+                return 'RECORDING_UNAVAILABLE', None
+            if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
+                return 'RESUME_REJECTED', None
+            self._promote(peer)
+        else:
+            if h.owner is not peer or f['lease_id'] != h.session.lease_id:
+                return 'NOT_CONTROLLER', None
+            binding, self.binding = self.binding, None
+            if binding is not None:
+                self.cancel_binding = binding
+                self.nav.revoke('OPERATOR_RETURN')
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.execution = self.performer = None
+        goals = c['plan']['segments'][0]['goals']
+        for idx in range(c['step'], 0 if c['ending'] else len(goals)):
+            goal = goals[idx]
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'], reason='OPERATOR_RETURN', pose=None)
+            self._event('RUN_WAYPOINT_SKIPPED', data)
+            if not self.active or self.storage_failed:
+                return None, None
+        c.pop('manual', None)
+        c.pop('manual_pose', None)
+        if c['end'] is None:
+            c['end'] = deepcopy(goals[0])
+        c['ending'] = c['returning'] = True
+        self._goal()
+        return None, None
 
     def _skip_to(self, target):
         """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""
@@ -581,7 +629,10 @@ class ScenarioRun:
             self.binding = None
             self.nav.revoke('ARRIVED')
             if c['ending']:
-                self._halt('COMPLETED', hold=True)
+                if c.get('returning'):
+                    self._halt('CANCELED', 'OPERATOR_RETURN', hold=True)
+                else:
+                    self._halt('COMPLETED', hold=True)
                 return
             self._status('AT_WAYPOINT')
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}

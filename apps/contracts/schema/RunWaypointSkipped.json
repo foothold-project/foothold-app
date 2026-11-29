@@ -328,7 +328,8 @@
     "reason": {
       "enum": [
         "MANUAL_CONTROL",
-        "OPERATOR_SELECTED"
+        "OPERATOR_SELECTED",
+        "OPERATOR_RETURN"
       ],
       "title": "Reason",
       "type": "string"

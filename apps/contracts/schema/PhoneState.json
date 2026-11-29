@@ -1383,7 +1383,8 @@
             "start",
             "pause",
             "resume",
-            "abort"
+            "abort",
+            "return"
           ],
           "title": "Op",
           "type": "string"

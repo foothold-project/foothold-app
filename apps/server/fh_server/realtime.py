@@ -3098,6 +3098,10 @@ def install(app, settings, factory, authorize, api_error):
         if realtime.owner_connection is None:
             raise api_error(503, 'SERVER_BUSY', '실시간 중재기 연결을 확인하세요.')
         actor, epoch = await realtime.stop_actor(request.headers, request.cookies, robot_id)
+        return StopResponse(*stop_records(robot_id, actor, epoch))
+
+    def stop_records(robot_id, actor, epoch):
+        """The HTTP STOP (and the spoken one, voice.py): safety now, audit records owned by the caller."""
         with realtime.stop_cache_lock:
             if realtime.stop_scope_changed(epoch, actor, robot_id):
                 raise api_error(503, 'SERVER_BUSY', '권한 변경 후 정지를 다시 요청하세요.')
@@ -3112,4 +3116,7 @@ def install(app, settings, factory, authorize, api_error):
                 realtime.block_archive_source(str(robot_id), 'CAPACITY')
                 raise api_error(503, 'SERVER_BUSY', '로봇 정지 접수 기록을 확인하지 못했습니다.')
             delivered = realtime.apply(safety) is True
-        return StopResponse(records, reservations, delivered)
+        return records, reservations, delivered
+
+    from .voice import install as install_voice
+    install_voice(app, realtime, api_error, stop_records)

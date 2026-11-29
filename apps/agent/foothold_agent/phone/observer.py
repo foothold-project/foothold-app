@@ -411,7 +411,7 @@ class Observer:
             return
         op = 'start' if f['t'] == 'run.start' else f.get('op')
         body = {k: v for k, v in f.items() if k not in ('request_id', 'user_id', 't')}
-        answer = dict(request_id=request_id, op=op if op in ('start', 'pause', 'resume', 'abort') else 'start',
+        answer = dict(request_id=request_id, op=op if op in ('start', 'pause', 'resume', 'abort', 'return') else 'start',
                       run_id=f.get('run_id'), status='REJECTED', code='VALIDATION')
         def done(code):
             self.run_result = {**answer, 'status': 'REJECTED' if code else 'SUCCEEDED', 'code': code or 'OK'}
@@ -420,7 +420,7 @@ class Observer:
         try:
             phone_frame(json.dumps({**body, 't': f['t'], 'id': request_id, 'robot': h.robot}), h.robot)
             user = f.get('user_id')
-            if op not in ('start', 'pause', 'resume', 'abort') or 'resume_token' in f or uuid(user) != user:
+            if op not in ('start', 'pause', 'resume', 'abort', 'return') or 'resume_token' in f or uuid(user) != user:
                 raise ValueError('VALIDATION')
         except (ValueError, TypeError, OverflowError, RecursionError):
             self.run_result = answer if isinstance(answer['run_id'], str) else None
@@ -431,16 +431,18 @@ class Observer:
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         try:
-            if h.simulation is True and op in ('start', 'resume') and h.owner is None:
+            # 복귀 while PAUSED takes the Hub like resume; while moving the relay already owns it (no neutral).
+            takes = op in ('start', 'resume') or (op == 'return' and h.runs.active and h.runs.current['status'] == 'PAUSED')
+            if h.simulation is True and takes and h.owner is None:
                 # No unlock comes for a handover any more (11/28 19:24): the relay takes the free Hub here.
                 # A latch (a person's STOP) stays; the run gates below refuse to move while latched.
                 code = self._relay_control()
                 if code is not None:
                     return done(code)
-            if h.simulation is True and op in ('start', 'resume') and h.owner is self.relay:
+            if h.simulation is True and takes and h.owner is self.relay:
                 # Safety-reducing neutral from the relay itself: the run gate wants fresh ZERO.
                 self._hub('cmd', lease_id=h.session.lease_id, seq=h.session.last_seq + 1, vx=0, vy=0, wz=0)
-            if h.owner not in (None, self.relay) and op in ('start', 'pause', 'resume'):
+            if h.owner not in (None, self.relay) and op in ('start', 'pause', 'resume', 'return'):
                 return done('LEASE_HELD')  # a phone controller holds the Hub; it wins
             body['lease_id'] = h.session.lease_id or f['lease_id']  # Hub-local lease
             reply = self._hub(f['t'], **body)
