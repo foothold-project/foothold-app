@@ -24,7 +24,7 @@ class Relay:
         self.origin, self.token, self.timeout = validate_origin(origin), token, timeout
         # 깨움 이름 (FOOTHOLD_VOICE_NAME): 서버가 같은 이름으로 이름을 빼고 명령을 고르게 (Codex 8 차 P2)
         from urllib.parse import quote
-        self.names = quote(','.join(n for n in names if n)[:200])
+        self.names = quote(','.join(n for n in names if n))  # 받아들인 이름 (8 개 · 32 자) 을 모두 (Codex 30 차 P2)
         self.threshold = threshold  # 로봇의 깨움 문턱: 서버가 같은 문턱으로 이름을 뺀다 (Codex 22 차 P2)
         if opener is None:
             from foothold_agent.executor.photos import NoRedirect

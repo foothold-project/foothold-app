@@ -1314,3 +1314,47 @@ def test_voice_names_follow_the_server_limits():
     many = ','.join(f'이름{i}' for i in range(10)) + ',' + '가' * 33
     assert voice_names({'FOOTHOLD_VOICE_NAME': many}) == [f'이름{i}' for i in range(8)]
     assert voice_names({'FOOTHOLD_VOICE_NAME': '가' * 33 + ',풋홀드'}) == ['풋홀드']
+
+
+def test_mic_gap_blocks_pending_movement(h):
+    # Codex 30 차 P1: 명령을 받아쓰는 동안 마이크가 끊기면 (b'') 그 움직임은 하지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        clock.t = 100.0
+        gap = r.mic_gap
+        r.feed(b'')
+        assert r.handle(tone(0.5), captured_at=100.0, mic=gap) == 'stale'
+
+
+def test_loud_spell_does_not_hide_the_next_stop():
+    # Codex 30 차 P1: 6 s 큰 소리로 바닥을 다시 잡은 뒤에도 소리가 잦아들면 바로 내려와 다음 말을 잡는다.
+    import numpy as np
+    from foothold_agent.voice.go2_dds import Go2Dds
+
+    def rms(level, s):
+        t = np.arange(int(16000 * s)) / 16000
+        return (np.sin(2 * np.pi * 220 * t) * level * 2 ** 0.5).astype('<i2').tobytes()
+    seg = Segmenter(**Go2Dds.segmenter_opts)
+    out = []
+    for pcm in (rms(360, 2), rms(770, 6.5), rms(360, 1.0), rms(650, 0.6), rms(360, 1.0)):
+        for i in range(0, len(pcm), 3200):
+            out += [c for c, capped in zip(seg.feed(pcm[i:i + 3200]), seg.capped) if not capped]
+    assert out
+
+
+def test_relay_sends_every_accepted_name():
+    # Codex 30 차 P2: 받아들인 이름 8 개 (32 자) 를 모두 보낸다 (중간에서 자르지 않음).
+    from urllib.parse import unquote
+    from foothold_agent.voice.relay import Relay
+    names = [chr(0xAC00 + i) * 32 for i in range(8)]
+    assert unquote(Relay('https://x.example', 't', names=names).names).split(',') == names
+
+
+def test_threshold_outside_the_shared_range_is_refused():
+    # Codex 30 차 P2: 서버가 받는 범위 (0.5 ~ 0.95) 밖 문턱은 로봇도 쓰지 않는다 (기본 0.75).
+    from foothold_agent.voice.runner import voice_threshold
+    assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': '0.98'}) == 0.75
+    assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': '0.8'}) == 0.8
+    assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': 'x'}) == 0.75

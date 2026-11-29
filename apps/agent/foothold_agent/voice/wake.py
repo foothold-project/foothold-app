@@ -178,8 +178,8 @@ class Segmenter:
                 continue
             loud = db > max(self.noise, self.min_floor) + self.margin_db
             if not self.speaking:
-                if not loud:  # 조용할 때만 바닥 소음을 천천히 따라간다
-                    self.noise = 0.95 * self.noise + 0.05 * db
+                if not loud:  # 조용할 때만 바닥 소음을 따라간다: 오를 때는 천천히 · 내릴 때는 바로 (Codex 30 차 P1)
+                    self.noise = db if db < self.noise else 0.95 * self.noise + 0.05 * db
                 self.recent = (self.recent + [frame])[-(self.pre + 2):]
                 self.loud = self.loud + 1 if loud else 0
                 if self.loud >= 2:

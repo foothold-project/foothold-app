@@ -90,6 +90,8 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
                 voice.close()
             if hub is not None:
                 hub.close()
+            if voice is not None and hasattr(voice, 'wait_closed'):
+                voice.wait_closed()  # 정지 뒤 WebRTC 끊기를 기한 안에서 마침 (Codex 30 차 P2)
         except BaseException as error:
             errors.append(error)
         finally:

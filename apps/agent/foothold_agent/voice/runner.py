@@ -103,6 +103,8 @@ class Runner:
         self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
+        self.mic_gap = 0  # 마이크 끊김 (b'') 을 본 횟수
+        self.closer = None
 
     def _play(self, pcm):
         try:
@@ -199,7 +201,7 @@ class Runner:
 
     MOVE_MAX_AGE_S = 5.0  # 말 끝을 받은 뒤 이만큼 지나면 움직이지 않는다 (밀린 소리 · 늦은 받아쓰기 · Codex 26 차 P1)
 
-    def handle(self, utterance, mark=None, heard=None, followup=None, captured_at=None):
+    def handle(self, utterance, mark=None, heard=None, followup=None, captured_at=None, mic=None):
         """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
         heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
         t0 = self.now()
@@ -231,8 +233,11 @@ class Runner:
         else:
             async def go(server_ms=round((self.now() - t0) * 1000)):
                 # Hub 루프에서 움직이기 직전에 한 번 더 기한을 본다 (큐에서 늦어져도 · Codex 27 차 P2). 정지는 위에서 제외.
-                if captured_at is not None and result.get('command') not in (None, 'stop') \
-                        and self.now() - captured_at > self.MOVE_MAX_AGE_S:
+                moving = result.get('command') not in (None, 'stop')
+                if moving and mic is not None and mic != self.mic_gap:
+                    self.actor.audit(result, 'stale', error_code='VOICE_MIC_LOST')  # 받아쓰는 동안 마이크가 끊김
+                    return 'stale'
+                if moving and captured_at is not None and self.now() - captured_at > self.MOVE_MAX_AGE_S:
                     self.actor.audit(result, 'stale', error_code='VOICE_STALE_AUDIO')
                     return 'stale'
                 return await self.actor.execute(result, mark=mark, server_ms=server_ms)
@@ -253,6 +258,7 @@ class Runner:
 
     def feed(self, chunk):
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
+            self.mic_gap += 1  # 받아쓰는 중인 움직임 명령도 버린다 (끊긴 동안 정지를 못 들음 · Codex 30 차 P1)
             self.segmenter.reset()
             self.flow.until = None
             self.seg_marks = set()
@@ -351,9 +357,9 @@ class Runner:
 
                 # 받은 시각이 없는 입력 (spool) 은 말 끝을 본 지금으로 기한을 잰다 (Codex 28 차 P2)
                 def work(audio=audio, mark=mark, heard=heard, span=span, followup=window,
-                         captured=at if at is not None else t0):
+                         captured=at if at is not None else t0, mic=self.mic_gap):
                     try:
-                        self.handle(audio, mark, heard, followup=followup, captured_at=captured)
+                        self.handle(audio, mark, heard, followup=followup, captured_at=captured, mic=mic)
                     finally:
                         with self.pending_lock:
                             span[1] = max(self.now(), self.busy_until) - 0.3
@@ -423,7 +429,13 @@ class Runner:
                 self.io.close()
             except Exception:
                 log.warning('voice io close failed', exc_info=True)
-        threading.Thread(target=shut, name='fh-voice-close', daemon=True).start()
+        self.closer = threading.Thread(target=shut, name='fh-voice-close', daemon=True)
+        self.closer.start()
+
+    def wait_closed(self, timeout=7.0):
+        """종료 정지 (hub.close) 뒤에 부른다: WebRTC 끊기를 기한 안에서 마치게 (순정 앱 자리를 놓음 · Codex 30 차 P2)."""
+        if self.closer is not None:
+            self.closer.join(timeout)
 
 
 def make_io(env, report=lambda source, code: None):
@@ -502,6 +514,15 @@ def voice_names(env):
     return names
 
 
+def voice_threshold(env):
+    """깨움 문턱. 서버가 받는 범위 (0.5 ~ 0.95) 밖이면 기본 0.75 (로봇 · 서버 같은 값 · Codex 30 차 P2)."""
+    try:
+        value = float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))
+    except ValueError:
+        return 0.75
+    return value if 0.5 <= value <= 0.95 else 0.75
+
+
 def attach(hub, env, *, token, ws_url, loop=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
     names = voice_names(env)
@@ -509,7 +530,7 @@ def attach(hub, env, *, token, ws_url, loop=None):
         return None
     loop = loop or asyncio.get_running_loop()
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
-    relay = Relay(origin, token, names=names, threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75')))
+    relay = Relay(origin, token, names=names, threshold=voice_threshold(env))
     mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
     local = None
     if mode in ('auto', 'local'):
@@ -534,7 +555,7 @@ def attach(hub, env, *, token, ws_url, loop=None):
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
-                                               threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
+                                               threshold=voice_threshold(env)),
                     relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
     runner.move_ok = not server_stt or env.get('FOOTHOLD_VOICE_SERVER_MOVE') == '1'
     if not runner.move_ok:

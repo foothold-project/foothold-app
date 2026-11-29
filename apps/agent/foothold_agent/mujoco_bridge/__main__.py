@@ -298,6 +298,8 @@ async def run(settings, command, cfg=None):
             voice.close()
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
+        if voice is not None and hasattr(voice, 'wait_closed'):
+            voice.wait_closed()  # 정지 뒤 소리 정리를 기한 안에서 마침 (Codex 30 차 P2)
         for task in tasks + ([media] if media else []):
             task.cancel()
         await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)
