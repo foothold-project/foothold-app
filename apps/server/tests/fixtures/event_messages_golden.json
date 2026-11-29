@@ -1,5 +1,5 @@
 {
- "about": "S8 golden: event_messages.render output captured before message codes (89e69733). case = [code, agent, names, ids(r=robot p=person o=other), data, robot_at, message]; at = 2026-11-29T05:02:00+00:00",
+ "about": "S8 golden: event_messages.render output captured before message codes (89e69733). Only change since: STOP_REQUESTED em dash became a period (S8 second commit). case = [code, agent, names, ids(r=robot p=person o=other), data, robot_at, message]; at = 2026-11-29T05:02:00+00:00",
  "names": {
   "n0": {
    "other": "도윤",
@@ -369,10 +369,10 @@
 ["STOP_REQUEST_ACKNOWLEDGED", false, "n2", "rpo", "d2", null, "14:02 pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp님이 로봇 정지 요청을 확인했습니다. 실제 정지 확인 아님."],
 ["STOP_REQUEST_ACKNOWLEDGED", false, "n3", "", "d3", null, "14:02 운영자님이 로봇 정지 요청을 확인했습니다. 실제 정지 확인 아님."],
 ["STOP_REQUEST_ACKNOWLEDGED", true, "n0", "rpo", "d0", null, "14:02 나비에서 사건 STOP_REQUEST_ACKNOWLEDGED이(가) 기록되었습니다."],
-["STOP_REQUESTED", false, "n0", "rpo", "d0", null, "14:02 한별님이 나비 정지를 요청했습니다. 요청 전달됨 — 실제 정지 확인 아님."],
-["STOP_REQUESTED", false, "n1", "rpo", "d1", null, "14:02 운영자님이 Go2-3 정지를 요청했습니다. 요청 전달됨 — 실제 정지 확인 아님."],
-["STOP_REQUESTED", false, "n2", "rpo", "d2", null, "14:02 pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp님이 로봇 정지를 요청했습니다. 요청 전달됨 — 실제 정지 확인 아님."],
-["STOP_REQUESTED", false, "n3", "", "d3", null, "14:02 운영자님이 로봇 정지를 요청했습니다. 요청 전달됨 — 실제 정지 확인 아님."],
+["STOP_REQUESTED", false, "n0", "rpo", "d0", null, "14:02 한별님이 나비 정지를 요청했습니다. 요청 전달됨. 실제 정지 확인 아님."],
+["STOP_REQUESTED", false, "n1", "rpo", "d1", null, "14:02 운영자님이 Go2-3 정지를 요청했습니다. 요청 전달됨. 실제 정지 확인 아님."],
+["STOP_REQUESTED", false, "n2", "rpo", "d2", null, "14:02 pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp님이 로봇 정지를 요청했습니다. 요청 전달됨. 실제 정지 확인 아님."],
+["STOP_REQUESTED", false, "n3", "", "d3", null, "14:02 운영자님이 로봇 정지를 요청했습니다. 요청 전달됨. 실제 정지 확인 아님."],
 ["STOP_REQUESTED", true, "n0", "rpo", "d0", null, "14:02 나비에서 사건 STOP_REQUESTED이(가) 기록되었습니다."],
 ["STOP_REQUEST_CONFIRMED", false, "n0", "rpo", "d0", null, "14:02 나비 정지 확인: 에이전트가 STOP 적용을 보고했습니다."],
 ["STOP_REQUEST_CONFIRMED", false, "n1", "rpo", "d1", null, "14:02 Go2-3 정지 확인: 에이전트가 STOP 적용을 보고했습니다."],
