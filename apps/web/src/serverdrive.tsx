@@ -525,7 +525,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const end = <button type="button" className="btn" onClick={() => { zero(); rt.release(r.id); }}>조종 끝내기</button>;
   // 담당자는 남이 쥐어도 lease.take(D11 Codex P1 · 서버 S1: 담당자 = 허가 없이 되찾음). 담당 아닌 사람만 요청
   const hold = mine ? '' : holdWhy(r, c.user.id);   // D11 같은 막음(남이 쥠 · 걸린 요청 · request · recall) — 지도 스캔 등 이 패널을 붙이는 곳도 PC 로봇 탭 · 폰과 같게(reviewer 16:55)
-  const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee && l.holder.id !== c.user.id) rt.request(r.id); else rt.take(r.id, !assignee && !admin, c.user.id); };   // 내 다른 기기가 쥠 = take → 409 → 「가져오기」 창(넘겨받기)
+  const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee && l.holder.id !== c.user.id) rt.askDuration(r.id); else rt.take(r.id, !assignee && !admin, c.user.id); };   // 내 다른 기기가 쥠 = take → 409 → 「가져오기」 창(넘겨받기)
   const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait || hold} onClick={take} />;
   const poseRow = mine && <div className="fh-row" role="group" aria-label="로봇 자세" style={{ flexWrap: 'wrap' }} data-sd-posture>
     {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && !sim && s?.control === 'LOWLEVEL'}

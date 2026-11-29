@@ -373,7 +373,7 @@ function Screen(c: Ctx) {
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
     if (admin && l.holder?.type === 'USER' && l.holder.id !== c.user.id) return;   // 총괄은 요청하지 않음 · 회수 단추(lease_actions)로(lead 07:28)
     const self = l.holder?.type === 'USER' && l.holder.id === c.user.id;   // 내 다른 기기가 쥠 = 요청 아님 · take → 409 → 「가져오기」 창(넘겨받기 mai 20:09)
-    if (l.holder?.type === 'USER' && !assignee && !self) rt.request(r.id);
+    if (l.holder?.type === 'USER' && !assignee && !self) rt.askDuration(r.id);
     else rt.take(r.id, !assignee && !admin, c.user.id);
   };
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
