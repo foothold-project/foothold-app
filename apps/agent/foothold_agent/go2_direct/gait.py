@@ -4,13 +4,13 @@
   순정 (FACTORY, START 표시 파일 없음)
     classic -> 순정 SDK ClassicWalk(True), sport -> ClassicWalk(False). 기존 동작 일감 (actions.py) 을 그대로 써서
     정지 · 서 있음 · 조종권 · STOP 취소 관문이 같다. SDK 접수가 끝 (SUCCEEDED · OK), 실제 걸음 바뀜 확인 아님.
-    start -> 기존 길 그대로 (JETSON-AUTOSTART.md, 팀장 11/29 17:13): 실행기 서비스는 Jetson 이 켜질 때 이미 떠서
-      순정으로 기다리고, 현장 사람이 리모컨 위+Start 를 눌러야 START 로 넘겨받는다 (--armed-by-remote).
-      이 프로그램은 서비스를 띄우거나 키를 보내지 않는다. 멈춰 서 있음 (순정 동작과 같은 실측 관문) 을 확인한 뒤
-      RUNNING · RUNNER_WAIT_REMOTE (「리모컨 위+Start 를 누르세요」) 로 기다리고, START 표시 파일이 생기면 SUCCEEDED · OK.
-      60 초 안에 없으면 GAIT_TIMEOUT. 기다리는 중 앱 STOP · 조종권 회수면 GAIT_CANCELLED: 앱 STOP 잠금 (_operator_stop)
-      은 남아, 그 뒤 리모컨으로 START 가 붙어도 실행기에 정지 묶음이 가 걷기 목표 0 으로 잠근다 (APP-MOVES.md).
-      실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 전처럼 GAIT_UNSUPPORTED.
+    start -> 실행기 키 START+UP (StartPolicy, A7 11/29 팀장 17:41 「앱으로 바꿔도 리모컨과 같은 결과」).
+      실행기는 Jetson 이 켜질 때 이미 순정으로 떠 있고, 앱 키를 그 주기 리모컨 키에 더한다: 리모컨 위+Start 와
+      같은 runner start() 길과 관문 (LowState 신선도 · 기울기). 이쪽 관문: 조종권 · 정지 잠금 없음 · 앱 STOP 없음 ·
+      서 있음 · 실측 정지 (순정 동작과 같음). 실행기는 앱 STOP 중이면 IGNORED stopped, 리모컨 쓰는 중이면 remote.
+      보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED (이 요청의 회신) -> START 표시 파일이 있고 실행기 상태
+      (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님: 서기 전에 생긴다).
+      20 초 안에 안 붙으면 GAIT_TIMEOUT. 실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 GAIT_UNSUPPORTED.
   START (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk). 실행기가 멈춘 뒤 1 초를 다시 확인하고 앉아 순정 Classic 으로 넘긴다.
       보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> 표시 파일이 사라지면 SUCCEEDED · OK.
@@ -29,8 +29,8 @@ ACTION_CODES = {
     'NOT_AUTHORIZED': 'GAIT_LEASE_LOST', 'AUTHORITY_LOST': 'GAIT_LEASE_LOST', 'TIMEOUT': 'GAIT_TIMEOUT',
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
 }
-ACQUIRE_S = 60.   # 현장 사람이 리모컨 위+Start 를 누를 시간
-RUNNER_REASONS = {'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING'}
+START_KEY = ('START+UP', 'StartPolicy')
+RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING'}
 
 
 def valid(request_id, gait):
@@ -61,10 +61,18 @@ class Gait:
                     'GAIT_MOVING' if moving else None)
             if code is None and not start_active():
                 if gait == 'start':
-                    code = 'GAIT_UNSUPPORTED' if s.runner is None else self._still_standing()
+                    code = ('GAIT_UNSUPPORTED' if s.runner is None else
+                            'GAIT_LATCHED' if s._operator_stop else self._still_standing())
                     if code is None:
-                        self.pending = dict(request_id=request_id, gait=gait, route='remote', deadline=s.now()+ACQUIRE_S)
-                        self._own(self.pending, 'RUNNING', 'RUNNER_WAIT_REMOTE')
+                        try:
+                            s.runner.key(*START_KEY, request_id)
+                        except OSError:
+                            self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
+                            return False
+                        self.pending = dict(request_id=request_id, gait=gait, route='start_key', deadline=s.now()+DEADLINE_S)
+                        self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
+                        # Codex r3 P1 #3: 넘김 동안 화면 조종 0 (sink.movement_reason · drain), 끝난 뒤 손 뗌 한 번
+                        s._wait_operator_neutral = True
                         return False
                 else:
                     queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
@@ -105,10 +113,14 @@ class Gait:
     def runner_pending(self):
         return self.pending is not None and self.pending['route'] == 'runner'
 
+    def start_key_pending(self):
+        p = self.pending   # 한 번만 읽는다: 다른 스레드가 사이에 지울 수 있다
+        return p is not None and p['route'] == 'start_key'
+
     def cancel(self):
         """실행기 넘김을 끊었다 (앱 STOP · 조종권 회수). 실행기 쪽은 정지 묶음이 다시 서기를 지운다."""
         p = self.pending
-        if p is not None and p['route'] in ('runner', 'remote'):
+        if p is not None and p['route'] in ('runner', 'start_key'):
             self.pending = None
             self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_CANCELLED')
 
@@ -119,7 +131,7 @@ class Gait:
 
     def runner_ack(self, ack):
         p = self.pending
-        if p is None or p['route'] != 'runner' or ack.get('request_id') != p['request_id']:
+        if p is None or p['route'] not in ('runner', 'start_key') or ack.get('request_id') != p['request_id']:
             return
         if p.get('code') != 'RUNNER_SENT':
             return
@@ -149,8 +161,14 @@ class Gait:
                 # 일감 결과를 다른 요청이 덮었고 일감도 끝났다: 결과를 모르니 끝난 척하지 않는다.
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_CANCELLED')
-        elif p['route'] == 'remote':
-            if start_active():
+        elif p['route'] == 'start_key':
+            # Codex A7 P2 #4 (90ab940f): the START marker appears when the runner takes low-level control,
+            # before it stands and enters policy. Success is a fresh runner status (0.2 s) in policy, the
+            # same test as the already-in-START path; an interrupted stand-up runs into GAIT_TIMEOUT.
+            # Codex r3 P2: 이 요청의 STARTED 회신도 있어야 한다. 앱 키가 떨어지고 리모컨이 START 를 붙인 경우를
+            # 이 요청의 성공으로 적지 않는다 (그러면 마감까지 기다려 GAIT_TIMEOUT).
+            status = self.sink.runner.status() if start_active() and self.sink.runner is not None else None
+            if p.get('code') == 'RUNNER_STARTED' and status is not None and status['phase'] == 'policy':
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
             elif self.sink._operator_stop:
