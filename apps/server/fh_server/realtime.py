@@ -1515,6 +1515,11 @@ class Realtime:
                             body['holder_type'] = 'RUN:' + run['run_id']
                         if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait') or (body['t'] == 'lease' and body['lease_id'] is not None):
                             if self.owner_uncertain or self.clock() - peer.auth_checked > 0.5:
+                                if body['t'] == 'cmd':
+                                    # Still dropped, now visible: note_audit groups (robot, code) to the first
+                                    # record plus a count summary at most once a second.
+                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {
+                                        'reason': 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'}})
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
