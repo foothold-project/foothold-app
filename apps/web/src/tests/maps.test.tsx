@@ -3003,6 +3003,11 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     expect($('[data-floor-row="f9"]')?.getAttribute('aria-pressed') ?? null).not.toBe('true');
     expect(pane().querySelector('[role="alert"]')!.textContent).toBe(floorTaken('1층'));
     expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors']);
+    // Codex 51637300 P2: 「목록에서 고르세요」 라 했으니 다시 받은 건물 · 층이 고르기 목록에 있어야(취소 뒤 그 건물을 고를 수 있음)
+    await click($('[data-add-close]', pane()));
+    expect($('[data-building="b9"]')).not.toBeNull();
+    await click($('[data-building="b9"]'));
+    expect($('[data-floor-row="f9"]')).not.toBeNull();
   });
   it('[A1] 이 건물에 층: 409 이고 같은 번호 층이 열 때부터 있던 것이면 쉬운 글(성공으로 보지 않음)', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') }));

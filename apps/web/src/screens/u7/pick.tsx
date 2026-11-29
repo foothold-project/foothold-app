@@ -121,7 +121,7 @@ const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
 /** D13 「추가」: 스캔 전에 현장 · 층 등록. 새 현장 = 장소 → 현장 층 추가 한 번(서버가 같은 이름 건물을 만듦 · A1 MAPPING.md · 중간 실패 뒤 다시 누르면 만든 장소는 건너뜀), 이 건물에 층 = 층만.
  *  권한 · 이름 규칙은 서버(만들기 'O' · 보이지 않는 글자 422)와 같은 검사를 먼저 */
-function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; building: Place['building'] }; cancel?: AbortSignal; done: (bid: string, fid: string, name: string) => void; close: () => void }) {
+function AddPlace({ cur, cancel, done, close, again }: { cur?: { site: Place['site']; building: Place['building'] }; cancel?: AbortSignal; done: (bid: string, fid: string, name: string) => void; close: () => void; /** 고르기 목록 다시 받기 */ again: () => void }) {
   const next = cur ? Math.max(0, ...cur.building.floors.map((f) => f.level)) + 1 : 1;
   const [mode, setMode0] = useState<'floor' | 'site'>(cur ? 'floor' : 'site'), [site, setSite] = useState(''), [name, setName] = useState(levelName(next)), [level, setLevel] = useState(String(next));
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), prog = useRef<{ key?: string; site?: string }>({});
@@ -152,7 +152,7 @@ function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; b
           const t = await api.sites(cancel), st = t.items.find((x) => x.id === sid);
           const g = st?.buildings.filter((b) => mode === 'site' || b.id === cur?.building.id).flatMap((b) => b.floors).find((x) => x.level === p.level && !known.has(x.id));
           if (g && g.name === p.name) { prog.current = {}; ok(g); return; }   // 요청한 그 층(이름까지 같음)만 성공으로
-          if (g) { setErr(floorTaken(g.name)); return; }   // 번호만 같은 남의 새 층 = 잇지 않고 알림(A1 낮음 A7)
+          if (g) { setErr(floorTaken(g.name)); again(); return; }   // 번호만 같은 남의 새 층 = 잇지 않고 알림(A1 낮음 A7) · 「목록에서 고르세요」 라 했으니 고르기 목록도 다시 받음(Codex 51637300 P2)
         } catch { /* 다시 받기 실패 = 지금 글 */ }
       }
       if (f.code !== 'CANCELED') setErr(placeFail(f, k));
@@ -269,7 +269,7 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
     {!t.tree && !t.err && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중…</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
         아래 보조 단추(지도 만들기 · 파일 올리기)는 시안 밖 · 새로 그림: 지도 0 개 조직이 지도를 시작할 길(조정 22:27) */}
-    {adding && !manage && <AddPlace key={cur?.building.id ?? ''} cur={cur} cancel={cancel} close={() => setAdding(false)}
+    {adding && !manage && <AddPlace key={cur?.building.id ?? ''} cur={cur} cancel={cancel} close={() => setAdding(false)} again={t.again}
       done={(b, f, n) => { setAdding(false); setBid(b); setFid(f); setWhy(''); setAdded(`«${n}» 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.`); t.again(); }} />}
     {none && !manage && !adding && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">

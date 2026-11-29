@@ -474,6 +474,19 @@ describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 
     expect(postGets(sid)).toBe(1);
     expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
   });
+  it('[Codex 51637300 P2] 로봇 A 후처리 403 글은 로봇 B 로 바꾸면 따라가지 않음', async () => {
+    const sid = S(9), B = { ...robot(true), id: 'r-b', name: 'Go2-B' };
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      'GET /robots': { status: 200, body: { items: [robot(true), B], next_cursor: null } }, 'GET /robots/r-b': { status: 200, body: B },
+      'GET /robots/r-b/slam': { status: 200, body: null },
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+    await open(); await openMake(); await flush();
+    expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+    const sel = dlg().querySelector<HTMLSelectElement>('select[aria-label="지도 만드는 로봇"]')!;
+    expect(sel).not.toBeNull();
+    act(() => { sel.value = 'r-b'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await flush(); await wait(50); await flush();
+    expect(box.textContent).not.toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+  });
   it(`500 이 이어지면 ${POST_BACKOFF_MS.join(' · ')} ms 뒤 세 번만 더 묻고 멈춤 · 글`, async () => {
     const sid = S(2);
     serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
