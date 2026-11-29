@@ -116,6 +116,8 @@ class Actions:
         s = self.sink
         if s.runner is None:
             return
+        if s.gait.pending is not None and s.gait.pending['route'] == 'start_key':
+            s.runner.poll()   # 순정 중에는 실행기 출력 길이 poll 하지 않는다: 앱 START 키 응답만 받는다 (A7)
         for ack in s.runner.take_acks():
             with s._lock:
                 s.gait.runner_ack(ack)   # 걷기 모드 넘김 키 (gait.py)

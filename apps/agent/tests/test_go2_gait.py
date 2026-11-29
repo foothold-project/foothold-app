@@ -324,61 +324,80 @@ def test_start_handover_is_cancelled_by_emergency_stop(tmp_path, monkeypatch, ru
     assert result(sink) == ('FAILED', 'GAIT_CANCELLED')
 
 
-# ---- 순정 -> START: 기존 길 (부팅 때 뜬 실행기 + 리모컨 위+Start) 을 기다린다 (A7 11/29). 실기 0 회 ----
+# ---- 순정 -> START: 실행기 키 START+UP (리모컨 위+Start 와 같은 길 · A7 11/29 팀장 17:41). 가짜 실행기 소켓만 ----
 
 def factory_with_runner(tmp_path, monkeypatch, runner):
+    from foothold_agent.go2_direct import runner_link
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')   # 없음 = 순정
     monkeypatch.setenv('FH_START_MOVE_PORT', str(runner.port))
+    token = tmp_path / 'runner.token'
+    token.write_text(runner.TOKEN); token.chmod(0o600)
+    monkeypatch.setattr(runner_link, 'TOKEN_FILE', str(token))
     return rig(0), tmp_path / 'foothold-start-active'
 
 
-def test_factory_start_waits_for_the_remote_and_sends_nothing(tmp_path, monkeypatch, runner):
+def test_factory_start_sends_the_start_up_key_like_the_remote(tmp_path, monkeypatch, runner):
     import subprocess
     monkeypatch.setattr(subprocess, 'run', lambda *a, **k: pytest.fail('no systemctl: the runner is already up'))
     (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
     normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
     state = session._state()
     assert state['gait'] == dict(gait=None, available=['classic', 'sport', 'start']) and state['control'] == 'FACTORY'
-    gait(frame, 'start', request_id='w1')
-    assert result(sink) == ('RUNNING', 'RUNNER_WAIT_REMOTE')
-    assert not session.core.latch and not runner.keys
-    assert all(name == 'Move' and args == (0., 0., 0.) for name, args in normal.calls)   # 0 출력뿐
-    gait(frame, 'start', request_id='w2')
-    assert result(sink) == ('REJECTED', 'GAIT_BUSY')
-    flag.touch()   # 현장 사람이 리모컨 위+Start: 실행기가 표시 파일을 만든다
+    gait(frame, 'start', request_id='k1')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT') and not session.core.latch
+    runner.serve(phase='high', key_result='STARTED')
+    sink.drain()
+    assert runner.keys[-1]['key'] == 'START+UP' and runner.keys[-1]['action'] == 'StartPolicy'
+    assert runner.keys[-1]['request_id'] == 'k1' and len(runner.keys) == 1
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    gait(frame, 'start', request_id='k2')
+    assert result(sink) == ('REJECTED', 'GAIT_BUSY') and len(runner.keys) == 1
+    flag.touch()   # 실행기가 START 로 넘겨받아 표시 파일을 만든다 (리모컨으로 바꿀 때와 같음)
     state = session._state()
     assert state['control'] == 'LOWLEVEL' and sink.gait.pending is None
-    assert sink.gait.result == dict(request_id='w1', gait='start', status='SUCCEEDED', code='OK', sdk_code=None)
-    assert not runner.keys   # 앱은 저수준 키를 보내지 않았다
+    assert sink.gait.result == dict(request_id='k1', gait='start', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert all(name == 'Move' and args == (0., 0., 0.) for name, args in normal.calls)   # 순정 SDK 는 0 출력뿐
+
+
+@pytest.mark.parametrize('reason,code', [('stopped', 'GAIT_LATCHED'), ('remote', 'GAIT_BUSY'), ('phase', 'GAIT_NOT_STANDING')])
+def test_factory_start_runner_refusal(tmp_path, monkeypatch, runner, reason, code):
+    (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='r1')
+    runner.serve(phase='high', key_result='IGNORED', reason=reason)
+    sink.drain()
+    assert result(sink) == ('REJECTED', code) and sink.gait.pending is None
 
 
 @pytest.mark.parametrize('condition,code', [('input', 'GAIT_MOVING'), ('ramp', 'GAIT_MOVING'), ('moving', 'GAIT_MOVING'),
-                                            ('lying', 'GAIT_NOT_STANDING')])
-def test_factory_start_keeps_the_measured_motion_gate(tmp_path, monkeypatch, runner, condition, code):
-    # Codex A7 P1: 앱 입력이 0 이어도 몸이 미끄러지는 중 · 리모컨으로 걷는 중이면 기다림을 시작하지 않는다
+                                            ('lying', 'GAIT_NOT_STANDING'), ('app_stop', 'GAIT_LATCHED'),
+                                            ('lease', 'GAIT_LEASE_LOST')])
+def test_factory_start_gates_send_no_key(tmp_path, monkeypatch, runner, condition, code):
+    # Codex A7 P1 · mai 조건: 서 있음 · 정지 잠금 없음 · 조종권 가진 사람일 때만, STOP 은 늘 이김
     (_, sink, _, _, session, _, measured, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     if condition == 'input': sink.pending = (.1, 0, 0)
     if condition == 'ramp': sink._ramp_velocity = (.1, 0, 0)
     if condition == 'moving': measured(0, velocity=(.1, 0, 0))
     if condition == 'lying': measured(5, body_height=.1)
-    gait(frame, 'start', request_id='m1')
-    assert result(sink) == ('REJECTED', code) and sink.gait.pending is None
+    if condition == 'app_stop': sink._operator_stop = True
+    gait(frame, 'start', request_id='m1', lease_id='other-lease' if condition == 'lease' else 'fake-lease')
+    runner.serve(wait=False)
+    assert result(sink) == ('REJECTED', code) and sink.gait.pending is None and not runner.keys
 
 
-def test_factory_start_stop_cancels_the_wait_and_keeps_the_app_stop(tmp_path, monkeypatch, runner):
+def test_factory_start_stop_cancels_and_keeps_the_app_stop(tmp_path, monkeypatch, runner):
     (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='c1')
     frame('stop')
     sink.drain()
     assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink.gait.pending is None
-    # 앱 STOP 잠금은 남는다: 그 뒤 리모컨으로 START 가 붙어도 실행기 출력 길이 정지 묶음을 낸다 (APP-MOVES.md)
+    # 앱 STOP 잠금은 남는다: 실행기가 이미 넘겨받았어도 출력 길이 정지 묶음을 낸다 (APP-MOVES.md)
     assert sink._operator_stop
 
 
-def test_factory_start_times_out_without_the_remote(tmp_path, monkeypatch, runner):
-    from foothold_agent.go2_direct.gait import ACQUIRE_S
+def test_factory_start_times_out_when_the_runner_never_takes_over(tmp_path, monkeypatch, runner):
+    from foothold_agent.go2_direct.gait import DEADLINE_S
     (clock, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='t1')
-    clock.value += ACQUIRE_S
+    clock.value += DEADLINE_S
     assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')
