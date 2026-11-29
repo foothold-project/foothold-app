@@ -161,6 +161,10 @@ const TEXT: Record<string, string> = {
   NOT_ROBOT_OWNER: '이 로봇의 담당자가 아닙니다.',
   NETWORK: `${LINK_LOST} 다시 연결되면 누르세요.`,
 };
+/** 서버 SITTING 거절 글(서버 realtime SITTING_TEXT 043a4349 와 같은 글): 앉아 있는 동안 RiseSit 밖 동작 · 자세 · 이동을 막은 까닭 */
+export const SITTING_TEXT = '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.';
+/** WRONG_POSTURE 가운데 앉음 때문인 것(서버 글이 SITTING_TEXT 이거나 로봇이 SITTING)은 SITTING_TEXT · 아니면 null */
+const sitSay = (id: string, e?: ErrorBody | null) => (e?.code === 'WRONG_POSTURE' && (e.message === SITTING_TEXT || get(id).state?.posture?.state === 'SITTING') ? SITTING_TEXT : null);
 /** 동작 단추 거절 code → 사람 말(app-lx 11/30 01:15 서버 code 목록 · 단추 아래 까닭 한 줄). 없으면 위 TEXT · 서버 message */
 const ACT_TEXT: Record<string, string> = {
   NOT_AUTHORIZED: '조종권 또는 현장 승인이 유효하지 않습니다. [조종 시작]부터 다시 하세요.',
@@ -808,7 +812,7 @@ export const rt = {
   posture(id: string, action: ScreenPosture['action'], done: (why: string | null) => void) {
     const l = get(id);
     if (!l.lease) return done(say());
-    send({ t: 'posture', robot: id, lease_id: l.lease, action }, (r) => done(r.ok ? null : say(r.error)));
+    send({ t: 'posture', robot: id, lease_id: l.lease, action }, (r) => done(r.ok ? null : sitSay(id, r.error) ?? say(r.error)));
   },
   /** 걷기 모드 바꾸기(contracts ScreenGait) · 조종권자만. done(null) = 서버 접수, done(글, 코드) = 거절(지금 서버는 GAIT_UNSUPPORTED 501).
    *  로봇이 한 결과는 state.gait_result 로 온다 */
@@ -824,7 +828,7 @@ export const rt = {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return done('조종권과 서버 연결을 확인하세요.');
     // Results can outlive a page reload; action IDs must not restart at 1.
-    send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : (r.error && ACT_TEXT[r.error.code]) || say(r.error), r.id), crypto.randomUUID());
+    send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : sitSay(id, r.error) ?? ((r.error && ACT_TEXT[r.error.code]) || say(r.error)), r.id), crypto.randomUUID());
   },
   /** 임무 실행 시작 · 일시정지 · 이어 가기 · 취소(05 §6.5 · 서버 실시간 길). 조종권(USER lease)이 있어야 보낸다 — 없으면 false(보내지 않음).
    *  서버 답이 거절이면 rejected(code), 접수면 sent. 로봇 결과는 state.run_result(같은 request_id) · 진행은 state.run */

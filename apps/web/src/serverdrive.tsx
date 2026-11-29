@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { ASK_APPROVAL, CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
+import { ASK_APPROVAL, CMD_MS, GATE_STOP_TEXT, SITTING_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -500,7 +500,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
         : `해제 대기 · 로봇이 정지를 확인하면 풀립니다.${refused ? ` ${refused}` : ''}`}</span>}
   </div>;
   const lock = !s || s.connection !== 'ONLINE' ? { tone: 'off' as const, text: '상태 모름' } : s.latched !== false ? { tone: 'bad' as const, text: '정지 잠금' }
-    : !mine ? { tone: 'off' as const, text: '보는 중' } : posture === 'LYING' ? { tone: 'warn' as const, text: '엎드려 있음' } : halted ? { tone: 'warn' as const, text: '자세 멈춤' } : shifting ? { tone: 'warn' as const, text: '자세 바꾸는 중' }
+    : !mine ? { tone: 'off' as const, text: '보는 중' } : posture === 'LYING' ? { tone: 'warn' as const, text: '엎드려 있음' } : posture === 'SITTING' ? { tone: 'warn' as const, text: '앉아 있음' } : halted ? { tone: 'warn' as const, text: '자세 멈춤' } : shifting ? { tone: 'warn' as const, text: '자세 바꾸는 중' }
     : posture === 'UNKNOWN' ? { tone: 'off' as const, text: '자세 모름' } : l.neutral ? { tone: 'ok' as const, text: '움직일 수 있음' } : { tone: 'warn' as const, text: '중립 확인 중' };
   const status = <div className="fh-row lbl mono" style={{ flexWrap: 'wrap', gap: 10 }} data-sd-status>
     <span>배터리 {s?.battery?.soc != null ? `${batPct(s.battery.soc)}%` : '없음'}</span>
@@ -512,6 +512,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const freshState = rt.now()-l.stateAt < 3000 ? s : null;
   const latency = <ResponseLine state={freshState} screenMs={link === 'open' && connection.latencyAt != null && rt.now()-connection.latencyAt < 3000 ? connection.latencyMs ?? null : null} />;
   const notes = <><DriveInputNote devices={freshState?.devices} /><SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{posture === 'LYING' && <p className="dv-note" role="status" data-sd-lying>{mine ? LYING_TEXT : '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.'}</p>}
+    {posture === 'SITTING' && <p className="dv-note" role="status" data-sd-sitting>{SITTING_TEXT}</p>}{/* 서버 SITTING(043a4349): 이동 · 일어서기 · 엎드리기 모두 막힘 · RiseSit 만(로봇 탭 · 폰 동작 줄) */}
     {posture === 'UNKNOWN' && mine && <p className="dv-note" role="status" data-sd-pose-unknown>로봇 자세를 아직 알 수 없어 이동 단추를 잠갔습니다. 현장에서 로봇을 확인한 뒤 «일어서기»를 누르세요.</p>}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
     {why && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
@@ -534,8 +535,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee && l.holder.id !== c.user.id) rt.askDuration(r.id); else rt.take(r.id, !assignee && !admin, c.user.id); };   // 내 다른 기기가 쥠 = take → 409 → 「가져오기」 창(넘겨받기)
   const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait || hold} onClick={take} />;
   const poseRow = mine && <div className="fh-row" role="group" aria-label="로봇 자세" style={{ flexWrap: 'wrap' }} data-sd-posture>
-    {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && !sim && s?.control === 'LOWLEVEL'}
-      onClick={() => askPose(k)}>{POSE[k].name}</button>)}
+    {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || posture === 'SITTING' || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && !sim && s?.control === 'LOWLEVEL'}
+      title={posture === 'SITTING' ? SITTING_TEXT : undefined} onClick={() => askPose(k)}>{POSE[k].name}</button>)}
     <span className="lbl">{POWER_HINT}</span>
     {(shifting || poseMsg || lost) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-sd-pose-msg data-sd-pose-halted={halted ? '' : undefined}>{poseNow ? POSE[poseNow].doing : halted ? POSTURE_HALTED : shifting ? '자세를 바꾸는 중…' : poseMsg || lost}</span>}
   </div>;

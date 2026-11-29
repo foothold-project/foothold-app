@@ -819,7 +819,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
   const lie = pose ? s?.posture?.state === 'LYING' : down;
   const walk = moving ? `걷는 중 · ${sp.toFixed(1)} m/s ${a && a[0] < 0 ? '뒤로' : a && Math.abs(a[1] ?? 0) > Math.abs(a[0] ?? 0) ? '옆으로' : '앞으로'}`
-    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
+    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : online && s?.posture?.state === 'SITTING' ? '앉아 있음' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
   // 3D 관절 색(D4): 두 칸 · 시뮬 · 데모 · 실기 모두 jointHeat 하나 = 관절마다 주의 50 노랑 · 경고 60 주황 · 위험 70 빨강
   const hot: Record<string, string> = heatPaint(jointHeat(temps?.joints));
   const ready = d.ready;

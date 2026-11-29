@@ -11,7 +11,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
-import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
+import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { simMedia } from '../drivemedia';
 import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
@@ -25,7 +25,7 @@ import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
-import { ACTS, ACT_SITTING, REAL_LYING_WHY, STANDUP_WHY, actWhy } from '../robotact';
+import { ACTS, ACT_POSE_UNKNOWN, REAL_LYING_WHY, STANDUP_WHY, actWhy } from '../robotact';
 import appSrc from '../App.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import driveCss from '../drive.css?raw';
@@ -4238,7 +4238,8 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     ready();
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     click(actBtn('Sit'));
-    expect(actBtn('Hello').title).toBe(ACT_SITTING);
+    act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 지금 서버: 앉은 채 UNKNOWN(STANDING 이면 서버가 이김 · 043a4349)
+    expect(actBtn('Hello').title).toBe(ACT_POSE_UNKNOWN);   // UNKNOWN 에서는 자세 모름이 먼저(situnknown) · 서버 SITTING 이면 앉음 글
     click(actBtn('Hello'));
     click(actBtn('StandUp'));
     expect(sent()).toEqual(['Sit', 'RiseSit']);
@@ -4249,6 +4250,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     ready();
     act(() => push('r7', { control: 'LOWLEVEL', posture: { state: 'STANDING' } as never } as Partial<ScreenState>));
     click(actBtn('Sit'));
+    act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 실기 순정 앉음 = UNKNOWN(mode 10) · 탭 기억으로 RiseSit
     click(actBtn('StandUp'));
     expect(sent()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
@@ -4256,6 +4258,26 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(actBtn('StandDown').title).toBe(REAL_LYING_WHY);
     click(actBtn('StandDown')); click(actBtn('StandUp'));
     expect(sent()).toEqual(['Sit', 'RiseSit']);
+  });
+  it('[서버 SITTING 043a4349] 일어서기(RiseSit) 만 열림 · 나머지는 서버 글로 막음 · 칩 「앉아 있음」 · 손잡이 꺼짐 · 띠 한 줄', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { posture: { state: 'SITTING', mode: null } as never }));
+    for (const n of ['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']) {
+      const b = actBtn(n);
+      if (b.disabled) continue;   // 순정 확인 전(늘 꺼짐)은 그 까닭 그대로
+      expect(b.title).toBe(SITTING_TEXT); click(b);
+    }
+    expect(sent()).toEqual([]);
+    expect($('.u1-chip .u1-st')!.textContent).toBe('앉아 있음');
+    expect($('[data-sitting]')!.textContent).toBe(SITTING_TEXT);
+    expect(box.querySelector('[aria-label="이동 조이스틱"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(actBtn('StandUp').title).toBe('');
+    click(actBtn('StandUp'));
+    expect(sent()).toEqual(['RiseSit']);
+    act(() => push('r7', { posture: { state: 'STANDING', mode: null } as never }));
+    expect($('.u1-chip .u1-st')!.textContent).not.toBe('앉아 있음'); expect($('[data-sitting]')).toBeNull();
   });
   it('[거절 code] WRONG_POSTURE 는 사람 말 한 줄', () => {
     mount(true, 'u-kim', '#/drive/r7');

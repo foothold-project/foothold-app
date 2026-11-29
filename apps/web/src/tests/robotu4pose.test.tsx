@@ -10,7 +10,10 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
 import u4css from '../screens/u4/u4.css?raw';
-import { ACT_SITTING, REAL_LYING_WHY, STANDUP_WHY } from '../robotact';
+import { ACT_POSE_UNKNOWN, REAL_LYING_WHY, STANDUP_WHY } from '../robotact';
+import { SITTING_TEXT } from '../rt';
+import { en } from '../lang';
+import { PRE_SITTING } from '../screens/missionsu6pre';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -61,10 +64,12 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     take({ posture: { state: 'STANDING' } as never });
     click(btn('Sit'));
     expect(sentActs()).toEqual(['Sit']);
+    act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 지금 서버: 앉은 채 UNKNOWN(STANDING 이면 서버가 이김 · 043a4349)
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
-    expect(btn('Hello').title).toBe(ACT_SITTING);
+    expect(btn('Hello').title).toBe(ACT_POSE_UNKNOWN);   // UNKNOWN 에서는 자세 모름이 먼저(situnknown) · 서버 SITTING 이면 앉음 글(아래)
     click(btn('StandUp'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(btn('StandUp').title).toBe('이미 서 있습니다.');
   });
   it('서버가 SITTING 을 보고하면 일어서기 = RiseSit', () => {
@@ -76,6 +81,7 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     take({ control: 'LOWLEVEL', posture: { state: 'STANDING' } as never } as never);
     expect(btn('StandUp').title).toBe(STANDUP_WHY);
     click(btn('Sit'));
+    act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 실기 순정 앉음 = UNKNOWN(mode 10) · 탭 기억으로 RiseSit
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
     expect(btn('StandUp').querySelector('em')!.textContent).toBe('R1+B');
     click(btn('StandUp'));
@@ -91,5 +97,41 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     w.auto = (m) => w.recv(m.t === 'action' ? { t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: 'x' } } : { t: 'reply', id: m.id, ok: true });
     click(btn('StandUp'));
     expect($('[data-u4-why]')!.textContent).toContain('지금 자세에서는 할 수 없습니다');
+  });
+});
+
+// 서버 SITTING (043a4349 · 배포 전): 로봇 탭 · 앉아 있으면 「일어서기」(RiseSit) 만 · 다른 동작 · 이동은 막고 서버와 같은 글
+describe('서버 SITTING · 로봇 탭', () => {
+  it('SITTING: 일어서기(RiseSit) 만 열림 · 나머지 여섯은 막힘(서버 글) · 「앉아 있음」 · 이동 키는 0', () => {
+    take({ posture: { state: 'SITTING', mode: null } as never });
+    for (const n of ['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']) {
+      const b = btn(n);
+      if (b.style.pointerEvents === 'none') continue;   // 순정 확인 전(늘 꺼짐)은 그 까닭 그대로
+      expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(SITTING_TEXT);
+      click(b);
+    }
+    expect(sentActs()).toEqual([]);
+    expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
+    expect(btn('StandUp').querySelector('em')!.textContent).toBe('R1+B');
+    expect($('[data-u4-walk]')!.textContent).toBe('앉아 있음');
+    expect($('[data-u4-notes]')!.textContent).toContain(SITTING_TEXT);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); vi.advanceTimersByTime(200); });
+    expect(w.of('cmd').every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true, cancelable: true })); });
+    click(btn('StandUp'));
+    expect(sentActs()).toEqual(['RiseSit']);
+  });
+  it('WRONG_POSTURE 거절(서버 SITTING 글)은 앉음 까닭 한 줄로', () => {
+    take({ posture: { state: 'STANDING' } as never });   // 화면은 아직 서 있음으로 봄 · 서버가 먼저 앉음을 앎
+    w.auto = (m) => w.recv(m.t === 'action' ? { t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: SITTING_TEXT } } : { t: 'reply', id: m.id, ok: true });
+    click(btn('Stretch'));
+    expect($('[data-u4-why]')!.textContent).toContain(SITTING_TEXT);
+    expect($('[data-u4-why]')!.textContent).not.toContain('지금 자세에서는 할 수 없습니다');
+  });
+  it('영어 글: 앉아 있음 · 서버 글 · 점검 줄', () => {
+    expect(en('앉아 있음')).toBe('Sitting');
+    expect(en(SITTING_TEXT)).toBe('The robot is sitting, so only «Rise from sitting» is available.');
+    expect(en(PRE_SITTING)).toBe('Sitting · to walk, first «Rise from sitting»');
+    expect(en(`Classic · ${PRE_SITTING} · 배터리 80 %`)).not.toMatch(/[가-힣]/);
   });
 });

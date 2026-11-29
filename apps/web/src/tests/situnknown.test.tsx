@@ -12,7 +12,8 @@ function renderHook(initial: string | null, id?: string) {
   return { result, rerender: (p: string | null, rid = id) => act(() => root.render(<H p={p} rid={rid} />)), unmount: () => act(() => root.unmount()) };
 }
 afterEach(() => { vi.restoreAllMocks(); try { sessionStorage.clear(); } catch { /* */ } });
-import { ACT_POSE_UNKNOWN, usePoseActs } from '../robotact';
+import { ACT_LYING, ACT_POSE_UNKNOWN, REST_KEY, STANDING_ALREADY, usePoseActs } from '../robotact';
+import { SITTING_TEXT } from '../rt';
 
 describe('앉은 뒤 UNKNOWN 자세', () => {
   it('앉기 접수 뒤 UNKNOWN 이면 일어서기는 RiseSit 으로 열림 · 몸짓은 막힘', () => {
@@ -57,5 +58,33 @@ describe('앉은 채 새로 고침 · 로봇 바꿈', () => {
     act(() => h.result.current.sent('Sit'));
     h.rerender('UNKNOWN');
     expect(h.result.current.sendOf('StandUp')).toBe('RiseSit');
+  });
+});
+
+// 서버 SITTING (043a4349 · 배포 전): 앉아 있으면 RiseSit 만 · 서버가 알린 자세(STANDING · LYING · SITTING)가 탭 기억보다 이김 · UNKNOWN 이면 기억 그대로
+describe('서버 SITTING · 서버 자세가 탭 기억을 이김', () => {
+  it('서버 SITTING · 기억 없음: 일어서기 = RiseSit · 나머지 동작 · 자세는 서버 글로 막음', () => {
+    const { result } = renderHook('SITTING', 'r9');
+    expect(result.current.sendOf('StandUp')).toBe('RiseSit');
+    expect(result.current.poseWhy('StandUp')).toBe(''); expect(result.current.restWhy('StandUp')).toBe('');
+    for (const n of ['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'] as const) expect(result.current.poseWhy(n)).toBe(SITTING_TEXT);
+    expect(result.current.label('StandDown', '엎드리기')).toBe('엎드리기');
+    expect(SITTING_TEXT).toBe('앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.');
+  });
+  it('서버 STANDING 이 기억된 앉음(Sit)을 이김: 일어서기 막힘 · 몸짓 열림', () => {
+    sessionStorage.setItem(REST_KEY('r9'), 'Sit');
+    const { result } = renderHook('STANDING', 'r9');
+    expect(result.current.sendOf('StandUp')).toBeNull(); expect(result.current.why).toBe(STANDING_ALREADY);
+    expect(result.current.restWhy('Hello')).toBe(''); expect(result.current.poseWhy('Hello')).toBe('');
+  });
+  it('서버 LYING 이 기억된 앉음을 이김: 일어서기 = StandUp · 몸짓은 엎드림 까닭', () => {
+    sessionStorage.setItem(REST_KEY('r9'), 'Sit');
+    const { result } = renderHook('LYING', 'r9');
+    expect(result.current.sendOf('StandUp')).toBe('StandUp'); expect(result.current.poseWhy('Hello')).toBe(ACT_LYING);
+  });
+  it('서버 UNKNOWN 이면 기억된 앉음 그대로(배포 전 서버 · 실기 순정 앉음): RiseSit', () => {
+    sessionStorage.setItem(REST_KEY('r9'), 'Sit');
+    const { result } = renderHook('UNKNOWN', 'r9');
+    expect(result.current.sendOf('StandUp')).toBe('RiseSit'); expect(result.current.poseWhy('StandUp')).toBe('');
   });
 });

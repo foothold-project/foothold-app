@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ScreenAction } from '../../contracts/ts';
 import type { Tok } from './serverdrive';
-import { ASK_APPROVAL, type Live } from './rt';
+import { ASK_APPROVAL, SITTING_TEXT, type Live } from './rt';
 import { ACTION_NAMES, FACTORY_OFF, LOWLEVEL } from './screens/actiontrial';
 import { eulReul } from './fake';
 
@@ -40,14 +40,17 @@ export function shape(u: number, dead: number, lo: number, hi: number, curve: (a
 
 /** 앉기 · 엎드리기 뒤 쉬는 자세(웹이 마지막으로 접수받은 것 · 서버 posture 에 앉음이 없을 때 쓴다) */
 export type RestPose = 'Sit' | 'StandDown' | null;
-/** 지금 자세: 앉음 = 서버 SITTING 또는 앉기 접수 뒤(엎드림 보고 전), 엎드림 = 서버 LYING(보고가 없으면 엎드리기 접수 뒤) */
+/** 지금 자세: 앉음 = 서버 SITTING 또는 앉기 접수 뒤(서버가 아직 UNKNOWN · 바뀌는 중 · 보고 없음일 때만), 엎드림 = 서버 LYING(보고가 없으면 엎드리기 접수 뒤).
+ *  서버가 STANDING · LYING · SITTING 을 알리면 탭 기억보다 서버가 이김(043a4349 · 기억은 배포 전 서버 · 실기 순정 앉음 UNKNOWN 의 대신) */
+const MEASURED = new Set(['STANDING', 'LYING', 'SITTING']);
 export const restOf = (posture: string | null | undefined, rest: RestPose) => ({
-  sitting: posture === 'SITTING' || (rest === 'Sit' && posture !== 'LYING'),
+  sitting: posture === 'SITTING' || (rest === 'Sit' && !MEASURED.has(posture ?? '')),
   lying: posture ? posture === 'LYING' : rest === 'StandDown',
 });
 export const REAL_LYING_WHY = '실기 엎드림 뒤 서기: 아직 서버가 막음 (START 저수준 중)';
 export const STANDING_ALREADY = '이미 서 있습니다.';
-export const ACT_SITTING = '앉은 자세라 일어서기만 할 수 있습니다.';
+/** 앉아 있는 동안 RiseSit 밖 모두를 막은 까닭(서버 WRONG_POSTURE 글과 같음) */
+export const ACT_SITTING = SITTING_TEXT;
 /** 「일어서기」 · 엎드린 뒤 다시 누른 「엎드리기」 가 보낼 명령(팀장 11/30 01:12 「L2+A 하면 엎드리기, 한 번 더 누르면 서기」 · app-lx 01:15 · 01:17 서버 기준).
  *  시뮬 · 데모 · 실기 같은 규칙: 앉음 → RiseSit, 엎드림 → StandUp. 실기 START(저수준)에서 엎드림 뒤 StandUp 만 서버가 막아 null(그때만 비활성 · REAL_LYING_WHY).
  *  서 있으면 null(서버 WRONG_POSTURE: StandUp 은 엎드림에서만). 자세 보고가 없으면(실기 순정) StandUp 을 보내고 서버가 판단. START 의 stand-from-fall 정책 명령은 아직 없음(정책 연결 대기) */
@@ -84,7 +87,7 @@ export function usePoseActs(realLow: boolean, posture: string | null | undefined
     /** 일어설 길이 없을 때 · 앉은 채 몸짓(서버 WRONG_POSTURE)을 화면이 먼저 막는 까닭 */
     restWhy: (name: ScreenAction['action']) => (standish(name) ? (up ? '' : st.why) : sitting && GESTURE.has(name) ? ACT_SITTING : ''),
     /** 자세 보고 막음(postureWhy): 엎드린 뒤 엎드리기는 일어서기로 봄. 앉기 접수 뒤 UNKNOWN(시뮬 4d39d467 · 실기 순정 앉음 보고) 이면 일어서기(RiseSit)만 엶 (app-lx 11/30 01:47) */
-    poseWhy: (name: ScreenAction['action']) => (standish(name) && up === 'RiseSit' && posture === 'UNKNOWN' ? '' : postureWhy(standish(name) ? 'StandUp' : name, posture)),
+    poseWhy: (name: ScreenAction['action']) => (standish(name) && up === 'RiseSit' && (posture === 'UNKNOWN' || posture === 'SITTING') ? '' : postureWhy(standish(name) ? 'StandUp' : name, posture)),
     /** 서버 접수 뒤 쉬는 자세 기억 */
     sent: (name: ScreenAction['action']) => setRest((r) => (standish(name) ? null : name === 'Sit' || name === 'StandDown' ? name : r)),
   };
@@ -109,11 +112,11 @@ export function requestLine(l: Pick<Live, 'outgoing' | 'busy' | 'cooldown' | 'ho
 }
 
 /** 동작을 화면이 먼저 막는 까닭(lead 06:57 · PC 로봇 탭 · 폰 조종 같은 글 · 같은 차례: 조종권 → 연결 → 자세 → 동작별).
- *  자세: 엎드림이면 일어서기만, 바뀌는 중 · UNKNOWN 이면 모두. 보고가 없으면(null) 막지 않고 서버가 판단 */
+ *  자세: 엎드림이면 일어서기만, 앉음(SITTING)이면 RiseSit 만, 바뀌는 중 · UNKNOWN 이면 모두. 보고가 없으면(null) 막지 않고 서버가 판단 */
 export const ACT_NEED_LEASE = '조종 시작 후 사용할 수 있습니다.', ACT_OFFLINE = '로봇과 서버 연결을 확인하세요.';
 export const ACT_LYING = '엎드린 자세라 일어서기만 할 수 있습니다.', ACT_POSE_UNKNOWN = '자세가 바뀌는 중이거나 알 수 없어 동작을 막았습니다.';
 export const postureWhy = (name: ScreenAction['action'], posture: string | null | undefined) =>
-  posture === 'LYING' && name !== 'StandUp' ? ACT_LYING : posture === 'UNKNOWN' || posture === 'TRANSITIONING' ? ACT_POSE_UNKNOWN : '';
+  posture === 'SITTING' ? (name === 'RiseSit' ? '' : ACT_SITTING) : posture === 'LYING' && name !== 'StandUp' ? ACT_LYING : posture === 'UNKNOWN' || posture === 'TRANSITIONING' ? ACT_POSE_UNKNOWN : '';
 
 /** 「다시 시작」 확인 창 글(시안 u4_10 · 폰 실기 조종 u1 도 같은 글). 일어서기 = 잠금 해제(rt.unlock) 한 번 */
 export const RESTART_ASK = (name: string) => `${name}${eulReul(name)} 일으킬까요?`;
