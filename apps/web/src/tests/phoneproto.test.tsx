@@ -345,6 +345,26 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
     expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
   });
+  it('u2 어둠 판(Codex P2): 밝은 유리 칸을 불투명 흰 칸으로 · 흐린 글(--mu) · 흐린 안내(.sub = 본문 .7) 모두 4.5:1 이상 · 옛 유리(흰 .48 이 --paper 위)는 모자람', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default;
+    expect(css).toContain('.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}');
+    const surf = /\.proto\.pv\.u2:not\(\.light\) \.g:not\(\.dk\)\{background:(#[0-9a-f]{3,6})\}/.exec(css)?.[1];
+    expect(surf).toBe('#fff');   // 불투명(알파 없음)
+    const brand = (await import('../../../../ui/public/brand/tokens/foothold.tokens.css?raw')).default;
+    const paper = /:root\[data-theme="dark"\]\{[^}]*--paper:(#[0-9a-f]{6})/.exec(brand)![1];
+    const pv = (await import('../proto/u2.pv.css?raw')).default;
+    const alpha = Math.min(...[.../\.u2 \.g\{[^}]*linear-gradient\(180deg,rgba\(255,255,255,([\d.]+)\),rgba\(255,255,255,([\d.]+)\)\)/.exec(pv)!.slice(1)].map(Number));
+    const sub = Number(/\.u2 \.sub\{[^}]*opacity:([\d.]+)/.exec(pv)![1]);
+    const rgb = (h: string) => (h.length === 4 ? [1, 2, 3].map((i) => h[i] + h[i]) : [1, 3, 5].map((i) => h.slice(i, i + 2))).map((x) => parseInt(x, 16));
+    const lum = (c: number[]) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const over = (top: number[], a: number, under: number[]) => top.map((v, i) => v * a + under[i] * (1 - a));
+    const S = rgb(surf!), mu = rgb('#5d6573'), ink = rgb('#16191f');
+    expect(ratio(mu, S)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(over(ink, sub, S), S)).toBeGreaterThanOrEqual(4.5);
+    const old = over([255, 255, 255], alpha, rgb(paper));
+    expect(ratio(mu, old)).toBeLessThan(4.5);   // 고친 까닭: 옛 유리 위 흐린 글
+  });
   it('u1 아래 동작 줄: 세로면 손잡이(아래 14 + 118) 위 틈 14 에 좌우 12 로 펴고, 좁으면 두 줄로 접음(390 · 360 폭에서 일곱 단추 모두 화면 안)', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
     expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로

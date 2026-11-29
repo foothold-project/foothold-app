@@ -5,6 +5,9 @@
 .proto.pv.u2{background:#fff;color:#000}
 /* 어둠 판에서 사진 바탕(.bgcam · .bgmap)이 없을 때 흰 바탕이 비치지 않게 브랜드 바탕 토큰(어둠 #12161d). 밝은 판은 위 시안 흰 바탕 그대로 */
 .proto.pv.u2:not(.light){background:var(--paper)}
+/* 어둠 판: 시안 유리 칸(흰 .72 → .48)은 흰 바탕(밝은 판) 위에서만 흰 칸이다. 어둠 바탕 위에서는 회색(가장 어두운 곳 #848689)이 되어 흐린 글(--mu #5d6573)이 1.6:1,
+   본문(--ink) 도 4.8:1 이었다(Codex P2 · 03-UX-SPEC 4.5:1). 어둠 판의 밝은 유리 칸은 불투명 흰 칸(= 밝은 판에서 보이는 그 칸)으로. 어두운 유리(.dk · 흰 글)는 그대로 */
+.proto.pv.u2:not(.light) .g:not(.dk){background:#fff}
 /* 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
 .fh:has(.u2){height:100dvh;min-height:0}
 .fh.phone:has(.u2) .fh-main{overflow:hidden;padding:0}
