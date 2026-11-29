@@ -1,0 +1,22 @@
+{
+  "$id": "fh-app/1/LeaseApprovalRobot",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "title": "LeaseApprovalRobot",
+  "type": "object"
+}

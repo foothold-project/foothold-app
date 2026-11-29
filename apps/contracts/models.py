@@ -2791,6 +2791,30 @@ class ApprovalList(Contract):
     next_cursor: str | None
 
 
+class LeaseApprovalRobot(Contract):
+    id: UUID
+    name: str
+
+
+class LeaseApprovalItem(Contract):
+    """총괄 결재 탭의 조종권 요청 한 줄 (팀장 11/29 18:04 A4). PENDING 은 지금 총괄 답을 기다리는 요청
+    (request_id 로 lease.respond), ACCEPTED · DECLINED 는 lease_log 에 남은 결정."""
+    status: Literal['PENDING', 'ACCEPTED', 'DECLINED']
+    request_id: str | None  # PENDING 에만
+    robot: LeaseApprovalRobot
+    requester: Person
+    owner: Person | None  # 그 로봇의 지금 담당자 (없으면 null)
+    decider: Person | None  # 결재한 총괄 (PENDING 은 null)
+    at: UTCDateTime | None  # 결정 시각 · PENDING 은 요청 시각 (기록이 아직 안 남았으면 null)
+    expires_at: UTCDateTime | None  # PENDING 에만
+    duration: LeaseDuration | None = None  # 요청 기간 (지금은 늘 null)
+
+
+class LeaseApprovalList(Contract):
+    pending: list[LeaseApprovalItem]
+    decided: list[LeaseApprovalItem]  # 최근 결정 먼저
+
+
 class ApprovalApprove(Contract):
     comment: ApprovalText | None = Field(default=None, max_length=2000)
 

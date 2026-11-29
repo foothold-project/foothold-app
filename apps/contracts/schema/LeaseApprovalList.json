@@ -1,0 +1,176 @@
+{
+  "$defs": {
+    "LeaseApprovalItem": {
+      "additionalProperties": false,
+      "description": "총괄 결재 탭의 조종권 요청 한 줄 (팀장 11/29 18:04 A4). PENDING 은 지금 총괄 답을 기다리는 요청\n(request_id 로 lease.respond), ACCEPTED · DECLINED 는 lease_log 에 남은 결정.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "At"
+        },
+        "decider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "enum": [
+                "M30",
+                "H1",
+                "TODAY",
+                "URGENT10"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Id"
+        },
+        "requester": {
+          "$ref": "#/$defs/Person"
+        },
+        "robot": {
+          "$ref": "#/$defs/LeaseApprovalRobot"
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "ACCEPTED",
+            "DECLINED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "request_id",
+        "robot",
+        "requester",
+        "owner",
+        "decider",
+        "at",
+        "expires_at",
+        "duration"
+      ],
+      "title": "LeaseApprovalItem",
+      "type": "object"
+    },
+    "LeaseApprovalRobot": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "LeaseApprovalRobot",
+      "type": "object"
+    },
+    "Person": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display_name"
+      ],
+      "title": "Person",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/LeaseApprovalList",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "decided": {
+      "items": {
+        "$ref": "#/$defs/LeaseApprovalItem"
+      },
+      "title": "Decided",
+      "type": "array"
+    },
+    "pending": {
+      "items": {
+        "$ref": "#/$defs/LeaseApprovalItem"
+      },
+      "title": "Pending",
+      "type": "array"
+    }
+  },
+  "required": [
+    "pending",
+    "decided"
+  ],
+  "title": "LeaseApprovalList",
+  "type": "object"
+}

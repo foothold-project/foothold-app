@@ -888,6 +888,28 @@ export interface Lease {
   driving: boolean;
 }
 
+export interface LeaseApprovalItem {
+  status: "PENDING" | "ACCEPTED" | "DECLINED";
+  request_id: string | null;
+  robot: LeaseApprovalRobot;
+  requester: Person;
+  owner: Person | null;
+  decider: Person | null;
+  at: string | null;
+  expires_at: string | null;
+  duration: "M30" | "H1" | "TODAY" | "URGENT10" | null;
+}
+
+export interface LeaseApprovalList {
+  pending: LeaseApprovalItem[];
+  decided: LeaseApprovalItem[];
+}
+
+export interface LeaseApprovalRobot {
+  id: string;
+  name: string;
+}
+
 export interface LiveMetrics {
   rtt_ms?: number | null;
   cam_latency_ms?: number | null;
