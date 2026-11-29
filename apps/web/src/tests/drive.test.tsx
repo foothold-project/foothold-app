@@ -262,6 +262,14 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {
   // 말하기 단추는 서버가 features.voice 를 줄 때만(A6 · lead 17:51)
   beforeEach(async () => { const f = globalThis.fetch; vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ client: 'web', csrf_token: 'c', features: { voice: true } }), { status: 200, headers: { 'Content-Type': 'application/json' } })); await api.session(); vi.stubGlobal('fetch', f); });
+  it('[MOB 6469fd58] 말하기 누름(pointerdown) → 이 브라우저에서 녹음 가능 여부를 확인 · 못 하면 글', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const talk = $<HTMLButtonElement>('[data-u1-talk]');
+    act(() => talk.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true })));
+    expect($('[data-act-msg]').textContent).toContain('녹음을 지원하지 않습니다');
+  });
   it('조종 중 정지 위에 말하기 · 누르기만 해서는 보냄 0 (누르는 동안 듣기 · voice.test 가 녹음 · 보냄)', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');

@@ -263,7 +263,7 @@ function Screen(c: Ctx) {
   const readyRef = useRef(false);
   const sync = () => gen.sync(r.id, [settingsRef.current, readyRef.current]);
   /** 시트·⋯ 가 조이스틱을 가리면 입력을 0으로: 세대를 올려 바로 0을 보낸다 — 누르던 포인터·키는 떼고 새로 눌러야 쓴다 */
-  const neutral = () => { gen.bump(); setBack(false); setSide(false); send(); };
+  const neutral = () => { dropVoiceDrive(r.id); gen.bump(); setBack(false); setSide(false); send(); };   // 시트 · ⋯ 를 열면 말 이동(A6)도 끊음(MOB 6469fd58)
   // 낮은 세로 폰의 「동작」 시트(Codex #2 A · lead 13:18): 아래 줄 일곱을 한 단추로 접음. 다른 시트와 한 번에 하나 · 열고 닫을 때 입력 0
   const [acts, setActs] = useState(false);
   const pick = (s: SheetId | null) => { neutral(); setSheet(s); setActs(false); };

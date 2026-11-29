@@ -153,6 +153,15 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
 });
 
 describe('말하기 (A6 · 폰 준비)', () => {
+  it('[MOB 6469fd58] 폰: 말 이동 중 걷기 모드 시트를 열면(입력 0) 말 이동도 버림 · 그 뒤 0', async () => {
+    mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    await speak(ok(FWD));
+    tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+    click($('[data-a23="mode"]')!);
+    expect(voiceAxes('r7')).toBeNull();
+    tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
+  });
   it('폰: 조종 준비 안 됨(연결 끊김)일 때 받은 이동은 받는 순간 버림 · 다시 준비돼도 그 말로 움직이지 않음 (Codex A6 2차 P2 · drive.tsx gate)', async () => {
     mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
