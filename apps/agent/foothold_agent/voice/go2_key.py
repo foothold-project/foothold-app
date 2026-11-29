@@ -68,9 +68,13 @@ def check_file(path):
 def _private_write(path, data):
     """같은 폴더에 새로 만든 600 임시 파일 (O_EXCL) 에 쓰고 바꿔 넣는다. 실패하면 임시 파일을 지운다 (Codex 6 차 P2)."""
     import tempfile
-    fd, tmp = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp',
-                               dir=os.path.dirname(os.path.abspath(path)))
+    # 이름은 <파일>.tmp-XXXX: 「foothold.env.*」 무시 규칙에 들고, 쓰기 전에 git 검사도 한다 (Codex 16 차 P3)
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.tmp-', dir=os.path.dirname(os.path.abspath(path)))
     try:
+        if git_exposed(tmp):
+            os.close(fd)
+            fd = None
+            raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 임시 파일이라 키를 쓰지 않음: {tmp}')
         try:
             os.fchmod(fd, 0o600)
             view = memoryview(data)

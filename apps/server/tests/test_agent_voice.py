@@ -180,3 +180,13 @@ def test_robot_says_where_the_utterance_sits(client, seeded, rt, monkeypatch):
             response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
                                    headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': followup})
             assert C.VoiceResult.model_validate(response.json()).command == command, (text, followup)
+
+
+def test_explicit_wake_prefix_is_stripped_even_in_a_follow_up(client, seeded, rt, monkeypatch):
+    # Codex 16 차 P2: 깨운 뒤라도 「헤이 정지봇 앞으로 가」 로 다시 부르면 이름을 빼고 앞으로 (정지 아님).
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '정지봇')
+    with agent(client, seeded):
+        rt.voice = Fake('헤이 정지봇 앞으로 가')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1'})
+        assert C.VoiceResult.model_validate(response.json()).command == 'forward'

@@ -36,7 +36,7 @@ mobile/android/app/src/*/res/raw/
 # 시뮬 월드 실내 3D 모형(GLB)은 저장소에 넣지 않는다 (배포 때 놓는다)
 apps/simmgr/worlds/**/models/
 
-# 키 · 계정 파일과 그 백업 (go2_key.py 가 만드는 foothold.env.bak-HHMM)
+# 키 · 계정 파일과 그 백업 · 임시 파일 (go2_key.py 가 만드는 foothold.env.bak-* · foothold.env.tmp-*)
 foothold.env
 foothold.env.*
 *.bak-[0-9][0-9][0-9][0-9]

@@ -993,3 +993,54 @@ def test_runner_tells_the_server_when_a_command_is_a_follow_up(h):
             r = Runner(io, flow, relay, a, loop, now=clock)
             r.run()
     assert sent == [True, False], sent
+
+
+def test_stop_reply_echo_does_not_stop_again(h):
+    # Codex 16 차 P2: 정지 대답 소리 (「정지했습니다」) 가 마이크로 다시 들어와도 또 정지하지 않는다.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local(['멈춰', '정지했습니다']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        assert [o for k, o in r.log if k == 'command'] == ['stopped'] and r.last_reply == 'stop'
+        r.echo_until = clock.t + 5  # 정지 대답의 메아리 창 안
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped']
+
+
+def test_pre_roll_start_time_counts_for_the_follow_up_check(h):
+    # Codex 16 차 P1: 말머리 앞 소리 (앞 조각) 가 깨움 대답 끝보다 먼저 받은 것이면 깨운 뒤 명령으로 받지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        flow.until = clock.t + 100
+        r.follow_from = 1.0  # 대답 · 메아리는 받은 시각 1.0 에 끝남
+        io.last_at = 0.98  # 말 바로 앞 조각 (pre-roll 로 들어감)
+        r.feed(quiet(0.1))
+        for j, part in enumerate((tone(0.5), quiet(0.6))):
+            for i in range(0, len(part), 3200):
+                io.last_at = 1.1 + j + i / 32000
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_server_stt_cache_keeps_the_utterance_context(h):
+    # Codex 16 차 P2: 같은 소리라도 깨운 뒤 말인지 (followup) 가 다르면 받아 둔 서버 결과를 쓰지 않는다.
+    from foothold_agent.voice.runner import ServerSTT
+    seen = []
+
+    def relay(wav, followup=None):
+        seen.append(followup)
+        return {'transcript': '왼쪽으로 돌아', 'command': 'turn_left' if followup else 'turn_around'}
+    stt = ServerSTT(relay)
+    pcm = tone(0.5)
+    stt.followup = False
+    assert stt(pcm) == '왼쪽으로 돌아'
+    assert stt.send(sound.to_wav(pcm), followup=True)['command'] == 'turn_left' and seen == [False, True]

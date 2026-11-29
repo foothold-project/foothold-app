@@ -11,6 +11,7 @@ A24 부르기) 잠시 뒤 다시 붙어 본다.
 import asyncio
 import os
 import queue
+import time
 import re
 import sys
 import threading
@@ -91,6 +92,7 @@ class Go2Audio:
         self.loop = self.conn = self.track = None
         self.ready, self.done, self.finished = threading.Event(), threading.Event(), threading.Event()
         self.error = None
+        self.mark_fn, self.last_marks, self.last_at = None, None, None  # Go2Voice 가 넣고 읽는다
         threading.Thread(target=self._thread, name='fh-voice-go2', daemon=True).start()
 
     def _thread(self):
@@ -128,8 +130,13 @@ class Go2Audio:
             self.conn.pc.addTrack(self.track)
 
             async def on_frame(frame):
+                mark_fn = self.mark_fn
                 try:
-                    self.inbox.put_nowait(to16k(frame))
+                    mark = mark_fn() if mark_fn is not None else None
+                except Exception:
+                    mark = ('unavailable',)
+                try:  # 받은 순간의 조종권 · 정지 세대와 시각을 붙인다 (큐에 밀린 옛 소리 · Codex 16 차 P1)
+                    self.inbox.put_nowait((mark, time.monotonic(), to16k(frame)))
                 except queue.Full:
                     pass
             self.conn.audio.add_track_callback(on_frame)
@@ -153,11 +160,13 @@ class Go2Audio:
             self.close()
             raise Go2AudioError('unreachable')
         while True:
-            chunk = self.inbox.get()
-            if chunk is None:
+            item = self.inbox.get()
+            if item is None:
                 if self.error:
                     raise Go2AudioError(self.error)
                 return
+            mark, self.last_at, chunk = item
+            self.last_marks = frozenset({mark})
             yield chunk
 
     def play(self, pcm):
@@ -183,6 +192,7 @@ class Go2Voice:
         self.audio = None
         self.state = None
         self.closed = threading.Event()
+        self.mark_fn, self.last_marks, self.last_at = None, None, None  # Runner 가 mark_fn 을 넣고 last_* 를 읽는다
 
     def _set(self, source, code):
         if (source, code) != self.state:
@@ -199,10 +209,12 @@ class Go2Voice:
                 code = 'no_key'
             else:
                 audio = self.audio = self.connect(self.ip, key_file=self.key_file)
+                audio.mark_fn = self.mark_fn
                 code = 'lost'
                 try:
                     for chunk in audio.chunks():
                         self._set('go2', None)
+                        self.last_marks, self.last_at = getattr(audio, 'last_marks', None), getattr(audio, 'last_at', None)
                         yield chunk
                         if self.closed.is_set():
                             return

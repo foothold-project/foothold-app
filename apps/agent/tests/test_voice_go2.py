@@ -474,6 +474,11 @@ def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
     assert not (repo / 'other.env').exists()
     code, said = go2_key.sync(str(repo / 'other.env'), 'h', run=FakeSsh((KEY + '\n').encode()))
     assert code == 1 and 'git' in said and not (repo / 'other.env').exists()
+    # Codex 16 차 P3: 바꿔 넣기 전 임시 파일 (foothold.env.tmp-*) 도 무시돼야 쓴다. 거절하면 아무것도 남기지 않는다.
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'foothold.env'), KEY)
+    assert sorted(p.name for p in repo.iterdir()) == ['.git', '.gitignore']
+    (repo / '.gitignore').write_text('foothold.env\nfoothold.env.tmp-*\n')
     go2_key.env_set(str(repo / 'foothold.env'), KEY)  # 처음 쓰기: 백업 없음
     assert go2_key.env_get(str(repo / 'foothold.env')) == KEY
     # Codex 5 차 P2: 두 번째 쓰기는 옛 키를 .bak-HHMM 에 남기므로, 백업이 무시되지 않으면 쓰지 않는다.
@@ -542,3 +547,19 @@ def test_each_env_update_keeps_its_own_backup(tmp_path, monkeypatch):
     go2_key.env_set(str(env), 'e' * 32)
     backups = sorted(p.name for p in tmp_path.iterdir() if '.bak-' in p.name)
     assert backups == ['foothold.env.bak-20261129-233000', 'foothold.env.bak-20261129-233000-2']
+
+
+def test_webrtc_chunks_carry_capture_marks(robot, key):
+    # Codex 16 차 P1: go2webrtc 도 소리를 받은 순간의 세대 · 시각을 붙인다 (큐에 밀린 옛 말이 새 세대로 움직이지 않게).
+    robot.frames = tone(0.5)
+    gen = ['before']
+    voice = Go2Voice('ip', key_file=key)
+    voice.mark_fn = lambda: gen[0]
+    seen = []
+    for chunk in voice.chunks():
+        seen.append((voice.last_marks, voice.last_at))
+        gen[0] = 'after'  # 받은 뒤 세대가 바뀌어도 이미 받은 조각의 표시는 그대로
+        if len(seen) >= 2:
+            break
+    voice.close()
+    assert seen[0][0] == {'before'} and seen[0][1] is not None

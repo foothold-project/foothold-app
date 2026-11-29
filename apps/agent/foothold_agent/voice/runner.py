@@ -93,6 +93,8 @@ class Runner:
         # 말 자르기의 앞 소리 (pre_s + 2 틀) 와 조각 안 남은 소리를 덮는 최근 조각들의 세대
         pre = (self.segmenter.pre + 2) * 480 / sound.CHUNK
         self.recent_marks = collections.deque(maxlen=int(pre) + 3)
+        self.recent_at = collections.deque(maxlen=int(pre) + 3)
+        self.last_reply = None  # 마지막 마이크 스레드 대답의 종류 ('stop' 이면 그 메아리로 다시 정지하지 않음)
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
         self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None), 'mic' | 'worker']
         self.seg_from = None  # 지금 말 (앞 소리 포함) 의 첫 조각을 받은 시각
@@ -108,10 +110,15 @@ class Runner:
             log.warning('voice reply failed: %s', type(error).__name__)
 
     def _overlaps_reply(self, start, end):
+        """받은 시각 [start, end] 와 겹치는 대답 · 명령 구간의 종류 모음."""
         if start is None:
             start = end
         with self.pending_lock:
-            return any(a <= end and (b is None or start <= b) for a, b, _ in self.reply_spans)
+            return {kind for a, b, kind in self.reply_spans if a <= end and (b is None or start <= b)}
+
+    def _first_at(self):
+        ats = [a for a in self.recent_at if a is not None]
+        return min(ats) - sound.CHUNK / sound.RATE if ats else None
 
     def replying(self):
         return self.pending > 0
@@ -121,7 +128,7 @@ class Runner:
         self.echo_until = self.now() + 0.6
         with self.pending_lock:
             for span in self.reply_spans:
-                if span[1] is None and span[2] == 'mic':
+                if span[1] is None and span[2] in ('mic', 'stop'):
                     span[1] = self.echo_until - 0.3
                     self.follow_from = span[1]  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
                     break
@@ -141,14 +148,15 @@ class Runner:
             finally:
                 self._played()
 
-    def say(self, *names, worker=False):
+    def say(self, *names, worker=False, kind='mic'):
         pcm = self.replies.pcm(*names)
         if not worker:
+            self.last_reply = kind
             # 마이크 스레드 대답은 다른 스레드에서 낸다: 스피커가 느려도 (audiohub RPC) 마이크는 계속 정지 말을 듣는다 (Codex 9 차 P1).
             # 내는 동안과 다 낸 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않고 정지만 본다 (Codex 8 · 10 차 P2).
             with self.pending_lock:
                 self.pending += 1
-                self.reply_spans.append([self.now(), None, 'mic'])  # 대답 · 메아리 창 (받은 시각으로 견줌)
+                self.reply_spans.append([self.now(), None, kind])  # 대답 · 메아리 창 (받은 시각으로 견줌)
                 self.follow_from = float('inf')
             if not self.threaded_replies:  # 시험용: 그 자리에서 냄
                 try:
@@ -228,6 +236,7 @@ class Runner:
             self.flow.until = None
             self.seg_marks = set()
             self.recent_marks.clear()
+            self.recent_at.clear()
             self.seg_from = None
             return
         busy = self._busy()
@@ -242,11 +251,12 @@ class Runner:
         # 지금과 다르면 그 말은 정지만 본다: 정지 · 풀기 · 반납 앞의 소리로 움직이지 않는다 (SF-02 · Codex 5 ~ 10 차 P1).
         marks = getattr(self.io, 'last_marks', None) or {mark}
         self.recent_marks.append(frozenset(marks))
-        at = getattr(self.io, 'last_at', None)  # 이 조각을 받은 시각 (Go2Dds 만 · 큐가 밀리면 지금과 다름)
+        at = getattr(self.io, 'last_at', None)  # 이 조각을 받은 시각 (Go2Dds · go2webrtc · 큐가 밀리면 지금과 다름)
+        self.recent_at.append(at)
         if not self.segmenter.speaking:
-            # 말이 시작될 때 말 자르기가 앞 소리 (pre-roll) 를 붙이므로, 그 길이만큼 앞 조각의 세대도 넣어 둔다 (Codex 11 차 P1)
+            # 말이 시작될 때 말 자르기가 앞 소리 (pre-roll) 를 붙이므로, 그 길이만큼 앞 조각의 세대 · 받은 시각도 넣어 둔다 (Codex 11 · 16 차 P1)
             self.seg_marks = set().union(*self.recent_marks)
-            self.seg_from = None if at is None else at - sound.CHUNK / sound.RATE  # 이 조각의 시작
+            self.seg_from = self._first_at()
         self.seg_marks |= set(marks)
         if busy:
             self.seg_busy = True
@@ -261,19 +271,25 @@ class Runner:
         for utterance, noise in zip(map(sound.normalize, utterances), capped):  # 작은 말은 키워서 받아쓰기 · 서버로
             old = bool(self.seg_marks - {mark}) or noise  # noise: 6 s 내내 소리 (소음): 정지만 본다
             # 대답 · 메아리 창과 받은 시각이 겹치는 말: 받아쓰기가 밀려 나중에 처리돼도 메아리로 본다 (Codex 12 차 P2)
-            echo = self.now() < self.echo_until or self.replying() or (at is not None and self._overlaps_reply(self.seg_from, at))
+            utt_from = self.seg_from  # 이 말 (앞 소리 포함) 의 첫 조각을 받은 시각
+            kinds = self._overlaps_reply(utt_from, at) if at is not None else set()
+            now_echo = self.now() < self.echo_until or self.replying()
+            echo = now_echo or bool(kinds)
             stop_only = echo or self.seg_busy or self._busy() or old
+            # 정지 대답 (「정지했습니다」) 의 메아리로 다시 정지하지 않는다: 메아리 말고 다른 까닭이 없을 때만 (Codex 16 차 P2)
+            stop_echo = echo and not (old or self.seg_busy) and (
+                (kinds and kinds <= {'stop'}) or (at is None and now_echo and self.last_reply == 'stop'))
             self.seg_busy, self.seg_marks = busy, set().union(*self.recent_marks)
-            self.seg_from = None if at is None else at - sound.CHUNK / sound.RATE
+            self.seg_from = self._first_at()
             if stop_only:
                 # 앞 명령이 도는 중 · 대답 메아리 · 세대가 바뀌기 전 소리: 마이크는 정지 말만 듣는다 (SF-02). 다른 말은 버림.
                 heard = self.flow.local(utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold):
+                if stop_said(heard, self.flow.names, self.flow.threshold) and not stop_echo:
                     self._stop_now(heard)
                     return
                 continue
             window = self.flow.until is not None and self.now() < self.flow.until
-            if window and at is not None and self.seg_from is not None and self.seg_from < self.follow_from:
+            if window and at is not None and utt_from is not None and utt_from < self.follow_from:
                 # 깨움 대답 전에 받아 밀려 있던 말: 깨운 뒤 따로 한 말로 받지 않는다 (정지만 · Codex 15 차 P1)
                 heard = self.flow.local(utterance)
                 if stop_said(heard, self.flow.names, self.flow.threshold):
@@ -334,7 +350,7 @@ class Runner:
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
         self.log.append(('command', outcome))
-        self.say(outcome, REPLY.get(outcome, 'error'))
+        self.say(outcome, REPLY.get(outcome, 'error'), kind='stop')
 
     def run(self):
         try:
@@ -394,7 +410,7 @@ class ServerSTT:
             return ''
 
     def send(self, wav, keep=False, followup=None):
-        key = hashlib.sha256(wav).digest()
+        key = (hashlib.sha256(wav).digest(), followup)  # 같은 소리라도 말의 자리가 다르면 서버 해석이 다름 (Codex 16 차 P2)
         with self.lock:
             hit = self.cache.get(key)
             if isinstance(hit, tuple):  # 이미 실패한 말: 다시 올리지 않는다 (바쁜 서버 · 늦은 움직임 · Codex 13 차 P2)
