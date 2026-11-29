@@ -333,3 +333,25 @@ def test_speaker_recovery_does_not_hide_a_lost_mic():
     dds.play(pcm_of(0.1))  # 스피커가 나아도
     dds.close()
     assert seen[-1] == ('app', 'lost')
+
+
+def test_runner_close_unblocks_a_silent_dds_reader():
+    # Codex 18 차 P2: 마이크가 끊겨 조각이 오지 않아도 Runner.close() 로 읽는 스레드가 끝나고 정리된다.
+    t = [0.0]
+    dds, box, _ = make(now=lambda: t[0], silence_s=1.0)
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    t[0] = 5.0
+    assert next(gen) == b''  # 끊김
+    r = runner.Runner.__new__(runner.Runner)
+    r.io, r.closed = dds, False
+    done = threading.Event()
+
+    def read():
+        for _ in gen:
+            pass
+        done.set()
+    threading.Thread(target=read, daemon=True).start()
+    r.close()
+    assert done.wait(2)

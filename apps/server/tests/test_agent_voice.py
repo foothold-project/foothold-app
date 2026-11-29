@@ -190,3 +190,14 @@ def test_explicit_wake_prefix_is_stripped_even_in_a_follow_up(client, seeded, rt
         response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
                                headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1'})
         assert C.VoiceResult.model_validate(response.json()).command == 'forward'
+
+
+def test_follow_up_with_a_misheard_greeting_still_drops_the_name(client, seeded, rt):
+    # Codex 18 차 P2: 깨운 뒤 다시 부른 말을 받아쓰기가 「비이 풋홀드 앞으로 가」 로 적어도 이름을 빼고 앞으로.
+    from urllib.parse import quote
+    with agent(client, seeded):
+        rt.voice = Fake('비이 풋홀드 앞으로 가')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1',
+                                        'x-fh-voice-names': quote('풋홀드')})
+        assert C.VoiceResult.model_validate(response.json()).command == 'forward'

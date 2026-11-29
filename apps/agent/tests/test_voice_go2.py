@@ -563,3 +563,15 @@ def test_webrtc_chunks_carry_capture_marks(robot, key):
             break
     voice.close()
     assert seen[0][0] == {'before'} and seen[0][1] is not None
+
+
+def test_key_save_inside_a_repo_works_when_star_key_is_ignored(tmp_path):
+    # Codex 18 차 P2: 「*.key」 로 무시된 키 파일은 임시 파일 이름도 .key 로 끝나 무시되므로 저장된다.
+    import subprocess
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('*.key\n')
+    go2_key.write_key(str(repo / 'go2_aes.key'), KEY)
+    assert (repo / 'go2_aes.key').read_text().strip() == KEY
+    assert sorted(p.name for p in repo.iterdir()) == ['.git', '.gitignore', 'go2_aes.key']

@@ -51,11 +51,12 @@ def jamo(text):
     return ''.join(out)
 
 
-def match(text, names, threshold=0.75):
+def match(text, names, threshold=0.75, *, greeted=False):
     """들린 글이 「헤이 <이름>」 으로 시작하면 (점수, 남은 글) · 아니면 None.
 
     이름은 자모로 풀어 비슷함 (difflib) 을 본다. 받아쓰기가 「풋홀드」 를 「폿폴드」 로 적어도 맞게.
     앞에 붙은 「헤이」 는 없어도 되지만 그때는 이름만으로 더 높은 점수를 요구한다 (아무 말이나 깨우지 않게).
+    greeted=True 면 인사 없는 이름만의 꼴은 보지 않는다 (서버가 깨운 뒤 말에서 다시 부른 경우만 이름을 빼게).
     """
     f = flat(text)
     if not f:
@@ -65,7 +66,7 @@ def match(text, names, threshold=0.75):
         n = jamo(flat(name))
         if not n:
             continue
-        for hey in ('',) + HEY:
+        for hey in HEY if greeted else ('',) + HEY:  # greeted: 「헤이」 (또는 바뀌어 적힌 인사) 가 붙은 꼴만
             if hey and not f.startswith(hey):
                 continue
             rest = f[len(hey):]
@@ -82,7 +83,11 @@ def match(text, names, threshold=0.75):
         for cut in range(1, min(len(f), len(name) + 5) + 1):
             matcher = SequenceMatcher(None, whole, jamo(f[:cut]))
             score = matcher.ratio()
-            named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in matcher.get_matching_blocks())
+            blocks = matcher.get_matching_blocks()
+            named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in blocks)
+            hello = sum(max(0, min(a + size, greet) - a) for a, _, size in blocks)  # 인사 쪽 자모가 실제로 맞은 수
+            if greeted and hello * 2 < greet:  # 인사 없는 별명만 (「왼쪽으로 돌아」) 은 다시 부른 말이 아님
+                continue
             if score >= threshold + 0.03 and named >= threshold * len(n) and (best is None or score > best[0]):
                 best = (round(score, 3), f[cut:])
     return best

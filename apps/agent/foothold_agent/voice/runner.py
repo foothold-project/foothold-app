@@ -382,6 +382,10 @@ class Runner:
 
     def close(self):
         self.closed = True
+        try:  # 소리가 끊겨 chunks() 가 다음 조각을 기다리는 중이어도 빠져나오게 (Codex 18 차 P2)
+            self.io.close()
+        except Exception:
+            log.warning('voice io close failed', exc_info=True)
 
 
 def make_io(env, report=lambda source, code: None):
