@@ -23,6 +23,16 @@ SLAM_FRAME = TypeAdapter(C.SlamMessage)
 SLAM_CHANNELS = ('slam', 'slam_pose')
 CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS)
 SLAM_TTL = 2.5
+# Refusals upgraded at once so the browser sees 4401/4403/1008/1013. Separate
+# from the upload count (pending); past it a refusal is a pre-accept close
+# (HTTP 403, 1006 in a browser), which only happens under a refusal flood.
+REFUSE_LIMIT = 8
+# Viewers never touch the upload count (pending). They have their own bounds:
+# admissions in progress, total viewers, and concurrent ACL reads, so that a
+# reconnect storm leaves executor workers for upload authentication.
+MAX_ADMITTING = 16
+MAX_VIEWERS = 64
+VIEW_READS = 2
 MAX_JSON = 90_000
 MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
@@ -60,6 +70,13 @@ def jpeg_dimensions(data):
     raise ValueError('JPEG raster dimensions unavailable')
 
 
+class Close(Exception):
+    """A viewer close with a deliberate code; any other failure closes 1013."""
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
 def retrieve(task):
     if not task.cancelled():
         task.exception()
@@ -89,6 +106,9 @@ class Relay:
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
         self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix='fh-drive-media')
         self.pending = 0
+        self.refusing = 0
+        self.admitting = 0
+        self.view_reads = asyncio.Semaphore(VIEW_READS)
         self.publishers, self.viewers, self.latest = {}, {}, {}
         self.sockets = set()
 
@@ -229,41 +249,95 @@ class Relay:
             self.pending -= 1
 
     async def viewer(self, ws: WebSocket, robot_id: str, channel: str):
+        # Close codes (S17). Every close comes after accept: uvicorn turns a
+        # pre-accept close into HTTP 403, which a browser only sees as 1006.
+        #   4401 login missing/expired · 4403 no ROBOT_READ, robot ineligible,
+        #   or Origin rejected (permanent) · 1008 unknown channel or input on
+        #   this receive-only socket · 1013 capacity, DB/timeout, send stall,
+        #   any other server error (retry later).
         queue = None
+        accepted = False
+        held = False
         key = robot_id, channel
-        self.pending += 1
-        try:
-            if self.pending > 16 or channel not in CHANNELS or len(self.viewers.get(key, ())) >= 4:
-                raise ValueError('capacity or channel')
-            if not ws.headers.get('authorization'):
-                expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
-                if not ws.headers.get('origin') or ws.headers['origin'] not in (expected, self.rt.settings.tunnel_origin):
-                    raise ValueError('origin rejected')
-            async def check():
-                await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
-            await check()
-            await ws.accept()
-            self.sockets.add(ws)
-            queue = asyncio.Queue(maxsize=1)
-            self.viewers.setdefault(key, set()).add(queue)
-            item = self.latest.get(key)
-            ttl = SLAM_TTL if channel in SLAM_CHANNELS else 1
-            queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
-                (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
-            async def reject_input():
-                await ws.receive()
-                raise ValueError('observation socket is receive-only')
-            await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
-        except Exception:
-            with suppress(Exception):
-                await ws.close(code=4403)
-        finally:
-            self.pending -= 1
+        def release():
+            # Idempotent. Runs before any close handshake, so a slow or silent
+            # peer holds no admission or viewer slot while it is refused.
+            nonlocal held, queue
+            if held:
+                held = False
+                self.admitting -= 1
             self.sockets.discard(ws)
             if queue is not None:
                 self.viewers[key].discard(queue)
                 if not self.viewers[key]:
                     self.viewers.pop(key)
+                queue = None
+        try:
+            if channel not in CHANNELS:
+                raise Close(1008)
+            if self.admitting >= MAX_ADMITTING:   # relay-wide overload guard, before any work
+                raise Close(1013)
+            self.admitting += 1
+            held = True
+            if not ws.headers.get('authorization'):
+                expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
+                if not ws.headers.get('origin') or ws.headers['origin'] not in (expected, self.rt.settings.tunnel_origin):
+                    raise Close(4403)
+            async def check():
+                try:
+                    async with asyncio.timeout(2):
+                        async with self.view_reads:
+                            await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
+                except self.rt.api_error as exc:
+                    # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
+                    raise Close(4401 if exc.status == 401 else 4403) from None
+                except ValueError:
+                    # require_eligible (org, archive, physical gates) or a malformed robot id.
+                    raise Close(4403) from None
+            await check()
+            # Per-robot limit only after Origin, login and ROBOT_READ: an outsider
+            # must not tell a busy channel (1013) from a denial. No await between
+            # the check and the registration, so concurrent viewers cannot pass it.
+            if len(self.viewers.get(key, ())) >= 4 or sum(map(len, self.viewers.values())) >= MAX_VIEWERS:
+                raise Close(1013)
+            queue = asyncio.Queue(maxsize=1)
+            item = self.latest.get(key)
+            ttl = SLAM_TTL if channel in SLAM_CHANNELS else 1
+            # Seed before registering: a publish during accept then replaces it.
+            queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
+                (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
+            self.viewers.setdefault(key, set()).add(queue)
+            await ws.accept()
+            accepted = True
+            self.sockets.add(ws)
+            if held:
+                held = False
+                self.admitting -= 1
+            async def reject_input():
+                if (await ws.receive())['type'] != 'websocket.disconnect':
+                    raise Close(1008)
+            await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
+        except Exception as exc:
+            release()
+            upgrade = not accepted and self.refusing < REFUSE_LIMIT
+            async def refuse():
+                if upgrade:
+                    await ws.accept()
+                await ws.close(code=exc.code if isinstance(exc, Close) else 1013)
+                if upgrade:
+                    # uvicorn's close() returns once the frame is queued; the
+                    # connection lasts until the peer answers. Hold the slot
+                    # until its disconnect arrives (bounded below).
+                    while (await ws.receive())['type'] != 'websocket.disconnect':
+                        pass
+            self.refusing += upgrade
+            try:
+                with suppress(Exception):
+                    await asyncio.wait_for(refuse(), 1)
+            finally:
+                self.refusing -= upgrade
+        finally:
+            release()
 
     async def frames(self, ws, key, queue):
         ttl = SLAM_TTL if key[1] in SLAM_CHANNELS else 1
