@@ -6,7 +6,8 @@ from a simulated and a real robot:
   REJECTED  BUSY (a posture still running) · NOT_AUTHORIZED (no USER lease of that id)
             · BATTERY_CHARGING · BATTERY_EMPTY (stand_up only: the sim body stays down, S16)
             · MOVING (an input or output not zero) · WRONG_POSTURE (stand_up only from
-            LYING, stand_down only from STANDING, measured; both from a held TRANSITIONING body)
+            LYING, stand_down only from STANDING, measured; both from a held TRANSITIONING body;
+            never from SITTING: only RiseSit (actions.py, the child's gesture) stands a sitting body up)
   RUNNING   STARTED; the caller latches (STOP, cause posture_requested) like the real agent
   SUCCEEDED CONFIRMED once a child state newer than the request shows the target, still
   FAILED    TIMEOUT (15 s, the real sink's deadline) · STOPPED (app STOP, or a lock the agent took by itself:

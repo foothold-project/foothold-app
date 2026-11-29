@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
-import { createPosture, isStockAction, reportedCmd } from './posture.mjs';
+import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
 
 const { values: a } = parseArgs({ options: {
@@ -115,10 +115,9 @@ function emit() {
   const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
-    // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
-    // 앉아 유지 (SITTING) 도 UNKNOWN: 계약에 앉음 낱말이 없고, 실기 순정 Go2 가 앉아 있을 때 (sport mode 10) feedback._posture 도
-    // UNKNOWN 이다. 부모 SimPosture 는 UNKNOWN 에서 엎드리기 · 일어서기를 WRONG_POSTURE 로 거절한다 (TRANSITIONING 은 붙잡힘으로 받는다).
-    posture: up < 0.5 || posture.state === 'SITTING' ? 'UNKNOWN' : posture.state,
+    // 자세: 계약 PostureState.state 와 같은 낱말 (posture.mjs wirePosture). 넘어졌으면 모름 · 앉아 유지는 SITTING.
+    // 부모 SimPosture 는 SITTING · UNKNOWN 에서 엎드리기 · 일어서기를 WRONG_POSTURE 로 거절한다 (TRANSITIONING 은 붙잡힘으로 받는다).
+    posture: wirePosture(posture.state, up),
     action_result: posture.actionResult,
     x: q[0], y: q[1], z: q[2], yaw: Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6])),
     vx: sim.linB[0], vy: sim.linB[1], wz: sim.angB[2], tilt_deg: Math.acos(Math.max(-1, Math.min(1, up))) * 180 / Math.PI,

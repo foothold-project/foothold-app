@@ -52,7 +52,7 @@ def joint_positions(raw):
     return [float(v) for v in values]
 
 
-POSTURES = ('UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING')  # contract PostureState.state
+POSTURES = ('UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING', 'SITTING')  # contract PostureState.state
 
 
 def battery_refusal(raw):

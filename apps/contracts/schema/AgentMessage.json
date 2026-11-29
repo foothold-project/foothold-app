@@ -3454,7 +3454,8 @@
             "UNKNOWN",
             "LYING",
             "STANDING",
-            "TRANSITIONING"
+            "TRANSITIONING",
+            "SITTING"
           ],
           "title": "State",
           "type": "string"

@@ -172,3 +172,35 @@ def test_sim_rise_sit_reaches_child(relay):
     peer.simulation = True
     realtime.send_action(rid, actor, msg.model_copy(update={'action': 'RiseSit'}))
     assert peer.queue.get_nowait()['action'] == 'RiseSit' and records
+
+
+@pytest.mark.parametrize('simulation', [True, False])
+def test_sitting_allows_only_rise_sit(relay, simulation):
+    # 앉아 유지 (posture SITTING): 앉은 자세에서 일어서기 (RiseSit) 만 보낸다. 다른 동작 · 앉기 · 일어서기 ·
+    # 엎드리기 (순정 동작이든 자세 명령이든) 는 WRONG_POSTURE 로 막고 기록 · 줄에 넣지 않는다.
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = simulation
+    peer.state['posture'] = dict(state='SITTING', mode=None)
+    for name in ('Sit', 'StandUp', 'StandDown', 'Hello', 'Stretch'):
+        with pytest.raises(LeaseError) as e:
+            realtime.send_action(rid, actor, msg.model_copy(update={'id': name, 'action': name}))
+        assert e.value.code == 'WRONG_POSTURE', name
+    for action in ('stand_up', 'stand_down'):
+        req = C.ScreenPosture(t='posture', id='p-' + action, robot=rid, lease_id=msg.lease_id, action=action)
+        with pytest.raises(LeaseError) as e: realtime.send_posture(rid, actor, req)
+        assert e.value.code == 'WRONG_POSTURE', action
+    assert peer.queue.empty() and not records
+    realtime.send_action(rid, actor, msg.model_copy(update={'id': 'rise', 'action': 'RiseSit'}))
+    assert peer.queue.get_nowait()['action'] == 'RiseSit' and len(records) == 1
+
+
+def test_unknown_posture_keeps_todays_gates(relay):
+    # UNKNOWN (실기 순정 앉음 · 기울어짐 · 보고 없음) 은 지금처럼 서버가 막지 않고 에이전트가 판정한다.
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.state['posture'] = dict(state='UNKNOWN', mode=10)
+    for name in ('Hello', 'StandUp', 'RiseSit'):
+        realtime.send_action(rid, actor, msg.model_copy(update={'id': name, 'action': name}))
+        assert peer.queue.get_nowait()['action'] == name
+    req = C.ScreenPosture(t='posture', id='p', robot=rid, lease_id=msg.lease_id, action='stand_down')
+    realtime.send_posture(rid, actor, req)
+    assert peer.queue.get_nowait()['action'] == 'stand_down'
