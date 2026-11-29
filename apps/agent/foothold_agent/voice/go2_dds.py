@@ -23,7 +23,8 @@ MIC_TOPIC = 'rt/audiosender'
 ENTER, EXIT, UPLOAD = 4001, 4002, 4003
 ALLOWED = (ENTER, EXIT, UPLOAD)  # 소리만. 다른 api 는 부르지 않는다.
 B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect webrtc_audiohub.py)
-SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
+SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로 (앱 소리 길로 알림)
+GAP_S = 0.3  # 받은 조각 사이가 이만큼 비면 앞뒤를 한 말로 잇지 않음
 
 
 class Opus:
@@ -64,6 +65,7 @@ class Hub:
     def __init__(self, client, *, sleep=time.sleep, margin_s=0.3):
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
         self.lock = threading.Lock()
+        self.closed = False
         self.calls = []  # (api, code) 기록 (시험 · 진단)
 
     def _call(self, api, param):
@@ -72,11 +74,20 @@ class Hub:
         self.calls.append((api, code))
         return code
 
+    def close(self, timeout=6.0):
+        """내는 중인 대답이 EXIT 를 보낼 때까지 (기한 안에서) 기다리고, 그 뒤의 대답은 막는다."""
+        got = self.lock.acquire(timeout=timeout)
+        self.closed = True
+        if got:
+            self.lock.release()
+
     def play(self, pcm):
         wav = to_wav(pcm)
         b64 = base64.b64encode(wav).decode('ascii')
         blocks = [b64[i:i + B64_BLOCK] for i in range(0, len(b64), B64_BLOCK)]
         with self.lock:
+            if self.closed:  # 닫은 뒤의 대답은 megaphone 에 들어가지 않는다 (Codex 32 차 P2)
+                raise ConnectionError('audiohub closed')
             code = self._call(ENTER, {})
             if code != 0:
                 raise ConnectionError(f'audiohub enter {code}')
@@ -213,7 +224,7 @@ class Go2Dds:
                 self.dropped = False
                 buf, marks = b'', set()
                 yield b''  # 사이 순번이 빠짐 (큐가 넘침 · 위 알림보다 먼저 꺼냄): 앞뒤를 한 말로 잇지 않게
-            elif arrived is not None and at - arrived > self.silence_s:
+            elif arrived is not None and at - arrived > GAP_S:  # 조각은 20 ms 마다: 0.3 s 비면 끊김 (Codex 32 차 P2)
                 buf, marks = b'', set()
                 yield b''  # 받은 시각 사이가 끊김: 앞뒤를 한 말로 잇지 않게
             arrived, told = at, False
@@ -245,8 +256,11 @@ class Go2Dds:
     def close(self, timeout=6.0):
         self.closed.set()
         hub = self.hub
-        if hub is not None and hub.lock.acquire(timeout=timeout):  # 내는 중인 대답이 EXIT 를 보낼 때까지 (Codex 31 차 P2)
-            hub.lock.release()
+        if hub is not None:  # 내는 중인 대답이 EXIT 를 보낼 때까지 기다리고 새 대답은 막음 (Codex 31 · 32 차 P2)
+            if hasattr(hub, 'close'):
+                hub.close(timeout)
+            elif hub.lock.acquire(timeout=timeout):
+                hub.lock.release()
         sub = self.sub
         if sub is not None and hasattr(sub, 'Close'):
             try:

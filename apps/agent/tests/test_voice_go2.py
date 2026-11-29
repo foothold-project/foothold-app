@@ -771,3 +771,60 @@ def test_dds_close_waits_for_the_megaphone_exit():
     t0 = time.monotonic()
     dds.close()
     assert time.monotonic() - t0 >= 0.15
+
+
+def test_runner_hears_webrtc_loss_before_teardown(h):
+    # Codex 32 차 P1: WebRTC 가 끊김을 알면 (정리 · 큐를 기다리지 않고) 바로 받아쓰는 중인 움직임을 버린다.
+    from test_voice_wake import make_runner
+    from foothold_agent.voice.runner import Runner
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    io.loss_fn = None
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        before = r.mic_gap
+        io.loss_fn()
+    assert r.mic_gap == before + 1
+
+
+def test_dds_short_dropout_splits_the_utterance():
+    # Codex 32 차 P2: 3 s 보다 짧아도 조각 사이가 비면 (1.46 s) 앞뒤를 한 말로 잇지 않는다.
+    from foothold_agent.voice.go2_dds import Go2Dds
+    clock = [0.0]
+    dds = Go2Dds(open_dds=lambda nic: (None, lambda cb: object()), decoder=lambda: types.SimpleNamespace(decode=lambda p: b'\1\0' * 320),
+                 now=lambda: clock[0])
+    dds.hub = None
+    for i in range(10):
+        clock[0] = i * 0.02 + (1.46 if i >= 5 else 0.0)
+        dds._on_packet(b'x')
+    dds.closed_after = None
+    got = []
+    for chunk in dds.chunks():
+        got.append(chunk)
+        if len(got) >= 2 or dds.q.empty():
+            break
+    assert b'' in got
+
+
+def test_git_check_ignores_inherited_git_dir(tmp_path, monkeypatch):
+    # Codex 32 차 P2: 남은 GIT_DIR 이 있어도 실제 checkout 을 본다 (「저장소 아님」 으로 지나치지 않음).
+    import shutil
+    import subprocess
+    if not shutil.which('git'):
+        pytest.skip('git 없음')
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    monkeypatch.setenv('GIT_DIR', str(tmp_path / 'nowhere'))
+    assert go2_key.git_exposed(str(repo / 'foothold.env')) is True
+
+
+def test_dds_refuses_playback_after_close():
+    # Codex 32 차 P2: 닫은 뒤에는 새 대답이 megaphone 에 들어가지 않는다.
+    from foothold_agent.voice.go2_dds import Hub
+    calls = []
+    hub = Hub(types.SimpleNamespace(_Call=lambda api, p: (calls.append(api), (0, ''))[1]), sleep=lambda s: None)
+    hub.close()
+    with pytest.raises(ConnectionError):
+        hub.play(b'\0\0' * 10)
+    assert calls == []

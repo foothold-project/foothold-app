@@ -80,6 +80,8 @@ class Runner:
         self.follow_from = float('-inf')  # 깨운 뒤 따로 한 말로 받을 소리의 받은 시각 하한 (깨움 대답 · 메아리 뒤)
         if hasattr(io, 'mark_fn'):
             io.mark_fn = self._mark_now  # 마이크 조각에 받은 순간의 세대를 붙이게
+        if hasattr(io, 'loss_fn'):
+            io.loss_fn = self._mic_lost  # 소리 길이 끊김을 아는 순간 (정리 · 큐를 기다리지 않고 · Codex 32 차 P1)
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
         self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}))  # 본체 DDS 마이크는 소음 큰 쪽 기준
@@ -433,6 +435,10 @@ class Runner:
                 log.warning('voice io close failed', exc_info=True)
         self.closer = threading.Thread(target=shut, name='fh-voice-close', daemon=True)
         self.closer.start()
+
+    def _mic_lost(self):
+        with self.pending_lock:
+            self.mic_gap += 1
 
     def wait_closed(self, timeout=7.0):
         """종료 정지 (hub.close) 뒤에 부른다: WebRTC 끊기를 기한 안에서 마치게 (순정 앱 자리를 놓음 · Codex 30 차 P2)."""

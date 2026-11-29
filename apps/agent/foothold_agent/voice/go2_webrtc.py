@@ -93,6 +93,7 @@ class Go2Audio:
         self.ready, self.done, self.finished = threading.Event(), threading.Event(), threading.Event()
         self.error = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None  # Go2Voice 가 넣고 읽는다
+        self.loss_fn = None  # Go2Voice 가 넣는다
         self.seq = 0
         threading.Thread(target=self._thread, name='fh-voice-go2', daemon=True).start()
 
@@ -154,6 +155,12 @@ class Go2Audio:
                 await asyncio.sleep(0.2)
             if not self.done.is_set():
                 self.error = 'lost'
+                loss_fn = self.loss_fn
+                if loss_fn is not None:  # 끊기 (최대 5 s) 전에 알린다: 받아쓰는 중인 움직임을 버리게 (Codex 32 차 P1)
+                    try:
+                        loss_fn()
+                    except Exception:
+                        pass
         finally:
             try:
                 self.conn.audio.switchAudioChannel(False)
@@ -206,6 +213,7 @@ class Go2Voice:
         self.closed = threading.Event()
         self.connected_once = False
         self.mark_fn, self.last_marks, self.last_at = None, None, None  # Runner 가 mark_fn 을 넣고 last_* 를 읽는다
+        self.loss_fn = None  # Runner 가 넣는다 (끊김을 아는 순간 부름)
 
     def _set(self, source, code):
         if (source, code) != self.state:
@@ -223,6 +231,7 @@ class Go2Voice:
             else:
                 audio = self.audio = self.connect(self.ip, key_file=self.key_file)
                 audio.mark_fn = self.mark_fn
+                audio.loss_fn = self.loss_fn
                 code = 'lost'
                 if self.connected_once:
                     yield b''  # 다시 붙음: 앞 연결에서 반쯤 들은 말을 잇지 않게 (Codex 27 차 P1)

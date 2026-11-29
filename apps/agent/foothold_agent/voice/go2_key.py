@@ -139,7 +139,8 @@ def git_exposed(path, run=subprocess.run):
         return False
     try:
         r = run(['git', '-C', folder, 'check-ignore', '-q', real], capture_output=True, timeout=10,
-                env={**os.environ, 'LC_ALL': 'C', 'LANGUAGE': 'C'})  # 「not a git repository」 를 영어로 받는다
+                env={**{n: v for n, v in os.environ.items() if not n.startswith('GIT_')}, 'LC_ALL': 'C', 'LANGUAGE': 'C'})
+        # 「not a git repository」 를 영어로 받고, 남은 GIT_DIR 같은 덮어쓰기는 지운다 (Codex 32 차 P2)
     except FileNotFoundError:
         # git 이 없음: 위 폴더에 .git 이 있으면 모르는 것이므로 쓰지 않는다 (다른 곳에서 커밋될 수 있음 · Codex 19 차 P2)
         d = folder
@@ -222,7 +223,7 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
         # Jetson 쪽도 git 저장소 안이면 키 파일과 임시 파일이 둘 다 무시될 때만 쓴다 (Codex 20 차 P2). 아니면 종료 3.
         # 모르면 쓰지 않는다 (git 없음 + 위에 .git · 소유자 거절 등 · Codex 21 차 P2)
         # git -C 는 상대 경로를 그 폴더에서 다시 풀므로 받는 파일 · 임시 파일을 절대 경로로 넘긴다 (Codex 25 차 P2)
-        guard = (f'k={q}; case "$k" in /*) ;; *) k="$PWD/$k";; esac; tk="$t"; case "$tk" in /*) ;; *) tk="$PWD/$tk";; esac; '
+        guard = (f'unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CEILING_DIRECTORIES; k={q}; case "$k" in /*) ;; *) k="$PWD/$k";; esac; tk="$t"; case "$tk" in /*) ;; *) tk="$PWD/$tk";; esac; '
                  f'if command -v git >/dev/null 2>&1; then '
                  f'o=$(LC_ALL=C git -C {folder} rev-parse --is-inside-work-tree 2>&1); '
                  f'if [ "$o" = true ]; then git -C {folder} check-ignore -q "$k" && git -C {folder} check-ignore -q "$tk" || exit 3; '
