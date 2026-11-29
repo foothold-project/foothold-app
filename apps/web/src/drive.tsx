@@ -18,7 +18,7 @@ import { useTheme } from './theme';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
-import { LidarMap } from './lidarmap';
+import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk } from './robotact';
@@ -522,7 +522,7 @@ function Screen(c: Ctx) {
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도 ↔ 영상으로. 반납 중에는 숨김(보기 단추로 같은 일) */}
     {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label={view === 'map' ? '영상 크게' : '지도 크게'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
-      {view === 'map' ? <Video fs={real ? fs : null} small /> : <MapView fs={real ? fs : null} />}</button>}
+      {view === 'map' ? <Video fs={real ? fs : null} small /> : <MapView fs={real ? fs : null} site={{ c, r }} />}</button>}
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}
     <div className="col u1-col">
       <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : undefined} aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
@@ -641,8 +641,22 @@ function Video({ fs, depth, small }: { fs: Fs | null; depth?: boolean; small?: b
   return <div className="dv-video" role="img" aria-label={depth ? '뎁스 영상' : 'RGB 영상'}>
     {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
 }
-function MapView({ fs, big }: { fs: Fs | null; big?: boolean }) {
-  if (fs) return <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar')} small={!big} start="top" bare />;
+/** site = 폰 작은 지도(시안 u1_2 .mm · W31): 로봇 위치에 현장 판이 있으면 PC 로봇 탭 지도 칸(robotu4 SiteMini · 받는 대로)을 깔고 그 위에 같은 축척 · 로봇 가운데로 라이다.
+ *  판이 없거나 · 아직 못 받았거나 · 라이다가 지도 기준(frame map · 판과 맞춤 모름)이면 오늘처럼 라이다만 */
+let siteMini: SiteMiniT | null = null;
+type SiteMiniT = typeof import('./screens/u4/robotu4').SiteMini;
+function useSiteMini(on: boolean) {
+  const [C, setC] = useState<SiteMiniT | null>(() => siteMini);
+  useEffect(() => { if (on && !C) import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini; setC(() => m.SiteMini); }, () => {}); }, [on]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return C;
+}
+function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
+  const Mini = useSiteMini(!!fs && !big && !!site);
+  if (fs) {
+    const only = <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar')} small={!big} start="top" bare />;
+    return Mini && site && !big && fs.lidar.frame !== 'map'
+      ? <Mini c={site.c} r={site.r} none={only} lidar={(ppm, rot) => <LidarMap feed={onBoard(fs.lidar, rot)} empty="" small start="top" bare ppm={ppm} />} /> : only;
+  }
   return <div className="dv-video" role="img" aria-label="지도·라이다 없음" data-map-none>{big ? <span>{REAL_MAP}</span> : <span>지도 없음</span>}</div>;
 }
 

@@ -206,10 +206,15 @@
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* 넘치면 상태 글부터 줄임표(줄이는 몫 1000 : 이름 1 · 390 에서 이름이 「K..」 로 잘리던 것 · mai 23:47). 상태 글이 다 줄어도 넘치는 긴 이름만 이름을 줄임 */
-.u1d .u1-chip .u1-st{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 넘치면 상태 글부터 줄임표 · 상태 글이 다 줄어도 넘치는 긴 이름만 이름을 줄임(mai 23:47).
+   상태 글 바탕 폭 0 · 남는 폭만 받음(flex 1 1 0): 줄이는 몫(1000 : 1)은 바탕 폭에 곱해 나눠 이름도 0.03px 줄어 「K-...」 이던 것(W30 390 · 이름 35.39 < 글 35.42 · W31) */
+.u1d .u1-chip .u1-st{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 자세처럼 안전에 드는 상태 글(앉아 있음)은 줄이지 않고 이름을 줄임 (GATE 78a07f21 R04 · 세로 360 · 390 에서 0px) */
 .u1d .u1-chip .u1-st[data-keep]{flex:none}
+/* 세로 칩 틈 6px(W31 · 앉아 있음 규칙과 같은 값): 9px 틈 넷 · 다섯이면 세로 390 에서 「Go2 X」 가 6px 모자라 줄던 것. 가로는 시안 9px 그대로 */
+@media (orientation:portrait){
+.u1d .u1-chip{gap:6px!important}
+}
 /* 세로(360 · 390)는 칩 최대 폭 178~208px 라 이름 · 시뮬 · 배터리 · 앉아 있음이 다 안 들어감(GATE d279366c R04: 자세 끝 16~24px 가림 · 이름 0px).
    앉아 있는 동안만 시뮬 표 · 배터리를 칩에서 빼고 틈을 6px 로: 이름과 자세가 다 보이게. 가로는 그대로 */
 @media (orientation:portrait){

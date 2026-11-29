@@ -285,7 +285,8 @@
 .u4 .ctl .keys .khint{flex-wrap:wrap;row-gap:2px;max-width:100%}
 .u4 .ctl .keys.haswhy{height:auto;min-height:54px;padding-top:4px;padding-bottom:4px}
 .u4 .ctl .keys span[data-line-start]::before{content:none}
-.u4 .ctl .keys .dwhy{max-width:100%;font-size:11px;font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 까닭 줄 글은 화면에서 11px 이상(W31 · 무대 배율 --stage-s: 1440 × 900 에서 0.75 라 11px 이 8px 로 보이던 것 · App .proto) */
+.u4 .ctl .keys .dwhy{max-width:100%;font-size:max(11px,calc(11px / var(--stage-s,1)));font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .right[data-u4-zoom] .ctl .keys.haswhy{height:auto;min-height:44px;padding:4px 14px}
 .u4 .right[data-u4-zoom] .ctl .keys .dwhy{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
 /* A24 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 왼쪽 옆 같은 높이 가운데 · 켜면 파랑(--ok) · 이름 들은 뒤 한 마디는 A6 듣는 중 모양(기본 눌림) */

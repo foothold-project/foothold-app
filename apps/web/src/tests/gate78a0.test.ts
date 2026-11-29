@@ -9,7 +9,7 @@ describe('GATE 78a07f21', () => {
     expect(drive).toContain("text: '앉아 있음', keep: true");
     expect(drive).toContain("data-keep={chipNow.keep ? '' : undefined}");
     expect(css).toContain('.u1d .u1-chip .u1-st[data-keep]{flex:none}');
-    expect(css.indexOf('.u1-st[data-keep]{flex:none}')).toBeGreaterThan(css.indexOf('.u1d .u1-chip .u1-st{flex:0 1000 auto'));
+    expect(css.indexOf('.u1-st[data-keep]{flex:none}')).toBeGreaterThan(css.indexOf('.u1d .u1-chip .u1-st{flex:1 1 0'));
   });
   it('폰 기록 aria 영어', () => { expect(en('클립과 관절 재현 보기')).toBe('View clip and joint replay'); });
   it('R04 (GATE d279366c): 세로에서 앉아 있으면 시뮬 표 · 배터리를 칩에서 빼고 틈 6px · 가로는 그대로', () => {

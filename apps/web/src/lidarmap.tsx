@@ -19,11 +19,12 @@ const LUT = Uint32Array.from({ length: N }, (_, i) => { const [r, g, b] = rgbOf(
 /** small = 작은 칸(단추·범례 없이 보기만), start = 처음 보기(지도 칸은 위에서), tag = false 면 «마지막 그림» 표시를 칸 머리줄이 대신 띄움(PC 4칸 큰 칸).
  *  look = 3D 를 점(라이다)·상자(«상자» 보기)로, pick = «보기» 줄에 «상자»도(PC 4칸 — 같은 3D 그림에서 모양만 바꿈), go2 = 3D 속 Go2 관절각·기울기(lidar3d.tsx — 11-20 RB-UNITREE-LOOK-FIX).
  *  bare = «보기» 줄(3D · 상자 · 위에서) 없이 처음 보기만(로봇 탭 보기 칸 · 칸 왼쪽 위 보기 고르기 줄 뒤에 가려졌던 단추, 팀장 11/28 «뺀다»)
- *  compact = 로봇 탭 작은 칸: 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음, 조정 23:39) */
-export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean }) {
+ *  compact = 로봇 탭 작은 칸: 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음, 조정 23:39)
+ *  ppm = 위에서 본 그림 축척(화면 px / m) 고정 · 현장 판 위에 겹칠 때 판과 같은 축척(폰 작은 지도 · onBoard · W31) */
+export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false, ppm }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean; ppm?: number }) {
   const [mode, setMode] = useState<'3d' | 'box' | 'top'>(start), [no3d, setNo3d] = useState(false), is3d = mode !== 'top' && !no3d;
   return <div style={{ position: 'absolute', inset: 0 }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
-    {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} views={false} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} />}
+    {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} views={false} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} ppm={ppm} />}
     {!small && !bare && <div className="fh-row" style={{ position: 'absolute', left: 8, top: 8, flexWrap: 'wrap' }}>
       {!no3d && <div className="fh-row" role="group" aria-label="보기">{(pick ? ['3d', 'box', 'top'] as const : ['3d', 'top'] as const).map((m) =>
         <button key={m} type="button" className="btn" aria-pressed={mode === m} data-lm-view={m} onClick={() => setMode(m)}>{m === '3d' ? '3D' : m === 'box' ? '상자' : '위에서'}</button>)}</div>}
@@ -39,11 +40,28 @@ export function HeldTag({ text }: { text: string }) {
   return text ? <div className="qd-legend" style={{ top: 8, bottom: 'auto', whiteSpace: 'pre-line' }} data-feed-held>{text}</div> : null;
 }
 
+/** 현장 판 위에 겹칠 라이다(폰 작은 지도 · 시안 u1_2 .mm · W31): 점을 로봇 기준(몸 좌표)으로 옮긴 뒤 판 그림 방향으로 rot 만큼 돌림(rot = 판 위 로봇 방향 - 판 원점 회전).
+ *  odom 판은 그 판 pose 를 빼고 돌리고, 몸 좌표 판(시뮬 · raw → inBase)은 그대로 돌림. 결과 원점 = 로봇 → TopView 가 칸 가운데에 둠 · pose 없음 = 화살표 없음(판 그림의 내 위치 점이 대신). 판마다 1 회 */
+const boarded = new WeakMap<Float32Array, { rot: number; xyz: Float32Array }>();
+export function onBoard(f: DriveFeed, rot: number): DriveFeed {
+  const b = inBase(f), p = b.frame === 'odom' ? b.pose : null, m = Math.min(b.n, Math.floor(b.xyz.length / 3));
+  let hit = boarded.get(b.xyz);
+  if (!hit || hit.rot !== rot) {
+    const a = rot - (p?.yaw ?? 0), c = Math.cos(a), s = Math.sin(a), xyz = new Float32Array(m * 3);
+    for (let i = 0; i < m; i++) {
+      const x = b.xyz[i * 3] - (p?.x ?? 0), y = b.xyz[i * 3 + 1] - (p?.y ?? 0);
+      xyz[i * 3] = c * x - s * y; xyz[i * 3 + 1] = s * x + c * y; xyz[i * 3 + 2] = b.xyz[i * 3 + 2] - (p?.z ?? 0);
+    }
+    boarded.set(b.xyz, hit = { rot, xyz });
+  }
+  return { ...b, xyz: hit.xyz, n: m, frame: '', pose: null, body: false };
+}
+
 /** 위에서 본 그림(11-13 그대로) — 끌어서 옮기고 휠로 확대 */
-function TopView({ feed, small }: { feed: DriveFeed; small: boolean }) {
-  const cv = useRef<HTMLCanvasElement>(null), cur = useRef(feed), sm = useRef(small), [free, setFree] = useState(false);
+function TopView({ feed, small, ppm }: { feed: DriveFeed; small: boolean; ppm?: number }) {
+  const cv = useRef<HTMLCanvasElement>(null), cur = useRef(feed), sm = useRef(small), kk = useRef(ppm), [free, setFree] = useState(false);
   const view = useRef({ x: 0, y: 0, k: 0, follow: true, ver: -1, w: 0, h: 0, frame: feed.frame }), redraw = useRef(() => {});
-  cur.current = inBase(feed); sm.current = small;   // raw(lidar_link) 판만 몸 좌표로(3D 와 같은 inBase·같은 캐시 — 판마다 1회, 11-26 RB-LIDAR-RAW-MOUNT-2D) · 칸 크기가 바뀌면 끌기·휠도 새 값으로
+  cur.current = inBase(feed); sm.current = small; kk.current = ppm;   // raw(lidar_link) 판만 몸 좌표로(3D 와 같은 inBase·같은 캐시 — 판마다 1회, 11-26 RB-LIDAR-RAW-MOUNT-2D) · 칸 크기가 바뀌면 끌기·휠도 새 값으로
   useEffect(() => {
     const el = cv.current!, v = view.current;
     let img: ImageData | null = null, top = new Uint8Array(0);   // top = 그 화소에 이미 그린 높이 단계 + 1
@@ -56,7 +74,7 @@ function TopView({ feed, small }: { feed: DriveFeed; small: boolean }) {
       if (!img || img.width !== W || img.height !== H) { img = g.createImageData(W, H); top = new Uint8Array(W * H); }
       if (c.frame !== v.frame) { v.frame = c.frame; v.x = v.y = 0; if (!v.follow) { v.follow = true; setFree(false); } }   // 기준이 바뀌면 옛 중심은 뜻이 없다 — 원점·따라가기로
       if (v.follow && c.pose) { v.x = c.pose.x; v.y = c.pose.y; }
-      const k = (v.k ||= Math.min(el.clientWidth, el.clientHeight) / (SPAN_M * 2)) * dpr, px = new Uint32Array(img.data.buffer), z0 = c.pose?.z ?? 0, ceil = z0 + CEIL_M;
+      const k = (kk.current || (v.k ||= Math.min(el.clientWidth, el.clientHeight) / (SPAN_M * 2))) * dpr, px = new Uint32Array(img.data.buffer), z0 = c.pose?.z ?? 0, ceil = z0 + CEIL_M;
       const r = Math.max(1, Math.min(8, Math.ceil(CELL_M * k))), X = (x: number) => W / 2 + (x - v.x) * k, Y = (y: number) => H / 2 - (y - v.y) * k;
       px.fill(0); top.fill(0);
       for (let i = 0; i < c.n; i++) {
