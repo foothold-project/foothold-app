@@ -40,6 +40,7 @@ from .models import Assignment, Event, LeaseLog, Organization, Robot, ScenarioVe
 from .floor_maps import approved_bindings, matches_context
 from .security import digest
 from .history import History, HistoryPending
+from .drive_media import settle
 
 log = logging.getLogger(__name__)
 SCREEN = TypeAdapter(C.ScreenMessage)
@@ -499,7 +500,7 @@ class Realtime:
         await self.inventory.close()
         for task in self.tasks + list(self.archive_closers) + list(self.deferred_alerts):
             task.cancel()
-        await asyncio.gather(*self.tasks, *self.archive_closers, return_exceptions=True)
+        await settle([*self.tasks, *self.archive_closers])
         await asyncio.gather(*(p.close() for p in set(self.policy_pipelines.values()) | set(self.policy_loads.values())))
         self.policy_loads.clear()
         self.policy_pipelines.clear()
@@ -846,7 +847,7 @@ class Realtime:
                     finally:
                         for task in waits:
                             task.cancel()
-                        await asyncio.gather(*waits, return_exceptions=True)
+                        await settle(waits)
             if isinstance(cached, self.api_error):
                 raise cached
             cached = replace(cached, checked=min(started, cached.checked))
@@ -1928,12 +1929,15 @@ class Realtime:
                 peer.subscription_task.cancel()
             for task in list(peer.run_tasks):
                 task.cancel()  # a closed screen cannot start a run after its assignment read
-            with suppress(asyncio.CancelledError):
-                await asyncio.gather(sender, urgent_sender, watcher,
-                    *([peer.subscription_task] if peer.subscription_task else []), return_exceptions=True)
-            with suppress(asyncio.CancelledError):
-                await self.release_policy(peer)
-            self.streams()
+            # A cancellation of this socket task while the children unwind stays its
+            # own (settle) and is raised after the rest of the cleanup has run.
+            try:
+                await settle([sender, urgent_sender, watcher, peer.subscription_task])
+            finally:
+                try:
+                    await self.release_policy(peer)
+                finally:
+                    self.streams()
 
     def screen_state(self, rid):
         online, state = live_state(self, rid)
@@ -2737,8 +2741,7 @@ class Realtime:
             for task in (sender, watcher, revoker, ack_writer, run_writer):
                 if task:
                     task.cancel()
-            with suppress(asyncio.CancelledError):
-                await asyncio.gather(*(t for t in (sender, watcher, revoker, ack_writer, run_writer) if t), return_exceptions=True)
+            await settle([sender, watcher, revoker, ack_writer, run_writer])
 
     def disconnect_data(self, peer, close_code):
         """Planned restarts stay in history without paging people (11/29: 28 alerts per restart).
