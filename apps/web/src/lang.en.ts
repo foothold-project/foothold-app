@@ -1250,7 +1250,7 @@ export const EN: Record<string, string> = {
   // 시뮬 영상은 S9 전(app-lx ③)
   '시뮬 로봇은 아직 영상 없음': 'No video from sim robots yet',
   // 시뮬 영상 S9 · S9b 뒤(reviewer 13:27)
-  '시뮬 로봇은 카메라 영상 없음 · 라이다만': 'No camera video from sim robots · lidar only', '시뮬 로봇은 카메라 영상 없음': 'No camera video from sim robots', '라이다만': 'lidar only', '영상을 볼 권한이 없습니다': 'You do not have permission to view this video',
+  '시뮬 로봇은 카메라 영상 없음 · 라이다만': 'No camera video from sim robots · lidar only', '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요': 'Signed out, so video is not received · sign in again and reopen', '서버가 이 영상 채널을 받지 않습니다': 'The server does not accept this video channel', '시뮬 로봇은 카메라 영상 없음': 'No camera video from sim robots', '라이다만': 'lidar only', '영상을 볼 권한이 없습니다': 'You do not have permission to view this video',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1848,6 +1848,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
   [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
+  [/^서버가 영상 연결을 닫았습니다 \(코드 (\d+)\)$/, (m) => `The server closed the video connection (code ${m[1]})`],
   [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
   [JOIN, (m) => join(m[0])],
 ];

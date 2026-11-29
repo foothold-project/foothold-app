@@ -2826,6 +2826,17 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     tick(10_000);
     expect(media()).toHaveLength(n);   // 거절 뒤엔 새 소켓 없음
   });
+  for (const [code, why] of [[4401, '로그인이 끝나 영상을 받지 않습니다'], [1008, '서버가 이 영상 채널을 받지 않습니다']] as const) {
+    it(`S17 시뮬 ${code}: 실기와 같은 규칙 · 다시 붙지 않고 거절 글`, () => {
+      const media = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/lidar'));
+      open(false);
+      act(() => media()[0].drop(code));
+      const n = media().length;
+      expect(box.textContent).toContain(why);
+      tick(10_000);
+      expect(media()).toHaveLength(n);
+    });
+  }
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
     ready();

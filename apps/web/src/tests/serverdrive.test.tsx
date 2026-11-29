@@ -13,7 +13,8 @@ import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
-import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, useDriveFeed } from '../drivemedia';
+import { en } from '../lang';
+import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
 import { ROBOTS as LIST, toRobot } from '../fake';
 import { rt } from '../rt';
@@ -501,6 +502,48 @@ describe('서버 경유 카메라·라이다', () => {
     tick(RETRY_MS);
     expect(mediaSock('rgb')).not.toBe(rgb); expect(FakeWS.all.length).toBe(n + 1);
   });
+
+  // 서버 S17 닫힘 코드(실기 · 시뮬 같은 규칙): 4401 · 4403 · 1008 · 그 밖 = 다시 붙지 않고 이름 붙은 거절 글(사람이 다시 열 때까지) · 1013 · 1006 만 2 초 뒤 다시
+  it('S17 닫힘 코드 글: 코드마다 한 줄', () => {
+    expect(closedText(4401)).toBe('로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요');
+    expect(closedText(4403)).toBe('영상을 볼 권한이 없습니다');
+    expect(closedText(1008)).toBe('서버가 이 영상 채널을 받지 않습니다');
+    expect(closedText(1011)).toBe('서버가 영상 연결을 닫았습니다 (코드 1011)');
+    expect(closedText(1013)).toBeNull();
+    expect(closedText(1006)).toBeNull();
+    expect(closedText(undefined)).toBeNull();   // 코드 없음 = 끊김(1006 과 같게)
+    for (const c of [4401, 4403, 1008, 1011]) expect(en(closedText(c)!)).not.toMatch(/[가-힣]/);   // 영어 판도 한 줄씩(한글 남지 않음)
+  });
+  for (const code of [4401, 4403, 1008, 1011]) {
+    it(`S17 실기 ${code}: 다시 붙지 않고 거절 글 · 그림 버림 · 탭 숨김 · 다시 보임 · 로봇 끊김 → 다시 연결에도 그대로`, () => {
+      mount('u-park'); serve('r7'); click(row('Go2-7')); view();
+      const rgb = mediaSock('rgb'), n = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/rgb')).length, n0 = n();
+      act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
+      act(() => { rgb.drop(code); });
+      const why = closedText(code)!;
+      expect(cam().tagName).toBe('DIV'); expect(cam().textContent).toContain(why); expect(held()).toBeNull();
+      tick(10_000); expect(n()).toBe(n0);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      delete (document as { visibilityState?: string }).visibilityState;
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(cam().textContent).toContain(why);
+      act(() => { push('r7', { connection: 'OFFLINE' }); }); act(() => { push('r7', { connection: 'ONLINE' }); });
+      tick(10_000); expect(n()).toBe(n0); expect(cam().textContent).toContain(why);
+    });
+  }
+  for (const code of [1013, 1006]) {
+    it(`S17 실기 ${code}: 그림은 남기고 2 초 뒤 다시 붙음`, () => {
+      mount('u-park'); serve('r7'); click(row('Go2-7')); view();
+      const rgb = mediaSock('rgb');
+      act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
+      act(() => { rgb.drop(code); });
+      expect(cam().tagName).toBe('IMG'); expect(held()).toContain('연결이 끊겼습니다');
+      const n = FakeWS.all.length;
+      tick(RETRY_MS - 1); expect(FakeWS.all.length).toBe(n);
+      tick(1); expect(mediaSock('rgb')).not.toBe(rgb); expect(FakeWS.all.length).toBe(n + 1);
+    });
+  }
 
   it('받은 그림은 끊겨도 남긴다: 연결 끊김·다시 연결·탭 숨김 동안 «마지막 그림», 다시 받으면 표시 없음, 약속 위반이면 지움', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7')); view();
