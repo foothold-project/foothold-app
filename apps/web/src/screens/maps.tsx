@@ -104,7 +104,9 @@ const IN_USE: Partial<Record<Kind, string>> = {
 /** 「지나온 경로」 켜기를 막는 까닭(서버가 로봇이 지나온 길 기록을 아직 주지 않음) */
 export const TRAIL_WHY = '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.';
 export const SIM_SAVE = '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
-export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
+/** 같은 층 번호가 이미 있음(현장 층 추가 409 · A1) */
+export const FLOOR_EXISTS = '이 현장에 같은 층 번호가 이미 있습니다. 다른 층 번호를 넣으세요.';
+export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'FLOOR_LEVEL_EXISTS' ? FLOOR_EXISTS : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
 
 /** 고치기 칸: 새로 만들기(parent) 또는 이름 바꾸기(id). 층은 층 번호(지하 1층 = -1)도 */
 type Form = { kind: Kind; id?: string; parent?: string; title: string; name: string; level: string };

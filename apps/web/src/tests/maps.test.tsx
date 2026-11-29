@@ -10,7 +10,7 @@ import { pcBoard } from '../pcboard';
 import type { MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel } from '../screens/maps';
+import { FLOOR_EXISTS, SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -2870,17 +2870,16 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
   it('추가 → 새 현장: 장소 · 건물(같은 이름) · 층을 차례로 만들고 그 층을 고른 채 오른쪽 「지도 스캔」 → 그 층의 u7_6', async () => {
     let made = false;
     serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
-      'POST /sites': { status: 201, body: S9 }, 'POST /sites/s9/buildings': { status: 201, body: B9 },
-      'POST /buildings/b9/floors': () => { made = true; return { status: 201, body: floor('f9', '1층', 1, null, 'b9') }; } }));
+      'POST /sites': { status: 201, body: S9 },
+      'POST /sites/s9/floors': () => { made = true; return { status: 201, body: floor('f9', '1층', 1, null, 'b9') }; } }));
     await open('#/map'); await toPick();
     await click($('[data-add-place]'));
     await click($('[data-add-mode="site"]', pane()));
     await setVal(field('현장 이름', pane()), '새 공장'); await setVal(field('층 이름', pane()), '1층'); await setVal(field('층 번호', pane()), '1');
     await click($('[data-add-save]', pane()));
-    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/buildings', 'POST /buildings/b9/floors']);
+    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors']);   // 현장 층 추가 한 번(서버가 건물을 만듦 · A1 MAPPING.md)
     expect(sent('POST', '/sites')[0].body).toEqual({ name: '새 공장', purpose: 'REAL' });
-    expect(sent('POST', '/sites/s9/buildings')[0].body).toEqual({ name: '새 공장' });
-    expect(sent('POST', '/buildings/b9/floors')[0].body).toEqual({ name: '1층', level: 1 });
+    expect(sent('POST', '/sites/s9/floors')[0].body).toEqual({ name: '1층', level: 1 });
     expect($('[aria-label="현장 · 층 추가"]')).toBeNull();
     expect($('[data-building="b9"]')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-floor-row="f9"]')!.getAttribute('aria-pressed')).toBe('true');
@@ -2890,19 +2889,22 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     expect(e.querySelector('[data-empty-go]')).toBeNull();                                    // 「로봇 탭으로」 없음 · 바로 스캔
     await click(e.querySelector('[data-scan-start]'));
     expect($('[data-u7="u7_6_scan"] .head .ttl')!.textContent).toBe('새 지도 · 새 공장 1층');
-    expect(writes()).toHaveLength(3);                                                      // 스캔 화면만 · 로봇 명령 없음
+    expect(writes()).toHaveLength(2);                                                      // 스캔 화면만 · 로봇 명령 없음
   });
-  it('중간 실패(건물 500) 뒤 다시 누르면 만든 장소를 다시 만들지 않고 이어서', async () => {
+  it('중간 실패(층 500) 뒤 다시 누르면 만든 장소를 다시 만들지 않고 이어서 · 같은 층 번호 409 는 쉬운 글', async () => {
     let n = 0;
-    serve(signedIn(KIM, { 'POST /sites': { status: 201, body: S9 }, 'POST /buildings/b9/floors': { status: 201, body: floor('f9', '1층', 1, null, 'b9') },
-      'POST /sites/s9/buildings': () => (++n === 1 ? err(500, 'INTERNAL', '서버 오류') : { status: 201, body: B9 }) }));
+    serve(signedIn(KIM, { 'POST /sites': { status: 201, body: S9 },
+      'POST /sites/s9/floors': () => (++n === 1 ? err(500, 'INTERNAL', '서버 오류') : n === 2 ? err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') : { status: 201, body: floor('f9', '1층', 1, null, 'b9') }) }));
     await open('#/map'); await toPick();
     await click($('[data-add-place]')); await click($('[data-add-mode="site"]', pane()));
     await setVal(field('현장 이름', pane()), '새 공장');
     await click($('[data-add-save]', pane()));
     expect(pane().querySelector('[role="alert"]')!.textContent).toContain('서버 오류');
     await click($('[data-add-save]', pane()));
-    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/buildings', 'POST /sites/s9/buildings', 'POST /buildings/b9/floors']);
+    expect(pane().querySelector('[role="alert"]')!.textContent).toBe(FLOOR_EXISTS);
+    expect(pane().textContent).not.toContain('level exists');
+    await click($('[data-add-save]', pane()));
+    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors', 'POST /sites/s9/floors', 'POST /sites/s9/floors']);
   });
   it('추가 → 이 건물에 층(기본): 다음 층 번호 · 이름이 채워지고 층만 만듦 · 빈 이름 · 틀린 번호는 보내지 않음', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));

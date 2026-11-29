@@ -179,6 +179,8 @@ export const api = {
   createSite: (name: string, purpose: 'SIM' | 'REAL', cancel?: AbortSignal) => call<MapSite>('POST', '/sites', { name, purpose }, { cancel }),   // purpose = 지도 탭 REAL·시뮬 탭 SIM(SIM-REAL-SPLIT)
   createBuilding: (site: string, name: string, cancel?: AbortSignal) => call<MapBuilding>('POST', `/sites/${encodeURIComponent(site)}/buildings`, { name }, { cancel }),
   createFloor: (building: string, p: FloorCreate, cancel?: AbortSignal) => call<MapFloor>('POST', `/buildings/${encodeURIComponent(building)}/floors`, p, { cancel }),
+  /** 현장 «층 추가» 한 번(A1 · MAPPING.md): 현장의 첫 건물에 · 건물이 없으면 현장 이름으로 만듦. 같은 층 번호 409 FLOOR_LEVEL_EXISTS */
+  createSiteFloor: (site: string, p: FloorCreate, cancel?: AbortSignal) => call<MapFloor>('POST', `/sites/${encodeURIComponent(site)}/floors`, p, { cancel }),
   savePlace: (kind: 'sites' | 'buildings' | 'floors', id: string, p: FloorPatch, cancel?: AbortSignal) => call<unknown>('PATCH', `/${kind}/${encodeURIComponent(id)}`, p, { cancel }),
   /** 휴지통으로 옮기기(204, §5.1 — 이미 휴지통이어도 204). 휴지통 밖 하위 건물·층이 있거나 로봇·시뮬·실행·배정이 쓰는 층이면 409 RESOURCE_IN_USE */
   deletePlace: (kind: 'sites' | 'buildings' | 'floors', id: string, cancel?: AbortSignal) => call<void>('DELETE', `/${kind}/${encodeURIComponent(id)}`, undefined, { cancel }),
