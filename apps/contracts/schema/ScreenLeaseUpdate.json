@@ -9,6 +9,7 @@
           "enum": [
             "admin_takeover",
             "owner_takeover",
+            "same_user_handover",
             "lease_period_end"
           ],
           "type": "string"

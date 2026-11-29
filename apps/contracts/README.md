@@ -63,8 +63,10 @@ AGENT_PROTOCOL_MISMATCH 사건을 남긴다. Client는 0·잠금 및 기존 대�
 이 동작은 이번 Client 갱신이 필요하며, 미갱신 옛 바이너리를 실행할 때 그 백오프를 서버만으로 바꿀 수는 없다.
 
 AgentState와 이를 상속하는 PhoneState의 선택 필드 `safety_reason`은
-`OUTPUT_STALLED | null`이다. publisher 지연으로 잠긴 동안 `OUTPUT_STALLED`를
+`OUTPUT_STALLED | NEED_NEUTRAL | null`이다. publisher 지연으로 잠긴 동안 `OUTPUT_STALLED`를
 보내며 신선한 STOP 피드백·새 unlock·해제 피드백 뒤 null이 된다.
+`NEED_NEUTRAL`은 잠기지 않은 채 입력 폐기(입력 끊김 0.3 s 등) 뒤 0 이 아닌 입력이 계속 올 때다.
+정확한 0 입력이 한 번 오기 전까지 명령은 0 이며, 보고만 할 뿐 규칙을 바꾸지 않는다.
 `stop_requested`·`latched` 피드백은 제어 쪽 확인(우리 출력이 멈춰 있음)이고, 물리 정지는
 에이전트 `GO2_STOP_HELD` 같은 측정 증거로만 말한다. 이 사유 필드는 어느 쪽도 대신하지 않는다.
 서버는 검증된 값을 로봇별 `ScreenState.safety_reason`으로 전달한다. 필드를 생략하는
@@ -120,6 +122,15 @@ readiness와 동일하게 맞는 nonzero만 `level=ACCEPTED`,
 그 로봇 연결만 닫는다. 이미 접수한 안전 사건은 버리지 않는다. Client는 이 이유를 받으면
 즉시 로컬 STOP·0·잠금과 lease 폐기를 적용하며 재연결이 자동 주행 재개를 뜻하지 않는다.
 상세 접수/복구·HTTP STOP 최초 인증 예외는 서버 README를 따른다.
+
+Go2 에이전트는 리모컨의 쥠·놓음을 `REMOTE_CONTROL_CHANGED` 사건의 `data.held`로
+기록하고, 최신 관측값은 hello와 state의 선택 필드 `remote_held`로 전달한다. 최초 관측
+전에는 생략하며, 쥠을 관측한 뒤에는 새 중립 관측이 들어올 때까지 쥠을 유지한다.
+서버는 인증된 현재 연결의 hello와 state로만 이 값을 갱신한다. 화면의 `state.remote_held`
+가 `true`면 화면에 「리모컨으로 조종 중입니다」를 표시하고, `false`면 리모컨을 놓은 상태다.
+`null` 또는 필드 생략은 관측 없음이다. 쥠 중 서버 앱 조종권 요청과 입력은 `REMOTE_HELD`로
+거절하며 기존 STOP 권한은 적용된다. 구버전 에이전트도 접속할 수 있도록 입력 필드를
+선택으로 두었다. 서버와 Go2 에이전트가 모두 갱신된 연결에 서버 관문이 적용된다.
 
 
 ## 조종자 표시 (11/28 웹 시뮬 탭)

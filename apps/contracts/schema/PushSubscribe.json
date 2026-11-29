@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "PushSubscriptionKeys": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "pattern": "^[A-Za-z0-9_-]{22}$",
+          "title": "Auth",
+          "type": "string"
+        },
+        "p256dh": {
+          "pattern": "^[A-Za-z0-9_-]{87}$",
+          "title": "P256Dh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "auth",
+        "p256dh"
+      ],
+      "title": "PushSubscriptionKeys",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/PushSubscribe",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "endpoint": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "title": "Endpoint",
+      "type": "string"
+    },
+    "expirationTime": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expirationtime"
+    },
+    "keys": {
+      "$ref": "#/$defs/PushSubscriptionKeys"
+    }
+  },
+  "required": [
+    "endpoint",
+    "keys"
+  ],
+  "title": "PushSubscribe",
+  "type": "object"
+}

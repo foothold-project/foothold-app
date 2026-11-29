@@ -1311,6 +1311,33 @@
       "title": "MessageParamsBuildingUpdated",
       "type": "object"
     },
+    "MessageParamsCmdDropped": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsCmdDropped",
+      "type": "object"
+    },
     "MessageParamsCmdRateLimit": {
       "additionalProperties": false,
       "properties": {
@@ -1402,6 +1429,141 @@
         "robot"
       ],
       "title": "MessageParamsDecline",
+      "type": "object"
+    },
+    "MessageParamsDemoPersonStop": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsDemoPersonStop",
+      "type": "object"
+    },
+    "MessageParamsDemoTempCaution": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsDemoTempCaution",
+      "type": "object"
+    },
+    "MessageParamsDemoTempWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsDemoTempWarning",
       "type": "object"
     },
     "MessageParamsEmergencyRun": {
@@ -2343,6 +2505,72 @@
       "title": "MessageParamsLeaseNotRecalled",
       "type": "object"
     },
+    "MessageParamsLeaseOwnerChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsLeaseOwnerChanged",
+      "type": "object"
+    },
+    "MessageParamsLeasePeriodEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsLeasePeriodEnd",
+      "type": "object"
+    },
     "MessageParamsLeaseRequestCooldown": {
       "additionalProperties": false,
       "properties": {
@@ -3198,6 +3426,36 @@
       "title": "MessageParamsNoticeBatteryLow",
       "type": "object"
     },
+    "MessageParamsNoticeDemoPersonStop": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoPersonStop",
+      "type": "object"
+    },
+    "MessageParamsNoticeDemoTempCaution": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoTempCaution",
+      "type": "object"
+    },
+    "MessageParamsNoticeDemoTempWarning": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeDemoTempWarning",
+      "type": "object"
+    },
+    "MessageParamsNoticeLeaseOwnerChanged": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeLeaseOwnerChanged",
+      "type": "object"
+    },
+    "MessageParamsNoticeLeasePeriodEnd": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeLeasePeriodEnd",
+      "type": "object"
+    },
     "MessageParamsNoticeLeaseRequested": {
       "additionalProperties": false,
       "properties": {},
@@ -3670,6 +3928,60 @@
         "robot"
       ],
       "title": "MessageParamsRelease",
+      "type": "object"
+    },
+    "MessageParamsRemoteControlChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteControlChanged",
+      "type": "object"
+    },
+    "MessageParamsRemoteHeld": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteHeld",
       "type": "object"
     },
     "MessageParamsRequest": {
@@ -5451,6 +5763,72 @@
       "title": "MessageParamsSessionRevoked",
       "type": "object"
     },
+    "MessageParamsSimActionUnsupported": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsSimActionUnsupported",
+      "type": "object"
+    },
+    "MessageParamsSimJointHot": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSimJointHot",
+      "type": "object"
+    },
     "MessageParamsSimMapRegistered": {
       "additionalProperties": false,
       "properties": {},
@@ -5705,6 +6083,60 @@
         "person"
       ],
       "title": "MessageParamsSimRobotStartStale",
+      "type": "object"
+    },
+    "MessageParamsSimRouteConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distance"
+        },
+        "distance_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distance Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "distance",
+        "distance_text",
+        "robot"
+      ],
+      "title": "MessageParamsSimRouteConflict",
       "type": "object"
     },
     "MessageParamsSimVitalsAdjusted": {
@@ -6513,6 +6945,84 @@
       ],
       "title": "MessageParamsUserUpdated",
       "type": "object"
+    },
+    "MessageParamsVoiceCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "reason"
+      ],
+      "title": "MessageParamsVoiceCommand",
+      "type": "object"
+    },
+    "MessageParamsVoiceSource": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "reason"
+      ],
+      "title": "MessageParamsVoiceSource",
+      "type": "object"
     }
   },
   "$id": "fh-app/1/MessageParamsByCode",
@@ -6607,6 +7117,9 @@
     "BUILDING_UPDATED": {
       "$ref": "#/$defs/MessageParamsBuildingUpdated"
     },
+    "CMD_DROPPED": {
+      "$ref": "#/$defs/MessageParamsCmdDropped"
+    },
     "CMD_RATE_LIMIT": {
       "$ref": "#/$defs/MessageParamsCmdRateLimit"
     },
@@ -6615,6 +7128,15 @@
     },
     "DECLINE": {
       "$ref": "#/$defs/MessageParamsDecline"
+    },
+    "DEMO_PERSON_STOP": {
+      "$ref": "#/$defs/MessageParamsDemoPersonStop"
+    },
+    "DEMO_TEMP_CAUTION": {
+      "$ref": "#/$defs/MessageParamsDemoTempCaution"
+    },
+    "DEMO_TEMP_WARNING": {
+      "$ref": "#/$defs/MessageParamsDemoTempWarning"
     },
     "EMERGENCY_RUN": {
       "$ref": "#/$defs/MessageParamsEmergencyRun"
@@ -6703,6 +7225,12 @@
     "LEASE_NO_APPROVER": {
       "$ref": "#/$defs/MessageParamsLeaseNoApprover"
     },
+    "LEASE_OWNER_CHANGED": {
+      "$ref": "#/$defs/MessageParamsLeaseOwnerChanged"
+    },
+    "LEASE_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsLeasePeriodEnd"
+    },
     "LEASE_REQUEST_COOLDOWN": {
       "$ref": "#/$defs/MessageParamsLeaseRequestCooldown"
     },
@@ -6778,6 +7306,21 @@
     "NOTICE_BATTERY_LOW": {
       "$ref": "#/$defs/MessageParamsNoticeBatteryLow"
     },
+    "NOTICE_DEMO_PERSON_STOP": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoPersonStop"
+    },
+    "NOTICE_DEMO_TEMP_CAUTION": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoTempCaution"
+    },
+    "NOTICE_DEMO_TEMP_WARNING": {
+      "$ref": "#/$defs/MessageParamsNoticeDemoTempWarning"
+    },
+    "NOTICE_LEASE_OWNER_CHANGED": {
+      "$ref": "#/$defs/MessageParamsNoticeLeaseOwnerChanged"
+    },
+    "NOTICE_LEASE_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsNoticeLeasePeriodEnd"
+    },
     "NOTICE_LEASE_REQUESTED": {
       "$ref": "#/$defs/MessageParamsNoticeLeaseRequested"
     },
@@ -6846,6 +7389,12 @@
     },
     "RELEASE": {
       "$ref": "#/$defs/MessageParamsRelease"
+    },
+    "REMOTE_CONTROL_CHANGED": {
+      "$ref": "#/$defs/MessageParamsRemoteControlChanged"
+    },
+    "REMOTE_HELD": {
+      "$ref": "#/$defs/MessageParamsRemoteHeld"
     },
     "REQUEST": {
       "$ref": "#/$defs/MessageParamsRequest"
@@ -6985,6 +7534,12 @@
     "SESSION_REVOKED": {
       "$ref": "#/$defs/MessageParamsSessionRevoked"
     },
+    "SIM_ACTION_UNSUPPORTED": {
+      "$ref": "#/$defs/MessageParamsSimActionUnsupported"
+    },
+    "SIM_JOINT_HOT": {
+      "$ref": "#/$defs/MessageParamsSimJointHot"
+    },
     "SIM_MAP_REGISTERED": {
       "$ref": "#/$defs/MessageParamsSimMapRegistered"
     },
@@ -7020,6 +7575,9 @@
     },
     "SIM_ROBOT_START_STALE": {
       "$ref": "#/$defs/MessageParamsSimRobotStartStale"
+    },
+    "SIM_ROUTE_CONFLICT": {
+      "$ref": "#/$defs/MessageParamsSimRouteConflict"
     },
     "SIM_VITALS_ADJUSTED": {
       "$ref": "#/$defs/MessageParamsSimVitalsAdjusted"
@@ -7095,11 +7653,23 @@
     },
     "USER_UPDATED": {
       "$ref": "#/$defs/MessageParamsUserUpdated"
+    },
+    "VOICE_COMMAND": {
+      "$ref": "#/$defs/MessageParamsVoiceCommand"
+    },
+    "VOICE_SOURCE": {
+      "$ref": "#/$defs/MessageParamsVoiceSource"
     }
   },
   "required": [
+    "DEMO_TEMP_CAUTION",
+    "DEMO_TEMP_WARNING",
+    "DEMO_PERSON_STOP",
+    "REMOTE_HELD",
+    "REMOTE_CONTROL_CHANGED",
     "GO2_ACTION",
     "ACTION_NOT_ALLOWED",
+    "SIM_ACTION_UNSUPPORTED",
     "ACTION_MOVING",
     "POSTURE_NOT_ALLOWED",
     "POSTURE_MOVING",
@@ -7210,6 +7780,8 @@
     "DECLINE",
     "TIMEOUT",
     "EXPIRE",
+    "LEASE_PERIOD_END",
+    "LEASE_OWNER_CHANGED",
     "RUN_TAKE",
     "RUN_PAUSE_TAKEOVER",
     "STOP",
@@ -7246,6 +7818,7 @@
     "SUBSCRIPTION_REQUIRED",
     "CMD_SEQ",
     "CMD_RATE_LIMIT",
+    "CMD_DROPPED",
     "SERVER_DRIVE_COMMAND",
     "STOP_GEN_MISMATCH",
     "SERVER_LINK_LOST",
@@ -7260,6 +7833,8 @@
     "SERVER_CLOSED",
     "SERVER_RETRY",
     "RUN_SERVER_CMD_IGNORED",
+    "VOICE_COMMAND",
+    "VOICE_SOURCE",
     "RUN_COMPLETED",
     "RUN_FAILED",
     "ROUTE_DEVIATION",
@@ -7270,6 +7845,8 @@
     "APPROVAL_DECIDED",
     "EMERGENCY_RUN",
     "BATTERY_LOW",
+    "SIM_JOINT_HOT",
+    "SIM_ROUTE_CONFLICT",
     "SCENARIO_VERSION_AUTO_MAP",
     "APPROVAL_STALE_ASSIGNMENT",
     "ROBOT_DISCONNECTED_SIM",
@@ -7277,6 +7854,9 @@
     "SIM_MAP_REGISTERED",
     "SIM_MODEL_REJECTED",
     "SIM_MODEL_REJECTED_DETACHED",
+    "NOTICE_DEMO_TEMP_CAUTION",
+    "NOTICE_DEMO_TEMP_WARNING",
+    "NOTICE_DEMO_PERSON_STOP",
     "NOTICE_STOP_REQUESTED",
     "NOTICE_STOP_CONFIRMED",
     "NOTICE_APPROVAL_REQUESTED",
@@ -7285,6 +7865,8 @@
     "NOTICE_APPROVAL_STALE",
     "NOTICE_ASSIGNMENT_STALE",
     "NOTICE_LEASE_REQUESTED",
+    "NOTICE_LEASE_PERIOD_END",
+    "NOTICE_LEASE_OWNER_CHANGED",
     "NOTICE_LINK_LOST",
     "NOTICE_BATTERY_LOW",
     "NOTICE_ROUTE_DEVIATION",

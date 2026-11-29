@@ -322,7 +322,8 @@
                 "drive_settings_changed",
                 "scheduled_run",
                 "run_paused",
-                "admin_takeover"
+                "admin_takeover",
+                "remote_takeover"
               ],
               "type": "string"
             },
@@ -888,7 +889,8 @@
                 "drive_settings_changed",
                 "scheduled_run",
                 "run_paused",
-                "admin_takeover"
+                "admin_takeover",
+                "remote_takeover"
               ],
               "type": "string"
             },
@@ -1010,6 +1012,31 @@
         "stop_gen"
       ],
       "title": "AgentUnlock",
+      "type": "object"
+    },
+    "AgentVoiceRouting": {
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "enum": [
+            "body",
+            "app"
+          ],
+          "title": "Output",
+          "type": "string"
+        },
+        "t": {
+          "const": "voice.routing",
+          "default": "voice.routing",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "output"
+      ],
+      "title": "AgentVoiceRouting",
       "type": "object"
     },
     "Go2ActionParams": {
@@ -1303,7 +1330,8 @@
       "slam": "#/$defs/AgentMappingCommand",
       "stop": "#/$defs/AgentStop",
       "streams": "#/$defs/AgentStreams",
-      "unlock": "#/$defs/AgentUnlock"
+      "unlock": "#/$defs/AgentUnlock",
+      "voice.routing": "#/$defs/AgentVoiceRouting"
     },
     "propertyName": "t"
   },
@@ -1361,6 +1389,9 @@
     },
     {
       "$ref": "#/$defs/AgentSimCharge"
+    },
+    {
+      "$ref": "#/$defs/AgentVoiceRouting"
     }
   ]
 }

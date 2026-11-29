@@ -87,7 +87,10 @@ export interface AgentGait {
 }
 
 export interface AgentHello {
+  voice_reply_routing?: boolean;
   execution_capabilities?: ExecutionCapabilities;
+  drive_features?: "measure_vy"[];
+  remote_held?: boolean;
   t: "hello";
   proto: "fh-agent/2";
   agent_version: string;
@@ -106,7 +109,7 @@ export interface AgentInput {
 }
 
 export interface AgentLease {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | "remote_takeover" | null;
   t: "lease";
   lease_id: string | null;
   holder_type: "USER" | string | null;
@@ -281,7 +284,9 @@ export interface AgentSimCharge {
 }
 
 export interface AgentState {
+  remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
@@ -303,7 +308,7 @@ export interface AgentState {
   latched: boolean;
   /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
   latch_cause?: string | null;
-  safety_reason?: "OUTPUT_STALLED" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
   stop_gen: number;
@@ -314,7 +319,7 @@ export interface AgentState {
 }
 
 export interface AgentStop {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "scheduled_run" | "run_paused" | "admin_takeover" | "remote_takeover" | null;
   t: "stop";
   by_user_id: string | null;
   stop_ref: number;
@@ -338,6 +343,16 @@ export interface AgentUnlock {
   t: "unlock";
   lease_id: string;
   stop_gen: number;
+}
+
+export interface AgentVoiceReply {
+  t: "voice.reply";
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+}
+
+export interface AgentVoiceRouting {
+  t: "voice.routing";
+  output: "body" | "app";
 }
 
 export interface ApiError {
@@ -1063,6 +1078,7 @@ export interface MapVersion {
   slam_bundle?: MappingBundleLink | null;
   voxel_map?: VoxelMapSummary | null;
   provenance?: "HUMAN" | "SIMULATION";
+  splat_sha256?: string | null;
   point_count?: number | null;
   area_m2?: number | null;
   origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
@@ -1717,8 +1733,14 @@ export interface MessageParamsBuildingUpdated {
 }
 
 export interface MessageParamsByCode {
+  DEMO_TEMP_CAUTION: MessageParamsDemoTempCaution;
+  DEMO_TEMP_WARNING: MessageParamsDemoTempWarning;
+  DEMO_PERSON_STOP: MessageParamsDemoPersonStop;
+  REMOTE_HELD: MessageParamsRemoteHeld;
+  REMOTE_CONTROL_CHANGED: MessageParamsRemoteControlChanged;
   GO2_ACTION: MessageParamsGo2Action;
   ACTION_NOT_ALLOWED: MessageParamsActionNotAllowed;
+  SIM_ACTION_UNSUPPORTED: MessageParamsSimActionUnsupported;
   ACTION_MOVING: MessageParamsActionMoving;
   POSTURE_NOT_ALLOWED: MessageParamsPostureNotAllowed;
   POSTURE_MOVING: MessageParamsPostureMoving;
@@ -1829,6 +1851,8 @@ export interface MessageParamsByCode {
   DECLINE: MessageParamsDecline;
   TIMEOUT: MessageParamsTimeout;
   EXPIRE: MessageParamsExpire;
+  LEASE_PERIOD_END: MessageParamsLeasePeriodEnd;
+  LEASE_OWNER_CHANGED: MessageParamsLeaseOwnerChanged;
   RUN_TAKE: MessageParamsRunTake;
   RUN_PAUSE_TAKEOVER: MessageParamsRunPauseTakeover;
   STOP: MessageParamsStop;
@@ -1865,6 +1889,7 @@ export interface MessageParamsByCode {
   SUBSCRIPTION_REQUIRED: MessageParamsSubscriptionRequired;
   CMD_SEQ: MessageParamsCmdSeq;
   CMD_RATE_LIMIT: MessageParamsCmdRateLimit;
+  CMD_DROPPED: MessageParamsCmdDropped;
   SERVER_DRIVE_COMMAND: MessageParamsServerDriveCommand;
   STOP_GEN_MISMATCH: MessageParamsStopGenMismatch;
   SERVER_LINK_LOST: MessageParamsServerLinkLost;
@@ -1879,6 +1904,8 @@ export interface MessageParamsByCode {
   SERVER_CLOSED: MessageParamsServerClosed;
   SERVER_RETRY: MessageParamsServerRetry;
   RUN_SERVER_CMD_IGNORED: MessageParamsRunServerCmdIgnored;
+  VOICE_COMMAND: MessageParamsVoiceCommand;
+  VOICE_SOURCE: MessageParamsVoiceSource;
   RUN_COMPLETED: MessageParamsRunCompleted;
   RUN_FAILED: MessageParamsRunFailed;
   ROUTE_DEVIATION: MessageParamsRouteDeviation;
@@ -1889,6 +1916,8 @@ export interface MessageParamsByCode {
   APPROVAL_DECIDED: MessageParamsApprovalDecided;
   EMERGENCY_RUN: MessageParamsEmergencyRun;
   BATTERY_LOW: MessageParamsBatteryLow;
+  SIM_JOINT_HOT: MessageParamsSimJointHot;
+  SIM_ROUTE_CONFLICT: MessageParamsSimRouteConflict;
   SCENARIO_VERSION_AUTO_MAP: MessageParamsScenarioVersionAutoMap;
   APPROVAL_STALE_ASSIGNMENT: MessageParamsApprovalStaleAssignment;
   ROBOT_DISCONNECTED_SIM: MessageParamsRobotDisconnectedSim;
@@ -1896,6 +1925,9 @@ export interface MessageParamsByCode {
   SIM_MAP_REGISTERED: MessageParamsSimMapRegistered;
   SIM_MODEL_REJECTED: MessageParamsSimModelRejected;
   SIM_MODEL_REJECTED_DETACHED: MessageParamsSimModelRejectedDetached;
+  NOTICE_DEMO_TEMP_CAUTION: MessageParamsNoticeDemoTempCaution;
+  NOTICE_DEMO_TEMP_WARNING: MessageParamsNoticeDemoTempWarning;
+  NOTICE_DEMO_PERSON_STOP: MessageParamsNoticeDemoPersonStop;
   NOTICE_STOP_REQUESTED: MessageParamsNoticeStopRequested;
   NOTICE_STOP_CONFIRMED: MessageParamsNoticeStopConfirmed;
   NOTICE_APPROVAL_REQUESTED: MessageParamsNoticeApprovalRequested;
@@ -1904,11 +1936,18 @@ export interface MessageParamsByCode {
   NOTICE_APPROVAL_STALE: MessageParamsNoticeApprovalStale;
   NOTICE_ASSIGNMENT_STALE: MessageParamsNoticeAssignmentStale;
   NOTICE_LEASE_REQUESTED: MessageParamsNoticeLeaseRequested;
+  NOTICE_LEASE_PERIOD_END: MessageParamsNoticeLeasePeriodEnd;
+  NOTICE_LEASE_OWNER_CHANGED: MessageParamsNoticeLeaseOwnerChanged;
   NOTICE_LINK_LOST: MessageParamsNoticeLinkLost;
   NOTICE_BATTERY_LOW: MessageParamsNoticeBatteryLow;
   NOTICE_ROUTE_DEVIATION: MessageParamsNoticeRouteDeviation;
   NOTICE_RUN_FAILED: MessageParamsNoticeRunFailed;
   NOTICE_RUN_COMPLETED: MessageParamsNoticeRunCompleted;
+}
+
+export interface MessageParamsCmdDropped {
+  time: string;
+  robot: string | null;
 }
 
 export interface MessageParamsCmdRateLimit {
@@ -1925,6 +1964,25 @@ export interface MessageParamsDecline {
   time: string;
   person: string | null;
   robot: string | null;
+}
+
+export interface MessageParamsDemoPersonStop {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsDemoTempCaution {
+  time: string;
+  robot: string | null;
+  temperature: number | null;
+  temperature_text: string | null;
+}
+
+export interface MessageParamsDemoTempWarning {
+  time: string;
+  robot: string | null;
+  temperature: number | null;
+  temperature_text: string | null;
 }
 
 export interface MessageParamsEmergencyRun {
@@ -2085,6 +2143,17 @@ export interface MessageParamsLeaseNotRecalled {
   robot: string | null;
 }
 
+export interface MessageParamsLeaseOwnerChanged {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsLeasePeriodEnd {
+  time: string;
+  robot: string | null;
+}
+
 export interface MessageParamsLeaseRequestCooldown {
   time: string;
   robot: string | null;
@@ -2224,6 +2293,21 @@ export interface MessageParamsNoticeAssignmentStale {
 export interface MessageParamsNoticeBatteryLow {
 }
 
+export interface MessageParamsNoticeDemoPersonStop {
+}
+
+export interface MessageParamsNoticeDemoTempCaution {
+}
+
+export interface MessageParamsNoticeDemoTempWarning {
+}
+
+export interface MessageParamsNoticeLeaseOwnerChanged {
+}
+
+export interface MessageParamsNoticeLeasePeriodEnd {
+}
+
 export interface MessageParamsNoticeLeaseRequested {
 }
 
@@ -2319,6 +2403,16 @@ export interface MessageParamsRecordMarked {
 export interface MessageParamsRelease {
   time: string;
   person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRemoteControlChanged {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRemoteHeld {
+  time: string;
   robot: string | null;
 }
 
@@ -2595,6 +2689,17 @@ export interface MessageParamsSessionRevoked {
   time: string;
 }
 
+export interface MessageParamsSimActionUnsupported {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsSimJointHot {
+  time: string;
+  reason: string | null;
+  robot: string | null;
+}
+
 export interface MessageParamsSimMapRegistered {
 }
 
@@ -2646,6 +2751,13 @@ export interface MessageParamsSimRobotStartStale {
   time: string;
   compensation: "NOT_CREATED" | "REMOVED_OR_ABSENT" | null;
   person: string | null;
+}
+
+export interface MessageParamsSimRouteConflict {
+  time: string;
+  distance: number | null;
+  distance_text: string | null;
+  robot: string | null;
 }
 
 export interface MessageParamsSimVitalsAdjusted {
@@ -2784,6 +2896,18 @@ export interface MessageParamsUserUpdated {
   person: string | null;
 }
 
+export interface MessageParamsVoiceCommand {
+  time: string;
+  robot: string | null;
+  reason: string | null;
+}
+
+export interface MessageParamsVoiceSource {
+  time: string;
+  robot: string | null;
+  reason: string | null;
+}
+
 export interface Mission {
   name: string;
   steps: MissionStep[];
@@ -2885,6 +3009,7 @@ export interface OrgSettings {
 }
 
 export interface OrgSettingsPatch {
+  voice_reply_output?: "body" | "app";
   battery_low_pct?: number;
   run_min_battery_pct?: number;
   deviation_m?: number;
@@ -3270,7 +3395,9 @@ export interface PhoneRunUpdate {
 }
 
 export interface PhoneState {
+  remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   posture: PhonePosture;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;
@@ -3292,7 +3419,7 @@ export interface PhoneState {
   latched: boolean;
   /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
   latch_cause?: string | null;
-  safety_reason?: "OUTPUT_STALLED" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   unlock_refused?: UnlockRefused | null;
   stop_gen: number;
@@ -3475,6 +3602,25 @@ export interface ProvenRunStarted {
   map_proof: RunMapProof;
 }
 
+export interface PushConfig {
+  public_key: string | null;
+}
+
+export interface PushSubscribe {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  expirationTime?: number | null;
+}
+
+export interface PushSubscriptionKeys {
+  auth: string;
+  p256dh: string;
+}
+
+export interface PushUnsubscribe {
+  endpoint: string;
+}
+
 export interface RecordMarkRequest {
   severity?: "INFO" | "WARN" | "ERROR";
   note?: string | null;
@@ -3608,6 +3754,8 @@ export interface RobotSummary {
   /** 시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null. */
   disconnected_at?: string | null;
   server_drive_allowed: boolean;
+  /** 지금 연결된 이 로봇의 에이전트가 hello drive_features 에 measure_vy 를 알렸다 (측정 고정 옆 속도 server_drive.MEASURE 를 받는다). 연결이 없거나 옛 에이전트 · 전체 보기가 아니면 false. 표시 전용: 서버 cmd 관문은 총괄 여부와 연결된 에이전트를 따로 본다. */
+  measure_vy?: boolean;
   /** 표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. FIELD_GATE_CLOSED: 서버 쪽 이유가 없는데 에이전트 현장 승인 관문이 닫혀 앱 정지가 로봇에 가지 않는다(허용 값과 함께 올 수 있음). */
   server_drive_blocked?: ("SWITCH_OFF" | "NO_OWNER" | "NO_SERIAL" | "AGENT_OFFLINE" | "FIELD_GATE_CLOSED")[] | null;
   robot_serial?: string | null;
@@ -3622,7 +3770,7 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
-  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다. */
+  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · take (총괄 · 아무도 안 잡은 로봇, 결정 81 · 같은 사람이 다른 기기에서 쥠: 확인 뒤 lease.take handover) · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다. */
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
   devices: Device[];
@@ -3989,6 +4137,7 @@ export interface ScreenLease {
   robot: string;
   t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
   duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
+  handover?: boolean;
 }
 
 export interface ScreenLeaseRequested {
@@ -4018,7 +4167,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | "lease_period_end" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 
@@ -4100,6 +4249,7 @@ export interface ScreenServerPing {
 
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
+  policy_map?: StartMapState | null;
   remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
@@ -4124,7 +4274,7 @@ export interface ScreenState {
   latency_ms: number | null;
   metrics?: LiveMetrics | null;
   latched: boolean | null;
-  safety_reason?: "OUTPUT_STALLED" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
   /** RobotSummary.latch_reason 과 같은 값. */
   latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */
@@ -4161,6 +4311,12 @@ export interface ScreenUnlock {
   stop_gen: number;
 }
 
+export interface ScreenVoiceReply {
+  t: "voice.reply";
+  robot: string;
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+}
+
 export interface SensorLogParams {
   device?: "rgb" | "depth" | "lidar" | "battery";
   seconds?: number;
@@ -4178,6 +4334,7 @@ export interface Session {
 
 export interface SessionFeatures {
   voice: boolean;
+  measure_vy?: boolean;
 }
 
 export interface SessionInfo {
@@ -4423,6 +4580,17 @@ export interface SlamStatus {
   reason: string;
 }
 
+export interface StartMapState {
+  /** on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만) */
+  policy_map: "on" | "off";
+  /** D435i USB 연결 (sysfs 속도). none = 장치 없음 */
+  depth_link: "usb3" | "usb2" | "none";
+  /** 마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null */
+  depth_gap_s: number | null;
+  /** 좁은 지형 표시: 켬/끔 전환을 멈춤 */
+  map_hold: boolean;
+}
+
 export interface StopAccepted {
   requested: true;
   delivered: boolean;
@@ -4590,6 +4758,11 @@ export interface VoiceResult {
   posture: "stand_up" | "stand_down" | null;
 }
 
+export interface VoiceWake {
+  woke: boolean;
+  result: VoiceResult | null;
+}
+
 export interface VoxelCells {
   summary: VoxelMapSummary;
   cells: [number, number, number][];
@@ -4662,7 +4835,7 @@ export interface ZoneOverlaps {
 }
 
 export type RobotDemoErrorCode = "DEMO_REQUIRES_SIMULATION";
-export type MessageCode = "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "SERVER_DRIVE_COMMAND" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SERVER_CMD_IGNORED" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED";
+export type MessageCode = "DEMO_TEMP_CAUTION" | "DEMO_TEMP_WARNING" | "DEMO_PERSON_STOP" | "REMOTE_HELD" | "REMOTE_CONTROL_CHANGED" | "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "SIM_ACTION_UNSUPPORTED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "LEASE_PERIOD_END" | "LEASE_OWNER_CHANGED" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "CMD_DROPPED" | "SERVER_DRIVE_COMMAND" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SERVER_CMD_IGNORED" | "VOICE_COMMAND" | "VOICE_SOURCE" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SIM_JOINT_HOT" | "SIM_ROUTE_CONFLICT" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "NOTICE_DEMO_TEMP_CAUTION" | "NOTICE_DEMO_TEMP_WARNING" | "NOTICE_DEMO_PERSON_STOP" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LEASE_PERIOD_END" | "NOTICE_LEASE_OWNER_CHANGED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED";
 export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENARIO_NO_ASSIGN" | "SCENARIO_MIXED_PURPOSE";
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
 export type RunRecordStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
@@ -4672,9 +4845,9 @@ export type RunRejectCode = "NOT_CONTROLLER" | "FORBIDDEN" | "RUN_ACTIVE" | "RUN
 export type RunReportTransientCode = "RUN_REPORT_SEQUENCE" | "RUN_REPORT_STORAGE";
 export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RUN_REPORT_PLAN" | "RUN_REPORT_STATE" | "RUN_REPORT_STEP" | "RUN_REPORT_PROVENANCE" | "RUN_REPORT_CONFLICT" | "RUN_REPORT_INSTANCE" | "RUN_REPORT_ROBOT" | "RUN_REPORT_NOT_FOUND" | "RUN_REPORT_INVALID";
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl;
-export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate;
+export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;

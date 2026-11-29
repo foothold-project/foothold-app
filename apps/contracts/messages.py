@@ -30,15 +30,24 @@ PARAM_TYPES = {
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
+    'temperature': 'number',
     'compensation': 'compensation', 'approved': 'bool', 'approval_kind': 'approval_kind',
     **{name + '_text': 'number_text' for name in (
-        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')},
+        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')},
 }
+
+DEMO_INCIDENT_CODES = frozenset(('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP'))
 
 # event message code -> params it carries (all keys always present, values may be null).
 EVENT_MESSAGE_PARAMS = {
+    'DEMO_TEMP_CAUTION': ('time', 'robot', 'temperature', 'temperature_text'),
+    'DEMO_TEMP_WARNING': ('time', 'robot', 'temperature', 'temperature_text'),
+    'DEMO_PERSON_STOP': ('time', 'robot'),
+    'REMOTE_HELD': ('time', 'robot'),
+    'REMOTE_CONTROL_CHANGED': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
     'ACTION_NOT_ALLOWED': ('time', 'robot'),
+    'SIM_ACTION_UNSUPPORTED': ('time', 'robot'),
     'ACTION_MOVING': ('time', 'robot'),
     'POSTURE_NOT_ALLOWED': ('time', 'robot'),
     'POSTURE_MOVING': ('time', 'robot'),
@@ -149,6 +158,8 @@ EVENT_MESSAGE_PARAMS = {
     'DECLINE': ('time', 'person', 'robot'),
     'TIMEOUT': ('time', 'robot'),
     'EXPIRE': ('time', 'robot'),
+    'LEASE_PERIOD_END': ('time', 'robot'),
+    'LEASE_OWNER_CHANGED': ('time', 'person', 'robot'),
     'RUN_TAKE': ('time', 'robot'),
     'RUN_PAUSE_TAKEOVER': ('time', 'person', 'robot'),
     'STOP': ('time', 'person', 'robot'),
@@ -185,6 +196,7 @@ EVENT_MESSAGE_PARAMS = {
     'SUBSCRIPTION_REQUIRED': ('time', 'robot'),
     'CMD_SEQ': ('time', 'robot'),
     'CMD_RATE_LIMIT': ('time', 'robot'),
+    'CMD_DROPPED': ('time', 'robot'),
     'SERVER_DRIVE_COMMAND': ('time', 'robot'),
     'STOP_GEN_MISMATCH': ('time', 'robot'),
     'SERVER_LINK_LOST': ('time', 'robot'),
@@ -199,6 +211,8 @@ EVENT_MESSAGE_PARAMS = {
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
+    'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 「들린 글」 → 한 일
+    'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로
     'RUN_COMPLETED': ('time', 'minutes', 'minutes_text', 'points', 'points_text', 'robot', 'scenario'),
     'RUN_FAILED': ('time', 'reason', 'robot', 'scenario', 'step', 'step_text'),
     'ROUTE_DEVIATION': ('time', 'distance', 'distance_text', 'robot'),
@@ -209,6 +223,8 @@ EVENT_MESSAGE_PARAMS = {
     'APPROVAL_DECIDED': ('time', 'approval_kind', 'approved', 'kind', 'other', 'person'),
     'EMERGENCY_RUN': ('time', 'person', 'reason', 'scenario'),
     'BATTERY_LOW': ('time', 'battery', 'battery_text', 'robot'),
+    'SIM_JOINT_HOT': ('time', 'reason', 'robot'),
+    'SIM_ROUTE_CONFLICT': ('time', 'distance', 'distance_text', 'robot'),
     'SCENARIO_VERSION_AUTO_MAP': ('time', 'number', 'number_text', 'person', 'place'),
     'APPROVAL_STALE_ASSIGNMENT': ('time', 'number', 'number_text', 'other'),
     'ROBOT_DISCONNECTED_SIM': ('time', 'robot'),
@@ -220,8 +236,10 @@ EVENT_MESSAGE_PARAMS = {
 
 # notification title codes (no params).
 NOTICE_TITLE_CODES = (
+    'NOTICE_DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_WARNING', 'NOTICE_DEMO_PERSON_STOP',
     'NOTICE_STOP_REQUESTED', 'NOTICE_STOP_CONFIRMED', 'NOTICE_APPROVAL_REQUESTED', 'NOTICE_APPROVAL_DECIDED',
     'NOTICE_APPROVAL_CANCELED', 'NOTICE_APPROVAL_STALE', 'NOTICE_ASSIGNMENT_STALE', 'NOTICE_LEASE_REQUESTED',
+    'NOTICE_LEASE_PERIOD_END', 'NOTICE_LEASE_OWNER_CHANGED',
     'NOTICE_LINK_LOST', 'NOTICE_BATTERY_LOW', 'NOTICE_ROUTE_DEVIATION', 'NOTICE_RUN_FAILED', 'NOTICE_RUN_COMPLETED',
 )
 

@@ -228,6 +228,15 @@
       "title": "Devices",
       "type": "array"
     },
+    "drive_features": {
+      "items": {
+        "const": "measure_vy",
+        "type": "string"
+      },
+      "maxItems": 4,
+      "title": "Drive Features",
+      "type": "array"
+    },
     "execution_capabilities": {
       "$ref": "#/$defs/ExecutionCapabilities"
     },
@@ -282,6 +291,10 @@
       "title": "Proto",
       "type": "string"
     },
+    "remote_held": {
+      "title": "Remote Held",
+      "type": "boolean"
+    },
     "robot_model": {
       "anyOf": [
         {
@@ -313,6 +326,10 @@
       "const": "hello",
       "title": "T",
       "type": "string"
+    },
+    "voice_reply_routing": {
+      "title": "Voice Reply Routing",
+      "type": "boolean"
     }
   },
   "required": [
