@@ -823,3 +823,21 @@ def test_agent_auth_reuses_one_lookup_for_at_most_one_second(sim, seeded):
     assert upload(sim, rid, frame(rid, 'rgb', seq=2)).status_code == 403
     assert upload(sim, rid, frame(rid, 'rgb', seq=3)).status_code == 403
     assert relay.read_window() == 'media:agent_auth=2 agent_auth_cached=0 viewer_auth=0'
+
+
+@pytest.mark.parametrize('channel', ['slam', 'slam_pose'])
+def test_slam_upload_never_uses_auth_cache_after_field_approval_revoked(drive_trial, seeded, monkeypatch, channel):
+    # The 1 s upload auth reuse (AUTH_TTL) is for rgb · depth · lidar only. A SLAM upload reads again, so the
+    # very next one after field approval is revoked is refused, well inside the 1 s a cached lookup would last.
+    rid = seeded['robots']['mine']
+    rt = drive_trial.app.state.realtime
+    approved = {'on': True}
+    monkeypatch.setattr(rt, 'field_approved', lambda r: approved['on'])
+    header = dict(t='media.status', version='media/1', robot=str(rid), epoch=1, episode_id=None,
+                  channel=channel, state='NO_SLAM', reason='SLAM 자료 없음')
+    assert upload(drive_trial, rid, header).status_code == 202
+    approved['on'] = False
+    revoked = time.monotonic()
+    time.sleep(.25)  # past the 0.2 s per-channel spacing (429), still inside AUTH_TTL
+    assert upload(drive_trial, rid, header).status_code == 403
+    assert time.monotonic() - revoked < 1.0
