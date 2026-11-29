@@ -212,23 +212,23 @@ describe('[A4] 조종권 요청은 총괄 화면에만(app-lx 19:13)', () => {
   const askA4 = (p: Record<string, unknown> = {}) => ({ t: 'lease.requested', robot: 'r7', request_id: 'qa4', route: 'ADMIN', requester: { id: 'u-lee', display_name: '운영자 A', role: 'OPERATOR' },
     assignee: { id: 'u-park', display_name: '운영자 B' }, robot_name: 'K-08', expires_at: new Date(Date.now() + 30_000).toISOString(), ...p });
   const tap = (s: string) => act(() => { ($(s) as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
-  it('총괄 창 = 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 = lease.respond accept true', () => {
+  it('총괄 창 = 「운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 = lease.respond accept true', () => {
     mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', PARK, 'L1', 'recall')); });
     act(() => { w.recv(askA4()); });
     const ask = $('[data-takeover-ask]')!;
-    expect(ask.querySelector('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect(ask.querySelector('[data-ask-title]')!.textContent).toBe('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
     expect($('[data-give]')!.textContent).toBe('수락'); expect($('[data-keep]')!.textContent).toBe('거절');
     expect(ask.textContent).toContain('30 초 안에 답하지 않으면 요청이 끝납니다');
     tap('[data-give]');
     expect(sent('lease.respond')).toMatchObject([{ robot: 'r7', request_id: 'qa4', accept: true }]);
     expect(sent('lease.take')).toEqual([]);
   });
-  it('거절 = lease.respond accept false · 담당자 없으면 「운영자 A 가 K-08 조종권을 요청했습니다」', () => {
+  it('거절 = lease.respond accept false · 담당자 없으면 「운영자 A가 K-08 조종권을 요청했습니다」', () => {
     mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', null, null, 'none')); });
     act(() => { w.recv(askA4({ assignee: null })); });
-    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 K-08 조종권을 요청했습니다');
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A가 K-08 조종권을 요청했습니다');
     tap('[data-keep]');
     expect(sent('lease.respond')).toMatchObject([{ robot: 'r7', request_id: 'qa4', accept: false }]);
   });
@@ -262,8 +262,8 @@ describe('[A4] 조종권 요청은 총괄 화면에만(app-lx 19:13)', () => {
 describe('[A4] 영어 키', () => {
   it('총괄 창 · 대기 · 반려 · 시간 초과 · 접속 없음 · 결재 줄이 영어로', async () => {
     const { en } = await import('../lang');
-    expect(en('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08, owned by 운영자 B');
-    expect(en('운영자 A 가 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08');
+    expect(en('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08, owned by 운영자 B');
+    expect(en('운영자 A가 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08');
     expect(en('총괄에게 조종권을 요청했습니다')).toBe('Requested control from the admin');
     expect(en('총괄에게 조종권을 요청했습니다.')).toBe('Requested control from the admin.');
     expect(en('총괄에게 조종권을 요청했습니다. (7초)')).toBe('Requested control from the admin. (7 s)');
@@ -285,10 +285,10 @@ describe('[A4 뒤따름 · 조정 19:31] 숨김 반납(hidden)이 총괄 요청 
     mount('u-kim'); serve('r7', 'r1');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     act(() => { w.recv(askK08()); });
-    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
     act(() => { w.recv(leaseA('r1', KIM, 'L1', 'return')); });   // K-03 자리 = r1(로봇 탭은 r3 을 보는 중) · 보고 있지 않은 로봇의 조종권 = 바로 hidden 반납
     expect(sent('hidden').map((m) => m.robot)).toContain('r1');
-    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
     expect(rt.get('r7').incoming?.id).toBe('qk');
   });
   it('같은 로봇(K-08)을 hidden 반납해도 총괄 경로 요청은 남고, 경로 없는 옛 요청만 지움', () => {

@@ -118,12 +118,12 @@ describe('[A4] 폰 조종 화면: 총괄 경로 요청은 총괄만', () => {
     expect($('[data-takeover]')).toBeNull();
     expect(box.textContent).not.toContain('조종권을 요청했습니다');
   });
-  it('총괄 폰 = 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 · 거절 · 거절 = accept false', () => {
+  it('총괄 폰 = 「운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 · 거절 · 거절 = accept false', () => {
     mount('u-kim'); serve();
     act(() => { w.recv(leaseA(LEE, null, 'recall')); });
     act(() => { w.recv(askA4()); });
     const ask = $('[data-takeover]')!;
-    expect(ask.textContent).toContain('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect(ask.textContent).toContain('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
     expect(ask.textContent).toContain('수락하시겠습니까? 30 초 안에 답하지 않으면 요청이 끝납니다');
     expect($('[data-ask="give"]')!.textContent).toBe('수락');
     const keep = $('[data-ask="keep"]')!;
