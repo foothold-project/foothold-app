@@ -10,7 +10,7 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api } from '../api';
-import { DECLINE_TEXT, FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { CHIEF_DECLINED, DECLINE_TEXT, FAIL_TEXT, USE_RECALL, rt } from '../rt';
 import { en } from '../lang';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED, U4_STOP_NOTE } from '../screens/u4/robotu4';
@@ -562,7 +562,8 @@ describe('[lead 13:19 · S10 cbf1a7ec] 거절 글은 lease.result.route(계약)�
     return rt.get('r7').notice;
   };
   it('route OWNER → 담당자가 거절했습니다', () => { expect(decline('OWNER')).toBe(DECLINE_TEXT.OWNER); expect(DECLINE_TEXT.OWNER).toBe('담당자가 거절했습니다.'); });
-  it('route ADMIN → 총괄이 거절했습니다', () => { expect(decline('ADMIN')).toBe(DECLINE_TEXT.ADMIN); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
+  // A4 (1bf94ded) 뒤 route ADMIN 결과는 총괄 결재 글 CHIEF_DECLINED 한 곳에서 (DECLINE_TEXT.ADMIN 은 그대로 둠)
+  it('route ADMIN → 총괄 반려 글 (A4 CHIEF_DECLINED)', () => { expect(decline('ADMIN')).toBe(CHIEF_DECLINED); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
   it('route null · 없음(옛 서버) → 역할을 꾸미지 않은 한 글 · 조종권자 없음', () => {
     for (const r of [null, undefined]) {
       const t = decline(r);
