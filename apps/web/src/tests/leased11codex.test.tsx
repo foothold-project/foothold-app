@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScreenState } from '../../../contracts/ts';
+import type { ScreenLeaseResult, ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state as rawState } from './fakeWs';
@@ -551,19 +551,28 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
   });
 });
 
-describe('[lead 09:31 ② · Codex a93b9c18 P3] 거절 글: 「조종권자님이 거절했습니다」 없음 · 계약대로(경로 없음) 한 글', () => {
-  it('lease.result DECLINED(계약 그대로 · route 없음) → 역할을 꾸미지 않은 글', () => {
+describe('[lead 13:19 · S10 cbf1a7ec] 거절 글은 lease.result.route(계약)로 · 없으면 한 글', () => {
+  const decline = (route?: 'OWNER' | 'ADMIN' | null) => {
     mount('u-lee', ON({ leaseActions: 'request' }));
     serve('r3', 'r1');
     pick('Go2-7');
     click(btn()!);
-    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null }); });
-    const t = rt.get('r7').notice;
-    expect(t).toBe(DECLINE_TEXT);
-    expect(t).not.toMatch(/조종권자|담당자|총괄|님이/);
+    const m: ScreenLeaseResult = { t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null, ...(route !== undefined ? { route } : {}) };
+    act(() => { w.recv(m); });
+    return rt.get('r7').notice;
+  };
+  it('route OWNER → 담당자가 거절했습니다', () => { expect(decline('OWNER')).toBe(DECLINE_TEXT.OWNER); expect(DECLINE_TEXT.OWNER).toBe('담당자가 거절했습니다.'); });
+  it('route ADMIN → 총괄이 거절했습니다', () => { expect(decline('ADMIN')).toBe(DECLINE_TEXT.ADMIN); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
+  it('route null · 없음(옛 서버) → 역할을 꾸미지 않은 한 글 · 조종권자 없음', () => {
+    for (const r of [null, undefined]) {
+      const t = decline(r);
+      expect(t).toBe(DECLINE_TEXT.none);
+      expect(t).not.toMatch(/조종권자|담당자|총괄|님이/);
+      act(() => root?.unmount()); root = null; box?.remove();
+    }
   });
-  it('영어 사전: 거절 글 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
-    for (const k of [DECLINE_TEXT, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
+  it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
+    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
   });
 });
 

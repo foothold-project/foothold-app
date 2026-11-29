@@ -429,13 +429,13 @@ function onRequested(m: ScreenLeaseRequested) {
   // ponytail: 벽시계 차로 남은 시간을 얻는다. 시계가 크게 어긋나면(0 이하·30 s 초과) 기본 10 s — 판정은 서버가 한다
   // 시계가 어긋나도 서버 기다림(최대 30 s)보다 먼저 닫지 않게 범위 밖은 자른다(D11 검토 중간). 날짜를 못 읽으면 기본값
   const ms = left > 0 && left <= 30_000 ? left : 30_000;   // (0, 30 s] 밖(시계 어긋남 · 못 읽음)은 받은 순간부터 30 s · 닫는 판단은 서버 lease.result(lead 06:57)
-  const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
+  const rt2 = m.route === 'OWNER' || m.route === 'ADMIN' ? m.route : undefined;   // 계약 값(S10) · 망에서 온 값이라 둘만 받음
   set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }
 
-/** 거절 글(lead 09:31 · Codex a93b9c18 P3): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11)인데,
- *  lease.result 계약에 거절자 · 경로가 없음(S10 전). 역할을 꾸미지 않는 한 글만 쓴다. S10 뒤 app-lx 신호로 역할 글을 켬 */
-export const DECLINE_TEXT = '조종권 요청이 거절되었습니다.';
+/** 거절 글(lead 09:31 · 13:19): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). lease.result.route(S10 계약 · ACCEPTED · DECLINED 에만)로 고르고,
+ *  없으면(옛 서버 · null) 역할을 꾸미지 않는다. 담당자이자 총괄이면 서버가 ADMIN */
+export const DECLINE_TEXT = { OWNER: '담당자가 거절했습니다.', ADMIN: '총괄이 거절했습니다.', none: '조종권 요청이 거절되었습니다.' } as const;
 /** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
 const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
@@ -456,7 +456,7 @@ function onResult(m: ScreenLeaseResult) {
   }
   if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : undefined });
   set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
-    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT });
+    notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[m.route === 'OWNER' || m.route === 'ADMIN' ? m.route : 'none'] });
 }
 
 /** 구독 회수: 서버가 조종권을 먼저 비우고(lease null → 정지) 보낸다. 이 로봇의 조종권·요청·상태를 버리고 구독에서 뺀다 — STOP 결과 줄만 남긴다.
