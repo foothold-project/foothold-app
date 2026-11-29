@@ -360,7 +360,7 @@ export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? 
 export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
-type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
+type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -379,7 +379,7 @@ export const VIEW_STOP_SENDING = '정지 요청을 보내는 중입니다.';
 const viewStopLine = (l: Parameters<typeof stopLine>[0]) => (l.stop?.phase === 'sending' ? { tone: 'warn' as const, text: VIEW_STOP_SENDING } : stopLine(l));
 function Viewed({ c, r, o, see }: { c: Ctx; r: Robot; o: Look; see: boolean }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -621,7 +621,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [modeAsk, setModeAsk] = useState<GaitName | null>(null);   // 시안 u4_7 「걷기 모드를 X 로 바꿀까요?」 창 · 고른 모드
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { setMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setMsg(''), 2600); };
-  const talk = useVoice(r.id, say, !r.sim), voiceOn = useVoiceOn();
+  const talk = useVoice(r.id, say, !r.sim, d.voiceGate), voiceOn = useVoiceOn();
   useEffect(() => { if (d.why) say(d.why); }, [d.why]);
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;

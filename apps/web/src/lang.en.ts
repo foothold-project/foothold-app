@@ -1297,6 +1297,7 @@ export const EN: Record<string, string> = {
   '음성 인식을 지금 쓸 수 없습니다. 키나 단추로 조종하세요.': 'Voice recognition is unavailable right now. Use the keys or buttons.', '앞의 말을 처리하는 중입니다. 잠시 뒤 다시 말하세요.': 'Still processing the last phrase. Speak again in a moment.',
   '마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.': 'The microphone is unavailable. Check the browser microphone permission.', '이 브라우저는 녹음을 지원하지 않습니다.': 'This browser cannot record audio.',
   '말을 보내지 못했습니다. 서버 연결을 확인하세요.': 'Could not send the speech. Check the server connection.', '복귀를 시작했습니다.': 'Return started.',
+  '지금은 움직일 수 없어 버림': 'Dropped because the robot cannot move right now',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

@@ -1,4 +1,20 @@
 {
+  "$defs": {
+    "SessionFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "voice": {
+          "title": "Voice",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "voice"
+      ],
+      "title": "SessionFeatures",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/SessionInfo",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -21,11 +37,15 @@
         }
       ],
       "title": "Csrf Token"
+    },
+    "features": {
+      "$ref": "#/$defs/SessionFeatures"
     }
   },
   "required": [
     "client",
-    "csrf_token"
+    "csrf_token",
+    "features"
   ],
   "title": "SessionInfo",
   "type": "object"

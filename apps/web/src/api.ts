@@ -50,12 +50,13 @@ export class ApiFail extends Error {
 }
 
 let csrf: string | null = null;
-/** 서버가 말하기(POST /robots/{id}/voice)를 지원하는가: GET /auth/session(또는 로그인 답)의 features.voice === true 일 때만(칸이 없으면 false · lead 17:51 (가)).
+/** 서버가 말하기(POST /robots/{id}/voice)를 지원하는가: 계약 SessionInfo.features.voice (SessionFeatures · threadfin 25846c07) 가 true 일 때만.
+ *  옛 서버(칸 없음)는 false (lead 17:51 (가)). 로그인 답(LoginResponse)에는 칸이 없어 로그인 뒤 GET /auth/session 을 한 번 더 읽는다.
  *  보낸 뒤 404 NOT_FOUND 이면 이 세션 동안 끔(안전망 (나)) */
 let voiceOn = false;
 const voiceSubs = new Set<() => void>();
 const setVoiceOn = (v: boolean) => { if (v !== voiceOn) { voiceOn = v; voiceSubs.forEach((f) => f()); } };
-const featuresOf = (r: unknown) => setVoiceOn((r as { features?: { voice?: unknown } } | null)?.features?.voice === true);
+const featuresOf = (r: Partial<Pick<SessionInfo, 'features'>> | null | undefined) => setVoiceOn(r?.features?.voice === true);
 export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voiceSubs.add(f); return () => { voiceSubs.delete(f); }; }, off: () => setVoiceOn(false) };
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */
@@ -121,7 +122,8 @@ export const api = {
   async login(username: string, password: string) {
     const app = /\bFootholdApp\/(\S+)/.exec(navigator.userAgent)?.[1];
     const r = await call<LoginResponse>('POST', '/auth/login', { username, password, client: 'web', device_label: app ? `FOOTHOLD 앱 ${app}`.slice(0, 128) : '웹 브라우저' });
-    csrf = r.csrf_token; featuresOf(r);
+    csrf = r.csrf_token;
+    void call<SessionInfo>('GET', '/auth/session').then(featuresOf, () => featuresOf(null));   // 기능 칸만(실패하면 말하기 숨김)
     return r;
   },
   /** 새로고침·새 탭: 쿠키로 CSRF 다시 받기. 401 = 로그인 안 됨 */

@@ -1,0 +1,16 @@
+{
+  "$id": "fh-app/1/SessionFeatures",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "voice": {
+      "title": "Voice",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "voice"
+  ],
+  "title": "SessionFeatures",
+  "type": "object"
+}
