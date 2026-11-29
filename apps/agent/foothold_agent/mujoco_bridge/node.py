@@ -26,6 +26,7 @@ from foothold_agent.ros_bridge.diagnostics import StallDiagnostics
 from foothold_agent.ros_bridge.node import Inputs
 from foothold_agent.ros_bridge.sink import RosSink
 from foothold_agent.ros_bridge.telemetry import Telemetry
+from .actions import child_result
 
 # key -> (kind, label); same descriptor shape as ros_bridge SENSOR_TOPICS.
 DEVICES = {'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도')}
@@ -121,6 +122,7 @@ class SimTelemetry(Telemetry):
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
     policy = None  # (policy_running bool, received_monotonic_s, policy_hz float | None)
     posture = None  # (state, body_still bool | None, received_monotonic_s)
+    action_sample = None  # (child serial, action, status, code)
 
     def _fresh(self, sample, at):
         return sample is not None and 0 <= self.now() - sample[at] <= STATE_STALE
@@ -130,6 +132,7 @@ class SimTelemetry(Telemetry):
         observation = snapshot['observation']
         if observation is None:
             return snapshot
+        snapshot['action_sample'] = self.action_sample
         if self._fresh(self.battery, 1):
             snapshot['battery'] = {'soc': self.battery[0], 'minutes_left': self.battery[2]}
         # Walking mode and control come from mujoco_bridge.gait.SimGait on the Session (A7), not from here.
@@ -183,6 +186,8 @@ class SimInputs(Inputs):
         measured = bundle.pop('posture', None)
         if measured is not None:
             self.telemetry.posture = measured
+        if 'action_sample' in bundle:
+            self.telemetry.action_sample = bundle.pop('action_sample')
         super()._consume(bundle)
 
     def device_snapshot(self):
@@ -283,6 +288,9 @@ class MujocoNode:
         """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
         self._send({'t': 'posture', 'action': action})
 
+    def action(self, frame):
+        self._send(frame)
+
     def charge(self, on, for_s=None):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
         on needs for_s (seconds to the slot end); the child stops charging by itself after it."""
@@ -345,7 +353,7 @@ class MujocoNode:
                     self.inputs.mailbox.put(attitude=(*pose, received))
                 measured = posture(raw)
                 if measured is not None:
-                    self.inputs.mailbox.put(posture=(*measured, received))
+                    self.inputs.mailbox.put(posture=(*measured, received), action_sample=child_result(raw))
                 if isinstance(raw, dict) and type(raw.get('policy_running')) is bool:
                     # 자식이 잰 정책 걸음 주기. 형 · 범위를 먼저 본다 (큰 정수를 float 로 바꾸면 OverflowError)
                     hz = raw.get('policy_hz')

@@ -91,13 +91,6 @@ def test_simulation_posture_is_delivered_without_field_approval_or_switch(relay)
     with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)
 
 
-def test_simulation_action_stays_blocked(relay):
-    # 순정 동작 (action) 은 시뮬에 없다: 지금처럼 실기 관문만.
-    realtime, rid, peer, actor, msg = prepare(relay)
-    peer.simulation = True
-    assert realtime.blocked_agent_control(peer, {'t': 'action', 'lease_id': str(msg.lease_id)})
-
-
 @pytest.mark.parametrize('transition', ['stop', 'release', 'approval', 'lease'])
 def test_queued_posture_cannot_survive_stop_or_authority_change(relay, transition):
     realtime, rid, peer, actor, msg = prepare(relay)
@@ -146,7 +139,7 @@ def test_simulation_gates_do_not_depend_on_control(relay, control):
     realtime.queue_audit = lambda effect: True
     realtime.send_gait(rid, actor, C.ScreenGait(t='gait', id='g', robot=rid, lease_id=lease, gait='classic'))
     assert peer.queue.get_nowait()['gait'] == 'classic'
-    # 순정 동작 (action) 은 시뮬에 원래 없다: 어느 control 이든 같은 ACTION_NOT_ALLOWED
-    action = C.ScreenAction(t='action', id='a', robot=rid, lease_id=lease, action='Hello')
-    with pytest.raises(LeaseError) as e: realtime.send_action(rid, actor, action)
-    assert e.value.code == 'ACTION_NOT_ALLOWED' and peer.queue.empty()
+    for name in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'):
+        action = C.ScreenAction(t='action', id=name, robot=rid, lease_id=lease, action=name)
+        realtime.send_action(rid, actor, action)
+        assert peer.queue.get_nowait()['action'] == name

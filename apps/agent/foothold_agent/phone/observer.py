@@ -143,6 +143,7 @@ class Observer:
         return Effects((), (hello, self._state()))
 
     def disconnect(self):
+        self.phone.session.cancel_action('DISCONNECTED')
         if self.phone.session.posture_handler is not None:
             self.phone.session.posture_handler.cancel('DISCONNECTED')
         if self.phone.session.gait_handler is not None:
@@ -197,6 +198,7 @@ class Observer:
                 # Malformed STOP also only moves toward safety.
                 hold = self._hold(f)
                 if hold:
+                    self.phone.session.cancel_action('LEASE_CHANGED')
                     self.phone.hold()
                 else:
                     self.phone.stop(cause=server_cause(f))
@@ -224,6 +226,8 @@ class Observer:
                 self._posture(f)
             elif f.get('t') == 'gait' and self.connected:
                 self._gait(f)
+            elif f.get('t') == 'action' and self.connected:
+                self._action(f)
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
             elif f.get('t') == 'limits' and self.connected:
@@ -304,6 +308,8 @@ class Observer:
             self._cmd_ack = None  # an ack carries no lease: never report it under another authority
         self.server_lease = lease
         self.server_run = run if self.server_lease else None
+        if self.server_lease != self.relay_lease:
+            self.phone.session.cancel_action('LEASE_CHANGED')
         if self.phone.session.posture_handler is not None and self.server_lease != self.relay_lease:
             self.phone.session.posture_handler.cancel('LEASE_CHANGED')
         if self.phone.session.gait_handler is not None and self.server_lease != self.relay_lease:
@@ -324,7 +330,7 @@ class Observer:
                 return
         except ValueError:
             return
-        if h.session.posture_handler is not None and h.session.posture_handler.busy:
+        if h.session.action_busy or (h.session.posture_handler is not None and h.session.posture_handler.busy):
             return  # go2_direct: no unlock while a posture runs
         stop_gen = f.get('stop_gen')
         if type(stop_gen) is not int or stop_gen != h.session._generation():
@@ -363,6 +369,16 @@ class Observer:
                       and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
         driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
         h._emit(h.session.gait(f, authorized, busy=driving))
+
+    def _action(self, f):
+        h = self.phone
+        if h.simulation is not True or h.session.action_handler is None:
+            return
+        authorized = (self.server_lease is not None and self.server_run is None
+                      and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay)
+                      and h.reservation is None)
+        driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
+        h._emit(h.session.action(f, authorized, busy=driving))
 
     def _server_cmd(self, f):
         """A person's server USER-lease input on a simulation Hub (11/29). Before this every server cmd was
@@ -403,6 +419,8 @@ class Observer:
                 self.server_seq = seq
             return
         self.server_seq = seq
+        if h.session.action_busy and h.owner is None:
+            return  # A queued command must not claim the free Hub during the action.
         name = f.get('display_name')
         p = self._relay_peer(user, name if isinstance(name, str) and 1 <= len(name) <= 64 else None)
         p.run_holder = False
@@ -448,6 +466,8 @@ class Observer:
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         try:
+            if h.session.action_busy and op in ('start', 'resume', 'return'):
+                return done('BUSY')
             gate = self.run_gate() if self.run_gate is not None and op in ('start', 'resume') else None
             if gate is not None:
                 return done(gate)  # BATTERY_EMPTY · BATTERY_CHARGING: the child would not move anyway

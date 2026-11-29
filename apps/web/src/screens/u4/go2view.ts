@@ -32,9 +32,12 @@ export const poseQ = (q: number[] | null, down: boolean) => (q && q.length === 1
 /** 다리 꼴: 받은 관절값(q) · 엎드림(down) · 관절값 없이 걷는 속도(walk = 관제 타일과 같은 시안 걷기 기록 applyWalk) · 서기(stand) */
 export const legMode = (q: number[] | null, down: boolean, walk: boolean) => (q && q.length === 12 ? 'q' : down ? 'down' : walk ? 'walk' : 'stand');
 type Joints = Record<string, { o: THREE.Object3D; r0: THREE.Euler }>;
+export type BodyTilt = { roll: number; pitch: number };
 /** 받은 관절값(12개)으로 다리를 돌린 뒤 몸 · 발 가장 낮은 점을 바닥 y=0 에 붙인다(서기 · 엎드림 · 앉기 · 넘어짐 · 시뮬 · 데모 · 실기 같은 규칙).
  *  관절만 돌리고 몸 높이를 서 있을 때 그대로 두면 엎드릴 때 공중에 떠 앉는다(팀장 11-28 18:47) */
-export function applyQ(root: THREE.Object3D, joints: Joints, q: number[]) {
+export function applyQ(root: THREE.Object3D, joints: Joints, q: number[], tilt: BodyTilt | null = null) {
+  // Simulator X forward, Y left, Z up maps to the model's Z forward, X left, Y up.
+  if (tilt) root.rotation.set(tilt.pitch, 0, tilt.roll, 'XYZ');
   ORDER.forEach((n, i) => { const j = joints[n]; if (!j) return; j.o.rotation.copy(j.r0); j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += q[i] - STAND[i]; });
   ground(root);
 }
@@ -98,7 +101,7 @@ function cyberMat() {
 }
 
 export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
-export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
+export type Go2Api = { q: number[] | null; tilt: BodyTilt | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
   /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 뒤를 따라감(끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
@@ -114,7 +117,7 @@ export function jointOf(o: THREE.Object3D | null): string | null {
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, tilt: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -250,6 +253,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let seen = false; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
+  let lastTilt: BodyTilt | null = null;
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
@@ -282,10 +286,16 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     }
     const q = api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
-    if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { walkPose(root, joints, gait, t); lastQ = null; }
+    if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') {
+      if (lastTilt) root.rotation.set(0, 0, 0);
+      walkPose(root, joints, gait, t); lastQ = lastTilt = null;
+    }
     else {
-      const want = poseQ(q, api.down);
-      if (want !== lastQ && root && !posed) { applyQ(root, joints, want); lastQ = want; }
+      const want = poseQ(q, api.down), tilt = q ? api.tilt : null;
+      if ((want !== lastQ || tilt !== lastTilt) && root && !posed) {
+        if (!tilt && lastTilt) root.rotation.set(0, 0, 0);
+        applyQ(root, joints, want, tilt); lastQ = want; lastTilt = tilt;
+      }
     }
     if (!seen) ctl?.update();
     if (api.tags.size && root) track();

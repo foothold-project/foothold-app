@@ -18,7 +18,9 @@
 | 줄 | 뜻 |
 |---|---|
 | `{"t":"cmd","v":[vx,vy,wz]}` | 몸통 좌표 속도 (m/s · rad/s). `|vx|≤1.5 · |vy|≤1.0 · |wz|≤2.0` 유한값. STOP 상태 · 리셋 중이면 버린다 |
-| `{"t":"stop"}` | `stop_requested=true`, 명령 0. 이미 STOP 이어도 같다 |
+| `{"t":"stop"}` | `stop_requested=true`, 명령 0. 실행 중인 `action` 은 취소한다 |
+| `{"t":"action","request_id":"1","action":"Sit"}` | `Sit` · `StandUp` · `StandDown` · `Stretch` · `Hello` · `Heart` · `Greet`. 이동 입력을 비우고 관절 목표를 보간해 PD로 움직인다. 앉기는 앉은 뒤 다시 일어난다. 몸짓이 끝나면 기존 서기/걷기 제어로 돌아간다. `StandDown` 은 엎드린 상태에 머물고 `StandUp` 은 다시 선다. |
+| `{"t":"action.cancel","request_id":"1"}` | 같은 요청을 조종권 변경 · 연결 종료 · STOP 등으로 취소한다. 몸짓은 관절 궤적을 끊고 이동 0으로 균형 제어에 넘긴다. 엎드리거나 일어서는 중이면 그 자리에서 자세를 붙잡는다. |
 | `{"t":"resume"}` | `stop_requested=false`. 명령은 0 에서 다시 시작 (재개 허가 판단은 부모 Core 가 이미 했다) |
 | `{"t":"posture","action":"stand_down"\|"stand_up"}` | 실기 StandDown · StandUp 과 같은 자세 (`posture.mjs`). 엎드리기: 정책을 멈추고 관절 목표를 1 s 동안 Unitree SDK 엎드림 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다. 일어서기: 1 s 동안 SDK 서기 자세 (`_targetPos_2`) 로 옮겨 반듯이 선다 (`posture: STANDING`). 지금 자세에서 할 수 없는 쪽 (서 있는데 일어서기 등) 은 아무것도 안 한다. 수락 · 거절 · 결과 (`posture_result`) 는 부모 `mujoco_bridge/posture.py` 가 실기 규칙대로. 모르는 `action` 은 잘못된 줄 |
 | (반듯이 서기) | 서 있고 물리에 들어간 이동 명령이 1 s 동안 0 이며 몸이 멈춰 곧추서 있으면 (곧추섬 > 0.98) 정책을 멈추고 1 s 동안 SDK 서기 자세로 옮겨 Kp 60 (몸무게 처짐은 적분, 관절당 ±8 N·m) 으로 붙잡는다. 네 다리 관절이 같은 값. 0 이 아닌 명령이 오면 그 자리 관절을 붙잡고 관절 속도가 0.2 rad/s 아래가 되는 대로 (길어야 0.3 s, 보통 한 주기 0.02 s) 정책에 넘겨 걷는다. 넘기는 동안 눌린 짧은 누름은 넘긴 뒤 그 길이만큼 걷는다 (STOP · 끊김이면 버림). 그동안 `cmd_applied` 는 0, 이어 걷는 동안은 그 값. 붙잡은 몸이 기울면 (곧추섬 < 0.95) 곧바로 정책에 돌려준다. 곧추섬 0.98 아래 (기운 바닥 · 잔해 위) 에서는 반듯이 서지 않고 정책 서기 그대로 (실기 제어기도 기운 곳에서는 자세를 보정한다). `posture` 는 내내 `STANDING`, 온도 · 배터리는 실제 토크로 |
@@ -40,6 +42,7 @@
 | `episode` · `sim_t` | 정수 · 시뮬 초 (리셋해도 줄지 않음) |
 | `stop_requested` · `reset_in_progress` · `policy_running` | 관문 값 (bool). `policy_running` 은 서 있을 때만 true (반듯이 서기 · 걷기로 옮기는 중도 true: 이동 명령을 받아 걷기로 넘어간다. 엎드리는 중 · 엎드림 · 일어서는 중 · 붙잡힘은 false: 부모 Core 가 «정책 미실행» 으로 cmd 를 0 으로 버리고 잠금 풀기를 거절, `cmd_applied` 도 0) |
 | `posture` | `STANDING` · `TRANSITIONING` · `LYING` (넘어졌으면 `UNKNOWN`). 에이전트가 실기와 같은 `AgentState.posture.state` 로 보낸다 (`mode` 는 시뮬에 순정 모드가 없어 `null`) |
+| `action_result` | 마지막 시뮬 동작의 `request_id`, `action`, `status`, `code`. 부모 브리지가 자식 요청 번호를 화면 요청 번호에 맞춰 `AgentState.action_result` 로 보낸다. |
 | `x` `y` `z` `yaw` | 몸통 위치 (월드 m) · 방향 (rad) |
 | `vx` `vy` `wz` | 몸통 좌표 속도 |
 | `upright` · `tilt_deg` · `fallen` | 곧추섬 (몸통 위 · 월드 위 내적) · 기울기 · `upright<0.5` |

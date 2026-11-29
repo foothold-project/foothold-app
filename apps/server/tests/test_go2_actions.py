@@ -9,7 +9,7 @@ from apps.server.fh_server.leases import LeaseError
 from .test_server_drive import trial
 from .test_server_drive_flag_stop import relay
 from .test_posture import prepare
-from .test_realtime import app_token, hello, receive, reply, screen, send, state, take, drain_audit
+from .test_realtime import agent, app_token, drain_audit, hello, receive, reply, rt, screen, send, state, take
 
 
 def test_action_owner_relay_result_and_individual_audit(trial, seeded):
@@ -45,6 +45,24 @@ def test_action_owner_relay_result_and_individual_audit(trial, seeded):
     engine.dispose()
 
 
+def test_sim_stock_action_websocket_owner_relay_and_result(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        ag.send_json(state(3, control='LOWLEVEL'))
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        receive(ws, 'state', predicate=lambda row: row.get('control') == 'LOWLEVEL')
+        request_id = send(ws, 'action', rid, lease_id=lease, action='Greet')
+        assert reply(ws, request_id)['ok']
+        request = receive(ag, 'action')
+        assert (request['request_id'], request['action'], request['lease_id']) == (request_id, 'Greet', lease)
+        for status, code in [('RUNNING', 'STARTED'), ('SUCCEEDED', 'CONFIRMED')]:
+            result = dict(request_id=request_id, action='Greet', status=status, code=code,
+                          sdk_code=None, mode=None, enabled=None)
+            ag.send_json(state(3, action_result=result, control='LOWLEVEL'))
+            receive(ws, 'state', predicate=lambda row: row.get('action_result') == result)
+
+
 @pytest.mark.parametrize('user', ['admin', 'two'])
 def test_nonowner_action_rejected(trial, seeded, user):
     # 운영 결정 2026-11-28: 총괄은 소유 관문을 지나고 다음 관문(연결 없음)에 걸린다.
@@ -62,14 +80,20 @@ def prepared(relay):
     return realtime, rid, peer, actor, msg, records
 
 
-@pytest.mark.parametrize('gate', ['connection','lease','approval','changed','simulation','switch','auth','owner','stale','applied','input','audit'])
-def test_action_server_gates(relay, gate):
+SHARED_GATES = ('connection', 'lease', 'changed', 'auth', 'owner', 'stale', 'applied', 'input', 'audit')
+
+
+@pytest.mark.parametrize(('gate', 'simulation'), [
+    *((gate, sim) for gate in SHARED_GATES for sim in (False, True)),
+    ('approval', False), ('switch', False),
+])
+def test_action_server_gates(relay, gate, simulation):
     realtime, rid, peer, actor, msg, _ = prepared(relay)
     if gate == 'connection': actor = replace(actor, connection='different')
     if gate == 'lease': msg = msg.model_copy(update={'lease_id': uuid4()})
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
-    if gate == 'simulation': peer.simulation = True
+    peer.simulation = simulation
     if gate == 'switch': peer.server_drive = False
     if gate == 'auth': peer.auth_checked = -1
     if gate == 'owner': realtime.owner_uncertain = True
@@ -81,9 +105,22 @@ def test_action_server_gates(relay, gate):
     assert peer.queue.empty()
 
 
-@pytest.mark.parametrize('transition', ['stop','release','approval','lease'])
-def test_queued_action_cannot_survive_stop_or_authority_change(relay, transition):
+def test_unsupported_sim_action_never_reaches_child(relay):
     realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = True
+    with pytest.raises(LeaseError) as error:
+        realtime.send_action(rid, actor, msg.model_copy(update={'action': 'Dance1'}))
+    assert error.value.code == 'SIM_ACTION_UNSUPPORTED'
+    assert peer.queue.empty() and not records
+
+
+@pytest.mark.parametrize(('transition', 'simulation'), [
+    ('stop', False), ('release', False), ('approval', False), ('lease', False),
+    ('stop', True), ('release', True), ('lease', True),
+])
+def test_queued_action_cannot_survive_stop_or_authority_change(relay, transition, simulation):
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = simulation
     realtime.send_action(rid, actor, msg)
     assert records[0].body['data']['action'] == 'Hello'
     body = peer.queue._queue[0]

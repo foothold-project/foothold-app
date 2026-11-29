@@ -32,6 +32,7 @@ from . import media as sim_media
 from .node import MujocoNode, sim_charge
 from .gait import SimGait, initial_gait
 from .posture import SimPosture
+from .actions import SimActions
 
 CHILD = Path(__file__).resolve().parents[3] / 'simagent' / 'child.mjs'  # apps/simagent
 VERSION = 'mujoco-bridge/0.1.0'
@@ -297,10 +298,12 @@ async def run(settings, command, cfg=None):
                                    ready_file=os.environ.get('FH_SIM_READY_FILE'))
             client = Client(session, sink, settings)
         # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
-        posture = (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
+        driver = hub.session if hub is not None else session
+        posture = driver.posture_handler = SimPosture(bridge.posture)
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
         # is a START policy folder; the child walks the same ONNX in every mode.
-        (hub.session if hub is not None else session).gait_handler = SimGait(initial=initial_gait(os.environ))
+        driver.gait_handler = SimGait(initial=initial_gait(os.environ))
+        driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)
         install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
         session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
