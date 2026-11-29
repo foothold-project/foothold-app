@@ -50,6 +50,63 @@ export const EN: Record<string, string> = {
   '요약을 받지 못했습니다. 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not load the summary. Could not reach the server. Check the network and try again.',
   '정지됨': 'Stopped', '로봇이 멈췄습니다': 'The robot has stopped',
 
+  // 로봇 등록 · 현장 설정
+  '출발점': 'Start point', '이전': 'Back', '연결 코드': 'Connection code',
+  '로봇 몸통 아래 기체번호와 같은지 확인하세요.': 'Check that it matches the serial under the robot’s body.',
+  '큰 공장': 'Big Factory', '장애물 경기장': 'Obstacle Arena', '인공지능사관학교': 'AI Academy',
+  '지붕': 'Roof', '설정 열기': 'Open settings', '우선': 'Priority',
+  '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.': 'The organization saves this period. Automatic expiration is pending.',
+  "실기 로봇 추가": "Add a physical robot",
+  "실기 등록 단계": "Physical robot registration steps",
+  "등록 정보": "Registration details",
+  "연결 점검": "Connection check",
+  "QR 또는 6 자리 코드로 연결": "Connect with a QR or 6-digit code",
+  "노트북에서 로봇 연결 프로그램을 열고 화면에 표시된 QR 또는 코드를 사용하세요. 코드는 10분 동안 한 번 쓸 수 있습니다.": "Open the robot connection app on the laptop and use its QR or 6-digit code. The code expires after 10 minutes and works once.",
+  "코드 확인": "Verify code",
+  "등록 후 위치 확인": "Location available after registration",
+  "등록할 때는 현장과 층을 저장할 수 없습니다.": "Site and floor cannot be saved during registration.",
+  "기존 담당 유지 · 새 로봇은 나": "Keep current owner or assign a new robot to me",
+  "담당자 목록을 받지 못했습니다.": "Could not load operators.",
+  "다른 운영 관리자가 담당하는 로봇입니다. 담당자에게 넘겨받기를 요청하세요.": "Another operator owns this robot. Ask them to transfer it to you.",
+  "이 컴퓨터의 네트워크 연결을 확인하고 다시 점검하세요.": "Check this computer’s network and retry.",
+  "등록하고 점검": "Register and check",
+  "실기 등록 완료": "Physical robot registered",
+  "같은 로봇에 다시 연결했습니다.": "Reconnected to the same robot.",
+  "노트북 화면에 「연결됨」이 뜨면 다시 점검하거나 로봇 목록에서 연결 상태를 확인하세요.": "When the laptop shows Connected, check again here or in the robot list.",
+  "로봇 프로그램": "Robot connection app",
+  "등록 마치기": "Finish registration",
+  "지도와 출발점": "Map and start point",
+  "시뮬 로봇 추가": "Add a sim robot",
+  "시뮬 로봇 등록 완료": "Sim robot created",
+  "지도와 시작 층을 선택하면 시뮬 로봇은 해당 층의 기본 출발점에서 시작합니다.": "The robot starts at the default point on the selected map and floor.",
+  "시뮬 관리자에 연결하지 못했습니다.": "Could not reach the simulation manager.",
+  "먼저 시뮬 탭에서 이전 로봇을 정리하세요.": "Remove the previous robot in the Sim tab first.",
+  "이미 사용 중인 시뮬 로봇이 있습니다.": "You already have a sim robot.",
+  "선택할 수 있는 시뮬 지도가 없습니다.": "No simulation maps are available.",
+  "사용할 수 있는 시뮬 자리가 없습니다.": "No simulation slots are available.",
+  "시뮬 지도를 받는 중…": "Loading simulation maps…",
+  "시뮬 지도 고르기": "Choose a simulation map",
+  "지도의 기본 층": "Default floor",
+  "지도를 먼저 고르세요": "Choose a map first",
+  "기본 출발점": "Default start point",
+  "다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.": "Someone else is using this slot. Press again to try another.",
+  "시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.": "Could not verify creation. Check the robot list.",
+  "노트북 화면의 QR을 스캔하거나 6 자리 코드를 입력합니다.": "Scan the laptop’s QR or enter its 6-digit code.",
+  "지도와 출발점을 정해 시뮬 로봇을 만듭니다.": "Choose a map and start point for your sim robot.",
+  "서버 응답 시간": "Server response time",
+  "첫 연결 현장 승인": "On-site approval for first connection",
+  "현장 담당자의 첫 연결 승인은 현재 설정에서 지원하지 않습니다.": "On-site approval for initial pairing is unavailable.",
+  "서버 점검에 실패하면 이 기기의 네트워크를 확인하세요. 로봇별 연결 상태는 로봇 탭에서 확인할 수 있습니다.": "If the server check fails, check this device’s network. See individual connections in Robots.",
+  "기준 시간은 저장됩니다. 중복 점검 알림에는 아직 적용되지 않습니다.": "The time window is saved. Repeat inspection alerts are pending.",
+  "목록이 바뀌었습니다. 항목을 다시 선택하세요.": "The list changed. Select the item again.",
+  "혼잡 시간 고치기": "Edit busy hours",
+  "최근 변경 기록이 없습니다.": "No recent changes.",
+  "설정에서 변경할 수 없음": "Unavailable in settings",
+  "항상 표시": "Always shown",
+  "아래에서 받을 알림을 선택하세요.": "Choose which alerts to receive below.",
+
+  "시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다.": "Sim robot created. Could not save its name.",
+
   // 설정 왼쪽 메뉴
   '재생할 수 있는 클립이 없습니다. 영상을 남긴 사건이 생기면 여기에 보입니다.': 'No playable clips. Events that saved video will show up here.',
   '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
@@ -86,11 +143,11 @@ export const EN: Record<string, string> = {
   '현장 네트워크 목록': 'Site networks', '네트워크 추가': 'Add network', '저장된 현장 네트워크: 서버에 값 없음. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.': 'Saved site networks: no value from server. The server cannot store site networks yet.',
   '현장 네트워크를 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.': 'The server cannot store site networks yet, so none can be added.',
   '로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.': 'Each robot’s connection is shown and changed in the Robots tab.', '서버': 'Server', '정상': 'OK', '연결 안 됨': 'Not connected',
-  '로봇과 앱이 연결됨': 'Robots and app connected', 'Wi-Fi 추가 로그인 필요 없음': 'No Wi-Fi sign-in needed', '서버까지 연결됨': 'Server reachable', '현장 확인': 'Site check',
-  '현장 담당자 승인': 'Site approval', '로봇을 처음 연결할 때 현장 담당자가 승인': 'Site staff approve the first robot connection',
-  '. 켜고 끄는 값은 서버 권한 결정을 기다립니다. 정해지면 켤 때 로봇 옆 사람이 폰에서 승인해야 연결됩니다.': '. This switch waits for a server permission decision. Once set, someone next to the robot approves on a phone.',
-  '끊겼을 때': 'When disconnected', '점검에서 문제가 하나라도 생기면 이유와 해결 버튼을 보여 줍니다.': 'If any check fails, the reason and a fix button are shown.',
-  '. 망 · 기기 간 차단 · Wi-Fi 추가 로그인을 점검하는 서버 기능이 아직 없어, 끊긴 까닭과 해결 단추를 보일 수 없습니다.': '. The server cannot check the network, device isolation or Wi-Fi sign-in yet, so no reason or fix can be shown.',
+  '현장 확인': 'Site check',
+
+
+  '끊겼을 때': 'When disconnected',
+
 
   // 혼잡 시간(u9_8)
   '사람이 많은 시간입니다. 총괄이 정하며 바꾼 기록이 남습니다.': 'Hours when many people are on site. Set by admins, with a change log.',
@@ -101,18 +158,18 @@ export const EN: Record<string, string> = {
   '혼잡 시간': 'Busy hours', '시간 추가': 'Add hours', '월': 'Mon', '화': 'Tue', '수': 'Wed', '목': 'Thu', '금': 'Fri', '토': 'Sat', '일': 'Sun',
   '혼잡 시간: 서버에 값 없음. 사람이 많은 시간을 저장하는 서버 기능이 아직 없어 막대를 그리지 않습니다.': 'Busy hours: no value from server. The server cannot store busy hours yet, so no bars are drawn.',
   '혼잡 시간을 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.': 'The server cannot store busy hours yet, so none can be added.',
-  '중복 점검 기준': 'Duplicate inspection window', '같은 곳을 이 시간 안에 다시 점검하면 겹친다고 알려 줍니다': 'Warns when the same spot is inspected again within this time',
+  '중복 점검 기준': 'Duplicate inspection window',
   '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).': 'The server cannot store this window yet (design default 4 h).',
 
   // 알림(u9_5)
   '언제 알릴지 정합니다. 단계마다 숫자와 글을 함께 보여 줍니다.': 'Choose when to alert. Each level shows a number and a label.',
   '관절 온도': 'Joint temperature', '최고 관절 온도 기준': 'Based on the hottest joint', '보통': 'Normal', '주의': 'Caution', '경고': 'Warning', '위험': 'Danger',
   '모터 보호 기능이 작동하면 온도와 상관없이 위험': 'Motor protection triggered means Danger at any temperature', '알림은 로봇을 세우지 않고, 멈출지 물어봅니다.': 'Alerts never stop the robot. They ask whether to stop.',
-  '이상 감지': 'Anomalies', '급상승': 'Sudden rise', '2 분 안에 10 °C 넘게 오르면': 'Up more than 10 °C within 2 min', '한 관절만 뜨거움': 'One joint hot',
-  '같은 다리 다른 관절보다 15 °C 높으면': '15 °C above other joints on the same leg', '배터리': 'Battery', '주의 · 반복 알림': 'Caution · repeats', '위험 · 반복 알림': 'Danger · repeats',
-  '받는 곳': 'Recipients', 'PC 위쪽 알림 종': 'PC top-bar bell', '모든 알림': 'All alerts','소리': 'Sound', '경고 · 위험': 'Warning · Danger',
+  '이상 감지': 'Anomalies', '급상승': 'Sudden rise', '한 관절만 뜨거움': 'One joint hot',
+  '배터리': 'Battery', '주의 · 반복 알림': 'Caution · repeats', '위험 · 반복 알림': 'Danger · repeats',
+  '받는 곳': 'Recipients', 'PC 위쪽 알림 종': 'PC top-bar bell', '소리': 'Sound', '경고 · 위험': 'Warning · Danger',
   '멈춤': 'Stopped',
-  '켜고 끄는 값을 저장하는 서버 기능이 아직 없어 시안 기본값(켬)으로 보입니다.': 'The server cannot store this switch yet, so the design default (on) is shown.',
+
 
   // 조작(u9_7)
   '키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.': 'Keyboard · joystick · voice · phone touch. PC and phone follow the same rules.',
@@ -129,7 +186,7 @@ export const EN: Record<string, string> = {
   // 표시(u9_6)
   '화면 밝기 · 언어 · 데모 표시. 여기서만 바꿉니다.': 'Brightness · language · demo label. Changed only here.', '화면 밝기': 'Brightness', '밝게': 'Light', '현장 폰 기본': 'Site phone default',
   '어둡게': 'Dark', '관제 PC 기본': 'Control PC default', '기기 설정 따르기': 'Follow device', '기기 설정대로': 'As the device', '바꾸면 모든 화면에 바로 적용됩니다.': 'Applies to every screen at once.',
-  '언어': 'Language', '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.': 'In English: all app text. Text sent by the server (names · events · alerts) stays as sent.', '모든 화면 글이 바뀝니다. 숫자와 단위는 그대로입니다.': 'All screen text changes. Numbers and units stay the same.',
+  '언어': 'Language', '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.': 'In English: all app text. Text sent by the server (names · events · alerts) stays as sent.', '위 두 카드는 언어별 알림 예시입니다.': 'These cards preview alerts in each language.',
   '데모 로봇에 「데모」 표시': 'Show “Demo” on demo robots', '발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.': 'Turn it off for presentations. Only the label goes away; demo robots look like real ones.',
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
 
@@ -207,7 +264,7 @@ export const EN: Record<string, string> = {
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
   // 4 차(11/29 W1): 로봇 탭(u4 · 상세 · 조종) · 폰 조종(u1) 칩 · 띠 · 지도 탭 · 기록 탭 배지 · 칩 · 머리
   '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.': 'Once deleted, no commands can be sent to this robot until it is reconnected. History is kept.', '연결을 끊었습니다. 연결 키를 폐기했습니다.': 'Disconnected. The connection key was revoked.', 'Shift + 1 ~ 4 로도 바꿉니다. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Shift + 1 ~ 4 also switches. Driving pauses about 1 s while switching. Only switches when the robot is stopped.', '운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다.': 'Robots show here once an operator connects a real robot or launches one from «Open Sim tab».', '연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.': 'Register a real robot with a connection code or ask an admin to assign one. Launch sim robots from «Open Sim tab».',
-  '지도 스캔': 'Map scan', '핫스팟으로 바꾸기': 'Switch to hotspot', '다른 층 지점 더': 'more points on other floors', '시간 초과': 'timed out', '일시정지됨': 'Paused', '확인 기다림': 'Awaiting confirmation', '지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.': 'Only the robot’s assigned operator can scan maps.', '서버 연결이 끊겼습니다.': 'Server disconnected.', '보기만': 'View only', '서버 연결이 끊겨 조종할 수 없습니다. 네트워크를 확인하세요.': 'Server disconnected, cannot drive. Check the network.', '조종 화면 띄우기': 'Open drive screen', '실행 중': 'Running', '직접 연결': 'Connect directly', '내 시뮬 로봇': 'My sim robots', '로봇 연결 모름': 'Robot link unknown', '출발 준비': 'Ready to depart', '이동 중': 'Moving', '지점 도착': 'At waypoint', '작업 중': 'Working', '확인 대기': 'Awaiting confirmation', '완료': 'Done', '실패': 'Failed', '취소됨': 'Canceled', '시뮬 열기': 'Open sim', '기본 위치로': 'Default position', '+ 로봇 연결하기': '+ Connect a robot', '시뮬 지도': 'Sim map', '도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.': 'Try routes and schedules before rollout, or test terrain adaptation on our maps and arenas. Always marked «Sim».', '시뮬 월드 목록을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.': 'Could not load the sim world list · check the server connection and reopen.', '폰 안에서 도는 시뮬, 서버 필요 없음': 'Sim runs inside the phone, no server needed', '공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.': 'Share → «Add to Home Screen» opens it full-width without the address bar.', '시작 위치: 기본 시작 지점(흰 고리) · 지도를 눌러 바꿀 수 있습니다': 'Start: default start point (white ring) · tap the map to change it',
+  '지도 스캔': 'Map scan', '핫스팟으로 바꾸기': 'Switch to hotspot', '다른 층 지점 더': 'more points on other floors', '시간 초과': 'timed out', '일시정지됨': 'Paused', '확인 기다림': 'Awaiting confirmation', '지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.': 'Only the robot’s assigned operator can scan maps.', '서버 연결이 끊겼습니다.': 'Server disconnected.', '보기만': 'View only', '서버 연결이 끊겨 조종할 수 없습니다. 네트워크를 확인하세요.': 'Server disconnected, cannot drive. Check the network.', '조종 화면 띄우기': 'Open drive screen', '실행 중': 'Running', '직접 연결': 'Connect directly', '내 시뮬 로봇': 'My sim robots', '로봇 연결 모름': 'Robot link unknown', '출발 준비': 'Ready to depart', '이동 중': 'Moving', '지점 도착': 'At waypoint', '작업 중': 'Working', '확인 대기': 'Awaiting confirmation', '완료': 'Done', '실패': 'Failed', '취소됨': 'Canceled', '시뮬 열기': 'Open sim', '기본 위치로': 'Default position', '+ 로봇 연결하기': '+ Connect a robot', '시뮬 지도': 'Sim map', '시뮬 월드 목록을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.': 'Could not load the sim world list · check the server connection and reopen.', '폰 안에서 도는 시뮬, 서버 필요 없음': 'Sim runs inside the phone, no server needed', '공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.': 'Share → «Add to Home Screen» opens it full-width without the address bar.', '시작 위치: 기본 시작 지점(흰 고리) · 지도를 눌러 바꿀 수 있습니다': 'Start: default start point (white ring) · tap the map to change it',
   '옆 조종권 요청을 누르세요': 'Press Request control next to it', '옆 조종권 회수를 누르세요': 'Press Take back control next to it', '다른 사람이 조종 중입니다': 'Someone else is driving', '되찾기는 총괄에게 요청하세요': 'Ask an admin to take it back', '조종권 요청의 답을 기다리는 중입니다.': 'Waiting for an answer to your control request.', '조종권을 회수하는 중입니다.': 'Taking back control.', '지도 없음': 'No map', '이 현장 지도 없음 · 지도 탭에서 스캔': 'No map for this site · scan one in the Map tab', '보기만 하는 로봇이라 영상을 받지 않습니다': 'View-only robot · no video', '뎁스 카메라': 'Depth camera', '이 브라우저는 3D 를 그리지 못합니다': 'This browser cannot draw 3D',
   '현장 3D 를 받지 못했습니다': 'Could not load the site 3D', '서버 위치 없음': 'No server location', '서버 방향 값 없음': 'No server heading', '지도판 받는 중': 'Loading map board', '지도판 없음': 'No map board',
   '이 지도판에 3D 현장이 없습니다': 'This map board has no 3D site', '내 담당 시뮬 로봇만 조종할 수 있습니다.': 'You can only drive sim robots you own.', '지금은 서버가 이 로봇의 조종권을 주지 않습니다.': 'The server is not giving control of this robot right now.', '내 담당 데모 로봇만 조종할 수 있습니다.': 'You can only drive demo robots you own.', '시뮬 로봇이 서버에 연결되어 있지 않습니다.': 'The sim robot is not connected to the server.',
@@ -230,7 +287,7 @@ export const EN: Record<string, string> = {
   '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
-  '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주거나 6 자리 코드를 입력합니다.': 'Show the QR on your phone to the robot’s front camera, or enter the 6-digit code.', '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
+  '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
   '상태 번호 모름': 'Status code unknown', '상태 번호 0(정상 범위)': 'Status code 0 (normal)', '상태 번호': 'Status code', '로봇 상세': 'Robot details', '잠금': 'Latch', '장치 문제:': 'Device issues:', '자세': 'Pose', '폰 경유': 'Via phone',
   '장치': 'Devices', '장치 정보 없음': 'No device info', '일어서는 중…': 'Standing up…', '일어섰습니다.': 'Stood up.', '일어서지 못했습니다': 'Could not stand up', '엎드리는 중…': 'Lying down…',
   '엎드렸습니다. 이제 전원을 꺼도 됩니다.': 'Lying down. You can power off now.', '엎드리지 못했습니다': 'Could not lie down', '로봇 응답 느림. 잠시 뒤 다시 누르세요.': 'Robot is slow to respond. Try again shortly.',
@@ -420,7 +477,7 @@ export const EN: Record<string, string> = {
   '다른 사람이 이 시뮬 로봇의 조종권을 요청했습니다.': 'Someone else requested control of this sim robot.', '다른 사람이 이 시뮬 로봇의 조종권을 요청했습니다': 'Someone else requested control of this sim robot',
   '실행 중 · 키 조종 막힘': 'Run in progress · key driving blocked', '키를 누르는 동안만 움직입니다': 'Moves only while a key is held',
   '같은 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지 · 잠금됐습니다.': 'Reconnected to the same robot. The old connection key was revoked, and any driving in progress was stopped · latched.',
-  '이 컴퓨터에서 서버에 닿지 못했습니다. 망 연결을 확인한 뒤 다시 점검하세요. 그동안 앱으로는 조종할 수 없고 리모컨은 쓸 수 있습니다.': 'This computer could not reach the server. Check the network, then check again. Until then you cannot drive from the app, but the remote still works.',
+
   '실행 일시정지': 'Run paused',
   '■ 로봇에 연결되지 않아 정지 명령을 보낼 길이 없습니다. 로봇은 폰 입력이 끊기면 스스로 멈춥니다(실기 미검증). 현장 비상 정지 수단을 쓰세요.': '■ Not connected to the robot, so there is no way to send a stop command. The robot stops on its own when phone input is cut (unverified on a real robot). Use the on-site emergency stop.',
   '■ 로봇에 연결 전 · 명령 없음. 내 시뮬 로봇으로 확인되면 정리합니다.': '■ Not connected to the robot yet · no commands. It is cleaned up once confirmed as my sim robot.',
@@ -768,8 +825,8 @@ export const EN: Record<string, string> = {
   '저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response to the save. It may have been saved, so the save history is reloading. If a new record appears, do not upload again.',
   '지도 그림(pgm·png)': 'Map image (pgm · png)', '지도 설정(yaml)': 'Map settings (yaml)', '지금 지도의 구역·지점·연결점 그대로 두기': 'Keep current zones, waypoints and connectors',
   '끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.': 'If off, the new map has no no-go or slow zones, waypoints, or connectors.',
-  '지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map\'s zones, waypoints and connectors have loaded.', '올리기': 'Upload', 
-  '범례': 'Legend', '받지 못함': 'Not loaded', 
+  '지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map\'s zones, waypoints and connectors have loaded.', '올리기': 'Upload',
+  '범례': 'Legend', '받지 못함': 'Not loaded',
   '아직 지도가 없습니다.': 'No map yet.',
   '등록된 층이 없습니다. 지도 탭에서 장소·층을 만들면 여기에 보입니다.': 'No floors registered. Create places and floors in the Maps tab to see them here.', '층 목록을 받지 못했습니다.': 'Could not load the floor list.', '층 목록을 불러오는 중…': 'Loading floors…',
   '지도 요소': 'Map elements', '창 접기': 'Collapse panel', '지도 창 접기': 'Collapse map panel', '지도 접기': 'Collapse map', '접기 ▾': 'Collapse ▾', '끌어 크기 조절': 'Drag to resize', '지도 창 펼치기': 'Expand map panel', '지도 ▴': 'Map ▴',
@@ -1120,13 +1177,13 @@ export const EN: Record<string, string> = {
   '이 월드에 묶인 지도가 없어 시나리오가 없습니다.': 'No map is linked to this world, so there are no scenarios.', '다시': 'Retry', '이 지도에 시나리오가 없습니다.': 'This map has no scenarios.',
   '«실행»을 누르면 고른 시나리오를 시작합니다.': 'Press «Run» to start the selected scenario.', '설치 파일을 확인하는 중': 'Checking installers',
   '처음 실행 때 「Windows의 PC 보호」 가 뜨면 「추가 정보 → 실행」': 'If «Windows protected your PC» appears on first run, choose «More info → Run anyway»', '만드는 중 · 잠시 뒤 다시': 'Building · try again shortly',
-  '노트북 화면의 6 자리 코드를 오른쪽 칸에 넣기': 'Enter the 6-digit code from the laptop screen in the field on the right', '· 안 열리면 아직 설치하지 않은 것입니다': '· if it does not open, it is not installed yet',
-  '코드는 10 분 · 1 회용': 'Code lasts 10 min · single use', '현장 Wi-Fi 고르기': 'Choose the site Wi-Fi', '노트북 연결 프로그램에서': 'In the laptop connection app',
-  '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '약 30 cm': 'About 30 cm', '확인 중': 'Checking', 'QR 준비 중': 'Preparing QR', '코드를 서버에 묻는 중': 'Asking the server for a code',
-  '아래 6 자리로 연결': 'Connect with the 6 digits below', '노트북 화면의 6 자리 코드': '6-digit code on the laptop screen', '6 자리 코드': '6-digit code', '로봇이 코드를 확인했습니다': 'The robot confirmed the code',
-  '로봇 몸통 아래 기체번호와 같은지 보세요.': 'Check that it matches the serial under the robot\'s body.', '기종': 'Model', '로봇 연결 코드 확인': 'Robot connection code confirmed', 'Wi-Fi 추가 로그인': 'Wi-Fi extra login',
-  '서버 연결됨': 'Server connected', '관제 화면 로봇 목록에도 추가되었습니다. 문제가 생기면 단계별로 점검해 알려 드립니다.': 'Also added to the robot list on the control screen. If something goes wrong, we check each step and let you know.',
-  '로봇 프로그램 실행 중': 'Robot program running', '로봇 프로그램 연결 기다리는 중': 'Waiting for the robot program to connect', '로봇 연결 순서 점검': 'Robot connection step check', '서버가 응답하지 않습니다': 'The server is not responding',
+  '노트북 화면의 6 자리 코드를 오른쪽 칸에 넣기': 'Enter the 6-digit code from the laptop screen in the field on the right',
+
+  '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '약 30 cm': 'About 30 cm', '확인 중': 'Checking',
+  '노트북 화면의 6 자리 코드': '6-digit code on the laptop screen', '6 자리 코드': '6-digit code',
+  '로봇 몸통 아래 기체번호와 같은지 보세요.': 'Check that it matches the serial under the robot\'s body.', '기종': 'Model',
+
+  '로봇 프로그램 연결 기다리는 중': 'Waiting for the robot program to connect', '로봇 연결 순서 점검': 'Robot connection step check', '서버가 응답하지 않습니다': 'The server is not responding',
   '응답 없음': 'No response', '로봇 한계 옆 0 m/s': 'Robot side limit 0 m/s', '화면 연결이 끊겼습니다': 'Screen connection lost', '로봇에서 영상을 받지 못하고 있습니다': 'Not receiving video from the robot', '알림 접기': 'Collapse alerts',
   '시간이 다 되었습니다 · 정리를 확인하고 있습니다.': 'Time is up · confirming cleanup.', '1분 안에 시뮬을 끝냅니다.': 'The sim ends within 1 minute.', '5분 안에 시뮬을 끝냅니다.': 'The sim ends within 5 minutes.', '월드': 'World',
   '후진은 아직 지원하지 않습니다. 시뮬에서 아직 확인 안 됨': 'Reverse is not supported yet. Not verified in sim yet', '옆걸음은 아직 지원하지 않습니다. 시뮬에서 아직 확인 안 됨': 'Strafe is not supported yet. Not verified in sim yet', '띄우는 중': 'Launching',
@@ -1415,6 +1472,9 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
+  [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
+  [/^지하\s*(\d+)\s*층$/, (m) => `Basement ${m[1]}`],
   // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134) · 임무 실행 사건(W8 u8_1)
   [/^([^:]+): ((?:폰|임무)[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
   // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저

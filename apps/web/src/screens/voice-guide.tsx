@@ -14,6 +14,7 @@ function PhrasePair({ ko, en }: Phrase) {
 export function VoiceGuide() {
   const en = useLang() === 'en';
   const { wake, commands, replies } = guide;
+  const replyText = en ? 'The robot answers before performing an action command.' : '행동 명령을 받으면 먼저 대답하고 행동합니다.';
   const terms = en ? ['Command', 'Robot action', 'Wake phrase', 'Conditions'] : ['명령', '로봇 행동', '부르는 말', '조건'];
   return <div className="voice-guide" data-voice-guide translate="no">
     <section className="voice-wake" aria-label={en ? 'Wake phrase' : '부르는 말'}>
@@ -24,10 +25,8 @@ export function VoiceGuide() {
       <p>{en ? `The robot replies “${wake.replyEn}” and listens for ${wake.seconds} seconds.`
         : `로봇이 「${wake.replyKo}」라고 답하고 ${wake.seconds}초 동안 명령을 듣습니다.`}</p>
     </section>
-    <p className="voice-draft">{en
-      ? 'Draft command reference. Phrases, distances, angles and conditions are subject to field verification.'
-      : '음성 명령 초안입니다. 부르는 말, 거리, 각도와 조건은 현장 검증 뒤 확정합니다.'}</p>
-    <section aria-label={en ? 'Robot commands' : '로봇 명령'}>
+    <div className="voice-body">
+    <section className="voice-command-panel" aria-label={en ? 'Robot commands' : '로봇 명령'}>
       <h2>{en ? 'Robot commands' : '로봇 명령'}</h2>
       <div className="voice-grid voice-head" aria-hidden="true">
         {terms.map((term) => <b key={term}>{term}</b>)}
@@ -43,16 +42,18 @@ export function VoiceGuide() {
         </li>)}
       </ul>
     </section>
-    <section aria-label={en ? 'Robot replies' : '로봇이 하는 말'}>
+    <section className="voice-reply-panel" aria-label={en ? 'Robot replies' : '로봇이 하는 말'}>
       <h2>{en ? 'Robot replies' : '로봇이 하는 말'}</h2>
+      <p className="voice-draft">{replyText}</p>
       <ul className="voice-list">
         {replies.map((reply) => <li className="voice-reply-row" key={reply.event}>
           <b>{en ? reply.eventEn : reply.event}</b>
           <PhrasePair ko={reply.ko} en={reply.en} />
         </li>)}
       </ul>
+      <p className="voice-draft">{en ? 'Distances, angles, timing and bilingual recognition are pending field verification.'
+        : '거리, 각도, 대기 시간과 두 언어의 인식은 현장 검증이 필요합니다.'}</p>
     </section>
-    <p className="voice-draft">{en ? 'Proposed language setting: replies follow the app language, and commands can be spoken in either language.'
-      : '언어 제안. 로봇의 답은 앱 언어를 따르고, 명령은 두 언어 모두 알아듣습니다.'}</p>
+    </div>
   </div>;
 }

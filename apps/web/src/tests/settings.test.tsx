@@ -133,7 +133,8 @@ describe('총괄 — 계정 관리', () => {
     // 창을 닫으면 만든 계정을 바로 고른다(계정 상세)
     expect(dlg('사용자 고치기').querySelector('[aria-label="계정 상세"] h2')!.textContent).toBe('정운영');
     // 역할 선택 이름은 시안 u9 대로(운영자 · 총괄)
-    expect([...dlg('사용자 고치기').querySelectorAll('select[name="role"] option')].map((o) => o.textContent)).toEqual(['운영자', '총괄']);
+    await click(dlg('사용자 고치기').querySelector('[aria-label="역할"]'));
+    expect([...dlg('사용자 고치기').querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['운영자', '총괄']);
   });
 
   it('만들기: 빈 칸은 보내지 않음, 아이디 중복 409 는 쉬운 문구', async () => {
@@ -163,7 +164,8 @@ describe('총괄 — 계정 관리', () => {
     await submit($('form', d)!);
     expect(d.textContent).toContain('바뀐 값이 없습니다.');
     setVal($('input[name="display_name"]', d)!, '이총괄');
-    setVal($('select[name="role"]', d)!, 'ORG_ADMIN');
+    await click($('[aria-label="역할"]', d));
+    await click($('[data-pick="ORG_ADMIN"]', d));
     await submit($('form', d)!);
     expect(sent('PATCH', '/users/o1').map((c) => c.body)).toEqual([{ display_name: '이총괄', role: 'ORG_ADMIN' }]);
     expect(users()[1]).toEqual(['이총괄', '총괄', 'lee', '없음', NO]);
@@ -856,7 +858,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     // 시안 그림 있는 묶음: 서버 값이 없는 자리마다 까닭 한 줄(data-why), 스위치는 잠금(aria-disabled), 값 칸 없음,
     // 시안에 있는 «추가» 단추는 aria-disabled 이고 누르면 까닭 한 줄만 보인다
     const WHY: [string, string[]][] = [
-      ['network', ['현장 네트워크', '끊긴 까닭']],
+      ['network', ['현장 네트워크']],
       ['crowd', ['혼잡 시간', '기준 시간']],
       ['display', ['영어로 바뀌는 곳']],   // 언어는 이제 고를 수 있음(lang.tsx) · 사전이 모든 탭을 덮기 전까지 범위 한 줄
       ['demo', ['켜고 끄는 값']],
@@ -868,7 +870,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
       for (const t of why) expect(t === '서버에 값 없음' || t.length > 8, `${name(id)} «${t}»`).toBe(true);   // 시안 칸 안 「서버에 값 없음」 또는 까닭 한 줄
       for (const sw of box.querySelectorAll('.proto.u9 [role="switch"]')) expect(sw.getAttribute('aria-disabled'), name(id)).toBe('true');
       expect(box.querySelectorAll('.proto.u9 input, .proto.u9 select'), name(id)).toHaveLength(0);
-      for (const b of box.querySelectorAll<HTMLButtonElement>('.proto.u9 > .pane:not(.nav) button')) {
+      for (const b of box.querySelectorAll<HTMLButtonElement>('.proto.u9 > .pane:not(.nav) button[aria-disabled]')) {
         expect(b.getAttribute('aria-disabled'), `${name(id)} ${b.textContent}`).toBe('true');
         await click(b);
         expect($('.proto.u9 [role="alert"][data-why]')!.textContent!.length, name(id)).toBeGreaterThan(8);

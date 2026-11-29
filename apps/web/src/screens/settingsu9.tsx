@@ -57,7 +57,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'voice' && <>
       <div className="hd"><span className="ttl">음성 명령</span></div>
       <div className="pane voice-guide-pane" role="region" aria-label="음성 명령" tabIndex={0}
-        style={{ left: 368, top: 160, width: 1528, height: 896 }}>
+        style={{ left: 368, top: 160, width: 1528, height: grow(896) }}>
         <VoiceGuide />
       </div>
     </>}
@@ -83,7 +83,7 @@ const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]
 const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now); return now.getTime() - Date.parse(iso) < 120000 ? '지금' : w.includes(' ') ? w.split(' ')[0] : w; };
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
-const NO_SWITCH = '켜고 끄는 값을 저장하는 서버 기능이 아직 없어 시안 기본값(켬)으로 보입니다.';
+const FIXED_SETTING = <span className="mu2">설정에서 변경할 수 없음</span>;
 const NO_TEMP = '임시 비밀번호를 다시 만드는 서버 기능이 아직 없습니다. 새 계정을 만들 때만 임시 비밀번호를 줍니다.';
 const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
@@ -115,9 +115,9 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
     <p>내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"860px",height:"410px"}} aria-label="내 계정">
     <div className="ph"><span className="ttl">내 계정</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <div className="row" style={{gap:"18px",paddingBottom:"22px"}}><span style={{width:"72px",height:"72px",borderRadius:"22px",background:"linear-gradient(180deg,#34404f,#222a35)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"24px",fontWeight:800,boxShadow:"inset 0 1px 0 rgba(255,255,255,.15),0 8px 20px rgba(0,0,0,.3)"}} data-u9-av>{initial(user.name)}</span>
+    <div className="row" style={{gap:"18px",paddingBottom:"22px"}}><span style={{width:"72px",height:"72px",borderRadius:"22px",background:"linear-gradient(180deg,#34404f,#222a35)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"24px",fontWeight:800,boxShadow:"inset 0 1px 0 rgba(255,255,255,.15),0 8px 20px rgba(0,0,0,.3)"}} data-u9-av translate="no">{initial(user.name)}</span>
       <div>
-        <div className="row" style={{gap:"10px",fontSize:"22px",fontWeight:800}}>{user.name}<span className={admin ? 'rp lead' : 'rp'}>{ROLE[user.role]}</span></div>
+        <div className="row" style={{gap:"10px",fontSize:"22px",fontWeight:800}}><span translate="no">{user.name}</span><span className={admin ? 'rp lead' : 'rp'}>{ROLE[user.role]}</span></div>
         <div className="mu2" style={{fontSize:"14px",fontWeight:600,marginTop:"6px"}} data-u9-me>아이디 {me.v?.username ?? (me.err ? NO : '')} · 마지막 로그인 {login ? when(login.at, true) : evs.v || evs.err ? NO : ''}</div></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
       <div>비밀번호<small data-u9-pw-at>{pwAt ? `${md(pwAt.at)} 에 바꿈` : evs.v || evs.err ? NO : ''}</small></div>
@@ -181,15 +181,15 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     <table className="tbl"><tbody>
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = users.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
-        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2">{initial(u.display_name)}</span>{u.display_name}</button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
+        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
         <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} aria-disabled="true" onClick={() => setWhy(NO_TEMP)}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
     : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.</p>}</div>
   <div className="pane" style={{left:"1332px",top:"160px",width:"564px",height:"640px"}} aria-label="권한">
     <div className="ph"><span className="ttl">권한</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <table className="tbl pt">
-      <tr><th>할 수 있는 일</th><th style={{textAlign:"center",width:"90px"}}>총괄</th><th style={{textAlign:"center",width:"90px"}}>운영자</th></tr>
+    <table className="tbl pt"><thead>
+      <tr><th>할 수 있는 일</th><th style={{textAlign:"center",width:"90px"}}>총괄</th><th style={{textAlign:"center",width:"90px"}}>운영자</th></tr></thead><tbody>
       <tr><td>로봇 연결</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td></tr>
       <tr><td>조종 · 동작</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td></tr>
       <tr><td>정지 (어느 로봇이든)</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td></tr>
@@ -197,7 +197,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       <tr><td>지도 만들기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td></tr>
       <tr><td>사용자와 권한</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr>
       <tr><td>로그인 기기 보기 · 끊기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr>
-      <tr><td>데모 로봇 표시 끄기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr></table>
+      <tr><td>데모 로봇 표시 끄기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr></tbody></table>
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>총괄은 운영자가 하는 일을 모두 합니다. 남이 담당한 로봇의 조종권은 뺏지 않고 요청합니다.</p></div>
   <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
@@ -309,11 +309,11 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
   <div className="pane" style={{left:"368px",top:"464px",width:"560px",height:"300px"}}>
     <div className="ph"><span className="ttl">이상 감지</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="rw" style={{minHeight:"76px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>
-      <div>급상승<small>2 분 안에 10 °C 넘게 오르면</small></div>
-      <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div>
+      <div>급상승</div>
+      <div className="r">{FIXED_SETTING}</div></div>
     <div className="rw" style={{minHeight:"76px"}}><KindIcon kind="real" size={22} />
-      <div>한 관절만 뜨거움<small>같은 다리 다른 관절보다 15 °C 높으면</small></div>
-      <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div></div>
+      <div>한 관절만 뜨거움</div>
+      <div className="r">{FIXED_SETTING}</div></div></div>
   <div className="pane" style={{left:"952px",top:"464px",width:"500px",height:"300px"}}>
     <div className="ph"><span className="ttl">배터리</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"16px",minHeight:"76px",borderTop:"1px solid var(--line)"}}><span style={{position:"relative",width:"58px",height:"28px",border:"2px solid #c9ced6",borderRadius:"7px",padding:"3px"}}><i style={{display:"block",height:"100%",width:`${low ?? 0}%`,borderRadius:"3px",background:"#f2b705"}} /></span><i style={{width:"4px",height:"8px",borderRadius:"2px",background:"#c9ced6",marginLeft:"-14px"}} />
@@ -325,12 +325,12 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
   <div className="pane" style={{left:"1476px",top:"464px",width:"420px",height:"300px"}}>
     <div className="ph"><span className="ttl">받는 곳</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" /><path d="M20.054 15.987H3.946" /></svg>
-      <div>PC 위쪽 알림 종<small>모든 알림</small></div>
-      <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div>
+      <div>PC 위쪽 알림 종<small>아래에서 받을 알림을 선택하세요.</small></div>
+      <div className="r"><span className="mu2">항상 표시</span></div></div>
     <PushSettings cancel={cancel} />
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
-      <div>소리<small>경고 · 위험</small></div>
-      <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div></div>
+      <div>소리</div>
+      <div className="r">{FIXED_SETTING}</div></div></div>
   <div className="pane" style={{left: 368, top: 788, width: 1528, height: grow(268)}}>
     <div className="ph"><span className="ttl">받을 알림</span></div>
     <NotificationPreferences cancel={cancel} />
@@ -373,7 +373,7 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       <div className={lang === 'en' ? 'pv on' : 'pv'} style={{padding:"20px",flex:"none"}} {...say('en')} aria-label="English">
         <div className="row" style={{gap:"14px",fontSize:"17px",fontWeight:800}}><span className={lang === 'en' ? 'radio on' : 'radio'} />English{lang === 'en' && <span className="mu2" style={{marginLeft:"auto",fontSize:"13px",fontWeight:600}}>지금</span>}</div>
         <div translate="no" className="row" style={{gap:"10px",marginTop:"16px",height:"52px",padding:"0 14px",borderRadius:"12px",background:"linear-gradient(180deg,rgba(255,77,79,.22),rgba(255,77,79,.12))",border:"1px solid rgba(255,77,79,.45)",fontSize:"14px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"17px",height:"17px"}}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Stopped<span style={{fontSize:"12.5px",fontWeight:600,opacity:".75"}}>The robot has stopped</span></div></div></div>
-    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px"}}>모든 화면 글이 바뀝니다. 숫자와 단위는 그대로입니다.</p>
+    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px"}}>위 두 카드는 언어별 알림 예시입니다.</p>
     {/* 시안 밖 · 새로 그림: 사전이 아직 모든 탭을 덮지 못한 동안만 범위를 밝힌다(lang.en.ts) */}
     <p className="mu2" style={{fontSize:"12.5px",fontWeight:600,marginTop:"8px",opacity:.8}} data-why>{LANG_SCOPE}</p></div>
   <div className="pane" style={{left:"368px",top:"744px",width:"1528px",height:grow(312)}} aria-label="데모 로봇 표시">
@@ -398,7 +398,7 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
     <p>키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:grow(896)}} aria-label="키보드">
     <div className="kb">
-      <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
+      <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{FIXED_SETTING}</span></div>
       {/* 실제 키 배치(contracts/teleop KEYMAP · 로봇 탭 · 시뮬 · 폰 같은 배치, 팀장 11-28 17:25): 시안 글(←→ 돌기 · ↓ 막힘)과 달라 실제대로 적는다 */}
       <div className="rw" data-keys="ArrowUp KeyW"><span className="keys"><kbd>↑</kbd><kbd>W</kbd></span>
         <div>앞으로<small>누르는 동안 걷습니다</small></div></div>
@@ -422,7 +422,7 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
         <div className="row" style={{gap:"10px",fontSize:"15px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>입력이 겹치면</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.7}}>정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.</div></div></div></div>
   <div className="pane" style={{left:"1232px",top:"160px",width:"664px",height:"282px"}} aria-label="조이스틱">
-    <div className="ph"><span className="ttl">조이스틱</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{pad ? <span className="okb" data-pad="on">연결됨 · 1 순위</span> : <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-pad="off">연결 안 됨</span>}<span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
+    <div className="ph"><span className="ttl">조이스틱</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{pad ? <span className="okb" data-pad="on">연결됨 · 1 순위</span> : <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-pad="off">연결 안 됨</span>}{FIXED_SETTING}</span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg></span>왼쪽 스틱 이동 · 오른쪽 스틱 돌기</div>
@@ -434,7 +434,7 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
     <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령</button>
   </div>
   <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:grow(282)}}>
-    <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
+    <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{FIXED_SETTING}</span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></span>왼쪽 스틱 이동 · 동작 단추</div>

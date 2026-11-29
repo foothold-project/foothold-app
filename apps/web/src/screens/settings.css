@@ -82,3 +82,5 @@
   .st-tabs{align-self:stretch}.st-tabs:not(.st-side) button{flex:1;padding:8px 0}
   .st-grid>section,.st-scope>section{flex-basis:100%}
 }
+.st-crowd-edit{width:100%;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-crowd-edit:focus-visible{outline-offset:-2px}

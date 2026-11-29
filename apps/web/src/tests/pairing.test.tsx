@@ -306,10 +306,11 @@ describe('PC 총괄 · 로봇 탭 대시보드(남 담당 실기 관리는 2 차
     serve(signedIn(KIM, [RA, RB], { 'PATCH /robots/r-b': { status: 200, body: { ...RB, owner: { id: 'o2', display_name: '박운영' } } } }));
     await open('#/fleet', false);
     await click([...card('로봇 목록').querySelectorAll('button')].find((b) => b.textContent!.includes('Go2-B')));
-    const g = card('담당 지정'), sel = g.querySelector('select')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['담당 없음', '이운영', '박운영']);
+    const g = card('담당 지정');
+    await click(g.querySelector('[data-pick-open]'));
+    expect([...g.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['담당 없음', '이운영', '박운영']);
     expect(btn('담당 지정', g)!.disabled).toBe(true);
-    act(() => { sel.value = 'o2'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click(g.querySelector('[data-pick="o2"]'));
     await click(btn('담당 지정', g));
     expect(card('확인').textContent).toContain('Go2-B 담당을 박운영(으)로 지정할까요?');
     await click(btn('지정', card('확인')));

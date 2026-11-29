@@ -3,7 +3,7 @@
 // 값: 목록 = 서버 로봇 목록 · 머리 칩 = 실시간 state(연결 왕복 ms · 제어 모드 · 배터리 · 관절 최고 온도 · 조종하는 사람) · 3D = 실제 관절값 ·
 // 보기 = 지도(승인 지도 + 로봇 위치) · 카메라 · 라이다 · 깊이. 값이 없으면 시안 틀은 그대로 두고 그 칸 글을 비우거나 「없음」(시안 u4_8 배터리 칸과 같은 말).
 // 조종 · STOP 은 serverdrive.tsx useServerDrive 하나(이 파일은 자리만): 키는 ↑ 앞으로 · ↓ 뒤로 · ← → 옆걸음 · A D 돌기 · Space 정지(팀장 11-28 17:25 · Q · E 없음).
-import { useLang } from '../../lang';
+import { en, useLang } from '../../lang';
 import { RobotDemoIncident } from '../../demoIncidents';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
@@ -36,6 +36,7 @@ import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
+import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
 import { Pick } from './pick';
 import { checks, hotJoint } from '../readycheck';
@@ -221,14 +222,23 @@ function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Boar
 /** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가(관제 작은 지도와 같은 기준 · 크기로 판별하지 않음) */
 function usePlace(c: Ctx, b: Board) {
   const t = useTree(c.cancel), p = floorsOf(t.tree).find((x) => x.floor.id === b.loc?.floor_id);
+  const lang = useLang();
   const lost = !!t.err && !t.tree;
   useEffect(() => { if (!lost) return; const x = window.setInterval(t.again, BOARD_RETRY_MS); return () => clearInterval(x); }, [lost]);   // 현장 목록 받기 실패면 다시(「현장 모름」 이 남지 않게 · 팀장 23:41)
   const demo = !!b.v && (t.tree?.items ?? []).some((s) => (s as { demo?: boolean }).demo === true && s.buildings.some((d) => d.floors.some((f) => f.approved_version_id === b.v!.id)));
-  return [p ? `${p.building.name} ${p.floor.name}` : '', demo] as const;
+  if (!p) return ['', demo] as const;
+  const name = p.building.name;
+  const floor = p.floor.name.startsWith(name + ' ') ? p.floor.name.slice(name.length + 1) : p.floor.name;
+  const display = (part: string) => lang === 'en' ? en(part) ?? part : part;
+  return [name === floor ? display(name) : `${display(name)} ${display(floor)}`, demo] as const;
 }
 function MapName({ place, b }: { place: string; b: Board }) {
-  const day = b.v?.created_at.slice(0, 10), text = [place, day ? `지도 ${day}` : ''].filter(Boolean).join(' · ');
-  return <span className="g dk mapname" data-u4-mapname>{text || '지도 없음'}</span>;
+  const lang = useLang();
+  const day = b.v?.created_at.slice(0, 10);
+  return <span className="g dk mapname" data-u4-mapname>
+    {place && <span translate="no">{place}</span>}{place && day && ' · '}
+    {day && <span translate="no">{lang === 'en' ? 'Map' : '지도'} {day}</span>}{!place && !day && '지도 없음'}
+  </span>;
 }
 /** 임무 칸(시안 「공정 순찰 A」 · 「할 일 2 / 4 · 게이지 읽기로 가는 중 · 남은 약 330 m」 · 막대). 남은 거리는 지점까지 곧은 줄을 더한 값이라 「직선」 */
 export function jobLine(run: Run | null, route: Route | null, b: Board) {
@@ -1023,7 +1033,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>}{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{hotTag && <span data-u4-hotbub>{hotBub(jointName(JOINTS[temps!.hot]), hotJ!)}<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small></span>}{d.notes}</div>
       {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 50 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('bad') }}>경고 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
-      : sim ? <div className="foot" data-u4-simfoot><span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{`시뮬 · ${place || '현장 모름'}`}</span>
+      : sim ? <div className="foot" data-u4-simfoot><span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{'시뮬'} · {place ? <span translate="no">{place}</span> : '현장 모름'}</span>
         <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>시뮬 로봇</span></div>
       : <div className="foot"><span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk data-a23="speed">{walk}</span>
         <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{located ? '위치 추정 켜짐' : '위치 추정 없음'}</span>
@@ -1131,26 +1141,26 @@ const light = () => typeof document !== 'undefined' && document.documentElement.
 
 /** 로봇 탭 PC 화면(App 의 로봇 탭 본문). c 가 null 이면 로봇 0대 */
 export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ctx['user']; refresh: () => void; cancel?: AbortSignal }) {
-  // 로봇 추가(시안 u4_6): 실제 · 시뮬 고르기 → 다음. 실제 = 새 로봇 추가(QR · 6자리 · 단계 막대 · 설치 파일 받기), 시뮬 = 시뮬 탭. 총괄도 붙인다(11/28 · 서버 #544)
-  const [adding, setAdding] = useState<null | 'pick' | 'real'>(null), [kind, setKind] = useState<'real' | 'sim'>('real'), add = () => { setKind('real'); setAdding('pick'); };
-  // 「내 로봇 보기」(u2_3): 새 로봇이 목록에 들어오면 그 로봇을 고른다(u4_1)
+  const [adding, setAdding] = useState<null | 'pick' | 'real' | 'sim'>(null), [kind, setKind] = useState<'real' | 'sim'>('real'), add = () => { setKind('real'); setAdding('pick'); };
   const want = useRef('');
-  useEffect(() => { if (want.current && c?.robots.some((x) => x.id === want.current)) { c.pick(want.current); want.current = ''; } }, [c?.robots]);
+  useEffect(() => { if (want.current && c?.robots.some((x) => x.id === want.current)) { c.pick(want.current); want.current = ''; } }, [c?.robots, adding]);
+  const done = (id: string) => { want.current = id; setAdding(null); refresh(); };
   return <div className={`proto${light() ? ' light' : ''} u4`} data-u4 aria-label="로봇">
     {c ? <Real c={c} add={add} /> : <Empty add={add} none={user.role === 'ORG_ADMIN'   // 로봇 0대(U11-04 빈 화면) · 문구는 폰 · 옛 PC 와 같게. 관제 요약 · 운영 관리자 표는 W1 u5
       ? <EmptyCard kind="robots" title="등록된 로봇이 없습니다" why="운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다."><a className="btn pri" href="#/sim">시뮬 탭 열기</a></EmptyCard>
       : <EmptyCard kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다."><button type="button" className="btn pri" onClick={add} data-pair-start>+ 새 로봇 추가</button><a className="btn" href="#/sim">시뮬 탭 열기</a></EmptyCard>} />}
     {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} close={() => setAdding(null)} cancel={cancel}
-      done={(id) => { setAdding(null); refresh(); if (id) want.current = id; }} />}
+      done={done} />}
+    {adding === 'sim' && <SimAdd user={user} close={() => setAdding(null)} cancel={cancel} done={done} />}
     {adding === 'pick' && <><div className="veil" onClick={() => setAdding(null)} /><div className="g modal" style={{ width: '680px' }} role="dialog" aria-label="로봇 추가" data-u4-adding={adding}>
       {<>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">로봇 추가</span>
           <span data-go="u4_1_robot" className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-close onClick={() => setAdding(null)}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span></div>
         <div style={{ display: 'flex', gap: '14px', marginTop: '22px' }} role="radiogroup" aria-label="로봇 종류">
-          <div className={`opt${kind === 'real' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'real'} onClick={() => setKind('real')} data-u4-kind="real"><KindIcon kind="real" size={30} /><b>실제</b><p>폰에 뜬 QR 을 로봇 앞 카메라에 보여 주거나 6 자리 코드를 입력합니다.</p></div>
-          <div className={`opt${kind === 'sim' ? ' on' : ''}`} role="radio" tabIndex={0} aria-checked={kind === 'sim'} onClick={() => setKind('sim')} data-u4-kind="sim"><KindIcon kind="sim" size={30} /><b>시뮬</b><p>도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.</p></div>
+          <button type="button" className={`opt${kind === 'real' ? ' on' : ''}`} role="radio" aria-checked={kind === 'real'} onClick={() => setKind('real')} data-u4-kind="real"><KindIcon kind="real" size={30} /><b>실기</b><p>노트북 화면의 QR을 스캔하거나 6 자리 코드를 입력합니다.</p></button>
+          <button type="button" className={`opt${kind === 'sim' ? ' on' : ''}`} role="radio" aria-checked={kind === 'sim'} onClick={() => setKind('sim')} data-u4-kind="sim"><KindIcon kind="sim" size={30} /><b>시뮬</b><p>지도와 출발점을 정해 시뮬 로봇을 만듭니다.</p></button>
         </div>
-        <div data-go="u2_1_scan" className="btnp" style={{ height: '52px', marginTop: '22px', fontSize: '15px' }} role="button" tabIndex={0} data-u4-next
-          onClick={() => { if (kind === 'sim') { setAdding(null); location.hash = '#/sim'; } else setAdding('real'); }}>다음</div></>}</div></>}
+        <button type="button" className="btnp" style={{ width: '100%', height: '52px', marginTop: '22px', fontSize: '15px' }} data-u4-next
+          onClick={() => setAdding(kind)}>다음</button></>}</div></>}
   </div>;
 }
