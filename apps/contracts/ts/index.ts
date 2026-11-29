@@ -78,6 +78,7 @@ export interface AgentFieldApproval {
 
 export interface AgentHello {
   execution_capabilities?: ExecutionCapabilities;
+  remote_held?: boolean;
   t: "hello";
   proto: "fh-agent/2";
   agent_version: string;
@@ -96,7 +97,7 @@ export interface AgentInput {
 }
 
 export interface AgentLease {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "remote_takeover" | null;
   t: "lease";
   lease_id: string | null;
   holder_type: "USER" | string | null;
@@ -232,6 +233,7 @@ export interface AgentServerPing {
 }
 
 export interface AgentState {
+  remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
@@ -258,7 +260,7 @@ export interface AgentState {
 }
 
 export interface AgentStop {
-  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | null;
+  cause?: "unknown" | "user_stop" | "lease_release" | "lease_expired" | "lease_take" | "lease_transfer" | "run_takeover" | "transfer_canceled" | "screen_hidden" | "access_revoked" | "robot_changed" | "screen_auth_revoked" | "screen_policy_stale" | "screen_disconnected" | "agent_auth_revoked" | "agent_policy_stale" | "agent_connected" | "agent_disconnected" | "agent_silent" | "field_approval_revoked" | "audit_unavailable" | "run_finished" | "transfer_access_lost" | "archive_blocked" | "drive_command_rejected" | "drive_frame_invalid" | "drive_settings_changed" | "remote_takeover" | null;
   t: "stop";
   by_user_id: string | null;
   stop_ref: number;
@@ -1700,6 +1702,7 @@ export interface PhoneRunUpdate {
 }
 
 export interface PhoneState {
+  remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   posture: PhonePosture;
   posture_result?: PostureResult | null;
@@ -2356,6 +2359,7 @@ export interface ScreenServerPing {
 
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
+  remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   action_result?: ActionResult | null;

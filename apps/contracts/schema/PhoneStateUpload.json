@@ -381,6 +381,10 @@
           ],
           "default": null
         },
+        "remote_held": {
+          "title": "Remote Held",
+          "type": "boolean"
+        },
         "reported_run": {
           "anyOf": [
             {
