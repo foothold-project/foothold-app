@@ -637,6 +637,30 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await enter(lim(), '');   // 확정 값(null)과 같으면 다시 보내지 않음
       expect(sent('PATCH', '/robots/s-1')).toHaveLength(2);
     });
+    it('Codex P2(8b6cafd9): 저장은 한 번에 하나(앞 답 전 다음 저장 없음 · 늦은 옛 답이 확정 값을 되돌릴 수 없음) · 0.5 → 0.8 → 다시 0.5 는 보냄', async () => {
+      serve(signedIn(KIM, [SIMC(null)]));
+      await open('#/fleet');
+      await settings();
+      const base = globalThis.fetch, pend: ((r: Response) => void)[] = [];
+      vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => {
+        if (init.method !== 'PATCH') return base(url, init);
+        calls.push({ method: 'PATCH', path: url.replace(/^\/api\/v1/, ''), body: JSON.parse(String(init.body)) });
+        return new Promise<Response>((res) => pend.push(res));
+      });
+      const reply = async (i: number, v: number) => { await act(async () => { pend[i](new Response(JSON.stringify(SIMC(v)), { status: 200, headers: { 'Content-Type': 'application/json' } })); }); await flush(); };
+      await enter(lim(), '0.5');
+      await enter(lim(), '0.8');   // 0.5 답이 오기 전: 보내지 않음(두 요청이 엇갈려 늦은 답이 확정 값을 옛 값으로 되돌릴 일이 없음)
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.5 }]);
+      await reply(0, 0.5);
+      await enter(lim(), '0.5');   // 0.5 답이 확정 값 → 같은 값은 다시 보내지 않음
+      expect(sent('PATCH', '/robots/s-1')).toHaveLength(1);
+      await enter(lim(), '0.8');
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.5 }, { max_speed_mps: 0.8 }]);
+      await reply(1, 0.8);
+      await enter(lim(), '0.5');   // 확정 값은 0.8 → 0.5 는 보냄
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.5 }, { max_speed_mps: 0.8 }, { max_speed_mps: 0.5 }]);
+      await reply(2, 0.5);
+    });
     it('영어', () => {
       for (const k of [SPEED_REAL, SPEED_ADMIN, SPEED_RANGE, '속도 한도 m/s(비우면 기본)', '속도 한도를 바꿨습니다.', '속도 한도를 기본으로 돌렸습니다.', '기본']) expect(en(k)).not.toMatch(/[가-힣]/);
     });
