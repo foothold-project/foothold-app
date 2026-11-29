@@ -163,6 +163,9 @@ class Actor:
                     return 'refused'
                 if status != 'RUNNING' or hub.owner is not self.key or hub.now() >= end:
                     return 'interrupted'
+                # 로봇 안 입력이라 연결 감시 시계를 기다리는 동안에도 새로 (이동은 _send 마다 · 없으면 3 s 뒤 PHONE_LINK_LOST 로
+                # 자세가 끊기고 잠김). 기다림은 위 기한 (POSTURE_WAIT_S) 이 끝낸다.
+                hub.peers[self.key].last_ping = hub.now()
                 await self.sleep(TICK_S)
         return await self._with_lease(body)
 

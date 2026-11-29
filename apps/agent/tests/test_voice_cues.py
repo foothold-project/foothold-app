@@ -313,3 +313,119 @@ def test_missing_cue_audio_is_a_logged_noop(h, caplog):
     r, io, _ = run_voice(h, [], [], pcm=quiet(1))
     assert io.played == [] and r.cue_log == ['ready']
     assert any('no sound file' in m for m in caplog.messages)
+
+
+# ---------------------------------------------------------------- 자세 도중 조종권을 잃음 · 겹 막음 (검토 REVIEW-voice2-b6049657 조건)
+
+def released_by_voice(h):
+    return [e['data'] for e in h.events if e.get('code') == 'PHONE_LEASE_RELEASED' and e['data']['user_id'] == 'robot-voice']
+
+
+def take_over(h, other):
+    """다른 사람이 조종권을 가져감 (lease.respond 수락과 같은 Hub 길: 음성 쪽 놓기 · 그 사람에게 줌)."""
+    h.hub._drop(h.hub.owner, cancel_request=False, reason='TRANSFERRED', hold=True)
+    assert h.hub._grant(other)
+
+
+def takeover_actor(h, other, *, after=0.3, limit=30.0):
+    a = actor(h)
+
+    async def sleep(s):  # 몸은 아직 엎드리는 중 (LYING 을 알리지 않음) · after 초 뒤 남이 가져감
+        h.clock.t = round(h.clock.t + s, 6)
+        if h.clock.t > limit:
+            raise AssertionError('voice never stopped waiting for the posture')
+        h.state(False)
+        h.hub.tick()
+        if h.clock.t > after and h.hub.owner is a.key:
+            take_over(h, other)
+    a.sleep = sleep
+    return a
+
+
+def test_lease_lost_during_sit_cuts_it(h):
+    sent = posture_hub(h)
+    other, _, _ = h.connect()
+    a = takeover_actor(h, other)
+    t0 = h.clock.t
+    assert asyncio.run(a.execute(sit('앉아'))) == 'interrupted'
+    assert h.clock.t - t0 < 1.0  # 바로 끊음 (17 s 기한을 기다리지 않음)
+    assert h.hub.owner is other  # 가져간 사람이 그대로 쥠 (음성이 남의 조종권을 놓지 않음)
+    assert len(released_by_voice(h)) == 1 and released_by_voice(h)[0]['reason'] == 'TRANSFERRED'  # 놓기는 한 번 (넘김) 뿐
+    assert sent == ['stand_down', 'halt']  # 자세 일이 끊기고 (halt) 그 뒤 자세 명령 없음
+    assert h.hub.session.posture_handler.result['status'] == 'FAILED'
+    assert a.device not in [p.device for p in h.hub.peers.values()]
+
+
+class StuckPosture(SimPosture):
+    """끊어도 RUNNING 에 머무는 처리기 (몸 쪽이 늦거나 고장). 음성은 스스로 기다림을 끝내야 한다."""
+
+    def cancel(self, reason='STOPPED'):
+        self.cancels = getattr(self, 'cancels', 0) + 1
+
+    def refresh(self, telemetry):
+        return self.result
+
+
+def stuck_hub(h):
+    sent = []
+    h.hub.session.posture_handler = StuckPosture(sent.append, now=h.clock)
+    h.hub.session.update_telemetry({'posture_sample': ('STANDING', True, h.clock.t)})
+    return sent
+
+
+def test_lease_lost_ends_the_wait_even_if_the_handler_is_stuck(h):
+    # actor._posture 의 `hub.owner is not self.key` 가 지킴 (지우면 17 s 기한까지 기다림 · 변이 V3)
+    sent = stuck_hub(h)
+    other, _, _ = h.connect()
+    a = takeover_actor(h, other)
+    t0 = h.clock.t
+    assert asyncio.run(a.execute(sit('앉아'))) == 'interrupted'
+    assert h.clock.t - t0 < 1.0
+    assert h.hub.owner is other and len(released_by_voice(h)) == 1
+    assert sent == ['stand_down']
+
+
+def test_posture_wait_has_a_deadline(h):
+    # 처리기가 RUNNING 에 멈춰도 17 s 뒤 조종권을 놓는다 (변이 V9: 기한을 지우면 끝나지 않음)
+    from foothold_agent.voice.actor import POSTURE_WAIT_S
+    sent = stuck_hub(h)
+    a = takeover_actor(h, None, after=float('inf'), limit=POSTURE_WAIT_S + 5)
+    t0 = h.clock.t
+    assert asyncio.run(a.execute(sit('앉아'))) == 'interrupted'
+    assert POSTURE_WAIT_S <= h.clock.t - t0 < POSTURE_WAIT_S + 1
+    assert h.hub.owner is None and len(released_by_voice(h)) == 1 and sent == ['stand_down']
+
+
+def test_posture_refused_when_session_lease_does_not_match(h):
+    # Session.posture 의 authorized 겹 (변이 V2: 늘 True 면 몸에 닿음). 음성이 받은 조종권 번호와 Session 의 것이 다르면 거절
+    sent = posture_hub(h)
+    a = lying_actor(h, sent)
+    send = a._send
+
+    def stale_lease(kind, **body):
+        reply = send(kind, **body)
+        if kind == 'lease.take' and reply.get('ok'):
+            reply = {**reply, 'lease_id': 'not-the-session-lease'}
+        return reply
+    a._send = stale_lease
+    assert asyncio.run(a.execute(sit('앉아'))) == 'refused'
+    assert sent == [] and h.hub.session.posture_handler.result['code'] == 'NOT_AUTHORIZED'
+    assert h.hub.owner is None
+
+
+
+def test_slow_posture_keeps_the_voice_lease(h):
+    # 몸이 5 s 걸려 엎드려도 음성이 쥔 조종권은 Hub 의 3 s 연결 감시 (PHONE_LINK_LOST) 로 끊기지 않는다
+    sent = posture_hub(h)
+    a = actor(h)
+
+    async def sleep(s):
+        h.clock.t = round(h.clock.t + s, 6)
+        if sent and h.clock.t >= 5.0:
+            h.hub.session.update_telemetry({'posture_sample': ('LYING', True, h.clock.t)})
+        h.state(False)
+        h.hub.tick()
+    a.sleep = sleep
+    assert asyncio.run(a.execute(sit('앉아'))) == 'done'
+    assert sent == ['stand_down'] and h.clock.t >= 5.0
+    assert [e['data'].get('reason') for e in h.events if e.get('code') == 'PHONE_LEASE_RELEASED'] == ['RELEASED']
