@@ -24,6 +24,3 @@
 .u134 .g{max-width:calc(100% - 24px);max-height:calc(100% - 16px);overflow-y:auto}
 .u134 .u134-btns{display:flex;gap:8px}
 .u134 .u134-btns button{flex:1;width:auto}
-
-/* 로그인 바탕(시안 u13_1 .bg 의 그림): 저장소 밖 /proto-assets 는 쓰지 않음(팀장 11-28 23:53) · public/login 그림은 넣을지 결정 대기라 그동안 그림 끔 → u13.css 바탕색 #d9d3d0 */
-.u13 .bg{background-image:none}
