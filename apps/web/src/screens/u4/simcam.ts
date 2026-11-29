@@ -71,13 +71,34 @@ export function site(v: MapVersion, cancel?: AbortSignal) {
   return p;
 }
 
+/** 그리기 비용 자동 낮춤(조정 20:44 · W1 실측 swiftshader): MSAA 가 한 장 약 100 ms 라 주 스레드가 막힘(50 ms 타이머 p95 217~364 ms).
+ *  최근 QUAL_FRAMES 장의 render + drawImage 중앙이 SLOW_MS 를 넘으면 1 단계(antialias 끔 = 렌더러 다시 · 한 장 약 35 ms),
+ *  그 뒤 새로 잰 중앙이 SLOWER_MS 를 넘으면 2 단계(해상도 0.5 · 칸 크기는 그대로). 카메라는 15 Hz 그대로 · 빠른 GPU 는 지금 그대로 */
+export const QUAL_FRAMES = 10, SLOW_MS = 25, SLOWER_MS = 40;
+export class Quality {
+  level = 0;
+  private ms: number[] = [];
+  get aa() { return this.level === 0; }
+  get scale() { return this.level >= 2 ? 0.5 : 1; }
+  /** 한 장 그린 ms. 단계가 바뀌면 true */
+  add(ms: number) {
+    if (this.level >= 2) return false;
+    this.ms.push(ms); if (this.ms.length > QUAL_FRAMES) this.ms.shift();
+    if (this.ms.length < QUAL_FRAMES) return false;
+    const m = [...this.ms].sort((a, b) => a - b)[QUAL_FRAMES >> 1];
+    if (m <= (this.level === 0 ? SLOW_MS : SLOWER_MS)) return false;
+    this.level++; this.ms = []; return true;
+  }
+}
+const Q = new Quality();
+
 /** 렌더러 하나 + 칸 목록. 칸 = 2D 캔버스 · 현장 · 지금 자리. 자리가 바뀐 칸만 다시 그린다(초당 최대 15번) */
 type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string };
 const VIEWS = new Set<View>();
 let gl: THREE.WebGLRenderer | null | undefined, cam: THREE.PerspectiveCamera | null = null, raf = 0, last = 0;
 function renderer() {
   if (gl !== undefined) return gl;
-  try { gl = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true, preserveDrawingBuffer: true }); gl.outputColorSpace = THREE.SRGBColorSpace; }
+  try { gl = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: Q.aa, preserveDrawingBuffer: true }); gl.outputColorSpace = THREE.SRGBColorSpace; }
   catch { gl = null; }
   cam = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.05, 400); cam.up.set(0, 0, 1);
   return gl;
@@ -92,7 +113,7 @@ function tick(t: number) {
     if (!v.s || !v.pose) continue;
     const w = v.cv.clientWidth, h = v.cv.clientHeight, key = `${w}x${h}:${v.pose.x.toFixed(3)},${v.pose.y.toFixed(3)},${v.pose.yaw.toFixed(3)}`;
     if (!w || !h || key === v.drawn) continue;
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    const dpr = Math.min(2, devicePixelRatio || 1) * Q.scale, t0 = performance.now();
     r.setPixelRatio(dpr); r.setSize(w, h, false);
     const p = camPose(v.pose, v.s.z);
     cam.aspect = w / h; cam.updateProjectionMatrix();
@@ -101,6 +122,7 @@ function tick(t: number) {
     if (v.cv.width !== Math.round(w * dpr)) { v.cv.width = Math.round(w * dpr); v.cv.height = Math.round(h * dpr); }
     v.cv.getContext('2d')?.drawImage(r.domElement, 0, 0, v.cv.width, v.cv.height);
     v.drawn = key;
+    if (Q.add(performance.now() - t0) && !Q.aa && Q.level === 1) { r.forceContextLoss(); r.dispose(); gl = undefined; return; }   // 1 단계: 다음 틱에 antialias 없는 렌더러
   }
 }
 /** 칸 하나를 붙인다. 돌려받은 set 으로 자리 · 현장을 바꾸고 drop 으로 뗀다. WebGL 이 없으면 null */
