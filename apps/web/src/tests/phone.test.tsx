@@ -7,12 +7,20 @@ import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../cont
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
-import { DEAD, NUDGE, allowed, sim, velocity, type Axes } from '../phone';
+import { DEAD, NUDGE, allowed, heldStopText, sim, simStopText, useSim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
 import { newer } from '../simmap';
+import { appDown, reloadHeld } from '../chunkreload';
+import { AppGuard } from '../session';
 import driveCss from '../drive.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// 조종 화면(SimDrive)이 깨지는 경우를 App 안에서 시험(Codex 재검토 · 조각을 못 받은 것과 같은 Guard 길). 평소엔 그대로
+const boom = vi.hoisted(() => ({ on: false, app: false }));
+vi.mock('../simdrive', async (orig) => {
+  const m = await orig<typeof import('../simdrive')>();
+  return { ...m, SimDrive: (p: Parameters<typeof m.SimDrive>[0]) => { if (boom.on) throw new Error('chunk'); return m.SimDrive(p); } };
+});
 
 const S1 = '11111111-1111-4111-8111-111111111111', S2 = '22222222-2222-4222-8222-222222222222', LEASE = '33333333-3333-4333-8333-333333333333';
 const AGENT = 'ws://127.0.0.1:9481/phone/ws';
@@ -61,7 +69,7 @@ async function mount(pc = false) {
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { boom.on = false; boom.app = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 /** Gazebo 띄우기 = PC «띄우기» 단추와 같은 sim.start(첫 월드). 폰에는 단추가 없어(10-29) 폰 조종 화면 흐름은 이것으로 띄운다 */
 const start = async () => { act(() => { void sim.start(sim.get().catalog!.worlds[0].id, 'u-lee'); }); await flush(); };
 
@@ -750,6 +758,96 @@ describe('시뮬 직결 실패', () => {
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`/simulation/robots/${S1}`]);
   });
 
+  it('STOP 확인 → 끊김 → 다시 연결 → 다시 시도도 실패: 확인은 「마지막으로 받은 보고」 로 남고 「확인 전에 끊김」 이 아님 (Codex dca55a3b)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    const ok = '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.', hist = `지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ${ok}`;
+    expect(simStopText(sim.get())).toBe(ok);
+    act(() => a.drop(1006)); await flush();
+    expect(simStopText(sim.get())).toBe(hist);
+    await click(btn('다시 연결'));   // fresh() 로 link 가 새로 바뀜 · 확인은 시각을 단 이력으로(3374f5a7 Codex)
+    const b = agents().slice(-1)[0];
+    expect(b).not.toBe(a);
+    expect(sim.get().link?.st ?? null).toBeNull();
+    const histRe = /^지금 상태는 알 수 없습니다\(연결 끊김\) · 이력 \d\d:\d\d:\d\d STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/;
+    expect(simStopText(sim.get())).toMatch(histRe);
+    act(() => b.drop(1006)); await flush();   // 다시 시도 실패
+    expect(simStopText(sim.get())).toMatch(histRe);
+    expect(heldStopText()).toMatch(histRe);
+    expect(box.textContent).toContain(simStopText(sim.get()));
+    expect(box.textContent).not.toContain('로봇 확인 전에 연결이 끊겼습니다');
+  });
+  it('STOP 확인 → 다시 연결 → 풀고 움직임 보고 → 끊김: 옛 STOP 확인을 내지 않음 · 마지막 상태는 움직임 (Codex 3374f5a7)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    expect(simStopText(sim.get())).not.toContain('알렸습니다');   // 새 연결의 보고는 옛 STOP 을 확인하지 않음
+    await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2, applied: [0, 0, 0] }));   // 사람이 풂
+    await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2, applied: [0.4, 0, 0] }));   // 움직임
+    act(() => b.drop(1006)); await flush();
+    expect(sim.get().link?.st?.applied).toEqual([0.4, 0, 0]);   // 마지막으로 아는 상태 = 움직임
+    expect(simStopText(sim.get())).toBe('');
+    expect(heldStopText()).toBe('');
+    expect(box.textContent).not.toContain('STOP 확인');
+    expect(box.textContent).not.toContain('정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다');
+  });
+  it('STOP 확인 → 끊김 → 새 연결의 첫 보고가 풀림 → 끊김: 마지막 보고는 풀림 · STOP 은 시각 단 이력 · 지금 확인이라 쓰지 않음 (app-lx 08:44)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: null, latched: false, stop_gen: 0, applied: [0, 0, 0] }));   // 새 연결 첫 보고가 풀림(STOP 은 남음)
+    act(() => b.drop(1006)); await flush();
+    expect(sim.get().stop).not.toBeNull();
+    const t = simStopText(sim.get());
+    expect(t).toMatch(/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고\(새 연결\): 로봇 풀림 · 출력 0 · 이력 \d\d:\d\d:\d\d STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/);
+    expect(t).not.toContain('마지막으로 받은 보고: ■');   // 옛 확인을 마지막 보고로 쓰지 않음
+    expect(heldStopText()).toBe(t);
+    expect(box.textContent).toContain(t);
+  });
+  it('STOP 확인 뒤 출력이 다시 나면(잠긴 채) 옛 확인 이력은 지움', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    expect(sim.get().stop?.seen?.text).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
+    expect(sim.get().stop?.seen).toBeUndefined();
+    act(() => a.drop(1006)); await flush();
+    expect(simStopText(sim.get())).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+  });
+  it('STOP 을 보낸 연결과 보고를 보낸 연결이 같아야 확인: 다시 연결한 새 연결의 잠금은 옛 STOP 의 확인이 아님(reviewer 9ea2b5e9)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    expect(a.of('stop')).toHaveLength(1);
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    expect(b).not.toBe(a);
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 9, applied: [0, 0, 0] }));   // 새 연결은 잠금으로 시작(세대도 큼)
+    expect(simStopText(sim.get())).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    expect(simStopText(sim.get())).not.toContain('알렸습니다');
+    act(() => b.drop(1006)); await flush();   // 새 연결도 끊김: 그 연결의 보고는 이 STOP 의 「마지막 보고」 가 아님(reviewer 14239f0e)
+    expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요. · 마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0');   // 새 연결의 가장 새 보고는 보이되 옛 STOP 의 확인은 아님(app-lx 08:44)
+    expect(heldStopText()).toBe(simStopText(sim.get()));
+  });
   it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 «연결 전 · 명령 없음», 201 이 오면 바로 DELETE 1·연결 0', async () => {
     let answer!: (r: Reply) => void;
     serve({ 'POST /simulation/robots': () => new Promise<Reply>((f) => { answer = f; }) });
@@ -1692,5 +1790,214 @@ describe('시뮬 직결 「다시 시작」 확인 창', () => {
     await recv(a, phoneState({ ...HELD, latched: true, stop_gen: 3 }));
     expect(ask()).toBeNull();
     expect(unlocks(a)).toHaveLength(0);
+  });
+});
+
+// Codex P1-1 뒤 reviewer(11-29): 폰 · PC 시뮬 직결 조종 중에도 조각 실패의 새로 고침을 미룬다(step drive · lease)
+describe('시뮬 직결 조종 중 새로 고침 미룸', () => {
+  it('띄우기 전은 잡지 않고, 조종 화면(step drive) · 조종권이면 잡고, 닫으면 풂', async () => {
+    serve(); await mount();
+    expect(sim.get().step).not.toBe('drive');
+    expect(reloadHeld()).toBe(false);   // 폰 조종 탭이 열려 있어도 띄우기 전(rt.watch 없음)
+    await start();
+    const a = agents()[0]; a.auto = agentAuto;
+    act(() => a.open()); await flush();
+    await recv(a, welcome());
+    expect(sim.get().step).toBe('drive');
+    expect(reloadHeld()).toBe(true);
+    await drive(a);
+    expect(sim.get().link?.lease).toBeTruthy();
+    expect(reloadHeld()).toBe(true);
+    act(() => { sim.close(); }); await flush();   // 연결만 끊김: 조종 화면은 다시 연결을 보여 주려고 남음 → 그대로 잡음
+    expect(sim.get().step).toBe('drive');
+    expect(reloadHeld()).toBe(true);
+    await act(async () => { await sim.leave(); }); await flush();   // 화면에서 나가기(조종 화면을 못 불러왔을 때 Guard 의 나가기와 같은 길)
+    expect(sim.get().step).not.toBe('drive');
+    expect(reloadHeld()).toBe(false);
+  });
+});
+
+describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)', () => {
+  const card = () => box.querySelector('[role="alert"][aria-label="화면 오류"]');
+  const breakDrive = async (a: FakeWS) => { boom.on = true; const err = vi.spyOn(console, 'error').mockImplementation(() => {}); await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 1, speed: 0.01 })); return err; };
+  it('App 안 직결 조종 화면이 깨지면 안내 + 나가기 · 반납 뒤 로봇 연결 화면(오류 카드 없이) · 머리줄 STOP 은 그대로', async () => {
+    const a = await launch();
+    await drive(a);
+    const err = await breakDrive(a);
+    expect(card()?.textContent).toContain('이 화면을 그리지 못했습니다');
+    expect(box.querySelector('[data-guard-exit]')).not.toBeNull();
+    expect(btn('STOP') ?? box.querySelector('[data-stop-press], .stop')).toBeTruthy();
+    expect(reloadHeld()).toBe(true);
+    a.auto = ((m: Msg) => (m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    boom.on = false;
+    await click(box.querySelector('[data-guard-exit]'));
+    await flush();
+    expect(a.of('lease.release')).toHaveLength(1);
+    expect(sim.get().step).not.toBe('drive');
+    expect(card()).toBeNull();   // 조종 화면 모드가 바뀌면 Guard 도 새로(key) · 새로 고침 없이 연결 화면
+    expect(reloadHeld()).toBe(false);
+    err.mockRestore();
+  });
+  it('반납 답이 2 s 안에 안 오면 나가지 않음(연결 · 조종 화면 그대로 · 입력 0 · 다시 반납 안내)', async () => {
+    const a = await launch();
+    await drive(a);
+    const err = await breakDrive(a);
+    a.auto = ((m: Msg) => (m.t === 'lease.release' ? null : agentAuto!(m))) as FakeWS['auto'];
+    await click(box.querySelector('[data-guard-exit]'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); }); await flush();
+    expect(sim.get().step).toBe('drive');
+    expect(agents()[0].readyState).toBe(1);
+    expect(box.textContent).toContain('조종권 반납을 확인하지 못했습니다');
+    expect(reloadHeld()).toBe(true);
+    err.mockRestore();
+  });
+  it('조종 시작 답을 기다리는 중이면 그 답까지 기다린 뒤 받은 조종권을 반납하고 나감', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    const take = a.of('lease.take')[0];
+    expect(take).toBeTruthy();
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    expect(done).toBeUndefined();   // 답 전에는 끊지 않음
+    expect(a.of('lease.release')).toHaveLength(0);
+    await recv(a, { t: 'reply', id: take.id, ok: true, lease_id: LEASE });
+    await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(a.of('lease.release')).toHaveLength(1);
+    expect(done).toBe(true);
+    expect(sim.get().step).not.toBe('drive');
+  });
+  it('조종 시작 답이 2 s 안에 안 오면 나가지 않음(연결 · 조종 화면 그대로 · 늦게 온 취득을 남기지 않게)', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); }); await flush();
+    expect(done).toBe(false);
+    expect(agents()[0].readyState).toBe(1);
+    expect(sim.get().step).toBe('drive');
+  });
+  it('조종 시작 답을 기다리는 중에 온 다른 답(ping 답)으로는 끝내지 않음 · 그 요청의 답까지(Codex P2)', async () => {
+    const a = await launch();
+    await recv(a, phoneState());
+    a.auto = ((m: Msg) => (m.t === 'lease.take' ? null : m.t === 'lease.release' ? {} : agentAuto!(m))) as FakeWS['auto'];
+    await click(btn('조종'));
+    const take = a.of('lease.take')[0];
+    let done: boolean | undefined;
+    act(() => { void sim.leave().then((ok) => { done = ok; }); }); await flush();
+    await recv(a, { t: 'reply', id: 'p-ping-1', ok: true });   // 1 s ping 의 답(다른 id)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(sim.get().link?.busy).toBe('take');
+    expect(done).toBeUndefined();
+    expect(agents()[0].readyState).toBe(1);   // 늦게 올 취득을 놓치고 끊지 않음
+    await recv(a, { t: 'reply', id: take.id, ok: true, lease_id: LEASE });
+    await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); await flush();
+    expect(a.of('lease.release')).toHaveLength(1);
+    expect(done).toBe(true);
+  });
+});
+
+// Codex P1 · P2(11-29): 앱 전체가 깨져(AppGuard) App 이 내려가도 직결 연결은 남아 안내 화면의 STOP(단추 · Space) 이 로봇에 닿고 결과를 보임
+describe('앱 전체 오류 안내 화면의 STOP', () => {
+  const Crash = () => { useSim(); if (boom.app) throw new Error('app'); return null; };   // 상태가 바뀔 때 다시 그려져 깨짐
+  async function mountGuarded(pc = false) {
+    window.matchMedia = ((q: string) => ({ matches: !pc, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = pc ? '#/sim' : '#/drive';
+    localStorage.setItem('fh.simEngine', 'gazebo');
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<AppGuard><Crash /><App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} /></AppGuard>); });
+    await flush();
+  }
+  const vx = (m: unknown) => (m as { vx: number }).vx;
+  /** 조종 중 앞으로 누른 채(폰 = 조이스틱 · PC = W 키) 0 아닌 vx 가 cmd 로 나가는 것을 먼저 맞댄 뒤 앱 전체를 깨뜨림 */
+  async function crashWhileDriving(pc = false) {
+    serve(); await mountGuarded(pc); await start();
+    const a = agents()[0]; a.auto = agentAuto;
+    act(() => a.open()); await flush();
+    await recv(a, welcome());
+    await drive(a);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true, cancelable: true })); });   // 폰 조종 화면(SimDrive)도 컴퓨터 키를 받음 · 조이스틱은 스스로 0 이 되어 이 줄을 못 잼
+    await wait(120);
+    expect(vx(a.of('cmd').slice(-1)[0])).toBeGreaterThan(0);   // 깨지기 전: 누른 입력이 실제로 나가고 있음
+    boom.app = true;
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 1, speed: 0.01 }));
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    return { a, err };
+  }
+  it('App 이 내려가도 연결이 남고 STOP 단추가 에이전트에 stop · 로봇이 잠금을 알리면 그 결과를 보임', async () => {
+    const { a, err } = await crashWhileDriving();
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.readyState).toBe(1);
+    expect(sim.get().link?.lease).toBe(LEASE);
+    await click(box.querySelector('[data-held-stop]'));
+    expect(a.of('stop')).toHaveLength(1);
+    const said = () => box.querySelector('[data-held-stop-state]')!.textContent;
+    expect(said()).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    // STOP 전에 떠난 옛 세대(stop_gen 1)의 잠금 · 0 출력 보고는 이 STOP 의 확인이 아님(F-COM-01)
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 1, applied: [0, 0, 0] }));
+    expect(said()).toBe('■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.');
+    // 잠금만 알리고 출력이 아직 0 이 아니면 「멈춤」 이라 하지 않음(조종 화면과 같은 applied 판정 · Codex)
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
+    expect(said()).toBe('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [] }));
+    expect(said()).toBe('▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.');
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 확인은 마지막 보고로 · 지금은 모름
+    expect(said()).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    act(() => { sim.close(); }); await flush();   // 안드로이드 중계가 닫혀 화면이 닫음(gen 이 바뀜 · 알림 없음이라 글은 직접) · 받은 확인은 STOP 연결 = 보고 연결로 맞대 그대로(Codex 9ea2b5e9)
+    expect(heldStopText()).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    err.mockRestore();
+  });
+  it('STOP 뒤 보고 전에 연결이 끊기면 「마지막 보고」 가 아니라 확인 못 함(F-COM-02)', async () => {
+    const { a, err } = await crashWhileDriving();
+    await click(box.querySelector('[data-held-stop]'));
+    act(() => { a.close(1006); }); await flush();
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    err.mockRestore();
+  });
+  it('정리 확인 실패 글은 안내 화면 단추(나가기)로 말함 · 끝내기 단추는 없음', async () => {
+    serve({ [`DELETE /simulation/robots/${S1}`]: { status: 500, body: { error: { code: 'X', message: 'x', detail: {} } } } }); await mount(); await start();
+    act(() => { sim.stop(); }); await flush(); await flush();
+    expect(sim.get().stop?.via).toBe('cleanup');
+    expect(sim.get().step).toBe('checking');
+    expect(heldStopText()).toBe('■ 로봇에 연결 전 · 명령 없음. 정리를 확인하지 못했습니다. 나가기로 로봇 연결 화면에 간 뒤 다시 끝내세요.');
+    expect(heldStopText()).not.toContain('끝내기를');
+  });
+  it('안내 화면이 내려가면(로그인 끝) 남겨 둔 직결 연결을 닫고 비움 · 다음 로그인에 옛 연결 없음(Codex P1)', async () => {
+    const { a, err } = await crashWhileDriving();
+    expect(a.readyState).toBe(1);
+    act(() => { root!.render(<div data-login />); }); await flush();   // Root 가 로그인 화면으로 바꾼 것과 같음(AppGuard 가 내려감)
+    expect(a.readyState).toBe(3);
+    expect(sim.get().robot).toBeNull();
+    expect(reloadHeld()).toBe(false);
+    expect(appDown.on).toBe(false);
+    err.mockRestore();
+  });
+  it('Space 는 포커스가 나가기 단추에 있어도 STOP 만(나가기를 누르지 않음)', async () => {
+    const { a, err } = await crashWhileDriving();
+    const out = box.querySelector<HTMLButtonElement>('[data-held-leave]')!;
+    out.focus();
+    act(() => { out.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    const up = new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    act(() => { out.dispatchEvent(up); }); await flush();
+    expect(a.of('stop')).toHaveLength(1);
+    expect(up.defaultPrevented).toBe(true);   // 단추의 Space 누름(keyup) 을 막음
+    expect(a.of('lease.release')).toHaveLength(0);
+    err.mockRestore();
+  });
+  for (const pc of [false, true]) it(`깨진 순간 누른 채인 입력은 0(${pc ? 'PC 시뮬 탭(SimView)' : '폰 조종 화면(SimDrive)'} W 키 · 조종 화면이 내려가며 · 조종권 · 연결은 그대로)`, async () => {
+    const { a, err } = await crashWhileDriving(pc);
+    const n = a.of('cmd').length;
+    await wait(150);
+    const after = a.of('cmd').slice(n);
+    expect(after.length).toBeGreaterThan(0);
+    for (const c of after) expect(vx(c)).toBe(0);
+    expect(a.readyState).toBe(1);
+    err.mockRestore();
   });
 });

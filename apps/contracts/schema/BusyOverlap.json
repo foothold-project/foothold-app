@@ -1,0 +1,29 @@
+{
+  "$id": "fh-app/1/BusyOverlap",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "예상 [start, eta] 와 겹치는 현장 혼잡 시간 한 구간 (UTC 로 바꾼 값).",
+  "properties": {
+    "end": {
+      "format": "date-time",
+      "title": "End",
+      "type": "string"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "start": {
+      "format": "date-time",
+      "title": "Start",
+      "type": "string"
+    }
+  },
+  "required": [
+    "label",
+    "start",
+    "end"
+  ],
+  "title": "BusyOverlap",
+  "type": "object"
+}

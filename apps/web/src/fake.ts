@@ -14,7 +14,9 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
  *  sim = 시뮬 로봇(서버 RobotSummary.simulation — «시뮬» 표시는 이 값만 쓴다, 05 §13.9) */
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
 export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
-export type Robot = { id: string; name: string; owner: string; ownerName?: string; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
+export type Robot = { id: string; name: string; owner: string;
+  /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
+  leaseActions?: string | null; ownerName?: string; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
   /** 서버 요약 current_run 그대로(임무 이름 · 진행) · 없으면 null */
   run?: CurrentRun | null;
   /** 서버 status_since(그 status 를 서버가 처음 받은 시각 · ISO)와 그 값이 붙은 status. 서버가 안 주면(null · 칸 없음) null */
@@ -92,7 +94,8 @@ export function driveBlock(u: User, r: Robot): string | null {
 }
 
 /** 로봇 목록 범위(ADR-003 결정 2, 확정 10-25): 운영자는 내게 배정된 로봇만(scope=mine), 총괄은 전체(scope=all). 로그인·새로고침·목록 다시 받기 모두 이 값 */
-export const listScope = (u: Pick<User, 'role'>): 'mine' | 'all' => (u.role === 'ORG_ADMIN' ? 'all' : 'mine');
+/** 목록 범위: 모두 all(D11 lead 11/29 09:14 · 비담당 운영자도 남의 로봇에 조종권 요청). 남의 로봇은 보기 + 서버 lease_actions 단추만, 구독은 담당 로봇만(App mine) */
+export const listScope = (_u: Pick<User, 'role'>): 'mine' | 'all' => 'all';
 /** PC 관제 고르기(02 기능 §1.1): 받은 목록 그대로. 운영자 목록은 서버가 내 로봇만 주지만, 담당이 바뀌는 사이 남은 남의 로봇은 뒤로(보는 중) */
 export const robotsFor = (u: User, list = ROBOTS) => (u.role === 'ORG_ADMIN' ? list : [...myRobots(u, list), ...list.filter((r) => r.owner !== u.id)]);
 /** 폰·내 로봇 범위(02 기능 §1.2): 운영자는 담당 로봇만, 총괄은 전체(실기 포함 · 11/28) */
@@ -119,6 +122,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   approvalUntil: r.field_approval_expires_at ?? null, serial: r.robot_serial ?? null, attention: r.attention,
   statusSince: sinceOf(r), latchReason: (r as RobotSummary & { latch_reason?: string | null }).latch_reason ?? null,
   demo: (r as RobotSummary & { demo?: boolean }).demo,
+  leaseActions: (r as RobotSummary & { lease_actions?: string | null }).lease_actions ?? null,   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
 });
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)
 const sinceOf = (r: RobotSummary & { status_since?: string | null }) => (typeof r.status_since === 'string' && r.status_since ? { status: r.status, at: r.status_since } : null);

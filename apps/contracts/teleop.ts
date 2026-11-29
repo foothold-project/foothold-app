@@ -44,7 +44,8 @@ export function stickVelocity(stick: Stick, caps: TeleopCaps, gate: number): Sti
   return [vx + 0, y * caps.max_vy + 0, t * caps.max_wz + 0];
 }
 
-/** 누른 키 뜻 → 막대 위치 (화면 조이스틱이 그릴 위치). 전후 키 = 속도 key_vx 가 되는 위치, 옆 · 돌기 키 = 끝. 반대 키를 함께 누르면 0. */
+/** 누른 키 뜻 → 막대 위치 (화면 조이스틱이 그릴 위치). 전후 키 = 속도 key_vx 가 되는 위치, 옆 · 돌기 키 = 끝. 반대 키를 함께 누르면 0.
+ *  키 축에는 데드존을 적용하지 않는다: 속도는 stickVelocity(stick, caps, 0) (느린 키 위치가 stick_deadzone 보다 작을 수 있다). */
 export function keyStick(keys: Iterable<TeleopKey>, caps: TeleopCaps, keyVx: number): Stick {
   const k = new Set(keys), d = (a: TeleopKey, b: TeleopKey) => Number(k.has(a)) - Number(k.has(b));
   const f = d('forward', 'back'), top = f > 0 ? caps.max_vx : caps.max_vx_back;

@@ -15,7 +15,7 @@ let root: Root | null = null, box: HTMLDivElement;
 const draw = (el: JSX.Element) => { box = document.createElement('div'); box.className = 'proto'; document.body.append(box); act(() => { root = createRoot(box); root.render(el); }); };
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); });
 const $ = (s: string) => box.querySelector<HTMLElement>(s)!;
-const L = (o: Partial<Live> = {}): Live => ({ state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, ...o });
+const L = (o: Partial<Live> = {}): Live => ({ state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null, ...o });
 const OPEN = { at: 'open' as const };
 const drive = (label: string) => ({ devices: [{ key: 'go2-drive-input', kind: 'OTHER', label, state: 'OK' }] }) as unknown as Live['state'];
 

@@ -90,6 +90,7 @@
 .mt-legend i[data-kind="CONFIRMED"],.mt-bar[data-kind="CONFIRMED"]{background:var(--accent);color:var(--on-accent)}
 .mt-legend i[data-kind="DRAFT"],.mt-bar[data-kind="DRAFT"]{background:var(--acc-bg);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
 .mt-legend i[data-kind="BATTERY_SWAP"],.mt-bar[data-kind="BATTERY_SWAP"]{background:var(--line2);color:var(--muted)}
+.mt-legend i[data-kind="MAINTENANCE"],.mt-bar.mt-maint{background:var(--line2);color:var(--muted);box-shadow:inset 3px 0 0 var(--warn)}   /* 점검: 배터리 교체와 다른 왼쪽 띠 */
 .mt-bar{position:absolute;top:7px;bottom:7px;z-index:1;display:flex;align-items:center;min-width:4px;padding:0 8px;overflow:hidden;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;text-overflow:ellipsis}
 .mt-bar[data-conflict]{z-index:2;outline:2px solid var(--bad);outline-offset:1px}
 .mt-seg button:disabled{opacity:.5;cursor:not-allowed}

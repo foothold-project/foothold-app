@@ -147,7 +147,7 @@ function Telemetry({ r }: { r: Robot }) {
   </section>;
 }
 
-const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[number], string> = {
+export const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[number], string> = {
   SWITCH_OFF: '서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)',
   NO_OWNER: '담당자가 없습니다',
   NO_SERIAL: '로봇 기체번호가 등록되지 않았습니다',

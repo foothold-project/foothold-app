@@ -1,0 +1,31 @@
+{
+  "$id": "fh-app/1/SimOwnerChange",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "서버 → 시뮬 관리자: 띄운 몸의 담당만 바꾼다 (몸 · 세대 · 연결 키는 그대로). 11/29 시뮬 담당 바꾸기.",
+  "properties": {
+    "generation": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Generation",
+      "type": "integer"
+    },
+    "owner_id": {
+      "format": "uuid",
+      "title": "Owner Id",
+      "type": "string"
+    },
+    "previous_owner_id": {
+      "format": "uuid",
+      "title": "Previous Owner Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "generation",
+    "previous_owner_id",
+    "owner_id"
+  ],
+  "title": "SimOwnerChange",
+  "type": "object"
+}

@@ -1240,6 +1240,8 @@ export const EN: Record<string, string> = {
   '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   // 조종 칸 D8(W2 feature/web-pc-drive-d8-1129 키 · 그 가지가 합쳐진 뒤 langcomp 시험을 켠다)
   '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이': 'Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth', '↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드': '↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode', '↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드': '↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode', '2 지도': '2 Map',
+  '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
+  '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1266,6 +1268,10 @@ const reason = (t: string): string => (part(t.trim()) !== t.trim() ? part(t.trim
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
+/** 안쪽 글도 사전 · 규칙으로 (규칙 표는 아래 · 부를 때 읽음) */
+const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g); } return t; };
+/** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
+const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
@@ -1360,6 +1366,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^■ (.+) 정지 요청됨\(대체 경로\)(?: · | · )(.+)$/, (m) => `■ Stop requested for ${m[1]} (fallback path) · ${en0(m[2])}`],
   [/^▲ (.+) 정지 요청 뒤 로봇 연결이 끊겼습니다\. 지금 상태는 알 수 없습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} disconnected after the stop request. Current status unknown. Check on site.`],
   [/^■ (.+) 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/, (m) => `■ ${m[1]} stop latched · the robot reported latch and zero output.`],
+  // 폰 직결 STOP 이 끊긴 뒤(phone.ts simStopText · chunk df483bc2): 새 연결의 가장 새 보고 · 옛 STOP 확인은 이력
+  [/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고: ([\s\S]+)$/, (m) => `Current status unknown (disconnected) · last report received: ${enR(m[1])}`],
+  [/^지금 상태는 알 수 없습니다\(연결 끊김\)((?: · 마지막으로 받은 보고\(새 연결\): .+?)?) · 이력 (\S+) STOP 확인: ([\s\S]+)$/, (m) => `Current status unknown (disconnected)${newConn(m[1])} · history ${m[2]} STOP confirmed: ${enR(m[3])}`],
+  [/^■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다\. 멈췄는지 알 수 없습니다\. 리모컨이나 현장에서 멈추세요\.(.*)$/, (m) => `■ Stop sent, but the connection dropped before the robot confirmed it. Unknown whether it stopped. Stop it with the remote or on site.${newConn(m[1])}`],
   [/^▲ (.+) 정지 잠금 · 출력이 아직 멈추지 않았습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} stop latched · output has not stopped yet. Check on site.`],
   [/^▲ (.+) 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 \(현장 승인이 닫혀 있을 수 있음\)\. 리모컨이나 현장에서 멈추세요\.$/, (m) => `▲ ${m[1]} stop latched · zero output not confirmed (site approval may be closed). Stop it with the remote or on site.`],
   [/^(.+) 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요\.$/, (m) => `${m[1]} received by server · robot status unknown · the stop may not arrive · check on site.`],

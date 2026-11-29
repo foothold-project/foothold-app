@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status } from './fake';
+import { holdReload } from './chunkreload';
+
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
 export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, CMD_MS = 50;
@@ -12,6 +14,10 @@ export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, 
 export const STOP_WS_MS = 2000, STOP_HTTP_MS = 5000, STEADY_MS = 3000;
 /** 반납: 이 안에 서버 답이 없으면 «확인 못함»(늦은 성공은 그래도 받는다) */
 export const RELEASE_MS = 3000;
+/** 조종권을 받은 안내(조종권과 함께 끝남 · 실패 글은 남김 · 명세 02 지금 상태 대 마지막 상태) */
+export const GRANT_TEXT = '조종권을 받았습니다. 잠금 해제 후 조종하세요.';
+const LATE_GRANT = '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.';
+const granted = (n?: string) => n === GRANT_TEXT || n === LATE_GRANT;
 export const FAIL_TEXT = '로봇 정지 확인 실패. 조종권은 비어 있고 로봇은 정지 요청 상태입니다. 현장을 확인한 뒤 다시 조종 시작하세요.';
 export const FREE_TEXT = '조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.';
 const LINK_LOST = '서버 연결이 끊겼습니다.';
@@ -23,7 +29,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string };
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number };   // at = 거절을 담은 차례(failStamp)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
@@ -35,7 +41,8 @@ export type Live = {
   neutral: boolean;
   busy: 'take' | 'give' | null;          // 넘김 중: take = 정지 확인 뒤 받는 중, give = 넘기는 중
   failed: boolean;                       // 마지막 넘김이 정지 확인 실패로 끝남(조종권 빔)
-  incoming: { id: string; name: string; role: string; until: number; ms: number } | null;   // 내게 온 요청
+  fail?: { text: string; seq: number } | null;   // 마지막 조종권 실패 글과 그 차례(failStamp) — 늘 leaseFail 로 함께 바꿈(글만 바뀌지 않게 · Codex 31401128)
+  incoming: { id: string; name: string; role: string; until: number; ms: number; route?: 'OWNER' | 'ADMIN' } | null;   // 내게 온 요청(route = 담당자 · 총괄로 온 허가 요청 · D11)
   outgoing: { until: number; canceling?: boolean } | null;    // 내가 보낸 요청(보낸 때부터 — 서버 답 전에도 취소할 수 있다)
   cooldown: number;
   notice?: string;
@@ -46,8 +53,19 @@ export type Live = {
   releasing: { lease: string; why: string | null; n: number; me: string | null } | null;
   released: number;                      // 확인된 반납 수(지울 때마다 +1 — 같은 틀에 켜졌다 꺼져도 화면이 안다)
   runReq: RunReq | null;                 // 이 화면이 보낸 마지막 임무 실행 명령
+  /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
+  actions: LeaseAction | null;
 };
-const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null };
+export type LeaseAction = 'none' | 'request' | 'cancel' | 'recall' | 'return';
+const LEASE_ACTIONS: readonly string[] = ['none', 'request', 'cancel', 'recall', 'return'];
+/** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
+/** 이 로봇에 조종 조각을 붙일 서버 신호(웹에서 규칙을 계산하지 않음): 마지막 lease 프레임이 내 lease_id · 내 요청 진행 중(lease_actions cancel) · 허가 뒤 정지 확인 중(내 요청 뒤 lease null) */
+/** 총괄은 요청하지 않는다(lead 07:28 · 05:24 규칙): 남이 쥐면 조종 시작 대신 이 한 줄, 단추는 서버 lease_actions(회수 · 돌려주기) */
+export const USE_RECALL = '다른 사람이 조종 중입니다 · 「조종권 회수」 를 쓰세요.';
+export const leaseParty = (id: string) => { const l = get(id); return !!l.lease || l.actions === 'cancel' || !!l.outgoing; };   // 보낸 요청(답 전 · 허가 뒤 정지 확인 중 포함)
+export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); return l.actions ?? (l.lease ? null : leaseAction(r.leaseActions)); };   // 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음
+export const leaseAction = (v: unknown): LeaseAction | null => (typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
+const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 
 /** 서버 오류 code → 무엇이 + 어떻게(03 U8). 없으면 서버 message 그대로 */
 const TEXT: Record<string, string> = {
@@ -64,6 +82,14 @@ const TEXT: Record<string, string> = {
   POLICY_STALE: '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.',
   SERVER_BUSY: '서버가 바쁩니다. 잠시 뒤 다시 누르세요.',
   FORBIDDEN: '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.',
+  // D11 조종권 새 규칙(서버 77a4adbe · 이름이 바뀌면 같이)
+  LEASE_REQUEST_REQUIRED: '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.',
+  LEASE_REQUEST_NOT_NEEDED: '내 담당 로봇이라 요청 없이 조종할 수 있습니다.',
+  LEASE_NOT_APPROVER: '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.',
+  LEASE_NO_APPROVER: '허가할 담당자 · 총괄이 접속해 있지 않아 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.',
+  LEASE_NOT_RECALLED: '회수하지 못했습니다. 지금 조종권 상태를 확인한 뒤 다시 누르세요.',
+  LEASE_ADMIN_ONLY: '총괄만 조종권을 회수하거나 돌려줄 수 있습니다.',
+  NOT_ROBOT_OWNER: '이 로봇의 담당자가 아닙니다.',
   NETWORK: `${LINK_LOST} 다시 연결되면 누르세요.`,
 };
 /** 실행 명령 거절 문구 — 서버 event_messages 틀(RUN_*)을 그대로, 그 밖은 위 TEXT, 둘 다 없으면 코드 그대로 + 한 줄 */
@@ -85,10 +111,12 @@ let screen = '';
 const screenId = () => (screen ||= crypto.randomUUID());   // 이 창의 화면 id(실행 명령 screen_id)
 /** 관문 닫힘 동안 STOP 한 줄(#602 G1). 이때는 «정지 확인»을 쓰지 않는다 */
 export const GATE_STOP_TEXT = '현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요';
+/** 서버가 stop_applied 를 알리지 않아 잠금이 이 STOP 때문인지 모를 때 한 줄. «로봇 정지 확인» 을 쓰지 않는다(app-lx 08:23) */
+export const STOP_UNKNOWN_TEXT = '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)';   // «로봇 정지 확인» 글귀를 넣지 않는다(훑어 읽다 확인으로 오해 · Codex 97309640)
 /** 이 상태에서 사람 STOP 을 어떻게 읽나(#602): gate = field_gate CLOSED 라 STOP 이 로봇에 가지 않음, other = 잠금이 사람 STOP 이 아닌 다른 까닭(stop_applied false),
- *  applied = 사람 STOP 을 반영한 잠금으로 읽어도 됨(값이 없는 옛 서버는 기존 판정 그대로). «로봇 정지 확인»은 applied 일 때만 */
-export const stopReach = (s: Pick<ScreenState, 'field_gate' | 'stop_applied'> | null | undefined): 'gate' | 'other' | 'applied' =>
-  s?.field_gate === 'CLOSED' ? 'gate' : s?.stop_applied === false ? 'other' : 'applied';
+ *  applied = 사람 STOP 을 반영한 잠금(stop_applied true 만), unknown = 값 없음(undefined · null) · 확인으로 읽지 않음. «로봇 정지 확인»은 applied 일 때만 */
+export const stopReach = (s: Pick<ScreenState, 'field_gate' | 'stop_applied'> | null | undefined): 'gate' | 'other' | 'applied' | 'unknown' =>
+  s?.field_gate === 'CLOSED' ? 'gate' : s?.stop_applied === true ? 'applied' : s?.stop_applied === false ? 'other' : 'unknown';
 /** 조종 준비에 보일 조종 불가 이유: 허용이 아니면 서버 목록 그대로, 허용이어도 FIELD_GATE_CLOSED(앱 STOP 이 로봇에 안 감)만은 보인다. 허용 판단은 바꾸지 않는다 */
 export const shownDriveBlocked = (allowed: boolean | undefined, blocked: RobotSummary['server_drive_blocked'] | undefined): NonNullable<RobotSummary['server_drive_blocked']> | null =>
   !allowed ? blocked ?? null : blocked?.includes('FIELD_GATE_CLOSED') ? ['FIELD_GATE_CLOSED'] : null;
@@ -101,7 +129,11 @@ const live = new Map<string, Live>();
 const last = new Map<string, { status: Status | null; battery: number | null; at: string }>();   // 마지막 ONLINE 상태(끊김 문구용)
 /** 마지막으로 본 stop_gen(끊김 state 는 null 이라 덮지 않음). 끊긴 로봇 STOP 의 g0 = 끊기기 전 세대 (Codex #535 H2 · 조정 11:09) */
 const gens = new Map<string, number>();
-const active = new Set<string>();   // 조종 화면이 열린 로봇 — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
+const active = new Map<string, number>();   // 조종 화면이 열린 로봇(여는 곳 수 · 로봇 화면과 조종 조각이 같이 열 수 있음) — 그 밖의 로봇에 온 내 lease 는 바로 돌려준다
+// 담당 아닌 사람이 허가로 쥔(또는 넘겨받는 중인) 로봇(D11 A · lead 07:31/07:32): 서버가 그동안 ROBOT_READ 를 빌려준다 — 목록 구독에 더하고, 조종권이 끝나면 뺀다
+const lent = new Set<string>();
+// 조종 화면이 열렸거나 내 lease 가 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
+holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease));
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
 const waiting = new Map<string, (r: ScreenReply) => void>();
 // 구독을 거둔 로봇 → 그 시각. 그 뒤에 요청한 목록이 다시 볼 수 있다고 할 때까지 sub 에 넣지 않는다(범위 밖 sub 는 서버가 4403 으로 연결 전체를 닫는다)
@@ -119,9 +151,16 @@ let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconn
 let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
 let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined;
 
+/** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
+let failSeq = 0;
+export const failStamp = () => ++failSeq;
 const emit = () => { ver++; subs.forEach((f) => f()); };
 const get = (id: string) => live.get(id) ?? EMPTY;
 const set = (id: string, p: Partial<Live>) => { live.set(id, { ...get(id), ...p }); emit(); };
+/** 조종권 실패 한 곳: 안내 글과 실패 차례를 같이 담는다(모든 조종권 오류 길) */
+const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
+/** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
+const leaseClear = (id: string, p: Partial<Live> = {}) => set(id, { ...p, ...(get(id).fail ? { notice: undefined, fail: null } : {}) });
 const setLink = (l: Link) => { link = l; emit(); };
 const hiddenPage = () => document.visibilityState === 'hidden';
 
@@ -208,7 +247,9 @@ function probe() {
 /** 연결이 끝남(upMs = 열려 있던 시간, -1 = 수락 전): 조종권·요청은 연결에 묶여 있어 모두 비운다(서버도 이 연결의 lease 를 쓰지 못하게 한다) */
 function closed(code: number, upMs: number) {
   sock = null;
-  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false });
+  // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
+  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
+  if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
   const fail = [...waiting.values()]; waiting.clear();
   fail.forEach((f) => f({ t: 'reply', id: '', ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }));
   if (code === 4401 || code === 4403) return deny(code === 4401 ? 401 : 403);
@@ -312,19 +353,21 @@ function onState(s: ScreenState) {
   else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true } : stop.latched ? null : stop;
   // 내 실행 명령의 로봇 결과(같은 request_id 만)
   const q = l.runReq, rr = s.run_result;
-  const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code } : q;
+  const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
   set(s.robot, { state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
 function onLease(m: ScreenLeaseUpdate) {
   const h = m.holder as { holder_type?: string; user?: { id: string; display_name: string } | null } | null;
   const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '' } : null;
-  const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease };
+  const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
+  const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
+  if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease && lease !== l.lease) Object.assign(p, {
-    rev: l.rev + 1, neutral: false, busy: null, failed: false, outgoing: null, incoming: null,
-    notice: l.busy === 'take' || l.outgoing ? '조종권을 받았습니다. 잠금 해제 후 조종하세요.' : undefined,
+    rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
+    notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
   });
-  if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: null });
+  if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null, ...(granted(l.notice) && !p.notice ? { notice: undefined } : {}) });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
   // 내가 요청한 로봇의 조종권이 비면 넘김이 시작된 것 — 수락이면 곧 내 lease, 아니면 CANCELED 결과가 뒤따른다.
   // 정지 확인 중(최대 2 s)에도 서버가 취소를 받으므로 요청(outgoing)은 확정(내 lease)·결과까지 남긴다
   if (!holder && l.outgoing && !lease) p.busy = 'take';
@@ -334,31 +377,40 @@ function onLease(m: ScreenLeaseUpdate) {
   const r = l.releasing;
   if (r && m.lease_id !== r.lease && (!holder || holder.type === 'RUN' || holder.id !== r.me)) Object.assign(p, { releasing: null, released: l.released + 1 });
   set(m.robot, p);
-  if (lease && (!active.has(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
+  if (lease && !robots.includes(m.robot)) { lent.add(m.robot); robots = [...robots, m.robot]; subscribe(); }   // 허가로 쥠 = 상태를 받음(서버가 ROBOT_READ 를 빌려줌)
+  else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); subscribe(); }
+  if (lease && (!active.get(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
 }
 
 function onRequested(m: ScreenLeaseRequested) {
   const left = Date.parse(m.expires_at) - Date.now();
   // ponytail: 벽시계 차로 남은 시간을 얻는다. 시계가 크게 어긋나면(0 이하·30 s 초과) 기본 10 s — 판정은 서버가 한다
-  const ms = left > 0 && left <= 30_000 ? left : REQUEST_S * 1000;
-  set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms } });
+  // 시계가 어긋나도 서버 기다림(최대 30 s)보다 먼저 닫지 않게 범위 밖은 자른다(D11 검토 중간). 날짜를 못 읽으면 기본값
+  const ms = left > 0 && left <= 30_000 ? left : 30_000;   // (0, 30 s] 밖(시계 어긋남 · 못 읽음)은 받은 순간부터 30 s · 닫는 판단은 서버 lease.result(lead 06:57)
+  const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
+  set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}) } });
 }
 
+/** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
+const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
   // 내 take 의 결과(request_id null)도 ACCEPTED 로 온다 — 지금 lease 를 쥐었다고 넘긴 쪽이 아니다
   const l = get(m.robot), giver = l.busy === 'give' || (!!l.incoming && l.incoming.id === m.request_id), asker = !!l.outgoing || l.busy === 'take';
   const moving = l.busy === 'give' || l.busy === 'take';   // 수락 뒤 정지 확인 중이던 넘김 — 취소되면 조종권은 이미 비었다
   if (!giver && !asker) return;
   const err = m.error ? RESULT_ERR[m.error] ?? say({ code: m.error, message: '', detail: {} }) : undefined;
-  if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: '조종권을 넘겼습니다. 보는 중입니다.' } : {});
+  const only = approvedOnly.delete(m.robot);
+  const back = asker && !giver && m.result !== 'ACCEPTED' && (l.actions ?? 'cancel') === 'cancel' ? { actions: 'request' as const } : {};   // 요청이 끝남 = 다시 요청(서버 lease 프레임이 뒤따르면 그 값)
+  if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: only ? '허가했습니다.' : '조종권을 넘겼습니다. 보는 중입니다.' } : {});
   // 요청자가 취소해도 양쪽에 같은 CANCELED 가 온다 — 요청자의 대기 표시와 조종권자의 «넘겨줄까요» 창을 둘 다 닫는다
-  if (m.result === 'CANCELED') return set(m.robot, {
-    busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED',
-    notice: err ?? (moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? '요청이 취소되었습니다. 계속 조종합니다.'
-      : l.outgoing?.canceling ? `요청을 취소했습니다.${moving ? ` ${FREE_TEXT}` : ''}` : get(m.robot).holder ? '요청이 취소되었습니다.' : FREE_TEXT),
-  });
+  if (m.result === 'CANCELED') {
+    const p: Partial<Live> = { ...back, busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED' };
+    if (err) return leaseFail(m.robot, err, p);   // 정지 확인 실패 등 = 조종권 실패(글 · 차례 함께)
+    return set(m.robot, { ...p, notice: moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? '요청이 취소되었습니다. 계속 조종합니다.'
+      : l.outgoing?.canceling ? `요청을 취소했습니다.${moving ? ` ${FREE_TEXT}` : ''}` : get(m.robot).holder ? '요청이 취소되었습니다.' : FREE_TEXT });
+  }
   if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : undefined });
-  set(m.robot, { outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
+  set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
     notice: m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : `${l.holder?.name || '조종권자'}님이 거절했습니다.` });
 }
 
@@ -370,7 +422,7 @@ function onRevoked(m: ScreenSubscriptionRevoked) {
   if (l.lease) gone.add(l.lease);
   live.set(m.robot, { ...EMPTY, stop: l.stop }); last.delete(m.robot); gens.delete(m.robot);
   revoked.set(m.robot, now());
-  robots = robots.filter((id) => id !== m.robot); held = held.filter((id) => id !== m.robot);
+  robots = robots.filter((id) => id !== m.robot); held = held.filter((id) => id !== m.robot); lent.delete(m.robot);
   lastRevoked = { robot: m.robot, reason: m.reason === 'ROBOT_DELETED' ? 'ROBOT_DELETED' : 'ACCESS_REVOKED', n: (lastRevoked?.n ?? 0) + 1 };
   emit();
 }
@@ -406,7 +458,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); waiting.clear(); revoked.clear(); lastRevoked = null;
+    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null;
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -414,6 +466,8 @@ export const rt = {
   follow(ids: string[], at = 0) {
     for (const [id, t] of revoked) if (t < at) revoked.delete(id);
     ids = ids.filter((id) => !revoked.has(id));
+    for (const id of [...lent]) if (ids.includes(id)) lent.delete(id);   // 빌리던 로봇이 목록(영구 권한)에 들어옴 = 더는 빌림 아님(끊김 정리에서 빼지 않게 · Codex e7c6d551)
+    for (const id of lent) if (!ids.includes(id) && !revoked.has(id)) ids = [...ids, id];   // 허가로 쥔 로봇은 목록 갱신에도 놓지 않음
     if (ids.join() === robots.join()) return;
     for (const id of robots) if (!ids.includes(id)) { leave(id); live.delete(id); last.delete(id); gens.delete(id); }
     robots = ids;
@@ -423,40 +477,50 @@ export const rt = {
   /** 끊김·거부 뒤 [다시 연결] */
   reconnect() { if (!want) { want = true; startBeat(); } tries = 0; open(); },
   /** 조종 화면이 이 로봇을 연 동안. 닫으면 조종권을 돌려준다 */
-  watch(id: string) { active.add(id); return () => { active.delete(id); leave(id); }; },
+  watch(id: string) {
+    active.set(id, (active.get(id) ?? 0) + 1);
+    return () => { const k = (active.get(id) ?? 1) - 1; if (k > 0) { active.set(id, k); return; } active.delete(id); leave(id); };   // 마지막으로 닫는 곳이 돌려준다
+  },
 
-  take(id: string) {
+  /** ask=false: 담당자(D11 · 서버가 정지 확인 넘김으로 되찾음) — LEASE_HELD 여도 요청으로 바꾸지 않음 */
+  take(id: string, ask = true) {
     // 받는 중은 보내기 전에 — 결과(CANCELED 등)가 응답보다 먼저 와도 내 것으로 처리한다
-    set(id, { notice: undefined, failed: false, busy: 'take' });
+    set(id, { notice: undefined, failed: false, fail: null, busy: 'take' });
     send({ t: 'lease.take', robot: id }, (r) => {
       if (r.ok) return;
       set(id, { busy: null });
-      if (r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
-      set(id, { notice: say(r.error) });
+      if (ask && r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
+      leaseFail(id, say(r.error));
     });
   },
   request(id: string) {
     set(id, { outgoing: { until: now() + REQUEST_S * 1000 }, notice: undefined });
-    send({ t: 'lease.request', robot: id }, (r) => { if (!r.ok) set(id, { outgoing: null, notice: say(r.error) }); });
+    send({ t: 'lease.request', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { outgoing: null }); else if (get(id).outgoing && !get(id).lease) set(id, { actions: 'cancel' }); });   // 접수 = 취소 단추(서버 lease 프레임이 앞서 와도 같은 값)
   },
   /** 보낸 요청 취소(답 전에도). 닫는 것은 서버의 lease.result(CANCELED). 취소도 서버의 30 s 재요청 제한에 들어간다 — 화면이 따로 세지 않고 서버 답을 따른다 */
   cancel(id: string) {
-    const o = get(id).outgoing;
+    const o = get(id).outgoing ?? (get(id).actions === 'cancel' ? { until: now() + REQUEST_S * 1000 } : null);   // 새로고침 뒤에도 서버가 cancel 을 주면 취소할 수 있게(D11)
     if (!o || o.canceling) return;
     set(id, { outgoing: { ...o, canceling: true } });
     send({ t: 'lease.cancel', robot: id }, (r) => {
       const left = get(id).outgoing;
-      if (!r.ok && !left && get(id).lease) return set(id, { notice: '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.' });
+      if (!r.ok && !left && get(id).lease) return set(id, { notice: LATE_GRANT });
       if (r.ok || !left) return;   // 요청이 이미 다른 결과로 끝났으면 그 안내를 둔다
-      set(id, { outgoing: { until: left.until }, notice: say(r.error) });
+      leaseFail(id, say(r.error), { outgoing: { until: left.until } });
     });
   },
   respond(id: string, accept: boolean) {
     const q = get(id).incoming;
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
-    set(id, { incoming: null, busy: accept ? 'give' : null });
-    send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => { if (!r.ok) set(id, { busy: null, notice: say(r.error) }); });
+    if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
+    leaseClear(id, { incoming: null, busy: accept ? 'give' : null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
+    send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { busy: null }); });
   },
+  /** 총괄 조종권 회수(D11 · 서버가 먼저 0 입력 · 정지 확인). 결과는 lease 프레임으로 */
+  // 접수는 넘김 시작일 뿐 — take 처럼 받는 중(busy take)으로 두고 내 lease(성공) · lease.result CANCELED STOP_CONFIRM_FAILED(실패 글)까지 따라감(Codex P2)
+  recall(id: string) { set(id, { notice: undefined, failed: false, fail: null, busy: 'take' }); send({ t: 'lease.recall', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { busy: null }); }); },
+  /** 총괄 돌려주기(회수한 조종권을 원래 담당자에게 · D11) */
+  giveBack(id: string) { set(id, { notice: undefined }); send({ t: 'lease.return', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error)); }); },
   /** 조종권 반납. 입력은 바로 멈추고(내 lease 를 지움) 서버 확인까지 releasing 에 남긴다. RELEASE_MS 안에 답이 없거나 거절이면 why.
    *  반납 확인 중이면 lease 가 이미 없어도 다시 보낸다([다시 시도]). «내 조종권 아님»(LEASE_MISMATCH) 답 = 이미 반납됨 */
   release(id: string) {
@@ -513,7 +577,7 @@ export const rt = {
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
-      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK' } });
+      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
     }, rid);
   },
   /** 50 ms 마다(0 포함, 조종권 심장 박동 겸). 넘기는 중·잠금 중(또는 상태 모름)은 0, 새 lease·잠금 해제 뒤에는 중립을 본 다음부터 보낸다.
