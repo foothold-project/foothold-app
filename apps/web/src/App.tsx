@@ -12,12 +12,12 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot } from './drive';
 import { sim, simStopHold, useSim } from './phone';
 import { appDown } from './chunkreload';
 import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
@@ -262,7 +262,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [want, setWant] = useState(() => (toMission(location.hash), location.hash)), tab = tabFromHash(want, phone), sub = want.split('/')[2];
   // 알림 링크 #/history?event_id=<id> — 기록 탭이면 그 사건을 위에 보인다, #/approvals?approval_id=<id> — 결재 탭이면 그 결재를 연다(주소에도 남김)
   const fk = FOCUS[tab], focus = fk ? new URLSearchParams(want.split('?')[1] ?? '').get(fk) ?? undefined : undefined;
-  // 고를 수 있는 로봇: PC 는 받은 목록(총괄 전체, 운영 관리자 내 로봇), 폰은 내 로봇(총괄은 전체 · 11/28). 끝낸 시뮬 슬롯(idleSim)은 둘 다 뺀다. 고른 값이 범위 밖이면 첫 로봇
+  // 기본 목록은 폰에서 내 로봇(총괄은 전체). 남의 로봇은 요청 경로에서만 연다.
   const liveOf = (r: Robot) => (r.unknown === 'summary' ? null : rt.get(r.id).state);   // 임무 판정용 state(요약만 받는 로봇은 목록 current_run)
   // 조정 14:48 B(팀장 14:33:57 모두 정지에서 K-01 빠짐): 조종권 holder 가 있거나 움직이는(speed > 0.05) 로봇은 끝낸 슬롯 · 남의 시뮬 조건으로 빼지 않는다
   const pool = (phone ? myRobots(user, robots) : robotsFor(user, robots)).filter((r) => inUse(r) || !idleSim(r, liveOf(r)));
@@ -270,17 +270,32 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 로봇 탭도 슬롯을 남긴 목록 — 화면은 시뮬을 모두 빼고, 요약(서버 /dashboard 는 슬롯도 셈)에서 그 몫을 뺀다(REVIEW-315 2)
   const withSlots = phone ? pool : robotsFor(user, robots);
   // 폰 #/drive/<로봇 id> = 그 로봇 조종 화면(서버 경유 · 실기 · 데모 · 내 시뮬 · 시뮬 = 실기, lead 09:01), #/drive = 로봇 연결(ADR-002 §3.1). PC 에는 조종 화면이 없다
-  const open = phone && tab === 'drive' && pool.some((r) => r.id === sub && serverDrive(r, user.id)), path = open ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
+  const borrowable = phone && user.role === 'OPERATOR' ? robots.filter((r) =>
+    r.owner !== user.id && (leaseParty(r.id) || (leaseNow(r) === 'request' && !idleSim(r, liveOf(r))))) : [];
+  const borrow = tab === 'drive' ? borrowable.find((r) => r.id === sub) : undefined;
+  const borrowed = !!borrow && !!rt.get(borrow.id).lease;
+  const open = phone && tab === 'drive' && (borrowed || pool.some((r) => r.id === sub && serverDrive(r, user.id)));
+  const path = open || borrow ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
+  // 요청 화면과 발급 후 조종 화면이 같은 로봇을 계속 지킨다. 이 주소를 떠나면 늦은 발급은 rt가 반납한다.
+  const watchedDrive = open || borrow ? sub : undefined;
+  useEffect(() => {
+    if (!watchedDrive) return;
+    const unwatch = rt.watch(watchedDrive);
+    return () => {
+      if (rt.get(watchedDrive).durAsk) rt.closeDuration(watchedDrive);
+      unwatch();
+    };
+  }, [watchedDrive]);
   // 시뮬 직결 조종 화면(#/drive 그대로 — 시뮬 로봇은 서버 경유 조종 화면을 쓰지 않는다). 로그아웃·화면 내림이면 직결을 닫고 비운다
   // 작은 창(RB-SIM-PIP): 시뮬 조종 화면 나가기(반납 확인) 뒤 연결·영상은 그대로 구석에 — small = 그때 보던 영상. 시뮬 직결이 끝나면(끝내기·닫기·끊고 처음으로) 거둔다
   const sv = useSim(), simUp = phone && sv.step === 'drive' && !sv.real, [small, setSmall] = useState<Cam | null>(null);
-  const simOpen = phone && tab === 'drive' && !open && sv.step === 'drive' && !(simUp && small);
+  const simOpen = phone && tab === 'drive' && !open && !borrow && sv.step === 'drive' && !(simUp && small);
   useEffect(() => { if (!simUp) setSmall(null); }, [simUp]);
   // 두 영상 채널은 조종 화면·작은 창이 바뀌는 사이에도 받는다(일회 토큰 — 받는 칸이 0 이 되면 닫혀 부모 연결을 다시 열어야 함). 구독은 안 함(App 다시 그림 0)
   useEffect(() => { if (!simUp) return; media.want('external', 1); media.want('rgb', 1); return () => { media.want('external', -1); media.want('rgb', -1); }; }, [simUp]);
   useEffect(() => () => { if (!appDown.on) sim.clear(); }, []);   // 앱 전체 오류(AppGuard)로 내려가면 연결을 남김 · 안내 화면의 STOP · 나가기가 씀(Codex P1)
   useEffect(() => sim.as(user.name), [user.name]);   // 폰 · 시뮬 탭 hello.display_name(#537) · 받는 쪽 LEASE_HELD 안내의 «OO 님»
-  const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
+  const [rid, setRid] = useState(''), robot: Robot | undefined = (borrowed ? borrow : undefined) ?? pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   // 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬은 서버 경유 조종 화면으로: 폰 u1(#/drive/<id>), PC 로봇 탭(robotu4 · 그 로봇을 고름).
   // 로봇 목록에 아직 없으면(방금 띄움) 목록을 다시 받고 들어오면 옮긴다. 받기가 실패하면(stale) 표시를 거둬 다시 받을 수 있게, 넘기기 칸의 「다시 확인」은 driveTry (Codex c5c42222 P2)
@@ -340,7 +355,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     setRealAsk(null); p.no.forEach(({ r, why }) => resNote({ robot: r.id, name: r.name, text: why, tone: 'warn' })); resumeAll(p.go, resNote);
   };
   // 「모두」 후보(allPool)는 stops 와 같은 집합 → 모두 정지 후보만 있어도 STOP · Space 가 열림(Codex c856e6f4 P2: 따로 세면 막혔음)
-  const stops = pool.filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
+  const stops = (borrowed && borrow ? [...pool, borrow] : pool).filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
   // r2 H1: 관제 고르기 · 모두 정지 후보에서 서버 경유 여부로 빼지 않는다. 꺼져 있을 수 있는 실기는 안내 한 줄(보냄 · 결과는 정지 띠)
   const here = stops;
   const noSrv = ctl ? stops.filter((r) => noServerStop(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
@@ -413,9 +428,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f);
   }, []);
   const [mapN, setMapN] = useState(0);
-  // 폰에서 담당 밖 로봇 주소(#/drive/<남의 로봇 id>)는 로봇 연결로 돌리며 한 줄 알린다 — 말없이 돌아가지 않게
+  // 폰에서 담당 밖이며 요청할 수도 없는 주소는 로봇 연결로 돌리며 한 줄 알린다.
   const [foreign, setForeign] = useState(false);
-  useEffect(() => { if (phone && tab === 'drive' && sub && !pool.some((r) => r.id === sub)) setForeign(true); }, [want]);
+  useEffect(() => { if (phone && tab === 'drive' && sub && !borrow && !pool.some((r) => r.id === sub)) setForeign(true); }, [want]);
   // 폭이 바뀌어(창 줄이기·태블릿 돌리기) 고른 탭이 새 배치에 없으면 첫 탭을 보이되 그 주소를 기억해 두고, 그 탭이 있는 배치로 돌아오면 되돌린다.
   // 그 사이 사용자가 탭을 직접 고르면(주소 바꿈·메뉴·go) 기억을 지운다 — 고름이 이김
   const away = useRef<{ h: string; phone: boolean } | null>(null), was = useRef(phone);
@@ -431,10 +446,11 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   useEffect(() => { if (!phone && kept.d) go('map'); }, [phone]);   // 폰 틀에서 PC 로 돌아오면 남겨 둔 지도 편집으로
   // 끝내기(drive.tsx endDrive) = 입력 0 → 조종권 반납 → 서버가 반납을 확인하면(rt releasing 이 지워지면) 로봇 연결로.
   // 거절·무응답이면 이 화면에 머물러 [다시 시도]·[연결 화면]. 연결 화면으로 가도 반납 확인 중은 그 로봇 카드에 남는다
-  const rel = robot ? rt.get(robot.id).releasing : null, done = robot ? rt.get(robot.id).released : 0, seen = useRef<[string, number] | null>(null);
+  const driveRobot = borrow ?? robot;
+  const rel = driveRobot ? rt.get(driveRobot.id).releasing : null, done = driveRobot ? rt.get(driveRobot.id).released : 0, seen = useRef<[string, number] | null>(null);
   useEffect(() => {
-    if (open && robot && seen.current?.[0] === robot.id && seen.current[1] < done) go('drive');
-    seen.current = robot ? [robot.id, done] : null;
+    if ((open || borrow) && driveRobot && seen.current?.[0] === driveRobot.id && seen.current[1] < done) go('drive');
+    seen.current = driveRobot ? [driveRobot.id, done] : null;
   });
   // t21-1: 끊긴 채 보낸 정지는 그 로봇이 다시 붙으면(서버가 받아 둔 정지를 먼저 전함) 확인된 것. 다음 STOP 전까지 «아직 닿지 않음»을 다시 띄우지 않는다
   // #529 H2: 다시 붙음(ONLINE)만으로는 지우지 않는다. 이 STOP 뒤 같은 소켓에서 끊기기 전보다 새 세대의 잠김(rt stop.latched)을 받아야 «다시 연결 · 잠긴 채 시작»
@@ -596,6 +612,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const bare = !phone && tab === 'settings' && !simOpen;
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={pool} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2)
+        : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
+        : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} />
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />
           : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)
         : tab === 'terrain' ? <Terrain />   // 로봇과 무관 — 로봇 0대여도, 로봇을 바꿔도 다시 그리지 않음
@@ -712,7 +730,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 담당자 · 총괄 경로 허가 요청(D11 Codex P2): 폰도 어느 화면에서나 창. 그 로봇 조종 화면이 열려 있으면 그 화면 창(askShown)이 그린다 */}
     <Guard quiet><PcAsk robots={pool} phone={phone} admin={user.role === 'ORG_ADMIN'} /></Guard>
     <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
-    <Guard quiet><DurationWin robots={pool} /></Guard>
+    <Guard quiet><DurationWin robots={borrow ? [borrow] : pool} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div></DemoIncidents.Provider>;
 }
