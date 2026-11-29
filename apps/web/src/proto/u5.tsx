@@ -17,6 +17,7 @@ import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
 import { floorName, floorsOf, useTree } from '../screens/mapbase';
+import { EmptyPane } from './u11';
 import { sitePose, toMapPx } from './site';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView } from './u5map';
@@ -638,6 +639,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         <span className={demo ? 'tgl on' : 'tgl'} role="switch" aria-checked={demo} tabIndex={0} data-demo-show onClick={() => setDemo(!demo)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDemo(!demo); } }}>데모 표시<i></i></span>
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>
+      : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
+        why={<>{'폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.'}{scope === 'mine' && robots.length > list.length ? <> {'«모두»를 누르면 다른 로봇도 봅니다.'}</> : every.length > all.length ? <> {'데모 표시를 켜면 데모 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
       : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : 'wall'} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
       {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} /></ZoomBox>)}</div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} />}

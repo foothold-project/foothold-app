@@ -1343,6 +1343,8 @@ export const EN: Record<string, string> = {
   // 팀장 20:03 로봇 탭(W3)
   '승인된 지도가 있는 층이 없습니다. 지도 탭에서 지도를 승인한 뒤 정하세요.': 'No floor has an approved map yet. Approve a map in the Map tab first.',
   '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.': 'The saved spot is on an older map version. Pick it again on the current map.',
+  // W8 1130 검증 고침(u11_6 빈 관제 · u15_2 · u8_1 사건 글 · u8_6 내보내기)
+  '내 로봇이 없습니다': 'You have no robots', '보이는 로봇이 없습니다': 'No robots to show', '«모두»를 누르면 다른 로봇도 봅니다.': 'Press «All» to see the other robots.', '데모 표시를 켜면 데모 로봇도 봅니다.': 'Turn on Show demo to see demo robots too.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
