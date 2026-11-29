@@ -241,7 +241,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click($('.u1-chip'));
-    expect($('[data-pane-link]')!.textContent).toBe('Wi-Fi없음로봇 연결');
+    expect($('[data-pane-link]')!.textContent).toBe('Wi-Fi없음로봇 연결됨');
   });
   it('u3_2: 관절이 60 °C 를 넘으면 띠 「관절 온도 N °C · 경고/위험」 + 관절 이름, 70 °C 부터 칩 「과열」. 닫으면 단계가 오를 때까지 숨김', () => {
     mount(true, 'u-park', '#/drive/r7');

@@ -22,3 +22,16 @@ describe('GATE 9c337195', () => {
     expect(en('실제 · 점검 중 · 조종권')).toBe('Real · Inspecting · Has control');
   });
 });
+
+// GATE a78f5504: 칩 Wi-Fi 상태 글이 영어 연결 단추(Connect robots)로 읽힘 · 가로 알림 지도 단추가 실행 기록 단추를 덮음
+import u33css from '../screens/u33.app.css?raw';
+describe('GATE a78f5504', () => {
+  it('Wi-Fi 상태 「로봇 연결됨」 = Robot connected(연결 단추 글과 다름)', () => {
+    expect(en('로봇 연결됨')).toBe('Robot connected');
+    expect(en('로봇 연결됨')).not.toBe(en('로봇 연결'));
+  });
+  it('지도에서 보기 = 스크롤 칸 아래 sticky(본문 위로 겹쳐 고정되지 않음)', () => {
+    expect(u33css).toContain('.u33 .det button.act2{position:sticky;');
+    expect(u33css).not.toContain('.u33 .det:has(.act2){padding-bottom:62px}');
+  });
+});
