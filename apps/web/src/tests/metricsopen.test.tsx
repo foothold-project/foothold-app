@@ -63,6 +63,6 @@ describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
 
 describe('큰 보기(전체 화면)에서도 같은 왼쪽 위 칸 · 같은 펼침(css)', () => {
   it('큰 보기면 왼쪽 위 줄 칸을 무대 위 고정 자리로 올림(보기 칸 z 6 위 · 머리줄 아래)', () => {
-    expect(u4css).toContain('.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:224px!important;width:560px!important;z-index:7}');
+    expect(u4css).toContain('.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:306px!important;width:560px!important;z-index:7}');
   });
 });

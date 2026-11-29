@@ -756,11 +756,11 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
       expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
     } finally { returnOp.on = true; }
   });
-  it('풀린 뒤 멈춘 임무의 단추도 글은 「재개」', () => {
+  it('풀린 뒤 멈춘 임무의 단추도 글은 「임무 재개」(11/30 01:13 이름)', () => {
     u4(R('s1', { sim: true, demo: false }));
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
-    expect($('[data-u4-resume]')?.textContent).toBe('재개');
+    expect($('[data-u4-resume]')?.textContent).toBe('임무 재개');
   });
 });
 
