@@ -236,6 +236,12 @@ let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof se
 const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
 /** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
+/** A3 (팀장 11/29 19:10): 직접 조종 중에 앱을 나가거나 탭을 바꿈 → 그 로봇만 그 자리에 섬. App 띠가 목록 이름으로 채움(rt 는 로봇 id 만 앎) */
+export const HIDDEN_STOP = (name: string) => `조종 화면을 벗어나 ${name} 을 그 자리에 세웠습니다`;
+export const HIDDEN_WHY = '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.';
+/** 화면을 떠나 세운 로봇(id · 차례). 다시 조종권을 받거나 「닫기」 면 빠짐 */
+let leftStops: { robot: string; n: number }[] = [];
+const RUN_DONE = new Set(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED']);   // fake RUN_END 과 같음(fake 가 rt 를 불러 여기서 다시 적음)
 /** KEEP_GAP_MS = 등록 안 한 다른 곳이 보낸 cmd 뒤 쉼(안전망 · lease 15 s 에 넉넉). 조종 고리는 rt.driving 으로 등록 = 아예 쉼(reviewer c2b00e99) */
 export const KEEP_MS = 100, KEEP_GAP_MS = 1000;
 
@@ -456,6 +462,7 @@ function onLease(m: ScreenLeaseUpdate) {
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
+  if (lease && leftStops.some((x) => x.robot === m.robot)) leftStops = leftStops.filter((x) => x.robot !== m.robot);   // 다시 조종권을 받음 = 「세웠습니다」 띠 끝
   if (lease && lease !== l.lease) Object.assign(p, {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
@@ -529,6 +536,9 @@ function leave(id: string) {
   const l = get(id);
   if (!l.lease && l.busy !== 'take') return;
   send({ t: 'hidden', robot: id });
+  // A3: 임무가 도는 로봇(멈춤 · 끝 · 잠김 아님)은 서버가 lease 를 임무(RUN)로 넘겨 계속 감 = 안내 없음. 그 밖(직접 조종 · 멈춘 임무 손 조종) = 섬 · 띠
+  const run = l.state?.run, going = !!run && !RUN_DONE.has(run.status) && run.status !== 'PAUSED' && l.state?.latched === false;
+  if (l.lease && !going) leftStops = [...leftStops.filter((x) => x.robot !== id), { robot: id, n: (leftStops[leftStops.length - 1]?.n ?? 0) + 1 }];
   if (l.lease) gone.add(l.lease);
   set(id, { lease: null, busy: null, neutral: false, incoming: null, notice: undefined });   // «계속 조종합니다» 같은 앞 안내를 남기지 않음
 }
@@ -541,6 +551,9 @@ export const rt = {
   link: () => link,
   /** 마지막 구독 회수(없으면 null) */
   revoked: () => lastRevoked,
+  /** A3: 화면을 떠나 그 자리에 세운 로봇(App 띠) · 닫기 */
+  left: () => leftStops,
+  dismissLeft(id: string) { leftStops = leftStops.filter((x) => x.robot !== id); emit(); },
   /** 마지막 구독 거절(404, 없으면 null) */
   missed: () => lastMissed,
   /** 로그인 뒤 한 번. ids = 상태를 받을 로봇(총괄 전체, 운영 관리자는 담당 로봇만 — 남의 로봇을 구독하면 서버가 연결을 닫는다) */
@@ -555,7 +568,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = [];   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
