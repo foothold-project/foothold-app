@@ -231,7 +231,7 @@ export const EN: Record<string, string> = {
   '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '조종 받고 복귀': 'Take control & return', '조종 받고 취소': 'Take control & cancel', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',
   '걷기 + 할 일': 'Walk + tasks', '미리 확인': 'Check', '모두 갈 수 있음': 'All reachable', '일정에 추가': 'Add to schedule', '시작': 'Start', '마감': 'End', '이 시간에 쓸 수 있는 로봇': 'Robots free at this time', '실제': 'Real',
   '비어 있음': 'Free', '걷기 모드': 'Walking mode', '준비 중': 'Not ready', '예상 끝': 'Expected end', '여유': 'Slack', '종료 시 배터리': 'Battery at end', '로봇과 걷기 모드를 고르면 예상이 나옵니다.': 'Pick a robot and a walking mode to see the estimate.',
-  '모의 실행': 'Simulate', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed',
+  '모의 실행': 'Simulate', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed', '이미 서 있습니다.': 'Already standing.',
   '임무 목록': 'Missions', '임무 목록 앞 쪽': 'Missions previous page', '임무 목록 다음 쪽': 'Missions next page', '임무 지도': 'Mission map', '지도 확대': 'Zoom map', '축소': 'Zoom out', '확대': 'Zoom in',
   '혼잡 시간은 서버에 값이 없습니다': 'Busy hours: no value from server', '경로 요약': 'Route summary', '시작(시:분)': 'Start (h:m)', '마감(시:분)': 'End (h:m)', '로봇 앞 쪽': 'Robots previous page', '로봇 다음 쪽': 'Robots next page',
   'AME-2 는 아직 일정에 넣을 수 없습니다': 'AME-2 cannot be scheduled yet', '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
@@ -1472,6 +1472,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 일정 칸 title(GATE c2878d44 X01): «임무 이름 · 08:15~09:00 · 확정» · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
+  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검)$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
   [/^지하\s*(\d+)\s*층$/, (m) => `Basement ${m[1]}`],
