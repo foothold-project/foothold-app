@@ -1942,9 +1942,12 @@ class Realtime:
         media = getattr(self, 'drive_media', None)
         # The agent echoes the server STOP it applied; a gate-close latch
         # reports 0 or an older ref, so it never reads as this STOP applied.
+        # The echo outlives an unlock, so it only counts while the robot
+        # reports latched true; otherwise stop_applied is null.
         sent = getattr(getattr(self.arbiter, 'robots', {}).get(rid), 'stop_ref', None)
         reported = state.get('stop_ref')
-        stop_applied = None if reported is None or not sent else reported == sent
+        stop_applied = (None if reported is None or not sent or state.get('latched') is not True
+                        else reported == sent)
         return C.ScreenState(robot=rid, connection='ONLINE' if online else 'OFFLINE',
             slam_pose=media.slam_pose(rid) if media else None,
             robot_info=state.get('robot_info'),
