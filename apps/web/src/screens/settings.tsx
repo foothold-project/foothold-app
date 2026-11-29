@@ -452,6 +452,7 @@ function Accounts({ me, cancel }: { me: User } & Cancel) {
 
 function NewAccount({ close, done, cancel }: { close: () => void; done: (u: ApiUser, pw: string) => void } & Cancel) {
   const [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<Role>('OPERATOR');
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
@@ -459,14 +460,13 @@ function NewAccount({ close, done, cancel }: { close: () => void; done: (u: ApiU
     if (!username || !display_name) return setMsg({ text: '아이디와 이름을 입력하세요.' });
     const pw = tempPassword();
     setBusy(true);
-    try { done(await api.createUser({ username, display_name, role: String(f.get('role')) as Role, temp_password: pw }, cancel), pw); }
+    try { done(await api.createUser({ username, display_name, role, temp_password: pw }, cancel), pw); }
     catch (err) { setMsg({ text: failText(err, TAKEN) }); setBusy(false); }
   };
   return <form className="fh-form" onSubmit={submit} noValidate aria-label="새 계정">
     <label className="fh-field"><span>아이디</span><input className="inp" name="username" autoComplete="off" maxLength={128} autoFocus /></label>
     <label className="fh-field"><span>이름</span><input className="inp" name="display_name" autoComplete="off" maxLength={128} /></label>
-    <label className="fh-field"><span>역할</span><select className="inp" name="role" defaultValue="OPERATOR">
-      <option value="OPERATOR">{ROLE_NAME.OPERATOR}</option><option value="ORG_ADMIN">{ROLE_NAME.ORG_ADMIN}</option></select></label>
+    <RolePick value={role} set={setRole} disabled={busy} />
     <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>만들기</button><button type="button" className="btn" onClick={close}>취소</button>
       <span className="lbl">임시 비밀번호는 만들 때 한 번만 보입니다.</span></div>
     <Note msg={msg} />
@@ -514,8 +514,7 @@ export function Account({ u, self, put, gone, cancel }: { u: ApiUser; self: bool
     <div className="fh-row"><h2 className="fh-grow" style={WRAP}>{u.display_name}</h2><span className="mono" style={WRAP}>{u.username}</span>{u.locked ? <Chip tone="bad" text="잠김" /> : <Chip tone="ok" text="사용 중" />}</div>
     {self ? <p className="lv-note">내 이름은 «계정» 묶음의 「이름 바꾸기」에서 바꿉니다.</p> : <form className="fh-form" onSubmit={save} noValidate>
       <label className="fh-field"><span>이름</span><input className="inp" name="display_name" maxLength={128} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label className="fh-field"><span>역할</span><select className="inp" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-        <option value="OPERATOR">운영자</option><option value="ORG_ADMIN">총괄</option></select></label>   {/* 사용자 고치기 창(시안 u9 이름) */}
+      <RolePick value={role} set={setRole} disabled={busy} />
       <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>저장</button></div>
     </form>}
     <div className="fh-row">
@@ -573,12 +572,16 @@ export const robotFail = (e: unknown) => {
 };
 
 /** 담당 고르기: 잠기지 않은 운영 관리자 + «담당 없음». 지금 담당이 목록에 없으면(잠김 등) 그 이름도 둔다 */
+function RolePick({ value, set, disabled }: { value: Role; set: (role: Role) => void; disabled?: boolean }) {
+  return <div className="fh-field"><span>역할</span><Pick label="역할" value={value} disabled={disabled}
+    items={[{ value: 'OPERATOR', label: '운영자' }, { value: 'ORG_ADMIN', label: '총괄' }]} onChange={(v) => set(v as Role)} /></div>;
+}
+
 export function OwnerSelect({ ops, value, onChange, current }: { ops: ApiUser[]; value: string; onChange?: (v: string) => void; current?: RobotSummary['owner'] }) {
   const extra = current && !ops.some((u) => u.id === current.id) ? [current] : [];
-  return <label className="fh-field"><span>담당 운영 관리자</span><select className="inp" name="owner" value={value} onChange={(e) => onChange?.(e.target.value)}>
-    <option value="">담당 없음</option>
-    {ops.map((u) => <option key={u.id} value={u.id}>{u.display_name}</option>)}
-    {extra.map((u) => <option key={u.id} value={u.id}>{u.display_name}</option>)}</select></label>;
+  return <div className="fh-field"><span>담당 운영 관리자</span><Pick label="담당 운영 관리자" value={value} disabled={!onChange}
+    items={[{ value: '', label: '담당 없음' }, ...[...ops, ...extra].map((u) => ({ value: u.id, label: u.display_name }))]}
+    onChange={(v) => onChange?.(v)} /></div>;
 }
 
 function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {

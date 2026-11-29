@@ -27,7 +27,7 @@ const pairFail = (e: unknown) => {
 };
 
 /** 브라우저 카메라로 QR(foothold-pair:<6자리>) 읽기 — 내장 BarcodeDetector 만(새 라이브러리 없음). 안 되면 이유를 보이고 6자리 입력으로. 찾으면 카메라를 끈다 */
-function Scan({ found, close, at }: { found: (code: string) => void; close: () => void; at: string }) {
+export function Scan({ found, close, at }: { found: (code: string) => void; close: () => void; at: string }) {
   const v = useRef<HTMLVideoElement>(null), hit = useRef(found), [why, setWhy] = useState('');
   hit.current = found;
   useEffect(() => {
@@ -42,8 +42,8 @@ function Scan({ found, close, at }: { found: (code: string) => void; close: () =
       el.srcObject = s; el.play().catch(() => {});
       const look = async () => {
         if (off) return;
-        try { for (const b of await det.detect(el)) { const m = QR.exec(b.rawValue.trim()); if (m) { off = true; stream?.getTracks().forEach((t) => t.stop()); hit.current(m[1]); return; } } } catch { /* 영상 준비 전 */ }
-        timer = window.setTimeout(look, 300);
+        try { for (const b of await det.detect(el)) { const m = QR.exec(b.rawValue.trim()); if (!off && m) { off = true; stream?.getTracks().forEach((t) => t.stop()); hit.current(m[1]); return; } } } catch { /* 영상 준비 전 */ }
+        if (!off) timer = window.setTimeout(look, 300);
       };
       look();
     }, () => setWhy(`카메라를 쓸 수 없습니다(권한 거부·카메라 없음). 노트북 화면의 6자리 코드를 ${at} 넣으세요.`));

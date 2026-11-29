@@ -54,6 +54,10 @@ it('shows the editable bilingual voice reference under 화면과 조작 and link
   expect(guide.querySelector('[lang=en]')?.textContent).toContain('Hey Foothold');
   expect(guide.textContent).toContain('조종권 없어도');
   expect(guide.textContent).toContain('Return home');
+  expect(guide.textContent).toContain('임무 이어서 해');
+  expect(guide.textContent).toContain('충전해');
+  expect(guide.textContent).toContain('네, 알겠습니다.');
+  expect(guide.textContent).toContain('Yes, Sir');
   expect(guide.querySelectorAll('button')).toHaveLength(0);
 });
 
@@ -158,7 +162,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(11);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두(설정 판 · 현장 설정 field-settings 로 나뉨)
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두(설정 판 · 현장 설정 field-settings 로 나뉨)
     } finally { setStage(null); }
   });
 });
@@ -222,21 +226,24 @@ describe('사용자와 권한(u9_3)', () => {
 
 describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어낸 값 없음, 잠긴 스위치 + 까닭', () => {
   const r = () => ({ 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /events': list([]) } as typeof routes);
-  it('현장 연결: 네트워크 목록 없음 · 서버 주소 = 지금 연 주소 · 서버까지 = 직접 잰 ms · 현장 확인 스위치 잠김', async () => {
+  it('현장 연결: 네트워크 목록 없음 · 서버 주소 = 지금 연 주소 · 서버까지 = 직접 잰 ms · 현장 승인 값은 설정에서 지원하지 않음', async () => {
     serve(r()); await open(ADMIN, 'network');
     expect(pane('현장 네트워크 목록').textContent).toContain(NO);
     expect(pane('현장 네트워크 목록').querySelectorAll('.rw')).toHaveLength(0);
     expect(pane('서버').textContent).toContain(location.host);
     expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
-    expect(pane('현장 확인').querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(pane('현장 확인').textContent).toContain('현재 설정에서 지원하지 않습니다');
+    await click(pane('서버').querySelector('button')!);
+    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
     expect(pane('끊겼을 때').textContent).not.toContain('핫스팟으로 바꾸기');
   });
-  it('알림: 배터리 주의 = 조직 설정 값, 관절 온도 단계는 시안 값 50 · 60 · 70 °C, 스위치 다섯 모두 잠김', async () => {
+  it('알림: 배터리 주의 = 조직 설정 값, 관절 온도 단계는 시안 값 50 · 60 · 70 °C, 미지원 항목은 변경 불가로 표시', async () => {
     serve(r()); await open(ADMIN, 'alerts');
     expect($('[data-u9-low]').textContent).toBe('25 %');
     expect(box.textContent).toMatch(/관절 온도.*50 °C.*60 °C.*70 °C/);
     const sw = [...box.querySelectorAll('[role="switch"]')];
-    expect(sw).toHaveLength(5);
+    expect(sw).toHaveLength(1);
+    expect(box.textContent).toContain('설정에서 변경할 수 없음');
     for (const s of sw) expect(s.getAttribute('aria-disabled')).toBe('true');
   });
   it('혼잡 시간: 막대 없음, 중복 점검 기준 · 바꾼 기록 = 서버에 값 없음', async () => {
@@ -310,11 +317,13 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     await click(pane('혼잡 시간').querySelector('[data-u9-crowd-add-open]')!);
     const f = $('[data-u9-crowd-add]');
     const set = async (sel: string, v: string) => { await act(async () => { const el = f.querySelector<HTMLInputElement | HTMLSelectElement>(sel)!; const proto = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }); };
-    await set('select[name="day"]', 'fri'); await set('input[name="start"]', '12:00'); await set('input[name="end"]', '13:00'); await set('input[name="label"]', '점심');
+    await click(f.querySelector('[aria-label="요일"]')!);
+    await click(f.querySelector('[data-pick="fri"]')!); await set('input[name="start"]', '12:00'); await set('input[name="end"]', '13:00'); await set('input[name="label"]', '점심');
     await click(f.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ busy_hours: [...ORG.busy_hours, { day: 'fri', start: '12:00', end: '13:00', label: '점심' }] }]);
     expect(row('금').querySelector('b')!.textContent).toContain('점심');
-    await click(row('월').querySelector('button[aria-label="출근 지우기"]')!);
+    await click(row('월').querySelector('button[aria-label="출근 고치기"]')!);
+    await click($('[data-u9-crowd-add] [aria-label="출근 지우기"]'));
     expect(patches()[1]).toEqual({ busy_hours: [ORG.busy_hours[1], { day: 'fri', start: '12:00', end: '13:00', label: '점심' }] });
   });
   it('혼잡 시간 추가: 끝이 시작보다 이르면 보내지 않고 까닭', async () => {
@@ -413,7 +422,8 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
     expect(P().textContent).toContain('저장된 현장 네트워크가 없습니다.');
     await click($('[data-u9-net-add]'));
     const f = $('[data-u9-net-form]');
-    await set(f, 'select[name="kind"]', 'ETHERNET');
+    await click(f.querySelector('[aria-label="종류"]')!);
+    await click(f.querySelector('[data-pick="ETHERNET"]')!);
     expect(f.querySelector('input[name="name"]')).toBeNull();
     await click(f.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ networks: [{ kind: 'ETHERNET', ssid: null, apn: null, priority: 1, note: '' }] }]);

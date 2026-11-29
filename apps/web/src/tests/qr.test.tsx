@@ -73,18 +73,22 @@ describe('단계 막대(U2-01)', () => {
     expect(card().dataset.pair).toBe('done');
     expect(at()).toEqual({ text: '3 / 3', label: '3 단계 중 3 단계', on: 3 });
   });
-  // PC 로봇 탭: 시안 u2 머리(.top) 의 단계 막대 · 「n / 3」 = 같은 판정
-  it('PC: 코드 1/3 → 이름 2/3 → 끝 3/3 (시안 u2_1 → u2_2 → u2_3), 지난 칸 · 지금 칸 표시', async () => {
+  it('PC: 코드, 이름, 연결 점검, 완료의 네 단계를 순서대로 표시', async () => {
     serve();
     await open(false);
     location.hash = '#/fleet'; await flush();
     await click($('[data-u4-add]')); await click($('[data-u4-next]'));
-    const at = () => { const t = $('[data-u2] .top')!; return { scr: $('[data-u2]')!.dataset.u2, text: t.lastElementChild!.textContent, on: t.querySelectorAll('.steps i.on').length }; };
-    expect(at()).toEqual({ scr: 'u2_1_scan', text: '1 / 3', on: 1 });
+    const at = () => {
+      const list = $('.robot-add-steps')!;
+      return { active: Array.from(list.children).indexOf(list.querySelector('[aria-current="step"]')!), complete: list.querySelectorAll('[data-complete]').length };
+    };
+    expect(at()).toEqual({ active: 0, complete: 0 });
     await putCode();
-    expect(at()).toEqual({ scr: 'u2_2_confirm', text: '2 / 3', on: 2 });
+    expect(at()).toEqual({ active: 1, complete: 1 });
     act(() => { $<HTMLFormElement>('[data-u2] form')!.requestSubmit(); }); await flush();
-    expect(at()).toEqual({ scr: 'u2_3_done', text: '3 / 3', on: 3 });
+    expect(at()).toEqual({ active: 2, complete: 2 });
+    await click($('[data-pair-finish]'));
+    expect(at()).toEqual({ active: 3, complete: 3 });
   });
   it('«처음으로» 면 1/3 로 돌아감', async () => {
     serve();
@@ -189,12 +193,17 @@ describe('PC 로봇 추가 흐름 = 시안 u2', () => {
     expect(calls.filter((c) => c.path === '/pairing/claim').map((c) => c.body)).toEqual([{ code: '123456' }]);
     expect(scr()).toBe('u2_2_confirm');
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect($('[data-pair-check]')!.textContent).toContain('나 · ');
+    expect($('[data-u2] form')!.textContent).toContain(LEE.display_name);
+    expect($('[data-u2] [aria-label="현장"]')!.hasAttribute('disabled')).toBe(true);
+    expect($('[data-u2] [aria-label="층"]')!.hasAttribute('disabled')).toBe(true);
     expect($<HTMLInputElement>('[data-u2] input[name="name"]')!.value).toBe('Go2-5678');
     act(() => { $<HTMLFormElement>('[data-u2] form')!.requestSubmit(); }); await flush();
     expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);
+    expect(scr()).toBe('u2_check');
+    await click($('[data-pair-finish]'));
     expect(scr()).toBe('u2_3_done');
-    expect($('[data-pair-done]')!.textContent).toBe('K-09를 연결했습니다');
+    expect($('[data-pair-done]')!.textContent).toBe('실기 등록 완료');
+    expect($('[data-u2]')!.textContent).toContain('K-09');
     expect($('[data-u2-kv]')!.textContent).toContain('로봇 프로그램 연결 기다리는 중');   // 받은 값 그대로(꾸미지 않음)
     expect($('[aria-label="새 로봇 추가"]')).toBeNull();
     const before = calls.filter((c) => c.path === '/robots').length;

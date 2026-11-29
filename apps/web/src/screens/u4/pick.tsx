@@ -1,6 +1,7 @@
 // 로봇 설정 고르기 칸(팀장 20:03 · 16): 브라우저 기본 select 대신 시안 칸(.fld) 모양 단추 + 아래 목록(칸 안 스크롤).
 // 값 · 고르기 동작은 select 와 같다(value · onChange). 바깥 누름 · Esc 로 닫고, 목록은 role=listbox · option.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as KeyEv, type ReactNode } from 'react';
+import './pick.css';
 
 export type PickItem = { value: string; label: ReactNode; text?: string };
 type Props = { value: string; items: PickItem[]; onChange: (v: string) => void; label: string; disabled?: boolean; initiallyOpen?: boolean; style?: CSSProperties; attrs?: Record<string, unknown> };

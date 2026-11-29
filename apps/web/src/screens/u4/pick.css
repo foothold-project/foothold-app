@@ -1,0 +1,12 @@
+.pick{display:block;position:relative;min-width:0}
+.pick>.fld{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 12px;border-radius:11px;border:1px solid var(--line2,var(--line));background:var(--panel2,var(--panel));color:var(--text,inherit);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.pick>.fld:disabled{opacity:.65;cursor:default}
+.pick>.fld[aria-expanded="true"]{border-color:var(--accent,var(--pr))}
+.pick>.fld .ic{fill:none;stroke:currentColor;stroke-width:1.8}
+.pick-list{position:absolute;inset:calc(100% + 5px) 0 auto;z-index:20;max-height:230px;overflow:auto;scrollbar-color:var(--muted) transparent;padding:5px;margin:0;list-style:none;border:1px solid var(--line2,var(--line));border-radius:11px;background:var(--panel);color:var(--text,inherit);box-shadow:var(--shadow,0 12px 24px #0003)}
+.pick-list [role="option"]{padding:10px 12px;cursor:pointer;border-radius:7px;line-height:1.35}
+.pick-list [role="option"][aria-selected="true"]{font-weight:800;color:var(--accent,var(--pr3))}
+.pick-list [role="option"]:hover,.pick-list [role="option"]:focus-visible{background:var(--acc-bg,var(--panel2));outline-offset:-2px}
+.u9 .pick>.fld{color:inherit}
+.u9 .pick-list{background:#161a20;color:#fff}
+.u9.light .pick-list{background:#fff;color:#1f2421}

@@ -2,8 +2,8 @@
   "wake": {
     "ko": "헤이 풋홀드",
     "en": "Hey Foothold",
-    "replyKo": "네",
-    "replyEn": "Yes",
+    "replyKo": "네, 알겠습니다.",
+    "replyEn": "Yes, Sir",
     "seconds": 5
   },
   "commands": [
@@ -98,7 +98,7 @@
       "conditionEn": "Control"
     },
     {
-      "ko": "계속해 · 재개",
+      "ko": "계속해 · 재개 · 임무 이어서 해",
       "en": "Resume",
       "action": "멈추기 전 임무 이어 가기",
       "wake": "필요",
@@ -108,7 +108,7 @@
       "conditionEn": "Control · stop lock released"
     },
     {
-      "ko": "돌아와 · 복귀",
+      "ko": "돌아와 · 복귀 · 충전해",
       "en": "Return home",
       "action": "충전 자리 (없으면 출발점) 로",
       "wake": "필요",
@@ -137,15 +137,15 @@
     },
     {
       "event": "부르는 말 들음",
-      "ko": "네",
-      "en": "Yes",
+      "ko": "네, 알겠습니다.",
+      "en": "Yes, Sir",
       "eventEn": "Wake phrase heard"
     },
     {
-      "event": "명령 받음",
-      "ko": "앞으로 갑니다 · 멈춥니다 · 복귀합니다 …",
-      "en": "Moving forward · Stopping · Returning …",
-      "eventEn": "Command received"
+      "event": "행동 명령을 받음",
+      "ko": "네, 알겠습니다.",
+      "en": "Yes, Sir",
+      "eventEn": "Action command received"
     },
     {
       "event": "못 알아들음",
