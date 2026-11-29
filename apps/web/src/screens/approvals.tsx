@@ -3,7 +3,7 @@
 // 전후 비교는 지도 탭의 판 비교(screens/mapdiff.tsx Compare)를 그대로 — 대상 판을 기준 판과. 시나리오 배정은 미리보기(시나리오·판·로봇·요청자)로. 긴급 실행 사후 확인은 아직(모르는 종류 = «지원 전 종류», 처리 단추 없음).
 // 이 칸은 창 전체 키를 잡지 않는다 — STOP 단추·Space = STOP 은 App 머리줄 그대로(확인·처리 중에도).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Approval, ApprovalAssignmentPreview, ApprovalDetail, ApprovalList, ApprovalMapPreview, MapVersion } from '../../../contracts/ts';
+import type { Approval, ApprovalAssignmentPreview, ApprovalDetail, ApprovalLeasePreview, ApprovalList, ApprovalMapPreview, MapVersion } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Tone } from '../fake';
 import { Chip, Line, type Ctx } from '../screens';
@@ -12,7 +12,9 @@ import { Compare } from './mapdiff';
 import { Note, isVersion, reasonBad, shape, type Msg } from './maps';
 import { deleted } from './trash';
 
-const KIND: Record<string, string> = { MAP_REVISION: '지도 수정', MAP_ROLLBACK: '지도 되돌리기', SCENARIO_ASSIGNMENT: '시나리오 배정' };
+const KIND: Record<string, string> = { MAP_REVISION: '지도 수정', MAP_ROLLBACK: '지도 되돌리기', SCENARIO_ASSIGNMENT: '시나리오 배정', LEASE_REQUEST: '조종권 요청' };
+/** 조종권 요청(A4)은 지도 판 비교가 없음 · 수락 · 거절은 알림 창(WS lease.respond)에서만 — 이 결재의 REST 승인 · 반려는 서버가 409 */
+const LEASE = 'LEASE_REQUEST';
 const known = (k: string) => k in KIND;
 const STATUS: Record<string, { tone: Tone; text: string }> = {
   PENDING: { tone: 'warn', text: '대기' }, APPROVED: { tone: 'ok', text: '승인' }, REJECTED: { tone: 'bad', text: '반려' },
@@ -30,7 +32,9 @@ const isWritten = (a: Approval) => isApproval(a) && str(a.target.id);
 const isList = (l: ApprovalList) => !!l && Array.isArray(l.items) && l.items.every(isApproval) && (l.next_cursor === null || str(l.next_cursor));
 const isMapPreview = (p: ApprovalDetail['preview']): p is ApprovalMapPreview => !!p && typeof p === 'object' && 'floor_name' in p;
 const isAssignPreview = (p: ApprovalDetail['preview']): p is ApprovalAssignmentPreview => !!p && typeof p === 'object' && 'scenario_name' in p;
-const isDetail = (d: ApprovalDetail) => isApproval(d) && (!known(d.kind) || (d.kind === 'SCENARIO_ASSIGNMENT'
+const isLeasePreview = (p: ApprovalDetail['preview']): p is ApprovalLeasePreview => !!p && typeof p === 'object' && 'robot_id' in p && !('scenario_name' in p) && !('floor_name' in p);
+const isDetail = (d: ApprovalDetail) => isApproval(d) && (!known(d.kind) || (d.kind === LEASE ? isLeasePreview(d.preview) && str(d.preview.robot_name) && str(d.preview.robot_id)
+  : d.kind === 'SCENARIO_ASSIGNMENT'
   ? isAssignPreview(d.preview) && str(d.preview.scenario_name) && str(d.preview.robot_name)
     && ((str(d.preview.scenario_id) && int(d.preview.scenario_version)) || (ended(d) && d.preview.scenario_id === null && d.preview.scenario_version === null))
   : isMapPreview(d.preview) && str(d.preview.floor_name)
@@ -41,7 +45,7 @@ const scenName = (p: ApprovalAssignmentPreview) => (p.scenario_id === null ? del
 const floorOf = (p: ApprovalMapPreview) => (p.floor_id === null ? deleted(p.floor_name) : p.floor_name);
 const pan = (n: number | null) => `판 ${n ?? '?'}`;
 /** 층 · 기준 판 → 대상 판 */
-const what = (p: ApprovalDetail['preview']) => (isAssignPreview(p) ? `«${scenName(p)}» ${pan(p.scenario_version)} → ${p.robot_name}`
+const what = (p: ApprovalDetail['preview']) => (isLeasePreview(p) ? `${p.robot_name} · ${p.assignee ? `${p.assignee.display_name} 담당` : '담당 없음'}` : isAssignPreview(p) ? `«${scenName(p)}» ${pan(p.scenario_version)} → ${p.robot_name}`
   : isMapPreview(p) ? `${floorOf(p)} · ${p.base_version_number != null ? `판 ${p.base_version_number}` : '빈 지도'} → ${pan(p.target_version_number)}` : '');
 
 type View = 'PENDING' | 'ALL';
@@ -150,7 +154,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
     return () => { live = false; };
   }, [n]);
   // 전후 비교 = 지도 탭 비교 그대로: 대상 판(target)을 그 기준 판(base_ref = 대상 판의 기준 판)과
-  const target = d && known(d.kind) && d.kind !== 'SCENARIO_ASSIGNMENT' ? d.target.id ?? '' : '';   // 판이 지워졌으면(null) 비교 없이
+  const target = d && known(d.kind) && d.kind !== 'SCENARIO_ASSIGNMENT' && d.kind !== LEASE ? d.target.id ?? '' : '';   // 조종권 요청 target 은 로봇(판 아님)   // 판이 지워졌으면(null) 비교 없이
   useEffect(() => {
     if (!target) return;
     let live = true;
@@ -162,7 +166,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
     : <p className="lv-note" role="status">결재 내용을 불러오는 중…</p>;
 
   const mine = d.requester.id === me, open = d.status === 'PENDING', p = known(d.kind) && isMapPreview(d.preview) ? d.preview : null, lock = busy || loading || !!err;
-  const ap = known(d.kind) && isAssignPreview(d.preview) ? d.preview : null;
+  const ap = known(d.kind) && isAssignPreview(d.preview) ? d.preview : null, lp = d.kind === LEASE && isLeasePreview(d.preview) ? d.preview : null;
   const again = () => { setLoading(true); setN(n + 1); recheck(); };
   const run = async (a: Act) => {
     if (sending.current || loading || err) return;   // 두 번 누름(화면이 잠기기 전 두 번째 누름도)·상태 확인 전
@@ -198,10 +202,15 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
 
   return <div className="fh-form" aria-label="결재 내용">
     <div className="fh-row"><h2 className="fh-grow">{KIND[d.kind] ?? '지원 전 종류'} · {d.requester.display_name} · {when(d.created_at)}</h2><Chip {...status(d.status, d.kind)} /></div>
-    {p || ap ? <b>{what(d.preview)}{open ? ' (요청)' : ''}</b> : <p className="lv-note">이 화면에서 아직 처리할 수 없는 종류의 결재입니다.</p>}
+    {p || ap || lp ? <b>{what(d.preview)}{open ? ' (요청)' : ''}</b> : <p className="lv-note">이 화면에서 아직 처리할 수 없는 종류의 결재입니다.</p>}
     {ap && <div className="fh-form" aria-label="배정 미리보기" data-assign-preview>
       <Line k="시나리오"><span>{scenName(ap)}</span></Line><Line k="판"><span>{pan(ap.scenario_version)}</span></Line>
       <Line k="로봇"><span>{ap.robot_name}</span></Line><Line k="요청자"><span>{d.requester.display_name}</span></Line></div>}
+    {lp && <div className="fh-form" aria-label="조종권 요청" data-lease-preview>
+      <Line k="로봇"><span translate="no">{lp.robot_name}</span></Line><Line k="담당자"><span>{lp.assignee?.display_name ?? '없음'}</span></Line>
+      <Line k="요청자"><span>{d.requester.display_name}</span></Line><Line k="결과"><span>{status(d.status, d.kind).text}</span></Line>
+      <Line k="요청 시각"><span>{when(d.created_at)}</span></Line>{d.decided_at && <Line k="답한 시각"><span>{when(d.decided_at)}</span></Line>}
+      {open && <p className="lv-note" data-lease-where>조종권 요청은 알림 창에서 수락하거나 거절합니다.</p>}</div>}
     {d.status === 'STALE' && <p className="fh-msg" role="alert">{ap ? `${STALE_ASSIGN} ${mine ? '' : '요청자가 다시 요청해야 합니다.'}` : `요청 이후 지도가 바뀌어 이 요청은 더 이상 적용할 수 없습니다. ${mine ? '새 승인 판에서 다시 요청하세요.' : '요청자가 새 승인 판에서 다시 요청해야 합니다.'}`}</p>}
     {p && !target && <p className="lv-note" data-gone>요청한 지도 판이 층과 함께 완전 삭제되어 비교할 수 없습니다.</p>}
     {p && target && (v ? <Compare v={v} list={p.base_version_number != null && d.base_ref?.id ? [{ id: d.base_ref.id, number: p.base_version_number }] : []} cancel={cancel}
@@ -211,7 +220,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
     <Line k="요청 이유"><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{d.reason?.trim() || '이유 없음'}</span></Line>
     {d.decider && <Line k="처리"><span>{d.decider.display_name}{d.decided_at ? ` · ${when(d.decided_at)}` : ''}</span></Line>}
     {d.decision_comment && <Line k={d.status === 'REJECTED' ? '반려 이유' : '의견'}><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{d.decision_comment}</span></Line>}
-    {open && mine && <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => run('cancel')}>요청 취소</button></div>}
+    {open && mine && !lp && <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => run('cancel')}>요청 취소</button></div>}
     {open && admin && !mine && (p || ap) && <>
       <label className="fh-field"><span>의견(선택)</span><input className="inp" maxLength={2000} value={comment} disabled={lock} onChange={(e) => setComment(e.target.value)} /></label>
       <div className="fh-row"><button type="button" className="btn" disabled={lock || ask} aria-pressed={rejecting} onClick={() => { setRejecting(!rejecting); setAsk(false); setMsg(null); }}>반려</button>

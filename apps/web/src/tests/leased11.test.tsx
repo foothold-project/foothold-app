@@ -1,6 +1,6 @@
 // D11 조종권 단추(REQ-lead-1129-0524 · W2-lease-contract-1129): 단추는 서버 lease_actions 로만 켬, 웹에서 규칙을 계산하지 않음.
 // 가짜 응답 시험(서버 77a4adbe 묶음 재기동 전). 받는 쪽: lease.requested(route OWNER|ADMIN) = 허가 · 거절 창 · 30 s 세기
-import { HIDDEN_BACK } from '../rt';
+import { HIDDEN_BACK, rt } from '../rt';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -99,7 +99,7 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
     click(btn()!);
-    expect(box.textContent).toContain('허가할 담당자 · 총괄이 접속해 있지 않아 요청을 보낼 수 없습니다.');
+    expect(box.textContent).toContain('총괄이 접속해 있지 않아 조종권 요청을 보낼 수 없습니다.');   // A4: 요청은 총괄에게만
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     click(btn()!);
     expect(box.textContent).toContain('회수하지 못했습니다');
@@ -119,7 +119,7 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
 describe('D11 받는 쪽: lease.requested route OWNER | ADMIN = 허가 · 거절 창 (조종권이 없어도) · 30 s 세기', () => {
   beforeEach(() => { reply = () => ({ ok: true }); });
   it('총괄이 조종 중이 아니어도 ADMIN 경로 요청이면 창이 뜨고 허가 = lease.respond accept', () => {
-    mount('u-park'); serve('r7');
+    mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', null, null, 'none')); });
     const exp = new Date(Date.now() + 30_000).toISOString();
     act(() => { w.recv({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route: 'ADMIN', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: exp }); });
@@ -143,7 +143,7 @@ describe('D11 검토 뒤따름(REVIEW-web-lease-d11 · 중간 1 · 낮음 4)', (
   beforeEach(() => { reply = () => ({ ok: true }); });
   const askAdmin = (secs: number, id = 'q1') => ({ t: 'lease.requested', robot: 'r7', request_id: id, route: 'ADMIN', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + secs * 1000).toISOString() });
   it('중간: 브라우저 시계가 늦어 남은 시간이 30 s 를 넘으면 30 s 로 자름(10 s 로 떨어지지 않음)', () => {
-    mount('u-park'); serve('r7');
+    mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', null, null, 'none')); });
     act(() => { w.recv(askAdmin(45)); });
     tick(25_000);
@@ -163,19 +163,19 @@ describe('D11 검토 뒤따름(REVIEW-web-lease-d11 · 중간 1 · 낮음 4)', (
     expect(sent('lease.request')).toEqual([]);
   });
   it('③ 조종권을 쥐지 않은 승인자가 허가하면 「허가했습니다」', () => {
-    mount('u-park'); serve('r7');
+    mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', null, null, 'none')); });
     act(() => { w.recv(askAdmin(30)); });
     act(() => { ($('[data-give]') as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
     act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
-    expect(box.textContent).toContain('허가했습니다');
-    expect(box.textContent).not.toContain('조종권을 넘겼습니다');
+    expect(rt.get('r7').notice).toBe('허가했습니다.');   // A4: 총괄 화면(로봇 탭이 다른 로봇을 보여도 r7 의 글)
+    expect(rt.get('r7').notice).not.toContain('조종권을 넘겼습니다');
   });
   it('④ 새 lease 를 받아도 담당자 · 총괄 경로 허가 창은 남음', () => {
-    mount('u-park'); serve('r7');
+    mount('u-kim'); serve('r7');
     act(() => { w.recv(leaseA('r7', null, null, 'none')); });
     act(() => { w.recv(askAdmin(30, 'q7')); });
-    act(() => { w.recv(leaseA('r7', PARK, 'L3', 'return')); });
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });   // A4: 총괄 경로는 총괄 화면만 · 운영자가 쥔 새 lease 프레임
     expect($('[data-takeover-ask]')).not.toBeNull();
   });
 });
@@ -202,5 +202,74 @@ describe('허가 창 시계(lead 06:57): (0, 30 s] 면 그 값, 0 이하 · 30 s
     expect(open()).toBe(true);
     act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'qc', result: 'TIMEOUT' }); });
     expect(open()).toBe(false);
+  });
+});
+
+describe('[A4] 조종권 요청은 총괄 화면에만(app-lx 19:13)', () => {
+  beforeEach(() => { reply = () => ({ ok: true }); });
+  const askA4 = (p: Record<string, unknown> = {}) => ({ t: 'lease.requested', robot: 'r7', request_id: 'qa4', route: 'ADMIN', requester: { id: 'u-lee', display_name: '운영자 A', role: 'OPERATOR' },
+    assignee: { id: 'u-park', display_name: '운영자 B' }, robot_name: 'K-08', expires_at: new Date(Date.now() + 30_000).toISOString(), ...p });
+  const tap = (s: string) => act(() => { ($(s) as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+  it('총괄 창 = 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 = lease.respond accept true', () => {
+    mount('u-kim'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L1', 'recall')); });
+    act(() => { w.recv(askA4()); });
+    const ask = $('[data-takeover-ask]')!;
+    expect(ask.querySelector('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect($('[data-give]')!.textContent).toBe('수락'); expect($('[data-keep]')!.textContent).toBe('거절');
+    expect(ask.textContent).toContain('30 초 안에 답하지 않으면 요청이 끝납니다');
+    tap('[data-give]');
+    expect(sent('lease.respond')).toMatchObject([{ robot: 'r7', request_id: 'qa4', accept: true }]);
+    expect(sent('lease.take')).toEqual([]);
+  });
+  it('거절 = lease.respond accept false · 담당자 없으면 「운영자 A 가 K-08 조종권을 요청했습니다」', () => {
+    mount('u-kim'); serve('r7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    act(() => { w.recv(askA4({ assignee: null })); });
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 K-08 조종권을 요청했습니다');
+    tap('[data-keep]');
+    expect(sent('lease.respond')).toMatchObject([{ robot: 'r7', request_id: 'qa4', accept: false }]);
+  });
+  it('운영자 화면에는 총괄 창이 뜨지 않음(조종 중이어도) · 담당자 경로(OWNER)는 그대로', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L1', 'return')); });
+    act(() => { w.recv(askA4()); });
+    expect($('[data-takeover-ask]')).toBeNull();
+    expect(box.textContent).not.toContain('담당 로봇 K-08 조종권을 요청했습니다');
+    act(() => { w.recv(askA4({ route: 'OWNER', request_id: 'qo' })); });
+    expect($('[data-takeover-ask]')).not.toBeNull();
+    expect($('[data-give]')!.textContent).toBe('넘기기');
+  });
+  it('요청자: 대기 글 = 총괄에게 · DECLINED(route ADMIN) = 「총괄님이 조종권 요청을 반려했습니다.」 · TIMEOUT = 30 초 한 줄', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
+    click(btn()!);
+    expect(box.textContent).toContain('총괄에게 조종권을 요청했습니다');
+    expect(box.textContent).not.toContain('이OO 님에게 조종권을 요청했습니다');
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', route: 'ADMIN' }); });
+    expect(box.textContent).toContain('총괄님이 조종권 요청을 반려했습니다.');
+    expect(box.textContent).not.toContain('이OO님이 거절했습니다');
+    tick(31_000);
+    act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
+    click(btn()!);
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q2', result: 'TIMEOUT', route: 'ADMIN' }); });
+    expect(box.textContent).toContain('총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.');
+  });
+});
+
+describe('[A4] 영어 키', () => {
+  it('총괄 창 · 대기 · 반려 · 시간 초과 · 접속 없음 · 결재 줄이 영어로', async () => {
+    const { en } = await import('../lang');
+    expect(en('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08, owned by 운영자 B');
+    expect(en('운영자 A 가 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08');
+    expect(en('총괄에게 조종권을 요청했습니다')).toBe('Requested control from the admin');
+    expect(en('총괄에게 조종권을 요청했습니다.')).toBe('Requested control from the admin.');
+    expect(en('총괄에게 조종권을 요청했습니다. (7초)')).toBe('Requested control from the admin. (7 s)');
+    expect(en('총괄님이 조종권 요청을 반려했습니다.')).toBe('The admin rejected the control request.');
+    expect(en('총괄님이 운영자 A님의 조종권 요청을 반려했습니다')).toBe("The admin rejected 운영자 A's control request.");
+    expect(en('총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.')).toMatch(/^The admin did not answer within 30 s/);
+    expect(en('총괄이 접속해 있지 않아 조종권 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.')).toMatch(/^The admin is not online/);
+    expect(en('수락')).toBe('Accept'); expect(en('거절')).toBe('Decline'); expect(en('조종권 요청')).toBe('Request control');
+    expect(en('K-08 · 운영자 B 담당')).toBe('K-08 · owned by 운영자 B');
   });
 });

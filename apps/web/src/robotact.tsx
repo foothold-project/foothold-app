@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ScreenAction } from '../../contracts/ts';
 import type { Tok } from './serverdrive';
-import type { Live } from './rt';
+import { ASK_CHIEF, type Live } from './rt';
 import { ACTION_NAMES, FACTORY_OFF, LOWLEVEL } from './screens/actiontrial';
 
 /** 자세 · 동작 단추 일곱(시안 순서 · 글 · 리모컨 조합 글 그대로) → 계약 ScreenAction 이름 */
@@ -52,7 +52,7 @@ const secsOf = (until: number, now: number) => Math.max(0, Math.ceil((until - no
 export function requestLine(l: Pick<Live, 'outgoing' | 'busy' | 'cooldown' | 'holder'>, now: number) {
   return l.outgoing?.canceling ? '요청을 취소하는 중입니다.'
     : l.busy ? BUSY_TEXT[l.busy]
-    : l.outgoing ? `${l.holder?.name || '조종하는 사람'}님에게 요청했습니다. (${secsOf(l.outgoing.until, now)}초)`
+    : l.outgoing ? `${ASK_CHIEF}. (${secsOf(l.outgoing.until, now)}초)` /* A4: 총괄에게 */
     : l.cooldown > now ? `${secsOf(l.cooldown, now)}초 뒤 다시 요청할 수 있습니다.` : '';
 }
 
