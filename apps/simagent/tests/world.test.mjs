@@ -53,3 +53,24 @@ test('MuJoCo wasm 입구: npm 배치와 FH_SIM_ASSETS mujoco/ 배치 둘 다 찾
     assert.throws(() => mujocoEntry(empty), /MuJoCo wasm/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('정책 고르기: 후보 1 (F m250) 파일이 있으면 그것, 없으면 m15500, 둘 다 없으면 오류', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pickStartPolicy } = await import('../world.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'fh-policy-pick-'));
+  try {
+    const touch = (name) => writeFileSync(join(root, name), '');
+    assert.throws(() => pickStartPolicy(root, 'off'), /정책 파일/);
+    touch('start-m15500_map_off.onnx'); touch('start-m15500_map_on.onnx');
+    assert.equal(pickStartPolicy(root, 'off').model, 'start-m15500');
+    touch('start-F-Gamp3s2-m250_map_off.onnx'); touch('start-F-Gamp3s2-m250_map_on.onnx');
+    const off = pickStartPolicy(root, 'off'), on = pickStartPolicy(root, 'reconstruction');
+    assert.equal(off.model, 'start-F-Gamp3s2-m250');
+    assert.equal(off.file, 'start-F-Gamp3s2-m250_map_off.onnx');
+    assert.ok(off.sha256.startsWith('d2b1c4ed775d'));
+    assert.ok(on.sha256.startsWith('b1437db3f03f'));
+    assert.throws(() => pickStartPolicy(root, 'gt'), /FH_SIM_START_MAP/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

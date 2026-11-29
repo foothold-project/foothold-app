@@ -10,12 +10,25 @@ import { decodeMap } from '../../mobile/sim/lidar.js';
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js';
 
-// 결과 서버 시뮬은 실기와 같은 START m15500 만 쓴다 (팀장 11/28 11:50). policy_v2 (nvidia-demo) 는 쓰지 않는다.
+// 결과 서버 시뮬은 START 정책만 쓴다. policy_v2 (nvidia-demo) 는 쓰지 않는다.
 // 입력 · 출력 계약은 m13000 과 같다 (contract.json 대조): start-demo-adapter.js 의 관측 조립을 그대로 쓰고 파일만 바꾼다.
 export const START_M15500 = {
   off: { file: 'start-m15500_map_off.onnx', sha256: 'be6c8b103d3b39503447ee71076ec199e5ed0688c3540ccfe449a96d6e2a9a41' },
   reconstruction: { file: 'start-m15500_map_on.onnx', sha256: 'df91c2d772c7d054e33c74fca479e79550cfd228d7682402f7eef4a0865e279f' },
 };
+// 정본 후보 1 (팀장 11/29 05:56): EX-42 F 얼림 Gamp3s2 m250. contract.json 은 m15500 과 이름 · sha · 출처만 다르다.
+export const START_F_M250 = {
+  off: { file: 'start-F-Gamp3s2-m250_map_off.onnx', sha256: 'd2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf' },
+  reconstruction: { file: 'start-F-Gamp3s2-m250_map_on.onnx', sha256: 'b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1' },
+};
+const START_POLICIES = [['start-F-Gamp3s2-m250', START_F_M250], ['start-m15500', START_M15500]]; // 앞이 먼저
+
+/** 정책 폴더에 있는 START 정책 하나를 고른다 (후보 1 이 먼저). sha 는 loadWorld 가 파일을 읽은 뒤 맞춘다. */
+export function pickStartPolicy(policyDir, startMap) {
+  if (!START_M15500[startMap]) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction 중 하나: ${startMap}`);
+  for (const [model, files] of START_POLICIES) if (existsSync(join(policyDir, files[startMap].file))) return { model, ...files[startMap] };
+  throw new Error(`정책 파일 없음: ${policyDir} 에 ${START_POLICIES.map(([, f]) => f[startMap].file).join(' · ')} 중 하나`);
+}
 let ort; // onnxruntime-node 는 한 번만
 
 // MuJoCo wasm 입구. 개발 묶음 (mobile 과 같은 npm 배치) 과 배포 묶음 FH_SIM_ASSETS (deploy/prepare_sim.py: mujoco/) 둘 다.
@@ -40,8 +53,7 @@ function rng(seed) {
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
   startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
-  const pick = START_M15500[startMap];
-  if (!pick) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction 중 하나: ${startMap}`);
+  const pick = pickStartPolicy(policyDir, startMap);
   if (!ortNode) throw new Error('FH_SIM_ORT_NODE (onnxruntime-node 입구 파일) 필요');
   if (!/^[a-z0-9-]+$/.test(mapId) || !JSON.parse(read('maps.json')).some((m) => m.id === mapId)) throw new Error(`목록에 없는 지도: ${mapId}`);
   if (!mujoco) {
@@ -60,7 +72,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
 
   const model = readFileSync(join(policyDir, pick.file));
   const sha = createHash('sha256').update(model).digest('hex');
-  if (sha !== pick.sha256) throw new Error(`정책 파일 sha256 이 m15500 이 아님: ${pick.file} ${sha.slice(0, 8)}`);
+  if (sha !== pick.sha256) throw new Error(`정책 파일 sha256 이 ${pick.model} 이 아님: ${pick.file} ${sha.slice(0, 8)}`);
   ort ??= await import(pathToFileURL(resolve(ortNode)));
   const adapter = POLICY_MODES.start, contract = { ...adapter.onnx, file: pick.file };
   const policy = withPolicyState(await loadOnnxPolicy(ort, model, contract, 'cpu'), contract);
@@ -70,7 +82,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const feet = FEET.map((n) => mj.mj_name2id(sim.m, mj.mjtObj.mjOBJ_GEOM.value, n));
 
   return {
-    mj, sim, map, spawn, policy: { model: 'start-m15500', file: pick.file, sha256: sha, startMap },
+    mj, sim, map, spawn, policy: { model: pick.model, file: pick.file, sha256: sha, startMap },
     /** 정책 주기(50 Hz)로 sec 초 진행. cmd = [vx, vy, wz] (몸통 좌표). ONNX 라 step 은 비동기 */
     async run(sec, cmd = [0, 0, 0]) {
       sim.cmd = cmd.slice();

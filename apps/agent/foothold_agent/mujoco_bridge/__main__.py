@@ -77,6 +77,13 @@ def identity(now):
             'execution_capabilities': dict(contract='scenario/2', revision=1, actions=actions)}
 
 
+def sim_policy_name(env):
+    """START policy the child opens (apps/simagent/world.mjs pickStartPolicy, same order; the child checks sha256)."""
+    folder = Path(env.get('FH_SIM_POLICY_DIR') or env.get('FH_SIM_SRC') or '.')
+    suffix = 'map_on' if env.get('FH_SIM_START_MAP') == 'reconstruction' else 'map_off'
+    return next((m for m in ('start-F-Gamp3s2-m250', 'start-m15500') if (folder / f'{m}_{suffix}.onnx').exists()), 'start-m15500')
+
+
 def run_config(env):
     keys = ('FH_SIM_ROBOT_ID', 'FH_SIM_ORG_ID', 'FH_SIM_MAP_BINDINGS', 'FOOTHOLD_SCENARIO_DATA_ORIGIN',
             'FOOTHOLD_RUN_OUTBOX_PATH')
@@ -91,7 +98,7 @@ def run_config(env):
         raise ValueError('FH_SIM_MAP_BINDINGS must be the server SimMapBinding list')
     return dict(robot=env['FH_SIM_ROBOT_ID'], org=env['FH_SIM_ORG_ID'], bindings=bindings,
                 origin=env['FOOTHOLD_SCENARIO_DATA_ORIGIN'], outbox=env['FOOTHOLD_RUN_OUTBOX_PATH'],
-                spawn_floor=env.get('FH_SIM_SPAWN_FLOOR') or 'l1')
+                spawn_floor=env.get('FH_SIM_SPAWN_FLOOR') or 'l1', policy=sim_policy_name(env))
 
 
 def body_binding(cfg):
@@ -178,7 +185,7 @@ def build_hub(cfg, sink, settings, pose, now):
     journal = RunOutbox(cfg['outbox'])
     source = GridSource(ScenarioSource(cfg['origin'], settings.token), grids)
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
-              policy_name='start-m15500', policy_version='mujoco-local', simulation=True,
+              policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
     session = Observer(hub)
     hub.record = session.retain
