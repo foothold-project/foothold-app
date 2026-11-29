@@ -319,6 +319,10 @@ class CurrentRun(Contract):
     status: RunRecordStatus
     scenario_name: str
     progress: Progress
+    # 같은 이름의 배정이 여럿일 때 웹이 이름 대신 id 로 배정 · 시나리오 판을 찾게 한다.
+    # 에이전트 보고 실행이 서버 DB 실행과 다르면 None.
+    assignment_id: UUID | None = None
+    scenario_version_id: UUID | None = None
 
 
 class DeviceStatusCode(Contract):

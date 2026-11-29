@@ -26,6 +26,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "assignment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Assignment Id"
+    },
     "id": {
       "format": "uuid",
       "title": "Id",
@@ -37,6 +50,19 @@
     "scenario_name": {
       "title": "Scenario Name",
       "type": "string"
+    },
+    "scenario_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Version Id"
     },
     "status": {
       "anyOf": [
@@ -67,7 +93,9 @@
     "id",
     "status",
     "scenario_name",
-    "progress"
+    "progress",
+    "assignment_id",
+    "scenario_version_id"
   ],
   "title": "CurrentRun",
   "type": "object"
