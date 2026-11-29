@@ -189,6 +189,7 @@ export const api = {
   version: (id: string, cancel?: AbortSignal) => call<MapVersion>('GET', `/map-versions/${encodeURIComponent(id)}`, undefined, { cancel, ms: MAP_READ_MS }),
   /** 판 그림(png) 주소 — <image> 가 쿠키로 바로 받는다(큰 그림을 JS 메모리로 옮기지 않음) */
   imageUrl: (id: string) => `${BASE}/map-versions/${encodeURIComponent(id)}/image`,
+  mapThumbUrl: (id: string, model: string) => `${BASE}/map-versions/${encodeURIComponent(id)}/thumbnail?model=${encodeURIComponent(model)}`,
   /** 판 3D 모형(model/gltf-binary · ETag = model_sha256). 없으면 404 MODEL_NOT_FOUND */
   modelUrl: (id: string) => `${BASE}/map-versions/${encodeURIComponent(id)}/model`,
   /** 판 3D 모형 바이트. call 의 401(로그인 정리)·시간 한도·거둠을 그대로 */

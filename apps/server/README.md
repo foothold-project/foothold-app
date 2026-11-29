@@ -578,6 +578,17 @@ notifications의 앱 권한은 SELECT/INSERT와 `UPDATE(read_at)`뿐이다. 초�
   판 PATCH/PUT/DELETE API는 없다. `fh_app`은 INSERT/SELECT 및 `UPDATE(status)`만 가능하다.
   서버 시작 때 내용 열 UPDATE·표 전체 UPDATE·DELETE·TRUNCATE 권한을 가진 DB 계정을 거절한다.
 
+### 3D 지도 썸네일
+
+`GET /map-versions/{id}/thumbnail`은 지도 읽기와 같은 인증을 적용한다. GLB 장면을
+지도 원점·방향·해상도에 맞춘 정사영 PNG로 그린다. `FH_FILES_ROOT/maps/thumbnails/`에
+조직·지도 판·모형 해시·렌더러에 따라 저장한다. 처음 요청에서 생성하고 이후 요청은
+저장본을 읽는다. 현장 스캔 및 GLB 없는 지도에서는 웹이 점유 격자를 쓴다.
+
+서버 계정의 PATH에 샌드박스를 사용할 수 있는 Chromium 또는 Google Chrome이 필요하다.
+웹 빌드에서 생성된 `apps/web/dist/thumbnail-renderer/render.js`를 서버 릴리스에 같이 둔다.
+렌더러나 브라우저가 없으면 API는 503을 반환하고 웹은 점유 격자로 표시한다.
+
 ### 원시 업로드 두 단계
 
 추가 Python 의존성 없이 `POST /uploads`의 원시 본문을 사용한다.
