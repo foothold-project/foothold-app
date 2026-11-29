@@ -2,6 +2,8 @@
   "$id": "fh-app/1/MessageCode",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "enum": [
+    "REMOTE_HELD",
+    "REMOTE_CONTROL_CHANGED",
     "GO2_ACTION",
     "ACTION_NOT_ALLOWED",
     "SIM_ACTION_UNSUPPORTED",

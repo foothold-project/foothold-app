@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from apps.contracts import models as C
 from .test_api import csrf
+from .test_realtime import rt  # noqa: F401 (fixture)
 
 P = '/api/v1/org/settings'
 DEFAULTS = dict(sim_max_vx=1.5, sim_min_vx=0.2, sim_max_vy=0.5,

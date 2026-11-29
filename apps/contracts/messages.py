@@ -37,6 +37,8 @@ PARAM_TYPES = {
 
 # event message code -> params it carries (all keys always present, values may be null).
 EVENT_MESSAGE_PARAMS = {
+    'REMOTE_HELD': ('time', 'robot'),
+    'REMOTE_CONTROL_CHANGED': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
     'ACTION_NOT_ALLOWED': ('time', 'robot'),
     'SIM_ACTION_UNSUPPORTED': ('time', 'robot'),

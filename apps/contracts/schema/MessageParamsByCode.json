@@ -3699,6 +3699,60 @@
       "title": "MessageParamsRelease",
       "type": "object"
     },
+    "MessageParamsRemoteControlChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteControlChanged",
+      "type": "object"
+    },
+    "MessageParamsRemoteHeld": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteHeld",
+      "type": "object"
+    },
     "MessageParamsRequest": {
       "additionalProperties": false,
       "properties": {
@@ -6982,6 +7036,12 @@
     "RELEASE": {
       "$ref": "#/$defs/MessageParamsRelease"
     },
+    "REMOTE_CONTROL_CHANGED": {
+      "$ref": "#/$defs/MessageParamsRemoteControlChanged"
+    },
+    "REMOTE_HELD": {
+      "$ref": "#/$defs/MessageParamsRemoteHeld"
+    },
     "REQUEST": {
       "$ref": "#/$defs/MessageParamsRequest"
     },
@@ -7242,6 +7302,8 @@
     }
   },
   "required": [
+    "REMOTE_HELD",
+    "REMOTE_CONTROL_CHANGED",
     "GO2_ACTION",
     "ACTION_NOT_ALLOWED",
     "SIM_ACTION_UNSUPPORTED",
