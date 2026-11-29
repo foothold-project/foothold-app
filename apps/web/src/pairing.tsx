@@ -25,9 +25,13 @@ export const ADD_FAIL: Record<string, string> = {
   SIM_START_BLOCKED: '시작 자리가 막힌 칸이거나 진입 금지 구역입니다. 빈 바닥을 고르세요.',
   SIM_START_MAP_MISSING: '이 층에 승인된 지도가 없어 시작 자리를 정할 수 없습니다. 지도를 승인한 뒤 다시 하세요.',
   ROBOT_NAME_TAKEN: '같은 이름의 로봇이 이미 있습니다. 다른 이름을 넣으세요.',
-  FLOOR_NOT_FOUND: '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.',
+  FLOOR_NOT_FOUND: '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.',   // 404 이지만 코드 만료(그냥 404)와 따로(app-lx 확정)
+  SIM_SPAWN_UNSUPPORTED: '이 지도의 시뮬 세계는 시작 자리를 정해 띄울 수 없습니다. 기본 출발점으로 다시 하세요.',
+  SIM_SLOT_ALREADY_RUNNING: '이미 띄운 내 시뮬 로봇의 이름이나 시작 자리가 다릅니다. 그 로봇을 먼저 끝낸 뒤 다시 하세요.',
 };
-const pairFail = (e: unknown) => {
+/** 시작 자리를 보낸 시뮬 추가의 400 VALIDATION: 지점과 좌표를 함께 보냈거나, 서버가 아직 시작 자리를 받지 않는 판(단위 1 배포 전) */
+export const START_400 = '서버가 시작 자리를 받지 않았습니다. 지도 지점이나 좌표 중 하나만 보내야 하고, 서버가 아직 시작 자리를 받지 않는 판일 수 있습니다. 기본 출발점으로 다시 하세요.';
+export const pairFail = (e: unknown) => {
   const f = e as ApiFail;
   if (ADD_FAIL[f.code]) return ADD_FAIL[f.code];
   if (f.code === 'PAIRING_NOT_FOUND' || f.status === 404) return NOT_FOUND;

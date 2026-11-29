@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiFail } from '../api';
 import type { User } from '../fake';
 import { en } from '../lang';
-import { ADD_FAIL } from '../pairing';
+import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { SimAdd } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
@@ -151,7 +151,7 @@ describe('알림(u9_5) 화면', () => {
 });
 
 describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
-  const CODES: [string, number][] = [['SIM_START_POINT_UNKNOWN', 422], ['SIM_START_OUT_OF_BOUNDS', 422], ['SIM_START_BLOCKED', 422], ['SIM_START_MAP_MISSING', 409], ['ROBOT_NAME_TAKEN', 409], ['FLOOR_NOT_FOUND', 404]];
+  const CODES: [string, number][] = [['SIM_START_POINT_UNKNOWN', 422], ['SIM_START_OUT_OF_BOUNDS', 422], ['SIM_START_BLOCKED', 422], ['SIM_START_MAP_MISSING', 409], ['ROBOT_NAME_TAKEN', 409], ['FLOOR_NOT_FOUND', 404], ['SIM_SPAWN_UNSUPPORTED', 409], ['SIM_SLOT_ALREADY_RUNNING', 409]];
   it('연결 확인(failText): 각 코드가 서버 글 대신 읽을 글 · 영어 있음 · 층 없음 404 를 코드 만료로 읽지 않음', () => {
     for (const [code, status] of CODES) {
       const t = failText(new ApiFail(status, code, `server ${code}`));
@@ -160,6 +160,16 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
       expect(en(t), code).toMatch(/^[^가-힣]+$/);
     }
     expect(ADD_FAIL.FLOOR_NOT_FOUND).not.toContain('코드');
+    for (const [code, status] of CODES) expect(pairFail(new ApiFail(status, code, 'x')), code).toBe(ADD_FAIL[code]);
+    expect(en(START_400)).toMatch(/^[^가-힣]+$/);
+  });
+  it('그냥 404(코드 없음 · NOT_FOUND · PAIRING_NOT_FOUND)는 「코드 만료」, 404 FLOOR_NOT_FOUND 는 층 글', () => {
+    for (const code of ['NOT_FOUND', 'PAIRING_NOT_FOUND', '']) {
+      expect(failText(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+      expect(pairFail(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+    }
+    expect(failText(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
+    expect(pairFail(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
   });
   it('시뮬 추가: 시작 거절 코드를 읽을 글로 보인다', async () => {
     vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }], slots: ['s1'] } as never);

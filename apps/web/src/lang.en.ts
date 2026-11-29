@@ -184,6 +184,9 @@ export const EN: Record<string, string> = {
   '시작 자리가 막힌 칸이거나 진입 금지 구역입니다. 빈 바닥을 고르세요.': 'The start spot is blocked or in a no-go zone. Pick open floor.',
   '이 층에 승인된 지도가 없어 시작 자리를 정할 수 없습니다. 지도를 승인한 뒤 다시 하세요.': 'This floor has no approved map, so no start spot can be set. Approve a map, then try again.',
   '같은 이름의 로봇이 이미 있습니다. 다른 이름을 넣으세요.': 'A robot with this name already exists. Enter a different name.',
+  '이 지도의 시뮬 세계는 시작 자리를 정해 띄울 수 없습니다. 기본 출발점으로 다시 하세요.': 'This map’s sim world cannot place a robot at a chosen spot. Try again with the default start.',
+  '이미 띄운 내 시뮬 로봇의 이름이나 시작 자리가 다릅니다. 그 로봇을 먼저 끝낸 뒤 다시 하세요.': 'Your running sim robot already has a different name or start. Stop it first, then try again.',
+  '서버가 시작 자리를 받지 않았습니다. 지도 지점이나 좌표 중 하나만 보내야 하고, 서버가 아직 시작 자리를 받지 않는 판일 수 있습니다. 기본 출발점으로 다시 하세요.': 'The server did not accept the start spot. Send either a map point or coordinates, not both. The server may not take start spots yet. Try again with the default start.',
   '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.': 'That floor was not found. Reload the floor list and pick again.',
 
 
