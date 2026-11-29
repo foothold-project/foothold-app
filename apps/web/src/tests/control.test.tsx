@@ -162,6 +162,33 @@ describe('관제 탭', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe(`repeat(${g20.units ?? g20.cols},1fr)`);
   });
+  // GAP-owner 81 줄 · STATUS (23:52) 13: 10 · 20 대 한 화면 · 상태 칩 합 = 로봇 수 · 빈 칸(유령 타일) 없음 · 고른 테두리 하나
+  const wallCheck = (n: number) => {
+    const w = $('[aria-label="로봇 타일"]'), g = wallGrid(n), cols = g.units ?? g.cols;
+    const spans = [...w.children].map((c) => Number((c as HTMLElement).style.gridColumn.replace('span ', '')) || 1);
+    return { tiles: tiles().length, count: w.dataset.count, cells: spans.reduce((a, b) => a + b, 0), grid: cols * g.rows,
+      states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + Number($(`[data-sum="${k}"] b`).textContent || 0), 0) };
+  };
+  for (const n of [9, 10, 20]) it(`[GAP 81] 실제 ${n} 대: 타일 ${n} · 상태 칩 합 ${n} · 격자 칸 = 타일 칸(빈 칸 없음) · 누르면 고른 테두리 하나`, () => {
+    const R = TWENTY.slice(0, n);
+    mount('u-kim', R); feed(R);
+    const c = wallCheck(n);
+    expect(c).toEqual({ tiles: n, count: String(n), cells: c.grid, grid: c.grid, states: n });
+    act(() => { tile('g5').click(); });
+    expect($$('.u5 .tile.sel').map((t) => t.dataset.robot)).toEqual(['g5']);
+  });
+  for (const n of [10, 20] as const) it(`[GAP 81] 가짜 ?fake=${n} (서버 8 대 + 가짜): 타일 ${n} · 상태 칩 합 ${n} · 빈 칸 없음`, async () => {
+    url(`?fake=${n}`); mount('u-kim', EIGHT); feed(EIGHT);
+    await act(async () => {});
+    const c = wallCheck(n);
+    expect(c).toEqual({ tiles: n, count: String(n), cells: c.grid, grid: c.grid, states: n });
+    // 필터 겹침: 상태 칩 둘 = 두 수의 합만 타일 · 그 대수로 격자 · 빈 칸 없음 · 칩 수는 그대로
+    const num = (k: string) => Number($(`[data-sum="${k}"] b`).textContent);
+    const want = num('임무 중') + num('대기');
+    act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
+    const f = wallCheck(want);
+    expect(f).toEqual({ tiles: want, count: String(want), cells: f.grid, grid: f.grid, states: n });
+  });
   it('네 칸 문턱(CELLS_MAX): 문턱 이하 = 타일에 있음 · 넘으면 뺌 · ?cells=on|off 로 두 판', () => {
     expect(CELLS_MAX).toBe(8);
     mount('u-kim', EIGHT); feed(EIGHT);
