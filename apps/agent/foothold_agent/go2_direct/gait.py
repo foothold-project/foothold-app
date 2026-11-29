@@ -139,7 +139,11 @@ class Gait:
             self._own(p, 'RUNNING', 'RUNNER_STARTED')
         else:
             self.pending = None
-            self._report(p['request_id'], p['gait'], 'REJECTED', RUNNER_REASONS.get(ack.get('reason'), 'GAIT_NOT_STANDING'))
+            # 같은 묶음의 새 STOP 에 버린 키 (Codex r9 P3): 풀기도 같은 묶음이면 stopped:false. 이미 풀렸으니
+            # 「잠금 풀기 필요」 (GAIT_LATCHED) 가 아니라 정지가 먼저라 취소된 것으로 알린다.
+            code = ('GAIT_CANCELLED' if ack.get('reason') == 'stopped' and ack.get('stopped') is False else
+                    RUNNER_REASONS.get(ack.get('reason'), 'GAIT_NOT_STANDING'))
+            self._report(p['request_id'], p['gait'], 'REJECTED', code)
 
     def refresh(self):
         """동작 일감 결과 · 실행기 넘김 끝을 걷기 결과로 옮긴다 (상태 보고마다)."""

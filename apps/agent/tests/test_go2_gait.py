@@ -365,7 +365,8 @@ def test_factory_start_sends_the_start_up_key_like_the_remote(tmp_path, monkeypa
     assert all(name == 'Move' and args == (0., 0., 0.) for name, args in normal.calls)   # 순정 SDK 는 0 출력뿐
 
 
-@pytest.mark.parametrize('reason,code', [('stopped', 'GAIT_LATCHED'), ('remote', 'GAIT_BUSY'), ('phase', 'GAIT_NOT_STANDING')])
+# stopped 를 풀린 실행기 (stopped:false) 가 보내면 같은 묶음 STOP 에 버린 것 (Codex r9 P3). 잠긴 채는 아래 stop_first 시험
+@pytest.mark.parametrize('reason,code', [('stopped', 'GAIT_CANCELLED'), ('remote', 'GAIT_BUSY'), ('phase', 'GAIT_NOT_STANDING')])
 def test_factory_start_runner_refusal(tmp_path, monkeypatch, runner, reason, code):
     (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='r1')
@@ -562,3 +563,15 @@ def test_handover_cancel_latches_the_session_so_the_next_holder_can_unlock(tmp_p
     frame('unlock', lease_id=lease, stop_gen=session.core.stop_gen)
     sink.drain(); runner.serve(); sink.drain(); measured()
     assert not session.core.latch and not sink._operator_stop and session.unlock_refused is None
+
+
+@pytest.mark.parametrize('stopped, code', [(False, 'GAIT_CANCELLED'), (True, 'GAIT_LATCHED')])
+def test_runner_ignored_stopped_reads_as_stop_first_when_already_unlocked(tmp_path, monkeypatch, runner, stopped, code):
+    # Codex r9 P3: 같은 묶음의 새 STOP 에 버린 걸음 키는 stopped:false 로 온다 (풀기도 같은 묶음). 이미 풀렸는데
+    # GAIT_LATCHED (잠금 풀기 필요) 로 보이면 안 된다: 정지가 먼저라 취소된 것 (GAIT_CANCELLED). 잠겨 있으면 그대로
+    (clock, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='p3')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT')
+    with sink._lock:
+        sink.gait.runner_ack(dict(request_id='p3', result='IGNORED', reason='stopped', phase='high', stopped=stopped))
+    assert result(sink) == ('REJECTED', code)

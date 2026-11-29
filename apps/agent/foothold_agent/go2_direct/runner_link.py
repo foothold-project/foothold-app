@@ -135,7 +135,7 @@ class RunnerLink:
                 self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now())
             if request_id is not None and self._sent.get(seq) == request_id:
                 del self._sent[seq]
-                self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase))
+                self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase, stopped=stopped))
 
     def status(self):
         """마지막 응답의 실행기 상태 (0.2 초 안) 또는 None."""
