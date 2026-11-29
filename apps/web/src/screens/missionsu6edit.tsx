@@ -24,9 +24,12 @@ export function useDraftRoute(body: ScenarioWrite | null, id: string, floor: str
   return { x, route, checking: raw !== key };
 }
 
-/** 저장을 막는 까닭(옛 편집 칸과 같은 판정: 미리 확인 전 · 못 감 · 확인 실패 · 접근 금지 구역) */
+export const WAYPOINTS_REQUIRED = '지도를 눌러 지점을 하나 이상 찍으세요.';
+
+/** 저장을 막는 까닭(지점 없음 · 미리 확인 전 · 못 감 · 확인 실패 · 접근 금지 구역) */
 export function blockOf(body: ScenarioWrite | null, route: Route, checking: boolean) {
-  if (!body || !body.waypoints.length) return null;
+  if (!body) return null;
+  if (!body.waypoints.length) return WAYPOINTS_REQUIRED;
   if (checking || !route.pr) return '경로를 확인하는 중입니다.';
   if (route.pr.err) return `경로를 확인하지 못했습니다. ${route.pr.err}`;
   if (route.pr.r && !route.pr.r.reachable) return '갈 수 없는 지점이 있습니다. 표시한 지점을 옮기세요.';
@@ -133,6 +136,7 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
 
 /** u6_3 왼쪽 «할 일 순서»: 지점마다 이동 · 할 일 두 줄 + 끝 동작 · 끌어서 순서 · 고른 줄 자세히 */
 export function ListPane({ e, route, sel, setSel, adding, setAdding }: { e: Edit; route: Route; sel: number | 'end' | null; setSel: (i: number | 'end' | null) => void; adding: boolean; setAdding: (b: boolean) => void }) {
+  const needsPoint = !e.ro && !e.body.waypoints.length;
   const rows: ({ k: 'move' | 'task'; i: number } | { k: 'end' })[] = [...e.body.waypoints.flatMap((_, i) => [{ k: 'move' as const, i }, { k: 'task' as const, i }]), { k: 'end' as const }];
   const PER = 6, [page, setPage] = useState(0), pages = Math.max(1, Math.ceil(rows.length / PER)), at = Math.min(page, pages - 1);
   const fin = e.body.finish ?? { mode: 'STAY' as const, target: null };
@@ -154,8 +158,10 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding }: { e: Edit
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
       <span className="row" style={{ gap: '10px' }}><span className="lab">끌어서 순서 바꾸기</span><Pager n={rows.length} per={PER} at={at} go={setPage} label="할 일" /></span></div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{rows.slice(at * PER, at * PER + PER).map((r, k) => row(r, at * PER + k))}</div>
-    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%' }} disabled={e.ro} aria-pressed={adding} onClick={() => setAdding(!adding)} data-add-step>
+    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
+      aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => setAdding(!adding)} data-add-step>
       <Ic d={IC.plus} />{adding ? '지도에서 자리를 누르세요 · 다시 누르면 그만' : '할 일 추가'}</button>
+    {needsPoint && <p className="lab u6-why bad" id="plan-waypoints-required" role="alert" data-waypoints-required>{WAYPOINTS_REQUIRED}</p>}
     {w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
       <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }}>{jobName(e, w)} · {place(w, route)}</b>
         <span className="row" style={{ marginLeft: 'auto', gap: '6px' }}>

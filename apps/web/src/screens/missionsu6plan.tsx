@@ -15,7 +15,7 @@ import type { Rehearse as AtMap } from './keep';
 
 type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
   /** 일정 칸 임무 이름(시나리오 목록에서 · ScheduleSlot.scenario_name 이 오면 그것) */ names: (id: string | null) => string | undefined;
-  close: () => void; saved: (id: string) => void; rehearse: () => void };
+  close: () => void; saved: (id: string) => void; rehearse: (id: string) => void };
 
 /** 저장으로 새 id 가 생기면 그 id 로 다시 연다(지도 탭 편집 칸과 같음) */
 export function MissionPlan(props: Props) {
@@ -32,6 +32,7 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
   const body = e.body as ScenarioWrite | null, ro = !!e.view || !e.editable;
   const { x, route, checking } = useDraftRoute(body, id, floor, places, cancel, at);
   const block = blockOf(body, route, checking);
+  const pointHint = look === 'list' && body?.waypoints.length === 0;
   useEffect(() => { e.setBlock(block); }, [block]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<number | 'end' | null>(null), [adding, setAdding] = useState(false), [pending, setPending] = useState<Mission | null>(null), [last, setLast] = useState<number | null>(null);
   // 시안처럼 처음엔 첫 할 일을 골라 자세히를 보인다(한 번만)
@@ -61,7 +62,8 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
         {/* 시안 밖 · 새로 그림: 목록으로 돌아가기(시안 u6_3 에는 없음) */}<button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px' }} onClick={close} data-back-list>‹ 임무 목록</button>
-        {!ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px' }} disabled={e.lock || !!block || (!e.dirty && !!id)} title={block ?? undefined} onClick={() => e.save()} data-save>
+        {!ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px' }} disabled={e.lock || !!block || (!e.dirty && !!id)}
+          aria-describedby={block ? (pointHint ? 'plan-waypoints-required' : 'plan-block') : undefined} title={block ?? undefined} onClick={() => e.save()} data-save>
           <Ic d={IC.check} />{e.busy ? '저장하는 중…' : '저장'}</button>}
         <div className="seg2 wseg" role="group" aria-label="목록 · 노드 · 지도 보기">{seg('list', '목록', 'w-list', IC.list)}{seg('node', '노드', 'w-node', IC.node)}{seg('map', '지도', 'w-pin', IC.pin)}</div></div>
     </div>
@@ -80,8 +82,8 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
           {pending && <button type="button" className="lab u6-link" onClick={() => setPending(null)}>고르기 그만</button>}</div>
         {r && <span className="g dk pill" style={{ right: '20px', top: '20px', zIndex: 3, opacity: .55 }} aria-disabled="true" title="키보드 조종은 이 칸에 아직 없습니다(실기 안전 관문 · 속도 설정을 옮기기 전)" data-kbd-drive><Ic d={IC.robot} />키보드로 {r.name} 조종</span>}
       </div>}
-    <Notices e={e} msg={msg} block={!ro && body ? block : null} />
-    <This p={p} robots={robots} rehearse={rehearse} ready={!!id && !e.dirty && !e.lock} names={names} />
+    <Notices e={e} msg={msg} block={!ro && body && !pointHint ? block : null} />
+    <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names} />
     {p.est && p.late && body && <Over p={p} est={p.est} last={last} drop={() => { if (last != null) { put({ ...body, waypoints: body.waypoints.filter((_, k) => k !== last) }); setLast(null); } }} jobs={jobs} body={body} />}
   </section>;
 }
