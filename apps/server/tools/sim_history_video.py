@@ -34,6 +34,12 @@ def render(job, out):
     # Show the robot meshes and map. Hide the collision shapes around the robot.
     options.geomgroup[3] = 0
     camera.distance, camera.azimuth, camera.elevation = 2.6, 132, -23
+    plant = job['world'] == 'plant-a'
+    if plant:
+        # Keep the camera below the next slab and above ground-floor obstructions.
+        camera.distance, camera.elevation = 2.3, -89
+        model.vis.headlight.ambient[:] = (.55, .55, .55)
+        model.vis.headlight.diffuse[:] = (.8, .8, .8)
     joints = [int(model.joint(name).qposadr[0]) for name in job['joint_names']]
     opposing = {at: (q, xyz, wxyz) for at, q, xyz, wxyz in job.get('opposing_frames', [])}
     peer = mujoco.MjData(model) if opposing else None
@@ -57,7 +63,7 @@ def render(job, out):
                     camera.lookat[:] = xyz
                     if other:
                         camera.lookat[:2] = [(a + b) / 2 for a, b in zip(xyz[:2], other[1][:2])]
-                        camera.distance = 4.2
+                        camera.distance = 2.3 if plant else 4.2
                     renderer.update_scene(data, camera=camera, scene_option=options)
                     if other:
                         pose(peer, *other)
