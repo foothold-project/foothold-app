@@ -2805,6 +2805,28 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(rstick(turn, -1)).toEqual([0, 0, -1.2]);
   });
 
+  // 세로 폰 손잡이 크기(u1.app.css · 폭 320 = 92 · 388 이상 = 118). 축 = 손가락 이동 / 반지름(비율) — 크기가 줄면 끝까지 미는 거리도 반지름에 비례해 준다. 끝까지(넘게) 밀어도 teleopCaps 천장
+  for (const size of [92, 118]) it(`손잡이 ${size} px: 끝(축 1)까지 손가락 이동 = 반지름 ${size / 2} px · 반만 밀면 축 0.5 · 넘게 밀어도 상한(sim_max_vx 1.0 · sim_max_wz 0.3)을 넘지 않음`, () => {
+    open(true, { ...ORG, sim_max_vx: 1.0, sim_max_wz: 0.3, sim_max_vy: 0.2 });
+    ready();
+    const { fwd, turn } = sticks(), r = size / 2;
+    for (const el of [fwd, turn]) el.getBoundingClientRect = () => ({ top: 0, left: 0, width: size, height: size }) as DOMRect;
+    const at = (el: Element, dx: number, dy: number) => { ptr(el, 'pointerdown', r - dx, r - dy); tick(200); const v = lastAxes() as number[]; ptr(el, 'pointerup', r, r); tick(100); return v; };
+    expect(at(fwd, 0, r)).toEqual([1.0, 0, 0]);                       // 반지름만큼 = 축 1 = 상한
+    expect(at(fwd, 0, r * 0.5)[0]).toBeCloseTo(0.5 * 0.5 * 1.0, 6);    // 반지름 비율 0.5(전후 s·|s|)
+    expect(at(fwd, 0, r * 3)).toEqual([1.0, 0, 0]);                   // 칸 밖까지 밀어도 천장
+    expect(at(fwd, 0, -r * 3)).toEqual([-1.0, 0, 0]);
+    expect(at(fwd, r * 3, 0)).toEqual([0, 0.2, 0]);
+    expect(at(turn, r, 0)).toEqual([0, 0, 0.3]);
+    expect(at(turn, r * 0.5, 0)[2]).toBeCloseTo(0.15, 6);
+    expect(at(turn, -r * 3, 0)).toEqual([0, 0, -0.3]);
+    // 고정 px 가 아님: 같은 46 px 이동이 92 에서는 끝(축 1), 118 에서는 46/59
+    const a46 = at(fwd, 0, 46)[0];
+    if (size === 92) expect(a46).toBe(1.0); else expect(a46).toBeCloseTo((46 / 59) ** 2 * 1.0, 6);
+    expect(cmds().length).toBeGreaterThan(0);
+    for (const m of cmds()) { const [vx, vy, wz] = m.axes as number[]; expect(Math.abs(vx)).toBeLessThanOrEqual(1.0); expect(Math.abs(vy)).toBeLessThanOrEqual(0.2); expect(Math.abs(wz)).toBeLessThanOrEqual(0.3); }
+  });
+
   it('공용 식 문턱은 조직 stick_deadzone', () => {
     open(true, { ...ORG, stick_deadzone: 0.2 });
     ready();
