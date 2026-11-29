@@ -460,7 +460,7 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
   // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
-  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= W / 2 && p.y >= 0 && p.y <= 250 ? p : null; };   // 칸 밖 점(그림 밖 자리)은 점도 이름표도 그리지 않음
+  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= Math.min(W / 2, 200 * k) && Math.abs(p.y - 125) <= 125 * k ? p : null; };   // 바탕 그림(가운데 400k × 250k) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
   const spots = labelSpots(sorted.flatMap((f) => { const p = seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
   const dots = sorted.flatMap((f) => {
     // 데모 현장 승인 판의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 시안 그림 px = design.json transform(25 + u·3.5, 20 + v·3.5 · v = -y)
