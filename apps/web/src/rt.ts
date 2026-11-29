@@ -122,7 +122,8 @@ export const shownDriveBlocked = (allowed: boolean | undefined, blocked: RobotSu
   !allowed ? blocked ?? null : blocked?.includes('FIELD_GATE_CLOSED') ? ['FIELD_GATE_CLOSED'] : null;
 /** 움직임 문턱(관제 걷기 · 모두 정지 후보 · 변화 감지가 같은 값 · Codex dc43e90a P1-2) */
 export const MOVE_MIN = 0.05;
-export const movingNow = (s: Pick<ScreenState, 'speed'> | null | undefined) => (s?.speed ?? 0) > MOVE_MIN;
+/** 계약에 잰 각속도가 없음(speed = 수평 속도) → 제자리 돌기는 보낸 출력 applied[2](wz) 크기로 봄(reviewer dc43e90a 낮음) */
+export const movingNow = (s: Pick<ScreenState, 'speed' | 'applied'> | null | undefined) => (s?.speed ?? 0) > MOVE_MIN || Math.abs(s?.applied?.[2] ?? 0) > MOVE_MIN;
 /** 이 연결에서 lease 프레임을 받은 로봇: 그 뒤에는 실시간 holder 가 이김(null = 놓음 · Codex dc43e90a P2). 받기 전에는 목록 요약 holder */
 const leaseSeen = new Set<string>();
 export const holderOf = (r: Pick<Robot, 'id' | 'holder'>) => (leaseSeen.has(r.id) ? get(r.id).holder : get(r.id).holder ?? r.holder ?? null);

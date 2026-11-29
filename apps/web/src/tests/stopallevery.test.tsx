@@ -44,6 +44,17 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     stopAll();
     expect(sent()).toEqual(['k1', 'k2', 'k3', 'k5']);
   });
+  // reviewer dc43e90a 낮음(각속도): 계약에 잰 각속도가 없어(ScreenState.speed 는 수평 속도) 제자리 돌기는 보낸 출력 applied[2](wz)로 봄 · 문턱은 같은 0.05 · 부호 무관
+  it('제자리 도는 끝낸 슬롯(speed 0 · applied wz 0.6 또는 -0.6)도 듦 · wz 0.05 는 빠짐', () => {
+    mount({ k3: { speed: 0, applied: [0, 0, -0.6] }, k4: { speed: 0, applied: [0, 0, 0.05] } }, []);
+    stopAll();
+    expect(sent()).toEqual(['k3', 'k5']);
+  });
+  it('제자리 돌기(wz 0.6) 끝낸 슬롯도 듦', () => {
+    mount({ k4: { speed: 0, applied: [0, 0, 0.6] } }, []);
+    stopAll();
+    expect(sent()).toEqual(['k4', 'k5']);
+  });
   it('speed 0.05 는 움직임 아님(문턱 넘음만) · holder 없으면 빠짐', () => {
     mount({ k3: { speed: 0.05 } }, []);
     stopAll();
