@@ -82,7 +82,8 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
   now.current = gate;
   useEffect(() => {
     if (!on || simOff) return;
-    let ws: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined, alive = true;
+    // denied = 4403(권한 거절)을 받음: 이 구독(로봇 · 채널 · 켬)이 바뀌기 전엔 다시 열지 않고 거절 글을 그대로 둠(탭 숨김 · 로봇 끊김에도 · Codex 4e5342bd P2)
+    let ws: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined, alive = true, denied = false;
     const ep = (epsRobot(robot).ch[ch] ??= { epoch: null, gone: new Set() });
     let top = -1, pending: MediaPointCloudHeader | null = null, skip = false, ver = 0;   // skip = pending 의 본문은 읽기만 하고 쓰지 않음 — 이미 본 판·지난 epoch 판(RV-443 ④)
     const gone = ep.gone;   // 지난 epoch(에이전트가 켤 때마다 52비트 무작위라 다시 쓰지 않음)
@@ -132,11 +133,11 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
       const w = ws = new WebSocket(driveMediaUrl(robot, ch));
       w.binaryType = 'arraybuffer';
       w.onmessage = (e: { data?: unknown }) => { if (ws === w) frame(e.data); };
-      w.onclose = (e?: { code?: number }) => { if (ws !== w) return; ws = null; if (sim && e?.code === 4403) { alive = false; return clear('none', MEDIA_DENIED, true); } again('lost', '연결이 끊겼습니다'); };   // 시뮬 4403 = 권한 거절(다시 붙지 않음)
+      w.onclose = (e?: { code?: number }) => { if (ws !== w) return; ws = null; if (sim && e?.code === 4403) { alive = false; denied = true; return clear('none', MEDIA_DENIED, true); } again('lost', '연결이 끊겼습니다'); };   // 시뮬 4403 = 권한 거절(다시 붙지 않음) · 1013 · 1006 등은 다시 시도
     }
-    const vis = () => { if (document.visibilityState === 'hidden') { close(); clear('off'); } else open(); };
+    const vis = () => { if (denied) return; if (document.visibilityState === 'hidden') { close(); clear('off'); } else open(); };
     // 장치 표 확인 전·로봇 끊김이면 닫고 받은 그림은 남긴다(«마지막 그림»), 영구 오류면 닫고 그림을 버린다
-    hold.current = (g) => { if (g === 'ok') { if (!ws) clear('wait'); return open(); } close(); if (g === 'fault') clear('none', BODY_FAULT, true); else clear('wait', BODY_CHECK); };
+    hold.current = (g) => { if (denied) return; if (g === 'ok') { if (!ws) clear('wait'); return open(); } close(); if (g === 'fault') clear('none', BODY_FAULT, true); else clear('wait', BODY_CHECK); };
     document.addEventListener('visibilitychange', vis);
     hold.current(now.current);
     return () => { alive = false; hold.current = () => {}; close(); document.removeEventListener('visibilitychange', vis); setFeed(blank()); };

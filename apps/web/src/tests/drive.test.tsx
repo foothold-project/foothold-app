@@ -2797,6 +2797,35 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
     } finally { simMedia.on = true; }
   });
+  it('drive-media 닫힘 코드(app-lx 서버): 4403 = 권한 거절 · 다시 열지 않고 탭 숨김 · 다시 보임 · 로봇 끊김 → 다시 연결에도 거절 글 그대로 · 1013 · 1006 = 2 초 뒤 다시 엶 (Codex 4e5342bd P2)', () => {
+    const media = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/lidar'));
+    const live = () => media().filter((x) => x.readyState !== 3);
+    open(false);
+    expect(live()).toHaveLength(1);
+    // 다시 시도하는 닫힘: 1013(서버 잠시 못 받음) · 1006(끊김 · 거절된 연결 올림도 브라우저에는 1006)
+    for (const code of [1013, 1006]) {
+      const n = media().length;
+      act(() => live()[0].drop(code));
+      expect(box.textContent).not.toContain('영상을 볼 권한이 없습니다');
+      tick(2000);
+      expect(media()).toHaveLength(n + 1);   // 다시 엶
+      expect(live()).toHaveLength(1);
+    }
+    act(() => live()[0].drop(4403));
+    const n = media().length, denied = () => expect(box.textContent).toContain('영상을 볼 권한이 없습니다');
+    denied();
+    hide();
+    denied();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    denied();
+    act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });
+    denied();
+    act(() => { push('r7', { connection: 'ONLINE' } as Partial<ScreenState>); });
+    denied();
+    tick(10_000);
+    expect(media()).toHaveLength(n);   // 거절 뒤엔 새 소켓 없음
+  });
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
     ready();
