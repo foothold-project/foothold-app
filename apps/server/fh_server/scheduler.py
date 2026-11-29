@@ -253,7 +253,9 @@ class Scheduler:
             return  # the RUN lease now belongs to someone else
         holder = rt.arbiter.robot(rid).holder
         transfer = rt.arbiter.robot(rid).transfer
-        if (holder and holder.holder_type == 'RUN' and (lease is None or holder.lease_id == lease)) or (
+        handed = (rt.__dict__.get('handoffs', {}).get(rid) or (None, None))[1]
+        if (holder and holder.holder_type == 'RUN' and holder.lease_id != handed
+                and (lease is None or holder.lease_id == lease)) or (
                 transfer and transfer.actor is None and lease is None):
             rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_finished'))
         rt.scheduled_runs.pop(rid, None)
@@ -333,7 +335,9 @@ class Scheduler:
         state = TERMINAL[run['status']]
         code = None if state == 'DONE' else str(run.get('fail_code') or run['status'])[:64]
         holder = rt.arbiter.robot(rid).holder
-        if holder and holder.holder_type == 'RUN' and holder.actor is None:
+        handed = (rt.__dict__.get('handoffs', {}).get(rid) or (None, None))[1]
+        if holder and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id != handed:
+            # A3 (Codex r5 P1): a lease a leaving person handed to another mission is not this slot's to revoke.
             rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_finished'))
         rt.scheduled_runs.pop(rid, None)
         self.reported.pop(item['slot_id'], None)

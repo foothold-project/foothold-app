@@ -322,3 +322,15 @@ def test_pause_taken_by_writer_but_not_sent_still_wins():
     assert not peer2.halts
     rt2.arbiter.hidden('r', owner2)
     assert rt2.arbiter.robot('r').holder.holder_type == 'RUN'
+
+
+def test_scheduler_release_spares_a_handed_lease():
+    """Codex r5 P1: 예약 칸 정리 (_release) 는 떠난 사람이 다른 임무에 넘긴 lease 를 거두지 않는다."""
+    from types import SimpleNamespace
+    from apps.server.fh_server.scheduler import Scheduler
+    rt, peer, owner, sent = _bare()
+    rt.scheduled_runs = {}
+    rt.arbiter.hidden('r', owner)
+    assert rt.arbiter.robot('r').holder.holder_type == 'RUN'
+    Scheduler._release(SimpleNamespace(rt=rt), 'r', None)
+    assert sent == [] and rt.arbiter.robot('r').holder.holder_type == 'RUN'
