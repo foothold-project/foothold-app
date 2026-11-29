@@ -597,6 +597,13 @@ describe('[Codex P2 · A3] 탭을 숨겨 임무(RUN)로 조종권을 넘긴 뒤 
     expect(box.querySelector('[data-run-main="pause"]')).toBeNull();
     expect(btns()).toContain('조종권 잡기');   // 이어 가려면 조종권부터
   });
+  it('[reviewer Q1] 실기(sim false)는 holder RUN · 도는 임무여도 일시정지 없음 · 보내지 않음(실기 까닭 줄 그대로)', () => {
+    const w = mount({ r: run('MOVING'), holder: RUNH, robot: { ...R, sim: false } });
+    expect(box.querySelector('[data-run-main]')).toBeNull();
+    expect(btn('일시정지')).toBeUndefined();
+    expect($('[data-run-gate]')!.textContent).toContain('실기는 아직 화면에서 임무를 실행할 수 없습니다');
+    expect(runMsgs(w)).toEqual([]);
+  });
   it('남(USER)이 쥐고 있으면 일시정지 없음 · 까닭 줄만 (보내지 않음)', () => {
     const w = mount({ r: run('MOVING'), holder: { id: 'u-park', name: '박OO' } });
     expect(box.querySelector('[data-run-main]')).toBeNull();
