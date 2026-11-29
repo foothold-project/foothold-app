@@ -838,15 +838,15 @@ def create_app(settings: Settings | None = None):
         rt, rid = app.state.realtime, str(robot_id)
         row = await asyncio.to_thread(find_robot, db, user, robot_id)
         authorize(user, 'ROBOT_WRITE', row)
+        if ('owner_user_id' in body.model_fields_set and body.owner_user_id != row.owner_user_id
+                and user.role != 'ORG_ADMIN'):
+            fail(403, 'FORBIDDEN', '담당 바꾸기는 총괄 관리자만 할 수 있습니다.')
         if (row.simulation and 'owner_user_id' in body.model_fields_set
                 and body.owner_user_id != row.owner_user_id and row.sim_state != 'ACTIVE'):
             # 쉬는 시뮬 슬롯은 담당이 없는 것이 규칙이다 (띄운 사람이 담당). 띄운 뒤에 담당을 바꾼다.
             fail(409, 'SIM_ROBOT_IDLE', '시뮬 로봇을 띄운 뒤에 담당을 바꿀 수 있습니다.')
         if 'equipment_tier' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
-        if ('owner_user_id' in body.model_fields_set and body.owner_user_id != row.owner_user_id
-                and user.role != 'ORG_ADMIN'):
-            fail(403, 'FORBIDDEN', '담당 바꾸기는 총괄 관리자만 할 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
         if 'demo' in body.model_fields_set and body.demo != row.demo and user.role != 'ORG_ADMIN':
@@ -902,6 +902,8 @@ def create_app(settings: Settings | None = None):
                                 or caller is None or caller.locked or caller.archived_at is not None):
                             fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
                         authorize(caller, 'ROBOT_WRITE', row)
+                        if caller.role != 'ORG_ADMIN':  # 담당 바꾸기는 총괄만 (A9): 담당이어도 내려간 총괄은 안 됨 (Codex P1)
+                            fail(403, 'FORBIDDEN', '담당 바꾸기는 총괄 관리자만 할 수 있습니다.')
                     if 'owner_user_id' in values:
                         check_owner(db, user, values['owner_user_id'])
                     if changing_owner and old_owner is not None:
