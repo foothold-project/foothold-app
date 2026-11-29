@@ -15,8 +15,8 @@ from sqlalchemy import delete, func, select
 
 from apps.contracts import models as C
 from .map_files import MAX_IMAGE, MAX_YAML, image_bytes, map_yaml, sha256, yaml_bytes
-from .map_thumbnails import ThumbnailUnavailable, find_thumbnail
 from . import idempotency
+from .map_thumbnails import ThumbnailUnavailable, find_thumbnail
 from .resource_archive import require_unused
 from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Site, Terrain, Upload, now
 
