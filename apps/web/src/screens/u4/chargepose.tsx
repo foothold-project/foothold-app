@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { ChargePose, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { MapFrame, MapImage } from '../../mapframe';
-import { floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
+import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
 import { Pick } from './pick';
 
@@ -31,7 +31,7 @@ type Props = { pose: ChargePose | null | undefined; may: boolean; why: string; b
   save: (p: ChargePose | null) => void };
 export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
   // 고를 층 = 지금 승인 지도 판이 있는 층만(팀장 20:03 · 16: 옛 지도 · 지도 없는 층이 섞이지 않게)
-  const t = useTree(cancel), all = floorsOf(t.tree), places = all.filter((x) => x.floor.approved_version_id);
+  const t = useTree(cancel), all = floorsOf(t.tree), places = approvedMapPlaces(all);
   const name = (fid?: string) => { const p = all.find((x) => x.floor.id === fid); return p ? `${p.building.name} ${floorName(p.floor.name)}` : undefined; };
   const [open, setOpen] = useState(false), [floor, setFloor] = useState(pose?.floor_id ?? ''), [pt, setPt] = useState<[number, number] | null>(pose ? [pose.x, pose.y] : null);
   const [yaw, setYaw] = useState(String(deg(pose?.yaw))), [v, setV] = useState<MapVersion | null>(null), [note, setNote] = useState('');

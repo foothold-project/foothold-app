@@ -55,6 +55,7 @@ const ALL = [S1, S2, S3];
 let moreJobs: Mission[] = [];
 /** GET /sites 늦추기(ms · 시험이 바꿈) */
 let floor2 = false;
+let legacyMap = false;
 let effective: Scenario | null = null;
 let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
@@ -92,7 +93,10 @@ function serve() {
     }
     if (path === '/sites' && sitesLate) await new Promise((r) => setTimeout(r, sitesLate));   // 층 목록이 임무 목록보다 늦게 오는 때
     if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 },
-      ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] }], next_cursor: null });
+      ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] },
+      ...(legacyMap ? [{ id: 'legacy-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
+        { id: 'legacy-building', name: '작은 창고', demo: false, floors: [{ id: 'legacy-floor', name: '1층', approved_version_id: 'legacy-map' }] },
+      ] }] : [])], next_cursor: null });
     if (path === '/map-versions/v2') return ok({ ...V1, id: 'v2', floor_id: 'f2', number: 2, upload_id: 'up-v2' });
     if (path === '/map-versions/v9') return ok({ ...V1, id: 'v9', number: 9, status: 'PENDING', upload_id: 'up-v9' });   // D16: 지도 탭에서 보던 판(승인 판이 아님)
     if (path === '/map-versions/v1') return ok(model3 ? { ...V1, model_sha256: 'cd'.repeat(32), model_floor_z: 0 } : V1);
@@ -103,7 +107,10 @@ function serve() {
       for (let r = 0; r < 80; r++) for (let c = 0; c < 100; c++) { const x = -1 + (c + 0.5) * 0.05; if (x >= 2 && x <= 3) cells.push({ index: r * 100 + c, no_go: true, slow: false, max_speed_mps: null }); }
       return ok({ format_version: 1, map_version_id: 'v1', origin: V1.origin, resolution: 0.05, width: 100, height: 80, row_order: 'TOP_TO_BOTTOM', cursor: 0, cells, next_cursor: null });
     }
-    if (path === '/scenarios') return ok({ items: ALL, next_cursor: null });
+    if (path === '/scenarios') return ok({ items: legacyMap ? [
+      scen('s9', '작은 창고 · 옛 임무', [], { floor_ids: ['legacy-floor'], map_version_ids: ['legacy-map'] }),
+      ...ALL,
+    ] : ALL, next_cursor: null });
     if (path === '/missions') return ok({ items: [M1, ...moreJobs], next_cursor: null });
     const m = path.match(/^\/scenarios\/(s\d)$/);
     if (m && method === 'PUT') { const x = ALL.find((s) => s.id === m[1])!; return ok({ ...x, ...body, version: x.version + 1 }); }
@@ -428,6 +435,27 @@ describe('임무 탭(W2)', () => {
     expect($('[data-schedule-add]')).toBeNull();
     await click($('[data-preflight]'));
     expect($('[data-preflight-box]')!.textContent).toContain('K-01 실제 로봇으로 시작');   // u15_2 점검 창
+    await click($('[data-unpick]'));
+    expect($('[data-schedule-add]')).toBeTruthy();
+    expect($('[data-preflight-box]')).toBeNull();
+    expect($('[data-slot="new1"]')).toBeTruthy();
+  });
+
+  it('UI1 임무 기본 화면과 새 임무에서 지도 탭 밖 옛 초안을 제외하고 일정은 보존한다', async () => {
+    legacyMap = true;
+    try {
+      fresh();
+      srv.slots.push(slot('legacy-slot', 'r1', 'DRAFT', 10, 0, 10, 30, 's9'));
+      await mount('#/missions');
+      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+      expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('작은 창고');
+      expect($('[data-slot="legacy-slot"]')!.getAttribute('aria-label')).toBe('작은 창고 · 옛 임무');
+      await click($('[data-new-mission]'));
+      expect($('[data-setup-map="f1"]')).toBeTruthy();
+      expect($('[data-setup-map="legacy-floor"]')).toBeNull();
+    } finally {
+      legacyMap = false;
+    }
   });
 
   it('시안 u6_6 모의 실행: 위 띠에 배속 · 배속 칸 고른 값과 같음 · 아래 진행 칸에 일정 시작 ~ 끝 시간 눈금 넷', async () => {

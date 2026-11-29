@@ -119,6 +119,12 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
   const bs = s.buildings.filter((b) => (b as { demo?: boolean }).demo === true);
   return bs.length ? { ...s, buildings: bs } : null;
 };
+/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 지도는 운영 현장 뒤에 둔다. */
+export function approvedMapPlaces(places: Place[]) {
+  return places.filter(({ site, building, floor }) => floor.approved_version_id
+    && mapTabSite(site)?.buildings.some((b) => b.id === building.id))
+    .sort((a, b) => Number(purposeOf(a.site) === 'SIM') - Number(purposeOf(b.site) === 'SIM'));
+}
 /** 지도 탭 데모 판(시안 공장 그림을 깐다): 데모 SIM 현장 안의 데모 건물(mapTabSite 와 같은 규칙). 실제 현장(REAL)은 서버 판 그대로 */
 export const demoBoard = (s: MapSite, b: MapBuilding) => purposeOf(s) !== 'REAL' && !!mapTabSite(s)?.buildings.some((x) => x.id === b.id);
 /** act = 안내 옆 단추 하나(휴지통으로 옮긴 뒤 «되돌리기») */
