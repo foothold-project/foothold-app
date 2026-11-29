@@ -895,3 +895,66 @@ def test_server_stt_failure_is_not_uploaded_again(h):
     with pytest.raises(RelayError):
         stt.send(sound.to_wav(pcm))
     assert stt(pcm) == '' and len(relay.sent) == 1
+
+
+def test_speech_captured_while_a_command_runs_is_stop_only_even_if_processed_later(h):
+    # Codex 14 차 P1: 앞 명령이 서버를 기다리는 동안 받아 밀린 이동 말은, 명령이 끝난 뒤 처리돼도 움직이지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        span = [clock.t, clock.t + 3, 'busy']  # 앞 명령이 돌던 때
+        r.reply_spans.append(span)
+        io.last_at = clock.t + 1  # 그때 받은 소리
+        clock.t += 10  # 처리는 명령이 끝난 뒤
+        for part in (quiet(0.3), tone(0.7), quiet(1)):
+            for i in range(0, len(part), 3200):
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_command_worker_records_its_busy_span(h):
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(0.5), tone(0.7), quiet(1)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.worker.join(5)
+    spans = [sp for sp in r.reply_spans if sp[2] == 'busy']
+    assert len(spans) == 1 and spans[0][1] is not None and spans[0][1] >= spans[0][0]
+
+
+def test_stop_inside_long_noise_is_heard_before_the_cap(h):
+    # Codex 14 차 P1: 소음이 바닥보다 커져 말이 끝나지 않아도 6 s 를 기다리지 않고 2 s 창에서 「멈춰」 를 본다.
+    relay = fake_relay([])
+    heard = []
+
+    def local(pcm):
+        heard.append(len(pcm))
+        return '멈춰'
+    io, clock, flow, a = make_runner(h, local, relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = quiet(0.5) + tone(3.0)
+        for i in range(0, len(pcm), 3200):
+            clock.t += 0.1
+            r.feed(pcm[i:i + 3200])
+            if r.log:
+                break
+    assert [o for k, o in r.log if k == 'command'] == ['stopped'] and clock.t < 3.5
+    assert heard and heard[0] == Runner.ROLL_FRAMES * 480 * 2
+
+
+def test_server_stt_failure_expires_for_a_deliberate_replay(h):
+    # Codex 14 차 P2: 실패 기억은 그 말 처리 동안만 (30 s). 나중에 같은 녹음을 다시 틀면 올린다.
+    from foothold_agent.voice.runner import ServerSTT
+    t = [0.0]
+    relay = fake_relay([RelayError('VOICE_BUSY'), {'transcript': '멈춰', 'command': 'stop'}])
+    stt = ServerSTT(relay, now=lambda: t[0])
+    pcm = tone(0.5)
+    assert stt(pcm) == '' and stt(pcm) == '' and len(relay.sent) == 1
+    t[0] = 60
+    assert stt(pcm) == '멈춰' and len(relay.sent) == 2

@@ -90,6 +90,7 @@ class Runner:
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
         self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None), 'mic' | 'worker']
         self.seg_from = None  # 지금 말 (앞 소리 포함) 의 첫 조각을 받은 시각
+        self.roll_next = self.ROLL_FRAMES  # 긴 말에서 다음에 정지만 볼 틀 수
         self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
@@ -245,6 +246,8 @@ class Runner:
         if not self.replying() and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
+        if self._rolling_stop():
+            return
         capped = list(getattr(self.segmenter, 'capped', [])) + [False] * len(utterances)
         for utterance, noise in zip(map(sound.normalize, utterances), capped):  # 작은 말은 키워서 받아쓰기 · 서버로
             old = bool(self.seg_marks - {mark}) or noise  # noise: 6 s 내내 소리 (소음): 정지만 본다
@@ -270,12 +273,44 @@ class Runner:
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
-                self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
+                span = [self.now(), None, 'busy']  # 명령이 도는 동안 받은 소리는 밀려 나중에 처리돼도 정지만 (Codex 14 차 P1)
+                with self.pending_lock:
+                    self.reply_spans.append(span)
+
+                def work(audio=audio, mark=mark, heard=heard, span=span):
+                    try:
+                        self.handle(audio, mark, heard)
+                    finally:
+                        with self.pending_lock:
+                            span[1] = max(self.now(), self.busy_until) - 0.3
+                self.worker = threading.Thread(target=work, name='fh-voice-cmd', daemon=True)
                 self.worker.start()
                 return
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    ROLL_FRAMES, ROLL_EVERY = 67, 50  # 2 s 창을 1.5 s 마다 (30 ms 틀)
+
+    def _rolling_stop(self):
+        """말이 길게 이어지면 (소음이 바닥보다 커짐) 끝나기를 기다리지 않고 마지막 2 s 에서 정지 말만 본다 (Codex 14 차 P1).
+        서버 받아쓰기에서는 하지 않는다 (깨우기 전 소리를 올리지 않게)."""
+        seg = self.segmenter
+        n = len(seg.frames) if seg.speaking else 0
+        if n < self.roll_next:
+            if not n:
+                self.roll_next = self.ROLL_FRAMES
+            return False
+        self.roll_next = n + self.ROLL_EVERY
+        if isinstance(self.flow.local, ServerSTT):
+            return False
+        heard = self.flow.local(sound.normalize(b''.join(f.tobytes() for f in seg.frames[-self.ROLL_FRAMES:])))
+        if stop_said(heard, self.flow.names, self.flow.threshold):
+            seg.reset()
+            self.roll_next = self.ROLL_FRAMES
+            self._stop_now(heard)
+            return True
+        return False
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
@@ -323,8 +358,8 @@ class ServerSTT:
     한 말을 서버 /api/v1/agent/voice 로 한 번 보내 글을 받고 (깨움 · 정지 판정), 같은 말의 명령 처리 (Runner.handle)
     는 받아 둔 결과를 그대로 쓴다 (send). 서버에 못 닿으면 아무것도 못 들은 것으로 (움직이지 않음)."""
 
-    def __init__(self, relay, keep=4):
-        self.relay, self.keep = relay, keep
+    def __init__(self, relay, keep=4, *, now=time.monotonic, fail_s=30.0):
+        self.relay, self.keep, self.now, self.fail_s = relay, keep, now, fail_s
         self.cache = {}
         self.lock = threading.Lock()
 
@@ -338,8 +373,10 @@ class ServerSTT:
         key = hashlib.sha256(wav).digest()
         with self.lock:
             hit = self.cache.get(key)
-            if isinstance(hit, RelayError):  # 이미 실패한 말: 다시 올리지 않는다 (바쁜 서버 · 늦은 움직임 · Codex 13 차 P2)
-                raise RelayError(hit.code)
+            if isinstance(hit, tuple):  # 이미 실패한 말: 다시 올리지 않는다 (바쁜 서버 · 늦은 움직임 · Codex 13 차 P2)
+                if self.now() - hit[1] < self.fail_s:
+                    raise RelayError(hit[0].code)
+                hit = None  # 그 말의 처리는 끝났음: 일부러 다시 튼 녹음은 올린다 (Codex 14 차 P2)
             self.cache.pop(key, None)
         if hit is not None:
             return hit
@@ -347,7 +384,7 @@ class ServerSTT:
             result = self.relay(wav)
         except RelayError as error:
             with self.lock:
-                self.cache[key] = error
+                self.cache[key] = (error, self.now())
                 while len(self.cache) > self.keep:
                     self.cache.pop(next(iter(self.cache)))
             raise

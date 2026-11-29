@@ -516,3 +516,18 @@ def test_key_env_symlink_file_is_refused(tmp_path):
     with pytest.raises(go2_key.RepoPath):
         go2_key.env_set(str(link), KEY)
     assert link.is_symlink() and target.read_text() == ''
+
+
+def test_git_check_that_cannot_answer_refuses_the_write(tmp_path):
+    # Codex 14 차 P2: git 이 답을 못 하면 (시간 넘김 · 소유자 거절) 키를 쓰지 않는다. 저장소 아님만 안전.
+    import subprocess
+    from types import SimpleNamespace
+
+    def timeout(*a, **k):
+        raise subprocess.TimeoutExpired('git', 10)
+    assert go2_key.git_exposed(str(tmp_path / 'f.env'), run=timeout)
+    dubious = lambda *a, **k: SimpleNamespace(returncode=128, stderr=b'fatal: detected dubious ownership in repository')
+    assert go2_key.git_exposed(str(tmp_path / 'f.env'), run=dubious)
+    plain = lambda *a, **k: SimpleNamespace(returncode=128, stderr=b'fatal: not a git repository (or any parent)')
+    assert not go2_key.git_exposed(str(tmp_path / 'f.env'), run=plain)
+    assert not go2_key.git_exposed(str(tmp_path / 'f.env'))  # 진짜 git: tmp 는 저장소 아님
