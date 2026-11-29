@@ -64,12 +64,14 @@ const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(ro
 
 /** 이 칸이 떠 있는 동안(on) 그 채널을 받는다 — on=false 면 열지 않고, 꺼지면 닫고 비운다.
  *  그 로봇의 장치 표를 이번 상태 연결에서 받고 go2-identity 가 영구 오류가 아닐 때만 연다. 영구 오류면 구독을 놓고 남은 그림을 버린 채 «신호 없음 — 까닭» */
-/** 시뮬 로봇의 drive-media 는 서버 S9 전까지 늘 403(app-lx ③). 이 한 곳만 켜면(S9 뒤 true) 시뮬도 연다. 꺼진 동안 시뮬은 소켓을 열지 않고 「영상 없음」 */
+/** 시뮬 로봇의 drive-media 는 서버 S9 전까지 늘 403(app-lx ③). 이 한 곳만 켜면(재기동 뒤 true) 시뮬도 연다. 꺼진 동안 시뮬은 소켓을 열지 않고 「영상 없음」.
+ *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 켜도 시뮬은 SIM_CH 채널만 연다 */
 export const simMedia = { on: false };
+const SIM_CH: readonly DriveCh[] = ['lidar'];
 export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음';
 /** sim = 이 로봇이 시뮬(시뮬은 simMedia.on 일 때만 열고, 열었는데 4403 이면 다시 붙지 않음) */
 export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false): DriveFeed {
-  const simOff = sim && !simMedia.on;
+  const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
   const [feed, setFeed] = useState<Raw>(blank), hold = useRef((_g: Gate) => {});
   useEffect(() => {
     const r = epsRobot(robot);

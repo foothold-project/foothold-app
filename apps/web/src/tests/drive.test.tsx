@@ -12,6 +12,7 @@ import { tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { simMedia } from '../drivemedia';
+import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
 import { driveBlock } from '../fake';
@@ -133,6 +134,16 @@ function ready() {
 describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-media)', () => {
   const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`) && x.readyState !== 3).pop();
   const video = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA', ...p });
+  it('simMedia 를 켜도 실기는 그대로 카메라 · 라이다를 엶 (시뮬 라이다만 · app-lx 10:46)', () => {
+    simMedia.on = true;
+    try {
+      mount(true, 'u-kim', '#/drive');
+      serve(KIM, 'r3', 'r7', 'r1');
+      click(card('Go2-7').querySelector('button')!);
+      expect(media('rgb')).toBeTruthy();
+      expect(media('lidar')).toBeTruthy();
+    } finally { simMedia.on = false; }
+  });
   it('서버 경유 실기는 카메라 · 라이다를 받아 그리고, 뎁스는 고른 동안만 연다. 보내는 것 0', () => {
     mount(true, 'u-kim', '#/drive');
     serve(KIM, 'r3', 'r7', 'r1');
@@ -2767,6 +2778,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   });
   it('내가 띄운 시뮬 u1 은 drive-media 소켓을 열지 않고 「영상 없음」 · simMedia 한 곳을 켜면(S9 뒤) 열고, 4403 이면 다시 붙지 않음 (app-lx ③ · Codex c5c42222 P2 카메라를 바꿈)', () => {
     const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`));
+    expect(driveMediaSrc).toContain('export const simMedia = { on: false };');   // 재기동(S9 · S9b) 전까지 꺼진 채로 둠(lead 13:19)
     open(false);
     expect(media('rgb')).toHaveLength(0);
     expect(media('lidar')).toHaveLength(0);
@@ -2776,11 +2788,13 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     simMedia.on = true;
     try {
       open(false);
-      expect(media('rgb').filter((x) => x.readyState !== 3)).toHaveLength(1);
-      act(() => media('rgb')[0].drop(4403));
-      act(() => { vi.advanceTimersByTime(10_000); });
-      expect(media('rgb')).toHaveLength(1);   // 다시 붙지 않음
+      expect(media('rgb')).toHaveLength(0);   // S9 · S9b 시뮬은 라이다만(app-lx 10:46) · rgb 는 켜도 닫힘
+      expect(media('depth')).toHaveLength(0);
+      expect(media('lidar').filter((x) => x.readyState !== 3)).toHaveLength(1);
       expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
+      act(() => media('lidar')[0].drop(4403));
+      act(() => { vi.advanceTimersByTime(10_000); });
+      expect(media('lidar')).toHaveLength(1);   // 4403 이면 다시 붙지 않음
     } finally { simMedia.on = false; }
   });
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
