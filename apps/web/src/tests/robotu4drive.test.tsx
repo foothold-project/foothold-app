@@ -751,7 +751,7 @@ describe('조종 cmd 워커 펌프', () => {
   };
   const cmds = () => w.of('cmd').map((m) => ({ axes: m.axes as number[], seq: m.seq as number, lease: m.lease_id as string, id: String(m.id) }));
   const moving = (c: { axes: number[] }) => c.axes.some((v) => v !== 0);
-  it('워커 소켓으로 열림 · 누른 키는 50 ms 마다 · 주 스레드 멈춤 600 ms 동안도 50 ms 로 보내고 300 ms 뒤 0 · 멈춤이 풀려도 새로 눌러야 움직임 · seq 오름', () => {
+  it('워커 소켓으로 열림 · 누른 키는 펌프 66 ms 마다 · 주 스레드 멈춤 600 ms 동안도 66 ms 로 보내고 300 ms 뒤 0 · 멈춤이 풀려도 새로 눌러야 움직임 · seq 오름', () => {
     ready();
     expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 워커 안의 소켓 하나(보내는 길 하나)
     key('keydown', 'ArrowUp'); tick(500);
@@ -759,9 +759,9 @@ describe('조종 cmd 워커 펌프', () => {
     const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});   // 주 스레드가 막혀 화면 틱이 rt.cmd 를 못 부름
     tick(600);
     const during = cmds().slice(a);
-    expect(during.length).toBeGreaterThanOrEqual(11); expect(during.length).toBeLessThanOrEqual(13);   // 50 ms 간격 그대로
+    expect(during.length).toBeGreaterThanOrEqual(8); expect(during.length).toBeLessThanOrEqual(10);   // 66 ms 간격 그대로(조정 20:55)
     expect(moving(during[0])).toBe(true);
-    expect(during.slice(-5).every((c) => !moving(c))).toBe(true);   // 300 ms 넘음 = 0
+    expect(during.slice(-4).every((c) => !moving(c))).toBe(true);   // 300 ms 넘음 = 0 (66 ms × 4)
     stall.mockRestore();
     const b = cmds().length; tick(300);
     expect(cmds().slice(b).length).toBeGreaterThan(0);
@@ -813,7 +813,7 @@ describe('조종 cmd 워커 펌프', () => {
       tick(120); stall.mockRestore(); tick(200);
     }
     const held = cmds().slice(a);
-    expect(held.length).toBeGreaterThanOrEqual(36);   // 워커 50 ms · 1.92 s
+    expect(held.length).toBeGreaterThanOrEqual(28);   // 워커 66 ms · 1.92 s
     expect(held.every(moving)).toBe(true);
     key('keyup', 'ArrowUp'); tick(60);
     expect(moving(cmds().slice(-1)[0])).toBe(false);   // 떼면 바로 0
