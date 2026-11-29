@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from apps.contracts import models as C
 from .models import Robot, now
+from .robots import server_drive_allowed
 from .security import digest
 
 FRAME = TypeAdapter(C.MediaMessage)
@@ -115,23 +116,29 @@ class Relay:
         async with asyncio.timeout(2):
             return await asyncio.get_running_loop().run_in_executor(self.executor, function, *args)
 
-    def require_eligible(self, robot):
+    def require_eligible(self, robot, channel):
         # Receive-only observation (decision 79a, 11/29): a robot registered in
         # this org and not archived. The caller adds the rest: the agent's own
-        # token (agent_auth) or the viewer's ROBOT_READ (viewer_auth). Sim and
-        # physical alike; the drive gates (switch, owner, serial, field approval,
-        # server_drive_allowed) stay on the control path only, since nothing on
-        # this relay reaches the robot body.
+        # token (agent_auth) or the viewer's ROBOT_READ (viewer_auth). For rgb,
+        # depth and lidar that is all, sim and physical alike; the drive gates
+        # stay on the control path. The internal SLAM channels keep them on a
+        # physical robot (Codex 6982406d P2): server_drive_allowed (switch,
+        # owner, serial, field approval), as Relay.slam_pose() hides that pose
+        # from the screen without it. The viewer monitor re-runs this check, so
+        # an open SLAM socket closes 4403 once field approval lapses.
         if robot is None or robot.org_id != self.rt.settings.org_id or robot.archived_at:
             raise ValueError('robot unavailable')
+        if (channel in SLAM_CHANNELS and robot.simulation is not True
+                and not server_drive_allowed(robot, self.rt)):
+            raise ValueError('physical SLAM needs field approval')
 
-    def viewer_auth(self, headers, cookies, rid):
+    def viewer_auth(self, headers, cookies, rid, channel):
         actor = self.rt.identity(headers, cookies, 'drive-media-'+str(uuid4()), factory=self.factory)
         self.rt.access(actor, [rid], 'ROBOT_READ', factory=self.factory)
         with self.factory() as db:
-            self.require_eligible(db.get(Robot, UUID(rid)))
+            self.require_eligible(db.get(Robot, UUID(rid)), channel)
 
-    def agent_auth(self, headers):
+    def agent_auth(self, headers, channel):
         raw = headers.get('authorization', '')
         if not raw.startswith('Bearer ') or not raw[7:]:
             raise ValueError('agent authentication required')
@@ -140,7 +147,7 @@ class Relay:
                 Robot.archived_at.is_(None), Robot.agent_token_hash == digest(raw[7:])).limit(2)).all()
             if len(matching) != 1:
                 raise ValueError('agent authentication rejected')
-            self.require_eligible(matching[0])
+            self.require_eligible(matching[0], channel)
             return str(matching[0].id)
 
     @staticmethod
@@ -188,7 +195,7 @@ class Relay:
         try:
             if self.pending > 16 or channel not in CHANNELS:
                 raise HTTPException(403)
-            rid = await self.read(self.agent_auth, request.headers)
+            rid = await self.read(self.agent_auth, request.headers, channel)
             authenticated = True
             raw = bytearray()
             async with asyncio.timeout(1):
@@ -286,12 +293,12 @@ class Relay:
                 try:
                     async with asyncio.timeout(2):
                         async with self.view_reads:
-                            await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
+                            await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id, channel)
                 except self.rt.api_error as exc:
                     # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
                     raise Close(4401 if exc.status == 401 else 4403) from None
                 except ValueError:
-                    # require_eligible (org, archive) or a malformed robot id.
+                    # require_eligible (org, archive, SLAM field approval) or a malformed robot id.
                     raise Close(4403) from None
             await check()
             # Per-robot limit only after Origin, login and ROBOT_READ: an outsider

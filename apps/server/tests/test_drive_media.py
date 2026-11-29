@@ -767,3 +767,39 @@ def test_physical_robot_media_still_allowed_when_every_gate_open(drive_trial, se
         receive(viewer, 'media.status')
         assert upload(drive_trial, rid, frame(rid)).status_code == 202
         assert receive(viewer, 'media.video')['robot'] == str(rid)
+
+
+@pytest.mark.parametrize('channel', ['slam', 'slam_pose'])
+def test_physical_slam_channels_keep_field_approval_gate(drive_trial, seeded, monkeypatch, channel):
+    # Codex 6982406d P2: 79a 는 rgb · depth · lidar 보기만 구동 관문과 뗀다. 내부 채널 slam · slam_pose 는
+    # 실기에 현장 승인 (server_drive_allowed) 을 그대로 요구한다. Relay.slam_pose() 가 화면에서 숨기는
+    # 자료를 socket 이 따로 내보내지 않게, 승인이 풀리면 열린 socket 도 닫는다.
+    rid = seeded['robots']['mine']
+    rt = drive_trial.app.state.realtime
+    approved = {'on': False}
+    monkeypatch.setattr(rt, 'field_approved', lambda r: approved['on'])
+    path = f'/api/v1/robots/{rid}/drive-media/{channel}'
+    for name in ('one', 'admin'):
+        refused_viewer(drive_trial, rid, channel, app_token(drive_trial, name))
+    header = dict(t='media.status', version='media/1', robot=str(rid), epoch=1, episode_id=None,
+                  channel=channel, state='NO_SLAM', reason='SLAM 자료 없음')
+    assert upload(drive_trial, rid, header).status_code == 403
+    # 같은 실기의 rgb 는 승인 없이도 열린다 (79a 그대로).
+    with drive_trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/rgb', headers=app_token(drive_trial)) as viewer:
+        receive(viewer, 'media.status')
+    approved['on'] = True
+    assert upload(drive_trial, rid, header).status_code == 202
+    with drive_trial.websocket_connect(path, headers=app_token(drive_trial)) as viewer:
+        assert receive(viewer, 'media.status')['channel'] == channel
+        approved['on'] = False
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive(viewer, predicate=lambda body: False, timeout=3)
+    assert closed.value.code == 4403
+
+
+@pytest.mark.parametrize('channel', ['slam', 'slam_pose'])
+def test_sim_slam_channels_open_without_physical_gates(sim, seeded, channel):
+    # 시뮬은 현장 승인이 없다 (S9): slam · slam_pose 보기도 조직 · 보관 · ROBOT_READ 만 본다.
+    rid = seeded['robots']['mine']
+    with sim.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}', headers=app_token(sim)) as viewer:
+        assert receive(viewer, 'media.status')['state'] == 'NO_SLAM'
