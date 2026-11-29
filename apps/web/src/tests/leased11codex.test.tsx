@@ -571,6 +571,15 @@ describe('[lead 13:19 · S10 cbf1a7ec] 거절 글은 lease.result.route(계약)�
       act(() => root?.unmount()); root = null; box?.remove();
     }
   });
+  it('[reviewer 13:27 낮음] 계약 밖 route 값(\'X\')은 거름 → 한 글', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null, route: 'X' } as any); });
+    expect(rt.get('r7').notice).toBe(DECLINE_TEXT.none);
+  });
   it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
     for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
   });

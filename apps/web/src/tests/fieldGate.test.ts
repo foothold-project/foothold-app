@@ -71,3 +71,13 @@ it('미확인 글(한국어 · 영어 · 대체 경로)에는 「로봇 정지 �
     expect(e.toLowerCase()).not.toContain('confirmed');
   }
 });
+
+it('[reviewer 13:27 중] 풀린 뒤 남은 stop_applied true: stopReach unknown · STOP 줄은 「로봇 정지 확인」 · 「정지됨」 아님', () => {
+  const left = state('r1', { connection: 'ONLINE', latched: false, stop_gen: 2, stop_applied: true, applied: [0, 0, 0], speed: 0 });
+  expect(stopReach(left)).toBe('unknown');
+  const t = stopLine({ stop, state: left })?.text ?? '';
+  expect(t).not.toContain('로봇 정지 확인 ·');
+  expect(t).not.toContain('정지됨');
+  // 같은 값에 잠김만 true 면 확인(대조)
+  expect(stopLine({ stop, state: { ...left, latched: true } })?.text).toContain('로봇 정지 확인 ·');
+});
