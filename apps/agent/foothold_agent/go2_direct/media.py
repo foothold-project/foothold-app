@@ -7,7 +7,7 @@ import asyncio
 import base64
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import math
@@ -83,24 +83,35 @@ def dimensions(data):
     raise ValueError('bounded JPEG raster required')
 
 
-def video(data):
+def video(data, *, fast=False):
     if not 4 <= len(data) <= MAX_INPUT_BYTES:
         raise ValueError('bounded camera input required')
     raw = bytes(data)
     w, h = dimensions(raw)
+    if fast and w <= 640 and h <= 360 and len(raw) <= 65536:
+        return dict(t='media.video', source='go2_front', frame='go2_front_camera',
+                    mime='image/jpeg', width=w, height=h), raw
     import cv2
     import numpy as np
-    image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if image is None or image.shape[:2] != (h, w):
+    reduction = 2 if fast and w >= 1280 and h >= 720 and w % 2 == h % 2 == 0 else 1
+    mode = cv2.IMREAD_REDUCED_COLOR_2 if reduction == 2 else cv2.IMREAD_COLOR
+    image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), mode)
+    if image is None or image.shape[:2] != (h//reduction, w//reduction):
         raise ValueError('camera decode failed')
-    scale = min(1., 640/w, 360/h)
+    width_limit, height_limit = (480, 270) if fast else (640, 360)
+    scale = min(1., width_limit/w, height_limit/h)
     w, h = max(1, int(w*scale)), max(1, int(h*scale))
-    image = cv2.resize(image, (w, h))
-    for quality in (75, 60, 45, 30, 20, 10):
+    if image.shape[:2] != (h, w):
+        image = cv2.resize(image, (w, h))
+    qualities = (65, 45, 25, 10) if fast else (75, 60, 45, 30, 20, 10)
+    for quality in qualities:
         ok, encoded = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, quality])
         if ok and len(encoded) <= 65536:
-            return dict(t='media.video', source='go2_front', frame='go2_front_camera',
-                mime='image/jpeg', width=w, height=h, jpeg=base64.b64encode(encoded).decode('ascii')), None
+            header = dict(t='media.video', source='go2_front', frame='go2_front_camera',
+                          mime='image/jpeg', width=w, height=h)
+            if fast:
+                return header, encoded.tobytes()
+            return {**header, 'jpeg': base64.b64encode(encoded).decode('ascii')}, None
     raise ValueError('camera output exceeds bounds')
 
 
@@ -150,6 +161,10 @@ class Source:
         self.owns_recorder = recorder is None
         self.closing = threading.Event()
         self.lock = threading.Lock()
+        self.fast_camera = env.get('FH_GO2_MEDIA_WS') == '1'
+        self.camera_period = .05 if env.get('FH_GO2_CAMERA_FPS') != '15' else 1/15
+        self.camera_pending = None
+        self.camera_ready = threading.Event()
         self.latest = {}
         self.start_failures = {}
         self.raw_cloud = None
@@ -177,6 +192,9 @@ class Source:
         self.threads = [threading.Thread(target=self.observe, args=(name, fn),
                                        daemon=True, name='go2-observe-'+name)
             for name, fn in (('rgb', self.camera), ('lidar', self.lidar))]
+        if self.fast_camera:
+            self.threads.append(threading.Thread(target=self.observe, args=('rgb', self.encode_camera),
+                                                 daemon=True, name='go2-observe-jpeg'))
         if self.slam_upload is not None:
             for channel in uslam.TOPICS:
                 reader = uslam.Reader(self, channel)
@@ -198,14 +216,15 @@ class Source:
             self.closing.wait(1.)
 
     def publish(self, channel, received, frame):
-        if not 0 <= self.now()-received <= 1 or self.closing.is_set() or not self.enabled():
+        age = self.now()-received
+        if not 0 <= age <= 1 or self.closing.is_set() or not self.enabled():
             return
         header, payload = frame
         with self.lock:
             self.seq[channel] += 1
             header.update(t=header['t'], version='media/1', robot=self.config.robot,
                 epoch=self.epoch, episode_id=None, channel=channel, seq=self.seq[channel],
-                captured_at=datetime.now(timezone.utc).isoformat())
+                captured_at=(datetime.now(timezone.utc)-timedelta(seconds=age)).isoformat())
             self.latest[channel] = received, header, payload
 
     def start_failed(self, channel, error):
@@ -238,6 +257,7 @@ class Source:
             client = self.factory(self.env, self.channel, expected_serial(self.config.approval))
             self.start_ready('rgb')
             while not self.closing.is_set() and self.enabled():
+                started = self.now()
                 try:
                     code, data = client.GetImageSample()
                 except Exception as error:
@@ -251,17 +271,51 @@ class Source:
                 if type(code) is int and code == 0:
                     if self.closing.is_set() or not self.enabled():
                         break
-                    try:
-                        self.recorder.rgb(data)
-                    except Exception:
-                        pass  # recording failure must never suppress publication
-                    try:
-                        self.publish('rgb', received, video(data))
-                    except (ValueError, TypeError, OSError, ImportError):
-                        pass
-                self.closing.wait(.2)
+                    if self.fast_camera:
+                        with self.lock:
+                            self.camera_pending = received, data
+                        self.camera_ready.set()
+                    else:
+                        self.convert_camera(received, data, record=True)
+                pause = max(0, self.camera_period-(self.now()-started)) if self.fast_camera else .2
+                self.closing.wait(pause)
         except Exception as error:
             self.start_failed('rgb', error)  # NO_VIDEO, never a control fault
+
+    def convert_camera(self, received, data, *, record):
+        if record:
+            try:
+                self.recorder.rgb(data)
+            except Exception:
+                pass  # recording failure must never suppress publication
+        try:
+            frame = video(data, fast=True) if self.fast_camera else video(data)
+            self.publish('rgb', received, frame)
+        except (ValueError, TypeError, OSError, ImportError):
+            pass
+
+    def encode_camera(self):
+        try:
+            import cv2
+        except ImportError:
+            pass  # already-bounded JPEG still passes without OpenCV
+        else:
+            cv2.setNumThreads(1)
+        next_record = 0.
+        while not self.closing.is_set():
+            self.camera_ready.wait(.1)
+            self.camera_ready.clear()
+            with self.lock:
+                item, self.camera_pending = self.camera_pending, None
+            if item is None or self.closing.is_set() or not self.enabled():
+                continue
+            received, data = item
+            if self.now()-received > 1:
+                continue
+            record = received >= next_record
+            if record:
+                next_record = received+.2
+            self.convert_camera(received, data, record=record)
 
     def cloud(self, message, *, deskewed=False):
         received = self.now()
@@ -373,6 +427,7 @@ class Source:
 
     def close(self):
         self.closing.set()  # never await a stalled SDK/video worker on safety's loop
+        self.camera_ready.set()
         if self.depth_source is not None:
             self.depth_source.close()
         if self.owns_recorder:
@@ -422,8 +477,9 @@ def log_upload_window(channel, attempts):
 
 class Publisher:
     channels = ('rgb', 'lidar', 'depth')
-    def __init__(self, config, env, channel, *, source_factory=Source, channels=None):
+    def __init__(self, config, env, channel, *, source_factory=Source, channels=None, uplink=None):
         self.config = config
+        self.uplink = uplink
         if channels is not None:
             self.channels = channels
         self.source = source_factory(config, env, channel)
@@ -546,6 +602,10 @@ class Publisher:
         tasks = []
         try:
             self.source.start()
+            if self.uplink is not None:
+                self.uplink.attach(self.channels, self.source)
+                await asyncio.Future()
+                return
             tasks = [asyncio.create_task(self.stream(channel)) for channel in self.channels]
             await asyncio.gather(*tasks)
         except Exception as error:
@@ -553,6 +613,8 @@ class Publisher:
             logging.getLogger(__name__).warning('GO2_MEDIA start_failed reason=%s', reason)
             raise
         finally:
+            if self.uplink is not None:
+                self.uplink.detach(self.channels, self.source)
             self.source.close()
             self.executor.shutdown(wait=False, cancel_futures=True)
             for task in tasks:
@@ -560,7 +622,7 @@ class Publisher:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def approved_publisher(credentials, approval, subscriptions, recorder, enabled):
+def approved_publisher(credentials, approval, subscriptions, recorder, enabled, *, uplink=None):
     """Desktop observations reuse the existing approved DDS participant/NIC.
 
     No file-based manual approval, new participant or motion client is opened.
@@ -621,8 +683,10 @@ def approved_publisher(credentials, approval, subscriptions, recorder, enabled):
 
     # Setup's DepthPublisher already owns /drive-media/depth across approvals.
     env = {'FH_USLAM': '0',  # mapping uses the independent Point-LIO/GLIM pipeline
+           'FH_GO2_MEDIA_WS': '1' if uplink is not None else '0',
+           'FH_GO2_CAMERA_FPS': os.environ.get('FH_GO2_CAMERA_FPS', '20'),
            'FH_DRIVE_LIDAR_MAX_POINTS': os.environ.get('FH_DRIVE_LIDAR_MAX_POINTS', str(MAX_POINTS)),
            'FH_LIDAR_EDGE_ENABLED': os.environ.get('FH_LIDAR_EDGE_ENABLED', '0')}
-    return Publisher(config, env, subscriptions, channels=('rgb', 'lidar'),
+    return Publisher(config, env, subscriptions, channels=('rgb', 'lidar'), uplink=uplink,
         source_factory=lambda config, env, channel: Source(config, env, channel,
             factory=observation, recorder=recorder, enabled=enabled, include_depth=False, authorize=authorize))

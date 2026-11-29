@@ -44,6 +44,55 @@ def upload(client,rid,header,points=None,token=None):
         json={'header':header,'points':None if points is None else base64.b64encode(points).decode()})
 
 
+def test_media_uplink_binary_and_numeric_rejection_reasons(trial, seeded):
+    import json
+    from datetime import timedelta
+
+    rid = seeded['robots']['mine']
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    def send(socket, packet, payload=b''):
+        header = json.dumps(packet).encode()
+        raw = struct.pack('!II', len(header) + len(payload), len(header)) + header + payload
+        for index in range(0, len(raw), 4096):
+            socket.send_bytes(raw[index:index+4096])
+        return socket.receive_text()
+
+    with trial.websocket_connect('/api/v1/agent/media-ws', headers=headers) as socket:
+        rgb = frame(rid, 'rgb')
+        jpg = base64.b64decode(rgb.pop('jpeg'))
+        stale = {**rgb, 'captured_at': (datetime.now(timezone.utc)-timedelta(seconds=3)).isoformat()}
+        assert send(socket, stale, jpg) == '410'
+        assert send(socket, rgb, jpg) == '202'
+        time.sleep(.06)
+        assert send(socket, rgb, jpg) == '409'
+        depth = frame(rid, 'depth')
+        assert send(socket, {k:v for k,v in depth.items() if k != 'jpeg'}, jpg) == '202'
+        lidar = frame(rid, 'lidar')
+        assert send(socket, lidar, struct.pack('<fff', 1, 2, 3)) == '202'
+        assert send(socket, {**lidar, 'robot': str(uuid4()), 'seq': 2}, bytes(12)) == '403'
+        relay = trial.app.state.realtime.drive_media
+        latest = relay.latest[(str(rid), 'rgb')]
+        assert latest[1]['jpeg'] == JPEG
+        assert relay.media_results['stale'] == 1 and relay.media_results['replay'] == 1
+
+
+def test_media_uplink_limits_duplicate_senders_and_discards_partial_frames(trial, seeded):
+    rid = seeded['robots']['mine']
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    path = '/api/v1/agent/media-ws'
+    with trial.websocket_connect(path, headers=headers) as socket:
+        with pytest.raises(WebSocketDisconnect) as duplicate:
+            with trial.websocket_connect(path, headers=headers):
+                pass
+        assert duplicate.value.code == 4409
+        socket.send_bytes(struct.pack('!II', 34, 24) + b'x')
+        socket.send_bytes(b'x'*34)
+        with pytest.raises(WebSocketDisconnect) as malformed:
+            socket.receive_text()
+        assert malformed.value.code == 1008
+        assert trial.app.state.realtime.drive_media.media_results['framing'] == 1
+
+
 @pytest.mark.parametrize('cloud_frame', ['lidar_link', 'odom'])
 @pytest.mark.parametrize('edges', [False, True])
 def test_full_twenty_thousand_point_frame_reaches_viewer(trial, seeded, cloud_frame, edges):
@@ -229,6 +278,7 @@ def test_viewer_is_receive_only_and_queue_is_latest_one(trial,seeded):
             for seq in range(100): relay.publish(key,{'seq':seq})
             assert queue.qsize()==1 and (await queue.get())[1]['seq']==99
             class Slow:
+                query_params = {}
                 async def send_json(self,value): await asyncio.Event().wait()
             queue.put_nowait((time.monotonic(),{},None))
             with pytest.raises(asyncio.TimeoutError): await relay.frames(Slow(),key,queue)

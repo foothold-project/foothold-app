@@ -1,9 +1,12 @@
 """Bounded receive-only hardware observation sockets, separate from control I/O."""
 import asyncio
 import base64
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 import json
+import logging
+import struct
 import time
 from uuid import UUID, uuid4
 
@@ -28,6 +31,27 @@ MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 # XYZ + optional edge_u8 (one byte/point), base64 encoded, plus bounded metadata.
 MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
+UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
+UPLINK_PERIOD = {'rgb': .04, 'lidar': .4, 'depth': .16}
+UPLINK_CHUNK = 4096
+UPLINK_HEADER = 32768
+UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
+LOG = logging.getLogger(__name__)
+
+
+class MediaReject(ValueError):
+    def __init__(self, reason, code=400):
+        super().__init__(reason)
+        self.reason, self.code = reason, code
+
+
+def unpack_start(chunk):
+    if not isinstance(chunk, bytes) or not 8 < len(chunk) <= UPLINK_CHUNK:
+        raise MediaReject('framing')
+    total, head = struct.unpack_from('!II', chunk)
+    if not 0 < head <= UPLINK_HEADER or not head <= total <= UPLINK_FRAME or len(chunk)-8 > total:
+        raise MediaReject('framing')
+    return total, head, bytearray(chunk[8:])
 
 
 def jpeg_dimensions(data):
@@ -70,6 +94,11 @@ class Relay:
         self.pending = 0
         self.publishers, self.viewers, self.latest = {}, {}, {}
         self.sockets = set()
+        self.uplinks = set()
+        self.uplink_admitting = 0
+        self.media_results = Counter()
+        self.media_window = Counter()
+        self.next_media_report = time.monotonic()+30
 
     async def read(self, function, *args):
         async with asyncio.timeout(2):
@@ -86,7 +115,7 @@ class Relay:
         with self.factory() as db:
             self.require_eligible(db.get(Robot, UUID(rid)))
 
-    def agent_auth(self, headers):
+    def agent_auth(self, headers, channel='rgb'):
         raw = headers.get('authorization', '')
         if not raw.startswith('Bearer ') or not raw[7:]:
             raise ValueError('agent authentication required')
@@ -143,7 +172,7 @@ class Relay:
         try:
             if self.pending > 16 or channel not in CHANNELS:
                 raise HTTPException(403)
-            rid = await self.read(self.agent_auth, request.headers)
+            rid = await self.read(self.agent_auth, request.headers, channel)
             authenticated = True
             raw = bytearray()
             async with asyncio.timeout(1):
@@ -153,54 +182,177 @@ class Relay:
                         raise HTTPException(413)
             body = json.loads(raw)
             if not isinstance(body, dict) or set(body) != {'header', 'points'}:
-                raise ValueError('observation envelope required')
+                raise MediaReject('envelope')
             if channel == 'lidar' and isinstance(body['points'], str) and len(body['points']) > MAX_POINT_BASE64:
                 raise HTTPException(413)
-            adapter = SLAM_FRAME if channel in SLAM_CHANNELS else FRAME
-            msg = adapter.validate_python(body['header'])
-            key = rid, channel
-            if str(msg.robot) != rid or msg.channel != channel or msg.episode_id is not None:
-                raise ValueError('media binding mismatch')
-            previous = self.publishers.get(key)
-            stamp = time.monotonic()
-            if previous is not None and stamp-previous[2] < .2:
-                raise HTTPException(429)
-            seq = previous[1] if previous and previous[0] == msg.epoch else -1
-            payload = None
-            if msg.t != 'media.status':
-                if msg.seq <= seq or not -1 <= (now()-msg.captured_at).total_seconds() <= 1:
-                    raise ValueError('stale or replayed media')
-                seq = msg.seq
-                if msg.t in ('media.points', 'media.slam_points'):
-                    if msg.t == 'media.points' and msg.frame not in ('lidar_link', 'odom'):
-                        raise ValueError('bounded hardware cloud frame required')
-                    if not isinstance(body['points'], str) or len(body['points']) > (MAX_POINT_BASE64 if channel == 'lidar' else 64000):
-                        raise ValueError('bounded hardware cloud frame required')
-                    payload = base64.b64decode(body['points'], validate=True)
-                    if base64.b64encode(payload).decode('ascii') != body['points']:
-                        raise ValueError('canonical point encoding required')
-                    msg.validate_payload(payload)
-                elif msg.t == 'media.slam_pose':
-                    if body['points'] is not None:
-                        raise ValueError('pose cannot carry binary data')
-                else:
-                    if body['points'] is not None or msg.source != ('go2_depth' if channel == 'depth' else 'go2_front'):
-                        raise ValueError('matching hardware camera required')
-                    if jpeg_dimensions(base64.b64decode(msg.jpeg, validate=True)) != (msg.width, msg.height):
-                        raise ValueError('JPEG raster differs from header')
-            elif body['points'] is not None:
-                raise ValueError('status cannot carry data')
-            self.publishers[key] = msg.epoch, seq, stamp
-            self.publish(key, msg.model_dump(mode='json'), payload)
+            self.accept_frame(rid, channel, body['header'], body['points'])
+            self.count_media('http', 'ok')
             return JSONResponse({'accepted':True}, status_code=202)
+        except MediaReject as error:
+            self.count_media('http', error.reason)
+            raise HTTPException(429 if error.code == 429 else 400) from None
         except HTTPException:
             raise
         except (ValueError, TypeError, OverflowError):
+            if authenticated:
+                self.count_media('http', 'envelope')
             raise HTTPException(400 if authenticated else 403) from None
         except Exception:
             raise HTTPException(503) from None
         finally:
             self.pending -= 1
+
+    def count_media(self, transport, reason):
+        self.media_results[reason] += 1
+        self.media_window[transport, reason] += 1
+        stamp = time.monotonic()
+        if stamp >= self.next_media_report:
+            LOG.warning('DRIVE_MEDIA results=%s', dict(self.media_window))
+            self.media_window.clear()
+            self.next_media_report = stamp+30
+
+    def accept_frame(self, rid, channel, header, body, *, binary=False):
+        if binary and isinstance(header, dict) and header.get('t') == 'media.video':
+            if not 4 <= len(body) <= 65536 or 'jpeg' in header or not body.startswith(b'\xff\xd8') or not body.endswith(b'\xff\xd9'):
+                raise MediaReject('jpeg', 422)
+            header = {**header, 'jpeg': base64.b64encode(body).decode('ascii')}
+            body = None
+        adapter = SLAM_FRAME if channel in SLAM_CHANNELS else FRAME
+        try:
+            msg = adapter.validate_python(header)
+        except (ValueError, TypeError, OverflowError):
+            raise MediaReject('schema', 422) from None
+        if str(msg.robot) != rid or msg.channel != channel or msg.episode_id is not None:
+            raise MediaReject('binding', 403)
+        key = rid, channel
+        previous = self.publishers.get(key)
+        stamp = time.monotonic()
+        # Nominal source periods are .05/.5/.2. Leave headroom for scheduling/network jitter.
+        period = UPLINK_PERIOD[channel] if binary else .2
+        if previous is not None and stamp-previous[2] < period:
+            raise MediaReject('rate', 429)
+        seq = previous[1] if previous and previous[0] == msg.epoch else -1
+        payload = None
+        if msg.t != 'media.status':
+            if msg.seq <= seq:
+                raise MediaReject('replay', 409)
+            age = (now()-msg.captured_at).total_seconds()
+            if age > 1:
+                raise MediaReject('stale', 410)
+            if age < -1:
+                raise MediaReject('future', 425)
+            seq = msg.seq
+            if msg.t in ('media.points', 'media.slam_points'):
+                try:
+                    if msg.t == 'media.points' and msg.frame not in ('lidar_link', 'odom'):
+                        raise ValueError('hardware point frame')
+                    if binary:
+                        payload = body
+                    else:
+                        if not isinstance(body, str) or len(body) > (MAX_POINT_BASE64 if channel == 'lidar' else 64000):
+                            raise ValueError('point encoding')
+                        payload = base64.b64decode(body, validate=True)
+                        if base64.b64encode(payload).decode('ascii') != body:
+                            raise ValueError('point base64')
+                    msg.validate_payload(payload)
+                except (ValueError, TypeError, OverflowError):
+                    raise MediaReject('points', 422) from None
+            elif msg.t != 'media.slam_pose':
+                try:
+                    if body is not None or msg.source != ('go2_depth' if channel == 'depth' else 'go2_front'):
+                        raise ValueError('camera source')
+                    if jpeg_dimensions(base64.b64decode(msg.jpeg, validate=True)) != (msg.width, msg.height):
+                        raise ValueError('JPEG dimensions')
+                except (ValueError, TypeError, OverflowError):
+                    raise MediaReject('jpeg', 422) from None
+            elif body is not None:
+                raise MediaReject('payload', 422)
+        elif (body != b'' if binary else body is not None):
+            raise MediaReject('payload', 422)
+        self.publishers[key] = msg.epoch, seq, stamp
+        self.publish(key, msg.model_dump(mode='json'), payload)
+
+    async def uplink(self, ws: WebSocket):
+        rid = None
+        admitted = False
+        attached = False
+        try:
+            if self.uplink_admitting >= 4 or len(self.uplinks) >= 16:
+                await ws.close(code=1013)
+                return
+            self.uplink_admitting += 1
+            admitted = True
+            rid = await self.read(self.agent_auth, ws.headers, 'rgb')
+            if rid in self.uplinks or len(self.uplinks) >= 16:
+                await ws.close(code=4409)
+                return
+            self.uplinks.add(rid)
+            attached = True
+            self.uplink_admitting -= 1
+            admitted = False
+            self.sockets.add(ws)
+            await ws.accept()
+            checked = time.monotonic()
+            while True:
+                remaining = 1 - (time.monotonic()-checked)
+                if remaining <= 0:
+                    if await self.read(self.agent_auth, ws.headers, 'rgb') != rid:
+                        raise PermissionError('media uplink identity changed')
+                    checked = time.monotonic()
+                    continue
+                try:
+                    first = await asyncio.wait_for(ws.receive(), remaining)
+                except TimeoutError:
+                    continue
+                if first['type'] == 'websocket.disconnect':
+                    return
+                try:
+                    total, head, frame = unpack_start(first.get('bytes'))
+                    async with asyncio.timeout(.35):
+                        while len(frame) < total:
+                            piece = await ws.receive()
+                            if piece['type'] == 'websocket.disconnect':
+                                return
+                            chunk = piece.get('bytes')
+                            if not isinstance(chunk, bytes) or not 0 < len(chunk) <= UPLINK_CHUNK or len(frame)+len(chunk) > total:
+                                raise MediaReject('framing')
+                            frame.extend(chunk)
+                except (MediaReject, TimeoutError):
+                    self.count_media('ws', 'framing')
+                    await ws.close(code=1008)
+                    return
+                try:
+                    try:
+                        header = json.loads(frame[:head])
+                    except (ValueError, RecursionError):
+                        raise MediaReject('envelope') from None
+                    channel = header.get('channel') if isinstance(header, dict) else None
+                    if channel not in UPLINK_CHANNELS:
+                        raise MediaReject('channel')
+                    if time.monotonic()-checked >= 1:
+                        if await self.read(self.agent_auth, ws.headers, 'rgb') != rid:
+                            raise PermissionError('media uplink identity changed')
+                        checked = time.monotonic()
+                    self.accept_frame(rid, channel, header, bytes(frame[head:]), binary=True)
+                except MediaReject as error:
+                    self.count_media('ws', error.reason)
+                    code = error.code
+                else:
+                    self.count_media('ws', 'ok')
+                    code = 202
+                await asyncio.wait_for(ws.send_text(str(code)), .2)
+        except (ValueError, PermissionError):
+            with suppress(Exception):
+                await ws.close(code=4403)
+        except Exception:
+            with suppress(Exception):
+                await ws.close(code=1013)
+        finally:
+            if admitted:
+                self.uplink_admitting -= 1
+            if attached:
+                self.uplinks.discard(rid)
+                self.sockets.discard(ws)
 
     async def viewer(self, ws: WebSocket, robot_id: str, channel: str):
         queue = None
@@ -242,6 +394,7 @@ class Relay:
     async def frames(self, ws, key, queue):
         ttl = SLAM_TTL if key[1] in SLAM_CHANNELS else 1
         wait = ttl
+        timing = key[1] in UPLINK_CHANNELS and ws.query_params.get('timing') == '1'
         while True:
             try:
                 received, header, payload = await asyncio.wait_for(queue.get(), wait)
@@ -251,6 +404,9 @@ class Relay:
                 old = self.latest.get(key)
                 epoch = old[1]['epoch'] if old else 0
                 header, payload = self.status(*key, 'No fresh source sample within 1 second', epoch=epoch), None
+            elif timing and header['t'] != 'media.status':
+                header = {**header, 'relay_queue_ms': round((time.monotonic()-received)*1000, 3),
+                          'relay_sent_at': now().isoformat()}
             await asyncio.wait_for(ws.send_json(header), .2)
             if payload is not None:
                 await asyncio.wait_for(ws.send_bytes(payload), .2)
@@ -270,4 +426,5 @@ class Relay:
 def install(app, rt):
     rt.drive_media = Relay(rt)
     app.add_api_route('/api/v1/agent/drive-media/{channel}', rt.drive_media.upload, methods=['POST'])
+    app.add_api_websocket_route('/api/v1/agent/media-ws', rt.drive_media.uplink)
     app.add_api_websocket_route('/api/v1/robots/{robot_id}/drive-media/{channel}', rt.drive_media.viewer)
