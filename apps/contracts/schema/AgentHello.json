@@ -291,6 +291,10 @@
       "title": "Proto",
       "type": "string"
     },
+    "remote_held": {
+      "title": "Remote Held",
+      "type": "boolean"
+    },
     "robot_model": {
       "anyOf": [
         {

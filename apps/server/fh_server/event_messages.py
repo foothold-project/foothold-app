@@ -19,6 +19,8 @@ MAX_VALUE_LENGTH = 128
 UNKNOWN = '확인되지 않음'
 
 TEMPLATES = {
+    'REMOTE_HELD': '{robot}{object_particle} 리모컨으로 조종 중이어서 앱 입력을 거절했습니다.',
+    'REMOTE_CONTROL_CHANGED': '{robot} 리모컨 조종 상태가 바뀌었습니다.',
     'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action}을 요청했습니다. 실제 동작 완료 확인 아님.',
     'ACTION_NOT_ALLOWED': '{robot} 실기 조종 승인과 조종권을 확인할 수 없어 동작 요청을 거절했습니다.',
     'ACTION_MOVING': '{robot} 정지가 확인되지 않아 동작 요청을 거절했습니다.',
@@ -199,6 +201,7 @@ TEMPLATES = {
 CATEGORIES = {
     **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED'), 'RUN'),
     'ROUTE_DEVIATION': 'ROUTE', 'LEASE_HANDOVER': 'LEASE',
+    'REMOTE_HELD': 'LEASE', 'REMOTE_CONTROL_CHANGED': 'LEASE',
     **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',
                     'EXECUTOR_STALLED', 'PROTOCOL_MISMATCH', 'TRANSPORT_BACKPRESSURE',
                     'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
@@ -210,6 +213,7 @@ CATEGORIES = {
 # HISTORY_STORAGE_BLOCKED is also emitted by agent Session.storage_blocked:
 # its local archival fault uses an explicitly different sentence from the server.
 AGENT_CODES = frozenset({
+    'REMOTE_CONTROL_CHANGED',
     'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED', 'PROTOCOL_MISMATCH',
     'TRANSPORT_BACKPRESSURE', 'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
     'HISTORY_STORAGE_BLOCKED', 'LINK_BUFFER_DROPPED', 'SERVER_CLOSED', 'SERVER_RETRY',

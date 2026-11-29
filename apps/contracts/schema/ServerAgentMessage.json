@@ -322,7 +322,8 @@
                 "drive_settings_changed",
                 "scheduled_run",
                 "run_paused",
-                "admin_takeover"
+                "admin_takeover",
+                "remote_takeover"
               ],
               "type": "string"
             },
@@ -888,7 +889,8 @@
                 "drive_settings_changed",
                 "scheduled_run",
                 "run_paused",
-                "admin_takeover"
+                "admin_takeover",
+                "remote_takeover"
               ],
               "type": "string"
             },

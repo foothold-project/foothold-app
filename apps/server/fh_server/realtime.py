@@ -939,6 +939,7 @@ class Realtime:
                 raise LeaseError('SERVER_BUSY', '서버 기록을 확인하고 있습니다.', 503)
             if rid not in self.agents or self.agents[rid].closing:
                 raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
+            self.check_remote_control(rid)
             self.apply(self.arbiter.tick())
             approvers, route = self.lease_approvers(rid, actor)
             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s, approvers=approvers,
@@ -1594,6 +1595,10 @@ class Realtime:
         self.apply(safety + records)
 
     def blocked_agent_control(self, peer, body):
+        if peer.state.get('remote_held') is True and (
+                body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait')
+                or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
+            return True
         if body.get('t') in ('cmd', 'unlock'):
             # A3 (Codex r3 P1): manual input goes only under the USER lease it was sent with (re-checked at send).
             rid = next((key for key, value in self.agents.items() if value is peer), None)
@@ -1928,6 +1933,10 @@ class Realtime:
                             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
                         if self.clock() - self.agents[rid].auth_checked > 0.5:
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
+                        if (msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return',
+                                      'cmd', 'unlock', 'posture', 'action', 'gait')
+                                or (msg.t == 'lease.respond' and msg.accept)):
+                            self.check_remote_control(rid)
                         # The assignee takes without asking, others request (to ORG_ADMIN only, 11/29 18:04),
                         # ORG_ADMIN takes a free robot (81) and recalls and returns.
                         owner, admin = self.owner_role(peer, rid)
@@ -2067,6 +2076,7 @@ class Realtime:
         stop_applied = (None if reported is None or not sent or state.get('latched') is not True
                         else reported == sent)
         return C.ScreenState(robot=rid, connection='ONLINE' if online else 'OFFLINE',
+            remote_held=peer.state.get('remote_held') if online else None,
             slam_pose=media.slam_pose(rid) if media else None,
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
             posture=state.get('posture'), posture_result=state.get('posture_result'),
@@ -2731,7 +2741,8 @@ class Realtime:
                 self.put(peer, C.AgentLimits(max_speed_mps=latest if changed_at >= cap_read_at else speed_cap)
                          .model_dump(mode='json'))
             peer.state = {'devices': [d.model_dump(mode='json') for d in hello.devices],
-                          'latched': hello.latched, 'stop_gen': hello.stop_gen}
+                          'latched': hello.latched, 'stop_gen': hello.stop_gen,
+                          'remote_held': hello.remote_held}
             if hello.execution_capabilities is not None:
                 peer.state['execution_capabilities'] = hello.execution_capabilities.model_dump(mode='json')
             run = hello.run.model_dump(mode='json') if hello.run else None
@@ -2958,6 +2969,27 @@ class Realtime:
             peer.link_rtt_ms = round((self.clock()-sent)*1000, 1)
             peer.link_rtt_at = self.clock()
 
+    def check_remote_control(self, rid):
+        peer = self.agents.get(rid)
+        if peer is not None and peer.state.get('remote_held') is True:
+            raise LeaseError('REMOTE_HELD', '리모컨으로 조종 중입니다')
+
+    def set_remote_control(self, rid, peer, held):
+        previous = peer.state.get('remote_held')
+        peer.state['remote_held'] = held
+        if not held or previous is True:
+            return
+        robot = self.arbiter.robot(rid)
+        pending = robot.transfer
+        if (robot.holder and robot.holder.actor) or (pending and pending.actor):
+            # Reuse the lease-null / routine STOP ordering to clear queued app
+            # input. The Go2 sink yields routine STOP to the active handset.
+            effects = self.arbiter.revoke(rid, op='EXPIRE', cause='remote_takeover')
+            if pending and pending.actor and not pending.request:
+                effects.append(Effect(pending.actor.connection, rid, dict(
+                    t='lease.result', request_id=None, result='CANCELED', error='REMOTE_HELD')))
+            self.apply(effects)
+
     def accept_state(self, rid, peer, msg):
         if self.agents.get(rid) is not peer or peer.closing:
             return False
@@ -3024,6 +3056,8 @@ class Realtime:
         self.handoff_live(rid)  # A3: a handed run that paused or ended gives its lease back (live state)
         peer.state_received_at = self.clock()
         self.last_state_received[rid] = received
+        if msg.remote_held is not None:
+            self.set_remote_control(rid, peer, msg.remote_held)
         pending = self.arbiter.robot(rid).transfer
         if pending and pending.actor:
             try:
