@@ -20,7 +20,7 @@ import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
-import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, simMedia, useDriveFeed } from '../../drivemedia';
+import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, hasPicture, simMedia, useDriveFeed } from '../../drivemedia';
 import { DriveView, POSTURE_HALTED, canDrive, keepDrive, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText } from '../../gait';
@@ -262,7 +262,7 @@ function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number;
 /** demo = 데모 로봇(실기 꼴): 3D 대체 그림 표지를 「앞 카메라」 로. 실기 · 사용자 시뮬은 「시뮬 시점」 */
 function Cam({ fs, big, can, b, demo = false, see = false }: { fs: Feeds; big: boolean; can: boolean; b: Board; demo?: boolean; see?: boolean }) {
   const f = fs.rgb, l = b.loc;
-  if (!can && see) return driveFeedText(f, 'rgb') ? <NoFeed ch="rgb" why={FIELD_LATER} /> : <DriveView f={f} ch="rgb" big={big} />;   // 실기 보기 = 조종 관문 없이(s20)
+  if (!can && see) return !hasPicture(f) && driveFeedText(f, 'rgb') ? <NoFeed ch="rgb" why={FIELD_LATER} /> : <DriveView f={f} ch="rgb" big={big} />;   // 실기 보기 = 조종 관문 없이(s20). 받은 그림이 있으면 멈춰도 마지막 그림 · 경고(DriveView · Codex P2)
   // 멈춰 마지막 그림이면 배지 자체로 실시간이 아님을(Codex b5b87a70 P2). 경고 글은 큰 칸 위 가운데(u4.css) — 지도 작은 창에 가리지 않게
   const held = can && !!driveFeedHeld(f);
   if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} />
@@ -367,17 +367,19 @@ const lentBlocked = (r: Robot) => {
   const b = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((x) => DRIVE_BLOCKED[x]);
   return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
 };
-function Driven({ c, r, lent = false }: { c: Ctx; r: Robot; lent?: boolean }) {
+/** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
+type Look = { view: View; setView: (v: View) => void; fs: Feeds };
+function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
   const d = useServerDrive(c, r, undefined, lent), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
-  return <Body c={c} r={r} d={d} can />;
+  return <Body c={c} r={r} d={d} can o={o} />;
 }
 /** 보기만 하는 화면의 STOP = rt.stop(정지 요청)만 · 입력 0 명령(cmd)은 보내지 않음 → 답 전 글도 요청만(조정 16:24). 그 뒤 단계는 stopLine 그대로 */
 export const VIEW_STOP_SENDING = '정지 요청을 보내는 중입니다.';
 const viewStopLine = (l: Parameters<typeof stopLine>[0]) => (l.stop?.phase === 'sending' ? { tone: 'warn' as const, text: VIEW_STOP_SENDING } : stopLine(l));
-function Viewed({ c, r }: { c: Ctx; r: Robot }) {
+function Viewed({ c, r, o, see }: { c: Ctx; r: Robot; o: Look; see: boolean }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN')} />;   // 실기 보기는 조종 관문 없이(s20)
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -387,7 +389,9 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // 남의 로봇: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a).
   // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
-  return keepDrive(c, r) ? <Driven c={c} r={r} /> : others && leaseParty(r.id) ? <Driven c={c} r={r} lent /> : <Viewed c={c} r={r} />;
+  const own = keepDrive(c, r), lent = !own && others && leaseParty(r.id), see = r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN');   // 실기 보기는 조종 관문 없이(s20)
+  const [view, setView] = useState<View>('rgb'), o: Look = { view, setView, fs: useFeeds(r.id, view, own || lent || see, !!r.sim) };
+  return own ? <Driven c={c} r={r} o={o} /> : lent ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
 export const stopHeld = stopConfirmed;
@@ -587,9 +591,10 @@ function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
     <div className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} role="button" tabIndex={0} onClick={c.refresh} data-u4-recheck>다시 점검</div>
   </div>;
 }
-function Body({ c, r, d, can, see = false }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean }) {
+function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
-  const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false), [view, setView] = useState<View>('rgb'), fs = useFeeds(r.id, view, can || see, !!r.sim);
+  const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false);
+  const { view, setView, fs } = o;
   // 메인 칸 확대(팀장 11-28 17:33 · 시안 밖 · 새로 그림): 더블클릭 · Esc · 「돌아가기」. 브라우저 전체 화면이 아니라 무대 안에서 제자리 → 무대 전체로(FLIP · transform 만)
   const [zoom, setZoom] = useState(false), viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
   const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); setZoom(on); };

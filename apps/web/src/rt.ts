@@ -80,7 +80,12 @@ export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: s
   if (!(otherHolds || asked || (!!h && (la === 'request' || la === 'recall')))) return '';   // request · recall 은 쥔 사람이 있을 때만 뜻이 있음(요청이 끝난 뒤 rt 가 미리 둔 request 로 빈 로봇을 막지 않음)
   return otherHolds && l.busy === 'take' ? LEASE_RECALLING : asked ? LEASE_WAIT : LEASE_NEXT[la ?? 'none'] ?? (r.owner === me ? LEASE_OWNER : LEASE_HELD);
 }
-export const leaseAction = (v: unknown): LeaseAction | null => (typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
+/** 서버가 lease_actions 'take' 를 한 번이라도 보냈다(s20 판 서버). 그 전(옛 서버)은 take 가 없어 총괄 실기 조종을 옛 규칙(none 이어도 바로)으로 둔다(Codex D11 P1) · 로그아웃 · 다시 로그인에 비움 */
+let takeOn = false;
+export const serverTakes = () => takeOn;
+/** 서버 값(목록 lease_actions · lease 프레임)을 받을 때 부른다 */
+export const noteTake = (v: unknown) => { if (v === 'take') takeOn = true; };
+export const leaseAction = (v: unknown): LeaseAction | null => (noteTake(v), typeof v === 'string' && LEASE_ACTIONS.includes(v) ? v as LeaseAction : null);
 const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null };
 
 /** 서버 오류 code → 무엇이 + 어떻게(03 U8). 없으면 서버 message 그대로 */
@@ -484,7 +489,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); takeOn = false;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.

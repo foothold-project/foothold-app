@@ -25,12 +25,13 @@ let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string,
 const PARK = { id: 'u-park', name: '박OO' };
 const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString() } : r));
 /** panel = 서버가 허용한 내 로봇이면 작은 패널을 App 옆에 붙이고, 로봇 탭에는 허용을 숨긴다(세 칸 화면과 패널이 같이 뜨지 않게 — 키·조종권은 하나) */
-function mount(user: string, robots: Robot[] = ON, panel = true, inline = false) {
+/** quiet = App 쪽 같은 로봇의 담당을 비워 로봇 탭의 실기 보기(s20 · 조종 관문 없이 rgb 를 엶)가 옆 패널 소켓 수에 섞이지 않게 */
+function mount(user: string, robots: Robot[] = ON, panel = true, inline = false, quiet = false) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
   const u = USERS.find((x) => x.id === user)!, side = panel ? robots.find((x) => x.serverDrive && x.owner === user) : undefined;
-  act(() => { root = createRoot(box); root.render(<><App user={u} robots={side ? robots.map((x) => ({ ...x, serverDrive: false })) : robots} />{side && <ServerDrive c={{ user: u }} r={side} inline={inline} />}</>); });
+  act(() => { root = createRoot(box); root.render(<><App user={u} robots={side ? robots.map((x) => ({ ...x, serverDrive: false, ...(quiet && x.id === side.id ? { owner: '' } : {}) })) : robots} />{side && <ServerDrive c={{ user: u }} r={side} inline={inline} />}</>); });
 }
 const unmount = () => { act(() => root!.unmount()); root = null; box.remove(); };
 /** 조직 설정 응답: 기본은 바로(같은 틀에) 빈 설정 — 받기 전에는 0 이라(RB-DRIVE-NEUTRAL-FIX). 늦거나 못 받는 응답은 그 시험에서 바꾼다 */
@@ -102,7 +103,12 @@ describe('서버 경유 시험 조종 패널', () => {
     expect($('[data-u4-can]')).toBeNull(); expect($('[data-server-drive]')).toBeNull();
     expect(FakeWS.all.slice(k).some((x) => x.url.includes('drive-media/rgb'))).toBe(true);
     unmount();
-    mount('u-kim', ON, false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 총괄 · 남 담당 실기 · 서버 action 없음 = 조종 없음(s20 · none 은 누를 것 없음)
+    mount('u-kim', ON, false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 옛 서버(take 를 한 번도 안 보냄): 총괄은 서버가 허용한 실기면 바로 조종(Codex D11 P1)
+    expect($('[data-u4-can]')).not.toBeNull();
+    unmount();
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'none' } : r)), false); serve('r3', 'r7', 'r1');
+    act(() => { w.recv({ ...lease('r1', null), lease_actions: 'take' }); });   // s20 서버(다른 로봇 lease 프레임에 take) · r7 none = 누를 것 없음 → 조종 없음
+    click(row('Go2-7'));
     expect($('[data-u4-can]')).toBeNull();
     unmount();
     mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 아무도 안 쥠 = 서버 take → 조종이 붙고 「조종 시작」 = lease.take
@@ -523,7 +529,8 @@ describe('서버 경유 카메라·라이다', () => {
   });
   for (const code of [4401, 4403, 1008, 1011]) {
     it(`S17 실기 ${code}: 다시 붙지 않고 거절 글 · 그림 버림 · 탭 숨김 · 다시 보임 · 로봇 끊김 → 다시 연결에도 그대로`, () => {
-      mount('u-park'); serve('r7'); click(row('Go2-7')); view();
+      // 옆 패널(ServerDrive)만 센다: 로봇 탭의 실기 보기(s20 · 조종 관문 없이)는 자기 rgb 를 따로 열고 OFFLINE → ONLINE 에 다시 붙는다(그 훅은 거절받지 않음) → quiet
+      mount('u-park', ON, true, false, true); serve('r7'); click(row('Go2-7')); view();
       const rgb = mediaSock('rgb'), n = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/rgb')).length, n0 = n();
       act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
       act(() => { rgb.drop(code); });
@@ -1378,5 +1385,33 @@ describe('ServerDrive 조종 시작 · D11 같은 막음', () => {
     click(b);
     expect(w.of('lease.take')).toHaveLength(0);
     expect(w.of('lease.request')).toHaveLength(0);
+  });
+});
+
+// Codex D11 P2(18:02): 실기 보기(조종 관문 없이 · s20)는 받은 그림을 지키고, 조종권이 바뀌어도 고른 칸 · 소켓이 그대로
+describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
+  it('보기만 하는 내 실기: 그림 전엔 「현장 승인 뒤 보임」, 한 번 받은 rgb 는 멈춰도 · 끊겨도 마지막 그림으로 남음', () => {
+    mount('u-park', ROBOTS, false); serve('r7'); click(row('Go2-7'));
+    const big = () => $('[data-u4-big="rgb"]')!;
+    expect($('[data-u4-can]')).toBeNull();
+    expect(big().textContent).toContain('현장 승인 뒤 보임');
+    const s = mediaSock('rgb');
+    act(() => { s.open(); s.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
+    expect(big().querySelector('img')).not.toBeNull();
+    tick(3000);   // 2 초 넘게 새 판 없음
+    expect(big().querySelector('img')).not.toBeNull(); expect(big().textContent).not.toContain('현장 승인 뒤 보임');
+    act(() => { s.drop(1006); });   // 잠깐 끊김
+    expect(big().querySelector('img')).not.toBeNull(); expect(big().textContent).not.toContain('현장 승인 뒤 보임');
+  });
+  it('총괄 · 남 담당 실기: 깊이를 고른 뒤 담당자가 조종권을 쥐어(take → recall) 조종 칸이 보기로 바뀌어도 깊이 · 그 소켓 그대로', () => {
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));
+    expect($('[data-u4-can]')).not.toBeNull();
+    click($('.u4 .views .vsel [data-view="depth"]')!);
+    const depth = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/depth')), d0 = depth().length;
+    expect(d0).toBe(1);
+    act(() => { w.recv({ ...lease('r7', { id: 'u-park', name: '박OO' }, null), lease_actions: 'recall' }); });
+    expect($('[data-u4-can]')).toBeNull();   // 조종 → 보기
+    expect($('[data-u4-big="depth"]')).not.toBeNull();   // 고른 칸 그대로(rgb 로 돌아가지 않음)
+    expect(depth()).toHaveLength(d0); expect(depth()[0].readyState).not.toBe(3);   // 다시 붙지 않음
   });
 });

@@ -10,8 +10,9 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
-import { ADMIN_LATER, driveBlock } from '../fake';
+import { ADMIN_LATER, driveBlock, toRobot } from '../fake';
 import { canDrive } from '../serverdrive';
+import { serverTakes } from '../rt';
 import { api } from '../api';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -69,6 +70,11 @@ describe('총괄 = 모든 권한: 조종 판정', () => {
     expect(driveBlock(LEE, LIST[1])).toContain('내 로봇만 조종할 수 있습니다');
   });
   it('PC 서버 경유 조종: 총괄은 서버가 허용한 실기면 담당이 아니어도 · 서버가 허용하지 않은 실기 · 남의 로봇 운영자는 그대로 없음', () => {
+    expect(serverTakes()).toBe(false);
+    expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: 'none' })).toBe(true);   // 옛 서버(take 를 한 번도 안 보냄) = 옛 규칙(Codex D11 P1)
+    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'none' } as never).leaseActions).toBe('none'); expect(serverTakes()).toBe(false);
+    expect(toRobot({ id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE', lease_actions: 'take' } as never).leaseActions).toBe('take');   // 목록에 take = s20 판 서버 → 아래는 새 규칙
+    expect(serverTakes()).toBe(true);
     expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], leaseActions: 'none' })).toBe(false);   // s20: 남 담당 실기 · 서버 action none = 누를 것 없음(쥔 사람 있음 · 넘기는 중)
     expect(canDrive({ user: KIM, phone: false }, LIST[1])).toBe(true);   // 아무도 안 쥠 = 서버 take
     expect(canDrive({ user: KIM, phone: false }, { ...LIST[1], serverDrive: false, leaseActions: 'take' })).toBe(false);   // 서버 조종 스위치 · 연결 확인 관문(목록 server_drive_allowed)
