@@ -3,8 +3,8 @@
 // 정지: 서버가 이미 STOP 을 걸었다. 화면도 기존 rt.stop 을 한 번 더 보낸다(정지는 겹쳐도 안전 · 정지 줄이 기존 길로 뜸).
 // 이동: 기존 조종 틱(serverdrive · drive 의 rt.cmd 50 ms)이 duration_s 동안 이 축을 쓰고 그 뒤 0. STOP · 새 말 · 손 입력이 오면 버린다.
 // 임무 재개 · 복귀 = ScreenRunControl(rt.run) · 앉기 · 일어서기 = ScreenPosture(rt.posture). 조종권이 없으면 기존 안내 글.
-import { useEffect, useRef, useState } from 'react';
-import { api, ApiFail } from './api';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
 import { ACT_NEED_LEASE } from './robotact';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
@@ -27,31 +27,48 @@ export const VOICE_WHY = {
 } as const;
 export const heard = (t: string) => `들린 말: 「${t.trim() || '없음'}」`;
 
-/** 말로 받은 이동(로봇마다 하나). 틱이 voiceAxes 로 읽는다 */
-type Drive = { axes: [number, number, number]; until: number; stopN: number | null };
+/** 서버가 말하기를 지원할 때만 단추를 보인다(features.voice) */
+export const useVoiceOn = () => useSyncExternalStore(voiceFeature.sub, voiceFeature.get);
+export const VOICE_REAL_DRIVE = '실기는 음성 이동 안 됨 · 정지 · 자세만';
+export const VOICE_STALE = '그 사이 정지돼 버림';
+export const VOICE_NO_SERVER = '이 서버에는 음성 기능이 없습니다.';
+
+/** 말로 받은 이동(로봇마다 하나 · 시뮬 · 데모만). 틱이 voiceAxes 로 읽는다 */
+type Drive = { axes: [number, number, number]; until: number; stopN: number | null; stopGen: number | null; gen?: number };
 const drives = new Map<string, Drive>();
 const nowMs = () => performance.now();
 export function startVoiceDrive(id: string, axes: number[], seconds: number) {
-  drives.set(id, { axes: [axes[0] ?? 0, axes[1] ?? 0, axes[2] ?? 0], until: nowMs() + Math.max(0, seconds) * 1000, stopN: rt.get(id).stop?.n ?? null });
+  const l = rt.get(id);
+  drives.set(id, { axes: [axes[0] ?? 0, axes[1] ?? 0, axes[2] ?? 0], until: nowMs() + Math.max(0, seconds) * 1000, stopN: l.stop?.n ?? null, stopGen: l.state?.stop_gen ?? null });
 }
 export const dropVoiceDrive = (id: string) => { drives.delete(id); };
-/** 지금 쓸 말 이동 축 [전후, 옆, 돌기] · 없으면 null. 시간이 지났거나 그 뒤 STOP 이 나갔으면 버린다 */
-export function voiceAxes(id: string): [number, number, number] | null {
+/** 지금 쓸 말 이동 축 [전후, 옆, 돌기] · 없으면 null. 시간이 지났거나, 그 뒤 이 화면 STOP · 서버 stop_gen 이 바뀌었거나,
+ *  조종 화면의 입력 세대(gen: 잠김 · 조종권 · blur · 숨김 · 0 으로 등에서 +1 · rt inputGen)가 첫 틱 뒤 바뀌면 버린다 (Codex A6 P1) */
+export function voiceAxes(id: string, gen?: number): [number, number, number] | null {
   const d = drives.get(id);
   if (!d) return null;
-  if (nowMs() >= d.until || (rt.get(id).stop?.n ?? null) !== d.stopN) { drives.delete(id); return null; }
+  const l = rt.get(id);
+  if (gen !== undefined && d.gen === undefined) d.gen = gen;
+  if (nowMs() >= d.until || (l.stop?.n ?? null) !== d.stopN || (l.state?.stop_gen ?? null) !== d.stopGen || (gen !== undefined && gen !== d.gen)) { drives.delete(id); return null; }
   return d.axes;
 }
+/** 보낸 순간의 조종 맥락: 답이 왔을 때 이것이 바뀌었으면(STOP · 잠금 풀기 · 다른 임무) 정지 밖 명령은 버림 (Codex A6 P1) */
+export type VoiceAt = { n: number | null; gen: number | null; latched: boolean | null; run: string | null };
+export const voiceAt = (id: string): VoiceAt => { const l = rt.get(id); return { n: l.stop?.n ?? null, gen: l.state?.stop_gen ?? null, latched: l.state?.latched ?? null, run: l.state?.run?.run_id ?? null }; };
+const sameAt = (a: VoiceAt, b: VoiceAt) => a.n === b.n && a.gen === b.gen && a.latched === b.latched && a.run === b.run;
 
 /** 서버 답 하나를 기존 길로 옮기고 보일 글을 돌려준다 */
-export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void = () => {}): string {
+/** real = 실기(시간 이동 없음 · 고정 명령 표만 받음) · at = 보낸 순간 맥락(없으면 검사 안 함) */
+export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void = () => {}, real = false, at?: VoiceAt): string {
   const h = heard(v.transcript);
   dropVoiceDrive(id);   // 새 말이 오면 앞 말 이동은 버림
   if (!v.command) return h;
   const name = VOICE_NAME[v.command] ?? v.command;
   if (v.command === 'stop') { rt.stop(id); return `${h} · 정지${v.stop_delivered === false ? ' · 서버가 로봇에 닿았는지 확인하지 못했습니다' : '를 걸었습니다'}`; }
+  if (at && !sameAt(at, voiceAt(id))) return `${h} · ${name}: ${VOICE_STALE}`;
   const l = rt.get(id);
   if (v.drive) {
+    if (real) return `${h} · ${name}: ${VOICE_REAL_DRIVE}`;
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     startVoiceDrive(id, v.drive.axes, v.drive.duration_s);
     return `${h} · ${name} ${v.drive.duration_s} 초`;
@@ -76,37 +93,60 @@ export function voiceFail(e: unknown): string {
   const f = e as ApiFail;
   if (f?.status === 415) return VOICE_WHY[415];
   if (f?.status === 413) return VOICE_WHY[413];
+  if (f?.status === 404 && f.code === 'NOT_FOUND') { voiceFeature.off(); return VOICE_NO_SERVER; }   // 안전망: 기능 없는 서버 → 이 세션 동안 단추 숨김
   if (f?.code === 'VOICE_AUDIO_INVALID' || f?.code === 'VOICE_UNAVAILABLE' || f?.code === 'VOICE_BUSY') return VOICE_WHY[f.code];
   return f?.message || VOICE_WHY.FAIL;
 }
 
 export type VoicePhase = 'idle' | 'listen' | 'send';
-/** 누르는 동안 듣기. down · up 을 단추에 붙인다. say = 화면의 한 줄 알림 */
-export function useVoice(id: string, say: (m: string) => void) {
-  const [phase, setPhase] = useState<VoicePhase>('idle');
-  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; t: number } | null>(null), live = useRef(true), sayRef = useRef(say);
+/** 이보다 짧은 녹음은 보내지 않는다(눌렀다 바로 뗌 · reviewer 17:48) */
+export const VOICE_MIN_MS = 300;
+/** 누르는 동안 듣기. down · up 을 단추에 붙인다. say = 화면의 한 줄 알림.
+ *  누름마다 번호(press). 마이크 허락을 기다리는 사이 떼면(up) 그 누름은 끝: 허락이 와도 트랙을 바로 끄고 녹음 · 보냄 0 (reviewer 17:48 · 뗀 뒤 9.7 초 녹음 → 로봇 이동을 막음) */
+export function useVoice(id: string, say: (m: string) => void, real: boolean) {
+  const [phase, setPhaseState] = useState<VoicePhase>('idle');
+  const phaseRef = useRef<VoicePhase>('idle'), setPhase = (x: VoicePhase) => { phaseRef.current = x; setPhaseState(x); };
+  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; t: number; at: number } | null>(null), live = useRef(true), sayRef = useRef(say);
+  const press = useRef(0), held = useRef(false);
   sayRef.current = say;
-  useEffect(() => () => { live.current = false; const x = rec.current; rec.current = null; x?.stream.getTracks().forEach((k) => k.stop()); if (x && x.r.state !== 'inactive') x.r.stop(); }, []);
+  useEffect(() => () => { live.current = false; held.current = false; const x = rec.current; rec.current = null; x?.stream.getTracks().forEach((k) => k.stop()); if (x && x.r.state !== 'inactive') x.r.stop(); }, []);
   const send = async (blob: Blob) => {
     setPhase('send');
-    try { const v = await api.voice(id, blob); if (live.current) sayRef.current(applyVoice(id, v, (m) => { if (live.current) sayRef.current(m); })); }
+    const at = voiceAt(id);
+    try { const v = await api.voice(id, blob); if (live.current) sayRef.current(applyVoice(id, v, (m) => { if (live.current) sayRef.current(m); }, real, at)); }
     catch (e) { if (live.current && (e as ApiFail).code !== 'CANCELED') sayRef.current(voiceFail(e)); }
     finally { if (live.current) setPhase('idle'); }
   };
   const down = async () => {
-    if (phase !== 'idle' || rec.current) return;
+    if (phaseRef.current !== 'idle' || rec.current) return;
+    const me = ++press.current; held.current = true;
     dropVoiceDrive(id);   // 새로 말하기 시작 = 앞 말 이동 버림
-    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) return say(VOICE_WHY.NO_RECORDER);
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) { held.current = false; return say(VOICE_WHY.NO_RECORDER); }
     setPhase('listen');
     let stream: MediaStream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { setPhase('idle'); return say(VOICE_WHY.NO_MIC); }
-    if (!live.current) { stream.getTracks().forEach((k) => k.stop()); return; }
-    const r = new MediaRecorder(stream), parts: Blob[] = [];
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { if (press.current === me) { held.current = false; setPhase('idle'); say(VOICE_WHY.NO_MIC); } return; }
+    // 허락을 기다리는 사이 뗐거나(held) 새로 눌렀거나(press) 화면이 사라졌으면 이 누름은 끝: 트랙만 끔
+    if (!live.current || press.current !== me || !held.current) { stream.getTracks().forEach((k) => k.stop()); return; }
+    let r: MediaRecorder;
+    const parts: Blob[] = [];
+    try { r = new MediaRecorder(stream); } catch { stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); return say(VOICE_WHY.NO_RECORDER); }
     r.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
-    r.onstop = () => { stream.getTracks().forEach((k) => k.stop()); clearTimeout(cur.t); if (live.current) void send(new Blob(parts, { type: r.mimeType || parts[0]?.type || 'audio/webm' })); };
-    const cur = { r, stream, t: window.setTimeout(() => up(), VOICE_MAX_MS - 300) };
-    rec.current = cur; r.start();
+    r.onstop = () => {
+      stream.getTracks().forEach((k) => k.stop()); clearTimeout(cur.t);
+      if (!live.current) return;
+      if (performance.now() - cur.at < VOICE_MIN_MS) { if (press.current === me) setPhase('idle'); return; }   // 너무 짧음 = 보내지 않음
+      void send(new Blob(parts, { type: r.mimeType || parts[0]?.type || 'audio/webm' }));
+    };
+    const cur = { r, stream, at: performance.now(), t: window.setTimeout(() => up(), VOICE_MAX_MS - 300) };
+    rec.current = cur;
+    try { r.start(); } catch { rec.current = null; clearTimeout(cur.t); r.onstop = null; stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); say(VOICE_WHY.NO_RECORDER); }   // 시작이 던지면 트랙 · 타이머 정리 (Codex A6 P2)
   };
-  const up = () => { const x = rec.current; if (!x) return; rec.current = null; if (x.r.state !== 'inactive') x.r.stop(); };
+  const up = () => {
+    held.current = false;
+    const x = rec.current;
+    if (!x) { if (phaseRef.current === 'listen') setPhase('idle'); return; }   // 허락 기다리는 중에 뗌 = 그 누름 끝(다시 누를 수 있음)
+    rec.current = null; if (x.r.state !== 'inactive') x.r.stop();
+  };
   return { phase, down, up };
 }

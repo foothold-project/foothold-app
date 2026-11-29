@@ -12,14 +12,15 @@ import { FakeWS, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
 import { api } from '../api';
-import { applyVoice, heard, voiceAxes, VOICE_WHY } from '../voice';
+import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NO_SERVER, VOICE_REAL_DRIVE, VOICE_STALE, VOICE_WHY } from '../voice';
+import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
-const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString() } : r));
+const on = () => ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString(), ...r7 } : r));
 const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
 
 class FakeRec {
@@ -31,12 +32,14 @@ class FakeRec {
   stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['opus'], { type: 'audio/webm' }) }); this.onstop?.(); }
 }
 type Reply = { status: number; body: unknown };
-let reply: Reply, posts: { url: string; type: string | null; size: number }[] = [];
+let voiceOn = true, feat = true, reply: Reply, posts: { url: string; type: string | null; size: number }[] = [];
 const ok = (v: Partial<VoiceResult>): Reply => ({ status: 200, body: { transcript: '', command: null, stop_delivered: null, drive: null, run_op: null, posture: null, ...v } });
 const bad = (status: number, code: string): Reply => ({ status, body: { error: { code, message: `서버 글 ${code}` } } });
 
 let settingsMock: { mockRestore: () => void };
-beforeEach(() => {
+/** r7 의 종류: 기본 = 데모(시뮬 · 시간 이동 됨). 실기 시험은 {} */
+let r7: Record<string, unknown> = { sim: true, demo: true };
+beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (k: (o: object) => void) => { k(ORG); } }) as never);
   FakeRec.made = 0; posts = [];
@@ -44,6 +47,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } });
   const base = globalThis.fetch;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    if (String(url).endsWith('/auth/session')) return new Response(JSON.stringify({ client: 'web', csrf_token: 'c', ...(feat ? { features: { voice: voiceOn } } : {}) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (String(url).endsWith('/voice')) {
       const b = init.body as Blob;
       posts.push({ url: String(url), type: (init.headers as Record<string, string>)['Content-Type'] ?? null, size: b.size });
@@ -51,8 +55,10 @@ beforeEach(() => {
     }
     return base ? base(url, init) : new Response('{}', { status: 404 });
   });
+  voiceOn = true; await api.session();
 });
 afterEach(() => {
+  r7 = { sim: true, demo: true }; feat = true;
   act(() => root?.unmount()); settingsMock.mockRestore(); vi.restoreAllMocks(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
@@ -60,7 +66,7 @@ function mountPc() {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
-  const u = USERS.find((x) => x.id === 'u-park')!, side = ON.find((x) => x.id === 'r7')!;
+  const ON = on(), u = USERS.find((x) => x.id === 'u-park')!, side = ON.find((x) => x.id === 'r7')!;
   act(() => { root = createRoot(box); root.render(<><App user={u} robots={ON.map((x) => ({ ...x, serverDrive: false }))} />{<ServerDrive c={{ user: u }} r={side} />}</>); });
 }
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
@@ -96,6 +102,7 @@ async function speak(r: Reply) {
   await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
   await flush();
   expect(talkBtn().getAttribute('data-voice')).toBe('listen');
+  tick(400);   // VOICE_MIN_MS 보다 길게 말함
   await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
   await flush();
 }
@@ -107,7 +114,7 @@ function mountPhone() {
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/drive/r7';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true })) as Robot[]} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(r.id === 'r7' ? r7 : {}) })) as Robot[]} />); });
 }
 
 describe('말하기 (A6 · 폰 조종 화면)', () => {
@@ -126,6 +133,16 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
     const n0 = w.of('stop').length;
     await speak(ok({ transcript: '멈춰', command: 'stop', stop_delivered: true }));
     expect(w.of('stop').length).toBe(n0 + 1);
+  });
+});
+
+describe('말하기 (A6 · 폰 실기)', () => {
+  it('폰 실기도 들린 이동은 「실기는 음성 이동 안 됨 · 정지 · 자세만」 · 축 0', async () => {
+    r7 = {}; mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    await speak(ok(FWD));
+    expect($('[data-act-msg]')!.textContent).toContain(VOICE_REAL_DRIVE);
+    tick(300); expect(lastCmd()).toEqual([0, 0, 0]); expect(voiceAxes('r7')).toBeNull();
   });
 });
 
@@ -167,8 +184,179 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);   // 흐름이 이어져 있어 다음 이동이 바로 실림
   });
 
-  it('정지: 서버가 이미 걸었고 화면도 기존 STOP 길(rt.stop)로 한 번 더', async () => {
+  /** 마이크 허락을 손으로 미룸: 부를 때마다 하나씩 쌓이고 grant(i) 로 허락 · 트랙 끈 횟수를 셈 */
+  const slowMic = () => {
+    const waits: { ok: (m: MediaStream) => void; stopped: number }[] = [];
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => new Promise<MediaStream>((ok) => {
+      const w = { ok, stopped: 0 }; waits.push(w);
+      w.ok = (m) => ok(m); (w as { stream?: MediaStream }).stream = { getTracks: () => [{ stop() { w.stopped++; } }] } as unknown as MediaStream;
+    }) } });
+    return { waits, grant: async (i: number) => { const w = waits[i] as unknown as { ok: (m: MediaStream) => void; stream: MediaStream }; await act(async () => { w.ok(w.stream); }); await flush(); } };
+  };
+  const pd = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); }); await flush(); };
+  const pu = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); }); await flush(); };
+
+  it('마이크 허락 전에 떼면 그 누름은 끝: 허락이 와도 녹음 0 · 보냄 0 · 트랙 바로 끔 · idle (reviewer 17:48)', async () => {
+    readyPc(); reply = ok(FWD);
+    const m = slowMic();
+    await pd(); expect(talkBtn().getAttribute('data-voice')).toBe('listen');
+    await pu(); expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    await m.grant(0);
+    expect(FakeRec.made).toBe(0);
+    expect(m.waits[0].stopped).toBe(1);
+    tick(12_000); await flush();   // 옛 버그: 9.7 초 상한까지 녹음 뒤 POST
+    expect(posts).toHaveLength(0);
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    expect(lastCmd()).toEqual([0, 0, 0]);
+  });
+
+  it('누름 → 허락 → 떼면 보통대로 보냄', async () => {
+    readyPc(); reply = ok({ transcript: '안녕' });
+    const m = slowMic();
+    await pd(); await m.grant(0);
+    expect(FakeRec.made).toBe(1);
+    tick(VOICE_MIN_MS + 100); await pu();
+    expect(posts).toHaveLength(1);
+    expect(line()).toBe('들린 말: 「안녕」');
+  });
+
+  it('첫 허락을 기다리는 사이 떼고 다시 누르면 둘째 누름만 녹음 · 첫 허락이 늦게 와도 섞이지 않음', async () => {
+    readyPc(); reply = ok({ transcript: '둘째' });
+    const m = slowMic();
+    await pd(); await pu();
+    await pd(); expect(m.waits).toHaveLength(2);
+    await m.grant(0);   // 늦게 온 첫 허락
+    expect(FakeRec.made).toBe(0); expect(m.waits[0].stopped).toBe(1);
+    expect(talkBtn().getAttribute('data-voice')).toBe('listen');   // 둘째는 아직 듣는 중
+    await m.grant(1);
+    expect(FakeRec.made).toBe(1);
+    tick(VOICE_MIN_MS + 100); await pu();
+    expect(posts).toHaveLength(1); expect(m.waits[1].stopped).toBe(1);
+    expect(line()).toBe('들린 말: 「둘째」');
+  });
+
+  it(`${VOICE_MIN_MS} ms 보다 짧은 녹음은 보내지 않고 idle`, async () => {
+    readyPc(); reply = ok(FWD);
+    await pd(); tick(VOICE_MIN_MS - 100); await pu();
+    expect(FakeRec.made).toBe(1); expect(posts).toHaveLength(0);
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+  });
+
+  it('서버가 features.voice 를 주지 않으면 단추 없음(PC · 폰) · 주면 보임 (lead 17:51 (가))', async () => {
+    voiceOn = false; await act(async () => { await api.session(); });
+    readyPc(); expect(talkBtn()).toBeNull();
+    voiceOn = true; await act(async () => { await api.session(); });
+    expect(talkBtn()).not.toBeNull();
+    feat = false; await act(async () => { await api.session(); });   // 칸이 아예 없는 서버 = false
+    expect(talkBtn()).toBeNull();
+  });
+
+  it('폰도 features.voice 가 없으면 말하기 단추 없음', async () => {
+    feat = false; await act(async () => { await api.session(); });
+    mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    expect($('[data-u1-talk]')).toBeNull();
+    feat = true; await act(async () => { await api.session(); });
+    expect($('[data-u1-talk]')).not.toBeNull();
+  });
+
+  it('말 이동 표: 서버 stop_gen 이 바뀌면 · 조종 입력 세대가 바뀌면 버림(단위)', () => {
     readyPc();
+    startVoiceDrive('r7', [0.5, 0, 0], 5);
+    expect(voiceAxes('r7')).toEqual([0.5, 0, 0]);
+    push('r7', { stop_gen: (st.r7.stop_gen ?? 0) + 1 });
+    expect(voiceAxes('r7')).toBeNull();
+    startVoiceDrive('r7', [0.5, 0, 0], 5);
+    expect(voiceAxes('r7', 7)).toEqual([0.5, 0, 0]); expect(voiceAxes('r7', 7)).toEqual([0.5, 0, 0]);
+    expect(voiceAxes('r7', 8)).toBeNull();
+  });
+
+  it('PC 틱은 입력 세대를 넘김: 창이 숨으면(세대 +1) 말 이동 버림', async () => {
+    readyPc();
+    await speak(ok(FWD)); tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    try { tick(100); expect(voiceAxes('r7')).toBeNull(); } finally { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); }
+  });
+
+  it('안전망: 보낸 말이 404 NOT_FOUND 면 「이 서버에는 음성 기능이 없습니다」 · 그 뒤 단추 숨김 (lead 17:51 (나))', async () => {
+    readyPc();
+    await speak(bad(404, 'NOT_FOUND'));
+    expect(line()).toBe(VOICE_NO_SERVER);
+    expect(talkBtn()).toBeNull();
+  });
+
+  it('실기: 들린 이동은 시간 이동 없이 「실기는 음성 이동 안 됨 · 정지 · 자세만」 · 0 이 아닌 cmd 0 (Codex A6 P1 · realtime 고정 명령 표)', async () => {
+    r7 = {}; readyPc();
+    await speak(ok(FWD));
+    expect(line()).toBe(`${heard('전진.')} · 앞으로: ${VOICE_REAL_DRIVE}`);
+    expect(voiceAxes('r7')).toBeNull();
+    tick(500); expect(w.of('cmd').every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+  });
+
+  it('보낸 뒤 답이 오기 전에 STOP 이 나가면 정지 밖 명령은 「그 사이 정지돼 버림」 · 이동 0 (Codex A6 P1)', async () => {
+    readyPc();
+    let resolve!: (r: Response) => void;
+    vi.stubGlobal('fetch', (url: string) => (String(url).endsWith('/voice') ? new Promise<Response>((k) => { resolve = k; }) : Promise.resolve(new Response('{}', { status: 404 }))));
+    await pd(); tick(400); await pu();
+    key('keydown', 'Space'); key('keyup', 'Space'); tick(100);
+    await act(async () => { resolve(new Response(JSON.stringify(ok(FWD).body), { status: 200, headers: { 'Content-Type': 'application/json' } })); }); await flush();
+    expect(line()).toBe(`${heard('전진.')} · 앞으로: ${VOICE_STALE}`);
+    expect(voiceAxes('r7')).toBeNull();
+  });
+
+  it('보낸 뒤 다른 임무로 바뀌면 복귀 · 재개를 보내지 않고 「그 사이 정지돼 버림」', async () => {
+    readyPc(); push('r7', { run: { run_id: 'run-1', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never);
+    let resolve!: (r: Response) => void;
+    vi.stubGlobal('fetch', (url: string) => (String(url).endsWith('/voice') ? new Promise<Response>((k) => { resolve = k; }) : Promise.resolve(new Response('{}', { status: 404 }))));
+    await pd(); tick(400); await pu();
+    push('r7', { run: { run_id: 'run-2', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 0, total: 4 } } } as never);
+    await act(async () => { resolve(new Response(JSON.stringify(ok({ transcript: '복귀', command: 'return', run_op: 'return' }).body), { status: 200, headers: { 'Content-Type': 'application/json' } })); }); await flush();
+    expect(w.of('run.control')).toHaveLength(0);
+    expect(line()).toBe(`${heard('복귀')} · 복귀: ${VOICE_STALE}`);
+  });
+
+  it('말 이동 중 창 blur(0 으로) · 서버 stop_gen 이 바뀌면 버림 (Codex A6 P1)', async () => {
+    readyPc();
+    await speak(ok(FWD)); tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    expect(voiceAxes('r7')).toBeNull();   // 틱을 기다리지 않고 바로(0 으로 = 버림)
+    tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
+    await speak(ok(FWD)); tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+    push('r7', { stop_gen: (st.r7.stop_gen ?? 0) + 1 }); tick(100);
+    expect(voiceAxes('r7')).toBeNull(); expect(lastCmd()).toEqual([0, 0, 0]);
+  });
+
+  it('조종권 없이 임무 중 들린 재개 · 복귀는 ACT_NEED_LEASE · run.control 0 (reviewer V5)', async () => {
+    mountPc(); serve(rtSock()); click(fleetRow(box, 'Go2-7'));
+    push('r7', { run: { run_id: 'run-1', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never);
+    for (const op of ['resume', 'return'] as const) {
+      await speak(ok({ transcript: op, command: op, run_op: op }));
+      expect(line()).toBe(`${heard(op)} · ${op === 'return' ? '복귀' : '재개'}: ${ACT_NEED_LEASE}`);
+    }
+    expect(w.of('run.control')).toHaveLength(0);
+  });
+
+  it('MediaRecorder 를 만들거나 시작하다 던지면 트랙 끔 · idle · 보냄 0 (Codex A6 P2)', async () => {
+    readyPc();
+    for (const where of ['ctor', 'start'] as const) {
+      let stopped = 0;
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped++; } }] }) } });
+      vi.stubGlobal('MediaRecorder', class extends FakeRec { constructor() { super(); if (where === 'ctor') throw new Error('x'); } start() { throw new Error('y'); } });
+      await pd();
+      expect(stopped).toBe(1); expect(talkBtn().getAttribute('data-voice')).toBe('idle'); expect(line()).toBe(VOICE_WHY.NO_RECORDER);
+      tick(12_000); await flush(); expect(posts).toHaveLength(0);
+    }
+  });
+
+  it('임무 표시: 복귀는 로봇 접수(같은 run)로 기다림 끝 · 도착(CANCELED) 을 기다리지 않음 (Codex A6 P2)', () => {
+    const r = (status: string) => ({ run_id: 'run-1', status }) as never;
+    expect(shows({ op: 'return', run_id: 'run-1' } as never, r('MOVING'))).toBe(true);
+    expect(shows({ op: 'return', run_id: 'run-2' } as never, r('MOVING'))).toBe(false);
+    expect(shows({ op: 'abort', run_id: 'run-1' } as never, r('MOVING'))).toBe(false);
+  });
+
+  it('정지(실기): 서버가 이미 걸었고 화면도 기존 STOP 길(rt.stop)로 한 번 더', async () => {
+    r7 = {}; readyPc();
     const n0 = w.of('stop').length;
     await speak(ok({ transcript: '정지', command: 'stop', stop_delivered: true }));
     expect(w.of('stop').length).toBe(n0 + 1);

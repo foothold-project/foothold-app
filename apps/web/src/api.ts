@@ -50,6 +50,13 @@ export class ApiFail extends Error {
 }
 
 let csrf: string | null = null;
+/** 서버가 말하기(POST /robots/{id}/voice)를 지원하는가: GET /auth/session(또는 로그인 답)의 features.voice === true 일 때만(칸이 없으면 false · lead 17:51 (가)).
+ *  보낸 뒤 404 NOT_FOUND 이면 이 세션 동안 끔(안전망 (나)) */
+let voiceOn = false;
+const voiceSubs = new Set<() => void>();
+const setVoiceOn = (v: boolean) => { if (v !== voiceOn) { voiceOn = v; voiceSubs.forEach((f) => f()); } };
+const featuresOf = (r: unknown) => setVoiceOn((r as { features?: { voice?: unknown } } | null)?.features?.voice === true);
+export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voiceSubs.add(f); return () => { voiceSubs.delete(f); }; }, off: () => setVoiceOn(false) };
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */
 export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
@@ -57,7 +64,7 @@ export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
 const ended = new Set<() => void>();
 /** 로그인 세션이 끝날 때(만료 · 로그아웃) 비울 것(받아 둔 3D 모형 등) */
 export const onAuthEnd = (f: () => void) => { ended.add(f); };
-const endAuth = () => { csrf = null; ended.forEach((f) => f()); };
+const endAuth = () => { csrf = null; setVoiceOn(false); ended.forEach((f) => f()); };
 export const expireAuth = (why?: string) => { endAuth(); authLost(why); };
 /** 지금 로그인 세션 표식(CSRF 값) — 늦게 온 답이 같은 로그인 세션의 것인지 견줄 때만. 화면·로그에 내지 않는다 */
 export const authMark = () => csrf;
@@ -114,11 +121,11 @@ export const api = {
   async login(username: string, password: string) {
     const app = /\bFootholdApp\/(\S+)/.exec(navigator.userAgent)?.[1];
     const r = await call<LoginResponse>('POST', '/auth/login', { username, password, client: 'web', device_label: app ? `FOOTHOLD 앱 ${app}`.slice(0, 128) : '웹 브라우저' });
-    csrf = r.csrf_token;
+    csrf = r.csrf_token; featuresOf(r);
     return r;
   },
   /** 새로고침·새 탭: 쿠키로 CSRF 다시 받기. 401 = 로그인 안 됨 */
-  async session() { const r = await call<SessionInfo>('GET', '/auth/session'); csrf = r.csrf_token; return r; },
+  async session() { const r = await call<SessionInfo>('GET', '/auth/session'); csrf = r.csrf_token; featuresOf(r); return r; },
   async logout() { await call<void>('POST', '/auth/logout'); endAuth(); },
   me: (cancel?: AbortSignal) => call<User>('GET', '/me', undefined, { cancel }),
   /** 화면은 listScope(fake.ts): 모두 all(D11 lead 11/29 09:14 · 남의 로봇은 보기 + lease_actions 단추만) */
