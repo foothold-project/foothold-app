@@ -104,6 +104,7 @@ class Transfer:
     request: Request | None = None
     hold: bool = False  # our own STOP was a handover: the agent confirms with zero output, not a latch
     granted: bool = False  # see Holder.granted
+    period: tuple | None = None  # (duration, until) carried by a same-user handover (A4 #643)
 
 
 @dataclass(frozen=True)
@@ -188,7 +189,8 @@ class Arbiter:
     def cancel_request(self, robot):
         r = self.robot(robot)
         req, r.request = r.request, None
-        return self.result(robot, req, 'CANCELED') if req else []
+        # 대기 결재 행을 닫는다 (A4 #643). 요청자가 거둠 · 회수 · 정지 · 끊김 모두 여기를 지난다.
+        return [*self.result(robot, req, 'CANCELED'), self.audit(robot, 'REQUEST_CLOSED', req.actor)] if req else []
 
     def cancel(self, robot, actor):
         r = self.robot(robot)
@@ -229,7 +231,8 @@ class Arbiter:
             effects += [self.audit(robot, op, h.actor if h else tr.actor,
                                    actor if cause == 'admin_takeover' else None,
                                    duration=h.duration if h else None,
-                                   reason=(notice or cause) if h and h.duration else None)]  # 기간 조종권만
+                                   reason=(notice or cause) if h and h.duration else None,  # 기간 조종권만
+                                   code='LEASE_PERIOD_END' if notice == PERIOD_END else None)]
         return effects
 
     def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None, granted=None):
@@ -261,7 +264,10 @@ class Arbiter:
         r = self.robot(robot)
         slot = r.holder or r.transfer
         previous, granted = r.recall, slot.granted
+        period = (slot.duration, slot.until) if isinstance(slot, Holder) and slot.duration else None
         effects = self.begin(robot, actor, cause='lease_transfer', notice='same_user_handover', granted=granted)
+        if r.transfer and period:
+            r.transfer.period = period  # 기간 (A4) 은 사람을 따라간다: 끝 시각 그대로
         if previous and slot.actor == previous[0] and r.transfer:
             r.recall = (actor, previous[1], previous[2])
         return effects
@@ -405,7 +411,7 @@ class Arbiter:
         return [*(self.effect(c, robot, **body) for c in approvers), self.notify(robot, actor),
                 self.audit(robot, 'REQUEST', actor, holder,
                            data={'request_id': req.id, 'assignee_id': assignee['id'] if assignee else None,
-                                 'route': route})]
+                                 'route': route, 'duration': duration})]
 
     def respond(self, robot, actor, request_id, accept, *, eligible=None):
         """Only a connection the request was sent to answers (11/29 D11: the assignee, or ORG_ADMIN
@@ -525,8 +531,9 @@ class Arbiter:
         r.transfer = None
         req = tr.request
         r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted,
-                          duration=req.duration if req else None,
-                          until=at + req.hold_s if req and req.hold_s is not None else None)
+                          duration=req.duration if req else tr.period[0] if tr.period else None,
+                          until=(at + req.hold_s if req and req.hold_s is not None
+                                 else tr.period[1] if tr.period and not req else None))
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
         if tr.request:

@@ -32,6 +32,7 @@ OLD_TITLES = {
     'APPROVAL_DECIDED': '결재 결과', 'APPROVAL_CANCELED': '결재 취소', 'APPROVAL_STALE': '지도 변경으로 승인 불가',
     'REQUEST': '조종권 요청', 'AGENT_DISCONNECTED': '연결 끊김', 'LINK_LOST': '연결 끊김', 'SERVER_LINK_LOST': '연결 끊김',
     'BATTERY_LOW': '배터리 부족', 'ROUTE_DEVIATION': '경로 이탈', 'RUN_FAILED': '실행 실패', 'RUN_COMPLETED': '실행 완료',
+    'LEASE_PERIOD_END': '조종권 기간 끝', 'LEASE_OWNER_CHANGED': '담당 바뀜',  # A4 #643
 }
 
 

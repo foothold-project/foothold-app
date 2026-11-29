@@ -133,6 +133,8 @@ TEMPLATES = {
     'DECLINE': '{person}님이 {robot} 조종권 요청을 거절했습니다.',
     'TIMEOUT': '응답이 없어 {robot} 조종권 요청이 끝났습니다.',
     'EXPIRE': '{robot} 조종권이 만료되었습니다.',
+    'LEASE_PERIOD_END': '요청한 기간이 끝나 {robot} 조종권이 담당자에게 돌아갔습니다.',
+    'LEASE_OWNER_CHANGED': '{person}님의 결재로 {robot} 담당이 바뀌었습니다.',
     'RUN_TAKE': '{robot} 실행이 조종권을 받았습니다.',
     'RUN_PAUSE_TAKEOVER': '{robot} 실행을 일시정지하고 {person}님이 조종권을 받았습니다.',
     'STOP': '{person}님이 {robot} STOP 을 눌렀습니다.',

@@ -2370,6 +2370,72 @@
       "title": "MessageParamsLeaseNotRecalled",
       "type": "object"
     },
+    "MessageParamsLeaseOwnerChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsLeaseOwnerChanged",
+      "type": "object"
+    },
+    "MessageParamsLeasePeriodEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsLeasePeriodEnd",
+      "type": "object"
+    },
     "MessageParamsLeaseRequestCooldown": {
       "additionalProperties": false,
       "properties": {
@@ -3223,6 +3289,18 @@
       "additionalProperties": false,
       "properties": {},
       "title": "MessageParamsNoticeBatteryLow",
+      "type": "object"
+    },
+    "MessageParamsNoticeLeaseOwnerChanged": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeLeaseOwnerChanged",
+      "type": "object"
+    },
+    "MessageParamsNoticeLeasePeriodEnd": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeLeasePeriodEnd",
       "type": "object"
     },
     "MessageParamsNoticeLeaseRequested": {
@@ -6811,6 +6889,12 @@
     "LEASE_NO_APPROVER": {
       "$ref": "#/$defs/MessageParamsLeaseNoApprover"
     },
+    "LEASE_OWNER_CHANGED": {
+      "$ref": "#/$defs/MessageParamsLeaseOwnerChanged"
+    },
+    "LEASE_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsLeasePeriodEnd"
+    },
     "LEASE_REQUEST_COOLDOWN": {
       "$ref": "#/$defs/MessageParamsLeaseRequestCooldown"
     },
@@ -6885,6 +6969,12 @@
     },
     "NOTICE_BATTERY_LOW": {
       "$ref": "#/$defs/MessageParamsNoticeBatteryLow"
+    },
+    "NOTICE_LEASE_OWNER_CHANGED": {
+      "$ref": "#/$defs/MessageParamsNoticeLeaseOwnerChanged"
+    },
+    "NOTICE_LEASE_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsNoticeLeasePeriodEnd"
     },
     "NOTICE_LEASE_REQUESTED": {
       "$ref": "#/$defs/MessageParamsNoticeLeaseRequested"
@@ -7324,6 +7414,8 @@
     "DECLINE",
     "TIMEOUT",
     "EXPIRE",
+    "LEASE_PERIOD_END",
+    "LEASE_OWNER_CHANGED",
     "RUN_TAKE",
     "RUN_PAUSE_TAKEOVER",
     "STOP",
@@ -7402,6 +7494,8 @@
     "NOTICE_APPROVAL_STALE",
     "NOTICE_ASSIGNMENT_STALE",
     "NOTICE_LEASE_REQUESTED",
+    "NOTICE_LEASE_PERIOD_END",
+    "NOTICE_LEASE_OWNER_CHANGED",
     "NOTICE_LINK_LOST",
     "NOTICE_BATTERY_LOW",
     "NOTICE_ROUTE_DEVIATION",
