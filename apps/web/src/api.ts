@@ -170,6 +170,9 @@ export const api = {
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */
   saveMe: (p: MePatch, cancel?: AbortSignal) => call<User>('PATCH', '/me', p, { cancel }),
+  pushConfig: (cancel?: AbortSignal) => call<{ public_key: string | null; registered?: boolean }>('GET', '/push/config', undefined, { cancel }),
+  registerPush: (p: PushSubscriptionJSON, cancel?: AbortSignal) => call<void>('POST', '/push/subscribe', p, { cancel }),
+  removePush: (endpoint: string, cancel?: AbortSignal) => call<void>('DELETE', '/push/subscribe', { endpoint }, { cancel }),
   /** 성공(204)하면 서버가 이 사용자의 모든 세션(지금 기기 포함)을 끝낸다 — 부른 쪽이 로그인 화면으로 */
   password: (p: PasswordChange, cancel?: AbortSignal) => call<void>('POST', '/me/password', p, { cancel }),
   // 계정 관리(총괄, 05 §2)
