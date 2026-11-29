@@ -396,62 +396,96 @@ def test_viewer_over_capacity_is_told_to_try_again(trial,seeded):
         receive(viewer,'media.status')
 
 
-def test_denied_viewer_releases_shared_slot_before_a_slow_close(trial):
-    # A refused peer that never answers the close handshake must not hold the
-    # relay-wide pending count that Relay.upload() also checks (Codex P2).
-    relay=trial.app.state.realtime.drive_media
-    class Stalled:
-        headers={'origin':'https://untrusted.invalid'}; cookies={}; base_url='http://testserver'
-        closing=None
-        async def accept(self): pass
-        async def close(self,code):
-            self.closing=code
-            await asyncio.Event().wait()
+class RefusedPeer:
+    """Peer as uvicorn's Sans-I/O socket behaves: close() returns once the close
+    frame is queued; the disconnect only arrives when the peer answers it."""
+    def __init__(self, headers=None, answer=True):
+        self.headers = headers or {'origin': 'https://untrusted.invalid'}
+        self.cookies, self.base_url = {}, 'http://testserver'
+        self.accepted, self.closing, self.gone, self.answer = False, None, asyncio.Event(), answer
+    async def accept(self): self.accepted = True
+    async def close(self, code): self.closing = code
+    async def receive(self):
+        if not self.accepted: raise RuntimeError('not upgraded')
+        if not self.answer: await asyncio.Event().wait()
+        await self.gone.wait()
+        return {'type': 'websocket.disconnect', 'code': 1000}
+
+
+async def until(condition, timeout=1):
+    async with asyncio.timeout(timeout):
+        while not condition(): await asyncio.sleep(.01)
+
+
+def test_denied_viewer_does_not_hold_upload_slot_and_silent_peer_is_bounded(trial):
+    # A refused peer that never answers the close must not hold the upload
+    # count (Codex P2), and its wait for the disconnect is bounded.
+    relay = trial.app.state.realtime.drive_media
     async def run():
-        before=relay.pending; ws=Stalled()
-        task=asyncio.create_task(relay.viewer(ws,str(uuid4()),'rgb'))
-        async with asyncio.timeout(1):
-            while ws.closing is None: await asyncio.sleep(.01)
-        assert ws.closing==4403 and not task.done()
-        assert relay.pending==before and ws not in relay.sockets
-        async with asyncio.timeout(1):   # the close itself is bounded too
-            await task
+        before = relay.pending; peer = RefusedPeer(answer=False)
+        task = asyncio.create_task(relay.viewer(peer, str(uuid4()), 'rgb'))
+        await until(lambda: peer.closing is not None)
+        assert peer.closing == 4403 and peer.accepted and not task.done()
+        assert relay.pending == before and peer not in relay.sockets
+        await until(task.done, 2)
+        assert relay.refusing == 0
     trial.portal.call(run)
 
 
-def test_refusal_upgrades_are_capped_and_uploads_continue(trial,seeded):
-    # Each visible refusal upgrades the socket first. Peers that refuse faster
-    # than they close must not grow that set without bound (Codex P2, 2nd):
-    # past REFUSE_LIMIT the refusal is a plain pre-accept close (HTTP 403).
+def test_refusal_upgrades_are_capped_until_the_peer_disconnects(trial, seeded):
+    # The refusal slot is held until the peer's disconnect arrives, not until
+    # close() returns (uvicorn returns at once). Past REFUSE_LIMIT a refusal is
+    # a plain pre-accept close (HTTP 403). Uploads use their own count.
     from apps.server.fh_server.drive_media import REFUSE_LIMIT
-    relay=trial.app.state.realtime.drive_media
-    rid=seeded['robots']['mine']
-    class Peer:
-        headers={'origin':'https://untrusted.invalid'}; cookies={}; base_url='http://testserver'
-        def __init__(self,stall): self.stall,self.accepted,self.closing=stall,False,None
-        async def accept(self): self.accepted=True
-        async def close(self,code):
-            self.closing=code
-            if self.stall: await asyncio.Event().wait()
-    peers=[Peer(True) for _ in range(REFUSE_LIMIT)]; extra=Peer(False); tasks=[]
+    relay = trial.app.state.realtime.drive_media
+    rid = seeded['robots']['mine']
+    peers = [RefusedPeer() for _ in range(REFUSE_LIMIT)]; tasks = []
     async def start():
-        tasks.extend(asyncio.create_task(relay.viewer(p,str(uuid4()),'rgb')) for p in peers)
-        async with asyncio.timeout(1):
-            while any(p.closing is None for p in peers): await asyncio.sleep(.01)
-        # Within the cap the refusal is upgraded, so its code reaches the browser.
-        assert all(p.accepted and p.closing==4403 for p in peers)
-        await relay.viewer(extra,str(uuid4()),'rgb')
-        assert extra.closing==4403 and extra.accepted is False
+        tasks.extend(asyncio.create_task(relay.viewer(p, str(uuid4()), 'rgb')) for p in peers)
+        await until(lambda: all(p.closing is not None for p in peers))
+        await asyncio.sleep(.1)   # close() returned; the disconnect has not come
+        assert all(p.accepted and p.closing == 4403 for p in peers)
+        assert relay.refusing == REFUSE_LIMIT and not any(t.done() for t in tasks)
+        extra = RefusedPeer(); await relay.viewer(extra, str(uuid4()), 'rgb')
+        assert extra.closing == 4403 and extra.accepted is False
     trial.portal.call(start)
-    # The refusal cap is separate from the upload counter: uploads still work.
-    assert upload(trial,rid,frame(rid)).status_code==202
+    assert upload(trial, rid, frame(rid)).status_code == 202
     async def finish():
-        async with asyncio.timeout(1): await asyncio.wait(tasks)
-        assert relay.refusing==0
-        # Slots free again: the next refusal is upgraded and visible.
-        late=Peer(False); await relay.viewer(late,str(uuid4()),'rgb')
-        assert late.accepted and late.closing==4403
+        for p in peers: p.gone.set()
+        await until(lambda: all(t.done() for t in tasks))
+        assert relay.refusing == 0
+        late = RefusedPeer(); late.gone.set()
+        await relay.viewer(late, str(uuid4()), 'rgb')
+        assert late.accepted and late.closing == 4403
     trial.portal.call(finish)
+
+
+def test_reconnect_storm_on_full_channel_leaves_uploads_working(trial, seeded, monkeypatch):
+    # Codex P2: authorized reconnects to a full channel each held an upload
+    # slot through their ACL read and shared its executor, so uploads got 403.
+    from contextlib import ExitStack
+    relay = trial.app.state.realtime.drive_media
+    rid = seeded['robots']['mine']; path = f'/api/v1/robots/{rid}/drive-media/rgb'
+    with ExitStack() as stack:
+        for _ in range(4):
+            receive(stack.enter_context(trial.websocket_connect(path, headers=app_token(trial))), 'media.status')
+        def slow(*args):
+            time.sleep(.3)   # a slow ACL read occupies an executor worker
+        monkeypatch.setattr(relay, 'viewer_auth', slow)
+        peers = [RefusedPeer({'authorization': 'Bearer fake-test'}) for _ in range(24)]; tasks = []
+        for p in peers: p.gone.set()
+        async def storm():
+            tasks.extend(asyncio.create_task(relay.viewer(p, str(rid), 'rgb')) for p in peers)
+            await asyncio.sleep(.05)
+            assert relay.pending == 0
+        trial.portal.call(storm)
+        for seq in (1, 2):
+            assert upload(trial, rid, frame(rid, seq=seq)).status_code == 202
+            time.sleep(.21)
+        async def drain():
+            await until(lambda: all(t.done() for t in tasks), 5)
+        trial.portal.call(drain)
+        assert {p.closing for p in peers} == {1013}
 
 
 @pytest.mark.parametrize('error',['db','timeout'])

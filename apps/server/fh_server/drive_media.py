@@ -24,9 +24,15 @@ SLAM_CHANNELS = ('slam', 'slam_pose')
 CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS)
 SLAM_TTL = 2.5
 # Refusals upgraded at once so the browser sees 4401/4403/1008/1013. Separate
-# from the upload/viewer pending count; past it a refusal is a pre-accept close
+# from the upload count (pending); past it a refusal is a pre-accept close
 # (HTTP 403, 1006 in a browser), which only happens under a refusal flood.
 REFUSE_LIMIT = 8
+# Viewers never touch the upload count (pending). They have their own bounds:
+# admissions in progress, total viewers, and concurrent ACL reads, so that a
+# reconnect storm leaves executor workers for upload authentication.
+MAX_ADMITTING = 16
+MAX_VIEWERS = 64
+VIEW_READS = 2
 MAX_JSON = 90_000
 MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
@@ -101,6 +107,8 @@ class Relay:
         self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix='fh-drive-media')
         self.pending = 0
         self.refusing = 0
+        self.admitting = 0
+        self.view_reads = asyncio.Semaphore(VIEW_READS)
         self.publishers, self.viewers, self.latest = {}, {}, {}
         self.sockets = set()
 
@@ -249,16 +257,15 @@ class Relay:
         #   any other server error (retry later).
         queue = None
         accepted = False
-        held = True
+        held = False
         key = robot_id, channel
-        self.pending += 1
         def release():
             # Idempotent. Runs before any close handshake, so a slow or silent
-            # peer never holds the relay-wide count that upload() also checks.
+            # peer holds no admission or viewer slot while it is refused.
             nonlocal held, queue
             if held:
                 held = False
-                self.pending -= 1
+                self.admitting -= 1
             self.sockets.discard(ws)
             if queue is not None:
                 self.viewers[key].discard(queue)
@@ -268,15 +275,19 @@ class Relay:
         try:
             if channel not in CHANNELS:
                 raise Close(1008)
-            if self.pending > 16:   # relay-wide overload guard, before any work
+            if self.admitting >= MAX_ADMITTING:   # relay-wide overload guard, before any work
                 raise Close(1013)
+            self.admitting += 1
+            held = True
             if not ws.headers.get('authorization'):
                 expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
                 if not ws.headers.get('origin') or ws.headers['origin'] not in (expected, self.rt.settings.tunnel_origin):
                     raise Close(4403)
             async def check():
                 try:
-                    await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
+                    async with asyncio.timeout(2):
+                        async with self.view_reads:
+                            await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
                 except self.rt.api_error as exc:
                     # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
                     raise Close(4401 if exc.status == 401 else 4403) from None
@@ -287,7 +298,7 @@ class Relay:
             # Per-robot limit only after Origin, login and ROBOT_READ: an outsider
             # must not tell a busy channel (1013) from a denial. No await between
             # the check and the registration, so concurrent viewers cannot pass it.
-            if len(self.viewers.get(key, ())) >= 4:
+            if len(self.viewers.get(key, ())) >= 4 or sum(map(len, self.viewers.values())) >= MAX_VIEWERS:
                 raise Close(1013)
             queue = asyncio.Queue(maxsize=1)
             item = self.latest.get(key)
@@ -299,6 +310,9 @@ class Relay:
             await ws.accept()
             accepted = True
             self.sockets.add(ws)
+            if held:
+                held = False
+                self.admitting -= 1
             async def reject_input():
                 if (await ws.receive())['type'] != 'websocket.disconnect':
                     raise Close(1008)
@@ -310,10 +324,16 @@ class Relay:
                 if upgrade:
                     await ws.accept()
                 await ws.close(code=exc.code if isinstance(exc, Close) else 1013)
+                if upgrade:
+                    # uvicorn's close() returns once the frame is queued; the
+                    # connection lasts until the peer answers. Hold the slot
+                    # until its disconnect arrives (bounded below).
+                    while (await ws.receive())['type'] != 'websocket.disconnect':
+                        pass
             self.refusing += upgrade
             try:
                 with suppress(Exception):
-                    await asyncio.wait_for(refuse(), .5)
+                    await asyncio.wait_for(refuse(), 1)
             finally:
                 self.refusing -= upgrade
         finally:
