@@ -21,9 +21,7 @@ import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
-// 목록 current_run 도 있음(임무 칸 「임무 없음」 이면 멈춘 임무 단추가 없다 · 팀장 11/30 02:48 30.png). 진행 · 상태는 실시간 state.run 이 먼저
-const LIST_RUN = { id: 'run1', status: 'PAUSED', scenario_name: '순찰 A', progress: { done: 1, total: 4 } } as unknown as Robot['run'];
-const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, run: LIST_RUN } : r));
+const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
 function mount(user: string, robots: Robot[] = ON) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';

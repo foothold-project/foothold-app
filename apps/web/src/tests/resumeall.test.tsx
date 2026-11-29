@@ -24,8 +24,6 @@ const LEE = { id: 'u-lee', name: '이OO' }, PARK = { id: 'u-park', name: '박OO'
 const R = (id: string, p: Partial<Robot>): Robot => ({ id, name: id.toUpperCase(), owner: 'u-lee', ownerName: '이OO', battery: 70, online: true, seenAt: '14:02:00', status: 'IDLE', serverDrive: true, ...p });
 /** 이OO 담당: s1 시뮬 · d1 데모(쥔 사람 없음 → 받아서 · 관제 탭은 lease 를 쥐지 않음) · k1 실기(stop_applied true = 같은 규칙으로 듦 · lead 17:13) · s2 시뮬(박OO 이 쥠 → 조종권 필요 줄) */
 const FOUR: Robot[] = [R('s1', { sim: true, demo: false }), R('d1', { sim: true, demo: true }), R('k1', {}), R('s2', { sim: true, demo: false })];
-/** 목록 current_run(멈춘 임무가 있으면 목록에도 있음). 임무 칸이 「임무 없음」 이면 멈춘 임무 단추가 없다(팀장 11/30 02:48 30.png) */
-const LIST_RUN = (id: string) => ({ id: `run-${id}`, status: 'PAUSED', scenario_name: '순찰', progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
 const PAUSED = (id: string) => ({ run: { run_id: `run-${id}`, status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as unknown as Partial<ScreenState>);
 let settingsMock: { mockRestore(): void };
 beforeEach(() => {
@@ -650,11 +648,11 @@ describe('결정 78 · 「모두 재개」', () => {
 });
 
 describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => {
-  function u4(r: Robot, paused = false, listRun = paused) {
+  function u4(r: Robot, paused = false) {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = '#/fleet'; pcBoard.on = false;   // 로봇 탭 틀은 u4unlockresume 과 같게
     box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[listRun ? { ...r, run: LIST_RUN(r.id) } : r]} />); });
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[r]} />); });
     serve({});
     act(() => { w.open(); push(r.id, { latched: true, ...(paused ? PAUSED(r.id) : {}) }); });
     click($('[data-u4-drive]')!); tick(100);
@@ -719,7 +717,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
   it('[Codex c856e6f4 P2] 이 화면 STOP 뒤 풀림으로 STOP 기록이 비어도 새 STOP 이 아님 · 한 번 누름 재개가 끝까지', () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = '#/fleet'; pcBoard.on = false;
-    const r = R('s1', { sim: true, demo: false, run: LIST_RUN('s1') });
+    const r = R('s1', { sim: true, demo: false });
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[r]} />); });
     serve({});
@@ -759,7 +757,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
     } finally { returnOp.on = true; }
   });
   it('풀린 뒤 멈춘 임무의 단추도 글은 「임무 재개」(11/30 01:13 이름)', () => {
-    u4(R('s1', { sim: true, demo: false }), false, true);
+    u4(R('s1', { sim: true, demo: false }));
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
     expect($('[data-u4-resume]')?.textContent).toBe('임무 재개');

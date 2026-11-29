@@ -507,6 +507,10 @@ export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ON
   : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
+/** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */
+export const RUN_NAME_WAIT = '임무 이름 받는 중';
+const liveRun = (x: RunSnapshot | null | undefined): Run | null =>
+  x && !RUN_END.has(x.status) ? { name: RUN_NAME_WAIT, status: x.status, progress: x.progress } : null;
 export const RUN_RESUME = '임무 재개', RUN_ABORT = '임무 취소', RUN_FOLDED = '멈춘 임무 · 손을 떼면 단추가 보입니다';
 export const returnText = (_r?: Pick<Robot, 'chargePose'>) => '충전 자리로 복귀';
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
@@ -831,7 +835,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 잠금 확인됨(latched) 또는 풀린 뒤(잠금 아님 보고) · 내 조종권 · 연결. 잠김 보고는 왔으나 정지 확인 전에는 없음
   // 재개는 잠금이 풀렸다는 보고(latched false) 뒤에만(05 API: resume 은 잠금을 풀지 않고 잠긴 채면 거절 · Codex P2). 잠긴 동안은 정지 줄에 다음 할 일만
   // 임무 칸(runOf: 목록 current_run + 실시간 진행)이 「임무 없음」 이면 멈춘 임무 단추 · 취소도 없음(팀장 11/30 02:48 30.png: 실시간 run PAUSED 만 남고 목록에 임무가 없을 때 단추가 떴음)
-  const hasRun = !!runOf(r, s?.run);
+  // 임무 칸 = 목록 current_run(이름) · 목록이 아직 안 따라왔으면 실시간 state.run(끝나지 않은 것)으로 대신(목록 갱신이 rt 보다 늦어도 멈춘 임무 재개 단추를 잃지 않게 · app-design 03:22)
+  const runNow = runOf(r, s?.run) ?? liveRun(s?.run), hasRun = !!runNow;
   const pausedRun = hasRun && mine && online && s?.run?.status === 'PAUSED' ? s.run : null, paused = pausedRun && s?.latched === false ? pausedRun : null, rq = l.runReq;
   // 보낸 때의 조종권(rev)이 바뀌면(다시 연결 · 새 lease) 「보내는 중」 을 풂(Codex b77e858c P2)
   const sentRev = useRef<number | null>(null);
@@ -929,7 +934,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const next = mine ? '' : holdWhy(r, c.user.id);
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || ''));
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
-    run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
+    run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel), job = jobLine(run, route, b);
   const splat = view === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
   // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄
