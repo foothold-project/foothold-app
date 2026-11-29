@@ -591,6 +591,26 @@ describe('관제 탭', () => {
       place('g4', 200, 150); press('dblclick', [200, 180]);
       expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
     });
+    it('좁은 화면(무대를 줄여 그림)에서도 누른 자리 = 그 로봇: 화면 px 를 무대 배율로 나눠 이름표 자리와 맞춤(Chrome 390 폭)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      const mks = $('.u5 .mks') as HTMLElement;
+      Object.defineProperty(mks, 'offsetWidth', { configurable: true, value: 1000 });
+      mks.getBoundingClientRect = () => ({ left: 0, top: 0, width: 500, height: 300, right: 500, bottom: 300, x: 0, y: 0, toJSON() {} });
+      place('g4', 400, 300); place('g2', 200, 150);   // 무대 px
+      press('click', [200, 165]);   // 화면 px = 무대 (400, 330) × 0.5
+      expect(controlPick.get()).toBe('g4');
+    });
+    it('두 번 누름 사이 카메라가 옮겨 다른 로봇이 그 자리에 와도 첫 누름의 로봇을 엶(Chrome 14:2x)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('click', [200, 180]);
+      expect(controlPick.get()).toBe('g4');
+      // 첫 누름 뒤 날기로 g4 는 떠나고 g2 가 그 자리로
+      place('g4', 700, 150); place('g2', 200, 150);
+      press('click', [200, 180], [200, 180], 2);
+      expect(controlPick.get()).toBe('g4');   // 두 번째 click(detail 2) 은 고르기를 바꾸지 않음
+      press('dblclick', [200, 180]);
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
+    });
     it('남의 로봇(가린 요약)도 고르고 열림 · 로봇 탭은 그 화면 규칙대로', () => {
       pcBoard.on = false;
       const S = S8(); mount('u-lee', S, '#/control'); feed(S.filter((r) => r.owner === 'u-lee'));

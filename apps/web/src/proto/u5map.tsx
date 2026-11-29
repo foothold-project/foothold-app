@@ -277,13 +277,17 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
   const sub = (f: TileFacts) => f.mission?.name ?? (f.lostNow ? '연결 끊김' : f.sim ? '시뮬 대기' : f.x.status ? STATUS_NAME[f.x.status] : '');
   // 지도 위 로봇: 한 번 = 고름 · 두 번 = 로봇 탭. 끌어 돌린 뒤 떼는 click 은 고르지 않음(5 px 넘게 움직임)
   const down = useRef<{ x: number; y: number } | null>(null);
+  // 두 번 누름의 로봇 = 첫 누름이 고른 로봇. 첫 누름이 카메라를 그 로봇으로 날리거나(움직임 줄이기면 바로) 옮기므로, 두 번째 자리를 다시 재면 다른 로봇이 걸림(Chrome 14:2x)
+  const first = useRef<string | null>(null);
   const hit = (e: { clientX: number; clientY: number }) => {
     const d = down.current; if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return null;
-    const b = marks.current?.getBoundingClientRect(); return robotAt(marks.current, e.clientX - (b?.left ?? 0), e.clientY - (b?.top ?? 0));
+    const m = marks.current; if (!m) return null;
+    const b = m.getBoundingClientRect(), k = m.offsetWidth ? b.width / m.offsetWidth : 1;   // 무대 배율(좁은 화면은 무대를 줄여 그림 · 이름표 transform 은 무대 px)
+    return robotAt(m, (e.clientX - b.left) / (k || 1), (e.clientY - b.top) / (k || 1));
   };
   return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}>
     <canvas id="site" ref={cv} aria-label="현장 3D" onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
-      onClick={(e) => { const id = hit(e); if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = hit(e); if (id) open(id); }}></canvas>
+      onClick={(e) => { if (e.detail >= 2) return; const id = hit(e); first.current = id; if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = first.current ?? hit(e); first.current = null; if (id) open(id); }}></canvas>
     <div className="mks" ref={marks}>{all.map((f) => { const k = tone(f); return <div key={f.x.id} className={`mk3 ${k === 'bad' ? 'r' : k === 'link' ? 'o' : k === 'rest' ? 'sim' : ''}${f.x.id === sel ? ' sel' : ''}`} data-n={f.x.name} data-r3={f.x.id} style={{ display: 'none' }}
       role="button" tabIndex={0} aria-pressed={f.x.id === sel} title="로봇 탭에서 열기" onClick={() => open(f.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f.x.id); } }}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small></span><i></i></div>; })}</div>
     <span className="g dk ov" style={{ left: '14px', bottom: '14px' }}>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>
