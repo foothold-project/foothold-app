@@ -16,8 +16,9 @@ const shown = () => cards().map((c) => c.textContent!.replace(/닫기$/, ''));
 /** 지나가는 알림(정보) */
 const note = (i: number) => <span key={`n${i}`} data-tone="info">안내 {i}</span>;
 /** 로봇마다 연결 끊김(App problems · data-tone=warn) = 풀릴 때까지 남는 경고 */
-const lostOne = (i: number) => <span key={`r${i}`} data-tone="warn">▲ Go2-{i} 연결 끊김.</span>;
-const stop = (t: string) => <span key="stop-k3" data-stop-band>{t}</span>;
+const lostOne = (i: number) => <span key={`r${i}`} data-tone="warn" data-persist>▲ Go2-{i} 연결 끊김.</span>;
+/** 정지 줄(App data-stop-band) · 남김은 넣는 쪽이 단 data-persist 로만 */
+const stop = (t: string, hold = false) => <span key="stop-k3" data-stop-band data-persist={hold || undefined}>{t}</span>;
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 /** 머무는 시간 → 올라가는 움직임 → 빠짐(두 걸음: 움직임 타이머는 머무는 시간이 끝난 뒤 그려질 때 걸림) */
 const away = () => { tick(TOAST_MS); tick(TOAST_LEAVE_MS); };
@@ -73,11 +74,11 @@ describe('알림 한 자리', () => {
     expect(shown()).toEqual(['■ K-03 다시 연결 · 잠긴 채 시작']);
   });
 
-  it('▲ 정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 = 같은 자리에서 풀릴 때까지 남음 · 닫기 가능 · 글이 바뀌면 다시', () => {
+  it('data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음) = 같은 자리에서 풀릴 때까지 남음 · 닫기 가능 · 글이 바뀌면 다시', () => {
     const warns = [
-      stop('▲ K-03 정지 요청을 보내지 못했습니다.'),
-      <span key="link" data-link-band>▲ 서버 연결 끊김 <button type="button" className="btn">다시 연결</button></span>,
-      <span key="none" data-stop-none>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요.</span>,
+      stop('▲ K-03 정지 요청을 보내지 못했습니다.', true),
+      <span key="link" data-link-band data-persist>▲ 서버 연결 끊김 <button type="button" className="btn">다시 연결</button></span>,
+      <span key="none" data-stop-none data-persist>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요.</span>,
     ];
     draw(warns);
     tick(TOAST_MS * 10);
@@ -113,7 +114,7 @@ describe('알림 한 자리', () => {
 
   it('「모두 정지」 결과는 로봇마다 한 장이 아니라 한 장에 로봇마다 한 줄 · 경고 줄이 있으면 그 한 장이 남음 · 다른 알림보다 먼저', () => {
     draw([note(9)]); tick(1000);
-    const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
+    const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band data-persist={i === 6 || undefined}>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
     draw([note(9), ...lines]);
     const one = host.querySelectorAll('[data-band] [data-stop-result]');
     expect(one).toHaveLength(1);
@@ -135,6 +136,25 @@ describe('알림 한 자리', () => {
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
     tick(TOAST_MS - 2000 - 1); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
     tick(1); expect(cards()[0].hasAttribute('data-leave')).toBe(true);
+  });
+
+  it('남김은 글 첫 글자가 아니라 data-persist 속성으로만(lead 14:52): ▲ 글이어도 속성 없으면 지나감 · 속성 있으면 ▲ 없어도 남음', () => {
+    draw([<span key="a">▲ 속성 없는 경고 글</span>, <span key="b" data-phone-only-pick data-persist>K-07 은 현장 폰에서만 멈출 수 있습니다</span>,
+      <span key="c" data-revoked data-persist>조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
+    tick(TOAST_MS * 3); tick(TOAST_LEAVE_MS);
+    const held = [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held.map((c) => !!c.querySelector('[data-phone-only-pick]') || !!c.querySelector('[data-revoked]'))).toEqual([true, true]);
+    expect(host.querySelector('[data-band]')!.textContent).not.toContain('속성 없는 경고 글');
+  });
+
+  it('시뮬 정지 줄(data-sim-stop-band)도 정지 결과 한 장 안에 한 줄 · 실기 정지 줄과 같은 장', () => {
+    draw([<span key="stop-k3" data-stop-band>■ K-03 정지 잠금</span>, <span key="sim-stop" data-sim-stop-band data-persist>지금 상태는 알 수 없습니다(연결 끊김)</span>]);
+    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    expect(one).toHaveLength(1);
+    expect(one[0].querySelectorAll('.ap-line')).toHaveLength(2);
+    expect(one[0].querySelector('.ap-line > [data-sim-stop-band]')).not.toBeNull();
+    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(host.querySelectorAll('[data-band] .ap-toast')).toHaveLength(1);
   });
 
   it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {

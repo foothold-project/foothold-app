@@ -84,6 +84,8 @@ const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 �
 /** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음(stopText 의 그 줄) = 시안 u1_7 「명령이 닿지 않았습니다」 */
 export const stopWaiting = (r: Robot, l: Live) => !!l.stop && stopText(r, l).endsWith(NOT_LATCHED);
 /** STOP 결과 한 줄 — 서버가 받았는지와 로봇이 알린 잠금을 나눠 쓴다. 확인 안 된 «정지됨»은 쓰지 않는다(F-COM-01) */
+/** 알림 자리에서 풀릴 때까지 남길 정지 줄(▲ = 이 글의 경고 갈래: 실패 · 불확실 · 닿지 않음 · 끊겨 모름 · 출력 확인 안 됨). 알림 쪽은 data-persist 속성만 본다 */
+export const stopHold = (r: Robot, l: Live) => stopText(r, l).startsWith('▲');
 export function stopText(r: Robot, l: Live) {
   const s = l.stop, st = l.state;
   if (!s) return '';

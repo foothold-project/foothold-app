@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
+import { TOAST_LEAVE_MS, TOAST_MS } from '../proto/toasts';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
@@ -1136,6 +1137,20 @@ describe('관제 탭', () => {
     act(() => { tile('g4').click(); });   // 다른 로봇으로 바꾸면 안내가 사라짐
     expect($('[data-phone-only-pick]')).toBeNull();
   });
+  it('「현장 폰에서만 멈출 수 있습니다」 는 고른 동안 알림 자리에 남음(몇 초 뒤 사라지지 않음 · reviewer 14:51) · 고름이 풀리면 사라짐', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const T = OFF();
+      mount('u-lee', T); feed(T);
+      act(() => { tile('g6').click(); });
+      act(() => { vi.advanceTimersByTime(TOAST_MS * 3 + TOAST_LEAVE_MS); });
+      const p = $('[data-phone-only-pick]')!;
+      expect(p.textContent).toBe('K-07 은 현장 폰에서만 멈출 수 있습니다');
+      expect(p.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+      act(() => { tile('g4').click(); });
+      expect($('[data-phone-only-pick]')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
   it('SWITCH_OFF 실기 한 대 고름 → 누름 → 서버 PHONE_DIRECT_REQUIRED 거절이면 띠는 실패 줄 · 잠금 · 멈춤 같은 성공 줄 아님', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
@@ -1146,6 +1161,7 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-07'))!;
     expect(b.textContent).toMatch(/^▲ K-07 정지 요청을 보내지 못했습니다\. .*현장에서 로봇을 직접 멈추세요\.$/);
     expect(b.textContent).not.toMatch(/정지 잠금|멈춤 출력|잠김|멈췄습니다/);
+    expect(b.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(속성으로 · lead 14:52)
   });
   // 조정 12:01 · reviewer: SWITCH_OFF 실기(#535 M4)는 서버 경유 조종도 꺼져 있다(serverDrive false). #529 H1 «보내고 안내» 줄이 같이 뜨면 「보낸다」 와 「못 멈춘다」 가 겹친다
   it('M4 + H1: SWITCH_OFF 실기(serverDrive false)는 현장 폰 줄만 · 다른 serverDrive false 실기는 보내고 안내 줄', () => {
@@ -1318,6 +1334,9 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-05'))!;
     expect(b.textContent).toContain('K-05 정지 요청을 보내는 중입니다');
     expect(b.dataset.stopLost).toBeUndefined();
+    expect(b.hasAttribute('data-persist')).toBe(false);   // 보내는 중은 지나가는 알림
+    const lostCards = $$('[data-band] [data-tone="warn"]');   // 끊긴 K-05 카드는 남김
+    expect(lostCards.length).toBeGreaterThan(0); expect(lostCards.every((x) => x.hasAttribute('data-persist'))).toBe(true);
   });
   it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 «정지 요청 뒤 로봇 연결이 끊겼습니다»', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
