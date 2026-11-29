@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
+import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -129,26 +129,11 @@ export const SD_NOTE = {
   link: '서버 연결이 끊겨 입력 0이 로봇에 닿았는지 알 수 없습니다 · 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.',
   stop: '조종 입력을 0으로 보냈습니다. 정지 확인은 STOP 옆 상태를 보세요 · 잠금 해제 뒤 새로 누르세요.',
 };
-/** STOP 상태 한 줄: 입력 0 보냄(요청 중) / 정지 요청 접수 / 로봇 정지 확인 / 실패. «로봇 정지 확인»은 이 STOP 뒤 이 소켓에서 받은 새 세대 잠금(rt stop.latched)
- *  + 지금 보고가 ONLINE·잠김·출력(applied) 0·수평 속도 0 + 서버가 stop_applied true 를 알릴 때만(값 없음이면 «확인 안 됨») */
 /** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
 export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
 /** 사람 STOP 확인 = 서버가 마지막 STOP 을 에이전트가 적용했다고 보고(stop_applied true · 관문 열림) + restLatched. 05 API 「사람 STOP 확인은 true 일 때만」 */
 export const stopConfirmed = (s: Live['state']) => stopReach(s) === 'applied' && restLatched(s);
-export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): { tone: Tone; text: string } | null {
-  if (!p) return null;
-  const why = p.why ? ` (${p.why})` : '';
-  if (p.phase === 'failed') return { tone: 'bad', text: `정지 요청 실패 · 현장 확인${why}` };
-  if (p.phase === 'unsure') return { tone: 'bad', text: `정지 접수 확인 못함 · 현장 확인${why}` };
-  if (p.phase === 'sending') return { tone: 'warn', text: '입력 0 보냄 · 정지 요청 보내는 중' };
-  if (stopReach(s) === 'gate') return { tone: 'bad', text: GATE_STOP_TEXT };
-  const no = undelivered(p, s); if (no) return { tone: 'bad', text: no };
-  const reach = stopReach(s);
-  if (p.latched && (reach === 'applied' || reach === 'unknown') && restLatched(s))
-    return reach === 'applied' ? { tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' }
-      : { tone: 'warn', text: p.phase === 'fallback' ? STOP_UNKNOWN_TEXT.replace('받음', '받음(대체 경로)') : STOP_UNKNOWN_TEXT };   // 값이 없으면 이 STOP 의 잠금인지 모름(app-lx 08:23)
-  return { tone: 'warn', text: `정지 요청 접수${p.phase === 'fallback' ? '(대체 경로)' : ''} · 로봇 정지 확인 대기` };
-}
+export { stopLine } from './rt';   // STOP 상태 한 줄은 rt 에(앱 오류 안내 화면도 같은 글 · Codex 7cf00b95)
 /** 자세 멈춤(app-lx 검토 · 03:48): 일어서기 · 엎드리기 도중 STOP 을 받으면 몸이 그 자리에 붙잡히고 posture.state 는 TRANSITIONING 으로 남음.
  *  posture_result 가 STOPPED(계약 밖 · 서버가 보냄) 또는 FAILED 이면 «바꾸는 중» 이 아니라 멈춤으로 읽는다. 화면 글만 · 명령 · 이동 잠금은 그대로 */
 export const POSTURE_HALTED = '자세 멈춤 · 일어서기나 엎드리기로 다시';

@@ -373,10 +373,7 @@ export const EN: Record<string, string> = {
   '출력이 늦어져 로봇을 멈췄습니다 · 다시 잠금 해제하면 이어집니다.': 'Output was delayed, so the robot was stopped · release the latch again to continue.', '조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…': 'Releasing control and cleaning up the sim robot…',
   '다른 사람이 조종 중': 'Someone else is driving', '조종자 연결 끊김(자리 예약 중)': 'Driver disconnected (seat reserved)', '조종권을 반납하고 나가는 중입니다…': 'Releasing control and leaving…',
   '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.': 'Could not confirm control release · input is 0. Release again or press STOP.', '다시 반납': 'Release again',
-  // 앱 오류 안내 화면의 서버 조종 STOP · 나가기(rt HELD_TEXT · LEASE_EXPIRES_TEXT · lead 13:50): 보냄 · 접수 · 실패만, 멈춤 확인으로 읽히는 말(Stopped) 없음
-  '정지 요청 보내는 중': 'Sending stop request', '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요': 'Stop request received · check on site whether the robot has come to rest',
-  '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요': 'Stop request received (fallback route) · check on site whether the robot has come to rest',
-  '정지 접수 확인 못함 · 현장에서 로봇을 멈추세요': 'Could not confirm the stop request was received · halt the robot on site', '정지 요청 실패 · 현장에서 로봇을 멈추세요': 'Stop request failed · halt the robot on site',
+  // 앱 오류 안내 화면의 나가기 줄(rt LEASE_EXPIRES_TEXT · lead 13:50). STOP 줄은 로봇 탭 stopLine 과 같은 글(위 사전)
   '연결이 끊겨 반납을 보내지 못했습니다 · 조종권은 15 초 안에 풀립니다': 'Connection lost, so the release could not be sent · control is released within 15 s',
   '서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.': 'received by server · robot status unknown · the stop may not arrive · check on site.', '다시 누르기': 'Press again',
   '다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.': 'Switch to another tab and back, or reload. STOP still works.',

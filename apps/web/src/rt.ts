@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
-import type { Holder, Robot, Status } from './fake';
+import type { Holder, Robot, Status, Tone } from './fake';
 import { holdReload } from './chunkreload';
 
 
@@ -166,25 +166,36 @@ const lent = new Set<string>();
 // 조종 화면이 열렸거나 내 lease 가 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
 // 앱 전체가 깨져도(AppGuard 안내 화면) 서버 조종의 STOP · Space · 나가기가 남게(F-COM-01 · Codex gate-dialog P1). 깨지기 직전에 쥐었거나 연 로봇을 적어 둔다
 let crashIds: string[] = [], leaveNote = '';
+/** 깨진 순간 쥐었던 조종권 · 그 연결 번호 · 반납 수(Codex 7cf00b95 P2): 정리가 hidden 만 보내고 조종권을 지워도 나가기는 이 조종권으로 반납을 보내고 확인을 기다림 · 연결이 바뀌었으면 15 초 줄 */
+let crashLeases = new Map<string, string>(), crashRel = new Map<string, number>(), crashConn = -1;
 /** 소켓이 이미 끊겨 반납을 보낼 수 없을 때 안내 화면의 나가기: 이 줄을 보인 채 이만큼 뒤 새로 고침. 서버는 끊긴 연결의 조종권을 마지막 heartbeat 뒤 15 s 에 풀고, 입력은 agent deadman 이 0.3 s 안에 0 (app-lx 13:47) */
 export const LEAVE_NOTE_MS = 1500;
 export const LEASE_EXPIRES_TEXT = '연결이 끊겨 반납을 보내지 못했습니다 · 조종권은 15 초 안에 풀립니다';
 const holding = () => [...new Set([...[...live].filter(([, l]) => !!l.lease).map(([id]) => id), ...active.keys()])];
-export const HELD_TEXT: Record<Stop['phase'], string> = { sending: '정지 요청 보내는 중', sent: '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요', fallback: '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요',
-  unsure: '정지 접수 확인 못함 · 현장에서 로봇을 멈추세요', failed: '정지 요청 실패 · 현장에서 로봇을 멈추세요' };
-holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease), {
-  freeze: () => { crashIds = holding(); },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
+// 깨진 세션(crashIds)은 나가기 · 안내 화면 내림으로 풀릴 때까지 새로 고침을 막음(Codex P1: 정리가 active · 조종권을 지워도 STOP · Space 전에 새로 고치지 않게)
+holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease) || crashIds.length > 0, {
+  freeze: () => {
+    crashIds = holding(); crashConn = conn;
+    crashLeases = new Map(crashIds.flatMap((id) => { const x = get(id).lease; return x ? [[id, x] as const] : []; }));
+    crashRel = new Map(crashIds.map((id) => [id, get(id).released]));
+  },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
   stop: () => { for (const id of crashIds) rt.stop(id); },   // rt.stop = 머리줄 STOP 과 같은 함수(소켓이 죽었으면 HTTP)
   leave: () => {
-    if (crashIds.length && sock?.readyState !== 1) { leaveNote = LEASE_EXPIRES_TEXT; emit(); return new Promise<boolean>((ok) => { setTimeout(() => ok(true), LEAVE_NOTE_MS); }); }
-    for (const id of crashIds) if (get(id).lease || get(id).releasing?.why) rt.release(id);
-    const done = () => crashIds.every((id) => !get(id).lease && !get(id).releasing);
+    // 조종권을 쥔 연결이 아님(끊김 · 다시 이음) = 서버가 옛 연결 조종권을 15 s 쥠
+    if (crashLeases.size && (sock?.readyState !== 1 || conn !== crashConn)) { leaveNote = LEASE_EXPIRES_TEXT; emit(); return new Promise<boolean>((ok) => { setTimeout(() => ok(true), LEAVE_NOTE_MS); }); }
+    const owed = (id: string) => crashLeases.has(id) && get(id).released === crashRel.get(id);   // 잡아 둔 조종권의 반납 확인이 아직 없음
+    for (const id of crashIds) {
+      const l = get(id);
+      if (l.lease || l.releasing?.why) rt.release(id);
+      else if (!l.releasing && owed(id)) { set(id, { releasing: { lease: crashLeases.get(id)!, why: null, n: 0, me: null } }); rt.release(id); }   // 정리가 hidden 만 보냄 → 명시 반납
+    }
+    const done = () => crashIds.every((id) => !get(id).lease && !get(id).releasing);   // 명시 반납도 releasing 으로 따라감(답이 와야 비워짐)
     return new Promise<boolean>((ok) => { const t0 = now(), poll = () => (done() ? ok(true) : now() - t0 > RELEASE_MS + 500 ? ok(false) : setTimeout(poll, 100)); poll(); });
   },
-  stopText: () => crashIds.map((id) => { const p = get(id).stop?.phase; return p ? HELD_TEXT[p] : ''; }).filter(Boolean).join(' · '),
+  stopText: () => crashIds.map((id) => stopLine(get(id))?.text ?? '').filter(Boolean).join(' · '),   // 로봇 탭 STOP 줄과 같은 판정(받았으나 못 넣음 · 로봇 정지 확인 · Codex P2)
   note: () => leaveNote,
   watch: (f) => rt.subscribe(f),
-  end: () => { crashIds = []; leaveNote = ''; rt.disconnect(); },   // 안내 화면이 내려감 = 남겨 둔 실시간 연결도 닫음
+  end: () => { crashIds = []; crashLeases = new Map(); crashRel = new Map(); crashConn = -1; leaveNote = ''; rt.disconnect(); },   // 안내 화면이 내려감 = 남겨 둔 실시간 연결도 닫음
 });
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
 const waiting = new Map<string, (r: ScreenReply) => void>();
@@ -709,6 +720,22 @@ export const NOT_SENT_TEXT = '연결이 끊겨 정지를 보내지 못했습니�
 /** delivered=false 인 STOP 의 한 줄(이 STOP 뒤 새 세대 잠금을 보면 없음 — 그때는 로봇 보고를 따른다). 옛 답(칸 없음)은 null */
 export const undelivered = (s: Stop | null | undefined, st: ScreenState | null | undefined) =>
   !s || s.delivered !== false || s.latched || (s.phase !== 'sent' && s.phase !== 'fallback') ? null : st?.connection === 'ONLINE' ? NO_WAY_TEXT : NOT_SENT_TEXT;
+/** STOP 상태 한 줄: 입력 0 보냄(요청 중) / 정지 요청 접수 / 로봇 정지 확인 / 실패. «로봇 정지 확인»은 이 STOP 뒤 이 소켓에서 받은 새 세대 잠금(rt stop.latched)
+ *  + 지금 보고가 ONLINE·잠김·출력(applied) 0·수평 속도 0 + 서버가 stop_applied true 를 알릴 때만(값 없음이면 «확인 안 됨») */
+export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): { tone: Tone; text: string } | null {
+  if (!p) return null;
+  const why = p.why ? ` (${p.why})` : '';
+  if (p.phase === 'failed') return { tone: 'bad', text: `정지 요청 실패 · 현장 확인${why}` };
+  if (p.phase === 'unsure') return { tone: 'bad', text: `정지 접수 확인 못함 · 현장 확인${why}` };
+  if (p.phase === 'sending') return { tone: 'warn', text: '입력 0 보냄 · 정지 요청 보내는 중' };
+  if (stopReach(s) === 'gate') return { tone: 'bad', text: GATE_STOP_TEXT };
+  const no = undelivered(p, s); if (no) return { tone: 'bad', text: no };
+  const reach = stopReach(s);
+  if (p.latched && (reach === 'applied' || reach === 'unknown') && s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05)
+    return reach === 'applied' ? { tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' }
+      : { tone: 'warn', text: p.phase === 'fallback' ? STOP_UNKNOWN_TEXT.replace('받음', '받음(대체 경로)') : STOP_UNKNOWN_TEXT };   // 값이 없으면 이 STOP 의 잠금인지 모름(app-lx 08:23)
+  return { tone: 'warn', text: `정지 요청 접수${p.phase === 'fallback' ? '(대체 경로)' : ''} · 로봇 정지 확인 대기` };
+}
 /** 입력 세대(RB-DRIVE-FRESH-PRESS): 화면은 키(e.code)·포인터(pointerId)마다 누른 순간의 세대(current)를 적고, 지금 세대 입력만 명령에 쓴다.
  *  앞 세대에 눌린 입력이 하나라도 아직 눌려 있으면 명령 전체가 0 — 떼었다가 다시 눌러야 한다(손을 뗐는지 추측하지 않음).
  *  sync = 조종권·잠금·stop_gen·연결·넘김·STOP·숨김·bumpInputs 와 화면이 주는 값(설정·ready) 중 하나라도 바뀌면 +1, tick = 마지막으로 보낸 cmd 뒤 GAP_MS 넘으면 +1 */

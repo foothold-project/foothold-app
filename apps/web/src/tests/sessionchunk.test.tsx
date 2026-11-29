@@ -309,10 +309,10 @@ it('[app-lx 13:47] 소켓이 이미 끊긴 채 나가기: 「조종권은 15 초
   } finally { t.done(); }
 });
 
-it('[lead 13:50] 영어판 안내 화면에 한글 0 (처음 · STOP 보냄 · 끊긴 소켓 나가기) · STOP 글은 보냄 · 접수 · 실패만(「Stopped」 없음)', async () => {
+it('[lead 13:50] 영어판 안내 화면에 한글 0 (처음 · STOP 보냄 · 끊긴 소켓 나가기) · 나가기 줄은 멈춤 확인으로 읽히지 않음', async () => {
   const t = await crashHolding({ timers: true });
   const L = await import('../lang');
-  const { HELD_TEXT, LEASE_EXPIRES_TEXT } = await import('../rt');
+  const { LEASE_EXPIRES_TEXT } = await import('../rt');
   const hangul = () => { L.applyLang(box!, 'en'); return (box!.textContent ?? '').match(/[가-힣][^a-zA-Z]*/g) ?? []; };
   try {
     L.setLang('en');
@@ -324,7 +324,7 @@ it('[lead 13:50] 영어판 안내 화면에 한글 0 (처음 · STOP 보냄 · �
     await act(async () => { t.leaveBtn().click(); });
     expect(box!.querySelector('[data-held-note]')).not.toBeNull();
     expect(hangul()).toEqual([]);
-    for (const ko of [...Object.values(HELD_TEXT), LEASE_EXPIRES_TEXT]) {
+    for (const ko of [LEASE_EXPIRES_TEXT]) {   // STOP 줄은 로봇 탭 stopLine 글(사전에 이미 있음 · 위 화면 한글 0 으로 봄)
       const e = L.en(ko);
       expect(e, ko).toBeTruthy();
       expect(e!, ko).not.toMatch(/[가-힣]/);
@@ -371,5 +371,116 @@ it('[reviewer N6] 안내 화면이 내려가면(end) 나가기 줄을 비움: �
     expect(box.querySelector('button[data-held-stop]')).not.toBeNull();
     expect(box.querySelector('[data-held-note]')).toBeNull();
     unwatch2();
+  } finally { t.done(); }
+});
+
+// Codex 7cf00b95 (P1 · P2 셋): 조종 화면이 붙은 뒤에 깨짐(실제 길 · rt.watch 정리가 hidden 을 보내고 조종권을 지움)
+const crash = { on: false, subs: new Set<() => void>() };
+async function crashMountedDrive() {
+  vi.resetModules();
+  crash.on = false;
+  vi.doMock('../App', async () => {
+    const React = await import('react');
+    const { rt } = await import('../rt');
+    function Drive() {
+      const on = React.useSyncExternalStore((f) => { crash.subs.add(f); return () => { crash.subs.delete(f); }; }, () => crash.on);
+      React.useEffect(() => rt.watch('r7'), []);
+      if (on) throw new Error('drive screen render fail');
+      return <p data-drive>조종 화면</p>;
+    }
+    return { App: Drive, PhoneLogin: () => null };
+  });
+  const { Root, AppGuard } = await import('../session');
+  const { api } = await import('../api');
+  const { rt, RELEASE_MS, LEAVE_NOTE_MS, LEASE_EXPIRES_TEXT } = await import('../rt');
+  const ch = await import('../chunkreload');
+  const FakeWS = globalThis.WebSocket as unknown as typeof import('./fakeWs').FakeWS;
+  vi.spyOn(api, 'session').mockResolvedValue({} as never);
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'u1', display_name: '가', role: 'OPERATOR' } as never);
+  vi.spyOn(api, 'robots').mockResolvedValue([] as never);
+  const httpStop = vi.spyOn(api, 'stop').mockResolvedValue({ delivered: true } as never);
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const reload = vi.fn();
+  AppGuard.reload = reload;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  rt.connect(['r7']);
+  const w = FakeWS.last; act(() => { w.open(); });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box!); root.render(<Root />); });
+  await flush();
+  expect(box.querySelector('[data-drive]')).not.toBeNull();   // 조종 화면이 붙음(rt.watch)
+  act(() => { w.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L1', since: null }); });
+  expect(rt.get('r7').lease).toBe('L1');
+  const boom = () => { act(() => { crash.on = true; crash.subs.forEach((f) => f()); }); };
+  const done = () => { rt.disconnect(); err.mockRestore(); vi.useRealTimers(); crash.on = false; };
+  return { rt, w, reload, httpStop, ch, FakeWS, RELEASE_MS, LEAVE_NOTE_MS, LEASE_EXPIRES_TEXT, boom, done,
+    stopBtn: () => box!.querySelector<HTMLButtonElement>('button[data-held-stop]'), leaveBtn: () => box!.querySelector<HTMLButtonElement>('button[data-held-leave]')! };
+}
+
+it('[Codex P1] 조종 화면이 붙은 뒤 깨지면 정리(hidden · 조종권 지움)가 돌아도 DEFER 가 지나도록 새로 고침 0 · STOP 은 r7 로', async () => {
+  const t = await crashMountedDrive();
+  try {
+    t.boom();
+    expect(t.w.sent.some((m) => m.t === 'hidden' && m.robot === 'r7')).toBe(true);   // 실제 정리 길을 거침
+    expect(t.rt.get('r7').lease).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(t.ch.DEFER_MS * 5); });
+    expect(t.reload).not.toHaveBeenCalled();
+    act(() => { t.stopBtn()!.click(); });
+    expect(t.w.sent.filter((m) => m.t === 'stop' && m.robot === 'r7')).toHaveLength(1);
+  } finally { t.done(); }
+});
+
+it('[Codex P2 반납] 정리가 hidden 만 보내고 조종권을 지웠어도 나가기는 잡아 둔 조종권으로 반납을 보내고 답 뒤에만 새로 고침', async () => {
+  const t = await crashMountedDrive();
+  try {
+    t.w.auto = (m) => (m.t === 'lease.release' ? undefined : { ok: true });
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); });
+    const rel = t.w.sent.filter((m) => m.t === 'lease.release' && m.robot === 'r7');
+    expect(rel).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(t.RELEASE_MS - 500); });
+    expect(t.reload).not.toHaveBeenCalled();
+    act(() => { t.w.recv({ t: 'reply', id: rel[0].id, ok: true }); });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
+
+it('[Codex P2 다시 이음] 깨진 화면 중 소켓이 끊겼다 다시 이어져도 조종권을 쥔 연결이 아니면 15 초 줄 · LEAVE_NOTE_MS 뒤 새로 고침', async () => {
+  const t = await crashMountedDrive();
+  try {
+    t.boom();
+    act(() => { t.w.drop(1006); });
+    for (let i = 0; i < 40 && t.FakeWS.last === t.w; i++) await act(async () => { vi.advanceTimersByTime(500); });
+    const w2 = t.FakeWS.last; expect(w2).not.toBe(t.w);
+    act(() => { w2.open(); });
+    await act(async () => { t.leaveBtn().click(); });
+    expect(box!.querySelector('[data-held-note]')?.textContent).toBe(t.LEASE_EXPIRES_TEXT);
+    await act(async () => { vi.advanceTimersByTime(t.LEAVE_NOTE_MS - 50); });
+    expect(t.reload).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
+
+it('[Codex P2 STOP 글] 서버가 받았으나 로봇에 못 넣음(delivered:false)은 「접수」 와 다른 글 · 새 잠금 보고로 「로봇 정지 확인」 으로 바뀜 (로봇 탭 stopLine 과 같은 글)', async () => {
+  const t = await crashMountedDrive();
+  const { stopLine } = await import('../rt');
+  try {
+    t.boom();
+    t.w.auto = (m) => (m.t === 'stop' ? { ok: true, delivered: false } as never : { ok: true });
+    act(() => { t.stopBtn()!.click(); }); await flush();
+    const said = () => box!.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    expect(said()).not.toContain('접수');
+    expect(said()).toBe(stopLine(t.rt.get('r7'))!.text);
+    // 다음 STOP 은 받음 · 로봇이 새 세대 잠금 · 출력 0 · 속도 0 · stop_applied 를 알림
+    t.w.auto = () => ({ ok: true });
+    act(() => { t.stopBtn()!.click(); }); await flush();
+    expect(said()).toContain('정지 요청 접수');
+    const g = (t.rt.get('r7').stop?.g0 ?? 0) + 1;
+    act(() => { t.w.recv({ t: 'state', robot: 'r7', connection: 'ONLINE', latched: true, stop_gen: g, stop_applied: true, applied: [0, 0, 0], speed: 0 }); });
+    await flush();
+    expect(said()).toBe('로봇 정지 확인 · 잠금·출력 0·수평 속도 0');
   } finally { t.done(); }
 });
