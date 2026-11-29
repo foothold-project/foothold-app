@@ -71,7 +71,8 @@ class Replies:
     def __init__(self, folder=None):
         self.folder = folder
 
-    def pcm(self, *names):
+    def pcm(self, *names, chime=True):
+        """chime=False: 파일이 하나도 없으면 None (알림 말은 삑 소리로 대신하지 않는다 · 부르는 쪽이 기록만)."""
         import re
         for name in names if self.folder else ():
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
@@ -80,7 +81,7 @@ class Replies:
                 return read_wav(f'{self.folder}/{name}.wav')
             except (OSError, ValueError, EOFError):
                 pass
-        return tones(*CHIMES.get(names[-1], CHIMES['done']))
+        return tones(*CHIMES.get(names[-1], CHIMES['done'])) if chime else None
 
 
 def file_chunks(path, realtime=False):

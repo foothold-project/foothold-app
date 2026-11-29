@@ -20,6 +20,15 @@ log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused'}
+# 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
+# 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
+CUES = {
+    'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
+    'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
+    'stop': ('정지했습니다', ('cue-stop', 'stopped')),  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
+    'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
+}
+CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 
 
 class Local:
@@ -78,9 +87,15 @@ class Runner:
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
+        self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
+        self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
+        self.cue_at = {}
+        self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
 
-    def say(self, *names, worker=False):
-        pcm = self.replies.pcm(*names)
+    def say(self, *names, worker=False, chime=True):
+        pcm = self.replies.pcm(*names, chime=chime)
+        if pcm is None:
+            return False
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
@@ -89,10 +104,42 @@ class Runner:
             # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
             # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
             self.busy_until = self.now() + 0.6
-            return
+            return True
         # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
         # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
         self.echo_until = self.now() + 0.6
+        return True
+
+    def _cue(self, name):
+        text, files = CUES[name]
+        self.cue_at[name] = self.now()
+        self.cue_log.append(name)
+        if not self.say(*files, chime=False):
+            log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])
+
+    def _watch(self, speak=True):
+        """로봇 상태가 바뀐 것을 알림 말로 (마이크 스레드 · 조각마다). 움직이지 않는다: 읽기만."""
+        try:
+            now = self.actor.cues()
+        except Exception:
+            return
+        prev, self.cue_prev = self.cue_prev, now
+        if not speak or self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
+            return
+        if not self.ready_said:
+            if now['ready']:
+                self.ready_said = True
+                self._cue('ready')
+            return  # 준비 전의 바뀜은 알리지 않음
+        if prev is None:
+            return
+        for name, changed in (('mission', now['run'] and not prev['run']),
+                              ('stop', now['latch'] and not prev['latch'] and now['cause'] == 'user_stop'),
+                              # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
+                              ('policy', now['policy'] and not prev['policy'] and prev['ready'])):
+            if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
+                self._cue(name)
+                return
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -166,6 +213,7 @@ class Runner:
                     boundary()
                 self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
             self.cur_mark = mark
+        self._watch()
         if self.now() < self.mute_until:
             return
         if busy:
@@ -209,6 +257,7 @@ class Runner:
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
         self.log.append(('command', outcome))
         self.say(outcome, REPLY.get(outcome, 'error'))
+        self._watch(speak=False)  # 이 정지는 방금 대답함: 알림 말 「정지했습니다」 를 겹쳐 내지 않는다
 
     def run(self):
         try:

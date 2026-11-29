@@ -3,17 +3,20 @@
 - 정지: 언제나 (Hub.stop, cause user_stop · 폰 STOP 과 같음).
 - 움직임: 조종권이 비었을 때만 잠깐 쥐고 (lease.take → 0 → cmd 20 Hz → 0 → lease.release, 넘김이라 잠김 없음).
   누가 쥐고 있거나 · 예약 중이거나 · 임무가 돌거나 · 정지 잠김이면 움직이지 않고 까닭만 돌려준다.
-- 앉아 · 일어나 · 재개 · 복귀는 이 길에서 하지 않는다 (앱에서). 결과는 사건 VOICE_COMMAND 로 남는다.
+- 앉아 · 엎드려 (sit → stand_down, 11/30): 같은 조건으로 조종권을 잠깐 쥐고 Session 의 자세 길 (posture_handler, 앱 자세 단추와
+  같은 받음 규칙 · 받으면 STOP 잠김) 으로만. 자세 길이 없는 Hub (지금 실기 go2_direct runtime) 에서는 하지 않는다 (unsupported).
+- 일어나 · 재개 · 복귀는 이 길에서 하지 않는다 (앱에서). 결과는 사건 VOICE_COMMAND 로 남는다.
 Hub 는 한 이벤트 루프에서만 만진다: execute 는 그 루프에서 돈다 (runner 가 run_coroutine_threadsafe).
 """
 import asyncio
 import json
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from foothold_agent.phone.hub import Peer, PhoneError
 from foothold_agent.safety.core import Z
 
 TICK_S = 0.05
+POSTURE_WAIT_S = 17.0  # 자세 처리기 자체 기한 (15 s) 보다 조금 길게: 그 뒤에는 조종권을 놓아 끊는다
 VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
@@ -62,6 +65,17 @@ class Actor:
         return (core.stop_gen, core.control_gen, hub.session.lease_id, id(hub.owner) if hub.owner is not None else None,
                 core.latch)
 
+    def cues(self):
+        """알림 말 (runner._watch) 이 보는 수 몇 개 (읽기만, mark 와 같이 마이크 스레드에서).
+        ready: 로봇 상태가 신선함 (에이전트가 로봇 상태를 받고 있음)."""
+        from foothold_agent.safety.core import STATE_STALE
+        hub = self.hub
+        core = hub.session.core
+        st = core.st or {}
+        fresh = core.st is not None and core.state_t is not None and core.now() - core.state_t <= STATE_STALE
+        return {'ready': fresh, 'policy': fresh and bool(st.get('policy_running')), 'latch': core.latch,
+                'cause': core.latch_cause, 'run': bool(hub.runs.active)}
+
     async def execute(self, result, *, mark=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, outcome = result.get('command'), None
@@ -73,6 +87,8 @@ class Actor:
                 outcome = 'stopped'
             elif command is None:
                 outcome = 'unknown'
+            elif command == 'sit' and result.get('posture') == 'stand_down':
+                outcome = self.busy_reason() or await self._posture('stand_down')
             elif not result.get('drive'):
                 outcome = 'unsupported'
             else:
@@ -98,16 +114,9 @@ class Actor:
         if len(axes) != 3 or not 0 < duration <= 5:
             return 'unsupported'
         hub = self.hub
-        self.key = object()
-        hub.peers[self.key] = Peer(user=VOICE_USER, device=self.device, purpose='control', surface='phone',
-                                   name='음성', deadline=float('inf'), last_ping=hub.now())
-        seq = 0
-        try:
-            reply = self._send('lease.take')
-            if not reply.get('ok'):
-                code = (reply.get('error') or {}).get('code')
-                return 'held' if code in HELD else 'refused'
-            lease = reply['lease_id']
+
+        async def body(lease):
+            seq = 0
 
             def cmd(vx, vy, wz):
                 nonlocal seq
@@ -126,6 +135,49 @@ class Actor:
             if hub.owner is self.key:
                 cmd(*Z)
             return 'done'
+        return await self._with_lease(body)
+
+    async def _posture(self, action):
+        """앉아 · 엎드려: Session 자세 길 (앱 자세 단추 · mujoco_bridge 와 같은 받음 규칙). 받으면 Session 이 STOP 으로 잠근다.
+        끝날 때까지 조종권을 쥐고 있다 (놓으면 자세 일이 LEASE_CHANGED 로 끊긴다). STOP · 조종권 잃음이면 interrupted."""
+        hub = self.hub
+        handler = hub.session.posture_handler
+        if handler is None:
+            return 'unsupported'
+
+        async def body(lease):
+            request_id = 'voice-' + str(uuid4())
+            session = hub.session
+            authorized = hub.owner is self.key and session.holder_type == 'USER' and session.lease_id == lease
+            hub._emit(session.posture({'t': 'posture', 'action': action, 'request_id': request_id, 'lease_id': lease},
+                                      authorized, busy=hub.runs.active))
+            end = hub.now() + POSTURE_WAIT_S
+            while True:
+                result = handler.result or {}
+                if result.get('request_id') != request_id:
+                    return 'refused'
+                status = result.get('status')
+                if status == 'SUCCEEDED':
+                    return 'done'
+                if status == 'REJECTED':
+                    return 'refused'
+                if status != 'RUNNING' or hub.owner is not self.key or hub.now() >= end:
+                    return 'interrupted'
+                await self.sleep(TICK_S)
+        return await self._with_lease(body)
+
+    async def _with_lease(self, body):
+        """조종권이 비었을 때만 잠깐 쥐고 body(lease_id) 를 돌린 뒤 놓는다 (넘김이라 잠김 없음). 놓기가 실패하면 Hub 의 끊김 길."""
+        hub = self.hub
+        self.key = object()
+        hub.peers[self.key] = Peer(user=VOICE_USER, device=self.device, purpose='control', surface='phone',
+                                   name='음성', deadline=float('inf'), last_ping=hub.now())
+        try:
+            reply = self._send('lease.take')
+            if not reply.get('ok'):
+                code = (reply.get('error') or {}).get('code')
+                return 'held' if code in HELD else 'refused'
+            return await body(reply['lease_id'])
         except PhoneError:
             return 'interrupted'
         finally:
