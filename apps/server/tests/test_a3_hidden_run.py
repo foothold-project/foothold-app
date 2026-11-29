@@ -412,3 +412,23 @@ def test_stop_closes_resume_window():
     assert 'resumed' not in peer.__dict__
     _live(rt, peer, 'run-1', 'PAUSED')
     assert [e.cause for e in sent if e.target == 'agent'] == ['run_paused', 'run_paused']
+
+
+@pytest.mark.parametrize('case', ['rejected', 'driving'])
+def test_rejected_resume_or_manual_drive_closes_window(case):
+    """Codex r7 P2: 에이전트가 그 재개를 거절했다고 보고했거나 (run_result REJECTED, 같은 request id) 사람이
+    다시 손으로 몰면 창을 닫는다. 그 뒤 숨기면 지금 규칙 그대로 lease null → STOP."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    _resumed(rt, peer)
+    rt.clock.at = 0.05
+    if case == 'rejected':
+        rt.accept_resume_result(peer, {'request_id': 'other', 'op': 'resume', 'run_id': 'run-1',
+                                       'status': 'REJECTED', 'code': 'RESUME_REJECTED'})
+        assert peer.resumed  # another request's refusal does not close it
+        rt.accept_resume_result(peer, {'request_id': 'res-1', 'op': 'resume', 'run_id': 'run-1',
+                                       'status': 'REJECTED', 'code': 'RESUME_REJECTED'})
+    else:
+        rt.manual_input(peer, (0.4, 0, 0))
+    effects = rt.arbiter.hidden('r', owner)
+    assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']

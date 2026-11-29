@@ -1215,6 +1215,19 @@ class Realtime:
         sent = peer.__dict__.get('resumed')
         return bool(sent and sent[0] == str(run.get('run_id')) and 0 <= self.clock() - sent[1] <= self.RESUME_WINDOW)
 
+    def accept_resume_result(self, peer, result):
+        """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window."""
+        sent = peer.__dict__.get('resumed')
+        if (sent and result and result.get('op') == 'resume' and result.get('status') == 'REJECTED'
+                and result.get('request_id') == sent[2]):
+            peer.__dict__.pop('resumed', None)
+
+    def manual_input(self, peer, axes):
+        """Codex r7 P2: a person drives again, so leaving stops the robot (no resume window)."""
+        peer.server_drive_axes = tuple(axes)
+        if any(axes):
+            peer.__dict__.pop('resumed', None)
+
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
             if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
@@ -1487,7 +1500,7 @@ class Realtime:
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
-                            peer.server_drive_axes = tuple(body['axes'])
+                            self.manual_input(peer, body['axes'])
                         elif body['t'] in ('stop', 'lease'):
                             peer.server_drive_axes = (0, 0, 0)
                             peer.__dict__.pop('resumed', None)  # A3 (Codex r6 P2): STOP · lease change end the window
@@ -2112,7 +2125,7 @@ class Realtime:
         peer.__dict__.get('halts', set()).discard(body.get('request_id'))
         if body.get('t') == 'run.control' and sent:  # A3 (Codex r6 P2): the resume window, closed by pause/abort
             if body.get('op') == 'resume':
-                peer.resumed = (str(body.get('run_id')), self.clock())
+                peer.resumed = (str(body.get('run_id')), self.clock(), body.get('request_id'))
             elif body.get('op') in ('pause', 'abort'):
                 peer.__dict__.pop('resumed', None)
         screen = peer.run_replies.pop(body.get('request_id'), None)
@@ -2940,6 +2953,7 @@ class Realtime:
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')
+        self.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
         peer.state['gait_result'] = data.get('gait_result')
         peer.state['action_result'] = data.get('action_result')
