@@ -69,3 +69,12 @@ def test_simulation_hub_path_caps_server_si_and_ack():
         assert server_cmd(h, [1.5, 0, 1.2]) == [1.5, 0, 1.2]
     finally:
         close(h)
+
+
+def test_huge_integer_cap_is_refused_without_raising():
+    # Codex b6f0d537 P3: a JSON integer past float range must not raise OverflowError out of the reader.
+    from foothold_agent.safety.core import speed_cap
+    assert speed_cap(10 ** 400) == (False, None)
+    assert speed_cap(-10 ** 400) == (False, None)
+    assert speed_cap(float('nan')) == (False, None)
+    assert speed_cap(1) == (True, 1.0)

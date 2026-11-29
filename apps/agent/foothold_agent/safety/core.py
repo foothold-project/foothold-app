@@ -102,7 +102,8 @@ def speed_cap(value):
     """서버 t='limits' 의 max_speed_mps → (받음, 값). None = 상한 없음. 형식 · 범위 밖이면 받지 않는다."""
     if value is None:
         return True, None
-    if type(value) in (int, float) and math.isfinite(value) and 0 < value <= SPEED_CAP_MAX:
+    # 범위를 먼저 본다: 아주 큰 JSON 정수는 float 로 바꾸면 OverflowError (Codex b6f0d537 P3). NaN 은 비교가 거짓.
+    if type(value) in (int, float) and 0 < value <= SPEED_CAP_MAX and math.isfinite(value):
         return True, float(value)
     return False, None
 

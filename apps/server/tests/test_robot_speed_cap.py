@@ -81,3 +81,19 @@ def test_agent_gets_limits_on_connect_and_on_change(simulation_context, seeded):
     with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer ' + launcher.token}) as ws:
         ws.send_json(hello())
         assert receive(ws, 'limits')['max_speed_mps'] is None
+
+
+def test_speed_cap_publish_follows_commit_order():
+    # Codex b6f0d537 P2: two overlapping PATCHes commit in lock order (seq), but their loop callbacks may
+    # run in either order. A stale callback (smaller seq) must not overwrite the later commit's cap.
+    from types import SimpleNamespace
+    from apps.server.fh_server.realtime import Realtime
+    sent = []
+    peer = SimpleNamespace(simulation=True)
+    rt = SimpleNamespace(speed_caps={}, speed_cap_seq={}, clock=lambda: 1.0, agents={'r': peer},
+                         put=lambda p, body: sent.append(body['max_speed_mps']))
+    Realtime.speed_cap_changed(rt, 'r', 0.4, 2)   # later commit's callback runs first
+    Realtime.speed_cap_changed(rt, 'r', 1.2, 1)   # earlier commit's callback arrives late: dropped
+    assert sent == [0.4] and rt.speed_caps['r'][1] == 0.4
+    Realtime.speed_cap_changed(rt, 'r', None, 3)
+    assert sent == [0.4, None] and rt.speed_caps['r'][1] is None

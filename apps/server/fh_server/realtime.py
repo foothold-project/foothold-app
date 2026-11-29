@@ -358,6 +358,7 @@ class Realtime:
         # rid -> (clock, max_speed_mps) of the last committed robot-settings speed cap (speed_cap_changed).
         # A connecting agent's DB read started before that change uses this value instead.
         self.speed_caps = {}
+        self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
         self.stop_cache_ttl = .25
         self.stop_listeners = []
         self.policy_peers = {}
@@ -1355,8 +1356,14 @@ class Realtime:
             return False
         return True
 
-    def speed_cap_changed(self, rid, value):
+    def speed_cap_changed(self, rid, value, seq=None):
         # After the robot PATCH commit, on the owning loop. Only simulation agents cap planar output (S19).
+        # seq is drawn under the write locks just before commit, so it follows commit order. A callback
+        # that arrives after a later commit already published is stale and dropped (Codex b6f0d537 P2).
+        if seq is not None:
+            if seq <= self.speed_cap_seq.get(rid, 0):
+                return
+            self.speed_cap_seq[rid] = seq
         self.speed_caps[rid] = (self.clock(), value)
         peer = self.agents.get(rid)
         if peer is not None and peer.simulation:
