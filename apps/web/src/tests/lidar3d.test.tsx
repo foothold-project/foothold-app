@@ -41,7 +41,7 @@ vi.mock('three', async (orig) => {
 const feed = (n: number, ver: number, frame = 'odom'): DriveFeed => ({ state: 'live', why: '', at: 0, seq: ver, img: '', xyz: new Float32Array(n * 3).map((_, i) => i % 7), n, frame, truncated: false, ver,
   range: null, pose: frame === 'odom' ? { x: 1, y: 2, z: 0, yaw: 0.3 } : null } as DriveFeed);
 let root: Root | null = null, box: HTMLDivElement;
-const show = (f: DriveFeed, o: { small?: boolean; start?: '3d' | 'top' } = {}) => { act(() => { root!.render(<LidarMap feed={f} empty="" {...o} />); }); act(() => { vi.advanceTimersByTime(5); }); };   // 처음 열기는 다섯 조각(문맥·확장·렌더러·Go2·첫 판, setTimeout 0 — 가짜 타이머는 안에서 건 0 을 1 ms 로)으로 나뉨
+const show = (f: DriveFeed, o: { small?: boolean; start?: '3d' | 'top'; compact?: boolean } = {}) => { act(() => { root!.render(<LidarMap feed={f} empty="" {...o} />); }); act(() => { vi.advanceTimersByTime(5); }); };   // 처음 열기는 다섯 조각(문맥·확장·렌더러·Go2·첫 판, setTimeout 0 — 가짜 타이머는 안에서 건 0 을 1 ms 로)으로 나뉨
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const setHidden = (h: boolean) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
 
@@ -76,6 +76,21 @@ it('caps fading odom scans and clears them on expiry, epoch or raw fallback', ()
   show(scan(14, 'r1/43', 'lidar_link'));
   act(() => { vi.advanceTimersByTime(495); });
   expect(trail()).toBe(0);
+});
+
+// 조정 23:39: 로봇 탭 작은 칸(compact)은 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만. 큰 칸은 그대로
+it('compact: hides the sensor trail button, the no-pose notice and the height legend; the big panel keeps them', () => {
+  const scan = { ...feed(4000, 1, 'lidar_link'), lidarStream: 'r1/42', at: performance.now() };
+  const parts = () => ['[data-l3-sensor-trail]', '[data-l3-nopose]', '[data-height-legend]'].map((q) => !!$(q));
+  show(scan);
+  expect(parts()).toEqual([true, true, true]);
+  act(() => root!.unmount()); root = createRoot(box);
+  show(scan, { compact: true });
+  expect($('[data-lidar3d]')).toBeTruthy();
+  expect(parts()).toEqual([false, false, false]);
+  act(() => root!.unmount()); root = createRoot(box);
+  gl.ok = false; show(scan, { compact: true, start: 'top' });   // 위에서 본 그림(3D 못 그림)도 범례 · 안내 없음
+  expect([!!$('[data-height-legend]'), !!$('[data-lm-no3d]')]).toEqual([false, false]);
 });
 
 it('shows raw sensor trails only when enabled for the current stream', () => {

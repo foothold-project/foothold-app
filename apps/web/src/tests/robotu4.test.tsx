@@ -591,6 +591,17 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-big="depth"] [data-sd-depth]')).not.toBeNull();
     expect(text(inset().querySelector('.cl'))).toBe('지도');   // 큰 칸이 깊이면 작은 칸은 지도(전과 같음)
   });
+  it('[23:39] 작은 칸 라이다는 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음) · 이름 「라이다」 · 큰 칸 라이다는 범례 그대로', () => {
+    mount('u-park'); serve('r7');
+    const l = sockOf('lidar')!;
+    act(() => { l.open(); });
+    const extras = (root: Element | null) => ['[data-l3-sensor-trail]', '[data-l3-nopose]', '[data-height-legend]', '[data-lm-no3d]'].filter((q) => root?.querySelector(q));
+    expect(inset().querySelector('[data-lidar-map]')).not.toBeNull();
+    expect(extras(inset())).toEqual([]);
+    expect(text(inset().querySelector('.cl'))).toBe('라이다');
+    click($('[data-view="lidar"]')!);
+    expect(extras($('[data-u4-big="lidar"]')).length).toBeGreaterThan(0);
+  });
   it('[23:10 ②] 실기 · 임무 중: 작은 칸 = 지도 그대로 · 지도가 없으면 빈 검은 칸 대신 할 일 한 줄', () => {
     mount('u-park', withRun()); serve('r7');
     expect(inset().querySelector('[data-lidar-map]')).toBeNull();

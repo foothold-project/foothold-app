@@ -113,7 +113,8 @@ const samePose = (a: Go2Pose, b: Go2Pose) => a === b || (!!a && !!b && a.q.every
 type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number; set: (k: number) => void; free: () => void };
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look = 'points', go2 = null, views = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean }) {
+/** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {});
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
   const sensorTrailRef = useRef(sensorTrail);
@@ -384,14 +385,14 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
   useEffect(() => stance.current(), [go2]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look}>
-    {rawStream && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
+    {rawStream && !compact && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
       <button type="button" className="btn" data-l3-sensor-trail aria-pressed={sensorTrail === rawStream}
         title="로봇이 움직이면 같은 물체가 겹쳐 보일 수 있습니다"
         onClick={() => setSensorTrail(sensorTrail === rawStream ? null : rawStream)}>센서 잔상</button>
       {sensorTrail === rawStream && <div>움직이면 점이 겹칠 수 있습니다</div>}
     </div>}
     {legend && <HeightLegend look={look} edge={!!feed.edge} />}
-    {!small && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
+    {!small && !compact && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
     {views && !small && !narrow && <div className="fh-row" role="group" aria-label="시점" data-l3-views style={{ position: 'absolute', left: 8, bottom: 8 }}>
       {VIEWS.map(([name, on]) => <button key={name} type="button" className="btn" aria-pressed={on.includes(mode)}
         onClick={() => (name === '따라' ? again.current() : aim.current(name === '위' ? 'top' : 'free'))}>{name}</button>)}</div>}
