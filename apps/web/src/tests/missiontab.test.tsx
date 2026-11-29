@@ -362,6 +362,14 @@ describe('임무 탭(W2)', () => {
     expect(new Date(last(calls.filter((c) => c.path === '/robots/availability'))!.q.get('start')!).getTime()).toBe(new Date(at(9, 30)).getTime());
   });
 
+  it('[38] 로봇 종류 한 규칙: 가용 demo 로봇은 「데모 · 점검」(MAINTENANCE = 서버 정비 칸) · 시뮬은 「시뮬」 · 실기는 「실제」', async () => {
+    fresh();
+    srv.avail = [AV('k6', 'K-06', 'MAINTENANCE', 70, { sim: true, demo: true }), AV('r2', '시뮬 Go2', 'FREE', 74, { sim: true })];
+    await mount('#/missions');
+    const small = (id: string) => $(`[data-robot="${id}"] small`)!.textContent;
+    expect(small('k6')).toBe('데모 · 점검');
+    expect(small('r2')).toBe('시뮬 · 비어 있음');
+  });
   it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 표 값이면 «추정», 여유 null = «다음 일정 없음»', async () => {
     await mount('#/missions');
     for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');

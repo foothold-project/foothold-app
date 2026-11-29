@@ -13,7 +13,7 @@ import { useWake, WakePill } from '../../wake';
 import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
-import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
+import { KIND_NAME, fleetOrder, robotKind, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
@@ -65,7 +65,7 @@ const BAT_IC = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M10
 
 /** 데모 로봇(가용 RobotAvailability.demo = true)은 시뮬이어도 실기와 같은 꼴(개 그림 · 배터리 · 연결 ms · 걷기 · 위치 알약 · 실기 모형), 차이는 「데모」 칩 하나. 시뮬 꼴은 사용자 시뮬만 */
 const Demo = createContext<ReadonlySet<string>>(new Set());
-const useSimLook = () => { const d = useContext(Demo); return (x: Robot) => !!x.sim && !d.has(x.id); };
+const useSimLook = () => { const d = useContext(Demo); return (x: Robot) => robotKind(x, d.has(x.id)) === 'sim'; };
 /** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤)의 demo. 받지 못하면 지난 값 그대로(처음엔 빈 묶음 = 시뮬 꼴, 지어내지 않음) */
 function useDemo(cancel?: AbortSignal) {
   const [got, setGot] = useState<ReadonlySet<string>>(() => new Set());
@@ -94,7 +94,7 @@ const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', hei
 export const hotBub = (joint: string, c: number) => { const k = joint.charCodeAt(joint.length - 1) - 0xac00; return `${joint}${k >= 0 && k <= 11171 && k % 28 ? '이' : '가'} 온도가 높습니다 · ${Math.round(c)} °C`; };
 export function railLine(x: Robot, me: string, demo = false) {
   const live = rt.get(x.id), h = live.holder ?? x.holder ?? null, s = live.state;
-  const kind = demo ? '데모' : x.sim ? '시뮬' : '실제';
+  const kind = KIND_NAME[robotKind(x, demo)];
   if (!x.online && (!x.sim || demo) && x.unknown !== 'summary') return `${kind} · 연결 끊김`;   // summary = 구독 안 하는 남의 로봇(목록 요약 값으로 적음)
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
   const doing = h?.type === 'USER' ? '조종 중' : x.status === 'RUNNING' ? (x.mission ? `${x.mission} 중` : '임무 중')
@@ -107,7 +107,7 @@ const bat = (x: Robot, charging: boolean) => { const v = rt.get(x.id).state?.bat
 /** 로봇 목록 줄 순서(팀장 11-28 17:33 · 관제 타일과 같은 공용 fleetOrder): 긴급(관절 온도 단계, 아니면 연결 중 로봇의 경고 · 오류 · 정지 잠금) → 실기 → 데모 → 사용자 시뮬 → 받은 순서.
  *  긴급 판정은 관제 타일(proto/u5 facts)과 같다. 끊김은 이 목록도 칠하지 않아 올리지 않음 */
 export const railUrgent = (x: Robot): Urgent => tempLevel(hotOf(x)?.t ?? null) ?? (isLost(x) || !needs(x) ? null : robotStatus(x).tone === 'bad' ? 'bad' : 'warn');
-export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>) => fleetOrder(l, railUrgent, (x) => fleetKind(x.sim, demo.has(x.id)));
+export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>) => fleetOrder(l, railUrgent, (x) => robotKind(x, demo.has(x.id)));
 const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
@@ -116,7 +116,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const rows = railOrder(c.robots, demo), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
-    <span className="av"><KindIcon kind={look(x) ? 'sim' : demo.has(x.id) ? 'demo' : 'real'} /></span>
+    <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
     <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
     <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
@@ -710,7 +710,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
   const modeTap = () => (noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : openMode());
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
-  const sim = useSimLook()(r), demo = useContext(Demo).has(r.id), left = minutesLeft(s?.battery);
+  const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점(팀장 14:33): 기본 앞 · 따라가기는 고를 때만
   const soc = s?.battery?.soc ?? (sim ? null : r.battery);
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;

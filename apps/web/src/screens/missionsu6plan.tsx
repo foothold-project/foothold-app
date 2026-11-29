@@ -11,6 +11,7 @@ import { IC, Ic, Why, dist } from './missionsu6';
 import { blockOf, EditMap, ListPane, MapSteps, NodePane, useDraftRoute, type Look } from './missionsu6edit';
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
+import { KIND_NAME, robotKind } from '../fleetorder';
 
 
 type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
@@ -57,7 +58,7 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
         onChange={(ev) => body && put({ ...body, name: ev.target.value })} style={{ fontSize: '26px', marginRight: '6px', background: 'none', border: '0', color: 'inherit', outline: 'none', width: `${Math.max(4, (body?.name ?? '').length + 1)}em`, maxWidth: '420px', padding: 0 }} />
       <span className="lab" style={{ marginRight: '8px' }}>{e.view ? `${e.view.number}번째 저장 · 보기만` : e.archived ? '휴지통' : !id ? '작성 중' : e.dirty ? '고치는 중' : '저장됨'}</span>
       <span className="g dk chip"><Ic d={IC.map} />{place ? floorName(place.floor.name) : '층 고르지 않음'}<small>{route.v ? `판 ${route.v.number}` : ''}</small></span>
-      <span className="g dk chip"><Ic d={IC.robot} />{r ? <span translate="no">{r.name}</span> : '로봇 고르지 않음'}<small>{r ? (r.sim ? '시뮬' : '실제') : ''}</small></span>
+      <span className="g dk chip"><Ic d={IC.robot} />{r ? <span translate="no">{r.name}</span> : '로봇 고르지 않음'}<small>{r ? KIND_NAME[robotKind(r)] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 없음'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
