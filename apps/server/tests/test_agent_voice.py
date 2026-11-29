@@ -201,3 +201,15 @@ def test_follow_up_with_a_misheard_greeting_still_drops_the_name(client, seeded,
                                headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1',
                                         'x-fh-voice-names': quote('풋홀드')})
         assert C.VoiceResult.model_validate(response.json()).command == 'forward'
+
+
+def test_robot_wake_names_decide_the_prefix_strip(client, seeded, rt, monkeypatch):
+    # Codex 21 차 P2: 서버가 더 긴 별명 「풋홀드 왼쪽으로」 를 알아도 로봇이 「풋홀드」 로 들었으면 그 이름만 뺀다 (왼쪽).
+    from urllib.parse import quote
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '풋홀드 왼쪽으로')
+    with agent(client, seeded):
+        rt.voice = Fake('헤이 풋홀드 왼쪽으로 돌아')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '0',
+                                        'x-fh-voice-names': quote('풋홀드')})
+        assert C.VoiceResult.model_validate(response.json()).command == 'turn_left'

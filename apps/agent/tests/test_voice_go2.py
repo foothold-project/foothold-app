@@ -606,3 +606,24 @@ def test_sync_to_jetson_refuses_a_remote_repo_path(tmp_path):
     code, said = go2_key.sync(str(env), 'h', run=fake)
     assert code == 1 and 'git' in said and fake.remote is None
     assert 'check-ignore -q' in fake.commands[0] and '.XXXXXX' in fake.commands[0]
+
+
+def test_webrtc_full_queue_keeps_the_newest_audio_and_marks_the_gap():
+    # Codex 21 차 P1: 큐가 차면 옛 조각을 버리고 새것 (멈춰) 을 넣는다. 꺼낼 때 순번이 빠졌으면 b'' 를 먼저.
+    import queue as _q
+    audio = Go2Audio.__new__(Go2Audio)
+    audio.inbox, audio.error = _q.Queue(maxsize=2), None
+    audio.ready = threading.Event()
+    audio.ready.set()
+    audio.connect_timeout_s, audio.last_marks, audio.last_at = 1, None, None
+    for seq in (1, 2, 3):  # 3 을 넣을 때 1 을 버림 (on_frame 과 같은 꼴)
+        item = (seq, 'g', 0.0, bytes([seq]) * 4)
+        try:
+            audio.inbox.put_nowait(item)
+        except _q.Full:
+            audio.inbox.get_nowait()
+            audio.inbox.put_nowait(item)
+    audio.inbox.maxsize = 10
+    audio.inbox.put_nowait((5, 'g', 0.0, b'\5' * 4))  # 4 가 빠짐
+    audio.inbox.put_nowait(None)
+    assert list(audio.chunks()) == [b'\2' * 4, b'\3' * 4, b'', b'\5' * 4]

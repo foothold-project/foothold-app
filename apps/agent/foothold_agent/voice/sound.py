@@ -100,9 +100,10 @@ class Alsa:
         self.proc = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None
 
-    def _read(self, q, dropped):
+    def _read(self, q):
         import queue
         import time
+        seq = 0
         while True:
             b = self.proc.stdout.read(CHUNK * 2)
             if not b:
@@ -113,15 +114,15 @@ class Alsa:
                 mark = mark_fn() if mark_fn is not None else None
             except Exception:
                 mark = ('unavailable',)
-            item = (mark, time.monotonic(), b)
+            seq += 1
+            item = (seq, mark, time.monotonic(), b)  # 순번: 꺼낸 쪽이 빠진 자리에서 끊김을 본다 (Codex 21 차 P2)
             while True:
                 try:
                     q.put_nowait(item)
                     break
-                except queue.Full:  # 가득 차면 가장 오래된 것을 버리고 끊김을 알린다
+                except queue.Full:  # 가득 차면 가장 오래된 것을 버린다 (새 정지 말을 살림)
                     try:
                         q.get_nowait()
-                        dropped.set()
                     except queue.Empty:
                         pass
 
@@ -130,16 +131,17 @@ class Alsa:
         import threading
         self.proc = subprocess.Popen(['arecord', '-q', '-D', self.capture, '-f', 'S16_LE', '-r', str(RATE),
                                       '-c', '1', '-t', 'raw'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        q, dropped = queue.Queue(maxsize=100), threading.Event()  # 10 s
-        threading.Thread(target=self._read, args=(q, dropped), name='fh-voice-alsa', daemon=True).start()
+        q = queue.Queue(maxsize=100)  # 10 s
+        threading.Thread(target=self._read, args=(q,), name='fh-voice-alsa', daemon=True).start()
+        last = None
         while True:
             item = q.get()
-            if dropped.is_set():
-                dropped.clear()
-                yield b''  # 버린 소리 앞뒤를 한 말로 잇지 않게
             if item is None:
                 return
-            mark, self.last_at, b = item
+            seq, mark, self.last_at, b = item
+            if last is not None and seq != last + 1:
+                yield b''  # 사이 소리를 버렸음: 남은 두 조각 사이에서 끊는다
+            last = seq
             self.last_marks = frozenset({mark})
             yield b
 

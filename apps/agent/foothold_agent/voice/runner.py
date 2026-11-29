@@ -10,14 +10,13 @@ import hashlib
 import logging
 import os
 import queue
-import re
 import threading
 import time
 
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, stop_said
+from .wake import Flow, Segmenter, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -208,7 +207,7 @@ class Runner:
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
-            if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
+            if stop_said(heard, self.flow.names, self.flow.threshold):  # 이름 안의 「정지」 (정지봇) 로 서지 않게 (Codex 21 차 P2)
                 outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
             else:
                 outcome = 'server_error'

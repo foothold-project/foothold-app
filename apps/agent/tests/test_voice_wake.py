@@ -1169,3 +1169,13 @@ def test_alsa_stamps_capture_marks_on_its_own_thread(monkeypatch):
     gate.set()
     rest = list(it)
     assert first[0] == {'g0'} and first[1] is not None and alsa.last_marks == {'g1'} and len(rest) == 2
+
+
+def test_relay_failure_does_not_stop_on_a_stop_word_inside_the_name(h):
+    # Codex 21 차 P2: 서버에 못 닿았을 때도 이름 안의 「정지」 (정지봇) 로 서지 않는다 (같은 stop_said).
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    flow.names = ['정지봇']
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        assert r.handle(tone(0.5), heard='헤이 정지봇 앞으로 가') == 'server_error'

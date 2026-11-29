@@ -93,6 +93,7 @@ class Go2Audio:
         self.ready, self.done, self.finished = threading.Event(), threading.Event(), threading.Event()
         self.error = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None  # Go2Voice 가 넣고 읽는다
+        self.seq = 0
         threading.Thread(target=self._thread, name='fh-voice-go2', daemon=True).start()
 
     def _thread(self):
@@ -135,10 +136,17 @@ class Go2Audio:
                     mark = mark_fn() if mark_fn is not None else None
                 except Exception:
                     mark = ('unavailable',)
-                try:  # 받은 순간의 조종권 · 정지 세대와 시각을 붙인다 (큐에 밀린 옛 소리 · Codex 16 차 P1)
-                    self.inbox.put_nowait((mark, time.monotonic(), to16k(frame)))
-                except queue.Full:
-                    pass
+                self.seq += 1  # 받은 순간의 조종권 · 정지 세대와 시각 · 순번을 붙인다 (Codex 16 · 21 차 P1)
+                item = (self.seq, mark, time.monotonic(), to16k(frame))
+                while True:
+                    try:
+                        self.inbox.put_nowait(item)
+                        break
+                    except queue.Full:  # 가득 차면 가장 오래된 것을 버린다 (새 「멈춰」 를 살림 · 꺼낸 쪽이 순번으로 끊김을 봄)
+                        try:
+                            self.inbox.get_nowait()
+                        except queue.Empty:
+                            pass
             self.conn.audio.add_track_callback(on_frame)
             self.conn.audio.switchAudioChannel(True)
             self.ready.set()
@@ -159,13 +167,17 @@ class Go2Audio:
         if not self.ready.is_set():
             self.close()
             raise Go2AudioError('unreachable')
+        last = None
         while True:
             item = self.inbox.get()
             if item is None:
                 if self.error:
                     raise Go2AudioError(self.error)
                 return
-            mark, self.last_at, chunk = item
+            seq, mark, self.last_at, chunk = item
+            if last is not None and seq != last + 1:
+                yield b''  # 사이 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
+            last = seq
             self.last_marks = frozenset({mark})
             yield chunk
 
