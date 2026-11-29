@@ -235,7 +235,13 @@ class Session:
             self.core.reason = reason
 
     def _command_input(self, axes):
+        if self.gait_handler is not None and self.gait_handler.busy:
+            axes = Z  # a simulated gait switch holds zero without a persistent latch (Codex A7 P2)
         self.core.cmd(self.lease_id, axes)
+
+    def _cancel_gait(self):
+        if self.gait_handler is not None:
+            self.gait_handler.cancel()
 
     def _report(self):
         """서버로 가는 상태: 마지막 _state (하위 클래스 투영 뒤) 에 metrics 를 붙인다."""
@@ -396,6 +402,7 @@ class Session:
 
     def protocol_mismatch(self):
         self.protocol_rejected = True
+        self._cancel_gait()
         self.core.stop("protocol mismatch")
         self._pause("PROTOCOL_MISMATCH", preserve_reason=True)
         self.lease_confirmed = False
@@ -407,6 +414,7 @@ class Session:
         # This is a local storage fault, not the link-loss Q7 policy. No later
         # recovery may reuse this lease or replay its motion/unlock intent.
         self.connected = False
+        self._cancel_gait()
         self.core.stop('history storage blocked')
         if self.core.controller is not None:
             self.core.drop(self.core.controller, 'history storage blocked')
@@ -420,6 +428,7 @@ class Session:
     def transport_overflow(self):
         """Drop this transport, retain a stopped snapshot for the next hello."""
         self.connected = False
+        self._cancel_gait()
         self.core.stop("outgoing queue full")
         self._pause("TRANSPORT_BACKPRESSURE", preserve_reason=True)
         self.lease_confirmed = False
@@ -431,10 +440,12 @@ class Session:
         # A socket close doesn't restart the last-frame grace clock. The caller
         # must continue tick() while connecting/backing off.
         self.connected = False
+        self._cancel_gait()  # a switch never completes across a link loss: the old mode stays (Codex A7 P2)
         return self._finish()
 
     def transport_closed(self, close_code, *, retry):
         self.connected = False
+        self._cancel_gait()
         self._event("SERVER_CLOSED", close_code=close_code, retry=retry)
         if not retry:
             self.core.stop("server authorization rejected")
@@ -740,11 +751,12 @@ class Session:
         return self._finish(actions, state=True)
 
     def _gait(self, frame, authorized, busy=False):
-        """Accepted gait switch latches like go2_direct DriveSession (STOP, cause gait_requested)."""
+        """Accepted simulated gait switch: zero now and while it runs (_command_input), never a persistent
+        latch (Codex A7 P2: the child walks the same policy in every mode; SF-02 keeps latches for STOP
+        and faults). The next motion needs a fresh neutral, as after any voided input."""
         if self.gait_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
                                      latched=self.core.latch, moving=self.core.intent != Z or self.core.out != Z):
-            self.core.stop("gait requested")
-            return (MotionCommand("stop"),)
+            self.core._void()
         return ()
 
     def gait(self, frame, authorized, busy=False):

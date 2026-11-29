@@ -16,9 +16,9 @@ Rules (go2_direct.gait.Gait.request order, sim gates):
   A lying, still body may switch: the real START lying body re-stands with the StandDown key, which the
   sim does not take, so without this a lying sim robot in START could never stand again.
   SUCCEEDED OK at once when the gait is already the current one.
-  RUNNING STARTED, the caller latches (STOP, cause gait_requested) like the real factory route, then
-  SUCCEEDED OK after SWITCH_S (the real runner handover waits 1 s still before it hands over).
-  FAILED GAIT_CANCELLED on STOP · lease change · disconnect · output watchdog: the mode stays the old one.
+  RUNNING STARTED, the caller zeroes input and holds zero while it runs, without a persistent latch (Codex
+  A7 P2), then SUCCEEDED OK after SWITCH_S (the real runner handover waits 1 s still before it hands over).
+  FAILED GAIT_CANCELLED on STOP · lease change · link loss · output watchdog: the mode stays the old one.
 sdk_code stays None: no Unitree SDK call is made here.
 """
 
@@ -57,7 +57,7 @@ class SimGait:
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=None)
 
     def request(self, frame, *, authorized, moving, latched, telemetry, busy=False):
-        """True when accepted (the caller then latches). Call only with valid(frame)."""
+        """True when accepted (the caller then holds zero). Call only with valid(frame)."""
         self.refresh()
         request_id, gait = frame['request_id'], frame['gait']
         sample = sample_of(telemetry)

@@ -44,7 +44,7 @@ def test_codes_follow_the_real_agent_and_switch_after_one_second():
     assert (g.result['status'], g.result['code'], g.control) == ('FAILED', 'GAIT_CANCELLED', 'LOWLEVEL')
 
 
-def test_session_path_reports_control_latches_and_stop_cancels():
+def test_session_path_reports_control_holds_zero_without_latch_and_stop_cancels():
     clock = Clock()
     s = Session(now=clock)
     s.gait_handler = SimGait(now=clock)
@@ -60,12 +60,16 @@ def test_session_path_reports_control_latches_and_stop_cancels():
     gen = s.core.stop_gen
     s.receive(frame(lease=lease, rid='g-2'))
     state = s._state()
-    assert state['gait_result']['status'] == 'RUNNING' and s.core.latch and s.core.stop_gen > gen
+    # Codex A7 P2: no persistent latch, input held at zero while the switch runs
+    assert state['gait_result']['status'] == 'RUNNING' and not s.core.latch and s.core.stop_gen == gen
+    s.receive({'t': 'cmd', 'lease_id': lease, 'seq': 1, 'axes': [0, 0, 0]})   # fresh neutral
+    s.receive({'t': 'cmd', 'lease_id': lease, 'seq': 2, 'axes': [.5, 0, 0]})
+    assert s.core.intent == (0., 0., 0.)   # held at zero by the running switch, not by need_neutral
     clock.t += SWITCH_S
     state = s._state()
     assert (state['gait_result']['code'], state['control'], state['gait']['gait']) == ('OK', 'LOWLEVEL', 'start')
+    assert not s.core.latch  # a finished switch needs no unlock
     AgentState.model_validate({**state, 'stop_ref': 0, 'mode': 'IDLE'})  # contract shape
-    s.core.latch = False
     s.update_telemetry(telemetry('STANDING', clock.t))
     s.receive(frame('sport', lease=lease, rid='g-3'))
     s.receive({'t': 'stop', 'stop_ref': 1})
@@ -94,9 +98,29 @@ def test_hub_path_takes_the_server_user_lease_and_switches():
     assert o._state()['gait_result']['code'] == 'GAIT_LEASE_LOST'
     o.receive(frame(lease=lease, rid='g-2'))
     state = o._state()
-    assert state['gait_result']['status'] == 'RUNNING' and state['latched'] is True and state['control'] == 'FACTORY'
+    assert state['gait_result']['status'] == 'RUNNING' and state['latched'] is False and state['control'] == 'FACTORY'
     h.clock.t += SWITCH_S
     state = o._state()
     assert (state['gait_result']['code'], state['control'], state['gait']['gait']) == ('OK', 'LOWLEVEL', 'start')
     o.receive({'t': 'lease', 'lease_id': str(uuid4()), 'holder_type': 'USER'})
     assert o._state()['control'] == 'LOWLEVEL'  # a lease change never changes the mode by itself
+
+
+def test_link_loss_cancels_a_running_switch_and_keeps_the_old_mode():
+    # Codex A7 P2: disconnect / transport_closed, then reconnect after the deadline: never SUCCEEDED
+    for close in (lambda s: s.disconnect(), lambda s: s.transport_closed(1006, retry=True)):
+        clock = Clock()
+        s = Session(now=clock)
+        s.gait_handler = SimGait(now=clock)
+        s.connect()
+        lease = str(uuid4())
+        s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+        s.update_telemetry(telemetry('STANDING', clock.t))
+        s.core.latch = False
+        s.receive(frame(lease=lease))
+        assert s.gait_handler.busy
+        close(s)
+        clock.t += SWITCH_S
+        s.connect()
+        state = s._state()
+        assert (state['gait_result']['code'], state['control']) == ('GAIT_CANCELLED', 'FACTORY')
