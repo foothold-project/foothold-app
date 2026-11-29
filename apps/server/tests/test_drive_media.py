@@ -314,12 +314,14 @@ def test_child_failing_after_host_left_cleanup_is_still_retrieved():
         async def receive_only():
             raise ValueError('observation socket is receive-only')
         host = asyncio.create_task(Relay.run_tasks(None, [child(), receive_only()]))
-        await unwinding.wait()
+        await asyncio.wait_for(unwinding.wait(), 5)
         host.cancel()
         with pytest.raises(asyncio.CancelledError):
             await host
         release.set()
-        await finished.wait()
+        # Deadline: if settle regresses to gather, the child is cancelled a second
+        # time and never sets finished, so fail instead of hanging (Codex 12:46).
+        await asyncio.wait_for(finished.wait(), 5)
         for _ in range(3):
             await asyncio.sleep(0)
         del host
