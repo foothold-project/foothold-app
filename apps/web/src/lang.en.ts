@@ -1271,7 +1271,7 @@ export const EN: Record<string, string> = {
   '단 높이가 0.17 m를 넘습니다 (AME-2 학습 최대 근처)': 'Step height is over 0.17 m (near the AME-2 training max)', '틈 길이가 0.6 m를 넘습니다': 'Gap length is over 0.6 m', '경사가 20°를 넘습니다': 'Slope is over 20°',
   // 로봇 탭 목록 상태 묶음(D1 · 11-29)
   '대기 · 연결 끊김': 'Idle · offline', '상태 골라 보기': 'Filter by status', '이 상태인 로봇이 없습니다': 'No robots in this status',
-  '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
+  '왕복': 'Round trip', '실시간 정보': 'Live info', '실시간 정보 · 누르면 펼침': 'Live info · click to expand', '실시간 정보 · 누르면 접힘': 'Live info · click to collapse', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
   '앞 카메라 fps': 'Front camera fps', 'LiDAR 주기': 'LiDAR rate', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   // 조종 칸 D8(W2 feature/web-pc-drive-d8-1129 키 · 그 가지가 합쳐진 뒤 langcomp 시험을 켠다)
   '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward', '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)': 'Left stick · up/down = forward/back (W S ↑ ↓) · left/right = strafe (← →)', '오른쪽 손잡이 · 좌우 = 돌기(A D)': 'Right stick · left/right = turn (A D)', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이': 'Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth', '↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드': '↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode', '↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드': '↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode', '2 지도': '2 Map',

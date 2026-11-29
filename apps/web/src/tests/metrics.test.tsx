@@ -23,16 +23,17 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(metricRows({ metrics: { link: 'wifi', gait_mode: 'trot' }, robot_info: { temperature: { body: [41, 63] } } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
       .toEqual([['gait', 'trot', null], ['body', '63', 'bad'], ['link', 'Wi-Fi', null]]);
   });
-  it('평소 칩 한 줄 · 넘은 값만 색 · 누르면 표로 펼침', () => {
+  it('평소 칩 한 줄 · 넘은 값만 색 · 표는 처음부터 펼침(팀장 01:14) · 누르면 접힘', () => {
     const box = document.createElement('div'), r = createRoot(box);
     act(() => r.render(<LiveMetrics s={{ latency_ms: 350, metrics: { cam_fps: 29.7 } }} top={24} />));
     const chips = [...box.querySelectorAll('[data-metric]')];
     expect(chips.map((c) => c.textContent)).toEqual(['왕복 350 ms', '카메라 30 fps', 'LiDAR 없음']);
     expect(chips.map((c) => c.className)).toEqual(['lchip bad', 'lchip', 'lchip']);
-    expect(box.querySelector('table')).toBeNull();
-    act(() => (box.querySelector('.lmx-row') as HTMLButtonElement).click());
     expect(box.querySelectorAll('[data-metric-row]').length).toBe(10);
     expect(box.querySelector('[data-metric-row="link"]')!.textContent).toBe('링크없음');
+    act(() => (box.querySelector('.lmx-row') as HTMLButtonElement).click());
+    expect(box.querySelector('table')).toBeNull();
+    try { localStorage.clear(); } catch { /* */ }
     act(() => r.unmount());
   });
   it('로봇 탭 3D 칸에 붙음 · 끊긴 로봇은 값 없음', () => {
