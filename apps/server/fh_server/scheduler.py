@@ -32,6 +32,7 @@ from sqlalchemy import select
 from apps.contracts import models as C
 from .event_messages import render
 from .models import Assignment, Event, Robot, ScenarioVersion, ScheduleSlot, User, now
+from .runs import recent_inspection
 
 log = logging.getLogger(__name__)
 NAMESPACE = UUID('5d7c4c8e-62a5-4f0e-9a51-1f0d2e8b7c11')
@@ -111,6 +112,9 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
                 continue
             if len(version.floor_ids) != 1 or len(version.map_version_ids) != 1:
                 settle(db, org_id, row, 'SKIPPED', 'MULTI_FLOOR')
+                continue
+            if recent_inspection(db, org_id, row.robot_id, row.scenario_id, at) is not None:
+                settle(db, org_id, row, 'SKIPPED', 'DUPLICATE_INSPECTION')  # 중복 점검 기준 (u9_8): 사람이 다시 누름
                 continue
             row.run_state = 'STARTING'
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,

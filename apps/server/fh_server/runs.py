@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -18,7 +19,7 @@ from .event_messages import render, CATEGORIES, AGENT_CODES, HISTORY_ONLY_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
 from .resource_archive import require_live_floors
-from .models import (AgentPlanMap, Building, Event, Floor, MapVersion, MissionVersion,
+from .models import (AgentPlanMap, Building, Event, Floor, MapVersion, MissionVersion, Organization,
                      Robot, Scenario, Run, RunReport, RunReportRejection, RunStep, ScenarioVersion, Upload, User, Photo, now)
 
 TERMINAL = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
@@ -230,6 +231,27 @@ def install(app, DB, fail):
             fail(503, 'FILE_STORAGE_ERROR', '지도 파일을 찾을 수 없습니다.')
         return FileResponse(path, media_type='image/png', headers={
             'Cache-Control': 'private, no-store', 'ETag': '"' + row.image_sha256.hex() + '"'})
+
+
+def recent_inspection(db, org_id, robot_id, scenario_id, at):
+    """중복 점검 기준 (설정 u9_8 · OrgSettings.dup_inspect_min, 11/30).
+
+    같은 곳 = 같은 시나리오 (판 무관 · 어느 로봇이든). 점검 = 시뮬 여부가 이 로봇과 같은 COMPLETED run.
+    그 끝 시각 (ended_at) 이 at 기준 dup_inspect_min 분 안이면 거절 detail, 아니면 None."""
+    org = db.get(Organization, org_id)
+    minutes = C.OrgSettings.from_stored(org.settings or {}).dup_inspect_min
+    simulation = db.scalar(select(Robot.simulation).where(Robot.org_id == org_id, Robot.id == robot_id))
+    last = db.execute(select(Run.id, Run.ended_at).join(ScenarioVersion, (ScenarioVersion.org_id == Run.org_id)
+        & (ScenarioVersion.id == Run.scenario_version_id)).where(
+        Run.org_id == org_id, Run.status == 'COMPLETED', Run.simulation.is_(bool(simulation)),
+        ScenarioVersion.scenario_id == scenario_id, Run.ended_at > at - timedelta(minutes=minutes))
+        .order_by(Run.ended_at.desc()).limit(1)).first()
+    if last is None:
+        return None
+    allowed = last.ended_at + timedelta(minutes=minutes)
+    return {'last_run_id': str(last.id), 'last_ended_at': last.ended_at.isoformat(),
+            'allowed_at': allowed.isoformat(), 'retry_after_s': max(1, math.ceil((allowed - at).total_seconds())),
+            'dup_inspect_min': minutes}
 
 
 def reject(status, code, message, detail=None):

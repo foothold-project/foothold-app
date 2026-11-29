@@ -647,6 +647,11 @@
           "title": "Assignment Id",
           "type": "string"
         },
+        "confirm_duplicate": {
+          "default": false,
+          "title": "Confirm Duplicate",
+          "type": "boolean"
+        },
         "floor_id": {
           "format": "uuid",
           "title": "Floor Id",

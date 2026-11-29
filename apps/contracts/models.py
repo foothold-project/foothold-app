@@ -1263,7 +1263,11 @@ class ScreenGait(ScreenRobot):
 # run_result.code 는 열린 문자열. request_id 는 화면이 보낸 ScreenEnvelope.id 를 그대로 쓴다.
 # 실행 진행 (상태 · 지점) 은 ScreenState.run (에이전트 reported_run) 으로 본다.
 RunControlOp = Literal['pause', 'resume', 'abort', 'return']
-RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED']
+# RUN_DUPLICATE_INSPECTION (11/30, 설정 u9_8 dup_inspect_min): 같은 시나리오가 시뮬 여부가 같은 로봇에서 그 분 안에
+#   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
+#   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
+RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED',
+                             'RUN_DUPLICATE_INSPECTION']
 
 
 class ScreenRunStart(ScreenRobot):
@@ -1276,6 +1280,8 @@ class ScreenRunStart(ScreenRobot):
     floor_id: UUID
     map_version_id: UUID
     assignment_id: UUID
+    # 중복 점검 (u9_8): RUN_DUPLICATE_INSPECTION 을 사람이 보고 그래도 시작할 때만 true. 에이전트로는 넘기지 않는다.
+    confirm_duplicate: bool = Field(default=False, strict=True)
 
 
 class ScreenRunControl(ScreenRobot):
@@ -3519,7 +3525,8 @@ SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 # 예약 실행 상태. STARTING 은 서버가 칸을 잡고 시작 중 (다시 켜면 MISSED SCHEDULER_RESTARTED).
 # SKIPPED 까닭: LEASE_HELD · RUN_ACTIVE · NO_ASSIGNMENT · ASSIGNMENT_INVALID ·
 #   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
-#   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
+#   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐) ·
+#   DUPLICATE_INSPECTION (중복 점검 기준 u9_8 안, 사건 SCHEDULE_RUN_SKIPPED). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
 #   RUN_REPORT_LOST (end_at + 60 초 넘게 보고 없음, 늦은 보고는 SCHEDULE_RUN_LATE_REPORT 사건만).
 ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', 'MISSED']

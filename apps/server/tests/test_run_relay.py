@@ -36,7 +36,9 @@ def test_contract_shapes_match_phone_run_and_require_assignment():
     msg = screen_adapter.validate_python({'t': 'run.start', 'id': 'r1', 'robot': str(rid), **fields})
     assert isinstance(msg, C.ScreenRunStart)
     # Same field names as the phone direct frame, plus the required assignment.
-    assert set(C.PhoneRunStart.model_fields) - {'t', 'id', 'proto', 'robot'} == set(C.ScreenRunStart.model_fields) - {'t', 'id', 'proto', 'robot'}
+    # confirm_duplicate is a server-only screen field (u9_8): the server checks it and never forwards it.
+    assert set(C.PhoneRunStart.model_fields) - {'t', 'id', 'proto', 'robot'} == set(C.ScreenRunStart.model_fields) - {
+        't', 'id', 'proto', 'robot', 'confirm_duplicate'}
     with pytest.raises(ValidationError):
         screen_adapter.validate_python({'t': 'run.start', 'id': 'r1', 'robot': str(rid),
                                         **{k: v for k, v in fields.items() if k != 'assignment_id'}})
