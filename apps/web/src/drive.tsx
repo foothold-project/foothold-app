@@ -495,10 +495,11 @@ function Screen(c: Ctx) {
     <div className="tl">
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => setChip(!chip)} style={{ left: '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
+          {r.sim && !r.demo && <span className="u1-simk" title="시뮬" aria-hidden="true"><Ic s={9}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></Ic></span>}   {/* 세로 폰: 「시뮬」 표 대신 아이콘 머리 표(W36 · 글은 .tag 에 숨겨 읽기 프로그램용) */}
           {mine && <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span>}</span>
         <span className="chipnum" translate="no">{r.name}</span>{r.sim && !r.demo && <span className="tag">시뮬</span>}
-        {r.battery != null && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.max(0, Math.min(100, r.battery))}%` } as CSSProperties}><i />{pct(r.battery)}</span>}
-        <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined}>{chipNow.text}</span>
+        {r.battery != null && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.max(0, Math.min(100, r.battery))}%` } as CSSProperties}><i /><span className="u1-batt">{pct(r.battery)}</span></span>}
+        <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>
         <Ic s={15}>{chip ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}</Ic>
       </button>
     </div>
