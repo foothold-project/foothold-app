@@ -1,4 +1,5 @@
 """S4a map requests and one terminal transition, atomic with map/event/inbox."""
+from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -71,6 +72,28 @@ def request_assignment(db, user, assignment, fail):
     return row
 
 
+def record_lease_decision(db, org_id, robot_id, body):
+    """조종권 요청 결재 (팀장 11/29 18:04): 총괄이 수락 · 거절한 그 순간을 결정된 행 하나로 (PENDING 없음).
+    realtime 기록 줄 (audit) 에서 lease_log · 이력과 같은 트랜잭션으로 쓴다. 요청자에게 결재 결과 알림이 간다."""
+    data, at = body['approval'], body['at']
+    approved = data['approved'] is True
+    requester, decider = UUID(data['requester_id']), UUID(body['user_id'])
+    row = Approval(org_id=org_id, kind='LEASE_REQUEST', status='APPROVED' if approved else 'REJECTED',
+        target_type='robot', target_id=robot_id, requester_id=requester, decider_id=decider,
+        assignee_id=UUID(data['assignee_id']) if data.get('assignee_id') else None, duration=None, reason='',
+        created_at=at - timedelta(seconds=max(0.0, float(data.get('waited_s') or 0))), decided_at=at)
+    db.add(row)
+    db.flush()
+    event = Event(org_id=org_id, category='APPROVAL', code='APPROVAL_DECIDED', severity='INFO', at=at,
+        user_id=decider, approval_id=row.id, robot_id=robot_id, data={
+            'approval_id': str(row.id), 'kind': KINDS['LEASE_REQUEST'], 'approval_kind': 'LEASE_REQUEST',
+            'requester_id': str(requester), 'status': row.status, 'robot_id': str(robot_id),
+            'assignee_id': data.get('assignee_id'), 'request_id': data.get('request_id'), 'approved': approved})
+    db.add(render(db, event, other_user_id=requester))
+    append_for_event(db, event)
+    return event
+
+
 def approval_objects(db, rows):
     if not rows:
         return []
@@ -89,6 +112,14 @@ def approval_object(db, row):
 
 
 def approval_detail(db, row):
+    if row.kind == 'LEASE_REQUEST':
+        name = db.scalar(select(Robot.name).where(Robot.org_id == row.org_id, Robot.id == row.target_id))
+        assignee = db.execute(select(User.id, User.display_name).where(User.org_id == row.org_id,
+            User.id == row.assignee_id)).one_or_none() if row.assignee_id else None
+        return C.ApprovalDetail(**approval_object(db, row).model_dump(), preview=C.ApprovalLeasePreview(
+            robot_id=row.target_id, robot_name=name if name is not None else '삭제된 로봇',
+            assignee=C.Person(id=assignee.id, display_name=assignee.display_name) if assignee else None,
+            duration=row.duration))
     if row.kind == 'SCENARIO_ASSIGNMENT':
         assignment = db.scalar(select(Assignment).where(Assignment.org_id == row.org_id, Assignment.id == row.target_id))
         version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == row.org_id, ScenarioVersion.id == assignment.scenario_version_id))

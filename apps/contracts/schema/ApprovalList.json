@@ -65,7 +65,8 @@
           "enum": [
             "MAP_REVISION",
             "MAP_ROLLBACK",
-            "SCENARIO_ASSIGNMENT"
+            "SCENARIO_ASSIGNMENT",
+            "LEASE_REQUEST"
           ],
           "title": "Kind",
           "type": "string"
@@ -128,7 +129,8 @@
           "default": "map_version",
           "enum": [
             "map_version",
-            "assignment"
+            "assignment",
+            "robot"
           ],
           "title": "Type",
           "type": "string"

@@ -20,8 +20,10 @@ HOLD_CAUSES = frozenset({
 # 이 초 안에 서버를 지났을 때만. 화면은 20 Hz 로 보내므로 2 초는 40 프레임, 주행 중 짧은 손 뗌 · 망 끊김은
 # 덮고, 조종권 유지용 0 입력 (데모 유지 스크립트 등) 은 세지 않는다. 0 입력도 heartbeat 라 15 초 만료와는 별개.
 DRIVING_WINDOW_S = 2.0
-# 조종권 새 규칙 (팀장 11/29 05:24, REQ-lead-1129-0524 D11): 남의 로봇 요청은 담당자에게, 담당자가 접속해 있지
-# 않으면 총괄에게. 30 초 안 답이 없으면 거절 (TIMEOUT). 화면 단추는 lease_actions 로만 정한다.
+# 조종권 규칙 (팀장 11/29 18:04, D11 05:24 「담당자에게」 를 대체): 남의 로봇 요청은 늘 총괄에게 (담당자에게 가지 않음).
+# 총괄이 접속해 있지 않으면 바로 LEASE_NO_APPROVER, 30 초 안 답이 없으면 거절 (TIMEOUT). 수락 · 거절은 결재
+# (approvals LEASE_REQUEST) 로 남는다. 누구에게 묻는지는 전송 층 (Realtime.lease_approvers) 이 정한다.
+# 화면 단추는 lease_actions 로만 정한다.
 REQUEST_TIMEOUT_S = 30
 LEASE_ACTIONS = ('none', 'request', 'cancel', 'recall', 'return')
 
@@ -63,7 +65,11 @@ class Request:
     deadline: float
     approver: Actor | None = None  # who answered (the assignee, or ORG_ADMIN when routed there)
     approvers: tuple[str, ...] = ()  # connections that may answer; the only ones asked
-    route: str = 'OWNER'  # OWNER: the robot's assignee · ADMIN: assignee not connected (or none)
+    route: str = 'OWNER'  # ADMIN: ORG_ADMIN screens (11/29 18:04, always from the transport) · OWNER: legacy
+    started: float = 0.0  # injected clock when asked (the approval's created_at = decided - waited)
+    assignee: dict | None = None  # {'id', 'display_name'} of the robot's assignee when asked, for the notice
+    robot_name: str | None = None
+    duration: str | None = None  # request-length slot (urgent · 1 h · today · always): direction only, always None
 
 
 @dataclass
@@ -109,8 +115,10 @@ class Arbiter:
     def effect(self, target, robot, *, cause=None, **body):
         return Effect(target, robot, body, cause)
 
-    def audit(self, robot, op, actor=None, other=None, severity=None):
+    def audit(self, robot, op, actor=None, other=None, severity=None, data=None):
         extra = {'severity': severity} if severity else {}
+        if data:
+            extra['data'] = data
         return self.effect('audit', robot, op=op, user_id=actor.user if actor else None,
                            session_id=actor.session if actor else None,
                            other_user_id=other.user if other else None, **extra)
@@ -301,11 +309,13 @@ class Arbiter:
             return 'none'
         return 'request'
 
-    def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None):
-        """A non-assignee asks for someone else's robot (11/29 D11), free or held. approvers: the
-        connections asked, chosen by the transport: the assignee's screens, or ORG_ADMIN screens when the
-        assignee is not connected (route ADMIN). Only they may answer. None keeps the old holder-asks rule;
-        then the route follows the holder's role (ADMIN for an ORG_ADMIN holder), never a fixed OWNER."""
+    def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None,
+                assignee=None, robot_name=None):
+        """A non-assignee asks for someone else's robot, free or held. approvers: the connections asked,
+        chosen by the transport: ORG_ADMIN screens (route ADMIN, 11/29 18:04), never the assignee's. Only
+        they may answer. None keeps the old holder-asks rule; then the route follows the holder's role
+        (ADMIN for an ORG_ADMIN holder), never a fixed OWNER. assignee ({'id', 'display_name'} or None)
+        and robot_name ride on the notice so it names requester, assignee and robot."""
         r = self.robot(robot)
         if self.clock() < r.cooldown.get(actor.user, float('-inf')):
             raise LeaseError('LEASE_REQUEST_COOLDOWN', '30초 뒤 다시 요청하세요.', 429)
@@ -323,14 +333,19 @@ class Arbiter:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
         approvers = tuple(dict.fromkeys(c for c in approvers if c != actor.connection))
         if not approvers:
-            raise LeaseError('LEASE_NO_APPROVER', '허가할 담당자 · 총괄이 접속해 있지 않습니다.')
+            raise LeaseError('LEASE_NO_APPROVER', '허가할 총괄이 접속해 있지 않습니다.')
         route = route or 'OWNER'
-        req = Request(self.ids(), actor, holder, self.clock() + timeout, approvers=approvers, route=route)
+        at = self.clock()
+        req = Request(self.ids(), actor, holder, at + timeout, approvers=approvers, route=route, started=at,
+                      assignee=assignee, robot_name=robot_name)
         r.request = req
         body = dict(t='lease.requested', request_id=req.id, route=route,
-                    requester={'display_name': actor.display_name, 'role': actor.role}, expires_in=timeout)
+                    requester={'id': actor.user, 'display_name': actor.display_name, 'role': actor.role},
+                    expires_in=timeout, assignee=assignee, robot_name=robot_name)
         return [*(self.effect(c, robot, **body) for c in approvers), self.notify(robot, actor),
-                self.audit(robot, 'REQUEST', actor, holder)]
+                self.audit(robot, 'REQUEST', actor, holder,
+                           data={'request_id': req.id, 'assignee_id': assignee['id'] if assignee else None,
+                                 'route': route})]
 
     def respond(self, robot, actor, request_id, accept):
         """Only a connection the request was sent to answers (11/29 D11: the assignee, or ORG_ADMIN
@@ -344,10 +359,17 @@ class Arbiter:
         r.request = None
         if not (r.holder and r.holder.actor == actor):
             req.approver = actor
+        # 결재 (11/29 18:04): the decision itself, at the moment it is made (accept is recorded even if the
+        # handover's STOP confirmation later fails; the lease log keeps that outcome).
+        decided = self.effect('audit', robot, op='APPROVAL_DECIDED', code='APPROVAL_DECIDED', user_id=actor.user,
+                              session_id=actor.session, other_user_id=req.actor.user, approval={
+                                  'approved': bool(accept), 'requester_id': req.actor.user, 'request_id': req.id,
+                                  'assignee_id': req.assignee['id'] if req.assignee else None,
+                                  'waited_s': max(0.0, self.clock() - req.started), 'duration': req.duration})
         if not accept:
             r.cooldown[req.actor.user] = self.clock() + 30
-            return [*self.result(robot, req, 'DECLINED'), self.audit(robot, 'DECLINE', actor, req.actor)]
-        return self.begin(robot, req.actor, req, cause='lease_transfer')
+            return [*self.result(robot, req, 'DECLINED'), self.audit(robot, 'DECLINE', actor, req.actor), decided]
+        return [*self.begin(robot, req.actor, req, cause='lease_transfer'), decided]
 
     def release(self, robot, actor, *, cause="lease_release"):
         self.owned(self.robot(robot), actor)

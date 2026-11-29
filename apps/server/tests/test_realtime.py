@@ -417,8 +417,8 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
     with DBSession(client.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
-    # 11/29 D11: 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 담당자 (one). 시한 30 초.
-    headers, other = app_token(client), app_token(client, 'two')
+    # 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 총괄 (팀장 11/29 18:04, 총괄이 쥐면 그 화면). 시한 30 초.
+    headers, other = app_token(client, 'admin'), app_token(client, 'two')
     rid = seeded['robots']['mine']
     clock = Clock()
     rt.arbiter.clock = clock

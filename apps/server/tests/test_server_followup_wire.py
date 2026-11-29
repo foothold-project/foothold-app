@@ -88,12 +88,12 @@ def test_s0_real_client_ping_cancel_first_unlock_and_twenty_cold_stops(seeded, t
                     assert latest and latest['stop_gen'] is not None
                     ident = await send(holder, 'unlock', robot=rid, lease_id=grant['lease_id'], stop_gen=latest['stop_gen'])
                     assert (await receive(holder, 'reply', lambda m: m['id'] == ident))['ok']
-                    # 11/29 D11: 남의 로봇 요청은 담당이 아닌 운영자 (two) 가 하고, 담당자 (holder) 에게 간다.
+                    # 팀장 11/29 18:04: 남의 로봇 요청은 담당이 아닌 운영자 (two) 가 하고, 총괄 (requester 화면) 에게 간다.
                     async with connect(server['base'] + '/api/v1/ws', additional_headers=auth(unrelated), proxy=None) as asker:
                         await send(asker, 'lease.request', proto='fh-rt/1', robot=rid)
-                        request = await receive(holder, 'lease.requested')
+                        request = await receive(requester, 'lease.requested')
                         await send(asker, 'lease.cancel', robot=rid)
-                        for ws in (holder, asker):
+                        for ws in (requester, asker):
                             result = await receive(ws, 'lease.result')
                             assert result['result'] == 'CANCELED' and result['request_id'] == request['request_id']
                     # Release the holder before STOP storm, preserving all safety paths.

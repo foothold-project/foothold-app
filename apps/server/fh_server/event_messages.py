@@ -266,7 +266,8 @@ KO = {**TEMPLATES, **VARIANTS}
 # because a JSON parser folds 100.0 into 100 (S8 review P2).
 NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')
 # Approval type label (approvals.py uses the same table for data['kind']).
-APPROVAL_LABELS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정'}
+APPROVAL_LABELS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정',
+                   'LEASE_REQUEST': '조종권'}
 
 # Template placeholder -> flat params. Particles and Korean defaults are derived here, never sent.
 PLACEHOLDER_PARAM = {

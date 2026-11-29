@@ -475,12 +475,13 @@ class Approval(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'map_target_id'], ['map_versions.org_id', 'map_versions.id'], name='approval_map_target_fk'),
         ForeignKeyConstraint(['org_id', 'assignment_target_id'], ['assignments.org_id', 'assignments.id'], name='approval_assignment_target_fk', use_alter=True),
         ForeignKeyConstraint(['org_id', 'base_ref_id'], ['map_versions.org_id', 'map_versions.id']),
+        ForeignKeyConstraint(['org_id', 'assignee_id'], ['users.org_id', 'users.id'], name='approval_assignee_fk'),
         UniqueConstraint('org_id', 'id'),
-        CheckConstraint("kind IN ('MAP_REVISION','MAP_ROLLBACK','SCENARIO_ASSIGNMENT')", name='approval_kind'),
+        CheckConstraint("kind IN ('MAP_REVISION','MAP_ROLLBACK','SCENARIO_ASSIGNMENT','LEASE_REQUEST')", name='approval_kind'),
         CheckConstraint("status IN ('PENDING','APPROVED','REJECTED','CANCELED','STALE')", name='approval_status'),
-        CheckConstraint("(kind IN ('MAP_REVISION','MAP_ROLLBACK') AND target_type = 'map_version') OR (kind = 'SCENARIO_ASSIGNMENT' AND target_type = 'assignment' AND base_ref_id IS NULL)", name='approval_target_type'),
+        CheckConstraint("(kind IN ('MAP_REVISION','MAP_ROLLBACK') AND target_type = 'map_version') OR (kind = 'SCENARIO_ASSIGNMENT' AND target_type = 'assignment' AND base_ref_id IS NULL) OR (kind = 'LEASE_REQUEST' AND target_type = 'robot' AND base_ref_id IS NULL)", name='approval_target_type'),
         CheckConstraint("(base_ref_id IS NULL AND base_ref_type IS NULL) OR (base_ref_id IS NOT NULL AND base_ref_type IS NOT NULL AND base_ref_type = 'map_version')", name='approval_base_ref'),
-        CheckConstraint("status != 'REJECTED' OR (decision_comment IS NOT NULL AND decision_comment ~ '[^[:space:]]')", name='approval_reject_reason'),
+        CheckConstraint("status != 'REJECTED' OR kind = 'LEASE_REQUEST' OR (decision_comment IS NOT NULL AND decision_comment ~ '[^[:space:]]')", name='approval_reject_reason'),
         CheckConstraint("(status = 'PENDING' AND decided_at IS NULL AND decider_id IS NULL) OR (status != 'PENDING' AND decided_at IS NOT NULL AND decider_id IS NOT NULL)", name='approval_decision'),
         Index('approvals_org_status_created', 'org_id', 'status', 'created_at'),
         Index('approvals_requester_status', 'requester_id', 'status'),
@@ -503,6 +504,9 @@ class Approval(Tenant, Base):
     emergency: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # LEASE_REQUEST (0048): the robot's assignee when asked; duration is the request-length slot (unused, null).
+    assignee_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    duration: Mapped[str | None] = mapped_column(Text)
 
 
 class VersionedResource(Tenant):
