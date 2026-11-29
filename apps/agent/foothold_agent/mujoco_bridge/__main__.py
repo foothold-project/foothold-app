@@ -19,6 +19,7 @@ Environment (fail-closed, no defaults for credentials):
 """
 
 import asyncio
+import logging
 import os
 from pathlib import Path
 import math
@@ -33,6 +34,7 @@ from .posture import SimPosture
 
 CHILD = Path(__file__).resolve().parents[3] / 'simagent' / 'child.mjs'  # apps/simagent
 VERSION = 'mujoco-bridge/0.1.0'
+log = logging.getLogger(__name__)
 
 
 def child_command(env):
@@ -277,7 +279,10 @@ async def run(settings, command, cfg=None):
             tasks.append(asyncio.create_task(hub_loop(hub, local)))
         # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:
         # its end never ends the agent.
-        media = sim_media.start(os.environ, settings, pose)
+        try:
+            media = sim_media.start(os.environ, settings, pose)
+        except Exception:
+            log.info('SIM_MEDIA start failed; agent continues without media', exc_info=True)
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()

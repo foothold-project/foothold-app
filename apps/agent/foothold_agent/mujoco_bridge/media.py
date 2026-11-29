@@ -7,7 +7,10 @@ only the source and the retry back-off differ.
 Lidar: one horizontal ring of `rays` from the occupancy map the child loads
 (mobile/sim/assets/<map>/map.json, 0 = occupied), at the child's reported body pose.
 It runs in a bridge thread, never in the child, so the child's step loop is untouched.
-The ring matches mobile/sim/lidar.js mapRay (map side), not the 3D geoms.
+Hits land on the same cells as mobile/sim/lidar.js mapRay (map side, not the 3D geoms);
+distance is at most one cell shorter (DDA counts the cell entry, mapRay samples at res/4).
+A cell the ray only grazes at a corner is hit here and may be skipped by mapRay.
+A blocked start cell (body inside a wall) sends no points, so the relay gets status only.
 Headers fit the relay's checks unchanged: source l1, frame lidar_link, episode_id null.
 
 Video: needs a renderer. The child is MuJoCo wasm with none and the bridge has no
@@ -105,6 +108,8 @@ class Grid:
     def scan(self, x, y, yaw, rays=RAYS, max_range=MAX_RANGE):
         """xyz_f32le points in the body (lidar_link) frame, z = 0; rays with no hit are left out."""
         out = bytearray()
+        if self.ray(x, y, yaw, 0.) == 0.:
+            return b''  # start cell occupied: every ray would be a 0 m point
         for i in range(rays):
             rel = i*2*math.pi/rays
             r = self.ray(x, y, yaw + rel, max_range)

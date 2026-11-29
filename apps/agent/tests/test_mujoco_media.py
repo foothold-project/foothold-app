@@ -8,6 +8,7 @@ import math
 import struct
 import threading
 import time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -221,3 +222,75 @@ def test_server_error_backs_off_without_retry_storm(tmp_path, status):
         assert all(g >= .9 for g in gaps) and gaps == sorted(gaps)
     finally:
         s.close()
+
+
+# Blocked start cell ------------------------------------------------------------
+
+def test_blocked_start_cell_sends_no_zero_distance_points(tmp_path, server):
+    grid = M.Grid(box_map())
+    wall_x = 4.0 + .025  # inside the +x border wall cell
+    assert grid.scan(wall_x, 0., 0.) == b''
+    run_for(publisher(env_for(tmp_path), server.url, Pose(x=wall_x)), 1.2)
+    assert server.posts and not server.data()  # status only, never 360 points at 0 m
+    MediaStatus.model_validate(server.posts[0][3]['header'])
+
+
+# __main__ wiring ---------------------------------------------------------------
+
+class FakeNode:
+    def __init__(self, *args, **kwargs):
+        self.inputs = SimpleNamespace(telemetry=SimpleNamespace(snapshot=lambda: {}),
+                                      device_observations=lambda: [])
+
+    async def start(self, on_state, **kwargs):
+        return object()
+
+    async def wait_failure(self):
+        await asyncio.sleep(.3)  # the bridge "ends" so run() returns
+
+    def posture(self, action):
+        pass
+
+    def close(self):
+        pass
+
+
+class FakeClient:
+    def __init__(self, *args):
+        pass
+
+    async def run(self):
+        await asyncio.Event().wait()
+
+    def update_telemetry(self, snapshot):
+        pass
+
+    def update_devices(self, devices):
+        pass
+
+
+@pytest.mark.parametrize('mode', ['on', 'off', 'raises'])
+def test_main_run_starts_and_cancels_media_and_survives_its_failure(monkeypatch, mode):
+    from foothold_agent.mujoco_bridge import __main__ as main
+    seen = {}
+
+    async def media_task():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen['cancelled'] = True
+            raise
+
+    def start(env, settings, pose):
+        seen['started'] = pose
+        if mode == 'raises':
+            raise RuntimeError('media start failed')
+        return asyncio.create_task(media_task()) if mode == 'on' else None
+
+    monkeypatch.setattr(main, 'MujocoNode', FakeNode)
+    monkeypatch.setattr(main, 'Client', FakeClient)
+    monkeypatch.setattr(main.sim_media, 'start', start)
+    settings = Settings(url='ws://127.0.0.1:9/api/v1/agent/ws', token='fake-sim-token')
+    asyncio.run(main.run(settings, ['unused']))
+    assert isinstance(seen['started'], main.Pose)
+    assert seen.get('cancelled', False) is (mode == 'on')
