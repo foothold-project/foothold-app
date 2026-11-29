@@ -336,7 +336,7 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   it('u2 어둠 판: 사진 바탕이 없을 때 흰 바탕이 아니라 브랜드 바탕 토큰(--paper) · 밝은 판은 시안 흰 바탕 그대로', async () => {
     const css = (await import('../screens/u2.app.css?raw')).default;
     expect(css).toContain('.proto.pv.u2{background:#fff;color:#000}');
-    expect(css).toMatch(/\.proto\.pv\.u2:not\(\.light\)\{background:var\(--paper\)\}/);
+    expect(css).toMatch(/\.proto\.pv\.u2:not\(\.light\)\{background:var\(--paper\);--ink:inherit;--mu:var\(--ink-3\)\}/);
   });
   it('u1 조종 화면 시트(지도 · 목표 등): 정지 단추(오른 12 · 아래 12 · 92 × 68)를 비킴 · 가로는 왼쪽으로, 세로는 위로', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default;
@@ -345,25 +345,30 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
     expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
   });
-  it('u2 어둠 판(Codex P2): 밝은 유리 칸을 불투명 흰 칸으로 · 흐린 글(--mu) · 흐린 안내(.sub = 본문 .7) 모두 4.5:1 이상 · 옛 유리(흰 .48 이 --paper 위)는 모자람', async () => {
+  it('u2 어둠 판(lead 09:38 · 11/26 어둠 색): 밝은 유리 칸 = 브랜드 --card · 글 = 브랜드 어둠 --ink · --ink-2 · 흐린 글 --ink-3 · 모두 4.5:1 이상 · 토큰 밖 색 없음 · 밝은 판은 시안 값 그대로', async () => {
     const css = (await import('../screens/u2.app.css?raw')).default;
-    expect(css).toContain('.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}');
-    const surf = /\.proto\.pv\.u2:not\(\.light\) \.g:not\(\.dk\)\{background:(#[0-9a-f]{3,6})\}/.exec(css)?.[1];
-    expect(surf).toBe('#fff');   // 불투명(알파 없음)
+    expect(css).toContain('.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}');   // 밝은 판(시안)
+    const dark = [...css.matchAll(/([^{}]*:not\(\.light\)[^{}]*)\{([^}]*)\}/g)].map((m) => [m[1].trim().replace(/^\/\*[\s\S]*?\*\/\s*/, ''), m[2]] as const);
+    const at = (sel: string) => dark.find(([k]) => k === sel)?.[1];
+    expect(at('.proto.pv.u2:not(.light)')).toBe('background:var(--paper);--ink:inherit;--mu:var(--ink-3)');   // --ink: 칸이 덮은 시안 값 대신 html 의 브랜드 토큰을 물려받음
+    expect(at('.proto.pv.u2:not(.light) .g:not(.dk)')).toBe('background:var(--card);border-color:var(--rule)');
+    expect(at('.proto.pv.u2:not(.light) .sub')).toBe('color:var(--ink-2);opacity:1');
+    for (const [k, v] of dark) expect(v, k).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);   // 어둠 판 규칙은 토큰만(#fff 등 없음)
     const brand = (await import('../../../../ui/public/brand/tokens/foothold.tokens.css?raw')).default;
-    const paper = /:root\[data-theme="dark"\]\{[^}]*--paper:(#[0-9a-f]{6})/.exec(brand)![1];
-    const pv = (await import('../proto/u2.pv.css?raw')).default;
-    const alpha = Math.min(...[.../\.u2 \.g\{[^}]*linear-gradient\(180deg,rgba\(255,255,255,([\d.]+)\),rgba\(255,255,255,([\d.]+)\)\)/.exec(pv)!.slice(1)].map(Number));
-    const sub = Number(/\.u2 \.sub\{[^}]*opacity:([\d.]+)/.exec(pv)![1]);
-    const rgb = (h: string) => (h.length === 4 ? [1, 2, 3].map((i) => h[i] + h[i]) : [1, 3, 5].map((i) => h.slice(i, i + 2))).map((x) => parseInt(x, 16));
+    const blk = /:root\[data-theme="dark"\]\{([^}]*)\}/.exec(brand)![1], tok = (n: string) => new RegExp(`--${n}:(#[0-9a-f]{6})`).exec(blk)![1];
+    const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const lum = (c: number[]) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-    const ratio = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-    const over = (top: number[], a: number, under: number[]) => top.map((v, i) => v * a + under[i] * (1 - a));
-    const S = rgb(surf!), mu = rgb('#5d6573'), ink = rgb('#16191f');
-    expect(ratio(mu, S)).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(over(ink, sub, S), S)).toBeGreaterThanOrEqual(4.5);
-    const old = over([255, 255, 255], alpha, rgb(paper));
-    expect(ratio(mu, old)).toBeLessThan(4.5);   // 고친 까닭: 옛 유리 위 흐린 글
+    const ratio = (a: string, b: string) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const card = tok('card'), r = (n: string) => Math.round(ratio(tok(n), card) * 100) / 100;
+    expect(card).toBe('#181d26');
+    expect([r('ink'), r('ink-2'), r('ink-3')]).toEqual([13.67, 8.17, 4.59]);   // reviewer 값
+    for (const n of ['ink', 'ink-2', 'ink-3', 'dim-ink', 'stop']) expect(ratio(tok(n), card), n).toBeGreaterThanOrEqual(4.5);
+    for (const n of ['paper-2']) expect(ratio(tok('ink'), tok(n)), `ink on ${n}`).toBeGreaterThanOrEqual(4.5);   // 이름 칸 · 처음으로 바탕
+    // 칸 안 밝은 판 전용 색(흰 입력 · 흰 단추 · 어두운 초록 · 어두운 빨강)도 어둠 판에서는 토큰으로
+    expect(at('.proto.pv.u2:not(.light) :is(.field,.sec)')).toBe('background:var(--paper-2)');   // 이름 칸 초록 테두리(--pr)는 시안 그대로
+    expect(at('.proto.pv.u2:not(.light) .scanb')).toBe('color:var(--dim-ink)!important');
+    expect(at('.proto.pv.u2:not(.light) :is(.chk .bad,.chk .bad small,.u2-msg)')).toBe('color:var(--stop)');
+    expect(at('.proto.pv.u2:not(.light) .kv2 div+div')).toBe('border-top-color:var(--rule)');
   });
   it('u1 아래 동작 줄: 세로면 손잡이(아래 14 + 118) 위 틈 14 에 좌우 12 로 펴고, 좁으면 두 줄로 접음(390 · 360 폭에서 일곱 단추 모두 화면 안)', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;

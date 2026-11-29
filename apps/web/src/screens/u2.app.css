@@ -3,11 +3,16 @@
 .proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}
 /* 앱 껍데기가 읽는 PC 틀(proto/pc.pv.css .proto 1920×1080 · 어둠 바탕 · 흰 글)이 폰 화면에 번지지 않게: 시안 폰 body 값(바탕 없음 · 기본 글색) */
 .proto.pv.u2{background:#fff;color:#000}
-/* 어둠 판에서 사진 바탕(.bgcam · .bgmap)이 없을 때 흰 바탕이 비치지 않게 브랜드 바탕 토큰(어둠 #12161d). 밝은 판은 위 시안 흰 바탕 그대로 */
-.proto.pv.u2:not(.light){background:var(--paper)}
-/* 어둠 판: 시안 유리 칸(흰 .72 → .48)은 흰 바탕(밝은 판) 위에서만 흰 칸이다. 어둠 바탕 위에서는 회색(가장 어두운 곳 #848689)이 되어 흐린 글(--mu #5d6573)이 1.6:1,
-   본문(--ink) 도 4.8:1 이었다(Codex P2 · 03-UX-SPEC 4.5:1). 어둠 판의 밝은 유리 칸은 불투명 흰 칸(= 밝은 판에서 보이는 그 칸)으로. 어두운 유리(.dk · 흰 글)는 그대로 */
-.proto.pv.u2:not(.light) .g:not(.dk){background:#fff}
+/* 어둠 판(lead 11/29 09:38 · 11/26 어둠 색 결정): 위 3 줄 시안 색(--ink #16191f · --mu #5d6573)은 밝은 판 값인데 판과 상관없이 붙어, 어둠 바탕에 비친 유리 칸 위 흐린 글이 1.6:1 이었다(Codex P2).
+   어둠 판만: 바탕 = 브랜드 --paper, 밝은 유리 칸 = 브랜드 --card(#181d26), 글 = 브랜드 어둠 --ink(칸이 덮은 시안 값 대신 html[data-theme] 토큰을 물려받음) · 안내 --ink-2 · 흐린 글 --ink-3.
+   칸 안 밝은 판 전용 색(흰 입력 · 흰 «처음으로» · 어두운 초록 스캔 글 · 어두운 빨강 오류)도 같은 토큰으로. 토큰 밖 색은 쓰지 않는다. 밝은 판은 시안 값 그대로 */
+.proto.pv.u2:not(.light){background:var(--paper);--ink:inherit;--mu:var(--ink-3)}
+.proto.pv.u2:not(.light) .g:not(.dk){background:var(--card);border-color:var(--rule)}
+.proto.pv.u2:not(.light) .sub{color:var(--ink-2);opacity:1}
+.proto.pv.u2:not(.light) :is(.field,.sec){background:var(--paper-2)}
+.proto.pv.u2:not(.light) .scanb{color:var(--dim-ink)!important}
+.proto.pv.u2:not(.light) :is(.chk .bad,.chk .bad small,.u2-msg){color:var(--stop)}
+.proto.pv.u2:not(.light) .kv2 div+div{border-top-color:var(--rule)}
 /* 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
 .fh:has(.u2){height:100dvh;min-height:0}
 .fh.phone:has(.u2) .fh-main{overflow:hidden;padding:0}
