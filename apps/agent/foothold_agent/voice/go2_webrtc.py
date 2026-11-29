@@ -24,6 +24,7 @@ SR = 48000
 KEY_FILE = os.path.expanduser('~/foothold-robot/private/go2_aes.key')
 # 까닭 → 다시 붙어 보기까지 (s). 순정 앱은 닫히면 바로 쓰고 싶으니 짧게.
 RETRY_S = {'no_key': 60.0, 'busy': 20.0, 'key_rejected': 300.0, 'unreachable': 30.0, 'lost': 5.0, 'error': 60.0}
+STALL_S = 0.5  # 연결은 살아 있는데 소리 틀이 이만큼 안 오면 끊김 (틀은 20 ms 마다)
 
 
 class Go2AudioError(ConnectionError):
@@ -94,6 +95,7 @@ class Go2Audio:
         self.error = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None  # Go2Voice 가 넣고 읽는다
         self.loss_fn = None  # Go2Voice 가 넣는다
+        self.frame_at = None  # 마지막 소리 틀을 받은 시각
         self.seq = 0
         threading.Thread(target=self._thread, name='fh-voice-go2', daemon=True).start()
 
@@ -137,6 +139,7 @@ class Go2Audio:
                     mark = mark_fn() if mark_fn is not None else None
                 except Exception:
                     mark = ('unavailable',)
+                self.frame_at = time.monotonic()
                 self.seq += 1  # 받은 순간의 조종권 · 정지 세대와 시각 · 순번을 붙인다 (Codex 16 · 21 차 P1)
                 item = (self.seq, mark, time.monotonic(), to16k(frame))
                 while True:
@@ -151,8 +154,20 @@ class Go2Audio:
             self.conn.audio.add_track_callback(on_frame)
             self.conn.audio.switchAudioChannel(True)
             self.ready.set()
+            stalled = False
             while not self.done.is_set() and self.conn.isConnected:
                 await asyncio.sleep(0.2)
+                # 연결은 살아 있는데 소리가 멈춤: 바로 알리고 순번을 건너뛰어 이어지는 소리와 잇지 않게 (Codex 37 차 P1)
+                quiet = self.frame_at is not None and time.monotonic() - self.frame_at > STALL_S
+                if quiet and not stalled:
+                    self.seq += 1
+                    loss_fn = self.loss_fn
+                    if loss_fn is not None:
+                        try:
+                            loss_fn()
+                        except Exception:
+                            pass
+                stalled = quiet
             if not self.done.is_set():
                 self.error = 'lost'
                 loss_fn = self.loss_fn

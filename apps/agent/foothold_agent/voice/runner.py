@@ -79,7 +79,7 @@ class Runner:
             self.relay_followup = False
         self.follow_from = float('-inf')  # 깨운 뒤 따로 한 말로 받을 소리의 받은 시각 하한 (깨움 대답 · 메아리 뒤)
         if hasattr(io, 'mark_fn'):
-            io.mark_fn = self._mark_now  # 마이크 조각에 받은 순간의 세대를 붙이게
+            io.mark_fn = self._chunk_mark  # 마이크 조각에 받은 순간의 세대 (조종권 · 정지 · 마이크 끊김) 를 붙이게
         if hasattr(io, 'loss_fn'):
             io.loss_fn = self._mic_lost  # 소리 길이 끊김을 아는 순간 (정리 · 큐를 기다리지 않고 · Codex 32 차 P1)
         self.replies = replies or sound.Replies()
@@ -258,6 +258,10 @@ class Runner:
         except Exception:
             return ('unavailable',)
 
+    def _chunk_mark(self):
+        """조각에 붙이는 세대: 조종권 · 정지 세대와 마이크 끊김 횟수. 끊김을 알린 뒤 꺼낸 옛 소리는 정지만 (Codex 37 차 P1)."""
+        return (self._mark_now(), self.mic_gap)
+
     def feed(self, chunk):
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
             self.mic_gap += 1  # 받아쓰는 중인 움직임 명령도 버린다 (끊긴 동안 정지를 못 들음 · Codex 30 차 P1)
@@ -270,7 +274,7 @@ class Runner:
             self.seg_from = None
             return
         busy = self._busy()
-        mark = self._mark_now()
+        mark = self._chunk_mark()
         if mark != self.cur_mark:
             if self.cur_mark is not None:
                 self.flow.until = None  # 정지 · 풀기 · 반납 · 남이 쥠: 깨운 창을 닫는다 (다시 「헤이 <이름>」 부터)
@@ -359,7 +363,7 @@ class Runner:
                     self.reply_spans.append(span)
 
                 # 받은 시각이 없는 입력 (spool) 은 말 끝을 본 지금으로 기한을 잰다 (Codex 28 차 P2)
-                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window,
+                def work(audio=audio, mark=mark[0], heard=heard, span=span, followup=window,
                          captured=at if at is not None else t0, mic=mic_before):
                     try:
                         self.handle(audio, mark, heard, followup=followup, captured_at=captured, mic=mic)
@@ -470,6 +474,14 @@ def make_io(env, report=lambda source, code: None):
     raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2dds, go2webrtc, alsa or spool')
 
 
+def probe_seconds(env):
+    try:
+        value = float(env.get('FOOTHOLD_VOICE_DDS_PROBE_S', '3'))
+    except ValueError:
+        return 3.0
+    return value if 0 < value <= 30 else 3.0
+
+
 class AutoGo2:
     """go2 소리 길 고르기: 본체 DDS 에서 잠깐 풀린 소리를 기다리고, 안 오면 WebRTC. 고르기는 prepare() 에서
     (Runner.run · 음성 스레드): 에이전트 이벤트 루프를 막지 않게 (Codex 36 차 P2)."""
@@ -477,6 +489,7 @@ class AutoGo2:
     def __init__(self, env, report):
         from .go2_dds import Go2Dds
         self.env, self.report, self.inner = env, report, None
+        self.probe_s = probe_seconds(env)  # DDS 를 열기 전에 (틀리면 기본 · Codex 37 차 P2)
         self.segmenter_opts = Go2Dds.segmenter_opts
         self.mark_fn = self.loss_fn = None
         self.last_marks = self.last_at = None
@@ -486,7 +499,7 @@ class AutoGo2:
         from .go2_dds import Go2Dds
         dds = Go2Dds(self.env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))
         dds.mark_fn, dds.loss_fn = self.mark_fn, self.loss_fn
-        deadline = time.monotonic() + float(self.env.get('FOOTHOLD_VOICE_DDS_PROBE_S', '3'))
+        deadline = time.monotonic() + self.probe_s
         while dds.sub is not None and not dds.packet_at_seen and time.monotonic() < deadline and not self.closed.is_set():
             time.sleep(0.05)
         if dds.sub is not None and dds.packet_at_seen:

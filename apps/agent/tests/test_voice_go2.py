@@ -955,3 +955,32 @@ def test_dds_watchdog_invalidates_after_the_short_gap():
         assert lost.wait(1.0)  # silence_s (3 s) 전에
     finally:
         dds.close(timeout=0.1)
+
+
+def test_audio_from_before_mic_loss_is_stop_only(h):
+    # Codex 37 차 P1: 끊김을 알린 뒤 꺼낸 옛 소리 (끊김 전에 받은 것) 는 정지만 본다.
+    from test_voice_wake import make_runner
+    from foothold_agent.voice.runner import Runner
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    io.mark_fn = None
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        old = io.mark_fn()  # 끊김 전에 받은 조각의 세대
+        r._mic_lost()
+        io.last_marks = frozenset({old})
+        for part in (quiet(1), tone(0.6), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        if r.worker is not None:
+            r.worker.join(2)
+    assert relay.sent == []
+
+
+def test_bad_probe_timeout_does_not_leak_dds(monkeypatch):
+    # Codex 37 차 P2: FOOTHOLD_VOICE_DDS_PROBE_S 가 틀리면 DDS 를 열기 전에 기본 (3 s) 으로.
+    from foothold_agent.voice import runner as R
+    assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': ''}) == 3.0
+    assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': 'x'}) == 3.0
+    assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': '0.5'}) == 0.5
