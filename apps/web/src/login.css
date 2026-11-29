@@ -1,12 +1,15 @@
 /* 시안 로그인(proto screens/u10_1 · u10_3). 값은 시안 ui.css .g.dk · u10 화면 <style> 그대로.
    카드 .card(480 폭 · 둥글기 28 · 안 여백 40/40/34) · 입력 .inp(52 높이 · 둥글기 12) · 오류 줄 .line1.err · 로그인 단추 .btnp(56 높이).
    칸 · 오류 · 초점 · 보기 단추의 동작은 loginform.tsx 그대로이고, 여기서는 모양만 바꾼다(loginform 의 인라인 모양은 이 카드 안에서만 덮는다).
-   바탕: 시안 그대로 공장 조감 그림(우리 절차 생성 지도의 Blender 점토 렌더 · public/login) 위 왼쪽 어둠 그러데이션.
+   바탕: 시안 공장 조감 그림(FH_ASSET_DIR 의 shared 폴더) 위 왼쪽 어둠 그러데이션.
    밝은 판: 같은 구조에 공식 토큰(foothold.tokens.css, 값 수정 없음). */
 .fh.lg { position: relative; min-height: 100vh; overflow: hidden; background: #0c0f14; }
+/* 폰에서 세션 확인 중에는 PC 그림을 받지 않고, 폰 로그인에서 u13 그림만 받는다. */
+.fh.lg[data-scale] { --lg-image: url(/proto-assets/shared/map_large_factory_iso.jpg); }
 .fh.lg .lg-bg { position: absolute; inset: 0; background:
   linear-gradient(90deg, rgba(12,15,20,.94) 0%, rgba(12,15,20,.82) 34%, rgba(12,15,20,.25) 62%, rgba(12,15,20,.05) 100%),
-  radial-gradient(900px 600px at 72% 46%, #2a3a36, #121820 70%); }   /* 시안 u10_1 .bg 공장 그림은 public/login 에 넣을지 결정 대기 · 그동안 없는 그림을 부르지 않고 이 바탕(넣으면 58% 46% / cover 로 가운데 줄에) */
+  var(--lg-image, none) 58% 46% / cover,
+  radial-gradient(900px 600px at 72% 46%, #2a3a36, #121820 70%); }
 .fh.lg .fh-login { position: relative; z-index: 2; justify-content: flex-start; padding: 48px 16px 48px clamp(16px, 9.4vw, 180px); }
 .fh.lg .lg-card { width: 100%; max-width: 480px; box-sizing: border-box; padding: 40px 40px 34px; border-radius: 28px; display: flex; flex-direction: column; gap: 0; color: #fff;
   background: linear-gradient(180deg, rgba(28,32,40,.52), rgba(18,20,26,.38)); border: 1px solid rgba(255,255,255,.22);
@@ -39,7 +42,10 @@
 @media (max-width: 600px) { .fh.lg .fh-login { justify-content: center; padding: 24px 16px; } .fh.lg .lg-card { padding: 28px 22px 24px; } }
 
 .fh.lg.light { background: #F6F7F6; }
-.fh.lg.light .lg-bg { background: linear-gradient(90deg, rgba(246,247,246,.96) 0%, rgba(246,247,246,.80) 40%, transparent 75%), #F6F7F6; }
+.fh.lg.light .lg-bg { background:
+  linear-gradient(90deg, rgba(246,247,246,.96) 0%, rgba(246,247,246,.80) 40%, transparent 75%),
+  var(--lg-image, none) 58% 46% / cover,
+  #F6F7F6; }
 .fh.lg.light .lg-card { color: #1F2421; background: rgba(255,255,255,.92); border-color: #DCE0DE; box-shadow: 0 8px 24px rgba(31,36,33,.10); }
 .fh.lg.light .lg-sub, .fh.lg.light .lg-fields .fh-field .lbl, .fh.lg.light [data-account-ask], .fh.lg.light .lg-fields [data-pw-eye] { color: #5E6662 !important; }
 .fh.lg.light .lg-fields .inp { background: #FFFFFF; border-color: #DCE0DE; color: #1F2421; box-shadow: inset 0 1px 2px rgba(31,36,33,.05); }

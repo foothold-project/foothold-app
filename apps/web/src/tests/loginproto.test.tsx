@@ -59,23 +59,26 @@ describe('시안 로그인 카드 (u10_1)', () => {
   });
 });
 
-// 팀장 11-28 23:53: 로그인 바탕 그림은 저장소 밖(/proto-assets) 이 아니라 앱 public 우리 자리(/login/)에서 · 자리는 시안 u10_1 · u13_1 그대로
+// 시안 u10_1 · u13_1 의 서로 다른 공장 그림과 위치를 지킨다.
 import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
-/** 앱 public/login 에 실제로 있는 파일(빌드가 내보내는 주소 /login/…) */
-const PUBLIC_LOGIN = Object.keys(import.meta.glob('../../public/login/*', { query: '?url', eager: true })).map((k) => k.replace('../../public', ''));
+import u13Css from '../screens/u13.css?raw';
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
-  // Codex P2(11-29): public/login 에 그림이 아직 없다(시안 그림 · 넣을지 팀장 결정 대기). 없는 그림을 부르지 않고 지금 있는 바탕 · 색으로
-  it('로그인 CSS 가 부르는 /login/ 그림은 앱 public 에 있는 것만 · /proto-assets 안 씀', () => {
-    for (const css of [loginCss, u13AppCss]) {
-      expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('/proto-assets/');
-      for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/url\((\/login\/[^)]+)\)/g)) expect(PUBLIC_LOGIN, m[1]).toContain(m[1]);
-    }
+  it('PC 어둠 · 밝음에서 u10_1 조감 그림과 58% 46% 위치를 함께 쓴다', () => {
+    expect(loginCss).toContain('.fh.lg[data-scale] { --lg-image: url(/proto-assets/shared/map_large_factory_iso.jpg); }');
+    const placements = [...loginCss.matchAll(/var\(--lg-image, none\) 58% 46% \/ cover/g)];
+    expect(placements).toHaveLength(2);
   });
-  it('그림이 없는 동안: PC 는 어둠 그러데이션 + 바탕색 · 밝은 판은 #F6F7F6 · 폰은 시안 u13 바탕색(그림 끔)', () => {
-    expect(loginCss).toContain('radial-gradient(900px 600px at 72% 46%, #2a3a36, #121820 70%)');
-    expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg \{ background: linear-gradient\([^;]*\), #F6F7F6; \}/);
-    expect(u13AppCss).toContain('.u13 .bg{background-image:none}');
+  it('폰은 u13_1 시점 그림과 40% 50% 위치를 쓰고, 그림을 못 받아도 바탕색을 쓴다', () => {
+    expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');
+    expect(u13AppCss).not.toMatch(/\.u13 \.bg\s*\{[^}]*background-image\s*:\s*none/);
+  });
+  it('폰 로그인 카드와 비밀번호 창은 좁은 화면에서도 양쪽 여백을 둔다', () => {
+    expect(u13AppCss).toMatch(/\.u13 form\.g\s*\{[^}]*max-width:\s*calc\(100% - 24px\)/);
+  });
+  it('그림이 없어도 PC 어둠 · 밝음에 기존 바탕을 그린다', () => {
+    expect(loginCss).toMatch(/\/ cover,\s*radial-gradient\(900px 600px at 72% 46%, #2a3a36, #121820 70%\)/);
+    expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg\s*\{[^}]*\/ cover,\s*#F6F7F6;/);
   });
   it('PC 카드: 시안 u10_1 의 빈 줄 자리(18 + 48) 를 지킴 · 오류 · 안내 줄이 있으면 그 자리에 들어감(u10_3)', () => {
     expect(loginCss).toContain('.fh.lg .lg-fields { display: flex; flex-direction: column; gap: 16px; margin-top: 90px; }');
