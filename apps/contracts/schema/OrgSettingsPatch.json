@@ -112,6 +112,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "alert_sound": {
+      "title": "Alert Sound",
+      "type": "boolean"
+    },
     "battery_low_pct": {
       "maximum": 50,
       "minimum": 5,
@@ -140,6 +144,24 @@
       "maximum": 1440,
       "minimum": 30,
       "title": "Dup Inspect Min",
+      "type": "integer"
+    },
+    "joint_temp_caution_c": {
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Caution C",
+      "type": "integer"
+    },
+    "joint_temp_danger_c": {
+      "maximum": 110,
+      "minimum": 30,
+      "title": "Joint Temp Danger C",
+      "type": "integer"
+    },
+    "joint_temp_warning_c": {
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Warning C",
       "type": "integer"
     },
     "lease_request_timeout_s": {

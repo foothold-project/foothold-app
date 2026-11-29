@@ -112,6 +112,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "alert_sound": {
+      "default": true,
+      "description": "경고 · 위험 알림에 소리. 지금은 값만 두고 소리를 내는 곳은 없다.",
+      "title": "Alert Sound",
+      "type": "boolean"
+    },
     "battery_low_pct": {
       "default": 20,
       "maximum": 50,
@@ -149,6 +155,30 @@
       "maximum": 1440,
       "minimum": 30,
       "title": "Dup Inspect Min",
+      "type": "integer"
+    },
+    "joint_temp_caution_c": {
+      "default": 50,
+      "description": "최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험.",
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Caution C",
+      "type": "integer"
+    },
+    "joint_temp_danger_c": {
+      "default": 70,
+      "description": "최고 관절 온도 위험 단계 시작 °C. 서버 알림은 아직 주의 · 경고 두 단계만 낸다.",
+      "maximum": 110,
+      "minimum": 30,
+      "title": "Joint Temp Danger C",
+      "type": "integer"
+    },
+    "joint_temp_warning_c": {
+      "default": 60,
+      "description": "최고 관절 온도 경고 단계 시작 °C.",
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Warning C",
       "type": "integer"
     },
     "lease_request_timeout_s": {

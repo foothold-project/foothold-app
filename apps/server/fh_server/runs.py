@@ -416,6 +416,19 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
     return rejection(raw, code) if code else identity.model_dump(mode='json')
 
 
+def temperature_tier(db, org_id, celsius):
+    """(code, severity) of a joint temperature under the org alert policy (u9_5), None below caution.
+
+    The agent still decides when to report (its own fixed 50 / 60 rise); the server decides the tier."""
+    from .models import Organization
+    policy = C.OrgSettings.from_stored(db.get(Organization, org_id).settings)
+    if celsius >= policy.joint_temp_warning_c:
+        return 'DEMO_TEMP_WARNING', 'error'
+    if celsius >= policy.joint_temp_caution_c:
+        return 'DEMO_TEMP_CAUTION', 'warn'
+    return None
+
+
 def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
@@ -458,6 +471,14 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
         if msg.code in DEMO_INCIDENT_CODES and (
                 not robot.demo or run is None or not run.simulation or history):
             raise ReportRejected('RUN_REPORT_STATE')
+        celsius = msg.data.get('temperature_c')
+        if (msg.code in ('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING')
+                and type(celsius) in (int, float) and math.isfinite(celsius)):
+            # Without a number the agent's own tier stands (an alert is never dropped for a bad field).
+            tier = temperature_tier(db, org_id, celsius)
+            if tier is None:
+                return  # below the org's caution: acknowledged, not an alert
+            msg = msg.model_copy(update={'code': tier[0], 'severity': tier[1]})
         if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             body = {'RUN_WAYPOINT_ARRIVED': C.RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': C.RunWaypointRecorded,
                     'RUN_WAYPOINT_SKIPPED': C.RunWaypointSkipped}[msg.code].model_validate(msg.data)
