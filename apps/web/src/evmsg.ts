@@ -5,6 +5,9 @@
 type Params = Record<string, string | number | boolean | null> | null | undefined;
 
 export const EN_MSG: Record<string, string> = {
+  REMOTE_HELD: 'Rejected the app input because {robot} is being controlled by the remote.',
+  REMOTE_CONTROL_CHANGED: 'The remote control status of {robot} changed.',
+  SIM_ACTION_UNSUPPORTED: 'This action is unavailable for {robot} in simulation.',
   GO2_ACTION: '{person} requested the {robot} action test {action}. Not a confirmed action.',
   ACTION_NOT_ALLOWED: 'Rejected the {robot} action request: real-robot drive approval and lease could not be confirmed.',
   ACTION_MOVING: 'Rejected the {robot} action request: the stop was not confirmed.',

@@ -12,12 +12,23 @@
 .u9 .pv[aria-disabled="true"]{opacity:1}
 /* 시안 그림이 없는 묶음: 지금 앱 판을 시안 칸 안에. 시안 공통의 여백 지우기(*{margin:0;padding:0})를 이 칸 안에서는 앱 값으로 되돌린다 */
 .u9 .u9-legacy{overflow:auto}
+.u9[data-u9="robot"] .u9-legacy,.u9[data-u9="safety"] .u9-legacy,.u9[data-u9="clip"] .u9-legacy{padding:0;background:none;box-shadow:none;border:0}
 .u9 .u9-legacy .st{display:block;height:100%}
-.u9 .u9-legacy .st-body{display:block;height:100%;column-count:4;column-gap:14px;column-fill:auto}
-.u9 .u9-legacy .st-grid{display:contents}
-.u9 .u9-legacy .st-scope{display:contents}
-.u9 .u9-legacy .st-body>*>*,.u9 .u9-legacy .st-scope>*{break-inside:avoid;margin-bottom:14px;display:block}
-.u9 .u9-legacy .st-modelbar{break-inside:avoid;margin-bottom:14px}
+.u9 .u9-legacy .st-body{display:grid;gap:18px}
+.u9 .u9-legacy .st-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:16px}
+.u9 .u9-legacy [data-only-panel="safety"]{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.u9 .u9-legacy [data-only-panel="clip"]{grid-template-columns:minmax(0,740px)}
+.u9 .u9-legacy .st-modelbar{grid-column:1/-1}
+.u9 .u9-legacy .st-note{font-size:14px;line-height:1.55}
+.u9 .u9-legacy .lv-card{min-width:0;gap:12px}
+.u9 .st-voice-output .pick{position:relative;display:block}
+.u9 .st-voice-output .pick button{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border:1px solid var(--line);border-radius:12px;font-weight:700}
+.u9 .st-voice-output .pick-list{position:absolute;inset:calc(100% + 6px) 0 auto;z-index:3;list-style:none;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 12px 24px #0003}
+.u9 .st-voice-output .pick-list li{padding:12px;border-radius:8px;cursor:pointer}
+.u9 .st-voice-output .pick-list li:hover,.u9 .st-voice-output .pick-list li:focus-visible{background:var(--panel2);outline-offset:-1px}
+.u9 .st-voice-output .pick-list li[aria-selected="true"]{font-weight:800;color:var(--pr3)}
+.u9:not(.light) .st-voice-output .pick-list{background:#161a20}
+.u9.light .st-voice-output .pick-list{background:#fff}
 /* 사용자 고치기 창: 지금 판 계정 상세를 밝은 유리 위에. 앱 칸 · 단추는 앱 값, 여백만 되살린다 */
 .u9 .u9-edit{max-height:900px}
 .u9 .u9-edit .lv-card{background:none;border:0;box-shadow:none;padding:0;color:#1f2421;display:flex;flex-direction:column;gap:12px}

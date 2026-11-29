@@ -13,6 +13,9 @@ import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
 import { durText } from '../orgbusy';
 import { ROBOT_409 } from './robotarchive';
+import { Pick } from './u4/pick';
+import { KindIcon } from './u4/kindicon';
+import { useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
 
 const NO_VALUE = '값을 받지 못했습니다';
@@ -109,8 +112,9 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
       ['혼잡 시간', '사람이 많은 시간을 저장하는 서버 값이 아직 없습니다.'],
       ['중복 점검 기준', '같은 곳을 다시 점검하는 기준(시안 기본 4 시간)을 저장하는 서버 값이 아직 없습니다.']]} />)}
     {panel('robot', <>
-      {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
       {admin && <Robots refresh={c.refresh} cancel={c.cancel} />}
+      <VoiceOutput org={org} admin={admin} cancel={c.cancel} />
+      {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
     </>)}
     {panel('safety', <>
       {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: '로봇 쪽 상한보다 높게 넣어도 로봇 상한까지만. 0은 그 축을 끕니다. 폰 막대 끝은 실효 상한이며, 서버 경유 고정 명령이 상한을 넘으면 비활성·STOP 거절합니다.', fields: REAL, top: <RealTable /> })}
@@ -131,7 +135,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {/* 시안 기록 탭(u8_1 등) 「보관 기간은 설정 · 기록과 클립에서 바꿉니다」 · 보관 기간 서버 값이 아직 없어 일수를 쓰지 않는다(서버 요청) */}
     {/* 클립 보관 기간 = 조직 설정 clip_retention_days(1 ~ 365 일). 지금은 값만 두고 지난 클립을 지우지는 않는다(서버). 옛 서버라 값이 없으면 「서버에 값 없음」 그대로 */}
     {panel('clip', org.saved && org.saved.clip_retention_days == null ? <Later label="기록과 클립" items={[['클립 보관 기간', '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.']]} />
-      : card({ id: 'clip', label: '기록과 클립', note: '클립을 서버에 두는 날 수입니다. 지금은 값만 두고 지난 클립을 지우지는 않습니다.', fields: CLIP }))}
+      : card({ id: 'clip', label: '기록과 클립', note: '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.', fields: CLIP }))}
     {panel('ctl', <>
       {!c.only && <ControlsGuide />}
       <div className="st-modelbar">
@@ -151,6 +155,44 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
     </div>
   </div>;
+}
+
+type VoiceOutputMode = 'body' | 'app';
+function VoiceOutput({ org, admin, cancel }: { org: Org; admin: boolean } & Cancel) {
+  const en = useLang() === 'en';
+  const label = en ? 'Voice reply output' : '대답 소리 출력';
+  const selected = org.saved && 'voice_reply_output' in org.saved ? org.saved.voice_reply_output : null;
+  const value = selected === 'body' || selected === 'app' ? selected : null;
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Msg>(null);
+  const save = async (output: VoiceOutputMode) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const patch = { voice_reply_output: output };
+      const saved = await api.saveSettings(patch as typeof patch & OrgSettingsPatch, cancel);
+      if (!('voice_reply_output' in saved) || saved.voice_reply_output !== output) {
+        setMessage({ text: en ? 'The server did not confirm the output setting.' : '서버가 출력 설정 저장을 확인하지 않았습니다.' });
+        return;
+      }
+      org.put(saved);
+      setMessage({ text: en ? 'Saved.' : '저장했습니다.', ok: true });
+    } catch (error) {
+      if ((error as ApiFail).code !== 'CANCELED') setMessage({ text: failText(error) });
+    } finally { setBusy(false); }
+  };
+  const options = [
+    { value: 'body', label: en ? 'Robot speaker (default)' : '본체 스피커 (기본)' },
+    { value: 'app', label: en ? 'App' : '앱' },
+  ];
+  return <section className="lv-card st-voice-output" aria-label={label}>
+    <h2>{label}</h2>
+    <p className="st-note">{en ? 'Choose where the robot’s replies play when it hears its name or a command.' : '로봇이 이름이나 명령을 들었을 때 대답이 나올 곳을 고릅니다.'}</p>
+    {value ? <Pick label={label} value={value} items={options} disabled={!admin || busy}
+      onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
+      : org.saved && <p className="st-note">{en ? 'Voice reply output is unavailable.' : '서버에 대답 소리 출력 설정이 없습니다.'}</p>}
+    <Note msg={message} />
+  </section>;
 }
 
 /** 화면 밝기(U9-03): 머리 메뉴 밝기 단추와 같은 값(theme.tsx). 어느 쪽에서 바꿔도 둘 다 바뀐다 */
@@ -542,7 +584,7 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
       {list && !list.length && <p className="lv-note">시뮬 로봇이 없습니다. «시뮬» 탭에서 띄우면 여기에 보입니다.</p>}
       {list && !!list.length && <ul className="fh-list">{list.map((r) => <li key={r.id}>
         <button type="button" aria-pressed={r.id === sel} style={{ flexWrap: 'wrap' }} onClick={() => { setSel(r.id); setMsg(null); }}>
-          <b style={WRAP}>{robotName(r)}</b><span className="fh-grow">{r.owner?.display_name ?? '담당 없음'}</span></button></li>)}</ul>}
+          <KindIcon kind="sim" /><b style={WRAP}>{robotName(r)}</b><span className="fh-grow">{r.owner?.display_name ?? '담당 없음'}</span></button></li>)}</ul>}
       <Note msg={msg} />
     </section>
     {cur && <RobotEdit key={cur.id} r={cur} cancel={cancel} changed={changed} gone={(text) => { setSel(''); setMsg({ text, ok: true }); changed(); }} />}
