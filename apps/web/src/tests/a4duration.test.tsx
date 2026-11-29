@@ -44,7 +44,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 
 
 // D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
-import { ANSWER_FAIL, ANSWER_MS, DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { ANSWER_FAIL, ANSWER_LOST, ANSWER_MS, DURATION_NAME, PERIOD_END, rt } from '../rt';
 import { EN } from '../lang.en';
 
 const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
@@ -209,7 +209,8 @@ describe('A4 요청 기간', () => {
     tick(200);
     expect(rt.get('r7').busy).toBeNull();
     expect(band()!.getAttribute('data-answer-code')).toBe('TIMEOUT');
-    expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
+    expect(band()!.textContent).toContain(ANSWER_LOST.accept);   // 반영 모름 = 「안 됐다」 고 하지 않음(조정 22:39)
+    expect(band()!.textContent).not.toContain('반영되지 않았습니다');
     const id = w.of('lease.respond')[0].id;
     act(() => { w.recv({ t: 'reply', id, ok: true }); });
     expect(band()).toBeNull();
@@ -224,9 +225,10 @@ describe('A4 요청 기간', () => {
     expect(band()).toBeNull();
     tick(200);
     expect(band()!.getAttribute('data-answer-code')).toBe('TIMEOUT');
-    expect(band()!.textContent).toContain(ANSWER_FAIL.reject);
+    expect(band()!.textContent).toContain(ANSWER_LOST.reject);
     act(() => { w.recv({ t: 'reply', id: w.of('lease.respond')[0].id, ok: false, error: { code: 'POLICY_STALE', message: 'x', detail: {} } }); });
     expect(band()!.getAttribute('data-answer-code')).toBe('POLICY_STALE');
+    expect(band()!.textContent).toContain(ANSWER_FAIL.reject);   // 늦게라도 거절 답이 오면 「반영되지 않았습니다」
   });
   it('[조정 22:33] 제때 온 성공 답 뒤에는 시간이 지나도 띠 없음', () => {
     mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
@@ -267,6 +269,6 @@ describe('A4 요청 기간', () => {
     expect(box.textContent).toContain(`조종권을 요청했습니다 · ${DURATION_NAME.TODAY}`);
   });
   it('영어 키', () => {
-    for (const t of [PERIOD_END, ...Object.values(ANSWER_FAIL), ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
+    for (const t of [PERIOD_END, ...Object.values(ANSWER_FAIL), ...Object.values(ANSWER_LOST), ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
   });
 });
