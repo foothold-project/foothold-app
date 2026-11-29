@@ -10,6 +10,7 @@ import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { MarkModal } from '../screens/historyu8';
+import { Clip } from '../screens/records';
 import type { HistoryCtx } from '../screens/history';
 import { took } from '../screens/runreport';
 import type { Robot } from '../fake';
@@ -555,5 +556,97 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     await click($('#go-x', report()!));
     expect(report()).toBeNull();
     expect(document.activeElement).toBe($('[data-run]'));
+  });
+});
+
+// GATE 3bdfcf0e: 목록은 READY 인데 영상 GET 이 410 CLIP_EXPIRED(df5f78ed · 보관 기간이 지나 지움). <video> error 뒤 같은 주소를 1 바이트(Range) 받아 보고
+// 410 CLIP_EXPIRED 면 「보관 기간이 지나 삭제된 클립입니다.」 + MP4 다운로드 잠금 · 까닭. 500 · 망 오류는 예전 그대로(일반 재생 오류 · 다운로드 그대로).
+describe('READY 인데 영상이 410 CLIP_EXPIRED(GATE 3bdfcf0e)', () => {
+  type Media = 'expired' | 500 | 'net';
+  let probes: { url: string; range: string | null }[] = [];
+  const media = (how: Media) => {
+    const base = globalThis.fetch; probes = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (url !== '/media/c1.mp4') return base(url, init);
+      probes.push({ url, range: (init.headers as Record<string, string> | undefined)?.Range ?? null });
+      if (how === 'net') throw new TypeError('Failed to fetch');
+      const body = how === 'expired' ? { error: { code: 'CLIP_EXPIRED', message: '보관 기간이 지나 사건 영상을 지웠습니다. 사건 기록은 남아 있습니다.', detail: {} } }
+        : { error: { code: 'INTERNAL_ERROR', message: '서버 오류', detail: {} } };
+      return new Response(JSON.stringify(body), { status: how === 'expired' ? 410 : 500, headers: { 'Content-Type': 'application/json' } });
+    });
+  };
+  const routes = () => ({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf()], next_cursor: null } },
+    'GET /robots/r-a/records/events/1/joint-log': JOINT_501 });
+  const pc = async (how: Media, en = false) => {
+    serve(routes()); media(how); await open(); await click(rows()[0]);
+    if (en) { off = syncLang(box); act(() => setLang('en')); await flush(); }
+    const v = $<HTMLVideoElement>('[data-clip-pane] video')!;
+    await act(async () => { v.dispatchEvent(new Event('error')); }); await flush();
+    return $('[data-clip-pane]')!;
+  };
+  const phone = async (how: Media) => {
+    serve(routes()); media(how);
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/history';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); }); await flush();
+    await click($('[aria-label="사건"] [data-tile]'));
+    await click($('[data-clip-box] [data-clip]'));
+    const v = $<HTMLVideoElement>('[data-clip-box] video')!;
+    expect(v).toBeTruthy();
+    await act(async () => { v.dispatchEvent(new Event('error')); }); await flush();
+    return $('[data-clip-box]')!;
+  };
+  let off: (() => void) | null = null;
+  afterEach(() => { if (off) { act(() => setLang('ko')); off(); off = null; } });
+
+  it('PC: 영상 410 CLIP_EXPIRED → 만료 글(일반 재생 오류 아님) · MP4 다운로드 잠금 + 까닭 · 확인은 같은 주소 Range 1 바이트', async () => {
+    const pane = await pc('expired');
+    expect(probes).toEqual([{ url: '/media/c1.mp4', range: 'bytes=0-0' }]);
+    expect(pane.textContent).toContain('보관 기간이 지나 삭제된 클립입니다.');
+    expect(pane.textContent).not.toContain('이 영상을 재생할 수 없습니다.');
+    expect(pane.querySelector('a.u8-clip-download')).toBeNull();
+    const off = pane.querySelector('[data-download-off]')!;
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.textContent).toContain('MP4 도 내려받을 수 없습니다.');
+  });
+  it.each([[500], ['net']] as const)('PC: 영상 %s → 예전 그대로(일반 재생 오류 · 다운로드 링크 그대로)', async (how) => {
+    const pane = await pc(how);
+    expect(pane.textContent).toContain('이 영상을 재생할 수 없습니다.');
+    expect(pane.textContent).not.toContain('보관 기간이 지나 삭제된 클립입니다.');
+    expect(pane.querySelector('a.u8-clip-download')?.getAttribute('href')).toBe('/media/c1.mp4');
+    expect(pane.querySelector('[data-download-off]')).toBeNull();
+  });
+  it('PC 영어판: 만료 글 · 다운로드 까닭도 영어', async () => {
+    const pane = await pc('expired', true);
+    expect(pane.textContent).toContain('This clip has passed its retention period and was deleted.');
+    expect(pane.textContent).not.toContain('Unable to play this video.');
+    expect(pane.querySelector('[data-download-off]')!.textContent).toContain('Download MP4');
+    expect(pane.querySelector('[data-download-off]')!.textContent).toContain('The MP4 can no longer be downloaded either.');
+    expect(pane.textContent).not.toMatch(/[가-힣]/);
+  });
+  it('기록 표 클립(records Clip · 같은 영상 경로): 410 CLIP_EXPIRED → 영상 대신 만료 글 · 500 은 영상 그대로', async () => {
+    for (const how of ['expired', 500] as const) {
+      serve(routes()); media(how);
+      box = document.createElement('div'); document.body.append(box);
+      act(() => { root = createRoot(box); root.render(<Clip e={ev('1', { data: { clip: true } })} />); });
+      await click($('[data-clip]'));
+      await act(async () => { $<HTMLVideoElement>('.rc-player video')!.dispatchEvent(new Event('error')); }); await flush();
+      expect(!!$('.rc-player video')).toBe(how !== 'expired');
+      expect($('[data-media-expired]')?.textContent ?? null).toBe(how === 'expired' ? '보관 기간이 지나 삭제된 클립입니다.' : null);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('폰 기록: 영상 410 CLIP_EXPIRED → 영상 자리에 만료 글 · 500 · 망 오류는 그대로(영상 칸 유지)', async () => {
+    let b = await phone('expired');
+    expect(probes).toEqual([{ url: '/media/c1.mp4', range: 'bytes=0-0' }]);
+    expect(b.querySelector('video')).toBeNull();
+    expect(b.querySelector('[data-clip-note]')!.textContent).toBe('보관 기간이 지나 삭제된 클립입니다.');
+    for (const how of [500, 'net'] as const) {
+      act(() => root?.unmount()); box.remove();
+      b = await phone(how);
+      expect(b.querySelector('video')).not.toBeNull();
+      expect(b.querySelector('[data-clip-note]')!.textContent).not.toContain('보관 기간');
+    }
   });
 });

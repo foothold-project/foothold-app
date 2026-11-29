@@ -58,6 +58,7 @@ export const EN: Record<string, string> = {
   '저장하면 서버가 10 분마다 보관 기간이 지난 사건 영상을 지웁니다(사건 기록은 남음). 값을 저장하기 전에는 아무것도 지우지 않습니다.': 'Once saved, the server deletes event videos past the retention period every 10 minutes (event records stay). Nothing is deleted until you save a value.',
   '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값': 'Nothing is deleted before you save · the 30 shown is a display default',
   '보관 기간이 지나 삭제된 클립입니다.': 'This clip has passed its retention period and was deleted.',
+  'MP4 도 내려받을 수 없습니다.': 'The MP4 can no longer be downloaded either.',
   "실기 로봇 추가": "Add a physical robot",
   "실기 등록 단계": "Physical robot registration steps",
   "등록 정보": "Registration details",
