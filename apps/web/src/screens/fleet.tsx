@@ -158,7 +158,7 @@ export const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[numb
 /** 조종 준비 세 단계(서버 연결 → 로봇 연결 → 조종 가능)와 머리 알약. 허용 판단은 server_drive_allowed 만, 이유 목록은 표시만.
  *  옛 PC 부품(Prepare)과 PC 로봇 탭 시안 u4 «점검» 창이 같이 쓴다 */
 export function prepSteps(c: Ctx, r: Robot) {
-  const k = kindOf(r), net = rt.link().at === 'open', on = k === 'on', ok = canDrive(c, r);
+  const k = kindOf(r), net = rt.link().at === 'open', on = k === 'on', ok = canDrive(c, r) || (r.sim === true && !!rt.get(r.id).lease);   // 남의 시뮬을 받아 쥠(총괄 take · 허가) = 조종 가능(A11 · robotu4 빌린 조종 길과 같게)
   const ready = ok && on;   // 서버 허용 값이 남아 있어도 로봇이 끊기면 완료로 보이지 않는다(목록 갱신 전). 패널(STOP 포함)은 ok 면 그대로 둔다
   const pill = k === 'lost' || k === 'server' ? { tone: 'bad' as const, text: '재연결 필요' } : ready ? { tone: 'ok' as const, text: '조종 가능' } : on ? { tone: 'warn' as const, text: '서버 허용 대기' } : { tone: 'off' as const, text: '연결 대기' };
   const blocked = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((reason) => DRIVE_BLOCKED[reason]);

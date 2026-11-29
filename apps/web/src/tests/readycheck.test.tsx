@@ -173,3 +173,29 @@ describe('운영 관리자 로봇 탭 자리', () => {
     expect(box.querySelector('[data-check]')).toBeNull();
   });
 });
+
+// A11 (W3 20:50 · 내 스택 8852 에서 봄): 총괄이 남(담당 박)의 시뮬 조종권을 받아 쥐고 있으면 점검 탭 「조종 준비 3 · 조종 가능」 도 완료.
+// 쥐기 전(서버 take 없음)은 그대로 막힘. 실기 규칙은 손대지 않음.
+describe('조종 준비 3 단계 · 시뮬 조종권을 쥐고 있음', () => {
+  it('총괄이 남의 시뮬 조종권을 쥐면 3 단계 완료 · 놓으면 다시 막힘', async () => {
+    const { prepSteps } = await import('../screens/fleet');
+    const { rt } = await import('../rt');
+    const { FakeWS, lease, state } = await import('./fakeWs');
+    vi.stubGlobal('WebSocket', FakeWS);
+    try {
+      const sim = robot({ id: 'r-s', sim: true, owner: 'u-park', leaseActions: 'none' });
+      const c = { user: { id: 'u-kim', role: 'ORG_ADMIN' }, phone: false } as never;
+      rt.connect(['r-s']); const w = FakeWS.last, un = rt.watch('r-s');   // 점검 탭이 열림(로봇 탭 = 조종 화면이 그 로봇을 봄)
+      w.open(); w.recv(state('r-s', { latched: false }));
+      const s3 = () => prepSteps(c, sim).steps.find((x) => x.n === 3)!;
+      expect(s3().done).toBe(false);
+      w.recv(lease('r-s', { id: 'u-kim', name: '김총괄' }, 'L-k'));
+      expect(prepSteps(c, sim).ok).toBe(true); expect(s3().done).toBe(true);
+      const op = { user: { id: 'u-kim', role: 'OPERATOR' }, phone: false } as never;
+      expect(prepSteps(op, { ...sim, sim: false }).ok).toBe(false);   // 실기는 이 길로 열지 않음(담당 아닌 운영자 · 실기 규칙 그대로)
+      w.recv(lease('r-s', null));
+      expect(s3().done).toBe(false);
+      un();
+    } finally { rt.disconnect(); vi.unstubAllGlobals(); }
+  });
+});
