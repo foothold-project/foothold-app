@@ -26,6 +26,7 @@ import time
 
 HEX32 = re.compile(r'[0-9a-fA-F]{32}')
 ENV_KEY = 'GO2_WEBRTC_AES_KEY'
+SHOW = ('series', 'model', 'packageVersion', 'hardwareVersion')  # list 가 값을 보이는 칸 (판 · 꼴만)
 JETSON_KEY = '/home/nvidia/foothold-robot/private/go2_aes.key'
 
 
@@ -79,20 +80,54 @@ def write_key(path, key):
     os.replace(tmp, path)
 
 
+class DuplicateKey(ValueError):
+    """키 줄을 하나로 정할 수 없음 (둘 이상 · export · 들여쓰기). 메시지에 값은 없다."""
+
+
+def _loose(name):
+    return re.compile(r'^\s*(?:export\s+)?' + re.escape(name) + r'\s*=')
+
+
 def env_get(path, name=ENV_KEY):
-    """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다."""
+    """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다.
+    같은 이름 줄이 둘 이상이면 DuplicateKey (셸은 마지막 줄을 쓰므로 어느 쪽인지 정하지 않고 멈춘다).
+    export · 들여쓴 줄도 셸에서는 값이 되므로, 우리가 고칠 수 없는 꼴이면 멈춘다 (Codex 4 차 P2)."""
     try:
         with open(path, encoding='utf-8') as f:
-            for line in f:
-                if line.startswith(name + '='):
-                    return line[len(name) + 1:].strip() or None
+            lines = f.readlines()
     except FileNotFoundError:
         return None
-    return None
+    loose = _loose(name)
+    if any(loose.match(line) and not line.startswith(name + '=') for line in lines):
+        raise DuplicateKey(f'{name} 줄이 「{name}=」 로 시작하지 않음 (export · 들여쓰기 · 띄어쓰기를 빼 주세요)')
+    found = [line[len(name) + 1:].strip() for line in lines if line.startswith(name + '=')]
+    if len(found) > 1:
+        raise DuplicateKey(f'{name} 줄이 둘 이상 (하나만 남기세요)')
+    return (found[0] or None) if found else None
+
+
+class RepoPath(ValueError):
+    """키를 쓸 파일이 git 저장소 안에 있고 무시 목록에 없음."""
+
+
+def git_exposed(path, run=subprocess.run):
+    """path 가 git 작업 사본 안에 있고 .gitignore 에 걸리지 않으면 True (커밋될 수 있음 · Codex 4 차 P2)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(folder):
+        return False
+    try:
+        r = run(['git', '-C', folder, 'check-ignore', '-q', os.path.abspath(path)], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False  # git 이 없으면 저장소도 아님
+    return r.returncode == 1  # 0 무시됨 · 1 저장소 안인데 안 무시됨 · 128 저장소 아님
 
 
 def env_set(path, value, name=ENV_KEY):
-    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기."""
+    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
+    git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
+    if git_exposed(path):
+        raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {path}')
+    env_get(path, name)  # 고칠 수 없는 꼴이면 여기서 멈춘다
     try:
         with open(path, encoding='utf-8') as f:
             lines = f.readlines()
@@ -138,7 +173,10 @@ def ssh(host, command, data=None, run=subprocess.run):
 
 def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     """foothold.env 에 키가 있으면 Jetson 파일로, 없고 Jetson 파일이 쓸 만하면 foothold.env 로. 끝에 sha256 이 같은지만 말한다."""
-    local = env_get(env_path)
+    try:
+        local = env_get(env_path)
+    except DuplicateKey as error:
+        return 1, str(error)
     if local is not None and not HEX32.fullmatch(local):
         return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
     q = shlex.quote(remote)
@@ -154,12 +192,21 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
         remote_key = r.stdout.decode('ascii', 'replace').strip() if r.returncode == 0 else ''
         if not HEX32.fullmatch(remote_key):
             return 1, '양쪽 다 키 없음 (foothold.env 줄 없음 · Jetson 파일 없음 또는 600 아님)'
-        env_set(env_path, remote_key.lower())
-        local, moved = remote_key, 'Jetson → foothold.env'
-    r = ssh(host, f'sha256sum < {q}', None, run)
-    # Jetson 쪽은 「값 + 줄바꿈」 의 해시
-    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256((local.lower() + '\n').encode()).hexdigest().encode()]
+        raw = r.stdout  # Jetson 파일은 받은 바이트 그대로 견준다 (대소문자 · 끝 줄바꿈 유무)
+        if not remote_same(host, q, raw, run):  # 읽은 사이 바뀌었으면 foothold.env 는 그대로 둔다
+            return 1, 'Jetson → foothold.env 안 함 · 읽는 사이 Jetson 파일이 바뀜 (다시 해 보세요)'
+        try:
+            env_set(env_path, remote_key.lower())
+        except (RepoPath, DuplicateKey) as error:
+            return 1, str(error)
+        return 0, 'Jetson → foothold.env · 양쪽 같음 (32 hex · 값은 찍지 않음)'
+    same = remote_same(host, q, (local.lower() + '\n').encode('ascii'), run)
     return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
+
+
+def remote_same(host, q, expected, run):
+    r = ssh(host, f'sha256sum < {q}', None, run)
+    return r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256(expected).hexdigest().encode()]
 
 
 def login(args):
@@ -198,14 +245,27 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.cmd == 'check':
+        if not (args.path or args.env):
+            p.error('check 에는 키 파일 경로나 --env 가 하나는 있어야 합니다')
         code = 0
         if args.path:
             ok, why = check_file(args.path)
             print(('키 파일 쓸 수 있음 (32 hex · 600)' if ok else '키 파일 못 씀: ' + why) + ' · ' + args.path)
             code |= not ok
         if args.env:
-            value = env_get(args.env)
-            ok = value is not None and bool(HEX32.fullmatch(value))
+            try:
+                value = env_get(args.env)
+            except DuplicateKey as error:
+                print(f'{error} · ' + args.env)
+                return 1
+            try:
+                st = os.stat(args.env)
+                private = stat.S_ISREG(st.st_mode) and not st.st_mode & 0o077
+            except OSError:
+                private = False
+            if not private:
+                print('foothold.env 못 씀: 600 인 보통 파일이 아님 (chmod 600) · ' + args.env)
+            ok = private and value is not None and bool(HEX32.fullmatch(value))
             print(f'{ENV_KEY}: ' + (f'있음 (길이 {len(value)})' if value else '없음') + ('' if ok or not value else ' · 꼴 틀림') +
                   ' · ' + args.env)
             code |= not ok
@@ -224,6 +284,10 @@ def main(argv=None):
             online = '?' if d.online is None else ('켜짐' if d.online else '꺼짐')
             print(f'  SN {d.sn} · 별명 {d.alias or "-"} · {d.series or "-"} {d.model or ""} · {online} · '
                   f'키 {"있음" if d.key else "없음 (펌웨어 1.1.15 아래면 필요 없음)"}')
+            raw = getattr(d, 'raw', None) or {}
+            shown = {k: raw.get(k) for k in SHOW if raw.get(k) not in (None, '')}  # 판 · 꼴 (키 · 비밀 아님)
+            if shown:
+                print('    ' + ' · '.join(f'{k} {str(v)[:40]}' for k, v in shown.items()))
             if args.fields:  # 클라우드가 돌려준 칸 이름과 비었는지만 (값은 찍지 않음): 키가 다른 이름 칸에 오는지 보려고
                 raw = getattr(d, 'raw', None) or {}
                 print('    칸: ' + ' · '.join(f'{k}({"값" if raw[k] not in (None, "", [], {}) else "빔"})' for k in sorted(raw)))
@@ -239,7 +303,11 @@ def main(argv=None):
                 ok, why = check_file(args.out)
                 print(('저장함 (32 hex · 600): ' if ok else f'저장했지만 확인 실패 ({why}): ') + args.out)
             if args.env:
-                env_set(args.env, d.key.strip().lower())
+                try:
+                    env_set(args.env, d.key.strip().lower())
+                except (RepoPath, DuplicateKey) as error:
+                    print(f'{ENV_KEY} 줄 안 씀: {error}')
+                    return 1
                 print(f'저장함 ({ENV_KEY} 줄 · 600): ' + args.env)
             return 0 if ok else 1
     print(f'SN {args.sn} 이 이 계정 ({args.region}) 에 없습니다. list 로 SN 을 다시 보세요')

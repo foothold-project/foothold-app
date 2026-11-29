@@ -1,0 +1,29 @@
+{
+  "$id": "fh-app/1/AgentVoiceReply",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cue": {
+      "enum": [
+        "wake",
+        "done",
+        "stopped",
+        "unknown",
+        "refused",
+        "error"
+      ],
+      "title": "Cue",
+      "type": "string"
+    },
+    "t": {
+      "const": "voice.reply",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "cue"
+  ],
+  "title": "AgentVoiceReply",
+  "type": "object"
+}

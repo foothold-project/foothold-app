@@ -26,6 +26,7 @@ TEMPLATES = {
     'REMOTE_CONTROL_CHANGED': '{robot} 리모컨 조종 상태가 바뀌었습니다.',
     'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action}을 요청했습니다. 실제 동작 완료 확인 아님.',
     'ACTION_NOT_ALLOWED': '{robot} 실기 조종 승인과 조종권을 확인할 수 없어 동작 요청을 거절했습니다.',
+    'SIM_ACTION_UNSUPPORTED': '{robot} 시뮬에서 지원하지 않는 동작입니다.',
     'ACTION_MOVING': '{robot} 정지가 확인되지 않아 동작 요청을 거절했습니다.',
     'POSTURE_NOT_ALLOWED': '{robot} 실기 조종 승인과 조종권을 확인할 수 없어 자세 요청을 거절했습니다.',
     'POSTURE_MOVING': '{robot} 정지가 확인되지 않아 자세 요청을 거절했습니다.',

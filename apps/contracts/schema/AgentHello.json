@@ -326,6 +326,10 @@
       "const": "hello",
       "title": "T",
       "type": "string"
+    },
+    "voice_reply_routing": {
+      "title": "Voice Reply Routing",
+      "type": "boolean"
     }
   },
   "required": [

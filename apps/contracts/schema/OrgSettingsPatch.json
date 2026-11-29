@@ -276,6 +276,14 @@
       "minimum": 0.0,
       "title": "Stick Deadzone",
       "type": "number"
+    },
+    "voice_reply_output": {
+      "enum": [
+        "body",
+        "app"
+      ],
+      "title": "Voice Reply Output",
+      "type": "string"
     }
   },
   "title": "OrgSettingsPatch",

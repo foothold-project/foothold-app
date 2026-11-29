@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import not_, or_, select, tuple_
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
 
@@ -144,18 +144,28 @@ def csv_cell(value):
     return value
 
 
+def search(user, text):
+    pattern = '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+    named = select(Robot.id).where(Robot.org_id == user.org_id, Robot.name.ilike(pattern, escape='\\'))
+    return or_(Event.message.ilike(pattern, escape='\\'), Event.code.ilike(pattern, escape='\\'),
+               Event.data['note'].as_string().ilike(pattern, escape='\\'), Event.robot_id.in_(named))
+
+
 def install(app, DB, Identity, fail):
     app.add_middleware(CSVResourcesMiddleware)
     def filters(category: C.Category | None = None, severity: Literal['INFO', 'WARN', 'ERROR'] | None = None,
                 code: Annotated[list[str] | None, Query(max_length=10)] = None,
                 robot_id: UUID | None = None, user_id: UUID | None = None, run_id: UUID | None = None,
                 source: Literal['sim_history'] | None = None,
+                q: Annotated[str | None, Query(max_length=100)] = None,
+                simulation: bool | None = None, has_clip: bool | None = None,
                 start: Annotated[C.UTCDateTime | None, Query(alias='from')] = None,
                 end: Annotated[C.UTCDateTime | None, Query(alias='to')] = None):
         if start and end and start > end:
             fail(400, 'VALIDATION', '시작 시각은 끝 시각보다 늦을 수 없습니다.')
         return dict(category=category, severity=severity, code=code, robot_id=robot_id, user_id=user_id,
-                    run_id=run_id, source=source, start=start, end=end)
+                    run_id=run_id, source=source, q=(q or '').strip(), simulation=simulation,
+                    has_clip=has_clip, start=start, end=end)
 
     def filtered(db, user, values):
         query = visible_events(user)
@@ -185,6 +195,19 @@ def install(app, DB, Identity, fail):
             from .sim_history import HISTORY_DEVICE
             query = query.where(Event.run_id.in_(select(Run.id).where(
                 Run.org_id == user.org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)))
+        if values['q']:
+            query = query.where(search(user, values['q']))
+        if values['simulation'] is not None:
+            query = query.where(Event.robot_id.in_(select(Robot.id).where(
+                Robot.org_id == user.org_id, Robot.simulation.is_(values['simulation']))))
+        if values['has_clip'] is not None:
+            # A request to record is not proof that a playable clip was made.
+            from .sim_history import HISTORY_DEVICE
+            runs = select(Run.id).where(Run.org_id == user.org_id, Run.simulation.is_(True),
+                                        Run.device_id == HISTORY_DEVICE)
+            playable = (Event.run_id.is_not(None) & Event.run_id.in_(runs)
+                        & Event.data['joint_log']['video']['id'].as_string().is_not(None))
+            query = query.where(playable if values['has_clip'] else not_(playable))
         if values['start']:
             query = query.where(Event.at >= values['start'])
         if values['end']:

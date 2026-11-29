@@ -171,6 +171,12 @@ def robot_speed_cap(factory, org_id, rid):
         return db.scalar(select(Robot.max_speed_mps).where(Robot.org_id == org_id, Robot.id == UUID(rid)))
 
 
+def stored_voice_output(factory, org_id):
+    with factory() as db:
+        settings = db.scalar(select(Organization.settings).where(Organization.id == org_id))
+        return C.OrgSettings.from_stored(settings or {}).voice_reply_output
+
+
 def run_assignment_valid(factory, org_id, rid, msg):
     """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
     with factory() as db:
@@ -219,6 +225,8 @@ class Peer:
     server_drive: bool = False
     server_drive_axes: tuple = (0, 0, 0)
     measure_vy: bool = False  # hello drive_features: this agent accepts server_drive.MEASURE
+    voice_reply_output: C.VoiceReplyOutput | None = None
+    voice_reply_at: float = float('-inf')
     policy: object = None
     budget: float = 100
     budget_at: float = 0
@@ -377,6 +385,7 @@ class Realtime:
         # A connecting agent's DB read started before that change uses this value instead.
         self.speed_caps = {}
         self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
+        self.voice_output_update = (0, float('-inf'), 'body')
         self.stop_cache_ttl = .25
         self.stop_listeners = []
         self.policy_peers = {}
@@ -1456,6 +1465,29 @@ class Realtime:
         peer = self.agents.get(rid)
         if peer is not None and peer.simulation:
             self.put(peer, C.AgentLimits(max_speed_mps=value).model_dump(mode='json'))
+
+    def voice_output_changed(self, org_id, output, seq):
+        if org_id != self.settings.org_id or seq <= self.voice_output_update[0]:
+            return
+        self.voice_output_update = (seq, self.clock(), output)
+        for peer in self.agents.values():
+            if peer.voice_reply_output is not None:
+                self.set_voice_output(peer, output)
+
+    def set_voice_output(self, peer, output):
+        peer.voice_reply_output = output
+        self.put(peer, C.AgentVoiceRouting(output=output).model_dump(mode='json'))
+
+    def deliver_voice_reply(self, rid, agent, cue):
+        # A short reply is dispensable and must not fill a control connection's queue.
+        at = self.clock()
+        if agent.voice_reply_output != 'app' or at - agent.voice_reply_at < .15:
+            return
+        agent.voice_reply_at = at
+        body = C.ScreenVoiceReply(robot=rid, cue=cue).model_dump(mode='json')
+        for screen in self.screens.values():
+            if rid in screen.subscriptions and screen.queue.qsize() < screen.queue.maxsize // 2:
+                self.put(screen, body)
 
     def simulation_settings_changed(self, org_id):
         # After the settings commit, on the owning loop (as real_settings_changed_at).
@@ -2720,6 +2752,9 @@ class Realtime:
             _, peer.simulation = await self.read(self.agent_auth, ws.headers)
             cap_read_at = self.clock()
             speed_cap = await self.read(robot_speed_cap, self.factory, self.settings.org_id, rid) if peer.simulation else None
+            voice_read_at = self.clock()
+            voice_output = (await self.read(stored_voice_output, self.factory, self.settings.org_id)
+                            if hello.voice_reply_routing is True and not peer.simulation else None)
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
@@ -2760,6 +2795,9 @@ class Realtime:
                 changed_at, latest = self.speed_caps.get(rid, (float('-inf'), None))
                 self.put(peer, C.AgentLimits(max_speed_mps=latest if changed_at >= cap_read_at else speed_cap)
                          .model_dump(mode='json'))
+            if voice_output is not None:
+                _, changed_at, latest = self.voice_output_update
+                self.set_voice_output(peer, latest if changed_at >= voice_read_at else voice_output)
             peer.state = {'devices': [d.model_dump(mode='json') for d in hello.devices],
                           'latched': hello.latched, 'stop_gen': hello.stop_gen,
                           'remote_held': hello.remote_held}
@@ -2851,6 +2889,8 @@ class Realtime:
                             None, digest(ws.headers.get('authorization', '')[7:]))
                 elif msg.t == 'ping':
                     self.accept_ping(peer, msg.ping_id)
+                elif msg.t == 'voice.reply':
+                    self.deliver_voice_reply(rid, peer, msg.cue)
                 elif msg.t == 'slam.update':
                     if getattr(self, 'mapping', None) is not None:
                         try:

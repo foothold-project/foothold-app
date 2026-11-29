@@ -1,4 +1,5 @@
 """Optional registered-server telemetry; no second Core or cloud motion port."""
+from collections import deque
 from copy import deepcopy
 import json
 import math
@@ -103,6 +104,31 @@ class ReadOnlyObserver(Observer):
     def __init__(self, hub, feedback):
         super().__init__(hub)
         self.feedback = feedback
+        self.voice_reply_routing = False
+        self.voice_reply_output = 'body'
+        self.voice_replies = deque(maxlen=4)
+
+    def connect(self):
+        effects = super().connect()
+        if self.voice_reply_routing:
+            effects.messages[0]['voice_reply_routing'] = True
+        return effects
+
+    def queue_voice_reply(self, cue):
+        if self.connected and self.voice_reply_output == 'app':
+            self.voice_replies.append({'t': 'voice.reply', 'cue': cue})
+
+    def tick(self):
+        effects = super().tick()
+        replies = tuple(self.voice_replies) if self.connected else ()
+        self.voice_replies.clear()
+        return Effects(effects.motion, (*effects.messages, *replies))
+
+    def disconnect(self):
+        self.voice_replies.clear()
+        return super().disconnect()
+
+    shutdown = disconnect
 
     def _state(self):
         return {**super()._state(), **project(self.feedback.telemetry(), self.now())}
@@ -111,6 +137,11 @@ class ReadOnlyObserver(Observer):
         try:
             frame = json_object(raw) if isinstance(raw, (str, bytes)) else raw
         except (ValueError, TypeError, UnicodeError, RecursionError):
+            return self.tick()
+        if (isinstance(frame, dict) and frame.get('t') == 'voice.routing'
+                and self.voice_reply_routing and frame.get('output') in ('body', 'app')):
+            self.voice_reply_output = frame['output']
+            self.voice_replies.clear()
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             self.mapping.command(frame)

@@ -1,0 +1,37 @@
+{
+  "$id": "fh-app/1/ScreenVoiceReply",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cue": {
+      "enum": [
+        "wake",
+        "done",
+        "stopped",
+        "unknown",
+        "refused",
+        "error"
+      ],
+      "title": "Cue",
+      "type": "string"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "t": {
+      "const": "voice.reply",
+      "default": "voice.reply",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "cue"
+  ],
+  "title": "ScreenVoiceReply",
+  "type": "object"
+}

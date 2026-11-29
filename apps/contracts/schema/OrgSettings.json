@@ -304,6 +304,15 @@
       "minimum": 0.0,
       "title": "Stick Deadzone",
       "type": "number"
+    },
+    "voice_reply_output": {
+      "default": "body",
+      "enum": [
+        "body",
+        "app"
+      ],
+      "title": "Voice Reply Output",
+      "type": "string"
     }
   },
   "required": [
