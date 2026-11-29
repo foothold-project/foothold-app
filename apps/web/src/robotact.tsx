@@ -38,11 +38,31 @@ export function shape(u: number, dead: number, lo: number, hi: number, curve: (a
   return Math.sign(u) * (lo + curve((a - dead) / (1 - dead)) * (hi - lo));
 }
 
-/** 지금 누를 수 없는 동작(일어서기는 저수준 중만 막힘) */
-export const actOff = (name: ScreenAction['action'], lowlevel: boolean) => name === 'StandUp' ? lowlevel : lowlevel ? !LOWLEVEL.has(name) : FACTORY_OFF.has(name);
+/** 앉기 · 엎드리기 뒤 쉬는 자세(웹이 마지막으로 접수받은 것 · 서버 posture 에 앉음이 없을 때 쓴다) */
+export type RestPose = 'Sit' | 'StandDown' | null;
+/** 지금 자세: 앉음 = 서버 SITTING 또는 앉기 접수 뒤(엎드림 보고 전), 엎드림 = 서버 LYING(보고가 없으면 엎드리기 접수 뒤) */
+export const restOf = (posture: string | null | undefined, rest: RestPose) => ({
+  sitting: posture === 'SITTING' || (rest === 'Sit' && posture !== 'LYING'),
+  lying: posture ? posture === 'LYING' : rest === 'StandDown',
+});
+export const REAL_LYING_WHY = '실기 엎드림 뒤 서기: 아직 서버가 막음 (START 저수준 중)';
+export const STANDING_ALREADY = '이미 서 있습니다.';
+export const ACT_SITTING = '앉은 자세라 일어서기만 할 수 있습니다.';
+/** 「일어서기」 · 엎드린 뒤 다시 누른 「엎드리기」 가 보낼 명령(팀장 11/30 01:12 「L2+A 하면 엎드리기, 한 번 더 누르면 서기」 · app-lx 01:15 · 01:17 서버 기준).
+ *  시뮬 · 데모 · 실기 같은 규칙: 앉음 → RiseSit, 엎드림 → StandUp. 실기 START(저수준)에서 엎드림 뒤 StandUp 만 서버가 막아 null(그때만 비활성 · REAL_LYING_WHY).
+ *  서 있으면 null(서버 WRONG_POSTURE: StandUp 은 엎드림에서만). 자세 보고가 없으면(실기 순정) StandUp 을 보내고 서버가 판단. START 의 stand-from-fall 정책 명령은 아직 없음(정책 연결 대기) */
+export function standCmd(realLow: boolean, posture: string | null | undefined, rest: RestPose): { cmd: ScreenAction['action'] | null; why: string } {
+  const { sitting, lying } = restOf(posture, rest);
+  if (sitting) return { cmd: 'RiseSit', why: '' };
+  if (lying) return realLow ? { cmd: null, why: REAL_LYING_WHY } : { cmd: 'StandUp', why: '' };
+  if (realLow) return { cmd: null, why: STANDUP_WHY };
+  return posture == null ? { cmd: 'StandUp', why: '' } : { cmd: null, why: STANDING_ALREADY };
+}
+/** 지금 누를 수 없는 동작(일어서기는 저수준 중 일어설 길(standCmd)이 없을 때만 막힘 · canStand 를 안 주면 옛 규칙: 저수준이면 막음) */
+export const actOff = (name: ScreenAction['action'], lowlevel: boolean, canStand = false) => name === 'StandUp' ? lowlevel && !canStand : lowlevel ? !LOWLEVEL.has(name) : FACTORY_OFF.has(name);
 /** 막은 까닭 한 줄(없으면 '') · 앞 조건(조종권 · 연결)은 부르는 화면이 먼저 본다 */
-export function actWhy(name: ScreenAction['action'], lowlevel: boolean) {
-  if (name === 'StandUp' && lowlevel) return STANDUP_WHY;
+export function actWhy(name: ScreenAction['action'], lowlevel: boolean, canStand = false) {
+  if (name === 'StandUp' && lowlevel) return canStand ? '' : STANDUP_WHY;
   if (lowlevel ? !LOWLEVEL.has(name) : FACTORY_OFF.has(name)) return `${ACTION_NAMES[name]}: ${lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`;
   return '';
 }
