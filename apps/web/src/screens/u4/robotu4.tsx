@@ -5,7 +5,7 @@
 // 조종 · STOP 은 serverdrive.tsx useServerDrive 하나(이 파일은 자리만): 키는 ↑ 앞으로 · ↓ 뒤로 · ← → 옆걸음 · A D 돌기 · Space 정지(팀장 11-28 17:25 · Q · E 없음).
 import { useLang } from '../../lang';
 import { RobotDemoIncident } from '../../demoIncidents';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent as PEv, type ReactNode, type SetStateAction } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
@@ -419,7 +419,10 @@ const lentBlocked = (r: Robot) => {
   return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
 };
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
-type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기도 여기(실패 50: 큰 보기에서 조종권을 받아 Viewed → Driven 이 바뀌면 닫혔음) */ zoom: boolean; setZoom: (on: boolean) => void };
+type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기도 여기(실패 50: 큰 보기에서 조종권을 받아 Viewed → Driven 이 바뀌면 닫혔음) */ zoom: boolean; setZoom: (on: boolean) => void;
+  /** 「재개」 · 「조종 받고 …」 로 받는 중인 일 · 실기 한 번 더 누름 줄도 여기(실패 57: take 직후 서버가 holder 전에 take 없는 lease 프레임을 보내 Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일을 잊었음) */
+  afterTake: AfterTake | null; setAfterTake: Dispatch<SetStateAction<AfterTake | null>>; again: string | null; setAgain: (run: string | null) => void };
+type AfterTake = { op: TakeOp; at: number };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
   const d = useServerDrive(c, r, undefined, lent, U4_STOP_NOTE), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
@@ -442,8 +445,14 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
   const sensor = r.sim !== true && !runOf(r, rt.get(r.id).state?.run);   // 실기 · 임무 없음 = 작은 칸 센서(팀장 23:07)
-  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
-  return own ? <Driven c={c} r={r} o={o} /> : lent ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
+  const [afterTake, setAfterTake] = useState<AfterTake | null>(null), [again, setAgain] = useState<string | null>(null);
+  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, afterTake, setAfterTake, again, setAgain, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
+  // 실패 57: take 를 보낸 뒤 서버는 내 holder 프레임 전에 take 없는 lease 프레임(holder null · none)을 먼저 보낸다. 그 사이 canDrive 가 잠깐 거짓이 되어
+  // Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일 · 열린 창 · 확인 줄 · 입력이 모두 사라졌음. 받는 중(busy take)에는 앞 조각을 그대로 둔다
+  const was = useRef<'own' | 'lent' | null>(null), taking = rt.get(r.id).busy === 'take';
+  const kind = own ? 'own' : lent ? 'lent' : taking ? was.current : null;
+  was.current = kind;
+  return kind === 'own' ? <Driven c={c} r={r} o={o} /> : kind === 'lent' ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
 export const stopHeld = stopConfirmed;
@@ -457,6 +466,8 @@ export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ON
   : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** A3 P0: 조종권 없이 정지 잠긴 내 담당 로봇 · 「재개」 를 누르면 받기 → 풀기 → 이어 감 */
+/** 실패 57: 실기는 첫 누름 = 조종권 받기만(팀장 결정 전 두 번 누름) · 받은 뒤 이 줄로 한 번 더 누르게 */
+export const TAKEN_PRESS_AGAIN = '조종권을 받았습니다 · 「재개」 또는 「복귀」 를 한 번 더 누르세요';
 export const TAKE_RESUME_HOW = '정지 잠금 · 「재개」 를 누르면 조종권을 받아 잠금을 풀고 임무를 이어 갑니다';
 const TAKE_RESUME_MS = 15_000;
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
@@ -791,8 +802,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 다시 잠김(다른 콘솔 STOP 포함)이면 재개 거절보다 지금 잠금 · 정지 확인 줄이 먼저(Codex 62a9b905 P1 · 02 L60)
   const stopNewer = (l.stop?.n ?? null) !== (rq?.stopN ?? null);   // 보낸 때의 STOP 차례는 rt 재개 요청에(다시 마운트해도 같음 · reviewer 62a9b905)
   // A3 P0 (팀장 14:33 「정지 뒤 재개 없음」): 임무(RUN) · 남이 아닌 빈 조종권으로 정지 잠긴 내 담당 로봇은 「재개」 한 번 = 조종권 받기 → 받으면 위 재개 길(풀기 → 0 → resume)
-  const [afterTake, setAfterTake] = useState<{ op: TakeOp; at: number } | null>(null);
+  const { afterTake, setAfterTake } = o;
   const [askAbort, setAskAbort] = useState(false);
+  const { again, setAgain } = o;   // 실패 57 실기: 받기만 한 멈춘 임무(run_id) · 한 번 더 누르라는 줄
   const takeOk = !mine && can && online && !d.off && !d.takeWhy && !holdWhy(r, c.user.id) && !lentWhy && d.stopLine?.tone !== 'bad';
   // 실패 52: 멈춘 임무(PAUSED)에서 조종권이 풀려(조종자 없음) 잠금이 아니어도 재개 · 복귀 · 취소는 받기 → 그 일. run.control 은 조종권이 있어야 서버가 받음(일시정지만 RUN 예외)
   const takeRun = takeOk && s?.run?.status === 'PAUSED' && !RUN_END.has(s.run.status) ? s.run : null;
@@ -803,13 +815,21 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     const left = TAKE_RESUME_MS - (rt.now() - afterTake.at);
     if (left < 0) return setAfterTake(null);
     // 시한은 타이머로(재검토 B): 받기가 거절되고 상태(rev)가 그대로여도 15 초 뒤 「조종권 받는 중…」 을 풂
-    if (!mine) { const t = window.setTimeout(() => setAfterTake((x) => (x === afterTake ? null : x)), left + 1); return () => clearTimeout(t); }
-    setAfterTake(null);
+    const wait = () => { const t = window.setTimeout(() => setAfterTake((x) => (x === afterTake ? null : x)), left + 1); return () => clearTimeout(t); };
+    if (!mine) return wait();
+    // 실패 57: 받은 순간 한 번만 보고 끝내면, 그때 상태가 아직 옛 값(잠금 모름 · 정지 확인 전 · 멈춤 보고 전)이면 아무것도 안 나감(첫 누름 = take 만).
+    // 정할 수 있을 때까지(같은 15 초 시한 안) 상태가 올 때마다 다시 본다
     const now = rt.get(r.id).state, pr = now?.run?.status === 'PAUSED' ? now.run : null;
-    if (afterTake.op === 'abort') { if (pr) rt.run(r.id, 'abort', { run_id: pr.run_id }); return; }   // 취소는 잠금과 상관없이(서버: 안전 쪽 · 움직임으로 막지 않음)
-    if (stopHeld(now)) openRestart(afterTake.op);
-    else if (pr && now?.latched === false) setAutoRes({ op: afterTake.op, n: l.stop?.n ?? null, at: rt.now() });   // 잠금 아님 = 풀기 없이 0 → 그 일(autoRes 길)
-  }, [afterTake, mine, l.rev]);
+    if (afterTake.op === 'abort') { setAfterTake(null); if (pr) rt.run(r.id, 'abort', { run_id: pr.run_id }); return; }   // 취소는 잠금과 상관없이(서버: 안전 쪽 · 움직임으로 막지 않음)
+    if (stopHeld(now)) { setAfterTake(null); openRestart(afterTake.op); return; }
+    if (pr && now?.latched === false) {
+      setAfterTake(null);
+      // 잠금 아님 = 풀기 없이 0 → 그 일(autoRes 길). 실기는 팀장 결정 전까지 두 번 누름: 받기만 하고 「재개」 · 「복귀」 를 한 번 더 누르라고 보임
+      if (noAsk) setAutoRes({ op: afterTake.op, n: l.stop?.n ?? null, at: rt.now() }); else setAgain(pr.run_id);
+      return;
+    }
+    return wait();
+  }, [afterTake, mine, l.rev, s]);
   const runGo = (op: Op) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }); } };
   const resumeGo = () => runGo('resume');
   useEffect(() => {
@@ -850,6 +870,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
   const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
+  const againOn = !!again && !!paused && paused.run_id === again && !resumeBusy && !returnBusy && !(rq && (rq.op === 'resume' || rq.op === 'return') && rq.run_id === again);
   const lockTag = !mine && stopHeld(s) && d.stopLine?.tone !== 'bad' ? (takeGo ? TAKE_RESUME_HOW : lockHow(c, r, holderOf(r), can)) : null;
   const offTag = can && d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 «조종 시작»을 다시 누르세요' : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
@@ -859,6 +880,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const stopRow = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
   const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused ? ' · 잠금을 풀면 임무를 이어 갈 수 있습니다' : ''}</div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how>{lockTag}</div>
+    : againOn ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-take-again>{TAKEN_PRESS_AGAIN}</div>
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div>
     : gapTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
