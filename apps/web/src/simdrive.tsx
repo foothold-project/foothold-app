@@ -184,6 +184,8 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
         <div className="fh-row">{l.code !== 403 && <button type="button" className="btn pri" disabled={!!wait} onClick={() => sim.connect()}>{wait ? `다시 연결(${wait}초 뒤)` : '다시 연결'}</button>}<button type="button" className="btn" onClick={() => sim.end()}>끝내기</button></div></>
     : <p className="lv-note" role="status" data-sim="linking">출입증을 받아 {s.robot && short(s.robot.robot_id)} 에 직접 연결하는 중입니다…</p>;
   else if (s.step === 'drive') body = <p className="lv-note" role="status" data-sim="small">시뮬이 작은 창에 떠 있습니다 · 작은 창의 «크게 보기»로 조종 화면에 돌아갑니다.</p>;   // 나가기 뒤 작은 창(App SimPip)
+  else if (s.step === 'handoff') body = <><p className="lv-note" role="status" data-sim="handoff">조종 화면을 여는 중입니다 · 로봇 목록에 들어오면 엽니다.</p>   {/* 시뮬 = 실기: 서버 경유 조종 화면으로 넘기는 중 */}
+    <div className="fh-row"><button type="button" className="btn" data-sim-retry-open onClick={() => sim.retryOpen()}>다시 확인</button></div></>;
   else if (s.step === 'ending') body = <p className="lv-note" role="status" data-sim="ending">조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…</p>;
   else if (s.step === 'checking') body = <><p className="fh-why" role="status" data-sim="checking">확인 중 · {s.err} {s.listed && s.robot && (s.mine.some((r) => r.robot_id === s.robot!.robot_id) ? '목록에 아직 있습니다.' : '목록에는 없지만 정리됐다고 단정할 수 없습니다.')}</p>
     <div className="fh-row"><button type="button" className="btn pri" onClick={() => sim.end()}>다시 끝내기</button><button type="button" className="btn" onClick={() => sim.load()}>다시 확인</button><button type="button" className="btn" onClick={() => sim.reset()}>처음으로</button></div></>;
@@ -195,7 +197,7 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
       <button type="button" className="btn" onClick={() => sim.cleanupSlot(r)}>정리</button></li>)}</ul>}
     {s.mine.length > 0 && <ul className="dv-cards" aria-label="내 시뮬 로봇">{s.mine.map((r) => <li key={r.robot_id} className="card dv-card">
       <div className="fh-row"><b>{short(r.robot_id)}</b><Chip tone="off" text="시뮬" /><span className="lbl">{worldName(s, r.world_id)} · {STATE[r.state]}</span></div>
-      <div className="fh-row">{r !== resume && <button type="button" className="btn pri" onClick={() => sim.attach(r)}>{view ? '보기' : '직접 연결'}</button>}<button type="button" className="btn" onClick={() => sim.end(r)}>{r.state === 'ERROR' ? '정리' : '끝내기'}</button></div></li>)}</ul>}
+      <div className="fh-row">{r !== resume && <button type="button" className="btn pri" onClick={() => sim.attach(r)}>{view ? '보기' : '조종 화면 띄우기'}</button>}<button type="button" className="btn" onClick={() => sim.end(r)}>{r.state === 'ERROR' ? '정리' : '끝내기'}</button></div></li>)}</ul>}
     {!only && <fieldset className="fh-field" style={{ border: 0, padding: 0, margin: 0 }} data-sim-engine><legend>시뮬</legend>
       <ul className="fh-list" aria-label="시뮬 고르기">{([['mujoco', 'MuJoCo', '이 기기에서 계산'], ['gazebo', 'Gazebo', gz ? '서버에서 계산' : `서버에서 계산 · ${!s.worldsOk ? '월드 목록을 받지 못해' : s.managerError ? '시뮬 관리자에 닿지 않아' : '서버에 띄울 월드가 없어'} 지금 고를 수 없음`]] as const).map(([id, name, note]) =>
         <li key={id}><label className="fh-row">

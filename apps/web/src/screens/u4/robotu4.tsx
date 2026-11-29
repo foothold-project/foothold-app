@@ -222,8 +222,8 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
 
 /** 카메라 · 깊이 · 라이다 받기. 세 채널 다 이 로봇 화면에 붙여 두고 보이는 칸만 켠다(on). 숨겼다 다시 열어도 epoch 기록이 이어진다(RV-450 ② · RV-452).
  *  can = 서버가 이 화면의 조종을 허용한 로봇만 받는다(허용 안 된 로봇은 보기만 · 카메라 · 라이다 연결도 없음 · 옛 세 칸 화면과 같음) */
-function useFeeds(id: string, view: string, can: boolean) {
-  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb')), depth: useDriveFeed(id, 'depth', can && view === 'depth'), lidar: useDriveFeed(id, 'lidar', can && view === 'lidar') };
+function useFeeds(id: string, view: string, can: boolean, sim: boolean) {
+  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim), depth: useDriveFeed(id, 'depth', can && view === 'depth', sim), lidar: useDriveFeed(id, 'lidar', can && view === 'lidar', sim) };
 }
 type Feeds = ReturnType<typeof useFeeds>;
 /** 보기만 하는 로봇의 빈 칸 까닭(영상 연결을 열지 않음) */
@@ -544,7 +544,7 @@ function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
 }
 function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const { l, s, mine } = d;
-  const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false), [view, setView] = useState<View>('rgb'), fs = useFeeds(r.id, view, can);
+  const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false), [view, setView] = useState<View>('rgb'), fs = useFeeds(r.id, view, can, !!r.sim);
   // 메인 칸 확대(팀장 11-28 17:33 · 시안 밖 · 새로 그림): 더블클릭 · Esc · 「돌아가기」. 브라우저 전체 화면이 아니라 무대 안에서 제자리 → 무대 전체로(FLIP · transform 만)
   const [zoom, setZoom] = useState(false), viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
   const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); setZoom(on); };

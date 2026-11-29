@@ -11,6 +11,8 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
+import { simMedia } from '../drivemedia';
+import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
 import { driveBlock } from '../fake';
@@ -132,6 +134,14 @@ function ready() {
 describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-media)', () => {
   const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`) && x.readyState !== 3).pop();
   const video = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA', ...p });
+  it('simMedia 가 켜져도(기본) 실기는 그대로 카메라 · 라이다를 엶 (시뮬 라이다만 · app-lx 10:46)', () => {
+    expect(simMedia.on).toBe(true);
+    mount(true, 'u-kim', '#/drive');
+    serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!);
+    expect(media('rgb')).toBeTruthy();
+    expect(media('lidar')).toBeTruthy();
+  });
   it('서버 경유 실기는 카메라 · 라이다를 받아 그리고, 뎁스는 고른 동안만 연다. 보내는 것 0', () => {
     mount(true, 'u-kim', '#/drive');
     serve(KIM, 'r3', 'r7', 'r1');
@@ -2767,7 +2777,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
 });
 
 // 폰 데모 로봇(목록 sim · demo true · app-lead 11-28 22:40 · reviewer 코드 전 판정 22:47): 데모 = 실기 → 서버 경유 u1 조종 화면.
-// 내 시뮬 슬롯(demo false)과 모름(undefined)은 지금처럼 simdrive 직결 길. 속도는 웹 상한(OrgSettings sim_* · 서버는 시뮬 cmd 상한을 검사하지 않는다)
+// 내 시뮬 슬롯(demo false)과 모름(undefined)도 내 것이면 같은 u1(시뮬 = 실기 · lead 09:01). 속도는 웹 상한(OrgSettings sim_* · 서버는 시뮬 cmd 상한을 검사하지 않는다)
 describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   const R7 = ROBOTS.find((r) => r.id === 'r7')!;
   const robots = (demo: boolean | undefined) => ROBOTS.map((r) => (r.id === 'r7' ? { ...R7, sim: true, demo, serverDrive: false } : r));
@@ -2784,13 +2794,17 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect($('.u1-chip .tag')).toBeNull();
   });
 
-  it('demo false(내 시뮬) · undefined(모름)는 지금처럼 조종 화면을 열지 않음 · 카드는 직결 안내', () => {
+  // 뜻 바뀜(시뮬 = 실기 · lead 09:01): 옛 「demo false · undefined 는 조종 화면을 열지 않음(직결 카드)」 → 내가 띄운 시뮬도 서버 경유 u1 조종 화면. 남이 띄운 시뮬은 열지 않음
+  it('demo false(내 시뮬) · undefined(모름)도 내 시뮬이면 서버 경유 u1 조종 화면 · 남이 띄운 시뮬은 열지 않음', () => {
     for (const d of [false, undefined]) {
       open(d);
-      expect($('.u1d')).toBeNull();
-      expect($('[data-sim-card]')).not.toBeNull();
+      expect($('.u1d')).not.toBeNull();
+      expect(location.hash).toBe('#/drive/r7');
       act(() => root!.unmount()); root = null; box.remove();
     }
+    settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+    mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...R7, sim: true, demo: false, owner: 'u-kim', serverDrive: false } : r))); serve(PARK, 'r7');
+    expect($('.u1d')).toBeNull();
   });
 
   it('로봇 연결 카드: 데모는 「연결」 단추 · 「시뮬」 칩 없음', () => {
@@ -2824,6 +2838,81 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(press('ArrowRight')).toEqual([0, -0.5, 0]);
   });
 
+  it('내가 띄운 시뮬(demo false · 서버 경유 u1): 조종권 → 잠금 해제 → 손잡이 앞 = 0 아닌 서버 중계 cmd · 시뮬 천장 1.5 안 (Codex c5c42222 P1)', () => {
+    open(false, { ...ORG, real_max_vx: 0.5 });
+    ready();
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('unlock')).toHaveLength(1);
+    const { fwd } = sticks();
+    const a = lstick(fwd, 1);
+    expect(a[0]).toBe(1.5);   // 시뮬 천장(teleopCaps 시뮬) · 실기 상한 real_max_vx 0.5 아님
+    const half = lstick(fwd, 0.5);
+    expect(half[0]).toBeGreaterThan(0); expect(half[0]).toBeLessThanOrEqual(1.5);
+    expect(cmds().every((m) => m.robot === 'r7')).toBe(true);
+  });
+  it('내가 띄운 시뮬 u1: simMedia(기본 켬 · S9 · S9b)면 라이다만 열고 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 4403 은 「영상을 볼 권한이 없습니다」 · 다시 붙지 않음 · 끄면 소켓 0 (app-lx ③ · 10:46 · reviewer 13:27)', () => {
+    const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`));
+    expect(driveMediaSrc).toContain('export const simMedia = { on: true };');   // app-lx 묶음 67eded21 에 S9 · S9b 가 들어 켠 채로 냄(lead 13:27)
+    open(false);
+    expect(media('rgb')).toHaveLength(0);   // 시뮬은 라이다만(app-lx 10:46) · rgb · 뎁스는 열지 않음
+    expect(media('depth')).toHaveLength(0);
+    expect(media('lidar').filter((x) => x.readyState !== 3)).toHaveLength(1);
+    expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 카메라 영상 없음 · 라이다만');
+    expect(box.querySelector('img.dv-video')).toBeNull();
+    act(() => media('lidar')[0].drop(4403));
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(media('lidar')).toHaveLength(1);   // 4403 이면 다시 붙지 않음
+    expect(box.textContent).toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
+    expect(box.textContent).not.toContain('시뮬 로봇은 아직 영상 없음');
+    act(() => root?.unmount()); root = null; box.remove();
+    simMedia.on = false;
+    try {
+      open(false);
+      expect(media('lidar')).toHaveLength(1);   // 꺼짐 = 새 소켓 없음(앞의 하나뿐)
+      expect(media('rgb')).toHaveLength(0);
+      expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
+    } finally { simMedia.on = true; }
+  });
+  it('drive-media 닫힘 코드(app-lx 서버): 4403 = 권한 거절 · 다시 열지 않고 탭 숨김 · 다시 보임 · 로봇 끊김 → 다시 연결에도 거절 글 그대로 · 1013 · 1006 = 2 초 뒤 다시 엶 (Codex 4e5342bd P2)', () => {
+    const media = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/lidar'));
+    const live = () => media().filter((x) => x.readyState !== 3);
+    open(false);
+    expect(live()).toHaveLength(1);
+    // 다시 시도하는 닫힘: 1013(서버 잠시 못 받음) · 1006(끊김 · 거절된 연결 올림도 브라우저에는 1006)
+    for (const code of [1013, 1006]) {
+      const n = media().length;
+      act(() => live()[0].drop(code));
+      expect(box.textContent).not.toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
+      tick(2000);
+      expect(media()).toHaveLength(n + 1);   // 다시 엶
+      expect(live()).toHaveLength(1);
+    }
+    act(() => live()[0].drop(4403));
+    const n = media().length, denied = () => expect(box.textContent).toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
+    denied();
+    hide();
+    denied();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    denied();
+    act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });
+    denied();
+    act(() => { push('r7', { connection: 'ONLINE' } as Partial<ScreenState>); });
+    denied();
+    tick(10_000);
+    expect(media()).toHaveLength(n);   // 거절 뒤엔 새 소켓 없음
+  });
+  for (const [code, why] of [[4401, '로그인이 끝나 영상을 받지 않습니다'], [1008, '서버가 이 영상 채널을 받지 않습니다']] as const) {
+    it(`S17 시뮬 ${code}: 실기와 같은 규칙 · 다시 붙지 않고 거절 글`, () => {
+      const media = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/lidar'));
+      open(false);
+      act(() => media()[0].drop(code));
+      const n = media().length;
+      expect(box.textContent).toContain(why);
+      tick(10_000);
+      expect(media()).toHaveLength(n);
+    });
+  }
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
     ready();

@@ -64,7 +64,21 @@ const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(ro
 
 /** 이 칸이 떠 있는 동안(on) 그 채널을 받는다 — on=false 면 열지 않고, 꺼지면 닫고 비운다.
  *  그 로봇의 장치 표를 이번 상태 연결에서 받고 go2-identity 가 영구 오류가 아닐 때만 연다. 영구 오류면 구독을 놓고 남은 그림을 버린 채 «신호 없음 — 까닭» */
-export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
+/** 시뮬 로봇 drive-media 스위치 한 곳. 서버 S9 · S9b(app-lx 다음 묶음 67eded21)부터 시뮬도 보내므로 켬(true). 끄면 시뮬은 소켓을 열지 않고 SIM_NO_MEDIA.
+ *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 시뮬은 SIM_CH 채널만 열고, 나머지 칸은 SIM_CAM_NONE */
+export const simMedia = { on: true };
+const SIM_CH: readonly DriveCh[] = ['lidar'];
+export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)';
+/** 서버 drive-media 닫힘 코드(S17 · 실기 · 시뮬 같은 규칙) → 다시 붙지 않을 때의 글. null = 1013(서버 잠시 못 받음) · 1006(끊김 · 코드 없음) · 1001(서버 나감) · 1012(서버 다시 켬)만 2 초 뒤 다시 */
+export const closedText = (code: number | undefined): string | null =>
+  code === undefined || code === 1006 || code === 1001 || code === 1012 || code === 1013 ? null
+  : code === 4401 ? '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요'
+  : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부 — 서버(S17)가 reason 을 싣지 않아 가를 수 없어 두 까닭을 다 말함
+  : code === 1008 ? '서버가 이 영상 채널을 받지 않습니다'
+  : `서버가 영상 연결을 닫았습니다 (코드 ${code})`;
+/** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음). 닫힘 코드 규칙은 실기와 같음(closedText) */
+export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false): DriveFeed {
+  const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
   const [feed, setFeed] = useState<Raw>(blank), hold = useRef((_g: Gate) => {});
   useEffect(() => {
     const r = epsRobot(robot);
@@ -74,8 +88,9 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
   const gate = gateOf(useLive(robot).state, macBody(robot)), now = useRef(gate);
   now.current = gate;
   useEffect(() => {
-    if (!on) return;
-    let ws: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined, alive = true;
+    if (!on || simOff) return;
+    // denied = 다시 붙지 않는 닫힘(closedText · 4401 · 4403 · 1008 등)을 받음: 이 구독(로봇 · 채널 · 켬)이 바뀌기 전엔 다시 열지 않고 거절 글을 그대로 둠(탭 숨김 · 로봇 끊김에도 · Codex 4e5342bd P2)
+    let ws: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined, alive = true, denied = false;
     const ep = (epsRobot(robot).ch[ch] ??= { epoch: null, gone: new Set() });
     let top = -1, pending: MediaPointCloudHeader | null = null, skip = false, ver = 0;   // skip = pending 의 본문은 읽기만 하고 쓰지 않음 — 이미 본 판·지난 epoch 판(RV-443 ④)
     const gone = ep.gone;   // 지난 epoch(에이전트가 켤 때마다 52비트 무작위라 다시 쓰지 않음)
@@ -125,17 +140,17 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
       const w = ws = new WebSocket(driveMediaUrl(robot, ch));
       w.binaryType = 'arraybuffer';
       w.onmessage = (e: { data?: unknown }) => { if (ws === w) frame(e.data); };
-      w.onclose = () => { if (ws === w) { ws = null; again('lost', '연결이 끊겼습니다'); } };
+      w.onclose = (e?: { code?: number }) => { if (ws !== w) return; ws = null; const why = closedText(e?.code); if (why) { alive = false; denied = true; return clear('none', why, true); } again('lost', '연결이 끊겼습니다'); };   // 거절(4401 · 4403 · 1008 등)은 다시 붙지 않음 · 1001 · 1006 · 1012 · 1013 만 다시 시도
     }
-    const vis = () => { if (document.visibilityState === 'hidden') { close(); clear('off'); } else open(); };
+    const vis = () => { if (denied) return; if (document.visibilityState === 'hidden') { close(); clear('off'); } else open(); };
     // 장치 표 확인 전·로봇 끊김이면 닫고 받은 그림은 남긴다(«마지막 그림»), 영구 오류면 닫고 그림을 버린다
-    hold.current = (g) => { if (g === 'ok') { if (!ws) clear('wait'); return open(); } close(); if (g === 'fault') clear('none', BODY_FAULT, true); else clear('wait', BODY_CHECK); };
+    hold.current = (g) => { if (denied) return; if (g === 'ok') { if (!ws) clear('wait'); return open(); } close(); if (g === 'fault') clear('none', BODY_FAULT, true); else clear('wait', BODY_CHECK); };
     document.addEventListener('visibilitychange', vis);
     hold.current(now.current);
     return () => { alive = false; hold.current = () => {}; close(); document.removeEventListener('visibilitychange', vis); setFeed(blank()); };
-  }, [robot, ch, on]);
+  }, [robot, ch, on, simOff]);
   useEffect(() => hold.current(gate), [gate]);
-  return gate === 'fault' ? blank('none', BODY_FAULT) : feed;
+  return simOff ? blank('none', simMedia.on ? SIM_CAM_NONE : SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
 }
 
 /** 신선도 시계: 켜진 동안 0.25 s 마다 다시 그림 — 소켓이 열린 채 판이 멈춰도 2 초(STALE_MS) 뒤 «마지막 그림» · «신호 없음» 으로 바꾼다.

@@ -24,7 +24,7 @@ const fl = (id: string, building_id: string, name: string, level: number) => ({ 
 const SITES = [{ id: 'st1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st1', name: '본동', floors: [fl('f1', 'b1', '1층', 1), fl('f2', 'b1', '2층', 2)] }] },
   { id: 'st2', name: '시뮬 공장', purpose: 'SIM', buildings: [{ id: 'b2', site_id: 'st2', name: '공장', floors: [fl('g1', 'b2', '1층', 1)] }] }];
 
-let calls: string[] = [];
+let calls: string[] = [], sites: unknown[] = SITES, TWINS: Record<string, string> = {};
 function serve() {
   calls = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
@@ -39,7 +39,9 @@ function serve() {
     if (path === '/dashboard') return ok({ robots_total: 1, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] });
     if (path === '/notifications') return ok({ items: [], next_cursor: null, unread_count: 0 });
     if (path === '/events') return ok({ items: [], next_cursor: null });
-    if (path === '/sites') return ok({ items: SITES, next_cursor: null });
+    if (path === '/sites') return ok({ items: sites, next_cursor: null });
+    const tw = /^\/map-versions\/([^/]+)\/simulation-twin$/.exec(path);
+    if (tw && TWINS[tw[1]]) return ok({ map_version_id: tw[1], simulation_map_version_id: 'sv-' + tw[1], simulation_floor_id: TWINS[tw[1]], terrain_id: 't1' });
     if (path === '/scenarios') return ok({ items: SCENS.filter((s) => q.get('archived') === 'true' || !s.archived_at), next_cursor: null });
     return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   });
@@ -54,7 +56,7 @@ async function open(hash: string, phone = false) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { sites = SITES; TWINS = {}; act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const sheet = async () => {
@@ -84,6 +86,40 @@ describe('폰 조종 시나리오 시트 — 조종할 때 고르기', () => {
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['r-a']);
   });
 
+  it('내가 띄운 시뮬(서버 경유 u1)은 시뮬 장소 층의 시나리오 · 층을 모르면 시뮬 장소 전체 (시뮬 = 실기 · Codex c5c42222 P2)', async () => {
+    RA = { ...robotA(at('g1')), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    const s = await sheet();
+    expect(names(s)).toEqual(['시뮬 순찰']);
+    expect(s.textContent).toContain('시뮬 공장 › 공장 › 1층의 시나리오입니다.');
+    act(() => root?.unmount()); box.remove(); clearPlans();
+    RA = { ...robotA(null), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    const s2 = await sheet();
+    expect(names(s2)).toEqual(['시뮬 순찰']);
+    expect(s2.textContent).toContain('시뮬 장소의 시나리오를 모두 보여 줍니다');
+  });
+  it('시뮬 층이 실기 1층의 3D 쌍둥이(서버 simulation-twin 확인)면 1층 시나리오도 · 확인 안 된 2층은 없음 (Codex 788d28ed P2)', async () => {
+    const fv = (id: string, name: string, level: number) => ({ ...fl(id, 'b1', name, level), approved_version_id: `v-${id}` });
+    sites = [{ ...SITES[0], buildings: [{ ...SITES[0].buildings[0], floors: [fv('f1', '1층', 1), fv('f2', '2층', 2)] }] }, SITES[1]];
+    TWINS = { 'v-f1': 'g1', 'v-f2': 'g9' };   // f1 판의 쌍둥이 = g1(이 로봇 층) · f2 판의 쌍둥이 = 다른 층
+    RA = { ...robotA(at('g1')), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    const s = await sheet();
+    expect(names(s)).toEqual(['1층 순찰', '시뮬 순찰']);
+    expect(calls.filter((c) => c.includes('/simulation-twin')).sort()).toEqual(['GET /map-versions/v-f1/simulation-twin', 'GET /map-versions/v-f2/simulation-twin']);
+  });
+  it('쌍둥이 확인이 없거나(404) 실패하면 시뮬 층 시나리오만', async () => {
+    const fv = (id: string, name: string, level: number) => ({ ...fl(id, 'b1', name, level), approved_version_id: `v-${id}` });
+    sites = [{ ...SITES[0], buildings: [{ ...SITES[0].buildings[0], floors: [fv('f1', '1층', 1), fv('f2', '2층', 2)] }] }, SITES[1]];
+    RA = { ...robotA(at('g1')), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    expect(names(await sheet())).toEqual(['시뮬 순찰']);
+  });
   it('층을 모름: 실기 장소 시나리오 전체(층 이름 함께) + 안내 한 줄, 시뮬 장소 시나리오는 없음', async () => {
     RA = robotA(null);
     serve();

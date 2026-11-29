@@ -12,7 +12,8 @@ import { holdReload } from './chunkreload';
 
 
 /** pick 고르기 · starting 띄우는 중 · unsure 시작 확인 안 됨(서버 STARTING 일 수 있음) · linking 출입증·연결 · drive 조종 화면 · ending 끝내는 중 · checking 정리 확인 안 됨 */
-export type Step = 'pick' | 'starting' | 'unsure' | 'linking' | 'drive' | 'ending' | 'checking';
+/** handoff = 띄운 · 고른 내 시뮬을 서버 경유 조종 화면으로 넘기는 중(로봇 목록에 들 때까지 · 그동안 STOP 은 옛 길: 이 슬롯 정리) */
+export type Step = 'pick' | 'starting' | 'unsure' | 'linking' | 'drive' | 'ending' | 'checking' | 'handoff';
 type Cam = 'wait' | 'frame' | 'none' | 'lost' | 'off';
 export type Link = {
   at: 'connecting' | 'open' | 'closed'; welcome: PhoneWelcome | null; st: PhoneState | null; stAt: number; /** st 를 보낸 연결(gen) · 그 뒤 연결이 바뀌어도 이 보고의 출처 */ stConn?: number; lease: string | null;
@@ -36,7 +37,8 @@ export type Link = {
 export type Sim = {
   step: Step; catalog: SimCatalog | null; worldsOk: boolean; mine: SimRobot[]; listed: boolean; err: string; robot: SimRobot | null; since: number; link: Link | null;
   /** STOP: agent = 에이전트에 직접 보냄, cleanup = 로봇에 연결 전이라 명령 없이 그 슬롯을 정리(서버 STOP 경로는 쓰지 않음 — ADR-002 §5) */
-  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 의 확인(STOP 연결 = 보고 연결 · 잠금 · 출력 0) 글과 그 시각. 다시 연결(fresh) · 실패한 다시 시도에도 남는 이력. 로봇이 풀리거나 출력이 다시 나면 지움 */ seen?: { text: string; at: string } } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
+  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 의 확인(STOP 연결 = 보고 연결 · 잠금 · 출력 0) 글과 그 시각. 다시 연결(fresh) · 실패한 다시 시도에도 남는 이력. 로봇이 풀리거나 출력이 다시 나면 지움 */ seen?: { text: string; at: string };
+    /** 확인됐다가 잠긴 채 출력이 다시 남(at = 확인 시각 · back = 다시 난 시각): 「확인 못 받음」 과 가름(Codex 4e5342bd P2 · F-COM-02) */ undone?: { at: string; back: string } } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
   /** 이 시각(단조) 전에는 다시 연결하지 않는다(1013 뒤 늘리는 간격·출입증 429 retry_after) */
   retryAt: number;
   /** 관리자 remaining_s를 받은 뒤의 단조 시계 기한(폰 UTC 시계와 무관). */
@@ -45,6 +47,10 @@ export type Sim = {
   slotBusy: boolean; busyWhy: string; taken: string[]; cleanup: SimCleanupSlot[]; managerError: SimRobotList['manager_error'];
   /** 실기(주변 찾기에서 고른 에이전트) — 있으면 시뮬 띄우기·정리(DELETE) 길을 타지 않는다. relay = 앱 중계의 127.0.0.1 포트(0 = 아직) */
   real: Real | null; relay: number;
+  /** 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬 로봇 id. App 이 서버 경유 조종 화면(폰 u1 #/drive/<id> · PC 로봇 탭 robotu4)으로 옮긴 뒤 sim.opened() 로 비운다 */
+  drive: string | null;
+  /** 넘기기 다시 시도 횟수(로봇 목록 다시 받기 · App 이 이 값이 바뀌면 다시 받는다) */
+  driveTry: number;
 };
 /** 실기 에이전트(mDNS agent=ws://host:port/phone/ws). 앱 WebView 는 https 화면이고 Go2 Wi-Fi 는 기본 망이 아닐 수 있어 직접 붙지 못한다 —
  *  앱(Go2Link.java)이 127.0.0.1 임시 포트를 열고 Wi-Fi 에 묶은 소켓으로 host:port 에 바이트만 잇는다(출입증·fh-phone/1 은 끝까지 그대로) */
@@ -55,7 +61,7 @@ export const NO_RELAY_MS = 4500;
 
 export const CMD_MS = 50, PING_MS = 1000;
 const now = () => performance.now();
-const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0 });
+const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0, drive: null, driveTry: 0 });
 const runtimeUntil = (r: SimRobot) => typeof r.remaining_s === 'number' && Number.isFinite(r.remaining_s) && r.remaining_s >= 0
   ? now() + r.remaining_s * 1000 : null;
 /** 05 §13.9 시작 전 확실한 거부 (status, code) 고정 목록 — 이 밖(SIM_SLOT_BUSY 포함)은 불확실 */
@@ -106,7 +112,14 @@ holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop()
 /** STOP 결과 한 줄. 보냈다는 것과 로봇이 알린 잠금 · 멈춤 출력(applied)을 나눠 쓴다(확인 안 된 «정지됨» 없음, F-COM-01). 조종 화면 · 앱 오류 안내가 같은 글 */
 export function simStopText(s: Sim) {
   const t = stopBase(s), p = s.stop;
-  if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;
+  if (!t || p?.via !== 'agent') return t;
+  // 다시 연결해 열린 뒤: 새 연결은 옛 연결의 STOP 을 확인할 수 없다(연결 id 검사). 새 연결의 보고와 옛 STOP 의 확인 이력을 나눠 씀 · 「확인 대기」 로 남지 않음(F-COM-02 · Codex 8825e7ef P2)
+  if (s.link?.at === 'open' && p.conn !== gen) {
+    const st = s.link.st;   // 다시 연결하면 link 는 새것(fresh · st null)이라 이 보고는 늘 새 연결의 것
+    const now = st ? `지금 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '새 연결의 보고를 기다립니다';
+    return `다시 연결됨 · ${now} · ${p.seen ? `이력 ${p.seen.at} STOP 확인: ${p.seen.text}` : p.undone ? undoneText(p.undone) : '이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다'}`;
+  }
+  if (s.link?.at === 'open') return t;
   // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
   // 같은 연결의 보고면 그것이 가장 새 보고. 다시 연결로 link 가 바뀌었으면 새 연결의 가장 새 보고를 「마지막으로 받은 보고」 로(이 STOP 의 확인은 아님),
   // 이 STOP 의 확인은 시각을 단 이력으로만(Codex dca55a3b · 3374f5a7 · app-lx 08:44)
@@ -114,8 +127,11 @@ export function simStopText(s: Sim) {
   const st = s.link?.st, other = st && s.link!.stConn !== p.conn
     ? ` · 마지막으로 받은 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '';
   return p.seen ? `지금 상태는 알 수 없습니다(연결 끊김)${other} · 이력 ${p.seen.at} STOP 확인: ${p.seen.text}`
+    : p.undone ? `지금 상태는 알 수 없습니다(연결 끊김)${other} · ${undoneText(p.undone)}`
     : `■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.${other}`;
 }
+/** 확인됐다가 잠긴 채 출력이 다시 난 STOP 의 이력 한 토막(「확인 전에 끊김」 과 다름) */
+const undoneText = (u: { at: string; back: string }) => `이력 ${u.at} STOP 확인 · ${u.back} 잠긴 채 출력이 다시 나옴`;
 function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!p) return '';
   if (p.via === 'none') return '■ 로봇에 연결되지 않아 정지 명령을 보낼 길이 없습니다. 로봇은 폰 입력이 끊기면 스스로 멈춥니다(실기 미검증). 현장 비상 정지 수단을 쓰세요.';
@@ -441,7 +457,8 @@ function onMsg(raw: string) {
     if (!!m.clipped !== l.clipped) setLink({ clipped: !!m.clipped });
   } else if (m.t === 'state') {
     simPing();
-    const st = m as unknown as PhoneState, echo = st.echo, fresh = echo && echo.id !== lastEcho;   // 같은 echo 는 10 Hz 로 되풀이 — 새 짝일 때만 왕복 시간
+    const raw = m as unknown as PhoneState, st: PhoneState = raw.applied == null || Array.isArray(raw.applied) ? raw : ({ ...raw, applied: null } as unknown as PhoneState);   // 배열 아닌 applied = 보고 없음(그리기 · STOP 글의 applied.every 가 터지지 않게)
+    const echo = st.echo, fresh = echo && echo.id !== lastEcho;   // 같은 echo 는 10 Hz 로 되풀이 — 새 짝일 때만 왕복 시간
     if (fresh) lastEcho = echo.id;
     if (l.st && (st.stop_gen !== l.st.stop_gen || st.latched !== l.st.latched)) axes = [0, 0];   // 잠김·해제·stop_gen 이 바뀌면 이전 입력을 버린다 — 화면은 새로 누른 입력만 다시 넣는다
     // 반납 답 전의 옛 state 로 lease 를 되살리지 않음
@@ -449,10 +466,12 @@ function onMsg(raw: string) {
       rtt: fresh ? Date.now() - echo.client_time_ms : l.rtt,
       run: st.run === undefined ? l.run : seeRun(st.run) });   // run 이 없는 옛 에이전트면 그대로
     const zero = !!st.applied?.length && st.applied.every((v) => v === 0);
+    // 잠긴 채 출력이 다시 남 = 잠김 보고 · applied 가 길이 3 · 모두 유한 숫자 · 0 아닌 값 있음(빈 · 모자란 applied · 풀린 보고는 아님 · Codex 12f7fce9 P2)
+    const outLatched = st.latched === true && Array.isArray(st.applied) && st.applied.length === 3 && st.applied.every((v) => typeof v === 'number' && Number.isFinite(v)) && st.applied.some((v) => v !== 0);
     // 확인한 STOP 뒤 한 연결에서 잠김 → 풀림을 봄(사람이 풂 · 어느 연결이든): 이 STOP 은 끝 · 옛 확인을 마지막 보고처럼 내지 않음.
     // 새 연결의 첫 보고가 풀림인 것만으로는 지우지 않는다(옛 소켓 잠금으로 STOP 을 지우지 않음 · stopNote)
     if (S.stop?.seen && st.latched === false && l.st?.latched === true) set({ stop: null });
-    else if (S.stop?.seen && !zero) set({ stop: { ...S.stop, seen: undefined } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님
+    else if (S.stop?.seen && outLatched) set({ stop: { ...S.stop, seen: undefined, undone: { at: S.stop.seen.at, back: new Date().toTimeString().slice(0, 8) } } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님 · 「확인됐다가 뒤집힘」 이력으로
     if (S.stop && reportedIn(S) && st.latched && zero && !S.stop.seen) set({ stop: { ...S.stop, seen: { text: stopBase(S), at: new Date().toTimeString().slice(0, 8) } } });
     guardRun();
     // 같은 연결에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다. 옛 세대·옛 연결의 보고로는 지우지 않는다
@@ -517,6 +536,17 @@ function simulationMessage(e: unknown): string | undefined {
   if (reason === 'slot_busy') return e.message;
 }
 
+/** 시뮬 = 실기(lead 09:01): 웹은 시뮬 에이전트에 직결하지 않는다(출입증 · 에이전트 WS 없음 · MuJoCo 에이전트는 폰 수신이 없어 늘 1006).
+ *  띄우기 · 다시 들어가기는 그 로봇을 서버 경유 조종 화면으로 넘긴다. 조종권 · STOP · 입력은 실기와 같은 rt(서버 중계). 이 슬롯 직결 상태는 비운다 */
+function toServer(r: SimRobot): Promise<void> | undefined {
+  if (direct) { set({ robot: r, stop: null }); return sim.connect(); }   // 시험만(아래 sim.directLink)
+  // 로봇 목록에 들어 서버 STOP 후보가 될 때까지 robot 은 남겨 sim.live() 가 그 슬롯을 가리킨다: 그 사이 STOP = 옛 길(연결 전이라 그 슬롯 정리 · DELETE) (Codex c5c42222 P1)
+  sim.close(); set({ step: 'handoff', robot: r, link: null, stop: null, drive: r.robot_id }); return undefined;
+}
+/** 시뮬 직결(옛 길) 시험 전용 스위치: 직결 기계(STOP 잠금 · 세대 · 숨김 · 영상)는 실기 직결(sim.real → connect)이 그대로 쓰므로 그 시험이 시뮬로 이 길을 연다.
+ *  시험 이음매(test seam): 화면 코드는 부르지 않는다(App · screens · drive 등에서 0 곳, simrelay.test 가 찾아 본다). 부르면 시뮬 직결이 되살아난다 */
+let direct = false;
+
 export const sim = {
   get: () => S,
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
@@ -532,7 +562,7 @@ export const sim = {
     if (g !== gen || e0 !== epoch) return false;
     const completed = r.status === 'fulfilled' && S.robot && r.value.expired?.some((x) =>
       x.robot_id === S.robot!.robot_id && x.generation === S.robot!.generation && x.owner_id === S.robot!.owner_id);
-    if (completed && (S.step === 'drive' || S.step === 'linking' || S.step === 'checking')) {
+    if (completed && (S.step === 'drive' || S.step === 'linking' || S.step === 'checking' || S.step === 'handoff')) {   // 넘기는 사이 끝남도(목록에 안 든 채 · Codex 788d28ed P2)
       sim.close();
       set({ ...blank(), catalog: c.status === 'fulfilled' ? c.value : S.catalog, worldsOk: c.status === 'fulfilled',
         mine: r.status === 'fulfilled' ? r.value.items : [], listed: true,
@@ -584,7 +614,7 @@ export const sim = {
     if (r) set({ robot: r, runtimeUntil: runtimeUntil(r) });
     if (cancel) return sim.end();   // 띄우는 중 STOP — 생겼거나 불확실한 그 슬롯을 DELETE 1회
     if (!r) { set({ step: 'unsure', err: simulationMessage(fail) ?? `시뮬 로봇이 떴는지 확인하지 못했습니다. ${message(fail)}` }); sim.load(); return; }
-    sim.connect(); sim.load();
+    toServer(r); sim.load();
   },
   /** «확인 중» 다시 확인. SLOT_BUSY 면 목록으로 내 것인지 정한다: 내 것 = 고르기(위 목록에서 연결·끝내기, STOP 뒤면 바로 정리),
    *  아니면 «사용 중»으로 표시하고 사람이 다시 고른다. 목록을 못 받으면 «확인 중» 그대로 */
@@ -603,7 +633,13 @@ export const sim = {
   /** 이미 떠 있는 내 시뮬 로봇에 다시 붙기 */
   /** 내 이름(PhoneHello.display_name, 계약 1~64 자). 비면 hello 에 넣지 않는다 */
   as(name: string) { myName = Array.from(name.trim()).slice(0, 64).join(''); },
-  attach(r: SimRobot) { set({ robot: r, runtimeUntil: runtimeUntil(r), err: '', stop: null }); return sim.connect(); },
+  attach(r: SimRobot) { set({ err: '', runtimeUntil: runtimeUntil(r) }); return toServer(r); },
+  /** 시험 전용 · 위 direct 참고 */
+  directLink(on: boolean) { direct = on; },
+  /** App 이 조종 화면으로 옮김(drive 비움) */
+  opened() { if (S.drive || S.step === 'handoff') set({ drive: null, ...(S.step === 'handoff' && { step: 'pick' as const, robot: null }) }); },
+  /** 넘기기 다시 시도(로봇 목록 다시 받기) */
+  retryOpen() { if (S.drive) set({ driveTry: S.driveTry + 1 }); },
   /** 실기 연결(주변 찾기 «연결»): 앱 중계를 열고, 포트가 오면 출입증 → 직접 hello(connect). 1폰 1대 — 다른 로봇이 걸려 있으면 하지 않는다 */
   real(t: Real, robotId: string) {
     if (sim.live()) return;
@@ -734,7 +770,7 @@ export const sim = {
     if (!r || S.step === 'ending') return;
     const e0 = epoch;
     cancel = false;
-    set({ step: 'ending', robot: r, err: '', slotBusy: false });
+    set({ step: 'ending', robot: r, err: '', slotBusy: false, drive: null });   // 끝내면 조종 화면으로 넘기기도 거둠
     if (S.link?.lease) await Promise.race([sim.release(), new Promise((f) => setTimeout(f, 2000))]);
     if (e0 !== epoch) return;
     if (S.real) return sim.reset();   // 실기 = 연결·중계만 닫음(로봇은 입력이 끊겨 스스로 0, 조종권은 에이전트가 비움) — 서버 DELETE 없음

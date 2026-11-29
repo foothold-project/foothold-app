@@ -154,7 +154,7 @@ export const EN: Record<string, string> = {
   '서버와 연결이 끊겼습니다': 'Lost connection to the server', '서버가 연결을 받지 않습니다': 'The server refused the connection', '다시 연결하는 중입니다': 'Reconnecting', '리모컨이 우선입니다': 'The remote has priority',
   // 4 차(11/29 W1): 로봇 탭(u4 · 상세 · 조종) · 폰 조종(u1) 칩 · 띠 · 지도 탭 · 기록 탭 배지 · 칩 · 머리
   '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.': 'Once deleted, no commands can be sent to this robot until it is reconnected. History is kept.', '연결을 끊었습니다. 연결 키를 폐기했습니다.': 'Disconnected. The connection key was revoked.', 'Shift + 1 ~ 4 로도 바꿉니다. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Shift + 1 ~ 4 also switches. Driving pauses about 1 s while switching. Only switches when the robot is stopped.', '운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다.': 'Robots show here once an operator connects a real robot or launches one from «Open Sim tab».', '연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.': 'Register a real robot with a connection code or ask an admin to assign one. Launch sim robots from «Open Sim tab».',
-  '지도 스캔': 'Map scan', '핫스팟으로 바꾸기': 'Switch to hotspot', '다른 층 지점 더': 'more points on other floors', '시간 초과': 'timed out', '일시정지됨': 'Paused', '확인 기다림': 'Awaiting confirmation', '지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.': 'Only the robot’s assigned operator can scan maps.', '서버 연결이 끊겼습니다.': 'Server disconnected.', '시뮬 로봇은 아래 «시뮬 로봇 띄우기»에서 로봇에 직접 연결합니다.': 'Sim robots connect directly from «Launch sim robot» below.', '보기만': 'View only', '서버 연결이 끊겨 조종할 수 없습니다. 네트워크를 확인하세요.': 'Server disconnected, cannot drive. Check the network.', '조종 화면 띄우기': 'Open drive screen', '실행 중': 'Running', '직접 연결': 'Connect directly', '내 시뮬 로봇': 'My sim robots', '로봇 연결 모름': 'Robot link unknown', '출발 준비': 'Ready to depart', '이동 중': 'Moving', '지점 도착': 'At waypoint', '작업 중': 'Working', '확인 대기': 'Awaiting confirmation', '완료': 'Done', '실패': 'Failed', '취소됨': 'Canceled', '시뮬 열기': 'Open sim', '기본 위치로': 'Default position', '+ 로봇 연결하기': '+ Connect a robot', '시뮬 지도': 'Sim map', '도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.': 'Try routes and schedules before rollout, or test terrain adaptation on our maps and arenas. Always marked «Sim».', '시뮬 월드 목록을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.': 'Could not load the sim world list · check the server connection and reopen.', '폰 안에서 도는 시뮬, 서버 필요 없음': 'Sim runs inside the phone, no server needed', '공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.': 'Share → «Add to Home Screen» opens it full-width without the address bar.', '시작 위치: 기본 시작 지점(흰 고리) · 지도를 눌러 바꿀 수 있습니다': 'Start: default start point (white ring) · tap the map to change it',
+  '지도 스캔': 'Map scan', '핫스팟으로 바꾸기': 'Switch to hotspot', '다른 층 지점 더': 'more points on other floors', '시간 초과': 'timed out', '일시정지됨': 'Paused', '확인 기다림': 'Awaiting confirmation', '지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.': 'Only the robot’s assigned operator can scan maps.', '서버 연결이 끊겼습니다.': 'Server disconnected.', '보기만': 'View only', '서버 연결이 끊겨 조종할 수 없습니다. 네트워크를 확인하세요.': 'Server disconnected, cannot drive. Check the network.', '조종 화면 띄우기': 'Open drive screen', '실행 중': 'Running', '직접 연결': 'Connect directly', '내 시뮬 로봇': 'My sim robots', '로봇 연결 모름': 'Robot link unknown', '출발 준비': 'Ready to depart', '이동 중': 'Moving', '지점 도착': 'At waypoint', '작업 중': 'Working', '확인 대기': 'Awaiting confirmation', '완료': 'Done', '실패': 'Failed', '취소됨': 'Canceled', '시뮬 열기': 'Open sim', '기본 위치로': 'Default position', '+ 로봇 연결하기': '+ Connect a robot', '시뮬 지도': 'Sim map', '도입 전에 동선과 일정을 미리 시험하거나, 우리 지도 · 경기장에서 지형 적응을 시험합니다. 늘 「시뮬」 표시가 붙습니다.': 'Try routes and schedules before rollout, or test terrain adaptation on our maps and arenas. Always marked «Sim».', '시뮬 월드 목록을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요.': 'Could not load the sim world list · check the server connection and reopen.', '폰 안에서 도는 시뮬, 서버 필요 없음': 'Sim runs inside the phone, no server needed', '공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.': 'Share → «Add to Home Screen» opens it full-width without the address bar.', '시작 위치: 기본 시작 지점(흰 고리) · 지도를 눌러 바꿀 수 있습니다': 'Start: default start point (white ring) · tap the map to change it',
   '요청 보냄': 'Request sent', '지도 없음': 'No map', '보기만 하는 로봇이라 영상을 받지 않습니다': 'View-only robot · no video', '뎁스 카메라': 'Depth camera', '이 브라우저는 3D 를 그리지 못합니다': 'This browser cannot draw 3D',
   '현장 3D 를 받지 못했습니다': 'Could not load the site 3D', '서버 위치 없음': 'No server location', '서버 방향 값 없음': 'No server heading', '지도판 받는 중': 'Loading map board', '지도판 없음': 'No map board',
   '이 지도판에 3D 현장이 없습니다': 'This map board has no 3D site', '내 담당 시뮬 로봇만 조종할 수 있습니다.': 'You can only drive sim robots you own.', '시뮬 로봇이 서버에 연결되어 있지 않습니다.': 'The sim robot is not connected to the server.',
@@ -1266,7 +1266,16 @@ export const EN: Record<string, string> = {
   '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
   // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
   '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
-  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received'
+  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
+  // 시뮬 = 실기(W3 09:40): 남이 띄운 시뮬 카드
+  '띄운 사람만 조종할 수 있는 시뮬 로봇입니다.': 'Only the person who started this sim robot can drive it.',
+  '조종 화면을 여는 중입니다 · 로봇 목록에 들어오면 엽니다.': 'Opening the drive screen · it opens once the robot appears in the list.',
+  '로봇이 있는 층을 아직 모릅니다 · 시뮬 장소의 시나리오를 모두 보여 줍니다. 로봇이 있는 층의 시나리오를 고르세요.': 'The robot’s floor is not known yet, so all scenarios for the sim place are shown. Choose a scenario on the robot’s floor.',
+  '시뮬 장소에 시나리오가 없습니다.': 'There are no scenarios in the sim place.',
+  // 시뮬 영상은 S9 전(app-lx ③)
+  '시뮬 로봇은 아직 영상 없음': 'No video from sim robots yet',
+  // 시뮬 영상 S9 · S9b 뒤(reviewer 13:27)
+  '시뮬 로봇은 카메라 영상 없음 · 라이다만': 'No camera video from sim robots · lidar only', '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요': 'Signed out, so video is not received · sign in again and reopen', '서버가 이 영상 채널을 받지 않습니다': 'The server does not accept this video channel', '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)': 'The server refused the video connection (permission or page address)', '로그인이 끝나 영상을 받지 않습니다': 'Signed out, so video is not received', '다시 로그인한 뒤 여세요': 'sign in again and reopen', '시뮬 로봇은 카메라 영상 없음': 'No camera video from sim robots', '라이다만': 'lidar only',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1394,6 +1403,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 폰 직결 STOP 이 끊긴 뒤(phone.ts simStopText · chunk df483bc2): 새 연결의 가장 새 보고 · 옛 STOP 확인은 이력
   [/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고: ([\s\S]+)$/, (m) => `Current status unknown (disconnected) · last report received: ${enR(m[1])}`],
   [/^지금 상태는 알 수 없습니다\(연결 끊김\)((?: · 마지막으로 받은 보고\(새 연결\): .+?)?) · 이력 (\S+) STOP 확인: ([\s\S]+)$/, (m) => `Current status unknown (disconnected)${newConn(m[1])} · history ${m[2]} STOP confirmed: ${enR(m[3])}`],
+  // 다시 연결해 열린 뒤 옛 STOP(Codex 8825e7ef P2): 새 연결 보고 · 옛 STOP 확인 이력을 따로
+  // 확인됐다가 잠긴 채 출력이 다시 남(Codex 4e5342bd P2): 이력 토막만 영어로 바꾼 뒤 앞 글은 다른 규칙이 받음
+  [/^([\s\S]+) · 이력 (\S+) STOP 확인 · (\S+) 잠긴 채 출력이 다시 나옴$/, (m) => `${enR(m[1] + ' · 이력 0 STOP 확인: x').replace(/ · history 0 STOP confirmed: x$/, '')} · history ${m[2]} STOP confirmed · ${m[3]} output resumed while latched`],
+  [/^다시 연결됨 · (?:지금 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)|(새 연결의 보고를 기다립니다)) · (?:이력 (\S+) STOP 확인: ([\s\S]+)|(이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다))$/, (m) => `Reconnected · ${m[3] ? 'waiting for the new connection to report' : `report now (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}`} · ${m[6] ? 'the STOP on the previous connection dropped before the robot confirmed it' : `history ${m[4]} STOP confirmed: ${enR(m[5])}`}`],
   [/^■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다\. 멈췄는지 알 수 없습니다\. 리모컨이나 현장에서 멈추세요\.(.*)$/, (m) => `■ Stop sent, but the connection dropped before the robot confirmed it. Unknown whether it stopped. Stop it with the remote or on site.${newConn(m[1])}`],
   [/^▲ (.+) 정지 잠금 · 출력이 아직 멈추지 않았습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} stop latched · output has not stopped yet. Check on site.`],
   [/^▲ (.+) 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 \(현장 승인이 닫혀 있을 수 있음\)\. 리모컨이나 현장에서 멈추세요\.$/, (m) => `▲ ${m[1]} stop latched · zero output not confirmed (site approval may be closed). Stop it with the remote or on site.`],
@@ -1867,6 +1880,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
   [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
+  [/^서버가 영상 연결을 닫았습니다 \(코드 (\d+)\)$/, (m) => `The server closed the video connection (code ${m[1]})`],
   [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
   [JOIN, (m) => join(m[0])],
 ];

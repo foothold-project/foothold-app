@@ -2,7 +2,7 @@
 // 판정(관문 · 배정 · 멈춤 확인)은 서버 몫. 여기는 화면이 무엇을 보내는지(sent), 조종권이 없으면 보내지 않는지, 결과 전에 성공이라 하지 않는지, 거절 코드를 보이는지를 본다.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, RunSnapshot, Scenario, SimRobot } from '../../../contracts/ts';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -12,6 +12,8 @@ import { HeldRun, short } from '../simdrive';
 import { RunCtl } from '../screens/missionrun';
 import type { Robot } from '../fake';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
