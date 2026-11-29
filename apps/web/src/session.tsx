@@ -116,7 +116,7 @@ export function Root() {
   const setMe = (u: ApiUser) => setSt((s) => { if (s.at !== 'app' || s.user.id !== u.id) return s; const user = toUser(u); setServerData(user, s.robots); return { ...s, user }; });
   // 로봇을 등록·바꿈·지움, 구독 회수 → 바로 목록 다시 받기(실패하면 이전 목록 그대로, 401 은 로그인 화면)
   const refresh = () => { reload(st.user, `${st.user.id}-${st.n}`, st.cancel).catch(() => {}); };
-  return <AppGuard><Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense></AppGuard>;
+  return <AppGuard robots={st.robots}><Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense></AppGuard>;
 }
 
 function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter: () => Promise<void> }) {
@@ -160,7 +160,7 @@ function LgStage({ fh, label, children }: { fh: string; label: string; children:
 /** 앱 틀 조각을 끝내 못 받으면(자동 새로 고침 한 번 뒤 · 저장소 못 씀) 빈 화면 대신 안내 + 다시 시도(Codex P2-7 · 11-29).
  *  첫 묶음(이 파일)에 있어 App 을 못 받아도 그린다. App 통째를 감싸 조종 화면의 그림 오류도 여기로 온다:
  *  조종 중(reloadHeld)이면 단추 대신 멈추라는 안내 · 새로 고침은 조종이 끝난 뒤 한 번(chunkreload 미룸). STOP 은 여기서 새로 만들지 않는다 */
-export class AppGuard extends Component<{ children: ReactNode }, { broken: boolean }> {
+export class AppGuard extends Component<{ children: ReactNode; robots?: Robot[] }, { broken: boolean }> {
   static reload = () => location.reload();
   state = { broken: false };
   // 조종 중이면 App 이 내려가기 전에 표시: App 의 정리가 직결 연결을 닫지 않게(안내 화면의 STOP · 나가기가 그 연결을 씀 · Codex P1). 누른 입력은 조종 화면이 내려가며 0
@@ -169,23 +169,23 @@ export class AppGuard extends Component<{ children: ReactNode }, { broken: boole
   componentDidCatch() { if (appDown.on) for (const w of heldActions()) w.crashed?.(); }
   // 안내 화면이 내려가면(로그인 끝 · 화면 내림) 남겨 둔 연결도 닫고 비운다 · 다음 로그인에 옛 사람의 연결이 남지 않게(Codex P1)
   componentWillUnmount() { if (this.state.broken && appDown.on) { appDown.on = false; for (const w of allActions()) w.end?.(); } }
-  render() { return this.state.broken ? <Broken /> : this.props.children; }
+  render() { return this.state.broken ? <Broken robots={this.props.robots} /> : this.props.children; }
 }
-function Broken() {
+function Broken({ robots }: { robots?: Robot[] }) {
   const fh = useTheme()[1] ? 'fh light' : 'fh', [held] = useState(reloadHeld);
   useEffect(() => { if (held) reloadSafely(AppGuard.reload); }, [held]);
   return <LgStage fh={fh} label="화면 오류">
     <div className="lg-card" data-wait role="alert"><div className="lg-logo">FOOTHOLD</div>
       <p className="lg-sub" style={{ marginTop: 26 }}>화면을 불러오지 못했습니다</p>
       <p className="lg-sub">망 연결을 확인한 뒤 다시 시도하세요.</p>
-      {held ? <><p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p><HeldWays /></>
+      {held ? <><p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p><HeldWays robots={robots} /></>
         : <div className="lg-mbtns"><button type="button" className="mbtn pri" data-retry onClick={() => reloadSafely(AppGuard.reload)}>다시 시도</button></div>}</div>
   </LgStage>;
 }
 
 /** 앱이 깨진 채 조종이 잡혀 있을 때(폰 직결은 모듈 값이라 저절로 안 풀림 · reviewer 11-29): 그 조종의 정지(머리줄 STOP 과 같은 함수) · 나가기.
  *  나가기가 반납을 확인하면 새로 고침, 못 하면 남고 안내(입력 0) */
-function HeldWays() {
+function HeldWays({ robots = [] }: { robots?: Robot[] }) {
   const [ways] = useState(heldActions), [st, setSt] = useState<'' | 'wait' | 'fail'>(''), [, tick] = useState(0), [pressed, setPressed] = useState(false);
   const stop = () => { setPressed(true); ways.forEach((w) => w.stop()); };
   // 정지 결과가 바뀌면 다시 그림(보냄 → 로봇이 잠금을 알림 · Codex P2)
@@ -199,11 +199,14 @@ function HeldWays() {
     return () => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); };
   }, [ways]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!ways.length) return null;
-  const said = ways.map((w) => w.stopText?.() ?? '').filter(Boolean).join(' · ') || (pressed ? '정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요' : '');
+  // 로봇마다 그 이름과 결과(여러 로봇이면 어느 로봇이 아직 확인 전인지 · Codex r2 P1). 이름이 없으면 id 앞 8 자
+  const lines = ways.flatMap((w) => w.stopLines?.() ?? []), named = (id: string) => robots.find((r) => r.id === id)?.name || id.slice(0, 8);
+  const said = ways.map((w) => w.stopText?.() ?? '').filter(Boolean).join(' · ') || (pressed && !lines.length ? '정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요' : '');
   const leave = async () => { setSt('wait'); const ok = (await Promise.all(ways.map((w) => w.leave()))).every(Boolean); if (ok) AppGuard.reload(); else setSt('fail'); };
   const note = ways.map((w) => w.note?.() ?? '').filter(Boolean).join(' · ');
   return <>{note && <p className="lg-sub" role="status" data-held-note>{note}</p>}{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
-    {said && <p className="lg-sub" role="status" data-held-stop-state>{said}</p>}
+    {(said || lines.length > 0) && <div className="lg-sub" role="status" data-held-stop-state>{said && <p>{said}</p>}
+      {lines.map((x) => <p key={x.id} data-held-stop-line={x.id}><b translate="no" data-robot-name>{named(x.id)}</b>{' · '}<span data-stop-text>{x.text}</span></p>)}</div>}
     <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={stop}>STOP</button>
       <button type="button" className="mbtn sec" data-held-leave disabled={st === 'wait'} onClick={() => { void leave(); }}>나가기</button></div></>;
 }
