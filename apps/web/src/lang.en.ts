@@ -1244,7 +1244,7 @@ export const EN: Record<string, string> = {
   '지금 임무': 'Current mission', '다음 일': 'Next task', '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다': 'Several assignments share this name, so the route cannot be chosen',
   '이 임무의 배정을 찾지 못했습니다': 'Could not find this mission\'s assignment', '경로를 받지 못했습니다': 'Could not load the route', '3D 지도. 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대': '3D map. Drag to rotate, right-drag to move, wheel to zoom',
   '이 브라우저에서는 3D 화면을 볼 수 없습니다. «지도 보기»로 보세요.': 'This browser cannot show the 3D view. Use «Map».', 'm 까지 보기': 'm max', '보이는 높이': 'Visible height', '· 담당자 바꾸기': '· Change owner', '걷기 모드를': 'Switch walking mode to',
-  '로 바꿀까요?': '?', '로 바꾸기': '· switch', '을 일으킬까요?': ': stand it up?', '요약 형식이 맞지 않습니다.': 'The summary format is invalid.', '상태 늦음': 'Status late', '장치 오류': 'Device error', '연결 확인 중': 'Checking connection',
+  '로 바꿀까요?': '?', '로 바꾸기': '· switch', '요약 형식이 맞지 않습니다.': 'The summary format is invalid.', '상태 늦음': 'Status late', '장치 오류': 'Device error', '연결 확인 중': 'Checking connection',
   '결재 대기': 'Pending approvals', '요약을 받지 못했습니다.': 'Could not load the summary.', '운영 관리자 계정이 없습니다.': 'No operator accounts.', '연결 끊겨 확인 안 됨': 'Disconnected, not confirmed', '측정 안 됨': 'Not measured',
   '장치·위치': 'Devices · location', '현재 임무': 'Current mission', '연결·잠금': 'Link · latch', '▲ 장치 문제:': '▲ Device problem:', '대기열': 'Queued', '(최근': '(last', '회 중앙값': 'samples, median', '로봇 컴퓨터↔서버:': 'Robot computer↔server:',
   '서버↔이 화면:': 'Server↔this screen:', '로봇 응답 느림 · 최근 3초': 'Robot slow to respond · last 3 s', '회 · 마지막': 'times · last',
@@ -1386,7 +1386,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^모두 정지 \((\d+) 대((?: · (?:끊김|상태 모름) \d+)*)\)$/, (m) => `Stop all (${m[1]} robot${m[1] === '1' ? '' : 's'}${m[2].replace(/끊김/g, 'lost').replace(/상태 모름/g, 'status unknown')})`],
   [/^(?:시뮬|데모|실기) \d+(?: · (?:시뮬|데모|실기) \d+)*$/, (m) => m[0].replace(/시뮬/g, 'Sim').replace(/데모/g, 'Demo').replace(/실기/g, 'Real')],
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
-  [/^조종 화면을 벗어나 (.+) 을 그 자리에 세웠습니다$/, (m) => `You left the control screen, so ${m[1]} was stopped where it stood`],
+  [/^조종 화면을 벗어나 (.+)(?:을|를) 그 자리에 세웠습니다$/, (m) => `You left the control screen, so ${m[1]} was stopped where it stood`],
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
@@ -1424,7 +1424,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^조종하는 사람 님에게 조종권을 요청했습니다$/, (m) => `Requested control from the driver`],
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
   [/^([^·]+) 지우기$/, (m) => `Remove ${m[1]}`],   // 혼잡 막대 지우기 단추
-  [/^(.+) 을 일으킬까요\?$/, (m) => `Stand ${m[1]} up?`],   // 다시 시작 확인 창(u4_10 · robotact RESTART_ASK)
+  [/^(.+)(?:을|를) 일으킬까요\?$/, (m) => `Stand ${m[1]} up?`],   // 다시 시작 확인 창(u4_10 · robotact RESTART_ASK)
   [/^로봇 (\d+) 대 연결$/, (m) => `${m[1]} robots connected`],
   [/^내 로봇 (\d+) 대 연결$/, (m) => `${m[1]} of my robots connected`],
   [/^([^가-힣]+) 정지$/, (m) => `Stop ${m[1]}`],
@@ -1864,7 +1864,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^정리를 확인하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not confirm cleanup. ${part(m[1])}`],
   [/^폰 경유 · (?:(\d+)초 전|모름)$/, (m) => `Via phone · ${m[1] != null ? m[1] + ' s ago' : 'unknown'}`],
   [/^(.+) 까지 등록$/, (m) => `Register by ${m[1]}`],
-  [/^(.+) 을 연결했습니다$/, (m) => `Connected ${m[1]}`],
+  [/^(.+)(?:을|를) 연결했습니다$/, (m) => `Connected ${m[1]}`],
   [/^최고 관절 온도 서버에 값 없음$/, (m) => `Hottest joint · no value from server`],
   [/^최고 관절 온도 (\d+) °C \((.+)\)$/, (m) => `Hottest joint ${m[1]} °C (${part(m[2])})`],
   [/^(?:배터리 ([\d.]+) %|배터리 값 없음) · 관절 값 (받음|없음) · (.+)$/, (m) => `${m[1] != null ? 'Battery ' + m[1] + ' %' : 'No battery value'} · ${m[2] === '받음' ? 'joint values received' : 'no joint values'} · ${part(m[3])}`],

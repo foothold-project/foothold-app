@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
-import { iGa, type Holder, type Robot, type Status, type Tone } from './fake';
+import { eulReul, iGa, type Holder, type Robot, type Status, type Tone } from './fake';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
@@ -284,7 +284,7 @@ const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>()
 /** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
 /** A3 (팀장 11/29 19:10): 직접 조종 중에 앱을 나가거나 탭을 바꿈 → 그 로봇만 그 자리에 섬. App 띠가 목록 이름으로 채움(rt 는 로봇 id 만 앎) */
-export const HIDDEN_STOP = (name: string) => `조종 화면을 벗어나 ${name} 을 그 자리에 세웠습니다`;
+export const HIDDEN_STOP = (name: string) => `조종 화면을 벗어나 ${name}${eulReul(name)} 그 자리에 세웠습니다`;
 /** 수락 · 거절이 서버에서 처리되지 않음(App 띠 · 로봇 이름 뒤에 붙음). 요청 창은 이미 닫혔고 조종권은 바뀌지 않음 */
 /** 답이 아예 없음(TIMEOUT · 조정 22:39): 반영됐는지 모르므로 「안 됐다」 고 하지 않고 확인을 부탁 */
 export const ANSWER_LOST = { accept: '조종권 수락에 서버 답을 받지 못했습니다. 넘어갔는지 로봇 탭에서 확인하세요.', reject: '조종권 거절에 서버 답을 받지 못했습니다. 조종권이 어떻게 됐는지 로봇 탭에서 확인하세요.' } as const;

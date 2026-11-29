@@ -92,7 +92,7 @@ async function ready(w = welcome(), more: typeof routes = {}) {
   await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true }));
   await click(btn('다시 시작'));
   expect(a.of('unlock')).toHaveLength(0);                                // PC 시뮬 탭도 확인 창(u4_10)을 거쳐야 unlock(21:08 결정)
-  expect(box.querySelector('[data-restart-ask]')?.textContent).toContain('을 일으킬까요?');
+  expect(box.querySelector('[data-restart-ask]')?.textContent).toMatch(/[을를] 일으킬까요\?/);
   await click(box.querySelector('[data-restart-go]'));
   expect(a.of('unlock')).toHaveLength(1);
   expect(a.of('unlock')[0]).toMatchObject({ lease_id: LEASE, stop_gen: 1 });

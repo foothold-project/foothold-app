@@ -5,6 +5,7 @@ import type { ScreenAction } from '../../contracts/ts';
 import type { Tok } from './serverdrive';
 import { ASK_CHIEF, type Live } from './rt';
 import { ACTION_NAMES, FACTORY_OFF, LOWLEVEL } from './screens/actiontrial';
+import { eulReul } from './fake';
 
 /** 자세 · 동작 단추 일곱(시안 순서 · 글 · 리모컨 조합 글 그대로) → 계약 ScreenAction 이름 */
 export const ACTS: [ScreenAction['action'], string, string, ReactNode][] = [
@@ -64,7 +65,7 @@ export const postureWhy = (name: ScreenAction['action'], posture: string | null 
   posture === 'LYING' && name !== 'StandUp' ? ACT_LYING : posture === 'UNKNOWN' || posture === 'TRANSITIONING' ? ACT_POSE_UNKNOWN : '';
 
 /** 「다시 시작」 확인 창 글(시안 u4_10 · 폰 실기 조종 u1 도 같은 글). 일어서기 = 잠금 해제(rt.unlock) 한 번 */
-export const RESTART_ASK = (name: string) => `${name} 을 일으킬까요?`;
+export const RESTART_ASK = (name: string) => `${name}${eulReul(name)} 일으킬까요?`;
 export const RESTART_TEXT = '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';
 
 /** 「다시 시작」 창이 묶이는 값: 연 때의 stop_gen · 조종권(lease). mine = 지금 내 조종권이고 연결이 열림 */

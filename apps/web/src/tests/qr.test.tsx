@@ -194,7 +194,7 @@ describe('PC 로봇 추가 흐름 = 시안 u2', () => {
     act(() => { $<HTMLFormElement>('[data-u2] form')!.requestSubmit(); }); await flush();
     expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);
     expect(scr()).toBe('u2_3_done');
-    expect($('[data-pair-done]')!.textContent).toBe('K-09 을 연결했습니다');
+    expect($('[data-pair-done]')!.textContent).toBe('K-09를 연결했습니다');
     expect($('[data-u2-kv]')!.textContent).toContain('로봇 프로그램 연결 기다리는 중');   // 받은 값 그대로(꾸미지 않음)
     expect($('[aria-label="새 로봇 추가"]')).toBeNull();
     const before = calls.filter((c) => c.path === '/robots').length;

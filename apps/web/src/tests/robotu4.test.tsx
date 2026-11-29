@@ -1121,12 +1121,12 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
 
 // 시안 u4_10: 「다시 시작」 은 확인 창 뒤에만 잠금 풀기를 보낸다. 취소 = 아무것도 안 보냄
 describe('로봇 탭 · 다시 시작 확인 창', () => {
-  it('다시 시작 → 「K 을 일으킬까요?」 · 취소는 보내지 않음 · 일어서기만 unlock 1 회', () => {
+  it('다시 시작 → 「K을 일으킬까요?」 · 취소는 보내지 않음 · 일어서기만 unlock 1 회', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
     click($('[data-u4-unlock]')!);
     expect(w.of('unlock')).toEqual([]);
-    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7 을 일으킬까요?');
+    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7을 일으킬까요?');
     expect(text($('[data-u4-restart-ask] p'))).toBe('그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
     click($('[data-u4-restart-cancel]')!);
     expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);

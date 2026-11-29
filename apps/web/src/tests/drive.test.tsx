@@ -3937,7 +3937,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(w.of('unlock')).toHaveLength(0);
     const ask = $('.u1d [data-restart-ask]');
     expect(ask.getAttribute('role')).toBe('dialog');
-    expect(ask.textContent).toContain('Go2-7 을 일으킬까요?');
+    expect(ask.textContent).toContain('Go2-7을 일으킬까요?');
     expect(ask.textContent).toContain('주변에 사람이 없는지 보세요');
     expect($('[data-stop]').closest('.u1d')).toBeNull();
     click(btn('취소'));

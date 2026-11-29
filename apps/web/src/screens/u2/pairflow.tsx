@@ -6,7 +6,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import { createPortal } from 'react-dom';
 import type { PairingClaimed, RobotSummary } from '../../../../contracts/ts/index';
 import { api, ApiFail } from '../../api';
-import { ROLE_NAME, type User, batPct } from '../../fake';
+import { ROLE_NAME, type User, batPct, eulReul } from '../../fake';
 import { MAKING, OS_NAME, WHY, myOs, useInstallers } from '../../pairing';
 import '../../proto/u2.pv.css';
 import './u2.css';
@@ -162,7 +162,7 @@ export function PairFlow({ user, mine, close, done, cancel }: { user: User; mine
       <div className="bgmap" /><Top n={3} back={() => done(r.id)} />
       <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '22px', borderRadius: '22px' }}>
         <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: 'linear-gradient(180deg,#18a07e,#0e7f63)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 8px 18px rgba(14,127,99,.35)' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px', strokeWidth: '2.4' }}><path d="M6 12.5l4 4L18 8" /></svg></div>
-        <div className="h" style={{ marginTop: '14px' }} data-pair-done>{`${r.name} 을 연결했습니다`}</div>
+        <div className="h" style={{ marginTop: '14px' }} data-pair-done>{`${r.name}${eulReul(r.name)} 연결했습니다`}</div>
         <div className="sub">{again ? '같은 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지 · 잠금됐습니다.' : '관제 화면 로봇 목록에도 추가되었습니다. 문제가 생기면 단계별로 점검해 알려 드립니다.'}</div>
         <div className="scanb" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '84px', height: '44px', borderRadius: '14px', border: '1px solid rgba(14,127,99,.35)', background: 'rgba(14,127,99,.07)', color: '#0e7f63', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px', fontSize: '14px', fontWeight: '800' }}
           role="button" tabIndex={0} data-u2-scanmap onClick={() => { done(r.id); location.hash = '#/map'; }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }}><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></svg>이 현장 지도 스캔하기</div>

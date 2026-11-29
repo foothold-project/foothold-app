@@ -85,6 +85,8 @@ const hasFinal = (name: string) => {
 export const eunNeun = (name: string) => (hasFinal(name) ? '은' : '는');
 /** 이름 뒤 이/가(같은 받침 규칙 · F13: 「김도윤이」 · 「이서아가」 · 「운영자 A가」) */
 export const iGa = (name: string) => (hasFinal(name) ? '이' : '가');
+/** 이름 뒤 을/를(같은 받침 규칙 · 붙여 씀: 「K-06을」 · 「K-02를」) */
+export const eulReul = (name: string) => (hasFinal(name) ? '을' : '를');
 /** 끝난 run 상태(서버 TERMINAL_RUNS 와 같음 · ABORTED 는 계약 열거 밖이지만 서버가 씀) */
 export const RUN_END = new Set<string>(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED']);
 /** 임무 중 = 받은 state 가 있으면 그 run, 없으면(요약만 · 첫 state 전) 목록 current_run. 끝난 상태만 임무 없음(PAUSED 는 임무 중).

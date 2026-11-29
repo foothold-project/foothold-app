@@ -21,3 +21,22 @@ describe('[F13-2] 사람 이름 조사', () => {
     expect(en('박OO 님이 K-06 조종권을 요청했습니다')).toBe('박OO requested control of K-06');
   });
 });
+
+// F13-3: 로봇 이름 뒤 을/를 · 안전 알림 글은 그대로, 조사 · 띄어쓰기만
+import { eulReul } from '../fake';
+import { HIDDEN_STOP } from '../rt';
+import { RESTART_ASK } from '../robotact';
+describe('[F13-3] 로봇 이름 을/를', () => {
+  it('eulReul: 받침 있음 = 을 · 없음 = 를 · 영문 · 숫자는 읽는 소리', () => {
+    expect(['K-06', 'K-02', 'K-03', 'K-09', 'Go2-7', 'GO2-friday', 'Robot L', '현장', '데모'].map(eulReul)).toEqual(['을', '를', '을', '를', '을', '를', '을', '을', '를']);
+  });
+  it('일으킬까요 · 그 자리에 세움: 이름에 붙여 씀 · 영어는 이름만', () => {
+    expect(RESTART_ASK('K-06')).toBe('K-06을 일으킬까요?');
+    expect(RESTART_ASK('K-02')).toBe('K-02를 일으킬까요?');
+    expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
+    expect(HIDDEN_STOP('K-02')).toBe('조종 화면을 벗어나 K-02를 그 자리에 세웠습니다');
+    expect(en('K-02를 일으킬까요?')).toBe('Stand K-02 up?');
+    expect(en('조종 화면을 벗어나 K-06을 그 자리에 세웠습니다')).toBe('You left the control screen, so K-06 was stopped where it stood');
+    expect(en('K-09를 연결했습니다')).toBe('Connected K-09');
+  });
+});

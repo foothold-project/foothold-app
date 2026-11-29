@@ -65,7 +65,7 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     const band = box.querySelector('[data-hidden-stop="r7"]')!;
     expect(band.textContent).toContain(HIDDEN_STOP('Go2-7'));
     expect(band.textContent).toContain(HIDDEN_WHY);
-    expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03 을 그 자리에 세웠습니다');
+    expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
     expect(HIDDEN_WHY).toBe('앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.');
     act(() => { w.recv(lease('r7', PARK, 'L6')); });
     expect(box.querySelector('[data-hidden-stop]')).toBeNull();
