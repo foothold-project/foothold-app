@@ -12,7 +12,8 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
+import { NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
+import { EN } from '../lang.en';
 import { mountSplat } from '../screens/u4/splatview';
 import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
@@ -180,8 +181,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     // 팀장 05:24 D7: 처음 열면 앞 카메라가 큰 칸, 지도는 작은 칸(폰 u1_2 와 같은 차례)
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
     expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
-    expect(text($('.views .small .cl'))).toBe('지도');
-    expect($('.views .small [data-u4-map]')).not.toBeNull();
+    expect(text($('.views .small .cl'))).toBe('라이다');   // 실기 · 임무 없음 = 작은 칸 라이다(팀장 23:07 · 임무 중 · 시뮬은 지도)
+    expect($('.views .small [data-lidar-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
     expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지1~4화면Shift1~4모드');   // 팀장 05:24 D10 글   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
     expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
@@ -481,7 +482,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     board([], [], version);
     mount('u-park'); serve('r7');
     click($('[data-view="map"]')!);
-    expect($('[data-u4-map=""]')).not.toBeNull();
+    expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).not.toBeNull();   // 지도판이 없으면 빈 검은 칸 대신 할 일 한 줄(팀장 23:07)
     expect(text($('[data-u4-mapname]'))).toBe('지도 없음');
     act(() => { push('r7', { location: LOC }); });
     await flush();
@@ -566,6 +567,51 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-big="depth"] [data-sd-depth]'))).toBe('뎁스 카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
   });
 
+  // 팀장 23:07 (mai 중계 · 조정 23:10): 실기 로봇 탭 오른쪽 위 작은 칸 「지도」 · 「지도 없음」 이 빈 검은 칸 → 오류처럼 보임
+  const inset = () => $('[data-cam-inset]')!;
+  const sockOf = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`)).pop();
+  it('[23:10 ①] 실기 · 임무 없음: 작은 칸 = 라이다(먼저) · 이름 「라이다」 · 라이다 받기 켬 · 누르면 크게 라이다 · 빈 지도 칸 없음', () => {
+    mount('u-park'); serve('r7');
+    expect(inset().querySelector('[data-lidar-map]')).not.toBeNull();
+    expect(inset().querySelector('[data-u4-map]')).toBeNull();
+    expect(text(inset().querySelector('.cl'))).toBe('라이다');
+    expect(sockOf('lidar')).toBeTruthy();
+    click(inset());
+    expect($('[data-u4-big="lidar"] [data-lidar-map]')).not.toBeNull();
+  });
+  it('[23:10 ①] 실기 · 임무 없음: 깊이(go2_depth) 그림이 오면 작은 칸 = 깊이 · 그 전에는 라이다(조정 23:26)', () => {
+    mount('u-park'); serve('r7');
+    const d = sockOf('depth')!;
+    expect(d).toBeTruthy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
+    expect(text(inset().querySelector('.cl'))).toBe('라이다');
+    act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
+    expect(inset().querySelector('[data-sd-depth]')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
+    expect(text(inset().querySelector('.cl'))).toBe('깊이');
+    click(inset());
+    expect($('[data-u4-big="depth"] [data-sd-depth]')).not.toBeNull();
+    expect(text(inset().querySelector('.cl'))).toBe('지도');   // 큰 칸이 깊이면 작은 칸은 지도(전과 같음)
+  });
+  it('[23:10 ②] 실기 · 임무 중: 작은 칸 = 지도 그대로 · 지도가 없으면 빈 검은 칸 대신 할 일 한 줄', () => {
+    mount('u-park', withRun()); serve('r7');
+    expect(inset().querySelector('[data-lidar-map]')).toBeNull();
+    expect(inset().querySelector('[data-u4-map]')).toBeNull();
+    expect(text(inset().querySelector('[data-u4-nomap]'))).toBe(NO_MAP_HERE);
+    expect(text(inset().querySelector('.cl'))).toBe('지도');
+  });
+  it('[23:10 ③] 시뮬: 작은 칸 = 지도(지금 그대로) · 지도가 없으면 같은 한 줄 · 영어 키', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r))); serve('r7');
+    expect(inset().querySelector('[data-lidar-map]')).toBeNull();
+    expect(text(inset().querySelector('[data-u4-nomap]'))).toBe(NO_MAP_HERE);
+    expect(EN[NO_MAP_HERE]).toBeTruthy();
+  });
+  it('[23:10 ②] 지도가 있으면 작은 칸은 지도 그림(임무 중)', async () => {
+    board([], []);
+    mount('u-park', withRun()); serve('r7');
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    expect(inset().querySelector('[data-u4-map="v1"]')).not.toBeNull();
+    expect(inset().querySelector('[data-u4-nomap]')).toBeNull();
+  });
   it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
     mount('u-park'); serve('r7');
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`)).pop();
@@ -575,7 +621,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-big="lidar"] [data-lm-view]')).toBeNull();
     click($('[data-view="depth"]')!);
     const d = sock('depth')!;
-    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).toBe(3);   // 라이다는 닫힘 · 보이는 칸만 받음
+    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).not.toBe(3);   // 실기 · 임무 없음: 작은 칸이 라이다라 라이다는 계속 받음(팀장 23:07)
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
@@ -801,6 +847,7 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
       const s = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'sites').mockResolvedValue(tree(demo) as never)];
       mount('u-park'); serve('r7');
       act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+      click($('[data-view="map"]')!);   // 실기 · 임무 없음: 작은 칸은 라이다라 지도는 큰 칸에서(팀장 23:07)
       await flush(); await flush();
       const im = $('[data-u4-mapimg]')!;
       if (demo) {

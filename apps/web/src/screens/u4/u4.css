@@ -319,3 +319,6 @@
 .proto:not(.light) .u4 .pick-list [role="option"]:hover,.proto:not(.light) .u4 .pick-list [role="option"]:focus-visible{background:rgba(255,255,255,.07)}
 /* 담당 넘기기 후보 목록: 칸 안에서 스크롤(아래로 쏟아지지 않게 · 팀장 20:03 · 16) */
 .u4 [data-transfer-list]{max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:4px 10px;scrollbar-color:var(--mu2) transparent}
+/* 지도가 없는 현장(팀장 23:07): 빈 검은 칸 대신 할 일 한 줄 · 큰 칸 · 작은 칸 같은 꼴 */
+.u4 .mapv.nomap{display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;font-size:15px;font-weight:700;color:#9aa19d}
+.u4 .views .small .mapv.nomap{font-size:12px;padding:10px 10px 24px;line-height:1.35}

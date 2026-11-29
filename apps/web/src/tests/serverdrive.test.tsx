@@ -24,6 +24,8 @@ import { rt } from '../rt';
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
 const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString() } : r));
+/** 임무 중 r7: 로봇 탭 작은 칸 = 지도(실기 · 임무 없음이면 작은 칸이 깊이 · 라이다를 받음 · 팀장 23:07). 조종 칸 채널 수 시험은 이 꼴로 로봇 탭 소켓을 빼고 센다 */
+const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 } } } : r));
 /** panel = 서버가 허용한 내 로봇이면 작은 패널을 App 옆에 붙이고, 로봇 탭에는 허용을 숨긴다(세 칸 화면과 패널이 같이 뜨지 않게 — 키·조종권은 하나) */
 /** quiet = App 쪽 같은 로봇의 담당을 비워 로봇 탭의 실기 보기(s20 · 조종 관문 없이 rgb 를 엶)가 옆 패널 소켓 수에 섞이지 않게 */
 function mount(user: string, robots: Robot[] = ON, panel = true, inline = false, quiet = false) {
@@ -711,7 +713,7 @@ describe('서버 경유 카메라·라이다', () => {
   it('MAC 실기: 새로고침·상태 소켓 다시 붙음 뒤 ONLINE 빈 표·MISSING(영구 오류 문구 포함)이면 세 채널을 열지 않고, 확인 OK 에만 연다', () => {
     listed({ serial: MAC });
     try {
-      mount('u-park'); serve('r7'); click(row('Go2-7'));   // serve = ONLINE, devices: [] (에이전트 첫 상태 전)
+      mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));   // serve = ONLINE, devices: [] (에이전트 첫 상태 전)
       expect(media()).toBe(0); view(); ch('rgb');
       expect(cam().textContent).toBe(`${NO_SIGNAL.rgb} · ${BODY_CHECK}`);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }, { key: 'go2-identity', kind: 'OTHER', label: '로봇 확인', state: 'MISSING' }] }));
@@ -736,7 +738,7 @@ describe('서버 경유 카메라·라이다', () => {
     for (const p of [{ serial: '1234-5678' }, { serial: MAC, sim: true }, {}] as Partial<Robot>[]) {
       listed(p);
       try {
-        mount('u-park'); serve('r7'); click(row('Go2-7'));
+        mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
         expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
         unmount(); FakeWS.all.length = 0;
       } finally { LIST.length = 0; }
@@ -748,7 +750,7 @@ describe('서버 경유 카메라·라이다', () => {
   it('RV-448 ②: 자리표시 범위의 DDS 기체번호(4294967295-17)도 go2-identity 없는 정상 표면 세 채널을 연다 — 빈 표에는 아직 닫음', () => {
     listed({ serial: '4294967295-17' });
     try {
-      mount('u-park'); serve('r7'); click(row('Go2-7'));
+      mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
       expect(media()).toBe(0);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }] }));
       expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
@@ -923,7 +925,7 @@ describe('서버 경유 카메라·라이다', () => {
       : k === 'createImageData' ? (a: number, b: number) => ({ width: a, height: b, data: new Uint8ClampedArray(a * b * 4) }) : () => {} });
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
-    mount('u-park'); serve('r7'); click(row('Go2-7'));
+    mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
     const lid = mediaSock('lidar');
     act(() => { lid.open(); });
     scan(lid, head(1, 1), [1, 2, 0.5]);
@@ -1099,7 +1101,7 @@ describe('서버 경유 뎁스', () => {
   const has = () => FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth') && x.readyState !== 3);
 
   it('뎁스를 고를 때만 연결하고, 다른 보기로 가면 닫는다 — 신호 없으면 안내', () => {
-    mount('u-park'); serve('r7'); click(row('Go2-7')); view();
+    mount('u-park', RUNNING); serve('r7'); click(row('Go2-7')); view();
     expect(has()).toBe(false);
     ch('depth');
     const d = mediaSock('depth');

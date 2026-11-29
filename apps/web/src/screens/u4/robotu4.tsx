@@ -231,9 +231,16 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
 
 /** 카메라 · 깊이 · 라이다 받기. 세 채널 다 이 로봇 화면에 붙여 두고 보이는 칸만 켠다(on). 숨겼다 다시 열어도 epoch 기록이 이어진다(RV-450 ② · RV-452).
  *  can = 서버가 이 화면의 조종을 허용한 로봇만 받는다(허용 안 된 로봇은 보기만 · 카메라 · 라이다 연결도 없음 · 옛 세 칸 화면과 같음) */
-function useFeeds(id: string, view: string, can: boolean, sim: boolean) {
-  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim), depth: useDriveFeed(id, 'depth', can && view === 'depth', sim), lidar: useDriveFeed(id, 'lidar', can && view === 'lidar', sim) };
+/*  sensor = 작은 칸이 센서(실기 · 임무 없음 · 팀장 23:07): 깊이 · 라이다를 함께 받는다. 깊이(go2_depth) 그림이 오면 깊이, 안 오면 라이다(조정 23:26 · VID 23:25 c9d89d8a 미리보기) */
+function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false) {
+  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || sensor), sim);
+  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim), depth: useDriveFeed(id, 'depth', can && (view === 'depth' || sensor), sim), lidar };
 }
+/** 작은 칸(오른쪽 위) 센서: 깊이 그림이 와 있으면 깊이, 없으면 라이다 */
+const sensorCh = (fs: Feeds): 'lidar' | 'depth' => (fs.depth.img ? 'depth' : 'lidar');
+/** 지도가 없는 현장(로봇 위치에 지도 판이 없음): 빈 검은 칸 대신 할 일 한 줄(팀장 23:07) */
+export const NO_MAP_HERE = '이 현장 지도 없음 · 지도 탭에서 스캔';
+const NoMap = () => <div className="mapv nomap" role="status" data-u4-nomap><span>{NO_MAP_HERE}</span></div>;
 type Feeds = ReturnType<typeof useFeeds>;
 /** 보기만 하는 로봇의 빈 칸 까닭(영상 연결을 열지 않음) */
 export const VIEW_ONLY = '보기만 하는 로봇이라 영상을 받지 않습니다';
@@ -415,7 +422,8 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN');   // 실기 보기는 조종 관문 없이(s20)
-  const [view, setView] = useState<View>('rgb'), o: Look = { view, setView, fs: useFeeds(r.id, view, own || lent || see, !!r.sim) };
+  const sensor = r.sim !== true && !runOf(r, rt.get(r.id).state?.run);   // 실기 · 임무 없음 = 작은 칸 센서(팀장 23:07)
+  const [view, setView] = useState<View>('rgb'), o: Look = { view, setView, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
   return own ? <Driven c={c} r={r} o={o} /> : lent ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
@@ -853,8 +861,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
   const splat = view === 'map' ? splatKey(b.v) : null;
-  const map = <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} />;
-  const small = view === 'map' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} /> : map;
+  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} /> : <NoMap />;
+  // 작은 칸: 실기 · 임무 없음 = 라이다(없으면 깊이) · 임무 중 · 시뮬 = 지도. 큰 칸이 이미 그것이면 지도(지도가 크면 앞 카메라)
+  const sense = !r.sim && !run ? sensorCh(fs) : null, subV: View = view === 'map' ? 'rgb' : sense && view !== sense ? sense : 'map';
+  const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={false} see={see} /> : map;
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
       <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
@@ -904,7 +914,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} /> : view === 'rgb' ? <Cam fs={fs} big can={can} see={see} b={b} demo={demo} /> : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && <MapSplat key={splat} version={b.v.id} />}
       <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
-      <div className="small" data-swap="1" data-cam-inset role="button" tabIndex={0} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>{small}<span className="cl">{view === 'map' ? '앞 카메라' : <One t="지도" />}</span></div>
+      <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : subV === 'depth' ? '깊이' : '지도'} />}</span></div>
       <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i></div>
       <MapName place={place} b={b} />
       {latched ? <div className="vslot" data-u4-restart>
