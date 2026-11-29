@@ -111,7 +111,14 @@ holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop()
 /** STOP 결과 한 줄. 보냈다는 것과 로봇이 알린 잠금 · 멈춤 출력(applied)을 나눠 쓴다(확인 안 된 «정지됨» 없음, F-COM-01). 조종 화면 · 앱 오류 안내가 같은 글 */
 export function simStopText(s: Sim) {
   const t = stopBase(s), p = s.stop;
-  if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;
+  if (!t || p?.via !== 'agent') return t;
+  // 다시 연결해 열린 뒤: 새 연결은 옛 연결의 STOP 을 확인할 수 없다(연결 id 검사). 새 연결의 보고와 옛 STOP 의 확인 이력을 나눠 씀 · 「확인 대기」 로 남지 않음(F-COM-02 · Codex 8825e7ef P2)
+  if (s.link?.at === 'open' && p.conn !== gen) {
+    const st = s.link.st;   // 다시 연결하면 link 는 새것(fresh · st null)이라 이 보고는 늘 새 연결의 것
+    const now = st ? `지금 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '새 연결의 보고를 기다립니다';
+    return `다시 연결됨 · ${now} · ${p.seen ? `이력 ${p.seen.at} STOP 확인: ${p.seen.text}` : '이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다'}`;
+  }
+  if (s.link?.at === 'open') return t;
   // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
   // 같은 연결의 보고면 그것이 가장 새 보고. 다시 연결로 link 가 바뀌었으면 새 연결의 가장 새 보고를 「마지막으로 받은 보고」 로(이 STOP 의 확인은 아님),
   // 이 STOP 의 확인은 시각을 단 이력으로만(Codex dca55a3b · 3374f5a7 · app-lx 08:44)

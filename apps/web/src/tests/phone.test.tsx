@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
+import { en } from '../lang';
 import { FakeWS, type Msg } from './fakeWs';
 import { DEAD, NUDGE, allowed, heldStopText, sim, simStopText, useSim, velocity, type Axes } from '../phone';
 import { STALLED, remainingTime, timeNotice } from '../simdrive';
@@ -792,7 +793,7 @@ describe('시뮬 직결 실패', () => {
     act(() => b.open()); await flush();
     await recv(b, welcome());
     await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
-    expect(simStopText(sim.get())).not.toContain('알렸습니다');   // 새 연결의 보고는 옛 STOP 을 확인하지 않음
+    expect(simStopText(sim.get()).split(' · 이력 ')[0]).not.toContain('알렸습니다');   // 새 연결의 보고는 옛 STOP 을 확인하지 않음(옛 확인은 시각 단 이력으로만 · Codex 8825e7ef P2)
     await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2, applied: [0, 0, 0] }));   // 사람이 풂
     await recv(b, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2, applied: [0.4, 0, 0] }));   // 움직임
     act(() => b.drop(1006)); await flush();
@@ -821,6 +822,23 @@ describe('시뮬 직결 실패', () => {
     expect(heldStopText()).toBe(t);
     expect(box.textContent).toContain(t);
   });
+  it('STOP 확인 → 끊김 → 다시 연결(열림) · 새 연결은 풀림 보고: 「확인 대기」 로 남지 않고 새 연결 보고와 옛 STOP 확인 이력을 따로 (Codex 8825e7ef P2 · F-COM-02)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    const t = simStopText(sim.get());
+    expect(t).not.toContain('기다립니다');
+    expect(t).toMatch(/^다시 연결됨 · 지금 보고\(새 연결\): 로봇 잠김 · 출력 0 · 이력 \d\d:\d\d:\d\d STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/);
+    expect(box.textContent).toContain(t);
+    expect(en(t)).not.toMatch(/[가-힣]/);
+  });
   it('STOP 확인 뒤 출력이 다시 나면(잠긴 채) 옛 확인 이력은 지움', async () => {
     const a = await launch();
     await drive(a);
@@ -843,8 +861,13 @@ describe('시뮬 직결 실패', () => {
     expect(b).not.toBe(a);
     act(() => b.open()); await flush();
     await recv(b, welcome());
+    expect(simStopText(sim.get())).toBe('다시 연결됨 · 새 연결의 보고를 기다립니다 · 이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다');
     await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 9, applied: [0, 0, 0] }));   // 새 연결은 잠금으로 시작(세대도 큼)
-    expect(simStopText(sim.get())).toBe('■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.');
+    // 뜻 바뀜(Codex 8825e7ef P2): 전엔 「로봇 확인을 기다립니다」 로 영영 남았다. 새 연결의 보고와 옛 STOP(확인 못 받음)을 따로
+    expect(simStopText(sim.get())).toBe('다시 연결됨 · 지금 보고(새 연결): 로봇 잠김 · 출력 0 · 이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다');
+    await recv(b, phoneState({ lease_id: null, latched: false, stop_gen: 9, applied: [0.2, 0, 0] }));
+    expect(simStopText(sim.get())).toBe('다시 연결됨 · 지금 보고(새 연결): 로봇 풀림 · 출력 있음 · 이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다');
+    await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 9, applied: [0, 0, 0] }));
     expect(simStopText(sim.get())).not.toContain('알렸습니다');
     act(() => b.drop(1006)); await flush();   // 새 연결도 끊김: 그 연결의 보고는 이 STOP 의 「마지막 보고」 가 아님(reviewer 14239f0e)
     expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요. · 마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0');   // 새 연결의 가장 새 보고는 보이되 옛 STOP 의 확인은 아님(app-lx 08:44)

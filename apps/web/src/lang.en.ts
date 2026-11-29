@@ -1378,6 +1378,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 폰 직결 STOP 이 끊긴 뒤(phone.ts simStopText · chunk df483bc2): 새 연결의 가장 새 보고 · 옛 STOP 확인은 이력
   [/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고: ([\s\S]+)$/, (m) => `Current status unknown (disconnected) · last report received: ${enR(m[1])}`],
   [/^지금 상태는 알 수 없습니다\(연결 끊김\)((?: · 마지막으로 받은 보고\(새 연결\): .+?)?) · 이력 (\S+) STOP 확인: ([\s\S]+)$/, (m) => `Current status unknown (disconnected)${newConn(m[1])} · history ${m[2]} STOP confirmed: ${enR(m[3])}`],
+  // 다시 연결해 열린 뒤 옛 STOP(Codex 8825e7ef P2): 새 연결 보고 · 옛 STOP 확인 이력을 따로
+  [/^다시 연결됨 · (?:지금 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)|(새 연결의 보고를 기다립니다)) · (?:이력 (\S+) STOP 확인: ([\s\S]+)|(이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다))$/, (m) => `Reconnected · ${m[3] ? 'waiting for the new connection to report' : `report now (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}`} · ${m[6] ? 'the STOP on the previous connection dropped before the robot confirmed it' : `history ${m[4]} STOP confirmed: ${enR(m[5])}`}`],
   [/^■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다\. 멈췄는지 알 수 없습니다\. 리모컨이나 현장에서 멈추세요\.(.*)$/, (m) => `■ Stop sent, but the connection dropped before the robot confirmed it. Unknown whether it stopped. Stop it with the remote or on site.${newConn(m[1])}`],
   [/^▲ (.+) 정지 잠금 · 출력이 아직 멈추지 않았습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} stop latched · output has not stopped yet. Check on site.`],
   [/^▲ (.+) 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 \(현장 승인이 닫혀 있을 수 있음\)\. 리모컨이나 현장에서 멈추세요\.$/, (m) => `▲ ${m[1]} stop latched · zero output not confirmed (site approval may be closed). Stop it with the remote or on site.`],
