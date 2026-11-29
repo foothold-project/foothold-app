@@ -337,3 +337,24 @@ describe('[P2 e7c6d551 1] 빌리던 로봇을 담당으로 받으면 빌림 표�
     expect(w.of('sub').pop()!.robots).toContain('r7');
   });
 });
+
+describe('[실서버 W2 cand-real] 총괄이 로봇 탭에서 남의 로봇을 회수하면 쥔 조종권을 바로 놓지 않음(hidden 없음)', () => {
+  // 실서버 09:01: 회수 성공 lease(총괄 lease_id · return) 를 받자마자 로봇 탭이 그 로봇을 watch 하지 않아 hidden → 서버 RELEASE
+  for (const [name, extra] of [['남의 시뮬 로봇', { sim: true, serverDrive: false }], ['서버 조종 허용 안 된 남의 실기', { serverDrive: false }]] as const) {
+    it(`${name}: 회수 → 내 lease · 돌려주기 단추 · hidden 없음 · 다른 로봇으로 옮기면 그때 hidden`, () => {
+      mount('u-kim', ON(extra));
+      serve('r7', 'r3', 'r1');
+      pick('Go2-7');
+      act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+      click(btn()!);
+      expect(w.of('lease.recall').length).toBe(1);
+      act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
+      expect(w.of('hidden')).toEqual([]);
+      expect(rt.get('r7').lease).toBe('LK');
+      expect(btn()?.textContent).toBe('돌려주기');
+      const other = [...box.querySelectorAll('.rail .rcard')].map((x) => x.getAttribute('data-r')).find((n) => n && n !== 'Go2-7')!;
+      pick(other);
+      expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
+    });
+  }
+});
