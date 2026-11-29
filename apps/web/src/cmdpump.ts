@@ -3,33 +3,55 @@
 // 주 스레드는 로봇마다 「지금 축 · lease」 만 넘기고(rt.cmd), 펌프가 50 ms 마다 같은 값을 보낸다. 보내는 길은 로봇마다 이 펌프 하나 · seq 는 펌프가 올린다.
 // deadman: 주 스레드가 DEADMAN_MS 넘게 새 값을 안 주면(화면 멈춤) 0 을 보낸다 — 멈춘 화면이 마지막 입력을 계속 밀지 않게(안전한 쪽). 다시 오면 그 값으로 이어 감.
 // IDLE_MS 넘게 안 오면(조종 화면을 닫음 · 조종권 끝) 그 로봇은 보내기를 그친다(예전 주 스레드 틱이 멈춘 것과 같음).
-export const PUMP_MS = 50, DEADMAN_MS = 300, IDLE_MS = 1000;
+// 보내기 한도(조정 20:27 · 서버 leases.py 25/s · 터짐 3 · 0 은 늘 통과): 움직임 cmd 는 로봇마다 MIN_GAP_MS 넘게 띄우고 1 초에 MAX_PER_S 개까지.
+// 더 빨리 바뀐 값은 가장 새 값만 두었다가 다음 허용 때 보냄. 0(뗌 · deadman) 은 한도 없이 바로(STOP 은 이 펌프를 거치지 않음)
+export const PUMP_MS = 50, DEADMAN_MS = 300, IDLE_MS = 1000, MIN_GAP_MS = 45, MAX_PER_S = 20;
 export type CmdFrame = { t: 'cmd'; robot: string; lease_id: string; seq: number; axes: number[]; id: string; proto: 'fh-rt/1' };
 type Want = { lease: string; axes: number[]; at: number };
 
 export class CmdPump {
   private seq = 0;
   private want = new Map<string, Want>();
-  constructor(private out: (f: CmdFrame) => boolean, private now: () => number) {}
+  private last = new Map<string, number>();
+  private moves = new Map<string, number[]>();
+  private waiting = new Set<string>();
+  constructor(private out: (f: CmdFrame) => boolean, private now: () => number, private later: (f: () => void, ms: number) => void = () => {}) {}
   /** 주 스레드가 준 지금 값. 바뀌었으면 바로 한 번(뗀 그 자리에서 0 · 새 누름 바로) */
   set(robot: string, lease: string, axes: number[]) {
     const p = this.want.get(robot), changed = !p || p.lease !== lease || p.axes.join() !== axes.join();
     this.want.set(robot, { lease, axes: [...axes], at: this.now() });
-    return changed ? this.emit(robot, lease, axes) : true;
+    return changed ? this.push(robot) : true;
   }
   /** 이 로봇 보내기를 그침(조종권 반납 · 끝) */
   end(robot: string) { this.want.delete(robot); }
+  /** 지금 값을 보냄: 0 은 바로 · 움직임은 한도 안이면 바로, 아니면 다음 허용 때 한 번(그때의 가장 새 값) */
+  private push(robot: string): boolean {
+    const w = this.want.get(robot); if (!w) return true;
+    const age = this.now() - w.at, axes = age > DEADMAN_MS ? [0, 0, 0] : w.axes;
+    if (axes.every((v) => v === 0)) return this.emit(robot, w.lease, axes);
+    const d = this.wait(robot);
+    if (d <= 0) return this.emit(robot, w.lease, axes);
+    if (!this.waiting.has(robot)) { this.waiting.add(robot); this.later(() => { this.waiting.delete(robot); this.push(robot); }, d); }
+    return true;
+  }
+  /** 움직임 cmd 를 보내려면 더 기다릴 ms(0 이하 = 지금) */
+  private wait(robot: string) {
+    const t = this.now(), l = this.last.get(robot), m = (this.moves.get(robot) ?? []).filter((x) => x > t - 1000);
+    this.moves.set(robot, m);
+    return Math.max(l == null ? 0 : l + MIN_GAP_MS - t, m.length >= MAX_PER_S ? m[0] + 1000 - t : 0);
+  }
   /** PUMP_MS 마다 */
   tick() {
     const t = this.now();
     for (const [robot, w] of this.want) {
       const age = t - w.at;
       if (age > IDLE_MS) { this.want.delete(robot); continue; }
-      this.emit(robot, w.lease, age > DEADMAN_MS ? [0, 0, 0] : w.axes);
+      this.push(robot);
     }
   }
   private emit(robot: string, lease: string, axes: number[]) {
-    const seq = ++this.seq;
+    const seq = ++this.seq, t = this.now();
+    this.last.set(robot, t); if (axes.some((v) => v !== 0)) this.moves.set(robot, [...(this.moves.get(robot) ?? []), t]);
     return this.out({ t: 'cmd', robot, lease_id: lease, seq, axes: [...axes], id: `w${seq}`, proto: 'fh-rt/1' });
   }
 }

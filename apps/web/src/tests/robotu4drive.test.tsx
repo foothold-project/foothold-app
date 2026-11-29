@@ -729,7 +729,7 @@ describe('조종 cmd 워커 펌프', () => {
     let listen: (d: WIn) => void = () => {};
     // beforeStop = STOP 글이 워커에 닿기 직전에 펌프 틱 한 번(두 postMessage 사이에 틱이 끼는 경우)
     const me = { onmessage: null as ((e: { data: unknown }) => void) | null, onerror: null as (() => void) | null, postMessage: (m: WIn) => { if (beforeStop && m.k === 'send' && JSON.parse(m.data).t === 'stop') pumpTick(); listen(m); }, terminate: () => {} };
-    runRtWorker({ listen: (f) => { listen = f; }, post: (m) => me.onmessage?.({ data: m }), Ws: FakeWS as never, now: () => Date.now(), every: (f, ms) => { pumpTick = f; return setInterval(f, ms); } });
+    runRtWorker({ listen: (f) => { listen = f; }, post: (m) => me.onmessage?.({ data: m }), Ws: FakeWS as never, now: () => Date.now(), every: (f, ms) => { pumpTick = f; return setInterval(f, ms); }, later: (f, ms) => setTimeout(f, ms) });
     lastW = me;
     return me as unknown as Worker;
   };
@@ -803,6 +803,20 @@ describe('조종 cmd 워커 펌프', () => {
     key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(200);
     expect(cmds().slice(-2).some(moving)).toBe(true);
     key('keyup', 'ArrowUp');
+  });
+  it('주 스레드 손 입력 고리는 50 ms(serverdrive setInterval CMD_MS) · 2 초 누름 중 120 ms 늦음이 몇 번 끼어도 0 으로 떨어지지 않음(300 ms 문턱 안)', () => {
+    ready();
+    key('keydown', 'ArrowUp'); tick(100);
+    const a = cmds().length;
+    for (let i = 0; i < 6; i++) {   // 2 초 안에 120 ms 늦음 여섯 번
+      const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});
+      tick(120); stall.mockRestore(); tick(200);
+    }
+    const held = cmds().slice(a);
+    expect(held.length).toBeGreaterThanOrEqual(36);   // 워커 50 ms · 1.92 s
+    expect(held.every(moving)).toBe(true);
+    key('keyup', 'ArrowUp'); tick(60);
+    expect(moving(cmds().slice(-1)[0])).toBe(false);   // 떼면 바로 0
   });
   it('C4: 조종권이 바뀌면(서버가 새 lease) 워커가 옛 lease_id 로 cmd 를 더 보내지 않음(주 스레드 멈춤 중에도)', () => {
     ready();

@@ -5,11 +5,11 @@ import { CmdPump, PUMP_MS } from './cmdpump';
 export type WIn = { k: 'open'; url: string } | { k: 'send'; data: string } | { k: 'close'; code?: number } | { k: 'cmd'; robot: string; lease: string; axes: number[] } | { k: 'end'; robot: string };
 export type WOut = { k: 'open' } | { k: 'msg'; data: unknown } | { k: 'close'; code?: number };
 type WsLike = { readyState: number; send(d: string): void; close(code?: number): void; onopen: (() => void) | null; onmessage: ((m: { data: unknown }) => void) | null; onclose: ((c: { code?: number }) => void) | null };
-export type WorkerEnv = { listen(f: (d: WIn) => void): void; post(m: WOut): void; Ws: new (url: string) => unknown; now(): number; every(f: () => void, ms: number): unknown };
+export type WorkerEnv = { listen(f: (d: WIn) => void): void; post(m: WOut): void; Ws: new (url: string) => unknown; now(): number; every(f: () => void, ms: number): unknown; later?(f: () => void, ms: number): unknown };
 
 export function runRtWorker(env: WorkerEnv) {
   let ws: WsLike | null = null;
-  const pump = new CmdPump((f) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(f)); return true; }, env.now);
+  const pump = new CmdPump((f) => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(f)); return true; }, env.now, (f, ms) => { env.later?.(f, ms); });
   env.every(() => pump.tick(), PUMP_MS);
   env.listen((d) => {
     if (d.k === 'open') {
