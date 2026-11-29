@@ -213,3 +213,13 @@ def test_robot_wake_names_decide_the_prefix_strip(client, seeded, rt, monkeypatc
                                headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '0',
                                         'x-fh-voice-names': quote('풋홀드')})
         assert C.VoiceResult.model_validate(response.json()).command == 'turn_left'
+
+
+def test_server_uses_the_robot_wake_threshold(client, seeded, rt):
+    # Codex 22 차 P2: 로봇이 문턱 0.60 으로 받은 「헤이 폿폴트 앞으로 가」 는 서버도 같은 문턱으로 이름을 뺀다.
+    from urllib.parse import quote
+    with agent(client, seeded):
+        rt.voice = Fake('헤이 폿폴트 앞으로 가')
+        headers = {**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '0', 'x-fh-voice-names': quote('풋홀드')}
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE', headers={**headers, 'x-fh-voice-threshold': '0.600'})
+        assert C.VoiceResult.model_validate(response.json()).command == 'forward'

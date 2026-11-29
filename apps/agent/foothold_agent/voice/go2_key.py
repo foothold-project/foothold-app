@@ -216,15 +216,16 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     q = shlex.quote(remote)
     folder = shlex.quote(os.path.dirname(remote))
     if local:
-        tq = shlex.quote(remote + '.XXXXXX')
         # Jetson 쪽도 git 저장소 안이면 키 파일과 임시 파일이 둘 다 무시될 때만 쓴다 (Codex 20 차 P2). 아니면 종료 3.
         # 모르면 쓰지 않는다 (git 없음 + 위에 .git · 소유자 거절 등 · Codex 21 차 P2)
         guard = (f'if command -v git >/dev/null 2>&1; then '
                  f'o=$(LC_ALL=C git -C {folder} rev-parse --is-inside-work-tree 2>&1); '
-                 f'if [ "$o" = true ]; then git -C {folder} check-ignore -q {q} && git -C {folder} check-ignore -q {tq} || exit 3; '
+                 f'if [ "$o" = true ]; then git -C {folder} check-ignore -q {q} && git -C {folder} check-ignore -q "$t" || exit 3; '
                  f'else case "$o" in *"not a git repository"*) ;; *) exit 3;; esac; fi; '
                  f'else d={folder}; while [ "$d" != / ] && [ "$d" != . ]; do [ -e "$d/.git" ] && exit 3; d=$(dirname "$d"); done; fi')
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && {guard} && t=$(mktemp {q}.XXXXXX) && cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
+        # 빈 임시 파일을 먼저 만들고 그 실제 이름을 검사한 뒤 키를 넣는다. 실패하면 지운다 (Codex 22 차 P2).
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && trap \'rm -f "$t"\' EXIT && {guard} '
+                      f'&& cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode == 3:
             return 1, 'Jetson 쪽 키 경로가 git 저장소 안이고 무시되지 않아 쓰지 않음'

@@ -1179,3 +1179,21 @@ def test_relay_failure_does_not_stop_on_a_stop_word_inside_the_name(h):
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
         assert r.handle(tone(0.5), heard='헤이 정지봇 앞으로 가') == 'server_error'
+
+
+def test_compound_stop_in_a_follow_up_is_local():
+    # Codex 22 차 P1: 깨운 뒤 「앞으로 말고 멈춰」 는 서버를 거치지 않고 바로 정지 (서버가 죽어도). 이름 안의 「정지」 는 아님.
+    from foothold_agent.voice.wake import stop_in_follow_up
+    flow = Flow({b'1': '헤이 풋홀드', b'2': '앞으로 말고 멈춰'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('wake', None)
+    assert flow.step(b'2') == ('stop', b'2')
+    assert stop_in_follow_up('헤이 정지봇 앞으로 가', ['정지봇']) is False
+    assert stop_in_follow_up('그만 가', NAMES)
+
+
+def test_relay_failure_on_a_follow_up_still_stops_on_a_compound_stop(h):
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        assert r.handle(tone(0.5), heard='앞으로 말고 멈춰', followup=True) == 'stopped'

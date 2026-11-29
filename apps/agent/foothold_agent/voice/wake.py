@@ -36,6 +36,16 @@ def stop_said(text, names, threshold=0.75):
     return hit is not None and any(w in flat(hit[1]) for w in STOP_WORDS)
 
 
+def stop_in_follow_up(text, names, threshold=0.75):
+    """깨운 뒤 따로 한 말: 이름 (있으면) 을 뺀 나머지에 정지 낱말이 들어 있으면 True (「앞으로 말고 멈춰」 · Codex 21 차 P1).
+    이름 안의 정지 낱말 (정지봇) 은 보지 않는다."""
+    if stop_said(text, names, threshold):
+        return True
+    hit = match(text, names, threshold)
+    rest = hit[1] if hit is not None else flat(text)
+    return any(w in rest for w in STOP_WORDS)
+
+
 def flat(text):
     return re.sub(r'[\s\W_]+', '', (text or '').lower())
 
@@ -207,7 +217,7 @@ class Flow:
             self.until = None
             heard = self.local(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
             self.last = {'heard': heard, 'score': None}
-            if stop_said(heard, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
+            if stop_in_follow_up(heard, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 · 「앞으로 말고 멈춰」 도 (Codex 6 차 P2 · 22 차 P1)
                 return 'stop', utterance
             return 'command', utterance
         self.until = None

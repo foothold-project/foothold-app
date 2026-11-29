@@ -86,10 +86,15 @@ def install(app, realtime, api_error, stop_records):
         # 로봇이 아는 말의 자리 (X-FH-Voice-Followup): 1 깨운 뒤 따로 한 말 → 이름을 빼지 않음 · 0 한숨 말 → 이름을 뺌 (Codex 15 차 P2).
         followup = request.headers.get('x-fh-voice-followup')
         strip_names = sent or called  # 로봇이 이름을 알려 오면 그 이름으로만 뺀다 (로봇과 같은 판정 · Codex 21 차 P2)
-        hit = match(transcript, strip_names)
+        try:  # 로봇의 깨움 문턱으로 (Codex 22 차 P2) · 0.5 ~ 0.95 밖이면 기본
+            threshold = float(request.headers.get('x-fh-voice-threshold', '0.75'))
+            threshold = threshold if 0.5 <= threshold <= 0.95 else 0.75
+        except ValueError:
+            threshold = 0.75
+        hit = match(transcript, strip_names, threshold)
         if followup == '1':
             # 깨운 뒤 따로 한 말: 이름을 빼지 않음. 「헤이 <이름> …」 으로 다시 부르면 (받아쓰기가 「비이 풋홀드」 로 적어도) 뺀다 (Codex 16 · 18 차 P2)
-            hit = match(transcript, strip_names, greeted=True)
+            hit = match(transcript, strip_names, threshold, greeted=True)
         elif followup != '0' and hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
             hit = None  # 모름 · 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
         return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')
