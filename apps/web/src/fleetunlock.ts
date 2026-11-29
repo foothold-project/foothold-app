@@ -6,7 +6,7 @@
 // 재개 뒤 반납은 사람이 「돌려주기」 로만 · 재개 전 실패와 임무 끝은 받은 조종권을 바로 돌려줌.
 // 한 대가 실패하면 그 로봇만 멈추고 받은 조종권을 돌려줌 · 나머지는 그대로
 import { RUN_END, driveBlock, type Robot, type User } from './fake';
-import { holderOf, leaseNow, rt, runSay, stopReach } from './rt';
+import { holderOf, leaseNow, rt, runSay, serverTakes, stopReach } from './rt';
 import { stopConfirmed } from './serverdrive';
 
 export const NEED_LEASE = '조종권 필요 · 로봇 탭에서 재개';
@@ -20,7 +20,7 @@ export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' 
 const OTHER: readonly string[] = ['request', 'cancel', 'recall', 'return'];
 /** 지금 바로 조종권을 받을 수 있는가. 서버 lease_actions 'take'(s20 · 결정 81)가 오면 그 값 · 그 전에는 쥔 사람 없음 · 요청/취소/회수/돌려주기 아님 · 조종 권한.
  *  s20 이 합쳐지면 `la === 'take' || (r.owner === user.id && la === 'none' && !holderOf(r))` 로 줄임(조정 17:18) */
-export const canTake = (user: User, r: Robot) => { const la = leaseNow(r); return la === 'take' || (!holderOf(r) && !OTHER.includes(la ?? 'none') && !driveBlock(user, r)); };
+export const canTake = (user: User, r: Robot) => { const la = leaseNow(r); return la === 'take' || (!serverTakes() && !holderOf(r) && !OTHER.includes(la ?? 'none') && !driveBlock(user, r)); };   // 새 서버(serverTakes · D11b 6fed83ec)면 'take' 만
 export const isReal = (r: Robot) => r.sim !== true && r.demo !== true;
 
 /** 부를 때마다 rt 최신 프레임으로 판정. go = 재개할 로봇(take = 조종권을 받아서) · no = 빼는 로봇과 까닭. 단추의 수 = go 수 */
