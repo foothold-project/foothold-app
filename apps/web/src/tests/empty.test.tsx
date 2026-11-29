@@ -82,22 +82,22 @@ describe('로봇 0대', () => {
 });
 
 describe('지도 없음', () => {
-  it('지도(장소)가 하나도 없으면(D13): 스캔 결 그림 · 제목 · 글 · 칠한 「현장 · 층 추가」 하나', async () => {
+  it('지도(장소)가 하나도 없으면(D13): 스캔 결 그림 · 제목 · 글 · 칠한 「새 현장 등록」 하나(MAP c7d6da0b)', async () => {
     serve(KIM, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
     const r = empty('map');
     expect(r.title).toBe('아직 지도가 없습니다');
     expect(r.why).toBe('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
-    expect(r.acts).toEqual(['현장 · 층 추가']);
+    expect(r.acts).toEqual(['새 현장 등록']);
     expect(r.e.querySelector('[data-empty-add]')!.className).toBe('btnp');
     expect(r.e.querySelector('svg.art[data-scan-art]')!.children.length).toBeGreaterThan(0);
   });
   // 칠한 단추는 STOP 말고 하나(검수 07:47) · D13 뒤 머리 「새 지도 만들기」 없음
   const filled = () => [...box.querySelectorAll<HTMLElement>('main .btn.pri, [data-u7] .btnp')].map((b) => b.textContent);
-  it('지도 0 개: 칠한 단추는 빈 칸 「현장 · 층 추가」 하나 · 머리 단추 없음', async () => {
+  it('지도 0 개: 칠한 단추는 빈 칸 「새 현장 등록」 하나 · 머리 단추 없음', async () => {
     for (const me of [KIM, { ...LEE, robot_ids: ['r-a'] }]) {
       serve(me, [RA], { 'GET /sites': ok(tree(false)) }); await open('#/map');
       expect($('[data-make-file]')).toBeNull(); expect($('[data-make-robot]')).toBeNull();
-      expect(filled()).toEqual(['현장 · 층 추가']);
+      expect(filled()).toEqual(['새 현장 등록']);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
@@ -107,13 +107,13 @@ describe('지도 없음', () => {
     expect(filled()).toEqual(['지도 스캔']);
     expect($('[data-open-map]')).toBeNull();
   });
-  it('고른 층에 지도가 없으면: 그림 · 한 줄 까닭 · 칠한 「지도 스캔」 + 보조 「파일 올리기」', async () => {
+  it('고른 층에 지도가 없으면: 그림 · 한 줄 까닭 · 칠한 「지도 스캔」 + 보조 「3D 지도 올리기」(총괄) · 「파일 올리기」(MAP c7d6da0b)', async () => {
     serve(KIM, [RA]); await open('#/map');
     const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
     if (b) { act(() => b.click()); await flush(); }
     const r = empty('pick-floor');
     expect(r.title).toBe('지도 없음');
-    expect(r.acts).toEqual(['지도 스캔', '파일 올리기']);
+    expect(r.acts).toEqual(['지도 스캔', '3D 지도 올리기', '파일 올리기']);
     expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-empty-act]')!.className).toBe('btns');
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull();
     expect($('[data-empty="map"]')).toBeNull();
