@@ -264,6 +264,8 @@
 .proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
 /* D11 조종권 단추: 정지 잠금(.ctl.dim)에도 회수 · 돌려주기 · 요청 취소는 누를 수 있게. 요청은 흐림 그대로(잠금은 내가 쥔 로봇이라 요청이 나올 일이 없음) */
 .u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}
+/* F13: 정지 잠금에도 「조종 중」(조종권 반납)은 진짜 클릭을 받게. 흐린 .btn 의 pointer-events:none 이 단추를 덮어 클릭이 .ctl 로 갔음 */
+.u4 .ctl.dim .btn[data-u4-drive="mine"]{opacity:1;pointer-events:auto;filter:none}
 /* 조종 칸 막힘 까닭(lead 06:57): 동작 아래 흐린 한 줄 · 조종 시작 옆 한 줄(키 안내 자리) */
 .u4 .deck .why.dim{opacity:.7}
 /* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
