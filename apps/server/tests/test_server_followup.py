@@ -483,7 +483,7 @@ def test_sub_refreshes_snapshot_after_robot_write_and_missing_keeps_connection(c
         elif change == 'assign':
             rid = other
             assert 'ROBOT_READ' not in next(iter(rt.screens.values())).policy.rights[rid]
-            assert client.patch('/api/v1/robots/' + rid, headers=app_token(client, 'two'),
+            assert client.patch('/api/v1/robots/' + rid, headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
                 json={'owner_user_id': str(seeded['users']['one'])}).status_code == 200
         else:
             rid = other

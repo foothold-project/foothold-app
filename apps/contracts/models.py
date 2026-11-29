@@ -2207,9 +2207,9 @@ class RobotCreate(Contract):
 class RobotPatch(Contract):
     name: str = omitted(min_length=1, max_length=128)
     owner_user_id: UUID | None = omitted(description=(
-        '실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 '
-        '같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다.'))
-    demo: bool = omitted(description='시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
+        '담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). '
+        '같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).'))
+    demo: bool = omitted(description='총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
     max_speed_mps: RobotSpeedCap | None = omitted(description=(

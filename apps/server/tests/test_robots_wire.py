@@ -113,7 +113,7 @@ def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded,
                         db.get(Robot, UUID(rid)).simulation = False
                         db.commit()
                     engine.dispose()
-                    response = await http.patch('/robots/' + rid, headers=operator,
+                    response = await http.patch('/robots/' + rid, headers=admin,  # 담당 바꾸기는 총괄만 (A9)
                         json={'owner_user_id': str(seeded['users']['two'])})
                     assert response.status_code == 200
                     assert (await receive('subscription.revoked'))['reason'] == 'ACCESS_REVOKED'

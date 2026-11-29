@@ -27,8 +27,10 @@ def test_robot_crud_roles_owner_validation_one_time_token_and_audit(client, seed
     created, credential, _ = paired(client, operator, name='새 로봇')
     path = P + '/robots/' + created['id']
     raw = credential['agent_token']
+    # 담당 바꾸기는 총괄만 (A9): 담당 운영자 403, 총괄의 잘못된 대상 400.
+    assert client.patch(path, headers=operator, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 403
     for owner in ['admin', 'foreign', 'locked']:
-        assert client.patch(path, headers=operator, json={
+        assert client.patch(path, headers=admin, json={
             'owner_user_id': str(seeded['users'][owner])}).status_code == 400
     for response in [client.get(path, headers=admin), client.get(P + '/robots?scope=all', headers=admin),
                      client.patch(path, headers=operator, json={'name': '바꾼 이름'})]:
@@ -123,7 +125,7 @@ def test_assignment_recalls_phone_access_and_keeps_other_subscription(client, se
         db.commit()
     with agent(client, seeded, direct=True) as ag, screen(client, own) as ws:
         assert reply(ws, send(ws, 'sub', robots=[str(rid), second], streams=['state']))['ok']
-        result = client.patch(P + '/robots/' + str(rid), headers=own,
+        result = client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
             json={'owner_user_id': str(seeded['users'][owner]) if owner else None})
         assert result.status_code == 200, result.text
         packet = receive(ag, 'phone.revoke')
@@ -172,14 +174,15 @@ def test_assignment_recalls_disconnected_phone_without_server_lease(client, seed
             device=uuid4(), purpose='control', jti=jti, iat=int(time.time()), exp=int(time.time())+600))
         db.commit()
     with agent(client, seeded, direct=True) as ag:
-        result = client.patch(P + '/robots/' + str(rid), headers=own, json={'owner_user_id': str(seeded['users']['two'])})
+        result = client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
+                              json={'owner_user_id': str(seeded['users']['two'])})
         assert result.status_code == 200
         assert rt.arbiter.robot(str(rid)).holder is None
         packet = receive(ag, 'phone.revoke')
         assert str(jti) in [j for item in packet['items'] for j in item['jtis']]
 
 
-@pytest.mark.parametrize('actor', ['one', 'admin'])
+@pytest.mark.parametrize('actor', ['admin'])  # 담당 바꾸기는 총괄만 (A9). 운영자 403 은 test_a9_persist
 def test_assignment_recalls_admin_phone_control_pass_too(client, seeded, rt, actor):
     # #544 검토 H1: 총괄도 실기 출입증을 받으므로 담당 변경은 옛 담당뿐 아니라 총괄의 조종 출입증도 회수한다.
     rid, now_s = seeded['robots']['mine'], int(time.time())
@@ -213,7 +216,7 @@ def test_assignment_change_preserves_admin_subscription_and_phone_direct_gate(cl
         assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
         denied = reply(ws, send(ws, 'lease.take', rid))
         assert denied['error']['code'] == 'PHONE_DIRECT_REQUIRED'  # 총괄도 같은 안전 관문
-        assert client.patch(P + '/robots/' + str(rid), headers=app_token(client),
+        assert client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),
             json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
         # Let both policy and delivery watchers pass the changed row boundary.
         assert receive(ws, 'state')['robot'] == str(rid)
