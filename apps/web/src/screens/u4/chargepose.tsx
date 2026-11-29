@@ -13,6 +13,8 @@ export const CHARGE_NONE = '정하지 않음 · 복귀는 임무 출발점으로
 export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.';
 export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
 export const CHARGE_NO_FLOOR = '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.';
+/** 오류가 아니라 할 일 안내: 흐린 글 · role=status */
+const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
 export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
 const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
 const fix = (n: number) => Math.round(n * 100) / 100;
@@ -76,7 +78,7 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
           <button type="button" className="btn pri" disabled={busy || !ver} title={!floor ? CHARGE_NO_FLOOR : !ver ? CHARGE_NO_MAP : undefined} onClick={ok} data-charge-save>저장</button>
           <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button></span>
       </div>
-      {!ver && !note && <p className="fh-msg" role="alert" data-charge-why>{floor ? CHARGE_NO_MAP : CHARGE_NO_FLOOR}</p>}
+      {!ver && !note && (floor ? <p className="fh-msg" role="alert" data-charge-why>{CHARGE_NO_MAP}</p> : <p className="mu" style={HINT} role="status" data-charge-hint>{CHARGE_NO_FLOOR}</p>)}
       {v && <div data-charge-mapbox>
         <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '220px', cursor: 'crosshair' }}>
           <MapImage id={v.id} width={v.width} height={v.height} />
@@ -84,7 +86,8 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
             <circle cx={at[0]} cy={at[1]} r={r} style={{ fill: 'var(--accent)', stroke: 'var(--bg)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" />
             <line x1={at[0]} y1={at[1]} x2={tip![0]} y2={tip![1]} style={{ stroke: 'var(--accent)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" /></g>}
         </MapFrame></div>}
-      {(note || (v && !pt)) && <p className="fh-msg" role={note ? 'alert' : 'status'} data-charge-why>{note || CHARGE_PICK}</p>}
+      {note && !HINTS.has(note) ? <p className="fh-msg" role="alert" data-charge-why>{note}</p>
+        : (note || (v && !pt)) && <p className="mu" style={HINT} role="status" data-charge-hint>{note || CHARGE_PICK}</p>}   {/* 안내(찍기 · 층 고르기)는 오류가 아님: 흐린 글 · status (reviewer 18:46 · 조정 18:55) */}
     </div>}
   </div>;
 }
