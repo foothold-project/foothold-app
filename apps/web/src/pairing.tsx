@@ -8,6 +8,7 @@ import { PHONE_Q } from './App';
 import { toRobot, type Robot, type User } from './fake';
 import { ScanPanel, ScanStart } from './screens/scanentry';
 import { PairDone, PairName } from './screens/phonepair';
+import { PhonePairOffer } from './screens/phone-offer';
 import { Chip, inApp } from './screens';
 import { OwnerSelect, robotFail } from './screens/settings';
 import { ROBOT_409 } from './screens/robotarchive';
@@ -126,6 +127,7 @@ const Steps = ({ n }: { n: number }) => <span className="pair-steps" role="img" 
  *  PC(넓은 화면·마우스)는 «설치 파일 받기 | 코드 넣기» 두 칸, 6자리 코드가 주 동작이고 QR(노트북 카메라)은 보조. 폰·앱은 한 줄로 QR 먼저(11-12) */
 export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; mine: string[]; close: () => void; refresh: () => void } & Cancel) {
   const [step, setStep] = useState<Step>({ at: 'code' }), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const [legacy, setLegacy] = useState(false);
   const [scan, setScan] = useState(false), [code, setCode] = useState(''), [name, setName] = useState('');
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
@@ -159,8 +161,12 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
       setMsg(pairFail(err));
     } finally { setBusy(false); }
   };
-  const restart = () => { setStep({ at: 'code' }); setCode(''); setMsg(''); };
+  const restart = () => { setStep({ at: 'code' }); setCode(''); setMsg(''); setLegacy(false); };
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
+  if (inApp() && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={() => setLegacy(true)} ready={(p) => {
+    setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
+    setStep({ at: 'name', p });
+  }} />;
   const note = <p className="lv-note">노트북에서 FOOTHOLD 로봇 연결을 켜면 화면에 QR·6자리 코드가 나옵니다(10분 안에 한 번만 쓸 수 있습니다).</p>;
   const qr = scan ? <Scan found={(c) => { setCode(c); claim(c); }} close={() => setScan(false)} at={phone ? '아래에' : '«6자리 코드» 칸에'} />
     : <button type="button" className={phone ? 'btn pri' : 'btn'} disabled={busy} onClick={() => { setMsg(''); setScan(true); }}>QR 스캔</button>;
@@ -174,9 +180,9 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 붙이기 끝 → 지도 스캔: 새 로봇 추가 카드를 스캔 칸으로 바꾼다(닫기 = 내 로봇으로와 같이 목록 다시 받기)
   if (step.at === 'scan' && user) return <ScanPanel user={user} robots={[step.robot]} close={() => { refresh(); close(); }} cancel={cancel} />;
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
-  if (phone && step.at === 'name') return <PairName serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
+  if (phone && step.at === 'name') return <PairName fromOffer={inApp() && !legacy} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
     submit={(e) => confirm(e, step.p)} restart={restart} close={close} />;
-  if (phone && step.at === 'done') return <PairDone name={step.name} again={step.again} robot={step.robot} user={user}
+  if (phone && step.at === 'done') return <PairDone fromOffer={inApp() && !legacy} name={step.name} again={step.again} robot={step.robot} user={user}
     scan={() => setStep({ at: 'scan', robot: step.robot })} toMine={() => { refresh(); close(); }} close={close} />;
   return <section className={phone ? 'lv-card' : 'lv-card pair-pc'} style={{ flexBasis: '100%' }} aria-label="새 로봇 추가" data-pair={step.at}>
     <div className="fh-row"><h2>새 로봇 추가</h2><Steps n={STEP_N[step.at]} /><span className="fh-grow" /><button type="button" className="btn" onClick={close}>닫기</button></div>
