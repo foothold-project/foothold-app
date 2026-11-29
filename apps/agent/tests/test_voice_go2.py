@@ -332,3 +332,57 @@ def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
     assert 'B42D0000TEST0001' in printed.out and '키 있음' in printed.out and '저장함' in printed.out
     assert oct(os.stat(out).st_mode & 0o777) == '0o600' and out.read_text().strip() == KEY
     assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'NOPE', '--out', str(out)]) == 1
+
+
+def test_key_tool_env_line_save_check_never_print(monkeypatch, tmp_path, capsys):
+    env = tmp_path / 'foothold.env'
+    env.write_text('A=1\nGO2_SN=B42D0000TEST0001\n')
+    os.chmod(env, 0o600)
+    cloud = FakeCloud([device('B42D0000TEST0001', KEY)])
+    monkeypatch.setattr(go2_key, 'load_cloud', cloud.module)
+    monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--env', str(env)]) == 0
+    assert go2_key.main(['check', '--env', str(env)]) == 0
+    printed = capsys.readouterr()
+    assert KEY not in printed.out + printed.err and '있음 (길이 32)' in printed.out
+    lines = env.read_text().splitlines()
+    assert lines[:2] == ['A=1', 'GO2_SN=B42D0000TEST0001'] and lines[2] == 'GO2_WEBRTC_AES_KEY=' + KEY
+    assert oct(os.stat(env).st_mode & 0o777) == '0o600'
+    assert [p.name for p in tmp_path.iterdir() if '.bak-' in p.name]  # 고치기 전 백업
+    go2_key.env_set(str(env), 'f' * 32)  # 같은 줄을 바꿈 (둘이 되지 않음)
+    assert env.read_text().count('GO2_WEBRTC_AES_KEY=') == 1
+
+
+class FakeSsh:
+    """ssh 흉내: 원격 파일 하나 (값 + 줄바꿈)."""
+
+    def __init__(self, remote=None):
+        self.remote, self.commands = remote, []
+
+    def __call__(self, argv, input=None, capture_output=True, timeout=30):
+        import hashlib
+        command = argv[-1]
+        self.commands.append(command)
+        assert KEY not in command  # 키는 명령 줄에 안 씀
+        out, code = b'', 0
+        if 'cat >' in command:
+            self.remote = input
+        elif command.startswith('test '):
+            out, code = (self.remote, 0) if self.remote else (b'', 1)
+        elif command.startswith('sha256sum'):
+            out = (hashlib.sha256(self.remote).hexdigest() + '  -\n').encode() if self.remote else b''
+        return types.SimpleNamespace(returncode=code, stdout=out, stderr=b'')
+
+
+def test_key_sync_env_to_jetson_and_back(tmp_path):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\n')
+    fake = FakeSsh()
+    code, said = go2_key.sync(str(env), 'nvidia@jetson', run=fake)
+    assert code == 0 and '같음' in said and fake.remote == (KEY + '\n').encode() and KEY not in said
+    env2 = tmp_path / 'other.env'
+    env2.write_text('X=1\n')
+    code, said = go2_key.sync(str(env2), 'nvidia@jetson', run=fake)
+    assert code == 0 and 'Jetson → foothold.env' in said and go2_key.env_get(str(env2)) == KEY
+    code, said = go2_key.sync(str(tmp_path / 'none.env'), 'h', run=FakeSsh())
+    assert code == 1 and '양쪽 다 키 없음' in said

@@ -21,7 +21,8 @@ COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음',
 OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
               'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
-              'unknown': '알아듣지 못했습니다', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
+              'unknown': '알아듣지 못했습니다',
+              'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
 # 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」.
 APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요'
 SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '순정 앱 연결 중이라 본체 소리를 못 씀' + APP_SOUND,
@@ -53,11 +54,21 @@ class Actor:
             return 'latched'
         return None
 
-    async def execute(self, result, **extra):
+    def mark(self):
+        """지금 조종권 · 정지 세대. 받아쓰기 전에 잡아 두고 execute(mark=) 로 넘기면, 그 사이 STOP · 풀기 · 반납 ·
+        남이 쥠이 끼었을 때 그 전 말로 움직이지 않는다 (Codex P1 · 자동 재개 금지)."""
+        hub = self.hub
+        core = hub.session.core
+        return (core.stop_gen, core.control_gen, hub.session.lease_id, id(hub.owner) if hub.owner is not None else None,
+                core.latch)
+
+    async def execute(self, result, *, mark=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, outcome = result.get('command'), None
         try:
-            if command == 'stop':
+            if command != 'stop' and mark is not None and mark != self.mark():
+                outcome = 'stale'
+            elif command == 'stop':
                 self.hub.stop(cause='user_stop')
                 outcome = 'stopped'
             elif command is None:
