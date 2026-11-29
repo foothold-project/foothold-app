@@ -64,10 +64,13 @@ export function clayCut(root: THREE.Object3D) {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     if (upData(m, 'ceil')) { m.visible = false; return; }
     const h = upData(m, 'cut'); if (h == null || !Number.isFinite(Number(h))) return;
-    const mt = (m.material as THREE.Material).clone();
-    mt.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), Number(h))]; mt.side = THREE.DoubleSide; mt.clipShadows = true;
-    mt.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor.rgb *= ${CUT_SHADE};`); };
-    m.material = mt;
+    const cut = (material: THREE.Material) => {
+      const mt = material.clone();
+      mt.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), Number(h))]; mt.side = THREE.DoubleSide; mt.clipShadows = true;
+      mt.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor.rgb *= ${CUT_SHADE};`); };
+      return mt;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(cut) : cut(m.material);
   });
 }
 

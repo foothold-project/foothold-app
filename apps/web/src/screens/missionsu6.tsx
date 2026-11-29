@@ -19,6 +19,7 @@ import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { approvedMapPlaces, purposeOf } from './mapbase';
+import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
@@ -525,7 +526,9 @@ function Setup({ robots, maps, cancel, p, close, make }: { robots: Robot[]; maps
   const card = (x: Place, big: boolean) => { const on = x.floor.id === f;
     return <button key={x.floor.id} type="button" aria-pressed={on} data-setup-map={x.floor.id} onClick={() => setFloor(x.floor.id)} className="u6-mapcard"
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
-      <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}><img src={api.imageUrl(x.floor.approved_version_id!)} alt="" className="u6-mapimg" /></div>
+      <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}>
+        <Thumb id={x.floor.approved_version_id} v={vers[x.floor.approved_version_id!] ?? undefined} className="u6-mapimg" overview={big} />
+      </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}
       <div style={{ padding: '14px 16px', textAlign: 'left' }}><b style={{ fontSize: '16px' }}>{floorName(x.floor.name)}</b><div className="lab" style={{ marginTop: '4px' }} data-setup-meta>{cardMeta(vers[x.floor.approved_version_id!]) ?? `${x.site.name} · ${x.building.name}`}</div></div></button>; };
   const first = maps.find((x) => x.floor.id === f), rest = maps.filter((x) => x.floor.id !== f).slice(mp * 2, mp * 2 + 2);
