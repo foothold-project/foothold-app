@@ -281,7 +281,7 @@ class Arbiter:
         r.recall = None
         original, granted = rec[1], rec[2]
         if original is None or not reachable(original, granted):
-            return self.revoke(robot, actor, cause='lease_release')
+            return self.release(robot, actor)  # nobody to hand back to: a release (a running mission goes on)
         return self.begin(robot, original, cause='lease_transfer', granted=granted)
 
     def lease_actions(self, robot, user, *, owner, admin):
@@ -374,7 +374,11 @@ class Arbiter:
         return [*self.begin(robot, req.actor, req, cause='lease_transfer'), decided]
 
     def release(self, robot, actor, *, cause="lease_release"):
-        self.owned(self.robot(robot), actor)
+        h = self.owned(self.robot(robot), actor)
+        if h.holder_type == 'USER' and self.run_continues(robot):
+            # 돌려주기 (8830 11/29 19:37:50, 모두 재개 뒤): a running mission keeps going on the same lease (A3
+            # to_run). Only a person driving by hand (no run, a paused run) stands the robot as before.
+            return self.to_run(robot)
         return self.revoke(robot, actor, cause=cause)
 
     def hidden(self, robot, actor):
