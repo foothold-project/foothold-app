@@ -16,7 +16,7 @@ from uuid import UUID
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from apps.server.fh_server.models import Building, Floor, MapVersion, Site, Upload, User, now
+from apps.server.fh_server.models import Building, Floor, MapVersion, Robot, Site, Upload, User, now
 from apps.server.fh_server.sim_maps import identifier
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
@@ -25,11 +25,11 @@ from apps.server.tools import sim_history_batch as B
 # Source hashes and approved approach segments from tools/seed_map_missions.js (UI1).
 MAPS = (
     ('factory-yard', '큰 공장 · 1층 마당과 배관', '03d855d8ac26d610de1357bb0b7b44b3a4dec501e5654912e3a755a06ecaa727',
-     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 3),
+     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 6),
     ('factory-inside', '큰 공장 · 2층 공정동 안', '84736a23805274cf81ce774186c5fccb17445084cdc3bda07e89dbf675ec076c',
-     (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 4),
+     (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 3),
     ('factory-roof', '큰 공장 · 지붕 배관층', '942451a704643ef87f410cbdc45edef230a2d1d5b90e5be8f6a21db510949692',
-     (12., -101.), (18., -101.), 1.8, ('강풍 작업 중지', '배관 정비 구간', '교대 작업'), 4),
+     (12., -101.), (18., -101.), 1.8, ('강풍 작업 중지', '배관 정비 구간', '교대 작업'), 2),
     ('tunnel-a', '지하 공동구 · 구간 A', 'e1d66e96eb2c42a54e9d076ce68b96a30bd30f3d63b2d809ea595b9508e28096',
      (10.828, 13.006), (24.83, 13.786), .85, ('좁은 통로 양보', '조명 저하', '통신 끊김', '침수 확인', '가스 경보', '온도 상승'), 3),
     ('tunnel-b', '지하 공동구 · 구간 B', 'd13214c777b1eeabac7bd555ac07f46755a4c8be7e67d9cd17d553e6cda27e57',
@@ -64,6 +64,20 @@ def validate_fleet_roster(rosters, links, excluded):
         raise B.BatchError('each rehearsal robot must appear once, excluding off-screen fleet members')
     if any(by_robot.get(robot) != world for robot, world in links.items()):
         raise B.BatchError('the roster must keep the seven S8 simulation UUIDs on their assigned history maps')
+
+
+def validate_roster_owners(db, org, roster):
+    """Check ownership in the registry before creating the rehearsal maps."""
+    robot_ids = [robot for members in roster.values() for robot in members]
+    owners = dict(db.execute(select(Robot.id, Robot.owner_user_id)
+        .join(User, (User.id == Robot.owner_user_id) & (User.org_id == Robot.org_id))
+        .where(Robot.id.in_(robot_ids), Robot.org_id == org, Robot.simulation.is_(True),
+               Robot.archived_at.is_(None), User.archived_at.is_(None), User.locked.is_(False))).all())
+    if len(owners) != len(robot_ids):
+        raise B.BatchError('rehearsal robots must be active simulators with active owners in the organization')
+    for world, members in roster.items():
+        if world.startswith(('s30_tunnel_', 's30_overseas_')) and len({owners[robot] for robot in members}) != 2:
+            raise B.BatchError(f'{world}: assign this rehearsal area to two distinct operators')
 
 
 def grayscale_png(width, height, pixels):
@@ -246,6 +260,7 @@ def main(argv=None):
             if (actor is None or actor.org_id != args.org or actor.role != 'ORG_ADMIN'
                     or actor.locked or actor.archived_at is not None):
                 raise B.BatchError('rehearsal administrator is not active')
+            validate_roster_owners(db, args.org, roster)
             profiles = {D.PLANT_ENTRY: None, **stage(db, args.source_org, args.org, args.actor,
                                                     args.approved_files, files, assets)}
         B.replace_json(args.out/'source-maps.json', profiles)

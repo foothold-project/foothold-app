@@ -120,9 +120,11 @@ def calendar(seed, end_day, robots, settings):
 def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
     rng = random.Random(seed)
     incident_days = rng.sample(range(6, DAYS), len(conditions) + 1)
+    # Keep the existing four draws so smaller rosters keep their seeded times.
+    shift_minutes = (515, 655, 845, 975, 720, 910)[:max(4, len(robots))]
     for index in range(DAYS):
         day = end_day - timedelta(days=DAYS - 1 - index)
-        starts = [start_near_shift(day, minute, settings.busy_hours, rng) for minute in (515, 655, 845, 975)]
+        starts = [start_near_shift(day, minute, settings.busy_hours, rng) for minute in shift_minutes]
         incident = incident_days.index(index) if index in incident_days else None
         if incident == 0 and len(robots) > 1:
             starts[1] = starts[0]
