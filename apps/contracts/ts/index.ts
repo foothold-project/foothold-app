@@ -3958,6 +3958,7 @@ export interface ScreenLeaseResult {
   request_id: string | null;
   result: "ACCEPTED" | "DECLINED" | "TIMEOUT" | "CANCELED";
   error?: string | null;
+  route?: "OWNER" | "ADMIN" | null;
 }
 
 export interface ScreenLeaseUpdate {
