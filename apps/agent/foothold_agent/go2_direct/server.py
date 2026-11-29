@@ -173,13 +173,23 @@ class ServerSink:
         self.sink, self.session = sink, session
         sink.select_source('server')
         session.movement_gate = sink.movement_reason
-        session.automatic_stop_gate = lambda: sink.automatic_stop_allowed(session)
+        session.automatic_stop_gate = self.automatic_stop_gate
         sink.automatic_stop_allowed(session)
         if session.operator_stop:
             sink.apply(MotionCommand('stop'), source='server', operator_stop=True)
         session.posture_sink = sink
         sink.posture_feedback = session.feedback.posture_snapshot
         sink.posture_authorized = self.posture_authorized
+
+    def automatic_stop_gate(self):
+        allowed = self.sink.automatic_stop_allowed(self.session)
+        if self.sink.take_session_latch():
+            # A handover that cancelled an app START latched the sink (Codex r5 decision). Latch the session
+            # too, so the next holder sees Unlock and that unlock is accepted (Codex r6 P2 · F-COM-01).
+            self.session.core.stop('gait cancelled')
+            self.session.operator_stop = True
+            allowed = True
+        return allowed
 
     def posture_authorized(self, lease):
         # The action worker rechecks this after SDK method lookup and on every

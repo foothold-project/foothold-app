@@ -541,3 +541,24 @@ def test_handover_during_app_start_latches_and_keeps_the_runner_locked(tmp_path,
         sink.drain()
     runner.serve()
     assert runner.stops and set(runner.stops) == {1} and runner.locked
+
+
+@pytest.mark.parametrize('how', ['lease', 'handover_stop'])
+def test_handover_cancel_latches_the_session_so_the_next_holder_can_unlock(tmp_path, monkeypatch, runner, how):
+    # Codex r6 P2: 넘김이 앱 START 를 끊어 sink 가 잠기면 세션 (core.latch · 화면 잠금) 도 잠긴다.
+    # 다음 조종권자는 잠금 풀기 버튼을 보고, 그 풀기가 NOT_LATCHED 로 거절되지 않고 받아들여진다
+    (clock, sink, _, _, session, _, measured, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='h1')
+    runner.serve(phase='acquiring', key_result='STARTED'); sink.drain()
+    if how == 'lease':
+        frame('lease', lease_id='next-lease', holder_type='USER')
+    else:
+        frame('stop', cause='lease_transfer')
+    sink.drain()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink._operator_stop
+    assert session.core.latch and session._state()['latched']
+    lease = 'next-lease' if how == 'lease' else 'fake-lease'
+    runner.serve(); sink.drain(); measured()
+    frame('unlock', lease_id=lease, stop_gen=session.core.stop_gen)
+    sink.drain(); runner.serve(); sink.drain(); measured()
+    assert not session.core.latch and not sink._operator_stop and session.unlock_refused is None
