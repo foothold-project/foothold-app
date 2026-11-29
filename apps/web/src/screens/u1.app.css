@@ -90,7 +90,9 @@
 .proto.light.u1d .act button{color:var(--ink);text-shadow:none}
 .proto.light.u1d .act span{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.7));border-color:rgba(20,30,50,.14)}
 /* 시나리오 확인 창(시안 .dlg): 옛 .dv-ask 꼴이 이기지 않게 · 시안 .bts span 값을 button 에 · 가림막은 손가락을 막지 않음(STOP · 정지 머리줄 그대로) */
-.proto.u1d .dlg.dv-ask{display:block;max-width:calc(100% - 24px);color:var(--ink)}
+/* 확인 창 폭(시안 372)은 좁은 세로(320)에서 화면 밖(-26 ~ 346)으로 나갔다: 모든 .dlg(다시 시작 · 걷기 모드 · 조종 시작)를 무대 폭 - 좌우 12 안으로 */
+.proto.u1d .dlg{max-width:calc(100% - 24px);box-sizing:border-box}
+.proto.u1d .dlg.dv-ask{display:block;color:var(--ink)}
 .u1d .dlg .bts button{flex:1;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:800}
 .u1d .dlg .bts .dsec{border:1px solid rgba(0,0,0,.06)}
 /* 지도 스캔 겹(u14_2)이 있으면 시안 u14_2 배치: 스캔 작은 지도가 .mm 자리 · 진행 줄 · 칸은 아래 동작 줄 위 */
@@ -184,3 +186,45 @@
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 아래 시트(지도 · 목표 등 · drive.css .fh-sheet 좌우 · 아래 8)가 오른쪽 아래 정지(오른 12 · 아래 12 · 92 × 68)에 글이 가리던 것(폰 단추 점검 11/29).
+   가로: 시트 오른쪽 끝을 정지 왼쪽 틈 8 로(위로 올리면 오른쪽 열 «조종 끝내기» 를 덮음). 세로: 폭은 그대로, 아래 끝을 정지 위 틈 8 로 */
+.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}
+@media (orientation:portrait){
+.dv-stage:has(>.u1d)>.fh-sheet{right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))}
+}
+/* 아래 동작 줄(시안 .act left 160 · right 250 = 가로 폰 값): 세로 390 에서는 폭이 음수가 되어 엎드리기부터 화면 밖이던 것(폰 단추 점검 11/29).
+   세로면 좌우 12 로 펴고, 일곱 단추(최소 44)가 한 줄에 안 들어가는 폭이면 두 줄로 접는다(글 em 자리 18). 아래끝은 아래 손잡이 규칙의 --u1-act-b. 가로는 시안 값 그대로.
+   지도 스캔 겹의 창(.dlg: 층 고르기 · 취소 확인 · 아래 80)이 열려 있을 때만 줄을 숨겨 그 창이 손가락을 받는다(Codex P2: 층 고르기가 줄 밑에 깔림).
+   진행 판(.sp)은 스캔 내내 붙어 있고 위끝 142(아래 80 + 62)가 줄 아래끝 146 보다 낮아 숨기지 않는다(스캔 중에도 엎드리기 등 일곱 동작 · Codex P2 2 차) */
+@media (orientation:portrait){
+.proto.u1d .act{left:12px;right:12px;bottom:var(--u1-act-b);flex-wrap:wrap;row-gap:18px}
+.dv-stage:has(.u142-over .dlg)>.u1d .act{visibility:hidden}
+}
+/* 세로 손잡이 둘(조종 입력 · 폰 단추 점검 11/29): 시안 118 × 2 + 왼 22 + 오른 118 은 388 px 미만 폭에서 사이가 12 보다 좁고 360 에서는 16 px 겹쳤다(손가락이 다른 손잡이로 갈 수 있음).
+   세로면 크기 · 왼 · 오른 여백을 폭에 따라 곧게 늘린다: 폭 320 = 크기 92 · 왼 8 · 오른 116, 폭 388 이상 = 시안 118 · 22 · 118. 그 사이는 직선이라 두 손잡이 사이는 늘 12,
+   오른 손잡이 끝과 정지 왼끝(오른 12 + 92 = 104) 사이는 12 ~ 14. 정지 · 말하기 자리, 입력 계산(drive.tsx Stick 칸 크기 비율 · 문턱), 가로 배치는 그대로.
+   동작 줄 아래끝(--u1-act-b) = 손잡이 위끝(아래 14 + 아래 안전 여백 + 크기, 가로 규칙과 같은 --u1-stick-b) + 26(틈 14 + 단추 아래로 처진 글 em 12), 다만 말하기 위끝(94 + 44) + 8 = 146 아래로는 내리지 않음.
+   한 변수에서 나오므로 여백 34 인 폰에서도 줄이 손잡이 칸에 겹치지 않는다(Codex P1: 손잡이 위끝 166 · 줄 146 으로 20 px 겹침) */
+@media (orientation:portrait){
+.proto.u1d{--u1-w:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));--u1-stick-b:calc(14px + env(safe-area-inset-bottom,0px));--u1-act-b:max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px);--u1-stick:clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px);--u1-stick-l:clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px);--u1-stick-r:clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)}
+.fh .dv-stage .proto.u1d .dv-stick.stick{width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)}
+.u1d .stick.v{left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))}
+.u1d .stick.h{right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))}
+}
+/* 낮은 세로 폰의 「동작」 단추(Codex #2 A · lead 13:18): 320×568 · 390×524(아래 여백 34 포함)에서 두 줄 동작 줄(위끝 244 ~ 313)이 위 띠 줄(위 222 · 띠 둘이면 322 까지)과 겹쳤다.
+   높이 660 이하 세로면 줄을 숨기고 줄 아래끝 자리(--u1-act-b · 손잡이 · 말하기 위)에 단추 하나, 누르면 drive.css .fh-sheet 시트(정지 위 틈 8 · 위 규칙)에 같은 일곱.
+   343×700 이상 · 가로는 줄 그대로. 단추는 위 띠 줄(z 2)보다 위 겹이고, 띠 줄 왼쪽은 단추 폭 56 + 틈 8 만큼 비워 띠가 몇 개든 단추와 겹치지 않는다(390×524 여백 34 는 띠 아래끝 322 · 손잡이 위끝 324 라 세로 빈칸이 없다). 줄이 숨는 때(임무 · 정지 잡힘 · 스캔 창)는 단추도 숨김 */
+.u1d .u1-acts{display:none}
+@media (orientation:portrait) and (max-height:660px){
+.proto.u1d .act{display:none}
+.u1d .u1-acts{display:flex;position:absolute;left:calc(12px + env(safe-area-inset-left,0px));bottom:var(--u1-act-b);width:56px;height:44px;padding:0;border-radius:14px;align-items:center;justify-content:center;z-index:3}
+.u1d .u1-says{left:calc(12px + 56px + 8px + env(safe-area-inset-left,0px))}
+.u1d:is([data-mission],[data-stop-held]) .u1-acts{visibility:hidden}
+.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts{visibility:hidden}
+}
+/* 「동작」 시트 안 일곱: 시트 단추(.btn) 그대로 · 흐림(.na)은 줄(u1d.css .act .na)과 같은 값 · 하는 중(.run)은 시트 펼침 단추와 같은 테 */
+.fh-sheet[data-act-sheet] .btn{min-height:44px}
+.fh-sheet[data-act-sheet] .btn>span{display:flex}
+.fh-sheet[data-act-sheet] .btn em{font-style:normal;font-size:11px;opacity:.75}
+.fh-sheet[data-act-sheet] .na{opacity:.42;filter:grayscale(1)}
+.fh-sheet[data-act-sheet] .run{border-color:var(--accent)}

@@ -269,6 +269,11 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['sec:처음으로', 'prim:연결하기']);
     expect(s.querySelector('.lv-card, .btn, .fh-field, .fh-msg, .pair-check')).toBeNull();
     expect(s.textContent).not.toContain('기종');   // claim 답에 없음
+    // 세로 폰 쌓기(u2.app.css)가 잡는 표지: 알약 · 확인 칸(기체번호가 든 칸) · 이름 칸(form 안 두 칸 순서 그대로)
+    expect(s.querySelector('[data-pair-pill]')).toBe(s.querySelector('.g.pill'));
+    expect([...s.querySelectorAll('form > .g')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['check', 'name']);
+    expect(s.querySelector('[data-pair-card="check"] [data-pair-serial]')).not.toBeNull();
+    expect(s.querySelector('[data-pair-card="name"] input.field')).not.toBeNull();
   });
 
   it('완료(u2_3): 연결하기 → 시안 DOM(.bgmap · 3/3 · data-pair-done · .scanb 지도 스캔 · .prim 내 로봇 보기 · .kv2 받은 값), 스캔 단추는 ScanStart 그대로', async () => {
@@ -287,6 +292,186 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect(rows).toEqual(['서버', '배터리', '담당']);
     expect(s.querySelector('.g.kv2')!.textContent).toContain('71 %');
     expect(s.querySelector('.lv-card, .btn, .fh-msg')).toBeNull();
+    expect([...s.querySelectorAll(':scope > .g:not(.top)')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['done', 'robot']);
+    expect(s.querySelector('[data-pair-card="done"] [data-pair-done]')).not.toBeNull();
+    expect(s.querySelector('[data-pair-card="robot"]')).toBe(s.querySelector('.g.kv2'));
   });
   // PC 로봇 추가는 로봇 탭 u4_6 → u2 흐름 시험이 맡음 (옛 카드 없음)
 });
+
+/** W1 폰 단추 점검 11/29 문제 1 · 2 · 3: 세로 390 × 844 에서 시안(가로 폰) 칸이 잘리거나 겹치던 것. 값은 css 글로 본다(jsdom 은 배치를 재지 않음) */
+describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정지 위', () => {
+  const portrait = (css: string) => [...css.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+  const rule = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+  // 세로 로봇 붙이기(Codex P2 · reviewer): 칸을 절대 자리로 쌓으면 짧은 폰(360×640 · 320×568 · 320×500)에서 이름 칸 입력이 단추 밑에 깔리고, 긴 이름이 완료 단추 뒤로 감.
+  // 세로면 위 줄 · 알약 · 칸이 한 흐름(제자리 · 높이 = 내용)으로 쌓이고 화면이 세로로 스크롤. 칸 안 절대 단추 자리는 칸 아래 여백으로 비워 둠 → 내용 아래끝과 단추 위끝 사이를 식으로 잰다
+  const portraitU2 = async () => portrait((await import('../screens/u2.app.css?raw')).default);
+  const px = (r: string, k: string) => Number(new RegExp(`(?:^|;)${k}:(?:calc\\()?([\\d.]+)px`).exec(r)?.[1] ?? NaN);
+  it('u2 세로: 화면은 세로 스크롤 · 위 줄 · 알약 · 칸은 흐름 안(절대 자리 · 고정 높이 없음)', async () => {
+    const p = await portraitU2();
+    expect(rule(p, '.proto.pv.u2')).toBe('overflow-x:hidden;overflow-y:auto;padding:12px');
+    expect(rule(p, '.u2 :is(.top,[data-pair-pill],[data-pair-card])')).toBe('position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important');
+    expect(rule(p, '.u2 [data-pair-card]')).toBe('width:auto!important;height:auto!important;margin-top:12px');
+    expect(rule(p, '.u2 :is(.top,[data-pair-pill])')).toBe('width:fit-content');
+    expect(rule(p, '.u2 :is(.bgcam,.bgmap)')).toBe('right:0;bottom:0');   // 사진 겹이 스크롤 길이를 늘리지 않게(왼 · 위 -20 은 스크롤 밖)
+    expect(p).not.toMatch(/data-pair-card[^{]*\{(?:[^}]*;)?top:\d/);       // 칸마다 고정 위 자리 없음(옛 108 · 388 · 372)
+    expect(p).not.toMatch(/data-pair-card[^{]*\{(?:[^}]*;)?height:\d/);    // 고정 높이 없음(옛 268 · 292)
+    const all = (await import('../screens/u2.app.css?raw')).default.replace(/@media \(orientation:portrait\)\{[\s\S]*?\n\}/g, '');
+    expect(all).not.toMatch(/data-pair-(card|pill)|\.u2 :is\(\.top/);   // 가로(시안 값)에는 손대지 않음
+  });
+  it('u2 세로: 칸 아래 단추(아래 22 · 높이 52)와 확인 줄(아래 14 · 높이 39) 자리를 칸 아래 여백으로 비워, 내용(이름 입력 · 긴 이름)과 12 px 이상 떨어짐', async () => {
+    const p = await portraitU2(), base = (await import('../screens/u2.app.css?raw')).default;
+    const nameDone = rule(p, '.u2 :is([data-pair-card="name"],[data-pair-card="done"])')!, check = rule(p, '.u22 [data-pair-card="check"]')!;
+    // 단추 자리: 이름 칸 = tsx 인라인 bottom 22 · height 52, 완료 칸 = u2.app.css .u23 .scanb/.prim bottom 22 · height 52
+    const src = (await import('../screens/phonepair.tsx?raw')).default;
+    expect(src).toContain("className=\"sec\" style={{ left: '22px', bottom: '22px', width: '112px', height: '52px' }}");
+    expect(src).toContain("className=\"prim\" style={{ left: '146px', right: '22px', bottom: '22px', height: '52px' }}");
+    expect(base).toContain('.u23 .scanb{bottom:22px!important;right:calc(50% + 4px)!important;height:52px!important}');
+    const btnTop = 22 + 52;
+    expect(px(nameDone, 'padding-bottom') - btnTop).toBeGreaterThanOrEqual(12);
+    // 확인 줄 .chk: 인라인 bottom 14 · paddingTop 8 + 줄 높이 31(u2.css .chk div height 31)
+    expect(src).toContain("className=\"chk\" style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px'");
+    expect(px(check, 'padding-bottom') - (14 + 8 + 31)).toBeGreaterThanOrEqual(8);
+  });
+  it('u2 어둠 판: 사진 바탕이 없을 때 흰 바탕이 아니라 브랜드 바탕 토큰(--paper) · 밝은 판은 시안 흰 바탕 그대로', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default;
+    expect(css).toContain('.proto.pv.u2{background:#fff;color:#000}');
+    expect(css).toMatch(/\.proto\.pv\.u2:not\(\.light\)\{background:var\(--paper\);--ink:inherit;--mu:var\(--ink-3\)\}/);
+  });
+  it('u1 조종 화면 시트(지도 · 목표 등): 정지 단추(오른 12 · 아래 12 · 92 × 68)를 비킴 · 가로는 왼쪽으로, 세로는 위로', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default;
+    expect(css).toMatch(/\.fh-head\[data-u1\] \.fh-stop\{[^}]*bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\);width:92px;height:68px/);
+    // 가로: 오른쪽 끝을 정지 왼쪽으로(아래로 두어 오른쪽 열을 덮지 않음) · 세로: 아래 끝을 정지 위로(폭은 좌우 8 그대로)
+    expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
+    expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
+  });
+  it('u2 완료(3/3): 띄어쓰기 없는 긴 로봇 이름(서버 100 자)도 칸 안에서 줄바꿈(실화면 320 × 568: keep-all 이라 칸 오른쪽 밖으로 나감)', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default, pv = (await import('../proto/u2.pv.css?raw')).default;
+    expect(pv).toContain('.u2{word-break:keep-all}');   // 까닭: 한글 낱말을 끊지 않는 시안 규칙
+    expect(rule(css, '.u2 [data-pair-done] .h')).toBe('overflow-wrap:anywhere');
+    const src = (await import('../screens/phonepair.tsx?raw')).default;
+    expect(src).toMatch(/<div role="status" data-pair-done>\s*<div className="h"/);
+  });
+  it('u2 어둠 판(lead 09:38 · 11/26 어둠 색): 밝은 유리 칸 = 브랜드 --card · 글 = 브랜드 어둠 --ink · --ink-2 · 흐린 글 --ink-3 · 모두 4.5:1 이상 · 토큰 밖 색 없음 · 밝은 판은 시안 값 그대로', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default;
+    expect(css).toContain('.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}');   // 밝은 판(시안)
+    const dark = [...css.matchAll(/([^{}]*:not\(\.light\)[^{}]*)\{([^}]*)\}/g)].map((m) => [m[1].trim().replace(/^\/\*[\s\S]*?\*\/\s*/, ''), m[2]] as const);
+    const at = (sel: string) => dark.find(([k]) => k === sel)?.[1];
+    expect(at('.proto.pv.u2:not(.light)')).toBe('background:var(--paper);--ink:inherit;--mu:var(--ink-3)');   // --ink: 칸이 덮은 시안 값 대신 html 의 브랜드 토큰을 물려받음
+    expect(at('.proto.pv.u2:not(.light) .g:not(.dk)')).toBe('background:var(--card);border-color:var(--rule);box-shadow:none');
+    expect(at('.proto.pv.u2:not(.light) .sub')).toBe('color:var(--ink-2);opacity:1');
+    for (const [k, v] of dark) expect(v, k).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);   // 어둠 판 규칙은 토큰만(#fff 등 없음)
+    // 물려받은 시안 그림자: 밝은 칸 꼴(.g · .sec · .field)의 시안 규칙에 흰 안쪽 윗줄(inset … rgba(255,255,255 …))이 있으면 어둠 판 규칙이 그림자를 지워야 함(어둠 칸 위 흰 줄)
+    const pvCss = (await import('../proto/u2.pv.css?raw')).default;
+    const darkOf: Record<string, string> = { '.u2 .g': '.proto.pv.u2:not(.light) .g:not(.dk)', '.u2 .sec': '.proto.pv.u2:not(.light) .sec', '.u2 .field': '.proto.pv.u2:not(.light) .field' };
+    let whiteInset = 0;
+    for (const [base, d] of Object.entries(darkOf)) {
+      const body = [...pvCss.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].trim() === base).map((m) => m[2]).join(';');
+      if (/box-shadow:[^;]*inset[^;]*rgba\(255,255,255/.test(body)) { whiteInset++; expect(at(d), base).toMatch(/(?:^|;)box-shadow:none(?:;|$)/); }
+    }
+    expect(whiteInset).toBeGreaterThan(0);   // .u2 .g 는 흰 윗줄이 있음(시험이 헛돌지 않게)
+    const brand = (await import('../../../../ui/public/brand/tokens/foothold.tokens.css?raw')).default;
+    const blk = /:root\[data-theme="dark"\]\{([^}]*)\}/.exec(brand)![1], tok = (n: string) => new RegExp(`--${n}:(#[0-9a-f]{6})`).exec(blk)![1];
+    const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const lum = (c: number[]) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a: string, b: string) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const card = tok('card'), r = (n: string) => Math.round(ratio(tok(n), card) * 100) / 100;
+    expect(card).toBe('#181d26');
+    expect([r('ink'), r('ink-2'), r('ink-3')]).toEqual([13.67, 8.17, 4.59]);   // reviewer 값
+    for (const n of ['ink', 'ink-2', 'ink-3', 'dim-ink', 'stop']) expect(ratio(tok(n), card), n).toBeGreaterThanOrEqual(4.5);
+    for (const n of ['paper-2']) expect(ratio(tok('ink'), tok(n)), `ink on ${n}`).toBeGreaterThanOrEqual(4.5);   // 이름 칸 · 처음으로 바탕
+    // 칸 안 밝은 판 전용 색(흰 입력 · 흰 단추 · 어두운 초록 · 어두운 빨강)도 어둠 판에서는 토큰으로
+    expect(at('.proto.pv.u2:not(.light) .field')).toBe('background:var(--paper-2)');   // 이름 칸 초록 테두리(--pr)는 시안 그대로
+    // «처음으로»(.sec): --paper-2 는 --card 와 거의 같아(#191e27 · #181d26) 글만 떠 보였다(reviewer · 실화면 어둠). 칸보다 어두운 --paper 바탕 + --rule 테두리로 단추 꼴
+    expect(at('.proto.pv.u2:not(.light) .sec')).toBe('background:var(--paper);border:1px solid var(--rule)');
+    const lum2 = (n: string) => lum(rgb(tok(n)));
+    expect(Math.abs(lum2('paper-2') - lum2('card'))).toBeLessThan(0.002);   // 옛 바탕은 칸과 구분 안 됨(고친 까닭)
+    expect(ratio(tok('rule'), tok('card'))).toBeGreaterThan(ratio(tok('paper-2'), tok('card')));   // 테두리가 칸 위에서 더 보임
+    expect(ratio(tok('ink'), tok('paper'))).toBeGreaterThanOrEqual(4.5);
+    expect(at('.proto.pv.u2:not(.light) .scanb')).toBe('color:var(--dim-ink)!important');
+    expect(at('.proto.pv.u2:not(.light) :is(.chk .bad,.chk .bad small,.u2-msg)')).toBe('color:var(--stop)');
+    expect(at('.proto.pv.u2:not(.light) .kv2 div+div')).toBe('border-top-color:var(--rule)');
+  });
+  it('u1 아래 동작 줄: 세로면 손잡이(아래 14 + 118) 위 틈 14 에 좌우 12 로 펴고, 좁으면 두 줄로 접음(390 · 360 폭에서 일곱 단추 모두 화면 안)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
+    expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로
+    expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:var(--u1-act-b);flex-wrap:wrap;row-gap:18px');
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px/);
+    // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
+    expect(7 * 44).toBeLessThanOrEqual(360 - 24);
+  });
+  it('u1 손잡이 둘(세로): 320~430 폭 어디서도 닿는 칸이 겹치지 않음 · 크기는 폭 따라 곧게(343 이하 ≥ 92 · 그 위 ≥ 96) · 사이 ≥ 12 · 정지와 ≥ 12', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css);
+    const vars = rule(p, '.proto.u1d')!;
+    const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
+    expect(v('u1-w')).toBe('calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))');
+    expect(v('u1-stick')).toBe('clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px)');
+    expect(v('u1-stick-l')).toBe('clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px)');
+    expect(v('u1-stick-r')).toBe('clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)');
+    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)');
+    expect(rule(p, '.u1d .stick.v')).toBe('left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))');
+    expect(rule(p, '.u1d .stick.h')).toBe('right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))');
+    expect(css).not.toMatch(/max-width:343px/);   // 폭 구간 끊김(343 → 108 · 344 → 96) 없음
+    // css 의 clamp 식을 그대로 읽어 폭마다 계산(정지: 오른 12 · 폭 92 → 왼끝 = 폭 - 104)
+    const lin = (name: string) => { const m = new RegExp(`--${name}:clamp\\((\\d+)px,calc\\((\\d+)px \\+ \\(var\\(--u1-w\\) - 320px\\) \\* (\\d+) / 68\\),(\\d+)px\\)`).exec(vars)!;
+      return (w: number) => Math.min(+m[4], Math.max(+m[1], +m[2] + (w - 320) * +m[3] / 68)); };
+    const S = lin('u1-stick'), L = lin('u1-stick-l'), R = lin('u1-stick-r');
+    let prev = 0;
+    for (let w = 320; w <= 430; w++) {
+      const s = S(w), gap = (w - R(w) - s) - (L(w) + s), toStop = (w - 104) - (w - R(w));
+      expect(s, `폭 ${w}`).toBeGreaterThanOrEqual(w <= 343 ? 92 : 96);
+      expect(gap, `폭 ${w}`).toBeGreaterThanOrEqual(12 - 1e-9);
+      expect(toStop, `폭 ${w}`).toBeGreaterThanOrEqual(12);
+      expect(s, `폭 ${w}`).toBeGreaterThanOrEqual(prev);   // 폭이 늘면 줄지 않음
+      expect(s - prev, `폭 ${w}`).toBeLessThan(prev ? 1 : 999);   // 1 px 폭마다 1 px 미만으로만 변함(끊김 없음)
+      prev = s;
+    }
+    expect([S(320), S(388), S(430)]).toEqual([92, 118, 118]);
+  });
+  it('u1 동작 줄(세로 · Codex P1): 손잡이 위끝(아래 안전 여백 포함)에서 한 변수로 띄움 · 320 · 360 · 390 · 430 × 여백 0 · 34 어디서도 동작 단추(아래로 처진 글 em 12 포함)가 손잡이 칸과 겹치지 않음', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css), vars = rule(p, '.proto.u1d')!;
+    const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
+    expect(v('u1-stick-b')).toBe('calc(14px + env(safe-area-inset-bottom,0px))');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px \+ env\(safe-area-inset-bottom,0px\)\)/);
+    expect(v('u1-act-b')).toBe('max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px)');
+    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toContain('bottom:var(--u1-stick-b)');
+    expect(rule(p, '.proto.u1d .act')).toContain('bottom:var(--u1-act-b)');
+    const m = /clamp\((\d+)px,calc\((\d+)px \+ \(var\(--u1-w\) - 320px\) \* (\d+) \/ 68\),(\d+)px\)/.exec(v('u1-stick')!)!;
+    const S = (w: number) => Math.min(+m[4], Math.max(+m[1], +m[2] + (w - 320) * +m[3] / 68));
+    const EM = 12, TALK_TOP = 94 + 44;   // 단추 아래로 처진 글(.act em · top 100%) · 말하기 위끝(.u1-talk bottom 94 · 높이 44)
+    for (const w of [320, 360, 390, 430]) for (const inset of [0, 34]) {
+      const stickTop = 14 + inset + S(w), actB = Math.max(stickTop + 26, 146);
+      expect(actB - EM - stickTop, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(12);   // 줄 아래끝(글 포함)과 손잡이 위끝 사이 12 이상
+      expect(actB, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(TALK_TOP + 8);
+    }
+  });
+  it('u1 동작 줄(세로 · Codex P2 2 차): 지도 스캔 겹의 창(층 고르기 · 취소 확인)이 열려 있을 때만 숨김 · 진행 판(.sp)만 있으면 그대로(엎드리기 등 일곱 동작을 스캔 내내 누를 수 있음)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css);
+    expect(rule(p, '.dv-stage:has(.u142-over .dlg)>.u1d .act')).toBe('visibility:hidden');
+    expect(p).not.toMatch(/:has\([^)]*\.sp\b[^{]*\{visibility:hidden/);   // 진행 판으로는 숨기지 않음(옛 :is(.dlg,.sp))
+    // 진행 판 자리(겹 u1 규칙 bottom 80 · u142.css height 62) 위끝 142 < 동작 줄 가장 낮은 아래끝 146 → 겹치지 않아 숨길 까닭이 없음
+    const sp = /\.dv-stage:has\(\.u1d\) \.u142-over \.sp\{bottom:(\d+)px\}/.exec(css)!, base = (await import('../screens/u142.css?raw')).default;
+    const h = /\.u142 \.sp\{[^}]*height:(\d+)px/.exec(base)!, floor = /--u1-act-b:max\([^,]*\),(\d+)px\)/.exec(p)!;
+    expect(+sp[1] + +h[1]).toBeLessThan(+floor[1]);
+    // 실제 css 로 그 상태의 DOM 을 그려 계산된 모양을 본다(jsdom :has)
+    const st = document.createElement('style'); st.textContent = p.replace(/^@media \(orientation:portrait\)\{|\n\}$/gm, ''); document.head.append(st);
+    const host = document.createElement('div');
+    const draw = (inner: string) => { host.innerHTML = `<div class="dv-stage"><section class="proto pv u142 u142-over" data-scan-panel>${inner}</section><div class="proto pv u1d"><div class="act" aria-label="동작"><button type="button" data-act="StandDown">엎드리기</button></div></div></div>`; document.body.append(host);
+      return getComputedStyle(host.querySelector('.act')!).visibility; };
+    try {
+      expect(draw('<div class="sp"><div class="bb"><button type="button" data-scan-cancel>취소</button></div></div>')).not.toBe('hidden');   // 스캔 중: 엎드리기 보임
+      expect(draw('<div class="g dlg" aria-label="스캔 시작"><label>층<select data-scan-floor><option>1층</option></select></label></div>')).toBe('hidden');   // 층 고르기 창: 줄 숨김 → 고르기가 손가락을 받음
+      expect(draw('<div class="sp"></div><div class="g dlg" role="group" aria-label="확인" data-scan-ask></div>')).toBe('hidden');   // 진행 중 취소 확인 창도 같은 자리(겹 .dlg bottom 80)
+    } finally { host.remove(); st.remove(); }
+    const src = (await import('../screens/phonescan.tsx?raw')).default;
+    expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");
+    expect(src).toMatch(/<select data-scan-floor/);
+  });
+  it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
+    const src = (await import('../drive.tsx?raw')).default;
+    expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);
+    expect(src).toContain("const u1 = <div className={`proto pv u1d");
+    expect(src).toContain('<section className="fh-sheet"');
+  });
+});
+

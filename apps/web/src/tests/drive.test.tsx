@@ -1561,6 +1561,14 @@ describe('폰 조종 앱 틀', () => {
     expect(cmds()).toHaveLength(n);
   });
 
+  it('아래 동작 줄(시안 .act): 일곱 단추가 줄 바로 아래 형제로만 · 감싸는 칸 없음(세로 폰에서 u1.app.css 가 줄을 좌우 12 로 펴고 넘치면 두 줄로 접음)', () => {
+    mount(true, 'u-kim', '#/drive'); serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!); ready();
+    const row = $('.u1d > .act[aria-label="동작"]');
+    expect([...row.children].map((b) => `${b.tagName}:${(b as HTMLElement).dataset.act}`)).toEqual(
+      ['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'].map((a) => `BUTTON:${a}`));
+    expect(row.closest('[data-sheet]')).toBeNull();
+  });
   /** 진짜 PointerEvent 대신 pointerId 를 단 MouseEvent(jsdom) */
   const pe = (type: string, el: Element, x: number, y: number, id = 1) => act(() => {
     const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
@@ -1575,6 +1583,27 @@ describe('폰 조종 앱 틀', () => {
     return { el, held };
   };
   const FWD = 1.5;   // 0.89 는 문턱(0.5) 위 → 실기 표 값 1.5
+  it('두 조이스틱(세로 폰 손잡이 크기만 u1.app.css 가 줄임): 서로 다른 형제 칸 · 겹쳐 담기지 않음 · 한쪽을 누르면 그 칸만 손가락을 잡고 다른 쪽 축은 0', () => {
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7'); ready();
+    const v = $('[aria-label="이동 조이스틱"]'), h = $('[aria-label="회전 조이스틱"]');
+    expect(v).not.toBe(h);
+    expect(v.parentElement).toBe(h.parentElement);
+    expect(v.parentElement!.matches('.u1d')).toBe(true);
+    expect(v.contains(h) || h.contains(v)).toBe(false);
+    expect([v.className, h.className]).toEqual(['dv-stick v stick', 'dv-stick h stick']);
+    const cap = new Map<Element, number[]>();
+    for (const el of [v, h]) {
+      el.getBoundingClientRect = () => ({ top: 0, left: 0, width: 96, height: 96 }) as DOMRect;   // 세로 폰 최소 96
+      Object.assign(el, { setPointerCapture: (i: number) => cap.set(el, [...(cap.get(el) ?? []), i]), hasPointerCapture: () => false, releasePointerCapture() {} });
+    }
+    pe('pointerdown', v, 48, 5, 7); tick(100);
+    expect(cap.get(v)).toEqual([7]);
+    expect(cap.get(h)).toBeUndefined();
+    expect((lastAxes() as number[])[0]).toBeGreaterThan(0);
+    expect((lastAxes() as number[])[2]).toBe(0);                // 회전 축은 손대지 않음
+    pe('pointerup', v, 48, 5, 7); tick(100);
+    expect(lastAxes()).toEqual([0, 0, 0]);
+  });
   // [B1] 시트·⋯ 가 조이스틱을 가리는 네 경우: 열기·전환·닫기·⋯ 열기
   for (const [name, before, act_] of [
     ['시트 열기', () => {}, () => click(btn('지도·목표'))],
@@ -2823,6 +2852,28 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(rstick(turn, -1)).toEqual([0, 0, -1.2]);
   });
 
+  // 세로 폰 손잡이 크기(u1.app.css · 폭 320 = 92 · 388 이상 = 118). 축 = 손가락 이동 / 반지름(비율) — 크기가 줄면 끝까지 미는 거리도 반지름에 비례해 준다. 끝까지(넘게) 밀어도 teleopCaps 천장
+  for (const size of [92, 118]) it(`손잡이 ${size} px: 끝(축 1)까지 손가락 이동 = 반지름 ${size / 2} px · 반만 밀면 축 0.5 · 넘게 밀어도 상한(sim_max_vx 1.0 · sim_max_wz 0.3)을 넘지 않음`, () => {
+    open(true, { ...ORG, sim_max_vx: 1.0, sim_max_wz: 0.3, sim_max_vy: 0.2 });
+    ready();
+    const { fwd, turn } = sticks(), r = size / 2;
+    for (const el of [fwd, turn]) el.getBoundingClientRect = () => ({ top: 0, left: 0, width: size, height: size }) as DOMRect;
+    const at = (el: Element, dx: number, dy: number) => { ptr(el, 'pointerdown', r - dx, r - dy); tick(200); const v = lastAxes() as number[]; ptr(el, 'pointerup', r, r); tick(100); return v; };
+    expect(at(fwd, 0, r)).toEqual([1.0, 0, 0]);                       // 반지름만큼 = 축 1 = 상한
+    expect(at(fwd, 0, r * 0.5)[0]).toBeCloseTo(0.5 * 0.5 * 1.0, 6);    // 반지름 비율 0.5(전후 s·|s|)
+    expect(at(fwd, 0, r * 3)).toEqual([1.0, 0, 0]);                   // 칸 밖까지 밀어도 천장
+    expect(at(fwd, 0, -r * 3)).toEqual([-1.0, 0, 0]);
+    expect(at(fwd, r * 3, 0)).toEqual([0, 0.2, 0]);
+    expect(at(turn, r, 0)).toEqual([0, 0, 0.3]);
+    expect(at(turn, r * 0.5, 0)[2]).toBeCloseTo(0.15, 6);
+    expect(at(turn, -r * 3, 0)).toEqual([0, 0, -0.3]);
+    // 고정 px 가 아님: 같은 46 px 이동이 92 에서는 끝(축 1), 118 에서는 46/59
+    const a46 = at(fwd, 0, 46)[0];
+    if (size === 92) expect(a46).toBe(1.0); else expect(a46).toBeCloseTo((46 / 59) ** 2 * 1.0, 6);
+    expect(cmds().length).toBeGreaterThan(0);
+    for (const m of cmds()) { const [vx, vy, wz] = m.axes as number[]; expect(Math.abs(vx)).toBeLessThanOrEqual(1.0); expect(Math.abs(vy)).toBeLessThanOrEqual(0.2); expect(Math.abs(wz)).toBeLessThanOrEqual(0.3); }
+  });
+
   it('공용 식 문턱은 조직 stick_deadzone', () => {
     open(true, { ...ORG, stick_deadzone: 0.2 });
     ready();
@@ -3636,6 +3687,22 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);   // 연 때와 같은 세대일 때만 한 번
   });
 
+  it('좁은 세로(320)에서 확인 창(.dlg · 시안 폭 372)이 화면 밖(-26 ~ 346)으로 나가지 않게: 무대 폭 - 좌우 12 를 넘지 않음(다시 시작 · 걷기 모드 · 조종 시작 창 모두)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    click(btn('조종'));
+    click(btn('다시 시작'));
+    const ask = $('.u1d [data-restart-ask]');
+    expect(ask.classList.contains('dlg')).toBe(true);
+    expect(ask.parentElement!.classList.contains('u1d')).toBe(true);     // 100% = 무대(.u1d) 폭
+    expect(u1dCss).toContain('.u1d .dlg{left:50%;top:50%;transform:translate(-50%,-50%);width:372px;');   // 시안 값은 그대로
+    const r = new RegExp('(?:^|\\n)\\.proto\\.u1d \\.dlg\\{([^}]*)\\}').exec(u1AppCss)?.[1] ?? '';
+    expect(r).toMatch(/(?:^|;)max-width:calc\(100% - 24px\)(?:;|$)/);
+    expect(r).toMatch(/(?:^|;)box-sizing:border-box(?:;|$)/);
+    const w320 = Math.min(372, 320 - 24);
+    expect([(320 - w320) / 2, (320 + w320) / 2]).toEqual([12, 308]);
+  });
+
   it('[H1 · L1] 같은 계정이 다른 기기에서 조종권을 가져가 lease id 만 바뀜(L→L10, 빈 조종권을 거치지 않음): 창이 닫히고 unlock 0', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
@@ -3645,6 +3712,117 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     recv(lease('r7', KIM, 'L10'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
+  });
+
+  // Codex #2 (A · lead 13:18): 낮은 세로 폰은 동작 줄을 「동작」 단추 하나로 접고, 누르면 시트에 일곱. 줄과 같은 막음 · 같은 길(doAct)
+  const sheetActs = () => [...box.querySelectorAll<HTMLButtonElement>('[data-sheet][data-act-sheet] button[data-act]')];
+  const sheetAct = (t: string) => sheetActs().find((b) => b.dataset.act === t)!;
+  const openActs = () => click($('.u1d [data-u1-acts]'));
+
+  it('「동작」 단추: 무대(.u1d) 안 · 줄과 같이 늘 그려지고(보임은 css 높이 문턱) · 누르면 시트(정지 밖 · 영상 칸 안)에 줄과 같은 차례 일곱 · 다시 누르거나 닫기면 닫힘', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    const b = $<HTMLButtonElement>('.u1d [data-u1-acts]');
+    expect(b.tagName).toBe('BUTTON');
+    expect(b.textContent).toBe('동작');
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    expect($('.u1d > .act[aria-label="동작"]')).not.toBeNull();          // 줄도 그대로(넓은 세로 · 가로는 줄)
+    openActs();
+    const sh = $('[data-sheet][data-act-sheet]');
+    expect(sh.getAttribute('aria-label')).toBe('동작');
+    expect(sh.parentElement!.classList.contains('dv-stage')).toBe(true);
+    expect($('[data-stop]').closest('[data-sheet]')).toBeNull();
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    expect(sheetActs().map((x) => x.dataset.act)).toEqual(ACTS.map(([n]) => n));
+    expect(sheetActs().map((x) => x.textContent)).toEqual(acts().map((x) => x.textContent));
+    openActs();
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs(); click(btn('닫기'));
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('시트 일곱은 줄과 같은 막음(aria-disabled · disabled · 까닭 · 자세 · 조종권) · 같은 길(rt.action 한 번 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    openActs();
+    const gate = (x: HTMLButtonElement) => [x.dataset.act, x.disabled, x.getAttribute('aria-disabled'), x.title, x.classList.contains('na')];
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 조종권 전
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    expect(says()).toBe('조종 시작 후 사용할 수 있습니다.');
+    ready();
+    if (!$('[data-act-sheet]')) openActs();
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 엎드림 = 일어서기만
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));
+    for (const [n] of ACTS) {
+      const before = w.of('action').length, ok = !sheetAct(n).getAttribute('aria-disabled');
+      click(sheetAct(n));
+      expect(w.of('action').length - before).toBe(ok ? 1 : 0);
+      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n, params: {}, confirmed: false });
+    }
+    expect(w.of('action').length).toBeGreaterThan(0);
+  });
+
+  it('시트가 열린 채 STOP(머리줄 · Space)이면 시트를 닫는다 · 정지는 그대로 나감', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('[data-stop]'));
+    expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect($('[data-act-sheet]')).not.toBeNull();
+    key('keydown', 'Space');
+    expect(w.of('stop')).toHaveLength(2);
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('css 높이 문턱: 낮은 세로(320×568 · 390×524 무리)만 줄을 숨기고 「동작」 단추 · 343×700 이상 · 가로는 줄 그대로 · 단추는 위 띠보다 위 겹', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!;
+    expect(m).not.toBeNull();
+    const h = Number(m[1]), low = m[2], rest = u1AppCss.replace(m[0], '');
+    expect(h).toBeGreaterThanOrEqual(568); expect(h).toBeLessThan(700);
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    expect(r(rest, '.u1d .u1-acts')).toBe('display:none');                // 문턱 밖은 단추 없음(줄)
+    expect(r(low, '.proto.u1d .act')).toBe('display:none');
+    const b = r(low, '.u1d .u1-acts')!;
+    expect(b).toMatch(/(?:^|;)display:flex(?:;|$)/);
+    expect(b).toMatch(/(?:^|;)bottom:var\(--u1-act-b\)(?:;|$)/);          // 줄 아래끝 자리 그대로(손잡이 · 말하기 위)
+    expect(Number(/(?:^|;)z-index:(\d+)/.exec(b)?.[1])).toBeGreaterThan(Number(/(?:^|;)z-index:(\d+)/.exec(r(u1AppCss, '.u1d .u1-says')!)![1]));
+    expect(r(low, '.u1d:is([data-mission],[data-stop-held]) .u1-acts')).toBe('visibility:hidden');   // 줄이 숨는 때 단추도
+    expect(r(low, '.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts')).toBe('visibility:hidden');
+  });
+
+  it('접힌 낮은 세로: 위 띠 줄 왼쪽은 「동작」 단추 오른끝 이상(띠 개수와 상관없이 겹침 0) · 접히지 않은 세로의 띠 줄은 그대로(좌우 12 · 위 222)', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!, low = m[2], rest = u1AppCss.replace(m[0], '');
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    const sum = (v: string) => [...v.matchAll(/(\d+)px/g)].reduce((a, x) => a + Number(x[1]), 0);   // calc(… + …px + env(…,0px)) 의 px 합(여백 0)
+    const b = r(low, '.u1d .u1-acts')!, says = r(low, '.u1d .u1-says')!;
+    const bl = sum(/(?:^|;)left:([^;]*)/.exec(b)![1]), bw = Number(/(?:^|;)width:(\d+)px/.exec(b)![1]), sl = sum(/(?:^|;)left:([^;]*)/.exec(says)![1]);
+    expect([bl, bw]).toEqual([12, 56]);
+    expect(sl).toBeGreaterThanOrEqual(bl + bw);
+    expect(/(?:^|;)left:([^;]*)/.exec(says)![1]).toContain('env(safe-area-inset-left,0px)');   // 단추와 같은 왼 여백을 따라감
+    expect(says).not.toMatch(/(?:^|;)(?:top|right):/);                     // 위 · 오른쪽은 그대로
+    const tall = [...rest.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((x) => x[1]).join('\n');
+    expect(r(tall, '.u1d .u1-says')).toBe('left:12px;right:12px;top:222px');   // 접히지 않은 세로(넓은 · 높은)는 지금과 같음
+  });
+
+  it('다른 시트를 열면 동작 시트는 닫히고, 동작 시트를 열면 다른 시트가 닫힌다(한 번에 하나 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('.u1d .u1-mode'));
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).not.toBeNull();
   });
 });
 
