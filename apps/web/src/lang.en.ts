@@ -1249,14 +1249,14 @@ export const EN: Record<string, string> = {
   '이 로봇 자리의 앞선 변경이 아직 끝나지 않았습니다. 시뮬 자리가 쉬게 된 뒤 다시 시도하세요.': 'An earlier change to this robot slot is still running. Try again once the sim slot is idle.',
   '실기는 다시 연결할 때 노트북 화면의 연결 코드가 필요합니다. 로봇 연결에서 코드로 연결하세요.': 'A real robot needs the pairing code from the laptop screen to reconnect. Pair it with the code in Robot connection.',
   '비밀번호를 적지 마세요': 'Do not enter passwords', '저장된 현장 네트워크가 없습니다.': 'No saved site networks.', '메모 없음': 'No note',
-  '고치기': 'Edit', '종류': 'Type', '우선순위': 'Priority', '메모': 'Note', '메모(64 자까지)': 'Note (up to 64 chars)', '저장': 'Save', '네트워크 고치기': 'Edit network',
+  '우선순위': 'Priority', '메모(64 자까지)': 'Note (up to 64 chars)', '네트워크 고치기': 'Edit network',
   'Wi-Fi 이름(SSID)': 'Wi-Fi name (SSID)', '현장 네트워크는 32 개까지 넣을 수 있습니다.': 'You can add up to 32 site networks.',
   'Wi-Fi 이름(SSID)을 넣으세요.': 'Enter the Wi-Fi name (SSID).', 'Wi-Fi 이름(SSID)은 32 자까지입니다.': 'The Wi-Fi name (SSID) can be up to 32 characters.',
   'LTE APN 을 넣으세요.': 'Enter the LTE APN.', 'LTE APN 은 64 자까지입니다.': 'The LTE APN can be up to 64 characters.',
   '우선순위는 1 ~ 99 사이 정수로 넣으세요.': 'Enter a whole number from 1 to 99 for priority.', '메모는 64 자까지입니다.': 'The note can be up to 64 characters.',
   '같은 네트워크가 이미 있습니다.': 'This network is already in the list.',
   // 다시 연결(W4 07:24)
-  '다시 연결': 'Reconnect', '다시 연결했습니다.': 'Reconnected.',
+  '다시 연결했습니다.': 'Reconnected.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1846,14 +1846,14 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^기본값 ([^\s·]+)$/, (m) => `Default ${m[1] === '일' ? 'days' : m[1] === '초' ? 's' : part(m[1])}`],
   [/^«(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `«${part(m[1])}» cannot run in sim.`],
   [/^대기 (.+?)초 · 시뮬은 한 번에 (\d+)초까지 기다립니다\.$/, (m) => `Wait ${m[1]} s · sim waits up to ${m[2]} s at a time.`],
+  // S2 2 단계(W4 07:14)
+  [/^우선 (\d+)$/, (m) => `Priority ${m[1]}`],
+  [/^되살리지 못했습니다\. ([\s\S]+)$/, (m) => `Could not restore. ${en0(m[1])}`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],
   [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
   [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
   [JOIN, (m) => join(m[0])],
-  // S2 2 단계(W4 07:14)
-  [/^우선 (\d+)$/, (m) => `Priority ${m[1]}`],
-  [/^되살리지 못했습니다\. ([\s\S]+)$/, (m) => `Could not restore. ${en0(m[1])}`],
 ];
 

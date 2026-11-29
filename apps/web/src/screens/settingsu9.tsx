@@ -310,6 +310,8 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
 /** 현장 네트워크(W4 07:14 · OrgSettings.networks): 총괄은 넣기 · 고치기 · 지우기(PATCH 목록 전체), 운영자는 보기만.
  *  서버 규칙을 먼저 여기서 지킨다: 32 줄 · 같은 망(종류 + 이름) 두 번 불가 · 우선순위 1~99 · 메모 64 자. 비밀번호 칸은 두지 않는다 */
 const NET_MAX = 32, NET_PER = 6;
+/** 줄 수 한도 글(NET_MAX 32 와 같은 수 · 영어 사전 열쇠가 화면 글 그대로 있게) */
+const NET_FULL = '현장 네트워크는 32 개까지 넣을 수 있습니다.';
 const NET_KIND: [SiteNetwork['kind'], string][] = [['WIFI', 'Wi-Fi'], ['LTE', 'LTE'], ['ETHERNET', '유선']];
 const NO_PW = '비밀번호를 적지 마세요';
 type NetForm = { kind: SiteNetwork['kind']; name: string; priority: string; note: string; at: number | null };
@@ -317,7 +319,7 @@ const netName = (n: SiteNetwork) => n.ssid ?? n.apn ?? '유선';
 /** 고친 한 줄 → 서버 모양(WIFI 만 ssid · LTE 만 apn), 틀리면 까닭 글 */
 export function netCheck(list: SiteNetwork[], f: NetForm): SiteNetwork | string {
   const name = f.name.trim(), note = f.note.trim(), p = Number(f.priority);
-  if (f.at == null && list.length >= NET_MAX) return `현장 네트워크는 ${NET_MAX} 개까지 넣을 수 있습니다.`;
+  if (f.at == null && list.length >= NET_MAX) return NET_FULL;
   if (f.kind === 'WIFI' && !name) return 'Wi-Fi 이름(SSID)을 넣으세요.';
   if (f.kind === 'WIFI' && name.length > 32) return 'Wi-Fi 이름(SSID)은 32 자까지입니다.';
   if (f.kind === 'LTE' && !name) return 'LTE APN 을 넣으세요.';
@@ -335,7 +337,7 @@ function Network({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
   const [form, setForm] = useState<NetForm | null>(null), [formWhy, setFormWhy] = useState(''), [pg, setPg] = useState(0);
   const order = (nets ?? []).map((n, i) => ({ n, i })).sort((a, b) => a.n.priority - b.n.priority);
   const open = (at: number | null) => { const n = at == null ? null : nets![at]; setFormWhy(''); setForm(n ? { kind: n.kind, name: n.ssid ?? n.apn ?? '', priority: String(n.priority), note: n.note ?? '', at } : { kind: 'WIFI', name: '', priority: String(Math.min(99, (nets?.length ?? 0) + 1)), note: '', at: null }); };
-  const add = () => { if (!nets) return setWhy(NO_NET); if (!admin) return setWhy(ONLY_ADMIN); if (nets.length >= NET_MAX) return setWhy(`현장 네트워크는 ${NET_MAX} 개까지 넣을 수 있습니다.`); setWhy(''); open(null); };
+  const add = () => { if (!nets) return setWhy(NO_NET); if (!admin) return setWhy(ONLY_ADMIN); if (nets.length >= NET_MAX) return setWhy(NET_FULL); setWhy(''); open(null); };
   const put = (next: SiteNetwork[]) => org.save({ networks: next });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
