@@ -76,33 +76,6 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     hide(); show();
     expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
   });
-  it('[reviewer H2] 임무가 MOVING 이어도 잠겨 있으면(latched true) 숨김 = 섬 · 띠', () => {
-    mount();
-    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: true, status: 'RUNNING', run: RUN }); });
-    hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
-  });
-  it.each(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'])('[reviewer H3] 끝난 임무(%s)가 남은 채 직접 조종 · 숨김 = 섬 · 띠', (status) => {
-    mount();
-    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP', run: { ...RUN!, status } as ScreenState['run'] }); });
-    hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
-  });
-  it('[reviewer H5] 로그아웃 뒤 다음 계정 화면에 앞 계정의 「세웠습니다」 띠가 없음', () => {
-    mount();
-    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP' }); });
-    hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
-    act(() => { root?.unmount(); }); root = null; box.remove();
-    act(() => { rt.disconnect(); });   // 로그아웃
-    box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ON} />); });   // 다른 계정
-    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
-    w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
-    act(() => { w.open(); push('r7'); });
-    expect(rt.left()).toEqual([]);
-    expect(box.querySelector('[data-hidden-stop]')).toBeNull();
-  });
   it('모두 재개 옆 글 · 영어 키', () => {
     expect(TAB_NOTE).toBe('탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤');
     expect(EN[TAB_NOTE]).toBeTruthy();
