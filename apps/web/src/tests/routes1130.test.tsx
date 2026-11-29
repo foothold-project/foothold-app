@@ -18,9 +18,9 @@ const scen = (id: string, wps: ReturnType<typeof wp>[], finish: Scenario['finish
 
 describe('routeLines: 배정 시나리오 지점 → 현장 좌표 줄', () => {
   it('z = -y(sitePose 와 같은 축) · RETURN_TO_START 는 첫 지점으로 닫음 · 층이 바뀌면 줄을 나눔 · 지점 하나짜리 줄은 뺌', () => {
-    expect(routeLines('k1', { wps: [wp(1, 2), wp(3, 4)] })).toEqual([{ id: 'k1', pts: [{ x: 1, z: -2 }, { x: 3, z: -4 }] }]);
+    expect(routeLines('k1', { wps: [wp(1, 2), wp(3, 4)] })).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 1, z: -2 }, { x: 3, z: -4 }] }]);
     expect(routeLines('k1', { wps: [wp(0, 0), wp(10, 0), wp(10, 10)], finish: { mode: 'RETURN_TO_START' } })[0].pts).toHaveLength(4);
-    expect(routeLines('k1', { wps: [wp(0, 0), wp(5, 0), wp(9, 9, 'f2')] })).toEqual([{ id: 'k1', pts: [{ x: 0, z: -0 }, { x: 5, z: -0 }] }]);
+    expect(routeLines('k1', { wps: [wp(0, 0), wp(5, 0), wp(9, 9, 'f2')] })).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 0, z: -0 }, { x: 5, z: -0 }] }]);
     expect(routeLines('k1', { why: '배정 없음' })).toEqual([]);
     expect(routeLines('k1', undefined)).toEqual([]);
   });

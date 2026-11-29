@@ -100,7 +100,7 @@ describe('[W15] 같은 로봇 = 세 화면 같은 상태 낱말', () => {
   });
   it('영어: 새 낱말 · 덧말도 한글이 남지 않음', () => {
     const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
-    expect(en('실제 · 충전 중 · 조종권 · 운영자 B')).toBe('Real · Charging · Control · 운영자 B');
+    expect(en('실제 · 충전 중 · 조종권 · 운영자 B')).toBe('Real · Charging · Has control · 운영자 B');
     expect(en('데모 · 점검 중 · 조종 중 · 나')).toBe('Demo · Inspecting · Driving · me');
     expect(en('데모 · 다시 연결 중')).toBe('Demo · Reconnecting');
   });

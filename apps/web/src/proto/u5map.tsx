@@ -28,7 +28,7 @@ export const ROUTE_NEAR_M = 1.6;
 /** 겹치는 곳 표지 고리 반지름(시안 site3d.js marks: 9 · 12) · 표지끼리 이 거리 안이면 하나로 */
 const MARK_R = 9, MARK_R2 = 12;
 /** 동선 한 줄(현장 좌표 x · z). 같은 로봇이라도 층이 바뀌면 줄을 나눔 */
-export type RouteLine = { id: string; pts: { x: number; z: number }[] };
+export type RouteLine = { id: string; floor?: string; pts: { x: number; z: number }[] };   // floor = 층 id(다른 층끼리는 겹침을 재지 않음 · GATE 9c337195)
 /** 배정 시나리오 경로 → 현장 좌표 줄들. 끝내기 RETURN_TO_START = 첫 지점으로 · GO_TO = 목표 지점으로 한 칸 더. 지점이 둘 못 되는 줄은 뺌 */
 export function routeLines(id: string, r: Route | undefined): RouteLine[] {
   if (!r || !('wps' in r)) return [];
@@ -37,7 +37,7 @@ export function routeLines(id: string, r: Route | undefined): RouteLine[] {
   const out: RouteLine[] = []; let cur: RouteLine | null = null, fl = '';
   for (const w of wps) {
     if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) continue;
-    if (!cur || w.floor_id !== fl) { cur = { id, pts: [] }; out.push(cur); fl = w.floor_id; }
+    if (!cur || w.floor_id !== fl) { cur = { id, floor: w.floor_id, pts: [] }; out.push(cur); fl = w.floor_id; }
     cur.pts.push({ x: w.x, z: -w.y });   // sitePose 와 같은 축(z = -y)
   }
   return out.filter((l) => l.pts.length >= 2);
@@ -55,7 +55,7 @@ function closest(a: P2, b: P2, c: P2, d: P2): [P2, P2] {
 export function overlapMarks(lines: RouteLine[], m = ROUTE_NEAR_M): P2[] {
   const out: P2[] = [];
   for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
-    const A = lines[i], B = lines[j]; if (A.id === B.id) continue;
+    const A = lines[i], B = lines[j]; if (A.id === B.id || (A.floor ?? '') !== (B.floor ?? '')) continue;   // 같은 로봇 · 다른 층은 겹침 아님
     for (let a = 0; a < A.pts.length - 1; a++) for (let b = 0; b < B.pts.length - 1; b++) {
       const [p, q] = closest(A.pts[a], A.pts[a + 1], B.pts[b], B.pts[b + 1]);
       if (Math.hypot(p.x - q.x, p.z - q.z) > m) continue;
