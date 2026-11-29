@@ -67,8 +67,11 @@ def battery_refusal(raw):
     return None
 
 
-def sim_charge(frame):
-    """Server {'t': 'sim.charge', 'on': bool} (scheduler.py, demo BATTERY_SWAP slot) -> bool, else None."""
+def sim_charge(frame, now=None):
+    """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s), else None.
+
+    on needs the slot end (until): for_s = seconds left, so a missed off frame never extends charging.
+    A deadline already past is off."""
     if isinstance(frame, (str, bytes)):
         if b'sim.charge' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None
@@ -76,9 +79,18 @@ def sim_charge(frame):
             frame = json.loads(frame)
         except (ValueError, UnicodeError, RecursionError):
             return None
-    if isinstance(frame, dict) and frame.get('t') == 'sim.charge' and type(frame.get('on')) is bool:
-        return frame['on']
-    return None
+    if not isinstance(frame, dict) or frame.get('t') != 'sim.charge' or type(frame.get('on')) is not bool:
+        return None
+    if not frame['on']:
+        return False, None
+    try:
+        until = datetime.fromisoformat(str(frame.get('until')).replace('Z', '+00:00'))
+        left = (until - (now or datetime.now(timezone.utc))).total_seconds()
+    except (ValueError, TypeError):
+        return None
+    if until.tzinfo is None or not math.isfinite(left):
+        return None
+    return (True, left) if left > 0 else (False, None)
 
 
 def posture(raw):
@@ -193,6 +205,7 @@ class MujocoNode:
         # Optional local measurement tap (JSON lines + host monotonic receipt) for
         # validation tools; never an input to safety decisions.
         self.state_log = open(state_log, 'a', buffering=1) if state_log else None
+        self.battery_flags = None  # (empty, charging, received) from the child line itself (clean_state drops them)
         self.diagnostics = StallDiagnostics(now=now)
         self.sink = self.inputs = self.child = None
         self.error = None
@@ -268,9 +281,17 @@ class MujocoNode:
         """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
         self._send({'t': 'posture', 'action': action})
 
-    def charge(self, on):
-        """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still."""
-        self._send({'t': 'charge', 'on': bool(on)})
+    def charge(self, on, for_s=None):
+        """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
+        on needs for_s (seconds to the slot end); the child stops charging by itself after it."""
+        self._send({'t': 'charge', 'on': True, 'for_s': float(for_s)} if on else {'t': 'charge', 'on': False})
+
+    def battery_refusal(self):
+        """BATTERY_CHARGING / BATTERY_EMPTY from the latest fresh child line, else None (S16 run · posture gate)."""
+        flags = self.battery_flags
+        if flags is None or self.now() - flags[2] > STATE_STALE:
+            return None  # no fresh state: the state gates already refuse
+        return battery_refusal({'battery_empty': flags[0], 'battery_charging': flags[1]})
 
     async def wait_failure(self):
         error = await self._failure
@@ -307,6 +328,8 @@ class MujocoNode:
                     minutes = raw.get('battery_minutes_left')
                     self.inputs.mailbox.put(battery=(float(soc), received,
                                                      minutes if type(minutes) is int and minutes >= 0 else None))
+                if isinstance(raw, dict):
+                    self.battery_flags = (raw.get('battery_empty') is True, raw.get('battery_charging') is True, received)
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))

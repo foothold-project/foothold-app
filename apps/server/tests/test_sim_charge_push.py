@@ -5,11 +5,13 @@ robot with simulation and demo. The agent passes {'t': 'sim.charge', 'on': bool}
 whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER). Sent on change and once
 per new connection. A real robot or a non-demo simulation robot never gets it.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from pydantic import TypeAdapter
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as DBSession
 
+from apps.contracts import models as C
 from apps.server.fh_server.models import Robot
 from .test_realtime import hello
 from .test_run_scheduler import T0, FakeAgent, add_slot, agent_ws, demo, run_ticks  # noqa: F401  (fixture)
@@ -25,7 +27,14 @@ def set_demo(seeded, value):
 
 
 def charges(agent):
-    return [f['on'] for f in agent.seen if f.get('t') == 'sim.charge']
+    frames = [f for f in agent.seen if f.get('t') == 'sim.charge']
+    for f in frames:  # every emitted frame is a published ServerAgentMessage (Codex P2, 197805a3)
+        TypeAdapter(C.ServerAgentMessage).validate_python(f)
+    return [f['on'] for f in frames]
+
+
+def untils(agent):
+    return [f['until'] for f in agent.seen if f.get('t') == 'sim.charge']
 
 
 def test_battery_swap_slot_turns_charging_on_then_off(demo, seeded):
@@ -41,6 +50,9 @@ def test_battery_swap_slot_turns_charging_on_then_off(demo, seeded):
         clock[0] = T0 + timedelta(minutes=11)
         run_ticks(client, sched, agent, 3)
         assert charges(agent) == [False, True]
+        # the frame carries the slot end, so a missed off frame cannot extend charging (Codex P2, 197805a3)
+        assert untils(agent)[0] is None
+        assert datetime.fromisoformat(untils(agent)[1].replace('Z', '+00:00')) == T0 + timedelta(minutes=15)
         clock[0] = T0 + timedelta(minutes=16)
         run_ticks(client, sched, agent, 3)
         assert charges(agent) == [False, True, False]
@@ -69,3 +81,19 @@ def test_non_demo_simulation_robot_never_gets_charging(demo, seeded):
         agent.pump()
         run_ticks(client, sched, agent, 3)
         assert charges(agent) == []
+
+
+def test_a_longer_slot_resends_with_the_new_deadline(demo, seeded):
+    client, sched, clock = demo
+    set_demo(seeded, True)
+    add_slot(seeded, kind='BATTERY_SWAP', start=T0 - timedelta(minutes=1), minutes=10)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        run_ticks(client, sched, agent, 3)
+        add_slot(seeded, kind='BATTERY_SWAP', start=T0 + timedelta(minutes=5), minutes=30)
+        clock[0] = T0 + timedelta(minutes=6)
+        run_ticks(client, sched, agent, 3)
+        assert charges(agent) == [True, True]
+        assert datetime.fromisoformat(untils(agent)[1].replace('Z', '+00:00')) == T0 + timedelta(minutes=35)

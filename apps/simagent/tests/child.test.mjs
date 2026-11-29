@@ -350,7 +350,7 @@ test('충전 줄: {"t":"charge","on":true} 면 엎드려 SoC 가 오르고 · of
   const c = startChild(['--battery-start', '50']);
   try {
     await c.until((s) => s.sim_t >= 0.5, 30000);
-    c.send({ t: 'charge', on: true });
+    c.send({ t: 'charge', on: true, for_s: 3600 });
     const on = await c.until((s) => s.battery_charging === true, 30000);
     const lying = await c.until((s) => s.posture === 'LYING', 60000);
     const later = await c.until((s) => s.sim_t >= lying.sim_t + 2.0, 60000);
@@ -363,9 +363,38 @@ test('충전 줄: {"t":"charge","on":true} 면 엎드려 SoC 가 오르고 · of
     c.send({ t: 'posture', action: 'stand_up' });
     await c.until((s) => s.posture === 'STANDING' && s.sim_t > still.sim_t, 60000);
     assert.doesNotMatch(c.stderr(), /bad_line/);
-    c.send({ t: 'charge', on: 1 });
+    c.send({ t: 'charge', on: true }); // 끝 시각 없는 충전은 받지 않는다 (놓친 off 가 충전을 늘리지 않게)
     await c.until((s) => s.stop_requested === true, 30000);
     await new Promise((r) => setTimeout(r, 200));
     assert.match(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+// Codex P2 (197805a3): 충전이 끝나면 (off 줄 · 끝 시각) 엎드렸던 몸이 스스로 다시 선다. STOP 이면 풀릴 때까지 기다린다.
+test('충전 끝: for_s 가 지나면 스스로 off · STOP 동안은 엎드린 채 · resume 뒤 일어선다', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    await c.until((s) => s.sim_t >= 0.5, 30000);
+    c.send({ t: 'charge', on: true, for_s: 4 });
+    const lying = await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    const off = await c.until((s) => s.battery_charging === false, 60000);
+    assert.ok(off.sim_t > lying.sim_t);
+    const held = await c.until((s) => s.sim_t >= off.sim_t + 1.5, 60000);
+    assert.equal(held.stop_requested, true);
+    assert.equal(held.posture, 'LYING', 'STOP 중에는 스스로 일어서지 않는다');
+    c.send({ t: 'resume' });
+    const up = await c.until((s) => s.posture === 'STANDING' && s.sim_t > held.sim_t, 60000);
+    assert.equal(up.policy_running, true);
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('빈 배터리로 엎드린 몸은 충전 없이 스스로 일어서지 않는다', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--battery-start', '0']);
+  try {
+    c.send({ t: 'resume' });
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 2.0, 60000);
+    assert.equal(later.posture, 'LYING');
   } finally { c.p.kill(); }
 });

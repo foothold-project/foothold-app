@@ -6,6 +6,7 @@ BATTERY_CHARGING before the Hub. The server's sim.charge frame reaches the child
 """
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -13,7 +14,8 @@ from test_mujoco_bridge import lines, make, started
 from test_scenario_run import r, uid  # noqa: F401  (fixture reuse)
 from test_run_relay import cloud, free_phone, send_run, server_control, wait_moving  # noqa: F401
 from test_sim_boot_unlatched import booted, schedule_slot, sim_up
-from foothold_agent.mujoco_bridge.__main__ import charge_receiver
+from foothold_agent.mujoco_bridge.__main__ import charge_receiver, install_battery_gate
+from foothold_agent.mujoco_bridge.posture import SimPosture
 from foothold_agent.mujoco_bridge.node import battery_refusal, sim_charge
 
 
@@ -63,9 +65,14 @@ def test_resume_is_refused_with_the_battery_code(cloud):
 
 
 def test_sim_charge_frame_parse():
-    assert sim_charge({'t': 'sim.charge', 'on': True}) is True
-    assert sim_charge(json.dumps({'t': 'sim.charge', 'on': False})) is False
-    assert sim_charge({'t': 'sim.charge', 'on': 1}) is None
+    soon = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    on, for_s = sim_charge({'t': 'sim.charge', 'on': True, 'until': soon})
+    assert on is True and 590 < for_s <= 600
+    assert sim_charge(json.dumps({'t': 'sim.charge', 'on': False, 'until': None})) == (False, None)
+    past = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    assert sim_charge({'t': 'sim.charge', 'on': True, 'until': past}) == (False, None)  # already over: off
+    assert sim_charge({'t': 'sim.charge', 'on': True}) is None  # on needs a deadline (a missed off cannot extend it)
+    assert sim_charge({'t': 'sim.charge', 'on': 1, 'until': soon}) is None
     assert sim_charge({'t': 'stop'}) is None and sim_charge('not json') is None and sim_charge(b'\xff') is None
 
 
@@ -76,11 +83,60 @@ def test_sim_charge_frame_reaches_the_child_and_the_session_still_gets_it(tmp_pa
             await started(bridge, [])
             passed = []
             receive = charge_receiver(passed.append, bridge.charge)
-            receive(json.dumps({'t': 'sim.charge', 'on': True}))
+            soon = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            receive(json.dumps({'t': 'sim.charge', 'on': True, 'until': soon}))
             receive({'t': 'ping'})
             await asyncio.sleep(.2)
         finally:
             bridge.close()
-        assert {'t': 'charge', 'on': True} in lines(log)[1:]
+        sent = [m for m in lines(log)[1:] if m['t'] == 'charge']
+        assert len(sent) == 1 and sent[0]['on'] is True and 590 < sent[0]['for_s'] <= 600
         assert len(passed) == 2
     asyncio.run(run())
+
+
+# Codex P1 (197805a3): the gate must read the flags the real bridge parsed from the child line, not a state
+# that clean_state() already stripped. Child process -> MujocoNode -> install_battery_gate -> Observer.
+@pytest.mark.parametrize('mode, code', [('empty', 'BATTERY_EMPTY'), ('charging', 'BATTERY_CHARGING'), ('normal', None)])
+def test_child_battery_flags_reach_the_observer_run_gate(tmp_path, mode, code):
+    async def run():
+        bridge, _ = make(tmp_path, mode)
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.3)
+            h = booted()
+            sim_up(h)
+            try:
+                install_battery_gate(h.observer, None, bridge)
+                got = schedule_slot(h, 2)
+            finally:
+                h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+        finally:
+            bridge.close()
+        return got
+    got = asyncio.run(run())
+    assert (got['status'], got['code']) == (('REJECTED', code) if code else ('SUCCEEDED', 'OK')), got
+
+
+# Codex P2 (197805a3): a stand_up the child would drop is refused in the parent, before any latch.
+def test_stand_up_while_charging_or_empty_is_refused_before_latching():
+    sent, code = [], ['BATTERY_CHARGING']
+    p = SimPosture(sent.append, battery=lambda: code[0])
+    lying = {'posture_sample': ('LYING', True, 0.0)}
+    frame = {'request_id': 'r1', 'action': 'stand_up'}
+    assert p.request(frame, authorized=True, moving=False, telemetry=lying) is False
+    assert p.result['status'] == 'REJECTED' and p.result['code'] == 'BATTERY_CHARGING' and sent == []
+    code[0] = 'BATTERY_EMPTY'
+    assert p.request(frame, authorized=True, moving=False, telemetry=lying) is False
+    assert p.result['code'] == 'BATTERY_EMPTY'
+    code[0] = None
+    assert p.request(frame, authorized=True, moving=False, telemetry=lying) is True and sent == ['stand_up']
+
+
+def test_install_battery_gate_puts_the_bridge_reason_on_posture():
+    class Bridge:
+        def battery_refusal(self):
+            return 'BATTERY_EMPTY'
+    posture = SimPosture(lambda a: None)
+    install_battery_gate(None, posture, Bridge())
+    assert posture.battery() == 'BATTERY_EMPTY'

@@ -4,6 +4,7 @@ The rules and result codes follow go2_direct (server.DriveSession.receive and
 sink.request_posture / _posture_step), so a screen sees the same posture_result
 from a simulated and a real robot:
   REJECTED  BUSY (a posture still running) · NOT_AUTHORIZED (no USER lease of that id)
+            · BATTERY_CHARGING · BATTERY_EMPTY (stand_up only: the sim body stays down, S16)
             · MOVING (an input or output not zero) · WRONG_POSTURE (stand_up only from
             LYING, stand_down only from STANDING, measured; both from a held TRANSITIONING body)
   RUNNING   STARTED; the caller latches (STOP, cause posture_requested) like the real agent
@@ -28,8 +29,11 @@ ACTIONS = ('stand_up', 'stand_down')
 
 
 class SimPosture:
-    def __init__(self, send, now=time.monotonic):
+    def __init__(self, send, now=time.monotonic, battery=None):
         self.send, self.now = send, now  # send(action): one child line
+        # () -> BATTERY_CHARGING / BATTERY_EMPTY or None (S16): the child would drop that stand_up, so refuse it
+        # here before the caller latches. The child keeps its own guard as a backstop.
+        self.battery = battery
         self.job = None  # (request_id, action, accepted_monotonic, deadline)
         self.result = None
 
@@ -49,8 +53,10 @@ class SimPosture:
         request_id, action = frame['request_id'], frame['action']
         sample = sample_of(telemetry)
         state = sample[0] if sample is not None else 'UNKNOWN'
+        battery = self.battery() if action == 'stand_up' and self.battery is not None else None
         reason = ('BUSY' if self.job is not None or busy else
                   'NOT_AUTHORIZED' if not authorized else
+                  battery if battery is not None else
                   'MOVING' if moving or (sample is not None and sample[1] is not True) else
                   'WRONG_POSTURE' if state not in ('LYING' if action == 'stand_up' else 'STANDING', 'TRANSITIONING')
                   else None)
