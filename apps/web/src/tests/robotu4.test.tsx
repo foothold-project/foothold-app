@@ -122,6 +122,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { control: null } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('모드 확인 못 함');
     expect($('[data-cell="mode"]')!.getAttribute('title')).toBe('Shift + 1 ~ 4');
+    expect($$('[data-a23="mode"]')).toEqual([$('[data-cell="mode"]')]);   // A23 시험표 이름(모드 칩 하나)
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
     expect(text($('[data-cell="battery"]'))).toMatch(/^80/);

@@ -453,7 +453,7 @@ function Screen(c: Ctx) {
       {view === 'map' ? <Video fs={real ? fs : null} small /> : <MapView fs={real ? fs : null} />}</button>}
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}
     <div className="col u1-col">
-      <button type="button" className="g dk u1-mode" title={r.sim ? SIM_GAIT_NOTE : undefined} aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
+      <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : undefined} aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
         <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{controlText(l.state?.control)}</span></button>
       {!mrun && views}   {/* 임무 화면(시안 u1_1)은 보기 줄 대신 왼쪽 지도 시점(u1-vcol) */}
       {mine ? <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>

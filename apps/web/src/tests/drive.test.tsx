@@ -3834,6 +3834,7 @@ describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
     expect($('.u1-mode')!.textContent).toBe('모름모드 확인 못 함');
     expect($('[data-pane-control]')!.textContent).toBe('제어모드 확인 못 함');
+    expect(document.querySelectorAll('[data-a23="mode"]')).toHaveLength(1); expect($('[data-a23="mode"]')).toBe($('.u1-mode'));   // A23 시험표 이름
     act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] }, control: 'LOWLEVEL' }));
     expect($('.u1-mode')!.textContent).toBe('START저수준 (START)');
     expect($('[data-pane-control]')!.textContent).toBe('제어저수준 (START)');
