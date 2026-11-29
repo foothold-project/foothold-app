@@ -1,4 +1,4 @@
-// A4 리모컨 우선(조정 20:55 · 서버 1057be47): ScreenState.remote_held · REMOTE_HELD 오류 → 「리모컨으로 조종 중입니다」 · 조종 단추 흐림 · STOP 그대로. 가짜 WS 만
+// A4 리모컨 우선(조정 20:55 · 서버 1057be47): ScreenState.remote_held · REMOTE_HELD 오류 → 「현장 리모컨이 조종하고 있습니다」 · 조종 단추 흐림 · STOP 그대로. 가짜 WS 만
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,4 +95,4 @@ describe('리모컨 우선 · PC 로봇 탭', () => {
   });
 });
 
-it('영어 키', () => { expect(EN[REMOTE_TEXT]).toBe('The remote control is driving.'); });
+it('영어 키', () => { expect(EN[REMOTE_TEXT]).toBe('The handheld remote has control.'); });

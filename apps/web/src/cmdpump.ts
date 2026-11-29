@@ -16,7 +16,10 @@ export class CmdPump {
   private last = new Map<string, number>();
   private moves = new Map<string, number[]>();
   private waiting = new Set<string>();
-  constructor(private out: (f: CmdFrame) => boolean, private now: () => number, private later: (f: () => void, ms: number) => void = () => {}) {}
+  /** 마지막 틱 시각: 워커 자신이 DEADMAN_MS 넘게 멈췄다 풀린 첫 틱 · 늦은 타이머는 0 을 내지 않는다(조정 21:37 · K-06 21:33:44).
+   *  풀린 순간에는 밀린 틱이 쌓인 주 스레드 값보다 먼저 돌 수 있어, 그때의 0 은 「손을 뗌」 이 아닌데 에이전트 need_neutral 을 풀어 버린다 */
+  private lastTick: number;
+  constructor(private out: (f: CmdFrame) => boolean, private now: () => number, private later: (f: () => void, ms: number) => void = () => {}) { this.lastTick = now(); }
   /** 주 스레드가 준 지금 값. 바뀌었으면 바로 한 번(뗀 그 자리에서 0 · 새 누름 바로) */
   set(robot: string, lease: string, axes: number[]) {
     const p = this.want.get(robot), changed = !p || p.lease !== lease || p.axes.join() !== axes.join();
@@ -29,6 +32,7 @@ export class CmdPump {
   private push(robot: string): boolean {
     const w = this.want.get(robot); if (!w) return true;
     const age = this.now() - w.at, axes = age > DEADMAN_MS ? [0, 0, 0] : w.axes;
+    if (age > DEADMAN_MS && this.now() - this.lastTick > DEADMAN_MS) return true;   // 워커가 멈췄다 풀린 늦은 타이머: 0 을 끼우지 않고 다음 틱에 맡김
     if (axes.every((v) => v === 0)) return this.emit(robot, w.lease, axes);
     const d = this.wait(robot);
     if (d <= 0) return this.emit(robot, w.lease, axes);
@@ -43,7 +47,9 @@ export class CmdPump {
   }
   /** PUMP_MS 마다 */
   tick() {
-    const t = this.now();
+    const t = this.now(), late = t - this.lastTick > DEADMAN_MS;
+    this.lastTick = t;
+    if (late) return;   // 워커 자신이 멈췄다 풀린 첫 틱: 쌓인 주 스레드 값이 먼저 들어오게 이번 틱은 보내지 않음(주 스레드가 정말 멈췄으면 다음 틱이 0)
     for (const [robot, w] of this.want) {
       const age = t - w.at;
       if (age > IDLE_MS) { this.want.delete(robot); continue; }
