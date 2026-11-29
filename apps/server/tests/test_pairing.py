@@ -136,7 +136,7 @@ def test_real_owner_management_admin_rights_transfer_clears_approval(client, see
     approved = client.post(path + '/field-approval', headers=own, json={'checks': CHECKS})
     assert approved.status_code == 410
     assert client.get(path, headers=admin).json()['field_approval_expires_at'] is None
-    assert client.patch(path, headers=own, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
+    assert client.patch(path, headers=admin, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
     assert client.get(path, headers=admin).json()['field_approval_expires_at'] is None
     assert client.patch(path, headers=own, json={'name': 'old owner'}).status_code == 403
     assert client.delete(path + '/connection', headers=other).status_code == 204

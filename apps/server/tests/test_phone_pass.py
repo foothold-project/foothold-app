@@ -159,7 +159,7 @@ def test_account_and_assignment_writes_create_durable_revocations(pc, seeded, ac
     elif action == 'owner':
         pc.pass_headers = csrf(pc, 'admin')
         assert issue(pc, seeded, purpose='view').status_code == 200  # 운영 결정 2026-11-28: 총괄도 실기 통행증
-        pc.pass_headers = csrf(pc, 'one')
+        pc.pass_headers = csrf(pc, 'admin')  # 담당 바꾸기는 총괄만 (A9)
         result = pc.patch('/api/v1/robots/' + str(seeded['robots']['mine']), headers=pc.pass_headers,
                           json={'owner_user_id': str(seeded['users']['two'])})
         assert result.status_code == 200
@@ -167,7 +167,7 @@ def test_account_and_assignment_writes_create_durable_revocations(pc, seeded, ac
         assert rows(seeded, PhoneRevocation)
         pc.pass_headers = csrf(pc, 'two')
         assert issue(pc, seeded).status_code == 200
-        pc.pass_headers = csrf(pc, 'two')
+        pc.pass_headers = csrf(pc, 'admin')
         result = pc.patch('/api/v1/robots/' + str(seeded['robots']['mine']), headers=pc.pass_headers,
                           json={'owner_user_id': str(seeded['users']['one'])})
     elif action == 'forced':
