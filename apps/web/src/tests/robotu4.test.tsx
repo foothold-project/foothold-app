@@ -627,6 +627,19 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(inset().querySelector('[data-u4-map="v1"]')).not.toBeNull();
     expect(inset().querySelector('[data-u4-nomap]')).toBeNull();
   });
+  // 팀장 23:41 (10-hidden-run-continues.png): 시뮬 · 데모는 조종권 · 보기 전용과 상관없이 카메라 · 라이다 · 깊이 칸이 「보기만 하는 로봇이라 …」 로 비지 않음
+  it('남의 시뮬(조종권 없음 · 보기만): 카메라 · 라이다 · 깊이 칸에 VIEW_ONLY 없음 · 위치가 없으면 그 까닭', () => {
+    const sim = { ...ON.find((r) => r.id === 'r7')!, id: 's9', name: 'K-01', sim: true, owner: 'u-kim', ownerName: '김OO' } as Robot;
+    mount('u-park', [sim, ...ON]); serve('s9', 'r7');
+    click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-01')!);
+    expect(text($('[data-u4-big="rgb"]'))).not.toContain('보기만 하는 로봇이라');
+    expect(text($('[data-u4-big="rgb"]'))).toContain('서버 위치 없음');
+    click($('[data-view="lidar"]')!);
+    expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇이라');
+    click($('[data-view="depth"]')!);
+    expect(text($('[data-u4-big="depth"]'))).not.toContain('보기만 하는 로봇이라');
+  });
+
   it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
     mount('u-park'); serve('r7');
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`)).pop();
