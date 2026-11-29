@@ -359,8 +359,8 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
 });
 
 describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
-  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501) => {
-    serve({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
+  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501, simHistory = false) => {
+    serve({ 'GET /events': list([ev('1', { data: { clip: true, ...(simHistory ? { sim_history: { source: 'mujoco-lockstep/1' } } : {}) } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
       'GET /robots/r-a/records/events/1/joint-log': joint });
     await open();
     await click(rows()[0]);
@@ -407,6 +407,13 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names, rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
     expect($('[data-joint-replay]')!.textContent).toContain('50 Hz');
     expect($('[data-joint-why]')).toBeNull();
+  });
+  it('짧은 시뮬 재현 영상은 사건 전후의 실제 범위와 출처를 표시한다', async () => {
+    await openClip(clipOf({ start_at: iso(-1000), end_at: iso(1100) }), JOINT_501, true);
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 재현 영상');
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 이력 시각');
+    expect($('[data-trp]')!.textContent).toContain('끝 +1.1 초');
+    expect($('[data-trp]')!.textContent).not.toContain('5 초 뒤');
   });
 });
 

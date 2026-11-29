@@ -364,7 +364,7 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} 초`;
   const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
   const toggle = () => { const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause(); };
-  const at = e.robot_at ?? e.at, sub = e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
+  const at = e.robot_at ?? e.at, sub = history ? '시뮬 이력 시각' : e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
   const off = !ready || mediaError;
   return <>
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>
@@ -389,7 +389,8 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
       <div className="tl" id="tl"><div className="tr" /><div className="seg done" style={{ left: '0', width: p(t) }} />
         {E > 5 && <div className="seg ex" style={{ left: p(5), width: `calc(100.00% - ${p(5)})` }} />}
         <span className="mk" style={{ left: p(0), color: LV_COLOR[l] }}>사건<i style={{ background: LV_COLOR[l] }} /></span>
-        {E > 5 ? <><span className="mk" style={{ left: p(5), color: 'var(--mu2)' }}>5 초 뒤<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
+        {history && ready ? <span className="mk" style={{ left: '100%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>끝 {sign(E)}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
+          : E > 5 ? <><span className="mk" style={{ left: p(5), color: 'var(--mu2)' }}>5 초 뒤<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
           <span className="mk" style={{ left: '100.00%', color: '#ffffff', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null ? '일어섬' : '끝'} +{E.toFixed(1)} 초<i style={{ background: '#ffffff' }} /></span></>
           : <span className="mk" style={{ left: '100.00%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null && !ready ? '일어설 때까지' : '5 초 뒤'}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>}
         {ticks.map((x) => <span key={x} className="tk" style={{ left: p(x) }} data-tick>{tick(x)}</span>)}
@@ -401,7 +402,8 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
       <div className="mm"><div className="im" /><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></div></div>
       <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>최대 기울기 기록 없음</span></div>
       <div style={{ flex: '1' }}><span>사건 전 속도</span><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></div>
-      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} 초</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}<span>10 초 전부터 {end === null && got ? '일어설 때까지' : '5 초 뒤까지'}</span></div>
+      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} 초</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
+        <span>{history ? (ready ? `${sign(S)} ~ ${sign(E)}` : '측정 프레임 범위') : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
       <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : '로봇은 기록만 보냄'}</span></div>
       <div style={{ flex: '1.2' }}><span>알림</span><b className="u8-none"><Ic d={IC.bell} s={20} />{NONE_TEXT}</b><span>사건별 알림 기록 없음</span></div>
     </div>
