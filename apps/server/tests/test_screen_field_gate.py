@@ -90,3 +90,22 @@ def test_stop_applied_only_when_agent_reports_latest_server_stop(runtime):
     assert accept(stop_ref=3)
     realtime.clock.step(3.001)
     assert Realtime.screen_state(realtime, rid)['stop_applied'] is None
+
+
+@pytest.mark.parametrize('sent, kw, expected', [
+    (None, dict(stop_ref=0, latched=False), None),   # never stopped
+    (None, dict(stop_ref=0, latched=True), None),    # gate latch, no server STOP yet
+    (3, dict(stop_ref=3, latched=True), True),       # latched and applied
+    (3, dict(stop_ref=2, latched=True), False),      # latched, STOP not yet applied
+    (3, dict(stop_ref=3, latched=False), None),      # unlocked after an earlier STOP
+    (3, dict(stop_ref=2, latched=False), None),
+])
+def test_stop_applied_is_null_unless_robot_reports_latched(runtime, sent, kw, expected):
+    # S11: after STOP and unlock the old stop_ref echo still matches the server's
+    # last ref, so it must not read as applied while the robot is not latched.
+    realtime, rid, other = runtime
+    peer = realtime.agents[rid]
+    realtime.arbiter.robots = {rid: SimpleNamespace(stop_ref=sent)}
+    latched = kw.pop('latched')
+    assert Realtime.accept_state(realtime, rid, peer, C.AgentState.model_validate(dict(state(**kw), latched=latched)))
+    assert Realtime.screen_state(realtime, rid)['stop_applied'] is expected

@@ -516,7 +516,7 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 ### 9.3 서버 → 화면
 | t | 본문 | 빈도 |
 |---|---|---|
-| `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied`, `field_gate`(`OPEN`\|`CLOSED`\|`null`, 에이전트 값 그대로. 옛 에이전트·오래된 상태는 `null`), `stop_applied`(true\|false\|null, 서버의 마지막 STOP 을 에이전트가 적용했다고 보고했는가. 사람 STOP 확인은 true 일 때만) | 구독 로봇마다 10 Hz |
+| `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied`, `field_gate`(`OPEN`\|`CLOSED`\|`null`, 에이전트 값 그대로. 옛 에이전트·오래된 상태는 `null`), `stop_applied`(true\|false\|null, 서버의 마지막 STOP 을 에이전트가 적용했다고 보고했는가. `latched` 가 true 가 아니면 늘 `null` (풀린 뒤 옛 `stop_ref` 메아리를 적용으로 읽지 않음). 사람 STOP 확인은 true 일 때만) | 구독 로봇마다 10 Hz |
 | `lease` | `{robot, holder, lease_id(조종권자 연결에만), since, cause?}`. `cause:"admin_takeover"` 는 총괄에게 빼앗긴 앞 조종권자 연결에 가는 한 frame 에만 붙는다 | 바뀔 때 |
 | `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at}` | 조종권자에게, 그 로봇을 구독한 총괄 화면에도 (요청자 · 조종권자 연결 빼고) |
 | `lease.result` | `{robot, request_id, result: "ACCEPTED"|"DECLINED"|"TIMEOUT"|"CANCELED", error?}`. 정지 확인 실패([02 F-TO-04](02-FUNCTIONAL-SPEC.md#f-to-04-조종권-요청-sf-05sf-08--확정--제안-보완) 넘김 순서 4)는 `CANCELED` + `error:"STOP_CONFIRM_FAILED"` | 요청자·조종권자에게 |
