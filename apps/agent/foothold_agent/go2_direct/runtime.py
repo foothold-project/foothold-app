@@ -59,7 +59,16 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
             # A24 로봇 이름 부르기 (FOOTHOLD_VOICE_NAME 이 있을 때만): Go2 본체 마이크 · 스피커 (WebRTC) 또는 USB.
             try:
                 from foothold_agent.voice.runner import attach as attach_voice
-                voice = attach_voice(hub, env, token=config.link.token, ws_url=config.link.url)
+                loop = asyncio.get_running_loop()
+
+                def app_reply(cue):
+                    if reporting.observer.voice_reply_output != 'app':
+                        return False
+                    loop.call_soon_threadsafe(reporting.observer.queue_voice_reply, cue)
+                    return True
+
+                voice = attach_voice(hub, env, token=config.link.token, ws_url=config.link.url, app_reply=app_reply)
+                reporting.observer.voice_reply_routing = voice is not None
             except Exception:
                 log.warning('VOICE start failed; agent continues without voice', exc_info=True)
         healthy = False

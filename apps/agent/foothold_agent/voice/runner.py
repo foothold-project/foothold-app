@@ -41,9 +41,11 @@ class Local:
 
 
 class Runner:
-    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
+    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic,
+                 timeout_s=20.0, app_reply=None):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
+        self.app_reply = app_reply
         self.now, self.timeout_s = now, timeout_s
         self.segmenter = Segmenter()
         self.mute_until = 0.0
@@ -52,9 +54,9 @@ class Runner:
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
     def say(self, *names):
-        pcm = self.replies.pcm(*names)
         try:
-            self.io.play(pcm)
+            if self.app_reply is None or not self.app_reply(names[-1]):
+                self.io.play(self.replies.pcm(*names))
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
             log.warning('voice reply failed: %s', type(error).__name__)
         # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
@@ -169,7 +171,7 @@ def make_io(env, report=lambda source, code: None):
     raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
 
 
-def attach(hub, env, *, token, ws_url, loop=None):
+def attach(hub, env, *, token, ws_url, loop=None, app_reply=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
     names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
     if not names:
@@ -184,7 +186,8 @@ def attach(hub, env, *, token, ws_url, loop=None):
         loop.call_soon_threadsafe(actor.source, source, code)
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    Relay(origin, token), actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+                    Relay(origin, token), actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')),
+                    app_reply=app_reply)
     threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
     log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
     return runner

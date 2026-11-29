@@ -70,6 +70,26 @@ def test_existing_agent_state_schema_accepts_physical_measurements_and_unknown_p
         h.verifier.close()
 
 
+def test_voice_output_only_changes_where_replies_are_sent():
+    h = Harness(simulation=False)
+    try:
+        observer = ReadOnlyObserver(h.hub, populated(h.clock, h.clock.wall))
+        observer.voice_reply_routing = True
+        assert observer.connect().messages[0]['voice_reply_routing'] is True
+        observer.queue_voice_reply('wake')
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+        assert not observer.receive({'t': 'voice.routing', 'output': 'app'}).motion
+        observer.queue_voice_reply('wake')
+        assert observer.tick().messages[-1] == {'t': 'voice.reply', 'cue': 'wake'}
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+        observer.queue_voice_reply('done')
+        observer.disconnect()
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+    finally:
+        h.hub.close()
+        h.verifier.close()
+
+
 def test_server_motion_stop_and_run_frames_cannot_touch_phone_core_or_sink():
     h = Harness(simulation=False)
     try:
