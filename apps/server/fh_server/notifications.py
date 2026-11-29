@@ -17,6 +17,8 @@ TITLES = {
     'NOTICE_APPROVAL_STALE': '지도 변경으로 승인 불가',
     'NOTICE_ASSIGNMENT_STALE': '배정 대상 변경으로 승인 불가',
     'NOTICE_LEASE_REQUESTED': '조종권 요청',
+    'NOTICE_LEASE_PERIOD_END': '조종권 기간 끝',
+    'NOTICE_LEASE_OWNER_CHANGED': '담당 바뀜',
     'NOTICE_LINK_LOST': '연결 끊김',
     'NOTICE_BATTERY_LOW': '배터리 부족',
     'NOTICE_ROUTE_DEVIATION': '경로 이탈',
@@ -33,6 +35,8 @@ KINDS = {
     'APPROVAL_CANCELED': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_CANCELED'),
     'APPROVAL_STALE': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_STALE'),
     'REQUEST': ('LEASE_REQUESTED', 'NOTICE_LEASE_REQUESTED'),
+    'LEASE_PERIOD_END': ('LEASE_PERIOD_END', 'NOTICE_LEASE_PERIOD_END'),  # 총괄 · 담당 (아래 기본 갈래)
+    'LEASE_OWNER_CHANGED': ('LEASE_OWNER_CHANGED', 'NOTICE_LEASE_OWNER_CHANGED'),
     'AGENT_DISCONNECTED': ('LINK_LOST', 'NOTICE_LINK_LOST'),
     'LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
     'SERVER_LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
@@ -57,6 +61,10 @@ def append_for_event(db, event, *, other_user_id=None):
         recipients = select(User).where(User.role == 'ORG_ADMIN')
     elif kind == 'APPROVAL_DECIDED':
         recipients = select(User).where(User.id == UUID(event.data['requester_id']), User.id != event.user_id)
+    elif kind == 'LEASE_OWNER_CHANGED':
+        # 아예 수락 (A4 #643): 옛 담당과 새 담당.
+        people = [UUID(v) for v in (event.data.get('old_owner_user_id'), event.data.get('owner_user_id')) if v]
+        recipients = select(User).where(User.id.in_(people))
     elif kind == 'LEASE_REQUESTED':
         # 팀장 11/29 18:04: 조종권 요청은 총괄에게만 (담당자 · 쥔 사람에게 가지 않는다).
         recipients = select(User).where(User.role == 'ORG_ADMIN', User.id != event.user_id)

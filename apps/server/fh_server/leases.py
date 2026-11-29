@@ -188,7 +188,8 @@ class Arbiter:
     def cancel_request(self, robot):
         r = self.robot(robot)
         req, r.request = r.request, None
-        return self.result(robot, req, 'CANCELED') if req else []
+        # 대기 결재 행을 닫는다 (A4 #643). 요청자가 거둠 · 회수 · 정지 · 끊김 모두 여기를 지난다.
+        return [*self.result(robot, req, 'CANCELED'), self.audit(robot, 'REQUEST_CLOSED', req.actor)] if req else []
 
     def cancel(self, robot, actor):
         r = self.robot(robot)
@@ -229,7 +230,8 @@ class Arbiter:
             effects += [self.audit(robot, op, h.actor if h else tr.actor,
                                    actor if cause == 'admin_takeover' else None,
                                    duration=h.duration if h else None,
-                                   reason=(notice or cause) if h and h.duration else None)]  # 기간 조종권만
+                                   reason=(notice or cause) if h and h.duration else None,  # 기간 조종권만
+                                   code='LEASE_PERIOD_END' if notice == PERIOD_END else None)]
         return effects
 
     def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None, granted=None):
@@ -405,7 +407,7 @@ class Arbiter:
         return [*(self.effect(c, robot, **body) for c in approvers), self.notify(robot, actor),
                 self.audit(robot, 'REQUEST', actor, holder,
                            data={'request_id': req.id, 'assignee_id': assignee['id'] if assignee else None,
-                                 'route': route})]
+                                 'route': route, 'duration': duration})]
 
     def respond(self, robot, actor, request_id, accept, *, eligible=None):
         """Only a connection the request was sent to answers (11/29 D11: the assignee, or ORG_ADMIN

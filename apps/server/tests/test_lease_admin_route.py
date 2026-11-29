@@ -135,7 +135,8 @@ def test_e_no_admin_connected_fails_at_once_and_unanswered_times_out(client, see
             assert receive(two, 'lease.result')['result'] == 'TIMEOUT'
             assert receive(boss, 'lease.result', predicate=lambda m: m['request_id'] == asked['request_id'])['result'] == 'TIMEOUT'
     drain_audit(client, rt)
-    assert lease_approvals(client) == []  # 시간 초과는 결재가 아니다 (lease_log · 이력에만)
+    # 시간 초과는 결재 (수락 · 거절) 가 아니다. 요청 때 연 대기 행이 STALE 로 닫힌다 (A4 #643).
+    assert [x.status for x in lease_approvals(client)] == ['STALE']
 
 
 def test_stop_works_for_anyone_regardless_of_lease(client, seeded, rt):

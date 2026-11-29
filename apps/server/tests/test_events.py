@@ -244,6 +244,7 @@ def test_template_registry_covers_all_server_writers_and_missing_code_fails(clie
                         if isinstance(value.value, str) and value.value.isupper():
                             codes.add(value.value)
     codes |= {'RUN_TAKE', 'LOGIN_RATE_LIMITED', 'PASSWORD_CHANGE_RATE_LIMITED'}
+    codes -= {'REQUEST_CLOSED'}  # 대기 결재 행만 닫고 이력 줄은 남기지 않는다 (A4 #643, realtime.record)
     assert codes <= messages.TEMPLATES.keys(), codes - messages.TEMPLATES.keys()
     engine = create_engine(seeded['urls']['app'])
     with DBSession(engine) as db:

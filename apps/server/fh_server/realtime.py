@@ -35,7 +35,7 @@ from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
 from .robots import latch_reason, live_state, phone_relay, screen_metrics
 from .event_messages import render, CATEGORIES, AGENT_CODES
-from .approvals import record_lease_decision
+from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
 from .models import Assignment, Event, LeaseLog, Organization, Robot, ScenarioVersion, Session, User, now
 from .floor_maps import approved_bindings, matches_context
@@ -1355,7 +1355,7 @@ class Realtime:
         op = body['op']
         stamped = Effect('audit', rid, {**body, 'at': now()})
         critical = op in ('TAKE', 'RELEASE', 'REQUEST', 'ACCEPT', 'DECLINE', 'TIMEOUT',
-                          'EXPIRE', 'RUN_PAUSE_TAKEOVER', 'STOP_CONFIRM_FAILED', 'APPROVAL_DECIDED')
+                          'EXPIRE', 'RUN_PAUSE_TAKEOVER', 'STOP_CONFIRM_FAILED', 'APPROVAL_DECIDED', 'REQUEST_CLOSED')
         if critical or AuditQueue.urgent(stamped):
             self.queue_audit(stamped)
             return
@@ -3136,8 +3136,17 @@ class Realtime:
             op = 'RUN_TAKE'
         user = UUID(body['user_id']) if body.get('user_id') else None
         with self.audit_factory.begin() as db:
+            if op == 'REQUEST_CLOSED':
+                # 대기 결재 행 닫기 (A4 #643): 이력 · 알림 없음 (lease.result CANCELED 는 화면에 이미 감).
+                close_lease_request(db, self.settings.org_id, rid, 'CANCELED', body['at'])
+                return None
+            if op == 'TIMEOUT':
+                close_lease_request(db, self.settings.org_id, rid, 'STALE', body['at'])
+            if op == 'REQUEST' and (body.get('data') or {}).get('request_id'):
+                open_lease_request(db, self.settings.org_id, rid, user, body['data'], body['at'])
             if op == 'APPROVAL_DECIDED':
                 # 조종권 요청 결재 (11/29 18:04): approvals 행 · APPROVAL 이력 · 요청자 알림이 한 트랜잭션.
+                # 아예 (PERMANENT) 수락이면 담당 바꾸기도 이 트랜잭션 (A4 #643).
                 ev = record_lease_decision(db, self.settings.org_id, rid, body)
                 db.flush()
                 return C.Event(
@@ -3247,7 +3256,8 @@ class Realtime:
             while True:
                 try:
                     ev = await asyncio.to_thread(self.record, effect)
-                    self.apply([Effect('screens', effect.robot, {'t': 'event', **ev})])
+                    if ev is not None:  # REQUEST_CLOSED 는 이력 줄이 없다
+                        self.apply([Effect('screens', effect.robot, {'t': 'event', **ev})])
                     break
                 except Exception as exc:
                     if self.permanent_audit_error(exc):
