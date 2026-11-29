@@ -436,7 +436,7 @@ describe('임무 탭(W2)', () => {
 
   it('W27 u6_1 예상 칸: 고르기 전 「없음」 이 보임(빈칸 아님) · 서버 예상에 끝 배터리가 없으면 「없음」 + 까닭 한 줄', async () => {
     expect(u6AppCss).not.toMatch(/\.u6-est\.none b\{visibility:hidden\}/);   // 값 자리를 숨기지 않는다
-    srv.est = { ...EST, end_battery_pct: null };
+    fresh(); srv.est = { ...EST, end_battery_pct: null };   // 혼자 돌려도(-t) srv 가 있게
     await mount('#/missions');
     for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
     await setTime('end', '23:50');   // 마감 넘음 줄이 까닭 자리를 먼저 쓰지 않게
@@ -448,6 +448,12 @@ describe('임무 탭(W2)', () => {
   it('W27 u6_1 밝은 판 경로 요약 칸: 이름 · 단위 글을 흰색으로 칠하지 않고 기존 토큰(--mu2)', () => {
     expect(u6AppCss).not.toMatch(/\.proto\.light\.u6 \.stat \.lab,\.proto\.light\.u6 \.stat small\{color:rgba\(255,255,255/);
     expect(u6AppCss).toMatch(/\.proto\.light\.u6 \.stat \.lab,\s*\.proto\.light\.u6 \.stat small\{color:var\(--mu2\)\}/);
+  });
+
+  it('W27 u6_1 어둠 판 경로 요약 칸: 유리 바탕을 시안 .g.dk 색 그대로 진하게(밝은 2D 바탕 위에서도 흰 글 4.5:1) · 밝은 판은 건드리지 않음', () => {
+    const m = u6AppCss.match(/\.proto\.u6:not\(\.light\) \.stat\.g\.dk\{background:linear-gradient\(180deg,rgba\(28,32,40,\.(\d+)\),rgba\(18,20,26,\.(\d+)\)\)\}/);
+    expect(m).toBeTruthy();
+    expect(Number(`0.${m![1]}`)).toBeGreaterThanOrEqual(0.84); expect(Number(`0.${m![2]}`)).toBeGreaterThanOrEqual(0.84);
   });
 
   it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
