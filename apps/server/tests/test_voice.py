@@ -110,7 +110,8 @@ def test_web_needs_csrf(client, seeded, rt):
 
 def _transcriber():
     t = V.Transcriber()
-    if not t.available():
+    t._probe()  # the same check available() runs in its thread, here in line
+    if not t.ready:
         pytest.skip('로컬 STT (faster_whisper · av · 모델 파일) 없음')
     try:
         t._load()
@@ -219,19 +220,78 @@ def test_missing_tokenizer_is_unavailable(tmp_path):
         V.Transcriber(model_dir=str(tmp_path))._load()
 
 
+def _settle(t):
+    import time
+    deadline = time.monotonic() + 60
+    while t.probing and time.monotonic() < deadline:
+        time.sleep(.05)
+
+
 def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
     """GET /auth/session features.voice: STT 가 있으면 true, 모델이 없으면 false (웹은 말하기 단추를 숨긴다)."""
     headers = app_token(client)
-    rt.voice = V.Transcriber(model_dir=str(tmp_path))  # no model files here
-    body = client.get('/api/v1/auth/session', headers=headers).json()
-    assert body['features'] == {'voice': False}
+    rt.voice = t = V.Transcriber(model_dir=str(tmp_path))  # no model files here
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    _settle(t)
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
     # Codex daee1e88 P2: files present but not a model (empty or broken) is not voice either.
     (tmp_path / 'model.bin').write_bytes(b''); (tmp_path / 'tokenizer.json').write_text('')
-    rt.voice = V.Transcriber(model_dir=str(tmp_path))
+    rt.voice = t = V.Transcriber(model_dir=str(tmp_path))
+    client.get('/api/v1/auth/session', headers=headers)
+    _settle(t)
     assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
     real = V.Transcriber()
-    if not real.available():
+    real._probe()
+    if not real.ready:
         pytest.skip('로컬 STT 없음')
-    rt.voice = real
+    rt.voice = V.Transcriber()
+    # Codex ea0233dd P2: the first session call does not wait for the cold load; it answers false at once
+    # and the load runs in its own thread. The next call after it finishes says true.
+    import time
+    t0 = time.monotonic()
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert time.monotonic() - t0 < 1.0
+    _settle(rt.voice)
     assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True}
     C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())
+
+
+def test_session_survives_any_stt_failure(client, seeded, rt, monkeypatch):
+    """Codex ea0233dd P2: an optional STT failure that is not ImportError (an OSError from a native library)
+    never fails session recovery."""
+    headers = app_token(client)
+    rt.voice = t = V.Transcriber()
+    def broken():
+        raise OSError('libavcodec.so: cannot open shared object file')
+    monkeypatch.setattr(t, '_load_once', broken)
+    assert client.get('/api/v1/auth/session', headers=headers).status_code == 200
+    _settle(t)
+    response = client.get('/api/v1/auth/session', headers=headers)
+    assert response.status_code == 200 and response.json()['features'] == {'voice': False}
+
+
+def test_readiness_recovers_without_restart(monkeypatch):
+    """Codex ea0233dd P2: a failed probe is tried again after RETRY_S, and a /voice worker load that succeeds
+    sets ready at once."""
+    t = V.Transcriber()
+    calls = []
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise V.Unavailable('model missing')
+        return object()
+    monkeypatch.setattr(t, '_load_once', flaky)
+    monkeypatch.setitem(__import__('sys').modules, 'av', __import__('types').ModuleType('av'))
+    assert t.available() is False
+    _settle(t)
+    assert t.ready is False and t.available() is False and len(calls) == 1  # not again before RETRY_S
+    t.probed_at -= t.RETRY_S
+    t.available()
+    _settle(t)
+    assert t.available() is True and len(calls) == 2
+    # The worker path: a fresh transcriber whose first real use loads fine is ready for sessions too.
+    w = V.Transcriber()
+    monkeypatch.setattr(w, '_load_once', lambda: object())
+    w.ready = False
+    w._load()
+    assert w.available() is True
