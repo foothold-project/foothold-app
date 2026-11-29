@@ -68,6 +68,9 @@ const holds = (el: ReactElement) => (el.props as Record<string, unknown>)['data-
 /** 남은 시간 표(인스턴스마다)를 모아 셈 · 시험용(빠진 알림의 남은 시간이 쌓이지 않는지 · Codex 46ae926e P3) */
 const lefts = new Set<Map<string, number>>();
 export const savedToastTimers = () => [...lefts].reduce((n, m) => n + m.size, 0);
+const overs = new Set<Set<string>>();
+/** 닫은 카드 열쇠 표 크기(시험용 · 빠진 알림 열쇠가 남지 않는지) */
+export const savedToastOvers = () => [...overs].reduce((n, m) => n + m.size, 0);
 
 function PcToasts({ children }: { children: ReactNode }) {
   const all = toCards(children);
@@ -82,7 +85,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   // 머무는 시간: 마우스를 올린 동안은 멈추고, 떼면 남은 시간부터
   const left = useRef(new Map<string, number>());
   const over = useRef(new Set<string>());   // 사라진(닫은) 카드의 열쇠 · effect 정리가 남은 시간을 다시 적지 않게(Codex a58b14f9 P3)
-  useEffect(() => { const m = left.current; lefts.add(m); return () => { lefts.delete(m); }; }, []);
+  useEffect(() => { const m = left.current, o = over.current; lefts.add(m); overs.add(o); return () => { lefts.delete(m); overs.delete(o); }; }, []);
   const [done, setDone] = useState<string[]>([]);   // 보여 주고 사라진 알림 · 닫은 알림
   const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false), [open, setOpen] = useState(false);
   // 차례 번호는 늘기만(빠진 뒤 다시 들어온 같은 알림도 새 번호 · 남은 시간 열쇠가 겹치지 않게 · Codex P3)
@@ -99,7 +102,8 @@ function PcToasts({ children }: { children: ReactNode }) {
   const queue = live.filter((c) => !hold(c)).sort((a, b) => Number(b === stopCard) - Number(a === stopCard) || born.current.get(a.sig)! - born.current.get(b.sig)!);
   const cur = queue[0];
   // 사라진(닫은) 카드의 남은 시간은 지움: 남은 시간은 그 카드가 보이는 동안만(Codex 91f86314 P3)
-  const end = (s: string) => { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.add(k); setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
+  // 이미 빠진 알림(born 없음)은 열쇠를 적지 않음: `s\u0002undefined` 가 표에 남지 않게 (Codex P3)
+  const end = (s: string) => { if (born.current.has(s)) { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.add(k); } setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
   const leave = (s: string) => { const ms = calm() ? 0 : TOAST_LEAVE_MS; if (!ms) { end(s); return; } setLeaving(s); };
   useEffect(() => {
     if (!cur || hover || leaving === cur.sig) return;

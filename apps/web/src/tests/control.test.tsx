@@ -1325,6 +1325,10 @@ describe('관제 탭', () => {
     expect($('.proto > .fh.ap-in.old .fh-pick')).toBeNull();
     expect($('.proto > .fh.ap-top [data-band]')).not.toBeNull();   // 알림 자리는 그대로
     expect(document.querySelectorAll('.fh-pick')).toHaveLength(1);
+    // 읽는 차례: 고르기 겹은 머리줄 바로 뒤 · 화면 본문(.ap-in.old)보다 앞 (Codex P2)
+    const kids = [...$('.proto').children], at = kids.indexOf(pick.parentElement!);
+    expect(kids[at - 1].matches('.bar')).toBe(true);
+    expect(at).toBeLessThan(kids.indexOf($('.proto > .fh.ap-in.old')));
   });
   it('정지 고르기 창이 열려 있으면 그 겹(.ap-in)이 알림 층(.ap-top)보다 위 · 키 큰 정지 결과 카드가 고르기를 덮지 않게 (Codex 91f86314 P1)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
