@@ -59,6 +59,16 @@ const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
 const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); };
+// 빈 배터리 · 충전 중 (S16, vitals.mjs CHARGER): 움직이지 않는다. 이동 명령 0 · 서 있으면 엎드리기 · 일어서기 받지 않음.
+// 실기 Go2 X 도 켠 채 충전되지 않고 (배터리를 빼서 충전), 다 쓰면 꺼진다. 실행 거절 (BATTERY_EMPTY · BATTERY_CHARGING) 은 부모.
+const powerless = () => vitals.charging() || vitals.empty();
+// 충전 끝 시각 (벽시계 초): on 줄의 for_s (서버 칸 끝까지). 놓친 off 줄이 충전을 늘리지 않게 스스로 끈다.
+// poweredDown: 배터리 때문에 스스로 엎드렸음. 충전이 끝나고 STOP 이 아니면 스스로 다시 선다 (다음 임무가 바로 돌게).
+// STOP (stop_requested) 동안은 엎드린 채 기다린다. 사람이 자세 줄을 보내면 그 뜻이 이긴다 (poweredDown 지움).
+// autoRising: 그 스스로 일어서기가 진행 중. STOP 줄이 오면 그 자리에서 붙잡는다 (halt). 사람이 보낸 자세 줄의 STOP 동작
+// (자세를 받으며 부모가 잠그는 STOP 은 자세를 멈추지 않음) 은 그대로 (Codex P1, d80b7259).
+// chargeAck: seq of the last charge line read (state charge_ack). The parent's charge gate waits for it (Codex P2, 8a8dbf93).
+let chargeUntil = -Infinity, poweredDown = false, autoRising = false, chargeAck = null;
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
 function onLine(line) {
@@ -67,13 +77,18 @@ function onLine(line) {
   const kind = m && typeof m === 'object' && !Array.isArray(m) ? m.t : undefined;
   if (kind === 'cmd' && validCmd(m.v)) {
     if (!stopRequested && !resetting) { cmd = m.v.slice(); cmdAt = now(); }
-  } else if (kind === 'stop') stop();
+  } else if (kind === 'stop') { stop(); if (autoRising) { autoRising = false; posture.halt(); } }
+  else if (kind === 'charge' && m.on === false) { vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq; }
+  else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
+    chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
+  }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
   else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
     // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
     // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
-    if (m.action === 'halt') posture.halt();
-    else if (!resetting) posture.request(m.action);
+    if (m.action === 'halt') { autoRising = false; posture.halt(); }
+    // 받아들여진 자세만 자동 일어서기를 대신한다. 거절 (이미 일어서는 중 등) 이면 autoRising 그대로: 다음 STOP 이 멈춘다 (Codex P2, 8a8dbf93).
+    else if (!resetting && !(m.action === 'stand_up' && powerless()) && posture.request(m.action)) { poweredDown = false; autoRising = false; }
   } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
@@ -84,7 +99,7 @@ function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
   // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
-  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired, policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
+  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
@@ -94,7 +109,7 @@ function emit() {
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
     body_still: Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05,
     cmd_applied: applied.slice(), cmd_age_s: Number.isFinite(cmdAt) ? +(now() - cmdAt).toFixed(3) : null, ttl_s: CMD_TTL_S, ttl_expired: ttlExpired,
-    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
+    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), battery_empty: vitals.empty(), battery_charging: vitals.charging(), charge_ack: chargeAck, joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
     // 관절 각 rad, SDK 순서 (실기 LowState motor_state[i].q 와 같은 칸 · 같은 0 점). qpos 7~18 = 자유관절 7 칸 뒤 MJ_J 순서 (sim.js physStep 과 같음).
     // 1e-4 rad (0.006°) 로 줄여 보낸다: 그림에는 차이 없고 줄 길이만 준다.
     joint_q: sdkOrder(q.subarray(7, 19)).map((v) => +v.toFixed(4)),
@@ -130,10 +145,15 @@ const loop = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
-    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); episode++; resetting = false; }
+    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; episode++; resetting = false; }
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      const live = !(stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
+      if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
+      const off = powerless();
+      if (off && !resetting && posture.state === 'STANDING') { posture.request('stand_down'); poweredDown = true; } // 서 있을 때만
+      if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
+      if (autoRising && posture.state === 'STANDING') autoRising = false;
+      const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다
       const use = posture.command(applied, world.upright(), live);
       if (!posture.policy) { sim.cmd = Z.slice(); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림

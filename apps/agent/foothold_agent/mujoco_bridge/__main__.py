@@ -29,7 +29,7 @@ import signal
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
-from .node import MujocoNode
+from .node import MujocoNode, sim_charge
 from .gait import SimGait
 from .posture import SimPosture
 
@@ -223,6 +223,25 @@ class ReadySession(Session):
         return effects
 
 
+def charge_receiver(receive, charge):
+    """Session.receive that first passes a server sim.charge frame to the child (S16); the session still gets it."""
+    def wrapped(frame):
+        got = sim_charge(frame)
+        if got is not None:
+            charge(*got)
+        return receive(frame)
+    return wrapped
+
+
+def install_battery_gate(observer, posture, bridge):
+    """Refuse run.start / resume (observer) and stand_up (posture) while the child is charging or empty.
+    The reason comes from the bridge's own parse of the child line (bridge.battery_refusal)."""
+    if observer is not None:
+        observer.run_gate = bridge.battery_refusal
+    if posture is not None:
+        posture.battery = bridge.battery_refusal
+
+
 async def run(settings, command, cfg=None):
     bridge = MujocoNode(command, cwd=str(CHILD.parent), state_log=os.environ.get('FH_SIM_STATE_LOG'),
                         map_binding=body_binding(cfg))
@@ -278,9 +297,11 @@ async def run(settings, command, cfg=None):
                                    ready_file=os.environ.get('FH_SIM_READY_FILE'))
             client = Client(session, sink, settings)
         # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
-        (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
+        posture = (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2; the child walks the same ONNX in every mode.
         (hub.session if hub is not None else session).gait_handler = SimGait()
+        install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
+        session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),

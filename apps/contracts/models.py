@@ -2112,6 +2112,22 @@ class AgentLimits(Contract):
     max_speed_mps: RobotSpeedCap | None
 
 
+class AgentSimCharge(Contract):
+    """Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers
+    now (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the
+    slot end (until) so a missed off frame never extends charging; on=false has until null. The MuJoCo agent turns
+    it into the child's charge line (apps/simagent/README.md). Other agents ignore it."""
+    t: Literal['sim.charge'] = 'sim.charge'
+    on: StrictBool
+    until: UTCDateTime | None
+
+    @model_validator(mode='after')
+    def deadline_only_when_on(self):
+        if self.on != (self.until is not None):
+            raise ValueError('until required when on, null when off')
+        return self
+
+
 class AgentAction(Go2ActionRequest):
     t: Literal['action'] = 'action'
     request_id: str = Field(min_length=1, max_length=128)
@@ -2171,7 +2187,7 @@ class AgentRunControl(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):

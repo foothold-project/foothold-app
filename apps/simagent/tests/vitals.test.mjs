@@ -1,7 +1,7 @@
 // 시뮬 배터리 · 관절 온도 모형 (vitals.mjs). 물리 없이 토크 · 속도 입력만으로 잰다. FH_SIM_SRC 필요 없음.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BATTERY, THERMAL, WEAK, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
+import { BATTERY, CHARGER, THERMAL, WEAK, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
 import { MJ_J } from '../../../mobile/sim/sim.js';
 
 const DT = 0.005; // 시뮬 물리 주기 (start 정책 200 Hz)
@@ -308,4 +308,41 @@ test('엎드려 관절 힘을 뺀 동안 (resting) 은 실측 엎드림 대기 �
   assert.equal(lying.powerW(), BATTERY.restingW);
   const expected = 100 - 100 * BATTERY.restingW * 600 / 3600 / BATTERY.capacityWh;
   assert.ok(Math.abs(lying.soc() - expected) < 1e-9 && lying.soc() > standing.soc(), `${lying.soc()} vs ${expected}`);
+});
+
+// S16 (11/29): 충전 · 빈 배터리. 충전 중에는 SoC 가 충전기 전류만큼 오르고 100 에서 멈춘다. 0 이면 empty().
+const CHARGE_PCT_PER_H = 100 * CHARGER.currentA / CHARGER.capacityAh; // 3.5 A ÷ 8 Ah → 43.75 %/h
+test('충전 중에는 SoC 가 충전기 전류 (3.5 A · 8 Ah) 만큼 오른다 · 몸 전력은 빼지 않는다', () => {
+  assert.equal(CHARGE_PCT_PER_H, 43.75);
+  const v = createVitals({ socStart: 10 });
+  v.setCharging(true);
+  assert.equal(v.charging(), true);
+  const tauW = (k) => STAND_TAU.map((t, i) => t + 6 * Math.sin(2 * Math.PI * 2 * k * DT + i));
+  const dqW = (k) => STAND_TAU.map((_, i) => 3 * Math.cos(2 * Math.PI * 2 * k * DT + i));
+  run(v, 3600, tauW, dqW);
+  assert.ok(Math.abs(v.soc() - (10 + CHARGE_PCT_PER_H)) < 1e-6, `${v.soc()}`);
+});
+
+test('충전은 100 % 에서 멈춘다 · 끄면 다시 준다', () => {
+  const v = createVitals({ socStart: 90 });
+  v.setCharging(true);
+  run(v, 3600, () => STAND_TAU, zeros);
+  assert.equal(v.soc(), 100);
+  v.setCharging(false);
+  assert.equal(v.charging(), false);
+  run(v, 60, () => STAND_TAU, zeros);
+  assert.ok(v.soc() < 100, `${v.soc()}`);
+  assert.throws(() => v.setCharging(1));
+});
+
+test('빈 배터리: SoC 0 이면 empty() · 조금이라도 남거나 충전으로 오르면 아님', () => {
+  assert.equal(createVitals({ socStart: 0 }).empty(), true);
+  assert.equal(createVitals({ socStart: 0.5 }).empty(), false);
+  const v = createVitals({ socStart: 0.001 });
+  run(v, 60, () => STAND_TAU, zeros);
+  assert.equal(v.soc(), 0);
+  assert.equal(v.empty(), true);
+  v.setCharging(true);
+  run(v, 10, () => STAND_TAU, zeros);
+  assert.equal(v.empty(), false);
 });

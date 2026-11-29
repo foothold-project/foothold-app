@@ -274,6 +274,12 @@ export interface AgentServerPing {
   features?: "metrics"[] | null;
 }
 
+export interface AgentSimCharge {
+  t: "sim.charge";
+  on: boolean;
+  until: string | null;
+}
+
 export interface AgentState {
   response_health?: RobotResponseHealth | null;
   posture?: PostureState | null;
@@ -4649,7 +4655,7 @@ export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RU
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl;
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;

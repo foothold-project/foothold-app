@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Event, now
+from apps.server.fh_server.simulation import last_vitals
 from apps.server.tests.test_simulation import (clean_ros_environment, isolated_manager_startup,  # noqa: F401
     LocalRelay, manager_app)
 from apps.simmgr.config import Settings as ManagerSettings, Slot, World
@@ -65,7 +66,7 @@ def test_restart_starts_from_the_last_reported_vitals(context, seeded):
     # a later link that never reported a state leaves no vitals; the earlier report stays the last one
     disconnected(client, seeded, rid, ago_s=300, data={'close_code': 1006, 'notify': True})
     vitals = start(client, cfg, rid)  # same owner after the manager restart: re-attach (test_sim_restart_keep)
-    assert vitals['battery_soc'] == 73.25 and vitals['joint_temp_c'] == TEMPS
+    assert vitals['battery_soc'] == 73.25 and vitals['joint_temp_c'] == TEMPS  # link losses only: no charge
     assert 600.5 <= vitals['rest_s'] < 620
 
 
@@ -98,3 +99,94 @@ def test_user_delete_ends_the_body_history(context, seeded):
     disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
         'battery_soc': 88.0, 'joint_temp_c': [33] * 12, 'state_age_s': 0}})
     assert start(client, cfg, rid)['battery_soc'] == 88.0
+
+
+# S16b (11/29): the time a sim was off counts as charging time (Go2 X charges with the battery out).
+# soc + CHARGE_PCT_PER_H x off hours, at most 100. Codex P2 (d80b7259): only a confirmed stop counts (a
+# SIM_ROBOT_REMOVED of that body, not a link loss): AGENT_DISCONNECTED alone adds no charge.
+def removed(client, seeded, rid, *, ago_s, reason='time_limit', generation=1):
+    with Session(client.app.state.engine) as db:
+        db.add(Event(org_id=seeded['org'], at=now() - timedelta(seconds=ago_s), category='LINK',
+                     code='SIM_ROBOT_REMOVED', severity='INFO', message='종료',
+                     data={'robot_id': rid, 'generation': generation, 'reason': reason}))
+        db.commit()
+
+
+def off_for(context, seeded, ago_s, soc=0.0, stop_ago_s=None):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None
+    disconnected(client, seeded, rid, ago_s=ago_s, data={'sim_vitals': {
+        'battery_soc': soc, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
+    if stop_ago_s is not None:
+        removed(client, seeded, rid, ago_s=stop_ago_s)
+    return start(client, cfg, rid)
+
+
+def test_empty_sim_stopped_one_hour_ago_starts_charged_by_the_charger_rate(context, seeded):
+    vitals = off_for(context, seeded, 3600, stop_ago_s=3602)  # the stop logged just before the link loss
+    assert 43.75 <= vitals['battery_soc'] < 43.75 + 0.2, vitals
+
+
+def test_stopped_three_hours_starts_full(context, seeded):
+    assert off_for(context, seeded, 3 * 3600, stop_ago_s=3 * 3600)['battery_soc'] == 100
+
+
+def test_a_link_loss_alone_adds_no_charge(context, seeded):
+    vitals = off_for(context, seeded, 3600, soc=12.5)  # body may have kept running: no confirmed stop
+    assert vitals['battery_soc'] == 12.5 and vitals['rest_s'] >= 3600
+
+
+def test_charge_counts_from_the_confirmed_stop_not_the_link_loss(context, seeded):
+    vitals = off_for(context, seeded, 3600, stop_ago_s=1800)  # link lost 1 h ago, body stopped 30 min ago
+    assert 21.875 <= vitals['battery_soc'] < 21.875 + 0.2, vitals
+
+
+def test_an_older_bodys_stop_is_not_this_ones(context, seeded):
+    vitals = off_for(context, seeded, 600, stop_ago_s=7200)  # a stop long before this body's last report
+    assert vitals['battery_soc'] == 0
+
+
+def test_off_time_in_the_future_adds_nothing(context, seeded):
+    vitals = off_for(context, seeded, -3600, soc=12.5, stop_ago_s=-3600)
+    assert vitals['battery_soc'] == 12.5 and vitals['rest_s'] == 0
+
+
+def test_no_event_starts_from_the_simulator_default(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None  # no vitals: child.mjs --battery-start default 100
+
+
+def test_server_charge_rate_matches_the_sim_charger():
+    import re
+    from apps.server.fh_server.simulation import CHARGE_PCT_PER_H
+    text = (Path(__file__).resolve().parents[2] / 'simagent' / 'vitals.mjs').read_text()
+    amps, amp_hours = map(float, re.search(r'CHARGER = \{ currentA: ([\d.]+), capacityAh: ([\d.]+) \}', text).groups())
+    assert CHARGE_PCT_PER_H == 100 * amps / amp_hours == 43.75
+
+
+def test_an_out_of_range_recorded_soc_is_still_never_used(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None
+    disconnected(client, seeded, rid, ago_s=60, data={'sim_vitals': {
+        'battery_soc': 180, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
+    assert start(client, cfg, rid) is None
+
+
+# Codex P2 (8a8dbf93): the slot's previous generation was removed by its time limit, then a new generation started,
+# reported and lost its link within STOP_MATCH_S. That removal is not this generation's stop: no charge.
+def test_a_previous_generations_removal_is_not_this_generations_stop(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None  # generation 1
+    removed(client, seeded, rid, ago_s=50, generation=1)
+    with Session(client.app.state.engine) as db:
+        db.add(Event(org_id=seeded['org'], robot_id=rid, at=now() - timedelta(seconds=40), category='LINK',
+                     code='SIM_ROBOT_REQUESTED', severity='INFO', message='요청',
+                     data={'robot_id': rid, 'world_id': 'test', 'generation': 2, 'simulation': True}))
+        db.commit()
+    disconnected(client, seeded, rid, ago_s=20, data={'sim_vitals': {
+        'battery_soc': 10.0, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
+    with Session(client.app.state.engine) as db:
+        assert last_vitals(db, seeded['org'], rid)['battery_soc'] == 10.0
+    removed(client, seeded, rid, ago_s=10, generation=2)  # its own stop does count (10 s of charge)
+    with Session(client.app.state.engine) as db:
+        assert last_vitals(db, seeded['org'], rid)['battery_soc'] > 10.0

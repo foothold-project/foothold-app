@@ -43,6 +43,7 @@ class Observer:
         self.server_stop_ref = 0
         self._rgb_unavailable_since = None
         self.run_result = None
+        self.run_gate = None  # () -> refusal code or None for start/resume (MuJoCo battery, S16)
         self.relay = None  # ServerRelay key, registered in the Hub only when the server path is used
         self.relay_seq = 0
         self.server_seq = -1  # last accepted server cmd seq for seq_lease
@@ -447,6 +448,9 @@ class Observer:
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         try:
+            gate = self.run_gate() if self.run_gate is not None and op in ('start', 'resume') else None
+            if gate is not None:
+                return done(gate)  # BATTERY_EMPTY · BATTERY_CHARGING: the child would not move anyway
             # 복귀 while PAUSED takes the Hub like resume; while moving the relay already owns it (no neutral).
             takes = op in ('start', 'resume') or (op == 'return' and h.runs.active and h.runs.current['status'] == 'PAUSED')
             if h.simulation is True and takes and h.owner is None:

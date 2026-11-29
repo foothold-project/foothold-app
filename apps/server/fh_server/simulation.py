@@ -1,5 +1,6 @@
 """Authenticated lifecycle relay. Phone commands and pass issuance stay independent."""
 import asyncio
+from datetime import timedelta
 import json
 import logging
 import os
@@ -107,32 +108,69 @@ class Relay:
             raise RelayError() from None
 
 
-def last_vitals(db, org_id, robot_id):
-    """Same body restart: the server's last received battery/joint report for this robot, or None.
+# Charging while off (S16b, 11/29): Go2 X charges only with the battery out, so the time a sim was off counts as
+# charging time. Only a confirmed stop counts (a SIM_ROBOT_REMOVED of that body at or after its last report, less
+# STOP_MATCH_S for the stop logged before the link closed): AGENT_DISCONNECTED is a link loss, the body may have kept
+# running, so with only that no charge is added (Codex P2, d80b7259). Charging on the standard charger 33.6 V 3.5 A into the 8000 mAh pack: 100 x 3.5 / 8 = 43.75 %/h.
+# Same values as apps/simagent/vitals.mjs CHARGER (test_sim_vitals_resume checks they match). Source:
+# MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt «Charger standard (33.6V 3.5A)».
+CHARGE_PCT_PER_H = 100 * 3.5 / 8.0
+STOP_MATCH_S = 60
+ADJUSTED = 'SIM_VITALS_ADJUSTED'  # restart adjust (mai 결정 80): charge counts only after its own time (max below)
+VITALS_CODES = ('AGENT_DISCONNECTED', ADJUSTED)
 
-    The only source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data). The
-    time since that report goes as rest_s; the simulator cools the joints with its own model.
+
+def vitals_after(db, org_id, robot_id):
+    """Event id after which this body's records count, or None (this start is the first one after a release).
+
+    A user DELETE ends that body's history (review R3). Its own link record can still land after
+    the release, so only a link of a start requested after the release counts.
     """
-    after = 0
-    # A user DELETE ends that body's history (review R3). Its own link record can still land after
-    # the release, so only a link of a start requested after the release counts.
     released = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
         Event.data['robot_id'].astext == str(robot_id), Event.data['reason'].astext == 'requested')
         .order_by(Event.id.desc()).limit(1))
-    if released is not None:
-        after = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
-            Event.data['robot_id'].astext == str(robot_id), Event.id > released).order_by(Event.id).limit(1))
-        if after is None:
-            return None  # this start is the first one after the release
+    if released is None:
+        return 0
+    return db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
+        Event.data['robot_id'].astext == str(robot_id), Event.id > released).order_by(Event.id).limit(1))
+
+
+def last_vitals(db, org_id, robot_id):
+    """Same body restart: the server's last received battery/joint report for this robot, or None.
+
+    The source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data), or a later
+    SIM_VITALS_ADJUSTED record of the restart adjust tool (apps/server/tools/sim_restart_adjust.py), whose
+    value already holds the off-time charge. The time since goes as rest_s; the simulator cools the joints.
+    """
+    after = vitals_after(db, org_id, robot_id)
+    if after is None:
+        return None  # this start is the first one after the release
     record = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
-        Event.code == 'AGENT_DISCONNECTED', Event.data.has_key('sim_vitals'), Event.id > after)
+        Event.code.in_(VITALS_CODES), Event.data.has_key('sim_vitals'), Event.id > after)
         .order_by(Event.id.desc()).limit(1))
     if record is None:
         return None
     try:
         saved = record.data['sim_vitals']
         rest_s = max(0.0, (now() - record.at).total_seconds()) + float(saved.get('state_age_s') or 0)
-        return C.SimVitalsStart(battery_soc=saved.get('battery_soc'), joint_temp_c=saved.get('joint_temp_c'),
+        # The record's generation: the last start request before it (sim_generation only grows there, with that event).
+        # A removal of an earlier generation of the same slot is not this one's stop (Codex P2, 8a8dbf93).
+        generation = db.scalar(select(Event.data['generation'].astext).where(Event.org_id == org_id,
+            Event.code == 'SIM_ROBOT_REQUESTED', Event.data['robot_id'].astext == str(robot_id), Event.id < record.id)
+            .order_by(Event.id.desc()).limit(1))
+        stopped = None if generation is None else db.scalar(select(Event.at).where(Event.org_id == org_id,
+            Event.code == 'SIM_ROBOT_REMOVED', Event.data['robot_id'].astext == str(robot_id),
+            Event.data['generation'].astext == generation,
+            Event.id > after,  # this body's, not a released one's
+            Event.at >= record.at - timedelta(seconds=STOP_MATCH_S))
+            .order_by(Event.at).limit(1))
+        # charge from the confirmed stop (never before the last report); none: no charge. Future times add nothing.
+        off_s = 0.0 if stopped is None else max(0.0, (now() - max(stopped, record.at)).total_seconds())
+        soc = saved.get('battery_soc')
+        if soc is not None:
+            soc = C.SimVitalsStart(battery_soc=soc, rest_s=0).battery_soc  # the recorded value must be valid (no clamp of 180)
+            soc = min(100.0, soc + CHARGE_PCT_PER_H * off_s / 3600)
+        return C.SimVitalsStart(battery_soc=soc, joint_temp_c=saved.get('joint_temp_c'),
                                 rest_s=round(rest_s, 3)).model_dump(mode='json')
     except (ValueError, TypeError, KeyError, AttributeError):
         return None  # never start from a value the server did not cleanly record

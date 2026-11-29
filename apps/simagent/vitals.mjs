@@ -14,6 +14,16 @@ export const BATTERY = {
   mechToElec: 1.04,  // [실측] 서기 + 걷기 77 만 줄에서 P_elec = P0 + k·Σ|τ·dq| 최소제곱: P0 40.5 W · k 1.04
 };
 
+// 충전 (S16, 11/29). 충전 중 SoC 는 충전기 정전류로 오른다: 100 · currentA / capacityAh %/h = 43.75 %/h (0→100 약 2.3 시간).
+//   [제원] 표준 충전기 33.6 V 3.5 A: Unitree Go2 조달 제원 (MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt
+//          «Charger standard (33.6V 3.5A)») · 배터리 8000 mAh (위 [제원]).
+//   [가정] 끝의 정전압 (CV) 구간에서 전류가 줄어드는 것은 재지 않아 넣지 않았다 (실제 완충은 이보다 조금 길다).
+//   [실측 · 팀장] Go2 X 는 켠 채 충전되지 않는다 (배터리를 빼서 충전). 그래서 충전 중에는 몸 전력을 빼지 않고 (배터리가 몸 밖),
+//          child.mjs 가 몸을 엎드려 두고 움직임을 받지 않는다.
+// 빈 배터리: SoC 0 (남은 에너지 0) 이면 empty(). 0 % 는 제원 전압 범위 28~33.6 V 의 하한 (거기서 꺼짐) 으로 본다.
+//   다른 문턱 (실기 저전압 엎드림 %) 은 재지 않았다.
+export const CHARGER = { currentA: 3.5, capacityAh: 8.0 };
+
 // 관절 모터 1 차 열 모형: dT/dt = heatKps·τ² − (T − 주변) / tauS. 정상 상태 T = 주변 + heatKps·tauS·τ².
 // tauS: [실측] 같은 기록을 20 s 칸으로 나눠 관절 종류별로 ΔT/Δt = a·mean(τ²) − b·T + c 최소제곱 (2.7 만 표본) 의 1/b 그대로.
 // heatKps (11/29 다시 잡음): 그 최소제곱의 a (엉덩이 1.0e-3 · 허벅지 6.2e-4 · 종아리 1.57e-4) 를 시뮬 임무에 쓰면
@@ -90,7 +100,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
   if (!(Number.isFinite(restS) && restS >= 0)) throw new Error('restS >= 0');
   if (jointStartC !== null && (!Array.isArray(jointStartC) || jointStartC.length !== 12
       || !jointStartC.every((c) => c === null || (Number.isFinite(c) && c > -40 && c <= 150)))) throw new Error('jointStartC 12 개 (SDK 순서, °C 또는 null)');
-  let energyWh = BATTERY.capacityWh * socStart / 100, powerW = BATTERY.standbyW, meanW = null;
+  let energyWh = BATTERY.capacityWh * socStart / 100, powerW = BATTERY.standbyW, meanW = null, charging = false;
   // 관절마다 계수 (MuJoCo 순서): 종류별 THERMAL × 개체 발열 배율, 약한 관절만 WEAK 값 그대로.
   const P = Array.from({ length: 12 }, (_, i) => (weak && i === WEAK_MJ ? WEAK[weak]
     : { heatKps: THERMAL[KIND[i % 3]].heatKps * heatScale, tauS: THERMAL[KIND[i % 3]].tauS }));
@@ -114,8 +124,14 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
       }
       powerW = (resting ? BATTERY.restingW : BATTERY.standbyW) + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);
-      energyWh = Math.max(0, energyWh - powerW * dt / 3600);
+      energyWh = charging ? Math.min(BATTERY.capacityWh, energyWh + BATTERY.capacityWh * CHARGER.currentA / CHARGER.capacityAh * dt / 3600)
+        : Math.max(0, energyWh - powerW * dt / 3600);
     },
+    /** 충전기에 꽂음 · 뺌 (child.mjs 충전 줄). 충전 중에는 몸 전력을 빼지 않고 충전기 전류만큼 채운다 */
+    setCharging(on) { if (typeof on !== 'boolean') throw new Error('setCharging(bool)'); charging = on; },
+    charging() { return charging; },
+    /** 남은 에너지 0: 움직일 수 없다 (child.mjs 가 명령 0 · 엎드림) */
+    empty() { return energyWh <= 0; },
     /** 남은 충전량 % (0~100) */
     soc() { return 100 * energyWh / BATTERY.capacityWh; },
     /** 남은 분 (정수, 내림). 물리 걸음 전에는 모름 (null) */

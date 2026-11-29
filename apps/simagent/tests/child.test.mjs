@@ -322,3 +322,114 @@ test('policy_hz: 정책이 도는 동안 유한한 양수 · 엎드리면 null (
     assert.equal(lying.policy_hz, null, '정책이 돌지 않으면 null (0 이 아님)');
   } finally { c.p.kill(); }
 });
+
+// S16 (11/29): 빈 배터리 · 충전 중에는 움직이지 않는다 (명령 0 · 엎드림 · 일어서기 거절).
+test('빈 배터리 (--battery-start 0): 명령 0 · 엎드림 · stand_up 거절 · battery_empty 참', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--battery-start', '0']);
+  try {
+    const first = await c.until(() => true, 30000);
+    assert.equal(first.battery_empty, true);
+    assert.equal(first.battery_charging, false);
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    const timer = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 1.0, 60000);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const after = await c.until((s) => s.sim_t >= later.sim_t + 1.5, 60000);
+    clearInterval(timer);
+    for (const s of c.states.filter((x) => x.sim_t >= 0.1)) assert.deepEqual(s.cmd_applied, [0, 0, 0], `sim_t ${s.sim_t}`);
+    assert.equal(after.posture, 'LYING', '빈 배터리로는 일어서지 않는다');
+    assert.equal(after.policy_running, false);
+    assert.ok(Math.hypot(after.x - first.x, after.y - first.y) < 0.1, '걷지 않음');
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('충전 줄: {"t":"charge","on":true} 면 엎드려 SoC 가 오르고 · off 면 다시 일어설 수 있다 · 잘못된 on 은 잘못된 줄', { skip, timeout: 180000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    await c.until((s) => s.sim_t >= 0.5, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3600 });
+    const on = await c.until((s) => s.battery_charging === true, 30000);
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 2.0, 60000);
+    assert.ok(later.battery_soc > on.battery_soc, `충전 중 ${on.battery_soc} → ${later.battery_soc}`);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const still = await c.until((s) => s.sim_t >= later.sim_t + 1.5, 60000);
+    assert.equal(still.posture, 'LYING', '충전 중에는 일어서지 않는다');
+    c.send({ t: 'charge', on: false });
+    await c.until((s) => s.battery_charging === false, 30000);
+    c.send({ t: 'posture', action: 'stand_up' });
+    await c.until((s) => s.posture === 'STANDING' && s.sim_t > still.sim_t, 60000);
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+    c.send({ t: 'charge', on: true }); // 끝 시각 없는 충전은 받지 않는다 (놓친 off 가 충전을 늘리지 않게)
+    await c.until((s) => s.stop_requested === true, 30000);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.match(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+// Codex P2 (197805a3): 충전이 끝나면 (off 줄 · 끝 시각) 엎드렸던 몸이 스스로 다시 선다. STOP 이면 풀릴 때까지 기다린다.
+test('충전 끝: for_s 가 지나면 스스로 off · STOP 동안은 엎드린 채 · 자세 요청으로 STOP 그대로 일어선다', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    await c.until((s) => s.sim_t >= 0.5, 30000);
+    c.send({ t: 'charge', on: true, for_s: 4 });
+    const lying = await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    const off = await c.until((s) => s.battery_charging === false, 60000);
+    assert.ok(off.sim_t > lying.sim_t);
+    const held = await c.until((s) => s.sim_t >= off.sim_t + 1.5, 60000);
+    assert.equal(held.stop_requested, true);
+    assert.equal(held.posture, 'LYING', 'STOP 중에는 스스로 일어서지 않는다');
+    // 에이전트 길 (Codex P1, d80b7259): STOP 은 resume 으로 풀리지 않는다 (Core 가 엎드림을 거절). 권한 있는 자세 요청
+    // (SimPosture 가 받은 stand_up 줄) 이 STOP 을 풀지 않고 몸을 세운다.
+    c.send({ t: 'posture', action: 'stand_up' });
+    const up = await c.until((s) => s.posture === 'STANDING' && s.sim_t > held.sim_t, 60000);
+    assert.equal(up.stop_requested, true, '서도 STOP 은 그대로');
+    assert.deepEqual(up.cmd_applied, [0, 0, 0]);
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('충전 뒤 스스로 일어서는 도중 STOP 이 오면 그 자리에서 멈춘다 (Codex P1, d80b7259)', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3 });
+    await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    const rising = await c.until((s) => s.battery_charging === false && s.posture === 'TRANSITIONING', 60000);
+    c.send({ t: 'stop' });
+    const after = await c.until((s) => s.sim_t >= rising.sim_t + 2.5, 60000);
+    assert.equal(after.stop_requested, true);
+    assert.equal(after.posture, 'TRANSITIONING', 'STOP 뒤 끝까지 일어서지 않는다 (붙잡힘)');
+  } finally { c.p.kill(); }
+});
+
+test('스스로 일어서는 도중 거절된 자세 줄 뒤에도 STOP 은 그 자리에서 멈춘다 (Codex P2, 8a8dbf93)', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3, seq: 7 });
+    const lying = await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    assert.equal(lying.charge_ack, 7, '읽은 charge 줄의 seq 를 상태 줄로 확인 (부모 충전 관문, Codex P2 8a8dbf93)');
+    const rising = await c.until((s) => s.battery_charging === false && s.posture === 'TRANSITIONING', 60000);
+    c.send({ t: 'posture', action: 'stand_up' }); // 이미 일어서는 중: posture.request 가 거절 (아무것도 안 함)
+    c.send({ t: 'stop' });
+    const after = await c.until((s) => s.sim_t >= rising.sim_t + 2.5, 60000);
+    assert.equal(after.stop_requested, true);
+    assert.equal(after.posture, 'TRANSITIONING', '거절된 자세 줄이 자동 일어서기 표시를 지우지 않는다');
+  } finally { c.p.kill(); }
+});
+
+test('빈 배터리로 엎드린 몸은 충전 없이 스스로 일어서지 않는다', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--battery-start', '0']);
+  try {
+    c.send({ t: 'resume' });
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 2.0, 60000);
+    assert.equal(later.posture, 'LYING');
+  } finally { c.p.kill(); }
+});

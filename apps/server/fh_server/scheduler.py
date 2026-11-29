@@ -157,6 +157,24 @@ def started(factory, org_id, at):
                 & (ScheduleSlot.end_at > at - LATE_WINDOW))))]
 
 
+def charging(factory, org_id, at):
+    """{robot_id: slot end or None} for demo simulation robots (S16): the end while a BATTERY_SWAP slot covers `at`.
+
+    Same rule as GET /robots/availability state CHARGING (schedule.py). The agent passes it to the MuJoCo
+    child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
+    with factory() as db:
+        robots = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
+            Robot.demo.is_(True), Robot.archived_at.is_(None))))
+        if not robots:
+            return {}
+        ends = {}
+        for rid, end in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.end_at).where(
+                ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_(robots), ScheduleSlot.kind == 'BATTERY_SWAP',
+                ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)):
+            ends[rid] = max(end, ends.get(rid, end))  # overlapping swap slots: the latest end
+        return {str(rid): ends.get(rid) for rid in robots}
+
+
 class Scheduler:
     def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
@@ -164,6 +182,7 @@ class Scheduler:
         self.clock = clock or (lambda: now().astimezone(timezone.utc))
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
+        self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
 
     async def tick(self):
         at = self.clock()
@@ -177,6 +196,21 @@ class Scheduler:
             outcomes += self.watch(item, at)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
+        self.charge(await asyncio.to_thread(charging, self.factory, self.org_id, at))
+
+    def charge(self, states):
+        """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
+        a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it."""
+        for rid, until in states.items():
+            peer = self.rt.agents.get(rid)
+            if peer is None or peer.closing or not peer.simulation:
+                continue
+            frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
+            last = self.charge_sent.get(rid)
+            if last is not None and last[0] is peer and last[1] == frame:
+                continue
+            if self.rt.put(peer, frame):
+                self.charge_sent[rid] = (peer, frame)
 
     # -- start state machine (GRANT -> START -> RESULT) --
 

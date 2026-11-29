@@ -20,15 +20,17 @@ import json, os, sys, threading, time
 mode, log = sys.argv[1], sys.argv[2]
 stop = True
 sim_t = 0.0
+ack = None  # charge_ack: seq of the last charge line this child processed (child.mjs); mode noack never confirms
 out = open(log, 'a', buffering=1)
 out.write(json.dumps({'env_token': any(k.startswith('FOOTHOLD_AGENT_') for k in os.environ)}) + '\n')
 def read():
-    global stop
+    global stop, ack
     for line in sys.stdin:
         out.write(line)
         m = json.loads(line)
         if m['t'] == 'stop': stop = True
         if m['t'] == 'resume': stop = False
+        if m['t'] == 'charge' and mode != 'noack': ack = m.get('seq')
     os._exit(0)
 threading.Thread(target=read, daemon=True).start()
 start = time.monotonic()
@@ -45,7 +47,8 @@ while True:
         'wz': 0.0, 'fallen': False, 'cmd_applied': [0, 0, 0], 'battery_soc': 88.5,
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
         'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
-        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING'}), flush=True)
+        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING',
+        'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack}), flush=True)
     time.sleep(.05)
 '''
 

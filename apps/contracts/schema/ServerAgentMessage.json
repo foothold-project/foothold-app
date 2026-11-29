@@ -805,6 +805,41 @@
       "title": "AgentServerPing",
       "type": "object"
     },
+    "AgentSimCharge": {
+      "additionalProperties": false,
+      "description": "Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers\nnow (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the\nslot end (until) so a missed off frame never extends charging; on=false has until null. The MuJoCo agent turns\nit into the child's charge line (apps/simagent/README.md). Other agents ignore it.",
+      "properties": {
+        "on": {
+          "title": "On",
+          "type": "boolean"
+        },
+        "t": {
+          "const": "sim.charge",
+          "default": "sim.charge",
+          "title": "T",
+          "type": "string"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Until"
+        }
+      },
+      "required": [
+        "t",
+        "on",
+        "until"
+      ],
+      "title": "AgentSimCharge",
+      "type": "object"
+    },
     "AgentStop": {
       "additionalProperties": false,
       "properties": {
@@ -1264,6 +1299,7 @@
       "run.recorded": "#/$defs/RunRecorded",
       "run.report_rejected": "#/$defs/RunReportRejected",
       "run.start": "#/$defs/AgentRunStart",
+      "sim.charge": "#/$defs/AgentSimCharge",
       "slam": "#/$defs/AgentMappingCommand",
       "stop": "#/$defs/AgentStop",
       "streams": "#/$defs/AgentStreams",
@@ -1322,6 +1358,9 @@
     },
     {
       "$ref": "#/$defs/AgentLimits"
+    },
+    {
+      "$ref": "#/$defs/AgentSimCharge"
     }
   ]
 }
