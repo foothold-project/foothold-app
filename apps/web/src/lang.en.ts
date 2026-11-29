@@ -14,7 +14,7 @@ export const EN: Record<string, string> = {
   // 설정 왼쪽 메뉴
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
-  '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System', '이 묶음은 시안 그림이 아직 없어 지금 앱 판으로 보입니다.': 'This group has no design yet and shows the current app version.',
+  '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
 
   // 계정(u9_1) · 비밀번호(u9_2)
   '내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.': 'Your account and password. Only admins can see signed-in devices.',
@@ -1262,6 +1262,7 @@ export const EN: Record<string, string> = {
   '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
   // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
   '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
+  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received'
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

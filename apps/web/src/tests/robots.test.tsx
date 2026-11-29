@@ -535,6 +535,19 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
   });
 
+  it('D22 속도 한도 · 네트워크: 서버 계약에 로봇 설정 칸이 없어 이름 붙인 빈 칸 「서버에 아직 없음」 · 쓰기 없음 · 링크는 실시간 metrics.link 만 보기로', async () => {
+    serve(signedIn(LEE, [RA]));
+    await open('#/fleet');
+    const s = await settings();
+    expect(s.querySelector('[data-u4-limit]')!.textContent).toBe('서버에 아직 없음');
+    expect(s.querySelector('[data-u4-net]')!.textContent).toBe('서버에 아직 없음');
+    expect(s.querySelector('[data-u4-link]')!.textContent).toBe('받은 값 없음');
+    expect(s.querySelectorAll('[data-u4-limit] input, [data-u4-limit] select, [data-u4-net] input, [data-u4-net] select, [data-u4-link] input')).toHaveLength(0);
+    const w = live(LEE); act(() => { w.recv(state('r-a', { metrics: { link: 'lte' } } as never)); });
+    expect($('[data-u4-settings] [data-u4-link]')!.textContent).toBe('LTE');
+    expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
+  });
+
   /** 서버 api.py authorize ROBOT_WRITE 와 같은 표: 시뮬은 총괄만(담당과 무관) · 실기는 총괄 또는 담당 운영자. 아니면 403 */
   const robotWrite = (me: User, r: RobotSummary) => (r.simulation ? me.role === 'ORG_ADMIN' : me.role === 'ORG_ADMIN' || r.owner?.id === me.id);
   const linkRoutes = (me: User, r: RobotSummary, ok: () => Reply = () => ({ status: 204 })) => {

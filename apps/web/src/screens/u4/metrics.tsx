@@ -26,7 +26,7 @@ export function tone(k: keyof typeof RULES, v: number | null | undefined): Tone 
   if (r.hi) return v >= r.hi[1] ? 'bad' : v >= r.hi[0] ? 'warn' : null;
   return v <= r.lo![1] ? 'bad' : v <= r.lo![0] ? 'warn' : null;
 }
-const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
+export const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
 export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone };
 export function metricRows(s: St): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
