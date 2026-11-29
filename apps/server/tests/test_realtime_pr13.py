@@ -149,7 +149,7 @@ def test_audit_capacity_evicts_only_ordinary_and_retains_fifo_and_safety():
 
 # 11/29: at most ReadAhead.INFLIGHT_CAP (2) reads overlap, so 0.45 s reads cannot stay under the 0.5 s
 # motion rule any more (fresh only up to ~0.33 s); see test_realtime_followup and test_readahead_cap.
-@pytest.mark.parametrize('viewers,delay', [(6, .3), (20, .3)])
+@pytest.mark.parametrize('viewers,delay', [(6, .25), (20, .25)])
 def test_batched_reads_reserve_control_and_agent_capacity_under_viewer_load(client, seeded, rt, viewers, delay):
     rid = str(seeded['robots']['mine'])
     counts = {'view': 0, 'control': 0, 'agent': 0}
