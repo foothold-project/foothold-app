@@ -241,7 +241,7 @@ function Screen(c: Ctx) {
   const restart = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const [actMsg, setActMsg] = useState(''), [pending, setPending] = useState<string | null>(null), tm = useRef(0);   // 동작 까닭 · 결과 한 줄(2.6 초) · 접수된 요청 id
   const say = (m: string) => { setActMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setActMsg(''), 2600); };
-  const talk = useVoice(r.id, say, !r.sim), voiceOn = useVoiceOn();
+  const talk = useVoice(r.id, say, !r.sim, () => ({ ready: !!(readyRef.current && real && gotRef.current && isSettings(settingsRef.current)), gen: gen.current })), voiceOn = useVoiceOn();
   const res = l.state?.action_result;
   useEffect(() => { if (pending && res?.request_id === pending && res.status !== 'RUNNING') { say(actionResultText(res)); setPending(null); } }, [res?.request_id, res?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clearTimeout(tm.current), []);   // 「다시 시작」 확인 창(시안 u4_10 과 같은 글) · 일어서기만 잠금 해제를 보낸다
