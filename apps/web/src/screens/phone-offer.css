@@ -1,3 +1,4 @@
+.fh.phone[data-native-app]:has(.u2-offer) .fh-head,.fh.phone[data-native-app]:has(.u2[data-pair="name"],.u2[data-pair="done"]) .fh-head{display:none}
 .u2-offer{position:relative;min-height:0;overflow:auto;background:#192129;color:#182127}
 .u2-offer>.top{z-index:1}
 .u2-offer-grid{position:relative;display:grid;grid-template-columns:minmax(185px,1fr) minmax(260px,1fr);gap:12px;padding:68px 12px 12px;min-height:100%;box-sizing:border-box}

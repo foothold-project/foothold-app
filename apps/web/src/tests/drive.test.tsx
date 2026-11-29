@@ -267,9 +267,9 @@ describe('설치형 앱의 첫 화면', () => {
     w.auto = (frame) => { if (frame.t !== 'lease.release') auto?.(frame); };
     click($('.u1-chip'));
     click($('[data-app-robot-picker] button'));
-    const drop = w.of('lease.release').at(-1)!;
+    const releases = w.of('lease.release'), drop = releases[releases.length - 1];
     expect(drop.robot).toBe('r7');
-    expect(w.sent.at(-2)).toMatchObject({ t: 'cmd', robot: 'r7', axes: [0, 0, 0] });
+    expect(w.sent[w.sent.length - 2]).toMatchObject({ t: 'cmd', robot: 'r7', axes: [0, 0, 0] });
     expect($('.u1-chip .chipnum').textContent).toBe('K-01');
     recv({ t: 'reply', id: drop.id, ok: true });
     expect($('.u1-chip .chipnum').textContent).toBe('K-02');
