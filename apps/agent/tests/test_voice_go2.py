@@ -699,3 +699,27 @@ def test_alsa_play_serializes_and_reports_failure(monkeypatch):
     fake_run.code = 1
     with pytest.raises(OSError):
         alsa.play(b'\0' * 320)
+
+
+def test_sync_to_jetson_relative_remote_path_checks_the_real_paths(tmp_path):
+    # Codex 25 차 P2: 상대 경로 (repo/keys/go2.key) 도 실제 받는 파일 · 임시 파일을 검사한다 (git -C 가 다시 풀지 않게).
+    import shutil
+    import subprocess
+    if not shutil.which('git'):
+        pytest.skip('git 없음')
+    repo = tmp_path / 'repo'
+    (repo / 'keys').mkdir(parents=True)
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('keys/*.key\n')  # keys 아래만 무시: keys 에서 다시 풀면 keys/keys/... 로 틀림
+    env = tmp_path / 'foothold.env'
+    go2_key.env_set(str(env), KEY)
+
+    def local_ssh(argv, input=None, capture_output=True, timeout=30):
+        return subprocess.run(['bash', '-c', argv[-1]], input=input, capture_output=True, timeout=timeout, cwd=tmp_path)
+    code, said = go2_key.sync(str(env), 'h', remote='repo/keys/go2.key', run=local_ssh)
+    assert code == 0, said
+    assert (repo / 'keys' / 'go2.key').read_text().strip() == KEY.lower()
+    (repo / '.gitignore').write_text('')  # 무시 안 됨: 거절
+    (repo / 'keys' / 'go2.key').unlink()
+    code, said = go2_key.sync(str(env), 'h', remote='repo/keys/go2.key', run=local_ssh)
+    assert code == 1 and 'git' in said and not (repo / 'keys' / 'go2.key').exists()

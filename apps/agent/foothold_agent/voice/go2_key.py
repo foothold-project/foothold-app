@@ -221,14 +221,16 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     if local:
         # Jetson 쪽도 git 저장소 안이면 키 파일과 임시 파일이 둘 다 무시될 때만 쓴다 (Codex 20 차 P2). 아니면 종료 3.
         # 모르면 쓰지 않는다 (git 없음 + 위에 .git · 소유자 거절 등 · Codex 21 차 P2)
-        guard = (f'if command -v git >/dev/null 2>&1; then '
+        # git -C 는 상대 경로를 그 폴더에서 다시 풀므로 받는 파일 · 임시 파일을 절대 경로로 넘긴다 (Codex 25 차 P2)
+        guard = (f'k={q}; case "$k" in /*) ;; *) k="$PWD/$k";; esac; tk="$t"; case "$tk" in /*) ;; *) tk="$PWD/$tk";; esac; '
+                 f'if command -v git >/dev/null 2>&1; then '
                  f'o=$(LC_ALL=C git -C {folder} rev-parse --is-inside-work-tree 2>&1); '
-                 f'if [ "$o" = true ]; then git -C {folder} check-ignore -q {q} && git -C {folder} check-ignore -q "$t" || exit 3; '
+                 f'if [ "$o" = true ]; then git -C {folder} check-ignore -q "$k" && git -C {folder} check-ignore -q "$tk" || exit 3; '
                  f'else case "$o" in *"not a git repository"*) ;; *) exit 3;; esac; fi; '
                  f'else d=$(cd {folder} && pwd -P) || exit 3; while [ "$d" != / ]; do [ -e "$d/.git" ] && exit 3; d=$(dirname "$d"); done; fi')
         # (git 없을 때 · 상대 경로도 절대 경로로 풀어 위로 올라가며 본다 · Codex 23 차 P2)
         # 빈 임시 파일을 먼저 만들고 그 실제 이름을 검사한 뒤 키를 넣는다. 실패하면 지운다 (Codex 22 차 P2).
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp --suffix={ext} {qbase}.tmp-XXXXXX) && trap \'rm -f "$t"\' EXIT && {guard} '
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp --suffix={ext} {qbase}.tmp-XXXXXX) && trap \'rm -f "$t"\' EXIT && {{ {guard}; }} '
                       f'&& cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode == 3:

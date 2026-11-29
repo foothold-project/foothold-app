@@ -301,10 +301,13 @@ class Runner:
             stop_echo = bool(kinds & {'stop'}) or (now_echo and self.last_reply == 'stop')
             self.seg_busy, self.seg_marks = busy, set().union(*self.recent_marks)
             self.seg_from = self._first_at()
+            # 깨운 창이 열려 있으면 (대답 · 메아리 중 포함) 정지는 깨운 뒤 말의 규칙으로 본다: 「앞으로 말고 멈춰」 (Codex 25 차 P1)
+            awake = self.flow.until is not None and (self.now() < self.flow.until or now_echo)
+            check = stop_in_follow_up if awake else stop_said
             if stop_only:
                 # 앞 명령이 도는 중 · 대답 메아리 · 세대가 바뀌기 전 소리: 마이크는 정지 말만 듣는다 (SF-02). 다른 말은 버림.
                 heard = self.flow.local(utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold):
+                if check(heard, self.flow.names, self.flow.threshold):
                     self._stop_now(heard, quiet=stop_echo)
                     return
                 continue
@@ -312,7 +315,7 @@ class Runner:
             if window and at is not None and utt_from is not None and utt_from < self.follow_from:
                 # 깨움 대답 전에 받아 밀려 있던 말: 깨운 뒤 따로 한 말로 받지 않는다 (정지만 · Codex 15 차 P1)
                 heard = self.flow.local(utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold):
+                if check(heard, self.flow.names, self.flow.threshold):
                     self._stop_now(heard)
                     return
                 continue

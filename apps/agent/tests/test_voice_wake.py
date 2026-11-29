@@ -1213,3 +1213,21 @@ def test_stop_word_alias_is_never_stripped():
     assert match('헤이 정지 뒤로 가', ['정지']) is None
     assert stop_in_follow_up('정지, 뒤로 가', ['정지'])
     assert match('헤이 정지봇 앞으로 가', ['정지봇']) is not None  # 정지 말이 섞인 이름은 그대로
+
+
+def test_follow_up_stop_during_wake_echo_still_stops(h):
+    # Codex 25 차 P1: 깨움 대답 · 메아리 창에서 한 「앞으로 말고 멈춰」 도 깨운 뒤 말의 정지 규칙으로 정지 (움직임은 막음).
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 말고 멈춰']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.6), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.echo_until = clock.t + 5
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
