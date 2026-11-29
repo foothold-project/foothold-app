@@ -67,6 +67,15 @@ def test_existing_server_command_to_sdk_alphabet(axes, expected):
     assert state['battery']['soc'] == 75 and state['speed'] == 0
 
 
+@pytest.mark.parametrize('vy', [.1, -.1, .15, -.15])
+def test_measure_vy_reaches_sdk_move_unchanged_after_the_server_ramp(vy):
+    now, sink, normal, _, session, client, measured, frame = rig()
+    actual = hold_for(now, sink, session, measured, frame, [0, vy, 0], seconds=1.)
+    assert not sink.latched and actual == (0., vy, 0.)   # 옆 0.5 m/s² 오름 (0.3 s 안) 뒤 정확히 그 값
+    moves = [args for name, args in normal.calls if name == 'Move']
+    assert all(abs(m[1]) <= abs(vy) and m[0] == 0 and m[2] == 0 for m in moves)
+
+
 def test_approved_vertical_still_evidence_reports_server_stop_ref():
     _, sink, _, _, session, client, _, frame = rig()
     frame('stop', stop_ref=42)
@@ -306,8 +315,10 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
 
 def test_server_si_table_is_exact_and_phone_forward_ceiling_matches():
     from foothold_agent.go2_direct.sink import PHONE_FORWARD_STEPS, SERVER_ALLOWED
-    from apps.contracts.server_drive import ALLOWED as CONTRACT
-    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 13
+    from apps.contracts.server_drive import ALLOWED as CONTRACT, MEASURE
+    # 측정 고정 옆 속도 넷 (mai 18:37): 총괄만인지는 서버가 가리고, 에이전트는 표로만 받는다.
+    assert SERVER_ALLOWED == CONTRACT | MEASURE and len(SERVER_ALLOWED) == 17
+    assert MEASURE == {(0., .1, 0.), (0., -.1, 0.), (0., .15, 0.), (0., -.15, 0.)}
     assert PHONE_FORWARD_STEPS == {step / 10 for step in range(3, 16)}
 
 

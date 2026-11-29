@@ -143,6 +143,9 @@ class SessionFeatures(Contract):
     # voice: 이 서버에서 POST /robots/{id}/voice 를 쓸 수 있다 (STT 패키지 · 모델 파일이 이 서버에 있음).
     # false 면 화면은 말하기 단추를 숨긴다. 필드가 없는 옛 서버도 false 로 본다.
     voice: bool
+    # measure_vy: 이 서버가 측정 고정 옆 속도 (server_drive.MEASURE · vy ±0.10 · ±0.15 m/s) 를 총괄에게만 실기로 보낸다.
+    # 총괄이 아닌 사람이 보내면 표 밖 입력과 같이 STOP + 400 SERVER_DRIVE_COMMAND. 필드가 없는 옛 서버는 false 로 본다.
+    measure_vy: bool = False
 
 
 class SessionInfo(Contract):

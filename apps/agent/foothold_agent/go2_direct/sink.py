@@ -32,7 +32,9 @@ SERVER_BRAKE = tuple(speed / SERVER_BRAKE_S for speed in SERVER_AXIS_MAX)
 PHONE_FORWARD_STEPS = frozenset(step / 10 for step in range(3, 16))
 SERVER_ALLOWED = frozenset({ZERO, (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (0., -1., 0.)}
                     | {(vx, 0., wz) for vx in (0., 1.5)
-                       for wz in (-MAX_TURN_RATE, -.5, .5, MAX_TURN_RATE)})
+                       for wz in (-MAX_TURN_RATE, -.5, .5, MAX_TURN_RATE)}
+                    # 측정 고정 옆 속도 (contracts server_drive.MEASURE): 총괄만인지는 서버가 가린다.
+                    | {(0., sign * vy, 0.) for vy in (.10, .15) for sign in (1., -1.)})
 
 
 def _slew_axis(current, target, elapsed, acceleration, braking):

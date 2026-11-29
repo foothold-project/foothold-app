@@ -4153,6 +4153,7 @@ export interface Session {
 
 export interface SessionFeatures {
   voice: boolean;
+  measure_vy: boolean;
 }
 
 export interface SessionInfo {

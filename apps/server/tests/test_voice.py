@@ -224,14 +224,14 @@ def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
     headers = app_token(client)
     rt.voice = V.Transcriber(model_dir=str(tmp_path))  # no model files here
     body = client.get('/api/v1/auth/session', headers=headers).json()
-    assert body['features'] == {'voice': False}
+    assert body['features'] == {'voice': False, 'measure_vy': True}
     # Codex daee1e88 P2: files present but not a model (empty or broken) is not voice either.
     (tmp_path / 'model.bin').write_bytes(b''); (tmp_path / 'tokenizer.json').write_text('')
     rt.voice = V.Transcriber(model_dir=str(tmp_path))
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False, 'measure_vy': True}
     real = V.Transcriber()
     if not real.available():
         pytest.skip('로컬 STT 없음')
     rt.voice = real
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True, 'measure_vy': True}
     C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())

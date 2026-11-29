@@ -1874,11 +1874,11 @@ class Realtime:
                             self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept))
                         elif msg.t == 'cmd':
                             if self.agents[rid].server_drive and not self.agents[rid].simulation:
-                                from apps.contracts.server_drive import ALLOWED, within_caps
+                                from apps.contracts.server_drive import allowed, within_caps
                                 self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
                                 if peer.policy.checked < getattr(self, 'real_settings_changed_at', float('-inf')):
                                     raise LeaseError('POLICY_STALE', '조직 속도 상한 확인을 기다리고 있습니다.', 503)
-                                if (tuple(msg.axes) not in ALLOWED or
+                                if (not allowed(msg.axes, chief=self.owner_role(peer, rid)[1]) or
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)

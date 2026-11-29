@@ -3,13 +3,19 @@
     "SessionFeatures": {
       "additionalProperties": false,
       "properties": {
+        "measure_vy": {
+          "default": false,
+          "title": "Measure Vy",
+          "type": "boolean"
+        },
         "voice": {
           "title": "Voice",
           "type": "boolean"
         }
       },
       "required": [
-        "voice"
+        "voice",
+        "measure_vy"
       ],
       "title": "SessionFeatures",
       "type": "object"
