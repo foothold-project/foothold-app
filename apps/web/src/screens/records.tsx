@@ -16,6 +16,18 @@ export const reason = (c: Pick<EventClip, 'status' | 'reason'>) =>
   : c.status === 'PENDING' ? '서버가 클립을 만드는 중입니다.'
     : c.status === 'FAILED' ? `클립을 만들지 못했습니다.${c.reason && REASON[c.reason] ? ` ${REASON[c.reason]}` : ''}`
       : c.reason && REASON[c.reason] ? REASON[c.reason] : '클립이 아직 없습니다.';
+/** <video> 가 못 불러올 때(error) 같은 영상 주소의 실제 답을 1 바이트만 받아 본다(GET Range bytes=0-0).
+ *  서버 df5f78ed 는 만료된 영상이면 파일을 열기 전에 410 CLIP_EXPIRED 봉투로 답한다(HEAD 는 GET 경로에 없음). 410 CLIP_EXPIRED 만 true, 다른 상태 · 망 오류는 false(예전처럼) */
+export async function mediaExpired(url: string): Promise<boolean> {
+  try {
+    const r = await fetch(url, { headers: { Range: 'bytes=0-0' }, credentials: 'same-origin', cache: 'no-store' });
+    if (r.status !== 410) { void r.body?.cancel().catch(() => {}); return false; }
+    const b = await r.json().catch(() => null) as { error?: { code?: unknown } } | null;
+    return b?.error?.code === 'CLIP_EXPIRED';
+  } catch { return false; }
+}
+/** 영상이 만료로 지워져 MP4 도 내려받을 수 없을 때 다운로드 단추 옆 까닭 */
+export const DOWNLOAD_EXPIRED = 'MP4 도 내려받을 수 없습니다.';
 export const fail = (e: unknown) => (e instanceof ApiFail ? (e.code === 'CLIP_EXPIRED' ? CLIP_EXPIRED : e.message) : '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.');
 
 export const videoOf = (e: Ev) => {
@@ -58,12 +70,13 @@ export function Clip({ e, cancel }: { e: Ev; cancel?: AbortSignal }) {
 const SPEEDS = [0.25, 0.5, 1, 2];
 /** READY 클립 재생: 배속 · 반복은 웹이 한다(05 §8.1). 시각 막대는 사건(0 초) 기준 */
 function Player({ clip, at }: { clip: EventClip; at: string }) {
-  const v = useRef<HTMLVideoElement>(null), [rate, setRate] = useState(1), [loop, setLoop] = useState(false);
+  const v = useRef<HTMLVideoElement>(null), [rate, setRate] = useState(1), [loop, setLoop] = useState(false), [gone, setGone] = useState(false);
   useEffect(() => { if (v.current) { v.current.playbackRate = rate; v.current.loop = loop; } }, [rate, loop]);
   const sec = (iso: string) => Math.round((Date.parse(iso) - Date.parse(at)) / 1000);
   const before = sec(clip.start_at), after = clip.end_at ? sec(clip.end_at) : null;
   return <div className="rc-player">
-    <video ref={v} src={clip.url!} controls preload="metadata" playsInline />
+    {gone ? <p className="fh-why" data-clip-why data-media-expired>{CLIP_EXPIRED}</p>
+      : <video ref={v} src={clip.url!} controls preload="metadata" playsInline onError={() => { void mediaExpired(clip.url!).then(setGone); }} />}
     <div className="rc-bar" role="group" aria-label="사건 기준 시각">
       <span data-tick>{before} 초</span><span data-tick className="rc-zero">0 초 사건</span><span data-tick>{after === null ? '일어설 때까지' : `+${after} 초`}</span></div>
     <div className="fh-row">

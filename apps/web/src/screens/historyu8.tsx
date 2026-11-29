@@ -18,7 +18,7 @@ import { idleSim, myRobots, robotStatus } from '../fake';
 import { inApp } from '../screens';
 import { useTheme } from '../theme';
 import { RunReportU15 } from './runreport';
-import { clipEvent, fail, playable, reason, videoOf } from './records';
+import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
 import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
 import { stageGrow } from '../stage';
@@ -393,7 +393,7 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   // 시간 막대: 사건(0 초) 기준. 계약 창 = 10 초 전 ~ 5 초 뒤(넘어짐은 일어설 때까지 · end_at null)
   const rel = (iso: string) => (Date.parse(iso) - Date.parse(e.at)) / 1000;
   const S = got ? rel(got.start_at) : -10, end = got?.end_at ? rel(got.end_at) : null;
-  const v = useRef<HTMLVideoElement>(null), [t, setT] = useState(S), [dur, setDur] = useState<number | null>(null), [play, setPlay] = useState(false), [rate, setRate] = useState(1), [loop, setLoop] = useState(true), [mediaError, setMediaError] = useState(false);
+  const v = useRef<HTMLVideoElement>(null), [t, setT] = useState(S), [dur, setDur] = useState<number | null>(null), [play, setPlay] = useState(false), [rate, setRate] = useState(1), [loop, setLoop] = useState(true), [mediaError, setMediaError] = useState(false), [gone, setGone] = useState(false);
   const E = end ?? (dur !== null ? S + dur : 5);
   useEffect(() => { if (v.current) { v.current.playbackRate = rate; v.current.loop = loop; } }, [rate, loop, ready]);
   const p = (x: number) => `${(Math.min(Math.max((x - S) / (E - S || 1), 0), 1) * 100).toFixed(2)}%`;
@@ -409,13 +409,15 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>
       {ready && <video ref={v} src={ready.url!} playsInline preload="metadata" onTimeUpdate={(x) => setT(S + x.currentTarget.currentTime)}
         onLoadedMetadata={(x) => { setDur(x.currentTarget.duration || null); setT(S + x.currentTarget.currentTime); }}
-        onError={() => setMediaError(true)} onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
+        onError={() => { setMediaError(true); void mediaExpired(ready.url!).then(setGone); }} onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
       {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{history ? (english ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>{english ? 'Server-made clip' : '서버가 만든 클립'} · {(E - S).toFixed(1)} {unit}</small></span>}
       {sim && <span className="g dk ov" style={{ right: '18px', top: '18px', borderStyle: 'dashed' }}>모의 실행</span>}
-      {ready && !inApp() && <a className="g dk ov u8-clip-download" href={ready.url!} download={`foothold-${e.id}.mp4`}>
-        <Ic d={IC.dl} s={16} />{langPref() === 'en' ? 'Download MP4' : 'MP4 다운로드'}</a>}
+      {ready && !inApp() && (gone ? <span className="g dk ov u8-clip-download" role="link" aria-disabled="true" data-download-off title={DOWNLOAD_EXPIRED} style={{ opacity: 0.55, cursor: 'not-allowed' }}>
+        <Ic d={IC.dl} s={16} />{langPref() === 'en' ? 'Download MP4' : 'MP4 다운로드'}<small>{DOWNLOAD_EXPIRED}</small></span>
+        : <a className="g dk ov u8-clip-download" href={ready.url!} download={`foothold-${e.id}.mp4`}>
+        <Ic d={IC.dl} s={16} />{langPref() === 'en' ? 'Download MP4' : 'MP4 다운로드'}</a>)}
       {why && <p className="u8-vwhy" data-clip-why role="status">{why}{got?.status === 'PENDING' && got.clip_id && <> <button type="button" className="btns" onClick={() => again(got.clip_id!)}>다시 확인</button></>}</p>}
-      {mediaError && <p className="u8-vwhy" role="status">{langPref() === 'en' ? 'Unable to play this video.' : '이 영상을 재생할 수 없습니다.'}</p>}
+      {mediaError && <p className="u8-vwhy" role="status" data-media-error={gone ? 'expired' : ''}>{gone ? CLIP_EXPIRED : langPref() === 'en' ? 'Unable to play this video.' : '이 영상을 재생할 수 없습니다.'}</p>}
       <div className="tc"><small>{sub}</small>{full(at).slice(11)}.{String(new Date(at).getMilliseconds()).padStart(3, '0').slice(0, 1)}</div>
     </div>
     <div className={`vid d${sim ? ' sim' : ''}`} data-joint-pane>

@@ -13,7 +13,7 @@ import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { KIND_NAME, NONE, historyRange, isEvent, namesOf, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
-import { clipEvent, fail, reason } from './records';
+import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
 import { langPref, useLang } from '../lang';
@@ -122,15 +122,16 @@ function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; c
     records.clips(e.robot_id, cancel, history ? e.id : undefined).then((r) => live.current && setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => live.current && setClip({ why: fail(x) }));
     if (history) records.jointLog(e.robot_id, e.id, cancel).then((r) => live.current && setJoint(r), (x) => live.current && setJoint({ why: fail(x) }));
   };
-  const got = clip && 'ok' in clip ? clip.ok : undefined, ready = got?.status === 'READY' && got.url;
+  const [gone, setGone] = useState(false);   // READY 인데 영상 GET 이 410 CLIP_EXPIRED(보관 기간 지나 지움)
+  const got = clip && 'ok' in clip ? clip.ok : undefined, ready = got?.status === 'READY' && got.url && !gone;
   const secs = got?.end_at ? Math.round((Date.parse(got.end_at) - Date.parse(got.start_at)) / 1000) : null;
-  const note = !asked ? '클립 · 눌러서 보기' : !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? `클립${secs !== null ? ` · ${secs} 초` : ''}` : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
+  const note = gone ? CLIP_EXPIRED : !asked ? '클립 · 눌러서 보기' : !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? `클립${secs !== null ? ` · ${secs} 초` : ''}` : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
   const photo = e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '', [bad, setBad] = useState(false);
   return <>
     <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{said(e)}</b></div>
     <div className="ln" style={{ marginTop: '5px' }}>{dots([who, full(e), KIND_NAME[e.category] ?? '기타'])}</div>
     {clipEvent(e) && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
-      {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" />
+      {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" onError={() => { const u = got!.url!; void mediaExpired(u).then((x) => live.current && setGone(x)); }} />
         : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
       <small data-clip-note>{note}</small></div>}
     {history && asked && (joint && !('why' in joint) ? <JointReplay log={joint} at={e.at} />
