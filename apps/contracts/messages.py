@@ -14,7 +14,7 @@ code + params to its own ko / en string; older builds keep reading the sentence.
 - `approved`: true · false · null (승인 · 반려 · 처리). `compensation`: NOT_CREATED · REMOVED_OR_ABSENT · null.
 - Every number param has a `<name>_text` twin: the exact text the sentence shows (100.0 stays "100.0";
   a JSON parser would fold it into 100). Render text from `_text`, compute from the number.
-- `approval_kind`: MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · null, the stable approval type.
+- `approval_kind`: MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · LEASE_REQUEST · null, the stable approval type.
   `kind` is null whenever the label is approval_kind's own Korean label; it carries text only for
   rows whose label does not come from approval_kind.
 - Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED)

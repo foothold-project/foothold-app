@@ -344,19 +344,20 @@ def test_only_targeted_events_notify_holder_admin_owner_and_preferences(client, 
             record(client, seeded, code, user_id=str(seeded['users']['one']))
     assert client.get('/api/v1/notifications').json()['items'] == []
     record(client, seeded, 'REQUEST', user_id=str(seeded['users']['two']), other_user_id=str(seeded['users']['one']))
-    assert client.get('/api/v1/notifications').json()['items'] == []
-    login(client)
+    # 팀장 11/29 18:04: 조종권 요청 알림은 총괄에게만. 쥔 사람 · 담당자 (one) 에게 가지 않는다.
     notice = client.get('/api/v1/notifications').json()['items']
     assert [item['kind'] for item in notice] == ['LEASE_REQUESTED']
+    login(client)
+    assert client.get('/api/v1/notifications').json()['items'] == []
     assert 'two님' in notice[0]['body']
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
         db.get(User, seeded['users']['one']).notify_prefs = {'LINK_LOST': False}
         db.commit()
     record(client, seeded)
-    assert client.get('/api/v1/notifications').json()['unread_count'] == 1
+    assert client.get('/api/v1/notifications').json()['unread_count'] == 0  # 끈 종류 · 조종권 요청 없음
     login(client, 'admin')
-    assert client.get('/api/v1/notifications').json()['unread_count'] == 1
+    assert client.get('/api/v1/notifications').json()['unread_count'] == 2  # 조종권 요청 + 이 이력
     for code, category, kind in [('ROUTE_DEVIATION', 'ROUTE', 'ROUTE_DEVIATION'), ('BATTERY_LOW', 'SAFETY', 'BATTERY_LOW'),
                                  ('RUN_FAILED', 'RUN', 'RUN_FAILED'), ('RUN_COMPLETED', 'RUN', 'RUN_COMPLETED')]:
         ev = record(client, seeded, 'AGENT_EVENT', code=code, data={'distance_m': 1.8, 'soc': 12})

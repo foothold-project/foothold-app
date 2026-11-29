@@ -35,6 +35,7 @@ from .leases import Actor, Arbiter, Effect, LeaseError, Transfer
 from .inventory import InventoryWriter
 from .robots import latch_reason, live_state, phone_relay, screen_metrics
 from .event_messages import render, CATEGORIES, AGENT_CODES
+from .approvals import record_lease_decision
 from .notifications import append_for_event
 from .models import Assignment, Event, LeaseLog, Organization, Robot, ScenarioVersion, Session, User, now
 from .floor_maps import approved_bindings, matches_context
@@ -181,6 +182,19 @@ def run_assignment_valid(factory, org_id, rid, msg):
         return (version is not None and version.scenario_id == msg.scenario_id
                 and version.number == msg.scenario_version
                 and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids)
+
+
+def lease_request_names(factory, org_id, rid):
+    """조종권 요청 알림에 실을 담당자 · 로봇 이름 (팀장 11/29 18:04). 요청 하나에 SELECT 하나, 쓰기 없음."""
+    with factory() as db:
+        row = db.execute(select(Robot.name, Robot.owner_user_id, User.display_name).outerjoin(User, and_(
+            User.id == Robot.owner_user_id, User.org_id == Robot.org_id)).where(
+            Robot.org_id == org_id, Robot.id == UUID(rid))).one_or_none()
+    if row is None:
+        return None, None
+    assignee = ({'id': str(row.owner_user_id), 'display_name': row.display_name or ''}
+                if row.owner_user_id is not None else None)
+    return assignee, row.name
 
 
 NOTICE_FRAMES = ('lease', 'lease.result', 'lease.requested')
@@ -896,20 +910,42 @@ class Realtime:
         return ('O_OWN' in rights and not admin), admin
 
     def lease_approvers(self, rid, actor):
-        """Who is asked (11/29 D11): the assignee's open screens; if none, ORG_ADMIN screens. While an
-        ORG_ADMIN holds (a recall), only that admin's screen is asked: the assignee cannot hand it on."""
+        """Who is asked (팀장 11/29 18:04, replacing D11's assignee-first): ORG_ADMIN open screens only,
+        never the assignee's. While an ORG_ADMIN holds (a recall), only that admin's screen is asked.
+        No admin connected: no approver, so the request fails at once (LEASE_NO_APPROVER)."""
         r = self.arbiter.robots.get(rid)
         held = r.holder.actor if r and r.holder else None
         if held is not None and held.role == 'ORG_ADMIN':
             peer = self.screens.get(held.connection)
             return ([held.connection] if peer and not peer.closing and peer.actor == held else []), 'ADMIN'
-        owners, admins = [], []
-        for cid, peer in self.screens.items():
-            if peer.closing or peer.policy is None or peer.actor == actor:
-                continue
-            owner, admin = self.owner_role(peer, rid)
-            (owners if owner else admins if admin else []).append(cid)
-        return (owners, 'OWNER') if owners else (admins, 'ADMIN')
+        admins = [cid for cid, peer in self.screens.items()
+                  if not peer.closing and peer.policy is not None and peer.actor != actor
+                  and self.owner_role(peer, rid)[1]]
+        return admins, 'ADMIN'
+
+    async def start_request(self, peer, rid, actor, msg):
+        """lease.request from a non-assignee (11/29 18:04): read the assignee's and robot's names off the
+        receive loop (STOP never waits on it), then every gate again, then ask the admins."""
+        try:
+            assignee, name = await self.read(lease_request_names, self.factory, self.settings.org_id, rid)
+            if rid in self.robot_changes:
+                raise LeaseError('POLICY_STALE', '담당 변경을 확인하고 있습니다.', 503)
+            settings = self.cached_access(peer, [rid], 'ROBOT_SUMMARY')
+            if self.failed or self.audit_overloaded or self.owner_uncertain:
+                raise LeaseError('SERVER_BUSY', '서버 기록을 확인하고 있습니다.', 503)
+            if rid not in self.agents or self.agents[rid].closing:
+                raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
+            self.apply(self.arbiter.tick())
+            approvers, route = self.lease_approvers(rid, actor)
+            self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s, approvers=approvers,
+                                            route=route, assignee=assignee, robot_name=name))
+            self.put(peer, C.ScreenReply(id=msg.id, ok=True).model_dump(mode='json'))
+        except (self.api_error, LeaseError) as exc:
+            self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,
+                'error': {'code': exc.code, 'message': exc.message, 'detail': {'status': exc.status}}})
+        except (TimeoutError, *TRANSIENT_DB):
+            self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,
+                'error': {'code': 'SERVER_BUSY', 'message': '요청을 다시 시도하세요.', 'detail': {'status': 503}}})
 
     def notice_allowed(self, peer, body, lease=None):
         """Final check for a '_notice' frame: open screen, live session, the robot still exists and is in this
@@ -1073,10 +1109,9 @@ class Realtime:
         actor = r.holder.actor if r and r.holder else r.transfer.actor if r and r.transfer else None
         if actor and (deleted or actor.user == old_owner):
             self.apply(self.arbiter.revoke(rid, actor, cause='robot_changed'))
-        elif r and r.request and (deleted or r.request.actor.user == old_owner
-                                  or (old_owner is not None and r.request.route == 'OWNER')):
-            # 담당이 바뀌면 옛 담당에게 간 요청은 거둔다 (reviewer 11/29): 옛 담당이 허가하지 못하고,
-            # 요청자는 새 담당 (또는 총괄) 에게 다시 요청한다.
+        elif r and r.request and (deleted or old_owner is not None):
+            # 담당이 바뀌면 걸린 요청은 거둔다 (reviewer 11/29 · 11/29 18:04): 총괄 알림에 실린 담당자가 옛 사람이고,
+            # 요청자는 새 담당 기준으로 다시 요청한다 (새 담당이 그 사람이면 요청 없이 잡는다).
             self.apply(self.arbiter.cancel_request(rid))
         for peer in list(self.screens.values()):
             if deleted or (old_owner is not None and peer.actor.user == old_owner):
@@ -1267,7 +1302,7 @@ class Realtime:
         op = body['op']
         stamped = Effect('audit', rid, {**body, 'at': now()})
         critical = op in ('TAKE', 'RELEASE', 'REQUEST', 'ACCEPT', 'DECLINE', 'TIMEOUT',
-                          'EXPIRE', 'RUN_PAUSE_TAKEOVER', 'STOP_CONFIRM_FAILED')
+                          'EXPIRE', 'RUN_PAUSE_TAKEOVER', 'STOP_CONFIRM_FAILED', 'APPROVAL_DECIDED')
         if critical or AuditQueue.urgent(stamped):
             self.queue_audit(stamped)
             return
@@ -1839,8 +1874,8 @@ class Realtime:
                             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
                         if self.clock() - self.agents[rid].auth_checked > 0.5:
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
-                        # 11/29 D11: the assignee takes without asking, others request (to the assignee, or
-                        # ORG_ADMIN when the assignee is not connected), ORG_ADMIN recalls and returns.
+                        # The assignee takes without asking, others request (to ORG_ADMIN only, 11/29 18:04),
+                        # ORG_ADMIN takes a free robot (81) and recalls and returns.
                         owner, admin = self.owner_role(peer, rid)
                         if msg.t == 'lease.take':
                             self.apply(self.arbiter.take(rid, actor, force=admin, owner=owner))
@@ -1857,9 +1892,10 @@ class Realtime:
                             self.cached_access(peer, robots, 'O_OWN')
                             self.apply(self.arbiter.recall(rid, actor) if admin else self.arbiter.take(rid, actor, owner=True))
                         elif msg.t == 'lease.request':
-                            approvers, route = self.lease_approvers(rid, actor)
-                            self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s,
-                                                            approvers=approvers, route=route))
+                            # 팀장 11/29 18:04: 총괄에게. 이름 읽기는 따로 돌고 끝나면 스스로 답한다.
+                            peer.run_tasks.add(task := asyncio.create_task(self.start_request(peer, rid, actor, msg)))
+                            task.add_done_callback(peer.run_tasks.discard)
+                            continue
                         elif msg.t == 'lease.respond':
                             pending = self.arbiter.robot(rid).request
                             if msg.accept and pending:
@@ -2950,6 +2986,15 @@ class Realtime:
             op = 'RUN_TAKE'
         user = UUID(body['user_id']) if body.get('user_id') else None
         with self.audit_factory.begin() as db:
+            if op == 'APPROVAL_DECIDED':
+                # 조종권 요청 결재 (11/29 18:04): approvals 행 · APPROVAL 이력 · 요청자 알림이 한 트랜잭션.
+                ev = record_lease_decision(db, self.settings.org_id, rid, body)
+                db.flush()
+                return C.Event(
+                    id=str(ev.id), at=ev.at, robot_at=None, category=ev.category, code=ev.code,
+                    severity=ev.severity, message=ev.message, robot_id=rid, user_id=user,
+                    run_id=None, data=ev.data, message_code=ev.message_code,
+                    message_params=ev.message_params).model_dump(mode='json')
             if op in ('TAKE', 'RELEASE', 'REQUEST', 'ACCEPT', 'DECLINE', 'TIMEOUT', 'EXPIRE', 'RUN_TAKE', 'RUN_PAUSE_TAKEOVER'):
                 db.add(LeaseLog(org_id=self.settings.org_id, robot_id=rid, op=op, user_id=user,
                     other_user_id=UUID(body['other_user_id']) if body.get('other_user_id') else None,

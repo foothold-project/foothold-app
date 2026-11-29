@@ -36,7 +36,8 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    own, other = app_token(client), app_token(client, 'two')  # 11/29 D11: 요청자는 비담당 운영자
+    # 요청자는 비담당 운영자, 답하는 쪽은 총괄 (팀장 11/29 18:04). 총괄이 쥐면 그 총괄 화면에 묻는다.
+    own, other = app_token(client, 'admin'), app_token(client, 'two')
     with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, screen(client, other) as other_tab:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
@@ -78,8 +79,8 @@ def test_request_cancel_survives_archive_admission_closed(client, seeded, rt, mo
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as holder, \
-            screen(client, app_token(client, 'two')) as requester:
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as holder, \
+            screen(client, app_token(client, 'two')) as requester:  # 답하는 쪽은 총괄 (11/29 18:04)
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')

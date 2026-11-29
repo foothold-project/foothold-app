@@ -124,17 +124,13 @@ def answer(ag, ws, rid, asked, accept):
         assert receive(ag, 'lease')['lease_id'] is not None
 
 
-def test_wire_owner_allows_route_owner(client, seeded, rt):
+def test_wire_assignee_is_never_asked(client, seeded, rt):
+    # 팀장 11/29 18:04: 담당자가 접속해 있어도 요청은 담당자에게 가지 않는다. 총괄이 없으면 바로 실패.
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'two')) as two:
-        assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
-        assert asked['route'] == 'OWNER'
-        answer(ag, one, rid, asked, True)
-        result = receive(two, 'lease.result')
-        assert (result['result'], result['route']) == ('ACCEPTED', 'OWNER')
-        C.ScreenLeaseResult.model_validate(result)
+        assert reply(two, send(two, 'lease.request', rid))['error']['code'] == 'LEASE_NO_APPROVER'
+        assert rt.arbiter.robot(str(rid)).request is None
 
 
 def test_wire_admin_allows_robot_owned_by_someone_else_route_admin(client, seeded, rt):

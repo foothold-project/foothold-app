@@ -22,7 +22,7 @@ class AuditQueue(asyncio.Queue):
         body = effect.body
         return (body.get('op') in ('STOP', 'STOP_CONFIRM_FAILED', 'TAKE', 'RELEASE',
                 'REQUEST', 'ACCEPT', 'DECLINE', 'TIMEOUT', 'EXPIRE',
-                'RUN_PAUSE_TAKEOVER', 'AUDIT_DROPPED', 'AGENT_CONNECTED',
+                'RUN_PAUSE_TAKEOVER', 'APPROVAL_DECIDED', 'AUDIT_DROPPED', 'AGENT_CONNECTED',
                 'AGENT_DISCONNECTED', 'AGENT_PROTOCOL_MISMATCH', 'AGENT_BACKLOG_OVERFLOW', 'HISTORY_STORAGE_BLOCKED')
                 or body.get('code') in SAFETY_CODES
                 or body.get('severity', '').upper() in ('ERROR', 'CRITICAL', 'BAD'))

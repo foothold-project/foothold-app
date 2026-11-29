@@ -338,7 +338,7 @@ export interface ApiError {
 
 export interface Approval {
   id: string;
-  kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT";
+  kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST";
   status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELED" | "STALE";
   requester: Person;
   decider: Person | null;
@@ -366,7 +366,7 @@ export interface ApprovalAssignmentPreview {
 
 export interface ApprovalDetail {
   id: string;
-  kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT";
+  kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST";
   status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELED" | "STALE";
   requester: Person;
   decider: Person | null;
@@ -377,7 +377,14 @@ export interface ApprovalDetail {
   emergency: boolean;
   created_at: string;
   decided_at: string | null;
-  preview: ApprovalMapPreview | ApprovalAssignmentPreview;
+  preview: ApprovalMapPreview | ApprovalAssignmentPreview | ApprovalLeasePreview;
+}
+
+export interface ApprovalLeasePreview {
+  robot_id: string;
+  robot_name: string;
+  assignee: Person | null;
+  duration: string | null;
 }
 
 export interface ApprovalList {
@@ -393,7 +400,7 @@ export interface ApprovalMapPreview {
 }
 
 export interface ApprovalRef {
-  type: "map_version" | "assignment";
+  type: "map_version" | "assignment" | "robot";
   id: string | null;
 }
 
@@ -1576,7 +1583,7 @@ export interface MessageParamsAgentTokenRotated {
 
 export interface MessageParamsApprovalCanceled {
   time: string;
-  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST" | null;
   kind: string | null;
   number: number | null;
   number_text: string | null;
@@ -1585,7 +1592,7 @@ export interface MessageParamsApprovalCanceled {
 
 export interface MessageParamsApprovalDecided {
   time: string;
-  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST" | null;
   approved: boolean | null;
   kind: string | null;
   other: string | null;
@@ -1594,7 +1601,7 @@ export interface MessageParamsApprovalDecided {
 
 export interface MessageParamsApprovalRequested {
   time: string;
-  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST" | null;
   kind: string | null;
   number: number | null;
   number_text: string | null;
@@ -1604,7 +1611,7 @@ export interface MessageParamsApprovalRequested {
 
 export interface MessageParamsApprovalStale {
   time: string;
-  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST" | null;
   kind: string | null;
   number: number | null;
   number_text: string | null;
@@ -3959,6 +3966,8 @@ export interface ScreenLeaseRequested {
   requester: Record<string, string>;
   expires_at: string;
   route: "OWNER" | "ADMIN";
+  assignee?: Person | null;
+  robot_name?: string | null;
 }
 
 export interface ScreenLeaseResult {

@@ -1,8 +1,41 @@
 {
+  "$defs": {
+    "Person": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display_name"
+      ],
+      "title": "Person",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/ScreenLeaseRequested",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "assignee": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Person"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "expires_at": {
       "format": "date-time",
       "title": "Expires At",
@@ -24,6 +57,18 @@
       "format": "uuid",
       "title": "Robot",
       "type": "string"
+    },
+    "robot_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Robot Name"
     },
     "route": {
       "default": "OWNER",

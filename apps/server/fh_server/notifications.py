@@ -58,7 +58,8 @@ def append_for_event(db, event, *, other_user_id=None):
     elif kind == 'APPROVAL_DECIDED':
         recipients = select(User).where(User.id == UUID(event.data['requester_id']), User.id != event.user_id)
     elif kind == 'LEASE_REQUESTED':
-        recipients = select(User).where(User.id == UUID(str(other_user_id))) if other_user_id else select(User).where(False)
+        # 팀장 11/29 18:04: 조종권 요청은 총괄에게만 (담당자 · 쥔 사람에게 가지 않는다).
+        recipients = select(User).where(User.role == 'ORG_ADMIN', User.id != event.user_id)
     else:
         owner = select(Robot.owner_user_id).where(Robot.org_id == event.org_id,
             Robot.id == event.robot_id, Robot.archived_at.is_(None)).scalar_subquery()

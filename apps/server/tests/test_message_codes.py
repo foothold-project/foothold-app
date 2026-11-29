@@ -261,7 +261,7 @@ def test_approval_params_carry_the_stable_kind_not_the_korean_label():
         assert ev.message == f'14:02 한별님이 {label} 4판 결재를 요청했습니다. 이유: 벽 수정.'
         assert ev.message_params['approval_kind'] == kind and ev.message_params['kind'] is None
         assert messages.render_ko(ev.message_code, ev.message_params) == ev.message
-    assert set(messages.APPROVAL_LABELS) == {'MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'}
+    assert set(messages.APPROVAL_LABELS) == {'MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT', 'LEASE_REQUEST'}
 
 
 def test_notification_insert_names_code_columns_only_when_the_event_has_them(client, seeded):

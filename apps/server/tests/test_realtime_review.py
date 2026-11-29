@@ -180,7 +180,7 @@ def test_disconnect_pending_request_is_canceled(client, seeded, rt):
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner:
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as owner:  # 답하는 총괄 (11/29 18:04)
         take(owner, ag, rid)
         with screen(client, app_token(client, 'two')) as requester:
             assert reply(requester, send(requester, 'lease.request', rid))['ok']
@@ -194,8 +194,8 @@ def test_disconnected_requester_cannot_be_granted_even_before_cleanup(client, se
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as owner, screen(client, app_token(client, 'two')) as requester:
-        take(owner, ag, rid)
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as owner, screen(client, app_token(client, 'two')) as requester:
+        take(owner, ag, rid)  # owner: 답하는 총괄 (11/29 18:04)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(owner, 'lease.requested')
         async def remove_requester():

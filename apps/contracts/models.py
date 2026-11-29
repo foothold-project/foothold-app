@@ -544,7 +544,7 @@ _MESSAGE_PARAM_TYPES = {
     'number': StrictInt | StrictFloat | None,
     'bool': StrictBool | None,
     'compensation': Literal['NOT_CREATED', 'REMOVED_OR_ABSENT'] | None,
-    'approval_kind': Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'] | None,
+    'approval_kind': Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT', 'LEASE_REQUEST'] | None,
     'number_text': StrictStr | None,
 }
 
@@ -2141,13 +2141,18 @@ class ScreenLeaseUpdate(Contract):
 
 
 class ScreenLeaseRequested(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignee', 'robot_name'))
     t: Literal['lease.requested'] = 'lease.requested'
     robot: UUID
     request_id: UUID
+    # id · display_name · role (id 는 11/29 18:04 부터)
     requester: dict[str, str]
     expires_at: UTCDateTime
-    # OWNER: 이 화면이 그 로봇 담당자 · ADMIN: 담당자가 접속해 있지 않아 총괄에게 옴 (11/29 D11)
+    # 팀장 11/29 18:04: 요청은 늘 총괄에게 (ADMIN). OWNER 는 옛 프레임 (11/29 D11 담당자에게) 호환으로만 남는다.
     route: Literal['OWNER', 'ADMIN'] = 'OWNER'
+    # 총괄 알림 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」: 요청 때 그 로봇 담당자 (없으면 null) · 로봇 이름.
+    assignee: Person | None = None
+    robot_name: str | None = None
 
 
 class ScreenLeaseResult(Contract):
@@ -2731,13 +2736,16 @@ ApprovalStatus = Literal['PENDING', 'APPROVED', 'REJECTED', 'CANCELED', 'STALE']
 
 
 class ApprovalRef(Contract):
-    type: Literal['map_version', 'assignment'] = 'map_version'
+    # robot: LEASE_REQUEST 의 대상 로봇 (11/29 18:04)
+    type: Literal['map_version', 'assignment', 'robot'] = 'map_version'
     id: UUID | None
 
 
 class Approval(Contract):
     id: UUID
-    kind: Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT']
+    # LEASE_REQUEST (11/29 18:04): 운영자의 남의 로봇 조종권 요청을 총괄이 수락 (APPROVED) · 거절 (REJECTED) 한 기록.
+    # 결정된 뒤에만 생기고 (PENDING 없음) 승인 · 반려 API 로 바꾸지 않는다. requester = 받을 사람, decider = 답한 총괄.
+    kind: Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT', 'LEASE_REQUEST']
     status: ApprovalStatus
     requester: Person
     decider: Person | None
@@ -2767,8 +2775,15 @@ class ApprovalAssignmentPreview(Contract):
     robot_name: str
 
 
+class ApprovalLeasePreview(Contract):
+    robot_id: UUID
+    robot_name: str
+    assignee: Person | None  # 요청 때 그 로봇 담당자
+    duration: str | None  # 요청 기간 자리 (방향만, 지금은 늘 null)
+
+
 class ApprovalDetail(Approval):
-    preview: ApprovalMapPreview | ApprovalAssignmentPreview
+    preview: ApprovalMapPreview | ApprovalAssignmentPreview | ApprovalLeasePreview
 
 
 class ApprovalList(Contract):
