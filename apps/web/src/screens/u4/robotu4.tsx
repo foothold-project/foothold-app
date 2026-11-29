@@ -364,6 +364,18 @@ const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← 
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
 /** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
 export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? <span translate="no">{ONE_EN[t]}</span> : <>{t}</>);
+/** 키 줄(#18 · 조정 22:07): 넘쳐 두 줄로 접히면 줄 첫 칸에 data-line-start → 그 칸 앞 구분점 「·」 을 숨김(같은 줄 사이에만 점) */
+export function KeyLine({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const mark = () => { let top = NaN; for (const s of el.children) { const t = (s as HTMLElement).offsetTop; s.toggleAttribute('data-line-start', t !== top); top = t; } };
+    mark();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(mark) : null; ro?.observe(el);
+    return () => ro?.disconnect();
+  });
+  return <div className="khint" ref={ref}>{children}</div>;
+}
 export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
@@ -906,7 +918,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>
           {driveWhy && <div className="dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>}
-          <div className="khint"><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div></div>
+          <KeyLine><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></KeyLine></div>
       </div>
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
