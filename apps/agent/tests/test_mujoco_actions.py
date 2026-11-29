@@ -111,7 +111,9 @@ def test_action_round_trip_across_real_child_pipes():
             apply(session.connect())
             lease = str(uuid4())
             apply(session.receive(dict(t='lease', lease_id=lease, holder_type='USER')))
-            await until(lambda _: session.core.st is not None and session.core.st['stop_requested'])
+            after_stop = session.core.state_seq
+            await until(lambda _: session.core.state_seq > after_stop and session.core.st['stop_requested']
+                        and session.core.st['sim_t'] > 2)
             apply(session.receive(dict(t='unlock', lease_id=lease, stop_gen=session.core.stop_gen)))
             await until(lambda _: not session.core.latch and
                         session.core.st['sim_t'] > 2 and

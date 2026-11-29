@@ -54,6 +54,7 @@ sim.physStep = () => { physStep(); addVitals(); };
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
+let lastStateT = -Infinity;
 
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
@@ -106,6 +107,10 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
+  // The bridge treats an unsafe gate at the previous physics stamp as a feedback fault.
+  // Let a planned PD hold advance physics before reporting it. STOP and reset still report immediately.
+  if (!stopRequested && !resetting && !posture.ready && t === lastStateT) return;
+  lastStateT = t;
   // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
   const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
@@ -159,8 +164,11 @@ const loop = setInterval(async () => {
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
       const off = powerless();
-      if (off) posture.cancelAction('BATTERY_UNAVAILABLE');
-      if (off && !resetting && posture.state === 'STANDING') { posture.request('stand_down'); poweredDown = true; } // 서 있을 때만
+      if (off && !resetting) {
+        const interrupted = posture.actionBusy;
+        posture.cancelAction('BATTERY_UNAVAILABLE');
+        if ((interrupted || posture.state === 'STANDING') && posture.request('stand_down')) poweredDown = true;
+      }
       if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;

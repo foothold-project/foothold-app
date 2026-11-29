@@ -157,7 +157,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     },
     cancelAction(code, id = action?.id) {
       if (!action || id !== action.id) return;
-      if (action.frames) handOver(); // Drop the trajectory immediately and let START balance at zero input.
+      if (action.frames) held = q(); // Freeze the trajectory at measured joint angles, just like a posture STOP.
       else this.halt();
       finishAction('FAILED', code);
     },

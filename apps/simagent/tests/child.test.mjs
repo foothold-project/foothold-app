@@ -50,6 +50,8 @@ test('stock actions move measured joints, release the policy and yield to STOP',
       request(action);
       const running = await result(action, 'RUNNING');
       assert.equal(running.policy_running, false, action);
+      const previous = c.states[c.states.indexOf(running) - 1];
+      if (previous?.policy_running) assert.ok(running.sim_t > previous.sim_t, `${action}: PD hold has a new physics stamp`);
       const moved = await c.until((s) => s.action_result?.request_id === action && delta(s, before) > .28);
       assert.deepEqual(moved.cmd_applied, [0, 0, 0]);
       const done = await result(action, 'SUCCEEDED');
@@ -61,10 +63,7 @@ test('stock actions move measured joints, release the policy and yield to STOP',
         .map((s) => delta(s, before)));
       t.diagnostic(`${action}: max Δq=${peak.toFixed(3)} rad, ${(done.sim_t-running.sim_t).toFixed(2)} sim s`);
     }
-    c.send({ t: 'cmd', v: [0.2, 0, 0] });
-    await c.until((s) => s.cmd_applied[0] === 0.2);
-    c.send({ t: 'cmd', v: [0, 0, 0] });
-    await c.until((s) => s.body_still && s.cmd_applied.every((v) => v === 0));
+    await c.until((s) => s.body_still);
     request('Stretch', 'interrupted');
     await result('interrupted', 'RUNNING');
     c.send({ t: 'cmd', v: [0.4, 0, 0] });
@@ -72,10 +71,14 @@ test('stock actions move measured joints, release the policy and yield to STOP',
     const stopped = await result('interrupted', 'FAILED');
     assert.equal(stopped.action_result.code, 'STOPPED');
     assert.equal(stopped.stop_requested, true);
+    assert.equal(stopped.posture, 'TRANSITIONING');
+    assert.equal(stopped.policy_running, false);
     assert.deepEqual(stopped.cmd_applied, [0, 0, 0]);
     const later = await c.until((s) => s.sim_t > stopped.sim_t + 1.5);
     assert.deepEqual(later.action_result, stopped.action_result);
     assert.deepEqual(later.cmd_applied, [0, 0, 0]);
+    c.send({ t: 'posture', action: 'stand_up' });
+    await c.until((s) => s.stop_requested && s.posture === 'STANDING');
     c.send({ t: 'resume' });
     await c.until((s) => !s.stop_requested && s.body_still);
     request('StandDown', 'interrupted-posture');
@@ -88,6 +91,19 @@ test('stock actions move measured joints, release the policy and yield to STOP',
     c.send({ t: 'posture', action: 'stand_up' });
     const recovered = await c.until((s) => s.posture === 'STANDING' && s.sim_t > held.sim_t);
     assert.equal(recovered.stop_requested, true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested);
+    const drive = setInterval(() => c.send({ t: 'cmd', v: [0.2, 0, 0] }), 50);
+    try {
+      await c.until((s) => s.cmd_applied[0] === 0.2);
+    } finally {
+      clearInterval(drive);
+    }
+  } catch (error) {
+    const last = c.states.at(-1);
+    t.diagnostic(JSON.stringify({ posture: last?.posture, sim_t: last?.sim_t, still: last?.body_still,
+      stopped: last?.stop_requested, upright: last?.upright, action: last?.action_result, stderr: c.stderr().slice(-200) }));
+    throw error;
   } finally {
     c.p.stdin.end();
     await c.exited;

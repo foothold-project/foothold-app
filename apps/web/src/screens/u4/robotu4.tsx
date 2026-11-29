@@ -577,16 +577,18 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const down = tileLying({ x: r, act: actOf(r, false), charging: !!av?.charging });
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
   const lie = pose ? s?.posture?.state === 'LYING' : down;
+  const simStock = r.sim === true, posture = s?.posture?.state;
+  const postureBusy = s?.posture_result?.status === 'RUNNING';
+  const heldSimPose = simStock && posture === 'TRANSITIONING' && !postureBusy && res?.status !== 'RUNNING'
+    && (postureHalted(s) || res?.status === 'FAILED');
   const walk = moving ? `걷는 중 · ${sp.toFixed(1)} m/s ${a && a[0] < 0 ? '뒤로' : a && Math.abs(a[1] ?? 0) > Math.abs(a[0] ?? 0) ? '옆으로' : '앞으로'}`
-    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
+    : (simStock ? heldSimPose : postureHalted(s)) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
   // 3D 관절 색(D4): 두 칸 · 시뮬 · 데모 · 실기 모두 jointHeat 하나 = 관절마다 주의 50 노랑 · 경고 60 주황 · 위험 70 빨강
   const hot: Record<string, string> = heatPaint(jointHeat(temps?.joints));
   const ready = d.ready;
   // 시안 u4_9 정지됨 · u4_10 다시 시작 확인: 내 조종 중 로봇이 정지 잠김이면 정지 칸 자리에 「다시 시작」(잠금 해제) · Damping, 조종 줄 · 손잡이는 흐리게
   const latched = mine && online && s?.latched === true, lying = s?.posture?.state === 'LYING';
-  const simStock = r.sim === true;
-  const postureBusy = s?.posture_result?.status === 'RUNNING';
-  const raiseBeforeUnlock = simStock && (lying || s?.posture?.state === 'TRANSITIONING');
+  const raiseBeforeUnlock = simStock && (lying || posture === 'TRANSITIONING');
   const restartBody = () => {
     if (!raiseBeforeUnlock) return d.unlockAsk();
     if (!postureBusy) rt.posture(r.id, 'stand_up', (why) => say(why || '일어서기 요청을 보냈습니다.'));
@@ -628,9 +630,6 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   };
   const offAct = (name: ScreenAction['action']) => !simStock && actOff(name, lowlevel);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
-  const posture = s?.posture?.state;
-  const heldSimPose = simStock && posture === 'TRANSITIONING' && !postureBusy
-    && (postureHalted(s) || (res?.status === 'FAILED' && (res.action === 'StandDown' || res.action === 'StandUp')));
   const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
     || (simStock && res?.status === 'RUNNING' ? '동작을 마치면 다시 누를 수 있습니다.' : '')
