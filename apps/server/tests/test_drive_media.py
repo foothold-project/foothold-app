@@ -249,7 +249,47 @@ def test_viewer_closes_after_user_lock_and_upload_token_rotation(trial,seeded,ch
             db.get(Robot,rid).agent_token_hash=digest('fake-rotated-token')
             db.commit()
         assert upload(trial,rid,frame(rid,channel)).status_code==403
-        with pytest.raises(WebSocketDisconnect): receive(viewer)
+        # Revocation is seen on the next ACL poll (0.5 s); a NO_VIDEO heartbeat that
+        # was already due may go out first. Anything carrying media fails the test.
+        def heartbeat_only(body):
+            assert body['t']=='media.status' and body['state']=='NO_VIDEO', body
+            return False
+        with pytest.raises(WebSocketDisconnect): receive(viewer,predicate=heartbeat_only)
+
+
+def test_viewer_cancelled_while_children_unwind_stays_a_scope_cancellation():
+    # Starlette's TestClient (and any anyio host) cancels the socket task with a
+    # cancel scope right after websocket.disconnect. If that cancel lands while
+    # run_tasks is still waiting for its cancelled children, the CancelledError
+    # must remain the scope's own; asyncio.gather replaced it with an anonymous
+    # one, the scope re-raised it and the session ended as cancelled (flaky
+    # CancelledError at `with websocket_connect(...)` exit under load).
+    import anyio
+    from apps.server.fh_server.drive_media import Relay
+    async def scenario():
+        unwinding, release = asyncio.Event(), asyncio.Event()
+        async def child():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                unwinding.set()
+                await release.wait()
+                raise
+        async def receive_only():
+            raise ValueError('observation socket is receive-only')
+        with anyio.CancelScope() as scope:
+            async def cancel_during_cleanup():
+                await unwinding.wait()
+                scope.cancel()
+                await asyncio.sleep(0)
+                release.set()
+            helper = asyncio.create_task(cancel_during_cleanup())
+            with pytest.raises(ValueError):
+                await Relay.run_tasks(None, [child(), receive_only()])
+            await asyncio.sleep(5)
+        await helper
+        return scope.cancelled_caught
+    assert asyncio.run(scenario()) is True
 
 
 def test_duplicate_jpeg_frame_headers_are_rejected_before_browser_decode(trial,seeded):
