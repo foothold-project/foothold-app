@@ -196,7 +196,7 @@ export function WakePill({ w, name, className = '', style }: { w: ReturnType<typ
   const down = () => { held.current = false; clearTimeout(hold.current); hold.current = window.setTimeout(() => { held.current = true; setTip(true); hold.current = window.setTimeout(() => setTip(false), WAKE_TIP_MS); }, WAKE_HOLD_MS); };
   const up = () => { if (!held.current) clearTimeout(hold.current); };
   const click = () => { if (held.current) { held.current = false; return; } w.toggle(); };
-  return <div className={`g dk btn wake ${className}`} style={{ position: 'relative', ...style }} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake" title={WAKE_TIP(name)}
+  return <div className={`g dk btn wake ${className}`} style={style} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake" title={WAKE_TIP(name)}
     data-voice={w.phase === 'woke' ? 'listen' : undefined} onClick={click} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) w.toggle(); }}>
     {w.phase === 'off' ? <>헤이 <span translate="no">{name}</span> 듣기 · 끔</> : w.phase === 'listen' ? <>듣는 중 · 헤이 <span translate="no">{name}</span></> : w.phase === 'woke' ? '듣는 중' : '보내는 중'}
     {tip && <span role="tooltip" data-wake-tip className="g dk" style={{ position: 'absolute', bottom: 'calc(100% + 8px)', right: 0, width: 240, padding: '8px 10px', borderRadius: 10, fontSize: 12, lineHeight: 1.45, whiteSpace: 'normal', pointerEvents: 'none' }}>{WAKE_TIP(name)}</span>}</div>;

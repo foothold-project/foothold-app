@@ -9,6 +9,8 @@ import { api } from '../api';
 import { voiceAt, voiceAxes, VOICE_REAL_NO } from '../voice';
 import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WAKE_TIP, WakePill, wav16k } from '../wake';
 import { EN } from '../lang.en';
+import u4Css from '../screens/u4/u4.css?raw';
+import u1AppCss from '../screens/u1.app.css?raw';
 
 const RATE = 48_000;
 const tone = (s: number, amp = 0.3) => Float32Array.from({ length: Math.round(s * RATE) }, (_, i) => amp * Math.sin(2 * Math.PI * 220 * i / RATE));
@@ -159,6 +161,14 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     act(() => { vi.advanceTimersByTime(4000); });
     expect(box.querySelector('[data-wake-tip]')).toBeNull();
     vi.useRealTimers();
+  });
+  // 팀장 00:53 「키 조작 안내가 옆으로 밀림」: 알약의 인라인 position:relative 가 화면 css(로봇 u4 .ctl .wake · 폰 .u1-wake = absolute)를 이겨
+  // 알약이 키 줄(.ctl flex) 안 자리를 차지해 키 안내를 오른쪽으로 밀었음(c17fc4e5). 자리는 화면 css 가 정하고 알약은 인라인 position 을 두지 않음
+  it('알약은 인라인 position 을 두지 않음(화면 css 의 absolute 자리 그대로 · 키 줄을 밀지 않음)', () => {
+    const m = mount();
+    expect(m.pill().style.position).toBe('');
+    expect(u4Css).toContain('.u4 .right:not([data-u4-zoom]) .ctl .wake{position:absolute;');
+    expect(u1AppCss).toContain('.u1d .u1-wake{position:absolute;');
   });
   it('탭을 숨기면 끄고 마이크를 놓음', async () => {
     const m = mount();
