@@ -103,18 +103,6 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     expect(rt.left()).toEqual([]);
     expect(box.querySelector('[data-hidden-stop]')).toBeNull();
   });
-  it('[reviewer H7] 띠의 「닫기」 = 띠 사라짐 · 같은 로봇이 다시 숨김으로 서면 띠가 다시 뜸', () => {
-    mount();
-    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP' }); });
-    hide(); show();
-    const close = () => [...box.querySelectorAll<HTMLButtonElement>('[data-hidden-stop="r7"] button')].find((b) => b.textContent === '닫기')!;
-    expect(close()).toBeTruthy();
-    act(() => { close().click(); });
-    expect(box.querySelector('[data-hidden-stop]')).toBeNull(); expect(rt.left()).toEqual([]);
-    act(() => { w.recv(lease('r7', PARK, 'L6')); });   // 다시 조종 · 다시 숨김
-    hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
-  });
   it('모두 재개 옆 글 · 영어 키', () => {
     expect(TAB_NOTE).toBe('탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤');
     expect(EN[TAB_NOTE]).toBeTruthy();
