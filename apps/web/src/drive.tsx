@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
 import { useWake, WakePill } from './wake';
-import { CMD_MS, USE_RECALL, chiefAsk, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CHIEF_NO_TAKE, CMD_MS, USE_RECALL, chiefAsk, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -416,7 +416,7 @@ function Screen(c: Ctx) {
   // D11 폰도 PC 와 같은 막음 · 까닭(rt.holdWhy · lead 16:34): 연결 끊김 · 반납 확인 · 내 요청 줄(남은 초)이 먼저, 그다음 조종권 상태, 그다음 담당 · 기체 관문
   const hold = mine ? '' : holdWhy(r, c.user.id);
   // 로봇 끊김 · 상태 모름(driveBlock)이 조종권 상태보다 먼저(Codex P2 17:08). 시뮬 · 데모는 담당 · 서버 take · 내 lease 만(결정 81 · PC canDrive 와 같은 rt.simDriveOk)
-  const simNo = mine || simDriveOk(r, c.user.id) ? '' : r.demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
+  const simNo = mine || simDriveOk(r, c.user.id) ? '' : c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : r.demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
   const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || driveBlock(c.user, r) || (l.outgoing && requestLine(l, now)) || hold || simNo || wait || null, whyId = `why-${r.id}`;
   const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
@@ -517,7 +517,7 @@ function Screen(c: Ctx) {
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />
       {l.notice && ban('u1-info', l.notice)}
-      {ready && (real && ok ? ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
+      {ready && (real && ok ? !demo && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}

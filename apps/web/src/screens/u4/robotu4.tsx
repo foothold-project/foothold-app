@@ -9,7 +9,7 @@ import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../.
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
 import { useWake, WakePill } from '../../wake';
-import { GATE_STOP_TEXT, holdWhy, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -428,7 +428,7 @@ export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) 
   return '정지 잠금 · «조종 시작» 을 누르면 풀 수 있습니다';
 }
 /** 조종 못 하는 까닭(서버 허용 · 담당 · 총괄 실기) */
-const noDrive = (c: Ctx, r: Robot, demo = false) => r.sim === true ? (r.owner !== c.user.id ? (demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.') : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
+const noDrive = (c: Ctx, r: Robot, demo = false) => r.sim === true ? (r.owner !== c.user.id ? c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : (demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.') : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
   : r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN' ? '내 담당 로봇만 조종할 수 있습니다.'
   : '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.';
 /** 풀린 뒤 키를 누른 채면 재개 못 함 */

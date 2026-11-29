@@ -14,7 +14,7 @@ import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contract
 import { keyAxes } from '../simdrive';
 import { barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
 import { mountSplat } from '../screens/u4/splatview';
-import { rt } from '../rt';
+import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
@@ -1078,6 +1078,18 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
     expect(canDrive({ user: lee, phone: false }, sim)).toBe(false);
     expect(canDrive({ user: kim, phone: false }, sim)).toBe(false);
     expect(canDrive({ user: park, phone: false }, { ...sim, sim: false })).toBe(false);   // sim 값이 없으면 실기로 본다
+  });
+  it('총괄 · 남의 시뮬: 서버가 take 를 안 주면 「내 담당 … 만」 이 아닌 까닭 · 내 다른 기기가 쥐면 조종 시작 = take (2 단계 조정 21:18 가)', () => {
+    mount('u-kim', SIM); serve('r7');
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'none' }); });
+    click($('[data-robot-row="r7"]')!);
+    click($('[data-u4-drive]')!);
+    expect(text($('[data-u4-why]'))).toBe(CHIEF_NO_TAKE);
+    expect(w.of('lease.take')).toEqual([]);
+    act(() => { w.recv({ ...lease('r7', { id: 'u-kim', name: '김OO' }, null), lease_actions: 'none' }); });   // 같은 계정 다른 기기가 쥠(서버는 take 를 주지 않음)
+    expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBeNull();
+    click($('[data-u4-drive]')!);
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);   // 서버 409 → 「가져오기」 창(u11)
   });
   it('내 시뮬 로봇: 조종 시작 → 조종권 → 키 · 손잡이 명령 · STOP 이 먼저', () => {
     mount('u-park', SIM); serve('r7');

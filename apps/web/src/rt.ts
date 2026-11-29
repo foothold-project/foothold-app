@@ -75,12 +75,16 @@ const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', '
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
 /** 이 로봇에 조종 조각을 붙일 서버 신호(웹에서 규칙을 계산하지 않음): 마지막 lease 프레임이 내 lease_id · 내 요청 진행 중(lease_actions cancel) · 허가 뒤 정지 확인 중(내 요청 뒤 lease null) */
 /** 총괄은 요청하지 않는다(lead 07:28 · 05:24 규칙): 남이 쥐면 조종 시작 대신 이 한 줄, 단추는 서버 lease_actions(회수 · 돌려주기) */
+/** 총괄 · 남의 시뮬 · 데모: 서버가 lease_actions take 를 주지 않음(넘기는 중 · 쥔 사람 있음). 「내 담당 … 만」 은 총괄에게 틀린 까닭(2 단계 조정 21:18) */
+export const CHIEF_NO_TAKE = '지금은 서버가 이 로봇의 조종권을 주지 않습니다.';
 export const USE_RECALL = '다른 사람이 조종 중입니다 · 「조종권 회수」 를 쓰세요.';
 export const leaseParty = (id: string) => { const l = get(id); return !!l.lease || l.actions === 'cancel' || !!l.outgoing; };   // 보낸 요청(답 전 · 허가 뒤 정지 확인 중 포함)
 /** 쥔 동안은 목록(그 전 값)으로 되돌아가지 않음. 실시간 lease 프레임을 받았으면 그 값만(프레임에 lease_actions 가 없으면 목록 값 · 다만 목록 cancel 은 걸린 요청 기록이라 실시간 프레임을 받은 뒤에는 모름 = null · 낡은 cancel 로 막지 않음 · Codex P2 17:08) */
 export const leaseNow = (r: { id: string; leaseActions?: string | null }) => { const l = get(r.id); if (l.actions || l.lease) return l.actions ?? null; const x = leaseAction(r.leaseActions); return x === 'cancel' && leaseSeen.has(r.id) ? null : x; };
 /** 시뮬 · 데모 로봇의 조종 관문(결정 81): 담당자, 또는 서버가 take 를 줌(아무도 안 쥔 로봇 · 총괄). 회수 · 허가로 쥔 남의 로봇은 robotu4 빌린 조종 길(leaseParty)이 따로. 실기는 늘 참(실기 관문은 따로) */
-export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null; leaseActions?: string | null }, me: string) => r.sim !== true || r.owner === me || leaseNow(r) === 'take';
+/** 내 다른 기기가 쥠(서버 lease 프레임 holder = 나)도 연다: 「조종 시작」 = take → 서버 409 → 「가져오기」 창(넘겨받기 mai 20:09 · 2 단계 조정 21:18) */
+export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) => r.sim !== true || r.owner === me || leaseNow(r) === 'take'
+  || (() => { const h = holderOf({ id: r.id, holder: r.holder ?? null }); return h?.type === 'USER' && h.id === me; })();
 /** D11 한 규칙(lead 16:00 · 16:21 나 · 16:34 폰도): 조종 단추를 막는 실제 조종권 상태와 그 까닭(다음 할 일). '' = 막지 않음. 내가 쥐었는지는 부르는 쪽이 먼저 본다.
  *  막음: 남이 쥠 · 걸린 요청(내 기록 또는 서버 action cancel · Codex P2) · 서버 action request · recall. 까닭도 같은 상태에서(P3: 회수 중 · 답 기다림)
  *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
@@ -464,6 +468,8 @@ export const mountMetrics = (id: string) => {
 };
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
 function onState(s: ScreenState) {
+  const l0 = get(s.robot);
+  if (l0.lease && s.latched === false && granted(l0.notice)) set(s.robot, { notice: undefined });   // 「잠금 해제 후 조종하세요」 는 풀린 보고에서 지움(잠기지 않은 채 받음 포함 · 2 단계 조정 21:18 나)
   const l = get(s.robot);
   if (s.connection === 'ONLINE') last.set(s.robot, { status: s.status, battery: s.battery?.soc ?? null, at: clock() });
   if (s.stop_gen != null) gens.set(s.robot, s.stop_gen);

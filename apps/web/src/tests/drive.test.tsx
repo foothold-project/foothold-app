@@ -11,7 +11,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
-import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
+import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { simMedia } from '../drivemedia';
 import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
@@ -753,11 +753,41 @@ describe('조종 화면', () => {
     recv({ ...lease('r7', null), lease_actions: 'none' });
     const go = $<HTMLButtonElement>('.u1-go')!;
     expect(go.disabled).toBe(true);
-    expect($('[data-why]')!.textContent).toBe('내 담당 데모 로봇만 조종할 수 있습니다.');
+    expect($('[data-why]')!.textContent).toBe(CHIEF_NO_TAKE);   // 총괄에게 「내 담당 … 만」 은 틀린 까닭(2 단계 조정 21:18 가)
     click(go); expect(w.of('lease.take')).toHaveLength(0);
     recv({ ...lease('r7', null), lease_actions: 'take' });
     expect($<HTMLButtonElement>('.u1-go')!.disabled).toBe(false);
     click($('.u1-go')!); expect(w.of('lease.take')).toHaveLength(1);
+  });
+  it('폰 총괄 · 데모를 내 다른 기기가 쥠(서버 action none): 「조종」 이 열리고 누르면 take 1 (2 단계 조정 21:18 가)', () => {
+    const DEMO = SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, owner: 'u-lee' } as Robot : r));
+    mount(true, ADMIN, '#/drive/r7', DEMO); serve(KIM, 'r7');
+    recv({ ...lease('r7', KIM), lease_actions: 'none' });   // KIM id = 이 시험의 총괄 id
+    expect($<HTMLButtonElement>('.u1-go')!.disabled).toBe(false);
+    click($('.u1-go')!); expect(w.of('lease.take')).toHaveLength(1);
+  });
+  it('잠기지 않은 로봇의 조종권을 받으면 「잠금 해제 후 조종하세요」 는 다음 상태 보고에서 지움 (2 단계 조정 21:18 나)', () => {
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    act(() => push('r7', { latched: false }));
+    click(btn('조종'));
+    expect(text()).toContain(GRANT_TEXT);
+    act(() => push('r7'));   // 같은 상태(잠금 풀림)가 다시 옴
+    expect(text()).not.toContain(GRANT_TEXT);
+  });
+  it('잠긴 채 받으면 「잠금 해제 후 조종하세요」 는 남고 풀린 보고에서 지움 (2 단계 조정 21:18 나)', () => {
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    act(() => push('r7', { latched: true }));
+    click(btn('조종'));
+    act(() => push('r7'));
+    expect(text()).toContain(GRANT_TEXT);
+    act(() => push('r7', { latched: false }));
+    expect(text()).not.toContain(GRANT_TEXT);
+  });
+  it('데모 로봇(비례 입력)에는 「실기는 손잡이를 30 % 넘게…」 띠가 없음 (2 단계 조정 21:18 다)', () => {
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    ready();
+    expect(text()).not.toContain(REAL_STICK);
+    expect($('[data-real-stick]')).toBeNull();
   });
   it('폰: 서버 경유 조종이 꺼진 내 실기도 카메라 · 라이다 보기는 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
     mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r))); serve(PARK, 'r7');
