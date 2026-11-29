@@ -190,7 +190,17 @@ export function WakePill({ w, name, className = '', style }: { w: ReturnType<typ
   // 알약이 화면에서 빠지면 (폰 정지 잠금 중 · 말하기 꺼짐 등) 마이크도 끈다: 「듣는 중」 이 안 보이는데 듣지 않게 (reviewer A24 낮음)
   const offRef = useRef(w.off); offRef.current = w.off;
   useEffect(() => () => offRef.current(), []);
-  return <div className={`g dk btn wake ${className}`} style={style} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake"
-    data-voice={w.phase === 'woke' ? 'listen' : undefined} onClick={w.toggle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) w.toggle(); }}>
-    {w.phase === 'off' ? '부르기' : w.phase === 'listen' ? <>듣는 중 · 헤이 <span translate="no">{name}</span></> : w.phase === 'woke' ? '듣는 중' : '보내는 중'}</div>;
+  // 팀장 23:41: 「부르기」 는 뜻이 안 보임 → 부르는 말과 켬/끔을 글에. 마우스를 올리면 title, 폰에서 길게 누르면 같은 설명이 3 초 (그 누름은 켜기가 아님)
+  const [tip, setTip] = useState(false), hold = useRef(0), held = useRef(false);
+  useEffect(() => () => clearTimeout(hold.current), []);
+  const down = () => { held.current = false; clearTimeout(hold.current); hold.current = window.setTimeout(() => { held.current = true; setTip(true); hold.current = window.setTimeout(() => setTip(false), WAKE_TIP_MS); }, WAKE_HOLD_MS); };
+  const up = () => { if (!held.current) clearTimeout(hold.current); };
+  const click = () => { if (held.current) { held.current = false; return; } w.toggle(); };
+  return <div className={`g dk btn wake ${className}`} style={{ position: 'relative', ...style }} role="button" tabIndex={0} aria-pressed={w.on} data-wake={w.phase} data-a24="wake" title={WAKE_TIP(name)}
+    data-voice={w.phase === 'woke' ? 'listen' : undefined} onClick={click} onPointerDown={down} onPointerUp={up} onPointerLeave={up} onContextMenu={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) w.toggle(); }}>
+    {w.phase === 'off' ? <>헤이 <span translate="no">{name}</span> 듣기 · 끔</> : w.phase === 'listen' ? <>듣는 중 · 헤이 <span translate="no">{name}</span></> : w.phase === 'woke' ? '듣는 중' : '보내는 중'}
+    {tip && <span role="tooltip" data-wake-tip className="g dk" style={{ position: 'absolute', bottom: 'calc(100% + 8px)', right: 0, width: 240, padding: '8px 10px', borderRadius: 10, fontSize: 12, lineHeight: 1.45, whiteSpace: 'normal', pointerEvents: 'none' }}>{WAKE_TIP(name)}</span>}</div>;
 }
+/** 부르기 알약 설명 (마우스 올림 title · 폰 길게 누름 같은 글) */
+export const WAKE_TIP = (name: string) => `「헤이 ${name}」 라고 부르면 다음 한 마디를 명령으로 듣습니다. 누르면 듣기를 켜고 끕니다.`;
+const WAKE_HOLD_MS = 600, WAKE_TIP_MS = 3000;

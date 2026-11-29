@@ -1337,7 +1337,7 @@ export const EN: Record<string, string> = {
   '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.': 'Pick a floor to place the spot on its approved map.',
   '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시': 'The sim body is changing · try again shortly',
   // 부르기 A24 (wake.tsx) · 화면 글과 앱 스피커가 하는 말
-  '부르기': 'Wake word', '듣는 중 · 헤이': 'Listening · Hey', '부르기: 네, 말씀하세요': 'Wake word: Yes, go ahead', '이 브라우저는 마이크 듣기를 지원하지 않습니다.': 'This browser cannot listen to the microphone.',
+  '부르기': 'Wake word', '헤이': 'Hey', '듣기 · 끔': 'wake word · off', '듣는 중 · 헤이': 'Listening · Hey', '부르기: 네, 말씀하세요': 'Wake word: Yes, go ahead', '이 브라우저는 마이크 듣기를 지원하지 않습니다.': 'This browser cannot listen to the microphone.',
   '네': 'Yes', '잘 못 들었어요': 'Sorry, I did not catch that', '정지합니다': 'Stopping', '조종권이 없어서 못 해요': 'I cannot without control',
   '지금은 못 해요': 'I cannot right now', '알겠습니다': 'Okay', '앞으로 갑니다': 'Going forward', '뒤로 갑니다': 'Going back', '왼쪽으로 갑니다': 'Going left', '오른쪽으로 갑니다': 'Going right',
   '왼쪽으로 돕니다': 'Turning left', '오른쪽으로 돕니다': 'Turning right', '뒤로 돕니다': 'Turning around', '재개합니다': 'Resuming', '복귀합니다': 'Returning', '앉습니다': 'Sitting down',

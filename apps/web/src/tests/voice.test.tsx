@@ -137,7 +137,7 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
     mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     expect(talkBtn()).not.toBeNull();
-    expect($('[data-a24="wake"]')!.textContent).toBe('부르기');   // A24 부르기 알약: 말하기 옆 · 끔이 기본
+    expect($('[data-a24="wake"]')!.textContent).toMatch(/^헤이 .+ 듣기 · 끔$/);   // A24 부르기 알약: 말하기 옆 · 끔이 기본
     await speak(ok(FWD));
     expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 2 초`);
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);

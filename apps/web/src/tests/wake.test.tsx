@@ -7,7 +7,7 @@ import { rt } from '../rt';
 import { ACT_NEED_LEASE } from '../robotact';
 import { api } from '../api';
 import { voiceAt, voiceAxes, VOICE_REAL_NO } from '../voice';
-import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WakePill, wav16k } from '../wake';
+import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WAKE_TIP, WakePill, wav16k } from '../wake';
 import { EN } from '../lang.en';
 
 const RATE = 48_000;
@@ -52,7 +52,7 @@ describe('앱 스피커 말 (spoken) · 영어 키', () => {
     expect(spoken(FWD, '앞으로 2 초')).toBe('앞으로 갑니다');
   });
   it('화면 · 스피커 글은 모두 영어 키가 있음', () => {
-    for (const k of ['부르기', '듣는 중 · 헤이', '부르기: 네, 말씀하세요', VOICE_REAL_NO, '네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요', '앞으로 갑니다', '복귀합니다'])
+    for (const k of ['부르기', '헤이', '듣기 · 끔', '듣는 중 · 헤이', '부르기: 네, 말씀하세요', VOICE_REAL_NO, '네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요', '앞으로 갑니다', '복귀합니다'])
       expect(EN[k], k).toBeTruthy();
   });
 });
@@ -137,13 +137,28 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
 
   it('끔이 기본 · 마이크는 누를 때만 · 켜면 「듣는 중 · 헤이 Go2-7」 · 다시 누르면 놓음', async () => {
     const m = mount();
-    expect(m.pill().textContent).toBe('부르기'); expect(m.pill().getAttribute('aria-pressed')).toBe('false'); expect(m.gum).not.toHaveBeenCalled();
+    expect(m.pill().textContent).toBe('헤이 Go2-7 듣기 · 끔'); expect(m.pill().getAttribute('aria-pressed')).toBe('false'); expect(m.gum).not.toHaveBeenCalled();
     act(() => { m.pill().click(); }); await flush();
     expect(m.gum).toHaveBeenCalledTimes(1);
     expect(m.pill().textContent).toBe('듣는 중 · 헤이 Go2-7'); expect(m.pill().dataset.wake).toBe('listen');
     expect(m.pill().querySelector('[translate="no"]')!.textContent).toBe('Go2-7');
     act(() => { m.pill().click(); });
-    expect(m.tracks[0].stop).toHaveBeenCalled(); expect(m.pill().textContent).toBe('부르기');
+    expect(m.tracks[0].stop).toHaveBeenCalled(); expect(m.pill().textContent).toBe('헤이 Go2-7 듣기 · 끔');
+  });
+  // 팀장 23:41: 「부르기」 는 뜻이 안 보임 → 부르는 말 · 켬/끔이 글에 보이고, 마우스를 올리거나 폰에서 길게 누르면 짧은 설명
+  it('뜻이 보이는 이름 · 마우스 올림 설명(title) · 길게 누르면 설명이 뜨고 듣기는 켜지지 않음', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const m = mount();
+    expect(m.pill().getAttribute('title')).toBe(WAKE_TIP('Go2-7'));
+    act(() => { m.pill().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(box.querySelector('[data-wake-tip]')!.textContent).toBe(WAKE_TIP('Go2-7'));
+    act(() => { m.pill().dispatchEvent(new MouseEvent('pointerup', { bubbles: true })); m.pill().click(); });
+    await flush();
+    expect(m.gum).not.toHaveBeenCalled();   // 길게 누름 끝의 click 은 켜기가 아님
+    act(() => { vi.advanceTimersByTime(4000); });
+    expect(box.querySelector('[data-wake-tip]')).toBeNull();
+    vi.useRealTimers();
   });
   it('탭을 숨기면 끄고 마이크를 놓음', async () => {
     const m = mount();
@@ -220,7 +235,7 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     expect(m.phase()).toBe('listen');
     m.show(false);
     expect(m.tracks[0].stop).toHaveBeenCalled(); expect(m.phase()).toBe('off');
-    m.show(true); expect(m.pill().textContent).toBe('부르기');
+    m.show(true); expect(m.pill().textContent).toBe('헤이 Go2-7 듣기 · 끔');
   });
   it('화면을 떠나면 (언마운트) 마이크를 놓음', async () => {
     const m = mount();
