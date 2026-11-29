@@ -6,7 +6,7 @@ import type { Robot, User } from '../fake';
 import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
-import { Guess, hm, hourOf, mins, MODES, type Plan } from './missiontab';
+import { Guess, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
 import { IC, Ic, Why, dist } from './missionsu6';
 import { blockOf, EditMap, ListPane, MapSteps, NodePane, useDraftRoute, type Look } from './missionsu6edit';
 import { RouteStage } from './missionsu6';
@@ -84,7 +84,8 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
         {r && <span className="g dk pill" style={{ right: '20px', top: '20px', zIndex: 3, opacity: .55 }} aria-disabled="true" title="키보드 조종은 이 칸에 아직 없습니다(실기 안전 관문 · 속도 설정을 옮기기 전)" data-kbd-drive><Ic d={IC.robot} />키보드로 {r.name} 조종</span>}
       </div>}
     <Notices e={e} msg={msg} block={!ro && body && !pointHint ? block : null} />
-    <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names} />
+    <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names}
+      len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />
     {p.est && p.late && body && <Over p={p} est={p.est} last={last} drop={() => { if (last != null) { put({ ...body, waypoints: body.waypoints.filter((_, k) => k !== last) }); setLast(null); } }} jobs={jobs} body={body} />}
   </section>;
 }
@@ -126,22 +127,34 @@ function Over({ p, est, last, drop, jobs, body }: { p: Plan; est: Estimate; last
 }
 
 /** 오른쪽 «이 임무»: 길이 · 걷기 + 할 일 · 예상 끝 · 끝 배터리(일정 칸에서 고른 로봇 · 걷기 모드로 받은 예상) · 모의 실행 전 · 같은 시간대 다른 로봇(오늘 일정) */
-function This({ p, robots, rehearse, ready, names }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined }) {
-  const e: Estimate | null = p.est, [ln, lu] = e ? dist(e.length_m) : ['없음', ''];
+function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined;
+  /** 미리 확인(POST /scenarios/preview)이 잰 길이 m · 할 일 초(taskSeconds) — 서버 예상이 없을 때 «약» 예상에 씀 */ len: number | null; task: number | null }) {
+  const e: Estimate | null = p.est, L = e ? e.length_m : len != null && len > 0 ? len : null, [ln, lu] = L != null ? dist(L) : ['없음', ''];
   const a = hourOf(new Date(new Date().toDateString() + ' ' + p.start).toISOString()), b = hourOf(new Date(new Date().toDateString() + ' ' + p.end).toISOString());
   const lo = a - 0.5, hi = b + 0.5, f = (h: number) => `${Math.max(0, Math.min(1, (h - lo) / (hi - lo))) * 100}%`;
   const mine = robots.find((r) => r.id === p.rid);   // 시안 첫 줄: 고른 로봇 · 이 임무(예상 끝까지)
+  // 서버 예상이 없을 때(로봇 안 고름): 같은 표로 셈한 «약» 값. 걷기 모드를 안 골랐으면 고를 수 있는 셋(Classic · Sport · START)의 범위
+  // 로봇을 골랐으면 서버 예상(POST /estimates)을 기다린다(받는 중 · 오류는 까닭 줄)
+  const rough = !e && !mine && L != null && task != null ? (p.gait ? [p.gait] : (['classic', 'sport', 'start'] as const)).map((g) => roughEst(L, task, g, p.start)) : null;
+  const span = (l: number[], show: (n: number) => string) => { const x = Math.min(...l), y = Math.max(...l); return show(x) === show(y) ? show(x) : `${show(x)}~${show(y)}`; };
+  const rWalk = rough && span(rough.map((r) => r.walk_s), (s) => String(mins(s))), rEta = rough && span(rough.map((r) => Date.parse(r.eta)), (t) => hm(new Date(t).toISOString()));
+  const ranged = !!rough && rough.length > 1, big = { fontSize: ranged ? '18px' : '22px' };
+  const about = <small className="mu2" data-about>약 </small>;
   const others = useMemo(() => (p.slots ?? []).filter((s) => hourOf(s.end) > a && hourOf(s.start) < b).slice(0, mine ? 3 : 4), [p.slots, a, b, mine]);
   const sims = robots.filter((r) => r.sim);
   return <div className="pane" style={{ left: '1548px', top: '156px', right: '24px', bottom: '24px', padding: '22px' }} aria-label="이 임무">
     <div className="lab">이 임무</div>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '14px', marginTop: '14px' }}>
-      <div><div className="lab">길이</div><b className="num" style={{ fontSize: '22px' }}>{ln}</b><small className="mu2"> {lu}</small></div>
-      <div><div className="lab">걷기 + 할 일</div><b className="num" style={{ fontSize: '22px' }}>{e ? `${mins(e.walk_s)} + ${mins(e.task_s)}` : '없음'}</b>{e && <small className="mu2"> 분</small>}{e && <Guess e={e} />}</div>
-      <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: '22px' }} data-plan-eta>{e ? hm(e.eta) : '없음'}</b></div>
-      <div><div className="lab">종료 시 배터리</div><b className="num" style={{ fontSize: '22px' }}>{e?.end_battery_pct != null ? Math.round(e.end_battery_pct) : '없음'}</b>{e?.end_battery_pct != null && <small className="mu2"> %</small>}</div>
+      <div><div className="lab">길이</div><b className="num" style={{ fontSize: '22px' }} data-plan-len>{ln}</b><small className="mu2"> {lu}</small></div>
+      <div><div className="lab">걷기 + 할 일</div>{e ? <><b className="num" style={{ fontSize: '22px' }}>{`${mins(e.walk_s)} + ${mins(e.task_s)}`}</b><small className="mu2"> 분</small><Guess e={e} /></>
+        : rough ? <>{about}<b className="num" style={big} data-plan-walk>{`${rWalk} + ${mins(task!)}`}</b><small className="mu2"> 분</small></> : <b className="num" style={{ fontSize: '22px' }} data-plan-walk>없음</b>}</div>
+      <div><div className="lab">예상 끝</div>{e ? <b className="num" style={{ fontSize: '22px' }} data-plan-eta>{hm(e.eta)}</b>
+        : rough ? <>{about}<b className="num" style={big} data-plan-eta>{rEta}</b></> : <b className="num" style={{ fontSize: '22px' }} data-plan-eta>없음</b>}</div>
+      <div><div className="lab">종료 시 배터리</div>{e?.end_battery_pct != null ? <><b className="num" style={{ fontSize: '22px' }}>{Math.round(e.end_battery_pct)}</b><small className="mu2"> %</small></>
+        : <><b className="num" style={{ fontSize: '22px' }} data-plan-bat>없음</b>{!e && !mine && <div className="lab" style={{ fontSize: '12px', marginTop: '2px' }} data-plan-bat-why>로봇 고르지 않음</div>}</>}</div>
     </div>
-    {!e && <Why>예상은 저장한 임무를 로봇 · 걷기 모드와 함께 고르면 나옵니다.</Why>}
+    {!e && <Why data-plan-why>{mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : L == null ? '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.' : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
+      : ranged ? '로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.' : '로봇을 고르기 전이라 재지 않은 표 값으로 셈한 값입니다.'}</Why>}
     <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
       <div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '800', color: '#4c9bff' }}><Ic d={IC.play} />모의 실행 전</div>
       <div className="lab" style={{ marginTop: '6px', lineHeight: '1.5', fontSize: '13px' }}>시뮬 로봇에서 이 임무를 실제로 돌려 지점 도착 · 할 일 결과를 봅니다.</div></div>
