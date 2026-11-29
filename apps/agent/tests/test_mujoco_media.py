@@ -291,6 +291,8 @@ def test_main_run_starts_and_cancels_media_and_survives_its_failure(monkeypatch,
     monkeypatch.setattr(main, 'Client', FakeClient)
     monkeypatch.setattr(main.sim_media, 'start', start)
     settings = Settings(url='ws://127.0.0.1:9/api/v1/agent/ws', token='fake-sim-token')
-    asyncio.run(main.run(settings, ['unused']))
+    # A time limit: if finally stops cancelling media, the gather waits forever and
+    # this fails with TimeoutError instead of hanging (the bridge ends after .3 s).
+    asyncio.run(asyncio.wait_for(main.run(settings, ['unused']), timeout=5))
     assert isinstance(seen['started'], main.Pose)
     assert seen.get('cancelled', False) is (mode == 'on')

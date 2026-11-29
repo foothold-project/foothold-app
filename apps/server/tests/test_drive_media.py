@@ -292,6 +292,46 @@ def test_viewer_cancelled_while_children_unwind_stays_a_scope_cancellation():
     assert asyncio.run(scenario()) is True
 
 
+def test_child_failing_after_host_left_cleanup_is_still_retrieved():
+    # The host task is cancelled while run_tasks waits for its cancelled children,
+    # so it leaves before they finish. A child that then ends with an error must
+    # still have that error read, or asyncio logs 'Task exception was never
+    # retrieved' when the task is collected.
+    import gc
+    from apps.server.fh_server.drive_media import Relay
+    reported = []
+    async def scenario():
+        asyncio.get_running_loop().set_exception_handler(lambda loop, context: reported.append(context))
+        unwinding, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def child():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                unwinding.set()
+                await release.wait()
+                finished.set()
+                raise RuntimeError('late child failure')
+        async def receive_only():
+            raise ValueError('observation socket is receive-only')
+        host = asyncio.create_task(Relay.run_tasks(None, [child(), receive_only()]))
+        await asyncio.wait_for(unwinding.wait(), 5)
+        host.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await host
+        release.set()
+        # Deadline: if settle regresses to gather, the child is cancelled a second
+        # time and never sets finished, so fail instead of hanging (Codex 12:46).
+        await asyncio.wait_for(finished.wait(), 5)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        del host
+        gc.collect()
+        await asyncio.sleep(0)
+    asyncio.run(scenario())
+    gc.collect()
+    assert not [c for c in reported if 'never retrieved' in str(c.get('message'))], reported
+
+
 def test_duplicate_jpeg_frame_headers_are_rejected_before_browser_decode(trial,seeded):
     rid=seeded['robots']['mine']; header=frame(rid)
     raw=base64.b64decode(header['jpeg']); at=raw.index(b'\xff\xc0')
