@@ -2,7 +2,9 @@
  *  자료는 PC 기록 탭과 같은 서버 /events(머리줄에서 고른 로봇 · 담당 로봇 0대면 서버가 주는 내 기록). 등급 칸(전체 · 위험 · 주의 · 정보)은 서버 severity 매개변수로 거른다.
  *  칸의 수는 받은 첫 쪽(최대 50건)의 서버 등급 수, 더 있으면 «+». 타일 색은 기록 표의 등급 알약과 같은 기준(sevOf: 정보로 저장된 실패 코드는 주의).
  *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류 · 사람, 클립(records.clips) · 사진. 시안의 자리 · 받은 사람 줄은 서버에 값이 없어 뺐다.
- *  시안 「지도에서 보기」는 폰에 지도 탭이 없어 뺐고, 그 자리에 run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport).
+ *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
+ *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
+ *  기록 범위 고르기는 목록 칸 밖 따로(가로 폰 = 위 줄 오른쪽 · 세로 = 등급 칸 아래 줄): 가로 390 높이에서 목록 줄을 한 줄이라도 더 보이게(W20 1130 재검 u3_3).
  *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글 */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
@@ -80,13 +82,13 @@ export function PhoneHistory(c: HistoryCtx) {
     <div className={`${g2} top`}><button type="button" className="bk" aria-label="조종 화면으로" onClick={() => c.go('drive')}><Ic s={18}><path d="M15 6l-6 6 6 6" /></Ic></button><b style={{ fontSize: '15px', fontWeight: 800 }}>알림</b></div>
     <div className={`${g2} seg`} role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
       <button key={name} type="button" className={g === k ? 'on' : undefined} aria-pressed={g === k} onClick={() => setG(k)}>{dot && <i style={{ background: dot }} />}{name}<small>{all.busy ? '' : count(k)}</small></button>)}</div>
+    <label className={`${g2} u33-history-filter`}><span>{en ? 'History range' : '기록 범위'}</span>
+      <select value={days} onChange={(e) => { setPick(null); setFocusErr(''); setDays(Number(e.target.value)); }}>
+        <option value={0}>{en ? 'All records' : '전체 기록'}</option>
+        {[7, 14, 30].map((n) => <option value={n} key={n}>{en ? `Sim history · ${n} days` : `시뮬 이력 · ${n} 일`}</option>)}
+      </select>
+    </label>
     <div className={`${g2} list`} aria-label="사건">
-      <label className="u33-history-filter">{en ? 'History range' : '기록 범위'}
-        <select value={days} onChange={(e) => { setPick(null); setFocusErr(''); setDays(Number(e.target.value)); }}>
-          <option value={0}>{en ? 'All records' : '전체 기록'}</option>
-          {[7, 14, 30].map((n) => <option value={n} key={n}>{en ? `Sim history · ${n} days` : `시뮬 이력 · ${n} 일`}</option>)}
-        </select>
-      </label>
       {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = dots([n.who(e), KIND_NAME[e.category] ?? '기타']);
         return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: light ? PICKED : PICKED_DK } : {}) }}>
           <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{PATH[e.category] ?? OTHER}</Ic></span>
@@ -102,7 +104,7 @@ export function PhoneHistory(c: HistoryCtx) {
       {!ev.busy && (ev.next || ev.err) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}
     </div>
     {(shown || focusErr) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
-      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} />
+      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
         : <div className="ln" role="alert">{focusErr}</div>}
     </div>}
     {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} />}
@@ -110,8 +112,12 @@ export function PhoneHistory(c: HistoryCtx) {
 }
 
 type Got = { ok?: EventClip } | { why: string } | null;
+/** 시안 「지도에서 보기」 아이콘(map-pin) */
+const PIN = <><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></>;
+/** 사건에 지도 · 자리 값이 있나(임무 사건 floor_id · map_version_id, 자리 pose). 없으면 「지도에서 보기」 를 두지 않는다 */
+export const placed = (e: Ev) => { const d = e.data ?? {}; return typeof d.floor_id === 'string' || typeof d.map_version_id === 'string' || (!!d.pose && typeof d.pose === 'object'); };
 /** 오른쪽 칸 = 시안 .det. 클립은 클립 사건(clipEvent: data.clip 참 또는 영상 id)이고 로봇이 있을 때만, 누르면 서버 클립을 받아 그 칸에서 튼다 */
-function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void }) {
+function Picked({ e, who, by, cancel, run, map }: { e: Ev; who: string; by: string; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void; map: (robot: string) => void }) {
   const t = toneOf(e), [clip, setClip] = useState<Got>(null), [asked, setAsked] = useState(false), live = useRef(true);
   const [joint, setJoint] = useState<JointLogReplay | { why: string } | null>(null);
   const history = !!e.data?.sim_history;
@@ -141,6 +147,7 @@ function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; c
       : e.code === 'PHOTO_STORED' && <div className="ln" data-photo="bad">사진을 불러오지 못함</div>}
     {e.code === 'PHOTO_STORE_FAILED' && <div className="ln" data-photo="failed">사진 저장 실패 · 사진 없음</div>}
     {by && <div className="ln"><Ic s={14}><><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></></Ic><b>{by}</b>· 이 기록의 사람</div>}
-    {e.run_id && <button type="button" className="act2" onClick={(x) => run(e.run_id!, x.currentTarget)}><Ic s={15}>{PATH.RUN}</Ic>실행 기록 보기</button>}
+    {e.run_id && <button type="button" className="sbtn u33-run" onClick={(x) => run(e.run_id!, x.currentTarget)}><Ic s={15}>{PATH.RUN}</Ic>실행 기록 보기</button>}
+    {e.robot_id && placed(e) && <button type="button" className="act2" data-map onClick={() => map(e.robot_id!)}><Ic s={15}>{PIN}</Ic>지도에서 보기</button>}
   </>;
 }
