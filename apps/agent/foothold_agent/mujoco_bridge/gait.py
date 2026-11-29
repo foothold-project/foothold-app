@@ -7,7 +7,8 @@ simulated or demo robot as from the real one.
 The sim has no Unitree factory walk: in every mode the child walks with the same policy ONNX. What changes
 is the reported mode and control, and through control the server's gates, exactly as on the real robot:
   classic · sport -> control FACTORY (순정)   start -> control LOWLEVEL (저수준 START)   ame2 -> GAIT_NOT_READY
-It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic).
+It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic), except when
+FH_SIM_POLICY_DIR names a START policy folder (start-*): then it starts in start (LOWLEVEL) (mai 11/29 20:08).
 
 Rules (go2_direct.gait.Gait.request order, sim gates):
   REJECTED GAIT_BUSY (a switch or a run already drives) · GAIT_LATCHED · GAIT_NOT_READY (ame2)
@@ -26,6 +27,7 @@ sdk_code stays None: no Unitree SDK call is made here.
 """
 
 import time
+from pathlib import Path
 
 from ..safety.core import STATE_STALE
 from .posture import sample_of
@@ -35,6 +37,11 @@ AVAILABLE = ['classic', 'sport', 'start']  # contract GAIT_ORDER; ame2 waits for
 LOWLEVEL = ('start', 'ame2')
 SWITCH_S = 1.0
 INITIAL = 'classic'
+
+
+def initial_gait(env):
+    """'start' when the child walks a START policy folder (FH_SIM_POLICY_DIR named start-*), else INITIAL."""
+    return 'start' if Path(env.get('FH_SIM_POLICY_DIR') or '').name.startswith('start-') else INITIAL
 
 
 class SimGait:

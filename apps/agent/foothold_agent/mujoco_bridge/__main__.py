@@ -30,7 +30,7 @@ from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
 from .node import MujocoNode, sim_charge
-from .gait import SimGait
+from .gait import SimGait, initial_gait
 from .posture import SimPosture
 
 CHILD = Path(__file__).resolve().parents[3] / 'simagent' / 'child.mjs'  # apps/simagent
@@ -298,8 +298,9 @@ async def run(settings, command, cfg=None):
             client = Client(session, sink, settings)
         # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
         posture = (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
-        # Walking mode (A7): starts classic (FACTORY) like a booted Go2; the child walks the same ONNX in every mode.
-        (hub.session if hub is not None else session).gait_handler = SimGait()
+        # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
+        # is a START policy folder; the child walks the same ONNX in every mode.
+        (hub.session if hub is not None else session).gait_handler = SimGait(initial=initial_gait(os.environ))
         install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
         session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
         client.update_telemetry(bridge.inputs.telemetry.snapshot())

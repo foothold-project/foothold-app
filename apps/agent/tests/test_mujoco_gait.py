@@ -181,3 +181,29 @@ def test_stale_posture_sample_is_not_standing():
     assert not g.request(frame(), telemetry=telemetry('STANDING', clock.t + 5), **gate)  # from the future
     assert g.result['code'] == 'GAIT_NOT_STANDING'
     assert g.request(frame(), telemetry=telemetry('STANDING', clock.t - STATE_STALE + .01), **gate)
+
+
+def test_initial_gait_follows_the_start_policy_folder():
+    # 11/29 mai 20:08: START 정책 폴더로 띄운 시뮬은 처음부터 start · LOWLEVEL. 아니면 지금처럼 classic · FACTORY.
+    from foothold_agent.mujoco_bridge.gait import initial_gait
+    start = initial_gait({'FH_SIM_POLICY_DIR': '/data/foothold-policy/start-F-Gamp3s2-m250-app'})
+    assert start == 'start' and SimGait(initial=start).control == 'LOWLEVEL'
+    assert SimGait(initial=start).state()['gait'] == 'start'
+    assert initial_gait({'FH_SIM_POLICY_DIR': '/data/foothold-policy/start-F-Gamp3s2-m250-app/'}) == 'start'
+    assert initial_gait({}) == 'classic' and initial_gait({'FH_SIM_SRC': '/x/start-m15500'}) == 'classic'
+    assert initial_gait({'FH_SIM_POLICY_DIR': '/data/policies'}) == 'classic'
+    assert SimGait(initial=initial_gait({})).control == 'FACTORY'
+
+
+def test_start_initial_sim_still_takes_run_start():
+    # 11/29 mai 20:29: start · LOWLEVEL 로 시작한 시뮬도 임무 시작은 지금처럼 (run.start 는 control 을 보지 않는다).
+    clock = Clock()
+    s = Session(now=clock)
+    s.gait_handler = SimGait(now=clock, initial='start')
+    s.connect()
+    s.receive({'t': 'lease', 'lease_id': str(uuid4()), 'holder_type': 'RUN:run-1'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    assert s._state()['control'] == 'LOWLEVEL'
+    s.receive({'t': 'run.start', 'run_id': 'run-1', 'plan': {'segments': []}, 'missions': {},
+               'policy': {'link_loss_wait_s': 30}})
+    assert s.run is not None and s.run['run_id'] == 'run-1'
