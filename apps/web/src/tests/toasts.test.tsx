@@ -4,7 +4,7 @@ import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
-import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastTimers, useToast } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastOvers, savedToastTimers, useToast } from '../proto/toasts';
 import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -257,6 +257,14 @@ describe('Codex 46ae926e P2 · P3', () => {
     tick(TOAST_LEAVE_MS);
     expect(shown()).toEqual([]);
     draw([note(1)]);   // 넣는 쪽은 그대로
+    expect(savedToastTimers()).toBe(0);
+  });
+  it('P3: 사라지는 중에 넣는 쪽이 알림을 빼도 닫은 열쇠 표에 `글\u0002undefined` 가 남지 않음', () => {
+    draw([note(1)]); tick(1000);
+    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });   // 사라지기 시작
+    draw([]);   // 사라지는 사이 넣는 쪽이 뺌 → born 에서 빠짐
+    tick(TOAST_LEAVE_MS);   // 그 뒤 end(s)
+    expect(savedToastOvers()).toBe(0);
     expect(savedToastTimers()).toBe(0);
   });
   it('P3(a58b14f9): 움직임 줄이기에서 「닫기」(바로 end) 뒤 effect 정리가 남은 시간을 다시 적지 않음', () => {

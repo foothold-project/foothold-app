@@ -581,6 +581,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}
         menu={<>{logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}<ThemeNav /></>} />
+      {/* 정지 고르기: 제 겹(.ap-pick)만 알림 위로. 화면 겹(.ap-in · 옛 탭 .old 는 불투명 본문)은 올리지 않음(Codex a58b14f9 P2) · 머리줄 바로 뒤(본문보다 앞 · 읽는 차례 · Codex P2) */}
+      {pickEl && <div className={`fh ap-in ap-pick${light ? ' light' : ''}`}>{pickEl}</div>}
       {proto5 ? <><Guard key="u5"><Control5 {...ctx!} stop={stopOne} mayStop={(id) => stops.some((r) => r.id === id)} /></Guard>
         <div className={`fh ap-in${light ? ' light' : ''}`}><h1 className="ap-sr">{title}</h1></div></>
         : u6 ? <>
@@ -597,8 +599,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         <h1 className="ap-sr">{title}</h1>
         <div className="fh-body">{mainEl}</div>
       </div>}
-      {/* 정지 고르기: 제 겹(.ap-pick)만 알림 위로. 화면 겹(.ap-in · 옛 탭 .old 는 불투명 본문)은 올리지 않음(Codex a58b14f9 P2) */}
-      {pickEl && <div className={`fh ap-in ap-pick${light ? ' light' : ''}`}>{pickEl}</div>}
       {/* 알림 자리: 머리줄과 같은 층(.proto 바로 아래) · 머리줄 위에 보이고 눌림(Codex P1) */}
       <div className={`fh ap-top${light ? ' light' : ''}`}>{bandEl}</div>
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
