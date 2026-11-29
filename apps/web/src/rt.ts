@@ -159,7 +159,11 @@ const subs = new Set<() => void>();
 let ver = 0, n = 0, seq = 0, releases = 0, tries = 0, lastRx = 0, lastPing = 0, want = false;
 let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconnect) 그 세션이 시작한 STOP 타이머·HTTP 를 모두 거둔다
 let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
-let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined, keepBeat: ReturnType<typeof setInterval> | undefined;
+/** 조종 화면 없이 조종권을 쥐는 곳(모두 재개 · keep) 수. 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · app-lx 18:04) → 화면이 없으면 rt 가 KEEP_MS 마다 0 을 보냄.
+ *  화면이 열리면(active > keepers) 그 화면의 입력 고리만 보냄 = 로봇마다 보내는 곳 하나 · seq 하나(++seq) */
+const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
+export const KEEP_MS = 100;
 
 /** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
 let failSeq = 0;
@@ -275,6 +279,7 @@ function closed(code: number, upMs: number) {
 /** 1 s 마다 ping(조종 중에도 — 받는 쪽 3 s 판정용), 3 s 동안 아무것도 못 받으면 끊김으로 보고 다시 연결 */
 function startBeat() {
   stopBeat();
+  keepBeat = setInterval(() => { for (const [id] of keepers) if ((active.get(id) ?? 0) <= (keepers.get(id) ?? 0) && get(id).lease) rt.cmd(id, [0, 0]); }, KEEP_MS);
   beat = setInterval(() => {
     if (!sock) return;
     const t = now();
@@ -297,7 +302,7 @@ function startBeat() {
     }
   }, 250);
 }
-const stopBeat = () => clearInterval(beat);
+const stopBeat = () => { clearInterval(beat); clearInterval(keepBeat); };
 
 function receive(m: { t?: unknown }) {
   switch (m.t) {
@@ -469,7 +474,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -487,6 +492,15 @@ export const rt = {
   },
   /** 끊김·거부 뒤 [다시 연결] */
   reconnect() { if (!want) { want = true; startBeat(); } tries = 0; open(); },
+  /** 이 로봇을 연 곳 수(조종 화면 · 모두 재개 차례). 2 이상이면 다른 화면도 입력을 보냄 */
+  watching(id: string) { return active.get(id) ?? 0; },
+  /** 마지막으로 실제 보낸 cmd 때와 0 이었는지(모두 재개의 0.3 s 0 확인) */
+  lastCmd(id: string) { return { at: cmdAt.get(id) ?? null, zero: lastZero.get(id) ?? false }; },
+  /** 화면 없이 조종권을 쥠(모두 재개): watch 와 같고 + 화면이 없는 동안 rt 가 0 을 KEEP_MS 마다(심장 박동). 닫으면 watch 처럼 마지막이 돌려줌 */
+  keep(id: string) {
+    keepers.set(id, (keepers.get(id) ?? 0) + 1); const un = rt.watch(id);
+    return () => { const k = (keepers.get(id) ?? 1) - 1; if (k > 0) keepers.set(id, k); else keepers.delete(id); un(); };
+  },
   /** 조종 화면이 이 로봇을 연 동안. 닫으면 조종권을 돌려준다 */
   watch(id: string) {
     active.set(id, (active.get(id) ?? 0) + 1);
@@ -604,7 +618,7 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».

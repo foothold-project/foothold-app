@@ -280,6 +280,61 @@ describe('결정 78 · 「모두 재개」', () => {
     act(() => { w.recv(lease('d1', LEE, 'T-again')); });   // 지켜보기가 풀렸으면 관제 탭은 새로 온 lease 를 쥐지 않음(leave)
     expect(of('d1').filter((t) => t === 'hidden' || t === 'lease.release').length).toBeGreaterThan(0);
   });
+  // app-lx 18:04: 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · seq 는 늘어야 · 0 은 늘 받음). 같은 lease 를 두 곳이 보내면 seq 어긋남 → 보내는 곳은 rt 하나
+  const cmds = (id: string) => order.filter((m) => m.robot === id && m.t === 'cmd') as unknown as { seq: number; axes: number[] }[];
+  const heldD1 = () => { mount(); stopAll(); act(() => { push('d1', PAUSED('d1')); }); click(resAll()!); tick(500); expect(res('d1')).toBe(`■ D1 · ${HELD} 돌려주기`); };
+  it('[app-lx 18:04] 재개 뒤 쥔 채: 15 s 창마다 cmd 가 나감 · seq 는 늘기만(같은 값 · 거꾸로 없음) · 0 [0,0,0]', () => {
+    heldD1();
+    const c0 = cmds('d1').length;
+    for (let k = 0; k < 4; k++) { const a = cmds('d1').length; tick(15_000); expect(cmds('d1').length).toBeGreaterThan(a); }
+    const all = order.filter((m) => m.t === 'cmd').map((m) => (m as unknown as { seq: number }).seq);
+    expect(all.every((v, i) => i === 0 || v > all[i - 1])).toBe(true);   // 이 화면이 보낸 cmd 전부(모든 로봇) seq 하나 줄
+    expect(cmds('d1').slice(c0).every((m) => m.axes.length === 3 && m.axes.every((v) => v === 0))).toBe(true);
+  });
+  it('[reviewer 88f4c870 중간 · app-lx 18:04] 다른 화면이 그 로봇을 열면 그 화면 입력만(rt keep 0 은 멈춤) · 입력 값 그대로 · 닫으면 rt 가 0 을 이어 감', () => {
+    heldD1();
+    const un = rt.watch('d1');   // 로봇 탭 · 조종 화면이 그 로봇을 엶(그 화면의 입력 고리)
+    const c0 = cmds('d1').length;
+    tick(1000);
+    expect(cmds('d1').length).toBe(c0);   // 화면이 보내지 않으면 rt keep 도 보내지 않음 = 보내는 곳 하나
+    act(() => { rt.cmd('d1', [0.4, 0]); });
+    expect(cmds('d1').slice(c0).map((m) => m.axes)).toEqual([[0.4, 0, 0]]);   // 입력 값 그대로 · 사이에 0 이 끼지 않음
+    tick(300);
+    expect(cmds('d1').length).toBe(c0 + 1);
+    un();
+    tick(1000);
+    expect(cmds('d1').length).toBeGreaterThan(c0 + 5);   // 화면을 닫으면 쥔 채 rt keep 0 을 다시
+  });
+  it('[app-lx 18:04] 풀린 뒤 0.3 s 0 확인 중 다른 화면이 움직임을 보내면 resume 은 그 뒤 0 이 0.3 s 이어진 다음에', () => {
+    mount(); stopAll(); act(() => { push('d1', PAUSED('d1')); });
+    click(resAll()!); tick(150);
+    expect(of('d1')).not.toContain('run.control');
+    const un = rt.watch('d1');
+    act(() => { rt.cmd('d1', [0.4, 0]); });
+    for (let t = 0; t < 250; t += 50) { tick(50); act(() => { rt.cmd('d1', [0.4, 0]); }); }
+    expect(of('d1')).not.toContain('run.control');   // 움직임 중에는 resume 없음
+    for (let t = 0; t < 200; t += 50) { tick(50); act(() => { rt.cmd('d1', [0, 0]); }); }
+    expect(of('d1')).not.toContain('run.control');   // 0 이 아직 0.3 s 안 됨
+    for (let t = 0; t < 400; t += 50) { tick(50); act(() => { rt.cmd('d1', [0, 0]); }); }
+    expect(of('d1')).toContain('run.control');
+    un();
+  });
+  it('[reviewer 88f4c870 N7] 조종권이 사라지면(돌려주기 · 회수) 0 도 끝', () => {
+    heldD1();
+    act(() => { w.recv(lease('d1', null)); });
+    const c0 = cmds('d1').length;
+    tick(2000);
+    expect(cmds('d1').length).toBe(c0);
+  });
+  it('[reviewer 88f4c870] 새 모두 정지로 결과 줄을 비워도 아직 쥔 로봇의 「돌려주기」 는 남음', () => {
+    heldD1();
+    act(() => { push('s1', { latched: false }); });
+    stopAll();
+    expect($('[data-resume-give="d1"]')).not.toBeNull();
+    click($('[data-resume-give="d1"]')!);
+    expect(of('d1')).toContain('lease.release');
+    expect($('[data-resume-give="d1"]')).toBeNull();
+  });
   it('[Codex c856e6f4 P2] 전달 뒤 에이전트 거절(run_result REJECTED) = 시간 넘김이 아니라 거절과 까닭 · 반납', () => {
     mount('u-lee', FOUR, { agentNo: ['d1'] });
     stopAll();

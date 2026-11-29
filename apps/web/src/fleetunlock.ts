@@ -39,7 +39,7 @@ export function resumePlan(user: User, robots: Robot[], sent?: Record<string, nu
   return { go, no };
 }
 
-/** 각 단계 답 기다림 상한 · 0 입력 간격(약 10 Hz) */
+/** 각 단계 답 기다림 상한 · 0 확인 간격(보냄은 rt keep 틱 하나 · 이 모듈은 보내지 않음) */
 export const STEP_WAIT_MS = 5_000, ZERO_MS = 100;
 /** 다시 돎 = 이 상태 · wait_reason 없음(app-lx 17:19) */
 const GOING = new Set(['MOVING', 'AT_WAYPOINT', 'PERFORMING']);
@@ -58,19 +58,21 @@ export function resumeAll(go: { r: Robot; take: boolean }[], note: (n: FleetNote
 
 function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
   const id = r.id, stopN = rt.get(id).stop?.n ?? null, gen = rt.get(id).stop?.gen ?? null, fail0 = rt.get(id).fail?.seq ?? null;
-  let held = false, hold = 0, end = false, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
-  const unwatch = rt.watch(id);   // 관제 탭은 조종 화면이 아니라 받은 lease 를 바로 돌려줌(rt watch · active) → 이 차례 동안만 조종 화면처럼 엶
+  let hold = 0, end = false, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
+  // 관제 탭은 조종 화면이 아니라 받은 lease 를 바로 돌려줌 → rt.keep = 이 차례(와 재개 뒤 쥔 채) 동안 조종 화면처럼 엶 + 화면이 없으면 rt 가 0 을 보냄(cmd = 조종권 심장 박동 · app-lx 18:04).
+  // 0 · 입력을 보내는 곳은 로봇마다 rt 하나(화면이 열리면 그 화면 입력 고리) · 이 모듈은 cmd 를 보내지 않음(같은 lease 두 보냄 → seq 어긋남 · 0 과 움직임 번갈아)
+  const unwatch = rt.keep(id);
   const arm = (why: string) => { clearTimeout(wait); wait = window.setTimeout(() => finish(why, 'warn'), STEP_WAIT_MS); };
   function finish(text: string, tone: FleetNote['tone']) {
-    if (end) return; end = true; off(); clearTimeout(wait); clearTimeout(hold); clearInterval(beat);
+    if (end) return; end = true; off(); clearTimeout(wait); clearTimeout(hold); clearTimeout(beat);
     if (take && rt.get(id).lease) rt.release(id);   // 받은 조종권은 성공 · 실패 모두 바로 돌려줌(lease.release)
     unwatch();
     note({ robot: id, name: r.name, text, tone });
   }
-  // 재개 뒤: 조종권 · 0 입력(heartbeat)을 쥔 채 확인 고리만 끝냄. 조종권이 사라지면(사람 「돌려주기」 · 서버 회수) 0 입력 · rt 지켜보기를 풂
+  // 재개 뒤: 조종권을 쥔 채(rt keep 틱이 0 을 이어 보냄) 확인 고리만 끝냄. 조종권이 사라지면(사람 「돌려주기」 · 서버 회수) keep 을 풂 = 0 도 끝
   function keep(text: string, tone: FleetNote['tone']) {
-    if (end) return; end = true; held = true; off(); clearTimeout(wait); clearTimeout(hold);
-    const gone = rt.subscribe(() => { if (!rt.get(id).lease) { gone(); clearInterval(beat); unwatch(); } });
+    if (end) return; end = true; off(); clearTimeout(wait); clearTimeout(hold); clearTimeout(beat);
+    const gone = rt.subscribe(() => { if (!rt.get(id).lease) { gone(); unwatch(); } });
     note({ robot: id, name: r.name, text, tone, held: true });
   }
   function unlock() {
@@ -78,14 +80,15 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
     if (gen != null && rt.get(id).state?.stop_gen !== gen) return finish(NEWER, 'warn');   // 이 STOP 이 건 세대만 풂(unlock 은 지금 stop_gen 을 실음)
     rt.unlock(id, (why) => { if (why) finish(`잠금 풀기 거절 · ${why}`, 'bad'); });
   }
+  // 풀린 뒤 0 이 0.3 s 이어졌는지 본다(보냄은 rt). 마지막 보낸 cmd 가 0 이 아니면(화면 입력) 처음부터
   function zero() {
-    if (end && !held) return;   // 재개 뒤 쥔 채(keep)면 0 입력(heartbeat)을 이어 감
-    rt.cmd(id, [0, 0]);
-    const l = rt.get(id);
-    if (step !== 'zero' || l.state?.latched !== false || !l.zeroed) return;
-    if (!z0) z0 = rt.now();   // 풀린 뒤 실제로 보낸 첫 0
-    if (rt.now() - z0 >= ZERO_HOLD_MS) {   // 0 을 0.3 s 이상 보낸 뒤 · 마지막 0 바로 다음 resume
-      step = 'resume'; arm('재개 답 안 옴');   // 0 입력은 resume 뒤에도 이어 감(USER lease heartbeat = cmd · 05-API §6.5)
+    if (end || step !== 'zero') return;
+    const l = rt.get(id), c = rt.lastCmd(id);
+    beat = window.setTimeout(zero, ZERO_MS);
+    if (l.state?.latched !== false || !l.zeroed || c.at == null || !c.zero || rt.now() - c.at > ZERO_HOLD_MS) { z0 = 0; return; }
+    if (!z0) z0 = c.at;   // 풀린 뒤 실제로 보낸 첫 0
+    if (rt.now() - z0 >= ZERO_HOLD_MS) {   // 0 을 0.3 s 이상 보낸 뒤 resume
+      clearTimeout(beat); step = 'resume'; arm('재개 답 안 옴');
       if (rt.run(id, 'resume', { run_id: runId }) === false) finish('잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)', 'bad');
     }
   }
@@ -117,7 +120,7 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
       const run = l.state.run?.status === 'PAUSED' ? l.state.run : null;
       if (!run) return finish('잠금 풀림', 'ok');
       runId = run.run_id; step = 'zero'; arm('잠금 풀림 · 중립 확인 못 해 재개는 보내지 않았습니다');
-      beat = window.setInterval(zero, ZERO_MS); return zero();
+      return zero();
     }
     if (step === 'resume') {
       const q = l.runReq;
