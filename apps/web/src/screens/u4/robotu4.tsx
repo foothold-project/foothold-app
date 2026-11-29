@@ -485,7 +485,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`
         : `${r.name} 로봇을 보관합니다 · 기록은 남습니다${r.sim ? ' · 시뮬 몸도 내려갑니다' : ''}`}</span>
-      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
+      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
     {own && !r.sim && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}

@@ -651,8 +651,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
       expect(b.getAttribute('aria-disabled')).toBeNull();
       const ask = async () => { await click(s.querySelector('[data-u4-delete]')); return s.querySelector('[role="group"][aria-label="확인"]'); };
-      const go = () => click([...s.querySelectorAll('button')].find((x) => x.textContent === '지우기')!);
-      expect((await ask())!.textContent).toContain(`${r.name} 로봇을 보관합니다 · 기록은 남습니다${sim ? ' · 시뮬 몸도 내려갑니다' : '지우기'}`);
+      const go = () => click([...s.querySelectorAll('button')].find((x) => x.textContent === '보관')!);
+      expect((await ask())!.textContent).toContain(`${r.name} 로봇을 보관합니다 · 기록은 남습니다${sim ? ' · 시뮬 몸도 내려갑니다' : '보관'}`);
       expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);   // 확인 전에는 보내지 않음
       code = 409; why = 'SIM_SLOT_BUSY';
       await go();
@@ -671,6 +671,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     }
     expect(en('K-02 로봇을 보관합니다 · 기록은 남습니다 · 시뮬 몸도 내려갑니다')).toBe('Archive robot K-02 · history is kept · the sim body is taken down too');
     expect(en('Go2-7 로봇을 보관합니다 · 기록은 남습니다')).toBe('Archive robot Go2-7 · history is kept');
+    expect(en('보관')).toBe('Archive');   // 확인 단추(lead 15:57)
     expect(en('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다')).not.toMatch(/[가-힣]/);
     expect(en('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시')).not.toMatch(/[가-힣]/);
   });
