@@ -13,7 +13,7 @@ import time
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter
+from .wake import STOP_WORDS, Flow, Segmenter, stop_phrase
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -48,6 +48,7 @@ class Runner:
         self.segmenter = Segmenter()
         self.mute_until = 0.0
         self.closed = False
+        self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
     def say(self, *names):
@@ -104,6 +105,14 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         for utterance in self.segmenter.feed(chunk):
+            if self.worker is not None and self.worker.is_alive():
+                # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
+                heard = self.flow.local(utterance)
+                if stop_phrase(heard):
+                    self.flow.last = {'heard': heard, 'score': None}
+                    self._stop_now(heard)
+                    return
+                continue
             t0 = self.now()
             # 받아쓰기 (로봇 안 · 서버) 전에 붙잡는다. 못 잡으면 (루프가 늦음) 움직임은 버리게 (정지는 그대로)
             mark = self._on_loop(self.actor.mark) or ('unavailable',)
@@ -113,15 +122,18 @@ class Runner:
                 self.log.append(('wake', self.flow.last))
                 self.say('wake')
                 return  # 대답 동안 들어온 나머지는 버림
-            if kind == 'command':
-                self.handle(audio, mark)
+            if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
+                self.worker = threading.Thread(target=self.handle, args=(audio, mark), name='fh-voice-cmd', daemon=True)
+                self.worker.start()
                 return
-            if kind == 'stop':  # 이름 없는 정지 말: 서버에 묻지 않고 바로
-                heard = (self.flow.last or {}).get('heard', '')
-                outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
-                self.log.append(('command', outcome))
-                self.say(outcome, REPLY.get(outcome, 'error'))
+            if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
+                self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    def _stop_now(self, heard):
+        outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+        self.log.append(('command', outcome))
+        self.say(outcome, REPLY.get(outcome, 'error'))
 
     def run(self):
         try:
@@ -132,6 +144,8 @@ class Runner:
         except Exception:
             log.exception('voice input stopped')
         finally:
+            if self.worker is not None:
+                self.worker.join(self.timeout_s + 5)
             self.io.close()
 
     def close(self):

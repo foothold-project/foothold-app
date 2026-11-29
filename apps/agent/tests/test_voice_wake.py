@@ -461,3 +461,33 @@ def test_stop_phrase_wins_over_a_colliding_name(alias):
 def test_polite_stop_without_name(text):
     from foothold_agent.voice.wake import stop_phrase
     assert stop_phrase(text)
+
+
+def test_spoken_stop_cuts_a_voice_drive_in_progress(h):
+    # Codex 3 차 P1: 앞 명령이 움직이는 동안에도 마이크가 정지 말을 듣고 바로 잠근다 (SF-02).
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(0.8) + tone(0.6) + quiet(1)
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가', '멈춰']), relay, pcm=pcm)
+    started = threading.Event()
+
+    async def slow_sleep(sec):  # 실제 시간으로 움직이는 2 s (마이크가 그동안 다음 말을 듣는다)
+        started.set()
+        await asyncio.sleep(0.05)
+        h.clock.t = round(h.clock.t + sec, 6)
+        h.state(False)
+        h.hub.tick()
+    a.sleep = slow_sleep
+    real_chunks = io.chunks
+
+    def chunks():
+        for i, chunk in enumerate(real_chunks()):
+            if i == 20:  # 명령 말까지 넣은 뒤 움직임이 시작될 때까지 기다렸다가 정지 말
+                started.wait(5)
+            yield chunk
+    io.chunks = chunks
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    outcomes = [o for k, o in r.log if k == 'command']
+    assert 'stopped' in outcomes and 'interrupted' in outcomes, r.log
+    assert h.hub.session.core.latch and h.outputs[-1].velocity in (Z, (0, 0, 0))

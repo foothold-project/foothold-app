@@ -26,6 +26,7 @@ import time
 
 HEX32 = re.compile(r'[0-9a-fA-F]{32}')
 ENV_KEY = 'GO2_WEBRTC_AES_KEY'
+SHOW = ('series', 'model', 'packageVersion', 'hardwareVersion')  # list 가 값을 보이는 칸 (판 · 꼴만)
 JETSON_KEY = '/home/nvidia/foothold-robot/private/go2_aes.key'
 
 
@@ -79,16 +80,21 @@ def write_key(path, key):
     os.replace(tmp, path)
 
 
+class DuplicateKey(ValueError):
+    pass
+
+
 def env_get(path, name=ENV_KEY):
-    """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다."""
+    """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다.
+    같은 이름 줄이 둘 이상이면 DuplicateKey (셸은 마지막 줄을 쓰므로 어느 쪽인지 정하지 않고 멈춘다)."""
     try:
         with open(path, encoding='utf-8') as f:
-            for line in f:
-                if line.startswith(name + '='):
-                    return line[len(name) + 1:].strip() or None
+            found = [line[len(name) + 1:].strip() for line in f if line.startswith(name + '=')]
     except FileNotFoundError:
         return None
-    return None
+    if len(found) > 1:
+        raise DuplicateKey(name)
+    return (found[0] or None) if found else None
 
 
 def env_set(path, value, name=ENV_KEY):
@@ -138,7 +144,10 @@ def ssh(host, command, data=None, run=subprocess.run):
 
 def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     """foothold.env 에 키가 있으면 Jetson 파일로, 없고 Jetson 파일이 쓸 만하면 foothold.env 로. 끝에 sha256 이 같은지만 말한다."""
-    local = env_get(env_path)
+    try:
+        local = env_get(env_path)
+    except DuplicateKey:
+        return 1, f'{ENV_KEY} 줄이 둘 이상 (하나만 남기세요)'
     if local is not None and not HEX32.fullmatch(local):
         return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
     q = shlex.quote(remote)
@@ -148,19 +157,24 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode:
             return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'
-        moved, expect = 'foothold.env → Jetson', local.lower()
+        moved = 'foothold.env → Jetson'
     else:
         r = ssh(host, f'test "$(stat -c %a {q})" = 600 && head -c 64 {q}', None, run)
         remote_key = r.stdout.decode('ascii', 'replace').strip() if r.returncode == 0 else ''
         if not HEX32.fullmatch(remote_key):
             return 1, '양쪽 다 키 없음 (foothold.env 줄 없음 · Jetson 파일 없음 또는 600 아님)'
-        env_set(env_path, remote_key.lower())
-        moved, expect = 'Jetson → foothold.env', None
         raw = r.stdout  # Jetson 파일은 받은 바이트 그대로 견준다 (대소문자 · 끝 줄바꿈 유무)
-    r = ssh(host, f'sha256sum < {q}', None, run)
-    # Jetson 쪽은 「값 + 줄바꿈」 의 해시
-    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256(raw if expect is None else (expect + '\n').encode()).hexdigest().encode()]
+        if not remote_same(host, q, raw, run):  # 읽은 사이 바뀌었으면 foothold.env 는 그대로 둔다
+            return 1, 'Jetson → foothold.env 안 함 · 읽는 사이 Jetson 파일이 바뀜 (다시 해 보세요)'
+        env_set(env_path, remote_key.lower())
+        return 0, 'Jetson → foothold.env · 양쪽 같음 (32 hex · 값은 찍지 않음)'
+    same = remote_same(host, q, (local.lower() + '\n').encode('ascii'), run)
     return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
+
+
+def remote_same(host, q, expected, run):
+    r = ssh(host, f'sha256sum < {q}', None, run)
+    return r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256(expected).hexdigest().encode()]
 
 
 def login(args):
@@ -207,7 +221,11 @@ def main(argv=None):
             print(('키 파일 쓸 수 있음 (32 hex · 600)' if ok else '키 파일 못 씀: ' + why) + ' · ' + args.path)
             code |= not ok
         if args.env:
-            value = env_get(args.env)
+            try:
+                value = env_get(args.env)
+            except DuplicateKey:
+                print(f'{ENV_KEY} 줄이 둘 이상 (하나만 남기세요) · ' + args.env)
+                return 1
             try:
                 st = os.stat(args.env)
                 private = stat.S_ISREG(st.st_mode) and not st.st_mode & 0o077
@@ -234,6 +252,10 @@ def main(argv=None):
             online = '?' if d.online is None else ('켜짐' if d.online else '꺼짐')
             print(f'  SN {d.sn} · 별명 {d.alias or "-"} · {d.series or "-"} {d.model or ""} · {online} · '
                   f'키 {"있음" if d.key else "없음 (펌웨어 1.1.15 아래면 필요 없음)"}')
+            raw = getattr(d, 'raw', None) or {}
+            shown = {k: raw.get(k) for k in SHOW if raw.get(k) not in (None, '')}  # 판 · 꼴 (키 · 비밀 아님)
+            if shown:
+                print('    ' + ' · '.join(f'{k} {str(v)[:40]}' for k, v in shown.items()))
             if args.fields:  # 클라우드가 돌려준 칸 이름과 비었는지만 (값은 찍지 않음): 키가 다른 이름 칸에 오는지 보려고
                 raw = getattr(d, 'raw', None) or {}
                 print('    칸: ' + ' · '.join(f'{k}({"값" if raw[k] not in (None, "", [], {}) else "빔"})' for k in sorted(raw)))
