@@ -45,6 +45,58 @@ const show = (f: DriveFeed, o: { small?: boolean; start?: '3d' | 'top' } = {}) =
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const setHidden = (h: boolean) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
 
+it('caps fading odom scans and clears them on expiry, epoch or raw fallback', () => {
+  const start = Date.now();
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - start);
+  const scan = (seq: number, lidarStream = 'r1/42', frame = 'odom') =>
+    ({ ...feed(4000, seq, frame), lidarStream, at: performance.now() });
+  show(scan(1));
+  for (let seq = 2; seq <= 10; seq++) {
+    show(scan(seq));
+    act(() => { vi.advanceTimersByTime(495); });
+  }
+  const trail = () => Number($('[data-lidar3d]')!.dataset.l3TrailPoints);
+  expect(trail()).toBeGreaterThan(0);
+  expect(trail()).toBeLessThanOrEqual(4000);
+  expect(gl.drawn).toBe(4000 + trail());
+  const opacities = () => ($('[data-lidar3d]')!.dataset.l3TrailOpacity ?? '').split(',').map(Number);
+  const before = Math.max(...opacities());
+  act(() => { vi.advanceTimersByTime(500); });
+  expect(Math.max(...opacities())).toBeLessThan(before);
+  act(() => { vi.advanceTimersByTime(2500); });
+  expect(trail()).toBe(0);
+  show(scan(11));
+  act(() => { vi.advanceTimersByTime(495); });
+  show(scan(12));
+  act(() => { vi.advanceTimersByTime(495); });
+  expect(trail()).toBeGreaterThan(0);
+  show(scan(13, 'r1/43'));
+  act(() => { vi.advanceTimersByTime(495); });
+  expect(trail()).toBe(0);
+  show(scan(14, 'r1/43', 'lidar_link'));
+  act(() => { vi.advanceTimersByTime(495); });
+  expect(trail()).toBe(0);
+});
+
+it('shows raw sensor trails only when enabled for the current stream', () => {
+  const scan = (seq: number, lidarStream = 'r1/42') =>
+    ({ ...feed(4000, seq, 'lidar_link'), lidarStream, at: performance.now() });
+  show(scan(1));
+  const toggle = () => $('[data-l3-sensor-trail]')!;
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  act(() => toggle().click());
+  show(scan(2));
+  act(() => { vi.advanceTimersByTime(495); });
+  show(scan(3));
+  act(() => { vi.advanceTimersByTime(495); });
+  const trail = () => Number($('[data-lidar3d]')!.dataset.l3TrailPoints);
+  expect(trail()).toBeGreaterThan(0);
+  show(scan(4, 'r1/43'));
+  act(() => { vi.advanceTimersByTime(495); });
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  expect(trail()).toBe(0);
+});
+
 beforeEach(() => {
   gl.ok = true; gl.renders = 0; gl.alive = 0; gl.drawn = -1; gl.up = 0; gl.size = []; gl.aspect = 0; gl.proj = 0; vi.useFakeTimers(); setHidden(false);
   vi.stubGlobal('WebGL2RenderingContext', class {});   // jsdom 엔 없다 — 있으면 3D 를 만들어 본다(없으면 lidar3d 가 곧바로 위에서 본 그림)

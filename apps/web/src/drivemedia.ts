@@ -1,6 +1,6 @@
 // 서버 경유 실기 시험의 카메라·라이다·뎁스(10-30 SERVER-DRIVE-ADD1 B · 11-12 RB-DEPTH): 서버 WS /api/v1/robots/{id}/drive-media/{rgb|lidar|depth} — 로그인 쿠키·Origin, 받기만(hello·토큰 없음).
 // 내용은 media/1 그대로(media.video · media.points 머리 + 바로 뒤 binary xyz_f32le · media.status). robot·channel 이 다르거나 순서가 어긋나면 그 연결을 닫는다.
-// 라이다는 받은 한 판만 그린다(frame 'odom' 이면 그 판의 pose 도) — 11-25 RB-SLAM-WEB3: 브라우저에서 판을 쌓거나 격자 지도를 계산하지 않음(지도 만들기는 지도 탭, Jetson 계산).
+// 라이다 frame 'odom'은 그 판의 pose와 짝이다. 3D 표시에서만 같은 스트림의 최근 판을 짧게 남긴다.
 // epoch 가 바뀌면 그림을 비우고 순번을 새로 센다(서버가 붙자마자 보내는 epoch 0 «최근 자료 없음» 상태는 새 시작이 아님).
 // 11-20 RB-FEED-HOLD-LAST: 한 번 받은 그림은 잠깐 끊겨도(오래됨·연결 끊김·로봇이 못 보냄·탭 숨김) 남겨 두고 «마지막 그림 · N초 전» 을 띄운다 —
 // 로봇 바뀜·화면 나감·epoch 바뀜·약속 위반(남의 로봇 자료 등)·기체 확인 영구 오류(RV-435 ①)면 버린다. 관측 전용 — 조종·STOP·조종권과 무관. 끊기면 2 s 뒤 다시(화면이 보이고 칸이 떠 있는 동안만)
@@ -14,7 +14,7 @@ export type DriveCh = 'rgb' | 'lidar' | 'depth';
 /** 뎁스: 색 범위(m) — 가까움 빨강 min · 멀리 파랑 max. 다른 채널은 null */
 export type Pose = { x: number; y: number; z: number; yaw: number };
 /** pose = frame 'odom' 판의 로봇 위치(그 밖은 null) */
-export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null };
+export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string };
 type Raw = DriveFeed;
 /** 5 cm 칸(3D «상자» 한 변 — lidar3d.tsx) · 로봇보다 이만큼 높은 점(천장)은 위에서 본 그림(lidarmap.tsx)에서만 숨긴다 */
 export const CELL_M = 0.05, CEIL_M = 1.2;
@@ -92,7 +92,8 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
         if (!xyz || !h || ((h.frame as string) === 'odom' && !poseOf(h.pose))) return again('bad', '받은 자료가 media/1 약속과 다릅니다');
         if (h.epoch === ep.epoch) top = h.seq;   // 본문까지 받아야 그 순번을 본 것(RV-448 ①) — 지난 epoch 판은 지금 순번을 바꾸지 않음
         if (dup) return;   // 이미 그린 판·버린 판
-        return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, ver: ++ver });   // 받은 한 판
+        const lidarStream = ROBOTS.find((r) => r.id === robot)?.sim ? undefined : `${robot}/${h.epoch}`;
+        return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, lidarStream, ver: ++ver });
       }
       let m: Record<string, unknown>;
       try { m = JSON.parse(data); } catch { return again('bad', '받은 자료를 읽지 못했습니다'); }
