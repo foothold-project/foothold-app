@@ -16,7 +16,7 @@ import math
 import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from types import SimpleNamespace, MappingProxyType
 from functools import lru_cache
 from collections.abc import Mapping
@@ -1188,6 +1188,9 @@ class Realtime:
                 or state.get('latched') is not False or not run.get('run_id')
                 or run.get('status') in TERMINAL or run.get('status') == 'PAUSED'):
             return False
+        device = state.get('controller_device')
+        if device is not None and str(device) != str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(rid))):
+            return False  # the Hub runs someone else's (a phone's) mission, not this server lease's (Codex r2 P2)
         if any(item.get('t') == 'run.control' and item.get('op') in ('pause', 'abort')
                for item in list(getattr(peer.queue, '_queue', ()))):
             return False  # a queued pause/abort wins: it would be refused under a RUN holder
@@ -2494,21 +2497,35 @@ class Realtime:
                 peer.phone_ack_queue.task_done()
 
     def run_lease_end(self, rid):
-        """The run's RUN lease goes back when its run ends. A3: a lease a leaving person handed to a run
-        (run_continues · self.handoffs) goes back only when a report of THAT run id says it paused or ended
-        (Codex 304054fa P2: a replayed old run's report never revokes the current lease)."""
+        """The run's RUN lease goes back when its run ends (durable report). A3 handed leases are not
+        decided here: their projection can lag the agent (Codex r2 P1). See handoff_live."""
         run = self.runs.get(rid)
         holder = self.arbiter.robot(rid).holder
         handed = self.__dict__.get('handoffs', {}).get(rid)
-        if run and holder and handed and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id == handed[1]:
-            if str(run.get('run_id')) == handed[0] and (run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
-                                                         or run['status'] == 'PAUSED'):
-                self.handoffs.pop(rid, None)
-                self.apply(self.arbiter.revoke(rid, cause='run_finished' if run['status'] != 'PAUSED' else 'run_paused'))
-            return
+        if holder and handed and handed[1] == holder.lease_id:
+            return  # a handed lease: only the live state of its own run gives it back
         if (run and holder and holder.holder_type == 'RUN' and run.get('lease_id') == holder.lease_id
                 and run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
             self.apply(self.arbiter.revoke(rid, cause='run_finished'))
+
+    def handoff_live(self, rid):
+        """A3: a lease a leaving person handed to a run (self.handoffs) goes back when the agent's live state
+        says THAT run paused (STOP · 모두 정지), ended (also a PREPARING failure with no durable report), or is
+        no longer the reported run. Then a person takes the lease and resumes (모두 재개). Codex r2 P1 · P2."""
+        from .runs import TERMINAL
+        handed = self.__dict__.get('handoffs', {}).get(rid)
+        peer = self.agents.get(rid)
+        if not handed or peer is None or not (peer.state or {}).get('phone_reported'):
+            return
+        holder = self.arbiter.robot(rid).holder
+        if not (holder and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id == handed[1]):
+            self.handoffs.pop(rid, None)  # taken, stopped or released by another path
+            return
+        run = peer.state.get('reported_run') or {}
+        if str(run.get('run_id')) == handed[0] and run.get('status') not in TERMINAL and run.get('status') != 'PAUSED':
+            return
+        self.handoffs.pop(rid, None)
+        self.apply(self.arbiter.revoke(rid, cause='run_paused' if run.get('status') == 'PAUSED' else 'run_finished'))
 
     async def run_report_writer(self, rid, peer):
         from .runs import record, sample_path, snapshot, rejection, execution_capabilities
@@ -2936,6 +2953,7 @@ class Realtime:
         peer.state.update({k: data[k] for k in ('controller', 'controller_device',
             'controller_connected', 'controller_since', 'reported_run', 'mode')})
         peer.state['phone_reported'] = 'reported_run' in msg.model_fields_set
+        self.handoff_live(rid)  # A3: a handed run that paused or ended gives its lease back (live state)
         peer.state_received_at = self.clock()
         self.last_state_received[rid] = received
         pending = self.arbiter.robot(rid).transfer

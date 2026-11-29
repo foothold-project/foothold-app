@@ -222,39 +222,64 @@ def _bare():
     rt.arbiter.take('r', owner)
     rt.arbiter.state('r', True, [0, 0, 0], 1, stop_ref=1)
     rt.arbiter.robot('r').latched = False
-    peer.state = {'latched': False, 'reported_run': {'run_id': 'run-1', 'status': 'MOVING'}}
+    from uuid import NAMESPACE_URL, uuid5
+    peer.state = {'latched': False, 'phone_reported': True, 'reported_run': {'run_id': 'run-1', 'status': 'MOVING'},
+                  'controller_device': str(uuid5(NAMESPACE_URL, 'fh-server-relay:r'))}
     peer.state_received_at = 0.0
     return rt, peer, owner, sent
 
 
+def _live(rt, peer, run_id, status):
+    peer.state['reported_run'] = {'run_id': run_id, 'status': status}
+    rt.handoff_live('r')
+
+
 def test_handed_run_lease_goes_back_when_that_run_pauses_or_ends():
-    """넘긴 RUN lease 는 그 임무 (같은 run id) 가 멈추면 (STOP · 모두 정지) 비워 사람이 조종권을 받아 재개한다.
-    옛 임무의 끝 보고가 다시 와도 지금 lease 를 거두지 않는다 (Codex 304054fa P2)."""
+    """넘긴 RUN lease 는 에이전트 지금 보고가 그 임무 (같은 run id) 의 멈춤 · 끝 · 사라짐을 말할 때만 비운다.
+    늦은 기록 표 (self.runs) 의 PAUSED · 옛 임무 끝은 지금 lease 를 거두지 않는다 (Codex 304054fa P2 · r2 P1)."""
     rt, peer, owner, sent = _bare()
     rt.arbiter.hidden('r', owner)
     assert rt.arbiter.robot('r').holder.holder_type == 'RUN' and rt.handoffs['r'] == ('run-1', 'L')
-    rt.runs['r'] = {'run_id': 'run-1', 'status': 'MOVING'}
-    rt.run_lease_end('r')
-    assert sent == []
-    rt.runs['r'] = {'run_id': 'run-0', 'status': 'COMPLETED', 'lease_id': 'L'}  # replayed old run, merged projection
-    rt.run_lease_end('r')
+    _live(rt, peer, 'run-1', 'MOVING')
+    for stale in ({'run_id': 'run-1', 'status': 'PAUSED'}, {'run_id': 'run-0', 'status': 'COMPLETED', 'lease_id': 'L'}):
+        rt.runs['r'] = stale  # a lagging or replayed durable report
+        rt.run_lease_end('r')
     assert sent == [] and rt.arbiter.robot('r').holder.holder_type == 'RUN'
-    rt.runs['r'] = {'run_id': 'run-1', 'status': 'PAUSED', 'lease_id': 'L'}
-    rt.run_lease_end('r')
+    _live(rt, peer, 'run-1', 'PAUSED')
     assert [(e.body['t'], e.cause) for e in sent if e.target == 'agent'] == [('lease', 'run_paused'), ('stop', 'run_paused')]
-    # 예약 실행 RUN lease (넘김 아님): 멈춤으로는 비우지 않음 · 끝나면 예전처럼 반납
-    sent.clear()
+    assert 'r' not in rt.handoffs
+
+
+@pytest.mark.parametrize('status', ['FAILED', 'COMPLETED', None])
+def test_handed_lease_goes_back_when_live_run_ends_without_durable_report(status):
+    """PREPARING 중 실패처럼 기록 없이 끝나도 (Codex r2 P2) 지금 보고로 lease 를 비운다. 보고에서 사라져도 같음."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PREPARING'}
+    rt.arbiter.hidden('r', owner)
+    assert rt.arbiter.robot('r').holder.holder_type == 'RUN'
+    if status is None:
+        peer.state['reported_run'] = None
+        rt.handoff_live('r')
+    else:
+        _live(rt, peer, 'run-1', status)
+    assert [(e.body['t'], e.cause) for e in sent if e.target == 'agent'] == [('lease', 'run_finished'), ('stop', 'run_finished')]
+    assert rt.arbiter.robot('r').holder is None
+
+
+def test_schedule_run_lease_path_unchanged():
+    """예약 실행 RUN lease (넘김 아님): 멈춤으로는 비우지 않음 · 끝나면 예전처럼 반납."""
+    rt, peer, owner, sent = _bare()
     from apps.server.fh_server.leases import Holder
     rt.arbiter.robot('r').holder = Holder(None, 'S', 0, 0, 'RUN')
     rt.runs['r'] = {'run_id': 'run-2', 'status': 'PAUSED', 'lease_id': 'S'}
-    rt.run_lease_end('r')
+    rt.run_lease_end('r'); rt.handoff_live('r')
     assert sent == []
     rt.runs['r']['status'] = 'COMPLETED'
     rt.run_lease_end('r')
     assert [e.cause for e in sent if e.target == 'agent'] == ['run_finished', 'run_finished']
 
 
-@pytest.mark.parametrize('case', ['stale', 'latched', 'paused', 'queued_pause', 'queued_abort'])
+@pytest.mark.parametrize('case', ['stale', 'latched', 'paused', 'queued_pause', 'queued_abort', 'phone_hub'])
 def test_no_handoff_without_fresh_live_moving_report_or_with_queued_pause(case):
     """판정은 에이전트가 0.5 s 안에 보낸 reported_run 만 (Codex P1). 대기 중 pause/abort 가 있으면 넘기지 않고 STOP (Codex P2)."""
     rt, peer, owner, sent = _bare()
@@ -265,6 +290,8 @@ def test_no_handoff_without_fresh_live_moving_report_or_with_queued_pause(case):
         peer.state['latched'] = True
     elif case == 'paused':
         peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    elif case == 'phone_hub':
+        peer.state['controller_device'] = 'a-phone-device'  # a phone-direct mission owns the Hub (Codex r2 P2)
     else:
         peer.queue.put_nowait({'t': 'run.control', 'op': case.split('_')[1], 'run_id': 'run-1', 'lease_id': 'L'})
     effects = rt.arbiter.hidden('r', owner)
