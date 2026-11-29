@@ -42,6 +42,9 @@
 .u1d .u1-st.ok{color:#18a07e}.u1d .u1-st.warn{color:#d9a21f}.u1d .u1-st.bad{color:#e04a2f}.u1d .u1-st.off{color:rgba(255,255,255,.6)}
 .proto.light.u1d .u1-chip{color:var(--ink)}.proto.light.u1d .u1-st.off{color:var(--mu)}
 .u1d .bat i::before{width:var(--soc,68%)}
+/* 배터리(W21 재검 u1_1 「€88%」): 로봇 탭 u4.css 「.proto .bat{gap:1px}」 이 뒤에 실려 시안 gap 5 를 덮고, 꼭지(ui.pv.css .bat i::after right:-4px)가 아이콘 칸 밖이라 숫자 첫 자에 3 px 겹침 → 시안 gap 5 를 세 겹 선택자로 되찾고 꼭지 몫 4 를 칸 오른쪽에 비움 · 좁은 칩에서도 줄지 않음 */
+.proto.u1d .bat{gap:5px}
+.u1d .bat i{flex:none;margin-right:4px}
 /* 칩 펼침(시안 u1_10 .pane · 밝은 유리 .g): 앱이 함께 읽는 pc.pv.css .proto .pane 이 번지지 않게 .g 값 */
 .proto.u1d .g.pane{border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border:1px solid rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.04);z-index:6}
 .u1d .pane[hidden]{display:none}

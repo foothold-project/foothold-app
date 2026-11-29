@@ -497,6 +497,19 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");
     expect(src).toMatch(/<select data-scan-floor/);
   });
+  it('u1 칩 배터리(W21 재검 u1_1): 아이콘 꼭지(::after · 오른쪽 밖으로 튀어나옴)만큼 아이콘 칸 오른쪽을 비워 숫자 첫 자와 겹치지 않음 · 360 · 390 · 844 같은 규칙(폭 문턱 없음)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, pv = (await import('../proto/ui.pv.css?raw')).default;
+    const nub = Number(/right:-([\d.]+)px/.exec(rule(pv, '.proto .bat i::after')!)![1]);   // 꼭지가 아이콘 오른끝 밖으로 나온 길이(4)
+    const r = rule(css, '.u1d .bat i');
+    expect(r).not.toBeNull();
+    expect(r).toContain('flex:none');   // 좁은 칩에서 아이콘이 줄어 꼭지가 숫자 쪽으로 오지 않게
+    expect(nub).toBe(4);
+    expect(px(r!, 'margin-right')).toBeGreaterThanOrEqual(nub);
+    // 로봇 탭 u4.css 의 .proto .bat{gap:1px} 가 폰 칩까지 번짐(실제 잰 값 gap 1 · 숫자가 꼭지보다 3 px 앞) → 폰 칩은 시안 gap 5 를 제 규칙으로
+    const u4 = (await import('../screens/u4/u4.css?raw')).default;
+    expect(u4).toMatch(/\.proto \.bat\{[^}]*gap:1px/);
+    expect(px(rule(css, '.proto.u1d .bat')!, 'gap')).toBe(5);   // .proto.u1d = 세 겹 선택자라 실리는 차례와 상관없이 u4 의 두 겹 규칙보다 앞섬
+  });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;
     expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);
