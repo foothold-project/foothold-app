@@ -4,7 +4,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveMetrics, METRICS_OPEN_KEY } from '../screens/u4/metrics';
+import { LiveMetrics, METRICS_OPEN_KEY, SIM_NONE } from '../screens/u4/metrics';
+import { en } from '../lang';
+import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,5 +66,35 @@ describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
 describe('큰 보기(전체 화면)에서도 같은 왼쪽 위 칸 · 같은 펼침(css)', () => {
   it('큰 보기면 왼쪽 위 줄 칸을 무대 위 고정 자리로 올림(보기 칸 z 6 위 · 머리줄 아래)', () => {
     expect(u4css).toContain('.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:306px!important;width:560px!important;z-index:7}');
+  });
+});
+
+// app-lx 01:42(34d79eb1): 시뮬 · 데모는 imu_hz 약 20 Hz · lidar_hz 약 2 Hz 를 채움. 실기 문턱(lidar 8 / 5 · imu 200 / 100)이면 늘 빨강 → 시뮬 · 데모는 시뮬 문턱.
+// 시뮬이 만들지 않는 줄(카메라 · 카메라 지연 · 깊이 · 본체 온도 · 링크)은 「없음」 대신 까닭이 보이는 「시뮬 없음」
+describe('시뮬 · 데모 문턱과 「시뮬 없음」(app-lx 01:42)', () => {
+  const S = { ...ON, metrics: { lidar_hz: 2, imu_hz: 20, policy_hz: 50 } };
+  const cls = (k: string) => $(`[data-metric-row="${k}"]`)!.className;
+  it('시뮬 2 Hz 라이다 · 20 Hz IMU = 보통(색 없음) · 실기 2 Hz = 나쁨', () => {
+    act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" sim /></div>); });
+    expect(cls('lidar_hz')).toBe(''); expect(cls('imu_hz')).toBe('');
+    expect($('[data-metric="lidar_hz"]')!.className).toBe('lchip');
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, metrics: { lidar_hz: 1.2, imu_hz: 12 } } as never} robot="r7" sim /></div>); });
+    expect(cls('lidar_hz')).toBe('warn'); expect(cls('imu_hz')).toBe('warn');
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, metrics: { lidar_hz: 0.8, imu_hz: 8 } } as never} robot="r7" sim /></div>); });
+    expect(cls('lidar_hz')).toBe('bad'); expect(cls('imu_hz')).toBe('bad');
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" /></div>); });
+    expect(cls('lidar_hz')).toBe('bad'); expect(cls('imu_hz')).toBe('bad');
+  });
+  it('시뮬 카메라 · 카메라 지연 · 깊이 · 본체 온도 · 링크 줄은 「시뮬 없음」 · 실기는 「없음」 · 영어판 글', () => {
+    act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" sim /></div>); });
+    for (const k of ['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']) { expect(td(k), k).toBe(SIM_NONE); expect($(`[data-metric-row="${k}"] td .none`), k).not.toBeNull(); }
+    expect($('[data-metric="cam_fps"]')!.textContent).toBe(`카메라 ${SIM_NONE}`);
+    expect(td('lidar_hz')).toBe('2.0 Hz'); expect(td('rtt')).toBe('없음');   // 시뮬도 내는 줄이 비면 그냥 「없음」
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" /></div>); });
+    expect(td('cam_fps')).toBe('없음');
+    expect(SIM_NONE).toBe('시뮬 없음'); expect(en(SIM_NONE)).toBe('Not in sim');
+  });
+  it('로봇 탭은 시뮬 · 데모(robotKind ≠ real)를 sim 으로 넘김', () => {
+    expect(u4src).toMatch(/<LiveMetrics s=\{online \? s : null\} robot=\{r\.id\} sim=\{robotKind\(r\) !== 'real'\} \/>/);
   });
 });
