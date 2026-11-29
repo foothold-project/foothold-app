@@ -3,7 +3,8 @@
 .proto .bar button.allstop{border:0;font-family:inherit;letter-spacing:inherit;line-height:inherit;cursor:pointer;touch-action:manipulation}
 /* STOP 은 늘 눌려야 한다(F-COM-01 · Codex 46ae926e P1 · 62a9b905..194bce1f P2): 이름(128 자까지)이 길어도 단추가 가운데 알림 자리(머리줄 위 층 · 620 px) · 무대 밖까지 넓어지지 않게 폭 상한 · 이름은 말줄임 */
 .proto .bar button.allstop{max-width:240px;flex:none}
-.proto .bar button.allstop>.allstop-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proto .bar button.allstop>.allstop-t{display:block;min-width:0;white-space:nowrap}
+.proto .bar button.allstop .allstop-n{display:inline-block;max-width:calc(100% - 3.2em);vertical-align:top;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto .bar .tabs span,.proto .bar .who{cursor:pointer;user-select:none}
 .proto .bar .ap-whobox{position:relative;display:flex}
 .proto .bar .ap-menu{position:absolute;right:0;top:calc(100% + 12px);z-index:30;min-height:0;display:flex;flex-direction:column;gap:8px;padding:12px;min-width:220px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow);color:var(--text)}

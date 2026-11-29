@@ -287,7 +287,7 @@ export const EN: Record<string, string> = {
   '실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.': 'the live link is down, so the robot’s confirmation cannot be seen. Check on site.',
   '다시 연결': 'Reconnect', '연결 재시도 중입니다.': 'Retrying.', '로봇 상태를 알 수 없습니다.': 'Robot status is unknown.', '다시 연결 · 잠긴 채 시작': 'Reconnected · starts latched',
   '어느 로봇을 정지할까요?': 'Which robot should stop?', '정지할 로봇 고르기': 'Pick a robot to stop', '정지할 로봇': 'Robot to stop', '로봇 고르기': 'Pick a robot',
-  '내 시뮬 정지': 'Stop my sims', '멈출 수 있는 로봇 정지': 'Stop robots I can stop', '전체 정지': 'Stop everything', '내 시뮬 모두 정지': 'Stop all my sims', '멈출 수 있는 로봇 모두 정지': 'Stop all robots I can stop',
+  '내 시뮬 정지': 'Stop my sims', '멈출 수 있는 로봇 정지': 'Stop robots I can stop', '전체 정지': 'Stop everything', '내 시뮬 모두 정지': 'Stop all my sims', '데모 로봇 모두 정지': 'Stop all demo robots', '데모 로봇 정지': 'Stop demo robots', '멈출 수 있는 로봇 모두 정지': 'Stop all robots I can stop',
   '멈출 로봇 없음': 'No robot to stop', '▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.': '▲ No robot can be stopped from this app. Stop the robot on site.',
   '▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.': '▲ No way to reach the robot · stop it on site. The server link is down and this phone is not linked to the robot, so the stop was not sent.',
   '▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요.': '▲ Server reconnected · the earlier stop was not sent · check the robot.',

@@ -1063,7 +1063,7 @@ describe('관제 탭', () => {
     const line = (sel: string) => frameCss.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
     const maxw = Number(/max-width:(\d+)px/.exec(line('.proto .bar button.allstop'))![1]);
     expect(line('.proto .bar button.allstop')).toContain('flex:none');
-    expect(line('.proto .bar button.allstop>.allstop-t')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+    expect(line('.proto .bar button.allstop .allstop-n')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);   // 합침: 말줄임은 이름 칸만(stoplabel 00a68908)
     const band = line('.proto>.fh.ap-top>.fh-band'), bw = Number(/width:(\d+)px/.exec(band)![1]);
     expect(1920 - 24 - maxw).toBeGreaterThan(1920 / 2 + bw / 2);   // STOP 왼쪽 끝(오른쪽 여백 24) > 알림 자리 오른쪽 끝
     press(stopBtn());
