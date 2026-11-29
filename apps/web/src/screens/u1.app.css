@@ -69,6 +69,7 @@
 .u1d .u1-says .ban{position:relative;left:auto;transform:none;top:auto;height:auto;min-height:34px;padding:7px 16px 7px 14px;white-space:normal;line-height:1.35;text-align:center;word-break:keep-all;font-size:12.5px}
 .u1d .u1-says .ban.u1-info,.u1d .u1-says .ban.u1-who{background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);color:#fff}
 .u1d .u1-says .fh-why{color:inherit}
+.u1d .u1-says>[data-u1-band-slot]:not(:has(>.fh-band:not(:empty))){display:none}   /* 띠 칸이 비면(가로 · 띠 없음) 자리 · 틈 0 */
 .u1d .u1-says .banbt{flex:none;white-space:nowrap}
 .u1d .u1-says .dv-run{gap:8px}.u1d .u1-says .dv-run [data-run-stop]{opacity:.75;font-weight:600}
 /* 손잡이: 같은 Stick 에 시안 .stick 꼴 · 자리(left 22 · right 118). 옛 .dv-stick 크기 · 색(가로 낮은 폰 88 · 밝은 판 판 색)이 이기지 않게 */
@@ -167,12 +168,14 @@
 /* 세로 폰(시안 밖 · 새로 그림): 위 띠 줄이 작은 지도(왼 12~152)와 오른쪽 열(286~378) 사이 110 px 칸에 갇혀 세로 알약이 되던 것(W2 사진 05:18).
    세로면 둘 아래(작은 지도 아래 끝 160 · 오른쪽 열 아래 끝 214)에서 폭 전체 띠로. 가로는 위 규칙 그대로 */
 /* 큰 보기 표지(D9 · 시안 밖 · 새로 그림): 가로 = 위 가운데(왼쪽 칩 · 오른쪽 종 사이), 세로 = 작은 지도 아래 왼쪽(위 줄에 자리 없음) */
-/* 정지 결과 띠(W1 폰 u1 점검 문제 5): 세로 390 에는 칩과 종 사이 자리가 없어 칩 · 종 · 작은 지도 · 오른쪽 열을 덮지 않게 그 아래(위 줄 띠 자리) 폭 가득. 실패 글은 그대로 남는다 */
+/* 정지 결과 띠(W1 폰 u1 점검 문제 5): 세로 390 에는 칩과 종 사이 자리가 없어 칩 · 종 · 작은 지도 · 오른쪽 열 아래 위 띠 줄(.u1-says) 맨 위 칸에 넣는다(App 이 그 칸으로 옮김).
+   따로 떠 있으면 같은 자리의 「서버 연결 안 됨 · 다시 연결」을 덮으므로 한 줄로 쌓는다(Codex 715442e0 P2). 실패 글은 그대로 남는다 */
 .u1d .u1-vtag{left:50%;top:18px;transform:translateX(-50%);height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}
 @media (orientation:portrait){
 .u1d .u1-says{left:12px;right:12px;top:222px}
 .u1d .u1-vtag{left:12px;top:168px;transform:none}
-.fh.phone:has(.fh-head[data-u1]) .fh-band{top:222px;left:12px;right:12px;transform:none;width:auto;max-width:none;min-width:0}
+.fh.phone:has(.fh-head[data-u1]) .u1-says>[data-u1-band-slot]{align-self:stretch;display:flex;flex-direction:column}
+.fh.phone:has(.fh-head[data-u1]) .u1-says .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:auto;max-width:none;min-width:0}
 }
 /* 왼쪽 위 칩이 종을 덮지 않게(W2 사진 05:39 · 세로 390 에서 칩 끝 ~243 > 종 228): 최대 폭 = 무대 - 왼 12 - 종(오른 118 + 폭 44) - 틈 8. 넘치면 이름만 줄임표 */
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
