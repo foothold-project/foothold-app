@@ -459,6 +459,19 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     tick(1000);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
   });
+  it('[F13] 정지 잠금(.ctl.dim)에서도 「조종 중」 단추는 진짜 클릭을 받음(pointer-events) · 흐림 없음 · 누르면 lease.release', () => {
+    const css = document.createElement('style'); css.textContent = u4css; document.head.append(css);
+    try {
+      mount('u-park'); serve('r7');
+      act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7'); });
+      const drv = $('[data-u4-drive="mine"]')!;
+      expect(drv.closest('.ctl')!.classList.contains('dim')).toBe(true);
+      expect(getComputedStyle(drv).pointerEvents).not.toBe('none');
+      expect(getComputedStyle(drv).opacity).toBe('1');
+      click(drv); tick(50);
+      expect(w.of('lease.release').length).toBe(1);
+    } finally { css.remove(); }
+  });
   // 재검토 A (15eb125d 「재개」 조건 · R3 · R5 · R6b) · B (15 초 시한 · R6)
   const empty = () => act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', PAUSED); });
   it('[재검토 A · R3] 조종권 없음 · 내 담당 · 정지 잠금 아님(풀림) → 「재개」 단추 없음 · lease.take 0', () => {

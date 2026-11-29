@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
-import type { Holder, Robot, Status, Tone } from './fake';
+import { iGa, type Holder, type Robot, type Status, type Tone } from './fake';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
@@ -107,7 +107,7 @@ export const PERIOD_END = '요청한 기간이 끝나 조종권이 담당자에�
 const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (DURATIONS as readonly string[]).includes(v) ? v as Duration : null);
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   const who = q.name || '다른 사람', name = q.robotName || robot;
-  const t = q.assignee ? `${who} 가 ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who} 가 ${name} 조종권을 요청했습니다`;
+  const t = q.assignee ? `${who}${iGa(who)} ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who}${iGa(who)} ${name} 조종권을 요청했습니다`;   // 조사는 이름 받침대로 붙여 씀(F13)
   return t + durTail(q);   // A4 기간(고르지 않았으면 글 그대로)
 };
 /** 요청 창 글 끝 기간(총괄 · 쥔 사람 창 같은 꼴 「 · 1 시간」 · 조정 22:07) */

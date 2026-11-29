@@ -1506,8 +1506,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^다른 사람 님이 (.+) 조종권을 요청했습니다$/, (m) => `Someone requested control of ${m[1]}`],
   [/^(총괄|운영 관리자) (.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1] === '총괄' ? 'Admin' : 'Operator'} ${m[2]} requested control of ${m[3]}`],
   [/^(.+)님에게 요청했습니다\. \((\d+)초\)$/, (m) => `Requested from ${m[1]}. (${m[2]} s)`], [/^(\d+)초 뒤 다시 요청할 수 있습니다\.$/, (m) => `You can request again in ${m[1]} s.`],
-  [/^(.+) 가 (.+) 담당 로봇 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[3]}, owned by ${m[2]}`],
-  [/^(.+) 가 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[2]}`],
+  [/^(?!.* 님이 )(.+)(?:이|가) (.+) 담당 로봇 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[3]}, owned by ${m[2]}`],   // chiefAsk: 조사를 붙여 씀(F13)
+  [/^(?!.* 님이 )(.+)(?:이|가) (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[2]}`],
   [/^총괄에게 조종권을 요청했습니다\. \((\d+)초\)$/, (m) => `Requested control from the admin. (${m[1]} s)`],
   [/^총괄님이 (.+)님의 조종권 요청을 반려했습니다\.?$/, (m) => `The admin rejected ${m[1]}'s control request.`],
   [/^(.+) · (.+) 담당$/, (m) => `${m[1]} · owned by ${m[2]}`],
