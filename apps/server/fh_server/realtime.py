@@ -217,6 +217,15 @@ def run_assignment_valid(factory, org_id, rid, msg):
                 and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids)
 
 
+def duplicate_inspection(factory, org_id, rid, msg):
+    """run.start 의 중복 점검 기준 (u9_8). 화면이 confirm_duplicate 로 확인했으면 보지 않는다. 거절 detail 또는 None."""
+    if msg.confirm_duplicate:
+        return None
+    from .runs import recent_inspection
+    with factory() as db:
+        return recent_inspection(db, org_id, UUID(str(rid)), msg.scenario_id, now())
+
+
 def lease_request_names(factory, org_id, rid):
     """조종권 요청 알림에 실을 담당자 · 로봇 이름 (팀장 11/29 18:04). 요청 하나에 SELECT 하나, 쓰기 없음."""
     with factory() as db:
@@ -2299,7 +2308,7 @@ class Realtime:
             raise LeaseError('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.', 403)
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
-        fields = msg.model_dump(mode='json', exclude={'t', 'id', 'robot', 'proto'})
+        fields = msg.model_dump(mode='json', exclude={'t', 'id', 'robot', 'proto', 'confirm_duplicate'})
         model = C.AgentRunStart if msg.t == 'run.start' else C.AgentRunControl
         body = model(request_id=msg.id, user_id=actor.user, **fields).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
@@ -2408,20 +2417,24 @@ class Realtime:
     async def start_run(self, peer, rid, actor, msg, mark):
         try:
             valid = await self.read(run_assignment_valid, self.factory, self.settings.org_id, rid, msg)
+            repeat = valid and await self.read(duplicate_inspection, self.factory, self.settings.org_id, rid, msg)
             record = self.arbiter.robot(rid)
             if (record.stop_ref, record.stop_gen) != mark:
                 # STOP keeps holder/lease and applied stays zero, so the gates alone would pass.
                 raise LeaseError('RUN_STOPPED', '정지가 눌려 임무 시작을 취소했습니다. 다시 누르세요.')
             if not valid:
                 raise LeaseError('RUN_ASSIGNMENT_INVALID', '이 로봇에 승인된 배정 (시나리오 판 · 층 · 지도 판) 이 아닙니다.')
+            if repeat:
+                raise LeaseError('RUN_DUPLICATE_INSPECTION', '같은 곳을 중복 점검 기준 시간 안에 다시 점검합니다. '
+                                 '그래도 시작하려면 확인 뒤 다시 누르세요.', 409, repeat)
             # Authority can change during the read: every gate again before enqueue.
             self.cached_access(peer, [rid], 'O_OWN')
             if rid not in self.agents or self.agents[rid].closing:
                 raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
             self.send_run(rid, actor, msg, reply_to=peer)  # ok:true once it reaches the agent
         except (self.api_error, LeaseError) as exc:
-            self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,
-                'error': {'code': exc.code, 'message': exc.message, 'detail': {'status': exc.status}}})
+            self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False, 'error': {'code': exc.code, 'message': exc.message,
+                'detail': {**(exc.detail if isinstance(exc, LeaseError) else {}), 'status': exc.status}}})
         except (TimeoutError, *TRANSIENT_DB):
             self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,
                 'error': {'code': 'SERVER_BUSY', 'message': '배정 확인을 다시 시도하세요.', 'detail': {'status': 503}}})

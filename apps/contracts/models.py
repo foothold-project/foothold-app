@@ -1281,7 +1281,11 @@ class ScreenGait(ScreenRobot):
 # run_result.code 는 열린 문자열. request_id 는 화면이 보낸 ScreenEnvelope.id 를 그대로 쓴다.
 # 실행 진행 (상태 · 지점) 은 ScreenState.run (에이전트 reported_run) 으로 본다.
 RunControlOp = Literal['pause', 'resume', 'abort', 'return']
-RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED']
+# RUN_DUPLICATE_INSPECTION (11/30, 설정 u9_8 dup_inspect_min): 같은 시나리오가 시뮬 여부가 같은 로봇에서 그 분 안에
+#   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
+#   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
+RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED',
+                             'RUN_DUPLICATE_INSPECTION']
 
 
 class ScreenRunStart(ScreenRobot):
@@ -1294,6 +1298,8 @@ class ScreenRunStart(ScreenRobot):
     floor_id: UUID
     map_version_id: UUID
     assignment_id: UUID
+    # 중복 점검 (u9_8): RUN_DUPLICATE_INSPECTION 을 사람이 보고 그래도 시작할 때만 true. 에이전트로는 넘기지 않는다.
+    confirm_duplicate: bool = Field(default=False, strict=True)
 
 
 class ScreenRunControl(ScreenRobot):

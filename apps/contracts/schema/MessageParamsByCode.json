@@ -5385,6 +5385,45 @@
       "title": "MessageParamsScheduleRunDone",
       "type": "object"
     },
+    "MessageParamsScheduleRunDuplicate": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsScheduleRunDuplicate",
+      "type": "object"
+    },
     "MessageParamsScheduleRunFailed": {
       "additionalProperties": false,
       "properties": {
@@ -7618,6 +7657,9 @@
     "SCHEDULE_RUN_DONE": {
       "$ref": "#/$defs/MessageParamsScheduleRunDone"
     },
+    "SCHEDULE_RUN_DUPLICATE": {
+      "$ref": "#/$defs/MessageParamsScheduleRunDuplicate"
+    },
     "SCHEDULE_RUN_FAILED": {
       "$ref": "#/$defs/MessageParamsScheduleRunFailed"
     },
@@ -7847,6 +7889,7 @@
     "SCHEDULE_RUN_FAILED",
     "SCHEDULE_RUN_SKIPPED",
     "SCHEDULE_RUN_MISSED",
+    "SCHEDULE_RUN_DUPLICATE",
     "SCHEDULE_BATTERY_SWAP_NEXT",
     "SCHEDULE_PRE_UNLOCK",
     "SCHEDULE_RUN_LATE_REPORT",
