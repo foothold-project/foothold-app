@@ -79,9 +79,11 @@ def match(text, names, threshold=0.75, *, greeted=False):
     best = None
     for name in names:
         n = jamo(flat(name))
-        if not n or stop_phrase(name):  # 정지 말 그 자체인 별명 (「정지」) 은 이름으로 빼지 않는다: 정지가 먼저 (Codex 24 차 P1)
+        if not n:
             continue
-        for hey in HEY if greeted else ('',) + HEY:  # greeted: 「헤이」 (또는 바뀌어 적힌 인사) 가 붙은 꼴만
+        # 정지 말 그 자체인 별명 (「정지」) 은 「헤이」 로 분명히 부를 때만 이름으로 본다: 맨 「정지 …」 는 정지가 먼저 (Codex 24 · 26 차)
+        stopname = stop_phrase(name)
+        for hey in HEY if greeted or stopname else ('',) + HEY:  # greeted: 「헤이」 (또는 바뀌어 적힌 인사) 가 붙은 꼴만
             if hey and not f.startswith(hey):
                 continue
             rest = f[len(hey):]
@@ -101,7 +103,7 @@ def match(text, names, threshold=0.75, *, greeted=False):
             blocks = matcher.get_matching_blocks()
             named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in blocks)
             hello = sum(max(0, min(a + size, greet) - a) for a, _, size in blocks)  # 인사 쪽 자모가 실제로 맞은 수
-            if greeted and hello * 2 < greet:  # 인사 없는 별명만 (「왼쪽으로 돌아」) 은 다시 부른 말이 아님
+            if (greeted or stopname) and hello * 2 < greet:  # 인사 없는 별명만 (「왼쪽으로 돌아」) 은 다시 부른 말이 아님
                 continue
             if score >= threshold + 0.03 and named >= threshold * len(n) and _better(score, len(f) - cut, best):
                 best = (score, f[cut:])

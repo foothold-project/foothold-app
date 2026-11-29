@@ -1210,7 +1210,8 @@ def test_stop_word_alias_is_never_stripped():
     # Codex 24 차 P1: 별명이 정지 말 그 자체 (「정지」) 면 이름으로 빼지 않는다. 「정지, 뒤로 가」 는 정지.
     from foothold_agent.voice.wake import match, stop_in_follow_up
     assert match('정지 뒤로 가', ['정지']) is None
-    assert match('헤이 정지 뒤로 가', ['정지']) is None
+    assert match('헤이 정지 뒤로 가', ['정지'])[1] == '뒤로가'  # 헤이로 분명히 부르면 이름 (Codex 26 차 P2)
+    assert match('헤이 정지 멈춰', ['정지'])[1] == '멈춰'
     assert stop_in_follow_up('정지, 뒤로 가', ['정지'])
     assert match('헤이 정지봇 앞으로 가', ['정지봇']) is not None  # 정지 말이 섞인 이름은 그대로
 
@@ -1231,3 +1232,28 @@ def test_follow_up_stop_during_wake_echo_still_stops(h):
                 clock.t += 0.1
                 r.feed(part[i:i + 3200])
     assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
+
+
+def test_old_buffered_movement_is_not_executed(h):
+    # Codex 26 차 P1: 받은 지 MOVE_MAX_AGE_S 넘은 움직임 말은 움직이지 않는다 (정지는 그대로).
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        clock.t = 100.0
+        assert r.handle(tone(0.5), captured_at=100.0 - r.MOVE_MAX_AGE_S - 1) == 'stale'
+
+
+def test_stop_key_remote_basename(tmp_path):
+    # Codex 26 차 P3: --remote go2.key (폴더 없음) 도 mkdir -p '' 로 깨지지 않는다.
+    import subprocess
+    from foothold_agent.voice import go2_key
+    env = tmp_path / 'foothold.env'
+    go2_key.env_set(str(env), '0123456789abcdef0123456789abcdef')
+    (tmp_path / 'w').mkdir()
+
+    def local_ssh(argv, input=None, capture_output=True, timeout=30):
+        return subprocess.run(['bash', '-c', argv[-1]], input=input, capture_output=True, timeout=timeout, cwd=tmp_path / 'w')
+    code, said = go2_key.sync(str(env), 'h', remote='go2.key', run=local_ssh)
+    assert code == 0, said
+    assert (tmp_path / 'w' / 'go2.key').exists()

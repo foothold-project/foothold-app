@@ -197,7 +197,9 @@ class Runner:
         done.wait(self.timeout_s)
         return box.get('v')
 
-    def handle(self, utterance, mark=None, heard=None, followup=None):
+    MOVE_MAX_AGE_S = 5.0  # 말 끝을 받은 뒤 이만큼 지나면 움직이지 않는다 (밀린 소리 · 늦은 받아쓰기 · Codex 26 차 P1)
+
+    def handle(self, utterance, mark=None, heard=None, followup=None, captured_at=None):
         """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
         heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
         t0 = self.now()
@@ -217,7 +219,11 @@ class Runner:
             self.log.append(('command', outcome))
             self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
             return outcome
-        if not self.move_ok and result.get('command') not in (None, 'stop'):
+        if captured_at is not None and result.get('command') not in (None, 'stop') \
+                and self.now() - captured_at > self.MOVE_MAX_AGE_S:
+            outcome = 'stale'  # 받은 지 오래된 말: 정지는 받되 움직이지 않는다 (Codex 26 차 P1)
+            self._on_loop(lambda: self.actor.audit(result, outcome, error_code='VOICE_STALE_AUDIO'))
+        elif not self.move_ok and result.get('command') not in (None, 'stop'):
             # 서버 받아쓰기: 마이크 스레드가 서버를 기다리는 동안 「멈춰」 를 따로 못 보므로 음성 이동은 하지 않는다
             # (정지 · 대답만 · FOOTHOLD_VOICE_SERVER_MOVE=1 로만 켬 · Codex 10 · 14 · 19 차 P1)
             outcome = 'unsupported'
@@ -295,7 +301,8 @@ class Runner:
             kinds = self._overlaps_reply(utt_from, at) if at is not None else set()
             now_echo = self.now() < self.echo_until or self.replying()
             echo = now_echo or bool(kinds)
-            stop_only = echo or self.seg_busy or self._busy() or old
+            aged = at is not None and self.now() - at > self.MOVE_MAX_AGE_S  # 밀려 있던 옛 소리: 정지만 (Codex 26 차 P1)
+            stop_only = echo or self.seg_busy or self._busy() or old or aged
             # 정지 대답 (「정지했습니다」) 메아리와 겹친 정지 말: 정지는 그대로 보내되 (새 「멈춰」 일 수 있음 · Codex 17 차 P1)
             # 대답은 다시 내지 않는다 (메아리 → 정지 → 대답 → 메아리 되풀이를 끊음 · Codex 16 차 P2)
             stop_echo = bool(kinds & {'stop'}) or (now_echo and self.last_reply == 'stop')
@@ -335,9 +342,9 @@ class Runner:
                 with self.pending_lock:
                     self.reply_spans.append(span)
 
-                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window):
+                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window, captured=at):
                     try:
-                        self.handle(audio, mark, heard, followup=followup)
+                        self.handle(audio, mark, heard, followup=followup, captured_at=captured)
                     finally:
                         with self.pending_lock:
                             span[1] = max(self.now(), self.busy_until) - 0.3
@@ -363,7 +370,9 @@ class Runner:
         if isinstance(self.flow.local, ServerSTT):
             return False
         heard = self.flow.local(sound.normalize(b''.join(f.tobytes() for f in seg.frames[-self.ROLL_FRAMES:])))
-        if stop_said(heard, self.flow.names, self.flow.threshold):
+        awake = self.flow.until is not None and (self.now() < self.flow.until or self.now() < self.echo_until or self.replying())
+        check = stop_in_follow_up if awake else stop_said  # 깨운 창이면 같은 규칙 (Codex 26 차 P2)
+        if check(heard, self.flow.names, self.flow.threshold):
             seg.reset()
             self.roll_next = self.ROLL_FRAMES
             self._stop_now(heard)

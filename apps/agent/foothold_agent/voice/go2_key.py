@@ -214,7 +214,7 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     if local is not None and not HEX32.fullmatch(local):
         return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
     q = shlex.quote(remote)
-    folder = shlex.quote(os.path.dirname(remote))
+    folder = shlex.quote(os.path.dirname(remote) or '.')  # 「go2.key」 처럼 폴더 없는 이름도 (Codex 26 차 P3)
     # 임시 파일은 <파일>.tmp-XXXXXX<확장자>: 「*.key」 무시 규칙에 들게 (로컬과 같은 꼴 · Codex 24 차 P2)
     root, ext = os.path.splitext(remote)
     qbase, ext = shlex.quote(remote if not ext else root), shlex.quote(ext or '.tmp')
