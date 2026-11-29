@@ -274,10 +274,11 @@ describe('B1 폭 전환', () => {
 
 // 창 줄였다 넓히기(태블릿 돌리기 · 창 나누기): 새 배치에 없는 탭은 첫 탭을 보이되 고른 탭을 기억해 돌아온다. 그 사이 직접 고르면 그 고름이 이김
 describe('폭 전환 뒤 고른 탭 기억', () => {
-  it('운영 관리자: 설정 → 폰 폭 → PC 폭이면 설정', () => {
+  it('운영 관리자: 폰 폭과 PC 폭에서 설정을 계속 볼 수 있다', () => {
     mount(false, 'u-lee', '#/settings');
     resize(true);
-    expect(location.hash).toBe('#/drive');
+    expect(location.hash).toBe('#/settings');
+    expect($('main').getAttribute('aria-label')).toBe('설정');
     resize(false);
     expect(location.hash).toBe('#/settings');
     expect($('main').getAttribute('aria-label')).toBe('설정');
@@ -293,6 +294,7 @@ describe('폭 전환 뒤 고른 탭 기억', () => {
   it('폰 폭에서 조종을 직접 고르면 PC 폭은 기본 탭(설정으로 안 감)', () => {
     mount(false, 'u-lee', '#/settings');
     resize(true);
+    click($$('header button').find((button) => button.textContent === '로봇 연결')!);
     click($$('.dv-card button')[0]);
     expect(location.hash).toBe('#/drive/r3');
     resize(false);
