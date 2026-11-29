@@ -515,7 +515,7 @@ def test_confirm_unknown_floor_is_refused(client, floors, key):
     own = app_token(client)
     floor = floors.get(key, uuid4())
     _, result = confirm_with(client, own, {'name': '없는 층', 'floor_id': str(floor)})
-    assert result.status_code == 404 and result.json()['error']['code'] == 'NOT_FOUND'
+    assert result.status_code == 404 and result.json()['error']['code'] == 'FLOOR_NOT_FOUND'
     with DBSession(client.app.state.engine) as db:
         assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
 
