@@ -4,7 +4,9 @@ import struct
 
 import pytest
 
+from foothold_agent.go2_direct.feedback import Feedback
 from foothold_agent.go2_direct.remote import RemoteActivity
+from foothold_agent.go2_direct.server import DriveSession
 from foothold_agent.go2_direct.sink import ZERO
 from test_go2_direct import Clock
 from test_go2_feedback import low, sport
@@ -45,6 +47,30 @@ def test_remote_activity_parses_official_layout_and_expires(data):
     assert remote.snapshot()[0] is False
     now.value += .5
     assert remote.snapshot()[0] is None
+
+
+def test_server_link_reports_remote_edges_and_reconnect_snapshot():
+    now = Clock()
+    feedback = Feedback('1234-5678', now=now)
+    session = DriveSession(feedback, now=now)
+    session.emit_history = True
+    feedback.remote.observe(packet(lx=.8), now())
+    hello, *messages = session.connect().messages
+    assert hello['remote_held'] is True
+    assert next(msg for msg in messages if msg['t'] == 'state')['remote_held'] is True
+    assert [msg['data']['held'] for msg in messages if msg.get('code') == 'REMOTE_CONTROL_CHANGED'] == [True]
+    assert not any(msg.get('code') == 'REMOTE_CONTROL_CHANGED' for msg in session.tick().messages)
+
+    # Missing packets cannot be interpreted as the operator releasing the handset.
+    now.value += feedback.remote.hold_s + .01
+    assert session._state()['remote_held'] is True
+    assert not any(msg.get('code') == 'REMOTE_CONTROL_CHANGED' for msg in session.tick().messages)
+    assert session.connect().messages[0]['remote_held'] is True
+
+    feedback.remote.observe(packet(), now())
+    released = session.tick().messages
+    assert [msg['data']['held'] for msg in released if msg.get('code') == 'REMOTE_CONTROL_CHANGED'] == [False]
+    assert next(msg for msg in released if msg['t'] == 'state')['remote_held'] is False
 
 
 def test_remote_takes_over_running_web_without_lease_change_or_cached_resume():
@@ -92,7 +118,8 @@ def test_remote_takes_over_running_web_without_lease_change_or_cached_resume():
     assert normal.calls[-1][1][0] > 0 and not sink.latched
 
 
-def test_setup_idle_and_web_watchdog_yield_but_operator_stop_persists_until_unlock():
+@pytest.mark.parametrize('routine_cause', ['screen_hidden', 'remote_takeover'])
+def test_setup_idle_and_web_watchdog_yield_but_operator_stop_persists_until_unlock(routine_cause):
     gate, session, client, inputs, wall, _, _, _, activate = setup_rig()
     session.receive(dict(t='field_approval', expires_at=wall()+600))
     activate()
@@ -103,7 +130,7 @@ def test_setup_idle_and_web_watchdog_yield_but_operator_stop_persists_until_unlo
     frame('lease', lease_id='fake-lease', holder_type='USER')
     sample(inputs.feedback, 100, packet(ly=.8), moving=True)
     inputs.feedback.consume(client)
-    frame('stop', cause='screen_hidden')
+    frame('stop', cause=routine_cause)
     sink.drain()
     sink.check_watchdog()
     assert sink.latched and not sink.client.calls and not sink.emergency_client.calls

@@ -27,6 +27,7 @@ def project_velocity(vx, vy, wz):
 class DriveSession(Session):
     def __init__(self, feedback, *, identity_gate=None, **kwargs):
         self.feedback = feedback
+        self.remote_held = None
         self.identity_gate = identity_gate
         self.posture_sink = None
         self.posture_gate = lambda: True
@@ -39,7 +40,22 @@ class DriveSession(Session):
 
     def connect(self):
         self.core.st = None  # no old measurement can acknowledge this STOP epoch
-        return super().connect()
+        effects = super().connect()
+        if self.remote_held is not None:
+            # Hello must carry the hold before the server admits any app take.
+            effects.messages[0]['remote_held'] = self.remote_held
+        return effects
+
+    def _finish(self, actions=(), *, state=False):
+        active, _ = self.feedback.remote.snapshot()
+        if active is not None and active != self.remote_held:
+            if active or self.remote_held is True:
+                self._event('REMOTE_CONTROL_CHANGED', held=active)
+            self.remote_held = active
+            state = True
+        # Stale samples preserve the last observation. Only measured neutral
+        # after the existing hold interval can release an observed takeover.
+        return super()._finish(actions, state=state)
 
     def shutdown(self):
         if self.posture_sink is not None:
@@ -129,6 +145,8 @@ class DriveSession(Session):
 
     def _state(self):
         result = {**super()._state(), **project(self.feedback.telemetry(), self.now())}
+        if self.remote_held is not None:
+            result['remote_held'] = self.remote_held
         posture = self.feedback.posture_snapshot()
         result['posture'] = {key: posture[key] for key in ('state', 'mode')}
         if self.posture_sink is not None:
