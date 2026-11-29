@@ -16,6 +16,7 @@ import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NAME
 import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
 import { rt } from '../rt';
+import { U4_STOP_NOTE } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -485,8 +486,9 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     const n0 = w.of('stop').length;
     await speak(ok({ transcript: '정지', command: 'stop', stop_delivered: true }));
     expect(w.of('stop').length).toBe(n0 + 1);
-    // 실기 로봇 탭(조종 조각): 잠금 보고가 오면 키 STOP 과 같은 정지 안내 줄이 말 줄을 덮음(기존 STOP 길 그대로)
-    expect(line()).toContain('정지 확인은 STOP 옆 상태를 보세요');
+    // 실기 로봇 탭(조종 조각): 키 STOP 과 같은 정지 안내 · stop-order 뒤 그 글은 말풍선(d.notes) 한 곳에만 (U4_STOP_NOTE · leased11codex 와 같은 규칙)
+    expect($('[data-u4-notes] [data-sd-why]')?.textContent).toBe(U4_STOP_NOTE);
+    expect(line()).not.toBe(U4_STOP_NOTE);
   });
 
   it('이동: 기존 cmd 틱이 duration_s 동안 그 축 · 그 뒤 0', async () => {
