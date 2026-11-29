@@ -671,6 +671,54 @@ it('[Codex 68efd6ee P2 처음 끊김] 반납 확인 전 끊긴 뒤 다시 잇기
     t.boom();
     await act(async () => { t.leaveBtn().click(); });
     expect(box!.querySelector('[data-held-note]')).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);   // 창이 끝난 옛 반납을 기다리지 않고 실제로 새로 고침(Codex f65cbb7c P2)
+    expect(t.rt.get('r7').releasing).toBeNull();
+  } finally { t.done(); }
+});
+
+it('[Codex f65cbb7c P2] 쥔 채 깨진 뒤 끊기고 다시 잇기가 LEASE_HOLD_MS 넘게 실패 → 나가기는 옛 조종권 반납을 보내지 않고 줄을 보인 뒤 새로 고침', async () => {
+  const t = await crashMountedDrive();
+  const { LEASE_HOLD_MS } = await import('../rt');
+  try {
+    expect(t.rt.get('r7').lease).not.toBeNull();
+    t.boom();   // 쥔 채 깨짐(잡아 둔 조종권)
+    act(() => { t.w.drop(1006); });
+    const t0 = performance.now();
+    while (performance.now() - t0 < LEASE_HOLD_MS + 1100) {
+      await act(async () => { vi.advanceTimersByTime(250); });
+      const x = t.FakeWS.last;
+      if (x !== t.w && x.readyState === 0) act(() => { x.drop(1006); });
+    }
+    await act(async () => { t.leaveBtn().click(); });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.FakeWS.all.flatMap((x: { sent: { t: string }[] }) => x.sent).filter((m) => m.t === 'lease.release')).toEqual([]);   // 닫힌 소켓에 옛 반납을 보내지 않음
+    await act(async () => { vi.advanceTimersByTime(t.LEAVE_NOTE_MS + 300); });   // 15 초 줄을 보인 뒤
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
+
+it('[Codex f65cbb7c P3] A 는 15 초 줄 · B 반납 답이 없어 나가기가 멈춤 → A 조종권자 없음 · B 답 뒤 다시 누르면 옛 줄 없이 새로 고침', async () => {
+  const t = await crashMountedDrive({ ids: ['r7', OTHER], summaries: SUMS });
+  try {
+    act(() => { t.w.drop(1006); });
+    for (let i = 0; i < 40 && t.FakeWS.last === t.w; i++) await act(async () => { vi.advanceTimersByTime(500); });
+    const w2 = t.FakeWS.last; expect(w2).not.toBe(t.w);
+    w2.auto = (m) => (m.t === 'lease.release' ? undefined : { ok: true });
+    act(() => { w2.open(); });
+    act(() => { w2.recv({ t: 'lease', robot: OTHER, holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L9', since: null }); });
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); });
+    expect(box!.querySelector('[data-held-note]')?.textContent).toBe(t.LEASE_EXPIRES_TEXT);
+    for (let i = 0; i < 20; i++) await act(async () => { vi.advanceTimersByTime(500); });
+    expect(t.reload).not.toHaveBeenCalled();   // B 답 없음 = 나가기 멈춤
+    act(() => { w2.recv({ t: 'lease', robot: 'r7', holder: null, lease_id: null, since: null }); });   // A 창 끝
+    const rel = w2.sent.filter((m) => m.t === 'lease.release');
+    act(() => { rel.forEach((m) => w2.recv({ t: 'reply', id: m.id, ok: true })); });
+    await act(async () => { t.leaveBtn().click(); }); await flush();
+    expect(box!.querySelector('[data-held-note]')).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
   } finally { t.done(); }
 });
 

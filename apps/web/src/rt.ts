@@ -191,9 +191,13 @@ holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease) ||
   leave: () => {
     // 조종권을 쥔 연결이 아님(끊김 · 다시 이음) = 서버가 옛 연결 조종권을 15 s 쥠 → 그 로봇은 15 초 줄 · 반납을 보내지 않음.
     // 다른 로봇(지금 소켓에서 쥔 조종권)은 그대로 반납하고 확인을 기다림(Codex 68efd6ee P2)
-    const moved = sock?.readyState !== 1 || conn !== crashConn, unsure = (id: string) => lostFresh(id) || (crashLeases.has(id) && moved);
-    const left = crashIds.filter((id) => !unsure(id)), noted = left.length < crashIds.length;
-    if (noted) { leaveNote = LEASE_EXPIRES_TEXT; emit(); }
+    // 끊긴 지 LEASE_HOLD_MS 가 지나고 지금 조종권이 없는 로봇 = 서버 조종권 창이 끝남 → 옛 반납을 다시 보내거나 기다리지 않음(새 조종권은 그대로 반납 · Codex f65cbb7c P2)
+    const expired = (id: string) => lost.has(id) && !lostFresh(id) && !get(id).lease;
+    for (const id of crashIds) if (expired(id) && get(id).releasing) set(id, { releasing: null });
+    const moved = sock?.readyState !== 1 || conn !== crashConn, unsure = (id: string) => !expired(id) && (lostFresh(id) || (crashLeases.has(id) && moved));
+    const left = crashIds.filter((id) => !unsure(id) && !expired(id)), noted = crashIds.some(unsure);
+    const note = noted ? LEASE_EXPIRES_TEXT : '';   // 다시 누름에 기다릴 조종권이 없으면 옛 줄을 지움(Codex f65cbb7c P3)
+    if (note !== leaveNote) { leaveNote = note; emit(); }
     const owed = (id: string) => crashLeases.has(id) && get(id).released === crashRel.get(id);   // 잡아 둔 조종권의 반납 확인이 아직 없음
     for (const id of left) {
       const l = get(id);
