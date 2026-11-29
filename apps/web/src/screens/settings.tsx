@@ -12,6 +12,7 @@ import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
 import { durText } from '../orgbusy';
 import { ROBOT_409 } from './robotarchive';
+import { fleetKind } from '../fleetorder';
 
 const NO_VALUE = '값을 받지 못했습니다';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
@@ -526,7 +527,8 @@ export function OwnerSelect({ ops, value, onChange, current }: { ops: ApiUser[];
 
 function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
   const [list, setList] = useState<RobotSummary[] | null>(null), [sel, setSel] = useState(''), [msg, setMsg] = useState<Msg>(null);
-  const load = () => api.robots('all', cancel).then((l) => setList(l.filter((r) => r.simulation)), (e: ApiFail) => setMsg({ text: e.message }));
+  // 시뮬 로봇만(데모는 simulation=true 여도 데모 · 종류 판정은 fleetKind 하나 · D23)
+  const load = () => api.robots('all', cancel).then((l) => setList(l.filter((r) => fleetKind(r.simulation, r.demo) === 'sim')), (e: ApiFail) => setMsg({ text: e.message }));
   useEffect(() => { load(); }, []);
   // 바꾼 뒤에는 이 목록과 관제·조종 목록(App)을 함께 다시 받는다
   const changed = () => { load(); refresh(); };

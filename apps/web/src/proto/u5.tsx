@@ -506,7 +506,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
   const run = got?.current_run, runText = run ? `${run.scenario_name} · ${RUN[run.status] ?? run.status} · 할 일 ${run.progress.done} / ${run.progress.total}` : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
   const lease = got?.lease, held = rt.get(f.x.id).holder;
   const who = held ? (held.id === me ? '나' : held.name) : lease ? (lease.holder_type === 'RUN' ? '임무' : lease.user ? (lease.user.id === me ? '나' : lease.user.display_name) : '') : '없음';
-  return <div className="pane" style={{ padding: '18px 18px 18px' }} data-picked><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" translate="no">{f.x.name}</span></div>
+  return <div className="pane" style={{ padding: '18px 18px 18px' }} data-picked><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" translate="no" style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-picked-name>{f.x.name}</span></div>
     <div className="kv"><span>임무</span><b data-k="임무" style={{ fontWeight: 'inherit' }}>{hidden ? '확인 안 됨' : runText}</b><span>위치</span><b data-k="위치" style={{ fontWeight: 'inherit' }}>{hidden ? '확인 안 됨' : f.place && !f.place.startsWith('위치 ') ? f.place /* 시안 u5_2: 자리 이름(타일과 같은 값) · 없으면 좌표 */ : loc && loc.x != null && loc.y != null ? `x ${m1(loc.x)} m · y ${m1(loc.y)} m (${hms(loc.updated_at)})` : '위치 없음'}</b><span>모드</span><b data-k="모드" style={{ fontWeight: 'inherit' }}>{f.mode}</b><span>조종</span><b data-k="조종" style={{ fontWeight: 'inherit' }}>{hidden ? '확인 안 됨' : who}</b></div>
     {f.stop ? <p className="mu2" role="status" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5', color: TONE_COL[f.stop.tone] }} data-stop-line={f.stop.tone}>{f.stop.text}</p>
       : err ? <p className="mu2" role="alert" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }} data-detail-err>{err}</p>
@@ -527,6 +527,8 @@ function Alarm({ f, stop, open }: { f: TileFacts; stop?: (id: string) => void; o
 const DEMO_KEY = 'fh-control-demo';
 const demoShown = () => { try { return localStorage.getItem(DEMO_KEY) !== '0'; } catch { return true; } };
 const keepDemo = (on: boolean) => { try { localStorage.setItem(DEMO_KEY, on ? '1' : '0'); } catch { /* 저장 불가 */ } };
+/** 관제에서 고른 보기(타일 · 지도). 다른 탭에 갔다 돌아와도 그대로(app-lx 14:49 · 이 탭을 연 동안 · 새로 고침이면 타일) */
+export const fleetView: { v: 'tiles' | 'map' } = { v: 'tiles' };
 export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: string) => boolean }) {
   useRt();
   const me = c.user.id, admin = c.user.role === 'ORG_ADMIN';
@@ -536,7 +538,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const [homeTick, setHomeTick] = useState(0);
   const toHome = () => { if (view === 'map') { setHomeTick((k) => k + 1); return; } setFrom(null); setFocus(''); setHome((k) => k + 1); setView('map'); };   // 전체 보기 = 지도 보기 첫 시점(무리 가운데) · 지도 보기 안 단추(팀장 02:21)
   const [pick, setPick] = useState<Group[]>([]), flip = (g: Group) => setPick((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
-  const [view, setView] = useState<'tiles' | 'map'>('tiles'), [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine'), [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
+  const [view, setViewNow] = useState<'tiles' | 'map'>(() => fleetView.v), setView = (v: 'tiles' | 'map') => { fleetView.v = v; setViewNow(v); }, [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine'), [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
   // 데모 표시 = 조직 설정 show_demo_label(서버 값이 앞섬 · 못 받으면 이 브라우저 기억). 총괄이 바꾸면 PATCH, 실패하면 되돌림
   useEffect(() => { let live = true; api.settings(c.cancel).then((o) => { if (live && typeof o.show_demo_label === 'boolean') setDemoNow(o.show_demo_label); }, () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDemo = (on: boolean) => { setDemoNow(on); keepDemo(on); if (admin) api.saveSettings({ show_demo_label: on }, c.cancel).catch(() => { setDemoNow(!on); keepDemo(!on); }); };
@@ -584,6 +586,9 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '14px' }}>
         {view === 'tiles' && <span className="btns flipb" style={{ height: '42px', padding: '0 14px', fontSize: '13.5px', ...(front ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front}
           onClick={() => setFront(!front)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(!front); }}>{I(16, IC.flip)}{front ? `${REAR_LABEL} 시점으로` : '정면 상태로 뒤집기'}</span>}
+        {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
+        {view === 'map' && picked && <span className="btns" style={{ height: '42px', padding: '0 14px', fontSize: '13.5px', ...(isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }} role="button" tabIndex={0} data-map-open={picked.x.id}
+          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(16, IC.dog)}로봇 탭에서 열기</span>}
         <span className={demo ? 'tgl on' : 'tgl'} role="switch" aria-checked={demo} tabIndex={0} data-demo-show onClick={() => setDemo(!demo)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDemo(!demo); } }}>데모 표시<i></i></span>
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>

@@ -48,7 +48,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'controls' && <Controls />}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {LEGACY[at] && <>
-      <div className="hd"><span className="ttl">{LEGACY[at][0]}</span><p>이 묶음은 시안 그림이 아직 없어 지금 앱 판으로 보입니다.</p></div>
+      <div className="hd"><span className="ttl">{LEGACY[at][0]}</span></div>{/* D23: 「시안 그림이 아직 없어…」 남은 글 뺌 · 칸은 실제 설정 그대로 */}
       <div className="pane u9-legacy" style={{ left: '368px', top: '160px', width: '1528px', height: '896px' }} aria-label={LEGACY[at][0]}>
         <Settings user={c.user} setMe={c.setMe} refresh={c.refresh} cancel={c.cancel} only={LEGACY[at][1]} /></div></>}
     {pw && <PwModal close={() => setPw(false)} cancel={c.cancel} />}

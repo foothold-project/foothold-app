@@ -14,7 +14,7 @@ export const EN: Record<string, string> = {
   // 설정 왼쪽 메뉴
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
-  '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System', '이 묶음은 시안 그림이 아직 없어 지금 앱 판으로 보입니다.': 'This group has no design yet and shows the current app version.',
+  '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
 
   // 계정(u9_1) · 비밀번호(u9_2)
   '내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.': 'Your account and password. Only admins can see signed-in devices.',
@@ -103,7 +103,7 @@ export const EN: Record<string, string> = {
   '기록 탭에서 모두 보기': 'See all in History', '보기': 'View', '범위': 'Scope', '로봇 타일': 'Robot tiles', '작은 지도 · 누르면 지도 보기': 'Mini map · click for map',
   '실시간 3D · 끌어서 돌리기 · 휠 확대': 'Live 3D · drag to rotate · wheel to zoom', '동선 겹쳐 보기': 'Route overlap', '기존 동선': 'Current routes', '대': 'robots', '새 동선': 'New route', '겹치는 곳': 'Overlaps', '현장 3D': 'Site 3D',
   '로봇 추가': 'Add robot', '데모 · 정지 잠금': 'Demo · stop latched', '시뮬 · 정지 잠금': 'Sim · stop latched', '실제 · 연결 끊김': 'Real · disconnected', '바꿀 수 있는 모드 없음': 'No modes to switch', '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.': 'Start driving to change the walking mode.',
-  '조종자': 'Driver', '조종': 'Drive', '로봇 설정': 'Robot settings', '끌어서 돌려 보기': 'Drag to rotate', '서 있음': 'Standing', '위치 추정 켜짐': 'Localization on',
+  '조종자': 'Driver', '조종': 'Drive', '로봇 설정': 'Robot settings', '뒤따라 보기': 'Follow view', '앞에서 보기': 'Front view', '끌어서 돌려 보기': 'Drag to rotate', '서 있음': 'Standing', '위치 추정 켜짐': 'Localization on',
   '관절값을 받지 않아 서 있는 모양 그대로': 'No joint values · shown standing', '카메라': 'Camera', '라이다': 'LiDAR', '깊이': 'Depth', '시뮬 시점': 'Sim view', '앞 카메라': 'Front camera', '임무 없음': 'No mission',
   // 조종 단추 글 「조종」 · 「다시 시작」 (폰 조종 · 직결 시뮬 · 실기 · PC 시뮬 탭) · 다시 시작 확인 창(u4_10) · 이어 가기 안내
   '다시 시작': 'Resume', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.',
@@ -1268,6 +1268,9 @@ export const EN: Record<string, string> = {
   '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
   '에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'has no missions · Add tasks and save, then you can simulate',
   '이 층은 승인된 지도가 없어 모의 실행할 수 없습니다 · 지도를 승인한 뒤 누르세요': 'This floor has no approved map, so it cannot be simulated · Approve a map first',
+  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
+  // A7 순정 · 저수준 표시(lead 16:55)
+  '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

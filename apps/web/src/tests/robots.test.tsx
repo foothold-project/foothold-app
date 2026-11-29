@@ -341,11 +341,16 @@ describe('설정 › 로봇(총괄 — 시뮬 이름만, ROBOT-PAIRING: 실기 �
     expect($('.u9-legacy section[aria-label="로봇"]')).toBeNull();
   });
   it('총괄: 시뮬 로봇만 목록, 실기 등록·토큰·지우기·담당 단추 없음 + 실기는 운영 관리자가 연결한다는 안내', async () => {
-    serve(signedIn(KIM, [RA, SIM]));
+    // D23: 데모 로봇(simulation=true · demo=true)은 시뮬 목록에 섞이지 않음(종류 판정 fleetKind 하나)
+    const DEMO = robot('d-1', '데모 K-02', KIM, { simulation: true, demo: true });
+    serve(signedIn(KIM, [RA, SIM, DEMO]));
     await open('#/settings');
     await robotPage();
     expect(sims().textContent).toContain('시뮬 로봇 (1)');
     expect(sims().textContent).not.toContain('Go2-A');
+    expect(sims().textContent).not.toContain('데모 K-02');
+    // 「이 묶음은 시안 그림이 아직 없어…」 남은 글 없음
+    expect($('[data-u9="robot"]')!.textContent).not.toContain('시안 그림이 아직 없어');
     expect($('[data-real-note]')!.textContent).toContain('새 로봇 추가');
     expect(btn('로봇 등록')).toBeUndefined();
     await pickRobot('시뮬 실험');
@@ -529,6 +534,19 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     await open('#/fleet');
     s = await settings();
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
+  });
+
+  it('D22 속도 한도 · 네트워크: 서버 계약에 로봇 설정 칸이 없어 이름 붙인 빈 칸 「서버에 아직 없음」 · 쓰기 없음 · 링크는 실시간 metrics.link 만 보기로', async () => {
+    serve(signedIn(LEE, [RA]));
+    await open('#/fleet');
+    const s = await settings();
+    expect(s.querySelector('[data-u4-limit]')!.textContent).toBe('서버에 아직 없음');
+    expect(s.querySelector('[data-u4-net]')!.textContent).toBe('서버에 아직 없음');
+    expect(s.querySelector('[data-u4-link]')!.textContent).toBe('받은 값 없음');
+    expect(s.querySelectorAll('[data-u4-limit] input, [data-u4-limit] select, [data-u4-net] input, [data-u4-net] select, [data-u4-link] input')).toHaveLength(0);
+    const w = live(LEE); act(() => { w.recv(state('r-a', { metrics: { link: 'lte' } } as never)); });
+    expect($('[data-u4-settings] [data-u4-link]')!.textContent).toBe('LTE');
+    expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
   });
 
   /** 서버 api.py authorize ROBOT_WRITE 와 같은 표: 시뮬은 총괄만(담당과 무관) · 실기는 총괄 또는 담당 운영자. 아니면 403 */

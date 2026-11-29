@@ -72,6 +72,16 @@ export function chase(p: MapPose) {
   const back = new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot)).multiplyScalar(-CHASE.back);   // 로봇 앞의 반대쪽
   return { at, rot, cam: at.clone().add(back).setY(CHASE.height), look: at.clone().setY(CHASE.look) };
 }
+/** 무대 시점(팀장 14:33): front = 로봇 앞에서 로봇을 봄(기본 · 로봇이 보는 사람 쪽을 봄), follow = 뒤따라 봄(옛 chase · 고를 때만).
+ *  카메라 각 = 로봇 앞 축 기준 돌림(0 = 뒤 · π = 앞). 거리 · 높이 · 보는 곳은 chase 와 같음 */
+export type StageView = 'front' | 'follow';
+export const STAGE_ANG: Record<StageView, number> = { front: Math.PI, follow: 0 };
+export function stageCam(p: MapPose, ang: number) {
+  const c = chase(p), back = new THREE.Vector3(Math.sin(c.rot + ang), 0, Math.cos(c.rot + ang)).multiplyScalar(-CHASE.back);
+  return { ...c, cam: c.at.clone().add(back).setY(CHASE.height) };
+}
+/** 시점 옮김은 컷 없이: 카메라 각을 짧은 쪽으로 틀마다 조금씩(로봇 둘레를 돌며 날아감 · 약 1 s) */
+export const camAngStep = (a: number, want: number, dt: number) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * (1 - Math.exp(-dt * 4));
 /** 바닥 점을 세계에 붙인 채 로봇 둘레로 다시 감기: 점 무리 자리 = 로봇 자리, 셰이더 off = -자리 → 점 세계 좌표는 늘 같은 격자 */
 export const gridLock = (at: THREE.Vector3) => ({ x: at.x, z: at.z, off: [-at.x, -at.z] as [number, number] });
 /** 셰이더(vertexShader)와 같은 감기 · 시험용 */
@@ -110,7 +120,8 @@ function cyberMat() {
 export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
-  /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 뒤를 따라감(끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 로봇을 따라감(view: 기본 앞 · 고르면 뒤 · 끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 자세가 있을 때 카메라 자리(팀장 14:33 기본 front) */ view: StageView;
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
@@ -121,10 +132,24 @@ export function jointOf(o: THREE.Object3D | null): string | null {
   return null;
 }
 
+/** 끌어 돌리기(OrbitControls) 설정. 처음 무대(원점 로봇)에서만 update() 로 카메라를 원점 둘레(0.7 ~ 2.6 m)에 맞춘다.
+ *  이미 서버 자세를 따라가는 중(posed)이면 끈 채로 두고 카메라를 건드리지 않음: 늦게 붙어 update() 하면 먼 자리(x ≈ 608 m) 로봇에서
+ *  카메라를 원점 곁으로 당겨, 로봇을 고른 뒤 1 ~ 3 초 동안 아주 작게 보였다(5195 데모 K-07 · K-04 · reviewer 14:49) */
+type Orbit = { target: THREE.Vector3; enablePan: boolean; enableDamping: boolean; dampingFactor: number; minDistance: number; maxDistance: number;
+  minPolarAngle: number; maxPolarAngle: number; enabled: boolean; update(): unknown };
+export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamera, el: HTMLElement) => O, cam: THREE.PerspectiveCamera, el: HTMLElement, posed: boolean): O {
+  const p0 = cam.position.clone(), q0 = cam.quaternion.clone();   // 만들기만 해도 update() 하는 판(three r16x)이 있어 먼저 잡아 둠
+  const o = new Ctor(cam, el); o.target.set(0, 0.17, 0);
+  o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
+  o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
+  if (posed) { o.enabled = false; cam.position.copy(p0); cam.quaternion.copy(q0); } else o.update();
+  return o;
+}
+
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -206,7 +231,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       }
       return;
     }
-    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(!!api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
+    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
     for (const [name, lvl] of Object.entries(map)) {
       const n = root.getObjectByName(name); if (!n) continue;
       n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) {
@@ -217,10 +242,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let ctl: { update(): void; dispose(): void } | null = null;
   if (opt.orbit) import('three/examples/jsm/controls/OrbitControls.js').then(({ OrbitControls }) => {
     if (!live) return;
-    const o = new OrbitControls(cam, canvas); o.target.set(0, 0.17, 0);
-    o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
-    o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
-    o.update(); ctl = o;
+    ctl = startOrbit(OrbitControls, cam, canvas, seen);
   }).catch(() => {});
 
   // 밝은 판(.light 틀 안): 바닥 점을 보통 섞기 · 밝음 1 민트로. 판이 바뀌면 다음 그림부터 따라감
@@ -253,7 +275,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
     });
   }
-  let seen = false; const look = new THREE.Vector3(0, CHASE.look, 0);
+  let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
   function frame() {
@@ -271,10 +293,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
     const P = api.pose;
     if (P) {
-      // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 뒤 · 로봇 방향에 붙어 같은 각도로
+      // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
       const c = chase(P), k = seen ? 1 - Math.exp(-dt * 6) : 1, kc = seen ? 1 - Math.exp(-dt * 4) : 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
-      const now = chase({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 });
+      camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
+      const now = stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng);
       cam.position.lerp(now.cam, kc); look.lerp(now.look, kc); cam.lookAt(look);
       const gl = gridLock(body.position); grid.position.set(gl.x, 0, gl.z); grid.rotation.y = 0; gm.uniforms.off.value.set(...gl.off);
       if (ctl) (ctl as { enabled?: boolean }).enabled = false;

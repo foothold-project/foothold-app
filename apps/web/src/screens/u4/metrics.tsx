@@ -26,13 +26,15 @@ export function tone(k: keyof typeof RULES, v: number | null | undefined): Tone 
   if (r.hi) return v >= r.hi[1] ? 'bad' : v >= r.hi[0] ? 'warn' : null;
   return v <= r.lo![1] ? 'bad' : v <= r.lo![0] ? 'warn' : null;
 }
-const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
+export const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
 export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone };
+/** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
+export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
 export function metricRows(s: St): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
   const body = gone ? [] : (s?.robot_info?.temperature?.body ?? []).filter((x): x is number => typeof x === 'number');
   const bt = m.body_temp_c ?? (body.length ? Math.max(...body) : null), bl = tempLevel(bt);
-  const rtt = gone ? null : m.rtt_ms ?? s?.latency_ms;
+  const rtt = rttOf(s);
   const chips: Row[] = [
     { k: 'rtt', name: '왕복', v: n(rtt), unit: 'ms', tone: tone('rtt', rtt) },
     { k: 'cam_fps', name: '카메라', v: n(m.cam_fps), unit: 'fps', tone: tone('cam_fps', m.cam_fps) },

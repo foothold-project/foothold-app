@@ -12,7 +12,10 @@ describe('D8 보기 표지', () => {
   it('3D 대체 그림은 로봇 종류 상관없이 「시뮬 시점」(파랑) · 「앞 카메라」 는 실제 RGB 영상일 때만(Codex P2-5 · D8 뜻), 표지는 칸 위', () => {
     expect(u4src).toContain('<span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span>');
     expect(u4src).toContain("data-u4-camtag data-u4-held={held ? '' : undefined}>{held ? '앞 카메라 · 멈춤' : '앞 카메라'}</span>");
-    expect(u4src).not.toContain("{sim ? '시뮬 시점' : '앞 카메라'}");
+    expect(u4src).not.toContain(">{sim ? '시뮬 시점' : '앞 카메라'}</span>");   // 보이는 표지 글을 이 꼴로 만들지 않음(표지는 위 두 span · 실기 RGB 없음 = 시뮬 시점)
+    // 3D 그림 캔버스의 읽어 주는 이름도 보이는 표지와 같은 판정(데모 = 앞 카메라 · reviewer 64c88867 낮음). 시험 브라우저는 WebGL 이 없어 캔버스가 안 떠 글로 봄
+    expect(u4src).toContain("data-u4-simcam={key ?? ''} aria-label={sim ? '시뮬 시점' : '앞 카메라'} />");
+    expect(u4src).not.toContain('aria-label="시뮬 시점"');
     expect(px(rule('.u4 .views .small .simtag'), 'top')).toBe(7);
     expect(px(rule('.u4 .mapv[data-u4-big] .simtag'), 'top')).toBe(16);
     expect(rule('.u4 .views .small:has(.simtag) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음

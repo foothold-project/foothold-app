@@ -113,8 +113,15 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     const hdr = $('.hdr')!;
     expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
     expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp', 'holder']);
-    expect($$('.hdr .st small').map(text)).toEqual(['', 'Shift + 1 ~ 4', '', '최고 관절 온도', '조종자']);   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
+    expect($$('.hdr .st small').map(text)).toEqual(['없음', '모드 확인 못 함', '', '최고 관절 온도', '조종자']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 · A7)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^없음/);   // 걷기 모드 보고(state.gait) 전 = 모름
+    act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
+    expect(text($('[data-cell="mode"] small'))).toBe('순정');
+    act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
+    expect(text($('[data-cell="mode"] small'))).toBe('저수준 (START)');
+    act(() => { push('r7', { control: null } as Partial<ScreenState>); });
+    expect(text($('[data-cell="mode"] small'))).toBe('모드 확인 못 함');
+    expect($('[data-cell="mode"]')!.getAttribute('title')).toBe('Shift + 1 ~ 4');
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
     expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
@@ -172,7 +179,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('.views .small [data-u4-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
     expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지1~4화면Shift1~4모드');   // 팀장 05:24 D10 글   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
-    expect($$('.ctl .keys > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
+    expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
     expect($$('.ctl .keys kbd').map(text)).toEqual(['↑', '↓', '←', '→', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
@@ -434,6 +441,23 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
   const withRun = () => ON.map((r) => (r.id === 'r7' ? { ...r, run: RUN } : r));
 
+  it('무대 시점 고르개(팀장 14:33): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
+    board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
+    mount('u-park'); serve('r7');
+    expect($('[data-u4-stageview]')).toBeNull();
+    act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+    await flush();
+    const b = () => $('[data-u4-stageview]')!;
+    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+    expect(text(b())).toBe('뒤따라 보기');
+    click(b());
+    expect(b().getAttribute('data-u4-stageview')).toBe('follow');
+    expect(b().getAttribute('aria-pressed')).toBe('true');
+    expect(text(b())).toBe('앞에서 보기');
+    click(b());
+    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+  });
+
   it('기본 화면 글 · 읽어 주는 이름에 em dash 없음', () => {
     mount('u-park'); serve('r7');
     const top = $('[data-u4]')!;
@@ -545,6 +569,20 @@ describe('머리 연결 칸 = 시안 u11_5', () => {
   });
 });
 
+describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
+  it('머리 연결 칸 · 3D 칸 왕복 칩 · 펼친 표가 같은 값(state.metrics.rtt_ms · 없으면 state.latency_ms) · metrics null 이면 셋 다 「없음」', () => {
+    mount('u-park'); serve('r7');
+    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => text($('[data-metric="rtt"] b')), row = () => text($('[data-metric-row="rtt"] td'));
+    act(() => { push('r7', { metrics: { rtt_ms: 42 }, latency_ms: 9 } as unknown as Partial<ScreenState>); });
+    click($('[data-u4-metrics] .lmx-row')!);
+    expect([head(), chip(), row()]).toEqual(['42 ms', '42', '42 ms']);
+    act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
+    expect([head(), chip(), row()]).toEqual(['17 ms', '17', '17 ms']);
+    act(() => { push('r7', { metrics: null, latency_ms: 17 } as unknown as Partial<ScreenState>); });   // 서버: 낡은 상태 = 모든 칸 없음
+    expect([head(), chip(), row()]).toEqual(['없음', '없음', '없음']);
+  });
+});
+
 describe('시뮬 로봇 = 시안 u4_8', () => {
   it('머리 칩: 연결 칸 「시뮬 · 서버 계산」, 배터리 작은 글 「시뮬」 · 아래 알약은 파란 「시뮬 · 현장」 + 「시뮬 로봇」, 걷기 · 위치 추정 알약 없음', () => {
     const SIM = { id: 's9', name: 'K-02', owner: 'u-park', ownerName: '박OO', battery: null, online: true, seenAt: '14:05:20', status: 'IDLE', sim: true } as Robot;
@@ -587,6 +625,30 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     pickSim();
     expect($$('.rail .rcard.on.rehearse').length).toBe(1); expect($('[data-demo]')).toBeNull(); expect($('[data-u4-simfoot]')).not.toBeNull();
     b.mockRestore();
+  });
+
+  it('D8 3D 대체 그림 표지: 데모(실기 꼴) = 「앞 카메라」 · 사용자 시뮬 = 「시뮬 시점」 (실기 RGB 없는 대체 그림은 위 시험대로 「시뮬 시점」 · lead 14:32)', async () => {
+    const V = { id: 'v1', floor_id: 'f1', number: 3, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+      width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, -1980 / 3.5, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+      reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-25T09:00:00Z' };
+    const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+    const sp = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'assignments').mockResolvedValue([] as never)];
+    const tagOf = async (demo: boolean) => {
+      const a = avail(demo);
+      mount('u-park', [...ON, SIM]); serve('r7', 's9'); await flush();
+      pickSim();
+      act(() => { push('s9', { location: LOC } as Partial<ScreenState>); });
+      await flush(); await flush();
+      const t = $('[data-u4-big="rgb"] [data-u4-simtag]');
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '2' })); });   // 지도가 크게 · 카메라는 작은 칸
+      const u = $('.views .small [data-u4-simtag]');
+      const r = [text(t), t?.classList.contains('rehearse') ?? null, text(u), u?.classList.contains('rehearse') ?? null] as const;
+      a.mockRestore(); again();
+      return r;
+    };
+    expect(await tagOf(true)).toEqual(['앞 카메라', false, '앞 카메라', false]);   // 데모: 파란 시뮬 표지 없이
+    expect(await tagOf(false)).toEqual(['시뮬 시점', true, '시뮬 시점', true]);
+    sp.forEach((x) => x.mockRestore());
   });
 
   it('배터리 작은 글 = battery.minutes_left 「약 N 분」, null · 범위 밖이면 비움(지어내지 않음)', () => {
