@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import json
+import logging
 from pathlib import Path
 import shutil
 from typing import Annotated
@@ -14,12 +15,14 @@ from sqlalchemy import delete, func, select
 
 from apps.contracts import models as C
 from .map_files import MAX_IMAGE, MAX_YAML, image_bytes, map_yaml, sha256, yaml_bytes
+from .map_thumbnails import ThumbnailUnavailable, find_thumbnail
 from . import idempotency
 from .resource_archive import require_unused
 from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Site, Terrain, Upload, now
 
 
 UPLOAD_BODY_SECONDS = 30
+LOG = logging.getLogger(__name__)
 MIN_FREE_SPACE = 256 * 1024 * 1024
 MAX_FEATURE_VERTICES = 4096
 # Four copies at most (two snapshots plus before/after), bounded by contract:
@@ -571,6 +574,21 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
     def version(version_id: UUID, auth: Identity, db: DB):
         row = own(db, MapVersion, version_id, auth[0])
         return version_object(row, own(db, Floor, row.floor_id, auth[0]), own(db, Upload, row.upload_id, auth[0]), db)
+
+    @app.get('/api/v1/map-versions/{version_id}/thumbnail', response_class=FileResponse)
+    def thumbnail(version_id: UUID, auth: Identity, db: DB):
+        row = own(db, MapVersion, version_id, auth[0])
+        if row.source == 'SLAM' or getattr(row, 'origin_kind', None) == 'FIELD_SCAN' or row.model_sha256 is None:
+            fail(404, 'THUMBNAIL_NOT_FOUND', '이 층은 점유 지도 그림을 사용합니다.')
+        # Release the session's DB connection before waiting on the renderer.
+        db.expunge(row)
+        db.commit()
+        try:
+            path = find_thumbnail(root, row)
+        except (OSError, ValueError, ThumbnailUnavailable) as exc:
+            LOG.warning('Map thumbnail failed for %s: %s', version_id, exc)
+            fail(503, 'THUMBNAIL_UNAVAILABLE', '위에서 본 3D 지도 그림을 준비하지 못했습니다.')
+        return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'private, no-store'})
 
     @app.get('/api/v1/map-versions/{version_id}/image', response_class=FileResponse)
     def image(version_id: UUID, auth: Identity, db: DB):

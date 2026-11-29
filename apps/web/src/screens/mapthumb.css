@@ -1,0 +1,5 @@
+.mx-thumb[data-thumb]{background:#dfe2e0}
+.mx-thumb[data-thumb] small{color:#4a514f}
+.mx-thumb[data-thumb] svg{width:100%;height:100%;display:block}
+.mx-thumb [data-thumb-zone]{fill:#bb3c37;fill-opacity:.19;stroke:#a4342e;stroke-width:1}
+.mx-thumb [data-thumb-point]{fill:#00785e;stroke:#fff;stroke-width:.65}

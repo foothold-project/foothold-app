@@ -8,7 +8,8 @@ import { inApp } from '../../screens';
 import { useLang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
-import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
+import { areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
+import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
 
 import '../../proto/ui.pv.css';
@@ -68,29 +69,6 @@ export type Ed = { own: (s: Place['site']) => boolean; busy: boolean; edits: Rea
   rename: (kind: 'sites' | 'buildings' | 'floors', x: { id: string; name: string; level?: number }) => void;
   del: (kind: 'sites' | 'buildings' | 'floors', x: { id: string; name: string }) => void;
   add: (kind: 'sites' | 'buildings' | 'floors', parent?: { id: string; name: string }) => void };
-
-/** 층 줄 썸네일 선 그림 거름(u7.css). 판 그림 바탕이 밝으면(점유 격자 · 흰 빈 곳) 어두운 픽셀(밝기 < 0.4)이 선, 바탕이 어두우면(어두운 색 그림) 밝은 픽셀(밝기 > 0.6)이 선.
- *  알파 = ±밝기 로 0.6 넘는 곳만 남김 · 색 = 어둠 흰색 / 밝음 글자색 #1F2421. id 끝 -i = 어두운 바탕 그림용 */
-const LINE = (id: string, [r, g, b]: number[], inv: boolean) => `<filter id="${id}" color-interpolation-filters="sRGB" primitiveUnits="objectBoundingBox"><feColorMatrix type="matrix" values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} ${inv ? '0.299 0.587 0.114 0 0' : '-0.299 -0.587 -0.114 1 0'}"/>`
-  + '<feComponentTransfer><feFuncA type="discrete" tableValues="0 0 0 0 0 0 1 1 1 1"/></feComponentTransfer><feMorphology operator="dilate" radius="0.004"/></filter>';
-const WHITE = [1, 1, 1], INK = [31 / 255, 36 / 255, 33 / 255];
-export const LINE_DEFS = LINE('u7-line-d', WHITE, false) + LINE('u7-line-l', INK, false) + LINE('u7-line-d-i', WHITE, true) + LINE('u7-line-l-i', INK, true);
-/** 판 그림 바탕 밝기(작게 줄여 평균): 'light' = 밝은 바탕, 'dark' = 어두운 바탕. 그리기가 없거나 못 받으면 'light'(점유 격자 기본) */
-export const inkOf = (px: Uint8ClampedArray) => { let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 0) { s += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; n++; } return n && s / n < 128 ? 'dark' : 'light'; };
-function useInk(id?: string | null) {
-  const [ink, setInk] = useState<'light' | 'dark'>('light');
-  useEffect(() => {
-    if (!id) return;
-    let live = true; const img = new Image(); img.crossOrigin = 'use-credentials';
-    img.onload = () => { if (!live) return; const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); if (!g) return; try { g.drawImage(img, 0, 0, 48, 48); setInk(inkOf(g.getImageData(0, 0, 48, 48).data)); } catch { /* 읽을 수 없는 그림 = 밝은 바탕 기본 */ } };
-    img.src = api.imageUrl(id);
-    return () => { live = false; img.onload = null; };
-  }, [id]);
-  return ink;
-}
-/** 층 줄 썸네일 칸: 판 그림 바탕 밝기를 data-ink 로(u7.css 가 거름을 고름) */
-const Th = ({ children, id }: { children: ReactNode; id?: string | null }) => <div className="th" data-ink={useInk(id)}>{children}</div>;
-const LineDefs = () => <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" data-u7-linedefs dangerouslySetInnerHTML={{ __html: `<defs>${LINE_DEFS}</defs>` }} />;
 
 /** 지도 없음 그림(D13 · 시안 u7_6_scan 결): 위에서 본 층 · 빗금 = 스캔 안 한 곳 · 점선 벽 = 스캔한 벽 · 출발점 깃발에서 로봇까지 걸은 길.
  *  선 · 채움 값은 u11.css 밝은 판 규칙이 받는 값만 씀(밝은 판에서 흐린 글자색 · 밝음 강조로 바뀜) */
@@ -245,7 +223,6 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
   const scan = (id: string) => { if (maker) choose(id, 'robot'); else setWhy('지도 스캔은 담당 실기 로봇이 있어야 합니다. 지도 파일은 「파일 올리기」 로 올립니다.'); };
   const msg = why || added || note?.text;
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 고르기" data-u7={manage ? 'u7_2_manage' : 'u7_1_pick'}>
-    <LineDefs />
     <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span><span className="row" style={{ gap: '10px' }}>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}
         <span className="btns" role="button" tabIndex={0} aria-pressed={adding} style={{ height: '32px', padding: '0 12px', fontSize: '12.5px', borderRadius: '10px' }} data-add-place {...press(() => { setManage(false); setAdding(true); setWhy(''); setAdded(''); })}>{ic(14, PLUS)}{lang === 'en' ? <span translate="no">Add</span> : '추가'}</span></span></div>
       {/* 시안 u7_1 두 묶음: 지도가 있는 건물(머리 = 그 장소 이름들 「국내 · 해외 · 시험」) · 실제 현장인데 지도 0 개(「실제 현장 · 아직 스캔 전」 · 점선 · 층 이름).
@@ -279,7 +256,7 @@ export function PickU7({ maker, t, places, vers, choose, make, note, manage, set
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{cur.building.name} · 층</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>층마다 지도 하나</span></div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); }}>
-            {f.approved_version_id ? <Th id={f.approved_version_id}><Thumb id={f.approved_version_id} v={x} demo={demo} top /></Th> : <ThArt />}
+            {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} demo={demo} /></div> : <ThArt />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{f.name}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta"><span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
@@ -332,7 +309,7 @@ function Manage({ t, vers, ed, make }: { t: ReturnType<typeof useTree>; vers: Re
           {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
             return <div key={f.id} className="row" style={{ height: '46px', gap: '10px', padding: '0 12px 0 44px', fontSize: '13.5px', fontWeight: 600, borderBottom: '1px solid var(--line)' }} data-manage-floor={f.id}>
               <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 없음'}>
-                {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} top /> : <span className="th-none" data-thumb-none aria-hidden="true">{ic(18, MAP_OFF)}</span>}</span>{f.name}
+                {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} /> : <span className="th-none" data-thumb-none aria-hidden="true">{ic(18, MAP_OFF)}</span>}</span>{f.name}
               {x ? <span className={tagOf(x)[0]} style={{ marginLeft: '6px' }}>{tagOf(x)[1]}</span> : <span className="tag" style={{ marginLeft: '6px' }}>지도 없음</span>}
               {x && <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{md(x.created_at)} · v{x.number}</span>}{tool('floors', f)}</div>; })}
           {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}
