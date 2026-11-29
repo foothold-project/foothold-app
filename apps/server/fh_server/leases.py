@@ -108,6 +108,8 @@ class Arbiter:
     def __init__(self, clock: Callable[[], float], ids=lambda: str(uuid4())):
         self.clock, self.ids = clock, ids
         self.robots: dict[str, RobotLease] = {}
+        # A3 (팀장 11/29 19:10): 이 로봇의 임무가 지금 돌고 있는가. 실시간 층이 건다 (기본 = 없음 = 예전 규칙).
+        self.run_continues: Callable[[str], bool] = lambda robot: False
 
     def robot(self, robot):
         return self.robots.setdefault(robot, RobotLease())
@@ -379,7 +381,23 @@ class Arbiter:
         r = self.robot(robot)
         if r.transfer and r.transfer.actor == actor:
             return self.revoke(robot, actor, cause="screen_hidden")
+        h = self.owned(r, actor)
+        if h.holder_type == 'USER' and self.run_continues(robot):
+            return self.to_run(robot)
         return self.release(robot, actor, cause="screen_hidden")
+
+    def to_run(self, robot):
+        """A3 (팀장 11/29 19:10): 임무는 사람이 보든 안 보든 돈다. 사람이 떠나도 (탭 숨김 · 화면 닫힘 · 심장 박동
+        끊김) 이 로봇의 임무가 돌고 있으면 같은 lease 를 임무 몫 (RUN, 사람 없음) 으로 둔다. 에이전트에는 보내지 않는다:
+        lease 가 그대로라 임무가 끊기지 않는다. 그 뒤는 RUN holder 규칙 그대로: STOP 은 바로 · take · 회수는
+        lease null → STOP → 0 확인 넘김 · 임무 끝은 run_finished 반납 · 사람 심장 박동 만료 없음."""
+        r = self.robot(robot)
+        h = r.holder
+        r.holder = Holder(None, h.lease_id, h.since, self.clock(), 'RUN')
+        if r.recall and h.actor == r.recall[0]:
+            r.recall = None
+        return [self.announce(robot), Effect(h.actor.connection, robot, self.announce(robot).body),
+                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor)]
 
     def heartbeat(self, robot, actor, lease_id, seq, neutral=False):
         h = self.owned(self.robot(robot), actor, lease_id)
@@ -464,5 +482,6 @@ class Arbiter:
                 r.cooldown[req.actor.user] = at + 30
                 effects += [*self.result(robot, req, 'TIMEOUT'), self.audit(robot, 'TIMEOUT', req.actor, req.holder)]
             if r.holder and r.holder.actor and at - r.holder.heartbeat >= 15:
-                effects += self.revoke(robot, op='EXPIRE')
+                effects += (self.to_run(robot) if r.holder.holder_type == 'USER' and self.run_continues(robot)
+                            else self.revoke(robot, op='EXPIRE'))
         return effects
