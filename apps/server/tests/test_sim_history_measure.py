@@ -15,16 +15,21 @@ from foothold_agent.mujoco_bridge.route import Follower  # noqa: E402
 
 
 class Body:
-    """Unicycle with optional sideways drift, battery drain per second and a fall time."""
+    """Unicycle with optional sideways drift, battery drain per second and a fall time.
+    carried: while drifting the body is pushed sideways and ignores commands (a slip the follower cannot fight;
+    the S8 375110e8 follower corrects ordinary drift before the body is 1.5 m off)."""
 
-    def __init__(self, *, drift=0., drift_until=1e9, drain=.01, soc=50., fall_at=None, stuck=False):
+    def __init__(self, *, drift=0., drift_until=1e9, drain=.01, soc=50., fall_at=None, stuck=False, carried=False):
         self.s = dict(sim_t=0., x=0., y=0., z=.32, yaw=0., wxyz=[1., 0., 0., 0.], fallen=False,
                       battery_soc=soc, joint_q=[0.] * 12)
         self.drift, self.drift_until, self.drain, self.fall_at, self.stuck = drift, drift_until, drain, fall_at, stuck
+        self.carried = carried
 
     def step(self, v, n):
         dt = n * .02
         s = dict(self.s)
+        if self.carried and s['sim_t'] < self.drift_until:
+            v = (0., 0., 0.)
         if not self.stuck:
             s['yaw'] += v[2] * dt
             s['x'] += v[0] * math.cos(s['yaw']) * dt
@@ -71,9 +76,9 @@ def longest_off(frames, limit=1.5):
     return best
 
 
-@pytest.mark.parametrize('drift, until', [(.5, 3.2), (.5, 3.4), (1., 1.6), (1., 1.8), (.5, 5.), (.5, 40.)])
+@pytest.mark.parametrize('drift, until', [(.5, 3.2), (.5, 3.4), (1., 1.8), (1., 2.5), (.5, 5.), (.5, 40.)])
 def test_deviation_only_after_more_than_five_seconds_off_the_plan(drift, until):
-    out = run(Body(drift=drift, drift_until=until), [(30., 0.)])
+    out = run(Body(drift=drift, drift_until=until, carried=True), [(30., 0.)])
     dev = [a for a in out['alerts'] if a['code'] == 'ROUTE_DEVIATION']
     off = longest_off(out['frames'])
     assert bool(dev) == (off > T.DEVIATION_HOLD_S + .1), (off, dev)
