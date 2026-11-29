@@ -141,7 +141,15 @@ def git_exposed(path, run=subprocess.run):
         r = run(['git', '-C', folder, 'check-ignore', '-q', real], capture_output=True, timeout=10,
                 env={**os.environ, 'LC_ALL': 'C', 'LANGUAGE': 'C'})  # 「not a git repository」 를 영어로 받는다
     except FileNotFoundError:
-        return False  # git 이 없으면 저장소도 아님
+        # git 이 없음: 위 폴더에 .git 이 있으면 모르는 것이므로 쓰지 않는다 (다른 곳에서 커밋될 수 있음 · Codex 19 차 P2)
+        d = folder
+        while True:
+            if os.path.lexists(os.path.join(d, '.git')):
+                return True
+            up = os.path.dirname(d)
+            if up == d:
+                return False
+            d = up
     except (OSError, subprocess.SubprocessError):
         return True  # 시간 넘김 · 실행 실패: 모르면 쓰지 않는다 (Codex 14 차 P2)
     if r.returncode == 128:  # 저장소 아님만 안전. 소유자 거절 (dubious ownership) 등은 모름 → 쓰지 않음

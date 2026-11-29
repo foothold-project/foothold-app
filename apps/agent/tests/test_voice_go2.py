@@ -575,3 +575,16 @@ def test_key_save_inside_a_repo_works_when_star_key_is_ignored(tmp_path):
     go2_key.write_key(str(repo / 'go2_aes.key'), KEY)
     assert (repo / 'go2_aes.key').read_text().strip() == KEY
     assert sorted(p.name for p in repo.iterdir()) == ['.git', '.gitignore', 'go2_aes.key']
+
+
+def test_missing_git_inside_a_checkout_refuses_the_write(tmp_path, monkeypatch):
+    # Codex 19 차 P2: git 이 없어도 위에 .git 이 있으면 모르는 것이므로 쓰지 않는다. .git 이 없으면 쓴다.
+    def no_git(*a, **k):
+        raise FileNotFoundError('git')
+    (tmp_path / 'repo' / '.git').mkdir(parents=True)
+    (tmp_path / 'repo' / 'conf').mkdir()
+    assert go2_key.git_exposed(str(tmp_path / 'repo' / 'conf' / 'foothold.env'), run=no_git)
+    (tmp_path / 'plain').mkdir()
+    real = go2_key.os.path.lexists  # 이 기계는 /tmp/.git 이 있음: tmp_path 밖은 안 본다
+    monkeypatch.setattr(go2_key.os.path, 'lexists', lambda p: str(p).startswith(str(tmp_path)) and real(p))
+    assert not go2_key.git_exposed(str(tmp_path / 'plain' / 'foothold.env'), run=no_git)

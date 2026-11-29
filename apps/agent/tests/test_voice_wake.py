@@ -1086,3 +1086,44 @@ def test_pre_roll_history_is_sized_by_samples_not_chunks(h):
                 io.last_marks = frozenset({('gen', 1)})
                 r.feed(part[i:i + 640])
     assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_server_stt_runner_does_not_move_by_default(h):
+    # Codex 10 · 14 · 19 차 P1: 서버 받아쓰기는 마이크 스레드가 서버를 기다려 「멈춰」 를 따로 못 보므로 음성 이동은 하지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay,
+                                     pcm=quiet(1) + tone(0.7) + quiet(1))
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.move_ok = False
+        r.run()
+    assert len(relay.sent) == 1 and [o for k, o in r.log if k == 'command'] == ['unsupported'], r.log
+
+
+def test_attach_server_stt_is_stop_only_unless_moves_are_allowed(h, monkeypatch):
+    from foothold_agent.voice import runner as R
+    monkeypatch.setattr(R, 'Local', lambda *a, **k: (_ for _ in ()).throw(ImportError('faster_whisper')))
+    monkeypatch.setattr(R, 'make_io', lambda env, report: sound.Recorded([]))
+    env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool', 'FOOTHOLD_VOICE_STT': 'server'}
+    with LoopThread() as loop:
+        r = R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert r.move_ok is False
+        r.close()
+        r2 = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_SERVER_MOVE': '1'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert r2.move_ok is True
+        r2.close()
+
+
+def test_runner_close_does_not_wait_for_audio_teardown(h):
+    # Codex 19 차 P1: 종료 정지가 소리 정리 (WebRTC 끊기) 를 기다리지 않게 close() 는 바로 돌아온다.
+    import time as _t
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gate = threading.Event()
+    io.close = lambda: gate.wait(5)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        t0 = _t.monotonic()
+        r.close()
+        assert _t.monotonic() - t0 < 0.5 and r.closed
+        gate.set()

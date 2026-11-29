@@ -69,6 +69,7 @@ def pin(cpus=None, nice=None):
 
 
 class Runner:
+    move_ok = True  # False 면 음성으로는 움직이지 않음 (서버 받아쓰기 기본)
     threaded_replies = True  # 마이크 스레드 대답을 fh-voice-say 스레드에서 (시험은 False 로 바꿔 그 자리에서)
 
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
@@ -135,8 +136,8 @@ class Runner:
                     break
         # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다. 창은 마이크 스레드만 고친다: 여기서는 늘릴 값만 남김
         # (그 사이 닫혔으면 다시 열지 않게 · Codex 11 · 17 차 P2)
-        self.wake_extend = (self.flow.session, self.echo_until + self.flow.listen_s)
-        with self.pending_lock:
+        with self.pending_lock:  # 늘릴 값과 「다 냈음」 을 함께 (마이크 스레드가 그 사이에 창을 닫지 않게 · Codex 19 차 P2)
+            self.wake_extend = (self.flow.session, self.echo_until + self.flow.listen_s)
             self.pending -= 1
 
     def _player_loop(self):
@@ -216,7 +217,13 @@ class Runner:
             self.log.append(('command', outcome))
             self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
             return outcome
-        outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
+        if not self.move_ok and result.get('command') not in (None, 'stop'):
+            # 서버 받아쓰기: 마이크 스레드가 서버를 기다리는 동안 「멈춰」 를 따로 못 보므로 음성 이동은 하지 않는다
+            # (정지 · 대답만 · FOOTHOLD_VOICE_SERVER_MOVE=1 로만 켬 · Codex 10 · 14 · 19 차 P1)
+            outcome = 'unsupported'
+            self._on_loop(lambda: self.actor.audit(result, outcome, error_code='VOICE_MOVE_NEEDS_LOCAL_STT'))
+        else:
+            outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'), worker=True)
@@ -270,10 +277,12 @@ class Runner:
             self.seg_busy = True
         elif not self.segmenter.speaking:
             self.seg_busy = False
-        extend, self.wake_extend = self.wake_extend, None
+        with self.pending_lock:
+            extend, self.wake_extend = self.wake_extend, None
+            replying = self.pending > 0
         if extend is not None and self.flow.until is not None and self.flow.session == extend[0]:
             self.flow.until = max(self.flow.until, extend[1])
-        if not self.replying() and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
+        if not replying and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
         if self._rolling_stop():
@@ -381,11 +390,16 @@ class Runner:
             self.io.close()
 
     def close(self):
+        """기다리지 않는다: 종료 정지 (hub.close) 가 소리 정리 (WebRTC 끊기 최대 6 s) 를 기다리지 않게 (Codex 19 차 P1).
+        소리가 끊겨 chunks() 가 다음 조각을 기다리는 중이어도 빠져나오게 io 를 따로 닫는다 (Codex 18 차 P2)."""
         self.closed = True
-        try:  # 소리가 끊겨 chunks() 가 다음 조각을 기다리는 중이어도 빠져나오게 (Codex 18 차 P2)
-            self.io.close()
-        except Exception:
-            log.warning('voice io close failed', exc_info=True)
+
+        def shut():
+            try:
+                self.io.close()
+            except Exception:
+                log.warning('voice io close failed', exc_info=True)
+        threading.Thread(target=shut, name='fh-voice-close', daemon=True).start()
 
 
 def make_io(env, report=lambda source, code: None):
@@ -475,7 +489,8 @@ def attach(hub, env, *, token, ws_url, loop=None):
         loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
         log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
         return None
-    if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
+    server_stt = local is None
+    if server_stt:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
         local = ServerSTT(relay)
         relay = local.send
     actor = Actor(hub)
@@ -485,6 +500,9 @@ def attach(hub, env, *, token, ws_url, loop=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+    runner.move_ok = not server_stt or env.get('FOOTHOLD_VOICE_SERVER_MOVE') == '1'
+    if not runner.move_ok:
+        log.warning('voice: server STT, stop and replies only (set FOOTHOLD_VOICE_SERVER_MOVE=1 to allow moves)')
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():
