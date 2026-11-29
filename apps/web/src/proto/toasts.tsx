@@ -97,7 +97,8 @@ function PcToasts({ children }: { children: ReactNode }) {
   // 정지 결과 한 장은 다른 지나가는 알림보다 먼저(보내는 중 · 잠금 확인이 끊김 알림 뒤에서 기다리지 않게)
   const queue = live.filter((c) => !hold(c)).sort((a, b) => Number(b === stopCard) - Number(a === stopCard) || born.current.get(a.sig)! - born.current.get(b.sig)!);
   const cur = queue[0];
-  const end = (s: string) => { setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
+  // 사라진(닫은) 카드의 남은 시간은 지움: 남은 시간은 그 카드가 보이는 동안만(Codex 91f86314 P3)
+  const end = (s: string) => { left.current.delete(`${s}\u0002${born.current.get(s)}`); setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
   const leave = (s: string) => { const ms = calm() ? 0 : TOAST_LEAVE_MS; if (!ms) { end(s); return; } setLeaving(s); };
   useEffect(() => {
     if (!cur || hover || leaving === cur.sig) return;

@@ -22,6 +22,8 @@
 /* 시안 화면 위의 정지 고르기 · 결과 띠 겹(.fh.ap-in, old 아님): 화면을 덮지 않음 · 띠와 고르기만 누를 수 있음 */
 .proto>.fh.ap-in:not(.old){min-height:0;height:auto;bottom:auto;background:transparent;pointer-events:none}
 .proto>.fh.ap-in:not(.old)>.fh-pick{pointer-events:auto}
+/* 정지 고르기가 열려 있으면 그 겹을 알림 층(.ap-top z 46) 위로: 키 큰 정지 결과 카드가 고르기 창의 선택 · 확인 단추를 덮어 누름을 가져가지 않게(Codex 91f86314 P1) */
+.proto>.fh.ap-in:has(>.fh-pick){z-index:47}
 /* 알림 자리(.fh.ap-top): 머리줄(.bar z 45)과 같은 층의 형제로 그 위(z 46). .ap-in(z 20 · old 1) 안에 두면 z 를 올려도 머리줄 밑에 깔려
    가려지고 「다시 연결」 누름도 머리줄이 가로챈다(Codex P1). 크기 0 · 누름은 카드만 */
 .proto>.fh.ap-top{position:absolute;left:0;top:0;width:0;height:0;min-height:0;z-index:46;pointer-events:none}
@@ -44,7 +46,7 @@
    카드 꼴은 시안 u11 화면 위 한 줄(.line1.err 56 · 16 둥근 · 빨강 유리) 그대로. 내용은 그대로.
    단추(다시 연결 · 닫기)는 글 옆 한 줄에: 줄바꿈은 글 안에서만(끊김 카드에서 「닫기」 가 둘째 줄로 내려가 122 px 이던 것) */
 .proto>.fh.ap-top>.fh-band{position:fixed;left:50%;top:4px;width:620px;margin-left:-310px;z-index:35;display:flex;flex-direction:column;padding:0;border:0;background:none;pointer-events:none}
-.proto>.fh.ap-top>.fh-band .ap-toast{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;pointer-events:auto;
+.proto>.fh.ap-top>.fh-band .ap-toast{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;min-width:0;overflow-wrap:anywhere;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;pointer-events:auto;
   background:linear-gradient(180deg,rgba(255,77,79,.3),rgba(255,77,79,.2)),rgba(12,15,20,.82);border:1px solid rgba(255,77,79,.5);box-shadow:0 10px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:ap-toast-down .28s ease-out both}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-leave]{animation:ap-toast-away .28s ease-in both}

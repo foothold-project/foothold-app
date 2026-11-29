@@ -249,4 +249,18 @@ describe('Codex 46ae926e P2 · P3', () => {
     draw([]);
     expect(savedToastTimers()).toBe(0);
   });
+  it('P3(91f86314): 닫아서 사라진 카드의 남은 시간도 지움 · 넣는 쪽이 아직 그 알림을 갖고 있어도', () => {
+    draw([note(1)]); tick(1000);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });   // 멈춤 → 남은 시간 적음
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
+    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });
+    tick(TOAST_LEAVE_MS);
+    expect(shown()).toEqual([]);
+    draw([note(1)]);   // 넣는 쪽은 그대로
+    expect(savedToastTimers()).toBe(0);
+  });
+  it('P2(91f86314): 카드는 줄어드는 flex · 끊김 없는 긴 글도 아무 데서나 줄바꿈(「닫기」 가 카드 밖으로 밀리지 않게 · 브라우저 사진으로도 잼)', () => {
+    const rule = css.split('\n').find((l) => l.startsWith('.proto>.fh.ap-top>.fh-band .ap-toast{'))!;
+    expect(rule).toMatch(/flex-wrap:nowrap;[^}]*min-width:0;overflow-wrap:anywhere/);
+  });
 });

@@ -1165,6 +1165,15 @@ describe('관제 탭', () => {
     const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
     expect(z('.proto>.fh.ap-top')).toBeGreaterThan(z('.proto>.bar'));
   });
+  it('정지 고르기 창이 열려 있으면 그 겹(.ap-in)이 알림 층(.ap-top)보다 위 · 키 큰 정지 결과 카드가 고르기를 덮지 않게 (Codex 91f86314 P1)', () => {
+    mount('u-lee', TWENTY); feed(TWENTY);
+    press(stopBtn());
+    const pick = $('[aria-label="정지할 로봇 고르기"]');
+    expect(pick.parentElement!.matches('.proto > .fh.ap-in')).toBe(true);   // :has(>.fh-pick) 가 잡는 자리(바로 아래 자식)
+    const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
+    expect(z('.proto>.fh.ap-in:has(>.fh-pick)')).toBeGreaterThan(z('.proto>.fh.ap-top'));
+    expect(z('.proto>.fh.ap-in')).toBeLessThan(z('.proto>.fh.ap-top'));   // 고르기가 없으면 알림이 위(평소)
+  });
   it('「현장 폰에서만 멈출 수 있습니다」 는 고른 동안 알림 자리에 남음(몇 초 뒤 사라지지 않음 · reviewer 14:51) · 고름이 풀리면 사라짐', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

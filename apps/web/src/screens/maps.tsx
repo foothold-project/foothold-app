@@ -489,8 +489,6 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
       {editing && <span className="mx-tag mx-edit" data-editing>▲ 편집 중</span>}
       <span className="fh-grow" />
-      {left && toScen && !inApp() && <button type="button" className="btn pri" data-to-sim disabled={!approved} title={approved ? undefined : NO_APPROVED_SIM} onClick={() => { if (!approved) return; keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
-      {left && toScen && !inApp() && !approved && <span className="lv-note" data-to-sim-why>{NO_APPROVED_SIM}</span>}
       {!editing && <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more">
         {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
         {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
