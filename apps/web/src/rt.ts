@@ -6,6 +6,8 @@ import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, 
 import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status, Tone } from './fake';
 import { holdReload } from './chunkreload';
+import { openSock, type RtSock } from './rtsock';
+import { IDLE_MS } from './cmdpump';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -228,7 +230,7 @@ let lastMissed: Missed | null = null;
 const subs = new Set<() => void>();
 let ver = 0, n = 0, seq = 0, releases = 0, tries = 0, lastRx = 0, lastPing = 0, want = false;
 let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconnect) 그 세션이 시작한 STOP 타이머·HTTP 를 모두 거둔다
-let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
+let sock: RtSock | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
 let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined, keepBeat: ReturnType<typeof setInterval> | undefined;
 /** 조종 화면 없이 조종권을 쥐는 곳(모두 재개 · keep) 수. 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · app-lx 18:04) → 화면이 없으면 rt 가 KEEP_MS 마다 0 을 보냄.
  *  조종 화면 입력 고리(50 ms)가 보내는 동안은 그 고리만(마지막 cmd 뒤 KEEP_GAP_MS 안이면 쉼) = 로봇마다 보내는 곳 하나 · seq 하나(++seq).
@@ -250,13 +252,20 @@ let failSeq = 0;
 export const failStamp = () => ++failSeq;
 const emit = () => { ver++; subs.forEach((f) => f()); };
 const get = (id: string) => live.get(id) ?? EMPTY;
-const set = (id: string, p: Partial<Live>) => { const n = { ...get(id), ...p }; if (!n.neutral) n.zeroed = false; live.set(id, n); emit(); };
+const set = (id: string, p: Partial<Live>) => { const o = get(id), n = { ...o, ...p }; if (!n.neutral) n.zeroed = false; live.set(id, n); if (o.lease && n.lease !== o.lease) sock?.end?.(id); emit(); };   // 조종권이 끝나거나 바뀜 = 워커 펌프도 그 로봇을 그침
 /** 조종권 실패 한 곳: 안내 글과 실패 차례를 같이 담는다(모든 조종권 오류 길) */
 const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
 /** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
 const leaseClear = (id: string, p: Partial<Live> = {}) => set(id, { ...p, ...(get(id).fail ? { notice: undefined, fail: null } : {}) });
 const setLink = (l: Link) => { link = l; emit(); };
 const hiddenPage = () => document.visibilityState === 'hidden';
+
+/** 조종 cmd 한 길: 워커 소켓이면 펌프에 지금 값(펌프가 50 ms 마다 보내고 seq 를 올림 · 주 스레드가 막혀도), 아니면 바로 보냄. 닫혀 있으면 false */
+function sendCmd(id: string, lease: string, axes: number[]) {
+  if (!sock?.cmd) return send({ t: 'cmd', robot: id, lease_id: lease, seq: ++seq, axes });
+  if (sock.readyState !== 1) return false;
+  sock.cmd(id, lease, axes); return true;
+}
 
 /** 보내기. 닫혀 있으면 false(답 함수에는 NETWORK) */
 function send(body: Record<string, unknown>, done?: (r: ScreenReply) => void, requestId?: string) {
@@ -303,7 +312,7 @@ function subscribe() {
 function open() {
   clearTimeout(retry); clearTimeout(subRetry); drop();
   if (link.at !== 'lost') setLink({ at: 'connecting' });
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`);
+  const ws = openSock(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`);
   let up = -1;   // 열린 시각(-1 = 수락 전)
   sock = ws; lastRx = now(); conn++;
   ws.onopen = () => {
@@ -320,7 +329,7 @@ function open() {
     lastRx = now();
     receive(m);
   };
-  ws.onclose = (e) => { if (ws === sock) closed(e.code, up < 0 ? -1 : now() - up); };
+  ws.onclose = (e) => { if (ws === sock) closed(e.code ?? 1006, up < 0 ? -1 : now() - up); };
 }
 
 const DENIED = { 401: '로그인이 끝났습니다. 다시 로그인하세요.', 403: '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.' };
@@ -368,7 +377,7 @@ function startBeat() {
     if (t - lastRx >= SILENT_MS) {
       const up = sock.readyState === 1;
       // 조종 중이면 0 을 한 번 보내고 끊는다 — 그 뒤 cmd 는 없다(closed 가 조종권을 비움). 로봇은 0.3 s deadman 으로 이미 멈춘다
-      if (up) for (const [id, l] of live) if (l.lease) send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes: [0, 0, 0] });
+      if (up) for (const [id, l] of live) if (l.lease) sendCmd(id, l.lease, [0, 0, 0]);
       drop(); closed(4000, up ? STEADY_MS : 0); return;
     }
     if (sock.readyState === 1 && t - lastPing >= PING_MS) {
@@ -716,7 +725,7 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    if (sendCmd(id, l.lease, axes)) { cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».
@@ -739,6 +748,7 @@ export const rt = {
       clearTimeout(late);
       if (r.error?.code === 'NETWORK') http(); else mark({ phase: 'failed', why: say(r.error), code: r.error?.code });
     });
+    const L = get(id).lease; if (L) sock?.cmd?.(id, L, [0, 0, 0]);   // STOP 을 먼저 보낸 뒤 워커 펌프도 바로 0(주 스레드 다음 틱을 기다리지 않음)
   },
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
 };
@@ -793,7 +803,8 @@ export function inputGen() {
       return n;
     },
     /** 명령 공백 검사: id 로봇에 마지막으로 보낸 cmd 뒤 GAP_MS 가 지났으면 +1(그 공백에 한 번). 기준은 바꾸지 않는다 — rt.cmd 가 보낼 때만 */
-    tick(id: string) { const t = cmdAt.get(id) ?? Infinity; if (now() - t > GAP_MS && t !== seen) { n++; seen = t; } },
+    // 워커 소켓: 주 스레드가 멈춘 동안에도 워커가 보내고 300 ms 뒤 0(중립)을 보냈으므로 에이전트에는 공백이 없다 → 워커가 그 로봇을 그친 뒤(IDLE_MS)에만 새 누름을 요구
+    tick(id: string) { const t = cmdAt.get(id) ?? Infinity; if (now() - t > (sock?.cmd ? IDLE_MS : GAP_MS) && t !== seen) { n++; seen = t; } },
   };
 }
 export const useRt = () => useSyncExternalStore(rt.subscribe, version);
