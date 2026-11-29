@@ -241,5 +241,13 @@
 .fh .dv-stage .u1d[data-native-remote] :is(.dv-stick,.u1-acts,.act){visibility:hidden;pointer-events:none}
 .u1d[data-native-mission] :is(.u1-chip,.u1-mission,.u1-col .g:not(.u1-resume)){background:linear-gradient(#fffffff0,#eff2efc9);color:#202624;border-color:#ffffffe0}
 .fh.phone:has([data-native-mission]) .fh-head[data-u1] :is(.u1-top,.u1-bell){background:linear-gradient(#fffffff0,#eff2efc9);color:#202624;border-color:#ffffffe0}
-.fh.phone[data-native-app]:has(.u1d){padding-inline:max(env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px)) max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))}
 .fh[data-native-app] .fh-head[data-u1] .fh-stop{right:calc(12px + max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px)));bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)))}
+.fh[data-native-app] .u1d :is(.tl,.pane,.u1-vcol,.u1-mission,.mm){left:calc(12px + var(--operator-left))!important}
+.fh[data-native-app] .u1d .u1-col{right:calc(12px + var(--operator-right))}
+.fh[data-native-app] .dv-stage:has(.u1d) .u142-over .sm{left:calc(12px + var(--operator-left))}
+.u1d [data-u1-native-minimap]{display:grid!important;place-items:center;background:#242d34}
+.u1d [data-u1-native-minimap]>svg{width:100%;height:100%}
+.u1-minimap-empty{font-size:11px;color:#e1e7ea}
+.u1d .u1-lidar-note{position:absolute;left:calc(12px + var(--operator-left));top:164px;padding:3px 8px;border-radius:8px;color:#fff;background:#18242cdd;font-size:11px;white-space:nowrap;pointer-events:none}
+.u1-camera-edge{position:absolute;inset:0;background-position:center;background-size:cover;filter:blur(14px) brightness(.72);transform:scale(1.08);pointer-events:none}
+.dv-stage:has(>.u1-camera-edge)>img[data-sd-cam]{background:transparent}

@@ -20,7 +20,7 @@ import { COMBO_BLOCK, DriveView, allowedAxes, axesOf, command, isSettings, permi
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
-import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
+import { MissionCards, MissionMap, SavedMiniMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, postureWhy, stickTok, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
@@ -423,7 +423,11 @@ function Screen(c: Ctx) {
   const ban = (cls: string, x: ReactNode, p: Record<string, string | boolean> = {}) => <p className={`ban ${cls}`} role="status" {...p}>{x}</p>;
   // 정지 잠금 중(시안 u1_3): 조이스틱 · 동작 줄은 숨긴다(visibility · u1.app.css). 지우지 않는 까닭: 누른 손가락 · 세대(RV-425)는 부품이 붙어 있어야 그대로 판정
   // 임무 화면(시안 u1_1 · u1_15 · 보이기만): 끝나지 않은 실행이 있고 내 조종이 아닐 때 바탕 층 지도 · 왼쪽 아래 카드 · 칩 글. 칩 글만 바꾸고 lock(조종 판정)은 그대로
-  const mrun = !mine && missionOn(l.state?.run) ? l.state!.run! : null, mis = useMission(r.id, mrun?.run_id ?? ''), lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
+  const mrun = !mine && missionOn(l.state?.run) ? l.state!.run! : null, mis = useMission(r.id, mrun?.run_id ?? '');
+  const paused = native && mrun?.status === 'PAUSED' && !down && !l.failed && !l.busy && l.state?.connection === 'ONLINE';
+  const lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && (!lockFirst || paused) ? missionChip(mrun) : lock;
+  const pose = l.state?.location?.map_version_id ? l.state.location : r.location;
+  const lidarMissing = !real || !!driveFeedText(fs.lidar, 'lidar');
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const hot = hotJoint(l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r), lv = tempLevel(hot?.t ?? null), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
   const chipNow: { tone: Tone; text: string } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && lv === 'crit' ? { tone: 'bad', text: '과열' } : chipBase;
@@ -475,9 +479,11 @@ function Screen(c: Ctx) {
     {/* 큰 보기 표지(팀장 05:24 D8 · D9 · 시안 밖 · 새로 그림): RGB 면 실기 · 데모 「앞 카메라」, 시뮬 「시뮬 시점」. PC 로봇 탭 조종 칸과 같은 말 · 위 가운데 */}
     {!native && !mrun && view === 'rgb' && <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>}
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도 ↔ 영상으로. 반납 중에는 숨김(보기 단추로 같은 일) */}
-    {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
+    {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" data-u1-native-minimap={native || undefined} style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label={view === 'map' ? '영상 크게' : '지도 크게'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
-      {view === 'map' ? <Video fs={real ? fs : null} small /> : <MapView fs={real ? fs : null} />}</button>}
+      {view === 'map' ? <Video fs={real ? fs : null} small /> : native && lidarMissing
+        ? <SavedMiniMap key={pose?.map_version_id} pose={pose} /> : <MapView fs={real ? fs : null} />}</button>}
+    {native && !mrun && !l.releasing && view !== 'map' && lidarMissing && <span className="u1-lidar-note" data-u1-lidar-note>라이다 신호 없음</span>}
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}
     <div className="col u1-col">
       <button type="button" className="g dk u1-mode" aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
@@ -519,7 +525,8 @@ function Screen(c: Ctx) {
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />
       {l.notice && ban('u1-info', l.notice)}
-      {ready && (real && ok ? ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
+      {paused && lockFirst && ban('u1-info', '정지 잠금 · 다시 시작 필요', { 'data-paused-lock': true })}
+      {ready && (real && ok ? !native && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
@@ -538,7 +545,8 @@ function Screen(c: Ctx) {
       <Stick cls="stick" label="회전" shown={[0, kin.t]} on={ready} epoch={0} gen={gen} press={nowRef.current} set={(x) => { input.current.st[1] = stickTok('R', -x, 0); input.current.an.t = x; stickSay(); }} grip={(o) => { input.current.sg[1] = o; }} lift={send} /></>}
     {/* 설정 확인 알약: 시안 밖 · 새로 그림. 설정을 몰라 입력이 0 이 되는 순간만 동작 줄 위 가운데(10 초 넘으면 위 띠로) */}
     {unknown && zero && !long && <p className="u1-pill" role="status" data-real-wait-pill data-off-proto="settings-pill">{REAL_WAIT_PILL}</p>}
-    {mrun && <MissionCards robot={r.id} m={mis} run={mrun} hold={lockFirst?.text} swipe={native} />}
+    {mrun && <MissionCards key={native ? `${mrun.run_id}:${mrun.status === 'PAUSED'}` : undefined}
+      robot={r.id} m={mis} run={mrun} hold={paused ? undefined : lockFirst?.text} swipe={native} pose={native ? pose : undefined} />}
     {/* 아래 동작 줄(시안 u1_2 .act 일곱): 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */}
     <div className="act" aria-label="동작">{actBtns()}</div>
     {/* 낮은 세로 폰(u1.app.css 높이 문턱)에서만 보임: 줄 대신 이 단추 → 「동작」 시트(같은 일곱 · 같은 막음 · 같은 길) */}
@@ -569,7 +577,8 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? <MapView fs={real ? fs : null} big /> : <Video fs={real ? fs : null} depth={view === 'depth'} />}
+        {native && view === 'rgb' && fs.rgb.img && <div className="u1-camera-edge" aria-hidden="true" style={{ backgroundImage: `url("${fs.rgb.img}")` }} />}
+        {view === 'map' ? <MapView fs={real ? fs : null} big native={native} /> : <Video fs={real ? fs : null} depth={view === 'depth'} />}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 시안 겹 · 조종권 요청 창보다 아래 */}
         {u1}
         {q && <TakeoverAsk id="dv-ask-t" title={`${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다`}
@@ -597,8 +606,11 @@ function Video({ fs, depth, small }: { fs: Fs | null; depth?: boolean; small?: b
   return <div className="dv-video" role="img" aria-label={depth ? '뎁스 영상' : 'RGB 영상'}>
     {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
 }
-function MapView({ fs, big }: { fs: Fs | null; big?: boolean }) {
-  if (fs) return <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar')} small={!big} start="top" bare />;
+function MapView({ fs, big, native }: { fs: Fs | null; big?: boolean; native?: boolean }) {
+  if (fs) {
+    const why = driveFeedText(fs.lidar, 'lidar');
+    return <LidarMap feed={fs.lidar} empty={native && why ? '라이다 신호 없음' : why} tag={!native} small={!big} start="top" bare />;
+  }
   return <div className="dv-video" role="img" aria-label="지도·라이다 없음" data-map-none>{big ? <span>{REAL_MAP}</span> : <span>지도 없음</span>}</div>;
 }
 

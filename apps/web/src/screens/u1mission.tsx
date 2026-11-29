@@ -54,6 +54,24 @@ function useSlot(robot: string, key: string, pick: Choose) {
 /** 지금 실행(run_id)의 일정 칸 · 시나리오. 카드와 지도가 같이 쓴다 */
 export const useMission = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId));
 
+export function SavedMiniMap({ pose }: { pose?: Location | null }) {
+  const id = pose?.map_version_id;
+  const [map, setMap] = useState<MapVersion | null>(null);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    if (!id) return;
+    const cancel = new AbortController();
+    api.version(id, cancel.signal).then((v) => { if (!cancel.signal.aborted) setMap(v); }, () => {});
+    return () => cancel.abort();
+  }, [id]);
+  if (!map || map.id !== id || broken) return <span className="u1-minimap-empty">지도 없음</span>;
+  const point = pose?.x != null && pose.y != null ? px(map, pose.x, pose.y) : null;
+  return <svg viewBox={`0 0 ${map.width} ${map.height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true" data-u1-saved-map>
+    <image href={api.imageUrl(map.id)} width={map.width} height={map.height} onError={() => setBroken(true)} />
+    {point && <circle cx={point[0]} cy={point[1]} r={Math.min(map.width, map.height) / 24} fill="#e8fff8" stroke="#159574" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+  </svg>;
+}
+
 function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: string; pz?: boolean; dots?: ReactNode }) {
   return <div className="g dk u1-mission">
     <div className="row mh">
@@ -66,11 +84,13 @@ function Card({ head, title, right, total, done, line, pz, dots }: { head?: stri
 }
 
 /** 왼쪽 아래 임무 카드(시안 u1_1 · u1_11) */
-export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string }) {
-  const { done, total } = run.progress, at = Math.min(run.step + 1, total), wp = m?.wps[run.step]?.name || '', paused = run.status === 'PAUSED';
+export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string; pose?: Location | null }) {
+  const { done, total } = run.progress, at = Math.min(run.step + 1, total), point = m?.wps[run.step], wp = point?.name || '', paused = run.status === 'PAUSED';
+  const distance = paused && point && pose?.map_version_id === point.map_version_id && pose.x != null && pose.y != null
+    ? Math.round(Math.hypot(pose.x - point.x, pose.y - point.y)) : null;
   const line = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
     : !total ? missionChip(run).text
-    : paused ? `${wp || `${at} / ${total} 지점`} 가기 전에 서 있음`
+    : paused ? `${wp || `${at} / ${total} 지점`} ${distance != null && distance > 0 ? `${distance} m 앞에` : '가기 전에'} 서 있음`
     : `${at} / ${total}${wp ? ` ${wp}` : ''}`;
   return <Card head={m ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={m ? `예정 끝 ${hhmm(m.slot.end)}` : undefined} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
@@ -147,12 +167,12 @@ export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
 }
 
 /** 왼쪽 아래 카드 자리(시안 u1_1 · u1_15): 지금 임무 ↔ 다음 일. 다음 칸이 있을 때만 넘기기 점(시안 .row 점 · 시안은 세 장, 앞 일 카드는 자료가 없어 두 장) */
-export function MissionCards({ robot, m, run, hold, swipe }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string; swipe?: boolean }) {
+export function MissionCards({ robot, m, run, hold, swipe, pose }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string; swipe?: boolean; pose?: Location | null }) {
   const next = useNext(robot), [page, setPage] = useState(0), at = next ? page : 0;
   const touch = useRef<{ x: number; y: number }>();
   const dots = next ? <span className="row dots" role="group" aria-label="카드 넘기기">{['지금 임무', '다음 일'].map((t, i) =>
     <button key={t} type="button" aria-label={t} aria-pressed={at === i} className={at === i ? 'on' : undefined} onClick={() => setPage(i)} />)}</span> : undefined;
-  const card = at === 1 ? <NextCard m={next} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} />;
+  const card = at === 1 ? <NextCard m={next} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} pose={pose} />;
   if (!swipe || !next) return card;
   return <div data-mission-swipe onTouchStart={({ touches }) => {
     touch.current = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : undefined;

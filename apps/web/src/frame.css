@@ -86,6 +86,11 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
    viewport-fit=cover 라 노치·홈 막대 자리(safe-area)만큼 틀 안쪽을 비운다 — STOP·조이스틱이 그 아래로 가지 않게 */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh.phone{box-sizing:border-box;padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);overflow-x:clip;touch-action:manipulation}
+.fh.phone[data-native-app]{
+  --operator-left:max(env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px));
+  --operator-right:max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px));
+  padding-inline:0
+}
 .fh button[disabled],.fh button[aria-disabled="true"]{cursor:not-allowed}
 .fh .btn:not(.pri)[disabled],.fh .btn:not(.pri)[aria-disabled="true"],.fh-list button[disabled]{opacity:.55}
 .fh-main:not(:has([aria-describedby="fh-soon"])) #fh-soon{display:none}   /* 준비 중 단추가 없는 탭에서는 숨김 */

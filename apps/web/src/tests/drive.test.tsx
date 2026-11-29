@@ -307,6 +307,27 @@ describe('설치형 앱의 첫 화면', () => {
     expect($<HTMLButtonElement>('[data-stop]').disabled).toBe(false);
     expect(w.of('action')).toHaveLength(0);
   });
+
+  it('조종 중에도 작은 지도 자리를 두고 라이다 안내를 한 줄로 표시한다', () => {
+    mount(true, PARK.id, '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    expect($('[data-u1-native-minimap]')).not.toBeNull();
+    expect($('[data-u1-lidar-note]').textContent).toBe('라이다 신호 없음');
+    expect($('[data-real-stick]')).toBeNull();
+  });
+
+  it('일시정지된 임무와 정지 잠금을 별도로 표시한다', () => {
+    mount(true, PARK.id, '#/drive/r7');
+    serve(PARK, 'r7');
+    act(() => push('r7', { latched: true, run: {
+      run_id: 'run-2', status: 'PAUSED', step: 1, progress: { done: 1, total: 4 },
+    } } as never));
+    expect($('.u1-chip .u1-st').textContent).toBe('일시정지됨');
+    expect($('.u1-mission .ml.pz').textContent).toContain('가기 전에 서 있음');
+    expect($('[data-paused-lock]').textContent).toContain('정지 잠금');
+    expect($<HTMLButtonElement>('[data-stop]').disabled).toBe(false);
+  });
 });
 
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {

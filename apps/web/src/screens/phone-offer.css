@@ -1,5 +1,7 @@
 .fh.phone[data-native-app]:has(.u2-offer) .fh-head,.fh.phone[data-native-app]:has(.u2[data-pair="name"],.u2[data-pair="done"]) .fh-head{display:none}
 .fh[data-native-app] .u22 [data-pair-card="name"]>.prim{left:22px!important}
+.fh[data-native-app] .u2-offer-grid{padding-inline:calc(12px + var(--operator-left)) calc(12px + var(--operator-right))}
+.fh[data-native-app] .u2 .top{margin-inline-start:var(--operator-left)}
 .u2-offer{position:relative;min-height:0;overflow:auto;background:#192129;color:#182127}
 .u2-offer>.top{z-index:1}
 .u2-offer-progress{display:inline-flex;gap:4px}
@@ -48,6 +50,9 @@
 .u2-offer[data-pair="network"] .u2-offer-code{min-height:min(248px,100%)}
 @media(max-width:519px){.u2-offer-grid{grid-template-columns:1fr}}
 @media (orientation:landscape){
+.fh[data-native-app] .u2 [data-pair-card],.fh[data-native-app] .u23 [data-pair-kv]{width:calc((100% - var(--operator-left) - var(--operator-right) - 36px) / 2)!important}
+.fh[data-native-app] .u2 :is([data-pair-card="check"],[data-pair-card="done"]){left:calc(12px + var(--operator-left))!important}
+.fh[data-native-app] .u2 :is([data-pair-card="name"],[data-pair-kv]){left:auto!important;right:calc(12px + var(--operator-right))!important}
 .fh[data-native-app] .u23 .scanb{bottom:84px!important;right:22px!important}
 .fh[data-native-app] .u23 .prim{left:22px!important}
 .fh[data-native-app] .u23 .u2-no{bottom:84px;right:22px}

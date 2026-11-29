@@ -55,3 +55,10 @@
 .u33 .det{left:12px;right:12px;top:auto;height:calc(42% - 6px)}
 }
 .fh[data-native-app]:has([data-u33]) .fh-head{display:none}
+.fh[data-native-app] .u33 .top{margin-inline-start:var(--operator-left)}
+@media (orientation:landscape){
+.fh[data-native-app] .u33 .seg{margin-inline-start:var(--operator-left)}
+.fh[data-native-app] .u33 :is(.list,.det){width:calc((100% - var(--operator-left) - var(--operator-right) - 36px) / 2)}
+.fh[data-native-app] .u33 .list{left:calc(12px + var(--operator-left))}
+.fh[data-native-app] .u33 .det{left:auto;right:calc(12px + var(--operator-right))}
+}
