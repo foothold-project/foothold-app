@@ -552,3 +552,66 @@ def test_view_media_follows_connection_session_not_field_approval(monkeypatch):
         assert media[-1].closed
 
     asyncio.run(scenario())
+
+
+def test_view_media_wait_for_verified_nic():
+    """첫 NIC 확인이 끝나기 전 · 실패한 동안에는 보기 매체를 켜지 않는다 (Codex P2)."""
+    inputs = Inputs()
+    entered, release, answer = threading.Event(), threading.Event(), [False]
+
+    def check_nic():
+        entered.set()
+        release.wait(2)
+        return answer[0]
+
+    async def scenario():
+        stop, seen, sequence, media = asyncio.Event(), {}, [0], []
+
+        def pulse():
+            sequence[0] += 1
+            inputs.lowstate(low(sequence[0]))
+            inputs.sportmodestate(sport(sequence[0]))
+            seen['pulse'] = asyncio.get_running_loop().call_later(.01, pulse)
+
+        class FakeClient(Client):
+            async def run(self):
+                seen['client'] = self
+                self._emit(self.session.connect())
+                while not stop.is_set():
+                    self._emit(self.session.receive(dict(t='ping', seq=sequence[0])))
+                    await asyncio.sleep(.02)
+
+        def media_factory(_credentials, approval, subscriptions, shared, enabled):
+            item = NS(enabled=enabled)
+            media.append(item)
+            class Publisher:
+                source = NS(close=lambda: None)
+                async def run(self):
+                    await stop.wait()
+            return Publisher()
+
+        recorder = NS(notice='', stopped=threading.Event(), start=lambda: None, close=lambda: None)
+        pulse()
+        task = asyncio.create_task(run(credentials(), NIC_VALUE, inputs, object(), ready=True,
+            check_nic=check_nic, status=Status(), stop=stop, client_factory=FakeClient,
+            connect=lambda *args: (FakeSport(), FakeSport()), sink_factory=OfflineSink,
+            media_factory=media_factory, recorder_factory=lambda *args, **kwargs: recorder))
+        try:
+            await until(lambda: 'client' in seen and seen['client'].session.connected and entered.is_set(), task)
+            await asyncio.sleep(.1)    # 첫 확인이 아직 끝나지 않음
+            assert not media
+            release.set()              # 늦게 돌아온 확인이 실패
+            await asyncio.sleep(.15)
+            assert not media
+            answer[0] = True           # 맞는 NIC 확인 뒤에만
+            await until(lambda: bool(media), task)
+            assert media[0].enabled()
+            answer[0] = False
+            await until(lambda: not media[0].enabled(), task)
+        finally:
+            release.set()
+            stop.set()
+            seen['pulse'].cancel()
+            await asyncio.wait_for(task, 3)
+
+    asyncio.run(scenario())

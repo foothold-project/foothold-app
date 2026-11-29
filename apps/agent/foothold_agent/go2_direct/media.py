@@ -140,7 +140,8 @@ def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar')
 
 class Source:
     def __init__(self, config, env, channel, *, factory=sdk.observation, now=time.monotonic,
-                 recorder=None, enabled=lambda: True, include_depth=True, authorize=sdk.authorize_observation):
+                 recorder=None, enabled=lambda: True, include_depth=True, authorize=sdk.authorize_observation,
+                 recording_epoch=lambda: True):
         self.config, self.env, self.channel = config, env, channel
         self.max_points = drive_max_points(env)
         self.factory, self.now = factory, now
@@ -154,6 +155,9 @@ class Source:
         self.latest = {}
         self.start_failures = {}
         self.raw_cloud = None
+        # Recording eligibility is taken when a raw scan is received, not drained.
+        self.recording_epoch = recording_epoch
+        self.raw_epoch = True
         self.deskew_cloud = None
         self.poses = Poses(now)
         self.last_odom_points = self.now()
@@ -272,6 +276,7 @@ class Source:
         next_cloud = self.next_deskew if deskewed else self.next_cloud
         if received < next_cloud or self.closing.is_set() or not self.enabled():
             return
+        epoch = None if deskewed else self.recording_epoch()
         try:
             fields = message.fields
             stamp = message.header.stamp
@@ -294,6 +299,7 @@ class Source:
                     self.next_deskew, self.last_deskew_stamp = received+.5, marker
                 else:
                     self.raw_cloud = received, raw
+                    self.raw_epoch = epoch
                     self.next_cloud, self.last_cloud_stamp = received+.5, marker
         except (AttributeError, TypeError, ValueError, OverflowError):
             return
@@ -306,8 +312,9 @@ class Source:
             return
         with self.lock:
             raw, self.raw_cloud = self.raw_cloud, None
+            epoch = self.raw_epoch  # always written together with raw_cloud
             deskew, self.deskew_cloud = self.deskew_cloud, None
-        if raw is not None:
+        if raw is not None and epoch is not None and epoch is self.recording_epoch():
             try:
                 self.recorder.lidar(raw[1])  # recorder retains original sensor coordinates
             except Exception:
@@ -633,4 +640,5 @@ def approved_publisher(credentials, approval, subscriptions, recorder, enabled):
            'FH_LIDAR_EDGE_ENABLED': os.environ.get('FH_LIDAR_EDGE_ENABLED', '0')}
     return Publisher(config, env, subscriptions, channels=('rgb', 'lidar'),
         source_factory=lambda config, env, channel: Source(config, env, channel,
-            factory=observation, recorder=recorder, enabled=enabled, include_depth=False, authorize=authorize))
+            factory=observation, recorder=recorder, enabled=enabled, include_depth=False, authorize=authorize,
+            recording_epoch=getattr(recorder, 'epoch', lambda: True)))
