@@ -25,7 +25,7 @@ import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
-import { ACTS, STANDUP_WHY, actWhy } from '../robotact';
+import { ACTS, ACT_SITTING, REAL_LYING_WHY, STANDUP_WHY, actWhy } from '../robotact';
 import appSrc from '../App.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import driveCss from '../drive.css?raw';
@@ -4155,7 +4155,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
       const before = w.of('action').length, ok = !sheetAct(n).getAttribute('aria-disabled');
       click(sheetAct(n));
       expect(w.of('action').length - before).toBe(ok ? 1 : 0);
-      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n, params: {}, confirmed: false });
+      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n === 'StandUp' ? 'RiseSit' : n, params: {}, confirmed: false });   // 앉기 바로 뒤 일어서기 = RiseSit(0f4c81c8 규칙)
     }
     expect(w.of('action').length).toBeGreaterThan(0);
   });
@@ -4216,6 +4216,56 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     openActs();
     expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
     expect($('[data-act-sheet]')).not.toBeNull();
+  });
+
+  // 0f4c81c8 PC 규칙과 한 벌(robotact usePoseActs · 팀장 11/30 01:12 · app-lx 01:15 · 01:21)
+  const sent = () => w.of('action').map((m) => m.action);
+  it('[자세 토글] 엎드림이면 「엎드리기」 가 「일어서기」 로 바뀌고 StandUp · 선 채면 StandDown', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    expect(actBtn('StandDown').textContent).toContain('엎드리기');
+    click(actBtn('StandDown'));
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    expect(actBtn('StandDown').textContent).toContain('일어서기');
+    click(actBtn('StandDown'));
+    expect(sent()).toEqual(['StandDown', 'StandUp']);
+  });
+  it('[앉은 뒤] 앉기 접수 뒤 일어서기 = RiseSit · 앉은 채 몸짓은 막고 까닭', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    click(actBtn('Sit'));
+    expect(actBtn('Hello').title).toBe(ACT_SITTING);
+    click(actBtn('Hello'));
+    click(actBtn('StandUp'));
+    expect(sent()).toEqual(['Sit', 'RiseSit']);
+  });
+  it('[실기 START] 앉은 뒤 서기는 열고(RiseSit) · 엎드림 뒤 서기만 막음(StandDown 다시 보내지 않음)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { control: 'LOWLEVEL', posture: { state: 'STANDING' } as never } as Partial<ScreenState>));
+    click(actBtn('Sit'));
+    click(actBtn('StandUp'));
+    expect(sent()).toEqual(['Sit', 'RiseSit']);
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    expect(actBtn('StandUp').title).toBe(REAL_LYING_WHY);
+    expect(actBtn('StandDown').title).toBe(REAL_LYING_WHY);
+    click(actBtn('StandDown')); click(actBtn('StandUp'));
+    expect(sent()).toEqual(['Sit', 'RiseSit']);
+  });
+  it('[거절 code] WRONG_POSTURE 는 사람 말 한 줄', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    const auto = w.auto;
+    w.auto = (m) => (m.t === 'action' ? { ok: false, error: { code: 'WRONG_POSTURE', message: 'x' } as never } : auto?.(m));
+    click(actBtn('StandUp'));
+    expect(says()).toContain('지금 자세에서는 할 수 없습니다');
   });
 });
 

@@ -58,6 +58,29 @@ export function standCmd(realLow: boolean, posture: string | null | undefined, r
   if (realLow) return { cmd: null, why: STANDUP_WHY };
   return posture == null ? { cmd: 'StandUp', why: '' } : { cmd: null, why: STANDING_ALREADY };
 }
+const GESTURE = new Set<ScreenAction['action']>(['Sit', 'Stretch', 'Hello', 'Heart', 'Greet']);
+/** 자세 단추 규칙 한 벌(PC 로봇 탭 robotu4 · 폰 조종 drive 같이 씀): 쉬는 자세 기억 · 엎드리기 ↔ 일어서기 토글 · 앉은 뒤 RiseSit · 앉은 채 몸짓 막음.
+ *  realLow = 실기 START(저수준) — 엎드림 뒤 서기만 막음(StandDown 을 다시 보내 서지 않음 · app-lx 01:21) */
+export function usePoseActs(realLow: boolean, posture: string | null | undefined) {
+  const [rest, setRest] = useState<RestPose>(null);
+  const st = standCmd(realLow, posture, rest), up = st.cmd, { sitting, lying } = restOf(posture, rest);
+  /** 일어서기 · 엎드린 뒤 엎드리기(단추 이름도 「일어서기」) */
+  const standish = (name: ScreenAction['action']) => name === 'StandUp' || (name === 'StandDown' && lying);
+  return {
+    up, lying, standish,
+    /** 단추 글: 엎드린 뒤 「엎드리기」 = 「일어서기」 */
+    label: (name: ScreenAction['action'], t: string) => (name === 'StandDown' && lying ? '일어서기' : t),
+    /** 누른 단추 → 보낼 명령(null = 보낼 길 없음 · why) */
+    sendOf: (name: ScreenAction['action']) => (standish(name) ? up : name),
+    why: st.why,
+    /** 일어설 길이 없을 때 · 앉은 채 몸짓(서버 WRONG_POSTURE)을 화면이 먼저 막는 까닭 */
+    restWhy: (name: ScreenAction['action']) => (standish(name) ? (up ? '' : st.why) : sitting && GESTURE.has(name) ? ACT_SITTING : ''),
+    /** 자세 보고 막음(postureWhy): 엎드린 뒤 엎드리기는 일어서기로 봄 */
+    poseWhy: (name: ScreenAction['action']) => postureWhy(standish(name) ? 'StandUp' : name, posture),
+    /** 서버 접수 뒤 쉬는 자세 기억 */
+    sent: (name: ScreenAction['action']) => setRest((r) => (standish(name) ? null : name === 'Sit' || name === 'StandDown' ? name : r)),
+  };
+}
 /** 지금 누를 수 없는 동작(일어서기는 저수준 중 일어설 길(standCmd)이 없을 때만 막힘 · canStand 를 안 주면 옛 규칙: 저수준이면 막음) */
 export const actOff = (name: ScreenAction['action'], lowlevel: boolean, canStand = false) => name === 'StandUp' ? lowlevel && !canStand : lowlevel ? !LOWLEVEL.has(name) : FACTORY_OFF.has(name);
 /** 막은 까닭 한 줄(없으면 '') · 앞 조건(조종권 · 연결)은 부르는 화면이 먼저 본다 */

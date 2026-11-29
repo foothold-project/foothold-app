@@ -21,7 +21,7 @@ import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './dri
 import { LidarMap } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, postureWhy, stickTok, useRestartAsk } from './robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -419,20 +419,23 @@ function Screen(c: Ctx) {
   useEffect(() => { if (!standGo) return; if (!quick) return setStandGo(false); if (mine && !restart.live) restart.open(); }, [standGo, mine, quick, l.state?.stop_gen]);   // eslint-disable-line react-hooks/exhaustive-deps   // 받을 때 넘김 STOP 으로 세대가 오르면 창이 닫히므로 그 세대로 다시 엶
   // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(robotact 막음 → rt.action). 결과는 로봇 보고(state.action_result)
   const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
+  // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit · 앉은 채 몸짓 막음 · 실기 START 엎드림 뒤 서기만 막음
+  const realLow = lowlevel && !r.sim, pose = usePoseActs(realLow, l.state?.posture?.state), canUp = !!pose.up;
   const doAct = (name: (typeof ACTS)[number][0]) => {
     if (!mine) return say(ACT_NEED_LEASE);
-    const no = actWhy(name, lowlevel); if (no) return say(no);
+    const no = actWhy(name, realLow, canUp) || pose.restWhy(name); if (no) return say(no);
     if (!online) return say(ACT_OFFLINE);
+    const cmd = pose.sendOf(name); if (!cmd) return say(pose.why);
     neutral(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
   const actBtns = (cls = '') => ACTS.map(([name, t, em, ic]) => {
-    const off = actOff(name, lowlevel), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
+    const off = actOff(name, realLow, canUp), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
     // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
-    const dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : postureWhy(name, l.state?.posture?.state) || actWhy(name, lowlevel);
+    const dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, canUp) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : pose.poseWhy(name) || pose.restWhy(name) || actWhy(name, realLow, canUp);
     return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
-      <span><Ic s={17}>{ic}</Ic></span>{t}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
+      <span><Ic s={17}>{ic}</Ic></span>{pose.label(name, t)}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
   });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
