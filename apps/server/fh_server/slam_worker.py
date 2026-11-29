@@ -761,12 +761,13 @@ def recover(folder, attempts_before, reason_code, reason):
     if not job:
         return
     ours = (job['state'] == 'QUEUED' and job['attempts'] == attempts_before) or \
-           (job['state'] == 'RUNNING' and job['attempts'] == attempts_before + 1)
+           (job['state'] in ('RUNNING', 'DONE') and job['attempts'] == attempts_before + 1
+            and job.get('confirmed_attempt') != job['attempts'])  # a DONE written before a timeout/crash
     if not ours:
         return
     if job['stage'] and job['state'] == 'RUNNING':
         job['stages'][job['stage']] = 'FAILED'
-    J.transition(job, 'FAILED', error_code=reason_code, reason=reason)
+    job.update(state='FAILED', error_code=reason_code, reason=reason, updated_at=J.utc())  # DONE → FAILED too
     _save(folder, job)
 
 
@@ -952,8 +953,9 @@ def run_all(files_root):
             # A RUNNING job seen while we hold the only lock lost its worker.
             for folder in sorted(p for p in root.iterdir() if p.is_dir()):
                 job = J.read(folder)
-                if job and job['state'] == 'RUNNING':
-                    J.transition(job, 'FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.')
+                if job and (job['state'] == 'RUNNING' or J.unconfirmed(job)):
+                    job.update(state='FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.',
+                               updated_at=J.utc())  # an unconfirmed DONE is failed for a retry too
                     _save(folder, job)
             while True:
                 queued = pending(root)

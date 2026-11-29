@@ -96,7 +96,8 @@ def resume_queued(files_root, start):
     root = Path(files_root) / 'slam-post'
     if not root.is_dir():
         return False
-    if any((J.read(p) or {}).get('state') == 'QUEUED' for p in root.iterdir() if p.is_dir()):
+    # An unconfirmed DONE also needs the worker: its startup sweep fails it for a retry.
+    if any((J.read(p) or {}).get('state') == 'QUEUED' or J.unconfirmed(J.read(p)) for p in root.iterdir() if p.is_dir()):
         return bool(start(files_root))
     return False
 
@@ -178,9 +179,9 @@ def publish_job(db, row, folder, root, event, fail, created):
     site = db.get(Site, building.site_id) if building else None
     user = db.get(User, row.owner_id)
     if floor is None or site is None or user is None or floor.org_id != row.org_id:
-        return None, 'FLOOR_MISSING'
+        return None, 'OWNER_CHANGED'  # floor gone
     if floor.archived_at or building.archived_at or site.archived_at or site.purpose != 'REAL':
-        return None, 'FLOOR_ARCHIVED'
+        return None, 'OWNER_CHANGED'  # floor archived
     if glb is not None and len(glb) > MAX_MODEL:
         glb = None  # 2D still publishes; the 3D file stays downloadable from the job
     identifier = uuid4()
@@ -266,9 +267,11 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                 return
             if code is None:
                 latest.update(map_version_id=str(version_id), published_key=post_key(job), publish_error=None)
-            else:
+            elif code in J.PUBLISH_REASONS:
                 # Cancelled · owner changed · newer floor map: final for this attempt (no 5 s retries).
                 latest.update(publish_error=code, publish_error_key=post_key(job))
+            else:
+                latest.update(publish_error=code)  # OUTPUT_MISSING (storage): retried next pass, shown
             J.write_json(job_folder / 'job.json', latest)
 
     def publish_all():
