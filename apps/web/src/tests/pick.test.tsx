@@ -42,4 +42,19 @@ describe('Pick 키보드 (R7)', () => {
     key(btn(), 'Enter'); key(document.activeElement!, 'ArrowDown'); key(document.activeElement!, ' ');
     expect(got).toEqual(['c']); expect(focused()).toBe('button');
   });
+  it('[변이 P4] 칸에서 Tab = 고르지 않고 닫음(초점은 다음 칸으로 가게 단추로 끌어오지 않음)', () => {
+    mount(); key(btn(), 'ArrowDown');
+    const b = box.querySelector('[data-pick="b"]')!;
+    key(b, 'Tab');
+    expect(box.querySelector('[role="listbox"]')).toBeNull();
+    expect(got).toEqual([]);
+  });
+  it('[변이 P6] 끝에서 ↓ · 처음에서 ↑ 는 그 자리(넘어가지 않음)', () => {
+    mount(); key(btn(), 'ArrowDown');
+    key(box.querySelector('[data-pick="b"]')!, 'End'); expect(focused()).toBe('c');
+    key(box.querySelector('[data-pick="c"]')!, 'ArrowDown'); expect(focused()).toBe('c');
+    key(box.querySelector('[data-pick="c"]')!, 'Home'); expect(focused()).toBe('a');
+    key(box.querySelector('[data-pick="a"]')!, 'ArrowUp'); expect(focused()).toBe('a');
+  });
 });
+

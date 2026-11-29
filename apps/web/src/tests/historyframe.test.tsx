@@ -209,4 +209,15 @@ describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)',
     await flush();
     expect(said()[0]).toBe('이운영님이 Go2-A 임무를 일시정지했습니다.');
   });
+  it('[변이 · S8 폰] 폰 기록 줄도 영어 = 코드로 지은 글 · 코드 없는 행 = 서버 문장', async () => {
+    S8 = true; serve(); await open(true);
+    const off = syncLang(box); act(() => setLang('en')); await flush();
+    try {
+      const t = box.textContent ?? '';
+      expect(t).toContain('이운영 paused the Go2-A mission.');
+      expect(t).not.toContain('이운영님이 Go2-A 임무를 일시정지했습니다.');
+      expect(t).toContain('이운영님이 Go2-A STOP 을 눌렀습니다.');
+    } finally { act(() => setLang('ko')); off(); }
+  });
 });
+
