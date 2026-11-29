@@ -1,0 +1,155 @@
+"""흐름: 마이크 → 말 끊기 → 깨우기 판정 (로봇 안) → 대답 → 한 마디 → 서버 → 실행 → 대답 · 사건.
+
+마이크를 읽는 스레드 하나가 이 흐름을 돌리고, Hub 를 만지는 일은 Hub 의 이벤트 루프로 넘긴다.
+켜기: FOOTHOLD_VOICE_NAME (부를 이름, 쉼표로 여럿) 이 있을 때만 (attach). 없으면 아무것도 하지 않는다.
+"""
+import asyncio
+import logging
+import os
+import re
+import threading
+import time
+
+from . import sound
+from .actor import Actor
+from .relay import Relay, RelayError, origin_from_ws
+from .wake import Flow, Segmenter
+
+log = logging.getLogger('foothold.voice')
+REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
+         'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
+         'refused': 'refused'}
+# 서버에 닿지 못할 때만 쓰는 로봇 안 정지 낱말 (서버 voice.WORDS['stop'] 과 같음): 정지는 서버 없이도.
+STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
+
+
+class Local:
+    """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
+
+    def __init__(self, model_dir, names, threads=2):
+        from faster_whisper import WhisperModel
+        if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
+            raise FileNotFoundError('voice wake model missing')
+        self.model = WhisperModel(model_dir, device='cpu', compute_type='int8', cpu_threads=threads)
+        self.prompt = '헤이 ' + names[0] + '.'
+
+    def __call__(self, pcm):
+        import numpy as np
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
+                                            condition_on_previous_text=False, vad_filter=False)
+        return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
+
+
+class Runner:
+    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
+        self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
+        self.replies = replies or sound.Replies()
+        self.now, self.timeout_s = now, timeout_s
+        self.segmenter = Segmenter()
+        self.mute_until = 0.0
+        self.closed = False
+        self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
+
+    def say(self, name):
+        pcm = self.replies.pcm(name)
+        try:
+            self.io.play(pcm)
+        except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
+            log.warning('voice reply failed: %s', type(error).__name__)
+        # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
+        self.mute_until = self.now() + 0.6
+        self.segmenter.reset()
+
+    def _on_loop(self, coroutine_or_fn):
+        if asyncio.iscoroutine(coroutine_or_fn):
+            return asyncio.run_coroutine_threadsafe(coroutine_or_fn, self.loop).result(self.timeout_s)
+        done = threading.Event()
+        box = {}
+
+        def call():
+            try:
+                box['v'] = coroutine_or_fn()
+            finally:
+                done.set()
+        self.loop.call_soon_threadsafe(call)
+        done.wait(self.timeout_s)
+        return box.get('v')
+
+    def handle(self, utterance):
+        try:
+            result = self.relay(sound.to_wav(utterance))
+        except RelayError as error:
+            # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
+            heard = self.flow.local(utterance)
+            if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
+                outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+            else:
+                outcome = 'server_error'
+                self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
+                                                       code=error.code))
+            self.log.append(('command', outcome))
+            self.say(REPLY.get(outcome, 'error'))
+            return outcome
+        outcome = self._on_loop(self.actor.execute(result))
+        self.log.append(('command', outcome))
+        self.say(REPLY.get(outcome, 'error'))
+        return outcome
+
+    def feed(self, chunk):
+        if self.now() < self.mute_until:
+            return
+        if self.flow.expired():
+            self.log.append(('timeout', None))
+        for utterance in self.segmenter.feed(chunk):
+            kind, audio = self.flow.step(utterance)
+            if kind == 'wake':
+                self.log.append(('wake', self.flow.last))
+                self.say('wake')
+                return  # 대답 동안 들어온 나머지는 버림
+            if kind == 'command':
+                self.handle(audio)
+                return
+
+    def run(self):
+        try:
+            for chunk in self.io.chunks():
+                if self.closed:
+                    break
+                self.feed(chunk)
+        except Exception:
+            log.exception('voice input stopped')
+        finally:
+            self.io.close()
+
+    def close(self):
+        self.closed = True
+
+
+def make_io(env):
+    kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
+    if kind == 'go2':
+        from .go2_webrtc import Go2Audio
+        return Go2Audio(env['FOOTHOLD_VOICE_GO2_IP'], key_file=env.get('FOOTHOLD_GO2_AES_KEY_FILE'))
+    if kind == 'alsa':
+        return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
+    if kind == 'spool':
+        return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
+    raise ValueError('FOOTHOLD_VOICE_IO must be go2, alsa or spool')
+
+
+def attach(hub, env, *, token, ws_url, loop=None):
+    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
+    names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
+    if not names:
+        return None
+    loop = loop or asyncio.get_running_loop()
+    origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
+    local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
+                  threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+    runner = Runner(make_io(env), Flow(local, names, now=time.monotonic,
+                                       threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
+                    Relay(origin, token), Actor(hub), loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+    threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
+    log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
+    return runner

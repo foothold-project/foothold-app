@@ -1,5 +1,6 @@
 """One local phone Hub, one Core, one Go2Sink; no server command authority."""
 import asyncio
+import logging
 import socket
 import sys
 import time
@@ -10,6 +11,8 @@ from .feedback import Feedback
 from .phone import PhoneSink, Go2Hub
 from .sink import Go2Sink
 
+log = logging.getLogger(__name__)
+
 
 async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=None,
               server_factory=Server, reporting_factory=None):
@@ -19,7 +22,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
     feedback = Feedback(config.approval.robot_serial)
     channel = sink = hub = phone = reporting = None
     tasks = []
-    mapping_task = None
+    mapping_task = voice = None
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     deadline = time.monotonic()+max(0, config.approval.expires_at-time.time())
     try:
@@ -53,6 +56,12 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
             tasks.append(asyncio.create_task(reporting.run()))
             from foothold_agent.mapping.runtime import attach
             mapping_task = attach(reporting.observer, channel, config.link, config.robot, env)
+            # A24 로봇 이름 부르기 (FOOTHOLD_VOICE_NAME 이 있을 때만): Go2 본체 마이크 · 스피커 (WebRTC) 또는 USB.
+            try:
+                from foothold_agent.voice.runner import attach as attach_voice
+                voice = attach_voice(hub, env, token=config.link.token, ws_url=config.link.url)
+            except Exception:
+                log.warning('VOICE start failed; agent continues without voice', exc_info=True)
         healthy = False
         while not any(task.done() for task in tasks):
             if feedback.fault:
@@ -77,6 +86,8 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         primary = sys.exc_info()[1]
         errors = []
         try:
+            if voice is not None:
+                voice.close()
             if hub is not None:
                 hub.close()
         except BaseException as error:
