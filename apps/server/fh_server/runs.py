@@ -310,91 +310,108 @@ def rejection(raw, code, expected=None):
     return C.RunReportRejected(t='run.report_rejected', **fields).model_dump(mode='json', exclude_unset=True)
 
 
-def record(factory, org_id, rid, msg, capabilities=None):
-    """ACK/quarantine only after commit; robot lock serializes all replay decisions."""
+# Keys only the offline sim history writer (sim_history.py) may store; an agent's copy is dropped.
+HISTORY_KEYS = frozenset({'sim_history', 'joint_log'})
+
+
+def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None):
+    """ACK/quarantine only after commit; robot lock serializes all replay decisions.
+
+    history_at: only sim_history.write_run (never the agent link) passes a past receive time.
+    It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell)."""
+    with factory.begin() as db:
+        return record_in(db, org_id, rid, msg, capabilities, history_at=history_at)
+
+
+def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
+    """record() inside the caller's transaction: sim_history.write_run commits a whole past run
+    as one unit (an interrupted import leaves nothing behind, never an open run)."""
     raw = msg if isinstance(msg, dict) else msg.model_dump(mode='json', exclude_unset=True)
     identity = report_identity(raw)
     received = now()
+    if history_at is not None:
+        if history_at.tzinfo is None or history_at > received:
+            raise ValueError('history_at must be a past, timezone-aware time')
+        received = history_at
     fingerprint = hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(',', ':'),
                                            allow_nan=True).encode()).hexdigest()
-    with factory.begin() as db:
-        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update())
-        if robot is None:
-            raise ReportRejected('RUN_REPORT_ROBOT')
-        if identity is None:
-            # Legacy display reports never cross the persistent run boundary.
-            return None
-        key = (robot.id, identity.agent_instance_id, identity.report_seq)
-        accepted = db.get(RunReport, key)
-        denied = db.get(RunReportRejection, (*key, fingerprint))
-        if accepted is not None and accepted.request_hash == fingerprint:
-            return identity.model_dump(mode='json')
-        if denied is not None:
-            return rejection(raw, denied.code)
-        prior_denial = db.scalar(select(RunReportRejection).where(
-            RunReportRejection.robot_id == robot.id,
-            RunReportRejection.agent_instance_id == identity.agent_instance_id,
-            RunReportRejection.report_seq == identity.report_seq).limit(1))
-        if accepted is not None or prior_denial is not None:
-            db.add(RunReportRejection(org_id=org_id, robot_id=robot.id,
-                agent_instance_id=identity.agent_instance_id, report_seq=identity.report_seq,
-                request_hash=fingerprint, monotonic_s=(accepted or prior_denial).monotonic_s,
-                run_id=report_run_id(raw), code='RUN_REPORT_CONFLICT', at=received))
-            return rejection(raw, 'RUN_REPORT_CONFLICT')
-        previous = []
-        for model in (RunReport, RunReportRejection):
-            row = db.scalar(select(model).where(model.robot_id == robot.id,
-                model.agent_instance_id == identity.agent_instance_id).order_by(model.report_seq.desc(), model.monotonic_s.desc()).limit(1))
-            if row is not None:
-                previous.append(row)
-        last = max(previous, key=lambda row: row.report_seq) if previous else None
-        expected = last.report_seq + 1 if last is not None else 1
-        if (last is None and identity.report_seq not in (0, 1)) or (last is not None and identity.report_seq != expected):
-            return rejection(raw, 'RUN_REPORT_SEQUENCE', expected)
-        mono = raw.get('monotonic_s')
-        try:
-            valid_mono = (not isinstance(mono, bool) and isinstance(mono, (int, float))
-                          and math.isfinite(mono) and mono >= 0)
-        except OverflowError:
-            valid_mono = False
-        watermark = last.monotonic_s if last is not None else 0.
-        code = None
-        try:
-            # Failed business validation must not leak run/step/event mutations.
-            with db.begin_nested():
-                if robot.archived_at is not None:
-                    raise ReportRejected('RUN_REPORT_ROBOT')
-                if not valid_mono or mono < watermark:
-                    raise ReportRejected('RUN_REPORT_INVALID')
-                if raw.get('t') == 'event':
-                    parsed = C.AgentEvent.model_validate(raw)
-                    if 'run_id' in parsed.data or parsed.code.startswith('RUN_'):
-                        parsed = C.DurableAgentEvent.model_validate(raw)
-                else:
-                    parsed = C.DurableAgentRunUpdate.model_validate(raw)
-                apply_report(db, robot, parsed, received, capabilities)
-                db.flush()
-        except ReportRejected as exc:
-            code = str(exc)
-        except ValidationError:
-            code = 'RUN_REPORT_INVALID'
-        except IntegrityError as exc:
-            # Only known business constraints are permanent; operational failures retry.
-            name = getattr(getattr(exc.orig, 'diag', None), 'constraint_name', None)
-            if name not in ('one_active_run', 'runs_pkey'):
-                raise
-            code = 'RUN_REPORT_CONFLICT'
-        fields = dict(org_id=org_id, robot_id=robot.id, agent_instance_id=identity.agent_instance_id,
-            report_seq=identity.report_seq, monotonic_s=max(mono, watermark) if valid_mono else watermark,
-            request_hash=fingerprint, at=received)
-        if code:
-            db.add(RunReportRejection(**fields, run_id=report_run_id(raw), code=code))
-        else:
-            db.add(RunReport(**fields))
+    robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))  # FK key-share inserts never wait
+    if robot is None:
+        raise ReportRejected('RUN_REPORT_ROBOT')
+    if identity is None:
+        # Legacy display reports never cross the persistent run boundary.
+        return None
+    key = (robot.id, identity.agent_instance_id, identity.report_seq)
+    accepted = db.get(RunReport, key)
+    denied = db.get(RunReportRejection, (*key, fingerprint))
+    if accepted is not None and accepted.request_hash == fingerprint:
+        return identity.model_dump(mode='json')
+    if denied is not None:
+        return rejection(raw, denied.code)
+    prior_denial = db.scalar(select(RunReportRejection).where(
+        RunReportRejection.robot_id == robot.id,
+        RunReportRejection.agent_instance_id == identity.agent_instance_id,
+        RunReportRejection.report_seq == identity.report_seq).limit(1))
+    if accepted is not None or prior_denial is not None:
+        db.add(RunReportRejection(org_id=org_id, robot_id=robot.id,
+            agent_instance_id=identity.agent_instance_id, report_seq=identity.report_seq,
+            request_hash=fingerprint, monotonic_s=(accepted or prior_denial).monotonic_s,
+            run_id=report_run_id(raw), code='RUN_REPORT_CONFLICT', at=received))
+        return rejection(raw, 'RUN_REPORT_CONFLICT')
+    previous = []
+    for model in (RunReport, RunReportRejection):
+        row = db.scalar(select(model).where(model.robot_id == robot.id,
+            model.agent_instance_id == identity.agent_instance_id).order_by(model.report_seq.desc(), model.monotonic_s.desc()).limit(1))
+        if row is not None:
+            previous.append(row)
+    last = max(previous, key=lambda row: row.report_seq) if previous else None
+    expected = last.report_seq + 1 if last is not None else 1
+    if (last is None and identity.report_seq not in (0, 1)) or (last is not None and identity.report_seq != expected):
+        return rejection(raw, 'RUN_REPORT_SEQUENCE', expected)
+    mono = raw.get('monotonic_s')
+    try:
+        valid_mono = (not isinstance(mono, bool) and isinstance(mono, (int, float))
+                      and math.isfinite(mono) and mono >= 0)
+    except OverflowError:
+        valid_mono = False
+    watermark = last.monotonic_s if last is not None else 0.
+    code = None
+    try:
+        # Failed business validation must not leak run/step/event mutations.
+        with db.begin_nested():
+            if robot.archived_at is not None:
+                raise ReportRejected('RUN_REPORT_ROBOT')
+            if not valid_mono or mono < watermark:
+                raise ReportRejected('RUN_REPORT_INVALID')
+            if raw.get('t') == 'event':
+                parsed = C.AgentEvent.model_validate(raw)
+                if 'run_id' in parsed.data or parsed.code.startswith('RUN_'):
+                    parsed = C.DurableAgentEvent.model_validate(raw)
+            else:
+                parsed = C.DurableAgentRunUpdate.model_validate(raw)
+            apply_report(db, robot, parsed, received, capabilities, history=history_at is not None)
+            db.flush()
+    except ReportRejected as exc:
+        code = str(exc)
+    except ValidationError:
+        code = 'RUN_REPORT_INVALID'
+    except IntegrityError as exc:
+        # Only known business constraints are permanent; operational failures retry.
+        name = getattr(getattr(exc.orig, 'diag', None), 'constraint_name', None)
+        if name not in ('one_active_run', 'runs_pkey'):
+            raise
+        code = 'RUN_REPORT_CONFLICT'
+    fields = dict(org_id=org_id, robot_id=robot.id, agent_instance_id=identity.agent_instance_id,
+        report_seq=identity.report_seq, monotonic_s=max(mono, watermark) if valid_mono else watermark,
+        request_hash=fingerprint, at=received)
+    if code:
+        db.add(RunReportRejection(**fields, run_id=report_run_id(raw), code=code))
+    else:
+        db.add(RunReport(**fields))
     return rejection(raw, code) if code else identity.model_dump(mode='json')
 
 
-def apply_report(db, robot, msg, received, capabilities=None):
+def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
     org_id = robot.org_id
     clean = public_data(msg.model_dump(mode='json', exclude_unset=True))
     run = None
@@ -482,13 +499,14 @@ def apply_report(db, robot, msg, received, capabilities=None):
                     raise ReportRejected('RUN_REPORT_CONFLICT')
                 step.status, step.done_at = 'FAILED' if failed else 'DONE', step.done_at or received
                 step.results = value
+        data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}
         ev = render(db, Event(org_id=org_id, robot_id=robot.id,
             run_id=run.id if run else None, at=received, robot_at=msg.robot_at,
             code=msg.code, severity=msg.severity.upper(), category='RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
-            data=public_data({**msg.data, **{k: clean[k] for k in
+            data=public_data({**data, **{k: clean[k] for k in
                 ('agent_instance_id', 'report_seq', 'monotonic_s') if k in clean}})), agent=True)
         db.add(ev)
-        if msg.code in AGENT_CODES:
+        if msg.code in AGENT_CODES and not history:
             append_for_event(db, ev)
 
 

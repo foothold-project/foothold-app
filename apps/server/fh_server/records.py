@@ -1,6 +1,9 @@
 """u07 records skeleton (05 §8.1): mark-now is a real event row; clip and
 joint-log pipelines are not built, so they answer 501 with a reason code.
 Nothing here talks to a robot; sim and real robots share the same records."""
+import hashlib
+import json
+from pathlib import Path as FilePath
 from typing import Annotated
 from uuid import UUID
 
@@ -8,8 +11,9 @@ from fastapi import Path
 
 from apps.contracts import models as C
 from .event_messages import render
-from .events_api import event_object
-from .models import Event, Robot
+from .events_api import event_object, visible_events
+from .models import Event, Robot, Run
+from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
 JOINT_LOG_NOT_BUILT = '관절 기록 재생은 아직 서버에 없습니다.'
@@ -52,5 +56,25 @@ def install(app, DB, Identity, fail, authorize):
 
     @app.get('/api/v1/robots/{robot_id}/records/events/{event_id}/joint-log', response_model=C.JointLogReplay)
     def joint_log(robot_id: UUID, event_id: Annotated[str, Path(pattern=r'^[1-9][0-9]{0,18}$')], auth: Identity, db: DB):
-        readable(db, auth[0], robot_id)
-        fail(501, 'JOINT_LOG_NOT_BUILT', JOINT_LOG_NOT_BUILT)
+        robot = readable(db, auth[0], robot_id)
+        row = db.scalar(visible_events(auth[0]).where(Event.id == int(event_id), Event.robot_id == robot_id)) \
+            if int(event_id) <= 2**63 - 1 else None
+        log = (row.data or {}).get('joint_log') if row is not None else None
+        # S4: only the sim history writer stores joint_log (runs.HISTORY_KEYS), and only on a run it created
+        # (device HISTORY_DEVICE). Any other event, including an unknown or invisible one, keeps the earlier
+        # answer: no joint log pipeline (501).
+        run = db.get(Run, row.run_id) if isinstance(log, dict) and row.run_id is not None else None
+        if (not isinstance(log, dict) or robot.simulation is not True or not isinstance(row.data.get('sim_history'), dict)
+                or run is None or run.robot_id != robot_id or run.device_id != HISTORY_DEVICE):
+            fail(501, 'JOINT_LOG_NOT_BUILT', JOINT_LOG_NOT_BUILT)
+        root = FilePath(app.state.realtime.settings.files_root).resolve()
+        path = (root / str(log.get('path', ''))).resolve()
+        try:
+            if not path.is_relative_to(root / HISTORY_DIR / str(robot_id)):  # this robot's logs only
+                raise OSError('outside sim history')
+            body = path.read_bytes()
+            if hashlib.sha256(body).hexdigest() != log.get('sha256'):
+                raise OSError('sha256 mismatch')
+            return C.JointLogReplay(event_id=str(row.id), **{k: v for k, v in json.loads(body).items() if k != 'event_id'})
+        except (OSError, ValueError, TypeError):
+            fail(503, 'FILE_STORAGE_ERROR', '관절 기록 파일을 읽을 수 없습니다.')

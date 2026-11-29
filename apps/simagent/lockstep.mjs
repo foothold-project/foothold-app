@@ -1,0 +1,57 @@
+// 기록 시뮬 (S4 · D19): child.mjs 와 같은 MuJoCo 월드 · 정책 · 배터리 · 관절 온도 모형을 벽시계 없이 한 걸음씩 돌린다.
+// 부모 (apps/server/fh_server/sim_history.py) 가 한 줄 JSON 으로 «이 명령으로 n 걸음» 을 보내면, 그만큼 물리를 돌리고
+// 상태 한 줄을 돌려준다. 안전 계약 (조종권 · 잠금) 은 없다: 서버 DB 에 지난 기록을 쌓는 오프라인 도구 전용이며 로봇 · 서버와 말하지 않는다.
+//   stdin  {"t":"step","v":[vx,vy,wz],"n":1..500}   n 정책 걸음 (POLICY_DT 0.02 s) 동안 같은 명령
+//          {"t":"end"}                               끝
+//   stdout {"sim_t","x","y","z","yaw","wxyz","upright","fallen","battery_soc","joint_q","joint_temp_max_c"}
+// 잘못된 줄은 오류 한 줄 (stderr) 뒤 종료 코드 2. 명령 범위는 child.mjs 와 같다.
+import { parseArgs } from 'node:util';
+import { createInterface } from 'node:readline';
+import { loadWorld } from './world.mjs';
+import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
+
+const LIMIT = [1.5, 1.0, 2.0], MAX_STEPS = 500;
+const { values: a } = parseArgs({ options: {
+  map: { type: 'string' }, seed: { type: 'string', default: '0' }, spawn: { type: 'string' },
+  'battery-start': { type: 'string', default: '100' }, 'robot-id': { type: 'string' },
+} });
+const seed = Number(a.seed), socStart = Number(a['battery-start']);
+if (!a.map || !Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100)) throw new Error('--map · --seed 정수 · --battery-start 0~100');
+const spawn = a.spawn ? a.spawn.split(',').map(Number) : null;
+if (spawn && (spawn.length !== 3 || !spawn.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
+const { ambientC, heatScale } = a['robot-id'] ? individualThermal(a['robot-id']) : { ambientC: AMBIENT_C, heatScale: 1 };
+
+const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn });
+const sim = world.sim, physStep = sim.physStep, physDt = sim.m.opt.timestep;
+const vitals = createVitals({ socStart, ambientC, heatScale });
+sim.physStep = () => { physStep(); vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt); };
+
+const r4 = (v) => +v.toFixed(4);
+function state() {
+  const q = sim.d.qpos, up = world.upright();
+  return { sim_t: r4(sim.t), x: r4(q[0]), y: r4(q[1]), z: r4(q[2]),
+    yaw: r4(Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6]))),
+    wxyz: [q[3], q[4], q[5], q[6]].map(r4), upright: r4(up), fallen: up < 0.5,
+    battery_soc: r4(vitals.soc()), joint_q: sdkOrder(q.subarray(7, 19)).map(r4),
+    joint_temp_max_c: r4(Math.max(...vitals.jointTempsC())) };
+}
+const bad = (why) => { process.stderr.write(JSON.stringify({ error: 'bad_line', detail: why }) + '\n'); world.dispose(); process.exit(2); };
+
+const lines = createInterface({ input: process.stdin });
+process.stdout.write(JSON.stringify(state()) + '\n');
+for await (const line of lines) {
+  let m;
+  try { m = JSON.parse(line); } catch { bad('json'); }
+  if (m?.t === 'end') break;
+  const ok = m?.t === 'step' && Array.isArray(m.v) && m.v.length === 3
+    && m.v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i])
+    && Number.isInteger(m.n) && m.n >= 1 && m.n <= MAX_STEPS;
+  if (!ok) bad(String(line).slice(0, 80));
+  sim.cmd = m.v.slice();
+  for (let k = 0; k < m.n; k++) await sim.step();
+  process.stdout.write(JSON.stringify(state()) + '\n');
+}
+// stdin 이 열린 채 {"t":"end"} 만 와도 끝낸다 (readline 이 stdin 을 붙잡아 두지 않게)
+lines.close();
+world.dispose();
+process.exit(0);

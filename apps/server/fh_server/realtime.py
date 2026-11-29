@@ -2758,8 +2758,9 @@ class Realtime:
                     from .stop_requests import confirm
                     await self.read(confirm, self.run_factory, self.settings.org_id, rid, msg.data)
                 elif msg.t == 'event':
-                    from .runs import public_data
-                    effect = Effect('audit', rid, {**msg.model_dump(mode='json'), 'data': public_data(msg.data), 'op': 'AGENT_EVENT', 'at': now()})
+                    from .runs import HISTORY_KEYS, public_data
+                    data = {k: v for k, v in msg.data.items() if k not in HISTORY_KEYS}  # S4: sim history writer only
+                    effect = Effect('audit', rid, {**msg.model_dump(mode='json'), 'data': public_data(data), 'op': 'AGENT_EVENT', 'at': now()})
                     # Parsing never waits behind archival pacing. Exhaustion is
                     # explicit and fail-safe rather than silently losing events.
                     if isinstance(self.audit, FairAuditQueue) and not self.audit.event_allowed(rid):
