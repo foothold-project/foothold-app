@@ -7,14 +7,17 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import io
 import os
+import logging
 import re
 import threading
+import time
 from uuid import UUID
 
 from fastapi import Request
 
 from apps.contracts import models as C
 
+log = logging.getLogger(__name__)
 MAX_BYTES = 512 * 1024
 MAX_SECONDS = 10.0
 RATE = 16000
@@ -87,30 +90,48 @@ class Transcriber:
         self.executor = ThreadPoolExecutor(1, thread_name_prefix='fh-voice')
         self.capacity, self.busy = 1 + waiting, 0
         self.model = None
-        self.ready = None  # available(): unknown until checked
-        self.loading = threading.Lock()  # /auth/session and the worker may both load first
+        self.ready = None  # available(): None = not checked yet
+        self.loading = threading.Lock()  # the probe thread and the worker may both load first
+        self.probing, self.probed_at = False, None
+
+    RETRY_S = 30.0
 
     def available(self):
-        """STT can run here (Codex daee1e88 P2): av imports and the model actually initializes. The first call loads
-        the model (once, a few seconds on CPU); the answer is kept, so later calls are free."""
-        if self.ready is None:
-            try:
-                import av  # noqa: F401
-                self._load()
-                self.ready = True
-            except (ImportError, Unavailable):
-                self.ready = False
-        return self.ready
+        """STT can run here: av imports and the model actually initialized (Codex daee1e88 P2).
+
+        Never waits and never raises (Codex ea0233dd P2): /auth/session only reads the last answer. Loading runs
+        in its own thread outside any request or DB transaction; until it finishes the answer is False. A False
+        answer is probed again after RETRY_S (model installed or repaired later), and a /voice worker load that
+        succeeds sets it True at once."""
+        if self.ready is not True and not self.probing and (
+                self.probed_at is None or time.monotonic() - self.probed_at >= self.RETRY_S):
+            self.probing = True
+            threading.Thread(target=self._probe, name='fh-voice-probe', daemon=True).start()
+        return self.ready is True
+
+    def _probe(self):
+        try:
+            self._load()
+            import av  # noqa: F401
+        except Exception:  # any failure of optional STT (ImportError, OSError from a native library, ...)
+            log.warning('voice STT not available', exc_info=True)
+            self.ready = False
+        else:
+            self.ready = True
+        finally:
+            self.probed_at, self.probing = time.monotonic(), False
 
     def _load(self):
         with self.loading:
-            return self._load_once()
+            model = self._load_once()
+        self.ready = True  # a worker load that works also tells /auth/session (Codex ea0233dd P2)
+        return model
 
     def _load_once(self):
         if self.model is None:
             try:
                 from faster_whisper import WhisperModel
-            except ImportError as exc:
+            except Exception as exc:  # ImportError, or OSError from a native dependency
                 raise Unavailable('faster_whisper not installed') from exc
             # tokenizer.json 이 없으면 faster-whisper 가 HF 에서 내려받는다: 밖으로 나가지 않게 여기서 거절 (Codex P2).
             if not all(os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json')):
@@ -127,7 +148,7 @@ class Transcriber:
         must not hold the only worker while a spoken STOP waits)."""
         try:
             import av
-        except ImportError as exc:
+        except Exception as exc:
             raise Unavailable('av not installed') from exc
         import numpy as np
         limit, total, chunks = int(MAX_SECONDS * RATE), 0, []
