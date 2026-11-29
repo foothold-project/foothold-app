@@ -61,7 +61,7 @@ class RunOutbox:
         message = deepcopy(message)
         identity = dict(agent_instance_id=self.instance, report_seq=sequence, monotonic_s=float(now))
         message.update(identity)
-        if message.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
+        if message.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             message['data'].update(identity)
         key = (self.instance, sequence)
         body = json.dumps(message, allow_nan=False)
