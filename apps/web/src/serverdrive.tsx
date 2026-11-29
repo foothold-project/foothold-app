@@ -268,6 +268,28 @@ export const keepDrive = (c: Pick<Ctx, 'user' | 'phone' | 'cancel'>, r: Robot) =
 /** 조종 논리 하나(조종권·키·누름 단추·deadman 0·STOP·잠금 해제·자세) — 작은 패널(ServerDrive)과 PC 로봇 탭 세 칸 화면(pcdrive.tsx)이 같이 쓴다.
  *  한 화면에 하나만 붙인다(키·조종권이 하나). esc = Esc 를 눌렀을 때(패널의 전체화면 닫기) */
 /** lent: 담당 아닌 사람이 허가로 쥔 조종권(D11 A) — 「내 로봇만」 막음 대신 서버 관문(server_drive_blocked)만 까닭으로 */
+/** 고정 속도 측정(조정 18:36 · mai 결정): 정한 옆 속도 vy 를 MEAS_MS 동안 보통 조종과 같은 cmd 틱(CMD_MS)으로 그대로 보낸다.
+ *  보내는 곳은 늘 이 훅의 send 하나(로봇마다 보내는 길 하나 · seq 는 rt 가 올림). 조직 상한 · 손잡이 곡선을 거치지 않는다(서버 자름은 서버 몫).
+ *  끝 = 시간(done) · 다른 키 · 단추 · 손잡이 입력(input) · Space · STOP · 잠금 · 끊김 · 조종권 잃음(stop). 끝나면 다음 틱부터 0 */
+export const MEAS_MS = 10_000, MEAS_VY = [0.1, -0.1, 0.15, -0.15] as const, MEAS_KEEP = 20;
+export type MeasEnd = 'done' | 'input' | 'stop';
+export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
+const measRecs: MeasRec[] = [];
+/** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
+export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
+export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
+export const MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
+/** 측정 단추 관문 한 곳('' = 누를 수 있음). 실기: 서버 server_drive 가 vy 0 · ±1.0 밖을 STOP · 400 으로 받음 → 서버가 받는다고 알릴 때까지 잠금(app-lx 에 신호 요청 · 여기만 열면 됨).
+ *  시뮬 · 데모: 보통 조종과 같은 allowedAxes([0, vy, 0]) · 넘으면 그 단추만 잠금 */
+export const measWhy = (vy: number, o: Partial<OrgSettings> | null, sim: boolean): string => {
+  if (!sim) return MEAS_REAL;
+  return allowedAxes([0, vy, 0], o, true) ? '' : `속도 상한 (${teleopCaps(asRec(o), true).max_vy} m/s) 을 넘음`;
+};
+const hms = (ms: number) => { const d = new Date(ms), p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
+/** 화면 한 줄: 「vy +0.10 · 18:52:03 ~ 18:52:13 · 보낸 cmd 200 개」(끝나기 전 「~ 측정 중」 · 일찍 끝나면 까닭) */
+export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : ''}`;
+
 export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false) {
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음(그리고 지금 공용 설정이 검증된 객체 — simTune(null) 로 비면 못 받음). 받기 전(앞 화면이 남긴 값 포함)·못 받으면 입력은 0 — 기본 상한 1.5 로 보내 서버가 거절·STOP 하지 않게(폰 drive.tsx 와 같게)
@@ -316,8 +338,25 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     for (const p of pads.current.values()) if (p.n === n && p.an) { any = true; p.an.forEach((v, i) => { a[i] = Math.max(-1, Math.min(1, a[i] + v)); }); }
     return any ? a : null;
   };
+  // 고정 속도 측정: 지금 도는 측정(at = rt.now 시작 · rec = 기록 한 줄) · 화면 다시 그림용 판
+  const meas = useRef<{ vy: number; at: number; rec: MeasRec } | null>(null), [measNow, setMeasNow] = useState<MeasRec | null>(null);
+  const endMeas = (how: MeasEnd) => {
+    const m = meas.current; if (!m) return false;
+    meas.current = null; const t = Date.now();
+    Object.assign(m.rec, { end: hms(t), endMs: t, how });
+    setMeasNow({ ...m.rec });
+    return true;
+  };
   /** 틱과 즉시 전송이 같이 쓰는 한 길: 명령 공백(GAP_MS) 검사로 세대를 맞춘 뒤 보낸다(RV-426 ③) */
   const send = () => {
+    const m = meas.current;
+    if (m) {   // 측정 중: 같은 틱 · 같은 rt.cmd 로 [0, vy, 0] 그대로. 끝나면 아래 보통 길이 0 을 보낸다
+      const t0 = pressed();
+      if (!t0 || t0.size) endMeas('input');
+      else if (rt.now() - m.at >= MEAS_MS) endMeas('done');
+      else if (!readyRef.current || !rt.get(r.id).lease) endMeas('stop');
+      else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false); m.rec.n++; setMeasNow({ ...m.rec }); return; }
+    }
     g.tick(r.id);
     const t = pressed(), cmd = t && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? axesOf(t, settingsRef.current, sim, sim ? analog() : null) : TABLE[''];
     // 말 이동(A6): 손 입력이 없을 때만 그 축 · 손 입력이 오면 버림. 상한 검사는 같은 allowedAxes
@@ -328,12 +367,26 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   /** 누름이 바뀜: 그리고 바로 한 번 보낸다(뗀 그 자리에서 0) */
   const changed = () => { setOn(id(pressed() ?? [])); if (rt.get(r.id).lease) send(); };
   /** 0 으로: 입력 세대를 올려 지금 누른 것을 모두 앞 세대로 — 떼고 새로 눌러야 움직인다. 바로 보낸다 + 안내 */
-  const zero = useRef((note = '') => { dropVoiceDrive(r.id); g.bump(); changed(); if (note) setWhy(note); }).current;   // 0 으로 = 말 이동도 버림
+  const zero = useRef((note = '') => { endMeas('stop'); dropVoiceDrive(r.id); g.bump(); changed(); if (note) setWhy(note); }).current;
+  /** 측정 중 다른 입력(키 · 단추 · 손잡이): 측정을 끝내고 0 · 그 입력은 앞 세대로 적어 뗄 때까지 0(바로 움직이지 않게) */
+  const cutMeas = () => { if (!meas.current) return false; endMeas('input'); g.bump(); changed(); return true; };
+  /** 고정 속도 측정 시작(총괄 화면만 단추를 그림) */
+  const measure = (vy: number) => {
+    const t = pressed();
+    const gate = measWhy(vy, settingsRef.current, sim);
+    if (gate) { setWhy(gate); return; }   // 실기 · 상한 넘음 = 보내지 않음
+    if (meas.current || !readyRef.current || !gotRef.current || !isSettings(settingsRef.current) || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
+    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, sim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
+    measRecs.push(rec); if (measRecs.length > MEAS_KEEP) measRecs.splice(0, measRecs.length - MEAS_KEEP);
+    meas.current = { vy, at: rt.now(), rec }; setWhy(''); setMeasNow({ ...rec });
+    send();
+  };   // 0 으로 = 말 이동도 버림
   /** 누른 순간의 세대 — 공백 검사를 먼저(공백 뒤 새 누름은 새 세대) */
   const now = () => { g.tick(r.id); return sync(); };
   // 잠긴 동안·상한 밖 단추도 키처럼 누른 세대를 적는다(RV-426 ④) — 명령은 ready·permitted 일 때만 나간다
   const press = (e: PointerEvent<HTMLButtonElement>, t: Tok[]) => {
-    e.currentTarget.setPointerCapture?.(e.pointerId); pads.current.set(e.pointerId, { n: now(), t, el: e.currentTarget });
+    const cut = cutMeas();
+    e.currentTarget.setPointerCapture?.(e.pointerId); pads.current.set(e.pointerId, { n: cut ? -1 : now(), t, el: e.currentTarget });
     if (readyRef.current && allowedAxes(axesOf(t, settingsRef.current, sim), settingsRef.current, sim)) setWhy(''); changed();
   };
   const lift = (p: number) => { if (pads.current.delete(p)) changed(); };
@@ -341,8 +394,9 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const stick = (p: number, el: HTMLElement, t: Tok[], an?: TeleStick) => {
     const was = pads.current.get(p);
     if (!t.length) return lift(p);
+    const cut = cutMeas();
     if (was && id(was.t) === id(t)) { if (sim && an && was.an?.join() !== an.join()) { was.an = an; if (rt.get(r.id).lease) send(); } return; }   // 시뮬: 같은 방향이어도 기울기가 바뀌면 다시 보냄
-    pads.current.set(p, { n: was ? was.n : now(), t, el, an });
+    pads.current.set(p, { n: cut ? -1 : was ? was.n : now(), t, el, an });
     const q = pressed();   // 키와 같은 까닭 한 줄(손잡이 옆걸음 · 상한 · 표 밖 조합)
     if (readyRef.current && q && !sim && unknownCombo(q)) setWhy(COMBO_BLOCK);
     else if (readyRef.current && q && !allowedAxes(axesOf(q, settingsRef.current, sim), settingsRef.current, sim)) setWhy(axesOf(q, settingsRef.current, sim)[1] ? SIDE_BLOCK : '조직 속도 상한을 넘는 명령입니다.');
@@ -364,11 +418,12 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   }, [mine, r.id]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') return esc?.current();
+      if (e.code === 'Escape') { cutMeas(); return esc?.current(); }
       if (metaCut(e)) return cut();   // Cmd 동안은 keyup 이 안 올 수 있다 — 적은 키를 지우고 세대 +1(RV-429 ③)
       const t = KEY[keyCode(e.code)], k = keys.current;
       // 글 입력 중·반복(e.repeat)은 새 누름이 아니다 — 모르는 키면 앞 세대로 적어 뗄 때까지 0
       if (typing(e.target) || e.repeat) { if (t && !k.has(e.code)) { k.set(e.code, -1); changed(); } return; }
+      if (e.code !== 'Space' && cutMeas()) return;   // 측정 중 다른 키 = 측정 끝 · 0. 그 키는 적지 않아 다시 눌러야 움직임(반복 keydown 은 위에서 앞 세대로) · Space 는 아래 정지 길
       const gk = gaitKey(e); if (gk) { e.preventDefault(); (gaitAsk.current ?? gaitRef.current)(gk); return; }   // Shift+1~4 걷기 모드 · 이동 키가 아님(입력칸 · 반복은 위에서 거름)
       if (e.code === 'Space') return zero(SD_NOTE.stop);   // STOP 은 App 머리줄이 보낸다 — 여기는 입력만 먼저 0
       if (!t) return;
@@ -485,7 +540,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */
   const voiceGate = useRef(() => ({ ready: !!(readyRef.current && gotRef.current && isSettings(settingsRef.current)), gen: g.current })).current;
-  return { voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
+  return { measure: { start: measure, now: measNow, why: (vy: number) => measWhy(vy, settings, sim) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
     take, takeWhy: (lent ? null : driveBlock(c.user, r)) ?? (wait || ''), stick, stopPress, why, on, ready, askPose, poseNow, poseMsg: poseMsg || lost, gait,
     unlockAsk: () => { setAsked(rt.now()); rt.unlock(r.id); }, unlockState: asked == null ? null : late ? 'unconfirmed' as const : 'wait' as const, stopLine: sl };
 }

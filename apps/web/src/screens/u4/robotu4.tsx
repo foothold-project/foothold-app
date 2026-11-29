@@ -22,7 +22,7 @@ import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, hasPicture, simMedia, useDriveFeed } from '../../drivemedia';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, POSTURE_HALTED, canDrive, keepDrive, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, MEAS_VY, POSTURE_HALTED, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText } from '../../gait';
 import { field } from '../../simdrive';
@@ -362,7 +362,7 @@ export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? 
 export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
-type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim'>>;
+type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -599,6 +599,22 @@ function Check({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
     </>}
     <div className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} role="button" tabIndex={0} onClick={c.refresh} data-u4-recheck>다시 점검</div>
   </div>;
+}
+/** 고정 속도 측정(조정 18:36 · 총괄만 · 접힌 칸): vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」(이 탭 메모리의 마지막 20 개) */
+function Measure({ m }: { m: NonNullable<D['measure']> }) {
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(measLog(), null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = `measure-${Date.now()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+  return <details className="g dk" style={{ position: 'absolute', right: '12px', top: '12px', zIndex: 3, padding: '6px 10px', borderRadius: '12px', fontSize: '12.5px', maxWidth: '360px' }} data-u4-measure>
+    <summary style={{ cursor: 'pointer', fontWeight: 700 }}>측정</summary>
+    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+      {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
+      <button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button>
+    </div>
+    {MEAS_VY.some((v) => m.why(v)) && <div className="mu2" style={{ marginTop: '6px' }} data-u4-meas-why>{[...new Set(MEAS_VY.map((v) => m.why(v)).filter(Boolean))].join(' · ')}</div>}
+    {m.now && <div className="mono" style={{ marginTop: '6px' }} role="status" data-u4-meas-line>{measLine(m.now)}</div>}
+  </details>;
 }
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
@@ -861,6 +877,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg}</div>
         {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}
+        {c.user.role === 'ORG_ADMIN' && can && d.measure && <Measure m={d.measure} />}
       </div>
     </div>}
     {modeNow && <><div className="veil" onClick={closeMode} />
