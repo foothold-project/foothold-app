@@ -125,6 +125,39 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
     expect(runOf(r, null)?.assignment).toBe('a2');
     expect(runOf({ run: cur('순찰') } as unknown as Robot, null)).not.toHaveProperty('assignment');
     expect(runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: null } } as unknown as Robot, null)).not.toHaveProperty('assignment');   // 서버 null = 없음과 같음
+
+    expect(runOf(r, null)?.version).toBe('v2');
+    expect(runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: null } } as unknown as Robot, null)).not.toHaveProperty('version');
+  });
+  // W33: 판 id 로 지점을 받는 웹 길이 서버에 없음(GET /scenarios/{id}?version=번호 뿐 · 배정 · 시나리오 답에 판 id 없음) → 판 id 만 있으면 이름으로
+  it('시뮬 실행(assignment_id null + scenario_version_id 만): 이름 하나면 그 배정 · 여럿이면 같은 까닭', async () => {
+    const sim = runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: 'v9' } } as unknown as Robot, null)!;
+    expect([sim.assignment, sim.version]).toEqual([undefined, 'v9']);
+    const A = vi.spyOn(api, 'assignments').mockResolvedValue([four[2]]); const P = plan();
+    expect('wps' in await routeOf('k1', sim.name, undefined, sim.assignment)).toBe(true);
+    expect(P.mock.lastCall?.[1]).toBe('s3');
+    A.mockResolvedValue(four);
+    expect(await routeOf('k1', sim.name, undefined, sim.assignment)).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+  });
+  it('지도 보기: 같은 배정이어도 실행 판 id 가 바뀌면 다시 받음', async () => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    const A = vi.spyOn(api, 'assignments').mockResolvedValue(four); plan();
+    const rs = (v: string): Robot[] => [{ id: 'k1', name: 'K-01', owner: 'u-lee', battery: 80, online: true, seenAt: '', status: 'RUNNING', mission: '순찰 1/3', run: { ...cur('순찰'), assignment_id: 'a2', scenario_version_id: v } as never }];
+    location.hash = ''; fleetView.v = 'tiles';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs('v1')} />); });
+    act(() => { FakeWS.last.open(); });
+    await act(async () => {});
+    act(() => { [...box.querySelectorAll<HTMLElement>('.u5 .tb .seg2 [data-v]')][1].click(); });
+    await act(async () => {}); await act(async () => {});
+    expect(A).toHaveBeenCalledTimes(1);
+    act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs('v1')} />); });
+    await act(async () => {});
+    expect(A).toHaveBeenCalledTimes(1);
+    act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs('v2')} />); });
+    await act(async () => {}); await act(async () => {});
+    expect(A).toHaveBeenCalledTimes(2);
+    expect($('.u5 .big').dataset.routes).toBe('1');
   });
   it('지도 보기: 같은 이름 넷 + assignment_id = 동선 그림 · 「임무 중 1 대」 · assignment_id 없으면 동선 0', async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;

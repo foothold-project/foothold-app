@@ -978,7 +978,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const next = mine ? '' : holdWhy(r, c.user.id);
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || ''));
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
-    run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run?.assignment), job = jobLine(run, route, b);
+    run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run?.assignment, run?.version), job = jobLine(run, route, b);
   const splat = view === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
   // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄

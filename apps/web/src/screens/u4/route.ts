@@ -3,20 +3,21 @@
 // 경로 = 목록 current_run.assignment_id 와 id 가 같은 배정이 있으면 그 배정, 없으면(배포 전 서버 · 못 찾음) 이 로봇의 ACTIVE 배정 가운데
 // 그 이름과 같은 것이 꼭 하나일 때 그 배정. 그 배정 판(효력 판)의 시나리오 지점들. 이름이 겹치거나 없으면 경로를 그리지 않고 까닭을 남긴다.
 // (W32 11/30: 운영 서버에 같은 이름 ACTIVE 배정이 넷이라 이름만으로는 늘 못 골랐음)
+// 고르는 차례(W33): scenario_version_id 로 지점 받기(웹이 부를 서버 길 없음 · 건너뜀) → assignment_id 배정(그 배정 효력 판 · 실행 판 번호를 모름) → 이름 하나. 판 id 는 다시 받기 열쇠에만
 import { useEffect, useState } from 'react';
 import type { Progress, RunSnapshot, Scenario, ScenarioWaypoint } from '../../../../contracts/ts';
 import { api } from '../../api';
 import type { Robot } from '../../fake';
 
 const DONE = ['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'];
-export type Run = { name: string; status: RunSnapshot['status'] | 'ABORTED'; progress: Progress; assignment?: string | null };
+export type Run = { name: string; status: RunSnapshot['status'] | 'ABORTED'; progress: Progress; assignment?: string | null; version?: string | null };
 
 /** 지금 도는 임무(끝난 것 · 없음 = null). 진행은 실시간 값이 먼저 */
 export function runOf(r: Robot, live: RunSnapshot | null | undefined): Run | null {
   const cur = r.run;
   if (!cur || DONE.includes(cur.status)) return null;
   if (live && DONE.includes(live.status)) return null;
-  return { name: cur.scenario_name, status: live?.status ?? cur.status, progress: live?.progress ?? cur.progress, ...(cur.assignment_id ? { assignment: cur.assignment_id } : {}) };
+  return { name: cur.scenario_name, status: live?.status ?? cur.status, progress: live?.progress ?? cur.progress, ...(cur.assignment_id ? { assignment: cur.assignment_id } : {}), ...(cur.scenario_version_id ? { version: cur.scenario_version_id } : {}) };
 }
 
 export type Route = { wps: ScenarioWaypoint[]; finish?: Scenario['finish'] } | { why: string };
@@ -32,8 +33,8 @@ export async function routeOf(robot: string, name: string, cancel?: AbortSignal,
     return { wps: s.waypoints, finish: s.finish };
   } catch { return { why: '경로를 받지 못했습니다' }; }
 }
-/** 경로 지점(받는 중 = null) */
-export function useRoute(robot: string, name: string | null, cancel?: AbortSignal, aid?: string | null): Route | null {
+/** 경로 지점(받는 중 = null). vid = current_run.scenario_version_id(바뀌면 다시 받음) */
+export function useRoute(robot: string, name: string | null, cancel?: AbortSignal, aid?: string | null, vid?: string | null): Route | null {
   const [x, setX] = useState<Route | null>(null);
   useEffect(() => {
     setX(null);
@@ -41,7 +42,7 @@ export function useRoute(robot: string, name: string | null, cancel?: AbortSigna
     let live = true;
     routeOf(robot, name, cancel, aid).then((r) => { if (live) setX(r); });
     return () => { live = false; };
-  }, [robot, name, aid]);
+  }, [robot, name, aid, vid]);
   return x;
 }
 
