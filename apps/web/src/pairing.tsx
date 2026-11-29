@@ -240,7 +240,7 @@ export function TransferOwner({ r, refresh, cancel, bare = false }: { r: Robot; 
   const load = () => {
     const n = ++seq.current;
     setList(null); setTo(''); setAsk(false); setMsg(null);
-    api.ownerCandidates(r.id, cancel).then((l) => { if (n === seq.current) setList(l); },
+    api.ownerCandidates(r.id, cancel).then((l) => { if (n === seq.current) setList(l.filter((u) => u.user_id !== r.owner)); },   // 지금 담당자는 넘길 곳이 아님(실패 48)
       (e: ApiFail) => { if (n === seq.current && e.code !== 'CANCELED') setMsg({ text: `넘길 수 있는 운영 관리자 목록을 받지 못했습니다. ${e.message}` }); });
   };
   const toggle = () => { if (!open) load(); else seq.current++; setOpen(!open); };

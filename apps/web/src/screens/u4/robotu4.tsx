@@ -323,6 +323,8 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
 /** 시안 u4_4 마우스 온도 꼬리표: 「앞 오른 종아리 48 °C」 · 값이 없으면 「온도 보고 없음」(지어내지 않음) */
 export const jointTip = (j: string, c: number | null | undefined) => `${jointName(`${j}_joint`)} ${c == null ? '온도 보고 없음' : `${Math.round(c)} °C`}`;
 
+/** 손잡이 뜻(실패 49 · 마우스를 올리면): 왼쪽 = 앞뒤 · 옆걸음(키 W S ↑↓ · ← →) · 오른쪽 = 돌기(키 A D) */
+export const STICK_TITLE: Record<'L' | 'R', string> = { L: '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)', R: '오른쪽 손잡이 · 좌우 = 돌기(A D)' };
 /** 손잡이 하나(시안 .stick): 왼쪽 = 앞(세로만 · 뒤로는 막음) · 오른쪽 = 돌기(가로만). 처음 잡은 손가락 하나만 */
 /** 시뮬 손잡이 기울기 [전후, 옆, 돌기] → 방향 토큰(문턱 없음 · 0 이 아니면 그 방향). 속도 · 데드존은 serverdrive axesOf(teleop) 가 기울기로 정함 */
 export const simTok = ([f, y, t]: [number, number, number]): Tok[] => (f > 0 ? ['up'] : f < 0 ? ['down'] : y > 0 ? ['left'] : y < 0 ? ['right'] : t > 0 ? ['rotl'] : t < 0 ? ['rotr'] : []);
@@ -343,7 +345,7 @@ function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el:
     put(e.pointerId, el, sim ? simTok(an) : stickTok(side, x, y), an);
   };
   const end = (e: PEv<HTMLDivElement>) => { if (e.pointerId !== own.current) return; own.current = null; setXy([0, 0]); put(e.pointerId, e.currentTarget, []); };
-  return <div ref={box} className={`stick${shown[0] || shown[1] ? ' on' : ''}`} style={side === 'L' ? { left: '26px' } : { right: '26px' }} data-u4-stick={side} data-u4-stick-key={show && (show[0] || show[1]) ? show.map((v) => v.toFixed(3)).join(',') : undefined}
+  return <div ref={box} className={`stick${shown[0] || shown[1] ? ' on' : ''}`} style={side === 'L' ? { left: '26px' } : { right: '26px' }} title={STICK_TITLE[side]} data-u4-stick={side} data-u4-stick-key={show && (show[0] || show[1]) ? show.map((v) => v.toFixed(3)).join(',') : undefined}
     onPointerDown={(e) => { if (own.current !== null) return; own.current = e.pointerId; e.currentTarget.setPointerCapture?.(e.pointerId); move(e); }}
     onPointerMove={(e) => { if (e.pointerId === own.current) move(e); }} onPointerUp={end} onPointerCancel={end}>
     <i style={{ transform: `translate(${shown[0]}px,${shown[1]}px)` }} /></div>;
@@ -358,8 +360,8 @@ export const VIEWS: [View, string][] = [['rgb', '카메라'], ['map', '지도'],
 /** 숫자 줄 물리 키(e.code) → 메인 칸 */
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
-export const KEY_HINT: [string, string][] = [['↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
-export const KEY_HINT_ZOOM: [string, string][] = [['↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
+export const KEY_HINT: [string, string][] = [['W S ↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
+export const KEY_HINT_ZOOM: [string, string][] = [['W S ↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
 export const hintText = (h: [string, string][]) => h.map(([k, t]) => `${k} ${t}`).join(' · ');
 const ARROW_NAME: Record<string, string> = { '↑': '위', '↓': '아래', '←': '왼쪽', '→': '오른쪽' };
 const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
@@ -367,7 +369,7 @@ const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
   return one;
 });
 /** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
-const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · ↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
+const HINT_TITLE: Record<string, string> = { 이동: 'W ↑ 앞 · S ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
   화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드' };
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
@@ -401,7 +403,7 @@ const lentBlocked = (r: Robot) => {
   return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
 };
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
-type Look = { view: View; setView: (v: View) => void; fs: Feeds };
+type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기도 여기(실패 50: 큰 보기에서 조종권을 받아 Viewed → Driven 이 바뀌면 닫혔음) */ zoom: boolean; setZoom: (on: boolean) => void };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
   const d = useServerDrive(c, r, undefined, lent, U4_STOP_NOTE), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
@@ -424,7 +426,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN');   // 실기 보기는 조종 관문 없이(s20)
   const sensor = r.sim !== true && !runOf(r, rt.get(r.id).state?.run);   // 실기 · 임무 없음 = 작은 칸 센서(팀장 23:07)
-  const [view, setView] = useState<View>('rgb'), o: Look = { view, setView, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
+  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
   return own ? <Driven c={c} r={r} o={o} /> : lent ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
@@ -666,9 +668,9 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
   const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false);
-  const { view, setView, fs } = o;
+  const { view, setView, fs, zoom, setZoom } = o;
   // 메인 칸 확대(팀장 11-28 17:33 · 시안 밖 · 새로 그림): 더블클릭 · Esc · 「돌아가기」. 브라우저 전체 화면이 아니라 무대 안에서 제자리 → 무대 전체로(FLIP · transform 만)
-  const [zoom, setZoom] = useState(false), viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
+  const viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
   const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); setZoom(on); };
   useLayoutEffect(() => {
     const el = viewsEl.current, a = from.current; from.current = null;

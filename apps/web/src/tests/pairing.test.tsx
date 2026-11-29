@@ -474,6 +474,12 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
   const candidates = () => [...transfer().querySelectorAll<HTMLElement>('[role="option"]:not([data-pick=""])')];
   const pick = (name: string) => act(() => { candidates().find((option) => option.textContent === name)!.click(); });
 
+  it('[48] 후보에 지금 담당자가 와도 목록에서 뺌(자기에게 넘기기 없음)', async () => {
+    serve(signedIn(KIM, [RA], { [CAND]: cands([{ user_id: RA.owner!.id, display_name: RA.owner!.display_name }, { user_id: 'o2', display_name: '박운영' }]) }));
+    await open('#/fleet', false); await seg('로봇 설정');
+    await click(btn('담당 넘기기', transfer())!);
+    expect(candidates().map((x) => x.textContent)).toEqual(['박운영']);
+  });
   it('펼치면 후보 드롭다운 → 고르기 → 같은 화면 확인(포커스 이동·취소) → 넘기기 PATCH {owner_user_id} 한 번', async () => {
     let moved = false;
     serve(signedIn(KIM, [RA], {
