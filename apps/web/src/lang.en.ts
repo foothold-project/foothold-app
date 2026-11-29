@@ -862,7 +862,6 @@ export const EN: Record<string, string> = {
   '이 사건은 영상 없이 기록만 남았습니다': 'This event has only a record, no video', '진행 순서는 서버에 값 없음': 'Order: no value from server', '그날 사건을 받지 못했습니다.': 'Could not load events for that day.',
   '영상이 있는 사건만': 'Only events with video get the', '표시가 붙습니다.': 'mark.', '기간 시작이 끝보다 늦습니다.': 'The period start is later than the end.', '내보낼 기간 시작': 'Export period start', '내보낼 기간 끝': 'Export period end',
   '· 처음부터 지금까지': '· from the start until now', 'CSV · 표': 'CSV · table', '영상 (MP4) 과 관절 재현 기록 묶기 · 서버에 없음': 'Bundle video (MP4) with joint replay logs · not on server',
-  '서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다. 건수 · 크기는 미리 알 수 없습니다.': 'The server filters groups · levels only one at a time or all. The server makes the CSV and takes up to 10,000 rows. The count · size cannot be known in advance.',
   '지금 장면을 남겼습니다': 'Moment saved', '클립이 준비됐습니다.': 'The clip is ready.', '영상 없이 기록만 남겼습니다.': 'Saved a record without video.', '메모(200 자까지)': 'Memo (up to 200 characters)',
   '영상 클립 · 메모 · 남긴 사람': 'Video clip · memo · saved by', '의 10 초 전부터 5 초 뒤까지': '· from 10 s before to 5 s after', '클립은 서버가 만듭니다. 묶음은 「임무」 로 들어갑니다.': 'The server makes the clip. It goes into the «Missions» group.',
   '남기는 중…': 'Saving…', '아직 기록이 없습니다': 'No history yet', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.': 'Missions you run and alerts that occur appear here in time order.', '조종 화면으로': 'Back to drive screen',
@@ -1376,6 +1375,15 @@ export const EN: Record<string, string> = {
   // 팀장 20:03 로봇 탭(W3)
   '승인된 지도가 있는 층이 없습니다. 지도 탭에서 지도를 승인한 뒤 정하세요.': 'No floor has an approved map yet. Approve a map in the Map tab first.',
   '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.': 'The saved spot is on an older map version. Pick it again on the current map.',
+  // W8 1130 검증 고침(u11_6 빈 관제 · u15_2 · u8_1 사건 글 · u8_6 내보내기)
+  '내 로봇이 없습니다': 'You have no robots', '보이는 로봇이 없습니다': 'No robots to show', '«모두»를 누르면 다른 로봇도 봅니다.': 'Press «All» to see the other robots.', '데모 표시를 켜면 데모 로봇도 봅니다.': 'Turn on Show demo to see demo robots too.',
+  '이 칸의 로봇이 로봇 목록에 없어 시작 전 점검을 열 수 없습니다. 볼 권한이 없거나 지워진 로봇일 수 있습니다.': 'This slot\'s robot is not in your robot list, so the pre-start check cannot open. You may not have access to it, or it was removed.',
+  '서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다.': 'The server filters group and level one at a time or all. The server builds the CSV, up to 10,000 items.',
+  '내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.': 'More than 10,000 records match, so they cannot be exported.', '기간을 줄이세요.': 'Shorten the period.', '묶음이나 등급을 하나로 골라 줄이세요.': 'Pick one group or level to narrow it.',
+  '건수를 세지 못했습니다.': 'Could not count the records.', '서버가 같은 쪽을 다시 주었습니다.': 'The server returned the same page again.', '내보낼 기록': 'Records to export', '내보낼 기록을 세는 중': 'Counting records to export',
+  '이 기간으로 줄이기': 'Shorten to this period', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.': 'The default 7 days had more than 10,000 records, so the start date was moved later.',
+  '임무 실행을 시작했습니다.': 'Mission run started.', '임무 지점에 도착했습니다.': 'Arrived at a mission point.', '임무 지점의 작업 결과를 기록했습니다.': 'Recorded the task results at a mission point.', '임무 지점을 건너뛰었습니다.': 'Skipped a mission point.',
+  '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1407,8 +1415,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
-  // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134)
-  [/^([^:]+): (폰[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
+  // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134) · 임무 실행 사건(W8 u8_1)
+  [/^([^:]+): ((?:폰|임무)[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
   // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저
   [/^(시뮬|실제|데모) · (조종 중|대기|임무 중|정지 잠금|오류|점검 중|충전 중)(?: · (.+))?$/, (m) => `${{ 시뮬: 'Sim', 실제: 'Real', 데모: 'Demo' }[m[1]]} · ${{ '조종 중': 'Driving', 대기: 'Idle', '임무 중': 'On mission', '정지 잠금': 'Stop latched', 오류: 'Error', '점검 중': 'In inspection', '충전 중': 'Charging' }[m[2]]}${m[3] ? ` · ${m[3] === '나' ? 'me' : m[3]}` : ''}`],
   // 고정 속도 측정 한 줄(serverdrive measLine)

@@ -43,6 +43,9 @@ const AGENT_EVENT: Record<string, string> = {
   PHONE_LEASE_TAKEN: '폰에서 조종권을 받았습니다.', PHONE_LEASE_RELEASED: '폰 조종권을 반납했습니다.', PHONE_LEASE_REQUESTED: '폰에서 조종권을 요청했습니다.',
   PHONE_LEASE_ACCEPTED: '폰 조종권 요청이 받아들여졌습니다.', PHONE_LEASE_DECLINED: '폰 조종권 요청이 거절되었습니다.', PHONE_LEASE_TIMEOUT: '폰 조종권 요청 시간이 지났습니다.',
   PHONE_LEASE_CANCELED: '폰 조종권 요청이 취소되었습니다.', PHONE_LEASE_ACQUIRE_LIMIT: '폰 조종권 요청이 너무 잦아 거절했습니다.',
+  // 임무 실행 보고(에이전트 scenario_run · contracts RunStarted · RunWaypoint*). 데모 · 시뮬 · 실기 로봇이 모두 보냄. 5195 GET /events 6000 건 중 AGENT_EVENT 의 93 %(W6 1130 u8_1 「기타 사건」)
+  RUN_STARTED: '임무 실행을 시작했습니다.', RUN_WAYPOINT_ARRIVED: '임무 지점에 도착했습니다.', RUN_WAYPOINT_RECORDED: '임무 지점의 작업 결과를 기록했습니다.',
+  RUN_WAYPOINT_SKIPPED: '임무 지점을 건너뛰었습니다.',
 };
 /** 그 문장이면 바꾼 글과 코드, 아니면 null */
 export function told(m: string) {

@@ -10,7 +10,8 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서: screens.tsx BODY 가 화면을 모듈 평가 때 잡는다)
 import { tabFromHash } from '../menu';
 import { NOTE_MS } from '../api';
-import { BELL_MS, stamp, when } from '../screens/history';
+import { BELL_MS, stamp, told, when } from '../screens/history';
+import { en } from '../lang';
 import { FakeWS } from './fakeWs';
 import { fleetRow } from './fleetRow';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
@@ -505,6 +506,38 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     expect(btn('내보내기', dlg())!.disabled).toBe(false);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:csv2');
   });
+  it('u8_6(W6 1130): 내보내기 전에 건수를 셈 · 기본 7 일이 10,000 건을 넘으면 들어가는 기간으로 줄여 둠 · 넘는 기간이면 단추 꺼짐 + 까닭 + 줄일 기간', async () => {
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
+    // 새 것부터: 오늘 5000 · 어제 4000 · 그제 1050 → 10,000 번째는 그제, 어제부터면 9,000 건
+    const all = Array.from({ length: 10_050 }, (_, i) => ev(`x${i}`, { at: new Date(`${day(i < 5000 ? 0 : i < 9000 ? 1 : 2)}T12:00:00`).toISOString() }));
+    const page = (q: URLSearchParams) => {
+      if (q.get('limit') !== '100') return list([ev('1')]);
+      const from = q.get('from'), rows = from ? all.filter((e) => e.at >= from) : all, at = Number(q.get('cursor') ?? 0), next = at + 100;
+      return list(rows.slice(at, next), next < rows.length ? String(next) : null);
+    };
+    serve(signedIn(KIM, { 'GET /events': page, 'GET /events/export.csv': { status: 200, body: 'id,at\n' } }));
+    await open('#/history');
+    await click($('#n-export'));
+    const counted = () => $('[data-export-count]', dlg())?.dataset.exportCount;
+    const settle = async (want: string) => { for (let i = 0; i < 600 && counted() !== want; i++) await flush(); };
+    await settle('done');
+    const from = $<HTMLInputElement>('[aria-label="내보낼 기간 시작"]', dlg())!;
+    expect(from.value).toBe(day(1));   // 기본 7 일(넘음) → 어제부터(그제가 10,000 번째)
+    expect($('[data-export-cut]', dlg())!.textContent).toContain(`${day(6)} → ${day(1)}`);
+    expect($('[data-export-count]', dlg())!.querySelector('[data-n]')!.textContent).toBe('9,000');
+    expect(btn('내보내기', dlg())!.disabled).toBe(false);
+    await setVal(from, day(6));
+    await settle('over');
+    const go = btn('내보내기', dlg())!;
+    expect(go.disabled).toBe(true); expect(go.title).toBe('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.');
+    expect($('[data-export-count]', dlg())!.getAttribute('role')).toBe('alert');
+    expect($('[data-export-count]', dlg())!.textContent).toContain('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다. 기간을 줄이세요.');
+    await click(go); expect(sent('GET', '/events/export.csv')).toHaveLength(0);   // 서버 400 으로 가지 않음
+    await click($(`[data-export-fit="${day(1)}"]`, dlg()));
+    await settle('done');
+    expect(from.value).toBe(day(1)); expect(btn('내보내기', dlg())!.disabled).toBe(false);
+    for (const k of ['내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.', '기간을 줄이세요.', '내보낼 기록', '이 기간으로 줄이기', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+  });
   it('400 EXPORT_LIMIT → 기간을 줄이라는 쉬운 안내, 파일 없음', async () => {
     serve(signedIn(KIM, withRows({ 'GET /events/export.csv': err(400, 'EXPORT_LIMIT', '기록이 10,000개를 넘습니다. 기간이나 필터를 좁혀 주세요.') })));
     await open('#/history');
@@ -555,6 +588,19 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     await click(a);
     expect($('[data-code]')!.textContent).toBe('기록 코드 PHONE_LEASE_RELEASED');
     expect($('[data-said]')!.textContent).toBe('Go2-A: 폰 조종권을 반납했습니다.');
+  });
+  it('u8_1(W6 1130): 데모 · 시뮬 로봇이 내는 임무 실행 사건 넷 = 뜻 있는 한국어 · 영어 문장(「기타 사건」 아님) · 코드는 자세히에 그대로', async () => {
+    const said4: [string, string][] = [['RUN_STARTED', '임무 실행을 시작했습니다.'], ['RUN_WAYPOINT_ARRIVED', '임무 지점에 도착했습니다.'], ['RUN_WAYPOINT_RECORDED', '임무 지점의 작업 결과를 기록했습니다.'], ['RUN_WAYPOINT_SKIPPED', '임무 지점을 건너뛰었습니다.']];
+    for (const [code, ko] of said4) {
+      expect(told(`03:02 K-07에서 사건 ${code}이(가) 기록되었습니다.`)).toEqual({ text: `K-07: ${ko}`, code });
+      expect([code, /[가-힣]/.test(en(`K-07: ${ko}`) ?? '가')]).toEqual([code, false]);
+    }
+    serve(withSims({ 'GET /events': list([ev('1', { category: 'RUN', code: 'RUN_WAYPOINT_RECORDED', severity: 'INFO', message: '03:02 K-05에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.' })]) }));
+    await open('#/history');
+    const [a] = evs();
+    expect(said(a)).toBe('K-05: 임무 지점의 작업 결과를 기록했습니다.');
+    await click(a);
+    expect($('[data-code]')!.textContent).toBe('기록 코드 RUN_WAYPOINT_RECORDED');
   });
   it('시뮬 로봇 16진 id 는 «시뮬 로봇 N»(목록·문장 같은 번호), 사람이 붙인 이름은 그대로, 빈 이유는 «이유 없음»', async () => {
     serve(withSims({ 'GET /events': list([

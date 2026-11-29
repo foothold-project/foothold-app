@@ -19,6 +19,7 @@ import { oldScenario } from '../menu';
 import { stopLine } from '../serverdrive';
 import { eunNeun, idleSim, toRobot } from '../fake';
 import u5Css from '../proto/u5.css?raw';
+import u11Css from '../proto/u11.css?raw';
 import u5Src from '../proto/u5.tsx?raw';
 import u5MapSrc from '../proto/u5map.tsx?raw';
 import { fleetRow } from './fleetRow';
@@ -100,6 +101,25 @@ describe('관제 탭', () => {
     expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-08', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06']);   // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저
     expect($('.u5 .wall').style.gridTemplateColumns).toBe('repeat(4,1fr)');
     expect($$('.u5 .side > .pane').map((e) => e.querySelector('.ttl')!.textContent)).toEqual(['작은 지도', '최근 경고']);
+  });
+
+  it('u11_6(W6 1130): 담당 0 대 운영자 = 검은 빈 벽 대신 시안 빈 그림 · 까닭 · 로봇 연결 · «모두» 를 누르면 남의 로봇 타일', async () => {
+    const others = EIGHT.map((r) => ({ ...r, owner: 'u-park', ownerName: '박OO' }));
+    mount('u-lee', others); feed(others);
+    await act(async () => {});
+    expect(tiles().length).toBe(0);
+    const pane = $('.u5 .wall[data-wall-empty="mine"] > .pane.empty[data-empty="robots"]');
+    expect(pane).not.toBeNull();
+    expect(pane.querySelector('svg.art')).not.toBeNull();
+    expect(pane.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
+    expect(pane.querySelector('p')!.textContent).toContain('«모두»를 누르면 다른 로봇도 봅니다.');
+    expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.textContent).toBe('로봇 연결');
+    expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.getAttribute('href')).toBe('#/fleet');
+    expect($$('.u5 .side > .pane').length).toBeGreaterThan(0);   // 오른쪽 칸은 그대로
+    act(() => { seg('범위', 0).click(); });
+    expect($('[data-wall-empty]')).toBeNull(); expect(tiles().length).toBe(8);
+    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '«모두»를 누르면 다른 로봇도 봅니다.', '데모 표시를 켜면 데모 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+    expect(u11Css).toContain('.proto .u5 .wall>.empty{inset:0}');   // 벽 안을 꽉 채움(top 88 밀림 없음)
   });
 
   it('머리 줄 필터(팀장 02:21): 수 칸을 누르면 그 상태만 타일 · 작은 지도에 · 여러 개 = 합 · 다시 누르면 풀림 · 수는 그대로 · 0 대면 빈 한 줄', async () => {

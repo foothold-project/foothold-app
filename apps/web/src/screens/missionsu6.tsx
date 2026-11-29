@@ -219,6 +219,8 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
   const rob = slot ? sr : c.robots.find((r) => r.id === p.rid);
   const av = slot ? undefined : p.avail?.find((a) => a.robot_id === p.rid);
   const unpick = () => { setPick(null); setDismissed(p.made); setPre(false); };
+  // u15_2(W6 1130): 칸의 로봇 · 임무를 이 화면이 못 찾으면 점검 창을 그릴 수 없음 → 단추를 끄고 까닭 한 줄(눌러도 아무 일 없는 단추 금지)
+  const preWhy = !slot ? null : !sr ? PRE_NO_ROBOT : !sx ? PRE_NO_SCEN : null;
   useToast('mission-add', p.msg?.ok && x ? <span data-add-msg data-tone="info"><Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</span> : null);
   return <>
     <List x={x} m={m} p={p} select={(id) => { if (id !== x?.id) unpick(); m.setSel(id); }}
@@ -235,7 +237,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
     </div>
     {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} rehearse={() => go({ at: 'rehearse' })}
-        preflight={() => setPre(true)} unpick={unpick} />}
+        preWhy={preWhy} preflight={() => setPre(true)} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => m.all?.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => {
       const scenario = p.slots?.find((entry) => entry.id === id)?.scenario_id;
       if (scenario) m.setSel(scenario);
@@ -318,7 +320,9 @@ export function stateText(a: RobotAvailability, robots: Robot[]) {
 const ROBOTS_PER = 2;   // D17: 쓸 수 있는 로봇은 두 대씩 · 옆으로 넘기기(Pager)
 
 /** 오른쪽 일정에 추가(u6_1 · u6_8): 시작 · 마감 · 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행 · 일정에 추가 */
-function Side({ x, robots, p, slot, rehearse, preflight, unpick }: { x?: Scenario; robots: Robot[]; p: Plan; slot?: ScheduleSlot; rehearse: () => void; preflight: () => void; unpick: () => void }) {
+export const PRE_NO_ROBOT = '이 칸의 로봇이 로봇 목록에 없어 시작 전 점검을 열 수 없습니다. 볼 권한이 없거나 지워진 로봇일 수 있습니다.';
+export const PRE_NO_SCEN = '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.';
+function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?: Scenario; robots: Robot[]; p: Plan; slot?: ScheduleSlot; rehearse: () => void; preWhy?: string | null; preflight: () => void; unpick: () => void }) {
   const [page, setPage] = useState(0);
   const english = useLang() === 'en';
   const can = !!x && !x.archived_at && !!p.rid && !!p.gait && p.ok && !!p.est && !p.late && !p.busy;
@@ -331,7 +335,7 @@ function Side({ x, robots, p, slot, rehearse, preflight, unpick }: { x?: Scenari
   // 혼잡 시간 겹침(W4 ④): 서버 예상 busy_overlaps(UTC) · 알리기만 하고 막지 않음(일정에 추가 단추 그대로)
   const crowd = e ? busyOverlaps(e) : [];
   const time = (k: 'start' | 'end') => (slot ? <span data-slot-time={k}>{hm(slot[k])}</span> : <TimeBox k={k} value={k === 'start' ? p.start : p.end} set={k === 'start' ? p.setStart : p.setEnd} />);
-  const why = slot ? (!x || !scheduledRobot ? <Why>{english ? 'The scheduled mission or robot is unavailable.' : '일정의 임무 또는 로봇을 확인할 수 없습니다.'}</Why> : null)
+  const why = slot ? (preWhy ? <Why data-pre-why>{preWhy}</Why> : null)
     : p.past ? <Why alert data-past>지난 시각은 고를 수 없습니다. 지금({p.nowM}) 뒤로 시작을 고르세요.</Why>
     : !p.ok ? <Why alert>마감은 시작보다 뒤여야 합니다.</Why>
     : p.late && e ? <p className="lab u6-why bad mt-bad" role="alert" data-late>마감 넘음 · 예상 끝 {hm(e.eta)}</p>
@@ -378,7 +382,7 @@ function Side({ x, robots, p, slot, rehearse, preflight, unpick }: { x?: Scenari
     </div>}
     <div className="u6-whyslot">{why}</div>
     <div className="row u6-schedule-actions">
-      {slot ? <button type="button" className="btnp preflight" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} data-preflight disabled={!x || !scheduledRobot} onClick={preflight}><Ic d={IC.check} s={17} />{scheduledRobot?.sim ? (english ? 'Simulation preflight' : '시뮬 시작 전 점검') : '실제 로봇 시작 전 점검'}</button> : <>
+      {slot ? <button type="button" className="btnp preflight" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} data-preflight disabled={!!preWhy} onClick={preflight}><Ic d={IC.check} s={17} />{scheduledRobot?.sim ? (english ? 'Simulation preflight' : '시뮬 시작 전 점검') : '실제 로봇 시작 전 점검'}</button> : <>
         <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} data-rehearse disabled={!x || !sims.length}
           title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : undefined} onClick={rehearse}><Ic d={IC.play} />모의 실행</button>
         <button type="button" className="btnp put" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={!can} data-schedule-add onClick={p.add}>{p.busy ? '넣는 중…' : '일정에 추가'}</button></>}
