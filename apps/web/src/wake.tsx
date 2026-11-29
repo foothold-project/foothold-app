@@ -1,0 +1,167 @@
+// A24 「헤이 <로봇 이름>」 (팀장 18:15 · mai 18:18). 켜 두면 앱 마이크를 듣는다.
+// 소리 크기로 말 한 토막씩 끊어 (모델 없음) 우리 서버 POST /robots/{id}/voice/wake 로만 보낸다 (서버 밖으로 안 나감).
+// 서버가 이름을 들으면: 앱 스피커가 「네」 → 다음 한 마디 (6 초 안) 는 A6 말하기와 같은 길 (api.voice → applyVoice).
+// 한숨 말 (「헤이 풋홀드 앞으로」) 이면 서버 답을 바로 applyVoice. 조종권 규칙은 applyVoice 그대로 (정지는 언제나, 나머지는 조종권 있을 때만).
+// 결과는 화면 한 줄 (say) 과 앱 스피커의 짧은 말 (speechSynthesis, 이 기기 안 목소리).
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiFail } from './api';
+import { applyVoice, dropVoiceDrive, voiceAt, voiceFail, VOICE_NAME, VOICE_REAL_DRIVE, VOICE_STALE } from './voice';
+import { ACT_NEED_LEASE } from './robotact';
+import type { VoiceResult } from '../../contracts/ts';
+
+export const WAKE_LISTEN_MS = 6_000;
+/** 실기에 말 이동이 오면 (A6 과 같이 보내지 않음 · app-design-lx 18:24) */
+export const WAKE_REAL = '실기는 말로 움직이지 않습니다';
+export const WAKE_SPOKEN = ['네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요'] as const;
+const RATE = 16_000, FRAME_S = 0.03;
+
+/** 소리 크기로 말 한 토막씩 자른다 (에이전트 voice/wake.py Segmenter 와 같은 규칙). feed(표본, 표본률) → 끝난 말 목록 */
+export class Segmenter {
+  noise = -50; speaking = false; loud = 0; silent = 0; voiced = 0;
+  frames: Float32Array[] = []; recent: Float32Array[] = []; rest = new Float32Array(0);
+  constructor(public rate: number, public margin = 12, public floor = -50, public quietS = 0.45, public minS = 0.15, public maxS = 6, public preS = 0.2) {}
+  reset() { this.speaking = false; this.loud = this.silent = this.voiced = 0; this.frames = []; this.recent = []; this.rest = new Float32Array(0); }
+  feed(x: Float32Array): Float32Array[] {
+    const n = Math.round(this.rate * FRAME_S), out: Float32Array[] = [];
+    const all = new Float32Array(this.rest.length + x.length); all.set(this.rest); all.set(x, this.rest.length);
+    let i = 0;
+    const quiet = Math.round(this.quietS / FRAME_S), min = Math.round(this.minS / FRAME_S), max = Math.round(this.maxS / FRAME_S), pre = Math.round(this.preS / FRAME_S);
+    for (; i + n <= all.length; i += n) {
+      const f = all.slice(i, i + n);
+      let sum = 0; for (const v of f) sum += v * v;
+      const db = 20 * Math.log10(Math.max(Math.sqrt(sum / n), 1 / 32768));
+      const loud = db > Math.max(this.noise, this.floor) + this.margin;
+      if (!this.speaking) {
+        if (!loud) this.noise = 0.95 * this.noise + 0.05 * db;
+        this.recent = [...this.recent, f].slice(-(pre + 2));
+        this.loud = loud ? this.loud + 1 : 0;
+        if (this.loud >= 2) { this.speaking = true; this.frames = [...this.recent]; this.silent = 0; this.voiced = 2; }
+        continue;
+      }
+      this.frames.push(f);
+      this.silent = loud ? 0 : this.silent + 1;
+      this.voiced += loud ? 1 : 0;
+      if (this.silent >= quiet || this.frames.length >= max) {
+        const body = this.silent ? this.frames.slice(0, this.frames.length - this.silent + 2) : this.frames;
+        if (this.voiced >= min) { const u = new Float32Array(body.length * n); body.forEach((b, k) => u.set(b, k * n)); out.push(u); }
+        this.speaking = false; this.frames = []; this.recent = []; this.loud = 0;
+      }
+    }
+    this.rest = all.slice(i);
+    return out;
+  }
+}
+
+/** 표본 (아무 표본률) → 16 kHz mono s16 wav */
+export function wav16k(x: Float32Array, rate: number): Blob {
+  const step = rate / RATE, n = Math.floor(x.length / step), pcm = new Int16Array(n);
+  for (let k = 0; k < n; k++) {
+    const a = Math.floor(k * step), b = Math.max(a + 1, Math.floor((k + 1) * step));
+    let s = 0; for (let j = a; j < b && j < x.length; j++) s += x[j]; s /= (b - a);
+    pcm[k] = Math.max(-32768, Math.min(32767, Math.round(s * 32767)));
+  }
+  const head = new DataView(new ArrayBuffer(44)), w = (o: number, t: string) => [...t].forEach((c, k) => head.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); head.setUint32(4, 36 + pcm.byteLength, true); w(8, 'WAVE'); w(12, 'fmt '); head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true); head.setUint16(22, 1, true); head.setUint32(24, RATE, true); head.setUint32(28, RATE * 2, true);
+  head.setUint16(32, 2, true); head.setUint16(34, 16, true); w(36, 'data'); head.setUint32(40, pcm.byteLength, true);
+  return new Blob([head.buffer, pcm.buffer], { type: 'audio/wav' });
+}
+
+/** 화면 한 줄 → 앱 스피커가 할 짧은 말 */
+export function spoken(v: VoiceResult, line: string): string {
+  if (!v.command) return '잘 못 들었어요';
+  if (v.command === 'stop') return '정지합니다';
+  if (line.includes(VOICE_REAL_DRIVE)) return WAKE_REAL;
+  if (line.includes(ACT_NEED_LEASE)) return '조종권이 없어서 못 해요';
+  if (line.includes(VOICE_STALE) || line.includes('없습니다') || line.includes('확인하세요')) return '지금은 못 해요';
+  return `${VOICE_NAME[v.command] ?? v.command} 합니다`;
+}
+
+export function speak(text: string, done: () => void) {
+  const s = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+  if (!s || typeof SpeechSynthesisUtterance === 'undefined') { done(); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR'; u.rate = 1.1;
+  const voice = s.getVoices().find((x) => x.lang?.startsWith('ko') && x.localService);   // 이 기기 안 목소리만 (서버 목소리는 소리를 밖으로 보냄)
+  if (voice) u.voice = voice;
+  let end = false; const fin = () => { if (!end) { end = true; done(); } };
+  u.onend = fin; u.onerror = fin; window.setTimeout(fin, 4000);
+  s.speak(u);
+}
+
+export type WakePhase = 'off' | 'listen' | 'woke' | 'send';
+type Deps = { voiceWake: typeof api.voiceWake; voice: typeof api.voice; speak: typeof speak; now: () => number };
+
+/** 말 한 토막을 처리하는 흐름 (마이크와 떼어 시험한다). 돌려주는 값 = 다음 단계 */
+export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean, deps: Deps) {
+  let until = 0;
+  const finish = (v: VoiceResult, at: ReturnType<typeof voiceAt>, mute: (on: boolean) => void) => {
+    const line = applyVoice(id, v, say, real, at);
+    say(line);
+    mute(true); deps.speak(spoken(v, line), () => mute(false));
+  };
+  return {
+    listening: () => deps.now() < until,
+    async utterance(u: Blob, mute: (on: boolean) => void): Promise<WakePhase> {
+      const at = voiceAt(id);
+      try {
+        if (deps.now() < until) {
+          until = 0;
+          dropVoiceDrive(id);
+          finish(await deps.voice(id, u), at, mute);
+          return 'listen';
+        }
+        const w = await deps.voiceWake(id, u);
+        if (!w.woke) return 'listen';
+        if (w.result) { finish(w.result, at, mute); return 'listen'; }
+        until = deps.now() + WAKE_LISTEN_MS;
+        mute(true); deps.speak('네', () => mute(false));
+        say('부르기: 네, 말씀하세요');
+        return 'woke';
+      } catch (e) {
+        until = 0;
+        if ((e as ApiFail).code !== 'CANCELED') say(voiceFail(e));
+        return 'listen';
+      }
+    },
+  };
+}
+
+/** 켜기 · 끄기 단추에 붙인다. on 동안 마이크를 연다 (켤 때 권한을 묻는다). 화면은 on 이면 늘 「듣는 중」 을 보인다 */
+export function useWake(id: string, say: (m: string) => void, real: boolean) {
+  const [phase, setPhase] = useState<WakePhase>('off');
+  const sayRef = useRef(say);
+  sayRef.current = say;
+  const stopRef = useRef<(() => void) | null>(null);
+  const off = () => { stopRef.current?.(); stopRef.current = null; setPhase('off'); };
+  // 화면을 떠나거나 (언마운트 · 로봇 바뀜) 탭을 숨기면 끄고 마이크를 놓는다 (app-design-lx 18:24)
+  useEffect(() => {
+    const hide = () => { if (document.hidden) off(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => { document.removeEventListener('visibilitychange', hide); off(); };
+  }, [id]);
+  const on = async () => {
+    if (stopRef.current) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') { say('이 브라우저는 마이크 듣기를 지원하지 않습니다.'); return; }
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch { say('마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.'); return; }
+    const ctx = new AudioContext(), src = ctx.createMediaStreamSource(stream), node = ctx.createScriptProcessor(4096, 1, 1);
+    const seg = new Segmenter(ctx.sampleRate);
+    let muted = false, busy = false, alive = true;
+    const mute = (m: boolean) => { if (m) muted = true; else window.setTimeout(() => { muted = false; seg.reset(); }, 300); };
+    const flow = makeWakeFlow(id, (m) => sayRef.current(m), real, { voiceWake: api.voiceWake, voice: api.voice, speak, now: () => performance.now() });
+    node.onaudioprocess = (e) => {
+      if (!alive || muted || busy) return;
+      for (const u of seg.feed(e.inputBuffer.getChannelData(0).slice())) {
+        busy = true; setPhase('send');
+        void flow.utterance(wav16k(u, ctx.sampleRate), mute).then((p) => { busy = false; if (alive) setPhase(p); });
+        break;
+      }
+    };
+    src.connect(node); node.connect(ctx.destination);
+    stopRef.current = () => { alive = false; node.disconnect(); src.disconnect(); stream.getTracks().forEach((k) => k.stop()); void ctx.close(); };
+    setPhase('listen');
+  };
+  return { phase, on: phase !== 'off', toggle: () => (phase === 'off' ? void on() : off()) };
+}
