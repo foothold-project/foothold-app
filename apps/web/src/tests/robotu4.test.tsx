@@ -602,6 +602,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     click($('[data-view="lidar"]')!);
     expect(extras($('[data-u4-big="lidar"]')).length).toBeGreaterThan(0);
   });
+  it('[실패 45] 큰 칸 라이다 「자세 정보 없음」 은 오른쪽 아래 정지 · 말하기 단추와 겹치지 않게 작은 칸 바로 아래(인라인 bottom 46 을 이김)', () => {
+    const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}');
+  });
   it('[23:10 ②] 실기 · 임무 중: 작은 칸 = 지도 그대로 · 지도가 없으면 빈 검은 칸 대신 할 일 한 줄', () => {
     mount('u-park', withRun()); serve('r7');
     expect(inset().querySelector('[data-lidar-map]')).toBeNull();

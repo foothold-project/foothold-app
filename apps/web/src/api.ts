@@ -133,13 +133,15 @@ type WriteOf = { missions: MissionWrite; scenarios: ScenarioWrite };
 /** 서버 시계(마지막 응답의 Date 헤더 · 초 단위) + 그 뒤 흐른 시간(단조 시계). 브라우저 시계와 서버 시각을 견주지 않을 때 씀(재검토 C) */
 let serverClock: { at: number; mono: number } | null = null;
 const seenDate = (h: string | null | undefined) => { const at = h ? Date.parse(h) : NaN; if (Number.isFinite(at)) serverClock = { at, mono: performance.now() }; };
+/** 휴대폰 브라우저인가: userAgentData.mobile 이 있으면 그 값, 없으면 UA 의 Mobi · Android · iPhone (조정 23:53) */
+const phoneUa = () => { const m = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile; return typeof m === 'boolean' ? m : /Mobi|Android|iPhone/.test(navigator.userAgent); };
 export const api = {
   /** 지금 서버 시각 추정(ms) · Date 헤더를 아직 못 받았으면 null */
   serverNow: (): number | null => (serverClock ? serverClock.at + performance.now() - serverClock.mono : null),
   /** 앱(WebView, UA FootholdApp/<판> — screens inApp)도 쿠키 세션이라 client 는 'web'(서버 'app' = Bearer 토큰). 기기 이름만 «FOOTHOLD 앱 <판>»으로 나눈다 */
   async login(username: string, password: string) {
     const app = /\bFootholdApp\/(\S+)/.exec(navigator.userAgent)?.[1];
-    const r = await call<LoginResponse>('POST', '/auth/login', { username, password, client: 'web', device_label: app ? `FOOTHOLD 앱 ${app}`.slice(0, 128) : 'PC 브라우저' });   // 화면에 보이는 기기 이름 = PC(실패 목록 11 · 계약 값 client 는 'web' 그대로)
+    const r = await call<LoginResponse>('POST', '/auth/login', { username, password, client: 'web', device_label: app ? `FOOTHOLD 앱 ${app}`.slice(0, 128) : phoneUa() ? '휴대폰 브라우저' : 'PC 브라우저' });   // 화면에 보이는 기기 이름(실패 목록 11 · 조정 23:53 · 계약 값 client 는 'web' 그대로)
     csrf = r.csrf_token;
     void call<SessionInfo>('GET', '/auth/session').then(featuresOf, () => featuresOf(null));   // 기능 칸만(실패하면 말하기 숨김)
     return r;
