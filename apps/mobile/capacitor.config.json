@@ -1,0 +1,8 @@
+{
+  "appId": "org.footholdproject.app",
+  "appName": "FOOTHOLD",
+  "webDir": "www",
+  "appendUserAgent": "FootholdApp/1.3.0",
+  "loggingBehavior": "none",
+  "server": { "hostname": "localhost", "androidScheme": "https", "iosScheme": "capacitor", "cleartext": false }
+}
