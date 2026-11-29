@@ -19,6 +19,9 @@ from .test_pairing import paired
 from .test_schedule import scenario
 from .test_sim_robot_admin import manager_owner
 from .test_api import csrf
+from .test_pairing import trial  # noqa: F401  (fixture)
+from .test_server_drive import trial as approved_trial  # noqa: F401  (fixture)
+from .test_realtime import app_token, hello, receive, reply, screen, send, take
 from .test_simulation import simulation_context, start_slot, clean_ros_environment, isolated_manager_startup  # noqa: F401
 
 
@@ -145,6 +148,10 @@ def test_a9_real_robot_lifecycle_survives_restart(seeded, tmp_path):
         evidence('8 재기동 뒤 API', [{'robot': summary['name'], 'owner': summary['owner']['display_name'],
                                    'default_gait': summary['default_gait'], 'archived': archived,
                                    'assignments': [a['status'] for a in listed], 'has_three': 'three' in users}])
+        # 재기동 뒤 조종 버튼: 담당 one 은 요청 없이 (none), 남 two 는 요청 (request).
+        two = auth(http, 'two')
+        assert http.get(P + '/robots/' + rid, headers=one).json()['lease_actions'] == 'none'
+        assert http.get(P + '/robots/' + rid, headers=two).json()['lease_actions'] == 'request'
         # 재기동 뒤에도 권한은 그대로.
         assert http.patch(P + '/robots/' + rid, headers=one, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 403
     app.state.engine.dispose()
@@ -186,3 +193,28 @@ def test_a9_sim_owner_edits_and_admin_transfers(simulation_context, seeded):
     back = client.post(f'{P}/robots/{rid}/restore', headers=admin())
     assert back.status_code == 200, back.text
     assert query(urls, 'S6 시뮬 되살리기', ROBOT, rid=rid)[0]['archived'] is False
+
+
+def test_a9_owner_change_moves_control_to_new_owner(trial, seeded):
+    """담당 바꾸기 (총괄) 뒤: 새 담당은 요청 없이 조종 시작, 옛 담당은 요청해야 한다 (팀장 18:31 · D11)."""
+    rid = str(seeded['robots']['mine'])
+    one, two, admin = app_token(trial), app_token(trial, 'two'), app_token(trial, 'admin')
+    urls = seeded['urls']
+    assert trial.patch(P + '/robots/' + rid, headers=one, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 403
+    moved = trial.patch(P + '/robots/' + rid, headers=admin, json={'owner_user_id': str(seeded['users']['two'])})
+    assert moved.status_code == 200, moved.text
+    assert query(urls, 'C1 총괄 담당 바꾸기 one → two', ROBOT, rid=rid)[0]['owner'] == 'two'
+    assert trial.get(P + '/robots/' + rid, headers=two).json()['lease_actions'] == 'none'
+    assert trial.get(P + '/robots/' + rid, headers=one).json()['lease_actions'] == 'request'
+    with trial.websocket_connect(P + '/agent/ws', headers={'authorization': 'Bearer fake-test-' + rid}) as ag:
+        ag.send_json(hello()); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, one) as old_ws:
+            denied = reply(old_ws, send(old_ws, 'lease.take', rid))
+            assert not denied['ok'], denied
+            evidence('C2 옛 담당 one 조종 시작', [{'ok': denied['ok'], 'code': denied['error']['code']}])
+        with screen(trial, two) as ws:
+            lease = take(ws, ag, rid)
+            assert lease is not None
+            evidence('C3 새 담당 two 조종 시작', [{'ok': True, 'holder': 'two'}])
+        assert trial.app.state.realtime.arbiter.robot(rid) is not None
