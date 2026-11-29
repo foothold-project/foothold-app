@@ -483,3 +483,25 @@ def test_measure_vy_obeys_the_organization_caps_for_the_chief(trial, seeded):
 
 def test_session_features_report_measure_vy(trial):
     assert trial.get('/api/v1/auth/session', headers=app_token(trial)).json()['features']['measure_vy'] is True
+
+
+@pytest.mark.parametrize('features,expected', [(['measure_vy'], True), (None, False)])
+def test_robot_summary_reports_whether_the_connected_agent_announced_measure_vy(trial, seeded, features, expected):
+    """웹이 로봇마다 측정 단추를 켤지 본다: 연결된 에이전트가 hello drive_features 에 'measure_vy' 를 알렸을 때만 true."""
+    rid = seeded['robots']['mine']
+    admin = app_token(trial, 'admin')
+    def summary():
+        detail = trial.get(f'/api/v1/robots/{rid}', headers=admin).json()
+        listed = next(r for r in trial.get('/api/v1/robots', headers=admin).json()['items'] if r['id'] == str(rid))
+        assert listed['measure_vy'] == detail['measure_vy']
+        return detail['measure_vy']
+    assert summary() is False
+    with trial_agent(trial, rid) as ag:
+        ag.send_json(hello(**({'drive_features': features} if features else {})))
+        receive(ag, 'lease'); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        assert summary() is expected
+    deadline = time.monotonic() + 3
+    while summary() and time.monotonic() < deadline:
+        time.sleep(.05)
+    assert summary() is False   # 연결이 끊기면 false
