@@ -133,3 +133,70 @@ describe('창은 App 한 곳', () => {
     expect($('[data-u4-drive-why]')?.textContent ?? '').toContain('조종할 수 있습니다');
   });
 });
+
+describe('[reviewer 21:02] 넘겨받기 막을 시험', () => {
+  const pickR7 = () => click([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === 'Go2-7')!);
+  it('O6 폰 · 총괄 · 내 PC 가 쥠: 「조종」 = lease.take → 409 → 가져오기 창 · 요청 0', () => {
+    app('u-kim', ON, true, '#/drive/r7');
+    const w = serve((m) => (m.t === 'lease.take' && !m.handover ? held('u-kim', 'web') : { ok: true }), 'r7');
+    act(() => { w.recv(withKind(lease('r7', { id: 'u-kim', name: '김OO' }), 'web', 'take')); });
+    click($('.u1-go')!);
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(w.of('lease.request')).toHaveLength(0);
+    expect(wins()).toBe(1);
+    expect($('[data-handover]')!.textContent).toContain(HANDOVER_ASK.web);
+  });
+  it('O10 PC 로봇 탭 · 총괄은 lent 에서 뺌: 서버가 막은 로봇(serverDrive 아님)에 take 가 와도 빌린 조종 화면이 아님', () => {
+    app('u-kim', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r)), false, '#/fleet');
+    const w = serve(() => ({ ok: true }), 'r3', 'r7');
+    pickR7();
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');   // 빌린 조종이면 열림(서버 막음을 웹이 건너뜀)
+    expect($('[data-u4-drive-why]')!.textContent).toContain('웹 조종을 허용하지 않았습니다');
+  });
+  it('O8 취소 = 아무것도 보내지 않음(rt.release 도 없음)', () => {
+    app('u-park', ON, true, '#/drive/r7');
+    const w = serve((m) => (m.t === 'lease.take' && !m.handover ? held('u-park', 'app') : { ok: true }), 'r7');
+    act(() => { w.recv(withKind(lease('r7', { id: 'u-park', name: '박OO' }), 'app', 'take')); });
+    click($('.u1-go')!);
+    const n0 = w.sent.length, rel = vi.spyOn(rt, 'release'), tk = vi.spyOn(rt, 'take');
+    click($('[data-handover-btn="cancel"]')!);
+    expect(rel).not.toHaveBeenCalled(); expect(tk).not.toHaveBeenCalled();   // 보냄이 없는 호출(조종권 없는 release)도 부르지 않음
+    rel.mockRestore(); tk.mockRestore();
+    expect(w.sent.slice(n0).filter((m) => m.t !== 'ping').map((m) => m.t)).toEqual([]);
+    expect(wins()).toBe(0);
+  });
+  it('O3 창이 뜬 채 다른 길로 조종권이 오면(내 lease 프레임) 창이 닫힘', () => {
+    app('u-park', ON, true, '#/drive/r7');
+    const w = serve((m) => (m.t === 'lease.take' && !m.handover ? held('u-park', 'app') : { ok: true }), 'r7');
+    act(() => { w.recv(withKind(lease('r7', { id: 'u-park', name: '박OO' }), 'app', 'take')); });
+    click($('.u1-go')!);
+    expect(wins()).toBe(1);
+    act(() => { w.recv(withKind(lease('r7', { id: 'u-park', name: '박OO' }, 'L5'), 'web')); });
+    expect(wins()).toBe(0);
+  });
+  it('O5 가져오기(handover take)도 409 면 창이 다시 뜨지 않음(되풀이 없음) · 실패 글', () => {
+    app('u-park', ON, true, '#/drive/r7');
+    const w = serve((m) => (m.t === 'lease.take' ? held('u-park', 'app') : { ok: true }), 'r7');
+    act(() => { w.recv(withKind(lease('r7', { id: 'u-park', name: '박OO' }), 'app', 'take')); });
+    click($('.u1-go')!);
+    click($('[data-handover-btn="take"]')!);
+    expect(wins()).toBe(0);
+    expect(w.of('lease.take')).toHaveLength(2);
+    expect(rt.get('r7').notice).toBeTruthy();
+  });
+  it('점검 창(missionsu6pre) 글도 내 다른 기기면 「다른 기기에서 조종 중입니다.」', async () => {
+    const { useRunGate } = await import('../screens/missionsu6pre');
+    let why = '';
+    function G() { why = useRunGate(R1, SC, u('u-lee')).why ?? ''; return null; }
+    FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS);
+    rt.connect(['r1']);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<G />); });
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(state('r1', { latched: false })); w.recv(withKind(lease('r1', { id: 'u-lee', name: '이OO' }), 'app', 'take')); });
+    expect(why).toContain('다른 기기에서 조종 중입니다.');
+    expect(why).not.toContain('이OO 님이 조종 중입니다');
+  });
+});
+
