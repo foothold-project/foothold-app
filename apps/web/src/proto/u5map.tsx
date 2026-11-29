@@ -65,17 +65,17 @@ export function overlapMarks(lines: RouteLine[], m = ROUTE_NEAR_M): P2[] {
   }
   return out;
 }
-/** 지금 임무 중인 로봇(가짜 로봇 빼고)의 동선. 로봇 · 임무 이름마다 한 번 받아 둠(이름이 바뀌면 새로). 받는 중이면 그 로봇은 아직 없음 */
+/** 지금 임무 중인 로봇(가짜 로봇 빼고)의 동선. 로봇 · 임무 이름 · 배정 id 마다 한 번 받아 둠(바뀌면 새로). 받는 중이면 그 로봇은 아직 없음 */
 export function useRunRoutes(all: TileFacts[], cancel?: AbortSignal) {
-  const want = all.flatMap((f) => { const r = isFake(f.x.id) ? null : runOf(f.x, rt.get(f.x.id).state?.run); return r?.name ? [[f.x.id, r.name] as const] : []; });
-  const key = want.map(([id, n]) => `${id}\u0000${n}`).join('\u0001');
+  const want = all.flatMap((f) => { const r = isFake(f.x.id) ? null : runOf(f.x, rt.get(f.x.id).state?.run); return r?.name ? [[f.x.id, r.name, r.assignment ?? ''] as const] : []; });
+  const key = want.map(([id, n, a]) => `${id}\u0000${n}\u0000${a}`).join('\u0001');
   const got = useRef(new Map<string, Route>()), alive = useRef(true), [, bump] = useState(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    for (const [id, n] of want) { const k = `${id}\u0000${n}`; if (got.current.has(k)) continue;
-      got.current.set(k, { why: '받는 중' }); routeOf(id, n, cancel).then((r) => { got.current.set(k, r); if (alive.current) bump((x) => x + 1); }); }
+    for (const [id, n, a] of want) { const k = `${id}\u0000${n}\u0000${a}`; if (got.current.has(k)) continue;
+      got.current.set(k, { why: '받는 중' }); routeOf(id, n, cancel, a || null).then((r) => { got.current.set(k, r); if (alive.current) bump((x) => x + 1); }); }
   }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return new Map(want.map(([id, n]) => [id, got.current.get(`${id}\u0000${n}`)] as const));
+  return new Map(want.map(([id, n, a]) => [id, got.current.get(`${id}\u0000${n}\u0000${a}`)] as const));
 }
 /** 바닥에 눕힌 얇은 띠(시안 site3d.js ribbon) */
 function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number) {

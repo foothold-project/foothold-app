@@ -11,6 +11,7 @@ import { ROUTE_NEAR_M, overlapMarks, routeGroup, routeLines } from '../proto/u5m
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { controlPick } from '../screens/control';
+import { routeOf, runOf } from '../screens/u4/route';
 import { api } from '../api';
 
 const wp = (x: number, y: number, floor_id = 'f1') => ({ floor_id, map_version_id: 'fac', x, y, mission_id: 'm', mission_version: 1 });
@@ -91,5 +92,54 @@ describe('지도 보기 화면: 동선 · 스위치 · 「임무 중 N 대」', 
     expect([$('.u5 .big').dataset.lines, $('[data-lines-switch]').getAttribute('aria-checked'), $('[data-lines-switch]').classList.contains('on')]).toEqual(['off', 'false', false]);
     act(() => { $('[data-lines-switch]').click(); });
     expect($('.u5 .big').dataset.lines).toBe('on');
+  });
+});
+
+// W32 11/30: 운영 서버 로봇마다 같은 이름 ACTIVE 배정이 넷(데모 씨앗 네 번) → 이름만으로는 못 고름. current_run.assignment_id 가 있으면 그 배정
+describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 찾으면 이름', () => {
+  const four = [1, 2, 3, 4].map((i) => ({ id: `a${i}`, robot_id: 'k1', scenario_id: `s${i}`, scenario_version: i, scenario_name: '순찰', status: 'ACTIVE' } as unknown as Assignment));
+  const plan = () => vi.spyOn(api, 'plan').mockImplementation(async (_k, id) => scen(id as string, [wp(Number(String(id).slice(1)), 0), wp(9, 9)]) as never);
+  it('같은 이름 넷 가운데 assignment_id 와 같은 배정(그 시나리오 · 판)을 받음', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
+    const r = await routeOf('k1', '순찰', undefined, 'a3');
+    expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s3', 3]]);
+    expect('wps' in r && r.wps[0].x).toBe(3);
+  });
+  it('assignment_id 없음 = 이름: 하나면 그 배정 · 여럿이면 같은 까닭 · 없으면 같은 까닭', async () => {
+    const A = vi.spyOn(api, 'assignments').mockResolvedValue([four[1]]); plan();
+    expect('wps' in await routeOf('k1', '순찰')).toBe(true);
+    A.mockResolvedValue(four);
+    expect(await routeOf('k1', '순찰')).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', '순찰', undefined, null)).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', '다른 임무')).toEqual({ why: '이 임무의 배정을 찾지 못했습니다' });
+  });
+  it('assignment_id 가 목록에 없으면 이름으로: 여럿 = 같은 까닭 · 하나 = 그 배정', async () => {
+    const A = vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
+    expect(await routeOf('k1', '순찰', undefined, 'zz')).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    A.mockResolvedValue([four[0]]);
+    expect('wps' in await routeOf('k1', '순찰', undefined, 'zz')).toBe(true);
+    expect(P.mock.lastCall?.[1]).toBe('s1');
+  });
+  it('runOf 가 current_run.assignment_id 를 넘김(없으면 키 없음)', () => {
+    const r = { run: { ...cur('순찰'), assignment_id: 'a2', scenario_version_id: 'v2' } } as unknown as Robot;
+    expect(runOf(r, null)?.assignment).toBe('a2');
+    expect(runOf({ run: cur('순찰') } as unknown as Robot, null)).not.toHaveProperty('assignment');
+  });
+  it('지도 보기: 같은 이름 넷 + assignment_id = 동선 그림 · 「임무 중 1 대」 · assignment_id 없으면 동선 0', async () => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    vi.spyOn(api, 'assignments').mockResolvedValue(four); plan();
+    const one = (aid?: string): Robot[] => [{ id: 'k1', name: 'K-01', owner: 'u-lee', battery: 80, online: true, seenAt: '', status: 'RUNNING', mission: '순찰 1/3', run: { ...cur('순찰'), ...(aid ? { assignment_id: aid } : {}) } as never }];
+    for (const [aid, want] of [['a2', '1'], [undefined, '0']] as const) {
+      location.hash = ''; fleetView.v = 'tiles';
+      box = document.createElement('div'); document.body.append(box);
+      const rs = one(aid);
+      act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs} />); });
+      act(() => { FakeWS.last.open(); FakeWS.last.recv(state('k1', { status: 'RUNNING', run: { run_id: 'run-k1', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 3 } } })); });
+      await act(async () => {});
+      act(() => { [...box.querySelectorAll<HTMLElement>('.u5 .tb .seg2 [data-v]')][1].click(); });
+      await act(async () => {}); await act(async () => {});
+      expect($('.u5 .big').dataset.routes).toBe(want);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
   });
 });

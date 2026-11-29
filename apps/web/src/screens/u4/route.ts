@@ -1,29 +1,31 @@
 // 로봇 탭 지도 칸 · 임무 칸의 임무 경로. 서버 값만 쓴다:
 // 진행 = 실시간 state.run(없으면 목록 current_run), 임무 이름 = 목록 current_run.scenario_name,
-// 경로 = 이 로봇의 ACTIVE 배정 가운데 그 이름과 같은 것이 꼭 하나일 때 그 배정 판(효력 판)의 시나리오 지점들.
-// 실행(run)이 어느 배정인지 서버가 알려 주지 않아(RunSnapshot · CurrentRun 에 시나리오 id 없음) 이름이 겹치거나 없으면 경로를 그리지 않고 까닭을 남긴다.
+// 경로 = 목록 current_run.assignment_id 와 id 가 같은 배정이 있으면 그 배정, 없으면(배포 전 서버 · 못 찾음) 이 로봇의 ACTIVE 배정 가운데
+// 그 이름과 같은 것이 꼭 하나일 때 그 배정. 그 배정 판(효력 판)의 시나리오 지점들. 이름이 겹치거나 없으면 경로를 그리지 않고 까닭을 남긴다.
+// (W32 11/30: 운영 서버에 같은 이름 ACTIVE 배정이 넷이라 이름만으로는 늘 못 골랐음)
 import { useEffect, useState } from 'react';
 import type { Progress, RunSnapshot, Scenario, ScenarioWaypoint } from '../../../../contracts/ts';
 import { api } from '../../api';
 import type { Robot } from '../../fake';
 
 const DONE = ['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'];
-export type Run = { name: string; status: RunSnapshot['status'] | 'ABORTED'; progress: Progress };
+export type Run = { name: string; status: RunSnapshot['status'] | 'ABORTED'; progress: Progress; assignment?: string | null };
 
 /** 지금 도는 임무(끝난 것 · 없음 = null). 진행은 실시간 값이 먼저 */
 export function runOf(r: Robot, live: RunSnapshot | null | undefined): Run | null {
   const cur = r.run;
   if (!cur || DONE.includes(cur.status)) return null;
   if (live && DONE.includes(live.status)) return null;
-  return { name: cur.scenario_name, status: live?.status ?? cur.status, progress: live?.progress ?? cur.progress };
+  return { name: cur.scenario_name, status: live?.status ?? cur.status, progress: live?.progress ?? cur.progress, ...(cur.assignment_id ? { assignment: cur.assignment_id } : {}) };
 }
 
 export type Route = { wps: ScenarioWaypoint[]; finish?: Scenario['finish'] } | { why: string };
-/** 이 로봇 · 임무 이름의 경로(배정 → 시나리오 판). 로봇 탭 useRoute 와 관제 지도 보기 동선이 같이 쓴다 */
-export async function routeOf(robot: string, name: string, cancel?: AbortSignal): Promise<Route> {
+/** 이 로봇 · 임무의 경로(배정 → 시나리오 판). aid = current_run.assignment_id(있고 목록에 있으면 그 배정, 아니면 이름). 로봇 탭 useRoute 와 관제 지도 보기 동선이 같이 쓴다 */
+export async function routeOf(robot: string, name: string, cancel?: AbortSignal, aid?: string | null): Promise<Route> {
   try {
     const l = await api.assignments(robot, cancel);
-    const hit = l.filter((a) => a.status === 'ACTIVE' && a.scenario_id && a.scenario_name === name);
+    const byId = aid ? l.find((a) => a.id === aid && a.scenario_id) : undefined;
+    const hit = byId ? [byId] : l.filter((a) => a.status === 'ACTIVE' && a.scenario_id && a.scenario_name === name);
     if (hit.length !== 1) return { why: hit.length ? '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' : '이 임무의 배정을 찾지 못했습니다' };
     const a = hit[0], v = a.effective_scenario_version ?? a.scenario_version;
     const s = await api.plan('scenarios', a.scenario_id!, v ?? null, cancel) as Scenario;
@@ -31,15 +33,15 @@ export async function routeOf(robot: string, name: string, cancel?: AbortSignal)
   } catch { return { why: '경로를 받지 못했습니다' }; }
 }
 /** 경로 지점(받는 중 = null) */
-export function useRoute(robot: string, name: string | null, cancel?: AbortSignal): Route | null {
+export function useRoute(robot: string, name: string | null, cancel?: AbortSignal, aid?: string | null): Route | null {
   const [x, setX] = useState<Route | null>(null);
   useEffect(() => {
     setX(null);
     if (!name) return;
     let live = true;
-    routeOf(robot, name, cancel).then((r) => { if (live) setX(r); });
+    routeOf(robot, name, cancel, aid).then((r) => { if (live) setX(r); });
     return () => { live = false; };
-  }, [robot, name]);
+  }, [robot, name, aid]);
   return x;
 }
 
