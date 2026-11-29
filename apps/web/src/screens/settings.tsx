@@ -8,6 +8,7 @@ import orgSettingsSchema from '../../../contracts/schema/OrgSettings.json';
 import { REAL_CAPS as phoneCaps, simTune } from '../phone';
 import { Chip, type Ctx } from '../screens';
 import { ControlsGuide } from './controls';
+import { PushSettings } from './pushSettings';
 import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
 import { durText } from '../orgbusy';
@@ -123,6 +124,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
       </section>
     </>)}
     {panel('alert', <>
+      {tab === 'alert' && <section className="lv-card"><PushSettings cancel={c.cancel} /></section>}
       {card({ id: 'org', label: '조직 기준값', note: '실기·시뮬 모두에 쓰는 값. 저장하면 다음 실행부터 적용.', fields: COMMON })}
       {!c.only && <Later label="관절 온도" items={[['관절 온도 기준', '관절 온도 단계(주의 · 경고 · 위험) 기준은 서버 값이 아직 없습니다.']]} />}
     </>)}

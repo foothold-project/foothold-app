@@ -13,6 +13,7 @@ import type { BusyHour, OrgSettings, OrgSettingsPatch, User as ApiUser } from '.
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
 import { Account as AccountDetail, failText, PW_DONE, Settings, TAKEN, tempPassword } from './settings';
+import { PushSettings } from './pushSettings';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
@@ -442,9 +443,7 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" /><path d="M20.054 15.987H3.946" /></svg>
       <div>PC 위쪽 알림 종<small>모든 알림</small></div>
       <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div>
-    <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg>
-      <div>담당자 폰<small>주의 등급 이상</small></div>
-      <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div>
+    <PushSettings cancel={cancel} />
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
       <div>소리<small>경고 · 위험</small></div>
       <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div></div>
