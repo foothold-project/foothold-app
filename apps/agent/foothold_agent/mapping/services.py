@@ -76,13 +76,22 @@ class Services:
             self.start_error='위치 계산의 실행 기준을 확인하지 못했습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
             raise
 
+    @property
+    def onboard_glim(self):
+        # false: GLIM runs on the server as post-processing of the raw recording, not on the robot.
+        # The session then needs only Point-LIO; the GLIM unit is never queried, started or stopped.
+        return self.env.get('FH_MAPPING_ONBOARD_GLIM','true').strip().lower()!='false'
+
+    def glim_ready(self):
+        return self.glim in self.owned or not self.onboard_glim
+
     def receiving_ready(self):
-        return self.status=='STARTED' and self.glim in self.owned and self.pointlio_ready()
+        return self.status=='STARTED' and self.glim_ready() and self.pointlio_ready()
 
     def recording_ready(self):
         # Raw sensor recording can span a short Point-LIO output gap. New
         # accumulation still requires receiving_ready(), including freshness.
-        return self.status=='STARTED' and self.glim in self.owned and self.pointlio_active
+        return self.status=='STARTED' and self.glim_ready() and self.pointlio_active
 
     def check_pointlio(self):
         active=self.run('is-active',self.pointlio)
@@ -118,7 +127,7 @@ class Services:
                     self.pointlio_was_down=True
                 elif self.pointlio_was_down or identity!=self.pointlio_identity:
                     self.pointlio_restarted=True
-            if self.run('is-active',self.glim)!=0:
+            if self.onboard_glim and self.run('is-active',self.glim)!=0:
                 self.start_error='지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
                 raise OSError('owned GLIM service unavailable')
         except Exception:
@@ -212,7 +221,7 @@ class Services:
                         if self.owned:
                             raise OSError('previous mapping services still owned')
                     self.check_pointlio()
-                    for name in (self.glim,):
+                    for name in ((self.glim,) if self.onboard_glim else ()):
                         if not self.wanted(job):
                             raise PermissionError('mapping observation unavailable')
                         active=self.run('is-active',name)

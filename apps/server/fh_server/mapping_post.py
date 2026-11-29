@@ -15,26 +15,32 @@ Flow (Point-LIO live → GLIM offline → top view / points / 3DGS):
    (FH_SLAM_WORKER=spawn, default): the API forks FH_SLAM_PYTHON itself.
 4. Web polls GET /api/v1/robots/{rid}/slam/{sid}/post and downloads
    /post/files/{topview.png|topview.json|points.ply|points.glb|splat.ply}.
-   points.glb can be attached to the map version with the existing
-   PUT /api/v1/map-versions/{id}/model.
+5. When the job is DONE the server publishes it as the floor's approved map version
+   (source SLAM, 2D = topview.png, 3D model = points.glb), once per attempt. The API's
+   watcher does this every few seconds and the status GET does it too, so the map
+   appears even if nobody keeps the page open. The job then reports map_version_id.
 
 Files live under <files_root>/slam-post/<session>/ (see slam_post_job). No DB
-migration: the job state is a JSON file owned by the session folder.
+migration: the job state is a JSON file owned by the session folder; the published
+version is found again by the Upload metadata key slam_post.key (session:attempt).
 """
 import asyncio
 import hashlib
+import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from apps.contracts import models as C
-from .models import MappingSession
+from .map_files import MAX_MODEL, sha256, yaml_bytes
+from .models import Building, Floor, MappingSession, MapVersion, Site, Upload, User
 from . import slam_post_job as J
 
 REPO = Path(__file__).resolve().parents[3]
@@ -115,7 +121,112 @@ async def locked_thread(lock, work):
     return await asyncio.shield(task)
 
 
-def install(app, DB, Identity, factory, settings, fail, lock_organization):
+PUBLISH_INTERVAL_S = 5.0
+
+
+def post_key(job):
+    return f"{job['session_id']}:{job['attempts']}"
+
+
+def published_version(db, org_id, key):
+    return db.scalar(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
+        .where(MapVersion.org_id == org_id, MapVersion.source == 'SLAM',  # edits/rollbacks reuse the upload
+               Upload.metadata_json['slam_post']['key'].astext == key).limit(1))
+
+
+def publish_job(db, row, folder, root, event, fail, created):
+    """DONE job → new APPROVED map version of the session's floor (2D top view + 3D points model).
+
+    Caller holds the organization lock and commits. Returns (map_version_id, reason_code):
+    reason_code is None when published (or already published), else why it was not."""
+    from .maps import ensure_space, refresh_connectors
+    from .sim_maps import attach_model
+    from fastapi import HTTPException
+    from .api import APIError
+    from .mapping import owner_scope
+    job = J.read(folder)
+    if job is None or job['state'] != 'DONE' or job.get('confirmed_attempt') != job['attempts']:
+        return None, 'NOT_DONE'  # the supervisor has not confirmed this attempt yet
+    key = post_key(job)
+    existing = published_version(db, row.org_id, key)
+    if existing is not None:
+        return existing, None
+    if row.status == 'CANCELLED':
+        return None, 'CANCELLED'
+    try:
+        owner_scope(db, row.org_id, row.robot_id, db.get(User, row.owner_id), fail, row.floor_id)
+    except (APIError, HTTPException):
+        return None, 'OWNER_CHANGED'  # reassigned robot, locked account, archived floor
+    floor = db.get(Floor, row.floor_id)
+    own = set(db.scalars(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
+        .where(MapVersion.org_id == row.org_id, MapVersion.floor_id == row.floor_id, MapVersion.source == 'SLAM',
+               Upload.metadata_json['slam_post']['session_id'].astext == str(row.id))))  # not its edits/rollbacks
+    if row.result and row.result.get('map_version_id'):
+        own.add(UUID(str(row.result['map_version_id'])))
+    if floor.approved_version_id is not None and floor.approved_version_id != row.base_version_id \
+            and floor.approved_version_id not in own:
+        return None, 'STALE'  # the floor got a newer map (edit or another scan) after this scan started
+    out = Path(folder) / 'out'
+    try:
+        png = (out / 'topview.png').read_bytes()
+        meta = json.loads((out / 'topview.json').read_text())
+        glb = (out / 'points.glb').read_bytes() if (out / 'points.glb').is_file() else None
+    except (OSError, ValueError):
+        return None, 'OUTPUT_MISSING'
+    floor = db.get(Floor, row.floor_id)
+    building = db.get(Building, floor.building_id) if floor else None
+    site = db.get(Site, building.site_id) if building else None
+    user = db.get(User, row.owner_id)
+    if floor is None or site is None or user is None or floor.org_id != row.org_id:
+        return None, 'FLOOR_MISSING'
+    if floor.archived_at or building.archived_at or site.archived_at or site.purpose != 'REAL':
+        return None, 'FLOOR_ARCHIVED'
+    if glb is not None and len(glb) > MAX_MODEL:
+        glb = None  # 2D still publishes; the 3D file stays downloadable from the job
+    identifier = uuid4()
+    rel = Path('maps') / str(floor.id) / str(identifier)
+    summary = job.get('summary') or {}
+    metadata = dict(resolution=float(meta['resolution']), origin=[float(v) for v in meta['origin']], negate=0,
+        occupied_thresh=.65, free_thresh=.2, slam_post=dict(key=key, session_id=str(row.id),
+            attempt=job['attempts'], frame_id=meta.get('frame_id'), floor_z=meta.get('floor_z'),
+            leveled_deg=meta.get('leveled_deg'), glim=job['stages'].get('GLIM'), input_kind=job.get('input_kind')))
+    ensure_space(root, len(png) + (len(glb) if glb else 0) + 65536, fail)
+    (root / rel).mkdir(parents=True, exist_ok=False)
+    for name, content in (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))):
+        with (root / rel / name).open('xb') as handle:
+            created.append(root / rel / name)
+            handle.write(content)
+    width, height = int(meta['width']), int(meta['height'])
+    image = Upload(org_id=row.org_id, provenance='HUMAN', image_path=str(rel / 'image.png'), image_sha256=sha256(png),
+        png_sha256=sha256(png), size_bytes=len(png), width=width, height=height, metadata_json=metadata, created_by=user.id)
+    db.add(image)
+    db.flush()
+    number = (db.scalar(select(func.max(MapVersion.number)).where(MapVersion.floor_id == floor.id)) or 0) + 1
+    resolution = float(meta['resolution'])
+    free = int(meta.get('free_cells') or 0) + int(meta.get('occupied_cells') or 0)
+    version = MapVersion(id=identifier, org_id=row.org_id, floor_id=floor.id, number=number, provenance='HUMAN',
+        base_version_id=floor.approved_version_id, upload_id=image.id, status='APPROVED', image_path=image.image_path,
+        image_sha256=image.png_sha256, width=width, height=height, resolution=resolution,
+        origin_x=metadata['origin'][0], origin_y=metadata['origin'][1], origin_yaw=0.,
+        features={'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}, source='SLAM',
+        reason=('GLIM 후처리 2D·3D 지도' if job['stages'].get('GLIM') == 'DONE' else 'SLAM 결과 후처리 2D·3D 지도'),
+        created_by=user.id, point_count=summary.get('raw_points'),
+        area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
+    if glb is not None:
+        shared = (root / 'maps/models' / str(floor.id) / (sha256(glb).hex() + '.glb')).exists()
+        attach_model(version, glb, root, prefix='maps/models')
+        if not shared:  # a GLB another version already uses is never removed on rollback
+            created.append(root / version.model_path)
+    db.add(version)
+    db.flush()
+    floor.approved_version_id = version.id
+    refresh_connectors(db, floor)
+    event(db, row.org_id, 'MAP_VERSION_APPROVED', user.id,
+        {'floor_id': str(floor.id), 'map_version_id': str(version.id), 'number': number}, category='APPROVAL')
+    return version.id, None
+
+
+def install(app, DB, Identity, factory, settings, fail, lock_organization, event):
     from .mapping import builtin, owner_scope
     from .maps import ensure_space
     root = Path(settings.files_root).resolve()
@@ -125,6 +236,70 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
         resume_queued(root, start_worker)
     except (OSError, ValueError):
         pass  # a bad worker setting shows on the job (SLAM_POST_WORKER_UNCONFIGURED) when it is queued
+
+    def publish(session_id):
+        """Publish one DONE job; records map_version_id (or why not) on the job file."""
+        job_folder = folder(session_id)
+        job = J.read(job_folder)
+        if job is None or job['state'] != 'DONE' or job.get('published_key') == post_key(job) \
+                or job.get('publish_error_key') == post_key(job):
+            return
+        created = []
+        try:
+            with factory() as db:
+                lock_organization(db, settings.org_id)
+                row = db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
+                    MappingSession.id == UUID(str(session_id))))
+                if row is None:
+                    return
+                version_id, code = publish_job(db, row, job_folder, root, event, fail, created)
+                db.commit()
+        except BaseException:
+            for path in created:
+                path.unlink(missing_ok=True)
+            raise
+        if code == 'NOT_DONE':
+            return
+        with J.locked(job_folder):  # a retry accepted meanwhile must not be overwritten
+            latest = J.read(job_folder)
+            if latest is None or latest['state'] != 'DONE' or post_key(latest) != post_key(job):
+                return
+            if code is None:
+                latest.update(map_version_id=str(version_id), published_key=post_key(job), publish_error=None)
+            else:
+                # Cancelled · owner changed · newer floor map: final for this attempt (no 5 s retries).
+                latest.update(publish_error=code, publish_error_key=post_key(job))
+            J.write_json(job_folder / 'job.json', latest)
+
+    def publish_all():
+        base_dir = root / 'slam-post'
+        if not base_dir.is_dir():
+            return
+        for path in sorted(base_dir.iterdir()):
+            if not path.is_dir():
+                continue
+            job = J.read(path)
+            if job and job['state'] == 'DONE' and job.get('published_key') != post_key(job):
+                try:
+                    publish(path.name)
+                except Exception:
+                    with J.locked(path):
+                        latest = J.read(path)
+                        if latest and latest['state'] == 'DONE' and post_key(latest) == post_key(job):
+                            latest['publish_error'] = 'PUBLISH_FAILED'  # transient: retried next pass
+                            latest['publish_exception'] = repr(sys.exc_info()[1])[:200]
+                            J.write_json(path / 'job.json', latest)
+
+    async def watch():
+        while True:
+            await asyncio.sleep(PUBLISH_INTERVAL_S)
+            try:
+                await asyncio.to_thread(publish_all)
+            except Exception:
+                continue
+
+    app.state.slam_post_watch = watch
+    app.state.slam_post_publish_all = publish_all
 
     def raise_job(exc):
         status = {'SLAM_POST_STATE_CONFLICT': 409, 'SLAM_RAW_OFFSET_CONFLICT': 409,
@@ -233,6 +408,12 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization):
         user_session(db, robot_id, session_id, auth[0])
         response.headers['Cache-Control'] = 'private, no-store'
         job = J.read(folder(session_id))
+        if job and job['state'] == 'DONE' and job.get('published_key') != post_key(job):
+            try:
+                publish(session_id)
+            except Exception:
+                pass  # the watcher retries; the job stays DONE with its files
+            job = J.read(folder(session_id))
         received = sum(J.raw_sizes(folder(session_id)).values()) if job and job['state'] == 'WAITING_UPLOAD' else None
         return J.public(job, base(robot_id, session_id), received)
 

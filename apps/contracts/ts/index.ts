@@ -119,7 +119,7 @@ export interface AgentLimits {
 
 export interface AgentMappingCommand {
   t?: "slam";
-  op: "start" | "save" | "cancel";
+  op: "start" | "save" | "cancel" | "pause" | "resume";
   session_id: string;
   floor_id: string;
   source?: "point_lio" | "glim" | "legacy" | null;
@@ -160,6 +160,7 @@ export interface AgentMappingUpdate {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+  paused?: boolean | null;
   t?: "slam.update";
 }
 
@@ -1218,6 +1219,7 @@ export interface MappingPostJob {
   error_code: string | null;
   reason: string | null;
   attempts: number;
+  map_version_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1290,6 +1292,7 @@ export interface MappingProgress {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+  paused?: boolean | null;
 }
 
 export interface MappingRawComplete {

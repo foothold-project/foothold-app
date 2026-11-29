@@ -210,3 +210,37 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
 
 이번 결과는 충돌 해소의 변경 영향 검사이며, 앞 절에 기록한 전체 회귀 실패를 삭제하거나
 전체 회귀 통과로 바꾸지 않는다. 실기·실제 DDS·Gazebo·운영 서버 접촉은 하지 않았다.
+
+## 현장 · 층 추가와 후처리 결과 게시 (A1, 2026-11-29)
+
+- `POST /api/v1/sites` body `{name, region?, scan_plan?, sort_order?}` → 201 MapSite (기존). 현장 «추가».
+- `POST /api/v1/sites/{site_id}/floors` body `{name, level}` → 201 MapFloor. 현장 «층 추가» 한 번 호출:
+  현장의 첫 건물에 넣고, 건물이 없으면 현장 이름으로 만든다. 같은 건물에 같은 `level` 이 있으면
+  409 `FLOOR_LEVEL_EXISTS`. SIM 현장은 409 `SIM_PLACE_BY_TERRAIN`.
+- 지도 스캔은 기존 `POST /robots/{id}/slam/start` `{floor_id, name, source:'point_lio'}` · `save` · `cancel`.
+  요청자는 로봇의 담당 OPERATOR(총괄은 403 `MAPPING_OWNER_ONLY`).
+- «잠시 멈춤» `POST /robots/{id}/slam/pause` · «이어 하기» `POST /robots/{id}/slam/resume` body `{session_id}`
+  → 200 MappingProgress (`paused` true/false). Point-LIO 세션(STARTING · RUNNING · UNKNOWN)만, 그 밖은 409
+  `MAPPING_STATE_CONFLICT`, legacy 는 409 `MAPPING_PAUSE_UNSUPPORTED`, 연결 없으면 409 `ROBOT_OFFLINE`.
+  같은 요청 반복은 같은 응답(새 명령 없음). 에이전트는 멈춤 동안 점을 더하지 않고 위치와 원본 녹화는 계속한다
+  (서버 GLIM 이 끊기지 않은 bag 을 받도록). 저장 · 취소는 멈춤을 푼다.
+- 후처리 job 이 DONE 이 되면 서버가 그 층의 **승인 지도 판**을 새로 만든다: 2D = `topview.png`
+  (5 cm, ROS trinary 0/254/205, origin 은 `topview.json`), 3D = `points.glb` 를 판의 모형으로 붙인다.
+  source `SLAM`, status `APPROVED`, `origin_kind` `FIELD_SCAN`, `point_count` = GLIM 원 점 수,
+  `area_m2` = 빈 곳 + 벽 칸 면적. 층의 `approved_version_id` 가 바뀌고 `MAP_VERSION_APPROVED` 이벤트.
+- 게시는 API 수명 동안 5 초마다 도는 감시기와 `GET /robots/{id}/slam/{sid}/post` 가 같이 한다
+  (창을 닫아도 지도에 올라감). 한 시도에 한 판: 업로드 metadata `slam_post.key = <session>:<attempt>`
+  로 이미 만든 판을 다시 찾는다. 다시 처리(retry)하면 새 시도로 새 판.
+- `GET .../post` 응답 `map_version_id`: 게시된 판 id (없으면 null). 웹 지도 탭은 이 판을
+  `GET /map-versions/{id}` · `/image` · `/model` 로 연다.
+- 로봇 쪽 bundle(Point-LIO 실시간 판)은 기존대로 먼저 올라간다(GLIM 미확인이면 RECEIVED_ONLY · 승인 대기 판).
+  서버 GLIM 이 끝나면 그 뒤 판이 승인 판이 된다. GLIM 이 실패하면 Point-LIO 판이 남는다.
+
+게시 조건 (Codex 검토 2204b8b9 반영): 작업기 감독이 그 시도를 확인(`confirmed_attempt`)한 DONE 만,
+세션이 취소되지 않았고 시작 당시 담당자가 지금도 그 로봇 · 층의 담당 OPERATOR 일 때만,
+층의 지금 승인 판이 스캔 시작 때의 판(`base_version_id`) 이거나 이 세션이 만든 판일 때만 올린다.
+아니면 job 은 DONE 그대로 두고 `error_code` `SLAM_POST_NOT_PUBLISHED_STALE` · `_CANCELLED` · `_OWNER_CHANGED`
+와 쉬운 이유를 보인다 (결과 파일은 남음). job.json 의 읽기-쓰기는 `.job.lock` 으로 재시도와 직렬화한다.
+pause · resume 는 세션 command_id 를 바꾸지 않고 따로 `pause_command_id` 로 보내며, 같은 요청을 다시 하면
+같은 프레임을 다시 보낸다 (끊긴 연결 뒤 전달). 저장을 요청한 뒤(`save_requested_at`)에는 상태가 UNKNOWN 이어도 409.
+에이전트 보고의 `paused` 는 무시한다 (서버가 주인).

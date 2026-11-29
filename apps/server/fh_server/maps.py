@@ -339,6 +339,29 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         record(db, user, 'FLOOR_CREATED', row)
         return floor_object(row)
 
+    @app.post('/api/v1/sites/{site_id}/floors', response_model=C.MapFloor, status_code=201)
+    def site_floor_create(site_id: UUID, body: C.FloorCreate, auth: Identity, db: DB):
+        """현장 «층 추가» in one call: the floor goes to the site's first building, made when there is none."""
+        user = auth[0]
+        site = own(db, Site, site_id, user, lock=True, live=True)
+        authorize(user, 'O')
+        require_real_site(site, fail)
+        building = db.scalar(select(Building).where(Building.org_id == user.org_id, Building.site_id == site.id,
+            Building.archived_at.is_(None)).order_by(Building.name, Building.id).limit(1).with_for_update())
+        if building is None:
+            building = Building(org_id=user.org_id, site_id=site.id, name=site.name)
+            db.add(building)
+            db.flush()
+            record(db, user, 'BUILDING_CREATED', building)
+        if db.scalar(select(Floor.id).where(Floor.org_id == user.org_id, Floor.building_id == building.id,
+                Floor.archived_at.is_(None), Floor.level == body.level).limit(1)):
+            fail(409, 'FLOOR_LEVEL_EXISTS', '이 현장에 같은 층이 이미 있습니다.')
+        row = Floor(provenance='HUMAN', org_id=user.org_id, building_id=building.id, name=body.name, level=body.level)
+        db.add(row)
+        db.flush()
+        record(db, user, 'FLOOR_CREATED', row)
+        return floor_object(row)
+
     def mutable_routes(model, path, patch_model, response_model, serialize, prefix, clearable=()):
         def patch(identifier: UUID, body: patch_model, auth: Identity, db: DB):
             user = auth[0]

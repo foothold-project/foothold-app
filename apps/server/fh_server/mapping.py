@@ -91,6 +91,7 @@ def owner_scope(db, org_id, robot_id, user, fail, floor_id=None):
 
 def progress(row):
     body = {**(row.progress or {}), 'session_id': row.id, 'floor_id': row.floor_id, 'status': row.status}
+    body.pop('pause_command_id', None)  # server bookkeeping of the last pause/resume frame
     if row.result and 'bundle' in row.result:
         body.update(map_version_id=row.result['map_version_id'], terrain_id=row.result.get('terrain_id'))
     elif row.result:
@@ -162,13 +163,13 @@ class Mapping:
                     server_time(row, body['op'] + '_forwarded_at')
                 db.commit()
 
-    def dispatch(self, row, op, *, actor_id=None):
+    def dispatch(self, row, op, *, actor_id=None, command_id=None):
         rid = str(row.robot_id)
         peer = self.realtime.agents.get(rid)
         if not self.connected(rid):
             self.fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         extra = dict(source=row.progress['source'], pipeline='point_lio+glim',
-            final_source=row.progress['final_source'], command_id=row.progress['command_id'],
+            final_source=row.progress['final_source'], command_id=command_id or row.progress['command_id'],
             requested_at=row.progress['times']['server_received_at'], revision=row.progress['revision']) if builtin(row) else {}
         body = C.AgentMappingCommand(op=op, session_id=row.id, floor_id=row.floor_id, **extra).model_dump(mode='json')
         # Preserve start→save ordering if both are queued before the first send.
@@ -177,6 +178,10 @@ class Mapping:
             self.pending = {key: value for key, value in self.pending.items() if key[0] != rid}
         elif op == 'cancel':
             self.pending = {key: value for key, value in self.pending.items() if key[1] != str(row.id)}
+        elif op in ('pause', 'resume', 'save'):
+            # The latest pause/resume wins; save ends any pause on the agent too.
+            self.pending = {key: value for key, value in self.pending.items()
+                            if not (key[1] == str(row.id) and key[3] in ('pause', 'resume'))}
         key = (rid, str(row.id), str(row.floor_id), op)
         self.pending[key] = body
         self.command_peers = {key: value for key, value in self.command_peers.items() if key in self.pending}
@@ -307,7 +312,7 @@ class Mapping:
                     current.update_seq = msg.update_seq
                     current.frame_id, current.floor_z, current.cells = tile.frame_id, tile.floor_z, bytes(tile.cells)
                 supplied = msg.model_dump(mode='json', exclude_unset=True,
-                    exclude={'t', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
+                    exclude={'t', 'paused', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
                 times = dict(previous.get('times') or {})
                 if msg.times:
                     times.update(msg.times.model_dump(mode='json', exclude_none=True,
@@ -448,12 +453,40 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         row.status = 'SAVING'
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
-                'error_code': None, 'reason': None}
+                'error_code': None, 'reason': None, 'paused': False}
             server_time(row, 'server_received_at')
             server_time(row, 'save_requested_at')
         db.commit()
         mapping.dispatch(row, 'save')
         return progress(row)
+
+    def pause_or_resume(robot_id, body, db, auth, op):
+        lock_organization(db, settings.org_id)
+        row = selected(db, robot_id, body.session_id, auth[0])
+        if not builtin(row):
+            fail(409, 'MAPPING_PAUSE_UNSUPPORTED', '이 지도 만들기 방식은 잠시 멈춤을 지원하지 않습니다.')
+        saving = ((row.progress or {}).get('times') or {}).get('save_requested_at')
+        if row.status not in ('STARTING', 'RUNNING', 'UNKNOWN') or saving:
+            fail(409, 'MAPPING_STATE_CONFLICT', '스캔 중일 때만 멈추거나 이어 갈 수 있습니다.')
+        if not mapping.connected(robot_id):
+            fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
+        paused = op == 'pause'
+        if bool((row.progress or {}).get('paused')) != paused or not row.progress.get('pause_command_id'):
+            # The session's command_id stays the start's: the agent keeps reporting with it.
+            row.progress = {**row.progress, 'pause_command_id': str(uuid4()), 'paused': paused}
+            db.commit()
+        # A repeat re-sends the same frame (same id; the agent ignores a seen id), so a command
+        # lost on a dropped socket is delivered after reconnect.
+        mapping.dispatch(row, op, command_id=row.progress['pause_command_id'])
+        return progress(row)
+
+    @app.post('/api/v1/robots/{robot_id}/slam/pause', response_model=C.MappingProgress)
+    async def pause(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return pause_or_resume(robot_id, body, db, auth, 'pause')
+
+    @app.post('/api/v1/robots/{robot_id}/slam/resume', response_model=C.MappingProgress)
+    async def resume(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return pause_or_resume(robot_id, body, db, auth, 'resume')
 
     @app.post('/api/v1/robots/{robot_id}/slam/cancel', response_model=C.MappingProgress)
     async def cancel(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
@@ -463,6 +496,8 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             fail(409, 'MAPPING_STATE_CONFLICT', '이미 저장한 지도입니다.')
         row.status = 'CANCELLED'
         row.progress = {**(row.progress or {}), 'error_code': None, 'reason': None}
+        if (row.progress or {}).get('paused'):
+            row.progress = {**row.progress, 'paused': False}
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4())}
         db.commit()
@@ -600,4 +635,4 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
     from .mapping_storage import install as install_bundles
     install_bundles(app, DB, Identity, factory, settings, fail, event, lock_organization, mapping)
     from .mapping_post import install as install_post
-    install_post(app, DB, Identity, factory, settings, fail, lock_organization)
+    install_post(app, DB, Identity, factory, settings, fail, lock_organization, event)

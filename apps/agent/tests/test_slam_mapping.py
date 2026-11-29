@@ -936,3 +936,33 @@ def test_verified_glim_progress_and_bundle_agree_when_truncated(tmp_path,truncat
         assert json.loads(rt.frozen)['slam_save']==('UNKNOWN' if truncated else 'SLAM_SAVED')
     finally:
         rt.close();rt.io.shutdown(wait=True)
+
+
+def test_server_glim_mode_needs_only_point_lio_and_never_touches_the_glim_unit(tmp_path):
+    """FH_MAPPING_ONBOARD_GLIM=false (A1): Point-LIO live on the robot, GLIM on the server from the raw bag."""
+    calls=[]
+    def run(action,name):
+        calls.append((action,name));return 3 if action=='is-active' else 0
+    rt=runtime(tmp_path,service_run=run);rt.online=True
+    rt.env.update(FH_MAPPING_SERVICE_CONTROL_ENABLED='true',FH_MAPPING_ONBOARD_GLIM='false')
+    start=command();rt.command(start);rt.step()
+    wait_for(lambda:rt.services.status=='STARTED')
+    assert not rt.services.owned and rt.services.receiving_ready() and rt.services.recording_ready()
+    rt.receive(FRONTEND,pose(stamp=2));rt.receive(CLOUD,cloud(stamp=2));rt.step()
+    assert rt.core.cells and rt.core.status=='RUNNING'
+    rt.services.monitor()
+    assert rt.services.status=='STARTED'
+    rt.command(command('save',start));rt.step()
+    assert rt.core.error_code=='GLIM_SERVER_POST'
+    assert not [c for c in calls if c[1]=='foothold-glim']
+    rt.close();rt.io.shutdown(wait=True)
+
+
+def test_onboard_glim_stays_required_by_default(tmp_path):
+    from foothold_agent.mapping.services import Services
+    services=Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED':'true'},lambda:True,run=lambda *a:0,fresh=lambda:True)
+    services.status,services.pointlio_active='STARTED',True
+    assert services.onboard_glim and not services.receiving_ready() and not services.recording_ready()
+    services.owned={services.glim}
+    assert services.receiving_ready()
+    services.close()

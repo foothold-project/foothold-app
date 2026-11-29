@@ -99,6 +99,7 @@ class OnboardRuntime(MappingRuntime):
         self.save_failed=False
         self.confirmed_report=None
         self.remote_terminal=False
+        self.paused=False
         self.was_enabled=False
         self.disconnected_since=None
         self.services_disconnected=False
@@ -125,7 +126,7 @@ class OnboardRuntime(MappingRuntime):
             for name in ('command_id', 'session_id', 'floor_id'):
                 frame[name] = str(UUID(frame[name]))
             requested = datetime.fromisoformat(frame['requested_at'].replace('Z', '+00:00'))
-            if requested.tzinfo is None or frame['op'] not in ('start', 'save', 'cancel'):
+            if requested.tzinfo is None or frame['op'] not in ('start', 'save', 'cancel', 'pause', 'resume'):
                 return
             if frame['op']=='start' and frame['source']!='point_lio':
                 return
@@ -272,6 +273,7 @@ class OnboardRuntime(MappingRuntime):
             self.glim_live=GlimLive(self.final,self.now)
             self.next_glim_report=float('-inf')
             self.input_wait_since=None
+            self.paused=False
             self.phase,self.core.status='START_REQUESTED','STARTING'
             if not self.live.configured:
                 self.problem('MAPPING_FRAME_REQUIRED','Point-LIO 토픽과 지도 좌표 설정을 확인해 주세요.')
@@ -295,6 +297,12 @@ class OnboardRuntime(MappingRuntime):
                     else:
                         self.problem('MAPPING_SERVICES_DISABLED','지도 서비스 실행 설정이 꺼져 있습니다. 설치 설정을 확인해 주세요.')
                 self.raw.start(sid, services_requested=services_requested)
+        elif op in ('pause','resume'):
+            # Poses keep flowing (jump checks stay valid); clouds are not added while paused.
+            # The raw recording keeps running so the server GLIM sees one continuous bag.
+            self.paused=op=='pause' and self.save_requested is None
+            self.next_report=float('-inf')
+            return  # reports keep the session's start/save command_id
         elif op=='cancel':
             self.raw.stop('cancelled')
             self.core.status='CANCELLED'
@@ -317,7 +325,9 @@ class OnboardRuntime(MappingRuntime):
                 and self.services.glim in self.services.owned)
             self.services.stop()
             self.phase,self.core.status='SAVE_REQUESTED','SAVING'
-            if not self.dump_eligible:
+            if not self.dump_eligible and not self.services.onboard_glim:
+                self.problem('GLIM_SERVER_POST','실시간 지도를 먼저 저장합니다. GLIM 은 서버에서 원본 녹화로 다듬습니다.')
+            elif not self.dump_eligible:
                 self.problem('GLIM_FINAL_CONFIGURATION_REQUIRED','GLIM 최종 지도 규격과 좌표 설정 확인이 필요합니다. 받은 범위만 저장할 수 있습니다.')
         self.command_id=frame['command_id']
         self.times['agent_received_at']=frame['_received_utc']
@@ -353,7 +363,7 @@ class OnboardRuntime(MappingRuntime):
             topic=source.cloud_topic
             if (topic not in samples or not self.core.session_id or self.core.status in ('SAVED','CANCELLED')
                     or self.frozen or source is self.live and self.source is self.final
-                    or source is self.final or self.save_requested is not None):
+                    or source is self.final or self.save_requested is not None or self.paused):
                 continue
             received,message=samples[topic]
             try:
@@ -483,7 +493,7 @@ class OnboardRuntime(MappingRuntime):
                 and self.core.session_id and self.core.status not in ('SAVED','CANCELLED','FAILED')):
             if self.services.pointlio_restarted:
                 self.services_fault='위치 계산이 다시 시작되어 기준을 확인할 수 없습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
-            elif self.pointlio.error or self.services.status!='STARTED' or self.services.glim not in self.services.owned:
+            elif self.pointlio.error or self.services.status!='STARTED' or not self.services.glim_ready():
                 self.services_fault=self.services_fault or self.pointlio.error or self.services.start_error or (
                     '지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.')
             elif not self.services.receiving_ready():

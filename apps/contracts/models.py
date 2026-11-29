@@ -1780,6 +1780,8 @@ class MappingPostJob(Contract):
     error_code: str | None = Field(max_length=80)
     reason: str | None = Field(max_length=200)
     attempts: int = Field(ge=0)
+    # DONE and published: the floor's new approved map version (2D top view + 3D model). Open it in the map tab.
+    map_version_id: UUID | None = None
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -1949,6 +1951,8 @@ class MappingProgress(Contract):
     slam_save: Literal['SLAM_SAVED', 'UNKNOWN', 'FAILED'] | None = None
     terrain_status: Literal['PENDING', 'READY', 'FAILED', 'SKIPPED_UNCONFIRMED_SAVE'] | None = None
     last_report_rejection: MappingReportRejection | None = None
+    # Server-owned: True after POST .../slam/pause until resume/save/cancel. Points are not added while paused.
+    paused: bool | None = None
 
 
 class AgentMappingUpdate(MappingProgress):
@@ -1958,7 +1962,8 @@ class AgentMappingUpdate(MappingProgress):
 class AgentMappingCommand(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     t: Literal['slam'] = 'slam'
-    op: Literal['start', 'save', 'cancel']
+    # pause/resume (A1 «잠시 멈춤»): Point-LIO pipeline only; the agent stops adding points, keeps poses and raw recording.
+    op: Literal['start', 'save', 'cancel', 'pause', 'resume']
     session_id: UUID
     floor_id: UUID
     source: MappingSource | Literal['legacy'] | None = Field(default=None, exclude_if=lambda v: v is None)

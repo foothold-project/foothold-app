@@ -22,6 +22,7 @@
 | `FH_MAPPING_GLIM_DUMP_TIMEOUT_S` | `180`; 종료/dump 대기 시간, 10–600초만 허용 |
 | `FH_MAPPING_POINT_LIO_SERVICE`, `FH_MAPPING_GLIM_SERVICE` | `foothold-pointlio`, `foothold-glim` |
 | `FH_MAPPING_SERVICE_CONTROL_ENABLED` | 기본 꺼짐; 정확한 `true` 설정일 때만 로컬 서비스 조작 |
+| `FH_MAPPING_ONBOARD_GLIM` | 기본 `true`(로봇 GLIM 소유 필요). `false` 면 로봇은 Point-LIO 만 확인하고 GLIM unit 을 조회·시작·정지하지 않는다. GLIM 은 서버가 원본 녹화(`FH_MAPPING_RAW_RECORD_ENABLED=true`)로 후처리한다(A1, `apps/server/MAPPING.md` «후처리 결과 게시»). 저장 때 사유 `GLIM_SERVER_POST` |
 | `FH_MAPPING_POINT_LIO_SENSOR_ORIGIN_VERIFIED` | 기본 꺼짐; 대응 pose가 해당 scan의 센서 원점임을 확인한 경우만 `true` |
 | `FH_MAPPING_GLIM_FINAL_TOPIC_VERIFIED` | 폐기: 설정해도 최종 저장을 확인하지 않음 |
 

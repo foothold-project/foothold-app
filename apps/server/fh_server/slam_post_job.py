@@ -12,8 +12,10 @@ The server process only validates uploads, flips QUEUED and serves files. The
 numeric work runs in ``slam_worker`` (separate process, NumPy) so the API keeps
 its dependency set and never blocks on GLIM or 3DGS.
 """
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -191,7 +193,24 @@ def complete(folder, manifest, sha256_of):
     return job
 
 
+@contextmanager
+def locked(folder):
+    """Serialize read-modify-write of job.json between the API (retry, publication marker) and the supervisor."""
+    path = Path(folder) / '.job.lock'
+    with open(path, 'a') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def retry(folder):
+    with locked(folder):
+        return _retry(folder)
+
+
+def _retry(folder):
     job = read(folder)
     if job is None:
         raise JobError('SLAM_POST_NOT_FOUND', '처리할 원본이 없습니다.')
@@ -199,6 +218,20 @@ def retry(folder):
         stages={stage: 'PENDING' for stage in STAGES}, outputs={})
     write_json(Path(folder) / 'job.json', job)
     return job
+
+
+PUBLISH_REASONS = {
+    'STALE': '스캔을 시작한 뒤 층 지도가 바뀌어 자동으로 올리지 않았습니다. 결과 파일은 남아 있습니다.',
+    'CANCELLED': '취소한 스캔이라 지도로 올리지 않았습니다.',
+    'OWNER_CHANGED': '담당자 · 로봇 · 층이 바뀌어 자동으로 올리지 않았습니다.',
+}
+
+
+def _publish_problem(job):
+    code = job.get('publish_error')
+    if job['state'] == 'DONE' and code in PUBLISH_REASONS and job.get('publish_error_key') == f"{job['session_id']}:{job['attempts']}":
+        return dict(error_code='SLAM_POST_NOT_PUBLISHED_' + code, reason=PUBLISH_REASONS[code])
+    return dict(error_code=job['error_code'], reason=job['reason'])
 
 
 def public(job, base_url, received=None):
@@ -216,5 +249,7 @@ def public(job, base_url, received=None):
                         else received if job['state'] == 'WAITING_UPLOAD' else None),
         outputs={name: f'{base_url}/{name}' for name in job.get('outputs', {}) if name in OUTPUTS},
         summary=job.get('summary'), splat=job.get('splat'),
-        error_code=job['error_code'], reason=job['reason'], attempts=job['attempts'],
+        **_publish_problem(job), attempts=job['attempts'],
+        map_version_id=(job.get('map_version_id') if job['state'] == 'DONE'
+                        and job.get('published_key') == f"{job['session_id']}:{job['attempts']}" else None),
         created_at=job['created_at'], updated_at=job['updated_at'])
