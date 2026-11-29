@@ -1,14 +1,28 @@
 .fh.phone[data-native-app]:has(.u2-offer) .fh-head,.fh.phone[data-native-app]:has(.u2[data-pair="name"],.u2[data-pair="done"]) .fh-head{display:none}
 .u2-offer{position:relative;min-height:0;overflow:auto;background:#192129;color:#182127}
 .u2-offer>.top{z-index:1}
+.u2-offer-progress{display:inline-flex;gap:4px}
+.u2-offer-progress i{width:17px;height:4px;border-radius:3px;background:currentColor;opacity:.35}
+.u2-offer-progress i:first-child{opacity:1}
 .u2-offer-grid{position:relative;display:grid;grid-template-columns:minmax(185px,1fr) minmax(260px,1fr);gap:12px;padding:68px 12px 12px;min-height:100%;box-sizing:border-box}
 .u2-offer-grid>.g,.u2-offer-reminder{position:relative;padding:16px 20px;border-radius:22px;background:#f4f5f3}
 .u2-offer-code{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px}
-.u2-offer-code>svg{display:block;width:min(181px,100%);aspect-ratio:1}
+.u2-offer-code>svg{display:block;width:min(232px,100%,48dvh);aspect-ratio:1}
 .u2-offer h2{margin:0;font-size:17px;line-height:1.25}
 .u2-offer p,.u2-offer dl{margin:8px 0 12px}
 .u2-offer dl>div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
 .u2-offer dd{margin:0}
-.u2-offer-reminder{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);width:min(450px,calc(100% - 36px));box-sizing:border-box;box-shadow:0 0 0 100vmax #080b0db0}
-.u2-offer-reminder>div{display:flex;gap:8px}
+.proto.pv.u2.u2-offer .u2-offer-grid>.g:not(.dk){background:rgba(249,250,250,.90);color:#182127}
+.u2-offer.u2 .u2-offer-grid>.dk{display:flex;flex-direction:column;justify-content:center;background:rgba(25,34,42,.95);color:#f4f6f7}
+.u2-offer-reminder ol{padding-left:20px;margin:14px 0}
+.u2-offer-reminder li+li{margin-top:6px}
+.u2-offer-reminder>div{display:flex;gap:8px;margin-top:auto}
+.u2-offer[data-pair="network"] .u2-offer-grid{grid-template-columns:minmax(0,520px);justify-content:center;align-items:center}
+.u2-offer[data-pair="network"] dl{width:100%}
 @media(max-width:519px){.u2-offer-grid{grid-template-columns:1fr}}
+@media (orientation:landscape){
+.fh[data-native-app] .u23 .scanb{bottom:84px!important;right:22px!important}
+.fh[data-native-app] .u23 .prim{left:22px!important}
+.fh[data-native-app] .u23 .u2-no{bottom:84px;right:22px}
+.fh[data-native-app] .u22 [data-pair-card="name"] .prim{left:22px!important}
+}

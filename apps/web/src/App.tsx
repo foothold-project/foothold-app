@@ -28,7 +28,7 @@ import { EmptyControl, useControlPick } from './screens/control';
 import { ScanOver, ScanPanel, ScanStart } from './screens/scanentry';
 import { ThemeNav, ThemePick, useTheme } from './theme';
 import { BellFace, PcBar, stopFace } from './proto/bar';
-import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watchQ } from './stage';
+import { PHONE_Q, STAGE_H, STAGE_W, inOperatorApp, setStage, stageFit, usePhone, useStage, watchQ } from './stage';
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
@@ -238,7 +238,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const stage = useStage(), lang = useLang();
   useEffect(() => { setRobotNames(listed.map((r) => r.name)); }, [listed]);   // 영어판 정지 띠 사유에서 이름을 가르는 목록
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
-  const native = inApp(), coarse = useCoarse(), phone = usePhone() && (native || !(user.role === 'ORG_ADMIN' && !coarse)), full = useFull();
+  const native = inOperatorApp(), coarse = useCoarse(), phone = usePhone() && (native || !(user.role === 'ORG_ADMIN' && !coarse)), full = useFull();
   useRt();
   useOneMenu();
   const bandSlot = useBandSlot(), tall = usePortrait();
@@ -359,7 +359,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [mapN, setMapN] = useState(0);
   // 폰에서 담당 밖 로봇 주소(#/drive/<남의 로봇 id>)는 로봇 연결로 돌리며 한 줄 알린다 — 말없이 돌아가지 않게
   const [foreign, setForeign] = useState(false);
-  useEffect(() => { if (phone && tab === 'drive' && sub && !pool.some((r) => r.id === sub)) setForeign(true); }, [want]);
+  useEffect(() => {
+    if (native && !pool.length) { setForeign(false); return; }
+    if (phone && tab === 'drive' && sub && !pool.some((r) => r.id === sub)) setForeign(true);
+  }, [want, native, pool.length]);
   // 폭이 바뀌어(창 줄이기·태블릿 돌리기) 고른 탭이 새 배치에 없으면 첫 탭을 보이되 그 주소를 기억해 두고, 그 탭이 있는 배치로 돌아오면 되돌린다.
   // 그 사이 사용자가 탭을 직접 고르면(주소 바꿈·메뉴·go) 기억을 지운다 — 고름이 이김
   const away = useRef<{ h: string; phone: boolean } | null>(null), was = useRef(phone);

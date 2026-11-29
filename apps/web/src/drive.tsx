@@ -15,6 +15,7 @@ import { AddRobot, ManageRobot } from './pairing';
 import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
+import { inOperatorApp } from './stage';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { COMBO_BLOCK, DriveView, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
@@ -152,7 +153,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
   const live = c.robots.some((r) => (!r.sim || r.demo === true) && (r.online || !!r.unknown));   // 상태 모름(실시간 끊김·첫 상태 전)은 «연결 없음»으로 단정하지 않는다 — 깜빡임 방지
   const add = (pri: boolean) => <button type="button" className={`btn${pri ? ' pri' : ''}`} onClick={() => setView(app ? 'menu' : 'pair')} data-robot-connect>+ 로봇 연결하기</button>;
   const refresh = c.refresh ?? (() => {});
-  if (app) return view === 'pair'
+  if (inOperatorApp()) return view === 'pair'
     ? <AddRobot user={c.user} mine={c.robots.map((r) => r.id)} close={() => setView(null)} refresh={refresh} cancel={c.cancel} />
     : <NoRobot role={c.user.role} light={light} add={() => setView('pair')} native />;
 
@@ -428,7 +429,7 @@ function Screen(c: Ctx) {
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-native-driving={native && mine || undefined} data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
-    {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} />}
+    {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} rawImage={native} />}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>]] as const).map(([v, t, ic]) =>
         <button key={v} type="button" className="btn" aria-pressed={mview === v} onClick={() => setMview(v)}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
@@ -525,7 +526,7 @@ function Screen(c: Ctx) {
       <Stick cls="stick" label="회전" shown={[0, kin.t]} on={ready} epoch={0} gen={gen} press={nowRef.current} set={(x) => { input.current.st[1] = stickTok('R', -x, 0); input.current.an.t = x; stickSay(); }} grip={(o) => { input.current.sg[1] = o; }} lift={send} /></>}
     {/* 설정 확인 알약: 시안 밖 · 새로 그림. 설정을 몰라 입력이 0 이 되는 순간만 동작 줄 위 가운데(10 초 넘으면 위 띠로) */}
     {unknown && zero && !long && <p className="u1-pill" role="status" data-real-wait-pill data-off-proto="settings-pill">{REAL_WAIT_PILL}</p>}
-    {mrun && <MissionCards robot={r.id} m={mis} run={mrun} hold={lockFirst?.text} />}
+    {mrun && <MissionCards robot={r.id} m={mis} run={mrun} hold={lockFirst?.text} swipe={native} />}
     {/* 아래 동작 줄(시안 u1_2 .act 일곱): 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */}
     <div className="act" aria-label="동작">{actBtns()}</div>
     {/* 낮은 세로 폰(u1.app.css 높이 문턱)에서만 보임: 줄 대신 이 단추 → 「동작」 시트(같은 일곱 · 같은 막음 · 같은 길) */}

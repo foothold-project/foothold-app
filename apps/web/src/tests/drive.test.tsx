@@ -279,9 +279,10 @@ describe('설치형 앱의 첫 화면', () => {
   });
 
   it('담당 로봇이 없으면 u13_4에서 한 번 눌러 QR로 간다', () => {
-    mount(true, PARK.id, '#/drive', SD_ROBOTS.filter((r) => r.owner !== PARK.id));
+    mount(true, PARK.id, '#/drive/last-account-robot', SD_ROBOTS.filter((r) => r.owner !== PARK.id));
     expect($('[data-u13=no-robot]')).not.toBeNull();
     expect($('[data-sim-open]')).toBeNull();
+    expect($('[data-foreign]')).toBeNull();
     click($('[data-robot-connect]'));
     expect($('.u2-offer')).not.toBeNull();
     expect($('[data-pair-start]')).toBeNull();

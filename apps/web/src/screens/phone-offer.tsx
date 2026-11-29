@@ -105,7 +105,7 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
   const waiting = stage === 'waiting' && graphic;
   return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair={stage}>
     <div className="bgcam" />
-    <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>‹</button><b>로봇 연결</b><span>1 / 3</span></div>
+    <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>‹</button><b>{stage === 'check' ? '순서 점검' : '로봇 연결'}</b>{stage !== 'check' && <><span className="u2-offer-progress" aria-hidden="true"><i /><i /><i /></span><span>1 / 3</span></>}</div>
     <div className="u2-offer-grid">
       <div className="g u2-offer-code">
         {waiting && <><svg role="img" aria-label="로봇 연결 QR" viewBox={`0 0 ${waiting.size} ${waiting.size}`} shapeRendering="crispEdges">
@@ -116,25 +116,25 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
         {stage === 'failed' && <p role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}
         {(stage === 'network' || stage === 'check') && <><h2>{stage === 'network' ? '폰의 네트워크 연결을 확인하세요' : '서버가 응답하지 않습니다'}</h2>
           <p>폰의 Wi-Fi 설정에서 현장망과 로그인 안내를 확인하세요. 필요하면 핫스팟으로 바꾼 뒤 다시 점검하세요.</p></>}
+        {stage === 'network' && <dl><div><dt>폰 네트워크</dt><dd>연결 없음</dd></div><div><dt>Wi-Fi 로그인</dt><dd>확인 못 함</dd></div><div><dt>서버</dt><dd>확인 못 함</dd></div></dl>}
         {(stage === 'expired' || stage === 'failed' || stage === 'network' || stage === 'check') && <button type="button" className="btn pri" onClick={retry}>{stage === 'network' || stage === 'check' ? '다시 점검' : '새 QR 받기'}</button>}
       </div>
-      {(stage === 'network' || stage === 'check') ? <div className="g u2-offer-steps">
-        <h2>순서 점검</h2>
+      {stage === 'check' ? <div className="g u2-offer-steps">
         <dl><div><dt>폰 네트워크</dt><dd>{navigator.onLine ? '연결 표시' : '연결 없음'}</dd></div>
           <div><dt>Wi-Fi 로그인</dt><dd>확인 못 함</dd></div>
           <div><dt>서버</dt><dd>{stage === 'check' ? '응답 없음' : '확인 못 함'}</dd></div>
           {['Wi-Fi (Jetson)', 'foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절'].map((step) => <div key={step}><dt>{step}</dt><dd>확인 못 함</dd></div>)}
         </dl>
-      </div> : <div className="g u2-offer-steps">
+      </div> : stage === 'network' ? null : waiting && elapsed ? <section className="g dk u2-offer-reminder" role="dialog" aria-label="연결 QR 읽기 안내">
+        <h2>QR을 30초 동안 읽지 못했습니다</h2>
+        <ol><li>폰을 로봇 머리 앞 30 cm에 똑바로 대 주세요.</li><li>폰 화면 밝기를 최대로 올려 주세요.</li><li>로봇이 연결 대기인지 확인해 주세요.</li></ol>
+        <div><button type="button" className="btn pri" onClick={retry}>새 QR 받기</button><button type="button" className="btn" onClick={() => setElapsed(false)}>계속 기다리기</button></div>
+      </section> : <div className="g dk u2-offer-steps">
         <h2>1 · 현장 Wi-Fi에 연결하기</h2><p>폰의 Wi-Fi 설정에서 현장 네트워크를 확인하세요.</p>
         <h2>2 · 폰 화면을 로봇 얼굴 카메라에 비추기</h2><p>약 30 cm 앞에서 비추면 읽은 로봇의 기체번호가 표시됩니다.</p>
         {waiting && <p role="status">인식 기다리는 중</p>}
         <button type="button" className="btn" onClick={legacy}>노트북에서 받은 6자리 코드 입력</button>
       </div>}
     </div>
-    {waiting && elapsed && <section className="g u2-offer-reminder" role="dialog" aria-label="연결 QR 읽기 안내">
-      <h2>QR을 30초 동안 읽지 못했습니다</h2><p>폰을 로봇 머리 앞 30 cm에 똑바로 대고 화면 밝기와 로봇의 연결 대기 상태를 확인하세요.</p>
-      <div><button type="button" className="btn pri" onClick={retry}>새 QR 받기</button><button type="button" className="btn" onClick={() => setElapsed(false)}>계속 기다리기</button></div>
-    </section>}
   </section>;
 }

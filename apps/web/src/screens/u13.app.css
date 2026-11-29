@@ -26,7 +26,8 @@
 .u134 .u134-btns button{flex:1;width:auto}
 
 /* 설치형 앱은 운영자 앱의 시안 배경을 그대로 쓴다. */
-.u13:not([data-native-phone]) .bg{background-image:none}
+.u13 .bg{background-image:none}
+.u13[data-native-phone] .bg{background-image:url(/login/operator-factory.webp)}
 .fh.phone:has(.u134[data-native-phone]) .fh-head{position:absolute;z-index:5;top:12px;right:12px;left:auto;padding:0;min-height:0;background:none;border:0}
 .fh.phone:has(.u134[data-native-phone]) .fh-head>:not(details.fh-more){display:none}
 .u134[data-native-phone] .u134-btns button{width:100%}

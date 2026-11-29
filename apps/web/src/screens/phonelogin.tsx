@@ -7,7 +7,7 @@ import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u13.css';
 import './u13.app.css';
-import { inApp } from '../stage';
+import { inOperatorApp } from '../stage';
 import { PW_RULE, usePwChange, type LoginBad } from '../loginform';
 
 /** 시안 아래 줄 글(마침표 없이 시안 그대로) */
@@ -25,7 +25,7 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
   useEffect(() => { (bad === 'username' || bad === 'both' ? user : bad === 'password' ? pass : null)?.current?.focus(); }, [bad, tick]);
   const cls = (k: 'username' | 'password') => `inp${foc === k ? ' foc' : ''}${bad === k || bad === 'both' ? ' bad' : ''}`;
   const on = (k: string) => ({ onFocus: () => setFoc(k), onBlur: () => setFoc('') });
-  return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login" data-native-phone={inApp() || undefined}>
+  return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login" data-native-phone={inOperatorApp() || undefined}>
     <div className="bg" />
     <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '330px', padding: '20px 20px 16px', borderRadius: '22px' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontWeight: 900, letterSpacing: '.08em', fontSize: '13px' }}>FOOTHOLD</span><h1 style={{ fontSize: '19px', fontWeight: 800 }}>로그인</h1></div>

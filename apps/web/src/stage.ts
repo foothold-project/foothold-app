@@ -23,7 +23,14 @@ export const PHONE_Q = '(max-width: 767.98px), (pointer: coarse) and (orientatio
 export const watchQ = (q: string) => (f: () => void) => { const m = matchMedia(q); m.addEventListener('change', f); return () => m.removeEventListener('change', f); };
 const watchPhone = watchQ(PHONE_Q);
 export const inApp = () => /\bFootholdApp\//.test(navigator.userAgent);
-export const usePhone = () => useSyncExternalStore(watchPhone, () => inApp() || matchMedia(PHONE_Q).matches);
+
+/** 1.3.2부터 설치형 운영자 앱. 앞선 버전은 기존 직결·시뮬 동선을 쓴다. */
+export function inOperatorApp() {
+  const [, major, minor, patch] = navigator.userAgent.match(/\bFootholdApp\/(\d+)\.(\d+)\.(\d+)\b/) ?? [];
+  return Number(major) > 1 || (major === '1' && (Number(minor) > 3 || (minor === '3' && Number(patch) >= 2)));
+}
+
+export const usePhone = () => useSyncExternalStore(watchPhone, () => inOperatorApp() || matchMedia(PHONE_Q).matches);
 
 /** PC 무대 = 시안 1920 × 1080. 창 크기에 맞춰 비율 그대로 줄이거나 늘리고(transform scale) 남는 쪽은 바탕색. 어떤 창에서도 스크롤 바 없음 */
 export const STAGE_W = 1920, STAGE_H = 1080;

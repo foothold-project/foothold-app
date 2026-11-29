@@ -114,6 +114,8 @@
 .proto.light.u1d .u1-pill{background:rgba(255,255,255,.86);border-color:rgba(20,30,50,.12);color:#16191f}
 /* 임무 카드(시안 u1_1 · u1_11 왼쪽 아래 값 그대로 · screens/u1mission.tsx). 남은 거리 칸은 서버 값이 없어 없음 */
 .u1d .u1-mission{position:absolute;left:12px;bottom:12px;width:300px;padding:10px 14px 9px;border-radius:18px;color:#fff;z-index:2}
+.u1d [data-mission-swipe]{display:contents}
+.u1d [data-mission-swipe] .u1-mission{touch-action:pan-y}
 .u1d .u1-mission .row{display:flex;align-items:center}
 .u1d .u1-mission .mh{justify-content:space-between}.u1d .u1-mission .mh>.row{gap:7px;min-width:0}
 .u1d .u1-mission .mn{font-size:11px;font-weight:700;opacity:.75;white-space:nowrap}

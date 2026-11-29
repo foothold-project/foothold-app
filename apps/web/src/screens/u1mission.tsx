@@ -77,7 +77,7 @@ export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: Ru
 /** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */
 /** 왼쪽 시점 단추(시안 u1_1 · U1-08 따라 · 위 · 3D). follow = 로봇 둘레(판의 반 · 판 밖으로 안 나감) · top = 판 전체 */
 export type MapSight = 'follow' | 'top';
-export function MissionMap({ m, run, pose, view = 'top' }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight }) {
+export function MissionMap({ m, run, pose, view = 'top', rawImage }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight; rawImage?: boolean }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null);
   useEffect(() => {
     setV(null);
@@ -109,7 +109,7 @@ export function MissionMap({ m, run, pose, view = 'top' }: { m: Mission | null; 
   const pts = (l: typeof on) => l.map(([w]) => px(v, w.x, w.y).join(',')).join(' ');
   const now = on.find(([, i]) => i === run.step);
   return <svg ref={el} className="u1-mmap" viewBox={box.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map>
-    <MapImage id={v.id} width={v.width} height={v.height} />
+    {rawImage ? <image href={api.imageUrl(v.id)} width={v.width} height={v.height} /> : <MapImage id={v.id} width={v.width} height={v.height} />}
     <polyline className="rt" points={pts(on)} />
     <polyline className="rt done" points={pts(on.filter(([, i]) => i <= run.step))} />
     {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < run.progress.done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
@@ -132,9 +132,20 @@ export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
 }
 
 /** 왼쪽 아래 카드 자리(시안 u1_1 · u1_15): 지금 임무 ↔ 다음 일. 다음 칸이 있을 때만 넘기기 점(시안 .row 점 · 시안은 세 장, 앞 일 카드는 자료가 없어 두 장) */
-export function MissionCards({ robot, m, run, hold }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string }) {
+export function MissionCards({ robot, m, run, hold, swipe }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string; swipe?: boolean }) {
   const next = useNext(robot), [page, setPage] = useState(0), at = next ? page : 0;
+  const touch = useRef<{ x: number; y: number }>();
   const dots = next ? <span className="row dots" role="group" aria-label="카드 넘기기">{['지금 임무', '다음 일'].map((t, i) =>
     <button key={t} type="button" aria-label={t} aria-pressed={at === i} className={at === i ? 'on' : undefined} onClick={() => setPage(i)} />)}</span> : undefined;
-  return at === 1 ? <NextCard m={next} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} />;
+  const card = at === 1 ? <NextCard m={next} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} />;
+  if (!swipe || !next) return card;
+  return <div data-mission-swipe onTouchStart={({ touches }) => {
+    touch.current = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : undefined;
+  }} onTouchCancel={() => { touch.current = undefined; }} onTouchEnd={({ changedTouches }) => {
+    const start = touch.current, end = changedTouches[0];
+    touch.current = undefined;
+    if (!start || !end) return;
+    const dx = end.clientX - start.x;
+    if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(end.clientY - start.y)) setPage(dx < 0 ? 1 : 0);
+  }}>{card}</div>;
 }

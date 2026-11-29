@@ -181,6 +181,22 @@ describe('다음 일 카드(시안 u1_15)', () => {
 
 describe('카드 넘기기(지금 임무 ↔ 다음 일)', () => {
   const later = (min: number) => new Date(Date.now() + min * 60000).toISOString();
+  it('설치 앱에서는 임무 카드를 가로로 밀어 다음 카드로 갔다 돌아온다', async () => {
+    apis({ slots: [slot('b', later(-10), later(20), 'run-2'), slot('c', later(30), later(55), null, 'sc-b')] } as unknown as ScheduleDay);
+    function Cards() { const r = run('MOVING'); return <MissionCards robot="r1" m={useMission('r1', r.run_id)} run={r} swipe />; }
+    await show(<Cards />);
+    const swipe = (from: number, to: number, y = 10) => act(() => {
+      const card = $('.u1-mission')!;
+      card.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [{ clientX: from, clientY: 10 }] }));
+      card.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true }), { changedTouches: [{ clientX: to, clientY: y }] }));
+    });
+    swipe(160, 100, 100);
+    expect($('.u1-mission b')!.textContent).toBe('공정 순찰 A');
+    swipe(160, 100);
+    expect($('.u1-mission b')!.textContent).toBe('밸브 점검 B');
+    swipe(100, 160);
+    expect($('.u1-mission b')!.textContent).toBe('공정 순찰 A');
+  });
   it('다음 칸이 있으면 점 둘 · 누르면 다음 일 카드 · 없으면 점 없음', async () => {
     apis({ slots: [slot('b', later(-10), later(20), 'run-2'), slot('c', later(30), later(55), null, 'sc-b')] } as unknown as ScheduleDay);
     function Cards() { const r = run('MOVING'); return <MissionCards robot="r1" m={useMission('r1', r.run_id)} run={r} />; }
