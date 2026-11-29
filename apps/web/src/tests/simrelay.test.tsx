@@ -27,14 +27,14 @@ const simRobot = (p: Partial<SimRobot> = {}): SimRobot => ({ generation: 1, robo
 const SIM: Robot = { ...ROBOTS[0], id: S1, name: 'Go2-S1', sim: true, demo: false, owner: 'u-lee', ownerName: '이OO', online: true, status: 'IDLE', mission: undefined } as Robot;
 
 type Reply = { status: number; body?: unknown };
-let calls: string[] = [], mine: SimRobot[] = [], post: () => Reply | Promise<Reply> = () => { mine = [simRobot()]; return { status: 201, body: mine[0] }; };
+let calls: string[] = [], mine: SimRobot[] = [], expired: unknown[] = [], post: () => Reply | Promise<Reply> = () => { mine = [simRobot()]; return { status: 201, body: mine[0] }; };
 function serve() {
   calls = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET', path = url.replace(/^\/api\/v1/, '').split('?')[0];
     calls.push(`${method} ${path}`);
     const rep: Reply = method === 'GET' && path === '/simulation/worlds' ? { status: 200, body: CATALOG }
-      : method === 'GET' && path === '/simulation/robots' ? { status: 200, body: { items: mine } }
+      : method === 'GET' && path === '/simulation/robots' ? { status: 200, body: { items: mine, expired } }
       : method === 'POST' && path === '/simulation/robots' ? await post()
       : method === 'DELETE' && path === `/simulation/robots/${S1}` ? (mine = [], { status: 204 })
       : { status: 404, body: { error: { code: 'NOT_FOUND', message: '', detail: {} } } };
@@ -72,7 +72,7 @@ async function mount(phone: boolean, hash: string, robots: Robot[] = [...ROBOTS,
 afterEach(() => {
   act(() => root?.unmount()); root = null; box?.remove(); sim.clear(); FakeWS.all = [];
   vi.unstubAllGlobals(); localStorage.clear(); location.hash = '';
-  post = () => { mine = [simRobot()]; return { status: 201, body: mine[0] }; };
+  post = () => { mine = [simRobot()]; return { status: 201, body: mine[0] }; }; expired = [];
 });
 
 describe('(a) 내 시뮬 띄우기 · 다시 들어가기 → 서버 경유 조종 화면(직결 0)', () => {
@@ -177,6 +177,53 @@ describe('넘기는 사이(띄우기 답 뒤 · 로봇 목록에 들기 전) (Co
     expect(location.hash).toBe('#/history');
     expect(sim.get().drive).toBeNull();
     expect(sim.get().step).toBe('pick');
+  });
+});
+
+describe('넘기는 사이 · Codex 788d28ed', () => {
+  const R3 = ROBOTS.find((r) => r.id === 'r3')!;
+  const go = (h: string) => act(() => { location.hash = h; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  it('P1: 넘기기를 시작한 화면을 떠나면(실기 하나가 있는 기록 화면) 머리 STOP 은 그 실기로 · 시뮬 정리 DELETE 0 · 돌아오면 다시 시뮬 슬롯', async () => {
+    serve(); mine = [simRobot()];
+    const w = await mount(true, '#/drive', [R3]);
+    click(btn('조종 화면 띄우기')!); await flush();
+    expect(sim.get().step).toBe('handoff');
+    go('#/history'); await flush();
+    click($('[data-stop]')!); await flush();
+    expect(w.of('stop').map((m) => m.robot)).toContain('r3');
+    expect(calls.filter((c) => c.startsWith('DELETE'))).toEqual([]);
+    expect(sim.get().step).toBe('handoff');
+  });
+  it('P1: 넘기기를 시작한 화면에서는 그대로 시뮬 슬롯(정리 DELETE) · 실기 STOP 없음', async () => {
+    serve(); mine = [simRobot()];
+    const w = await mount(true, '#/drive', [R3]);
+    click(btn('조종 화면 띄우기')!); await flush();
+    click($('[data-stop]')!); await flush();
+    expect(calls.filter((c) => c === `DELETE /simulation/robots/${S1}`)).toHaveLength(1);
+    expect(w.of('stop')).toHaveLength(0);
+  });
+  it('P2: 넘기는 사이 서버가 끝남(expired)을 알리면 넘기기를 거두고 다시 띄울 수 있음', async () => {
+    serve(); mine = [simRobot()];
+    await mount(true, '#/drive', ROBOTS);
+    click(btn('조종 화면 띄우기')!); await flush();
+    expect(sim.get().step).toBe('handoff');
+    mine = []; expired = [{ robot_id: S1, generation: 1, owner_id: 'u-lee', ended_at: '2026-11-29T00:00:00Z', reason: 'EXPIRED' }];
+    await act(async () => { await sim.load(); }); await flush();
+    expect(sim.get().step).toBe('pick');
+    expect(sim.get().drive).toBeNull();
+    expect(box.textContent).not.toContain('조종 화면을 여는 중입니다');
+    expect(box.textContent).toContain('시간이 다 되어 시뮬을 끝냈습니다');
+  });
+  it('P2: STOP 으로 넘기기를 거둔 뒤 같은 슬롯을 다시 띄우면 목록을 바로 다시 받음', async () => {
+    serve(); mine = [simRobot()];
+    await mount(true, '#/drive', ROBOTS);
+    click(btn('조종 화면 띄우기')!); await flush();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    click($('[data-stop]')!); await flush();
+    expect(sim.get().drive).toBeNull();
+    act(() => { void sim.start('empty', 'u-lee'); }); await flush();
+    expect(sim.get().step).toBe('handoff');
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -548,7 +548,7 @@ export const sim = {
     if (g !== gen || e0 !== epoch) return false;
     const completed = r.status === 'fulfilled' && S.robot && r.value.expired?.some((x) =>
       x.robot_id === S.robot!.robot_id && x.generation === S.robot!.generation && x.owner_id === S.robot!.owner_id);
-    if (completed && (S.step === 'drive' || S.step === 'linking' || S.step === 'checking')) {
+    if (completed && (S.step === 'drive' || S.step === 'linking' || S.step === 'checking' || S.step === 'handoff')) {   // 넘기는 사이 끝남도(목록에 안 든 채 · Codex 788d28ed P2)
       sim.close();
       set({ ...blank(), catalog: c.status === 'fulfilled' ? c.value : S.catalog, worldsOk: c.status === 'fulfilled',
         mine: r.status === 'fulfilled' ? r.value.items : [], listed: true,

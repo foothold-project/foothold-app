@@ -1247,6 +1247,8 @@ export const EN: Record<string, string> = {
   '조종 화면을 여는 중입니다 · 로봇 목록에 들어오면 엽니다.': 'Opening the drive screen · it opens once the robot appears in the list.',
   '로봇이 있는 층을 아직 모릅니다 · 시뮬 장소의 시나리오를 모두 보여 줍니다. 로봇이 있는 층의 시나리오를 고르세요.': 'The robot’s floor is not known yet, so all scenarios for the sim place are shown. Choose a scenario on the robot’s floor.',
   '시뮬 장소에 시나리오가 없습니다.': 'There are no scenarios in the sim place.',
+  // 시뮬 영상은 S9 전(app-lx ③)
+  '시뮬 로봇은 아직 영상 없음': 'No video from sim robots yet',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

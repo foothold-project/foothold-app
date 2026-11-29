@@ -95,6 +95,20 @@ function useList(kind: Plan, archived: boolean, only: { mine: boolean; floor: st
 export const useScenarios = (floor: string, mine: boolean, cancel?: AbortSignal) => useList('scenarios', false, { mine, floor }, cancel);
 export type ScenarioList = ReturnType<typeof useScenarios>;
 
+/** 시뮬 층(twin) → 서버가 쌍둥이로 확인한 원본 실기 층 id 들. 실기 층마다 승인 판의 simulation-twin 을 묻고 simulation_floor_id 가 이 층인 것만(404 · 실패 = 아님) */
+function useTwinSource(twin: string | undefined, real: ReturnType<typeof floorsOf>, cancel?: AbortSignal) {
+  const ask = twin ? real.filter((p) => p.floor.approved_version_id).map((p) => [p.floor.id, p.floor.approved_version_id!] as const) : [];
+  const key = ask.map((x) => x.join(':')).join(','), [src, setSrc] = useState<string[]>([]);
+  useEffect(() => {
+    setSrc([]);
+    if (!twin || !ask.length) return;
+    let live = true;
+    Promise.all(ask.map(([f, v]) => api.simTwin(v, cancel).then((t) => (t?.simulation_floor_id === twin ? f : null), () => null)))
+      .then((ids) => { if (live) setSrc(ids.filter((x): x is string => !!x)); });
+    return () => { live = false; };
+  }, [twin, key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return src;
+}
 /** 폰 조종 화면 «시나리오» 시트(RB-MAP-NO-SCEN 11-18 — 배정 대신 조종할 때 고름): 이 로봇이 있는 층의 실기 시나리오(실기 장소 층, 휴지통 제외).
  *  층을 모르거나 실기 장소 층이 아니면 실기 장소 시나리오 전체 + 안내 한 줄. 실행은 실기 실행기 전이라 «준비 중» 비활성(고르기만) */
 export function ScenarioPick({ robot, cancel, user }: Pick<Ctx, 'robot' | 'cancel'> & { user?: Ctx['user'] }) {
@@ -103,6 +117,9 @@ export function ScenarioPick({ robot, cancel, user }: Pick<Ctx, 'robot' | 'cance
   // 내가 띄운 시뮬(데모 아님)은 시뮬 장소 층의 시나리오(시뮬 = 실기 · 서버 경유 조종 화면에서도 리허설 시나리오를 고름 · Codex c5c42222 P2). 실기 · 데모는 실기 장소 그대로
   const simPlace = !!robot.sim && robot.demo !== true;
   const t = useTree(cancel), real = floorsOf(t.tree).filter((p) => purposeOf(p.site) === (simPlace ? 'SIM' : 'REAL')), here = real.find((p) => p.floor.id === at);
+  // 시뮬 층이 실기 층의 3D 쌍둥이면, 서버가 그 쌍둥이를 확인해 준 원본 실기 층(simulation-twin 의 simulation_floor_id = 이 층)의 시나리오도 고른다.
+  // 서버가 그 시나리오 지점을 쌍둥이 위로 옮겨 돌린다(test_voxel_annotations). 확인 안 된 실기 층 시나리오는 넣지 않음(Codex 788d28ed P2)
+  const src = useTwinSource(simPlace ? here?.floor.id : undefined, floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), cancel);
   const [all, setAll] = useState<Scenario[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [pick, setPick] = useState('');
   useEffect(() => {
     let live = true;
@@ -111,7 +128,7 @@ export function ScenarioPick({ robot, cancel, user }: Pick<Ctx, 'robot' | 'cance
     return () => { live = false; };
   }, [n]);
   const where = (x: Scenario) => real.find((p) => x.floor_ids.includes(p.floor.id));
-  const list = t.tree && all ? all.filter((x) => (here ? x.floor_ids.includes(here.floor.id) : !!where(x))) : null, chosen = list?.find((x) => x.id === pick);
+  const list = t.tree && all ? all.filter((x) => (here ? x.floor_ids.includes(here.floor.id) || x.floor_ids.some((f) => src.includes(f)) : !!where(x))) : null, chosen = list?.find((x) => x.id === pick);
   const assign = useAssign(robot.id, chosen?.id, cancel);
   return <>
     <h2>시나리오 고르기</h2>

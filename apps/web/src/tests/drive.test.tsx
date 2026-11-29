@@ -11,6 +11,7 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
+import { simMedia } from '../drivemedia';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
 import { driveBlock } from '../fake';
@@ -2764,13 +2765,23 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(half[0]).toBeGreaterThan(0); expect(half[0]).toBeLessThanOrEqual(1.5);
     expect(cmds().every((m) => m.robot === 'r7')).toBe(true);
   });
-  it('내가 띄운 시뮬 u1 은 drive-media(rgb · lidar)를 구독 · 서버가 아직 안 보내면(S9 전) 보통의 「영상 없음」 꼴 (Codex c5c42222 P2 카메라)', () => {
+  it('내가 띄운 시뮬 u1 은 drive-media 소켓을 열지 않고 「영상 없음」 · simMedia 한 곳을 켜면(S9 뒤) 열고, 4403 이면 다시 붙지 않음 (app-lx ③ · Codex c5c42222 P2 카메라를 바꿈)', () => {
+    const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`));
     open(false);
-    const live = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`) && x.readyState !== 3);
-    expect(live('rgb')).toHaveLength(1);
-    expect(live('lidar')).toHaveLength(1);
-    expect(box.querySelector('[data-sd-cam]')).not.toBeNull();   // 그림 없음 칸(글) · 깨진 그림 0
+    expect(media('rgb')).toHaveLength(0);
+    expect(media('lidar')).toHaveLength(0);
+    expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
     expect(box.querySelector('img.dv-video')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove();
+    simMedia.on = true;
+    try {
+      open(false);
+      expect(media('rgb').filter((x) => x.readyState !== 3)).toHaveLength(1);
+      act(() => media('rgb')[0].drop(4403));
+      act(() => { vi.advanceTimersByTime(10_000); });
+      expect(media('rgb')).toHaveLength(1);   // 다시 붙지 않음
+      expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
+    } finally { simMedia.on = false; }
   });
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });

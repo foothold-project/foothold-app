@@ -252,7 +252,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   useEffect(() => { if (stale) simAsked.current = ''; }, [stale]);   // 목록 받기 실패 = 다시 받을 수 있게(성공인데 아직 없으면 「다시 확인」으로 · 받기 되풀이 없음)
   useEffect(() => {
     const id = sv.drive;
-    if (!id) { simFrom.current = null; return; }
+    if (!id) { simFrom.current = null; simAsked.current = ''; return; }   // 넘기기가 거둬지면 같은 슬롯을 다시 띄울 때 바로 목록을 받게(Codex 788d28ed P2)
     if (simFrom.current?.id !== id) simFrom.current = { id, want };
     const stay = simFrom.current.want !== want;
     if (!pool.some((r) => r.id === id)) { const k = `${id}:${sv.driveTry}`; if (simAsked.current !== k) { simAsked.current = k; refresh(); } return; }
@@ -291,7 +291,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const fieldOnly = ctl ? stops.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
   const simOnly = !!off && every.every((r) => r.sim), allName = simOnly ? '내 시뮬 모두 정지' : off ? '멈출 수 있는 로봇 모두 정지' : '모두 정지';
   // 떠 있거나 띄우는 중인 내 시뮬(sim.live())이 있으면 STOP·Space 는 그 슬롯으로 — 폰 조종 화면, PC 로봇 탭에서 고른 정지 가능한 로봇은 예외(그 로봇)
-  const toSim = !open && !!sim.live() && (ctl ? !target && !stops.length : phone || !target || !canStop);   // 관제는 고르기(D1) · 정지 가능 로봇이 하나도 없을 때만 시뮬로 바로
+  // 넘기는 중(handoff)인 시뮬은 그 넘기기를 시작한 화면에서만 STOP 을 가져간다. 다른 화면에서는 보통 대상 고르기(고른 실기가 있으면 그 로봇 · Codex 788d28ed P1)
+  const handoffAway = sv.step === 'handoff' && !!simFrom.current && simFrom.current.want !== want;
+  const toSim = !open && !!sim.live() && (ctl ? !target && !stops.length : handoffAway ? !target || !canStop : phone || !target || !canStop);   // 관제는 고르기(D1) · 정지 가능 로봇이 하나도 없을 때만 시뮬로 바로
   // 폰 홈(로봇 연결) 머리의 STOP 은 멈출 것이 하나도 없다고 확인될 때만 숨긴다(10-28 사용자). 멈출 것 = 연결된 로봇·조종권자가 있는 로봇(내 조종권·반납 확인 중·실행 포함)·끝나지 않은 실행·
   // 떠 있는 내 시뮬(띄우는 중·끝내는 중·정리 대상). 모르면 보인다 — 실시간 끊김·첫 상태 전·로봇 목록 다시 받기 실패(stale)·시뮬 목록 전(처음으로 뒤 포함)·관리자 오류(설정 없음은 시뮬이 없다는 뜻이라 예외)
   const calm = phone && tab === 'drive' && !open && !simOpen && !toSim && net.at === 'open' && !stale
