@@ -80,7 +80,7 @@ def record_lease_decision(db, org_id, robot_id, body):
     requester, decider = UUID(data['requester_id']), UUID(body['user_id'])
     row = Approval(org_id=org_id, kind='LEASE_REQUEST', status='APPROVED' if approved else 'REJECTED',
         target_type='robot', target_id=robot_id, requester_id=requester, decider_id=decider,
-        assignee_id=UUID(data['assignee_id']) if data.get('assignee_id') else None, duration=None, reason='',
+        assignee_id=UUID(data['assignee_id']) if data.get('assignee_id') else None, duration=data.get('duration'), reason='',
         created_at=at - timedelta(seconds=max(0.0, float(data.get('waited_s') or 0))), decided_at=at)
     db.add(row)
     db.flush()

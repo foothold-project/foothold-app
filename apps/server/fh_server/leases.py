@@ -4,6 +4,7 @@ Callers apply returned effects in order. All deadlines use the injected monotoni
 clock; UTC timestamps are presentation concerns in the transport adapter.
 """
 from dataclasses import dataclass, field
+from datetime import timedelta, timezone
 from typing import Callable
 from uuid import uuid4
 
@@ -26,6 +27,22 @@ DRIVING_WINDOW_S = 2.0
 # 화면 단추는 lease_actions 로만 정한다.
 REQUEST_TIMEOUT_S = 30
 LEASE_ACTIONS = ('none', 'request', 'cancel', 'recall', 'return')
+# 조종권 기간 (팀장 11/29 20:40 · A4): URGENT 긴급 (조종을 끝내면 바로 반납, 시간 끝 없음) · H1 1 시간 ·
+# TODAY 그날 23:59 KST 까지 · PERMANENT 아예 (담당 바꾸기 결재, 시간 끝 없음). 끝나면 PERIOD_END 로 반납.
+LEASE_DURATIONS = ('URGENT', 'H1', 'TODAY', 'PERMANENT')
+PERIOD_END = 'lease_period_end'
+KST = timezone(timedelta(hours=9))
+
+
+def period_seconds(duration, at):
+    """Seconds a granted lease lasts from UTC `at`, or None for no timer. Pure: the caller passes the time."""
+    if duration == 'H1':
+        return 3600
+    if duration == 'TODAY':
+        local = at.astimezone(KST)
+        end = local.replace(hour=23, minute=59, second=0, microsecond=0)
+        return max(0, int((end - local).total_seconds()))
+    return None
 
 
 class LeaseError(Exception):
@@ -55,6 +72,8 @@ class Holder:
     tokens: float = 3.0
     last_drive: float = float('-inf')  # last accepted non-zero cmd (DRIVING_WINDOW_S)
     granted: bool = False  # reached through an approved request (or its return): lends rights (11/29 D11)
+    duration: str | None = None  # LEASE_DURATIONS, from the approved request
+    until: float | None = None  # injected-clock end of the period (H1 · TODAY); None: no timer
 
 
 @dataclass
@@ -69,7 +88,8 @@ class Request:
     started: float = 0.0  # injected clock when asked (the approval's created_at = decided - waited)
     assignee: dict | None = None  # {'id', 'display_name'} of the robot's assignee when asked, for the notice
     robot_name: str | None = None
-    duration: str | None = None  # request-length slot (urgent · 1 h · today · always): direction only, always None
+    duration: str | None = None  # LEASE_DURATIONS chosen by the requester (A4 기간), or None
+    hold_s: float | None = None  # period length from the grant; None: no timer
 
 
 @dataclass
@@ -117,8 +137,10 @@ class Arbiter:
     def effect(self, target, robot, *, cause=None, **body):
         return Effect(target, robot, body, cause)
 
-    def audit(self, robot, op, actor=None, other=None, severity=None, data=None):
-        extra = {'severity': severity} if severity else {}
+    def audit(self, robot, op, actor=None, other=None, severity=None, data=None, **fields):
+        extra = {k: v for k, v in fields.items() if v is not None}  # lease_log duration · reason (A4)
+        if severity:
+            extra['severity'] = severity
         if data:
             extra['data'] = data
         return self.effect('audit', robot, op=op, user_id=actor.user if actor else None,
@@ -200,7 +222,9 @@ class Arbiter:
         if op is not None and (h or tr):
             # A forced take names the ORG_ADMIN who took it as the other party.
             effects += [self.audit(robot, op, h.actor if h else tr.actor,
-                                   actor if cause == 'admin_takeover' else None)]
+                                   actor if cause == 'admin_takeover' else None,
+                                   duration=h.duration if h else None,
+                                   reason=(notice or cause) if h and h.duration else None)]  # 기간 조종권만
         return effects
 
     def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None, granted=None):
@@ -312,7 +336,7 @@ class Arbiter:
         return 'request'
 
     def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None,
-                assignee=None, robot_name=None):
+                assignee=None, robot_name=None, duration=None, hold_s=None):
         """A non-assignee asks for someone else's robot, free or held. approvers: the connections asked,
         chosen by the transport: ORG_ADMIN screens (route ADMIN, 11/29 18:04), never the assignee's. Only
         they may answer. None keeps the old holder-asks rule; then the route follows the holder's role
@@ -339,9 +363,9 @@ class Arbiter:
         route = route or 'OWNER'
         at = self.clock()
         req = Request(self.ids(), actor, holder, at + timeout, approvers=approvers, route=route, started=at,
-                      assignee=assignee, robot_name=robot_name)
+                      assignee=assignee, robot_name=robot_name, duration=duration, hold_s=hold_s)
         r.request = req
-        body = dict(t='lease.requested', request_id=req.id, route=route,
+        body = dict(t='lease.requested', request_id=req.id, route=route, duration=duration,
                     requester={'id': actor.user, 'display_name': actor.display_name, 'role': actor.role},
                     expires_in=timeout, assignee=assignee, robot_name=robot_name)
         return [*(self.effect(c, robot, **body) for c in approvers), self.notify(robot, actor),
@@ -460,12 +484,16 @@ class Arbiter:
             return []
         at = self.clock()
         r.transfer = None
-        r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted)
+        req = tr.request
+        r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted,
+                          duration=req.duration if req else None,
+                          until=at + req.hold_s if req and req.hold_s is not None else None)
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
         if tr.request:
             effects += [*self.result(robot, tr.request, 'ACCEPTED'),
-                        self.audit(robot, 'ACCEPT', tr.request.approver or tr.request.holder, tr.actor)]
+                        self.audit(robot, 'ACCEPT', tr.request.approver or tr.request.holder, tr.actor,
+                                   duration=tr.request.duration)]
         return effects
 
     def tick(self):
@@ -485,7 +513,12 @@ class Arbiter:
                 req, r.request = r.request, None
                 r.cooldown[req.actor.user] = at + 30
                 effects += [*self.result(robot, req, 'TIMEOUT'), self.audit(robot, 'TIMEOUT', req.actor, req.holder)]
-            if r.holder and r.holder.actor and at - r.holder.heartbeat >= 15:
+            if r.holder and r.holder.actor and r.holder.until is not None and at >= r.holder.until:
+                # 기간 끝 (A4): 넘김처럼 0 으로 세우고 (잠그지 않음) 쥔 화면에 까닭. 조종권은 풀려 담당자에게
+                # (돌고 있는 임무는 heartbeat 만료와 같이 RUN 으로 이어 간다).
+                effects += (self.to_run(robot) if r.holder.holder_type == 'USER' and self.run_continues(robot)
+                            else self.revoke(robot, op='EXPIRE', cause='lease_release', notice=PERIOD_END))
+            elif r.holder and r.holder.actor and at - r.holder.heartbeat >= 15:
                 effects += (self.to_run(robot) if r.holder.holder_type == 'USER' and self.run_continues(robot)
                             else self.revoke(robot, op='EXPIRE'))
         return effects
