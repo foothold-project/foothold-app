@@ -18,7 +18,7 @@ enum class Event {
     robot_fall_recovery_stand, factory_handover, mode_high, mode_high_retry,
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
-    app_key, app_drop, handover_refused, gait_cancelled, map_switch
+    app_key, app_drop, handover_refused, gait_cancelled, map_switch, app_start_cancelled
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -41,6 +41,8 @@ struct LowState {
     std::optional<Wanted> app_want;
     // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
     bool app_stop = false;
+    // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
+    bool app_start = false;
 };
 struct Estimate {
     float raw_vx;
@@ -238,6 +240,11 @@ private:
     Phase phase_ = Phase::high;
     Gait gait_ = Gait::none;
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
+    // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
+    bool app_started_ = false;
+    // App STOP seen while a mode call of that START was in flight (Codex r4 P1): no new mode call; a
+    // release already in flight that lands in low sits down under control.
+    bool app_cancel_on_low_ = false;
     bool lie_latched_ = false, ame2_latched_ = false, move_latched_ = false, handover_latched_ = false;
     const char* refusal_ = nullptr;
     std::optional<Tick> still_since_;
