@@ -118,6 +118,22 @@ describe('로그인·세션', () => {
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.4-dev');
     try { expect(await body()).toMatchObject({ client: 'web', device_label: 'FOOTHOLD 앱 1.2.4-dev' }); } finally { ua.mockRestore(); }
   });
+  it('[조정 23:53] 휴대폰 브라우저면 「휴대폰 브라우저」: userAgentData.mobile 먼저, 없으면 UA 의 Mobi · Android · iPhone', async () => {
+    const body = async () => {
+      serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
+      await api.login('kim', 'pw');
+      return calls.filter((c) => c.path === '/auth/login').pop()!.body;
+    };
+    const ua = vi.spyOn(navigator, 'userAgent', 'get');
+    try {
+      for (const [u, want] of [['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', '휴대폰 브라우저'], ['Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36', '휴대폰 브라우저'], ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36', 'PC 브라우저']] as const) {
+        ua.mockReturnValue(u); expect(await body()).toMatchObject({ client: 'web', device_label: want });
+      }
+      ua.mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36');   // UA 는 휴대폰이어도 userAgentData.mobile false 가 먼저
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { userAgentData: { mobile: false } }));
+      expect(await body()).toMatchObject({ device_label: 'PC 브라우저' });
+    } finally { ua.mockRestore(); vi.unstubAllGlobals(); }
+  });
   it('로그인 → /me 역할·/robots → 관제. 로그인 응답의 CSRF 로 변경 요청', async () => {
     serve({ 'GET /auth/session': NO_LOGIN, 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'csrf-L', access_token: null, refresh_token: null } },
       'GET /me': { status: 200, body: KIM }, 'GET /robots': { status: 200, body: { items: [robot('r-a', 'Go2-A', 'o1', '이운영')], next_cursor: null } },

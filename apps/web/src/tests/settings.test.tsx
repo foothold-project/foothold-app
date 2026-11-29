@@ -275,16 +275,16 @@ describe('총괄 — 계정 관리', () => {
     let ended = false;
     serve(signedIn(KIM, {
       'GET /users/o1/sessions': () => ({ status: 200, body: { items: [sess('s1', '웹 브라우저', ended ? { revoked_at: past } : {}), sess('s2', '현장 폰', { client: 'app' }),
-        sess('s3', '옛 노트북', { revoked_at: past }), sess('s4', '만료된 폰', { expires_at: past }), sess('s5', 'FOOTHOLD 앱 1.2.4')], next_cursor: null } }),
+        sess('s3', '옛 노트북', { revoked_at: past }), sess('s4', '만료된 폰', { expires_at: past }), sess('s5', 'FOOTHOLD 앱 1.2.4'), sess('s6', '휴대폰 브라우저')], next_cursor: null } }),
       'DELETE /users/o1/sessions/s1': () => { ended = true; return { status: 204 }; },
     }));
     await open();
     await pick('이운영');
     const devs = () => $('[aria-label="로그인 기기"]', card('계정 상세'))!;
     const list = () => [...devs().querySelectorAll('li b')].map((b) => b.textContent);
-    expect(list()).toEqual(['웹 브라우저', '현장 폰', 'FOOTHOLD 앱 1.2.4']);
+    expect(list()).toEqual(['웹 브라우저', '현장 폰', 'FOOTHOLD 앱 1.2.4', '휴대폰 브라우저']);
     // 실패 목록 11: 기기 종류 글은 「웹」 이 아니라 PC · 앱(WebView 는 client web 이지만 기기 이름 FOOTHOLD 앱 = 앱)
-    expect([...devs().querySelectorAll('li > span.lbl:not(.fh-grow)')].map((x) => x.textContent)).toEqual(['PC', '앱', '앱']);
+    expect([...devs().querySelectorAll('li > span.lbl:not(.fh-grow)')].map((x) => x.textContent)).toEqual(['PC', '앱', '앱', '휴대폰']);   // 휴대폰 브라우저(조정 23:53) = 휴대폰
     await click(btn('로그아웃시키기', devs().querySelector('li')!));
     expect(sent('DELETE', '/users/o1/sessions/s1')).toHaveLength(0);   // 확인 전에는 보내지 않음
     expect(card('확인').textContent).toContain('이운영의 «웹 브라우저» 로그인을 끝낼까요?');
@@ -293,7 +293,7 @@ describe('총괄 — 계정 관리', () => {
     await click(btn('로그아웃시키기', devs().querySelector('li')!));
     await click(btn('로그아웃시키기', card('확인')));
     expect(sent('DELETE', '/users/o1/sessions/s1')).toHaveLength(1);
-    expect(list()).toEqual(['현장 폰', 'FOOTHOLD 앱 1.2.4']);
+    expect(list()).toEqual(['현장 폰', 'FOOTHOLD 앱 1.2.4', '휴대폰 브라우저']);
     expect(devs().textContent).toContain('웹 브라우저 로그인을 끝냈습니다.');
   });
 
