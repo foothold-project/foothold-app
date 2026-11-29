@@ -342,4 +342,4 @@
 .u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}
 @media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
 /* 큰 보기(전체 화면)에서도 실시간 정보 · STOP 줄 칸은 같은 왼쪽 위(팀장 01:14 「계속 띄워 놓으랬지」): 보기 칸(z 6) 위 · 돌아가기 · 지도 이름 · 3DGS 단추 줄 아래. 자리(W1 01:2x): 이름 · 지도 이름표 · 임무 카드 · 3DGS 줄 아래 */
-.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:306px!important;width:560px!important;z-index:7}
+.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:306px!important;width:560px!important;z-index:7!important}   /* 인라인 zIndex 3 이 이겨 큰 보기 칸(z 6) 아래 묻혔음(mai 01:38) */
