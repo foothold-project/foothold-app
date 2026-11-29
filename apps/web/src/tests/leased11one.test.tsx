@@ -34,7 +34,7 @@ const leaseA = (r: string, holder: Parameters<typeof lease>[1], id: string | nul
 let reply: (m: Record<string, unknown>) => unknown = () => ({ ok: true });
 function serve(...ids: string[]) {
   w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
-  w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ...(reply(m) as object) }); };
+  w.auto = (m) => { const x = reply(m); if (x !== null) w.recv({ t: 'reply', id: m.id, ...(x as object) }); };   // null = 답 안 함(아직 안 옴)
   act(() => { w.open(); ids.forEach((id) => push(id)); });
 }
 const pick = (name: string) => click([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === name)!);
@@ -104,6 +104,53 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
     expect(drive().textContent).toContain('조종 시작');
     expect(drive().getAttribute('aria-disabled')).toBeNull();
     expect(why()).toBe('');
+  });
+  // reviewer 16:22 구멍 · lead 결정 나: 담당자가 빌려준 뒤 서버 action 이 none · return · cancel · 없음이어도 조종 단추는 흐림 · 누르면 까닭만 · 보냄 0
+  for (const a of ['none', 'return', 'cancel', undefined]) it(`담당 본인 · 남(이OO)이 쥠 · action ${a ?? '없음'}: 조종 단추 흐림 · 「되찾기는 총괄에게」 까닭 · 눌러도 request · take · recall 0`, () => {
+    mount('u-park', ON(a ? { leaseActions: a } : {}));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, a)); });
+    expect(drive().textContent).toContain('조종 시작');
+    expect(drive().getAttribute('aria-disabled')).toBe('true');
+    expect(why()).toBe(a === 'cancel' ? '조종권 요청의 답을 기다리는 중입니다.' : '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요');   // cancel = 걸린 요청이 있음(P3: 같은 상태에서 까닭)   // 담당자는 서버가 none 만 줌(되찾기 단추 없음 · app-lx 16:21)
+    click(drive());
+    for (const t of ['lease.request', 'lease.take', 'lease.recall']) expect(w.of(t)).toHaveLength(0);
+  });
+  it('운영자 · 남이 쥠 · action return 처럼 request · recall · cancel 아닌 값: 조종 단추 흐림 · 일반 까닭 · 보냄 0', () => {
+    mount('u-lee', ON({ leaseActions: 'none' }));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, null, 'none')); });
+    expect(drive().getAttribute('aria-disabled')).toBe('true');
+    expect(why()).toContain('다른 사람이 조종권을 쥐고 있습니다. 옆 조종권 단추를 쓰세요.');
+    click(drive());
+    for (const t of ['lease.request', 'lease.take', 'lease.recall']) expect(w.of(t)).toHaveLength(0);
+  });
+  it('운영자 · 아무도 안 쥠 · 서버 action cancel · 내 요청 기록 없음(새로 고침 등): 조종 단추 흐림 · 「답을 기다리는 중」 · 보냄 0 (Codex P2 16:25)', () => {
+    mount('u-lee', ON({ leaseActions: 'cancel' }));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', null, null, 'cancel')); });
+    expect(btn()!.getAttribute('data-u4-lease')).toBe('cancel');
+    expect(drive().getAttribute('aria-disabled')).toBe('true');
+    expect(why()).toContain('조종권 요청의 답을 기다리는 중입니다.');
+    click(drive());
+    for (const t of ['lease.request', 'lease.take', 'lease.recall']) expect(w.of(t)).toHaveLength(0);
+  });
+  it('총괄 · 회수를 누른 뒤(답 전): 까닭이 「회수하는 중」 · 「회수를 누르세요」 아님 · 조종 단추로 보냄 0 (Codex P3 16:25)', () => {
+    mount('u-kim', ON({ leaseActions: 'recall' }));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    reply = (m) => (m.t === 'lease.recall' ? null : { ok: true });   // 회수 답이 아직 안 옴
+    click(btn()!);
+    expect(w.of('lease.recall')).toHaveLength(1);
+    expect(why()).toContain('조종권을 회수하는 중입니다.');
+    expect(why()).not.toContain('회수를 누르세요');
+    click(drive());
+    expect(w.of('lease.recall')).toHaveLength(1);
+    for (const t of ['lease.request', 'lease.take']) expect(w.of(t)).toHaveLength(0);
   });
   it('데모 로봇(남의 담당): 까닭이 「내 담당 데모 로봇만 조종할 수 있습니다.」(시뮬이라 하지 않음)', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', state: 'IDLE', demo: true, location_label: null, busy_label: null, busy_slot_id: null }] } as never);

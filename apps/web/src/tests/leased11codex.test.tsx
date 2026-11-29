@@ -127,12 +127,12 @@ describe('[P2] 회수는 정지 확인 성공 · 실패까지 따라감', () => 
 });
 
 describe('[P1] 담당자가 조종 시작하면 lease.take(남이 쥐어도 · 요청 아님)', () => {
-  it('PC 로봇 탭: 남(LEE)이 쥔 내 로봇 r7 → lease.take', () => {
+  it('PC 로봇 탭: 남(LEE)이 쥔 내 로봇 r7 → 조종 단추는 흐림 · 보냄 0 (D11 lead 16:21 결정 나 · 서버는 담당자에게 되찾기를 주지 않음)', () => {
     mount('u-park', ON());
     serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'none')); });
     click($('[data-u4-drive]')!);
-    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(w.of('lease.take')).toEqual([]);
     expect(w.of('lease.request')).toEqual([]);
   });
   it('폰 조종: 남이 쥔 내 로봇 → lease.take', () => {
