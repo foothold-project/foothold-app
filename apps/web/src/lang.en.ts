@@ -1298,6 +1298,7 @@ export const EN: Record<string, string> = {
   '마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.': 'The microphone is unavailable. Check the browser microphone permission.', '이 브라우저는 녹음을 지원하지 않습니다.': 'This browser cannot record audio.',
   '말을 보내지 못했습니다. 서버 연결을 확인하세요.': 'Could not send the speech. Check the server connection.', '복귀를 시작했습니다.': 'Return started.',
   '지금은 움직일 수 없어 버림': 'Dropped because the robot cannot move right now',
+  '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시': 'The sim body is changing · try again shortly',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1784,6 +1785,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^담당을 (.+)\(으\)로 지정했습니다\.$/, (m) => `${m[1]} assigned as owner.`],
   [/^(.+) 담당을 (.+)\(으\)로 지정할까요\? 지정한 뒤에는 담당 운영 관리자만 바꿀 수 있습니다\.$/, (m) => `Assign ${m[2]} as owner of ${m[1]}? After that, only the owning operator can change it.`],
   [/^(.+) 로봇을 지웠습니다\.$/, (m) => `Deleted robot ${m[1]}.`],
+  [/^(.+) 로봇을 보관했습니다 · 기록은 남습니다\.$/, (m) => `Archived robot ${m[1]} · history is kept.`],
   [/^요청을 처리하지 못했습니다\((.+)\)\.$/, (m) => `Could not process the request (${m[1]}).`],
   [/^지점 (\d+) 도착 · (.+?)( · 표시·기록만 했습니다\(실제 작업 없음\))?$/, (m) => `Arrived at point ${m[1]} · ${m[2] === '임무' ? 'mission' : m[2]}${m[3] ? ' · marked and recorded only (no real work)' : ''}`],
   [/^(.+)을 받지 못했습니다 · 서버 연결을 확인한 뒤 다시 여세요\.$/, (m) => `Could not load ${low(m[1])} · check the server connection and reopen.`],

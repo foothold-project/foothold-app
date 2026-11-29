@@ -22,6 +22,8 @@ export type SlamManifest = Pick<MappingBundleLink, 'session_id' | 'source' | 're
 
 const BASE = '/api/v1';
 /** 오류 본문이 없을 때(중간 프록시 오류 등)만 쓰는 문구. 서버 message 가 있으면 그것을 그대로 보인다(§1.4) */
+/** 서버 글이 없을 때 채우는 글(이 글이면 서버 글 없음) */
+export const fallbackText = (status: number) => FALLBACK[status] ?? '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.';
 const FALLBACK: Record<number, string> = {
   401: '로그인이 필요합니다. 다시 로그인하세요.',
   403: '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.',
@@ -101,7 +103,7 @@ async function call<T>(method: string, path: string, body?: unknown, { ms, cance
   if (res.ok) return data as T;
   const e = (data as Partial<ApiError> | null)?.error;
   if (res.status === 401 && path !== '/auth/login' && path !== '/auth/session') expireAuth();
-  throw new ApiFail(res.status, e?.code ?? 'INTERNAL_ERROR', e?.message || (FALLBACK[res.status] ?? '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.'), typeof e?.code === 'string', e?.detail ?? undefined);
+  throw new ApiFail(res.status, e?.code ?? 'INTERNAL_ERROR', e?.message || fallbackText(res.status), typeof e?.code === 'string', e?.detail ?? undefined);
 }
 
 /** 목록 쪽 넘김(§1.5)을 끝까지 */
