@@ -265,6 +265,7 @@ class Runner:
     def feed(self, chunk):
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
             self.mic_gap += 1  # 받아쓰는 중인 움직임 명령도 버린다 (끊긴 동안 정지를 못 들음 · Codex 30 차 P1)
+            self._cut_drive()
             self.segmenter.reset()
             self.flow.until = None
             self.seg_marks = set()
@@ -424,6 +425,7 @@ class Runner:
         finally:
             if getattr(self.io, 'eof_is_loss', True):
                 self.mic_gap += 1  # 소리 입력이 끝남: 받아쓰는 중인 움직임은 하지 않는다 (worker 를 기다리기 전에 · Codex 31 차 P1)
+                self._cut_drive()
             if self.worker is not None:
                 self.worker.join(self.timeout_s + 5)
             if self.player is not None:
@@ -447,6 +449,15 @@ class Runner:
     def _mic_lost(self):
         with self.pending_lock:
             self.mic_gap += 1
+        self._cut_drive()
+
+    def _cut_drive(self):
+        interrupt = getattr(self.actor, 'interrupt', None)
+        if interrupt is not None:
+            try:
+                interrupt()  # 움직이는 중이면 0 을 내고 멈춤 (Codex 39 차 P1)
+            except Exception:
+                pass
 
     def wait_closed(self, timeout=7.0):
         """종료 정지 (hub.close) 뒤에 부른다: WebRTC 끊기를 기한 안에서 마치게 (순정 앱 자리를 놓음 · Codex 30 차 P2)."""

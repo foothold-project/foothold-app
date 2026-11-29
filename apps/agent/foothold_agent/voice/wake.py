@@ -157,7 +157,7 @@ class Segmenter:
         self.buf = array('h')
         self.frames = []  # 지금 말 (프레임 목록)
         self.recent = []  # 말 앞 여유
-        self.loud = self.silent = 0
+        self.loud = self.silent = self.low = 0
         self.speaking = False
         self.capped = []
 
@@ -183,8 +183,12 @@ class Segmenter:
                 continue
             loud = db > max(self.noise, self.min_floor) + self.margin_db
             if not self.speaking:
-                if not loud:  # 조용할 때만 바닥 소음을 따라간다: 오를 때는 천천히 · 내릴 때는 바로 (Codex 30 차 P1)
-                    self.noise = db if db < self.noise else 0.95 * self.noise + 0.05 * db
+                if not loud:  # 조용할 때만 바닥 소음을 따라간다: 오를 때는 천천히 · 내릴 때는 0.3 s 이어질 때 (Codex 30 · 39 차)
+                    self.low = self.low + 1 if db < self.noise - 3 else 0
+                    if self.low >= 10:
+                        self.noise, self.low = db, 0
+                    elif db >= self.noise:
+                        self.noise = 0.95 * self.noise + 0.05 * db
                 self.recent = (self.recent + [frame])[-(self.pre + 2):]
                 self.loud = self.loud + 1 if loud else 0
                 if self.loud >= 2:

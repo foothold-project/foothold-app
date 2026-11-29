@@ -93,6 +93,10 @@ class Actor:
         """소리 길 바뀜을 사건 VOICE_SOURCE 로 (Hub 루프에서). source 'go2' 면 본체, 'app' 이면 앱 소리를 쓰라는 뜻."""
         self.hub._audit('VOICE_SOURCE', source=source, why=code, reason=SOURCE_KO.get(code or source, SOURCE_KO['error']))
 
+    def interrupt(self):
+        """마이크를 잃음 (정지를 못 들음): 움직이는 음성 명령을 바로 멈추게 한다 (Codex 39 차 P1 · SF-03)."""
+        self.cut = getattr(self, 'cut', 0) + 1
+
     async def _drive(self, drive):
         axes, duration = [float(v) for v in drive['axes']], float(drive['duration_s'])
         if len(axes) != 3 or not 0 < duration <= 5:
@@ -115,7 +119,12 @@ class Actor:
                 return self._send('cmd', lease_id=lease, seq=seq, vx=vx, vy=vy, wz=wz)
             cmd(*Z)  # 새 조종자는 0 부터 (fresh-neutral 관문)
             end = hub.now() + duration
+            cut = getattr(self, 'cut', 0)
             while hub.now() < end:
+                if getattr(self, 'cut', 0) != cut:
+                    if hub.owner is self.key:
+                        cmd(*Z)
+                    return 'interrupted'  # 마이크를 잃음: 0 을 내고 멈춘다
                 if hub.owner is not self.key or hub.session.core.latch:
                     return 'interrupted'  # 정지 · 다른 사람이 가져감: 바로 멈춘다
                 ack = cmd(*axes)

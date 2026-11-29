@@ -1379,3 +1379,34 @@ def test_old_webrtc_settings_keep_webrtc(monkeypatch):
     monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: ('webrtc', ip, key_file))
     assert R.make_io({'FOOTHOLD_VOICE_GO2_IP': '10.0.0.5'})[0] == 'webrtc'
     assert R.make_io({'FOOTHOLD_GO2_AES_KEY_FILE': '/k'})[0] == 'webrtc'
+
+
+def test_mic_loss_cuts_an_active_voice_drive(h):
+    # Codex 39 차 P1: 움직이는 중에 마이크가 끊기면 (정지를 못 들음) 바로 0 을 내고 멈춘다.
+    a = actor(h)
+
+    async def sleep(s):
+        h.clock.t = round(h.clock.t + s, 6)
+        h.state(False)
+        h.hub.tick()
+        if h.clock.t > 0.5:
+            a.interrupt()
+    a.sleep = sleep
+    assert run(h, a.execute(FORWARD)) == 'interrupted'
+    assert h.outputs[-1].velocity in (Z, (0, 0, 0))
+
+
+def test_one_quiet_frame_does_not_drop_the_noise_floor():
+    # Codex 39 차 P2: 조용한 틀 하나로 바닥 소음을 내리지 않는다 (몇 틀 이어질 때만).
+    import numpy as np
+    from foothold_agent.voice.go2_dds import Go2Dds
+
+    def rms(level, s):
+        t = np.arange(int(16000 * s)) / 16000
+        return (np.sin(2 * np.pi * 220 * t) * level * 2 ** 0.5).astype('<i2').tobytes()
+    seg = Segmenter(**Go2Dds.segmenter_opts)
+    out = []
+    for pcm in (rms(360, 2), b'\0\0' * 480, rms(360, 2), rms(650, 0.6), rms(360, 1.0)):
+        for i in range(0, len(pcm), 3200):
+            out += list(zip(seg.feed(pcm[i:i + 3200]), seg.capped))
+    assert any(not capped for _, capped in out)
