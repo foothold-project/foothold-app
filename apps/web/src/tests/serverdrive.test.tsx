@@ -359,6 +359,15 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(pose('up').disabled).toBe(false);
   });
 
+  it('[app-lx eae4212e] 시뮬은 저수준 (LOWLEVEL) 중에도 일어서기가 켜져 있고 누르면 posture stand_up 을 보냄 (실기만 막음)', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r))); serve('r7');
+    click(row('Go2-7')); click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100);
+    view(); posture('LYING'); act(() => push('r7', { control: 'LOWLEVEL' }));
+    expect(pose('up').disabled).toBe(false); expect(pose('down').disabled).toBe(false);
+    click(pose('up'));
+    expect(w.of('posture').map((m) => [m.robot, m.action])).toEqual([['r7', 'stand_up']]);
+  });
+
   it('엎드리기: 실행 중 두 단추 잠금 + «엎드리는 중…» → 엎드리면 결과·안내, 이동 단추·키 잠금, STOP 은 살아 있음', () => {
     ready(); view(); posture('STANDING');
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');
