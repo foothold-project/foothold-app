@@ -372,7 +372,7 @@ function Screen(c: Ctx) {
     // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
     if (admin && l.holder?.type === 'USER' && l.holder.id !== c.user.id) return;   // 총괄은 요청하지 않음 · 회수 단추(lease_actions)로(lead 07:28)
-    if (l.holder?.type === 'USER' && !assignee) rt.request(r.id);
+    if (l.holder?.type === 'USER' && !assignee) rt.askDuration(r.id);   // A4: 사람이 누른 요청 = 기간 창
     else rt.take(r.id, !assignee && !admin);
   };
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'

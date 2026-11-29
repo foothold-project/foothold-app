@@ -658,6 +658,16 @@ describe('[A4] 조종권 요청 결재(LEASE_REQUEST · app-lx 19:13)', () => {
     expect(calls.filter((c) => c.path.startsWith('/map-versions'))).toHaveLength(0);
     expect(writes()).toEqual([]);
   });
+  it('[A4 기간] 상세에 「기간」 줄(preview.duration) · 기간 없으면 줄 없음', async () => {
+    serve(KIM, [lr('l7', { preview: { robot_id: 'r-a', robot_name: 'K-08', assignee: PARK, duration: 'TODAY' } }), lr('l8')]);
+    await open('#/approval');
+    await click(btn('전체'));
+    await pick('l7');
+    expect($('[data-lease-duration]', detail())!.textContent).toBe('오늘 23:59 까지');
+    expect($('[data-lease-preview]', detail())!.textContent).toContain('기간오늘 23:59 까지');
+    await pick('l8');
+    expect($('[data-lease-duration]', detail())).toBeNull();
+  });
   it('대기 중인 조종권 요청도 REST 승인 · 반려 단추 없음(서버 409 · 알림 창 lease.respond 로만)', async () => {
     serve(KIM, [lr('l3', { status: 'PENDING', decider: null, decided_at: null })]);
     await open('#/approval');

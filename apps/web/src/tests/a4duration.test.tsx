@@ -65,6 +65,14 @@ describe('A4 요청 기간', () => {
     expect(w.of('lease.request').map((m) => [m.robot, m.duration])).toEqual([['r7', 'H1']]);
     expect($('[data-duration]')).toBeNull();
   });
+  it('자동 경로(rt.take LEASE_HELD → 요청)는 기간 창 없이 duration 없음', () => {
+    mount('u-lee', ON()); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, null)); });
+    reply = (m) => (m.t === 'lease.take' ? { ok: false, error: { code: 'LEASE_HELD', message: '', detail: {} } } : { ok: true });
+    act(() => { rt.take('r7', true); });
+    expect($('[data-duration]')).toBeNull();
+    expect(w.of('lease.request').map((m) => m.duration ?? null)).toEqual([null]);
+  });
   it('총괄 알림에 기간이 보임 · 기간 없으면 기간 줄 없음', () => {
     mount('u-kim', ON()); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
