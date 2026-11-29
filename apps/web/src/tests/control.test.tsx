@@ -94,7 +94,7 @@ describe('관제 탭', () => {
     expect($('[data-sum="시뮬"] b').textContent).toBe('1');
     expect($('.u5 .tb .flipb').textContent).toBe('정면 상태로 뒤집기');
     expect($$('.u5 .tb .flt [data-f]').map((e) => e.textContent)).toEqual(['모두', '내 로봇']);
-    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08']);
+    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-08', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06']);   // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저
     expect($('.u5 .wall').style.gridTemplateColumns).toBe('repeat(4,1fr)');
     expect($$('.u5 .side > .pane').map((e) => e.querySelector('.ttl')!.textContent)).toEqual(['작은 지도', '최근 경고']);
   });
@@ -275,17 +275,27 @@ describe('관제 탭', () => {
     expect(u5Css).toContain('.u5[data-rundot="2"] .stb[data-badge="run"] i,.u5[data-rundot="2"] .stb[data-badge="driving"] i{background:var(--u5-dot-ok)!important;outline:1.5px solid var(--u5-dot-ok)');
     expect(u5Css).toContain('@keyframes breathe');
   });
-  it('타일 벽 차례 wallOrder(팀장 03:14 · 조정 03:21): 점검 · 충전 · 연결 전 · 시뮬 중 · 실기 · 데모 · 그 밖 · 가짜 · 꺼진 실기 = 실기 칸', () => {
+  it('배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시): 위험 → 경고 → 주의 → 연결 끊김 → 그 밖 · 같은 단계는 실기 → 데모 → 시뮬 · 그다음 받은 순서 · 타일 벽 = 줄 차례', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUN = { id: 'r1', run_id: 'r1', scenario_name: '순찰', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } as unknown as Robot['run'];
-    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = false) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = true) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    // 서버가 준 순서(이름 순)로 넣음
     const l = [
-      F('fake-1', {}), F('simidle', { sim: true }), F('demo', {}, {}, true), F('realoff', { online: false, seenAt: '', status: null }),
-      F('simrun', { sim: true, status: 'RUNNING', run: RUN }), F('demopre', { online: false, seenAt: '', status: null }, {}, true),
-      F('demochg', {}, { charging: true }, true), F('demomaint', {}, { job: { kind: 'maint', text: '점검' } }, true),
+      F('Go2 X', { online: false, seenAt: '', status: null }, {}, false),   // 연결 전(한 번도 안 붙음) = 끊김 단계 아님 · 그 밖 · 실기
+      F('K-02', {}), F('K-03', { status: 'ERROR' }), F('K-04', {}, { charging: true }), F('K-05', { battery: 15 }),
+      F('K-06', {}, { job: { kind: 'maint', text: '점검' } }), F('K-07', { status: 'RUNNING', run: RUN }), F('K-08', { sim: true }, {}, false),
+      F('fake-1', {}),
     ];
-    expect(wallOrder(l).map((f) => f.x.id)).toEqual(['demomaint', 'demochg', 'demopre', 'simrun', 'realoff', 'demo', 'simidle', 'fake-1']);
-    expect(tileBadge(l[3])!.key).toBe('pre'); expect(wallRank(l[3])).toBe(4);   // 꺼진 실기(연결 전 배지)도 실기 칸
+    expect(tileBadge(l[0])!.key).toBe('pre'); expect(l[2].level).toBe('bad'); expect(l[4].level).toBe('warn');
+    const want = ['K-03', 'K-05', 'Go2 X', 'K-02', 'K-04', 'K-06', 'K-07', 'K-08', 'fake-1'];
+    expect(order(l).map((f) => f.x.id)).toEqual(want);
+    expect(wallOrder(order(l)).map((f) => f.x.id)).toEqual(want);
+    expect(wallOrder(l).map((f) => f.x.id)).toEqual(want);   // 받은 순서 그대로 넣어도 같은 차례
+    // 연결 끊김(한 번 붙었다 끊김)은 주의 다음 · 그 밖 앞 · 끊긴 시뮬보다 끊긴 실기가 먼저
+    const lostSim = F('K-09', { sim: true, online: false }, {}, false), lostReal = F('Go2 Y', { online: false }, {}, false);
+    expect(['lost', 'relink']).toContain(tileBadge(lostReal)!.key);
+    expect(wallOrder(order([...l, lostSim, lostReal])).map((f) => f.x.id)).toEqual(['K-03', 'K-05', 'Go2 Y', 'K-09', 'Go2 X', 'K-02', 'K-04', 'K-06', 'K-07', 'K-08', 'fake-1']);
+    expect(wallRank(l[2])).toBeLessThan(wallRank(l[4])); expect(wallRank(l[8])).toBe(99);
   });
   it('밝은 판 배지 후보(팀장 03:31 · ?lightBadge=a|b|c): 글 대비 4.5 이상 · 시뮬 맑은 파랑 · 경고 · 주의 테두리 굵게', async () => {
     expect(lightBadge()).toBe('a'); url('?lightBadge=c'); expect(lightBadge()).toBe('c');

@@ -1095,6 +1095,13 @@ describe('railOrder', () => {
     const demo = { ...real, id: 'b', sim: true }, user = { ...real, id: 'c', sim: true }, hot = { ...user, id: 'd', robotInfo: { ...real.robotInfo, ...temp(65) } } as Robot;
     expect(railOrder([user, demo, hot, real], new Set(['b'])).map((x) => x.id)).toEqual(['d', 'a', 'b', 'c']);
   });
+  it('연결 끊김(한 번 붙었다 끊김)은 그 밖보다 앞 · 연결 전은 그 밖(팀장 11/28 16:14 · 11/30 00:47)', () => {
+    const base = ON.find((r) => r.id === 'r7')!;
+    const cool = { temperature: { joints: Array.from({ length: 12 }, () => 30) } };
+    const real = { ...base, id: 'a', sim: false, online: true, unknown: undefined, status: 'IDLE', battery: 80, attention: [], robotInfo: { ...base.robotInfo, ...cool } } as unknown as Robot;
+    const gone = { ...real, id: 'g', sim: true, online: false, status: 'IDLE' } as Robot, pre = { ...real, id: 'p', online: false, status: null, seenAt: '' } as unknown as Robot;
+    expect(railOrder([real, pre, gone], new Set()).map((x) => x.id)).toEqual(['g', 'a', 'p']);
+  });
 });
 
 describe('걷기 모드 창(시안 u4_7)', () => {
