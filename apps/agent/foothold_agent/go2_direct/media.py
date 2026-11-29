@@ -571,8 +571,11 @@ class Publisher:
 def approved_publisher(credentials, approval, subscriptions, recorder, enabled):
     """Desktop observations reuse the existing approved DDS participant/NIC.
 
-    No file-based manual approval, new participant or motion client is opened.
-    SDK imports and camera construction stay on observation daemon workers.
+    `approval` is a body binding (NIC and serial) only: view media follow the
+    caller's connection-session `enabled`, never field-motion approval expiry
+    (decision 79a). No file-based manual approval, new participant or motion
+    client is opened. SDK imports and camera construction stay on observation
+    daemon workers.
     """
     from types import SimpleNamespace
     inputs = subscriptions.state
@@ -580,16 +583,13 @@ def approved_publisher(credentials, approval, subscriptions, recorder, enabled):
 
     def authorize(env, channel, observed_serial):
         import socket
-        from .approval import Approval, SERVER_CLOCK_SKEW_S, validate_value
+        from .approval import Approval
         from .identity import verify
         from foothold_agent.go2_readonly.sdk import Subscriptions
         if (not enabled() or type(approval) is not Approval or type(channel) is not Subscriptions
                 or not channel._started or channel.nic != approval.nic
                 or approval.nic not in {name for _, name in socket.if_nameindex()}):
             raise PermissionError('approved observation channel required')
-        validate_value(dict(v=1, purpose='go2-field-motion', nic=approval.nic,
-                            robot_serial=approval.robot_serial, expires_at=approval.expires_at),
-                       approval.nic, clock_skew_s=SERVER_CLOCK_SKEW_S)
         if identity is None:
             # Preserve the serial/manual-trial verifier unchanged.
             if getattr(credentials, 'identity_source', None) == 'mac':
