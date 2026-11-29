@@ -264,7 +264,7 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
 
 /** 「지금 장면 저장」 단추(u8_1 #n-markbtn). 남길 내 로봇이 없으면 잠금 + 까닭 */
 function MarkButton({ c, open }: { c: HistoryCtx; open: () => void }) {
-  const none = !myRobots(c.user, c.robots).length;
+  const none = !myRobots(c.user, c.robots).some((robot) => !c.historyOnly?.has(robot.id));
   return <button type="button" className="btns" id="n-markbtn" style={{ marginLeft: 'auto' }} disabled={none} title={none ? '남길 로봇이 없습니다' : undefined} onClick={open}><Ic d={IC.flag} s={17} />지금 장면 저장</button>;
 }
 
@@ -353,7 +353,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
       <span className="g dk st" data-missing="mode" title="서버에 당시 모드 값이 없습니다"><Ic d={IC.mount} s={17} />모드<small>{NONE_TEXT}</small></span>
       <span className="g dk st"><Ic d={g?.ic ?? IC.info} s={17} />{g?.name ?? '기타'}<small>묶음</small></span>
       {e.run_id && <button type="button" className="btns" style={{ marginLeft: 'auto' }} aria-expanded={run} onClick={() => setRun(!run)} ref={runBtn} data-run><Ic d={IC.task} s={17} />실행 기록 보기</button>}
-      {robot && <button type="button" className="btns" id="n-robot" style={e.run_id ? undefined : { marginLeft: 'auto' }} onClick={() => { c.pick?.(robot.id); c.go('fleet'); }}><Ic d={IC.robot} s={17} />{r} 로봇 보기</button>}
+      {robot && !c.historyOnly?.has(robot.id) && <button type="button" className="btns" id="n-robot" style={e.run_id ? undefined : { marginLeft: 'auto' }} onClick={() => { c.pick?.(robot.id); c.go('fleet'); }}><Ic d={IC.robot} s={17} />{r} 로봇 보기</button>}
       {got ? <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap', ...(robot || e.run_id ? {} : { marginLeft: 'auto' }) }} role="status" data-got>
         <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
         : <button type="button" className="btns" id="n-export1" style={robot || e.run_id ? undefined : { marginLeft: 'auto' }} disabled={busy} onClick={one}><Ic d={IC.dl} s={17} />{busy ? '내보내는 중…' : '이 사건 내보내기'}</button>}
@@ -556,7 +556,7 @@ function ExportModal({ c, f, close, done }: { c: HistoryCtx; f: Filter; close: (
 /** 지금 장면 저장 창(u8_8 · POST robots/{id}/records/mark-now): 내 로봇 하나 · 메모(200 자) → 주의 등급 · 클립 원함으로 남김.
  *  서버가 돌려준 클립 상태는 그대로 알림 줄에(지금은 NOT_BUILT = 서버 까닭 문장) */
 export function MarkModal({ c, close, done }: { c: HistoryCtx; close: () => void; done: (t: { text: string; sub: string }) => void }) {
-  const mine = myRobots(c.user, c.robots), here = c.robot && mine.some((r) => r.id === c.robot!.id) ? c.robot.id : mine[0]?.id ?? '';
+  const mine = myRobots(c.user, c.robots).filter((robot) => !c.historyOnly?.has(robot.id)), here = c.robot && mine.some((r) => r.id === c.robot!.id) ? c.robot.id : mine[0]?.id ?? '';
   const [robot, setRobot] = useState(here), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [now] = useState(() => clock(new Date().toISOString())), sending = useRef(false);
   const send = async () => {
