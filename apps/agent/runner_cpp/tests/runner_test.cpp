@@ -1005,6 +1005,29 @@ int main() {
                 "app R1+B while holding the dog sit must rise");
     }
     {
+        // --lateral-min (21:25): a slow side command of 0.10 leaves at 0.10, not the default 0.15 floor.
+        for (const double lateral : {.10, .15}) {
+            Options options;
+            options.live = true;
+            options.lateral_min = lateral;
+            Rig live(options);
+            AppInput app(live.events, token);
+            live.open(app);
+            live.enter();
+            for (int i = 0; i < 100; ++i)
+                live.app_tick(app, i % 4 == 0 ? std::vector<std::string>{live.velocity(0, .10)} : std::vector<std::string>{});
+            require(std::abs(live.events.last_command[1] - float(std::max(lateral, .10))) < 1e-4f,
+                    "side 0.10 leaves at max(0.10, lateral_min)");
+        }
+        for (const double bad : {-.01, .16, std::nan("")}) {
+            Options options;
+            options.lateral_min = bad;
+            bool threw = false;
+            try { Rig rig(options); } catch (const std::invalid_argument&) { threw = true; }
+            require(threw, "lateral_min outside 0-0.15 is refused");
+        }
+    }
+    {
         // App velocity reaches the policy command through the same shaping and slew as the stick,
         // and expires to zero 0.3 s after the last packet.
         Rig live(true);

@@ -189,6 +189,7 @@ struct Options {
     MapMode map = MapMode::off;
     bool auto_map = false;
     double fwd_max = 1.5;
+    double lateral_min = foothold::lateral_min;   // --lateral-min, 0-0.15 (core.hpp)
     bool stand_only = false;
 };
 
