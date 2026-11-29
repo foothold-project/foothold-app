@@ -72,6 +72,15 @@ const res = (id: string) => $(`[data-resume-res="${id}"]`)?.textContent ?? null;
 const steps = (id: string) => of(id).filter((t, i, a) => t !== 'cmd' || a[i - 1] !== 'cmd');   // 0 입력 되풀이는 한 번으로
 
 describe('결정 76 · 「모두 정지」 범위 = 권한 범위 · 글 「모두 정지 (N 대)」', () => {
+  // Codex 00a68908 P2(App.tsx:558): 대상 없음 · 고르기 닫힘에서 누름 = 고르기만 엶 → 접근 이름 · title 도 그 동작. 고르기가 「모두」 면 모두 정지
+  it('고르기 닫힘: 접근 이름 「비상 정지 · 정지할 로봇 고르기」 · 누르면 보냄 0 · 고르기 「모두」 면 「비상 정지 · 모두 정지」', () => {
+    mount('u-kim', [R('k1', {}), R('d1', { sim: true, demo: true })], {}, {});
+    expect(bar()!.getAttribute('aria-label')).toBe('비상 정지 · 정지할 로봇 고르기');
+    expect(bar()!.getAttribute('title')).toBe('정지할 로봇 고르기');
+    click(bar()!);
+    expect(w.of('stop')).toHaveLength(0);
+    expect(bar()!.getAttribute('aria-label')).toBe('비상 정지 · 모두 정지');
+  });
   it('총괄: 남의 시뮬(임무 없음 · 쥔 사람 없음 · K-08 꼴)도 듦 · 종류 줄은 실제 수', () => {
     const K8 = R('k8', { sim: true, demo: false, owner: 'u-park', ownerName: '박OO' });
     mount('u-kim', [K8, R('d1', { sim: true, demo: true }), R('k1', {})], {}, {});

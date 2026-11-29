@@ -422,6 +422,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   /** 서버 끊김 폰 STOP: 정지 가능한 로봇 모두에 기존 정지(rt.stop · HTTP 대체 포함), 결과는 묶음 줄 */
   const haltDown = (rs: Robot[]) => { halt(rs); setGrouped(true); setOffAt(rs.filter((r) => !r.online).map((r) => r.id)); };
   const [noWay, setNoWay] = useState<'' | 'down' | 'back'>(''), down = net.at !== 'open' && net.at !== 'connecting' && net.at !== 'idle';
+  // 대상 없음 · 고르기 닫힘 = 누르면 고르기만 엶 → 접근 이름 · title 도 그 동작(Codex 00a68908 P2 · 보이는 글 「모두 정지 (N 대)」 는 결정 76 그대로)
+  const stopOpens = !stopGoes && !toSim && canStop && !(phone && down) && !(choose === ALL && allN), tr = (k: string) => (lang === 'en' ? en(k) ?? k : k);
   useEffect(() => { if (!down && noWay === 'down') setNoWay('back'); }, [down]);
   const stop = () => {
     // Q1(11-28): 폰 · 서버 끊김 · 대상 없음 · 시뮬 화면 밖에서 내 시뮬이 떠 있으면 내 시뮬(sim.stop · 직결이면 직결 먼저)과 정지 가능한 실기(B1) 둘 다
@@ -586,7 +588,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={<>{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
+        stop={<>{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopOpens ? `${tr('비상 정지')} · ${tr('정지할 로봇 고르기')}` : stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
           {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginLeft: 8 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
