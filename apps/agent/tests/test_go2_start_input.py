@@ -46,6 +46,8 @@ class FakeRunner:
                 if self.locked and msg['key'] == 'START+UP':   # app_input.cpp: app STOP wins over app START
                     ack.update(result='IGNORED', reason='stopped')
             elif 'stop' in msg:
+                if not (type(msg['id']) is int and msg['id'] > 0):
+                    continue   # app_input.cpp parse_app_packet: a STOP without a positive id is dropped (Codex r4)
                 self.stops.append(msg['stop'])
                 ack = dict(seq=msg['seq'], result='ACCEPTED', phase=phase, remote=False)
                 if msg['stop']:

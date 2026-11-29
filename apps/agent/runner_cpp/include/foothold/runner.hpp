@@ -189,6 +189,9 @@ private:
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
     // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
     bool app_started_ = false;
+    // App STOP seen while a mode call of that START was in flight (Codex r4 P1): no new mode call; a
+    // release already in flight that lands in low sits down under control.
+    bool app_cancel_on_low_ = false;
     bool lie_latched_ = false, ame2_latched_ = false, move_latched_ = false, handover_latched_ = false;
     const char* refusal_ = nullptr;
     std::optional<Tick> still_since_;

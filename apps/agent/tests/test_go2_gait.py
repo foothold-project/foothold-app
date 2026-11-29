@@ -465,6 +465,8 @@ def test_drive_input_is_held_through_app_start_and_needs_a_fresh_neutral(tmp_pat
     normal.calls.clear()
     for _ in range(5):
         clock.value += .1   # 서버 길 경사가 오를 시간
+        with sink._lock:
+            sink._last_apply = clock.value   # 화면 입력이 계속 들어옴 (r4: 넘김 중에도 출력 감시는 켜져 있다)
         sink.drain()
     assert all(args == (0., 0., 0.) for name, args in normal.calls if name == 'Move'), normal.calls
     sink.gait.cancel()   # 넘김이 끝남 (여기서는 취소)
@@ -497,3 +499,44 @@ def test_policy_without_this_requests_started_ack_is_not_ok(tmp_path, monkeypatc
     clock.value += DEADLINE_S
     session._state()
     assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')
+
+
+# ---- Codex A7 r4 (acf5724a) ----
+
+def test_emergency_lane_alone_stops_the_runner_during_app_start(tmp_path, monkeypatch, runner):
+    # P1: 정상 출력 길 (drain) 이 SDK 호출에 막혀도 비상 길이 실행기에 정지 묶음을 보낸다
+    (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='e1')
+    runner.serve(phase='acquiring', key_result='STARTED'); sink.drain()
+    runner.stops.clear()
+    sink.emergency_stop()   # drain 은 부르지 않는다
+    runner.serve()
+    assert runner.stops and set(runner.stops) == {1}
+
+
+def test_output_watchdog_stays_armed_while_app_start_is_pending(tmp_path, monkeypatch, runner):
+    # P1: 손 뗌 대기가 감시 예외를 켜도, 앱 START 넘김 중에는 출력 멈춤을 잡는다
+    from foothold_agent.go2_direct.sink import DEADLINE_S
+    (clock, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='w1')
+    assert sink._wait_operator_neutral
+    clock.value += DEADLINE_S + .1   # 출력 길이 멈춤
+    with sink._lock:
+        assert sink._expired(clock.value)
+
+
+def test_normal_handover_cancels_app_start_without_latching(tmp_path, monkeypatch, runner):
+    # P2: 보통의 조종권 넘김은 SF-02 대로 잠그지 않는다. 실행기에는 정지 한 번 뒤 풀기가 간다
+    (clock, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='l1')
+    runner.serve(phase='acquiring', key_result='STARTED'); sink.drain()
+    runner.stops.clear()
+    frame('lease', lease_id='other-lease', holder_type='USER')
+    sink.drain()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and not sink._operator_stop
+    runner.serve()
+    assert runner.stops[:1] == [1]
+    clock.value += .2
+    sink.drain(); sink.drain()
+    runner.serve()
+    assert runner.stops[-1] == 0 and not runner.locked and not sink._operator_stop

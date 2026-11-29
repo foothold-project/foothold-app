@@ -327,7 +327,7 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
     const auto operation = mode_pending_.value_or(ModeCall::check_acquire);
     auto result = options_.live ? mode_step(now, operation)
                                 : std::optional<ModeResult>{ModeResult{RobotMode::low}};
-    if (result && result->mode == RobotMode::factory && !abort_acquire_ &&
+    if (result && result->mode == RobotMode::factory && !abort_acquire_ && !app_cancel_on_low_ &&
         operation == ModeCall::check_acquire)
         result = mode_step(now, ModeCall::release_factory);
     if (!result) return;
@@ -338,6 +338,12 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
             return_to_factory(now);
             return;
         }
+        if (app_cancel_on_low_) {
+            app_cancel_on_low_ = false;
+            return_after_sit_ = true;
+            sit(now, q, false);
+            return;
+        }
         from_ = q;
         started_ = now;
         // Already sitting (L2+A sit): stand straight up. Fold only from a flat damped pose.
@@ -346,7 +352,8 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
         const bool fold = restand_ && sit_gap > .25f;
         phase_ = fold ? Phase::folding : Phase::standing;
         if (fold) observer_.event(now, Event::stand_fold, {nullptr, 1.});
-    } else if (abort_acquire_) {
+    } else if (abort_acquire_ || app_cancel_on_low_) {
+        app_cancel_on_low_ = false;
         observer_.event(now, Event::mode_low_failed);
         if (result->mode == RobotMode::factory) complete_return(now);
         else return_to_factory(now);
@@ -459,6 +466,7 @@ void Runner::run_move(Tick now, Tick scheduled, const LowState& state, const Vec
 
 void Runner::return_to_factory(Tick now) {
     app_started_ = false;
+    app_cancel_on_low_ = false;
     phase_ = Phase::returning;
     attempts_ = 0;
     confirm_return_ = false;
@@ -668,14 +676,16 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // App STOP cancels an app-started START before policy (A7 Codex r3 P1, SF-02 · SF-04): acquisition
     // aborts back to factory; a stand-up sits down under control and returns to factory. A START from the
     // physical remote is not cancelled here (app STOP still zeroes its walk in policy).
-    if (app_started_ && state.app_stop) {
-        if (phase_ == Phase::acquiring && !mode_pending_) {
-            // No mode call in flight: give up before low-level is taken (the body stays in factory).
-            // With a call in flight, wait: if it lands in low the stand-up below sits down instead of the
-            // damp an aborted acquisition would do from a standing body.
+    // The physical remote's L2+B (emergency) runs first: it damps below on the same tick (Codex r4 P1).
+    if (app_started_ && state.app_stop && !emergency) {
+        if (phase_ == Phase::acquiring) {
+            // Recorded at once (Codex r4 P1), even with a mode call in flight: no new mode call for this
+            // START, and a later unlock cannot revive it. No call in flight: give up in factory. A call in
+            // flight that lands in low sits down (acquire) instead of the damp an abort does from standing.
             observer_.event(now, Event::app_start_cancelled, {"acquiring"});
             app_started_ = false;
-            abort_acquire_ = true;
+            if (mode_pending_) app_cancel_on_low_ = true;
+            else abort_acquire_ = true;
         } else if (standing_up && !invalid) {
             observer_.event(now, Event::app_start_cancelled, {"standing_up"});
             app_started_ = false;

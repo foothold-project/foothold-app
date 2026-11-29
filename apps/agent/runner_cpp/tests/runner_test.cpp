@@ -769,6 +769,50 @@ int main() {
                 "app STOP does not cancel a START from the physical remote (it zeroes the walk in policy)");
     }
     {
+        // Codex r4 P1: app STOP while the START's mode call is in flight is recorded at once. A pending
+        // check that returns factory submits no release; a later unlock cannot revive the request.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.modes.delayed_call = ModeCall::check_acquire;
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "p1")}), "STARTED"), "app START");
+        live.app_tick(app, {live.stop(true, 2)});
+        require(live.events.ordered({Event::app_start_cancelled}), "cancel recorded while the check is in flight");
+        live.app_tick(app, {live.stop(false, 2)});   // the operator unlocks before the RPC returns
+        live.modes.delayed_call.reset();
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory && live.robot.writes == 0 &&
+                    !live.events.ordered({Event::policy_start}),
+                "a cancelled START never releases factory or stands after the unlock");
+        // A release already in flight that lands in low sits down under control and returns to factory.
+        Rig rel(true);
+        AppInput rapp(rel.events, token);
+        rel.open(rapp);
+        rel.modes.delayed_call = ModeCall::release_factory;
+        rel.app_tick(rapp, {rel.key("START+UP", "StartPolicy", "p2")});
+        for (int i = 0; i < 30; ++i) rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::acquiring, "release in flight");
+        rel.app_tick(rapp, {rel.stop(true, 2)});
+        rel.modes.delayed_call.reset();
+        rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::sitting, "a release landing in low after app STOP sits down");
+        for (int i = 0; i < 1600; ++i) rel.app_tick(rapp);
+        require(rel.runner.phase() == Phase::high && rel.robot.factory && !rel.events.ordered({Event::policy_start}),
+                "and returns to factory without policy");
+    }
+    {
+        // Codex r4 P1: the physical L2+B on the same tick as app STOP during an app stand-up still damps.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.app_tick(app, {live.key("START+UP", "StartPolicy", "e1")});
+        live.app_tick(app);
+        require(live.runner.phase() == Phase::standing || live.runner.phase() == Phase::folding, "standing up");
+        live.app_tick(app, {live.stop(true, 2)}, emergency);
+        require(live.runner.phase() != Phase::sitting && live.robot.position_gain == 0,
+                "remote L2+B wins over the app START cancel: damp at once");
+    }
+    {
         // A7 dry-run: the same app START reaches the start branch with zero LowCmd writes.
         Rig dry(false);
         AppInput app(dry.events, token);

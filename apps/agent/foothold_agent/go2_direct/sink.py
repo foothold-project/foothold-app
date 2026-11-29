@@ -185,6 +185,8 @@ class Go2Sink:
         self._runner_stop_id = 0
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
+        self._runner_pulse = False       # 넘김 취소: 잠금 없이 실행기 정지 한 번 (Codex r4 P2)
+        self._runner_pulse_release = None
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -321,17 +323,24 @@ class Go2Sink:
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:
             self.actions.cancel(reason)
-            self._cancel_runner_gait()
+            self._cancel_runner_gait(latch=reason != 'LEASE_CHANGED')
             if self._posture is not None:
                 self._posture_finish('FAILED', reason, None)
 
-    def _cancel_runner_gait(self):
+    def _cancel_runner_gait(self, *, latch=True):
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
         # 앱 STOP 과 같은 정지 묶음이 실행기의 다시 서기 · 걸음 선택을 지운다. 풀기는 조종권자의 잠금 풀기.
         # Caller owns the memory lock.
         # 앱 START 키 (A7 · Codex r3 P1 #2) 도 같다: 정지 묶음은 순정 중에도 실행기로 간다 (_runner_sync), 실행기는
         # 앱이 시작한 START 의 넘겨받기 · 서기를 그 정지에 끊는다 (runner.cpp app_started_).
-        if self.gait.runner_pending() or self.gait.start_key_pending():
+        if self.gait.start_key_pending() and not latch:
+            # Codex r4 P2: 보통의 조종권 넘김 (SF-02 잠금 없음). 실행기에 정지 한 번 뒤 풀기 (0.1 초 뒤, 다른
+            # 틱에 닿게) 를 보내 앱 START 를 끊고, 다음 조종권자에게 정지 잠금을 물려주지 않는다.
+            self._wait_operator_neutral = True
+            self.gait.cancel()
+            self._runner_pulse = True
+            self._stop_requested.set()
+        elif self.gait.runner_pending() or self.gait.start_key_pending():
             self._operator_stop = True
             self._wait_operator_neutral = True
             self.gait.cancel()
@@ -489,7 +498,8 @@ class Go2Sink:
         if self._app_control is False and not self._operator_stop:
             return False
         if ((self._remote_active() or self._wait_operator_neutral) and not self._operator_stop
-                and not self.actions.busy and self._posture is None):
+                and not self.actions.busy and self._posture is None
+                and not self.gait.start_key_pending()):   # Codex r4 P1: 앱 START 넘김 중에는 감시를 켠 채
             # No lower-priority stream owns movement or needs a deadman STOP.
             return False
         return (stamp-self._last_apply >= DEADLINE_S or
@@ -554,6 +564,8 @@ class Go2Sink:
                     self._operator_stop = False
                     self._runner_relatched = False
                     if self.runner is not None and not self._runner_stopping:
+                        # 실행기는 id 0 정지 묶음을 버린다 (Codex r4 P1): 한 번도 정지를 안 보냈으면 지금 번호를 정한다
+                        self._runner_stop_id = max(self._runner_stop_id, time.monotonic_ns())
                         # 실행기는 잠긴 채 뜬다 (H4). 조종권자의 명시적 풀기가 순정 중에도 실행기 잠금을 풀게 한다
                         # (Codex r3 P1 #1). START 중이면 _runner_output 의 _runner_stopping 길이 같은 창을 연다.
                         self._runner_release_until = self.now() + RUNNER_RELEASE_S
@@ -858,6 +870,17 @@ class Go2Sink:
         """START 이고 실행기 길이 있으면 참: 순정 SDK 이동 · 정지 RPC 를 보내지 않고 실행기로만 낸다."""
         return self.runner is not None and start_active()
 
+    def _runner_stop_now(self):
+        with self._lock:
+            if not self._operator_stop:
+                return
+            if not self._runner_stopping:
+                self._runner_stopping = True
+                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
+            self._runner_release_until = None
+            stop_id = self._runner_stop_id
+        self.runner.stop(True, stop_id)
+
     def _runner_sync(self):
         """순정 중 (START 표시 파일 없음) 실행기 정지 잠금 맞추기 (Codex r3 P1 #1 · #2): 속도는 보내지 않고 정지 묶음 ·
         풀기만 START 때와 같은 규칙으로 보낸다. 새로 뜬 실행기는 잠긴 채라, 조종권자의 명시적 잠금 풀기 뒤에야
@@ -877,7 +900,8 @@ class Go2Sink:
             now = self.now()
             status = self.runner.status()
             locked = status is not None and status['stopped']
-            if locked and not self._operator_stop and not self._runner_stopping and (
+            if locked and not self._operator_stop and not self._runner_stopping and not self._runner_pulse and (
+                    self._runner_pulse_release is None) and (
                     self._runner_release_until is None or now >= self._runner_release_until):
                 # 실행기는 잠겼는데 이쪽은 풀림: 실행기 재시작 (잠긴 채 시작, H4) 또는 해제가 닿지 않음 (M6).
                 # 화면도 잠금으로 맞추고 조종권자의 명시적 잠금 풀기를 기다린다 (SF-02).
@@ -886,7 +910,18 @@ class Go2Sink:
                 self._operator_stop = True
                 self._wait_operator_neutral = True
                 self._runner_release_until = None
+            if self._runner_pulse and not self._operator_stop:
+                self._runner_pulse = False
+                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
+                self.runner.stop(True, self._runner_stop_id)
+                self._runner_pulse_release = now + .1
+                self._runner_release_until = None
+            elif (self._runner_pulse_release is not None and not self._operator_stop
+                    and now >= self._runner_pulse_release):
+                self._runner_pulse_release = None
+                self._runner_release_until = now + RUNNER_RELEASE_S
             if self._operator_stop:
+                self._runner_pulse_release = None
                 if not self._runner_stopping:
                     self._runner_stopping = True
                     self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
@@ -919,6 +954,10 @@ class Go2Sink:
             if not releasing:
                 self._runner_output(ZERO)
             return
+        if self.runner is not None and not releasing:
+            # Codex r4 P1: 순정 중에도 두 길 (정상 · 비상) 모두 SDK 호출 전에 실행기 정지 묶음을 보낸다.
+            # 정상 길이 SDK 호출에 막혀도 비상 길이 실행기의 앱 START 넘겨받기 · 서기를 끊는다.
+            self._runner_stop_now()
         if releasing:
             return self._release_output(client)
         first = None
