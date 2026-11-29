@@ -218,6 +218,7 @@ class Peer:
     simulation: bool = False
     server_drive: bool = False
     server_drive_axes: tuple = (0, 0, 0)
+    measure_vy: bool = False  # hello drive_features: this agent accepts server_drive.MEASURE
     policy: object = None
     budget: float = 100
     budget_at: float = 0
@@ -1910,11 +1911,12 @@ class Realtime:
                             self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept))
                         elif msg.t == 'cmd':
                             if self.agents[rid].server_drive and not self.agents[rid].simulation:
-                                from apps.contracts.server_drive import ALLOWED, within_caps
+                                from apps.contracts.server_drive import allowed, within_caps
                                 self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
                                 if peer.policy.checked < getattr(self, 'real_settings_changed_at', float('-inf')):
                                     raise LeaseError('POLICY_STALE', '조직 속도 상한 확인을 기다리고 있습니다.', 503)
-                                if (tuple(msg.axes) not in ALLOWED or
+                                if (not allowed(msg.axes, chief=self.owner_role(peer, rid)[1]
+                                                and self.agents[rid].measure_vy) or
                                         not within_caps(msg.axes, settings)):
                                     self.apply(self.arbiter.stop(rid, actor, cause='drive_command_rejected'))
                                     raise LeaseError('SERVER_DRIVE_COMMAND', '허용된 시험 명령표 또는 조직 속도 상한 밖 입력입니다.', 400)
@@ -2605,6 +2607,7 @@ class Realtime:
             cap_read_at = self.clock()
             speed_cap = await self.read(robot_speed_cap, self.factory, self.settings.org_id, rid) if peer.simulation else None
             peer.server_drive = self.settings.drive_enabled(rid)
+            peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
             if rid in self.deleted_robots:
                 await ws.close(code=4403)

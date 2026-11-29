@@ -523,7 +523,8 @@ def create_app(settings: Settings | None = None):
         response.headers['Cache-Control'] = 'no-store'
         voice = getattr(app.state.realtime, 'voice', None)
         return C.SessionInfo(client=session.client, csrf_token=csrf,
-                             features=C.SessionFeatures(voice=bool(voice is not None and voice.available())))
+                             features=C.SessionFeatures(voice=bool(voice is not None and voice.available()),
+                                                       measure_vy=True))
 
     @app.post(prefix + '/auth/logout', status_code=204)
     def logout(response: Response, auth: Identity, db: DB):

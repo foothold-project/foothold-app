@@ -1248,6 +1248,12 @@
       "description": "로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 |(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.",
       "title": "Max Speed Mps"
     },
+    "measure_vy": {
+      "default": false,
+      "description": "지금 연결된 이 로봇의 에이전트가 hello drive_features 에 measure_vy 를 알렸다 (측정 고정 옆 속도 server_drive.MEASURE 를 받는다). 연결이 없거나 옛 에이전트 · 전체 보기가 아니면 false. 표시 전용: 서버 cmd 관문은 총괄 여부와 연결된 에이전트를 따로 본다.",
+      "title": "Measure Vy",
+      "type": "boolean"
+    },
     "model": {
       "title": "Model",
       "type": "string"

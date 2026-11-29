@@ -228,6 +228,15 @@
       "title": "Devices",
       "type": "array"
     },
+    "drive_features": {
+      "items": {
+        "const": "measure_vy",
+        "type": "string"
+      },
+      "maxItems": 4,
+      "title": "Drive Features",
+      "type": "array"
+    },
     "execution_capabilities": {
       "$ref": "#/$defs/ExecutionCapabilities"
     },

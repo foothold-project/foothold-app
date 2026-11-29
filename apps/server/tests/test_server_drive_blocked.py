@@ -5,9 +5,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from apps.server.fh_server.leases import Arbiter
 from apps.server.fh_server.robots import robot_objects
 from .test_automatic_field_gate import relay  # noqa: F401 — connected fake peer
 from .test_server_drive import trial  # noqa: F401 — isolated fixture
+
+# robot_objects reads these Robot columns too (4a4bd8e2 and later); defaults match an unset DB row.
+UNSET = dict(equipment_tier=None, default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
 
 
 @pytest.mark.parametrize('simulation', [False, True])
@@ -18,9 +22,9 @@ from .test_server_drive import trial  # noqa: F401 — isolated fixture
 def test_reasons_and_allowed_match_existing_conditions(simulation, switch, owned, serial, approved):
     owner, org_id = uuid4(), uuid4()
     robot = SimpleNamespace(id=uuid4(), name='fake', model='unitree_go2', simulation=simulation, demo=False,
-        owner_user_id=owner if owned else None, serial=serial)
+        owner_user_id=owner if owned else None, serial=serial, **UNSET)
     realtime = SimpleNamespace(agents={}, settings=SimpleNamespace(drive_enabled=lambda rid: switch),
-        field_approved=lambda rid: approved, arbiter=SimpleNamespace(robots={}))
+        field_approved=lambda rid: approved, arbiter=Arbiter(lambda: 0.))  # empty: nobody holds
     db = MagicMock()
     db.scalars.return_value = []
     db.execute.return_value = []
@@ -47,7 +51,7 @@ def test_switch_off_with_connected_laptop_only_reports_switch(relay):
     # The real composite gate is now false despite the connected fake peer.
     assert not realtime.field_approved(rid)
     robot = SimpleNamespace(id=UUID(rid), name='fake', model='unitree_go2', simulation=False, demo=False,
-        owner_user_id=owner, serial='1234-test')
+        owner_user_id=owner, serial='1234-test', **UNSET)
     user = SimpleNamespace(id=owner, org_id=uuid4(), role='OPERATOR')
     db = MagicMock()
     db.scalars.return_value = []

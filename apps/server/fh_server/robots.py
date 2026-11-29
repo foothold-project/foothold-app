@@ -264,6 +264,8 @@ def robot_objects(db, robots, user, realtime):
             charge_pose=robot.charge_pose if (robot.charge_pose or {}).get('map_version_id') else None,
             disconnected_at=robot.disconnected_at,
             server_drive_allowed=server_drive,
+            measure_vy=bool(full and (peer := realtime.agents.get(str(robot.id))) is not None
+                            and not peer.closing and getattr(peer, 'measure_vy', False)),
             server_drive_blocked=server_drive_blocked,
             robot_serial=robot.serial, field_approval_expires_at=approval,
             robot_info=state.get('robot_info'),

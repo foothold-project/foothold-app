@@ -42,6 +42,8 @@ def test_robot_crud_roles_owner_validation_one_time_token_and_audit(client, seed
         assert {e.code for e in changes} == {'ROBOT_CREATED', 'ROBOT_UPDATED'}
         assert raw not in repr([e.data for e in changes])
     assert client.patch(path, headers=operator, json={'name': None}).status_code == 400
+    # RobotPatch: 담당 바꾸기는 총괄만 (운영자 403) · null 은 허용하지 않는다 (총괄도 400).
+    assert client.patch(path, headers=operator, json={'owner_user_id': None}).status_code == 403
     assert client.patch(path, headers=admin, json={'owner_user_id': None}).status_code == 400
     assert client.delete(path, headers=app_token(client, 'two')).status_code == 403
     # 운영 결정 2026-11-28: 총괄은 남이 담당하는 실기도 지운다. 기록에는 총괄과 원래 담당이 남는다.
