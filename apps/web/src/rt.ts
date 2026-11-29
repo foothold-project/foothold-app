@@ -30,7 +30,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null };   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null; held?: boolean };   // held = RUN 이 쥔 임무를 조종권 없이 멈춤(pauseRun · 로봇 run_result 없음 → state.run PAUSED 가 끝)   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
@@ -464,7 +464,8 @@ function onState(s: ScreenState) {
   else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true, gen: stop.gen ?? s.stop_gen ?? undefined } : stop.latched ? null : stop;
   // 내 실행 명령의 로봇 결과(같은 request_id 만)
   const q = l.runReq, rr = s.run_result;
-  const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
+  const runReq = q?.held && q.phase === 'sent' && s.run?.run_id === q.run_id && s.run.status === 'PAUSED' ? { ...q, phase: 'done' as const }
+    : q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
   set(s.robot, { state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
@@ -720,6 +721,19 @@ export const rt = {
     const body = op === 'start' ? { t: 'run.start', ...ref } : { t: 'run.control', op, run_id: ref.run_id };
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
+      if (!mine() || get(id).runReq!.phase !== 'sending') return;
+      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
+    }, rid);
+  },
+  /** A3 Codex P2: 임무(RUN)가 조종권을 쥔 로봇(탭 숨김 넘김 · 예약 칸)의 일시정지 = 내 조종권 없이 run.control pause(lease_id 없이 · 그 run_id).
+   *  서버 4f9580fa schedule_pause: RUN holder · 같은 run 이면 RUN lease 를 run_paused 로 거두고 임무는 PAUSED. 담당 · 총괄(O_OWN)만. 그 밖은 서버가 거절 */
+  pauseRun(id: string, run_id: string) {
+    const l = get(id);
+    if (l.lease || l.holder?.type !== 'RUN' || link.at !== 'open') return false;
+    const rid = crypto.randomUUID(), q: RunReq = { op: 'pause', id: rid, run_id, phase: 'sending', stopN: l.stop?.n ?? null, held: true };
+    set(id, { runReq: q });
+    const mine = () => get(id).runReq?.id === rid;
+    return send({ t: 'run.control', op: 'pause', run_id, robot: id, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
       set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
     }, rid);
