@@ -290,7 +290,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 관제 탭(D1 · app-design-lx 05:12): 타일에서 고른 로봇(관제 안 고름 — 로봇 탭의 rid 가 아님)이 정지 가능하면 그 로봇이 대상(한 번 누름).
   // 고른 것이 없으면 대상 없음 → 첫 누름 = 고르기, 맨 위 «모두 정지(N 대)» = 정지 가능한 연결된 로봇 전부(같은 자리 두 번째 누름·Enter 로 보냄)
   const ctl = !phone && tab === 'control', ctlSel = useControlPick(), ctlPick = ctl ? pool.find((r) => r.id === ctlSel && mayStop(r)) : undefined;
-  const target = open || (!phone && tab === 'fleet') ? robot : ctlPick ?? (phone && pool.length === 1 ? pool[0] : null);
+  const [choose, setChoose] = useState<string | null>(null);   // 펼침: 고른 로봇 id('' = 아직), null = 닫힘
+  // 머리 STOP 글의 이름도 이 target 에서(누르면 할 일과 같음 · Codex 44df44ae P1)
+  // 고르기 창이 열린 동안은 창의 대상이 이김: 연 뒤 고른 타일이 lease · 움직임으로 정지 가능해져도 두 번째 누름이 그 한 대로 바뀌지 않음(Codex ae6b4573 P1)
+  const target = open || (!phone && tab === 'fleet') ? robot : choose != null ? null : ctlPick ?? (phone && pool.length === 1 ? pool[0] : null);
   const stops = pool.filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
   // r2 H1: 관제 고르기 · 모두 정지 후보에서 서버 경유 여부로 빼지 않는다. 꺼져 있을 수 있는 실기는 안내 한 줄(보냄 · 결과는 정지 띠)
   const here = stops;
@@ -316,7 +319,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const calm = phone && tab === 'drive' && !open && !simOpen && !toSim && net.at === 'open' && !stale
     && pool.every((r) => !r.unknown && !r.online && !r.mission && !rt.get(r.id).holder && !rt.get(r.id).releasing)
     && sv.listed && (!sv.managerError || sv.managerError === 'SIM_DISABLED') && !sv.mine.length && !sv.cleanup.length;
-  const [choose, setChoose] = useState<string | null>(null);   // 펼침: 고른 로봇 id('' = 아직), null = 닫힘
   // 고른 로봇이 후보에서 빠지면(지움·실기로 바뀜) 고르기 전으로, 총괄에게 정지할 시뮬이 없어지면 고르기를 닫는다(STOP 경로 0). 운영 관리자 STOP 은 그대로
   useEffect(() => { if (choose != null && !canStop) setChoose(null); else if (choose === ALL ? !allN : choose && !here.some((r) => r.id === choose)) setChoose(''); });
   // 서버가 구독을 거둠(담당 바뀜·로봇 지움): 그 로봇 조종 화면을 닫고 이유를 띠에, 목록은 다시 받는다. STOP 은 그대로 둔다
@@ -545,7 +547,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={(canStop || toSim) && <button type="button" className="allstop" aria-label="비상 정지" data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(ctlPick?.name)}</button>}
+        stop={(canStop || toSim) && <button type="button" className="allstop" aria-label="비상 정지" data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(ctl && target ? target.name : undefined)}</button>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}

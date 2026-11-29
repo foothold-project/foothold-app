@@ -239,3 +239,7 @@
 /* 조종 칸 막힘 까닭(lead 06:57): 동작 아래 흐린 한 줄 · 조종 시작 옆 한 줄(키 안내 자리) */
 .u4 .deck .why.dim{opacity:.7}
 .u4 .ctl .keys.dwhy{justify-content:flex-start;padding:0 16px;font-weight:600;opacity:.8;overflow:hidden;text-overflow:ellipsis}
+/* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
+.u4 .vgo.resume{position:absolute;right:16px;bottom:120px;width:132px;z-index:5;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
+.u4 .right[data-u4-zoom] .vgo.resume{bottom:216px;right:24px}   /* 확대: 정지 24~120 · 말하기 136~208 위 */
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-250px}   /* 풀린 뒤 재개(정지 위 428~480)가 있으면 말하기를 그 위로(Codex 99003c5a P2) */

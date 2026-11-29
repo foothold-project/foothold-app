@@ -130,6 +130,10 @@ export const SD_NOTE = {
 };
 /** STOP 상태 한 줄: 입력 0 보냄(요청 중) / 정지 요청 접수 / 로봇 정지 확인 / 실패. «로봇 정지 확인»은 이 STOP 뒤 이 소켓에서 받은 새 세대 잠금(rt stop.latched)
  *  + 지금 보고가 ONLINE·잠김·출력(applied) 0·수평 속도 0 + 서버가 stop_applied true 를 알릴 때만(값 없음이면 «확인 안 됨») */
+/** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
+export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
+/** 사람 STOP 확인 = 서버가 마지막 STOP 을 에이전트가 적용했다고 보고(stop_applied true · 관문 열림) + restLatched. 05 API 「사람 STOP 확인은 true 일 때만」 */
+export const stopConfirmed = (s: Live['state']) => stopReach(s) === 'applied' && restLatched(s);
 export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): { tone: Tone; text: string } | null {
   if (!p) return null;
   const why = p.why ? ` (${p.why})` : '';
@@ -139,7 +143,7 @@ export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): {
   if (stopReach(s) === 'gate') return { tone: 'bad', text: GATE_STOP_TEXT };
   const no = undelivered(p, s); if (no) return { tone: 'bad', text: no };
   const reach = stopReach(s);
-  if (p.latched && (reach === 'applied' || reach === 'unknown') && s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05)
+  if (p.latched && (reach === 'applied' || reach === 'unknown') && restLatched(s))
     return reach === 'applied' ? { tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' }
       : { tone: 'warn', text: p.phase === 'fallback' ? STOP_UNKNOWN_TEXT.replace('받음', '받음(대체 경로)') : STOP_UNKNOWN_TEXT };   // 값이 없으면 이 STOP 의 잠금인지 모름(app-lx 08:23)
   return { tone: 'warn', text: `정지 요청 접수${p.phase === 'fallback' ? '(대체 경로)' : ''} · 로봇 정지 확인 대기` };

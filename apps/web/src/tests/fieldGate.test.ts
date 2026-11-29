@@ -31,7 +31,7 @@ it('stopLine: 관문이 다시 열려도 사람 STOP 이 반영 안 된 잠금�
   expect(stopLine({ stop, state: { ...other, stop_applied: true } })?.tone).toBe('ok');
 });
 
-it('stopLine: stop_applied 가 없으면(지금 8830 처럼 안 보냄) 잠금 · 출력 0 · 속도 0 이어도 «로봇 정지 확인» 아님 · 미확인(서버 보고 없음) (app-lx 08:23)', () => {
+it('stopLine: stop_applied 가 없으면(옛 서버 · 오래된 상태 · 보낸 STOP 없음. 8830 시뮬은 잠김 때 true 를 채워 보냄 · app-lx 14:47 실측) 잠금 · 출력 0 · 속도 0 이어도 «로봇 정지 확인» 아님 · 미확인(서버 보고 없음) (app-lx 08:23)', () => {
   for (const st of [state('r1', { stop_gen: 2 }), state('r1', { stop_gen: 2, field_gate: 'OPEN', stop_applied: null })]) {
     const l = stopLine({ stop, state: st })!;
     expect(l.text).not.toContain('로봇 정지 확인');   // 확인 글귀가 아예 없음(훑어 읽어도 오해 없게)

@@ -864,7 +864,8 @@ describe('서버 경유 카메라·라이다', () => {
 
 // UIUX-1101 1·2·4: STOP 단계 구분(확인 없이 «멈췄습니다» 금지)·잠금 해제 대기/미확인·전체화면 모달(상태·초점 가두기·배경 inert)
 describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
-  const phase = () => $('[data-sd-stop-phase]')?.textContent ?? '';
+  // 이 패널의 STOP 줄(칩). 뒤 로봇 탭 보기 화면도 같은 STOP 줄을 보임(Codex 99003c5a P1 · 보기만 하는 화면의 내 STOP 결과)
+  const phase = () => $('span[data-sd-stop-phase]')?.textContent ?? '';
   it('STOP 요청이 거절되면 «정지 요청 실패 · 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
     ready();
     const auto = w.auto!;
@@ -887,7 +888,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect(phase()).toContain('정지 요청 접수 · 로봇 정지 확인 대기');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.3, 0, 0], speed: 0.4 })); tick(10);   // 잠겼지만 아직 움직임
     expect(phase()).toContain('확인 대기');
-    const tone = () => $('[data-sd-stop-phase]')!.getAttribute('data-tone');
+    const tone = () => $('span[data-sd-stop-phase]')!.getAttribute('data-tone');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); tick(10);   // stop_applied 없음 = 이 STOP 의 잠금인지 모름(app-lx 08:23)
     expect(tone()).toBe('warn');
     expect(phase()).toBe('▲정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)');   // 앞 글자는 tone 표지
