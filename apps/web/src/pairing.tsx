@@ -253,8 +253,9 @@ export function TransferOwner({ r, refresh, cancel }: { r: Robot; refresh: () =>
     {open && list == null && msg && <div className="fh-row"><button type="button" className="btn" onClick={load}>다시 불러오기</button></div>}
     {open && list?.length === 0 && <p className="lbl" role="status">넘길 수 있는 운영 관리자가 없습니다.</p>}
     {open && !!list?.length && <fieldset className="fh-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={busy || ask}><legend>넘겨받을 운영 관리자</legend>
-      {list.map((u) => <label key={u.user_id} className="fh-row"><input type="radio" name={`owner-to-${r.id}`} value={u.user_id} checked={to === u.user_id}
-        onChange={() => setTo(u.user_id)} /><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{u.display_name}</span></label>)}
+      {/* 후보가 많아도 칸 안 목록 · 스크롤(팀장 20:03 · 16) */}
+      <div style={{ maxHeight: '200px', overflowY: 'auto' }} data-transfer-list>{list.map((u) => <label key={u.user_id} className="fh-row"><input type="radio" name={`owner-to-${r.id}`} value={u.user_id} checked={to === u.user_id}
+        onChange={() => setTo(u.user_id)} /><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{u.display_name}</span></label>)}</div>
       <div className="fh-row"><button type="button" className="btn" disabled={!to} onClick={() => setAsk(true)}>넘기기…</button></div></fieldset>}
     {open && ask && <div className="fh-form" role="group" aria-label="담당 넘기기 확인" tabIndex={-1} ref={askBox} style={{ padding: 8, borderRadius: 8 }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{`${r.name} 담당을 ${who}(으)로 넘길까요? 넘기면 이 로봇의 폰 출입증과 조종권이 회수되고 로봇은 정지·잠금됩니다. 조종·배정은 새 담당만 할 수 있습니다.`}</span>

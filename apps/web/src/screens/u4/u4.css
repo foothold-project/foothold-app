@@ -2,7 +2,16 @@
 .u4 .go.restart{border-radius:18px;background:linear-gradient(180deg,#00c389,#00c389);color:#fff;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;box-shadow:0 10px 24px rgba(0,195,137,.4),inset 0 1px 0 rgba(255,255,255,.35)}
 .u4 .g.btn.restart{color:#00c389}
 .u4 .rail{left:24px;top:88px;width:250px;bottom:24px;padding:16px 10px}
-.u4 .rcard{height:58px}.u4 .rcard small{white-space:nowrap}
+.u4 .rcard{height:58px;position:relative}.u4 .rcard small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 목록 배터리는 이름 줄 오른쪽 위에 작게(팀장 20:03 · 14): 아래 줄(「데모 · 조종 중 · 운영자 C」)이 배터리 밑으로 들어가지 않게 */
+.u4 .rcard .rbat{position:absolute;right:12px;top:11px;font-size:12px;white-space:nowrap;line-height:1}
+.u4 .rcard [data-rail-name]{padding-right:40px}
+.u4 .rcard .rbat .bat-body{width:30px;height:15px;border-radius:4px}
+.u4 .rcard .rbat .bat-n{font-size:9.5px}
+.u4 .rcard .rbat .bat-nub{height:6px;width:2px}
+.u4 .rcard .rbat .bat-bolt{width:6px;height:8px}
+/* 3D 칸 오른쪽 위: 「뒤따라 보기」 를 「끌어서 돌려 보기」 왼쪽 옆 한 줄에(팀장 20:03 · 14) */
+.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}
 /* 고른 시뮬 카드: 고른 칸 초록(.rcard.on)이 시뮬 파란 점선(.rehearse)을 덮지 않게, 시뮬 파랑(dark.pv · light.pv 의 .rehearse 색)으로 고른 꼴 */
 .proto .u4 .rcard.on.rehearse{background:rgba(76,155,255,.10);border:1px dashed #4C9BFF}.proto .u4 .rcard.on.rehearse .av{background:#4C9BFF;color:#fff}
 .proto.light .u4 .rcard.on.rehearse{background:#FFFFFF;border-color:#2F6FE0}.proto.light .u4 .rcard.on.rehearse .av{background:#2F6FE0;color:#FFFFFF}
@@ -193,8 +202,9 @@
 /* 왼쪽 목록 상태 묶음(D1 · 11-29): 「로봇 9」 수 · 골라 보기 칩 · 묶음 머리. 색은 시안 변수만 */
 .u4 .rail{display:flex;flex-direction:column}
 .u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
-.u4 .rchips{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px 10px}
-.u4 .rchips>span{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px;border-radius:9px;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
+/* 골라 보기 칩 다섯은 한 줄 · 같은 폭(팀장 20:03 · 14) */
+.u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:0 0 10px}
+.u4 .rchips>span{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:28px;padding:0 2px;border-radius:9px;border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
 .u4 .rchips>span b{font-weight:800}
 .u4 .rchips>span.on{background:var(--pr);border-color:var(--pr);color:#fff}
 .u4 .rlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
@@ -244,10 +254,10 @@
 .u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-250px}   /* 풀린 뒤 재개(정지 위 428~480)가 있으면 말하기를 그 위로(Codex 99003c5a P2) */
 /* 로봇 설정 창 어둠 판(lead 15:30): 시안 창 유리(.g · 밝음)가 어둠 판에서도 밝은 유리라 흰 글 · 흐린 글이 묻힘 → 머리줄 펼침(frame.pv.css ap-menu)의 어둠 값 그대로.
    기체번호 「없음」(.mu2) 도 이 판의 흐린 글 값으로 올라감. 밝은 판(.proto.light)은 그대로 */
-.proto:not(.light) .u4 .modal[data-u4-tab="settings"]{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03)),rgba(12,15,20,.95);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;--ink:#fff;--mu:rgba(232,235,240,.7);--mu2:rgba(232,235,240,.7);--line:rgba(255,255,255,.1)}
-.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .ttl{color:#fff}
-.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
-.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld option{background:#0c0f14;color:#fff}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"]{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03)),rgba(12,15,20,.95);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;--ink:#fff;--mu:rgba(232,235,240,.7);--mu2:rgba(232,235,240,.7);--line:rgba(255,255,255,.1)}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .ttl{color:#fff}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .fld{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .fld option{background:#0c0f14;color:#fff}
 .u4 .ctl .keys.haswhy{flex-direction:column;gap:2px;padding:0 12px;min-width:0}
 .u4 .ctl .keys .khint{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
 .u4 .ctl .keys .dwhy{max-width:100%;font-size:11px;font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -262,3 +272,24 @@
 .u4 .right:not([data-u4-zoom]) .ctl.dim .wake{top:-238px}
 .u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .wake{top:-178px}
 .u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .wake{top:-238px}
+/* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
+.u4 .chk .meas{position:relative;display:inline-flex}
+.u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}
+.u4 .chk .measpop{position:absolute;left:0;top:calc(100% + 6px);z-index:6;width:340px;padding:10px 12px;border-radius:12px;font-size:12.5px}
+/* 점검 「상세」 최근 사건은 접지 않고 바로(팀장 20:03 · 15) */
+.u4 .chk .u4-events .hs-code{font-size:11.5px;color:var(--mu2)}
+/* 로봇 설정 오른쪽 칸(팀장 20:03 · 16): 점검 칸과 같은 자리 · 길면 칸 안 스크롤 */
+.u4 .set{position:absolute;inset:0;padding:22px 26px 22px;overflow-y:auto;scrollbar-color:var(--mu2) transparent}
+/* 고르기 칸(pick.tsx · 팀장 20:03 · 16): 기본 select 대신 .fld 모양 단추 + 아래 목록 · 색은 시안 변수와 이 파일의 어둠 판 값 */
+.u4 .pick{position:relative;display:block;min-width:0}
+.u4 .pick>.fld{width:100%;box-sizing:border-box;font:inherit;font-size:15px;font-weight:800;color:inherit;cursor:pointer;gap:8px;text-align:left}
+.u4 .pick>.fld:disabled{cursor:default;opacity:.6}
+.u4 .pick>.fld[aria-expanded="true"]{border-color:var(--pr)}
+.u4 .pick-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;max-height:240px;overflow-y:auto;margin:0;padding:6px;list-style:none;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;box-shadow:0 14px 34px rgba(0,0,0,.18);scrollbar-color:var(--mu2) transparent}
+.u4 .pick-list [role="option"]{display:flex;align-items:center;height:40px;padding:0 12px;border-radius:8px;font-size:14.5px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .pick-list [role="option"]:hover,.u4 .pick-list [role="option"]:focus-visible{background:rgba(0,0,0,.05);outline:none}
+.u4 .pick-list [role="option"][aria-selected="true"]{color:var(--pr3)}
+.proto:not(.light) .u4 .pick-list{background:#0c0f14;border-color:rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff}
+.proto:not(.light) .u4 .pick-list [role="option"]:hover,.proto:not(.light) .u4 .pick-list [role="option"]:focus-visible{background:rgba(255,255,255,.07)}
+/* 담당 넘기기 후보 목록: 칸 안에서 스크롤(아래로 쏟아지지 않게 · 팀장 20:03 · 16) */
+.u4 [data-transfer-list]{max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:4px 10px;scrollbar-color:var(--mu2) transparent}
