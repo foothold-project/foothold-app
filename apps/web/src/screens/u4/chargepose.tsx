@@ -8,13 +8,16 @@ import { api, type ApiFail } from '../../api';
 import { MapFrame, MapImage } from '../../mapframe';
 import { floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
+import { Pick } from './pick';
 
 export const CHARGE_NONE = '정하지 않음 · 복귀는 임무 출발점으로';
 export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.';
 export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
 export const CHARGE_NO_FLOOR = '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.';
+/** 정해 둔 자리가 지금 승인 지도 판이 아닌 판(옛 판)에서 찍힌 것: 옛 좌표를 새 지도 위에 그리지 않고 다시 찍게(팀장 20:03 · 16) */
+export const CHARGE_OLD = '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.';
 /** 오류가 아니라 할 일 안내: 흐린 글 · role=status */
-const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
+const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR, CHARGE_OLD]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
 export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
 const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
 const fix = (n: number) => Math.round(n * 100) / 100;
@@ -25,8 +28,9 @@ export const chargeText = (p: ChargePose | null | undefined, floor?: string) =>
 type Props = { pose: ChargePose | null | undefined; may: boolean; why: string; busy: boolean; cancel?: AbortSignal;
   save: (p: ChargePose | null) => void };
 export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
-  const t = useTree(cancel), places = floorsOf(t.tree);
-  const name = (fid?: string) => { const p = places.find((x) => x.floor.id === fid); return p ? `${p.building.name} ${floorName(p.floor.name)}` : undefined; };
+  // 고를 층 = 지금 승인 지도 판이 있는 층만(팀장 20:03 · 16: 옛 지도 · 지도 없는 층이 섞이지 않게)
+  const t = useTree(cancel), all = floorsOf(t.tree), places = all.filter((x) => x.floor.approved_version_id);
+  const name = (fid?: string) => { const p = all.find((x) => x.floor.id === fid); return p ? `${p.building.name} ${floorName(p.floor.name)}` : undefined; };
   const [open, setOpen] = useState(false), [floor, setFloor] = useState(pose?.floor_id ?? ''), [pt, setPt] = useState<[number, number] | null>(pose ? [pose.x, pose.y] : null);
   const [yaw, setYaw] = useState(String(deg(pose?.yaw))), [v, setV] = useState<MapVersion | null>(null), [note, setNote] = useState('');
   const svg = useRef<SVGSVGElement>(null);
@@ -39,7 +43,10 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     return () => { live = false; };
   }, [open, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
   const look = useFit(v ?? undefined);
-  const start = () => { setFloor(pose?.floor_id ?? places.find((x) => x.floor.approved_version_id)?.floor.id ?? ''); setPt(pose ? [pose.x, pose.y] : null); setYaw(String(deg(pose?.yaw))); setNote(''); setOpen(true); };
+  const start = () => {
+    const f = places.find((x) => x.floor.id === pose?.floor_id)?.floor ?? places[0]?.floor, same = !!pose && !!f && f.id === pose.floor_id && f.approved_version_id === pose.map_version_id;
+    setFloor(f?.id ?? ''); setPt(same ? [pose!.x, pose!.y] : null); setYaw(String(deg(pose?.yaw))); setNote(pose && !same ? CHARGE_OLD : ''); setOpen(true);
+  };
   const down = (e: PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 || !v || !svg.current) return;
     const [x, y] = fromScreen(svg.current, v, e.clientX, e.clientY);
@@ -68,10 +75,8 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     </div>
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-        <select className="fld" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="충전 자리 층" value={floor} onChange={(e) => { setFloor(e.target.value); setPt(null); setNote(''); }} data-charge-floor>
-          <option value="">층 고르기</option>
-          {places.map((p) => <option key={p.floor.id} value={p.floor.id}>{`${p.building.name} ${floorName(p.floor.name)}${p.floor.approved_version_id ? '' : ' (승인 지도 없음)'}`}</option>)}
-        </select>
+        <Pick label="충전 자리 층" style={{ flex: '1 1 160px', minWidth: 0 }} value={floor} onChange={(v) => { setFloor(v); setPt(null); setNote(''); }} attrs={{ 'data-charge-floor': '' }}
+          items={[{ value: '', label: '층 고르기' }, ...places.map((p) => ({ value: p.floor.id, label: `${p.building.name} ${floorName(p.floor.name)}` }))]} />
         <label className="mu" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>방향
           <input className="fld" type="number" inputMode="numeric" step={15} style={{ width: '72px' }} aria-label="충전 자리 방향 (도)" value={yaw} onChange={(e) => setYaw(e.target.value)} data-charge-yaw />°</label>
         <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
