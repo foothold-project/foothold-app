@@ -315,6 +315,7 @@ class Progress(Contract):
 
 
 class CurrentRun(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignment_id', 'scenario_version_id'))
     id: UUID
     status: RunRecordStatus
     scenario_name: str

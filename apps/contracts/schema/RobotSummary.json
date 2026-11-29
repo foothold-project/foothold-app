@@ -143,9 +143,7 @@
         "id",
         "status",
         "scenario_name",
-        "progress",
-        "assignment_id",
-        "scenario_version_id"
+        "progress"
       ],
       "title": "CurrentRun",
       "type": "object"
