@@ -2,7 +2,7 @@
 // 통과 기준: 키 떼면 0, 입력 끊김(초점 잃음·숨김·연결 끊김) → 0 ≤ 0.4 s, 시뮬 정지 뒤 재개 없음, 출입증 surface: 'pc', 서버 WEB_SIM_ONLY 는 문구만·재시도 0.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { allowed, sim, tuned, velocity } from '../phone';
@@ -10,6 +10,8 @@ import { KEYS, blockNote } from '../simdrive';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import frameCss from '../frame.css?raw';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -1,10 +1,12 @@
 // PR #90 Codex 검토 경계(B1 옛 stop_gen·B2 재연결·B3 OFFLINE/null): STOP 안내는 이 연결·이 STOP 세대의 잠금→해제로만 지운다
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { sim } from '../phone';
 import { rt } from '../rt';
 import { FakeWS, state } from './fakeWs';
 import type { SimRobot } from '../../../contracts/ts';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });

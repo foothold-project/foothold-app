@@ -167,6 +167,8 @@ const lostStop = (r: Robot) => `${r.name} 연결 끊김 · 정지를 보낼 수 
 const lostSent = (r: Robot) => `${r.name} 연결이 끊겨 정지를 보내지 못했습니다. ${LOST_TAIL}`;
 /** #529 H1: 서버 경유 조종이 꺼진 실기. 서버는 이 로봇의 stop 을 에이전트로 보내지 않는다(realtime blocked_agent_control). 목록 값 server_drive_allowed 로 가름(보수적) */
 // r2 H1: server_drive_allowed 는 조종 허용이라 STOP 판정에 쓰지 않는다(인증 갱신 지연에도 false · 서버는 STOP 을 전달). 빼지 않고 보내며 안내 한 줄만
+/** 폰 서버 경유 조종 화면(u1)을 여는 로봇: 실기 · 데모 · 내가 띄운 시뮬(시뮬 = 실기 · 남이 띄운 시뮬은 아님) */
+const serverDrive = (r: Robot, me: string) => !r.sim || r.demo === true || r.owner === me;
 const noServerStop = (r: Robot) => !r.sim && r.serverDrive !== true;
 /** 서버가 받은 정지(WS 접수 · 대체 경로). 거절 · 불확실 · 보내는 중이면 그 결과 글이 앞선다(r2 M2) */
 const taken = (l: Live) => l.stop?.phase === 'sent' || l.stop?.phase === 'fallback';
@@ -230,8 +232,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 기록 탭 로봇 거르기·배정 해제는 끝낸 시뮬 슬롯도 찾아야 한다(지난 시뮬 기록·슬롯에 남은 배정) — PC 의 그 두 탭만 슬롯을 남긴 목록(새 배정·임무 로봇 고르기는 그 화면이 뺀다)
   // 로봇 탭도 슬롯을 남긴 목록 — 화면은 시뮬을 모두 빼고, 요약(서버 /dashboard 는 슬롯도 셈)에서 그 몫을 뺀다(REVIEW-315 2)
   const withSlots = phone ? pool : robotsFor(user, robots);
-  // 폰 #/drive/<로봇 id> = 그 로봇 조종 화면(시뮬 로봇은 서버 경유 조종 화면을 열지 않음 — 직결만), #/drive = 로봇 연결(ADR-002 §3.1). PC 에는 조종 화면이 없다
-  const open = phone && tab === 'drive' && pool.some((r) => r.id === sub && (!r.sim || r.demo === true)), path = open ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
+  // 폰 #/drive/<로봇 id> = 그 로봇 조종 화면(서버 경유 · 실기 · 데모 · 내 시뮬 · 시뮬 = 실기, lead 09:01), #/drive = 로봇 연결(ADR-002 §3.1). PC 에는 조종 화면이 없다
+  const open = phone && tab === 'drive' && pool.some((r) => r.id === sub && serverDrive(r, user.id)), path = open ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
   // 시뮬 직결 조종 화면(#/drive 그대로 — 시뮬 로봇은 서버 경유 조종 화면을 쓰지 않는다). 로그아웃·화면 내림이면 직결을 닫고 비운다
   // 작은 창(RB-SIM-PIP): 시뮬 조종 화면 나가기(반납 확인) 뒤 연결·영상은 그대로 구석에 — small = 그때 보던 영상. 시뮬 직결이 끝나면(끝내기·닫기·끊고 처음으로) 거둔다
   const sv = useSim(), simUp = phone && sv.step === 'drive' && !sv.real, [small, setSmall] = useState<Cam | null>(null);
@@ -243,6 +245,16 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   useEffect(() => sim.as(user.name), [user.name]);   // 폰 · 시뮬 탭 hello.display_name(#537) · 받는 쪽 LEASE_HELD 안내의 «OO 님»
   const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
+  // 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬은 서버 경유 조종 화면으로: 폰 u1(#/drive/<id>), PC 로봇 탭(robotu4 · 그 로봇을 고름).
+  // 로봇 목록에 아직 없으면(방금 띄움) 목록을 한 번 다시 받고 들어오면 옮긴다
+  const simAsked = useRef('');
+  useEffect(() => {
+    const id = sv.drive;
+    if (!id) return;
+    if (!pool.some((r) => r.id === id)) { if (simAsked.current !== id) { simAsked.current = id; refresh(); } return; }
+    simAsked.current = ''; sim.opened();
+    if (phone) go('drive', id); else { setRid(id); go('fleet'); }
+  });
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
   const [later, setLater] = useState<string | null>(null), [laterWhy, setLaterWhy] = useState('');   // laterWhy = 미룬 곳을 열 수 없게 된 까닭   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)
   const [stopped, setStopped] = useState<Robot[]>([]), [ctlOff, setCtlOff] = useState<string[]>([]), [relatch, setRelatch] = useState<string[]>([]), [simStop, setSimStop] = useState(false), [, light] = useTheme();   // stopped = 마지막으로 STOP 한 로봇(관제 «모두 정지»면 여러 대)
@@ -533,7 +545,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </div></div>;
   }
   setStage(null);
-  const canOpen = (id: string) => pool.some((r) => r.id === id && (!r.sim || r.demo === true)), inPool = (id: string) => pool.some((r) => r.id === id);   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
+  const canOpen = (id: string) => pool.some((r) => r.id === id && serverDrive(r, user.id)), inPool = (id: string) => pool.some((r) => r.id === id);   // 폰 알림 종이 열 수 있는 조종 화면(실기 · 데모)
   /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
   const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen, inPool); if (to.why === BELL_HELD) { setLater(link); setLaterWhy(''); } else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>

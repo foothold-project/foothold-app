@@ -3,7 +3,7 @@
 // 실행 중 수동 조종 0(cmd 송신 0)·STOP/시뮬 정지 늘 보이고 눌림. 총괄도 실기 STOP(11/28).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { sim, useSim } from '../phone';
@@ -11,6 +11,8 @@ import { AppGuard } from '../session';
 import { appDown } from '../chunkreload';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

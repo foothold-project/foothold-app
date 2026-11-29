@@ -2,7 +2,7 @@
 // 띄우기 → 월드 고르기 → 출입증·hello → 조종권·잠금 해제 → 조이스틱 cmd → STOP → 끝내기 + 실패(START 거부, 503, WS 끊김, 출입증 거절, 정리 실패).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
@@ -13,6 +13,8 @@ import { newer } from '../simmap';
 import { appDown, reloadHeld } from '../chunkreload';
 import { AppGuard } from '../session';
 import driveCss from '../drive.css?raw';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // 조종 화면(SimDrive)이 깨지는 경우를 App 안에서 시험(Codex 재검토 · 조각을 못 받은 것과 같은 Guard 길). 평소엔 그대로
@@ -912,7 +914,8 @@ describe('시뮬 직결 실패', () => {
     expect(again.textContent).toMatch(/다시 연결\((29|30)초 뒤\)/);
   });
 
-  it('#/drive/<시뮬 로봇 id> 직접 주소 → 옛 서버 경유 조종 화면을 열지 않음', async () => {
+  // 뜻 바뀜(시뮬 = 실기 · lead 09:01): 옛 「내 시뮬 직접 주소는 서버 경유 조종 화면을 열지 않음(직결만)」 → 내 시뮬은 실기처럼 서버 경유 u1, 남이 띄운 시뮬은 로봇 연결로
+  it('#/drive/<내 시뮬 로봇 id> 직접 주소 → 서버 경유 u1 조종 화면 · 남의 시뮬은 로봇 연결', async () => {
     serve();
     window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = `#/drive/${S1}`;
@@ -920,8 +923,15 @@ describe('시뮬 직결 실패', () => {
     const robots = [...ROBOTS, { ...ROBOTS[0], id: S1, name: 'sim1', sim: true }];
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={robots} />); });
     await flush();
+    expect($('.u1d')).toBeTruthy();
+    expect(location.hash).toBe(`#/drive/${S1}`);
+    act(() => root!.unmount()); box.remove();
+    location.hash = `#/drive/${S1}`;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[...ROBOTS, { ...ROBOTS[0], id: S1, name: 'sim1', sim: true, owner: 'u-kim' }]} />); });
+    await flush();
+    expect($('.u1d')).toBeNull();
     expect($('h1')!.textContent).toBe('로봇 연결');
-    expect($('[data-sim-card]')).toBeTruthy();
   });
 
   it('출입증 거절(409) → 연결하지 않고 이유 표시', async () => {
@@ -1074,11 +1084,11 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect(a.of('cmd')).toHaveLength(0);
   });
 
-  it('남의 로봇·아직 띄우는 중인 내 로봇에는 «조종 화면 띄우기» 없음', async () => {
+  it('남의 로봇·아직 띄우는 중인 내 로봇에는 다시 들어가기(위 큰 단추) 없음 · 카드 단추만', async () => {
     serve(); mine = [{ ...simRobot(), state: 'STARTING' }, { ...simRobot(S2), owner_id: 'u-kim' }];
     await mount();
     expect($('[data-sim-resume]')).toBeNull();
-    expect(btn('직접 연결')).toBeTruthy();
+    expect(btn('조종 화면 띄우기')).toBeTruthy();   // 뜻 바뀜: 카드 단추 옛 「직접 연결」 → 「조종 화면 띄우기」(직결 글 거둠 · 서버 경유 조종 화면으로)
   });
 
   it('기본 화면: 상태 줄·정책·지연은 숨기고 위 가운데 알약 «시뮬 · 0.40 m/s»만, 정보 메뉴에서 보임', async () => {

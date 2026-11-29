@@ -45,6 +45,8 @@ export type Sim = {
   slotBusy: boolean; busyWhy: string; taken: string[]; cleanup: SimCleanupSlot[]; managerError: SimRobotList['manager_error'];
   /** 실기(주변 찾기에서 고른 에이전트) — 있으면 시뮬 띄우기·정리(DELETE) 길을 타지 않는다. relay = 앱 중계의 127.0.0.1 포트(0 = 아직) */
   real: Real | null; relay: number;
+  /** 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬 로봇 id. App 이 서버 경유 조종 화면(폰 u1 #/drive/<id> · PC 로봇 탭 robotu4)으로 옮긴 뒤 sim.opened() 로 비운다 */
+  drive: string | null;
 };
 /** 실기 에이전트(mDNS agent=ws://host:port/phone/ws). 앱 WebView 는 https 화면이고 Go2 Wi-Fi 는 기본 망이 아닐 수 있어 직접 붙지 못한다 —
  *  앱(Go2Link.java)이 127.0.0.1 임시 포트를 열고 Wi-Fi 에 묶은 소켓으로 host:port 에 바이트만 잇는다(출입증·fh-phone/1 은 끝까지 그대로) */
@@ -55,7 +57,7 @@ export const NO_RELAY_MS = 4500;
 
 export const CMD_MS = 50, PING_MS = 1000;
 const now = () => performance.now();
-const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0 });
+const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0, drive: null });
 const runtimeUntil = (r: SimRobot) => typeof r.remaining_s === 'number' && Number.isFinite(r.remaining_s) && r.remaining_s >= 0
   ? now() + r.remaining_s * 1000 : null;
 /** 05 §13.9 시작 전 확실한 거부 (status, code) 고정 목록 — 이 밖(SIM_SLOT_BUSY 포함)은 불확실 */
@@ -517,6 +519,16 @@ function simulationMessage(e: unknown): string | undefined {
   if (reason === 'slot_busy') return e.message;
 }
 
+/** 시뮬 = 실기(lead 09:01): 웹은 시뮬 에이전트에 직결하지 않는다(출입증 · 에이전트 WS 없음 · MuJoCo 에이전트는 폰 수신이 없어 늘 1006).
+ *  띄우기 · 다시 들어가기는 그 로봇을 서버 경유 조종 화면으로 넘긴다. 조종권 · STOP · 입력은 실기와 같은 rt(서버 중계). 이 슬롯 직결 상태는 비운다 */
+function toServer(r: SimRobot): Promise<void> | undefined {
+  if (direct) { set({ robot: r, stop: null }); return sim.connect(); }   // 시험만(아래 sim.directLink)
+  sim.close(); set({ step: 'pick', robot: null, link: null, stop: null, drive: r.robot_id }); return undefined;
+}
+/** 시뮬 직결(옛 길) 시험 전용 스위치: 직결 기계(STOP 잠금 · 세대 · 숨김 · 영상)는 실기 직결(sim.real → connect)이 그대로 쓰므로 그 시험이 시뮬로 이 길을 연다.
+ *  시험 이음매(test seam): 화면 코드는 부르지 않는다(App · screens · drive 등에서 0 곳, simrelay.test 가 찾아 본다). 부르면 시뮬 직결이 되살아난다 */
+let direct = false;
+
 export const sim = {
   get: () => S,
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
@@ -584,7 +596,7 @@ export const sim = {
     if (r) set({ robot: r, runtimeUntil: runtimeUntil(r) });
     if (cancel) return sim.end();   // 띄우는 중 STOP — 생겼거나 불확실한 그 슬롯을 DELETE 1회
     if (!r) { set({ step: 'unsure', err: simulationMessage(fail) ?? `시뮬 로봇이 떴는지 확인하지 못했습니다. ${message(fail)}` }); sim.load(); return; }
-    sim.connect(); sim.load();
+    toServer(r); sim.load();
   },
   /** «확인 중» 다시 확인. SLOT_BUSY 면 목록으로 내 것인지 정한다: 내 것 = 고르기(위 목록에서 연결·끝내기, STOP 뒤면 바로 정리),
    *  아니면 «사용 중»으로 표시하고 사람이 다시 고른다. 목록을 못 받으면 «확인 중» 그대로 */
@@ -603,7 +615,11 @@ export const sim = {
   /** 이미 떠 있는 내 시뮬 로봇에 다시 붙기 */
   /** 내 이름(PhoneHello.display_name, 계약 1~64 자). 비면 hello 에 넣지 않는다 */
   as(name: string) { myName = Array.from(name.trim()).slice(0, 64).join(''); },
-  attach(r: SimRobot) { set({ robot: r, runtimeUntil: runtimeUntil(r), err: '', stop: null }); return sim.connect(); },
+  attach(r: SimRobot) { set({ err: '', runtimeUntil: runtimeUntil(r) }); return toServer(r); },
+  /** 시험 전용 · 위 direct 참고 */
+  directLink(on: boolean) { direct = on; },
+  /** App 이 조종 화면으로 옮김(drive 비움) */
+  opened() { if (S.drive) set({ drive: null }); },
   /** 실기 연결(주변 찾기 «연결»): 앱 중계를 열고, 포트가 오면 출입증 → 직접 hello(connect). 1폰 1대 — 다른 로봇이 걸려 있으면 하지 않는다 */
   real(t: Real, robotId: string) {
     if (sim.live()) return;

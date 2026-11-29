@@ -2691,7 +2691,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
 });
 
 // 폰 데모 로봇(목록 sim · demo true · app-lead 11-28 22:40 · reviewer 코드 전 판정 22:47): 데모 = 실기 → 서버 경유 u1 조종 화면.
-// 내 시뮬 슬롯(demo false)과 모름(undefined)은 지금처럼 simdrive 직결 길. 속도는 웹 상한(OrgSettings sim_* · 서버는 시뮬 cmd 상한을 검사하지 않는다)
+// 내 시뮬 슬롯(demo false)과 모름(undefined)도 내 것이면 같은 u1(시뮬 = 실기 · lead 09:01). 속도는 웹 상한(OrgSettings sim_* · 서버는 시뮬 cmd 상한을 검사하지 않는다)
 describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   const R7 = ROBOTS.find((r) => r.id === 'r7')!;
   const robots = (demo: boolean | undefined) => ROBOTS.map((r) => (r.id === 'r7' ? { ...R7, sim: true, demo, serverDrive: false } : r));
@@ -2708,13 +2708,17 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect($('.u1-chip .tag')).toBeNull();
   });
 
-  it('demo false(내 시뮬) · undefined(모름)는 지금처럼 조종 화면을 열지 않음 · 카드는 직결 안내', () => {
+  // 뜻 바뀜(시뮬 = 실기 · lead 09:01): 옛 「demo false · undefined 는 조종 화면을 열지 않음(직결 카드)」 → 내가 띄운 시뮬도 서버 경유 u1 조종 화면. 남이 띄운 시뮬은 열지 않음
+  it('demo false(내 시뮬) · undefined(모름)도 내 시뮬이면 서버 경유 u1 조종 화면 · 남이 띄운 시뮬은 열지 않음', () => {
     for (const d of [false, undefined]) {
       open(d);
-      expect($('.u1d')).toBeNull();
-      expect($('[data-sim-card]')).not.toBeNull();
+      expect($('.u1d')).not.toBeNull();
+      expect(location.hash).toBe('#/drive/r7');
       act(() => root!.unmount()); root = null; box.remove();
     }
+    settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+    mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...R7, sim: true, demo: false, owner: 'u-kim', serverDrive: false } : r))); serve(PARK, 'r7');
+    expect($('.u1d')).toBeNull();
   });
 
   it('로봇 연결 카드: 데모는 「연결」 단추 · 「시뮬」 칩 없음', () => {

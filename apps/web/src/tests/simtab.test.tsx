@@ -2,13 +2,15 @@
 // 통과 기준: 띄우기 → 위치·카메라·«시뮬» 표시 → 끝내기 → 목록에서 로봇 빠짐. 조종권 자동 취득 0(키보드 조종은 simkeys.test), 한 사람 한 대·SIM_SLOT_BUSY 는 폰과 같음, STOP 은 PR #94 규칙 그대로.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { sim } from '../phone';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import { fleetNames } from './fleetRow';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
