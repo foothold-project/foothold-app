@@ -204,6 +204,7 @@ class Go2Voice:
         self.audio = None
         self.state = None
         self.closed = threading.Event()
+        self.connected_once = False
         self.mark_fn, self.last_marks, self.last_at = None, None, None  # Runner 가 mark_fn 을 넣고 last_* 를 읽는다
 
     def _set(self, source, code):
@@ -223,8 +224,12 @@ class Go2Voice:
                 audio = self.audio = self.connect(self.ip, key_file=self.key_file)
                 audio.mark_fn = self.mark_fn
                 code = 'lost'
+                if self.connected_once:
+                    yield b''  # 다시 붙음: 앞 연결에서 반쯤 들은 말을 잇지 않게 (Codex 27 차 P1)
+                    self.connected_once = False
                 try:
                     for chunk in audio.chunks():
+                        self.connected_once = True  # 이 연결에서 소리를 냈음
                         self._set('go2', None)
                         self.last_marks, self.last_at = getattr(audio, 'last_marks', None), getattr(audio, 'last_at', None)
                         yield chunk

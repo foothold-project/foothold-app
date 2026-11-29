@@ -1257,3 +1257,26 @@ def test_stop_key_remote_basename(tmp_path):
     code, said = go2_key.sync(str(env), 'h', remote='go2.key', run=local_ssh)
     assert code == 0, said
     assert (tmp_path / 'w' / 'go2.key').exists()
+
+
+def test_leading_stop_phrase_beats_fuzzy_alias():
+    # Codex 27 차 P1: 별명 「정지해용」 + 「정지해요, 뒤로 가」 는 정지 (인사 없이 정지 말로 시작하면 이름으로 빼지 않음).
+    from foothold_agent.voice.wake import match, stop_in_follow_up
+    assert match('정지해요, 뒤로 가', ['정지해용']) is None
+    assert stop_in_follow_up('정지해요, 뒤로 가', ['정지해용'])
+
+
+def test_movement_rechecks_age_on_the_hub_loop(h):
+    # Codex 27 차 P2: 받아쓰기 뒤 Hub 큐에서 기다리다 기한을 넘기면 움직이기 직전에 다시 막는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        clock.t = 100.0
+        orig = r._on_loop
+
+        def late(job):
+            clock.t += r.MOVE_MAX_AGE_S  # 큐에서 늦어짐
+            return orig(job)
+        r._on_loop = late
+        assert r.handle(tone(0.5), captured_at=99.0) == 'stale'

@@ -723,3 +723,27 @@ def test_sync_to_jetson_relative_remote_path_checks_the_real_paths(tmp_path):
     (repo / 'keys' / 'go2.key').unlink()
     code, said = go2_key.sync(str(env), 'h', remote='repo/keys/go2.key', run=local_ssh)
     assert code == 1 and 'git' in said and not (repo / 'keys' / 'go2.key').exists()
+
+
+def test_go2voice_marks_a_gap_between_connections(robot, key):
+    # Codex 27 차 P1: WebRTC 가 다시 붙으면 앞 연결의 반쯤 들은 말을 잇지 않게 b'' 를 낸다.
+    robot.frames = tone(1.0)
+    robot.drop_after = 2
+    voice = Go2Voice('ip', key_file=key, retry_s={'lost': 0.01})
+    got, t = collect(voice, 6)
+    t.join(3)
+    voice.close()
+    assert b'' in got[2:]
+
+
+def test_sync_to_jetson_refuses_a_directory_destination(tmp_path):
+    # Codex 27 차 P2: --remote 가 폴더면 그 안에 키를 두지 않고 거절한다.
+    import subprocess
+    env = tmp_path / 'foothold.env'
+    go2_key.env_set(str(env), KEY)
+    (tmp_path / 'd').mkdir()
+
+    def local_ssh(argv, input=None, capture_output=True, timeout=30):
+        return subprocess.run(['bash', '-c', argv[-1]], input=input, capture_output=True, timeout=timeout, cwd=tmp_path)
+    code, said = go2_key.sync(str(env), 'h', remote=str(tmp_path / 'd'), run=local_ssh)
+    assert code == 1 and list((tmp_path / 'd').iterdir()) == []

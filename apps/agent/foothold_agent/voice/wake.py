@@ -77,12 +77,13 @@ def match(text, names, threshold=0.75, *, greeted=False):
     if not f:
         return None
     best = None
+    lead_stop = bool(_STOP_PHRASE.match(f))  # 인사 없이 정지 말로 시작: 비슷한 별명 (정지해용) 으로 빼지 않음 (Codex 27 차 P1)
     for name in names:
         n = jamo(flat(name))
         if not n:
             continue
         # 정지 말 그 자체인 별명 (「정지」) 은 「헤이」 로 분명히 부를 때만 이름으로 본다: 맨 「정지 …」 는 정지가 먼저 (Codex 24 · 26 차)
-        stopname = stop_phrase(name)
+        stopname = stop_phrase(name) or (lead_stop and not f.startswith(flat(name)))  # 정지봇 앞으로 가 는 그대로
         for hey in HEY if greeted or stopname else ('',) + HEY:  # greeted: 「헤이」 (또는 바뀌어 적힌 인사) 가 붙은 꼴만
             if hey and not f.startswith(hey):
                 continue

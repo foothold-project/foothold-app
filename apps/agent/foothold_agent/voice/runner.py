@@ -229,7 +229,14 @@ class Runner:
             outcome = 'unsupported'
             self._on_loop(lambda: self.actor.audit(result, outcome, error_code='VOICE_MOVE_NEEDS_LOCAL_STT'))
         else:
-            outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
+            async def go(server_ms=round((self.now() - t0) * 1000)):
+                # Hub 루프에서 움직이기 직전에 한 번 더 기한을 본다 (큐에서 늦어져도 · Codex 27 차 P2). 정지는 위에서 제외.
+                if captured_at is not None and result.get('command') not in (None, 'stop') \
+                        and self.now() - captured_at > self.MOVE_MAX_AGE_S:
+                    self.actor.audit(result, 'stale', error_code='VOICE_STALE_AUDIO')
+                    return 'stale'
+                return await self.actor.execute(result, mark=mark, server_ms=server_ms)
+            outcome = self._on_loop(go())
         self.log.append(('command', outcome))
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'), worker=True)
