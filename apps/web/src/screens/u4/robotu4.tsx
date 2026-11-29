@@ -439,19 +439,24 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   // 속도 한도(S19): 시뮬 · 총괄만 씀. 실기는 처음부터 잠금(서버 409 SPEED_CAP_REQUIRES_SIMULATION) · 담당 운영자도 잠금(403).
   //   서버가 잠금 까닭으로 거절하면 그 자리에서 잠금. 옛 서버(칸 없음 = undefined)는 「서버에 아직 없음」
   const [speed, setSpeed] = useState(r.maxSpeed == null ? '' : String(r.maxSpeed)), [speedLock, setSpeedLock] = useState('');
+  // 확정 값: 저장이 끝나면 PATCH 답 값 · 목록이 새 값을 가져오면 그 값(목록이 늦어도 옛 값 기준으로 비교하지 않게 · Codex P2)
+  const [speedNow, setSpeedNow] = useState(r.maxSpeed ?? null);
+  useEffect(() => { setSpeedNow(r.maxSpeed ?? null); }, [r.maxSpeed]);
   const speedWhy = speedLock || (!r.sim ? SPEED_REAL : !admin ? SPEED_ADMIN : '');
   const speedFail = (e: unknown) => {
     const f = e as ApiFail, lock = f.status === 409 && f.code === 'SPEED_CAP_REQUIRES_SIMULATION' ? SPEED_REAL : f.status === 403 ? SPEED_ADMIN : '';
     if (lock) setSpeedLock(lock);
-    setSpeed(r.maxSpeed == null ? '' : String(r.maxSpeed));
+    setSpeed(speedNow == null ? '' : String(speedNow));
     return lock || robotFail(e);
   };
-  const saveSpeed = () => {
+  const saveSpeed = (el: HTMLInputElement) => {
     if (speedWhy) return;
+    // 숫자로 읽을 수 없는 입력(예: 0.5e)은 브라우저가 값을 '' 로 줌 → null(상한 지움)로 읽지 않고 막음(Codex P2)
+    if (el.validity?.badInput) return setMsg({ text: SPEED_RANGE });
     const v = speed.trim(), n = v === '' ? null : Number(v);
     if (n !== null && !(n >= SPEED_MIN && n <= SPEED_MAX)) return setMsg({ text: SPEED_RANGE });
-    if (n === (r.maxSpeed ?? null)) return;
-    run(() => api.saveRobot(r.id, { max_speed_mps: n }, c.cancel), n === null ? '속도 한도를 기본으로 돌렸습니다.' : '속도 한도를 바꿨습니다.', speedFail);
+    if (n === speedNow) return;
+    run(async () => { const x = await api.saveRobot(r.id, { max_speed_mps: n }, c.cancel); setSpeedNow(x?.max_speed_mps ?? null); }, n === null ? '속도 한도를 기본으로 돌렸습니다.' : '속도 한도를 바꿨습니다.', speedFail);
   };
   // D22: 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
@@ -492,7 +497,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
           <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-u4-limit-why>{speedWhy}</span></div>
         : <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
-          onChange={(e) => setSpeed(e.target.value)} onBlur={saveSpeed} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(); }} data-u4-limit />}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit />}
       <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
       <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
       <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>
