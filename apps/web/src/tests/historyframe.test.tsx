@@ -27,7 +27,9 @@ const ITEMS = [
 const HIST = { id: 'run-1', scenario_version_id: 'sv1', floor_id: 'f1', map_version_id: 'm1', scenario_name: '공정 순찰 A', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null,
   status: 'COMPLETED', started_at: AT, ended_at: AT };
 
-let NOCLIP = false, ACCT = false;
+let NOCLIP = false, ACCT = false, VIDEO = false;
+// VIDEO: bundle5g 시뮬 이력 꼴. 재생 가능 = data.joint_log.video.id 가 있음(서버 has_clip 과 같은 표지). v1 은 data.clip 없이 영상만, v2 는 clip 참인데 영상 없음(요청만)
+const VIDEO_EV = [ev('v1', { data: { sim_history: { source: 'sim_history' }, joint_log: { video: { id: 'c-v1', start_at: AT, end_at: new Date(Date.parse(AT) + 12_000).toISOString() } } } }), ev('v2', { data: { clip: true } }), ev('v3', { data: { clip: false } })];
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
 // S8: 서버 한국어 문장 + message_code/params · 0046 이전 행(코드 없음)
 const S8EV = [ev('s1', { category: 'RUN', code: 'RUN_PAUSE_REQUESTED', severity: 'INFO', message: '14:20 이운영님이 Go2-A 임무를 일시정지했습니다.',
@@ -46,7 +48,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -59,7 +61,7 @@ async function open(phone: boolean) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -74,12 +76,21 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
       expect(box.textContent).not.toContain('계정');
     } finally { act(() => setLang('ko')); off(); }
   });
-  it('[#26] 「재생 가능한 클립만」: 서버가 has_clip 을 몰라 전부 돌려줘도 클립을 남긴 사건(data.clip 참)만 · 하나도 없으면 빈 글', async () => {
+  it('[#26] 「재생 가능한 클립만」: has_clip=true 를 보내고, 서버가 몰라 전부 돌려줘도 영상 없는 사건(clip 참 = 요청만 포함)은 빼고 빈 글', async () => {
     serve(); await open(false);
     await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
     expect(asked[asked.length - 1].get('has_clip')).toBe('true');
-    const rows = () => box.querySelectorAll('[data-rows] .ev').length;
-    expect(rows()).toBe(1);
+    expect(box.querySelectorAll('[data-rows] .ev').length).toBe(0);
+    expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY);
+  });
+  it('[#26 · 22:21] 「재생 가능한 클립만」 = 영상이 있는 사건(data.joint_log.video.id · 서버 has_clip 과 같은 표지) · 요청만 한 clip 참은 빠짐 · 영상만 있는 사건도 클립 칸으로 열림', async () => {
+    VIDEO = true; serve(); await open(false);
+    const ids = () => [...box.querySelectorAll<HTMLElement>('[data-rows] .ev')].map((r) => r.getAttribute('data-ev'));
+    expect(ids()).toEqual(['v1', 'v2', 'v3']);
+    await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
+    expect(ids()).toEqual(['v1']);
+    await act(async () => { $('[data-ev="v1"]')!.click(); }); await flush();
+    expect($('[data-clip-pane]')).not.toBeNull();   // 영상만 있는 사건도 클립 칸(ClipView)
     expect($('[data-empty-rows]')).toBeNull();
   });
   it('[#26] 「재생 가능한 클립만」 인데 클립을 남긴 사건이 없으면 「재생할 수 있는 클립이 없습니다」', async () => {

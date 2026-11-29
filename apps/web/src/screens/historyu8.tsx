@@ -89,14 +89,21 @@ const simName = (sim: boolean | undefined) => (sim === undefined ? '' : sim ? '�
 const photoOf = (e: Ev) => (e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '');
 /** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 썸네일 · 길이는 목록 응답에 없다 */
 function noClip(e: Ev): [string, string] {
-  if (e.data?.clip === true) return ['클립 요청됨', '영상 미생성'];
+  if (clipEvent(e)) return ['클립 요청됨', '영상 미생성'];
   if (e.code === 'PHOTO_STORE_FAILED') return ['사진 저장 실패', '기록만'];
   if (e.data?.clip === false) return e.severity === 'INFO' ? ['정보 단계', '기록만'] : e.severity === 'WARN' ? ['골라서 · 안 남김', '안 남김'] : ['안 남김', '안 남김'];
   return e.severity === 'INFO' ? ['정보 단계', '기록만'] : ['클립 없음', '기록만'];
 }
-function clipDuration(e: Ev) {
+const videoOf = (e: Ev) => {
   const log = e.data?.joint_log;
-  const video = log && typeof log === 'object' && 'video' in log ? log.video : null;
+  return log && typeof log === 'object' && 'video' in log ? log.video : null;
+};
+/** 재생 가능한 클립(서버 has_clip 과 같은 표지 · bundle5g events_api): data.joint_log.video.id 가 있음. data.clip 참은 «남겨 달라» 는 요청일 뿐 */
+const playable = (e: Ev) => { const v = videoOf(e); return !!v && typeof v === 'object' && 'id' in v && typeof v.id === 'string' && v.id !== ''; };
+/** 클립 칸을 여는 사건: 클립을 요청했거나(data.clip 참) 영상이 있음(시뮬 이력은 clip 표지 없이 영상만 올 수 있다) */
+const clipEvent = (e: Ev) => e.data?.clip === true || playable(e);
+function clipDuration(e: Ev) {
+  const video = videoOf(e);
   if (!video || typeof video !== 'object' || !('id' in video) || typeof video.id !== 'string' ||
       !('start_at' in video) || typeof video.start_at !== 'string' ||
       !('end_at' in video) || typeof video.end_at !== 'string') return null;
@@ -139,8 +146,8 @@ export function HistoryU8(c: HistoryCtx) {
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const [search, setSearch] = useState('');
   const ev = useEvents(f, c.cancel, 50);
-  // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 클립을 남긴 사건(data.clip 참)만 화면이 거른다
-  const items = f.clips ? ev.items.filter((e) => e.data?.clip === true) : ev.items;
+  // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
+  const items = f.clips ? ev.items.filter(playable) : ev.items;
   const [view, setView] = useState<View>({ at: 'list' }), [modal, setModal] = useState<'' | 'export' | 'mark'>(''), [got, setGot] = useState<Got | null>(null);
   const [toast, setToast] = useState<{ text: string; sub: string } | null>(null), [focusErr, setFocusErr] = useState('');
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
@@ -360,7 +367,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
         : <button type="button" className="btns" id="n-export1" style={robot || e.run_id ? undefined : { marginLeft: 'auto' }} disabled={busy} onClick={one}><Ic d={IC.dl} s={17} />{busy ? '내보내는 중…' : '이 사건 내보내기'}</button>}
     </div>
     {err && <p className="u8-msg u8-ehmsg" role="alert">{err}</p>}
-    {e.data?.clip === true ? <ClipView e={e} n={n} c={c} /> : <InfoView e={e} n={n} c={c} pick={pick} />}
+    {clipEvent(e) ? <ClipView e={e} n={n} c={c} /> : <InfoView e={e} n={n} c={c} pick={pick} />}
     {run && e.run_id && <div className="dim" onClick={shut} />}
     {run && e.run_id && <RunReportU15 id={e.run_id} cancel={c.cancel} close={shut} robot={n.robot(e) || undefined} exp={{ busy: runBusy, note: runNote, go: runCsv }} />}
   </>;
@@ -370,7 +377,7 @@ function SevRow({ e, n, on, pick }: { e: Ev; n: Names; on: boolean; pick: () => 
   const l = lvOf(e), r = n.robot(e), sim = simName(n.sim(e));
   return <button type="button" className={`sev${on ? ' sel' : ''}`} aria-current={on || undefined} data-sev={e.id} onClick={pick}><span className={`dt ${l}`}><Ic d={LV[l][1]} s={18} /></span>
     <div style={{ minWidth: '0', flex: '1' }}>{title(e)}<small>{[r || '서버', sim, hm(stamp(e))].filter(Boolean).join(' · ')}</small></div>
-    {e.data?.clip === true && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>;
+    {clipEvent(e) && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>;
 }
 
 type Load<T> = { ok: T } | { why: string } | null;
@@ -478,7 +485,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
       <div className="u8-near" style={{ marginTop: '16px' }}>
         {near.items.map((x) => { const xl = lvOf(x);
           return <button type="button" key={x.id} className={`sev${x.id === e.id ? ' sel' : ''}`} style={{ height: '64px' }} onClick={() => pick(x)}><span className={`dt ${xl}`}><Ic d={LV[xl][1]} s={17} /></span>
-            <div style={{ flex: '1', minWidth: '0' }}>{title(x)}<small>{clock(stamp(x))}</small></div>{x.data?.clip === true && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>; })}
+            <div style={{ flex: '1', minWidth: '0' }}>{title(x)}<small>{clock(stamp(x))}</small></div>{clipEvent(x) && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>; })}
         {near.err && <p className="u8-msg" role="alert">그날 사건을 받지 못했습니다. {why(near.err)}</p>}
         {near.busy && <p className="u8-msg mu2" role="status">불러오는 중…</p>}
       </div>

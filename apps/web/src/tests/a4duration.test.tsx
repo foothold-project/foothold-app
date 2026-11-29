@@ -44,7 +44,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 
 
 // D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
-import { DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { ANSWER_FAIL, DURATION_NAME, PERIOD_END, rt } from '../rt';
 import { EN } from '../lang.en';
 
 const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
@@ -156,6 +156,51 @@ describe('A4 요청 기간', () => {
     expect($('[data-takeover-ask]')).toBeNull();
     expect(w.of('lease.respond')).toHaveLength(0);
   });
+  // 조정 22:21 · 22:12:22 실기: 쥔 총괄이 수락했는데 서버 lease_log 에 ACCEPT 없음. 서버가 멈춘 사이 lease.respond 답이 ok:false(POLICY_STALE 등)면 창만 사라지고 말이 없으면 안 됨
+  const tap = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+  const failWith = (code: string) => { reply = (m) => (m.t === 'lease.respond' ? { ok: false, error: { code, message: '서버 문장', detail: {} } } : { ok: true }); };
+  const band = () => $('[data-answer-fail="r7"]');
+  for (const code of ['POLICY_STALE', 'SERVER_BUSY', 'NETWORK'] as const) {
+    it(`[조정 22:21] 쥔 총괄 · PC 로봇 탭 수락 → lease.respond 답 ok:false ${code} → 창은 닫히고 띠(role alert)에 「수락이 반영되지 않았습니다」 · 닫기까지 남음`, () => {
+      failWith(code);
+      mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+      act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+      act(() => { w.recv(ask('H1')); });
+      tap($('[data-takeover-ask] [data-give]')!);
+      expect(w.of('lease.respond').map((m) => m.accept)).toEqual([true]);
+      expect($('[data-takeover-ask]')).toBeNull();
+      expect(band()!.getAttribute('role')).toBe('alert');
+      expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
+      expect(band()!.getAttribute('data-answer-code')).toBe(code);
+      tick(20_000);
+      expect(band()).not.toBeNull();   // 몇 초 뒤 사라지는 띠 아님(data-persist)
+      click([...band()!.querySelectorAll('button')].find((x) => x.textContent === '닫기')!);
+      expect(band()).toBeNull();
+    });
+  }
+  it('[조정 22:21] 조종 화면 밖(PC 기록 탭)에서 수락 · 거절 실패도 띠에 · 성공 답이면 띠 없음 · 새 요청이 오면 앞 띠 지움', () => {
+    mount('u-kim', ON(), false, '#/history'); serve('r7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap($('[data-takeover-ask] [data-give]')!);
+    expect(band()).toBeNull();   // ok:true
+    failWith('POLICY_STALE');
+    act(() => { w.recv({ ...ask('H1'), request_id: 'q2' }); });
+    tap($('[data-takeover-ask] [data-keep]')!);
+    expect(w.of('lease.respond').map((m) => m.accept)).toEqual([true, false]);
+    expect(band()!.textContent).toContain(ANSWER_FAIL.reject);
+    act(() => { w.recv({ ...ask('H1'), request_id: 'q3' }); });
+    expect(band()).toBeNull();
+  });
+  it('[조정 22:21] 쥔 총괄 · 폰 수락 → ok:false POLICY_STALE → 띠에 실패 글', () => {
+    failWith('POLICY_STALE');
+    mount('u-kim', ON(), true, '#/fleet'); serve('r7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap([...box.querySelectorAll('button')].find((b) => b.textContent?.includes('수락'))!);
+    expect(w.of('lease.respond').map((m) => m.accept)).toEqual([true]);
+    expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
+  });
   it('[조정 22:07] 폰 쥔 사람 창 글도 끝에 기간', () => {
     mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/fleet'); serve('r7');
     act(() => { w.recv(leaseA('r7', PARK, 'L1', 'return')); });
@@ -178,6 +223,6 @@ describe('A4 요청 기간', () => {
     expect(box.textContent).toContain(`조종권을 요청했습니다 · ${DURATION_NAME.TODAY}`);
   });
   it('영어 키', () => {
-    for (const t of [PERIOD_END, ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
+    for (const t of [PERIOD_END, ...Object.values(ANSWER_FAIL), ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
   });
 });
