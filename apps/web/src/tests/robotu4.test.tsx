@@ -1360,9 +1360,11 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
   it('자리: 손잡이 아래 양끝(오른쪽은 정지 왼쪽) · 정지 오른쪽 아래 · 말하기는 정지 바로 위 · 판 바탕 없음 · 임무 카드 자리 그대로 · 돌아가기 오른쪽 여백', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .deck{position:fixed;left:16px;right:16px;top:auto;bottom:16px;height:200px;z-index:7;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}');
     expect(flat).toContain('.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:172px!important}');
-    expect(flat).toContain('.u4 .right[data-u4-zoom] .vstop,.u4 .right[data-u4-zoom] .vslot{bottom:24px;right:24px}');
-    expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl .talk{position:fixed;right:24px;bottom:136px;width:132px;height:72px');
-    expect(flat).toContain('.u4 .right[data-u4-zoom] .job{left:24px;bottom:330px}');
+    // 11/30 02:48 배열: 오른쪽 아래 한 줄 칸(zdock) · 정지 · 말하기 · 조종은 그 안 흐름 · 임무 카드는 왼쪽 칸(zleft) 흐름
+    expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock{position:absolute;right:24px;bottom:24px;width:160px;z-index:5;display:flex;flex-direction:column');
+    expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock>.vstop,.u4 .right[data-u4-zoom] .zdock>.vslot{position:relative!important;');
+    expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock>.talk{height:72px;');
+    expect(flat).not.toContain('.u4 .right[data-u4-zoom] .job{');
     expect(flat).toContain('.u4 .right[data-u4-zoom] .vsel{left:172px;top:24px}');
   });
   it('도움말 알약(시안 밖 · 새로 그림): 가는 선 · 작은 글 · 표시 붙음', () => {
@@ -1486,11 +1488,12 @@ describe('확대 PC 보기 · 정지 잠금 때 말하기가 다시 시작을 �
     for (const m of u4css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].split(',').map((s) => s.trim()).includes(sel)) { const g = new RegExp(`(?:^|;)\\s*${prop}:([^;]+)`).exec(m[2]); if (g) v = g[1].trim(); }
     return v;
   };
-  it('잠금(ctl.dim) 이면 확대 조작 칸 단추가 눌리지 않고, 말하기는 다시 시작 · 엎드려 힘 빼기 칸 위로 비켜 선다', () => {
+  it('잠금(dim) 이면 확대 조작 칸 단추가 눌리지 않음 · 말하기는 정지 칸과 같은 한 줄 칸(zdock) 흐름이라 겹칠 수 없음', () => {
     expect(val('.u4 .right[data-u4-zoom] .ctl.dim>*', 'pointer-events')).toBe('none');
-    const slotTop = 24 + 52 + 8 + 96;   // 확대 vslot bottom 24 + 다시 시작(vgo 52) + 틈 8 + 힘 빼기(stop 96)
-    const b = val('.u4 .right[data-u4-zoom] .ctl.dim .talk', 'bottom');
-    expect(b).toMatch(/^\d+px$/);
-    expect(parseInt(b!, 10)).toBeGreaterThan(slotTop);
+    expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn', 'pointer-events')).toBe('none');
+    expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn.lease:not([data-u4-lease="request"])', 'pointer-events')).toBe('auto');
+    expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn[data-u4-drive="mine"]', 'pointer-events')).toBe('auto');
+    expect(val('.u4 .right[data-u4-zoom] .zdock', 'flex-direction')).toBe('column');
+    expect(val('.u4 .right[data-u4-zoom] .ctl.dim .talk', 'bottom')).toBeNull();   // 자리 셈 규칙 없음
   });
 });

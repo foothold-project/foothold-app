@@ -64,8 +64,8 @@ describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
 });
 
 describe('큰 보기(전체 화면)에서도 같은 왼쪽 위 칸 · 같은 펼침(css)', () => {
-  it('큰 보기면 왼쪽 위 줄 칸을 무대 위 고정 자리로 올림(보기 칸 z 6 위 · 머리줄 아래)', () => {
-    expect(u4css).toContain('.u4:has(.right[data-u4-zoom]) .stage3d [data-u4-leftcol]{position:fixed!important;left:24px!important;top:306px!important;width:560px!important;z-index:7!important}');   // 인라인 zIndex 3 을 이겨야 함(mai 01:43 3)
+  it('큰 보기면 실시간 정보는 보기 칸 왼쪽 칸(zleft · 이름 → 지도 이름 → 임무 카드 → 실시간 정보) 흐름 맨 아래(팀장 11/30 02:48)', () => {
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .zleft>*{position:static!important;');
   });
 });
 

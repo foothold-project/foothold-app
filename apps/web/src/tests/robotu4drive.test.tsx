@@ -248,7 +248,9 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(begin()); unlock(); tick(100);
     click(stop()!); tick(100);
     expect(w.of('stop').length).toBe(1);
-    expect($('.stage3d [data-sd-stop-phase]')!.textContent).toContain('정지 요청 실패 · 현장 확인');
+    // 조종 시작 → 큰 보기면 위 가운데 알림 한 칸(ztoast · 팀장 11/30 02:43), 보통 화면이면 3D 칸 왼쪽 위
+    const at = $('.right[data-u4-zoom]') ? '[data-u4-toast]' : '.stage3d';
+    expect($(`${at} [data-sd-stop-phase]`)!.textContent).toContain('정지 요청 실패 · 현장 확인');
   });
 
   it('로봇 보고(관절)가 없거나 오래되면 3D 칸 data-stale · 걷기 알약 「서 있음」은 보고 기준, 새 보고가 오면 또렷이', () => {
