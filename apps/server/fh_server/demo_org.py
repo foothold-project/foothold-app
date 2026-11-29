@@ -29,3 +29,9 @@ OPERATORS = (
 # assigned to the director in the application, with Han running the demo.
 DIRECTOR_ROBOTS = ('Go2 X', 'K-02')
 S30_ROBOTS = ('K-03', 'K-05')
+
+
+def demo_operator(robot):
+    if robot in DIRECTOR_ROBOTS:
+        return Operator(DIRECTOR, '총괄', '전 현장 · 관제실', '08:00–17:00', DIRECTOR_ROBOTS)
+    return next(person for person in OPERATORS if robot in person.robots)
