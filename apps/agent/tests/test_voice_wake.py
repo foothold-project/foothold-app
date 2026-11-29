@@ -594,8 +594,8 @@ def test_worker_reply_keeps_the_mic_segment(h):
         assert r.segmenter.speaking
         r.say('done', worker=True)
         assert r.segmenter.speaking and r.mute_until == 0.0 and r.busy_until > clock.t
-        r.say('wake')  # 마이크 스레드 자기 대답은 예전처럼 비우고 잠깐 막음
-        assert not r.segmenter.speaking and r.mute_until > clock.t
+        r.say('wake')  # 마이크 스레드 자기 대답도 듣던 말을 지우지 않음. 메아리 창 동안은 정지만 (Codex 8 차 P2)
+        assert r.segmenter.speaking and r.echo_until > clock.t
 
 
 def test_server_stt_hears_and_commands_with_one_request(h):
@@ -621,3 +621,59 @@ def test_server_stt_down_hears_nothing_and_never_moves(h):
     a, b = tone(0.5), tone(0.6)
     assert stt2(a) == '멈춰' and stt2(b) == '다른 말'
     assert stt2.send(sound.to_wav(a))['command'] == 'stop' and len(relay2.sent) == 2  # 캐시에서 (한 번 쓰면 비움)
+
+
+def test_two_boundaries_keep_backlog_stop_only_until_the_last(h):
+    # Codex 8 차 P1: 경계가 둘이면 둘 다 나올 때까지 정지만.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gen = [0]
+    a.mark = lambda: ('gen', gen[0])
+    io.boundary = lambda: None
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for g in (0, 1, 2):
+            gen[0] = g
+            r.feed(quiet(0.1))
+        assert r.stop_only_backlog == 2
+        r.feed(None)
+        assert r.stop_only_backlog == 1
+        r.feed(None)
+        assert r.stop_only_backlog == 0
+
+
+def test_addressed_stop_with_extra_words_is_stop():
+    from foothold_agent.voice.wake import stop_said
+    assert stop_said('헤이 풋홀드 제발 멈춰', NAMES) and stop_said('헤이 풋홀드, 정지해 줄래?', NAMES)
+    assert not stop_said('제발 멈춰 줄래 아니 됐어', NAMES)  # 이름 없는 말은 엄격한 정지 꼴만
+
+
+def test_stop_during_wake_echo_window_still_stops(h):
+    # Codex 8 차 P2: 깨움 대답 직후 (메아리 창) 에 끝난 「멈춰」 는 정지. 다른 말은 깨운 창을 쓰지 않음.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '멈춰']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.6), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.echo_until = clock.t + 5  # 메아리 창 안에서
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
+
+
+def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monkeypatch):
+    # mai 22:17 · Codex 8 차 P1: 모델이 없으면 깨우기 전 말을 서버로 올리지 않는다 (음성 끔 + 까닭).
+    from foothold_agent.voice import runner as R
+    monkeypatch.setattr(R, 'Local', lambda *a, **k: (_ for _ in ()).throw(ImportError('faster_whisper')))
+    monkeypatch.setattr(R, 'make_io', lambda env, report: sound.Recorded([]))
+    env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool'}
+    with LoopThread() as loop:
+        assert R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop) is None
+        r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert isinstance(r.flow.local, R.ServerSTT)
+        r.close()

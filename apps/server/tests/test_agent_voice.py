@@ -133,3 +133,14 @@ def test_agent_voice_parses_after_the_wake_name(client, seeded, rt, monkeypatch)
             body = C.VoiceResult.model_validate(post(client, bearer(seeded)).json())
             assert (body.transcript, body.command) == (text, command)
             assert '헤이 전진이.' in fake.prompt
+
+
+def test_agent_voice_uses_the_robot_side_wake_names(client, seeded, rt):
+    # Codex 8 차 P2: 로봇이 깨움에 쓰는 이름 (X-FH-Voice-Names) 으로 이름을 빼고 명령을 고른다.
+    from urllib.parse import quote
+    with agent(client, seeded):
+        rt.voice = fake = Fake('헤이 전진이 뒤로 가')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-names': quote('전진이')})
+        body = C.VoiceResult.model_validate(response.json())
+        assert body.command == 'back' and '헤이 전진이.' in fake.prompt

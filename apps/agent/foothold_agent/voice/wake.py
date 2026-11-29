@@ -32,7 +32,8 @@ def stop_said(text, names, threshold=0.75):
     if stop_phrase(text):
         return True
     hit = match(text, names, threshold)
-    return hit is not None and stop_phrase(hit[1])
+    # 이름을 부른 뒤에는 보통 정지 규칙 (정지 낱말이 들어 있으면): 「헤이 풋홀드 제발 멈춰」 (Codex 8 차 P1)
+    return hit is not None and any(w in flat(hit[1]) for w in STOP_WORDS)
 
 
 def flat(text):

@@ -75,7 +75,8 @@ class Runner:
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
-        self.stop_only_backlog = False  # 세대가 바뀌기 전에 io 에 쌓인 소리 (경계 표시 None 이 나올 때까지) 는 정지만 (Codex 7 차 P1)
+        self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
+        self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
     def say(self, *names, worker=False):
@@ -89,12 +90,9 @@ class Runner:
             # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
             self.busy_until = self.now() + 0.6
             return
-        # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
-        self.mute_until = self.now() + 0.6
-        self.segmenter.reset()
-        flush = getattr(self.io, 'flush', None)  # 대답 동안 쌓인 마이크 소리 (내 소리) 도 (마이크 스레드 대답일 때만)
-        if flush is not None:
-            flush()
+        # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
+        # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
+        self.echo_until = self.now() + 0.6
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -146,7 +144,7 @@ class Runner:
 
     def feed(self, chunk):
         if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
-            self.stop_only_backlog = False
+            self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
             return
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
             self.segmenter.reset()
@@ -164,7 +162,7 @@ class Runner:
                 self.stop_tail = self.segmenter.speaking
                 boundary = getattr(self.io, 'boundary', None)  # io 에 쌓인 소리 끝에 표시 (그 앞은 바뀌기 전 소리)
                 if boundary is not None:
-                    self.stop_only_backlog = True
+                    self.stop_only_backlog += 1
                     boundary()
                 self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
             self.cur_mark = mark
@@ -181,7 +179,7 @@ class Runner:
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
         for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
-            stop_only = self.seg_busy or self._busy() or self.stop_only_backlog or (tail and i == 0)
+            stop_only = self.now() < self.echo_until or self.seg_busy or self._busy() or self.stop_only_backlog > 0 or (tail and i == 0)
             self.seg_busy = busy
             if stop_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
@@ -283,7 +281,7 @@ def attach(hub, env, *, token, ws_url, loop=None):
         return None
     loop = loop or asyncio.get_running_loop()
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
-    relay = Relay(origin, token)
+    relay = Relay(origin, token, names=names)
     mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
     local = None
     if mode in ('auto', 'local'):
@@ -293,7 +291,13 @@ def attach(hub, env, *, token, ws_url, loop=None):
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise
-    if local is None:  # 모델이 없거나 server: 서버 받아쓰기 (한 말에 서버 한 번 · mai 11/29 21:55)
+    if local is None and mode != 'server':
+        # 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
+        actor0 = Actor(hub)
+        loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
+        log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
+        return None
+    if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
         local = ServerSTT(relay)
         relay = local.send
     actor = Actor(hub)

@@ -20,8 +20,11 @@ def origin_from_ws(url):
 
 
 class Relay:
-    def __init__(self, origin, token, *, timeout=15.0, opener=None):
+    def __init__(self, origin, token, *, timeout=15.0, opener=None, names=()):
         self.origin, self.token, self.timeout = validate_origin(origin), token, timeout
+        # 깨움 이름 (FOOTHOLD_VOICE_NAME): 서버가 같은 이름으로 이름을 빼고 명령을 고르게 (Codex 8 차 P2)
+        from urllib.parse import quote
+        self.names = quote(','.join(n for n in names if n)[:200])
         if opener is None:
             from foothold_agent.executor.photos import NoRedirect
             opener = build_opener(NoRedirect)
@@ -29,7 +32,8 @@ class Relay:
 
     def __call__(self, wav):
         request = Request(self.origin + '/api/v1/agent/voice', data=wav, method='POST',
-                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav'})
+                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
+                                   **({'X-FH-Voice-Names': self.names} if self.names else {})})
         try:
             with self.opener.open(request, timeout=self.timeout) as reply:
                 body = json.loads(reply.read(65537))
