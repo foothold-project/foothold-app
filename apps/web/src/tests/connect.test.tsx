@@ -254,11 +254,11 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(new Set(scopes().slice(m))).toEqual(new Set(['all']));
     } finally { vi.useRealTimers(); }
   });
-  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
+  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
     serve(signedIn(LEE, ROBOTS, { 'POST /auth/logout': { status: 204 } }));
     await open('#/fleet', true);
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-A']);
-    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '로그아웃']);   // 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
+    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길(0f13cd5d) · 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
     click(btn('기록')!);
     expect(location.hash).toBe('#/history');
     expect($('header, .bar .rt')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
