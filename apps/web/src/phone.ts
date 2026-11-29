@@ -465,10 +465,12 @@ function onMsg(raw: string) {
       rtt: fresh ? Date.now() - echo.client_time_ms : l.rtt,
       run: st.run === undefined ? l.run : seeRun(st.run) });   // run 이 없는 옛 에이전트면 그대로
     const zero = !!st.applied?.length && st.applied.every((v) => v === 0);
+    // 잠긴 채 출력이 다시 남 = 잠김 보고 · applied 가 길이 3 · 모두 유한 숫자 · 0 아닌 값 있음(빈 · 모자란 applied · 풀린 보고는 아님 · Codex 12f7fce9 P2)
+    const outLatched = st.latched === true && Array.isArray(st.applied) && st.applied.length === 3 && st.applied.every((v) => typeof v === 'number' && Number.isFinite(v)) && st.applied.some((v) => v !== 0);
     // 확인한 STOP 뒤 한 연결에서 잠김 → 풀림을 봄(사람이 풂 · 어느 연결이든): 이 STOP 은 끝 · 옛 확인을 마지막 보고처럼 내지 않음.
     // 새 연결의 첫 보고가 풀림인 것만으로는 지우지 않는다(옛 소켓 잠금으로 STOP 을 지우지 않음 · stopNote)
     if (S.stop?.seen && st.latched === false && l.st?.latched === true) set({ stop: null });
-    else if (S.stop?.seen && !zero) set({ stop: { ...S.stop, seen: undefined, undone: { at: S.stop.seen.at, back: new Date().toTimeString().slice(0, 8) } } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님 · 「확인됐다가 뒤집힘」 이력으로
+    else if (S.stop?.seen && outLatched) set({ stop: { ...S.stop, seen: undefined, undone: { at: S.stop.seen.at, back: new Date().toTimeString().slice(0, 8) } } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님 · 「확인됐다가 뒤집힘」 이력으로
     if (S.stop && reportedIn(S) && st.latched && zero && !S.stop.seen) set({ stop: { ...S.stop, seen: { text: stopBase(S), at: new Date().toTimeString().slice(0, 8) } } });
     guardRun();
     // 같은 연결에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다. 옛 세대·옛 연결의 보고로는 지우지 않는다

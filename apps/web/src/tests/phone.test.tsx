@@ -876,6 +876,39 @@ describe('시뮬 직결 실패', () => {
     expect(t).toMatch(new RegExp('^지금 상태는 알 수 없습니다\\(연결 끊김\\) · 마지막으로 받은 보고\\(새 연결\\): 로봇 잠김 · 출력 0' + hist.source));
     expect(en(t)).not.toMatch(/[가-힣]/);
   });
+  // Codex 12f7fce9 P2: 「잠긴 채 출력이 다시 나옴」 은 applied 가 길이 3 · 유한 숫자 · 0 아닌 값이 있고 latched 일 때만
+  const notOutput: [string, Record<string, unknown>][] = [
+    ['빈 applied', { latched: true, applied: [] }],
+    ['applied 없음', { latched: true, applied: undefined }],
+    ['길이 2', { latched: true, applied: [0.3, 0] }],
+    ['숫자 아님', { latched: true, applied: [null, '0.3', 0] }],
+    ['풀린 보고(출력 있음)', { latched: false, applied: [0.3, 0, 0] }],
+  ];
+  for (const [name, rep] of notOutput) {
+    it(`STOP 확인 뒤 ${name} 보고는 「잠긴 채 출력이 다시 나옴」 이력을 남기지 않음 (Codex 12f7fce9 P2)`, async () => {
+      const a = await launch();
+      await drive(a);
+      await click($('[data-stop]'));
+      await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+      expect(sim.get().stop?.seen).toBeDefined();
+      act(() => a.drop(1006)); await flush();
+      await click(btn('다시 연결'));
+      const b = agents().slice(-1)[0]; b.auto = agentAuto;
+      act(() => b.open()); await flush();
+      await recv(b, welcome());
+      await recv(b, phoneState({ lease_id: null, stop_gen: 2, ...rep }));   // 새 연결의 첫 보고
+      expect(sim.get().stop?.undone).toBeUndefined();
+      expect(simStopText(sim.get())).not.toContain('잠긴 채 출력이 다시 나옴');
+    });
+  }
+  it('같은 연결에서 잠긴 채 길이 3 숫자 출력이 다시 나면 이력을 남김(고친 조건의 참 쪽)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, -0.1] }));
+    expect(sim.get().stop?.undone).toBeDefined();
+  });
   it('STOP 을 보낸 연결과 보고를 보낸 연결이 같아야 확인: 다시 연결한 새 연결의 잠금은 옛 STOP 의 확인이 아님(reviewer 9ea2b5e9)', async () => {
     const a = await launch();
     await drive(a);
