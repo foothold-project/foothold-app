@@ -4,9 +4,12 @@
 detail 에 쥔 기기 client_kind ('web' | 'app') 와 same_user 를 싣는다. 일반 계정 · 총괄 똑같다 (총괄의 강제
 가져오기는 다른 사람에게만). 넘김은 늘 lease null → STOP → 같은 stop_ref 의 0 확인 뒤이고, 앞 기기 프레임
 cause 는 same_user_handover. 다른 사람 로봇은 지금처럼 요청 · 총괄 회수."""
+from types import SimpleNamespace
+
 import pytest
 
 from apps.server.fh_server.leases import Actor, Arbiter, LeaseError
+from apps.server.fh_server.realtime import Realtime
 from .conftest import login
 from .test_leases import Clock
 from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state, take  # noqa: F401
@@ -188,3 +191,60 @@ def test_wire_borrower_two_devices(client, seeded, rt):
         assert rt.arbiter.robot(str(rid)).holder.granted
         assert reply(phone, send(phone, 'cmd', rid, lease_id=new, seq=0, axes=[0, 0, 0]))['ok']
         assert reply(tab, send(tab, 'cmd', rid, lease_id=lease, seq=1, axes=[0, 0, 0]))['ok'] is False
+
+
+# --- 리뷰 9217dca8 변이 N3 · N4 · N9: 담당으로 쥔 조종권은 기기를 바꿔도 빌린 권리가 아니다 ---
+
+def test_assignee_handover_keeps_the_lease_ungranted():
+    """N3: handover 가 granted 를 True 로 바꾸면 담당 해제 뒤에도 새 기기가 조종권을 쥔 채 남는다."""
+    a = Arbiter(Clock())
+    phone = Actor('one', 's-phone', 'c-phone', 'one', 'OPERATOR', client='app')
+    pc = Actor('one', 's-pc', 'c-pc', 'one', 'OPERATOR', client='web')
+    grant(a, phone)
+    assert a.robot('r').holder.granted is False
+    a.take('r', pc, owner=True, handover=True)
+    assert a.robot('r').transfer.granted is False
+    a.state('r', True, [0, 0, 0], 2, stop_ref=a.robot('r').stop_ref)
+    assert a.robot('r').holder.actor == pc and a.robot('r').holder.granted is False
+
+
+def test_same_user_handover_cancels_the_old_device_pending_take():
+    """N4: 앞 기기의 확인 전 take 를 같은 사람 다른 기기가 넘겨받으면 앞 기기에 CANCELED 가 간다."""
+    a = Arbiter(Clock())
+    phone = Actor('one', 's-phone', 'c-phone', 'one', 'OPERATOR', client='app')
+    pc = Actor('one', 's-pc', 'c-pc', 'one', 'OPERATOR', client='web')
+    a.take('r', phone, owner=True)
+    assert a.robot('r').transfer.actor == phone and a.robot('r').holder is None
+    effects = a.take('r', pc, owner=True, handover=True)
+    results = [e.body for e in effects if e.target == phone.connection and e.body.get('t') == 'lease.result']
+    assert results == [{'t': 'lease.result', 'request_id': None, 'result': 'CANCELED'}]
+    assert a.robot('r').transfer.actor == pc
+
+
+def handover_rights(a, actor, summary_only=True):
+    rights = frozenset({'ROBOT_SUMMARY'}) if summary_only else frozenset({'ROBOT_SUMMARY', 'ROBOT_READ', 'O_OWN'})
+    peer = SimpleNamespace(actor=actor, policy=SimpleNamespace(rights={'r': rights}))
+    realtime = SimpleNamespace(arbiter=a)
+    realtime.lease_party = lambda *args, **kwargs: Realtime.lease_party(realtime, *args, **kwargs)
+    return Realtime.rights(realtime, peer, 'r', handover=True)
+
+
+def test_unassigned_user_cannot_hand_over_a_lease_taken_as_assignee():
+    """N9: 담당에서 빠진 사람이 담당으로 쥐었던 조종권을 자기 다른 기기로 넘겨받으려 하면 O_OWN 이 빌려지지 않는다.
+    빌린 조종권 (승인) 만 같은 사람 다른 기기로 따라간다."""
+    a = Arbiter(Clock())
+    phone = Actor('one', 's-phone', 'c-phone', 'one', 'OPERATOR', client='app')
+    pc = Actor('one', 's-pc', 'c-pc', 'one', 'OPERATOR', client='web')
+    grant(a, phone)  # 담당으로 쥠: granted False
+    assert 'O_OWN' not in handover_rights(a, pc)
+    # 앞 기기 take 가 아직 확인 전 (transfer) 이어도 같다.
+    b = Arbiter(Clock())
+    b.take('r', phone, owner=True)
+    assert 'O_OWN' not in handover_rights(b, pc)
+    # 대조: 승인으로 빌린 조종권은 다른 기기의 이 take 에만 O_OWN 을 빌려준다.
+    c = Arbiter(Clock())
+    owner = Actor('boss', 's9', 'c9', 'boss', 'ORG_ADMIN', client='web')
+    tab = Actor('two', 's2', 'c2', 'two', 'OPERATOR', client='web')
+    mobile = Actor('two', 's2p', 'c2p', 'two', 'OPERATOR', client='app')
+    borrowed(c, owner, tab)
+    assert 'O_OWN' in handover_rights(c, mobile)

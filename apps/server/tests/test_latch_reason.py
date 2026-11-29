@@ -31,6 +31,7 @@ def agent_cause_names():
     ('output_stalled', 'DEVICE_FAULT'), ('feedback_lost', 'DEVICE_FAULT'), ('identity_changed', 'DEVICE_FAULT'),
     ('agent_policy_stale', 'POLICY'), ('approval_revoked', 'POLICY'), ('access_revoked', 'POLICY'),
     ('lease_release', 'LEASE_END'), ('lease_expired', 'LEASE_END'), ('run_finished', 'LEASE_END'),
+    ('admin_takeover', 'LEASE_END'), ('remote_takeover', 'LEASE_END'),
     ('unknown', 'OTHER'), ('other_stop', 'OTHER'), ('not_a_cause', 'OTHER'), ('', 'OTHER'),
     (None, None),
 ])
@@ -69,7 +70,8 @@ def runtime():
     peers = {rid: Peer(None, auth_checked=clock(), simulation=True)}
     arbiter = SimpleNamespace(robot=lambda _: SimpleNamespace(transfer=None), state=lambda *args: [])
     return SimpleNamespace(agents=peers, clock=clock, arbiter=arbiter, owner_uncertain=False,
-        runs={}, last_state_received={}, apply=lambda _: None, note_latch=lambda *args: None), rid
+        runs={}, last_state_received={}, apply=lambda _: None, note_latch=lambda *args: None,
+        accept_resume_result=lambda *args: None, handoff_live=lambda *args: None), rid
 
 
 def accept(realtime, rid, **fields):
