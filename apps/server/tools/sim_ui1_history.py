@@ -19,14 +19,16 @@ from sqlalchemy.orm import sessionmaker
 
 from apps.server.fh_server.models import Building, Floor, MapVersion, Organization, Robot, Site, Upload, User, now
 from apps.server.fh_server.sim_maps import identifier
+from apps.server.fh_server.ui1_factory import APPROVED_SHA
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
 from apps.server.tools import sim_history_batch as B
 
-# Source hashes and approved approach segments from tools/seed_map_missions.js (UI1).
+# Source hashes and approved approach segments from the UI1 map import.
+FACTORY_YARD = 's30_factory_yard/f1'
 MAPS = (
-    ('factory-yard', '큰 공장 · 1층 마당과 배관', '03d855d8ac26d610de1357bb0b7b44b3a4dec501e5654912e3a755a06ecaa727',
-     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 6),
+    ('factory-yard', '큰 공장 · 1층 마당과 배관', APPROVED_SHA.hex(),
+     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 9),
     ('factory-inside', '큰 공장 · 2층 공정동 안', '84736a23805274cf81ce774186c5fccb17445084cdc3bda07e89dbf675ec076c',
      (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 3),
     ('factory-roof', '큰 공장 · 지붕 배관층', '942451a704643ef87f410cbdc45edef230a2d1d5b90e5be8f6a21db510949692',
@@ -44,9 +46,9 @@ MAPS = (
 )
 
 S8_HISTORY_MAP = {
-    'K-02': D.PLANT_ENTRY, 'K-03': D.PLANT_ENTRY, 'K-05': D.PLANT_ENTRY,
-    'K-04': 's30_tunnel_a/f1', 'K-06': 's30_factory_yard/f1',
-    'K-08': 's30_factory_yard/f1', 'K-07': 's30_arena/f1',
+    'K-02': FACTORY_YARD, 'K-03': FACTORY_YARD, 'K-05': FACTORY_YARD,
+    'K-04': 's30_tunnel_a/f1', 'K-06': FACTORY_YARD,
+    'K-08': FACTORY_YARD, 'K-07': 's30_arena/f1',
 }
 
 
@@ -252,7 +254,8 @@ def stage(db, source_org, target_org, actor, source_files, files, assets, *, wor
                     or upload is None or upload.metadata_json != metadata):
                 raise B.BatchError(f'{name}: existing rehearsal map differs from the approved corridor')
         entries[world_key] = dict(name=name, world_id=world, floor_id='f1', floor_z=0., endpoints=[origin,endpoint],
-                                   conditions=conditions, source_map=source_map, count=count)
+                                  conditions=conditions, source_map=source_map, source_floor_id=str(source.floor_id),
+                                  simulation_map_version_id=str(version.id), count=count)
     B.replace_json(assets/'maps.json', [dict(id=S.mujoco_map(e['world_id']), name=e['name']) for e in entries.values()])
     return entries
 
@@ -276,9 +279,15 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
              fleet_links=None):
     if fleet_links is not None:
         validate_fleet_roster(rosters, fleet_links, excluded)
+    if set(profiles) != set(rosters):
+        raise B.BatchError('each roster floor must have a verified UI1 map')
+    approved = {'s30_' + key.replace('-', '_') + '/f1': checksum for key, _, checksum, *_ in MAPS}
     tasks = []
     groups = []
     for world, entry in profiles.items():
+        if (not entry or world not in approved
+                or entry.get('source_map', {}).get('sha256') != approved[world]):
+            raise B.BatchError(f'{world}: a verified UI1 source map is required')
         batch = world.replace('/', '-')
         specs, grid, thresholds = D.prepare_plan(factory, org, files, rosters[world], batch, seed, end_day,
             world_key=world, overlay=entry, excluded=excluded, full_roster=True, retain_names=True)
@@ -328,8 +337,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.source_org != args.org or args.end_date >= now().astimezone(D.H.ZONE).date():
         parser.error('use the organization that owns the S8 robot UUIDs and an approved historical end date')
-    counts = {D.PLANT_ENTRY: 3}
-    counts.update({'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS})
+    counts = {'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS}
     roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     links, excluded = fleet_history_links(args.fleet)
     if args.provision_history and not args.auxiliary_only:
@@ -356,9 +364,8 @@ def main(argv=None):
             if args.provision_history:
                 provision_history_robots(db, args.org, roster, json.loads(args.provision_history.read_text()))
             validate_roster_owners(db, args.org, roster, s8_only=args.s8_only, auxiliary_only=args.auxiliary_only)
-            profiles = {D.PLANT_ENTRY: None} if D.PLANT_ENTRY in roster else {}
-            profiles.update(stage(db, args.source_org, args.org, args.actor,
-                                  args.approved_files, files, assets, worlds=roster))
+            profiles = stage(db, args.source_org, args.org, args.actor,
+                             args.approved_files, files, assets, worlds=roster)
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
                  end_day=args.end_date, jobs=args.jobs, fleet_links=links)
