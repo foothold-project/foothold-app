@@ -3509,6 +3509,23 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(band()).not.toContain('명령이 닿지 않았습니다');
     expect($('[data-stop]').hasAttribute('data-again')).toBe(false);
   });
+  it('STOP 접수 뒤 로봇이 잠금을 알리지 않은 줄(■ · stopWaiting)은 상태가 바뀔 때까지 알림 자리에 남음 · 잠금과 멈춤 출력을 알리면 지나감(Codex P2)', () => {
+    mount(false, 'u-lee', '#/fleet');
+    serve(LEE, 'r3', 'r1');
+    click(row('Go2-7'));
+    w.auto = () => ({ ok: true });
+    click($('[data-stop]'));
+    tick(100);
+    act(() => push('r7', { speed: 0.6, latched: false }));
+    const line = () => [...document.querySelectorAll<HTMLElement>('[data-stop-band]')].find((x) => x.textContent!.includes('Go2-7'));
+    expect(line()!.hasAttribute('data-persist')).toBe(true);
+    tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
+    expect(line()!.textContent).toContain('Go2-7 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.');
+    expect(line()!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    act(() => push('r7', { speed: 0, latched: true, applied: [0, 0, 0] }));
+    expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(line()!.hasAttribute('data-persist')).toBe(false);
+  });
 
   it('css: 정지 결과 띠는 상태 칩(왼쪽 위 ~272)과 오른쪽 위 줄을 덮지 않게 가운데 · 글 폭만큼 (시안 u1_7 · 사진에서 칩을 가림)', () => {
     expect(u1AppCss).toMatch(/\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{left:50%;right:auto;transform:translateX\(-50%\);width:max-content;max-width:calc\(100% - 560px\)/);

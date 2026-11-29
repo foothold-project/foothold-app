@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
 import { TOAST_LEAVE_MS, TOAST_MS, Toasts, useToast } from '../proto/toasts';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,13 +34,13 @@ afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerH
 describe('알림 한 자리', () => {
   it('자리: 머리줄 가운데(가운데 맞춤 · 위 4 px) · 위에서 아래로 내려오고, 사라질 때 위로 올라감', () => {
     const rule = (sel: string) => css.split('\n').find((l) => l.startsWith(sel + '{'))!;
-    const b = rule('.proto>.fh.ap-in>.fh-band');
+    const b = rule('.proto>.fh.ap-top>.fh-band');
     expect(b).toContain('left:50%'); expect(b).toContain('top:4px'); expect(b).toContain('margin-left:-310px'); expect(b).toContain('width:620px');
     expect(b).not.toContain('right:');
     expect(css).toMatch(/@keyframes ap-toast-down\{from\{opacity:0;transform:translateY\(-110%\)\}to\{opacity:1;transform:none\}\}/);
     expect(css).toMatch(/@keyframes ap-toast-away\{from\{opacity:1;transform:none\}to\{opacity:0;transform:translateY\(-110%\)\}\}/);
-    expect(rule('.proto>.fh.ap-in>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
-    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-in>\.fh-band \.ap-toast,\.proto>\.fh\.ap-in>\.fh-band \.ap-toast\[data-leave\]\{animation:none/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
+    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-top>\.fh-band \.ap-toast,\.proto>\.fh\.ap-top>\.fh-band \.ap-toast\[data-leave\]\{animation:none/);
     expect(css).not.toContain('ap-stack');
     draw([note(1)]);
     expect(band().dataset.at).toBe('top-center');
@@ -155,6 +156,29 @@ describe('알림 한 자리', () => {
     expect(one[0].querySelector('.ap-line > [data-sim-stop-band]')).not.toBeNull();
     expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
     expect(host.querySelectorAll('[data-band] .ap-toast')).toHaveLength(1);
+  });
+
+  it('마우스를 올린 카드가 mouseleave 없이 빠져도 멈춤이 풀려 다음 카드는 제 시간에 사라짐(Codex P2)', () => {
+    draw([note(1), note(2)]);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    tick(TOAST_MS * 2); expect(shown()).toEqual(['안내 1']);   // 올린 동안은 멈춤
+    draw([note(2)]);   // 넣는 쪽이 뺌 · mouseleave 없음
+    expect(shown()).toEqual(['안내 2']);
+    away(); expect(cards()).toHaveLength(0);
+  });
+
+  it('넣는 쪽이 뺐다가 같은 글로 다시 넣으면 남은 시간을 물려받지 않고 TOAST_MS 를 다 머묾(Codex P3)', () => {
+    draw([note(1)]); tick(TOAST_MS - 500);
+    draw([]); draw([note(1)]);
+    for (let i = 0; i < 5; i++) { tick(1000); expect(shown()).toEqual(['안내 1']); expect(cards()[0].hasAttribute('data-leave')).toBe(false); }   // 한 걸음씩(한 번에 넘기면 올라가는 타이머가 뒤에 걸려 못 봄)
+    away(); expect(cards()).toHaveLength(0);
+  });
+
+  it('남는 경고 여럿의 「경고 N · 펼치기 / 접기」 는 한 글이라 영어판도 한 규칙으로 옮김(Codex P3)', () => {
+    expect(en('경고 3 · 펼치기')).toBe('Warnings 3 · Expand');
+    expect(en('경고 3 · 접기')).toBe('Warnings 3 · Collapse');
+    draw([lostOne(1), lostOne(2)]);
+    expect(host.querySelector('[data-held-toggle]')!.childNodes).toHaveLength(1);
   });
 
   it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {

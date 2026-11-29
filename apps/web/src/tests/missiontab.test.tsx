@@ -741,6 +741,18 @@ describe('임무 탭(W2)', () => {
       expect(keptMission.rehearse).toBeNull();
     } finally { floor2 = false; }
   });
+  it('임무 없는 층 안내는 그 층에 첫 임무가 생기면(저장 뒤 목록 다시 받음) 내려감 · 「임무가 없습니다」 를 다시 띄우지 않음(Codex P3)', async () => {
+    floor2 = true;
+    try {
+      keptMission.rehearse = { floor: 'f2', version: 'v2' };
+      await mount('#/missions'); await flush(); await flush();
+      expect($('[data-no-scen]')).not.toBeNull();
+      ALL.push(scen('s9', '2층 첫 임무', [{ ...wp(0, 0), floor_id: 'f2', map_version_id: 'v2' }], { floor_ids: ['f2'], map_version_ids: ['v2'] }));
+      await click($('[data-back-list]')!); await flush(); await flush();   // 목록으로 = 목록 다시 받음
+      expect($('[data-u6]')!.getAttribute('data-u6')).toBe('main');
+      expect($('[data-no-scen]')).toBeNull();
+    } finally { floor2 = false; ALL.pop(); }
+  });
   it('D16: 지도 탭에서 보던 판(승인 판 v1 이 아닌 v9)을 모의 실행 지도에 그대로', async () => {
     keptMission.rehearse = { floor: 'f1', version: 'v9' };
     await mount('#/missions'); await flush(); await flush();

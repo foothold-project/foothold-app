@@ -53,8 +53,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
   // D16: 임무 없는 층이면 그 층 새 임무 만들기 칸으로 넘어가므로, 안내도 지금 칸에 맞게(app-lx 14:39)
+  // 첫 임무를 저장해 그 층에 임무가 생기면 안내를 내림(Codex P3)
+  const noneYet = !!noScen && !m.all?.some((y) => y.floor_ids.includes(noScen));
   const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
-  useToast('mission-no-scen', noScen && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요`}</span> : null);
+  useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}

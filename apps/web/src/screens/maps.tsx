@@ -77,6 +77,8 @@ export function MapView({ v, fill, terrain, show, demo, children }: { v: MapVers
 
 const day = (at: string) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 /** 저장 기록 상태 이름. 옛 PENDING 판이 기준 판 이후 승인 판이 바뀌었으면 적용할 수 없다(서버 판정과 같은 규칙 — DB 에는 PENDING 으로 남음) */
+/** 승인된 지도가 없는 층: 임무 편집기를 쓸 수 없어 「이 지도로 모의 실행」 을 막고 까닭 한 줄(Codex P2) */
+export const NO_APPROVED_SIM = '이 층은 승인된 지도가 없어 모의 실행할 수 없습니다 · 지도를 승인한 뒤 누르세요';
 export const stateOf = (v: MapVersion, approved: string | null): { tone: Tone; text: string } => v.id === approved ? { tone: 'ok', text: '지금 지도' }
   : v.status === 'PENDING' ? (v.base_version_id === approved ? { tone: 'warn', text: '적용 안 됨' } : { tone: 'bad', text: '적용 불가(지도가 바뀜)' })
   : v.status === 'REJECTED' ? { tone: 'bad', text: '반려됨' } : v.status === 'CANCELED' ? { tone: 'off', text: '취소됨' } : { tone: 'off', text: '지난 저장' };
@@ -487,7 +489,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
       {editing && <span className="mx-tag mx-edit" data-editing>▲ 편집 중</span>}
       <span className="fh-grow" />
-      {left && toScen && !inApp() && <button type="button" className="btn pri" data-to-sim onClick={() => { keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
+      {left && toScen && !inApp() && <button type="button" className="btn pri" data-to-sim disabled={!approved} title={approved ? undefined : NO_APPROVED_SIM} onClick={() => { if (!approved) return; keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
+      {left && toScen && !inApp() && !approved && <span className="lv-note" data-to-sim-why>{NO_APPROVED_SIM}</span>}
       {!editing && <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more">
         {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
         {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
@@ -595,7 +598,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
-    {toScen && !inApp() && <button type="button" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} data-to-sim onClick={() => { keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
+    {toScen && !inApp() && <button type="button" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} data-to-sim disabled={!approved} title={approved ? undefined : NO_APPROVED_SIM} onClick={() => { if (!approved) return; keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
+    {toScen && !inApp() && !approved && <span className="mu" style={{ fontSize: '12.5px', alignSelf: 'center' }} data-to-sim-why>{NO_APPROVED_SIM}</span>}
     {/* 시안 밖 · 새로 그림: 더 보기(새 지도 올리기 · 지도 만들기 · 이름 바꾸기 · 휴지통) */}
     <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more u7-more">
       {real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}

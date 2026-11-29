@@ -81,29 +81,34 @@ function lockChip(l: Live, r: Robot, down = false): { tone: Tone; text: string }
   return l.neutral ? { tone: 'ok', text: '조종 중' } : { tone: 'warn', text: '중립 확인 중' };   // 「조종 중」 = 시안 u1_2
 }
 const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
-/** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음(stopText 의 그 줄) = 시안 u1_7 「명령이 닿지 않았습니다」 */
-export const stopWaiting = (r: Robot, l: Live) => !!l.stop && stopText(r, l).endsWith(NOT_LATCHED);
-/** STOP 결과 한 줄 — 서버가 받았는지와 로봇이 알린 잠금을 나눠 쓴다. 확인 안 된 «정지됨»은 쓰지 않는다(F-COM-01) */
-/** 알림 자리에서 풀릴 때까지 남길 정지 줄(▲ = 이 글의 경고 갈래: 실패 · 불확실 · 닿지 않음 · 끊겨 모름 · 출력 확인 안 됨). 알림 쪽은 data-persist 속성만 본다 */
-export const stopHold = (r: Robot, l: Live) => stopText(r, l).startsWith('▲');
-export function stopText(r: Robot, l: Live) {
-  const s = l.stop, st = l.state;
-  if (!s) return '';
-  if (s.phase === 'sending') return `■ ${r.name} 정지 요청을 보내는 중입니다.`;
-  if (s.phase === 'failed') return `▲ ${r.name} 정지 요청을 보내지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`;
-  if (s.phase === 'unsure') return `▲ ${r.name} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`;
-  const no = undelivered(s, st); if (no) return `▲ ${r.name} ${no}`;
+/** STOP 결과 한 줄 — 서버가 받았는지와 로봇이 알린 잠금을 나눠 쓴다. 확인 안 된 «정지됨»은 쓰지 않는다(F-COM-01).
+ *  hold = 알림 자리에서 상태가 바뀔 때까지 남길 줄(상태로 정함 · 글 첫 글자로 정하지 않음 · Codex P2):
+ *  실패 · 불확실 · 닿지 않음 · 폰 경유만 · 끊겨 모름 · 로봇이 잠금을 아직 안 알림(wait) · 출력 확인 안 됨 · 출력 남음.
+ *  지나감 = 보내는 중 · 서버 접수 뒤 로봇 보고 기다림 · 대체 경로 접수 · 잠금과 멈춤 출력 확인 */
+type StopLine = { text: string; hold: boolean; wait?: boolean };
+function stopLine(r: Robot, l: Live): StopLine {
+  const s = l.stop, st = l.state, go = (text: string) => ({ text, hold: false }), keep = (text: string) => ({ text, hold: true });
+  if (!s) return go('');
+  if (s.phase === 'sending') return go(`■ ${r.name} 정지 요청을 보내는 중입니다.`);
+  if (s.phase === 'failed') return keep(`▲ ${r.name} 정지 요청을 보내지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`);
+  if (s.phase === 'unsure') return keep(`▲ ${r.name} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`);
+  const no = undelivered(s, st); if (no) return keep(`▲ ${r.name} ${no}`);
   // 대체 경로로 보낸 뒤에는 다시 연결되어 요청 뒤 state 가 와야 로봇 확인을 본다
-  if (s.phase === 'fallback' && !(st && l.stateAt > s.at)) return `■ ${r.name} 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.`;
-  if (!st || l.stateAt <= s.at) return `■ ${r.name} 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.`;
+  if (s.phase === 'fallback' && !(st && l.stateAt > s.at)) return go(`■ ${r.name} 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.`);
+  if (!st || l.stateAt <= s.at) return go(`■ ${r.name} 정지 요청됨 · 서버가 받았습니다. 로봇 확인을 기다립니다.`);
   if (st.phone_relay && (st.connection !== 'ONLINE' || st.latched === null || st.applied === null))
-    return `▲ ${r.name} 정지 요청됨 · 폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다. 현장을 확인하세요.`;
-  if (st.connection !== 'ONLINE') return `▲ ${r.name} 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.`;
-  if (!st.latched) return `■ ${r.name} ${NOT_LATCHED}`;
+    return keep(`▲ ${r.name} 정지 요청됨 · 폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다. 현장을 확인하세요.`);
+  if (st.connection !== 'ONLINE') return keep(`▲ ${r.name} 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.`);
+  if (!st.latched) return { text: `■ ${r.name} ${NOT_LATCHED}`, hold: true, wait: true };
   // applied 가 비었거나 없으면 출력 보고가 없는 것(현장 승인 관문이 닫힌 에이전트는 latched · applied [] 만 보냄). [].every 는 참이라 따로 거른다
-  if (!st.applied?.length) return `▲ ${r.name} 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.`;
-  return st.applied.every((v) => v === 0) ? `■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.` : `▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`;
+  if (!st.applied?.length) return keep(`▲ ${r.name} 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.`);
+  return st.applied.every((v) => v === 0) ? go(`■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.`) : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
 }
+export const stopText = (r: Robot, l: Live) => stopLine(r, l).text;
+/** 알림 자리에서 상태가 바뀔 때까지 남길 정지 줄(stopLine 의 hold) · 알림 쪽은 data-persist 속성만 본다 */
+export const stopHold = (r: Robot, l: Live) => stopLine(r, l).hold;
+/** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음 = 시안 u1_7 「명령이 닿지 않았습니다」 */
+export const stopWaiting = (r: Robot, l: Live) => !!stopLine(r, l).wait;
 
 /** 끝내기(머리줄·조종 판 같은 길): 입력 0 → 조종권 반납(확인은 rt releasing, 확인되면 App 이 로봇 연결로). 조종권이 없으면 바로 로봇 연결 */
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */

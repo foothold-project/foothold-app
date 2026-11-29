@@ -651,6 +651,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-link-band]')).toBeNull();
     const back = $('[data-stop-none]')!;
     expect(back.textContent).toContain('서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요');
+    expect(back.hasAttribute('data-stop-none-back')).toBe(true); expect(back.hasAttribute('data-persist')).toBe(true);   // 닫을 때까지 남김(reviewer 15:18)
     await click(back.querySelector('button'));
     expect($('[data-stop-none]')).toBeNull();
   });
