@@ -17,7 +17,7 @@ import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
 import { simTune, useSim, useTuneSettings } from './phone';
-import { COMBO_BLOCK, DriveView, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
+import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
@@ -26,6 +26,7 @@ import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine,
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
+import { resumeAll, resumePlan } from './fleetunlock';
 import { GAITS, GAIT_KEYS, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
@@ -386,6 +387,13 @@ function Screen(c: Ctx) {
   readyRef.current = ready; sync();   // 그릴 때도 세대를 맞춘다(조이스틱 누름이 새 세대를 보게)
   // 잠금 사유 OUTPUT_STALLED(에이전트 출력 지연 → 0·STOP·잠금) — 폰 시뮬 조종(simdrive.tsx)과 같은 문구. 잠금 해제·STOP 동작은 그대로
   const stalled = l.state?.connection === 'ONLINE' && !!l.state.latched && l.state.safety_reason === 'OUTPUT_STALLED';
+  // A3 폰 한 번 재개(mai 23:22): 시뮬 · 데모가 정지로 잠기고 임무가 멈췄으면 「이어 가기」 한 번 = (조종권 받기) → 풀기 → 0 → resume.
+  // PC 로봇 탭 「재개」 · 관제 「모두 재개」 와 같은 길(fleetunlock resumePlan · resumeAll). 엎드려 있으면(LYING) 일어서야 하므로 「일어서기」 확인 한 번 뒤 같은 길. 실기는 그대로(조종 받기)
+  const quick = (!!r.sim || !!r.demo) && stopHeld && stopConfirmed(l.state) && l.state?.run?.status === 'PAUSED', lying = l.state?.posture?.state === 'LYING';
+  const [standGo, setStandGo] = useState(false);   // 엎드림: 받은 뒤 확인 창을 열고, 「일어서기」 면 풀기 → 재개까지
+  const goOnce = () => { const p = resumePlan(c.user, [r]), g = p.go[0]; if (!g) return say(p.no[0]?.why ?? ''); resumeAll([g], (n) => say(n.text)); };
+  const resumeOnce = () => { if (!quick) return start(); if (!lying) return goOnce(); setStandGo(true); if (mine) restart.open(); else start(); };
+  useEffect(() => { if (!standGo) return; if (!quick) return setStandGo(false); if (mine && !restart.live) restart.open(); }, [standGo, mine, quick, l.state?.stop_gen]);   // eslint-disable-line react-hooks/exhaustive-deps   // 받을 때 넘김 STOP 으로 세대가 오르면 창이 닫히므로 그 세대로 다시 엶
   // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(robotact 막음 → rt.action). 결과는 로봇 보고(state.action_result)
   const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
   const doAct = (name: (typeof ACTS)[number][0]) => {
@@ -439,7 +447,7 @@ function Screen(c: Ctx) {
   // 내 조종권 · 내 임무 = PC RunCtl 과 같은 조건 · 같은 길(rt.run pause · resume): 실기 막음 · 정지 잠금이면 까닭
   const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
-  const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
+  const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false && !quick ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
     {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} />}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
@@ -490,7 +498,7 @@ function Screen(c: Ctx) {
       {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la} data-a23={la === 'recall' ? 'recall' : undefined}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
       {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy} onClick={() => start()} data-u1-pause>일시정지</button>}
-      {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
+      {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={resumeOnce} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
     {mine && l.state?.latched !== false && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
@@ -527,7 +535,7 @@ function Screen(c: Ctx) {
       {combo && mine && ban('amb', COMBO_BLOCK, { 'data-combo-block': true })}
       {exp && mine && ban('u1-info', DEMO_EXP, { 'data-demo-exp': true })}
       {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
-        {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}</p>}
+        {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => (quick ? resumeOnce() : rt.run(r.id, runMain[0], { run_id: myRun.run_id }))}>{runMain[1]}</button>}</p>}
       {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
       {r.mission && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
     </>}
@@ -560,8 +568,8 @@ function Screen(c: Ctx) {
       <div className="g dlg" role="dialog" aria-label="다시 시작 확인" data-restart-ask>
         <div className="h">{RESTART_ASK(r.name)}</div>
         <div className="s">{RESTART_TEXT}</div>
-        <div className="bts"><button type="button" className="dsec" onClick={restart.close}>취소</button>
-          <button type="button" className="dpri" onClick={() => restart.go(() => rt.unlock(r.id))}>일어서기</button></div>
+        <div className="bts"><button type="button" className="dsec" onClick={() => { setStandGo(false); restart.close(); }}>취소</button>
+          <button type="button" className="dpri" onClick={() => { const once = standGo && quick; setStandGo(false); restart.go(() => (once ? goOnce() : rt.unlock(r.id))); }}>일어서기</button></div>
       </div></>}
   </div>;
 
