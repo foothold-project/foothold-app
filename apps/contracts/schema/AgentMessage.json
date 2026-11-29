@@ -392,6 +392,10 @@
           "const": "hello",
           "title": "T",
           "type": "string"
+        },
+        "voice_reply_routing": {
+          "title": "Voice Reply Routing",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1443,6 +1447,33 @@
         "mode"
       ],
       "title": "AgentState",
+      "type": "object"
+    },
+    "AgentVoiceReply": {
+      "properties": {
+        "cue": {
+          "enum": [
+            "wake",
+            "done",
+            "stopped",
+            "unknown",
+            "refused",
+            "error"
+          ],
+          "title": "Cue",
+          "type": "string"
+        },
+        "t": {
+          "const": "voice.reply",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "cue"
+      ],
+      "title": "AgentVoiceReply",
       "type": "object"
     },
     "Device": {
@@ -3863,7 +3894,8 @@
       "ping": "#/$defs/AgentPing",
       "run.update": "#/$defs/AgentRunUpdate",
       "slam.update": "#/$defs/AgentMappingUpdate",
-      "state": "#/$defs/AgentState"
+      "state": "#/$defs/AgentState",
+      "voice.reply": "#/$defs/AgentVoiceReply"
     },
     "propertyName": "t"
   },
@@ -3894,6 +3926,9 @@
     },
     {
       "$ref": "#/$defs/AgentMappingUpdate"
+    },
+    {
+      "$ref": "#/$defs/AgentVoiceReply"
     }
   ]
 }

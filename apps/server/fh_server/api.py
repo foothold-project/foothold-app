@@ -191,6 +191,7 @@ def revoke_user_sessions(db, user, *, session=None, recall_passes=True, clock=ph
 # 속도 상한 발행 순서 (Codex b6f0d537 P2): 조직 · 행 잠금을 쥔 채 commit 직전에 뽑는다. 잠금이 commit 을
 # 줄 세우므로 이 번호 순서 = commit 순서. 이벤트 루프 쪽은 더 작은 번호를 버린다.
 SPEED_CAP_SEQ = itertools.count(1)
+VOICE_OUTPUT_SEQ = itertools.count(1)
 
 
 def lock_organization(db, org_id):
@@ -1048,7 +1049,9 @@ def create_app(settings: Settings | None = None):
 
     @app.patch(prefix + '/org/settings', response_model=C.OrgSettings)
     async def patch_settings(body: C.OrgSettingsPatch, auth: Identity, db: DB):
-        result, enabled = await asyncio.to_thread(save_settings, body, auth, db)
+        result, enabled, voice_seq = await asyncio.to_thread(save_settings, body, auth, db)
+        if voice_seq is not None:
+            app.state.realtime.voice_output_changed(auth[0].org_id, result.voice_reply_output, voice_seq)
         caps_changed = bool(body.model_fields_set & (C.REAL_SETTING_FIELDS - {'real_no_fast_server_drive'}))
         if body.model_fields_set & {'sim_max_vx', 'sim_max_vy', 'sim_max_wz', 'model_overrides'}:
             app.state.realtime.simulation_settings_changed(auth[0].org_id)
@@ -1098,9 +1101,10 @@ def create_app(settings: Settings | None = None):
         # full-model/cross-field validation without materializing absent fields.
         org.settings = stored
         event(db, user.org_id, 'ORG_SETTINGS_UPDATED', user.id, values)
+        voice_seq = next(VOICE_OUTPUT_SEQ) if 'voice_reply_output' in values else None
         # Only a successful commit may trigger the realtime safety effect.
         db.commit()
-        return result, not was_enabled and result.real_no_fast_server_drive
+        return result, not was_enabled and result.real_no_fast_server_drive, voice_seq
 
     @app.post(prefix + '/robots/{robot_id}/agent-token', response_model=C.AgentTokenResponse)
     def agent_token(robot_id: UUID, auth: Identity, db: DB, response: Response):

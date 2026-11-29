@@ -34,6 +34,34 @@ def test_old_json_defaults_and_all_roles_read_only_admin_writes(client):
     assert saved['battery_low_pct'] == 20
 
 
+def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client, seeded, rt):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import Organization, Robot
+    from .test_realtime import agent, receive, screen, send, reply
+    rid = str(seeded['robots']['mine'])
+    with Session(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = False
+        db.commit()
+    operator = csrf(client, 'one')
+    assert client.get(P).json()['voice_reply_output'] == 'body'
+    assert client.patch(P, headers=operator, json={'voice_reply_output': 'app'}).status_code == 403
+    admin = csrf(client, 'admin')
+    assert client.patch(P, headers=admin, json={'voice_reply_output': 'speaker'}).status_code == 400
+
+    with agent(client, seeded, direct=True, voice_reply_routing=True) as robot:
+        assert rt.agents[rid].voice_reply_output == 'body'
+        assert client.patch(P, headers=admin, json={'voice_reply_output': 'app'}).json()['voice_reply_output'] == 'app'
+        assert receive(robot, 'voice.routing')['output'] == 'app'
+        with screen(client, {'origin': 'https://testserver'}) as app:
+            assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
+            robot.send_json({'t': 'voice.reply', 'cue': 'wake'})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': 'wake'}
+    with Session(client.app.state.engine) as db:
+        assert db.get(Organization, seeded['org']).settings['voice_reply_output'] == 'app'
+    with agent(client, seeded, direct=True, voice_reply_routing=True):
+        assert rt.agents[rid].voice_reply_output == 'app'
+
+
 def test_previously_saved_turn_cap_is_narrowed_on_read_and_next_write(client, seeded):
     from sqlalchemy.orm import Session
     from apps.server.fh_server.models import Organization

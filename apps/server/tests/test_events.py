@@ -80,6 +80,15 @@ def rows(http, **params):
     return response.json()
 
 
+def test_event_search_keeps_visibility_and_escapes_wildcards(client, records):
+    login(client)
+    ids = records['ids']
+    assert [e['id'] for e in rows(client, q='ownED')['items']] == [str(ids['owned'])]
+    assert rows(client, q='hidden')['items'] == []
+    assert rows(client, q='%')['items'] == []
+    assert str(ids['account']) in {e['id'] for e in rows(client, has_clip=False)['items']}
+
+
 def test_operator_scope_own_action_same_404_and_current_owner(client, seeded, records):
     login(client)
     ids = records['ids']

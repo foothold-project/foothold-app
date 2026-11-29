@@ -884,13 +884,18 @@ def unique_networks(value):
 SiteNetworks = Annotated[list[SiteNetwork], Field(max_length=32), AfterValidator(unique_networks)]
 
 
+VoiceReplyOutput = Literal['body', 'app']
+VoiceReplyCue = Literal['wake', 'done', 'stopped', 'unknown', 'refused', 'error']
+
+
 class OrgSettings(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx',
         'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m',
         'real_no_fast_server_drive', 'real_max_vx', 'real_max_vx_back',
         'real_max_vy', 'real_max_wz', 'model_overrides',
-        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks'))
+        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
+        'voice_reply_output'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
@@ -917,6 +922,7 @@ class OrgSettings(Contract):
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
+    voice_reply_output: VoiceReplyOutput = 'body'
 
     @classmethod
     def from_stored(cls, settings):
@@ -955,6 +961,7 @@ class OrgSettings(Contract):
 
 
 class OrgSettingsPatch(Contract):
+    voice_reply_output: VoiceReplyOutput = omitted()
     battery_low_pct: int = omitted(ge=5, le=50, strict=True)
     run_min_battery_pct: int = omitted(ge=10, le=90, strict=True)
     deviation_m: float = omitted(ge=0.5, le=5, strict=True)
@@ -1335,6 +1342,7 @@ class ExecutionCapabilities(Contract):
 
 
 class AgentHello(AgentInput):
+    voice_reply_routing: StrictBool = omitted(exclude_if=lambda value: value is None)
     execution_capabilities: ExecutionCapabilities = omitted(exclude_if=lambda value: value is None)
     # 이 에이전트가 받는 실기 server-drive 추가 표. 'measure_vy' = server_drive.MEASURE (측정 고정 옆 속도).
     # 없으면 (옛 에이전트) 서버는 그 표의 cmd 를 총괄이 보내도 STOP + 400 으로 막는다.
@@ -2082,7 +2090,12 @@ class AgentMappingCommand(Contract):
     requested_at: UTCDateTime | None = Field(default=None, exclude_if=lambda v: v is None)
     revision: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
 
-AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate,
+class AgentVoiceReply(AgentInput):
+    t: Literal['voice.reply']
+    cue: VoiceReplyCue
+
+
+AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply,
                          Field(discriminator='t')]
 
 
@@ -2238,10 +2251,21 @@ class AgentRunControl(Contract):
         return self
 
 
+class AgentVoiceRouting(Contract):
+    t: Literal['voice.routing'] = 'voice.routing'
+    output: VoiceReplyOutput
+
+
+class ScreenVoiceReply(Contract):
+    t: Literal['voice.reply'] = 'voice.reply'
+    robot: UUID
+    cue: VoiceReplyCue
+
+
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):

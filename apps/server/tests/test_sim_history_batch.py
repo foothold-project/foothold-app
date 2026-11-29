@@ -119,6 +119,14 @@ def test_simulated_video_is_private_and_addressable_by_event(scenario, tmp_path)
     assert listing.status_code == 200, listing.text
     (clip,) = listing.json()['items']
     assert clip['status'] == 'READY' and clip['event_id'] == str(event.id)
+    filtered = client.get('/api/v1/events', headers=headers,
+                          params={'source': 'sim_history', 'simulation': True, 'has_clip': True,
+                                  'q': 'battery_low'})
+    assert filtered.status_code == 200, filtered.text
+    assert [r['id'] for r in filtered.json()['items']] == [str(event.id)]
+    without = client.get('/api/v1/events', headers=headers, params={'has_clip': False})
+    assert without.status_code == 200, without.text
+    assert str(event.id) not in {r['id'] for r in without.json()['items']}
     assert client.get(f"{path}/{clip['clip_id']}", headers=headers).json() == clip
     partial = client.get(clip['url'], headers={**headers, 'Range': 'bytes=0-6'})
     assert partial.status_code == 206 and partial.content == video[:7]

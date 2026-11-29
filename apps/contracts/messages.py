@@ -39,6 +39,7 @@ PARAM_TYPES = {
 EVENT_MESSAGE_PARAMS = {
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
     'ACTION_NOT_ALLOWED': ('time', 'robot'),
+    'SIM_ACTION_UNSUPPORTED': ('time', 'robot'),
     'ACTION_MOVING': ('time', 'robot'),
     'POSTURE_NOT_ALLOWED': ('time', 'robot'),
     'POSTURE_MOVING': ('time', 'robot'),
