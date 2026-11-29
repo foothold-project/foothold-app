@@ -2,7 +2,7 @@
 // 조종권·잠금·STOP 은 실시간 연결(rt.ts → 관제 서버)만 부른다 — 판정은 서버 중재기. 시뮬 로봇은 폰 ↔ 에이전트 직결(phone.ts·simdrive.tsx).
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
+import { ROLE_NAME, driveBlock, ownerName, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
 import { useWake, WakePill } from './wake';
 import { CHIEF_NO_TAKE, CMD_MS, USE_RECALL, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
@@ -153,7 +153,7 @@ export function Drive(c: Ctx) {
  *  «+ 로봇 연결하기»: 연결된 실기가 없으면 목록 위에 크게, 있으면 목록 아래 작게 → 앱 안은 고르기: «새 로봇 추가»(운영 관리자 — pairing.tsx, ROBOT-PAIRING) · «주변 로봇 찾기»(nearby.tsx).
  *  앱 밖은 고를 것이 «새 로봇 추가»뿐(단추도 운영 관리자만)이라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR).
  *  총괄도 로봇을 붙인다(11/28 · 서버 #544). 내가 담당인 실기 카드에는 «관리», 총괄이 보는 남 담당 실기는 2 차 전이라 까닭 한 줄 */
-export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ctx, 'refresh' | 'cancel' | 'phone'>>) {
+export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ctx, 'refresh' | 'cancel' | 'phone'>> & { borrowable?: readonly Robot[] }) {
   useRt();
   const s = useSim(), light = useTheme()[1];
   const [view, setView] = useState<'menu' | 'pair' | 'nearby' | null>(null), app = inApp();   // 운영 관리자 · 총괄 모두 붙임(11/28)
@@ -162,7 +162,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
   const add = (pri: boolean) => <button type="button" className={`btn${pri ? ' pri' : ''}`} onClick={() => setView(app ? 'menu' : 'pair')} data-robot-connect>+ 로봇 연결하기</button>;
   const refresh = c.refresh ?? (() => {});
   // 폰 · 로봇 0대 · 시뮬도 고르기 단계에 아무것도 없으면 시안 u13_4. 시뮬을 띄우는 중 · 띄운 시뮬 · 정리할 자리가 있으면 그 칸이 보이는 옛 배치
-  const bare = !!c.phone && !c.robots.length && view === null && !simWant && !s.real && s.step === 'pick' && !s.mine.length && !s.cleanup.length;
+  const bare = !!c.phone && !c.robots.length && !c.borrowable?.length && view === null && !simWant && !s.real && s.step === 'pick' && !s.mine.length && !s.cleanup.length;
   if (bare) return <NoRobot role={c.user.role} light={light} add={() => setView(app ? 'menu' : 'pair')} sim={() => setSimWant(true)} />;
   return <>
     {view === 'nearby' || (s.real && s.step !== 'drive') ? <Nearby robots={c.robots} close={() => setView(null)} />
@@ -182,8 +182,32 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
         : <p className="lv-note">{c.user.role === 'ORG_ADMIN' ? '로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.' : NO_ROBOT}</p>}
       {live && add(false)}
     </section>}
+    {view === null && !s.real && !!c.borrowable?.length && <section className="lv-card" aria-labelledby="borrow-robots" style={{ flexBasis: '100%' }}>
+      <h2 id="borrow-robots">조종권을 요청할 수 있는 로봇</h2>
+      <ul className="dv-cards">{c.borrowable.map((r) => <li className="card dv-card" key={r.id}>
+        <button type="button" className="btn" data-borrow-pick={r.id} onClick={() => c.go('drive', r.id)}><span translate="no">{r.name}</span></button>
+        <span className="lbl">{ownerName(r)}</span>
+      </li>)}</ul>
+    </section>}
     <SimLaunch me={c.user.id} />
   </>;
+}
+
+export function BorrowRequest({ robot, back }: { robot: Robot; back: () => void }) {
+  const l = useLive(robot.id), now = useNow(!!l.outgoing || l.cooldown > rt.now());
+  const action = l.outgoing ? 'cancel' : leaseNow(robot);
+  const waiting = requestLine(l, now), disconnected = rt.link().at !== 'open';
+  const note = disconnected ? '서버와 연결이 끊겼습니다' : l.notice || waiting;
+  return <section className="lv-card" aria-labelledby="borrow-robot" style={{ flexBasis: '100%' }}>
+    <h2 id="borrow-robot" translate="no">{robot.name}</h2>
+    <p className="lv-note">{ownerName(robot)}</p>
+    {note && <p className="lv-note" role="status" data-borrow-status>{note}</p>}
+    {(action === 'request' || action === 'cancel') &&
+      <button type="button" className={`btn${action === 'request' ? ' pri' : ''}`} data-borrow-lease={action}
+        disabled={disconnected || !!l.outgoing?.canceling || (action === 'request' && l.cooldown > now)}
+        onClick={() => leaseGo(robot.id, action)}>{LEASE_LABEL[action]}</button>}
+    <button type="button" className="btn" data-borrow-back onClick={back}>로봇 연결</button>
+  </section>;
 }
 /** 담당 로봇 0대 안내(운영 관리자) */
 export const NO_ROBOT = '담당 로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.';
@@ -229,8 +253,8 @@ const keyToks = (keys: Map<string, number>) => [...new Set([...keys.keys()].map(
 function Screen(c: Ctx) {
   // 데모 = 실기처럼 서버 경유(목록 server_drive 는 늘 거짓 · app-lx 11-28 22:41). 내가 띄운 시뮬도 같은 길(시뮬 = 실기 · lead 09:01):
   // 시뮬 입력(teleopCaps 시뮬 천장 · 공용 식) · 조작 설정 받기 · 영상 구독. 이 뜻에서 demo = 「서버 경유 시뮬 입력」 (Codex c5c42222 P1)
-  const demo = !!c.robot.sim && (c.robot.demo === true || c.robot.owner === c.user.id);
-  const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at, real = (!!r.serverDrive && !r.sim) || demo;
+  const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at;
+  const demo = !!r.sim && (r.demo === true || r.owner === me || mine), real = (!!r.serverDrive && !r.sim) || demo;
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;

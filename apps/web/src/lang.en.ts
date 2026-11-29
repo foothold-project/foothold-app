@@ -1,6 +1,7 @@
 // 영어 화면 글 사전(lang.tsx). 열쇠 = 화면에 그려지는 한국어 글 그대로(앞뒤 빈칸 뺌). 범위 = 머리줄 · 설정(u9) · 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 의 앱 글.
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 export const EN: Record<string, string> = {
+  '조종권을 요청할 수 있는 로봇': 'Robots available by request',
   // 머리줄 · 메뉴
   '관제': 'Control', '로봇': 'Robots', '지도': 'Maps', '임무': 'Missions', '기록': 'History', '설정': 'Settings', '결재': 'Approvals',
   '주 메뉴': 'Main menu', '연결된 로봇 없음': 'No robots connected', '서버 정상': 'Server OK', '서버 연결 중': 'Connecting to server', '서버 연결 거부': 'Server refused', '서버 연결 끊김': 'Server disconnected',
