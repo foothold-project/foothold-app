@@ -268,6 +268,8 @@ Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
+    if (!(options_.lateral_min >= 0 && options_.lateral_min <= lateral_min))
+        throw std::invalid_argument("lateral_min must be 0-0.15");
     if (options_.live && options_.map == MapMode::gt)
         throw std::invalid_argument("ground truth map mode is for replay");
     if (options_.auto_map && options_.map != MapMode::off)
@@ -662,8 +664,8 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     const auto want = state.app_stop ? Wanted{}
                       : state.app_want && !remote_active(state.remote) ? *state.app_want
                                                                        : remote_want(state.remote, options_.fwd_max);
-    const auto shaped = shape_command(want, options_.fwd_max);
-    slew_command(command_, shaped.command);
+    const auto shaped = shape_command(want, options_.fwd_max, options_.lateral_min);
+    slew_command(command_, shaped.command, options_.lateral_min);
     const auto dq = to_policy(state.dq);
     const auto obs = observation(state.gyro, grav, command_, q, dq, last_action_);
     try {

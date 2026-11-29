@@ -14,7 +14,8 @@ constexpr Joints default_pose{.1f,-.1f,.1f,-.1f,.8f,.8f,1,1,-1.5f,-1.5f,-1.5f,-1
 constexpr Joints sit_pose{.06f, -.06f, .34f, -.34f, 1.24f, 1.24f, 1.29f, 1.29f,
                           -2.78f, -2.78f, -2.82f, -2.82f};
 constexpr float kp=25.f, kd=.5f, target_span=1.6f;
-// Smallest nonzero side command (shape_command raise · slew floor).
+// Smallest nonzero side command (shape_command raise · slew floor): default and largest allowed.
+// The runner can lower it with --lateral-min (0-0.15, 21:25 slow side ±0.10).
 constexpr double lateral_min=.15;
 enum class Mark { none, clip, gap, interp };
 enum class MapMode { off, reconstruction, gt };
@@ -28,8 +29,8 @@ Joints joint_targets(const Joints&, bool bounded=true);
 Remote parse_remote(const std::array<std::uint8_t,40>&);
 Wanted remote_want(const Remote&, double fwd_max = 1.5);
 bool remote_active(const Remote&);
-Shaped shape_command(const Wanted&, double fwd_max = 1.5);
-void slew_command(Vec3& current,const Vec3& goal);
+Shaped shape_command(const Wanted&, double fwd_max = 1.5, double lateral = lateral_min);
+void slew_command(Vec3& current, const Vec3& goal, double lateral = lateral_min);
 const char* mark_name(Mark);
 struct Inputs {
     Obs obs{};
