@@ -71,8 +71,10 @@ it('기록 전용 로봇은 기록 필터와 사건에서 읽고 장면 저장·
     'GET /events': list([ev('1', { robot_id: offline.id })]),
   });
   await open();
-  const historyOption = $('select[aria-label="로봇"] option[value="r-history"]');
+  await click($('[data-history-robot] [data-pick-open]'));   // 기록 로봇 고르기는 Pick 목록(AUDIT 6edddd09): 열어야 선택지가 있음
+  const historyOption = $('[data-history-robot] [role="option"][data-pick="r-history"]');
   expect(historyOption?.textContent).toBe(offline.name);
+  await click($('[data-history-robot] [data-pick-open]'));
   await click(btn('지금 장면 저장'));
   expect($('[role="dialog"]')?.textContent).not.toContain(offline.name);
   expect($('[role="dialog"]')?.textContent).toContain(RA.name);
@@ -188,7 +190,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     expect(lastQuery()).toEqual({});
     expect(sum().textContent).toContain('필터 없음');
     expect(card('기간').querySelector('[aria-pressed="true"]')).toBeNull();
-    expect($<HTMLSelectElement>('select[aria-label="로봇"]')!.value).toBe('');
+    expect($('[data-history-robot]')!.getAttribute('data-pick-value')).toBe('');
   });
   it('모드 전환 필터는 잠기고 보관 설정이 없는 서버에서는 보관값을 숨긴다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
@@ -210,7 +212,8 @@ const dialog = () => $('[role="dialog"][aria-label="지금 장면 저장"]')!;
 const type = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => act(() => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const setRobot = async (id: string) => { const s = $<HTMLSelectElement>('select[aria-label="로봇"]')!; act(() => { s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); }); await flush(); };
+/** 기록 로봇 고르기(AUDIT 6edddd09: select → Pick 목록) */
+const setRobot = async (id: string) => { await click($('[data-history-robot] [data-pick-open]')); await click($(`[data-history-robot] [data-pick="${id}"]`)); };
 const opener = () => btn('지금 장면 저장')!;
 const withRow = (more: Record<string, { status: number; body?: unknown }> = {}) => serve({ 'GET /events': list([ev('1')]), ...more });
 

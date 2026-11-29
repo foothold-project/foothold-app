@@ -88,6 +88,15 @@ const setVal = async (el: HTMLInputElement | HTMLSelectElement, v: string) => {
   });
   await flush();
 };
+/** 기록 로봇 고르기(AUDIT 6edddd09: select 가 로봇 탭과 같은 Pick 목록으로). 열어서 선택지(값 · 글)를 읽고 다시 닫는다 */
+const robotPick = () => $('[aria-label="기록"] [data-history-robot]')!;
+const robotOpts = async () => {
+  await click(robotPick().querySelector('[data-pick-open]'));
+  const o = [...robotPick().querySelectorAll<HTMLElement>('[role="option"]')].map((x) => ({ value: x.dataset.pick!, text: x.textContent! }));
+  await click(robotPick().querySelector('[data-pick-open]'));
+  return o;
+};
+const pickRobot = async (id: string) => { await click(robotPick().querySelector('[data-pick-open]')); await click(robotPick().querySelector(`[data-pick="${id}"]`)); };
 /** 총괄 서랍 열기 — 고른 행을 다시 누름 */
 const drawer = () => click(card('로봇 목록').querySelector('button[aria-pressed="true"]'));
 /** 기록 줄(u8_1 .ev) · 그 글 · 줄의 사건 문장(.t2 의 첫 글, 아래 small 빼고) */
@@ -178,7 +187,7 @@ describe('기록 탭 — 서버 목록 그대로', () => {
       expect(rows()[0]).toContain('서버가 준 행');
     }
     await click(btn('지도', card('묶음')));
-    await setVal($<HTMLSelectElement>('[aria-label="기록"] select')!, 'r-a');
+    await pickRobot('r-a');
     expect(lastQuery()).toEqual({ category: 'ROUTE', robot_id: 'r-a' });
     await click(btn('7 일', card('기간')));
     const from = new Date(); from.setDate(from.getDate() - 6);
@@ -250,13 +259,13 @@ describe('기록 탭 · 기간', () => {
 describe('기록 탭 — 끝낸 시뮬 슬롯 거르기(#99 R2)', () => {
   // 끝낸(IDLE) 슬롯 = 시뮬 + 담당 비움. 관제·조종 목록에서는 빠지지만 지난 시뮬 기록은 로봇별로 거를 수 있어야 한다
   const IDLE: RobotSummary = { ...robot('r-s', '시뮬 슬롯', KIM), simulation: true, owner: null };
-  const names = () => [...$<HTMLSelectElement>('[aria-label="기록"] select')!.options].map((o) => o.value);
+  const names = async () => (await robotOpts()).map((o) => o.value);
   for (const [me, want] of [[KIM, ['', 'r-a', 'r-b', 'r-s']], [LEE, ['', 'r-a', 'r-s']]] as const) {
     it(`${me.display_name}: 로봇 거르기에 끝낸 시뮬 슬롯 포함 → robot_id 요청`, async () => {
       serve(signedIn(me, { 'GET /robots': { status: 200, body: { items: [RA, RB, IDLE], next_cursor: null } }, 'GET /events': list([ev('1')]) }));
       await open('#/history');
-      expect(names()).toEqual(want);
-      await setVal($<HTMLSelectElement>('[aria-label="기록"] select')!, 'r-s');
+      expect(await names()).toEqual(want);
+      await pickRobot('r-s');
       expect(lastQuery()).toEqual({ robot_id: 'r-s' });
     });
   }
@@ -336,7 +345,7 @@ describe('기록 탭 — 오류', () => {
   it('404(범위 밖) → 무엇이 + 어떻게', async () => {
     serve(signedIn(LEE, { 'GET /events': (q) => (q.get('robot_id') ? err(404, 'NOT_FOUND', '기록을 찾을 수 없습니다.') : list([ev('1')])) }));
     await open('#/history');
-    await setVal($<HTMLSelectElement>('[aria-label="기록"] select')!, 'r-a');
+    await pickRobot('r-a');
     expect(alertText()).toContain('기록을 찾을 수 없습니다. 로봇 담당이 바뀌었거나 지워졌을 수 있습니다. 필터를 바꿔 다시 보세요.');
     expect(rows()).toEqual([]);   // 앞 필터의 목록을 남기지 않음
     expect(alertText()).not.toMatch(/404|HTTP/);
@@ -412,7 +421,7 @@ describe('로봇 0대 — 기록은 열림(검토 P2)', () => {
     expect(card('알림에서 연 기록').textContent).toContain('알림이 가리킨 계정 사건');
     await click($('#n-back'));
     expect(rows()).toEqual([expect.stringContaining('김총괄님이 로그인했습니다.')]);
-    expect([...$('[aria-label="기록"] select')!.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['모든 로봇']);
+    expect((await robotOpts()).map((o) => o.text)).toEqual(['모든 로봇']);
     expect($('[aria-label="로봇 없음"]')).toBeNull();
     expect($('[data-stop]')).toBeNull();   // 예외는 정지할 로봇이 없을 때만(로봇 0대). 총괄도 로봇이 있으면 STOP
   });
@@ -446,7 +455,7 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('2')], 'c1'), 'GET /events/export.csv': { status: 200, body: '﻿id,at\n2,x\n' } }));
     await open('#/history');
     await click(btn('사용자 작업', card('묶음')));
-    await setVal($<HTMLSelectElement>('[aria-label="기록"] select')!, 'r-b');
+    await pickRobot('r-b');
     await exportNow();
     expect(Object.fromEntries(sent('GET', '/events/export.csv')[0].q)).toEqual({ category: 'ACCOUNT', robot_id: 'r-b', ...WEEK_Q() });   // 기간을 안 골랐으면 창이 채운 최근 7 일
     expect(saved).toEqual([{ href: 'blob:csv', download: expect.stringMatching(/^foothold-기록-\d{4}-\d{4}\.csv$/) }]);   // 기간 파일 이름(시작 mmdd-끝 mmdd)
@@ -566,7 +575,7 @@ describe('운영 관리자 — 서버가 준 것만', () => {
     await open('#/history');
     expect(rows()).toHaveLength(2);
     expect(rows()[1]).toContain('이운영님이 Go2-B STOP 을 눌렀습니다.');
-    expect([...$('[aria-label="기록"] select')!.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['모든 로봇', 'Go2-A']);
+    expect((await robotOpts()).map((o) => o.text)).toEqual(['모든 로봇', 'Go2-A']);
   });
 });
 
@@ -610,7 +619,7 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     expect(rows()[0]).toContain('김총괄님이 시뮬 로봇 2에 시나리오 순찰 1판을 배정했습니다. 이유 없음.');
     expect(rows()[1]).toContain('시뮬 로봇 1 배터리가 부족합니다.');
     expect(card('사건').textContent).not.toMatch(/628962ca|1a2b3c4d/);
-    expect([...card('기록').querySelectorAll('option')].map((x) => x.textContent).filter((t) => /시뮬/.test(t!))).toEqual(['시뮬 로봇 2', '시뮬 로봇 1', '내 연습 시뮬']);
+    expect((await robotOpts()).map((x) => x.text).filter((t) => /시뮬/.test(t))).toEqual(['시뮬 로봇 2', '시뮬 로봇 1', '내 연습 시뮬']);
     await click($('[aria-label="주 메뉴"] [data-href="#/fleet"]'));
     expect([...card('로봇 목록').querySelectorAll('b')].map((x) => x.textContent)).toEqual(['Go2-A']);   // TAB-SPLIT: 로봇 탭은 실기만
   });

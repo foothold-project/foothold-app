@@ -118,7 +118,8 @@ describe('영어판 화면에 남는 한글', () => {
     await act(async () => {});
     expect(box.querySelector('[data-fix-to]')!.textContent).toBe('고르지 않음');
     click(box.querySelector<HTMLElement>('[data-fix-hand]')!); await act(async () => {});
-    expect([...box.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
+    click(box.querySelector<HTMLElement>('[data-fix-picker] [data-pick-open]')!); await act(async () => {});   // 받을 로봇은 Pick 목록(AUDIT 6edddd09): 열어야 선택지가 있음
+    expect([...box.querySelectorAll('[data-fix-picker] [role="option"]')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
   });
   it('조종 칸 단축키 줄(D8): 낱말마다 영어 · 확대 칸 「2 지도」 는 한 칸 표지라 Map(lead 06:12)', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));

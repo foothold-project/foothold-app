@@ -44,6 +44,7 @@ import './proto/u5.css';
 import './realdrive.css';
 import './screens/missionsu6.css';
 import './screens/missionsu6.app.css';
+import './screens/mission-history-pick.css';
 import './screens/settingsu9.css';
 import './screens/settingsu9.app.css';
 import './screens/voice-guide.css';
