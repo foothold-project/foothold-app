@@ -193,7 +193,10 @@
 .u1d .u1-chip .u1-st[data-keep]{flex:none}
 /* 세로(360 · 390)는 칩 최대 폭 178~208px 라 이름 · 시뮬 · 배터리 · 앉아 있음이 다 안 들어감(GATE d279366c R04: 자세 끝 16~24px 가림 · 이름 0px).
    앉아 있는 동안만 시뮬 표 · 배터리를 칩에서 빼고 틈을 6px 로: 이름과 자세가 다 보이게. 가로는 그대로 */
-@media (orientation:portrait){.u1d .u1-chip:has(.u1-st[data-keep]){gap:6px!important}.u1d .u1-chip:has(.u1-st[data-keep]) .tag,.u1d .u1-chip:has(.u1-st[data-keep]) .bat{display:none}}
+@media (orientation:portrait){
+.u1d .u1-chip:has(.u1-st[data-keep]){gap:6px!important}
+.u1d .u1-chip:has(.u1-st[data-keep]) .tag,.u1d .u1-chip:has(.u1-st[data-keep]) .bat{display:none}
+}
 /* 아래 시트(지도 · 목표 등 · drive.css .fh-sheet 좌우 · 아래 8)가 오른쪽 아래 정지(오른 12 · 아래 12 · 92 × 68)에 글이 가리던 것(폰 단추 점검 11/29).
    가로: 시트 오른쪽 끝을 정지 왼쪽 틈 8 로(위로 올리면 오른쪽 열 «조종 끝내기» 를 덮음). 세로: 폭은 그대로, 아래 끝을 정지 위 틈 8 로 */
 .dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}
