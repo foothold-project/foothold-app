@@ -563,3 +563,57 @@ describe('[reviewer X2] 새 요청을 보내면 앞 조종권 실패를 점검 �
     expect(say).toBe('');
   });
 });
+
+describe('[Codex P2 · A3] 탭을 숨겨 임무(RUN)로 조종권을 넘긴 뒤 돌아옴: 일시정지 단추 (서버 4f9580fa schedule_pause)', () => {
+  let hidden = false;
+  beforeEach(() => { hidden = false; vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible')); });
+  const hide = () => act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+  const show = () => act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+  const RUNH = { id: null as unknown as string, name: '', type: 'RUN' as const };
+  /** 내 조종권 · 도는 임무 → 숨김(hidden) → 서버가 lease 를 RUN 으로 넘김 → 다시 보임 */
+  const away = (robot = R) => {
+    const w = mount({ own: true, r: run('MOVING'), robot });
+    hide();
+    expect(w.of('hidden').map((m) => m.robot)).toEqual(['r1']);
+    act(() => { w.recv(lease('r1', RUNH)); });
+    show();
+    return w;
+  };
+  it('돌아오면 「일시정지」 가 보이고 누르면 run.control pause (lease_id 없이 · 그 run_id) · 「취소」 는 없음', () => {
+    const w = away();
+    const b = box.querySelector<HTMLButtonElement>('[data-run-main="pause"]');
+    expect(b).not.toBeNull(); expect(b!.textContent).toBe('일시정지'); expect(b!.disabled).toBe(false);
+    expect(btn('취소')).toBeUndefined();   // 취소(abort)는 조종권이 있어야(서버 send_run LEASE_MISMATCH)
+    act(() => b!.click());
+    const m = runMsgs(w);
+    expect(m.map((x) => [x.t, x.op, x.run_id, x.robot])).toEqual([['run.control', 'pause', 'run-x', 'r1']]);
+    expect('lease_id' in m[0]).toBe(false);
+    expect(said()).toBe('보내는 중…');
+    // 서버: RUN lease 를 run_paused 로 거둠 · 임무는 PAUSED
+    act(() => { w.recv({ t: 'reply', id: m[0].id, ok: true }); w.recv({ ...lease('r1', null), cause: 'run_paused' }); w.recv(state('r1', { latched: true, run: run('PAUSED') })); });
+    expect($('[data-run-status]')!.textContent).toContain('일시정지');
+    expect(rt.get('r1').lease).toBeNull(); expect(rt.get('r1').holder).toBeNull();
+    expect(said()).toBe('임무를 일시정지했습니다.');
+    expect(box.querySelector('[data-run-main="pause"]')).toBeNull();
+    expect(btns()).toContain('조종권 잡기');   // 이어 가려면 조종권부터
+  });
+  it('남(USER)이 쥐고 있으면 일시정지 없음 · 까닭 줄만 (보내지 않음)', () => {
+    const w = mount({ r: run('MOVING'), holder: { id: 'u-park', name: '박OO' } });
+    expect(box.querySelector('[data-run-main]')).toBeNull();
+    expect($('[data-run-gate]')!.textContent).toContain('박OO 님이 조종 중입니다');
+    expect(rt.pauseRun('r1', 'run-x')).toBe(false);   // rt 도 RUN holder 가 아니면 보내지 않음
+    expect(runMsgs(w)).toEqual([]);
+  });
+  it('RUN 이 쥐어도 임무가 이미 PAUSED 거나 끝났거나, 담당 · 총괄이 아니면 일시정지 없음', () => {
+    for (const st of ['PAUSED', 'COMPLETED'] as const) {
+      const w = mount({ r: run(st), holder: RUNH });
+      expect(box.querySelector('[data-run-main]')).toBeNull(); expect(runMsgs(w)).toEqual([]);   // PAUSED 의 「이어 가기」 도 조종권부터
+      act(() => root?.unmount()); root = null; box.remove(); rt.disconnect();
+    }
+    const other = { ...R, owner: 'u-park' };
+    act(() => { rt.connect(['r1']); box = document.createElement('div'); document.body.append(box); root = createRoot(box);
+      root.render(<RunCtl robot={other} scen={SC} assign={AS} watch user={{ id: 'u-lee', name: '이OO', role: 'OPERATOR' } as never} />); });
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r1', { latched: false, run: run('MOVING') })); FakeWS.last.recv(lease('r1', RUNH)); });
+    expect(box.querySelector('[data-run-main="pause"]')).toBeNull();
+  });
+});

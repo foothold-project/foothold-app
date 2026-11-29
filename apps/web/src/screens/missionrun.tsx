@@ -74,13 +74,15 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   // 「다시 시작」 확인 창(u4_10 · 연 때의 stop_gen · 조종권에 묶음 · 21:08 결정)
   const restart = useRestartAsk(() => { const x = rt.get(robot.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const busy = !!q && (q.phase === 'sending' || q.phase === 'sent' || (q.phase === 'done' && !shows(q, r)));
-  const send = (op: RunReq['op']) => { setAsk(false); if (op === 'start') { if (ref) rt.run(robot.id, 'start', { run_id: crypto.randomUUID(), ...ref }); } else if (r) rt.run(robot.id, op, { run_id: r.run_id }); };
+  // A3 Codex P2: 탭을 숨겨 임무(RUN)로 조종권을 넘긴 뒤 돌아옴 · 예약 칸 임무 = 내 조종권 없이 일시정지만(서버 schedule_pause · 담당 · 총괄). 남(USER)이 쥐면 아래 까닭 줄 그대로
+  const runHeld = !!robot.sim && !l.lease && l.holder?.type === 'RUN' && on && r!.status !== 'PAUSED' && (!user || user.role === 'ORG_ADMIN' || robot.owner === user.id);
+  const send = (op: RunReq['op']) => { setAsk(false); if (runHeld) { if (op === 'pause') rt.pauseRun(robot.id, r!.run_id); return; } if (op === 'start') { if (ref) rt.run(robot.id, 'start', { run_id: crypto.randomUUID(), ...ref }); } else if (r) rt.run(robot.id, op, { run_id: r.run_id }); };
 
   // 앞 단계: 조종권 · 다시 시작(잠금 해제) · 배정. 단추를 회색으로 두지 않고 그다음 할 일로 잇는다
   let gate: JSX.Element | null = null;
   // N1 · N5: 실기에는 임무 실행기가 없다. 실기 에이전트(go2_direct/server.py)는 run.start · run.control 을 RUN_UNSUPPORTED 로 거절하므로 조건 없이 단추 대신 까닭 한 줄
   if (!robot.sim) gate = <span>실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.</span>;
-  else if (!l.lease) {
+  else if (!l.lease && !runHeld) {
     const g = leaseGate(l, robot, user), b = g && <button type="button" className={`btn${g.op === 'take' && !l.holder ? ' pri' : ''}`} disabled={g.busy} onClick={() => gateGo(robot.id, g)} data-run-lease={g.op}>{g.busy && g.op === 'recall' ? '회수 중…' : g.label}</button>;
     const said = l.notice ? <span role="status" data-run-lease-note> {l.notice}</span> : null;   // 조종권 결과(회수 정지 확인 실패 등 · Codex P2 b316d98a)
     gate = l.holder && l.holder.type === 'USER' ? <><span>{l.holder.name} 님이 조종 중입니다.</span>{said}{b}</>
@@ -99,7 +101,7 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
     {gate ? <p className="mr-gate" data-run-gate>{gate}</p>
       : <div className="mr-row">
         <button type="button" className="btn pri" data-run-main={main[0]} disabled={busy} onClick={() => send(main[0] as RunReq['op'])}>{main[1]}</button>
-        {on && !ask && <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>}
+        {on && !ask && !runHeld && <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>}
       </div>}
     {ask && on && !gate && <p className="mr-gate" data-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>
       <button type="button" className="btn" onClick={() => send('abort')}>취소 확정</button><button type="button" className="btn" onClick={() => setAsk(false)}>아니오</button></p>}
