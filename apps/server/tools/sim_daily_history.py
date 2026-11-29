@@ -18,6 +18,7 @@ from sqlalchemy.orm import sessionmaker
 
 from apps.contracts import models as C
 from apps.server.fh_server import sim_history as H
+from apps.server.fh_server.demo_org import COMPANY, S30_ROBOTS, demo_operator
 from apps.server.fh_server.models import (
     Assignment, Floor, Mission, MissionVersion, Organization, Robot, Run, Scenario,
     ScenarioVersion, ScheduleSlot, User, now,
@@ -103,6 +104,23 @@ def resource_id(org_id, batch, day, robot_id, name):
     return uuid5(H.NS, f's30:{org_id}:{batch}:{day}:{robot_id}:{name}')
 
 
+def roster_robots(factory, org_id):
+    with factory() as db:
+        org = db.get(Organization, org_id)
+        if org is None or org.name != COMPANY:
+            raise B.BatchError('the demo roster requires the seeded demo organization')
+        rows = db.execute(select(Robot.name, Robot.id, User.display_name)
+            .join(User, (User.id == Robot.owner_user_id) & (User.org_id == Robot.org_id))
+            .where(Robot.org_id == org_id, Robot.name.in_(S30_ROBOTS), Robot.simulation.is_(True),
+                   Robot.archived_at.is_(None), User.role == 'OPERATOR',
+                   User.archived_at.is_(None), User.locked.is_(False)))
+        by_name = {name: (robot_id, person) for name, robot_id, person in rows}
+    for name in S30_ROBOTS:
+        if name not in by_name or by_name[name][1] != demo_operator(name).name:
+            raise B.BatchError(f'{name}: roster operator or active simulator is missing')
+    return [by_name[name][0] for name in S30_ROBOTS]
+
+
 def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
     with factory() as db:
         organization = db.get(Organization, org_id)
@@ -113,13 +131,15 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
         if floor is None or floor.archived_at or floor.approved_version_id is None:
             raise B.BatchError('import and approve Plant A ground floor before generating history')
         db_robots = [db.get(Robot, robot_id) for robot_id in robots]
+        owners = {}
         for robot in db_robots:
             if (robot is None or robot.org_id != org_id or not robot.simulation or robot.archived_at
                     or robot.owner_user_id is None):
                 raise B.BatchError('select two active simulation robots in this organization')
             owner = db.get(User, robot.owner_user_id)
-            if owner.archived_at or owner.locked:
+            if owner is None or owner.archived_at or owner.locked:
                 raise B.BatchError('both simulation robot owners must be active')
+            owners[str(robot.id)] = (str(owner.id), owner.display_name)
         proof = map_proof(db, db_robots[0], floor.id, floor.approved_version_id, reject).model_dump(mode='json')
         grid = S.load_grid(db, files_root, proof['map_version_id'], proof['image_sha256'])
         demo_id = identifier(org_id, f'sim-scenario/{WORLD}/{FLOOR}/l1-inspection')
@@ -130,7 +150,6 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
         demo_plan = H.plan_data(demo_row.name, demo.id, demo.latest_version, demo_plan)
         if demo_plan['map_proof'] != proof:
             raise B.BatchError('the first demonstration is not on the approved Plant A map')
-        owners = {str(robot.id): str(robot.owner_user_id) for robot in db_robots}
     thresholds = (settings.battery_low_pct, settings.deviation_m)
     run_specs = []
     for day, scheduled in calendar(seed, end_day, robots, settings):
@@ -167,7 +186,8 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
             battery = rng.uniform(55., 97.)
             if drill == 'battery':
                 battery = max(0., thresholds[0] - .5)
-            run_specs.append(dict(day=str(day), robot=rid, owner=owners[rid], start=start.isoformat(),
+            owner, operator = owners[rid]
+            run_specs.append(dict(day=str(day), robot=rid, owner=owner, operator=operator, start=start.isoformat(),
                 busy_label=busy_label, drill=drill, spawn=spawn, seed=rng.randrange(2**31),
                 battery_start=round(battery, 2), plan=plan, mission=mission))
     return run_specs, grid, thresholds
@@ -302,6 +322,7 @@ def write_all(factory, org_id, files_root, batch, specs, episodes, videos):
 
 def summary(specs, episodes, results):
     return [dict(day=spec['day'], start=spec['start'], robot=spec['robot'], drill=spec['drill'],
+                 operator=spec['operator'],
                  scenario=spec['plan']['name'], points=[[p['x'], p['y']] for p in spec['plan']['waypoints']],
                  busy_label=spec['busy_label'], end=episode['end'], videos=list(episode['videos']), **result)
             for spec, episode, result in zip(specs, episodes, results, strict=True)]
@@ -310,8 +331,12 @@ def summary(specs, episodes, results):
 def execute(a, engine, org_id, files_root, out):
     factory = sessionmaker(engine)
     target = dict(database=B.identity(engine), org=str(org_id), files=str(files_root.resolve()))
-    specs, grid, thresholds = prepare_plan(factory, org_id, files_root, a.robot, a.batch, a.seed, a.end_date)
-    settings = dict(seed=a.seed, batch=a.batch, end_date=str(a.end_date), plan=B.digest([specs, thresholds]))
+    robots = roster_robots(factory, org_id) if a.demo_roster else a.robot
+    specs, grid, thresholds = prepare_plan(factory, org_id, files_root, robots, a.batch, a.seed, a.end_date)
+    # Display names can change after review. The persisted actor uses the
+    # reviewed owner ID, so keep previous reviews valid across a name change.
+    measured_specs = [{key: value for key, value in spec.items() if key != 'operator'} for spec in specs]
+    settings = dict(seed=a.seed, batch=a.batch, end_date=str(a.end_date), plan=B.digest([measured_specs, thresholds]))
     if a.apply:
         review = B.read_review(out, target)
         episodes = json.loads((out / 'episodes.json').read_text())
@@ -344,7 +369,9 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--seed', type=int, required=True)
     parser.add_argument('--end-date', type=date.fromisoformat, required=True, help='last date, KST YYYY-MM-DD')
-    parser.add_argument('--robot', nargs=2, type=UUID, required=True, metavar=('AM_ROBOT', 'PM_ROBOT'))
+    team = parser.add_mutually_exclusive_group(required=True)
+    team.add_argument('--robot', nargs=2, type=UUID, metavar=('AM_ROBOT', 'PM_ROBOT'))
+    team.add_argument('--demo-roster', action='store_true', help='use the organization roster for K-03 and K-05')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 17), metavar='1..16')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='measure without writing to the DB (default)')
@@ -352,7 +379,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', a.batch):
         parser.error('invalid batch name')
-    if len(set(a.robot)) != 2 or a.end_date >= now().astimezone(H.ZONE).date():
+    if (a.robot and len(set(a.robot)) != 2) or a.end_date >= now().astimezone(H.ZONE).date():
         parser.error('provide two distinct simulation robots and a past end date')
     try:
         org_id, root = UUID(os.environ['FH_ORG_ID']), Path(os.environ['FH_FILES_ROOT'])
