@@ -819,7 +819,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
   const lie = pose ? s?.posture?.state === 'LYING' : down;
   const walk = moving ? `걷는 중 · ${sp.toFixed(1)} m/s ${a && a[0] < 0 ? '뒤로' : a && Math.abs(a[1] ?? 0) > Math.abs(a[0] ?? 0) ? '옆으로' : '앞으로'}`
-    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
+    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : online && s?.posture?.state === 'SITTING' ? '앉아 있음' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
   // 3D 관절 색(D4): 두 칸 · 시뮬 · 데모 · 실기 모두 jointHeat 하나 = 관절마다 주의 50 노랑 · 경고 60 주황 · 위험 70 빨강
   const hot: Record<string, string> = heatPaint(jointHeat(temps?.joints));
   const ready = d.ready;
@@ -1034,6 +1034,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{hotTag && <span data-u4-hotbub>{hotBub(jointName(JOINTS[temps!.hot]), hotJ!)}<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small></span>}{d.notes}</div>
       {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 50 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('bad') }}>경고 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
       : sim ? <div className="foot" data-u4-simfoot><span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{'시뮬'} · {place ? <span translate="no">{place}</span> : '현장 모름'}</span>
+        {online && s?.posture?.state === 'SITTING' && <span className="g dk tag" style={{ position: 'static', color: '#f2b705' }} data-u4-sitting>앉아 있음</span>}{/* 서버 SITTING(043a4349) · 시뮬만 옴 */}
         <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>시뮬 로봇</span></div>
       : <div className="foot"><span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk data-a23="speed">{walk}</span>
         <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{located ? '위치 추정 켜짐' : '위치 추정 없음'}</span>

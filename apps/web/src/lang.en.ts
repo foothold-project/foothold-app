@@ -336,7 +336,11 @@ export const EN: Record<string, string> = {
   '로봇이 동작을 하지 못했습니다. 현장에서 로봇을 확인하세요.': 'The robot could not do the action. Check the robot on site.', '로봇이 엎드려 있습니다. «일어서기»를 누르면 걸을 수 있습니다.': 'The robot is lying down. Press «Stand up» to walk.',
   '전원을 끄기 전에 엎드리게 하세요.': 'Lie the robot down before powering off.', 'START 실행기에 보냈습니다. 현장에서 로봇을 확인하세요.': 'Sent to the START runner. Check the robot on site.', '측정 대기': 'Waiting to measure', '0.1초 넘음': 'over 0.1 s',
   '시간 초과 포함': 'incl. timeouts', '로봇 응답:': 'Robot response:', '상자': 'Box', '뎁스 색 범례': 'Depth color legend', '가까움': 'Near', '멀리': 'Far', '거리 모름': 'Distance unknown', '뎁스': 'Depth', '엎드려 있음': 'Lying down',
-  '자세 바꾸는 중': 'Changing pose', '자세 모름': 'Pose unknown', '움직일 수 있음': 'Ready to move', '수평 속도': 'Horizontal speed', '마지막 응답': 'Last response', '로봇 자세': 'Robot pose', '자세를 바꾸는 중…': 'Changing pose…', '전체화면': 'Full screen',
+  '자세 바꾸는 중': 'Changing pose', '자세 모름': 'Pose unknown',
+  // 서버 SITTING(043a4349) · 앉아 있는 동안 RiseSit 만
+  '앉아 있음': 'Sitting', '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.': 'The robot is sitting, so only «Rise from sitting» is available.',
+  '걸으려면 먼저 «앉은 자세에서 일어서기»': 'To walk, first «Rise from sitting»', '앉아 있음 · 걸으려면 먼저 «앉은 자세에서 일어서기»': 'Sitting · to walk, first «Rise from sitting»',
+  '움직일 수 있음': 'Ready to move', '수평 속도': 'Horizontal speed', '마지막 응답': 'Last response', '로봇 자세': 'Robot pose', '자세를 바꾸는 중…': 'Changing pose…', '전체화면': 'Full screen',
   '작게 보기(Esc)': 'Shrink (Esc)', '카메라(마지막 그림)': 'Camera (last frame)', '조종 화면 열기 · 카메라·라이다·조작부': 'Open drive screen · camera · LiDAR · controls', '서버 경유 시험 조종': 'Server-routed test drive',
   '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.': 'The robot is lying down. After [Start driving], press «Stand up» to walk.', '· 가까움 빨강, 멀리 파랑, 검정은 거리 모름': '· near red, far blue, black = unknown distance',
   '앞+왼쪽 회전 최대': 'Fwd + left turn max', '앞 1.5': 'Fwd 1.5', '앞+오른쪽 회전 최대': 'Fwd + right turn max', '옆 왼쪽 1': 'Side left 1', '뒤 1.5': 'Back 1.5', '옆 오른쪽 1': 'Side right 1', '제자리 왼쪽 최대': 'Turn left max',

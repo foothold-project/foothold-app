@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ROLE_NAME, driveBlock, ownerName, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
-import { CHIEF_NO_TAKE, CMD_MS, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CHIEF_NO_TAKE, CMD_MS, SITTING_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -81,6 +81,7 @@ function lockChip(l: Live, r: Robot, down = false): { tone: Tone; text: string }
   if (!l.state || l.state.connection !== 'ONLINE') return { tone: 'off', text: '상태 모름' };
   if (l.state.latched !== false) return { tone: 'bad', text: l.state.latched ? '정지됨' : '정지 잠금' };   // 「정지됨」 은 로봇이 잠금을 알렸을 때만(시안 u1_3 · 모르면 정지 잠금)
   if (!l.lease) return { tone: 'off', text: '보는 중' };
+  if (l.state.posture?.state === 'SITTING') return { tone: 'warn', text: '앉아 있음' };   // 서버 SITTING(043a4349): 이동은 서버가 막음 · 손잡이도 꺼 둠(ready 아님) · RiseSit 만
   return l.neutral ? { tone: 'ok', text: '조종 중' } : { tone: 'warn', text: '중립 확인 중' };   // 「조종 중」 = 시안 u1_2
 }
 const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
@@ -552,6 +553,7 @@ function Screen(c: Ctx) {
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />
       {l.notice && ban('u1-info', l.notice)}
+      {mine && l.state?.posture?.state === 'SITTING' && ban('amb', SITTING_TEXT, { 'data-sitting': true })}
       {ready && (real && ok ? !demo && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}

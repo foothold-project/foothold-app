@@ -17,7 +17,7 @@ import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
 import { ROBOTS as LIST, toRobot } from '../fake';
-import { rt } from '../rt';
+import { SITTING_TEXT, rt } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -339,13 +339,34 @@ describe('서버 경유 시험 조종 패널', () => {
 
 describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
   const pose = (k: 'up' | 'down') => $(`[data-sd-pose="${k}"]`) as HTMLButtonElement;
-  const posture = (v: 'UNKNOWN' | 'LYING' | 'STANDING' | 'TRANSITIONING') => act(() => push('r7', { posture: { state: v, mode: null } }));
+  const posture = (v: 'UNKNOWN' | 'LYING' | 'STANDING' | 'TRANSITIONING' | 'SITTING') => act(() => push('r7', { posture: { state: v, mode: null } }));
   const result = (n: string, action: 'stand_up' | 'stand_down', status: 'RUNNING' | 'SUCCEEDED' | 'REJECTED' | 'FAILED', code = '') =>
     act(() => push('r7', { posture_result: { request_id: n, action, status, code, sdk_code: null } }));
   const msg = () => $('[data-sd-pose-msg]')?.textContent ?? '';
   const moves = () => [...box.querySelectorAll<HTMLButtonElement>('[data-sd-move]')];
   const locked = () => [pose('up').disabled, pose('down').disabled].join();
 
+  it('[서버 SITTING 043a4349] 앉아 있으면 일어서기 · 엎드리기 · 이동 모두 잠금 · 「앉아 있음」 · 서버 글 한 줄 · STOP 은 살아 있음', () => {
+    ready(); view(); posture('STANDING');
+    expect(hold(['ArrowUp'])).toBe('1.5,0,0');
+    posture('SITTING');
+    expect(locked()).toBe('true,true'); expect(pose('up').title).toBe(SITTING_TEXT);
+    click(pose('up')); click(pose('down')); expect(w.of('posture').length).toBe(0);
+    expect($('[data-sd-sitting]')!.textContent).toBe(SITTING_TEXT);
+    expect($('[data-sd-full-head]')!.textContent).toContain('앉아 있음');
+    expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(hold(['ArrowUp'])).toBe('0,0,0');
+    expect(($('[data-sd-stop="full"]') as HTMLButtonElement).disabled).toBe(false);
+    posture('STANDING'); tick(100);
+    expect($('[data-sd-sitting]')).toBeNull(); expect(locked()).toBe('false,false');
+  });
+  it('[서버 SITTING 043a4349] 자세 명령 WRONG_POSTURE(서버 앉음 글)는 그 글로', () => {
+    ready(); view(); posture('STANDING');
+    const auto = w.auto;
+    w.auto = (m) => (m.t === 'posture' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: SITTING_TEXT } }) : auto?.(m));
+    click(pose('down'));
+    expect(msg()).toBe(`${POSE.down.fail} · ${SITTING_TEXT}`);
+  });
   it('조종 중일 때만 보인다 — 보는 중·총괄에게는 없음, «전원을 끄기 전에» 안내가 옆에', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     expect($('[data-sd-posture]')).toBeNull();   // 조종 시작 전

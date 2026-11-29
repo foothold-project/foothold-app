@@ -13,7 +13,9 @@ import type { Rehearse as AtMap } from './keep';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 const GAIT: Record<string, string> = { classic: 'Classic', sport: 'Sport', start: 'START', ame2: 'AME-2' };
-const POSE: Record<string, string> = { STANDING: '서 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중', UNKNOWN: '자세 모름' };
+/** 로봇 상태 줄의 앉음(서버 SITTING · 043a4349): 앉은 채로는 걷지 못해 주의 · 먼저 할 일 */
+export const PRE_SITTING = '앉아 있음 · 걸으려면 먼저 «앉은 자세에서 일어서기»';
+const POSE: Record<string, string> = { STANDING: '서 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중', UNKNOWN: '자세 모름', SITTING: PRE_SITTING };
 /** 시작 자리 어긋남이 이보다 크면 주의(m) */
 export const START_OFF_M = 0.5;
 
@@ -44,7 +46,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
     text: l.lease ? '나 · 다른 사람 없음' : l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중` : l.holder ? '다른 실행이 쥐고 있음' : '아무도 없음 · 잡아야 시작' });
   const temps = (s?.robot_info?.temperature?.joints ?? []).filter((t): t is number => t != null), hot = temps.length ? Math.max(...temps) : null;
   const bat = s?.battery?.soc ?? robot?.battery ?? null;
-  rows.push({ key: 'state', ok: !s?.latched && s?.status !== 'ERROR', label: '로봇 상태',
+  rows.push({ key: 'state', ok: !s?.latched && s?.status !== 'ERROR' && s?.posture?.state !== 'SITTING', label: '로봇 상태',
     text: [s?.gait?.gait ? GAIT[s.gait.gait] : null, s?.posture ? POSE[s.posture.state] : null, bat != null ? `배터리 ${Math.round(bat)} %` : null,
       hot != null ? `최고 관절 온도 ${Math.round(hot)} °C` : null, s?.latched ? '정지 잠금' : null, s?.status === 'ERROR' ? '오류' : null].filter(Boolean).join(' · ') || '상태를 받는 중' });
   const w0 = scen?.waypoints[0], at = s?.location;

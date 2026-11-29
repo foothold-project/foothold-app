@@ -7,7 +7,7 @@ import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { api } from '../api';
 import { rt } from '../rt';
 import type { Robot, User } from '../fake';
-import { Preflight } from '../screens/missionsu6pre';
+import { PRE_SITTING, Preflight } from '../screens/missionsu6pre';
 import { FakeWS, lease, state } from './fakeWs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,5 +63,17 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect(ck.textContent).toContain('첫 지점에서 5.0 m 떨어짐');
     expect(ck.textContent).not.toContain('어긋남');
     expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('u15_2 점검 창 · 서버 SITTING (043a4349)', () => {
+  it('앉아 있으면 로봇 상태 줄이 주의 · 「앉아 있음 · 걸으려면 먼저 «앉은 자세에서 일어서기»」', async () => {
+    const w = await mount(null);
+    expect($('[data-ck="state"]')!.dataset.ok).toBe('true');
+    act(() => { w.recv(state('r1', { latched: false, run: null, posture: { state: 'SITTING', mode: null } } as never)); });
+    const ck = $('[data-ck="state"]')!;
+    expect(ck.dataset.ok).toBe('false');
+    expect(ck.textContent).toContain(PRE_SITTING);
+    expect(PRE_SITTING).toContain('앉은 자세에서 일어서기');
   });
 });

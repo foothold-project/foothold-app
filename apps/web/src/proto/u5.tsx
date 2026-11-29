@@ -131,7 +131,7 @@ export function jointLerp() {
  *  순서 = 관절 > 자세 보고 > 상태 > 선 자세(팀장 20:55 «Go2 X 가 일어섰는데 앉아 있게 그려진다») */
 export const lying = (f: Pick<TileFacts, 'x' | 'act' | 'charging'>) => {
   const p = stateOf(f.x)?.posture?.state;
-  return f.charging || (p === 'LYING' ? true : p === 'STANDING' || p === 'TRANSITIONING' ? false : f.act === 'lie');
+  return f.charging || (p === 'LYING' ? true : p === 'STANDING' || p === 'TRANSITIONING' || p === 'SITTING' ? false : f.act === 'lie');
 };
 /** 정지 잠금 까닭 = 서버 latch_reason(화면 소켓 state 가 칸을 주면 그 값, 아니면 로봇 목록 값) 하나만. 없거나 모르는 값이면 «까닭 미상»(다른 값으로 짐작하지 않음 · 팀장 21:37) */
 export const LATCH_WHY: Record<string, string> = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', OTHER: '기타' };
