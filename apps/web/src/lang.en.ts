@@ -108,7 +108,8 @@ export const EN: Record<string, string> = {
   // 조종 단추 글 「조종」 · 「다시 시작」 (폰 조종 · 직결 시뮬 · 실기 · PC 시뮬 탭) · 다시 시작 확인 창(u4_10) · 이어 가기 안내
   // 모두 재개 결과 줄(fleetunlock · 조정 17:59)
   '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다': 'You left the screen, so the robot was stopped and control was given back',
-  '이 화면이 열려 있는 동안만 이어 갑니다 · 탭을 떠나면 멈춤': 'Continues only while this screen is open · leaving the tab stops it', '누르면 정지할 로봇 고르기': 'Press to pick robots to stop', '받은 조종권을 돌려줌': 'gave back the control it took',
+  '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤': 'Missions keep going when you leave the tab · only a robot you were driving stops',
+  '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.': 'If you leave the app or switch tabs, a robot you were driving stops. Come back to drive it again. Robots on a mission keep going.', '누르면 정지할 로봇 고르기': 'Press to pick robots to stop', '받은 조종권을 돌려줌': 'gave back the control it took',
   '재개함 · 조종권은 내가 쥔 채(임무 중) · 끝나면 돌려주기': 'Resumed · you still hold control (mission running) · give it back when done', '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐': 'Another stop came after · left out of Resume all', '재개 접수 · 다시 돎 확인 못 함 · 조종권은 쥔 채 · 상태 확인 뒤 돌려주기': 'Resume accepted · running not confirmed · you still hold control · check status, then give it back', '멈춰 있지 않아 재개할 것이 없습니다': 'Not stopped, so there is nothing to resume', '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐': 'Not latched by this Stop all · left out of Resume all', '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채': 'Resume accepted · waiting for the mission to run · you still hold control', '조종권이 바뀌어 재개는 보내지 않았습니다': 'Control changed, so resume was not sent', '조종권 받기 답 안 옴': 'No reply to taking control', '잠금 해제 확인 안 옴': 'Unlock not confirmed', '잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)': 'Unlocked · could not send resume (control · connection)', '잠금 풀림 · 중립 확인 못 해 재개는 보내지 않았습니다': 'Unlocked · neutral not confirmed, so resume was not sent', '재개 답 안 옴': 'No reply to resume', 'STOP 으로 멈춤': 'Stopped by STOP', '잠기지 않음': 'Not latched', '정지 확인 전': 'Stop not confirmed yet', '연결 끊김 · 상태 모름': 'Disconnected · status unknown',
   '다시 시작': 'Resume', '재개': 'Resume', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '현장 폰에서 정지 · 잠금 풀기': 'Stop and unlock from the field phone', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.',
   '먼저 «조종»을 누르세요.': 'Press «Drive» first.', '먼저 «다시 시작»을 누르세요.': 'Press «Resume» first.',
@@ -1360,6 +1361,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^속도 상한 \(([\d.]+) m\/s\) 을 넘음$/, (m) => `Over the speed cap (${m[1]} m/s)`],
   // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
+  [/^조종 화면을 벗어나 (.+) 을 그 자리에 세웠습니다$/, (m) => `You left the control screen, so ${m[1]} was stopped where it stood`],
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
