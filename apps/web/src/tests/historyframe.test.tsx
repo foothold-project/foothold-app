@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -118,6 +118,15 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
     expect(box.querySelectorAll('[data-rows] .ev').length).toBe(0);
     expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY);
+  });
+
+  it('[검토 stage 3 · 4] 클립만 · 받은 쪽에 클립이 없는데 다음 쪽이 남음 = 「불러온 기록 중에는」 글 + 더 보기 (「클립이 없습니다」 를 단정하지 않음)', async () => {
+    NOCLIP = true; serve(true); await open(false);
+    await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
+    expect(box.querySelectorAll('[data-rows] .ev').length).toBe(0);
+    expect(btn('더 보기')).toBeDefined();
+    expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY_LOADED);
+    expect(box.textContent).not.toContain(CLIPS_EMPTY);
   });
 
   it('맨 위 = .proto.pv.u8, 왼쪽 판에 묶음 · 등급 · 실제/모의 실행 · 로봇, 오른쪽 판에 찾기 · 기간 · 지금 장면 저장 · 내보내기 · 표 머리 (판이 먼저)', async () => {
