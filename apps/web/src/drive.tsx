@@ -353,8 +353,8 @@ function Screen(c: Ctx) {
   // 입력은 50 ms 마다(0 포함) — 조종권 심장 박동 겸. 손을 떼면 바로 0(입력이 끊기면 로봇도 0.3 s 뒤 멈춘다)
   useEffect(() => {
     if (!mine) return;
-    const i = setInterval(() => sendRef.current(), CMD_MS);
-    return () => clearInterval(i);
+    const i = setInterval(() => sendRef.current(), CMD_MS), un = rt.driving(r.id);   // 도는 동안 rt keep 0 은 쉼
+    return () => { clearInterval(i); un(); };
   }, [mine, r.id]);
 
   const la = leaseNow(r), recalling = la === 'recall' && l.busy === 'take';   // D11: lease 프레임 → 없으면 목록 값 · 회수는 정지 확인까지 진행 중

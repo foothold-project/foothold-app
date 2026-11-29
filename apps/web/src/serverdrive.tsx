@@ -359,8 +359,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 50 ms 마다(0 포함 — 조종권 심장 박동 겸). 잠금·넘김 중 0 과 새 중립은 rt.cmd 가 지킨다
   useEffect(() => {
     if (!mine) return;
-    const i = setInterval(send, CMD_MS);
-    return () => clearInterval(i);
+    const i = setInterval(send, CMD_MS), un = rt.driving(r.id);   // 도는 동안 rt keep 0 은 쉼
+    return () => { clearInterval(i); un(); };
   }, [mine, r.id]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -430,7 +430,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       onContextMenu={(e) => e.preventDefault()}><b className="mono">{k}</b> {text}</PadButton>; })}
   </div>;
   const age = s ? Math.round(rt.now() - l.stateAt) : null, stalled = !!s?.latched && s.safety_reason === 'OUTPUT_STALLED';
-  const sl = stopLine(l), stopNote = sl && <span role="status" data-sd-stop-phase data-tone={sl.tone}><Chip {...sl} /></span>;
+  const sl = stopLine(l), stopNote = sl && <span role="status" data-sd-stop-phase data-a23="stop-line" data-tone={sl.tone}><Chip {...sl} /></span>;
   const refused = refusedText(s?.unlock_refused);
   const late = asked != null && rt.now() - asked >= UNLOCK_WAIT_MS;
   const unlock = mine && s?.latched && <div className="fh-row" style={{ flexWrap: 'wrap' }} data-sd-lock>

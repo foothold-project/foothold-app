@@ -25,7 +25,7 @@ const LINK_LOST = '서버 연결이 끊겼습니다.';
 /** idle = 연결 안 함, connecting = 첫 연결 중, lost = 끊김(다시 연결 중), denied = 서버가 거부(다시 연결 안 함) */
 export type Link = { at: 'idle' | 'connecting' | 'open' | 'lost' | 'denied'; why?: string; retryAt?: number; latencyMs?: number; latencyAt?: number };
 /** sending → sent(서버 접수) | fallback(HTTP 대체 경로 접수) | unsure(보냈지만 접수 답을 못 받음) | failed(보내지 못함). 로봇이 멈췄는지는 state 로만 본다 */
-export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
+export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false; /** 처음 잠김을 받은 세대(이 STOP 이 건 잠금의 stop_gen · 모두 재개는 이 세대만 풂) */ gen?: number };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
@@ -179,7 +179,15 @@ const subs = new Set<() => void>();
 let ver = 0, n = 0, seq = 0, releases = 0, tries = 0, lastRx = 0, lastPing = 0, want = false;
 let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconnect) 그 세션이 시작한 STOP 타이머·HTTP 를 모두 거둔다
 let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
-let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined, keepBeat: ReturnType<typeof setInterval> | undefined;
+/** 조종 화면 없이 조종권을 쥐는 곳(모두 재개 · keep) 수. 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · app-lx 18:04) → 화면이 없으면 rt 가 KEEP_MS 마다 0 을 보냄.
+ *  조종 화면 입력 고리(50 ms)가 보내는 동안은 그 고리만(마지막 cmd 뒤 KEEP_GAP_MS 안이면 쉼) = 로봇마다 보내는 곳 하나 · seq 하나(++seq).
+ *  보기만 하는 화면(watch 만 · cmd 없음: 임무 실행 · 로봇 탭 보기 등)이 열려도 0 은 이어 감(reviewer 17d2c3d2) */
+const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
+/** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
+export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
+/** KEEP_GAP_MS = 등록 안 한 다른 곳이 보낸 cmd 뒤 쉼(안전망 · lease 15 s 에 넉넉). 조종 고리는 rt.driving 으로 등록 = 아예 쉼(reviewer c2b00e99) */
+export const KEEP_MS = 100, KEEP_GAP_MS = 1000;
 
 /** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
 let failSeq = 0;
@@ -295,6 +303,7 @@ function closed(code: number, upMs: number) {
 /** 1 s 마다 ping(조종 중에도 — 받는 쪽 3 s 판정용), 3 s 동안 아무것도 못 받으면 끊김으로 보고 다시 연결 */
 function startBeat() {
   stopBeat();
+  keepBeat = setInterval(() => { for (const [id] of keepers) { if (drivers.get(id) || !get(id).lease) continue; const t = cmdAt.get(id), g = t == null ? Infinity : now() - t; if (cmdKeep.get(id) || g >= KEEP_GAP_MS || g < 0) { keeping = true; try { rt.cmd(id, [0, 0]); } finally { keeping = false; } } } }, KEEP_MS);   // g < 0 = 시계가 앞선 옛 기록(새 세션)
   beat = setInterval(() => {
     if (!sock) return;
     const t = now();
@@ -317,7 +326,7 @@ function startBeat() {
     }
   }, 250);
 }
-const stopBeat = () => clearInterval(beat);
+const stopBeat = () => { clearInterval(beat); clearInterval(keepBeat); };
 
 function receive(m: { t?: unknown }) {
   switch (m.t) {
@@ -380,7 +389,7 @@ function onState(s: ScreenState) {
   // 옛 세대·옛 소켓의 보고로는 지우지 않고, OFFLINE(latched=null)은 해제가 아니라 확인 기록만 버린다(«상태 알 수 없음» 안내는 남음)
   let stop = l.stop;
   if (stop && s.latched === null) stop = { ...stop, latched: undefined };
-  else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true } : stop.latched ? null : stop;
+  else if (stop?.conn === conn && (s.stop_gen ?? -1) > stop.g0) stop = s.latched ? { ...stop, latched: true, gen: stop.gen ?? s.stop_gen ?? undefined } : stop.latched ? null : stop;
   // 내 실행 명령의 로봇 결과(같은 request_id 만)
   const q = l.runReq, rr = s.run_result;
   const runReq = q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
@@ -393,7 +402,8 @@ function onLease(m: ScreenLeaseUpdate) {
   const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '' } : null;
   const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
-  if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
+  if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
+  if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease && lease !== l.lease) Object.assign(p, {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
@@ -489,7 +499,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); takeOn = false;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); takeOn = false;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -507,6 +517,18 @@ export const rt = {
   },
   /** 끊김·거부 뒤 [다시 연결] */
   reconnect() { if (!want) { want = true; startBeat(); } tries = 0; open(); },
+  /** 마지막으로 실제 보낸 cmd 때와 0 이었는지(모두 재개의 0.3 s 0 확인) */
+  lastCmd(id: string) { return { at: cmdAt.get(id) ?? null, zero: lastZero.get(id) ?? false }; },
+  /** 화면 없이 조종권을 쥠(모두 재개): watch 와 같고 + 화면이 없는 동안 rt 가 0 을 KEEP_MS 마다(심장 박동). 닫으면 watch 처럼 마지막이 돌려줌 */
+  /** 입력을 보내는 조종 고리(drive · serverdrive 50 ms)가 도는 동안 등록 = 그 로봇에 rt keep 0 을 아예 보내지 않음(고리가 늦어도 사이에 0 이 끼지 않음 · reviewer c2b00e99). watch 와 따로 */
+  driving(id: string) {
+    drivers.set(id, (drivers.get(id) ?? 0) + 1);
+    return () => { const k = (drivers.get(id) ?? 1) - 1; if (k > 0) drivers.set(id, k); else drivers.delete(id); };
+  },
+  keep(id: string) {
+    keepers.set(id, (keepers.get(id) ?? 0) + 1); const un = rt.watch(id);
+    return () => { const k = (keepers.get(id) ?? 1) - 1; if (k > 0) keepers.set(id, k); else keepers.delete(id); un(); };
+  },
   /** 조종 화면이 이 로봇을 연 동안. 닫으면 조종권을 돌려준다 */
   watch(id: string) {
     active.set(id, (active.get(id) ?? 0) + 1);
@@ -568,11 +590,12 @@ export const rt = {
       else fail(say(x.error));
     });
   },
-  unlock(id: string) {
+  /** done = 서버 답(null 접수 · 글 거절). 모두 재개(fleetunlock)가 로봇마다 결과를 알리려고 받음 */
+  unlock(id: string, done?: (why: string | null) => void) {
     const l = get(id), gen = l.state?.stop_gen;
-    if (!l.lease) return;
-    if (gen == null) return set(id, { notice: '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.' });
-    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => set(id, { neutral: false, notice: r.ok ? undefined : say(r.error) }));
+    if (!l.lease) return done?.(say());
+    if (gen == null) { const t = '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.'; set(id, { notice: t }); return done?.(t); }
+    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => { set(id, { neutral: false, notice: r.ok ? undefined : say(r.error) }); done?.(r.ok ? null : say(r.error)); });
   },
   /** 자세 명령(contracts ScreenPosture: 일어서기 stand_up·엎드리기 stand_down) — 조종권자만. done(null) = 서버 접수, done(글) = 거부 이유.
    *  로봇이 한 결과는 state.posture_result 로 온다 */
@@ -623,7 +646,7 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».
@@ -667,6 +690,9 @@ export const undelivered = (s: Stop | null | undefined, st: ScreenState | null |
 let outer = 0;
 /** 로봇마다 cmd 를 실제로 보낸 마지막 때(단조) — 명령 틱 공백 검사의 유일한 기준. 키 누름·화면 이벤트·보내지 못한 전송은 갱신하지 않는다(RV-430 ①) */
 const cmdAt = new Map<string, number>();
+/** 마지막 cmd 를 rt keep 이 보냈는가 · 조종 고리 등록 수 */
+const cmdKeep = new Map<string, boolean>(), drivers = new Map<string, number>();
+let keeping = false;
 export const bumpInputs = () => { outer++; };
 /** 맥은 Cmd(Meta) 누른 동안 다른 키의 keyup 을 주지 않을 수 있다 — Meta 를 누르거나 뗄 때·Meta 가 눌린 채 온 키 = 적은 키를 모두 지우고 세대 +1(RV-429 ③) */
 export const metaCut = (e: KeyboardEvent) => e.key === 'Meta' || e.metaKey;

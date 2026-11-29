@@ -90,6 +90,15 @@ const ch = (c: 'rgb' | 'lidar' | 'depth') => click($(`[data-sd-full] [data-sd-ch
 const hold = (keys: string[]) => { keys.forEach((k) => key('keydown', k)); tick(60); const a = lastAxes(); [...keys].reverse().forEach((k) => key('keyup', k)); return a; };
 
 describe('서버 경유 시험 조종 패널', () => {
+  it('[reviewer c2b00e99] 조종권을 쥔 동안 입력 고리를 rt 에 등록(rt keep 0 은 그 로봇에 쉼) · 닫으면 풂', () => {
+    const on = vi.spyOn(rt, 'driving'), offs: ReturnType<typeof vi.fn>[] = [];
+    on.mockImplementation(() => { const f = vi.fn(); offs.push(f); return f; });
+    ready();
+    expect(on.mock.calls.map((c) => c[0])).toContain('r7');
+    unmount();
+    expect(offs.length).toBeGreaterThan(0); expect(offs.every((f) => f.mock.calls.length === 1)).toBe(true);
+    on.mockRestore();
+  });
   it('서버가 server_drive_allowed=true 로 준 실기 로봇에만, 담당 운영자 PC 에만 보인다', () => {
     expect(toRobot({ id: 'x', simulation: false, server_drive_allowed: true } as never).serverDrive).toBe(true);
     expect(toRobot({ id: 'x', simulation: false, server_drive: true } as never).serverDrive).toBe(false);   // 옛 가정 이름은 아님

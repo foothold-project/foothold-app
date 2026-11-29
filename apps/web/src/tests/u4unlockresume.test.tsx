@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { heldGap, lockHow } from '../screens/u4/robotu4';
-import { en } from '../lang';
-import { rt as rt0 } from '../rt';
+import { en, setLang, syncLang } from '../lang';
+import { GATE_STOP_TEXT, rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
@@ -246,6 +246,30 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     const shown = box.querySelector('.stage3d [role="status"]')?.textContent ?? '';
     expect(shown).toContain('리모컨으로 멈추세요');
     expect(shown).not.toContain('정지 요청 실패');
+  });
+  // Codex 00a68908 P2(robotu4:652): 첫 상태 전에 누른 STOP(g0 = -1 · 세대 모름)이 실패 → 첫 잠김 상태는 「새 잠금」 이 아님 · 실패 글이 남음
+  it('첫 상태 전 STOP 실패(세대 모름) 뒤 첫 상태가 잠김 · 관문 닫힘 → 실패 글은 그대로(관문 글이 덮지 않음)', () => {
+    mount('u-park'); serve();
+    const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? void w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'INTERNAL', message: '', detail: {} } }) : a0(m));
+    act(() => { rt0.stop('r7'); }); tick(100);
+    expect(rt0.get('r7').stop?.g0).toBe(-1);
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
+    expect(rt0.get('r7').stop?.phase).toBe('failed');
+    const shown = box.querySelector('.stage3d [role="status"]')?.textContent ?? '';
+    expect(shown).toContain('정지 요청 실패');
+    expect(shown).not.toContain('리모컨으로 멈추세요');
+  });
+  // Codex 00a68908 P2(robotu4:653): 「정지 잠금 · 관문 글」 을 한 덩어리로 두면 영어 사전에 없어 한글로 남음 → 따로 번역
+  it('영어: 관문 닫힘 잠금 줄 = 앞말 · 관문 글 둘 다 영어', async () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    const off = syncLang(box);
+    try {
+      await act(async () => { setLang('en'); push('r7', { field_gate: 'CLOSED' }); await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(gap()).toBe(`${en('정지 잠금')} · ${en(GATE_STOP_TEXT)}`);
+      expect(gap()).not.toMatch(/[가-힣]/);
+    } finally { act(() => setLang('ko')); off(); }
   });
   // Codex 31e82e66 P2: 옛 STOP 실패 뒤 새 잠금이 출력 보고 없이 오면 「출력 확인 못 함」 만이 아니라 현장 확인 줄을 정지 확인까지 남김
   it('옛 STOP 실패 뒤 새 잠금 · 출력 보고 없음 → 현장 확인 줄과 「출력 확인 못 함」 을 함께', () => {

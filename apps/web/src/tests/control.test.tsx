@@ -1270,12 +1270,12 @@ describe('관제 탭', () => {
     act(() => { FakeWS.last.recv(state('g4', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0] })); });   // 새 세대 잠금
     expect(band().textContent).not.toContain(NOT_SENT);
   });
-  it('이 계정이 못 세우는 타일(총괄이 남의 시뮬)을 고르면 정지 단추 글은 «모두 정지» 그대로(reviewer G1)', () => {
+  // 조정 17:18: 한 대 STOP = 옛 규칙 ∪ 「모두」 범위 → 총괄은 남의 시뮬(임무 없음)도 한 대로 멈춤. 글 = 누르면 할 일(reviewer G1 의 같은 불변)
+  it('총괄이 남의 시뮬(임무 없음) 타일을 고르면 정지 단추 글 = 그 로봇 이름 · 누르면 그 한 대(reviewer G1 · 조정 17:18)', () => {
     const T = TWENTY.slice(0, 8).map((r) => (r.id === 'g6' ? { ...r, sim: true, owner: 'u-lee', demo: false } : r));   // 사용자 시뮬(데모 아님 · 22:04)
     mount('u-kim', T); feed(T);
     act(() => { tile('g6').click(); });
-    expect(stopBtn().textContent).toBe('모두 정지');
-    expect(stopBtn().textContent).not.toContain(T.find((r) => r.id === 'g6')!.name);
+    expect(stopBtn().textContent).toBe(`${T.find((r) => r.id === 'g6')!.name} 정지`);
   });
   // Codex #535 M4: 서버 경유가 꺼진(SWITCH_OFF) 실기는 서버가 STOP 을 PHONE_DIRECT_REQUIRED 로 거절한다 → 모두 정지에 세지 않고 «현장 폰» 한 줄
   it('M4: 서버 경유 정지가 꺼진 실기는 «모두 정지» 대수 · 보냄에서 빠지고 현장 폰 안내 한 줄', () => {
@@ -1283,7 +1283,7 @@ describe('관제 탭', () => {
     mount('u-lee', T); feed(T);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
-    expect(pick.querySelector('select')!.options[0].textContent).toBe('멈출 수 있는 로봇 모두 정지 (9 대)');
+    expect(pick.querySelector('select')!.options[0].textContent).toBe('모두 정지 (9 대)');   // 결정 76: 이름에 범위를 붙이지 않음
     expect(pick.querySelector('[data-phone-only]')!.textContent).toBe('K-07 은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요');
     press(stopBtn());
     const sent = FakeWS.last.of('stop').map((m) => m.robot);
@@ -1924,14 +1924,15 @@ describe('총괄 정지 대상: 데모 sim · 사용자 sim · demo 모름 · �
   const opts = () => [...box.querySelectorAll<HTMLOptionElement>('[aria-label="정지할 로봇 고르기"] option')];
   const allOpt = () => opts().map((o) => o.textContent).find((t) => t!.includes('모두 정지'));
   const pickIds = () => opts().map((o) => o.value).filter((v) => LIST.some((r) => r.id === v)).sort();
-  const CAN: [Robot, boolean][] = [[D, true], [X, true], [U, false], [UR, true], [UP, true], [D0, true], [M, true]];
+  const CAN: [Robot, boolean][] = [[D, true], [X, true], [U, true],   // U: 조정 17:18 뒤 총괄 한 대 STOP 도 듦
+    [UR, true], [UP, true], [D0, true], [M, true]];
   const close = () => { act(() => root?.unmount()); box.remove(); };
 
   it('총괄 관제: 데모 · demo 모름 · 임무 중(PAUSED 포함) 사용자 시뮬 · 담당 없는 데모 · 내 사용자 시뮬은 고르기 · 모두 정지 수에, 임무 없는 남의 사용자 시뮬만 빠짐', () => {
     mount('u-kim', LIST, '#/control'); feed(LIST, runState);
     space();
-    expect(pickIds()).toEqual(['d0', 'd1', 'm1', 'up', 'ur', 'x1']);
-    expect(allOpt()).toBe('모두 정지 (6 대)');
+    expect(pickIds()).toEqual(['d0', 'd1', 'm1', 'u1', 'up', 'ur', 'x1']);   // 조정 17:18: 한 대 고르기도 「모두」 범위와 같음
+    expect(allOpt()).toBe('모두 정지 (7 대)');   // 결정 76: 임무 없는 남의 사용자 시뮬(U)도 「모두」 에는 듦 · 한 대 고르기(pickIds)는 그대로
     close();
   });
   it('총괄 관제: 경보 칸 「정지」 와 고른 타일의 머리줄 이름이 같은 판정', () => {
@@ -1943,7 +1944,7 @@ describe('총괄 정지 대상: 데모 sim · 사용자 sim · demo 모름 · �
       close();
     }
   });
-  it('총괄 로봇 탭: 고른 로봇을 세울 수 있으면 머리줄 정지가 그 로봇으로, 임무 없는 남의 사용자 시뮬은 머리줄 정지 없음', () => {
+  it('총괄 로봇 탭: 고른 로봇을 세울 수 있으면 머리줄 정지가 그 로봇으로(조정 17:18 뒤 임무 없는 남의 사용자 시뮬도)', () => {
     pcBoard.on = false;
     for (const [r, can] of CAN.filter(([x]) => x.owner)) {   // 담당 없는 시뮬은 로봇 탭 목록(robotu4 · W2)이 따로 빼서 여기서는 보지 않음
       mount('u-kim', LIST, '#/fleet'); feed(LIST, runState);
