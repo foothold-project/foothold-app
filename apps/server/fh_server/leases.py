@@ -9,6 +9,7 @@ from typing import Callable
 from uuid import uuid4
 
 MAX_SAFE_INTEGER = 2**53 - 1
+CMD_RATE, CMD_BURST = 25, 10.0  # moving cmd token bucket: average per second · bunch (K-06 r3 11/29)
 # Normal handovers (owner 11/28 19:24): the agent zeroes and stands, never latches; the same set as
 # foothold_agent.safety.lock_log.HOLD_CAUSES. A latch is only a STOP button, a fall, a fault or a
 # lost link (lease_expired · screen_disconnected · agent_* ...), and only a person clears it.
@@ -72,7 +73,7 @@ class Holder:
     holder_type: str = 'USER'
     seq: int = -1
     last_cmd: float = float('-inf')
-    tokens: float = 3.0
+    tokens: float = 10.0  # CMD_BURST
     last_drive: float = float('-inf')  # last accepted non-zero cmd (DRIVING_WINDOW_S)
     granted: bool = False  # reached through an approved request (or its return): lends rights (11/29 D11)
     duration: str | None = None  # LEASE_DURATIONS, from the approved request
@@ -469,9 +470,10 @@ class Arbiter:
         if type(seq) is not int or not 0 <= seq <= MAX_SAFE_INTEGER or seq <= h.seq:
             raise LeaseError('CMD_SEQ', '명령 순서가 올바르지 않습니다.', 400)
         at = self.clock()
-        # 20 Hz intent tolerates scheduler jitter and a burst of three. A zero
+        # 20 Hz intent at 25/s on average tolerates network jitter: a bunch of up to CMD_BURST frames
+        # (K-06 r3 11/29: a burst of three dropped bunched 20 Hz input and tripped the deadman). A zero
         # input is always safe to forward, even when the movement budget is gone.
-        h.tokens = min(3.0, h.tokens + max(0, at - h.last_cmd) * 25)
+        h.tokens = min(CMD_BURST, h.tokens + max(0, at - h.last_cmd) * CMD_RATE)
         h.last_cmd = at
         if h.tokens < 1 and not neutral:
             raise LeaseError('CMD_RATE_LIMIT', '조종 입력이 너무 빠릅니다.', 429)

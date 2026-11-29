@@ -226,13 +226,13 @@ def test_cmd_lease_sequence_and_fifty_ms_boundaries(rig):
         a.cmd('r', owner, lease, 0, [1, 0, 0])
     assert error.value.code == 'CMD_SEQ'
     a.cmd('r', owner, lease, 1, [1, 0, 0])
-    # Jitter and a burst of three are valid. Sustained same-time motion is not.
-    a.cmd('r', owner, lease, 2, [1, 0, 0])
-    a.cmd('r', owner, lease, 3, [1, 0, 0])
+    # Jitter and a burst of ten (CMD_BURST, K-06 r3 11/29) are valid. Sustained same-time motion is not.
+    for seq in range(2, 11):
+        a.cmd('r', owner, lease, seq, [1, 0, 0])
     with pytest.raises(LeaseError) as error:
-        a.cmd('r', owner, lease, 4, [1, 0, 0])
+        a.cmd('r', owner, lease, 11, [1, 0, 0])
     assert error.value.code == 'CMD_RATE_LIMIT'
-    a.cmd('r', owner, lease, 4, [0, 0, 0])  # releasing input is never rate-limited
+    a.cmd('r', owner, lease, 11, [0, 0, 0])  # releasing input is never rate-limited
 
 
 def test_unlock_cas_and_stop_invalidates_pending_transfer(rig):
