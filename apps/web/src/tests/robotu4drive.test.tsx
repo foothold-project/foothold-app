@@ -580,6 +580,8 @@ describe('고정 속도 측정 단추', () => {
     return () => w.of('cmd').slice(n).map((m) => m.axes as number[]);
   };
   const line = () => $('[data-u4-meas-line]')!.textContent!;
+  /** 꺼진 단추를 억지로: React 는 disabled 단추의 click 을 버리므로 그 단추의 onClick 을 바로 부름(훅 쪽 관문을 따로 잼) */
+  const force = (el: HTMLElement) => act(() => { (Object.entries(el).find(([k]) => k.startsWith('__reactProps'))![1] as { onClick: () => void }).onClick(); });
   for (const vy of [0.1, -0.15]) {
     it(`vy ${vy}: cmd 는 모두 정확히 [0, ${vy}, 0] · 10 초에 끝나고 0 · 한 줄에 보낸 개수`, () => {
       const sent = go(vy);
@@ -588,7 +590,7 @@ describe('고정 속도 측정 단추', () => {
       expect(k).toBeGreaterThanOrEqual(199); expect(k).toBeLessThanOrEqual(201);   // 50 ms × 10 초
       expect(ax.slice(0, k).every((a) => a[0] === 0 && a[1] === vy && a[2] === 0)).toBe(true);   // 상한 · 손잡이 곡선을 거치지 않은 그 값
       expect(ax.slice(k).every((a) => a.every((v) => v === 0))).toBe(true);
-      expect(line()).toMatch(new RegExp(`^vy ${vy > 0 ? '\\+' : '−'}${Math.abs(vy).toFixed(2)} · \\d\\d:\\d\\d:\\d\\d ~ \\d\\d:\\d\\d:\\d\\d · 보낸 cmd ${k} 개$`));
+      expect(line()).toMatch(new RegExp(`^vy ${vy > 0 ? '\\+' : '−'}${Math.abs(vy).toFixed(2)} · 상한 안 · \\d\\d:\\d\\d:\\d\\d ~ \\d\\d:\\d\\d:\\d\\d · 보낸 cmd ${k} 개$`));
       const seq = w.of('cmd').map((m) => m.seq as number);
       expect(seq.every((v, i) => i === 0 || v > seq[i - 1])).toBe(true);   // 보내는 길 하나 · seq 는 늘 오름
       expect(en(line())).toMatch(/cmd sent$/);
@@ -636,7 +638,39 @@ describe('고정 속도 측정 단추', () => {
     expect($('[data-u4-meas-json]')).not.toBeNull();
     const log = measLog();
     expect(log.length).toBeLessThanOrEqual(20);
-    expect(log[log.length - 1]).toMatchObject({ vy: 0.15, how: 'done' });
+    expect(log[log.length - 1]).toMatchObject({ vy: 0.15, inCap: true, how: 'done' });
+  });
+  it('시뮬 상한(sim_max_vy 0.12) 을 넘는 단추는 꺼지고 까닭 한 줄 · 눌러도 보내지 않음 · 안인 단추는 그대로', () => {
+    settingsMock.mockRestore();
+    settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ ...ORG, sim_max_vy: 0.12 }); } }) as never);
+    const sent = go(0.1);
+    const b = (v: number) => $(`[data-u4-meas="${v}"]`) as HTMLButtonElement;
+    expect([b(0.1).disabled, b(-0.1).disabled, b(0.15).disabled, b(-0.15).disabled]).toEqual([true, true, true, true]);   // 0.10 측정 중이라 모두 잠금
+    tick(10_200);
+    expect([b(0.1).disabled, b(-0.1).disabled, b(0.15).disabled, b(-0.15).disabled]).toEqual([false, false, true, true]);
+    expect(b(0.15).title).toBe('속도 상한 (0.12 m/s) 을 넘음');
+    expect($('[data-u4-meas-why]')!.textContent).toBe('속도 상한 (0.12 m/s) 을 넘음');
+    expect(en('속도 상한 (0.12 m/s) 을 넘음')).toBe('Over the speed cap (0.12 m/s)');
+    const n = sent().length;
+    force(b(0.15));   // 막힌 단추를 억지로 눌러도 훅이 거름
+    tick(300);
+    expect(sent().slice(n).every((a) => a.every((v) => v === 0))).toBe(true);
+    expect(measLog()[measLog().length - 1]).toMatchObject({ vy: 0.1, inCap: true });
+  });
+  it('실기: 단추는 보이되 꺼짐 「실기는 서버가 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
+    const REAL = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, online: true } as Robot : r));
+    mount('u-kim', REAL); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    click(begin()); unlock(); tick(200);
+    const b = $('[data-u4-meas="0.1"]') as HTMLButtonElement;
+    expect(b).not.toBeNull(); expect(b.disabled).toBe(true);
+    expect(b.title).toBe('실기는 서버가 측정 값을 아직 받지 않습니다');
+    expect($('[data-u4-meas-why]')!.textContent).toBe('실기는 서버가 측정 값을 아직 받지 않습니다');
+    const n = w.of('cmd').length;
+    force(b);
+    tick(500);
+    expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
   });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');

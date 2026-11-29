@@ -1260,7 +1260,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', 'JSON 받기': 'Download JSON', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', 'JSON 받기': 'Download JSON', '실기는 서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values for real robots yet', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'has no missions · Add tasks and save, then you can simulate',
@@ -1332,7 +1332,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 고정 속도 측정 한 줄(serverdrive measLine)
-  [/^vy ([+−]?[\d.]+) · (\d\d:\d\d:\d\d) ~ (\d\d:\d\d:\d\d|측정 중) · 보낸 cmd (\d+) 개( · 입력으로 끝남| · 정지로 끝남)?$/, (m) => `vy ${m[1]} · ${m[2]} ~ ${m[3] === '측정 중' ? 'measuring' : m[3]} · ${m[4]} cmd sent${m[5] === ' · 입력으로 끝남' ? ' · ended by input' : m[5] ? ' · ended by stop' : ''}`],
+  [/^vy ([+−]?[\d.]+) · (상한 안|상한 넘음) · (\d\d:\d\d:\d\d) ~ (\d\d:\d\d:\d\d|측정 중) · 보낸 cmd (\d+) 개( · 입력으로 끝남| · 정지로 끝남)?$/, (m) => `vy ${m[1]} · ${m[2] === '상한 안' ? 'within cap' : 'over cap'} · ${m[3]} ~ ${m[4] === '측정 중' ? 'measuring' : m[4]} · ${m[5]} cmd sent${m[6] === ' · 입력으로 끝남' ? ' · ended by input' : m[6] ? ' · ended by stop' : ''}`],
+  [/^속도 상한 \(([\d.]+) m\/s\) 을 넘음$/, (m) => `Over the speed cap (${m[1]} m/s)`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
   [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],

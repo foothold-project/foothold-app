@@ -273,15 +273,22 @@ export const keepDrive = (c: Pick<Ctx, 'user' | 'phone' | 'cancel'>, r: Robot) =
  *  끝 = 시간(done) · 다른 키 · 단추 · 손잡이 입력(input) · Space · STOP · 잠금 · 끊김 · 조종권 잃음(stop). 끝나면 다음 틱부터 0 */
 export const MEAS_MS = 10_000, MEAS_VY = [0.1, -0.1, 0.15, -0.15] as const, MEAS_KEEP = 20;
 export type MeasEnd = 'done' | 'input' | 'stop';
-export type MeasRec = { vy: number; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
+export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
 const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
 export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
 export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
+export const MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
+/** 측정 단추 관문 한 곳('' = 누를 수 있음). 실기: 서버 server_drive 가 vy 0 · ±1.0 밖을 STOP · 400 으로 받음 → 서버가 받는다고 알릴 때까지 잠금(app-lx 에 신호 요청 · 여기만 열면 됨).
+ *  시뮬 · 데모: 보통 조종과 같은 allowedAxes([0, vy, 0]) · 넘으면 그 단추만 잠금 */
+export const measWhy = (vy: number, o: Partial<OrgSettings> | null, sim: boolean): string => {
+  if (!sim) return MEAS_REAL;
+  return allowedAxes([0, vy, 0], o, true) ? '' : `속도 상한 (${teleopCaps(asRec(o), true).max_vy} m/s) 을 넘음`;
+};
 const hms = (ms: number) => { const d = new Date(ms), p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
 /** 화면 한 줄: 「vy +0.10 · 18:52:03 ~ 18:52:13 · 보낸 cmd 200 개」(끝나기 전 「~ 측정 중」 · 일찍 끝나면 까닭) */
-export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : ''}`;
+export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : ''}`;
 
 export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false) {
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
@@ -366,8 +373,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   /** 고정 속도 측정 시작(총괄 화면만 단추를 그림) */
   const measure = (vy: number) => {
     const t = pressed();
-    if (meas.current || !readyRef.current || !gotRef.current || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
-    const w = Date.now(), rec: MeasRec = { vy, start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
+    const gate = measWhy(vy, settingsRef.current, sim);
+    if (gate) { setWhy(gate); return; }   // 실기 · 상한 넘음 = 보내지 않음
+    if (meas.current || !readyRef.current || !gotRef.current || !isSettings(settingsRef.current) || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
+    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, sim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
     measRecs.push(rec); if (measRecs.length > MEAS_KEEP) measRecs.splice(0, measRecs.length - MEAS_KEEP);
     meas.current = { vy, at: rt.now(), rec }; setWhy(''); setMeasNow({ ...rec });
     send();
@@ -531,7 +540,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */
   const voiceGate = useRef(() => ({ ready: !!(readyRef.current && gotRef.current && isSettings(settingsRef.current)), gen: g.current })).current;
-  return { measure: { start: measure, now: measNow }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
+  return { measure: { start: measure, now: measNow, why: (vy: number) => measWhy(vy, settings, sim) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
     take, takeWhy: (lent ? null : driveBlock(c.user, r)) ?? (wait || ''), stick, stopPress, why, on, ready, askPose, poseNow, poseMsg: poseMsg || lost, gait,
     unlockAsk: () => { setAsked(rt.now()); rt.unlock(r.id); }, unlockState: asked == null ? null : late ? 'unconfirmed' as const : 'wait' as const, stopLine: sl };
 }

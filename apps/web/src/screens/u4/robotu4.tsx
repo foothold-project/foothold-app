@@ -597,9 +597,10 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
   return <details className="g dk" style={{ position: 'absolute', right: '12px', top: '12px', zIndex: 3, padding: '6px 10px', borderRadius: '12px', fontSize: '12.5px', maxWidth: '360px' }} data-u4-measure>
     <summary style={{ cursor: 'pointer', fontWeight: 700 }}>측정</summary>
     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-      {MEAS_VY.map((v) => <button key={v} type="button" className="btn" disabled={!!m.now && m.now.end == null} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>)}
+      {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
       <button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button>
     </div>
+    {MEAS_VY.some((v) => m.why(v)) && <div className="mu2" style={{ marginTop: '6px' }} data-u4-meas-why>{[...new Set(MEAS_VY.map((v) => m.why(v)).filter(Boolean))].join(' · ')}</div>}
     {m.now && <div className="mono" style={{ marginTop: '6px' }} role="status" data-u4-meas-line>{measLine(m.now)}</div>}
   </details>;
 }
