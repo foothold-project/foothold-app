@@ -182,6 +182,7 @@ class Flow:
     def __init__(self, local, names, *, now, listen_s=6.0, threshold=0.75):
         self.local, self.names, self.now = local, list(names), now
         self.listen_s, self.threshold = listen_s, threshold
+        self.session = 0
         self.until = None
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
 
@@ -211,4 +212,5 @@ class Flow:
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
             return 'command', utterance
         self.until = self.now() + self.listen_s
+        self.session += 1  # 깨운 창마다 번호 (대답 스레드가 닫힌 창을 다시 열지 않게)
         return 'wake', None

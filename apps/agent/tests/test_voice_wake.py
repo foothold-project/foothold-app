@@ -803,10 +803,12 @@ def test_wake_window_opens_after_the_wake_reply(h):
         played.wait(5)
         r.play_q.put(None)
         r.player.join(5)
+        r.feed(quiet(0.1))  # 창은 마이크 스레드가 고친다
         assert flow.until == pytest.approx(clock.t + 0.6 + flow.listen_s)
-        flow.until = None
+        flow.until = None  # Codex 17 차 P2: 그 사이 닫힌 창은 대답이 끝나도 다시 열지 않음
         r.pending += 1
         r._played()
+        r.feed(quiet(0.1))
         assert flow.until is None
 
 
@@ -1044,3 +1046,43 @@ def test_server_stt_cache_keeps_the_utterance_context(h):
     stt.followup = False
     assert stt(pcm) == '왼쪽으로 돌아'
     assert stt.send(sound.to_wav(pcm), followup=True)['command'] == 'turn_left' and seen == [False, True]
+
+
+def test_fresh_stop_during_the_stop_reply_still_stops_without_replying_again(h):
+    # Codex 17 차 P1: 정지 대답이 나는 동안 들은 「멈춰」 도 정지는 보낸다 (풀고 다시 움직였을 수 있음).
+    # Codex 16 차 P2: 다만 대답은 다시 내지 않는다 (메아리 되풀이를 끊음).
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local(['멈춰', '멈춰']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        played = len(io.played)
+        r.echo_until = clock.t + 5  # 정지 대답의 메아리 창 안
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped', 'stopped'] and len(io.played) == played
+
+
+def test_pre_roll_history_is_sized_by_samples_not_chunks(h):
+    # Codex 17 차 P1: 20 ms 조각 (WebRTC) 이어도 말 자르기가 붙일 앞 소리 길이만큼 세대를 남긴다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    gen = [0]
+    a.mark = lambda: ('gen', gen[0])
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = quiet(0.5)
+        for i in range(0, len(pcm), 640):  # 20 ms 조각
+            io.last_marks = frozenset({('gen', 0)})
+            r.feed(pcm[i:i + 640])
+        gen[0] = 1  # 정지 · 풀기: 그 뒤 조각은 새 세대
+        for part in (quiet(0.08), tone(0.7), quiet(1)):
+            for i in range(0, len(part), 640):
+                io.last_marks = frozenset({('gen', 1)})
+                r.feed(part[i:i + 640])
+    assert relay.sent == [] and [k for k, _ in r.log] == []

@@ -91,10 +91,11 @@ class Runner:
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.seg_marks = set()  # 지금 말의 조각을 받은 순간의 세대 모음
         # 말 자르기의 앞 소리 (pre_s + 2 틀) 와 조각 안 남은 소리를 덮는 최근 조각들의 세대
-        pre = (self.segmenter.pre + 2) * 480 / sound.CHUNK
-        self.recent_marks = collections.deque(maxlen=int(pre) + 3)
-        self.recent_at = collections.deque(maxlen=int(pre) + 3)
-        self.last_reply = None  # 마지막 마이크 스레드 대답의 종류 ('stop' 이면 그 메아리로 다시 정지하지 않음)
+        self.recent_marks, self.recent_at, self.recent_len = collections.deque(), collections.deque(), collections.deque()
+        # 앞 소리 (pre + 2 틀) + 말 자르기 안에 남은 소리 (한 틀 미만) + 이번 조각
+        self.keep_bytes = (self.segmenter.pre + 3) * 480 * 2 + sound.CHUNK * 2
+        self.last_reply = None  # 마지막 마이크 스레드 대답의 종류
+        self.wake_extend = None  # (깨운 창 번호, 늘릴 끝) · 대답 스레드가 남기고 마이크 스레드가 씀
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
         self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None), 'mic' | 'worker']
         self.seg_from = None  # 지금 말 (앞 소리 포함) 의 첫 조각을 받은 시각
@@ -117,8 +118,8 @@ class Runner:
             return {kind for a, b, kind in self.reply_spans if a <= end and (b is None or start <= b)}
 
     def _first_at(self):
-        ats = [a for a in self.recent_at if a is not None]
-        return min(ats) - sound.CHUNK / sound.RATE if ats else None
+        starts = [a - n / (2 * sound.RATE) for a, n in zip(self.recent_at, self.recent_len) if a is not None]
+        return min(starts) if starts else None  # 남긴 조각 중 가장 이른 소리의 시작
 
     def replying(self):
         return self.pending > 0
@@ -132,9 +133,9 @@ class Runner:
                     span[1] = self.echo_until - 0.3
                     self.follow_from = span[1]  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
                     break
-        until = self.flow.until
-        if until is not None:  # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다 (닫혔으면 다시 열지 않음 · Codex 11 차 P2)
-            self.flow.until = max(until, self.echo_until + self.flow.listen_s)
+        # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다. 창은 마이크 스레드만 고친다: 여기서는 늘릴 값만 남김
+        # (그 사이 닫혔으면 다시 열지 않게 · Codex 11 · 17 차 P2)
+        self.wake_extend = (self.flow.session, self.echo_until + self.flow.listen_s)
         with self.pending_lock:
             self.pending -= 1
 
@@ -237,6 +238,7 @@ class Runner:
             self.seg_marks = set()
             self.recent_marks.clear()
             self.recent_at.clear()
+            self.recent_len.clear()
             self.seg_from = None
             return
         busy = self._busy()
@@ -250,9 +252,15 @@ class Runner:
         # 이 조각을 받은 순간의 세대 (Go2Dds 는 조각마다 붙임, 다른 io 는 지금). 말 하나의 조각 세대 중 하나라도
         # 지금과 다르면 그 말은 정지만 본다: 정지 · 풀기 · 반납 앞의 소리로 움직이지 않는다 (SF-02 · Codex 5 ~ 10 차 P1).
         marks = getattr(self.io, 'last_marks', None) or {mark}
-        self.recent_marks.append(frozenset(marks))
         at = getattr(self.io, 'last_at', None)  # 이 조각을 받은 시각 (Go2Dds · go2webrtc · 큐가 밀리면 지금과 다름)
+        # 말 자르기가 붙일 수 있는 앞 소리 길이만큼 (조각 크기와 상관없이 표본 수로) 세대 · 받은 시각을 남긴다 (Codex 17 차 P1)
+        self.recent_marks.append(frozenset(marks))
         self.recent_at.append(at)
+        self.recent_len.append(len(chunk))
+        while len(self.recent_len) > 1 and sum(self.recent_len) - self.recent_len[0] >= self.keep_bytes:
+            self.recent_len.popleft()
+            self.recent_marks.popleft()
+            self.recent_at.popleft()
         if not self.segmenter.speaking:
             # 말이 시작될 때 말 자르기가 앞 소리 (pre-roll) 를 붙이므로, 그 길이만큼 앞 조각의 세대 · 받은 시각도 넣어 둔다 (Codex 11 · 16 차 P1)
             self.seg_marks = set().union(*self.recent_marks)
@@ -262,6 +270,9 @@ class Runner:
             self.seg_busy = True
         elif not self.segmenter.speaking:
             self.seg_busy = False
+        extend, self.wake_extend = self.wake_extend, None
+        if extend is not None and self.flow.until is not None and self.flow.session == extend[0]:
+            self.flow.until = max(self.flow.until, extend[1])
         if not self.replying() and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
@@ -276,16 +287,16 @@ class Runner:
             now_echo = self.now() < self.echo_until or self.replying()
             echo = now_echo or bool(kinds)
             stop_only = echo or self.seg_busy or self._busy() or old
-            # 정지 대답 (「정지했습니다」) 의 메아리로 다시 정지하지 않는다: 메아리 말고 다른 까닭이 없을 때만 (Codex 16 차 P2)
-            stop_echo = echo and not (old or self.seg_busy) and (
-                (kinds and kinds <= {'stop'}) or (at is None and now_echo and self.last_reply == 'stop'))
+            # 정지 대답 (「정지했습니다」) 메아리와 겹친 정지 말: 정지는 그대로 보내되 (새 「멈춰」 일 수 있음 · Codex 17 차 P1)
+            # 대답은 다시 내지 않는다 (메아리 → 정지 → 대답 → 메아리 되풀이를 끊음 · Codex 16 차 P2)
+            stop_echo = bool(kinds & {'stop'}) or (now_echo and self.last_reply == 'stop')
             self.seg_busy, self.seg_marks = busy, set().union(*self.recent_marks)
             self.seg_from = self._first_at()
             if stop_only:
                 # 앞 명령이 도는 중 · 대답 메아리 · 세대가 바뀌기 전 소리: 마이크는 정지 말만 듣는다 (SF-02). 다른 말은 버림.
                 heard = self.flow.local(utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold) and not stop_echo:
-                    self._stop_now(heard)
+                if stop_said(heard, self.flow.names, self.flow.threshold):
+                    self._stop_now(heard, quiet=stop_echo)
                     return
                 continue
             window = self.flow.until is not None and self.now() < self.flow.until
@@ -347,10 +358,11 @@ class Runner:
             return True
         return False
 
-    def _stop_now(self, heard):
+    def _stop_now(self, heard, quiet=False):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
         self.log.append(('command', outcome))
-        self.say(outcome, REPLY.get(outcome, 'error'), kind='stop')
+        if not quiet:
+            self.say(outcome, REPLY.get(outcome, 'error'), kind='stop')
 
     def run(self):
         try:
