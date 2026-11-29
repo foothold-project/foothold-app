@@ -1195,6 +1195,14 @@ class Realtime:
                for item in list(getattr(peer.queue, '_queue', ()))):
             return False  # a queued pause/abort wins: it would be refused under a RUN holder
         self.__dict__.setdefault('handoffs', {})[rid] = (str(run['run_id']), record.holder.lease_id)
+        # Codex r3 P1: the person's queued manual inputs never reach the agent after the handoff.
+        kept = [item for item in list(getattr(peer.queue, '_queue', ()))
+                if item.get('t') not in ('cmd', 'unlock', 'posture', 'action', 'gait')]
+        while not peer.queue.empty():
+            peer.queue.get_nowait()
+        for item in kept:
+            peer.queue.put_nowait(item)
+        peer.server_drive_axes = (0, 0, 0)
         return True
 
     def disconnect_pending(self, actor):
@@ -1545,6 +1553,13 @@ class Realtime:
         self.apply(safety + records)
 
     def blocked_agent_control(self, peer, body):
+        if body.get('t') in ('cmd', 'unlock'):
+            # A3 (Codex r3 P1): manual input goes only under the USER lease it was sent with (re-checked at send).
+            rid = next((key for key, value in self.agents.items() if value is peer), None)
+            record = self.arbiter.robots.get(rid)
+            holder = record.holder if record else None
+            if not holder or holder.holder_type != 'USER' or holder.lease_id != body.get('lease_id'):
+                return True
         if body.get('t') in ('run.start', 'run.control'):
             # 실기 · 데모 같은 관문. 현장 승인 · 서버 조종 켬은 지금처럼 실기에만.
             rid = next((key for key, value in self.agents.items() if value is peer), None)

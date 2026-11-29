@@ -297,3 +297,14 @@ def test_no_handoff_without_fresh_live_moving_report_or_with_queued_pause(case):
     effects = rt.arbiter.hidden('r', owner)
     assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
     assert rt.arbiter.robot('r').holder is None
+
+
+def test_handoff_drops_queued_manual_input_and_send_gate_rechecks_holder():
+    """Codex r3 P1: 넘길 때 대기 중 cmd · unlock 은 버리고, 보낼 때 USER holder · 같은 lease 를 다시 본다. STOP · run.control 은 남김."""
+    rt, peer, owner, sent = _bare()
+    for t in ('cmd', 'unlock', 'stop'):
+        peer.queue.put_nowait({'t': t, 'lease_id': 'L'})
+    rt.arbiter.hidden('r', owner)
+    assert [item['t'] for item in peer.queue._queue] == ['stop']
+    assert rt.blocked_agent_control(peer, {'t': 'cmd', 'lease_id': 'L', 'axes': [0.3, 0, 0]})
+    assert rt.blocked_agent_control(peer, {'t': 'unlock', 'lease_id': 'L', 'stop_gen': 1})
