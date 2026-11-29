@@ -177,6 +177,10 @@ class Mapping:
             self.pending = {key: value for key, value in self.pending.items() if key[0] != rid}
         elif op == 'cancel':
             self.pending = {key: value for key, value in self.pending.items() if key[1] != str(row.id)}
+        elif op in ('pause', 'resume', 'save'):
+            # The latest pause/resume wins; save ends any pause on the agent too.
+            self.pending = {key: value for key, value in self.pending.items()
+                            if not (key[1] == str(row.id) and key[3] in ('pause', 'resume'))}
         key = (rid, str(row.id), str(row.floor_id), op)
         self.pending[key] = body
         self.command_peers = {key: value for key, value in self.command_peers.items() if key in self.pending}
@@ -448,12 +452,38 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         row.status = 'SAVING'
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
-                'error_code': None, 'reason': None}
+                'error_code': None, 'reason': None, 'paused': False}
             server_time(row, 'server_received_at')
             server_time(row, 'save_requested_at')
         db.commit()
         mapping.dispatch(row, 'save')
         return progress(row)
+
+    def pause_or_resume(robot_id, body, db, auth, op):
+        lock_organization(db, settings.org_id)
+        row = selected(db, robot_id, body.session_id, auth[0])
+        if not builtin(row):
+            fail(409, 'MAPPING_PAUSE_UNSUPPORTED', '이 지도 만들기 방식은 잠시 멈춤을 지원하지 않습니다.')
+        if row.status not in ('STARTING', 'RUNNING', 'UNKNOWN'):
+            fail(409, 'MAPPING_STATE_CONFLICT', '스캔 중일 때만 멈추거나 이어 갈 수 있습니다.')
+        if not mapping.connected(robot_id):
+            fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
+        paused = op == 'pause'
+        if bool((row.progress or {}).get('paused')) == paused:
+            return progress(row)
+        row.progress = {**row.progress, 'command_id': str(uuid4()), 'paused': paused}
+        server_time(row, 'server_received_at')
+        db.commit()
+        mapping.dispatch(row, op)
+        return progress(row)
+
+    @app.post('/api/v1/robots/{robot_id}/slam/pause', response_model=C.MappingProgress)
+    async def pause(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return pause_or_resume(robot_id, body, db, auth, 'pause')
+
+    @app.post('/api/v1/robots/{robot_id}/slam/resume', response_model=C.MappingProgress)
+    async def resume(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return pause_or_resume(robot_id, body, db, auth, 'resume')
 
     @app.post('/api/v1/robots/{robot_id}/slam/cancel', response_model=C.MappingProgress)
     async def cancel(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
@@ -463,6 +493,8 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             fail(409, 'MAPPING_STATE_CONFLICT', '이미 저장한 지도입니다.')
         row.status = 'CANCELLED'
         row.progress = {**(row.progress or {}), 'error_code': None, 'reason': None}
+        if (row.progress or {}).get('paused'):
+            row.progress = {**row.progress, 'paused': False}
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4())}
         db.commit()

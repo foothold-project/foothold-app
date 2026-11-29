@@ -13,7 +13,7 @@ import pytest
 from apps.server.fh_server import slam_post_job as J
 from .test_maps import P, auth, maps  # noqa: F401
 from .test_mapping import setup, action  # noqa: F401
-from .test_slam_mapping import start
+from .test_slam_mapping import agent_mapper, start  # noqa: F401
 from .test_slam_post import dump_files
 
 
@@ -170,3 +170,57 @@ def test_a1_real_bag(setup, tmp_path):
     worker_log = J.job_dir(root, session) / 'worker.log'
     if worker_log.is_file():
         (out / 'worker.log').write_bytes(worker_log.read_bytes()[-200_000:])
+
+
+def test_pause_stops_adding_points_and_resume_continues(setup, agent_mapper):
+    """«잠시 멈춤» · «이어 하기»: server state, agent frame, and the agent's accumulator."""
+    pytest.importorskip('numpy')
+    from apps.agent.tests.test_slam_mapping import cloud, pose, FRONTEND, CLOUD
+    from .test_slam_mapping import current
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    initial = start(s)
+    session = initial['session_id']
+    mapper = agent_mapper
+
+    def deliver(op):
+        frame = next(x for x in reversed(peer.queue._queue) if x.get('t') == 'slam' and x['op'] == op)
+        mapper.command(frame)
+        mapper.step()
+        return frame
+
+    def feed(stamp, x):
+        sample = pose(stamp=stamp, frame='world_map')
+        mapper.receive(FRONTEND, sample)
+        mapper.receive(CLOUD, cloud([[x, 0, .3]], stamp=stamp, frame='world_map'))
+        mapper.step()
+        return len(mapper.core.cells)
+
+    def call(op):
+        peer.last_rx = rt.clock()
+        return http.post(P + f'/robots/{rid}/slam/{op}', headers=headers, json={'session_id': session})
+
+    try:
+        deliver('start')
+        mapper.services.status = 'STARTED'
+        first = feed(1, 1.0)
+        assert first > 0
+        paused = call('pause')
+        assert paused.status_code == 200 and paused.json()['paused'] is True, paused.text
+        assert call('pause').json()['paused'] is True          # repeat is the same answer, no second frame
+        assert len([x for x in peer.queue._queue if x.get('op') == 'pause']) == 1
+        frame = deliver('pause')
+        assert frame['command_id'] != initial['command_id'] and mapper.paused
+        assert feed(2, 3.0) == first                            # no points while paused
+        resumed = call('resume')
+        assert resumed.status_code == 200 and resumed.json()['paused'] is False
+        deliver('resume')
+        assert not mapper.paused and feed(3, 5.0) > first
+        assert current(s)['paused'] is False
+        assert action(s, 'save', session).status_code == 202
+        assert call('pause').status_code == 409                 # saving: nothing to pause
+        assert http.post(P + f'/robots/{rid}/slam/pause', headers=auth(http, 'two'),
+                         json={'session_id': session}).status_code == 403
+    finally:
+        mapper.close()
+        mapper.io.shutdown(wait=True)

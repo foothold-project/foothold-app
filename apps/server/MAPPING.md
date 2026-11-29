@@ -219,6 +219,11 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
   409 `FLOOR_LEVEL_EXISTS`. SIM 현장은 409 `SIM_PLACE_BY_TERRAIN`.
 - 지도 스캔은 기존 `POST /robots/{id}/slam/start` `{floor_id, name, source:'point_lio'}` · `save` · `cancel`.
   요청자는 로봇의 담당 OPERATOR(총괄은 403 `MAPPING_OWNER_ONLY`).
+- «잠시 멈춤» `POST /robots/{id}/slam/pause` · «이어 하기» `POST /robots/{id}/slam/resume` body `{session_id}`
+  → 200 MappingProgress (`paused` true/false). Point-LIO 세션(STARTING · RUNNING · UNKNOWN)만, 그 밖은 409
+  `MAPPING_STATE_CONFLICT`, legacy 는 409 `MAPPING_PAUSE_UNSUPPORTED`, 연결 없으면 409 `ROBOT_OFFLINE`.
+  같은 요청 반복은 같은 응답(새 명령 없음). 에이전트는 멈춤 동안 점을 더하지 않고 위치와 원본 녹화는 계속한다
+  (서버 GLIM 이 끊기지 않은 bag 을 받도록). 저장 · 취소는 멈춤을 푼다.
 - 후처리 job 이 DONE 이 되면 서버가 그 층의 **승인 지도 판**을 새로 만든다: 2D = `topview.png`
   (5 cm, ROS trinary 0/254/205, origin 은 `topview.json`), 3D = `points.glb` 를 판의 모형으로 붙인다.
   source `SLAM`, status `APPROVED`, `origin_kind` `FIELD_SCAN`, `point_count` = GLIM 원 점 수,

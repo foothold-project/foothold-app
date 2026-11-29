@@ -99,6 +99,7 @@ class OnboardRuntime(MappingRuntime):
         self.save_failed=False
         self.confirmed_report=None
         self.remote_terminal=False
+        self.paused=False
         self.was_enabled=False
         self.disconnected_since=None
         self.services_disconnected=False
@@ -125,7 +126,7 @@ class OnboardRuntime(MappingRuntime):
             for name in ('command_id', 'session_id', 'floor_id'):
                 frame[name] = str(UUID(frame[name]))
             requested = datetime.fromisoformat(frame['requested_at'].replace('Z', '+00:00'))
-            if requested.tzinfo is None or frame['op'] not in ('start', 'save', 'cancel'):
+            if requested.tzinfo is None or frame['op'] not in ('start', 'save', 'cancel', 'pause', 'resume'):
                 return
             if frame['op']=='start' and frame['source']!='point_lio':
                 return
@@ -272,6 +273,7 @@ class OnboardRuntime(MappingRuntime):
             self.glim_live=GlimLive(self.final,self.now)
             self.next_glim_report=float('-inf')
             self.input_wait_since=None
+            self.paused=False
             self.phase,self.core.status='START_REQUESTED','STARTING'
             if not self.live.configured:
                 self.problem('MAPPING_FRAME_REQUIRED','Point-LIO 토픽과 지도 좌표 설정을 확인해 주세요.')
@@ -295,6 +297,11 @@ class OnboardRuntime(MappingRuntime):
                     else:
                         self.problem('MAPPING_SERVICES_DISABLED','지도 서비스 실행 설정이 꺼져 있습니다. 설치 설정을 확인해 주세요.')
                 self.raw.start(sid, services_requested=services_requested)
+        elif op in ('pause','resume'):
+            # Poses keep flowing (jump checks stay valid); clouds are not added while paused.
+            # The raw recording keeps running so the server GLIM sees one continuous bag.
+            self.paused=op=='pause' and self.save_requested is None
+            self.next_report=float('-inf')
         elif op=='cancel':
             self.raw.stop('cancelled')
             self.core.status='CANCELLED'
@@ -355,7 +362,7 @@ class OnboardRuntime(MappingRuntime):
             topic=source.cloud_topic
             if (topic not in samples or not self.core.session_id or self.core.status in ('SAVED','CANCELLED')
                     or self.frozen or source is self.live and self.source is self.final
-                    or source is self.final or self.save_requested is not None):
+                    or source is self.final or self.save_requested is not None or self.paused):
                 continue
             received,message=samples[topic]
             try:
