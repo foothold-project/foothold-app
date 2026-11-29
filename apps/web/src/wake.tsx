@@ -98,9 +98,11 @@ export type WakePhase = 'off' | 'listen' | 'woke' | 'send';
 type Deps = { voiceWake: typeof api.voiceWake; voice: typeof api.voice; speak: typeof speak; now: () => number };
 
 /** 말 한 토막을 처리하는 흐름 (마이크와 떼어 시험한다). 돌려주는 값 = 다음 단계 */
-export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean, gate: () => VoiceGate | undefined, deps: Deps) {
+/** live = 이 흐름이 아직 켜진 세대인가 (끄기 · 숨김 · 언마운트 뒤 늦게 온 답은 applyVoice 에 가지 않음 · reviewer A24 중간 2) */
+export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean, gate: () => VoiceGate | undefined, deps: Deps, live: () => boolean = () => true) {
   let until = 0;
   const finish = (v: VoiceResult, at: ReturnType<typeof voiceAt>, mute: (on: boolean) => void) => {
+    if (!live()) { if (v.command === 'stop') applyVoice(id, v); return; }   // 꺼진 뒤 온 답: 정지만 기존 STOP 길로 (정지는 언제나) · 나머지 · 화면 글 · 스피커는 버림
     const line = applyVoice(id, v, say, real, at, gate());
     say(line);
     mute(true); deps.speak(spoken(v, line), () => mute(false));
@@ -120,13 +122,14 @@ export function makeWakeFlow(id: string, say: (m: string) => void, real: boolean
         const w = await deps.voiceWake(id, u);
         if (!w.woke) return 'listen';
         if (w.result) { finish(w.result, at, mute); return 'listen'; }
+        if (!live()) return 'listen';   // 꺼진 뒤 이름만 들림: 「네」 도 듣는 창도 없음
         until = deps.now() + WAKE_LISTEN_MS;
         mute(true); deps.speak('네', () => mute(false));
         say('부르기: 네, 말씀하세요');
         return 'woke';
       } catch (e) {
         until = 0;
-        if ((e as ApiFail).code !== 'CANCELED') say(voiceFail(e));
+        if (live() && (e as ApiFail).code !== 'CANCELED') say(voiceFail(e));
         return 'listen';
       }
     },
@@ -143,7 +146,11 @@ export function useWake(id: string, say: (m: string) => void, real: boolean, gat
   // 마이크 권한 창이 떠 있는 동안 (getUserMedia 기다림) 은 stopRef 가 없다. 그 사이 끄기 · 숨김 · 언마운트 · 두 번째 누름이 오면
   // 세대(epoch)를 올려 두고, 권한이 늦게 풀리면 그 스트림을 바로 놓는다 (reviewer A24 중간 1 · 스트림은 늘 하나)
   const epoch = useRef(0), asking = useRef(false), mounted = useRef(true);
-  const off = () => { epoch.current++; asking.current = false; stopRef.current?.(); stopRef.current = null; setPhase('off'); };
+  const off = () => {
+    epoch.current++; asking.current = false;
+    if (stopRef.current) dropVoiceDrive(id);   // 입력 세대 올림: 날아가던 답은 보낸 때 맥락(voiceAt.cut)과 달라 VOICE_STALE (켜져 있던 때만)
+    stopRef.current?.(); stopRef.current = null; setPhase('off');
+  };
   // 화면을 떠나거나 (언마운트 · 로봇 바뀜) 탭을 숨기면 끄고 마이크를 놓는다 (app-design-lx 18:24)
   useEffect(() => {
     const hide = () => { if (document.hidden) off(); };
@@ -164,7 +171,7 @@ export function useWake(id: string, say: (m: string) => void, real: boolean, gat
     const seg = new Segmenter(ctx.sampleRate);
     let muted = false, busy = false, alive = true;
     const mute = (m: boolean) => { if (m) muted = true; else window.setTimeout(() => { muted = false; seg.reset(); }, 300); };
-    const flow = makeWakeFlow(id, (m) => sayRef.current(m), real, () => gateRef.current, { voiceWake: api.voiceWake, voice: api.voice, speak, now: () => performance.now() });
+    const flow = makeWakeFlow(id, (m) => sayRef.current(m), real, () => gateRef.current, { voiceWake: api.voiceWake, voice: api.voice, speak, now: () => performance.now() }, () => alive && my === epoch.current && mounted.current);
     node.onaudioprocess = (e) => {
       if (!alive || muted || busy) return;
       for (const u of seg.feed(e.inputBuffer.getChannelData(0).slice())) {

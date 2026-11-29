@@ -6,6 +6,8 @@ import type { VoiceResult } from '../../../contracts/ts';
 import { rt } from '../rt';
 import { ACT_NEED_LEASE } from '../robotact';
 import { VOICE_REAL_DRIVE } from '../voice';
+import { api } from '../api';
+import { voiceAt, voiceAxes } from '../voice';
 import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WAKE_REAL, WakePill, wav16k } from '../wake';
 import { EN } from '../lang.en';
 
@@ -123,10 +125,13 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     const node = { connect: vi.fn(), disconnect: vi.fn(), onaudioprocess: null };
     const ctx = { sampleRate: RATE, destination: {}, close: vi.fn(async () => {}), createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }), createScriptProcessor: () => node };
     vi.stubGlobal('AudioContext', vi.fn(function () { return ctx; }));
-    function T() { const w = useWake('rW', () => {}, false); return <WakePill w={w} name="Go2-7" />; }
+    const said: string[] = [];
+    function T() { const w = useWake('rW', (x) => said.push(x), false); return <WakePill w={w} name="Go2-7" />; }
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<T />); });
-    return { gum, tracks, pill: () => box.querySelector<HTMLElement>('[data-a24="wake"]')! };
+    /** 마이크에 말 한 토막을 흘려 넣는다 (Segmenter 가 끊어 서버로 보냄) */
+    const hear = (x: Float32Array) => act(() => { for (let i = 0; i < x.length; i += 4096) (node.onaudioprocess as unknown as (e: object) => void)?.({ inputBuffer: { getChannelData: () => x.slice(i, i + 4096) } }); });
+    return { gum, tracks, hear, said, pill: () => box.querySelector<HTMLElement>('[data-a24="wake"]')! };
   }
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
 
@@ -178,6 +183,36 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
     expect(m.opens[0].stop).toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('off');
     act(() => { m.pill().click(); }); await m.allow();   // 다시 켜면 새로 하나만 열고 듣는다
     expect(m.gum).toHaveBeenCalledTimes(2); expect(m.opens[1].stop).not.toHaveBeenCalled(); expect(m.pill().dataset.wake).toBe('listen');
+  });
+  it.each(['끄기', '탭 숨김', '언마운트'] as const)('보내는 중 %s → 늦게 온 이동 답은 버림(이동 · 화면 글 · 스피커 0) · 입력 세대 올림 · 늦은 정지는 그래도 STOP 길 (reviewer A24 중간 2)', async (how) => {
+    const stop = vi.spyOn(rt, 'stop').mockImplementation(() => true as never);
+    vi.spyOn(rt, 'get').mockImplementation(() => ({ lease: { lease_id: 'L1' }, state: null, stop: null }) as never);   // 조종권 있음: 막는 것이 없으면 움직였을 말
+    const lates: ((v: { woke: boolean; result: VoiceResult | null }) => void)[] = [];
+    vi.spyOn(api, 'voiceWake').mockImplementation(() => new Promise((ok) => { lates.push(ok); }) as never);
+    const m = mount();
+    act(() => { m.pill().click(); }); await flush();
+    m.hear(cat(hush(1), tone(0.6), hush(1)));
+    expect(m.pill().dataset.wake).toBe('send'); expect(lates).toHaveLength(1);
+    const cut0 = voiceAt('rW').cut;
+    if (how === '끄기') act(() => { m.pill().click(); });
+    else if (how === '탭 숨김') { vi.spyOn(document, 'hidden', 'get').mockReturnValue(true); act(() => { document.dispatchEvent(new Event('visibilitychange')); }); }
+    else { act(() => root?.unmount()); root = null; }
+    expect(voiceAt('rW').cut).toBe(cut0 + 1);
+    await act(async () => { lates[0]({ woke: true, result: FWD }); }); await flush();
+    expect(voiceAxes('rW')).toBeNull(); expect(m.said).toEqual([]);
+    if (root) expect(m.pill().dataset.wake).toBe('off');
+    expect(stop).not.toHaveBeenCalled();
+  });
+  it('보내는 중 끄기 → 늦게 온 정지 답은 그래도 rt.stop (정지는 언제나 · 화면 글은 없음)', async () => {
+    const stop = vi.spyOn(rt, 'stop').mockImplementation(() => true as never);
+    let late!: (v: { woke: boolean; result: VoiceResult | null }) => void;
+    vi.spyOn(api, 'voiceWake').mockImplementation(() => new Promise((ok) => { late = ok; }) as never);
+    const m = mount();
+    act(() => { m.pill().click(); }); await flush();
+    m.hear(cat(hush(1), tone(0.6), hush(1)));
+    act(() => { m.pill().click(); });
+    await act(async () => { late({ woke: true, result: STOP }); }); await flush();
+    expect(stop).toHaveBeenCalledWith('rW'); expect(m.said).toEqual([]);
   });
   it('화면을 떠나면 (언마운트) 마이크를 놓음', async () => {
     const m = mount();
