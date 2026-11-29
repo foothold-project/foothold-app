@@ -161,3 +161,45 @@ def test_real_opus_packet_decodes_to_16k_mono():
         pcm = dec.decode(out.raw[:n])
     a = array('h', pcm)
     assert len(a) == 320 and max(abs(x) for x in a) > 2000  # 20 ms · 16 kHz · 소리 있음
+
+
+def noisy_speech(seed=1):
+    """11/29 본체 마이크 녹음과 같은 크기 비율: 늘 나는 소음 RMS ~360, 말 RMS ~700 (+6 dB) 두 번."""
+    import random
+    rnd = random.Random(seed)
+    out = array('h')
+    plan = [(3.0, False), (1.4, True), (1.5, False), (1.4, True), (3.0, False)]
+    for sec, speech in plan:
+        for i in range(int(sec * sound.RATE)):
+            v = rnd.gauss(0, 360)
+            if speech:
+                v += 850 * math.sin(2 * math.pi * 220 * i / sound.RATE) * (0.6 + 0.4 * math.sin(2 * math.pi * 4 * i / sound.RATE))
+            out.append(max(-32768, min(32767, int(v))))
+    return out.tobytes()
+
+
+def segments(opts, pcm):
+    from foothold_agent.voice.wake import Segmenter
+    seg, out = Segmenter(**opts), []
+    for i in range(0, len(pcm), sound.CHUNK * 2):
+        out += seg.feed(pcm[i:i + sound.CHUNK * 2])
+    return out
+
+
+def test_default_segmenter_misses_quiet_body_mic_speech():
+    assert segments({}, noisy_speech()) == []  # 11/29 실기와 같음 (바닥 + 12 dB 기준)
+
+
+def test_body_mic_segmenter_finds_both_utterances():
+    utts = segments(Go2Dds.segmenter_opts, noisy_speech())
+    assert len(utts) == 2 and all(1.2 <= len(u) / (2 * sound.RATE) <= 2.4 for u in utts)
+
+
+def test_normalize_boosts_quiet_speech_but_caps_gain():
+    quiet_pcm = pcm_of(0.5, amp=1000)
+    a = array('h', sound.normalize(quiet_pcm))
+    assert 15000 < max(abs(x) for x in a) <= 16500
+    silent = array('h', sound.normalize(pcm_of(0.5, amp=20)))
+    assert max(abs(x) for x in silent) <= 20 * 20 + 1  # 거의 무음은 20 배까지만
+    loud = pcm_of(0.5, amp=20000)
+    assert sound.normalize(loud) == loud  # 이미 큰 소리는 그대로

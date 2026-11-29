@@ -100,8 +100,15 @@ class Segmenter:
     min_s 는 소리 난 시간 (딸깍 · 문 소리는 말이 아님). 바닥 소음보다 margin_db 크면 말, quiet_s 동안 조용하면 끝. 너무 긴 말은 max_s 에서 끊는다.
     """
 
-    def __init__(self, *, margin_db=12.0, floor_db=-50.0, quiet_s=0.45, min_s=0.15, max_s=6.0, pre_s=0.2):
+    def __init__(self, *, margin_db=12.0, floor_db=-50.0, quiet_s=0.45, min_s=0.15, max_s=6.0, pre_s=0.2,
+                 warm_s=0.0, relearn=False):
+        """warm_s: 처음 이만큼은 듣지 않고 바닥 소음만 배운다 (늘 나는 소음이 큰 본체 마이크).
+        relearn: max_s 까지 끊김 없이 「말」 이면 그것은 소음으로 보고 바닥을 그 크기로 올린다."""
         self.margin_db, self.min_floor = margin_db, floor_db
+        self.warm = int(warm_s * RATE / FRAME)
+        self.warm_db = []
+        self.relearn = relearn
+        self.dbs = []
         self.noise = floor_db
         self.quiet_frames = int(quiet_s * RATE / FRAME)
         self.min_frames, self.max_frames = int(min_s * RATE / FRAME), int(max_s * RATE / FRAME)
@@ -125,6 +132,12 @@ class Segmenter:
         while len(self.buf) >= FRAME:
             frame, self.buf = self.buf[:FRAME], self.buf[FRAME:]
             db = level_db(frame)
+            if self.warm:
+                self.warm -= 1
+                self.warm_db.append(db)
+                if not self.warm:
+                    self.noise = sorted(self.warm_db)[len(self.warm_db) // 2]
+                continue
             loud = db > max(self.noise, self.min_floor) + self.margin_db
             if not self.speaking:
                 if not loud:  # 조용할 때만 바닥 소음을 천천히 따라간다
@@ -133,11 +146,19 @@ class Segmenter:
                 self.loud = self.loud + 1 if loud else 0
                 if self.loud >= 2:
                     self.speaking, self.frames, self.silent, self.voiced = True, list(self.recent), 0, 2
+                    self.dbs = []
                 continue
             self.frames.append(frame)
+            if self.relearn:
+                self.dbs.append(db)
             self.silent = 0 if loud else self.silent + 1
             self.voiced += loud
+            if self.relearn and len(self.frames) >= self.max_frames and self.silent < self.quiet_frames:
+                self.noise = sorted(self.dbs)[len(self.dbs) // 2]  # 6 s 내내 「말」: 소음이었다
+                self.speaking, self.frames, self.recent, self.loud, self.dbs = False, [], [], 0, []
+                continue
             if self.silent >= self.quiet_frames or len(self.frames) >= self.max_frames:
+                self.dbs = []
                 body = self.frames[:len(self.frames) - self.silent + 2] if self.silent else self.frames
                 if self.voiced >= self.min_frames:  # 소리 난 시간만 센다 (앞 여유 · 끝 쉼 빼고)
                     out.append(b''.join(f.tobytes() for f in body))

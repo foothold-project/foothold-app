@@ -23,6 +23,16 @@ def to_wav(pcm, rate=RATE):
     return out.getvalue()
 
 
+def normalize(pcm, peak=16000, max_gain=20.0):
+    """작은 말을 받아쓰기 전에 키운다 (본체 마이크는 +6 dB 뿐 · 11/29). 이미 큰 소리는 그대로, 거의 무음은 max_gain 까지만."""
+    a = array('h', pcm)
+    top = max((abs(x) for x in a), default=0)
+    if not top or top >= peak:
+        return pcm
+    g = min(max_gain, peak / top)
+    return array('h', [max(-32768, min(32767, int(x * g))) for x in a]).tobytes()
+
+
 def read_wav(path):
     """16 kHz mono s16 wav → PCM bytes (시험 · 대답 소리 파일)."""
     with wave.open(path, 'rb') as w:

@@ -112,6 +112,9 @@ def sdk_open(nic):
 class Go2Dds:
     """본체 마이크 (rt/audiosender) · 본체 스피커 (audiohub). 키 · 순정 앱 연결과 상관없음."""
 
+    # 11/29 실기: 늘 나는 소음 RMS ~360 · 1 m 말 RMS 540~770 (+6 dB). 바닥 + 12 dB 로는 못 잡음.
+    segmenter_opts = {'margin_db': 4.5, 'warm_s': 1.0, 'relearn': True}
+
     def __init__(self, nic='enP8p1s0', *, report=lambda source, code: None, open_dds=None, decoder=Opus,
                  now=time.monotonic, silence_s=SILENCE_S):
         self.report, self.now, self.silence_s = report, now, silence_s

@@ -45,7 +45,7 @@ class Runner:
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
-        self.segmenter = Segmenter()
+        self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}))  # 본체 DDS 마이크는 소음 큰 쪽 기준
         self.mute_until = 0.0
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
@@ -145,7 +145,7 @@ class Runner:
             if utterances or not self.segmenter.speaking:  # 꼬리가 끝났거나 (버림) 이미 조용함
                 self.discard_tail = False
                 utterances = utterances[1:]
-        for utterance in utterances:
+        for utterance in map(sound.normalize, utterances):  # 작은 말은 키워서 받아쓰기 · 서버로
             stop_only, self.seg_busy = self.seg_busy or self._busy(), busy
             if stop_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
