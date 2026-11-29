@@ -36,3 +36,10 @@ def test_posture_mode_is_bounded_strict_sdk_value():
     assert C.PostureState(state='LYING', mode=5).mode == 5
     for mode in (True, -1, 256, '5'):
         with pytest.raises(ValueError): C.PostureState(state='UNKNOWN', mode=mode)
+
+
+def test_sitting_is_a_posture_state():
+    # 앉아 유지 (시뮬 Sit 뒤): 화면이 탭 기억이 아니라 서버 상태로 «앉은 자세에서 일어서기» 만 연다.
+    assert C.PostureState(state='SITTING', mode=None).state == 'SITTING'
+    Draft202012Validator(C.PostureState.model_json_schema()).validate(dict(state='SITTING', mode=None))
+    with pytest.raises(ValueError): C.PostureState(state='SEATED', mode=None)

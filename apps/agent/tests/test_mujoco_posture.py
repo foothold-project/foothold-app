@@ -327,3 +327,16 @@ def test_fall_halts_at_once_on_the_child_state_line_not_at_the_next_state_emit()
         s.on_robot_state({**state, 'sim_t': 1.1, **change})  # no s._state() call
         assert sent == ['stand_down', 'halt'] and not s.posture_handler.busy, change
         assert s.posture_handler.result['code'] == 'STOPPED'
+
+
+def test_sitting_child_posture_passes_through_and_refuses_stand_up_and_down():
+    """Sit 뒤 앉아 유지: 자식 줄의 SITTING 을 그대로 AgentState.posture 로 넘기고, 엎드리기 · 일어서기는 WRONG_POSTURE."""
+    from foothold_agent.mujoco_bridge.node import posture
+    assert posture({'posture': 'SITTING', 'body_still': True}) == ('SITTING', True)
+    assert posture({'posture': 'SEATED', 'body_still': True}) is None
+    clock, sent = Clock(), []
+    p = SimPosture(sent.append, now=clock)
+    for action in ('stand_up', 'stand_down'):
+        assert not p.request(frame(action, rid=action), authorized=True, moving=False,
+                             telemetry=telemetry('SITTING', clock.t))
+        assert p.result['code'] == 'WRONG_POSTURE' and not sent

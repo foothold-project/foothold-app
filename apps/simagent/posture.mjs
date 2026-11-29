@@ -76,10 +76,16 @@ export function isStockAction(name) {
   return typeof name === 'string' && (Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
 }
 
+/** 계약 PostureState.state 로 알릴 낱말. 넘어졌으면 (곧추섬 0.5 아래) 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
+ *  앉아 유지는 SITTING: 화면 · 서버가 이 값으로 «앉은 자세에서 일어서기» (RiseSit) 만 연다. */
+export function wirePosture(state, upright) {
+  return upright < 0.5 ? 'UNKNOWN' : state;
+}
+
 /**
  * sim = mobile/sim/sim.js createSim 결과 (START 정책). onPhys() 는 물리 한 걸음 뒤마다 (배터리 · 온도 적분).
  * 상태: STANDING (걷기 정책 · 반듯이 서기 · 그 사이 옮기기) · TRANSITIONING (엎드리기 · 일어서기 · 붙잡힘) · LYING (엎드려 유지)
- * · SITTING (Sit 뒤 앉아 유지. 계약 PostureState 에 없는 낱말이라 child.mjs 가 UNKNOWN 으로 알린다).
+ * · SITTING (Sit 뒤 앉아 유지. child.mjs 가 계약 PostureState 'SITTING' 으로 알린다 · wirePosture).
  */
 export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   const mode = POLICY_MODES.start, { decimation, physicsDt, policyDt } = mode.timing;

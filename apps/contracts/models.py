@@ -1421,7 +1421,8 @@ class AgentBattery(AgentInput):
 
 
 class PostureState(Contract):
-    state: Literal['UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING']
+    # SITTING: 앉아 유지 (지금은 시뮬 Sit 뒤만. 실기 순정 앉음 sport mode 10 은 UNKNOWN 그대로 · mode 칸에 10).
+    state: Literal['UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING', 'SITTING']
     mode: Annotated[int, Field(ge=0, le=255, strict=True)] | None
 
 

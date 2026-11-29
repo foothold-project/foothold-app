@@ -3570,7 +3570,7 @@ export interface PostureResult {
 }
 
 export interface PostureState {
-  state: "UNKNOWN" | "LYING" | "STANDING" | "TRANSITIONING";
+  state: "UNKNOWN" | "LYING" | "STANDING" | "TRANSITIONING" | "SITTING";
   mode: number | null;
 }
 

@@ -64,6 +64,9 @@ SAFETY_CODES = {'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED',
 from .audit import AuditQueue, FairAuditQueue, SourceArchiveFull
 
 
+SITTING_TEXT = '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.'
+
+
 class BoundAgentHeaders(dict):
     """Server-created binding; no HTTP header can set this attribute."""
     def __init__(self, headers, robot):
@@ -2266,6 +2269,13 @@ class Realtime:
             field_gate=state.get('field_gate'), stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
 
+    @staticmethod
+    def sitting(peer):
+        """Measured PostureState SITTING (today the sim's held Sit): only RiseSit stands it up.
+        UNKNOWN (the real Go2's factory sit, mode 10) keeps the agent's own gate."""
+        posture = peer.state.get('posture')
+        return isinstance(posture, dict) and posture.get('state') == 'SITTING'
+
     def send_action(self, rid, actor, msg):
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
@@ -2281,6 +2291,8 @@ class Realtime:
                 raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 이 동작을 쓸 수 없습니다.')
             if peer.state.get('control') != 'LOWLEVEL' and msg.action in get_args(C.FactoryUnsupportedAction):
                 raise LeaseError('FACTORY_UNSUPPORTED', '이 동작은 START 저수준 제어 중에만 쓸 수 있습니다.')
+        if msg.action != 'RiseSit' and self.sitting(peer):
+            raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         if (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('ACTION_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
@@ -2436,6 +2448,8 @@ class Realtime:
         # A sim re-stands without the StandDown key (mujoco_bridge/posture.py), so only a real LOWLEVEL body is limited.
         if peer.state.get('control') == 'LOWLEVEL' and not peer.simulation and msg.action != 'stand_down':
             raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 엎드리기만 쓸 수 있습니다.')
+        if self.sitting(peer):
+            raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         if (self.clock()-peer.state_received_at > .5 or peer.state.get('applied') != [0, 0, 0]
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('POSTURE_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')

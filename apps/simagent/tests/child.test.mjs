@@ -111,8 +111,8 @@ test('stock actions move measured joints, release the policy and yield to STOP',
       const moved = await c.until((s) => s.action_result?.request_id === action && delta(s, before) > .28);
       assert.deepEqual(moved.cmd_applied, [0, 0, 0]);
       const done = await result(action, 'SUCCEEDED');
-      // 앉음은 계약 PostureState 에 낱말이 없어 UNKNOWN (실기 순정 Go2 가 앉아 있을 때 feedback._posture 와 같음)
-      assert.equal(done.posture, action === 'StandDown' ? 'LYING' : action === 'Sit' ? 'UNKNOWN' : 'STANDING', action);
+      // 앉아 유지는 계약 PostureState 'SITTING' (화면이 이 값으로 RiseSit 만 연다)
+      assert.equal(done.posture, action === 'StandDown' ? 'LYING' : action === 'Sit' ? 'SITTING' : 'STANDING', action);
       assert.equal(done.policy_running, action !== 'StandDown' && action !== 'Sit');
       assert.equal(done.fallen, false, action);
       const peak = Math.max(delta(moved, before), ...c.states
