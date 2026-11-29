@@ -23,3 +23,7 @@ describe('[A20] 로봇 목록 줄(종류 · 하는 일 · 누가) 영어', () =>
     expect(en('실제 · 오류')).toBe('Real · Error');
   });
 });
+describe('[변이 09115b96 U5] 임무 모드 칸 영어', () => {
+  it('현장 승인 뒤 보임', () => { expect(en('현장 승인 뒤 보임')).toBe('Shown after field approval'); });
+});
+

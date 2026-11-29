@@ -13,7 +13,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { sim } from '../phone';
 import { short } from '../simdrive';
 import { toRobot } from '../fake';
-import { en, setLang } from '../lang';
+import { en, setLang, syncLang } from '../lang';
 import frameCss from '../proto/frame.pv.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -383,3 +383,19 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     } finally { setLang('ko'); }
   });
 });
+
+// 변이 3 단계(94651f2e S5): 고르기 창 「모두 정지 (N 대)」 는 한 글로 그려야 영어 규칙이 닿음(조각 글이면 「모두 정지 (」 가 남음)
+describe('[변이 94651f2e] 정지 고르기 창 영어', () => {
+  it('모두 정지 이름 = Stop all (N robots) · 한글 0', async () => {
+    mount();
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      act(() => { bar().click(); });
+      await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+      const o = box.querySelector<HTMLOptionElement>('option[data-a23="stop-all"]')!;
+      expect(o.textContent).toMatch(/^Stop all \(\d+ robots?\)$/);
+      expect(o.textContent).not.toMatch(/[가-힣]/);
+    } finally { act(() => setLang('ko')); off(); }
+  });
+});
+
