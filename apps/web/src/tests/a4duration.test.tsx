@@ -55,7 +55,9 @@ describe('A4 요청 기간', () => {
     mount('u-lee', ON({ leaseActions: 'request' })); serve('r3', 'r7'); pick('Go2-7');
     act(() => { w.recv(leaseA('r7', PARK, null, 'request')); });
     click(btn()!);
-    expect($('[data-duration]')).not.toBeNull();
+    const dialog = $('[data-duration]')!;
+    expect(dialog.closest('.fh')).not.toBeNull();   // PC 무대 밖의 토큰 없이 그리면 흰 판에 흰 글씨가 된다.
+    expect(dialog.querySelectorAll('[data-duration-pick]')).toHaveLength(4);
     expect(w.of('lease.request')).toHaveLength(0);
     click($('[data-duration-cancel]')!);
     expect($('[data-duration]')).toBeNull();
