@@ -11,7 +11,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_DONE, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL } from '../occmap';
@@ -458,6 +458,58 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect($('[data-post-fail]')).toBeNull();
     expect($('[data-post-line]')!.textContent).toBe('차례를 기다리는 중 · 0% · 창을 닫아도 계속됩니다');
     expect(dlg().dataset.u7).toBe('u7_8_process');
+  });
+});
+
+describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 돌지 않음', () => {
+  const S = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
+  const postGets = (sid: string) => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${sid}/post`).length;
+  it('403 한 번 = 바로 멈추고 쉬운 글(다시 묻지 않음)', async () => {
+    const sid = S(1);
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+    await open(); await openMake(); await flush();
+    expect(postGets(sid)).toBe(1);
+    await wait(2200); await flush();
+    expect(postGets(sid)).toBe(1);
+    expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+  });
+  it(`500 이 이어지면 ${POST_BACKOFF_MS.join(' · ')} ms 뒤 세 번만 더 묻고 멈춤 · 글`, async () => {
+    const sid = S(2);
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(500, 'INTERNAL', 'boom') }));
+    await open(); await openMake(); await flush();
+    expect(postGets(sid)).toBe(1);
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // 1 s
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // 다음은 2 s 뒤(늘어남)
+    await wait(1000); await flush(); expect(postGets(sid)).toBe(3);
+    expect(box.textContent).not.toContain(POST_GAVE_UP);
+    await wait(4100); await flush(); expect(postGets(sid)).toBe(4);
+    expect(box.textContent).toContain(POST_GAVE_UP);
+    await wait(4100); await flush(); expect(postGets(sid)).toBe(4);   // 멈춤
+  }, 20_000);
+  it('한 번이라도 받으면 실패 수를 처음부터(500 · 500 · 받음 · 500 = 다시 1 s 뒤)', async () => {
+    const sid = S(3);
+    let n = 0;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => (++n === 3 ? { status: 200, body: { session_id: sid, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
+        input_kind: 'rosbag', progress: 0.1, received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null,
+        created_at: '2026-11-29T09:00:00Z', updated_at: '2026-11-29T09:00:00Z' } } : err(500, 'INTERNAL', 'boom')) }));
+    await open(); await openMake(); await flush();               // #1 실패
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // #2 실패(1 s)
+    await wait(2100); await flush(); expect(postGets(sid)).toBe(3);   // #3 받음(2 s)
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(4);   // #4 실패(보통 1 s)
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(5);   // 실패 수가 0 부터라 1 s 뒤 다시(이어 세면 4 s 뒤)
+  }, 20_000);
+});
+
+describe('A1 낮음 영어', () => {
+  it('층 번호 다른 이름 · 조회 멈춤 두 글', async () => {
+    const { en } = await import('../lang');
+    const { floorTaken } = await import('../screens/maps');
+    expect(en(floorTaken('1층'))).toBe('A floor named "1층" was just created with this floor number. Pick it from the list to use it, or enter a different floor number.');
+    expect(en(postStop('x'))).toBe('Could not get map refinement progress, so checking stopped · x');
+    expect(en(POST_GAVE_UP)).toMatch(/^Could not get map refinement progress from the server/);
   });
 });
 
