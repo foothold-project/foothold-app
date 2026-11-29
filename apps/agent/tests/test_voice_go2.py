@@ -477,3 +477,12 @@ def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
     (repo / '.gitignore').write_text('foothold.env\nfoothold.env.*\n')
     go2_key.env_set(str(repo / 'foothold.env'), 'e' * 32)
     assert go2_key.env_get(str(repo / 'foothold.env')) == 'e' * 32
+
+
+def test_private_write_leaves_no_temp_file_on_failure(tmp_path, monkeypatch):
+    # Codex 6 차 P2: 키가 든 임시 파일이 실패 뒤 남지 않는다 (O_EXCL · 600).
+    target = tmp_path / 'foothold.env'
+    monkeypatch.setattr(go2_key.os, 'fsync', lambda fd: (_ for _ in ()).throw(OSError('disk')))
+    with pytest.raises(OSError):
+        go2_key.write_text(str(target), 'GO2_WEBRTC_AES_KEY=' + KEY + '\n')
+    assert list(tmp_path.iterdir()) == []

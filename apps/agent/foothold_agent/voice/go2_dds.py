@@ -122,6 +122,7 @@ class Go2Dds:
         self.closed = threading.Event()
         self.q = queue.Queue(maxsize=500)  # 10 s
         self.hub = None
+        self.speaker_ok = True
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
             self.decoder = decoder()
@@ -158,19 +159,35 @@ class Go2Dds:
             try:
                 buf += self.q.get(timeout=0.2)
             except queue.Empty:
-                if self.now() - last > self.silence_s:
+                if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
                     self._set('app', 'lost')
+                    buf = b''
+                    yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
                 continue
             last = self.now()
-            self._set('go2', None)
+            if self.speaker_ok:
+                self._set('go2', None)
             while len(buf) >= CHUNK * 2:
                 yield buf[:CHUNK * 2]
                 buf = buf[CHUNK * 2:]
 
     def play(self, pcm):
-        if self.hub is not None:
+        """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
+        스피커가 받지 않으면 앱 소리 길로 알리고, 다음에 낼 수 있을 때까지 「본체」 로 되돌리지 않는다."""
+        if self.hub is None:
+            return
+        try:
             self.hub.play(pcm)
-            self.flush()  # 내 대답이 마이크로 다시 들어온 것은 버린다
+        except Exception:
+            self.speaker_ok = False
+            self._set('app', 'speaker_error')
+            raise
+        if not self.speaker_ok:
+            self.speaker_ok = True
+            self._set('go2', None)
+
+    def backlog_s(self):
+        return self.q.qsize() * CHUNK / RATE  # 조각 하나 ≈ 0.1 s 이하 (Opus 20 ms 를 풀면 320 표본)
 
     def flush(self):
         """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""

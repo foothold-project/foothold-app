@@ -112,6 +112,7 @@ def test_mic_silence_reports_lost_then_back():
             pass
         box['cb'](b'\0' * 1600)
     threading.Thread(target=later, daemon=True).start()
+    assert next(gen) == b''  # 끊김 알림
     next(gen)
     dds.close()
     assert seen == [('go2', None), ('app', 'lost'), ('go2', None)]
@@ -127,11 +128,43 @@ def test_no_sdk_falls_back_to_app_sound():
     dds.play(pcm_of(0.1))  # 스피커 없음: 조용히 아무것도 안 함
 
 
-def test_play_drops_own_echo_queued_during_reply():
+def test_play_keeps_mic_audio_and_runner_flushes_only_its_own_reply():
+    # Codex 6 차 P2: 명령 스레드의 대답 뒤에는 쌓인 마이크 소리 (정지 말일 수 있음) 를 비우지 않는다.
     dds, box, _ = make()
     dds.hub.sleep = lambda s: box['cb'](b'\0' * 3200)  # 대답 동안 마이크로 들어온 것
     dds.play(pcm_of(0.2))
-    assert dds.q.empty()
+    assert not dds.q.empty()
+    dds.flush()
+    assert dds.q.empty() and dds.backlog_s() == 0
+
+
+def test_speaker_failure_reports_app_and_mic_does_not_restore_it():
+    dds, box, seen = make()
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    dds.hub.client.codes[4001] = 3203
+    with pytest.raises(ConnectionError):
+        dds.play(pcm_of(0.2))
+    for _ in range(3):
+        box['cb'](b'\0' * 3200)
+    next(gen)
+    assert seen == [('go2', None), ('app', 'speaker_error')]
+    dds.hub.client.codes[4001] = 0
+    dds.play(pcm_of(0.2))
+    dds.close()
+    assert seen[-1] == ('go2', None)
+
+
+def test_mic_gap_yields_a_break_marker():
+    t = [0.0]
+    dds, box, seen = make(now=lambda: t[0], silence_s=1.0)
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    t[0] = 5.0
+    assert next(gen) == b'' and seen[-1] == ('app', 'lost')
+    dds.close()
 
 
 def test_make_io_default_is_body_dds_and_webrtc_is_opt_in(monkeypatch):

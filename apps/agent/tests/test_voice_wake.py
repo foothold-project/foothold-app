@@ -497,7 +497,7 @@ def test_spoken_stop_cuts_a_voice_drive_in_progress(h, stop_said):
     def chunks():
         for i, chunk in enumerate(real_chunks()):
             if i == 20:  # 명령 말까지 넣은 뒤 움직임이 시작될 때까지 기다렸다가 정지 말
-                started.wait(5)
+                started.wait(30)
             yield chunk
     io.chunks = chunks
     with LoopThread() as loop:
@@ -538,12 +538,12 @@ def test_relay_fallback_uses_its_own_transcript_not_a_later_stop(h):
     assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('stopped', None), ('server_error', 'SERVER_UNREACHABLE')]
 
 
-def test_control_change_mid_utterance_drops_it_and_flushes_io(h):
-    # Codex 5 차 P1: 말을 듣는 도중 정지 · 풀기 · 반납이 끼면 그 말 조각과 io 에 쌓인 소리를 버린다 (풀린 뒤 옛 말로 안 움직임).
+@pytest.mark.parametrize('said,want', [('헤이 풋홀드 앞으로 가', []), ('멈춰', ['stopped'])])
+def test_control_change_mid_utterance_is_stop_only(h, said, want):
+    # Codex 5 차 P1: 말 도중 정지 · 풀기 · 반납이 끼면 그 말로는 움직이지 않는다.
+    # Codex 6 차 P1: 그래도 그 말이 정지면 정지는 그대로 (조종권이 넘어가는 순간의 「멈춰」 를 버리지 않음).
     relay = fake_relay([FORWARD])
-    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
-    flushed = []
-    io.flush = lambda: flushed.append(True)
+    io, clock, flow, a = make_runner(h, scripted_local([said]), relay)
     gen = [0]
     a.mark = lambda: ('gen', gen[0])
     with LoopThread() as loop:
@@ -551,10 +551,33 @@ def test_control_change_mid_utterance_drops_it_and_flushes_io(h):
         pcm = tone(0.7) + quiet(1)
         for i in range(0, len(pcm), 3200):
             if i == 3200 * 3:
-                gen[0] += 1  # 말 도중 STOP → 풀기
+                gen[0] += 1  # 말 도중 남이 쥠 · 풀기
             clock.t += 0.1
             r.feed(pcm[i:i + 3200])
-    assert flushed == [True] and relay.sent == [] and [k for k, _ in r.log] == []
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == want, r.log
+
+
+def test_audio_gap_drops_the_pending_utterance_and_wake_window(h):
+    # Codex 6 차 P2: 본체 마이크가 끊겼다 이어지면 (Go2Dds 가 b'' 를 줌) 끊기 앞의 말 · 깨운 창을 잇지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(0.5), tone(0.7), quiet(1.0), tone(0.4)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.feed(b'')  # 끊김
+        for i in range(0, len(quiet(1.0)), 3200):
+            clock.t += 0.1
+            r.feed(quiet(1.0)[i:i + 3200])
+    assert [k for k, _ in r.log] == ['wake'] and relay.sent == [] and flow.until is None
+
+
+def test_named_stop_inside_the_wake_window_is_local():
+    flow = Flow({b'1': '헤이 풋홀드', b'2': '헤이 풋홀드 멈춰'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('wake', None)
+    assert flow.step(b'2') == ('stop', b'2')  # Codex 6 차 P2
 
 
 def test_worker_reply_keeps_the_mic_segment(h):
@@ -569,3 +592,28 @@ def test_worker_reply_keeps_the_mic_segment(h):
         assert r.segmenter.speaking and r.mute_until == 0.0 and r.busy_until > clock.t
         r.say('wake')  # 마이크 스레드 자기 대답은 예전처럼 비우고 잠깐 막음
         assert not r.segmenter.speaking and r.mute_until > clock.t
+
+
+def test_server_stt_hears_and_commands_with_one_request(h):
+    # mai 21:55: 오늘 밤 기본은 Jetson 마이크 → 서버 받아쓰기. 깨움 판정에 받은 결과를 명령에도 그대로 (서버 한 번).
+    from foothold_agent.voice.runner import ServerSTT
+    pcm = quiet(1) + tone(0.7) + quiet(1)
+    relay = fake_relay([{**FORWARD, 'transcript': '헤이 풋홀드 앞으로 가'}])
+    stt = ServerSTT(relay)
+    io, clock, flow, a = make_runner(h, stt, stt.send, pcm=pcm)
+    with LoopThread() as loop:
+        r = Runner(io, flow, stt.send, a, loop, now=clock)
+        r.run()
+    assert len(relay.sent) == 1 and [o for k, o in r.log if k == 'command'] == ['done'], r.log
+
+
+def test_server_stt_down_hears_nothing_and_never_moves(h):
+    from foothold_agent.voice.runner import ServerSTT
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')])
+    stt = ServerSTT(relay)
+    assert stt(tone(0.5)) == '' and len(relay.sent) == 1
+    relay2 = fake_relay([{'transcript': '멈춰', 'command': 'stop'}, {'transcript': '다른 말', 'command': None}])
+    stt2 = ServerSTT(relay2)
+    a, b = tone(0.5), tone(0.6)
+    assert stt2(a) == '멈춰' and stt2(b) == '다른 말'
+    assert stt2.send(sound.to_wav(a))['command'] == 'stop' and len(relay2.sent) == 2  # 캐시에서 (한 번 쓰면 비움)

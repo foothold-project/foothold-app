@@ -4,6 +4,7 @@
 켜기: FOOTHOLD_VOICE_NAME (부를 이름, 쉼표로 여럿) 이 있을 때만 (attach). 없으면 아무것도 하지 않는다.
 """
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -52,7 +53,8 @@ class Runner:
         self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
-        self.discard_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 버린다
+        self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
+        self.stop_only_until = 0.0  # 세대가 바뀐 뒤 io 에 쌓여 있던 소리가 다 나올 때까지는 정지만
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
     def say(self, *names, worker=False):
@@ -69,6 +71,9 @@ class Runner:
         # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
         self.mute_until = self.now() + 0.6
         self.segmenter.reset()
+        flush = getattr(self.io, 'flush', None)  # 대답 동안 쌓인 마이크 소리 (내 소리) 도 (마이크 스레드 대답일 때만)
+        if flush is not None:
+            flush()
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -119,18 +124,23 @@ class Runner:
             return ('unavailable',)
 
     def feed(self, chunk):
+        if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
+            self.segmenter.reset()
+            self.flow.until = None
+            self.stop_tail = False
+            return
         busy = self._busy()
         mark = self._mark_now()
         if mark != self.cur_mark:
             # 정지 · 풀기 · 반납 · 남이 쥠: 그 전에 듣던 말 조각과 io 에 쌓인 소리는 버린다 (Codex 5 차 P1, 다시 풀어도 옛 말로 안 움직임).
             # 명령 스레드가 도는 동안의 바뀜 (우리 명령이 쥐고 놓음) 은 버리지 않는다: 그동안 말은 정지만 받으므로.
             if self.cur_mark is not None and not busy:
-                self.discard_tail = self.segmenter.speaking  # 말 도중이면 남은 꼬리도 버림 (꼬리만 「앞으로 가」 가 되지 않게)
-                self.segmenter.reset()
+                # 듣던 말 · 쌓인 소리는 버리지 않고 「정지만」 으로 (그 말이 멈춰 일 수 있음 · Codex 6 차 P1).
+                # 움직임 말로는 쓰지 않는다 (풀린 뒤 옛 말로 안 움직임 · Codex 5 차 P1).
+                self.stop_tail = self.segmenter.speaking
+                backlog = getattr(self.io, 'backlog_s', None)
+                self.stop_only_until = self.now() + (backlog() if backlog is not None else 0.0) + 0.3
                 self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
-                flush = getattr(self.io, 'flush', None)
-                if flush is not None:
-                    flush()
             self.cur_mark = mark
         if self.now() < self.mute_until:
             return
@@ -141,12 +151,12 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
-        if self.discard_tail:
-            if utterances or not self.segmenter.speaking:  # 꼬리가 끝났거나 (버림) 이미 조용함
-                self.discard_tail = False
-                utterances = utterances[1:]
-        for utterance in map(sound.normalize, utterances):  # 작은 말은 키워서 받아쓰기 · 서버로
-            stop_only, self.seg_busy = self.seg_busy or self._busy(), busy
+        tail = self.stop_tail and bool(utterances)
+        if self.stop_tail and (utterances or not self.segmenter.speaking):
+            self.stop_tail = False
+        for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
+            stop_only = self.seg_busy or self._busy() or self.now() < self.stop_only_until or (tail and i == 0)
+            self.seg_busy = busy
             if stop_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 heard = self.flow.local(utterance)
@@ -209,6 +219,37 @@ def make_io(env, report=lambda source, code: None):
     raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
 
 
+class ServerSTT:
+    """로봇 안 받아쓰기 대신 서버 받아쓰기 (mai 11/29 21:55 · Jetson 에 faster-whisper 가 없을 때의 기본).
+    한 말을 서버 /api/v1/agent/voice 로 한 번 보내 글을 받고 (깨움 · 정지 판정), 같은 말의 명령 처리 (Runner.handle)
+    는 받아 둔 결과를 그대로 쓴다 (send). 서버에 못 닿으면 아무것도 못 들은 것으로 (움직이지 않음)."""
+
+    def __init__(self, relay, keep=4):
+        self.relay, self.keep = relay, keep
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def __call__(self, pcm):
+        try:
+            return str(self.send(sound.to_wav(pcm), keep=True).get('transcript', ''))
+        except RelayError:
+            return ''
+
+    def send(self, wav, keep=False):
+        key = hashlib.sha256(wav).digest()
+        with self.lock:
+            hit = self.cache.pop(key, None)
+        if hit is not None:
+            return hit
+        result = self.relay(wav)
+        if keep:
+            with self.lock:
+                self.cache[key] = result
+                while len(self.cache) > self.keep:
+                    self.cache.pop(next(iter(self.cache)))
+        return result
+
+
 def attach(hub, env, *, token, ws_url, loop=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
     names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
@@ -216,15 +257,20 @@ def attach(hub, env, *, token, ws_url, loop=None):
         return None
     loop = loop or asyncio.get_running_loop()
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
-    local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
-                  threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+    relay = Relay(origin, token)
+    if env.get('FOOTHOLD_VOICE_STT', 'server') == 'local':  # 로봇 안 faster-whisper (설치 뒤)
+        local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
+                      threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+    else:  # 기본: 서버 받아쓰기 (한 말에 서버 한 번)
+        local = ServerSTT(relay)
+        relay = local.send
     actor = Actor(hub)
 
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    Relay(origin, token), actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+                    relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
     threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
     log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
     return runner

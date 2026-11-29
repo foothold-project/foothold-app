@@ -28,7 +28,7 @@ APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요
 SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '순정 앱 연결 중이라 본체 소리를 못 씀' + APP_SOUND,
              'no_key': '키 파일이 없어 본체 소리를 못 씀' + APP_SOUND, 'key_rejected': '키가 맞지 않아 본체 소리를 못 씀' + APP_SOUND,
              'unreachable': '본체에 닿지 않아 본체 소리를 못 씀' + APP_SOUND,
-             'lost': '본체 소리 연결이 끊겨 다시 붙는 중' + APP_SOUND, 'error': '본체 소리 오류' + APP_SOUND}
+             'lost': '본체 소리 연결이 끊겨 다시 붙는 중' + APP_SOUND, 'speaker_error': '본체 스피커가 소리를 받지 않음' + APP_SOUND, 'error': '본체 소리 오류' + APP_SOUND}
 HELD = ('LEASE_HELD', 'RUN_ACTIVE', 'LEASE_ACQUIRE_LIMIT', 'STOP_CONFIRM_FAILED', 'FORBIDDEN')
 
 

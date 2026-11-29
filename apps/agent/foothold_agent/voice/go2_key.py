@@ -65,19 +65,32 @@ def check_file(path):
     return True, 'ok'
 
 
+def _private_write(path, data):
+    """같은 폴더에 새로 만든 600 임시 파일 (O_EXCL) 에 쓰고 바꿔 넣는다. 실패하면 임시 파일을 지운다 (Codex 6 차 P2)."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp',
+                               dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_key(path, key):
     """같은 폴더에 600 으로 쓰고 바꿔 넣는다. 이미 있는 파일은 덮어쓴다."""
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    tmp = path + '.new'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, (key + '\n').encode('ascii'))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    _private_write(path, (key + '\n').encode('ascii'))
 
 
 class DuplicateKey(ValueError):
@@ -153,15 +166,7 @@ def env_set(path, value, name=ENV_KEY):
 
 
 def write_text(path, text):
-    tmp = path + '.new'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, text.encode('utf-8'))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    _private_write(path, text.encode('utf-8'))
 
 
 def digest(key):

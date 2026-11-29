@@ -190,7 +190,7 @@ class Flow:
             self.until = None
             heard = self.local(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
             self.last = {'heard': heard, 'score': None}
-            if stop_phrase(heard):
+            if stop_said(heard, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
                 return 'stop', utterance
             return 'command', utterance
         self.until = None
