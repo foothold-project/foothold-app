@@ -13,7 +13,7 @@ import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { KIND_NAME, NONE, historyRange, isEvent, namesOf, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
-import { fail, reason } from './records';
+import { clipEvent, fail, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
 import { langPref, useLang } from '../lang';
@@ -110,7 +110,7 @@ export function PhoneHistory(c: HistoryCtx) {
 }
 
 type Got = { ok?: EventClip } | { why: string } | null;
-/** 오른쪽 칸 = 시안 .det. 클립은 사건이 클립을 원했고(data.clip) 로봇이 있을 때만, 누르면 서버 클립을 받아 그 칸에서 튼다 */
+/** 오른쪽 칸 = 시안 .det. 클립은 클립 사건(clipEvent: data.clip 참 또는 영상 id)이고 로봇이 있을 때만, 누르면 서버 클립을 받아 그 칸에서 튼다 */
 function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void }) {
   const t = toneOf(e), [clip, setClip] = useState<Got>(null), [asked, setAsked] = useState(false), live = useRef(true);
   const [joint, setJoint] = useState<JointLogReplay | { why: string } | null>(null);
@@ -129,7 +129,7 @@ function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; c
   return <>
     <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{said(e)}</b></div>
     <div className="ln" style={{ marginTop: '5px' }}>{dots([who, full(e), KIND_NAME[e.category] ?? '기타'])}</div>
-    {e.data?.clip === true && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
+    {clipEvent(e) && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
       {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" />
         : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
       <small data-clip-note>{note}</small></div>}

@@ -17,6 +17,8 @@ export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, 
 export const STOP_WS_MS = 2000, STOP_HTTP_MS = 5000, STEADY_MS = 3000;
 /** 반납: 이 안에 서버 답이 없으면 «확인 못함»(늦은 성공은 그래도 받는다) */
 export const RELEASE_MS = 3000;
+/** 요청 창 수락 · 거절 답 기다림 한도(요청 창 남은 시간이 더 짧으면 그쪽 · 조정 22:33) */
+export const ANSWER_MS = 10_000;
 /** 조종권을 받은 안내(조종권과 함께 끝남 · 실패 글은 남김 · 명세 02 지금 상태 대 마지막 상태) */
 export const GRANT_TEXT = '조종권을 받았습니다. 잠금 해제 후 조종하세요.';
 const LATE_GRANT = '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.';
@@ -271,6 +273,7 @@ export type Missed = { n: number; again: boolean };
 let lastMissed: Missed | null = null;
 const subs = new Set<() => void>();
 let ver = 0, n = 0, seq = 0, releases = 0, tries = 0, lastRx = 0, lastPing = 0, want = false;
+const answers = new Map<string, number>();   // 로봇마다 몇 번째 lease.respond(시간 넘긴 앞 답을 가림)
 let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconnect) 그 세션이 시작한 STOP 타이머·HTTP 를 모두 거둔다
 let sock: RtSock | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
 let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined, keepBeat: ReturnType<typeof setInterval> | undefined;
@@ -730,8 +733,20 @@ export const rt = {
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
     if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
     leaseClear(id, { incoming: null, busy: accept ? 'give' : null, answerFail: null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
+    // 답이 아예 없으면(서버 멈춤 · 조정 22:33) 요청 창 남은 시간과 ANSWER_MS 중 짧은 쪽 뒤 넘기는 중을 풀고 같은 띠(TIMEOUT). 늦게 온 성공 답은 그 띠를 지움
+    const k = (answers.get(id) ?? 0) + 1;
+    answers.set(id, k);
+    let late = false;
+    const t = setTimeout(() => {
+      if (answers.get(id) !== k) return;
+      late = true;
+      set(id, { ...(get(id).busy === 'give' ? { busy: null } : {}), answerFail: { accept, code: 'TIMEOUT' } });
+    }, Math.max(0, Math.min(q.until - now(), ANSWER_MS)));
     send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => {
-      if (!r.ok) return leaseFail(id, say(r.error), { busy: null, answerFail: { accept, code: r.error?.code ?? '' } });
+      clearTimeout(t);
+      if (late && answers.get(id) !== k) return;   // 시간 넘긴 뒤 다른 응답이 시작됨 — 앞 답은 버림
+      if (late && r.ok && get(id).answerFail?.code === 'TIMEOUT') set(id, { answerFail: null });
+      if (!r.ok) return leaseFail(id, say(r.error), { ...(late ? {} : { busy: null }), answerFail: { accept, code: r.error?.code ?? '' } });
       // A4 PERMANENT: 담당 바꾸기는 서버가 수락과 한 트랜잭션으로(894578c7 · LEASE_OWNER_CHANGED 알림) · 화면은 PATCH 를 보내지 않음
     });
   },

@@ -7,6 +7,7 @@ import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
 import { CLIPS_EMPTY } from '../screens/historyu8';
+import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,6 +93,25 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     await act(async () => { $('[data-ev="v1"]')!.click(); }); await flush();
     expect($('[data-clip-pane]')).not.toBeNull();   // 영상만 있는 사건도 클립 칸(ClipView)
     expect($('[data-empty-rows]')).toBeNull();
+  });
+  it('[조정 22:33] 같은 클립 표지(clipEvent) · 폰 기록: 영상만 있는 사건(v1) · 요청만(v2)은 클립 칸, clip 거짓(v3)은 없음 · 기록 표 Clip 도 같음', async () => {
+    VIDEO = true; serve(); await open(true);
+    const boxOf = async (id: string) => {
+      const t = tiles().find((x) => x.getAttribute('data-tile') === id || x.textContent?.includes(`사건 ${id} 문장`))!;
+      await act(async () => { t.click(); }); await flush();
+      return !!$('[data-clip-box]');
+    };
+    expect([await boxOf('v1'), await boxOf('v2'), await boxOf('v3')]).toEqual([true, true, false]);
+    const one = document.createElement('div'); document.body.append(one);
+    const r = createRoot(one);
+    try {
+      for (const [e, want] of [[VIDEO_EV[0], 'btn'], [VIDEO_EV[1], 'btn'], [VIDEO_EV[2], 'only']] as const) {
+        act(() => { r.render(<Clip e={e} />); });
+        expect(one.querySelector('[data-clip]') ? 'btn' : one.querySelector('.rc-none') ? 'only' : 'none').toBe(want);
+      }
+      act(() => { r.render(<Clip e={ev('n', { data: {} })} />); });
+      expect(one.innerHTML).toBe('');
+    } finally { act(() => r.unmount()); one.remove(); }
   });
   it('[#26] 「재생 가능한 클립만」 인데 클립을 남긴 사건이 없으면 「재생할 수 있는 클립이 없습니다」', async () => {
     NOCLIP = true; serve(); await open(false);

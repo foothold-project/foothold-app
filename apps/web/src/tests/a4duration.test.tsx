@@ -44,7 +44,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 
 
 // D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
-import { ANSWER_FAIL, DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { ANSWER_FAIL, ANSWER_MS, DURATION_NAME, PERIOD_END, rt } from '../rt';
 import { EN } from '../lang.en';
 
 const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
@@ -192,6 +192,48 @@ describe('A4 요청 기간', () => {
     expect(w.of('lease.respond').map((m) => m.accept)).toEqual([true, false]);
     expect(band()!.textContent).toContain(ANSWER_FAIL.reject);
     act(() => { w.recv({ ...ask('H1'), request_id: 'q3' }); });
+    expect(band()).toBeNull();
+  });
+  // 조정 22:33: 답이 아예 없으면(서버 멈춤) 요청 창 남은 시간 · 10 초 중 짧은 쪽 뒤 넘기는 중을 풀고 같은 띠(TIMEOUT) · 늦은 성공 답은 띠를 지움
+  const noAnswer = () => { reply = (m) => (m.t === 'lease.respond' ? null : { ok: true }); };
+  it(`[조정 22:33] 수락 답 없음 · 창 30 초 → ${ANSWER_MS} ms 까지는 넘기는 중 · 그 뒤 띠 TIMEOUT · busy 풀림 · 늦은 성공 답이 오면 띠 지움`, () => {
+    noAnswer();
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap($('[data-takeover-ask] [data-give]')!);
+    expect(rt.get('r7').busy).toBe('give');
+    tick(ANSWER_MS - 100);
+    expect(band()).toBeNull();
+    expect(rt.get('r7').busy).toBe('give');
+    tick(200);
+    expect(rt.get('r7').busy).toBeNull();
+    expect(band()!.getAttribute('data-answer-code')).toBe('TIMEOUT');
+    expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
+    const id = w.of('lease.respond')[0].id;
+    act(() => { w.recv({ t: 'reply', id, ok: true }); });
+    expect(band()).toBeNull();
+  });
+  it('[조정 22:33] 창 남은 시간이 10 초보다 짧으면(5 초) 그 뒤 TIMEOUT · 늦은 실패 답이면 띠는 남고 코드가 서버 것으로', () => {
+    noAnswer();
+    mount('u-kim', ON(), false, '#/history'); serve('r7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv({ ...ask('H1'), expires_at: new Date(Date.now() + 5_000).toISOString() }); });
+    tap($('[data-takeover-ask] [data-keep]')!);
+    tick(4_900);
+    expect(band()).toBeNull();
+    tick(200);
+    expect(band()!.getAttribute('data-answer-code')).toBe('TIMEOUT');
+    expect(band()!.textContent).toContain(ANSWER_FAIL.reject);
+    act(() => { w.recv({ t: 'reply', id: w.of('lease.respond')[0].id, ok: false, error: { code: 'POLICY_STALE', message: 'x', detail: {} } }); });
+    expect(band()!.getAttribute('data-answer-code')).toBe('POLICY_STALE');
+  });
+  it('[조정 22:33] 제때 온 성공 답 뒤에는 시간이 지나도 띠 없음', () => {
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv(ask('H1')); });
+    tap($('[data-takeover-ask] [data-give]')!);
+    tick(ANSWER_MS + 1_000);
     expect(band()).toBeNull();
   });
   it('[조정 22:21] 쥔 총괄 · 폰 수락 → ok:false POLICY_STALE → 띠에 실패 글', () => {
