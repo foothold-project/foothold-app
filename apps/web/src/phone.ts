@@ -457,7 +457,8 @@ function onMsg(raw: string) {
     if (!!m.clipped !== l.clipped) setLink({ clipped: !!m.clipped });
   } else if (m.t === 'state') {
     simPing();
-    const st = m as unknown as PhoneState, echo = st.echo, fresh = echo && echo.id !== lastEcho;   // 같은 echo 는 10 Hz 로 되풀이 — 새 짝일 때만 왕복 시간
+    const raw = m as unknown as PhoneState, st: PhoneState = raw.applied == null || Array.isArray(raw.applied) ? raw : ({ ...raw, applied: null } as unknown as PhoneState);   // 배열 아닌 applied = 보고 없음(그리기 · STOP 글의 applied.every 가 터지지 않게)
+    const echo = st.echo, fresh = echo && echo.id !== lastEcho;   // 같은 echo 는 10 Hz 로 되풀이 — 새 짝일 때만 왕복 시간
     if (fresh) lastEcho = echo.id;
     if (l.st && (st.stop_gen !== l.st.stop_gen || st.latched !== l.st.latched)) axes = [0, 0];   // 잠김·해제·stop_gen 이 바뀌면 이전 입력을 버린다 — 화면은 새로 누른 입력만 다시 넣는다
     // 반납 답 전의 옛 state 로 lease 를 되살리지 않음

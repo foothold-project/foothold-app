@@ -882,6 +882,7 @@ describe('시뮬 직결 실패', () => {
     ['applied 없음', { latched: true, applied: undefined }],
     ['길이 2', { latched: true, applied: [0.3, 0] }],
     ['숫자 아님', { latched: true, applied: [null, '0.3', 0] }],
+    ['배열 아님(길이 3 글자)', { latched: true, applied: '0.3' }],   // 화면이 터지지 않고 「보고 없음」 으로
     ['풀린 보고(출력 있음)', { latched: false, applied: [0.3, 0, 0] }],
   ];
   for (const [name, rep] of notOutput) {
