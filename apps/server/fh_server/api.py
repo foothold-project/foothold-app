@@ -26,7 +26,7 @@ from .security import digest, hash_password, token, verify_password, web_csrf
 from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
-from . import approvals, assignments, phone_pass, trash, web_push
+from . import approvals, assignments, clip_retention, phone_pass, trash, web_push
 from .tunnel import tunnel_origin
 
 
@@ -311,8 +311,17 @@ def create_app(settings: Settings | None = None):
                     await asyncio.to_thread(trash.delete_files, factory, settings.files_root, settings.org_id)
                 except Exception:
                     trash.log.warning('Map file cleanup deferred; durable outbox retained')
+        async def clip_sweeper():
+            # Unit 6: org clip_retention_days. Bounded batches; a failed sweep only waits for the next one.
+            while True:
+                await asyncio.sleep(clip_retention.SWEEP_INTERVAL_S)
+                try:
+                    await asyncio.to_thread(clip_retention.sweep, factory, settings.files_root, settings.org_id)
+                except Exception:
+                    clip_retention.log.warning('Clip retention sweep deferred')
         # Slow storage cleanup must not delay session/pass expiry auditing.
         trash_task = asyncio.create_task(trash_collector())
+        clip_task = asyncio.create_task(clip_sweeper())
         denial_task = asyncio.create_task(denial_auditor())
         simulation_task = asyncio.create_task(simulation.watch(app))
         # SLAM post-processing results become map versions without anyone watching the page.
@@ -327,11 +336,12 @@ def create_app(settings: Settings | None = None):
         finally:
             push_stopped.set()
             trash_task.cancel()
+            clip_task.cancel()
             denial_task.cancel()
             simulation_task.cancel()
             schedule_task.cancel()
             slam_post_task.cancel()
-            await asyncio.gather(denial_task, simulation_task, trash_task, schedule_task, slam_post_task,
+            await asyncio.gather(denial_task, simulation_task, trash_task, clip_task, schedule_task, slam_post_task,
                                  push_task, return_exceptions=True)
             await app.state.realtime.close()
             engine.dispose()
