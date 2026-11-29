@@ -4,5 +4,5 @@ import { runRtWorker } from './rtworkercore';
 runRtWorker({
   listen: (f) => { self.onmessage = (e: MessageEvent) => f(e.data); },
   post: (m) => (self as unknown as { postMessage(m: unknown): void }).postMessage(m),
-  Ws: WebSocket, now: () => performance.now(), every: (f, ms) => setInterval(f, ms),
+  Ws: WebSocket, now: () => performance.now(), every: (f, ms) => setInterval(f, ms), later: (f, ms) => setTimeout(f, ms),
 });
