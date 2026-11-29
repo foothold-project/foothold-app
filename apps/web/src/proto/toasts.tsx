@@ -81,6 +81,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   const born = useRef(new Map<string, number>());   // 알림(열쇠 + 글) → 처음 보인 차례
   // 머무는 시간: 마우스를 올린 동안은 멈추고, 떼면 남은 시간부터
   const left = useRef(new Map<string, number>());
+  const over = useRef(new Set<string>());   // 사라진(닫은) 카드의 열쇠 · effect 정리가 남은 시간을 다시 적지 않게(Codex a58b14f9 P3)
   useEffect(() => { const m = left.current; lefts.add(m); return () => { lefts.delete(m); }; }, []);
   const [done, setDone] = useState<string[]>([]);   // 보여 주고 사라진 알림 · 닫은 알림
   const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false), [open, setOpen] = useState(false);
@@ -88,7 +89,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   for (const s of sigs) if (!born.current.has(s)) born.current.set(s, ++seq.current);
   // 풀렸다 다시 생기면 새 알림 · 그 알림의 남은 시간도 함께 지움(일찍 빠진 알림이 표에 쌓이지 않게 · Codex 46ae926e P3)
-  for (const s of [...born.current.keys()]) if (!sigs.includes(s)) { left.current.delete(`${s}\u0002${born.current.get(s)}`); born.current.delete(s); }
+  for (const s of [...born.current.keys()]) if (!sigs.includes(s)) { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.delete(k); born.current.delete(s); }
   useEffect(() => { setDone((d) => { const k = d.filter((s) => sigs.includes(s)); return k.length === d.length ? d : k; }); }, [sigs.join('|')]);   // eslint-disable-line react-hooks/exhaustive-deps
   const live = cards.filter((c) => !done.includes(c.sig));
   // 남는 경고: 한 장 위에 「경고 N」 · 펼치기(머리줄 오른쪽 상태 칸을 덮지 않게 한 자리)
@@ -98,7 +99,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   const queue = live.filter((c) => !hold(c)).sort((a, b) => Number(b === stopCard) - Number(a === stopCard) || born.current.get(a.sig)! - born.current.get(b.sig)!);
   const cur = queue[0];
   // 사라진(닫은) 카드의 남은 시간은 지움: 남은 시간은 그 카드가 보이는 동안만(Codex 91f86314 P3)
-  const end = (s: string) => { left.current.delete(`${s}\u0002${born.current.get(s)}`); setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
+  const end = (s: string) => { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.add(k); setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
   const leave = (s: string) => { const ms = calm() ? 0 : TOAST_LEAVE_MS; if (!ms) { end(s); return; } setLeaving(s); };
   useEffect(() => {
     if (!cur || hover || leaving === cur.sig) return;
@@ -106,7 +107,7 @@ function PcToasts({ children }: { children: ReactNode }) {
     const s = cur.sig, n = born.current.get(s), k = `${s}\u0002${n}`, ms = left.current.get(k) ?? TOAST_MS, at = Date.now(); let fired = false;
     const t = setTimeout(() => { fired = true; left.current.delete(k); leave(s); }, ms);
     // 넣는 쪽이 이미 뺀 알림(차례 번호가 지워짐)은 남은 시간을 다시 적지 않음
-    return () => { clearTimeout(t); if (!fired && born.current.get(s) === n) left.current.set(k, Math.max(0, ms - (Date.now() - at))); };
+    return () => { clearTimeout(t); if (!fired && born.current.get(s) === n && !over.current.has(k)) left.current.set(k, Math.max(0, ms - (Date.now() - at))); };
   }, [cur?.sig, hover, leaving]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!leaving) return;
