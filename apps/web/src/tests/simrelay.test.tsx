@@ -9,6 +9,7 @@ import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { sim } from '../phone';
+import { leaseNow, rt } from '../rt';
 import appSrc from '../App.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import simdriveSrc from '../simdrive.tsx?raw';
@@ -50,12 +51,15 @@ const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
 const relay = () => FakeWS.all.find((x) => !x.url.includes('/phone/') && !x.url.includes('/drive-media/'))!;
 const agents = () => FakeWS.all.filter((x) => x.url.includes('/phone/'));
 
+let refresh = vi.fn();
+const app = (robots: Robot[], stale = false) => <App user={USERS.find((u) => u.id === 'u-lee')} robots={robots} refresh={refresh} stale={stale} />;
 async function mount(phone: boolean, hash: string, robots: Robot[] = [...ROBOTS, SIM]) {
+  refresh = vi.fn();
   window.matchMedia = ((q: string) => ({ matches: phone, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = hash;
   localStorage.setItem('fh.simEngine', 'gazebo');
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={robots} />); });
+  act(() => { root = createRoot(box); root.render(app(robots)); });
   const w = relay();
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
@@ -114,10 +118,79 @@ describe('(a) 내 시뮬 띄우기 · 다시 들어가기 → 서버 경유 조�
     await flush();
     expect(location.hash).toBe('#/drive');
     expect(sim.get().drive).toBe(S1);
-    act(() => root!.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[...ROBOTS, SIM]} />));
+    act(() => root!.render(app([...ROBOTS, SIM])));
     await flush();
     expect(location.hash).toBe(`#/drive/${S1}`);
     expect(sim.get().drive).toBeNull();
+  });
+});
+
+describe('넘기는 사이(띄우기 답 뒤 · 로봇 목록에 들기 전) (Codex c5c42222)', () => {
+  it('P1: 그 사이 STOP 은 옛 길로 그 슬롯에 닿음(정리 DELETE) · 결과 글이 보임 · 조종 화면으로 가지 않음', async () => {
+    serve();
+    const w = await mount(true, '#/drive', ROBOTS);
+    act(() => { void sim.start('empty', 'u-lee'); }); await flush();
+    expect(sim.get().step).toBe('handoff');
+    expect(sim.live()?.robot_id).toBe(S1);   // STOP 대상이 남아 있음
+    expect(box.textContent).toContain('조종 화면을 여는 중입니다');
+    click($('[data-stop]')!); await flush();
+    expect(calls.filter((c) => c === `DELETE /simulation/robots/${S1}`)).toHaveLength(1);
+    expect(box.textContent).toContain('시뮬 로봇을 정리했습니다.');
+    expect(w.of('stop')).toHaveLength(0);
+    expect(sim.get().drive).toBeNull();
+    act(() => root!.render(app([...ROBOTS, SIM]))); await flush();
+    expect(location.hash).toBe('#/drive');   // 정리한 뒤 목록에 들어도 옮기지 않음
+  });
+  it('P1: 그 사이 STOP 으로 정리하는 중(DELETE 답 전)에 목록에 들어도 조종 화면으로 가지 않음', async () => {
+    let done!: () => void;
+    serve();
+    const slow = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => (init.method === 'DELETE'
+      ? new Promise<Response>((ok) => { calls.push(`DELETE ${url.replace(/^\/api\/v1/, '')}`); done = () => { mine = []; ok(new Response(null, { status: 204 })); }; }) : slow(url, init)));
+    await mount(true, '#/drive', ROBOTS);
+    act(() => { void sim.start('empty', 'u-lee'); }); await flush();
+    click($('[data-stop]')!); await flush();
+    expect(sim.get().step).toBe('ending');
+    act(() => root!.render(app([...ROBOTS, SIM]))); await flush();
+    expect(location.hash).toBe('#/drive');
+    act(() => done()); await flush();
+    expect(location.hash).toBe('#/drive');
+  });
+  it('P2: 목록 받기가 실패하면(stale) 다시 받음 · 넘기기 칸 「다시 확인」 도 다시 받음', async () => {
+    serve(); mine = [simRobot()];
+    await mount(true, '#/drive', ROBOTS);
+    click(btn('조종 화면 띄우기')!); await flush();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(() => root!.render(app(ROBOTS))); await flush();
+    expect(refresh).toHaveBeenCalledTimes(1);   // 같은 넘기기는 한 번만
+    act(() => root!.render(app(ROBOTS, true))); await flush();
+    expect(refresh).toHaveBeenCalledTimes(2);   // 받기 실패 → 다시
+    click($('[data-sim-retry-open]')!); await flush();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+  it('P2: 넘기는 사이 다른 화면으로 가면 옮기지 않음(목록에 들어도 그 화면 그대로)', async () => {
+    serve(); mine = [simRobot()];
+    await mount(true, '#/drive', ROBOTS);
+    click(btn('조종 화면 띄우기')!); await flush();
+    act(() => { location.hash = '#/history'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); await flush();
+    act(() => root!.render(app([...ROBOTS, SIM]))); await flush();
+    expect(location.hash).toBe('#/history');
+    expect(sim.get().drive).toBeNull();
+    expect(sim.get().step).toBe('pick');
+  });
+});
+
+describe('조종권 단추(lease_actions)는 시뮬 · 실기 같은 서버 값 그대로 (app-lx · 서버 leases.py 는 로봇 종류로 가르지 않음)', () => {
+  it('같은 잡은 사람 상태면 시뮬 · 실기 단추가 같다: 담당 = 없음 · 총괄 = 회수/돌려주기/없음 · 다른 운영자 = 요청/취소/없음', async () => {
+    serve();
+    const w = await mount(true, '#/drive');
+    const REAL = 'r3';
+    for (const server of ['none', 'recall', 'return', 'request', 'cancel']) {   // 담당 none · 총괄 recall/return/none · 다른 운영자 request/cancel/none
+      for (const id of [REAL, S1]) act(() => w.recv({ ...lease(id, { id: 'u-kim', name: '김OO' }, null), lease_actions: server }));
+      expect(leaseNow({ id: S1 })).toEqual(leaseNow({ id: REAL }));
+      expect(rt.get(S1).actions).toEqual(rt.get(REAL).actions);
+    }
+    for (const id of [REAL, S1]) expect(leaseNow({ id, leaseActions: 'request' })).toEqual(leaseNow({ id: REAL, leaseActions: 'request' }));
   });
 });
 

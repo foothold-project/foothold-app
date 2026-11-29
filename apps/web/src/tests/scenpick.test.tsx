@@ -84,6 +84,21 @@ describe('폰 조종 시나리오 시트 — 조종할 때 고르기', () => {
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['r-a']);
   });
 
+  it('내가 띄운 시뮬(서버 경유 u1)은 시뮬 장소 층의 시나리오 · 층을 모르면 시뮬 장소 전체 (시뮬 = 실기 · Codex c5c42222 P2)', async () => {
+    RA = { ...robotA(at('g1')), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    const s = await sheet();
+    expect(names(s)).toEqual(['시뮬 순찰']);
+    expect(s.textContent).toContain('시뮬 공장 › 공장 › 1층의 시나리오입니다.');
+    act(() => root?.unmount()); box.remove(); clearPlans();
+    RA = { ...robotA(null), simulation: true };
+    serve();
+    await open('#/drive/r-a', true);
+    const s2 = await sheet();
+    expect(names(s2)).toEqual(['시뮬 순찰']);
+    expect(s2.textContent).toContain('시뮬 장소의 시나리오를 모두 보여 줍니다');
+  });
   it('층을 모름: 실기 장소 시나리오 전체(층 이름 함께) + 안내 한 줄, 시뮬 장소 시나리오는 없음', async () => {
     RA = robotA(null);
     serve();

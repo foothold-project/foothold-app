@@ -246,13 +246,18 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [rid, setRid] = useState(''), robot: Robot | undefined = pool.find((r) => r.id === (open ? sub : rid)) ?? pool[0];   // 0대면 undefined — 본문은 «로봇 없음»
   useEffect(() => { if (robot) setRid(robot.id); }, [robot?.id]);
   // 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬은 서버 경유 조종 화면으로: 폰 u1(#/drive/<id>), PC 로봇 탭(robotu4 · 그 로봇을 고름).
-  // 로봇 목록에 아직 없으면(방금 띄움) 목록을 한 번 다시 받고 들어오면 옮긴다
-  const simAsked = useRef('');
+  // 로봇 목록에 아직 없으면(방금 띄움) 목록을 다시 받고 들어오면 옮긴다. 받기가 실패하면(stale) 표시를 거둬 다시 받을 수 있게, 넘기기 칸의 「다시 확인」은 driveTry (Codex c5c42222 P2)
+  // 넘기는 사이 사람이 다른 화면으로 가면 옮기지 않는다(편집 중 화면을 말없이 내리지 않게 · go 는 바뀐 주소 지킴을 거치지 않음 · Codex c5c42222 P2)
+  const simAsked = useRef(''), simFrom = useRef<{ id: string; want: string } | null>(null);
+  useEffect(() => { if (stale) simAsked.current = ''; }, [stale]);   // 목록 받기 실패 = 다시 받을 수 있게(성공인데 아직 없으면 「다시 확인」으로 · 받기 되풀이 없음)
   useEffect(() => {
     const id = sv.drive;
-    if (!id) return;
-    if (!pool.some((r) => r.id === id)) { if (simAsked.current !== id) { simAsked.current = id; refresh(); } return; }
-    simAsked.current = ''; sim.opened();
+    if (!id) { simFrom.current = null; return; }
+    if (simFrom.current?.id !== id) simFrom.current = { id, want };
+    const stay = simFrom.current.want !== want;
+    if (!pool.some((r) => r.id === id)) { const k = `${id}:${sv.driveTry}`; if (simAsked.current !== k) { simAsked.current = k; refresh(); } return; }
+    simAsked.current = ''; simFrom.current = null; sim.opened();
+    if (stay) return;
     if (phone) go('drive', id); else { setRid(id); go('fleet'); }
   });
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)

@@ -2752,6 +2752,26 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(press('ArrowRight')).toEqual([0, -0.5, 0]);
   });
 
+  it('내가 띄운 시뮬(demo false · 서버 경유 u1): 조종권 → 잠금 해제 → 손잡이 앞 = 0 아닌 서버 중계 cmd · 시뮬 천장 1.5 안 (Codex c5c42222 P1)', () => {
+    open(false, { ...ORG, real_max_vx: 0.5 });
+    ready();
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('unlock')).toHaveLength(1);
+    const { fwd } = sticks();
+    const a = lstick(fwd, 1);
+    expect(a[0]).toBe(1.5);   // 시뮬 천장(teleopCaps 시뮬) · 실기 상한 real_max_vx 0.5 아님
+    const half = lstick(fwd, 0.5);
+    expect(half[0]).toBeGreaterThan(0); expect(half[0]).toBeLessThanOrEqual(1.5);
+    expect(cmds().every((m) => m.robot === 'r7')).toBe(true);
+  });
+  it('내가 띄운 시뮬 u1 은 drive-media(rgb · lidar)를 구독 · 서버가 아직 안 보내면(S9 전) 보통의 「영상 없음」 꼴 (Codex c5c42222 P2 카메라)', () => {
+    open(false);
+    const live = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`) && x.readyState !== 3);
+    expect(live('rgb')).toHaveLength(1);
+    expect(live('lidar')).toHaveLength(1);
+    expect(box.querySelector('[data-sd-cam]')).not.toBeNull();   // 그림 없음 칸(글) · 깨진 그림 0
+    expect(box.querySelector('img.dv-video')).toBeNull();
+  });
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
     ready();

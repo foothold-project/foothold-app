@@ -178,7 +178,7 @@ function Card({ c, r, refresh }: { c: Pick<Ctx, 'user' | 'go' | 'cancel'>; r: Ro
     <span className="lbl">{holderText(l, c.user.id, r)}</span>
     {rel && <div className="fh-row" role="status" data-releasing><span className="fh-why">{rel.why ? `조종권 반납을 확인하지 못했습니다. ${rel.why}` : RELEASING}</span>
       {rel.why && <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button>}</div>}
-    {r.sim && r.demo !== true ? <span className="lbl" data-sim-card>시뮬 로봇은 아래 «시뮬 로봇 띄우기»에서 로봇에 직접 연결합니다.</span>   // 서버 경유 조종 화면으로 보내지 않는다
+    {r.sim && r.demo !== true && r.owner !== c.user.id ? <span className="lbl" data-sim-card>띄운 사람만 조종할 수 있는 시뮬 로봇입니다.</span>   // 내가 띄운 시뮬은 실기처럼 「연결」(서버 경유 · 시뮬 = 실기)
       : <><button type="button" className={`btn${why ? '' : ' pri'}`} aria-describedby={why ? id : undefined} onClick={() => c.go('drive', r.id)}>{why ? '보기만' : '연결'}</button>
         {why && <span id={id} className="fh-why" data-why>{why}</span>}</>}
     {/* 담당 실기의 관리 메뉴. 총괄이 보는 남 담당 실기는 서버 2 차 전이라 열지 않는다(까닭은 목록 머리 아래 한 번) */}
@@ -210,7 +210,9 @@ const keyToks = (keys: Map<string, number>) => [...new Set([...keys.keys()].map(
 
 /** F-TO-02~05: 조종 화면 */
 function Screen(c: Ctx) {
-  const demo = !!c.robot.sim && c.robot.demo === true;   // 데모 = 실기처럼 서버 경유(목록 server_drive 는 늘 거짓 · app-lx 11-28 22:41)
+  // 데모 = 실기처럼 서버 경유(목록 server_drive 는 늘 거짓 · app-lx 11-28 22:41). 내가 띄운 시뮬도 같은 길(시뮬 = 실기 · lead 09:01):
+  // 시뮬 입력(teleopCaps 시뮬 천장 · 공용 식) · 조작 설정 받기 · 영상 구독. 이 뜻에서 demo = 「서버 경유 시뮬 입력」 (Codex c5c42222 P1)
+  const demo = !!c.robot.sim && (c.robot.demo === true || c.robot.owner === c.user.id);
   const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at, real = (!!r.serverDrive && !r.sim) || demo;
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게

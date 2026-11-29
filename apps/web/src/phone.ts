@@ -12,7 +12,8 @@ import { holdReload } from './chunkreload';
 
 
 /** pick 고르기 · starting 띄우는 중 · unsure 시작 확인 안 됨(서버 STARTING 일 수 있음) · linking 출입증·연결 · drive 조종 화면 · ending 끝내는 중 · checking 정리 확인 안 됨 */
-export type Step = 'pick' | 'starting' | 'unsure' | 'linking' | 'drive' | 'ending' | 'checking';
+/** handoff = 띄운 · 고른 내 시뮬을 서버 경유 조종 화면으로 넘기는 중(로봇 목록에 들 때까지 · 그동안 STOP 은 옛 길: 이 슬롯 정리) */
+export type Step = 'pick' | 'starting' | 'unsure' | 'linking' | 'drive' | 'ending' | 'checking' | 'handoff';
 type Cam = 'wait' | 'frame' | 'none' | 'lost' | 'off';
 export type Link = {
   at: 'connecting' | 'open' | 'closed'; welcome: PhoneWelcome | null; st: PhoneState | null; stAt: number; /** st 를 보낸 연결(gen) · 그 뒤 연결이 바뀌어도 이 보고의 출처 */ stConn?: number; lease: string | null;
@@ -47,6 +48,8 @@ export type Sim = {
   real: Real | null; relay: number;
   /** 시뮬 = 실기(lead 09:01): 띄웠거나 고른 내 시뮬 로봇 id. App 이 서버 경유 조종 화면(폰 u1 #/drive/<id> · PC 로봇 탭 robotu4)으로 옮긴 뒤 sim.opened() 로 비운다 */
   drive: string | null;
+  /** 넘기기 다시 시도 횟수(로봇 목록 다시 받기 · App 이 이 값이 바뀌면 다시 받는다) */
+  driveTry: number;
 };
 /** 실기 에이전트(mDNS agent=ws://host:port/phone/ws). 앱 WebView 는 https 화면이고 Go2 Wi-Fi 는 기본 망이 아닐 수 있어 직접 붙지 못한다 —
  *  앱(Go2Link.java)이 127.0.0.1 임시 포트를 열고 Wi-Fi 에 묶은 소켓으로 host:port 에 바이트만 잇는다(출입증·fh-phone/1 은 끝까지 그대로) */
@@ -57,7 +60,7 @@ export const NO_RELAY_MS = 4500;
 
 export const CMD_MS = 50, PING_MS = 1000;
 const now = () => performance.now();
-const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0, drive: null });
+const blank = (): Sim => ({ step: 'pick', catalog: null, worldsOk: false, mine: [], cleanup: [], managerError: null, listed: false, err: '', robot: null, since: 0, link: null, stop: null, retryAt: 0, runtimeUntil: null, slotBusy: false, busyWhy: '', taken: [], real: null, relay: 0, drive: null, driveTry: 0 });
 const runtimeUntil = (r: SimRobot) => typeof r.remaining_s === 'number' && Number.isFinite(r.remaining_s) && r.remaining_s >= 0
   ? now() + r.remaining_s * 1000 : null;
 /** 05 §13.9 시작 전 확실한 거부 (status, code) 고정 목록 — 이 밖(SIM_SLOT_BUSY 포함)은 불확실 */
@@ -523,7 +526,8 @@ function simulationMessage(e: unknown): string | undefined {
  *  띄우기 · 다시 들어가기는 그 로봇을 서버 경유 조종 화면으로 넘긴다. 조종권 · STOP · 입력은 실기와 같은 rt(서버 중계). 이 슬롯 직결 상태는 비운다 */
 function toServer(r: SimRobot): Promise<void> | undefined {
   if (direct) { set({ robot: r, stop: null }); return sim.connect(); }   // 시험만(아래 sim.directLink)
-  sim.close(); set({ step: 'pick', robot: null, link: null, stop: null, drive: r.robot_id }); return undefined;
+  // 로봇 목록에 들어 서버 STOP 후보가 될 때까지 robot 은 남겨 sim.live() 가 그 슬롯을 가리킨다: 그 사이 STOP = 옛 길(연결 전이라 그 슬롯 정리 · DELETE) (Codex c5c42222 P1)
+  sim.close(); set({ step: 'handoff', robot: r, link: null, stop: null, drive: r.robot_id }); return undefined;
 }
 /** 시뮬 직결(옛 길) 시험 전용 스위치: 직결 기계(STOP 잠금 · 세대 · 숨김 · 영상)는 실기 직결(sim.real → connect)이 그대로 쓰므로 그 시험이 시뮬로 이 길을 연다.
  *  시험 이음매(test seam): 화면 코드는 부르지 않는다(App · screens · drive 등에서 0 곳, simrelay.test 가 찾아 본다). 부르면 시뮬 직결이 되살아난다 */
@@ -619,7 +623,9 @@ export const sim = {
   /** 시험 전용 · 위 direct 참고 */
   directLink(on: boolean) { direct = on; },
   /** App 이 조종 화면으로 옮김(drive 비움) */
-  opened() { if (S.drive) set({ drive: null }); },
+  opened() { if (S.drive || S.step === 'handoff') set({ drive: null, ...(S.step === 'handoff' && { step: 'pick' as const, robot: null }) }); },
+  /** 넘기기 다시 시도(로봇 목록 다시 받기) */
+  retryOpen() { if (S.drive) set({ driveTry: S.driveTry + 1 }); },
   /** 실기 연결(주변 찾기 «연결»): 앱 중계를 열고, 포트가 오면 출입증 → 직접 hello(connect). 1폰 1대 — 다른 로봇이 걸려 있으면 하지 않는다 */
   real(t: Real, robotId: string) {
     if (sim.live()) return;
@@ -750,7 +756,7 @@ export const sim = {
     if (!r || S.step === 'ending') return;
     const e0 = epoch;
     cancel = false;
-    set({ step: 'ending', robot: r, err: '', slotBusy: false });
+    set({ step: 'ending', robot: r, err: '', slotBusy: false, drive: null });   // 끝내면 조종 화면으로 넘기기도 거둠
     if (S.link?.lease) await Promise.race([sim.release(), new Promise((f) => setTimeout(f, 2000))]);
     if (e0 !== epoch) return;
     if (S.real) return sim.reset();   // 실기 = 연결·중계만 닫음(로봇은 입력이 끊겨 스스로 0, 조종권은 에이전트가 비움) — 서버 DELETE 없음
