@@ -50,13 +50,12 @@ def test_real_legacy_ws_rest_and_generated_effects_never_relay(client, seeded, r
         real_ping(ag)
         with screen(client, operator) as ws:
             for kind, fields in [('lease.take', {}), ('lease.request', {}),
-                    ('lease.release', {}), ('stop', {}),
+                    ('lease.release', {}),
                     ('cmd', dict(lease_id=str(uuid4()), seq=1, axes=[1,0,0])),
                     ('unlock', dict(lease_id=str(uuid4()), stop_gen=1))]:
                 denied = reply(ws, send(ws, kind, rid, **fields))
                 assert not denied['ok'] and denied['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-        assert client.post(f'/api/v1/robots/{rid}/stop', headers=operator).json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-        assert client.post(f'/api/v1/robots/{rid}/stop', headers=admin).json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+        # 사람 STOP 만 조종 꺼진 실기로 간다 (mai 11/29 19:34 · test_real_stop_drive_off). 나머지는 그대로 막힘.
         async def assert_blocked():
             peer = rt.agents[str(rid)]
             # Covers bootstrap, disconnect and policy-generated effects too.

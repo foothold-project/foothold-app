@@ -99,7 +99,7 @@ def devices(snapshot, now):
 
 
 class ReadOnlyObserver(Observer):
-    """The cloud may maintain liveness and revoke credentials; never command Go2."""
+    """The cloud may maintain liveness, revoke credentials and send a person's STOP; never motion."""
     def __init__(self, hub, feedback):
         super().__init__(hub)
         self.feedback = feedback
@@ -115,10 +115,12 @@ class ReadOnlyObserver(Observer):
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             self.mapping.command(frame)
             return Effects((), self.tick().messages)
-        if isinstance(frame, dict) and frame.get('t') in ('ping', 'phone.revoke', 'run.start', 'run.control'):
+        if isinstance(frame, dict) and (frame.get('t') in ('ping', 'phone.revoke', 'run.start', 'run.control')
+                                        or (frame.get('t') == 'stop' and frame.get('cause') == 'user_stop')):
             # run.* only to report the physical run gate (FORBIDDEN) back; no lease/unlock bridge here.
+            # A person's app/web STOP (mai 11/29 19:34) takes the Hub's own STOP path: latch, never motion.
             return super().receive(frame)
-        return self.tick()  # includes STOP, lease, cmd, unlock, reset
+        return self.tick()  # includes housekeeping STOP, lease, cmd, unlock, reset
 
 
 class Reporting:

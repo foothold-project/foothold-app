@@ -313,7 +313,9 @@ class Realtime:
         self.factory = sessionmaker(self.read_engine, expire_on_commit=False)
         def relay_authorize(user, permission, robot=None):
             authorize(user, permission, robot)
-            if (robot is not None and permission in ('O_OWN', 'ROBOT_STOP')
+            # STOP 은 서버 조종이 꺼진 실기에도 통과 (mai 11/29 19:34 «앱 정지에 실기 포함»): 안전 쪽이다.
+            # 조종 (O_OWN: lease · cmd · unlock) 만 현장 폰으로 남긴다.
+            if (robot is not None and permission == 'O_OWN'
                     and robot.simulation is not True
                     and not settings.drive_enabled(robot.id)):
                 raise api_error(403, 'PHONE_DIRECT_REQUIRED', '실기 조종·STOP은 현장 폰에서 직접 하세요.')
@@ -1141,7 +1143,8 @@ class Realtime:
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
         # ROBOT_SUMMARY here is lease.request (11/29 D11): asking to drive meets the same phone-direct gate.
-        if permission in ('O_OWN', 'ROBOT_STOP', 'ROBOT_SUMMARY') and any(
+        # ROBOT_STOP is not here: a person's STOP reaches a real robot with server drive off (mai 11/29 19:34).
+        if permission in ('O_OWN', 'ROBOT_SUMMARY') and any(
                 'PHONE_DIRECT_REQUIRED' in policy.rights.get(rid, ()) for rid in robots):
             raise self.api_error(403, 'PHONE_DIRECT_REQUIRED', '실기 조종·STOP은 현장 폰에서 직접 하세요.')
         if permission in ('ROBOT_READ', 'O_OWN') and any(
@@ -1595,9 +1598,12 @@ class Realtime:
                 and (rid in self.robot_changes or not self.field_approved(rid))):
             return True
         # Trial authority is manual driving only; never unlock mission/map paths.
+        # A person's STOP (cause user_stop: screen · REST · voice · all-stop) also reaches a real agent
+        # with server drive off (mai 11/29 19:34). Connection/lease housekeeping STOPs stay filtered there.
+        person_stop = body.get('t') == 'stop' and body.get('cause') == 'user_stop'
         return (peer.actor is None and not peer.simulation and body.get('t') in (
                 'lease', 'cmd', 'unlock', 'stop', 'run.start', 'run.control',
-                'run.confirm', 'floor.set', 'slam') and (not peer.server_drive or
+                'run.confirm', 'floor.set', 'slam') and ((not peer.server_drive and not person_stop) or
                 body.get('t') not in ('lease', 'cmd', 'unlock', 'stop') or
                 (body.get('t') == 'lease' and body.get('holder_type') not in (None, 'USER'))))
 
