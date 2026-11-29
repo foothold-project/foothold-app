@@ -76,8 +76,13 @@ class Relay:
             return await asyncio.get_running_loop().run_in_executor(self.executor, function, *args)
 
     def require_eligible(self, robot):
-        if (robot is None or robot.org_id != self.rt.settings.org_id or robot.archived_at
-                or not server_drive_allowed(robot, self.rt)):
+        # A simulation has no phone listener, so its video and lidar come only
+        # through this relay: org and archive checks apply (viewer ROBOT_READ is
+        # checked by the caller), the physical trial gates do not. A physical
+        # robot keeps server_drive_allowed (switch, owner, serial, field approval).
+        if robot is None or robot.org_id != self.rt.settings.org_id or robot.archived_at:
+            raise ValueError('robot unavailable')
+        if robot.simulation is not True and not server_drive_allowed(robot, self.rt):
             raise ValueError('physical trial unavailable')
 
     def viewer_auth(self, headers, cookies, rid):

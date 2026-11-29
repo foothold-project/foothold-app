@@ -373,3 +373,96 @@ def test_slam_upload_to_viewer_and_screen_state(trial, seeded, monkeypatch, chan
         assert status['state'] == 'NO_SLAM' and status['reason'] == 'SLAM 자료 없음'
         assert 'slam_pose' not in rt.screen_state(rid)
     assert rid not in rt.arbiter.robots
+
+
+# S9: simulation robots have no phone listener, so sim video and lidar go
+# through this relay. Physical gates (drive switch, owner, serial, field
+# approval) do not apply to a sim; org, archive and ROBOT_READ still do.
+def set_robot(seeded, key, **fields):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session as DBSession
+    from apps.server.fh_server.models import Robot
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.get(Robot, seeded['robots'][key])
+        for name, value in fields.items():
+            setattr(row, name, value)
+        db.commit()
+    engine.dispose()
+
+
+def refused_viewer(client, rid, channel, headers):
+    with pytest.raises(WebSocketDisconnect) as denied:
+        with client.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}', headers=headers):
+            pytest.fail('ineligible viewer accepted')
+    assert denied.value.code == 4403
+
+
+@pytest.fixture
+def sim(drive_trial, seeded, monkeypatch):
+    # Every physical gate closed: drive list empty, no serial, field not approved.
+    for key in ('mine', 'theirs', 'foreign'):
+        set_robot(seeded, key, simulation=True, serial=None, field_approval_expires_at=None)
+    rt = drive_trial.app.state.realtime
+    monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_robots=frozenset()))
+    monkeypatch.setattr(rt, 'field_approved', lambda rid: False)
+    return drive_trial
+
+
+@pytest.mark.parametrize('viewer_name', ['one', 'admin'])
+@pytest.mark.parametrize('channel', ['rgb', 'lidar'])
+def test_sim_robot_media_relays_without_physical_gates(sim, seeded, channel, viewer_name):
+    rid = seeded['robots']['mine']
+    with sim.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}',
+                               headers=app_token(sim, viewer_name)) as viewer:
+        receive(viewer, 'media.status')
+        points = struct.pack('<fff', 1., 2., 3.) if channel == 'lidar' else None
+        assert upload(sim, rid, frame(rid, channel), points).status_code == 202
+        got = receive(viewer, 'media.points' if channel == 'lidar' else 'media.video')
+        assert got['robot'] == str(rid)
+        if points:
+            assert viewer.receive_bytes() == points
+
+
+def test_sim_viewer_without_read_rights_refused(sim, seeded):
+    # 'two' is an operator in the same org who does not own 'mine'.
+    refused_viewer(sim, seeded['robots']['mine'], 'rgb', app_token(sim, 'two'))
+
+
+@pytest.mark.parametrize('case', ['archived', 'other-org'])
+def test_archived_or_other_org_sim_refused(sim, seeded, case):
+    from apps.server.fh_server.models import now
+    key = 'mine' if case == 'archived' else 'foreign'
+    if case == 'archived':
+        set_robot(seeded, 'mine', archived_at=now())
+    rid = seeded['robots'][key]
+    assert upload(sim, rid, frame(rid)).status_code == 403
+    refused_viewer(sim, rid, 'rgb', app_token(sim, 'admin'))
+    refused_viewer(sim, rid, 'rgb', app_token(sim))
+
+
+@pytest.mark.parametrize('gate', ['drive-list', 'owner', 'serial', 'field'])
+def test_physical_robot_media_rules_unchanged(drive_trial, seeded, monkeypatch, gate):
+    rid = seeded['robots']['mine']
+    rt = drive_trial.app.state.realtime
+    monkeypatch.setattr(rt, 'field_approved', lambda r: gate != 'field')
+    if gate == 'drive-list':
+        monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_robots=frozenset()))
+    elif gate == 'owner':
+        set_robot(seeded, 'mine', owner_user_id=None)
+    elif gate == 'serial':
+        set_robot(seeded, 'mine', serial='')
+    assert upload(drive_trial, rid, frame(rid)).status_code == 403
+    refused_viewer(drive_trial, rid, 'rgb', app_token(drive_trial, 'admin'))
+    if gate != 'owner':
+        refused_viewer(drive_trial, rid, 'rgb', app_token(drive_trial))
+
+
+def test_physical_robot_media_still_allowed_when_every_gate_open(drive_trial, seeded, monkeypatch):
+    rid = seeded['robots']['mine']
+    monkeypatch.setattr(drive_trial.app.state.realtime, 'field_approved', lambda r: True)
+    with drive_trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/rgb',
+                                       headers=app_token(drive_trial)) as viewer:
+        receive(viewer, 'media.status')
+        assert upload(drive_trial, rid, frame(rid)).status_code == 202
+        assert receive(viewer, 'media.video')['robot'] == str(rid)
