@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
-import { rt, runSay, useLive, type RunReq } from '../rt';
-import { useAssign, useRef0 } from './missionrun';
+import { failStamp, rt, runSay, useLive, type RunReq } from '../rt';
+import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
 import { IC, Ic } from './missionsu6';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
@@ -29,6 +29,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [key, setKey] = useState(''), [mine, setMine] = useState('');
   void n;
   useEffect(() => { setErr(''); setKey(''); setMine(''); }, [id, scen?.id]);
+  const [errAt, setErrAt] = useState(0);   // 배정 실패를 담은 차례(rt failStamp · 조종권 실패 · 실행 거절과 같은 셈)
 
   const rows: Row[] = [];
   const net = link.at === 'open', lat = s?.latency_ms;
@@ -57,14 +58,15 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
       const k = key || crypto.randomUUID();
       setKey(k); setBusy(true); setErr('');
       api.assign({ scenario_id: scen.id, scenario_version: scen.version, robot_id: robot.id }, k, cancel).then((x) => { setBusy(false); setKey(''); setMade(x); setN((c) => c + 1); },
-        (e: ApiFail) => { setBusy(false); if (e.code === 'CANCELED') return; if (e.said) setKey('');
+        (e: ApiFail) => { setBusy(false); if (e.code === 'CANCELED') return; if (e.said) setKey(''); setErrAt(failStamp());   // 실패마다 새 차례(같은 글이 다시 와도 가장 새 것)
           setErr(e.said ? `배정하지 못했습니다. ${e.message} (${e.code})` : `배정 요청의 답을 받지 못했습니다. ${e.message} 다시 누르면 같은 요청으로 보냅니다.`); });
     } };
   } else if (!on && assign?.status === 'PENDING') why = '배정이 결재를 기다립니다.';
   else if (!robot.sim) why = '실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다.';
   else if (!l.lease) {
-    why = l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중입니다.` : l.holder ? '다른 실행이 조종권을 쥐고 있습니다.' : '실행은 조종권이 있어야 보냅니다.';
-    act = l.holder?.type === 'USER' ? { label: '조종권 요청', run: () => rt.request(robot.id), busy: !!l.outgoing } : l.holder ? null : { label: '조종권 잡기', run: () => rt.take(robot.id), busy: l.busy === 'take' };
+    why = [l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중입니다.` : l.holder ? '다른 실행이 조종권을 쥐고 있습니다.' : '실행은 조종권이 있어야 보냅니다.', l.notice].filter(Boolean).join(' ');   // 조종권 결과(회수 정지 확인 실패 등)도 이 줄에(Codex P2 b316d98a)
+    const g = l.holder?.type === 'RUN' ? null : leaseGate(l, robot, user);   // 담당자 take · 담당 아닌 운영자 request · 총괄 lease_actions(lead 07:28)
+    act = g && { label: g.busy && g.op === 'recall' ? '회수 중…' : g.label, run: () => gateGo(robot.id, g), busy: g.busy };
   } else if (s?.latched) { why = '로봇이 정지 잠금 상태입니다.'; act = { label: '잠금 해제', run: () => rt.unlock(robot.id) }; }
   else if (!on && assign === undefined) why = '배정을 확인하는 중…';
   else if (!on && !ref) why = '배정 · 지도 판을 확인하는 중…';
@@ -75,7 +77,11 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
   const control = (op: RunReq['op']) => { if (robot && own) rt.run(robot.id, op, { run_id: own.run_id }); };
-  const say = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : err;
+  // 가장 새 실패가 앞(03 U8 · Codex 98d1936b · 51141c0c · 8318bde6): 배정 실패 · 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) · 실행 거절 중
+  // 담을 때 매긴 차례(rt failStamp)가 가장 늦은 것. 화면을 닫았다 열어도 차례는 그대로
+  const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
+    runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
+  const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
   return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;

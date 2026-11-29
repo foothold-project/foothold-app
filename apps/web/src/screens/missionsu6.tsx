@@ -19,7 +19,7 @@ import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { FINISH } from './missions';
-import { DAY_FROM, DAY_TO, Guess, KIND, MODES, STATE, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import { DAY_FROM, DAY_TO, Guess, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
@@ -253,7 +253,7 @@ function List({ x, m, p, edit, add }: { x?: Scenario; m: List; p: Plan; edit: (i
 /** 가용 한 줄 글: 바쁨 = 까닭 · 언제까지, 연결 전 · 끊김 = 관제 칩과 같은 판정(robotStatus) */
 export function stateText(a: RobotAvailability, robots: Robot[]) {
   if (a.state === 'BUSY') return `${a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`;
-  if (a.state !== 'OFFLINE') return STATE[a.state];
+  if (a.state !== 'OFFLINE') return STATE[a.state] ?? a.state;   // MAINTENANCE 「점검」 · 모르는 state 는 값 그대로
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
 }
@@ -325,10 +325,10 @@ function TimeBox({ k, value, set }: { k: 'start' | 'end'; value: string; set: (v
     value={d} onChange={(ev) => { const v = ev.target.value; setD(v); if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) set(v); }} onBlur={() => setD(value)} />;
 }
 
-/** 일정 칸 막대 모양: 끝남 kd · 진행 중 kr · 예정(기본) · 작성 중 k2 · 배터리 교체 k3 · 겹침 kx · 재배정안 k4 */
-const look = (s: ScheduleSlot, now: number) => (s.kind === 'DRAFT' ? 'k2' : s.kind === 'BATTERY_SWAP' ? 'k3' : Date.parse(s.end) <= now ? 'kd' : Date.parse(s.start) <= now ? 'kr' : 'kp');
+/** 일정 칸 막대 모양: 끝남 kd · 진행 중 kr · 예정(기본) · 작성 중 k2 · 배터리 교체 k3 · 점검 k5 · 겹침 kx · 재배정안 k4 */
+const look = (s: ScheduleSlot, now: number) => (s.kind === 'DRAFT' ? 'k2' : s.kind === 'BATTERY_SWAP' ? 'k3' : (s.kind as string) === 'MAINTENANCE' ? 'k5' : Date.parse(s.end) <= now ? 'kd' : Date.parse(s.start) <= now ? 'kr' : 'kp');
 const LEGEND: [string, React.CSSProperties][] = [['끝남', { border: '1px solid rgba(255,255,255,.14)' }], ['진행 중', { background: 'rgba(18,184,134,.42)', border: '1px solid #12b886' }],
-  ['예정', { border: '1px solid rgba(255,255,255,.3)' }], ['작성 중', { border: '1px dashed #12b886' }], ['배터리 교체', { border: '1px solid rgba(255,255,255,.12)', background: 'rgba(255,255,255,.06)' }]];
+  ['예정', { border: '1px solid rgba(255,255,255,.3)' }], ['작성 중', { border: '1px dashed #12b886' }], ['배터리 교체', { border: '1px solid rgba(255,255,255,.12)', background: 'rgba(255,255,255,.06)' }], ['점검', {}]];   // 점검 표지는 css k5 와 같은 규칙(data-leg)
 const ROWS = 5;
 
 /** 아래 오늘 일정(GET /schedule): 로봇 줄 · 시각 눈금(08~20, 밖 일정이 있으면 넓힘) · 지금 선 · 막대 · 겹침 · 방금 넣은 칸 · 재배정안 */
@@ -344,9 +344,9 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
     .map((id) => ({ id, name: p.avail?.find((a) => a.robot_id === id)?.robot_name ?? '다른 로봇', bad: false }))];
   const rows = all.slice(page * ROWS, page * ROWS + ROWS);
   const bar = (x: ScheduleSlot, top: number) => { const a = f(x.start), b = Math.max(a, f(x.end)), clash = p.clash.includes(x.id) || !!fix?.items.some((i) => i.slot.id === x.id);
-    const label = x.kind === 'BATTERY_SWAP' ? KIND.BATTERY_SWAP : (x.scenario_id && names(x.scenario_id)) || '임무';
+    const label = slotLabel(x, names);
     // 시안: 배터리 교체 칸은 빗금만(글 없음). 너무 좁은 칸(약 40px 아래)은 글을 빼고 이름은 title · aria-label 로
-    const text = x.kind === 'BATTERY_SWAP' || (b - a) * 1736 < 40 ? '' : label;
+    const text = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE' || (b - a) * 1736 < 40 ? '' : label;   // 점검도 표지만(이름은 aria-label · title)
     return <div key={x.id} className={`bk ${clash ? 'kx' : look(x, now.getTime())}${made === x.id ? ' u6-made' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={clash || undefined} data-x={a} data-w={b - a}
       style={{ left: X(a), width: W(b - a), top: `${top}px`, ...(x.scenario_id ? { cursor: 'pointer' } : {}) }} title={`${label} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}
       {...(x.scenario_id ? { role: 'button', tabIndex: 0, onClick: () => pick(x.id), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(x.id); } } } : {})} aria-label={label}>{text}</div>; };
@@ -355,7 +355,7 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <span className="row" style={{ gap: '12px' }}><span className="ttl" style={{ fontSize: '18px' }}>오늘 일정</span>
         <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {slots.length} 건</span></span><Pager n={all.length} per={ROWS} at={page} go={setPage} label="로봇 줄" /></span>
-      <span className="row lab" style={{ gap: '16px' }} data-legend>{LEGEND.map(([t, s]) => <span key={t} className="leg"><i style={s} />{t}</span>)}
+      <span className="row lab" style={{ gap: '16px' }} data-legend>{LEGEND.map(([t, s]) => <span key={t} className="leg"><i style={s} data-leg={t === '점검' ? 'k5' : undefined} />{t}</span>)}
         {plans.length > 0 && <span className="leg"><i style={{ border: '1.5px dashed #4c9bff' }} />재배정안</span>}</span>
     </div>
     <div className="tlg">

@@ -44,6 +44,12 @@ describe('영어판 안전 줄(함수로 만든 글)', () => {
       out.push(simStopText({ stop: { at: 1, via }, link: s ? { st: s, stAt } : null, step, slotBusy } as unknown as Sim));
     expect(bad(out)).toEqual([]);
   });
+  it('폰 직결 끊긴 뒤: 새 연결 보고 · 옛 STOP 이력 · 확인 전 끊김 (chunk df483bc2)', () => {
+    const out = ['지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고(새 연결): 로봇 풀림 · 출력 있음 · 이력 08:40:01 STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.',
+      '지금 상태는 알 수 없습니다(연결 끊김) · 이력 08:40:01 STOP 확인: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.',
+      '■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요. · 마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0'];
+    expect(bad(out)).toEqual([]);
+  });
   it('보낼 길 없음 · 끊김 · 현장 승인 · 입력 0 안내 · 끊긴 로봇 줄', () => {
     const out = [GATE_STOP_TEXT, STALLED, NO_WAY_TEXT, NOT_SENT_TEXT, ...Object.values(SD_NOTE), lostText(R),
       undelivered({ phase: 'sent', at: 1, n: 1, g0: 0, conn: 0, rev: 0, delivered: false }, st({})) ?? '', undelivered({ phase: 'sent', at: 1, n: 1, g0: 0, conn: 0, rev: 0, delivered: false }, null) ?? ''];

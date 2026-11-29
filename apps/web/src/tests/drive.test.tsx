@@ -73,6 +73,9 @@ afterEach(() => {
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s)!;
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
 const text = () => box.textContent!;
+// D11(lead 07:28 · 07:30): 폰 요청자 시험 일곱은 담당 아닌 운영자의 PC 로봇 탭 길로 옮김(leased11asker.test.tsx · 폰 목록은 ADR-003 으로 담당 로봇만). 담당자는 남이 쥐어도 take
+/** 담당자 take 의 정지 확인을 서버 차례대로(답만 · lease 는 시험이 보냄) */
+const slowTake = () => { const a = w.auto; w.auto = (m) => (m.t === 'lease.take' ? { ok: true } : a?.(m)); };
 const band = () => $('[data-band]').textContent!;
 /** 폰 로봇 연결의 로봇 카드, PC 로봇 탭 목록의 행 */
 const card = (name: string) => [...box.querySelectorAll('.dv-card')].find((li) => li.textContent!.includes(name))!;
@@ -648,68 +651,52 @@ describe('조종 화면', () => {
     expect(text()).toContain('조종 중(나)');
   });
 
-  it(`요청자: 남은 ${REQUEST_S}초 → 자동 거절 → ${COOLDOWN_S}초 재요청 제한 → 다시 가능, 서버 제한 오류는 문구로`, () => {
+  it('담당자 되찾기(남이 쥠 · take): «정지 확인 뒤 받습니다» → 내 lease 는 잠금 상태로 시작', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    click(btn('조종'));
-    expect(w.of('lease.request')).toMatchObject([{ robot: 'r7' }]);   // 남이 조종 중이면 요청
-    expect(w.of('lease.take')).toHaveLength(0);
-    expect(text()).toContain('박OO님에게 요청했습니다. (10초)');
-    expect(btn('조종').disabled).toBe(true);
-    tick(3000);
-    expect(text()).toContain('(7초)');
-    tick(7000);
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'TIMEOUT' });
-    expect(text()).toContain('응답이 없어 요청이 끝났습니다.');
-    expect(text()).toContain('30초 뒤 다시 요청할 수 있습니다.');
-    tick(29_000);
-    expect(btn('조종').disabled).toBe(true);
-    tick(1000);
-    expect(btn('조종').disabled).toBe(false);
-    w.auto = (m) => (m.t === 'lease.request' ? fail('LEASE_REQUEST_COOLDOWN', 'cooldown') : { ok: true });
-    click(btn('조종'));
-    expect(text()).toContain('요청이 거절·시간 초과·취소로 끝난 뒤 30초 안에는 다시 요청할 수 없습니다. 잠시 뒤 다시 누르세요.');
-    expect(text()).not.toContain('cooldown');
-  });
-
-  it('요청자: 수락 → «정지 확인 뒤 받습니다» → 내 lease 는 잠금 상태로 시작', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
+    slowTake();
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
     expect(text()).toContain('로봇 정지를 확인한 뒤 조종권을 받습니다.');
     act(() => push('r7', { latched: true, stop_gen: 2 }));
     recv(lease('r7', KIM, 'L-kim'));
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' });
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
     expect(text()).toContain('조종권을 받았습니다. 잠금 해제 후 조종하세요.');
     expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
     unlock();
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
   });
 
-  it('넘김 실패(정지 확인 실패): «정지 잠금»이 아니라 «정지 확인 실패» + 할 일', () => {
+  it('담당자 되찾기 넘김 실패(정지 확인 실패): «정지 잠금»이 아니라 «정지 확인 실패» + 할 일', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
+    slowTake();
     act(() => push('r7', { latched: false }));
     recv(lease('r7', PARK));
     click(btn('조종'));
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' });
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' });
     expect($('.u1d .u1-chip .u1-st').textContent).toContain('정지 확인 실패');
     expect(text()).toContain(FAIL_TEXT);
     expect(btn('조종').disabled).toBe(false);
   });
 
-  it('조종권 비워짐 알림이 요청자 화면에', () => {
+  it('담당자 되찾기가 취소됨(CANCELED): 조종권 비워짐 알림', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
+    slowTake();
     recv(lease('r7', PARK));
     click(btn('조종'));
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);   // 담당자 = 남이 쥐어도 take(D11 · 정지 확인 넘김)
+    expect(w.of('lease.request')).toHaveLength(0);
     recv(lease('r7', null));
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED' });
+    recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'CANCELED' });
     expect(text()).toContain(FREE_TEXT);
     expect(btn('조종').disabled).toBe(false);
   });
@@ -918,30 +905,6 @@ describe('실시간 연결(05 §9)', () => {
 
 // ── PR #7 검토 B 재현·조정 결정 R2 중 화면 쪽 규칙(판정 규칙은 서버 중재기 시험이 맡는다)
 describe('화면 안전 규칙', () => {
-  it('[B3] 요청자 화면이 숨겨진 뒤 넘겨받은 조종권은 바로 반납', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    click(btn('조종'));
-    hide();
-    recv(lease('r7', null));
-    recv(lease('r7', KIM, 'L-late'));
-    expect(w.of('hidden')).toMatchObject([{ robot: 'r7' }]);
-    tick(200);
-    expect(cmds()).toHaveLength(0);
-  });
-  it('떠난 화면(탭 이동)에 늦게 온 조종권도 바로 반납', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    click(btn('조종'));
-    click(btn('끝내기'));
-    expect(location.hash).toBe('#/drive');
-    recv(lease('r7', KIM, 'L-late'));
-    expect(w.of('hidden')).toMatchObject([{ robot: 'r7' }]);
-    tick(200);
-    expect(cmds()).toHaveLength(0);
-  });
   it('[B6] 폰에도 뎁스 보기', () => {
     mount(true, 'u-park', '#/drive/r7');
     expect([...box.querySelectorAll('button')].some((b) => b.textContent === '뎁스')).toBe(true);
@@ -1363,30 +1326,6 @@ describe('PR #12 검토 1차', () => {
 describe('S0 서버 후속(apps/server README «S0»)', () => {
   const stopOn = () => { const s = $<HTMLButtonElement>('[data-stop]'); expect(s.disabled).toBe(false); expect(s.hidden).toBe(false); };
 
-  it('요청자: 서버 답 전에도 [요청 취소] → lease.cancel, CANCELED 로 대기 표시가 닫힘. 화면이 30 s 를 따로 세지 않고 서버 제한 응답을 안내', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    w.auto = (m) => (m.t === 'lease.request' ? undefined : { ok: true });   // 요청의 답이 아직 안 옴
-    click(btn('조종'));
-    expect(text()).toContain('박OO님에게 요청했습니다.');
-    click(btn('요청 취소'));
-    expect(w.of('lease.cancel')).toMatchObject([{ robot: 'r7' }]);
-    expect(text()).toContain('요청을 취소하는 중입니다.');
-    expect(btn('요청 취소').disabled).toBe(true);
-    stopOn();
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED' });
-    expect(btn('요청 취소')).toBeUndefined();
-    expect(text()).toContain('요청을 취소했습니다.');
-    expect(text()).not.toContain('초 뒤 다시 요청할 수 있습니다');
-    expect(btn('조종').disabled).toBe(false);
-    w.auto = (m) => (m.t === 'lease.request' ? fail('LEASE_REQUEST_COOLDOWN', '30초 뒤 다시 요청하세요.') : { ok: true });
-    click(btn('조종'));
-    expect(text()).toContain('요청이 거절·시간 초과·취소로 끝난 뒤 30초 안에는 다시 요청할 수 없습니다.');
-    expect(btn('요청 취소')).toBeUndefined();
-    stopOn();
-  });
-
   it('조종권자: 요청자가 취소한 CANCELED 로 «넘겨주시겠습니까» 창이 닫히고 계속 조종', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
@@ -1397,19 +1336,6 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     expect(box.querySelector('[role="dialog"]')).toBeNull();
     expect(text()).toContain('요청이 취소되었습니다. 계속 조종합니다.');
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
-    stopOn();
-  });
-
-  it('취소가 늦음(LEASE_REQUEST_STALE) → 쉬운 문구, 서버 문장·코드는 그대로 안 보임', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    w.auto = (m) => (m.t === 'lease.cancel' ? fail('LEASE_REQUEST_STALE', '현재 연결의 요청이 끝났습니다.') : { ok: true });
-    click(btn('조종'));
-    click(btn('요청 취소'));
-    expect(text()).toContain('요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.');
-    expect(text()).not.toContain('LEASE_REQUEST_STALE');
-    expect(btn('요청 취소').disabled).toBe(false);
     stopOn();
   });
 
@@ -1480,23 +1406,6 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     stopOn();
   });
 
-  it('요청자: 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 «조종권이 비었습니다»', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    click(btn('조종'));
-    recv(lease('r7', null));                               // 조종권자가 넘기기 → 정지 확인 중
-    expect(text()).toContain('로봇 정지를 확인한 뒤 조종권을 받습니다.');
-    expect(btn('요청 취소').disabled).toBe(false);
-    click(btn('요청 취소'));
-    expect(w.of('lease.cancel')).toMatchObject([{ robot: 'r7' }]);
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED' });
-    expect(btn('요청 취소')).toBeUndefined();
-    expect(text()).toContain(`요청을 취소했습니다. ${FREE_TEXT}`);
-    expect(text()).not.toContain('정지를 확인한 뒤');
-    stopOn();
-  });
-
   it('조종권자: 넘기는 중 요청자가 취소하면 «계속 조종» 이 아니라 조종권이 비었다고 안내', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
@@ -1508,23 +1417,6 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     expect(text()).toContain(`요청자가 넘김을 취소했습니다. ${FREE_TEXT}`);
     expect(text()).not.toContain('계속 조종합니다');
     expect(btn('조종').disabled).toBe(false);
-    stopOn();
-  });
-
-  it('취소가 확정보다 늦음: 내 lease 를 받은 뒤 STALE → «이미 받았습니다·조종 끝내기» 안내, 취소 단추 없음', () => {
-    mount(true, 'u-kim', '#/drive/r7');
-    serve(KIM, 'r3', 'r7', 'r1');
-    recv(lease('r7', PARK));
-    click(btn('조종'));
-    recv(lease('r7', null));
-    w.auto = (m) => (m.t === 'lease.cancel' ? undefined : { ok: true });
-    click(btn('요청 취소'));
-    recv(lease('r7', KIM, 'L-kim'));
-    recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' });
-    recv({ t: 'reply', id: w.of('lease.cancel')[0].id, ok: false, error: { code: 'LEASE_REQUEST_STALE', message: '현재 연결의 요청이 끝났습니다.', detail: { status: 409 } } });
-    expect(text()).toContain('취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.');
-    expect(btn('요청 취소')).toBeUndefined();
-    expect(btn('조종 끝내기')).toBeDefined();
     stopOn();
   });
 
@@ -3591,13 +3483,14 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
   const actBtn = (t: string) => acts().find((b) => b.dataset.act === t)!;
   const says = () => $('.u1d [data-act-msg]')?.textContent ?? '';
 
-  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
+  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 · 조종권 전은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     expect(acts().map((b) => b.textContent)).toEqual(ACTS.map(([n, t]) => t + (actWhy(n, false) ? '순정 확인 전' : '')));
     expect(acts().map((b) => b.dataset.act)).toEqual(ACTS.map(([n]) => n));
     expect(actBtn('Greet').classList.contains('na')).toBe(true);
-    expect(actBtn('Sit').classList.contains('na')).toBe(false);
+    expect(actBtn('Sit').classList.contains('na')).toBe(true);           // 조종권 전이면 화면이 먼저 막음(lead 06:57)
+    expect(actBtn('Sit').title).toBe('조종 시작 후 사용할 수 있습니다.');
   });
 
   it('조종권 없으면 보내지 않고 까닭 · 조종 중이면 rt.action 한 번(confirmed false) · 입력 0 · 결과는 로봇 보고로', () => {
@@ -3619,9 +3512,10 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
+    expect(actBtn('Greet').disabled).toBe(true);                       // 순정 확인 전 = disabled(누름 없음) · 까닭은 설명(lead 06:57)
+    expect(actBtn('Greet').title).toBe(actWhy('Greet', false));
     click(actBtn('Greet'));
     expect(w.of('action')).toHaveLength(0);
-    expect(says()).toBe(actWhy('Greet', false));
     act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
     expect(actBtn('StandUp').classList.contains('na')).toBe(true);
     click(actBtn('StandUp'));
