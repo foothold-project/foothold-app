@@ -201,7 +201,8 @@ function HeldWays() {
   if (!ways.length) return null;
   const said = ways.map((w) => w.stopText?.() ?? '').filter(Boolean).join(' · ') || (pressed ? '정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요' : '');
   const leave = async () => { setSt('wait'); const ok = (await Promise.all(ways.map((w) => w.leave()))).every(Boolean); if (ok) AppGuard.reload(); else setSt('fail'); };
-  return <>{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
+  const note = ways.map((w) => w.note?.() ?? '').filter(Boolean).join(' · ');
+  return <>{note && <p className="lg-sub" role="status" data-held-note>{note}</p>}{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
     {said && <p className="lg-sub" role="status" data-held-stop-state>{said}</p>}
     <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={stop}>STOP</button>
       <button type="button" className="mbtn sec" data-held-leave disabled={st === 'wait'} onClick={() => { void leave(); }}>나가기</button></div></>;

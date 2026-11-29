@@ -165,7 +165,10 @@ const active = new Map<string, number>();   // 조종 화면이 열린 로봇(�
 const lent = new Set<string>();
 // 조종 화면이 열렸거나 내 lease 가 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
 // 앱 전체가 깨져도(AppGuard 안내 화면) 서버 조종의 STOP · Space · 나가기가 남게(F-COM-01 · Codex gate-dialog P1). 깨지기 직전에 쥐었거나 연 로봇을 적어 둔다
-let crashIds: string[] = [];
+let crashIds: string[] = [], leaveNote = '';
+/** 소켓이 이미 끊겨 반납을 보낼 수 없을 때 안내 화면의 나가기: 이 줄을 보인 채 이만큼 뒤 새로 고침. 서버는 끊긴 연결의 조종권을 마지막 heartbeat 뒤 15 s 에 풀고, 입력은 agent deadman 이 0.3 s 안에 0 (app-lx 13:47) */
+export const LEAVE_NOTE_MS = 1500;
+export const LEASE_EXPIRES_TEXT = '연결이 끊겨 반납을 보내지 못했습니다 · 조종권은 15 초 안에 풀립니다';
 const holding = () => [...new Set([...[...live].filter(([, l]) => !!l.lease).map(([id]) => id), ...active.keys()])];
 const HELD_TEXT: Record<Stop['phase'], string> = { sending: '정지 요청 보내는 중', sent: '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요', fallback: '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요',
   unsure: '정지 접수 확인 못함 · 현장에서 로봇을 멈추세요', failed: '정지 요청 실패 · 현장에서 로봇을 멈추세요' };
@@ -173,13 +176,15 @@ holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease), {
   freeze: () => { crashIds = holding(); },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
   stop: () => { for (const id of crashIds) rt.stop(id); },   // rt.stop = 머리줄 STOP 과 같은 함수(소켓이 죽었으면 HTTP)
   leave: () => {
+    if (crashIds.length && sock?.readyState !== 1) { leaveNote = LEASE_EXPIRES_TEXT; emit(); return new Promise<boolean>((ok) => { setTimeout(() => ok(true), LEAVE_NOTE_MS); }); }
     for (const id of crashIds) if (get(id).lease || get(id).releasing?.why) rt.release(id);
     const done = () => crashIds.every((id) => !get(id).lease && !get(id).releasing);
     return new Promise<boolean>((ok) => { const t0 = now(), poll = () => (done() ? ok(true) : now() - t0 > RELEASE_MS + 500 ? ok(false) : setTimeout(poll, 100)); poll(); });
   },
   stopText: () => crashIds.map((id) => { const p = get(id).stop?.phase; return p ? HELD_TEXT[p] : ''; }).filter(Boolean).join(' · '),
+  note: () => leaveNote,
   watch: (f) => rt.subscribe(f),
-  end: () => { crashIds = []; rt.disconnect(); },   // 안내 화면이 내려감 = 남겨 둔 실시간 연결도 닫음
+  end: () => { crashIds = []; leaveNote = ''; rt.disconnect(); },   // 안내 화면이 내려감 = 남겨 둔 실시간 연결도 닫음
 });
 const gone = new Set<string>();     // 내가 돌려준 lease — 반납 전에 나간 늦은 알림이 되살리지 않게
 const waiting = new Map<string, (r: ScreenReply) => void>();

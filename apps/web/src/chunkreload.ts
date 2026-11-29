@@ -18,6 +18,8 @@ type Gate = { held: () => boolean };
 export type HeldActions = { stop: () => void; leave: () => Promise<boolean>;
   /** 정지 결과 한 줄(안 눌렀으면 '') · 바뀌면 watch 가 알림 */
   stopText?: () => string; watch?: (f: () => void) => () => void;
+  /** 나가기 안내 한 줄(없으면 '') · 바뀌면 watch 가 알림 */
+  note?: () => string;
   /** 앱이 깨진 그 순간(AppGuard getDerivedStateFromError · 조종 화면이 내려가기 전) 한 번: 정지 · 나가기 대상을 적어 둠. 술어가 불리는 순서(import 순서)에 기대지 않음 */
   freeze?: () => void;
   /** 앱이 깨진 것이 확정된 뒤 한 번: 지켜볼 화면이 없어진 실행을 멈춤(일시정지) */

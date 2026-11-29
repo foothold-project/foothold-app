@@ -291,3 +291,19 @@ it('[reviewer 13:41 G] 안내 화면(AppGuard)이 내려가면 남겨 둔 실시
     expect(t.ch.appDown.on).toBe(false);
   } finally { t.done(); }
 });
+
+it('[app-lx 13:47] 소켓이 이미 끊긴 채 나가기: 「조종권은 15 초 안에 풀립니다」 를 보이고 LEAVE_NOTE_MS 전에는 새로 고침 0 · 뒤 1', async () => {
+  const t = await crashHolding({ timers: true });
+  const { LEAVE_NOTE_MS, LEASE_EXPIRES_TEXT } = await import('../rt');
+  try {
+    act(() => { t.w.drop(1006); });
+    await act(async () => { t.leaveBtn().click(); });
+    expect(box!.querySelector('[data-held-note]')?.textContent).toBe(LEASE_EXPIRES_TEXT);
+    expect(LEASE_EXPIRES_TEXT).toContain('조종권은 15 초 안에 풀립니다');
+    expect(t.w.sent.filter((m) => m.t === 'lease.release')).toHaveLength(0);   // 끊긴 소켓에 보내지 않음
+    await act(async () => { vi.advanceTimersByTime(LEAVE_NOTE_MS - 50); });
+    expect(t.reload).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(100); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
