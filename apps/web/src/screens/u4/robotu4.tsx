@@ -266,7 +266,7 @@ function Cam({ fs, big, can, b }: { fs: Feeds; big: boolean; can: boolean; b: Bo
 
 /** 가운데 3D(팀장 23:48): 로봇 정보를 보는 자리 · 늘 정면(현장 장면 없음 · 운행은 오른쪽 칸). 실제 관절값 · 자세 · 서버 applied 로 움직이고,
  *  충전 · 점검이면 시안 u5_1 바닥 표시(padMesh), 시뮬은 파란 로봇 · 파란 점(관제 타일과 같은 cyber 꼴) */
-function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt }: { r: Robot; q: number[] | null; down: boolean; walk: boolean; pad: PadKind | null; drive: Go2Api['drive']; hot: Record<string, string>;
+function Stage({ r, q, tilt, down, walk, pad, drive, hot, temps, track, at, atAt }: { r: Robot; q: number[] | null; tilt: Go2Api['tilt']; down: boolean; walk: boolean; pad: PadKind | null; drive: Go2Api['drive']; hot: Record<string, string>;
   /** 지도 자세(D5 매치무브, state.location x · y · yaw) · 없으면 바닥 흐름 */ at?: MapPose | null; /** 그 자세의 updated_at(묵으면 걸음 멈춤) */ atAt?: string | null;
   /** 관절을 따라가는 경고 라벨(D4) · j = glb 마디 이름 */ track?: { j: string; text: string; color: string } | null;
   /** 점검 탭: 관절 온도(JOINTS 순서) · 주면 마우스를 올린 관절의 이름 · 온도를 띄움(시안 u4_4) */ temps?: (number | null)[] | null }) {
@@ -277,7 +277,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt }: { 
     if (a.fallback) cv.current.style.visibility = 'hidden';   // WebGL 을 못 만든 캔버스는 숨겨 시안 어두운 바탕 그대로
     return () => { a.dispose(); g.current = null; };
   }, [r.id, sim]);
-  useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; } });
+  useEffect(() => { if (g.current) { g.current.q = q; g.current.tilt = tilt; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; } });
   const pin = useRef<HTMLSpanElement>(null);
   useEffect(() => { const a = g.current, el = pin.current; if (!a || !el || !track) return; a.tags.set(track.j, el); return () => { a.tags.delete(track.j); }; }, [track?.j, r.id, sim]);
   const key = JSON.stringify(hot);
@@ -548,6 +548,8 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const rl = useRobotLine(r.id, c.user.id), line = tab === 'drive' ? rl : null;   // 시안 u11_2 ~ u11_5 한 줄. 뜨면 아래 옛 글은 비켜 섬
   const now = rt.now(), fresh = !!s && now - l.stateAt < REPORT_STALE_MS;
   const pose = go2Pose(s, fresh), temps = go2Temps(s, fresh, s ? (now - l.stateAt) / 1000 : 0);
+  const { roll, pitch } = s?.robot_info?.attitude ?? {};
+  const tilt = r.sim && pose && roll != null && pitch != null && Number.isFinite(roll) && Number.isFinite(pitch) ? { roll, pitch } : null;
   // 시안 u11_5: 서버와 실시간이 끊기거나 거절되면 연결 칸 = 「서버 연결 안 됨」(노랑). 덧말 「현장 Wi-Fi」 는 줄 값이 없어 비움(지어내지 않음)
   const link = rt.link(), cut = link.at === 'lost' || link.at === 'denied', ms = link.at === 'open' && link.latencyMs != null ? `${Math.round(link.latencyMs)} ms` : '';
   const online = s?.connection === 'ONLINE';
@@ -575,13 +577,22 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const down = tileLying({ x: r, act: actOf(r, false), charging: !!av?.charging });
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
   const lie = pose ? s?.posture?.state === 'LYING' : down;
+  const simStock = r.sim === true, posture = s?.posture?.state;
+  const postureBusy = s?.posture_result?.status === 'RUNNING';
+  const heldSimPose = simStock && posture === 'TRANSITIONING' && !postureBusy && res?.status !== 'RUNNING'
+    && (postureHalted(s) || res?.status === 'FAILED');
   const walk = moving ? `걷는 중 · ${sp.toFixed(1)} m/s ${a && a[0] < 0 ? '뒤로' : a && Math.abs(a[1] ?? 0) > Math.abs(a[0] ?? 0) ? '옆으로' : '앞으로'}`
-    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
+    : (simStock ? heldSimPose : postureHalted(s)) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : pose || (online && sp != null) ? '서 있음' : '걷기 보고 없음');
   // 3D 관절 색(D4): 두 칸 · 시뮬 · 데모 · 실기 모두 jointHeat 하나 = 관절마다 주의 50 노랑 · 경고 60 주황 · 위험 70 빨강
   const hot: Record<string, string> = heatPaint(jointHeat(temps?.joints));
   const ready = d.ready;
   // 시안 u4_9 정지됨 · u4_10 다시 시작 확인: 내 조종 중 로봇이 정지 잠김이면 정지 칸 자리에 「다시 시작」(잠금 해제) · Damping, 조종 줄 · 손잡이는 흐리게
   const latched = mine && online && s?.latched === true, lying = s?.posture?.state === 'LYING';
+  const raiseBeforeUnlock = simStock && (lying || posture === 'TRANSITIONING');
+  const restartBody = () => {
+    if (!raiseBeforeUnlock) return d.unlockAsk();
+    if (!postureBusy) rt.posture(r.id, 'stand_up', (why) => say(why || '일어서기 요청을 보냈습니다.'));
+  };
   // 연 창은 그때의 STOP 에만: 잠금이 다른 곳에서 풀리거나 세대(stop_gen)가 바뀌면 창 자체를 닫는다(숨기기만 하면 새 STOP 때 저절로 다시 뜸 · 검토 H1)
   // 「다시 시작」 · 걷기 모드 창은 연 때의 stop_gen · 조종권(lease)에 묶는다(robotact useRestartAsk · 폰 조종과 같은 규칙). 바뀌거나 조종권을 잃으면 창을 닫고,
   // 보내는 단추는 누르는 순간 저장소 값으로 다시 봐서 같을 때만 보낸다. 걷기 모드 창은 잠김과 무관(잠김이면 stop_gen 이 바뀌어 닫힘)
@@ -612,18 +623,18 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
-    const no = actWhy(name, lowlevel); if (no) return say(no);
+    const no = simStock ? '' : actWhy(name, lowlevel); if (no) return say(no);
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
     d.zero(); say('서버 접수를 기다리고 있습니다.');
     rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
-  const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
+  const offAct = (name: ScreenAction['action']) => !simStock && actOff(name, lowlevel);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
-  const posture = s?.posture?.state;
   const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
-    || postureWhy(name, posture)
-    || actWhy(name, lowlevel);
+    || (simStock && res?.status === 'RUNNING' ? '동작을 마치면 다시 누를 수 있습니다.' : '')
+    || (heldSimPose && name === 'StandUp' ? '' : postureWhy(name, posture))
+    || (simStock ? '' : actWhy(name, lowlevel));
   // D11 A 요청자(담당 아닌 운영자): 폰과 같은 요청 줄 + 서버 결과 글을 조종 시작 옆 한 줄에(조종 중이어도 · 남은 초는 250 ms 마다)
   const [, setTickN] = useState(0);
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
@@ -650,7 +661,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
     {/* 시안 u11_4: 리모컨 우선이면 모드 칸 아래 「걷는 중 · 멈춘 뒤 바꾸기」(걷는 동안만) · 조종 단추 위 「리모컨 조종 중」 */}
     {line?.at === 'remote' && moving && <div className="whyb" style={{ left: '495px', top: '140px' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</div>}
     {line?.at === 'remote' && <div className="whyb" style={{ right: '60px', top: '846px' }} data-u4-whyb="drive">{INFO}리모컨 조종 중</div>}
-    <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(pose?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={pose?.q ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
+    <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(pose?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={pose?.q ?? null} tilt={tilt} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
       at={mapPose(online ? s?.location : null)} atAt={online ? s?.location?.updated_at ?? null : null}
       track={hotTag && temps ? { j: JOINTS[temps.hot].replace(/_joint$/, ''), text: hotTag, color: heatCss(tempLevel(hotJ) ?? 'bad') } : null} />
       <span className="g dk tag hint"><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>끌어서 돌려 보기</span>
@@ -704,7 +715,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
           const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
           return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
             aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>
-            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}<em>{name === 'StandUp' && !lowlevel ? 'L2+A' : name === 'StandUp' ? em : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
+            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}{(!simStock || name !== 'StandUp') && <em>{name === 'StandUp' && !lowlevel ? 'L2+A' : name === 'StandUp' ? em : off && !lowlevel ? '순정 확인 전' : em}</em>}</div>;
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg}</div>
         {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}
@@ -729,11 +740,11 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
     {askNow && <><div className="veil" onClick={restart.close} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="다시 시작 확인" data-u4-restart-ask>
         <span className="ttl">{r.name} 을 일으킬까요?</span>
-        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }}>그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.</p>
+        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }}>{raiseBeforeUnlock ? '일어선 뒤 「다시 시작」으로 조종을 재개할 수 있습니다.' : '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.'}</p>
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="fld xclose" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px', fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit', cursor: 'pointer' }} data-u4-restart-cancel onClick={restart.close}>취소</button>
           <button type="button" className="btnp" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px', fontFamily: 'inherit', border: '0', cursor: 'pointer' }} data-u4-restart-go
-            onClick={() => { if (askNow && !lentWhy) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
+            onClick={() => { if (askNow && !lentWhy) restart.go(restartBody); else restart.close(); }}>일어서기</button>
         </div>
       </div></>}
     {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />

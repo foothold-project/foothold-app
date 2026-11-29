@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
-import { createPosture, reportedCmd } from './posture.mjs';
+import { createPosture, isStockAction, reportedCmd } from './posture.mjs';
 import { createRate } from './rate.mjs';
 
 const { values: a } = parseArgs({ options: {
@@ -54,11 +54,12 @@ sim.physStep = () => { physStep(); addVitals(); };
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
+let lastStateT = -Infinity;
 
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
-const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); };
+const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); posture.cancelAction('STOPPED'); };
 // 빈 배터리 · 충전 중 (S16, vitals.mjs CHARGER): 움직이지 않는다. 이동 명령 0 · 서 있으면 엎드리기 · 일어서기 받지 않음.
 // 실기 Go2 X 도 켠 채 충전되지 않고 (배터리를 빼서 충전), 다 쓰면 꺼진다. 실행 거절 (BATTERY_EMPTY · BATTERY_CHARGING) 은 부모.
 const powerless = () => vitals.charging() || vitals.empty();
@@ -76,17 +77,25 @@ function onLine(line) {
   try { m = JSON.parse(line); } catch { m = null; }
   const kind = m && typeof m === 'object' && !Array.isArray(m) ? m.t : undefined;
   if (kind === 'cmd' && validCmd(m.v)) {
-    if (!stopRequested && !resetting) { cmd = m.v.slice(); cmdAt = now(); }
+    if (!stopRequested && !resetting && !posture.actionBusy) { cmd = m.v.slice(); cmdAt = now(); }
   } else if (kind === 'stop') { stop(); if (autoRising) { autoRising = false; posture.halt(); } }
   else if (kind === 'charge' && m.on === false) { vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq; }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
+  else if (kind === 'action' && isStockAction(m.action) && typeof m.request_id === 'string'
+           && m.request_id.length > 0 && m.request_id.length <= 128) {
+    const refusal = stopRequested || resetting ? 'STOPPED' : powerless() ? 'BATTERY_UNAVAILABLE'
+      : cmd.some((v) => v !== 0) && now() - cmdAt <= CMD_TTL_S ? 'MOVING' : null;
+    if (posture.requestAction(m.request_id, m.action, refusal)) {
+      cmd = Z; cmdAt = -Infinity; lastApplied = Z; autoRising = false;
+    }
+  } else if (kind === 'action.cancel' && typeof m.request_id === 'string') { posture.cancelAction('STOPPED', m.request_id); }
   else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
     // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
     // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
-    if (m.action === 'halt') { autoRising = false; posture.halt(); }
+    if (m.action === 'halt') { autoRising = false; if (!posture.actionBusy) posture.halt(); }
     // 받아들여진 자세만 자동 일어서기를 대신한다. 거절 (이미 일어서는 중 등) 이면 autoRising 그대로: 다음 STOP 이 멈춘다 (Codex P2, 8a8dbf93).
     else if (!resetting && !(m.action === 'stand_up' && powerless()) && posture.request(m.action)) { poweredDown = false; autoRising = false; }
   } else if (kind === 'reset') {
@@ -98,12 +107,17 @@ function onLine(line) {
 function emit() {
   const q = sim.d.qpos, up = world.upright(), ttlExpired = now() - cmdAt > CMD_TTL_S;
   const t = simBase + sim.t;
+  // The bridge treats an unsafe gate at the previous physics stamp as a feedback fault.
+  // Let a planned PD hold advance physics before reporting it. STOP and reset still report immediately.
+  if (!stopRequested && !resetting && !posture.ready && t === lastStateT) return;
+  lastStateT = t;
   // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
   const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말. 넘어졌으면 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
     posture: up < 0.5 ? 'UNKNOWN' : posture.state,
+    action_result: posture.actionResult,
     x: q[0], y: q[1], z: q[2], yaw: Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6])),
     vx: sim.linB[0], vy: sim.linB[1], wz: sim.angB[2], tilt_deg: Math.acos(Math.max(-1, Math.min(1, up))) * 180 / Math.PI,
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
@@ -150,7 +164,11 @@ const loop = setInterval(async () => {
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
       const off = powerless();
-      if (off && !resetting && posture.state === 'STANDING') { posture.request('stand_down'); poweredDown = true; } // 서 있을 때만
+      if (off && !resetting) {
+        const interrupted = posture.actionBusy;
+        posture.cancelAction('BATTERY_UNAVAILABLE');
+        if ((interrupted || posture.state === 'STANDING') && posture.request('stand_down')) poweredDown = true;
+      }
       if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;

@@ -20,11 +20,11 @@ beforeEach(() => {
   settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
 });
 afterEach(() => { act(() => root?.unmount()); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
-function mount() {
+function mount(simulation = false) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r))} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: !simulation, sim: simulation } : r))} />); });
 }
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 function serve(...ids: string[]) {
@@ -55,6 +55,28 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
     expect(g.tabIndex).toBe(-1);
     expect(g.style.pointerEvents).toBe('none');
     expect(g.title).toContain('순정');
+  });
+  it('START 시뮬에서 인사를 보내고 엎드린 뒤 일어서기를 보낸다', () => {
+    mount(true); serve('r7');
+    click($('[data-u4-drive]')!);
+    act(() => push('r7', { control: 'LOWLEVEL', latched: false, posture: { state: 'STANDING', mode: null } }));
+    click($('[data-u4-act="Greet"]')!);
+    expect(w.of('action').map((f) => f.action)).toEqual(['Greet']);
+    act(() => push('r7', { posture: { state: 'LYING', mode: null } }));
+    click($('[data-u4-act="StandUp"]')!);
+    expect(w.of('action').map((f) => f.action)).toEqual(['Greet', 'StandUp']);
+  });
+  it('엎드린 채 STOP 잠긴 시뮬은 먼저 세우고 새 확인으로 잠금을 푼다', () => {
+    mount(true); serve('r7');
+    click($('[data-u4-drive]')!);
+    act(() => push('r7', { latched: true, posture: { state: 'LYING', mode: null } }));
+    const restart = () => { click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); };
+    restart();
+    expect(w.of('posture').map((f) => f.action)).toEqual(['stand_up']);
+    expect(w.of('unlock')).toEqual([]);
+    act(() => push('r7', { latched: true, posture: { state: 'STANDING', mode: null } }));
+    restart();
+    expect(w.of('unlock')).toHaveLength(1);
   });
   it('조종 중 · 엎드림이면 일어서기만 · 바뀌는 중이면 모두 막힘 · 서 있으면 풀림', () => {
     mount(); serve('r7');

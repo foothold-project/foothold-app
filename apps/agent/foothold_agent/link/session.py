@@ -117,9 +117,11 @@ class Session:
         self.gait_handler = None
         # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
         self.posture_handler = None
+        self.action_handler = None
         self.run_gate = None  # () -> refusal code or None for run.start / resume (MuJoCo battery, S16)
         self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
         self._gait_gen = None     # Core.stop_gen when the running gait switch was accepted
+        self._action_gen = None
         self._still_axes = []
         self.ack_pending = False
         self._messages = History(MAX_BUFFER - 1, lambda m: m.get('code') in SAFETY_EVENTS or m.get('t') == 'run.update'
@@ -229,6 +231,12 @@ class Session:
             self._event("EXECUTOR_STALLED")
         if self.holder_type == "RUN" and (self.run is None or self.run["status"] != "RUNNING"):
             self.core._void()
+        if self.action_busy:
+            if self.core.stop_gen != self._action_gen:
+                self.cancel_action('STOPPED')
+            elif self.link_lost:
+                self.cancel_action('DISCONNECTED')
+            self.core._void()
         self.core.out = self.core.applied()
         reason = self.movement_gate() if self.movement_gate else None
         if reason:
@@ -237,6 +245,9 @@ class Session:
             self.core.reason = reason
 
     def _command_input(self, axes):
+        if self.action_busy:
+            self.core._void()
+            return
         if self.gait_switching():
             # A running switch drops every input, zero included, and keeps need_neutral (Codex A7 P2 #1,
             # 90ab940f): a stick still held through the switch never moves the body after it, only a
@@ -265,6 +276,8 @@ class Session:
         self._posture_watch()
         if self.posture_handler is not None:
             measured["posture_result"] = deepcopy(self.posture_handler.refresh(self._telemetry))
+        if self.action_handler is not None:
+            measured["action_result"] = deepcopy(self.action_handler.refresh(self._telemetry))
         self._produced_metrics = measured.pop("metrics", None)  # 보낼 때 attach 가 쓴다
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
@@ -341,6 +354,7 @@ class Session:
             self._output_stall_locked = True
             if self.posture_handler is not None:
                 self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
+            self.cancel_action('WATCHDOG')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
             self.core.stop("output stalled")
@@ -477,11 +491,13 @@ class Session:
         # A socket close doesn't restart the last-frame grace clock. The caller
         # must continue tick() while connecting/backing off.
         self.connected = False
+        self.cancel_action('DISCONNECTED')
         self._cancel_gait()  # a switch never completes across a link loss: the old mode stays (Codex A7 P2)
         return self._finish()
 
     def transport_closed(self, close_code, *, retry):
         self.connected = False
+        self.cancel_action('DISCONNECTED')
         self._cancel_gait()
         self._event("SERVER_CLOSED", close_code=close_code, retry=retry)
         if not retry:
@@ -510,6 +526,7 @@ class Session:
 
     def shutdown(self):
         self.connected = False
+        self.cancel_action('DISCONNECTED')
         if self.posture_handler is not None:
             self.posture_handler.cancel('DISCONNECTED')
         if self.gait_handler is not None:
@@ -569,6 +586,7 @@ class Session:
             lease, holder, run_id = None, None, None
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
+            self.cancel_action('LEASE_CHANGED')
             if self.posture_handler is not None:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
@@ -655,6 +673,7 @@ class Session:
         if kind == "lease":
             self._lease(frame)
         elif kind == "stop":
+            self.cancel_action('LEASE_CHANGED' if hold else 'STOPPED')
             if self.posture_handler is not None and not hold:
                 self.posture_handler.cancel('STOPPED')  # same as go2_direct DriveSession: STOP ends the job
             if self.gait_handler is not None and not hold:
@@ -667,8 +686,11 @@ class Session:
                 self.stop_ref = ref
             # A handover adds no robot STOP; a robot already latched keeps getting its STOP refreshed.
             actions = () if hold and not self.core.latch else (MotionCommand("stop"),)
-        elif kind == "unlock" and self.posture_handler is not None and self.posture_handler.busy:
+        elif kind == "unlock" and (self.action_busy or (self.posture_handler is not None and self.posture_handler.busy)):
             pass  # go2_direct: no unlock while a posture runs
+        elif kind == "action" and self.action_handler is not None:
+            self._action(frame, self.lease_confirmed and self.holder_type == "USER"
+                         and frame.get("lease_id") == self.lease_id)
         elif kind == "posture" and self.posture_handler is not None:
             if self.posture_handler.valid(frame):
                 actions = self._posture(frame, self.lease_confirmed and self.holder_type == "USER"
@@ -770,7 +792,8 @@ class Session:
                 # return needs a planner: unsupported, never creates motion.
         # Echo only the opaque challenge; the server measures on its own clock.
         # No command authority, lease heartbeat or Core feedback is created.
-        effects = self._finish(actions, state=kind in {"lease", "stop", "unlock", "posture"})
+        effects = self._finish(actions, state=kind in {"lease", "stop", "unlock", "posture"}
+                               or (kind == "action" and self.action_handler is not None))
         ping_id = frame.get('ping_id')
         if kind == 'ping':
             self.server_metrics = advertised(frame)
@@ -784,9 +807,30 @@ class Session:
         if accepted:
             self.core.speed_cap = cap
 
+    @property
+    def action_busy(self):
+        return self.action_handler is not None and self.action_handler.busy
+
+    def cancel_action(self, reason):
+        if self.action_handler is not None:
+            self.action_handler.cancel(reason)
+
+    def _action(self, frame, authorized, busy=False):
+        if self.action_handler.request(frame, authorized=authorized, latched=self.core.latch,
+                moving=self.core.intent != Z or self.core.out != Z, telemetry=self._telemetry,
+                busy=busy or (self.posture_handler is not None and self.posture_handler.busy)
+                     or (self.gait_handler is not None and self.gait_handler.busy)):
+            self._action_gen = self.core.stop_gen
+            self.core._void()
+
+    def action(self, frame, authorized, busy=False):
+        self._advance()
+        self._action(frame, authorized, busy)
+        return self._finish(state=True)
+
     def _posture(self, frame, authorized, busy=False):
         """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""
-        if self.posture_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
+        if self.posture_handler.request(frame, authorized=authorized, busy=busy or self.action_busy, telemetry=self._telemetry,
                                         moving=self.core.intent != Z or self.core.out != Z):
             self.core.stop("posture requested")
             self._posture_gen = self.core.stop_gen
@@ -803,7 +847,7 @@ class Session:
         """Accepted simulated gait switch: zero now and while it runs (_command_input), never a persistent
         latch (Codex A7 P2: the child walks the same policy in every mode; SF-02 keeps latches for STOP
         and faults). The next motion needs a fresh neutral, as after any voided input."""
-        if self.gait_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
+        if self.gait_handler.request(frame, authorized=authorized, busy=busy or self.action_busy, telemetry=self._telemetry,
                                      latched=self.core.latch, moving=self.core.intent != Z or self.core.out != Z):
             self.core._void()
             self._gait_gen = self.core.stop_gen

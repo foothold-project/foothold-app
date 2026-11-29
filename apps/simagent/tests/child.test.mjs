@@ -31,6 +31,85 @@ function startChild(args = []) {
   return { p, states, until, send, exited, stderr: () => stderr };
 }
 
+test('stock actions move measured joints, release the policy and yield to STOP', { skip, timeout: 90000 }, async (t) => {
+  const c = startChild();
+  const request = (action, id = action) => c.send({ t: 'action', action, request_id: id });
+  const result = async (id, status) => {
+    const next = await c.until((s) => s.action_result?.request_id === id &&
+      (s.action_result.status === status || s.action_result.status === 'FAILED' || s.action_result.status === 'REJECTED'), 18000);
+    assert.equal(next.action_result.status, status, `${id}: ${next.action_result.code} (upright=${next.upright})`);
+    return next;
+  };
+  const delta = (a, b) => Math.max(...a.joint_q.map((v, i) => Math.abs(v - b.joint_q[i])));
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still);
+    for (const action of ['Sit', 'Stretch', 'Hello', 'Heart', 'Greet', 'StandDown', 'StandUp']) {
+      const before = await c.until((s) => s.body_still);
+      request(action);
+      const running = await result(action, 'RUNNING');
+      assert.equal(running.policy_running, false, action);
+      const previous = c.states[c.states.indexOf(running) - 1];
+      if (previous?.policy_running) assert.ok(running.sim_t > previous.sim_t, `${action}: PD hold has a new physics stamp`);
+      const moved = await c.until((s) => s.action_result?.request_id === action && delta(s, before) > .28);
+      assert.deepEqual(moved.cmd_applied, [0, 0, 0]);
+      const done = await result(action, 'SUCCEEDED');
+      assert.equal(done.posture, action === 'StandDown' ? 'LYING' : 'STANDING', action);
+      assert.equal(done.policy_running, action !== 'StandDown');
+      assert.equal(done.fallen, false, action);
+      const peak = Math.max(delta(moved, before), ...c.states
+        .filter((s) => s.action_result?.request_id === action && s.sim_t <= done.sim_t)
+        .map((s) => delta(s, before)));
+      t.diagnostic(`${action}: max Δq=${peak.toFixed(3)} rad, ${(done.sim_t-running.sim_t).toFixed(2)} sim s`);
+    }
+    await c.until((s) => s.body_still);
+    request('Stretch', 'interrupted');
+    await result('interrupted', 'RUNNING');
+    c.send({ t: 'cmd', v: [0.4, 0, 0] });
+    c.send({ t: 'stop' });
+    const stopped = await result('interrupted', 'FAILED');
+    assert.equal(stopped.action_result.code, 'STOPPED');
+    assert.equal(stopped.stop_requested, true);
+    assert.equal(stopped.posture, 'TRANSITIONING');
+    assert.equal(stopped.policy_running, false);
+    assert.deepEqual(stopped.cmd_applied, [0, 0, 0]);
+    const later = await c.until((s) => s.sim_t > stopped.sim_t + 1.5);
+    assert.deepEqual(later.action_result, stopped.action_result);
+    assert.deepEqual(later.cmd_applied, [0, 0, 0]);
+    c.send({ t: 'posture', action: 'stand_up' });
+    await c.until((s) => s.stop_requested && s.posture === 'STANDING');
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.body_still);
+    request('StandDown', 'interrupted-posture');
+    await result('interrupted-posture', 'RUNNING');
+    c.send({ t: 'stop' });
+    const held = await result('interrupted-posture', 'FAILED');
+    assert.equal(held.action_result.code, 'STOPPED');
+    assert.equal(held.posture, 'TRANSITIONING');
+    assert.equal(held.policy_running, false);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const recovered = await c.until((s) => s.posture === 'STANDING' && s.sim_t > held.sim_t);
+    assert.equal(recovered.stop_requested, true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested);
+    const drive = setInterval(() => c.send({ t: 'cmd', v: [0.2, 0, 0] }), 50);
+    try {
+      await c.until((s) => s.cmd_applied[0] === 0.2);
+    } finally {
+      clearInterval(drive);
+    }
+  } catch (error) {
+    const last = c.states.at(-1);
+    t.diagnostic(JSON.stringify({ posture: last?.posture, sim_t: last?.sim_t, still: last?.body_still,
+      stopped: last?.stop_requested, upright: last?.upright, action: last?.action_result, stderr: c.stderr().slice(-200) }));
+    throw error;
+  } finally {
+    c.p.stdin.end();
+    await c.exited;
+  }
+});
+
 test('시작은 STOP 상태 · v2_live/state/1 · 20 Hz 안팎', { skip, timeout: 30000 }, async () => {
   const c = startChild();
   try {

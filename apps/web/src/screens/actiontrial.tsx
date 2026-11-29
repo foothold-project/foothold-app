@@ -43,6 +43,11 @@ const REASONS: Record<string, string> = {
   START_ACTIVE: 'START 저수준 제어로 바뀌어 순정 동작을 멈췄습니다', LOWLEVEL_UNSUPPORTED: '저수준 제어 중에는 이 동작을 쓸 수 없습니다', FACTORY_UNSUPPORTED: 'START 저수준 제어 중에만 쓸 수 있는 동작입니다',
   RUNNER_NOT_CONNECTED: 'START 실행기와 아직 연결되지 않았습니다 · 리모컨 키로 하세요', RUNNER_SENT: 'START 실행기에 보냈습니다 · 실제 동작은 현장에서 확인하세요',
   RUNNER_SEND_FAILED: 'START 실행기에 보내지 못했습니다', MODE_READ_ONLY: '안전한 전환 대상이 확인되지 않아 현재 모드 조회만 가능합니다',
+  SIM_PENDING: '시뮬레이터 응답을 기다리고 있습니다', CONFIRMED: '시뮬레이터 동작을 마쳤습니다',
+  WRONG_POSTURE: '현재 자세에서 실행할 수 없습니다', FALLEN: '시뮬 로봇이 넘어져 동작을 멈췄습니다',
+  BATTERY_EMPTY: '배터리가 비었습니다', BATTERY_CHARGING: '배터리를 충전 중입니다',
+  BATTERY_UNAVAILABLE: '배터리가 비었거나 충전 중입니다', SIM_ACTION_SEND_FAILED: '시뮬레이터에 요청을 보내지 못했습니다',
+  SIM_TIMEOUT: '시뮬레이터 동작 결과를 기다리는 시간이 초과됐습니다',
 };
 export function actionResultText(result: ActionResult) {
   const status = { RUNNING: '대기', SUCCEEDED: '성공', REJECTED: '거부', FAILED: '실패' }[result.status];

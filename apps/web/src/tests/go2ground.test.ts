@@ -37,6 +37,14 @@ describe('Go2 3D · 자세별 바닥 맞춤', () => {
     expect(Math.abs(minY(root))).toBeLessThan(1e-6);
   });
 
+  it('시뮬 측정 pitch 가 음수인 앉기에서 앞쪽이 들리고 바닥점은 유지된다', () => {
+    const { root, joints } = fake();
+    applyQ(root, joints, POSES['앉기'], { roll: 0, pitch: -0.6 });
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
+    expect(forward.y).toBeGreaterThan(0.5);
+    expect(Math.abs(minY(root))).toBeLessThan(1e-6);
+  });
+
   it('관절값 없음 + posture LYING → 시안 엎드림 자세 · 바닥 y=0 · 관절값이 오면 관절값이 이김 · posture 없으면 서기', () => {
     expect(poseQ(null, true)).toBe(DOWN);
     // 엎드림 = 관절 한계 안(종아리 하한 -2.72 · 넘으면 종아리가 들림): thigh 1.36 · calf -2.72 · hip 은 서기 값
