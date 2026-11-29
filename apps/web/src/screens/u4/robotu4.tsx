@@ -10,7 +10,7 @@ import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../.
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
 import { useWake, WakePill } from '../../wake';
-import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
@@ -429,6 +429,9 @@ export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`; 
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
   : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
+/** A3 P0: 조종권 없이 정지 잠긴 내 담당 로봇 · 「재개」 를 누르면 받기 → 풀기 → 이어 감 */
+export const TAKE_RESUME_HOW = '정지 잠금 · 「재개」 를 누르면 조종권을 받아 잠금을 풀고 임무를 이어 갑니다';
+const TAKE_RESUME_MS = 15_000;
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
   const a = leaseNow(r);
   if (a === 'request') return '정지 잠금 · 조종권을 요청해 받으면 풀 수 있습니다';
@@ -758,6 +761,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 재개를 보낸 때의 STOP 차례: 그 뒤 새 STOP 이 없으면 재개 거절이 옛 STOP 줄보다 먼저(Codex 44df44ae P2) · 새 STOP 이면 STOP 줄(b77e858c P1)
   // 다시 잠김(다른 콘솔 STOP 포함)이면 재개 거절보다 지금 잠금 · 정지 확인 줄이 먼저(Codex 62a9b905 P1 · 02 L60)
   const stopNewer = (l.stop?.n ?? null) !== (rq?.stopN ?? null);   // 보낸 때의 STOP 차례는 rt 재개 요청에(다시 마운트해도 같음 · reviewer 62a9b905)
+  // A3 P0 (팀장 14:33 「정지 뒤 재개 없음」): 임무(RUN) · 남이 아닌 빈 조종권으로 정지 잠긴 내 담당 로봇은 「재개」 한 번 = 조종권 받기 → 받으면 위 재개 길(풀기 → 0 → resume)
+  const [afterTake, setAfterTake] = useState<{ op: Op; at: number } | null>(null);
+  const takeGo = !mine && can && online && !d.off && !d.takeWhy && !holdWhy(r, c.user.id) && !lentWhy && stopHeld(s) && d.stopLine?.tone !== 'bad';
+  const takeResume = (op: Op = 'resume') => { if (afterTake) return; setAfterTake({ op, at: rt.now() }); d.take(); };
+  useEffect(() => {
+    if (!afterTake) return;
+    if (rt.now() - afterTake.at > TAKE_RESUME_MS) return setAfterTake(null);
+    if (!mine) return;
+    setAfterTake(null);
+    if (stopHeld(rt.get(r.id).state)) openRestart(afterTake.op);
+  }, [afterTake, mine, l.rev]);
   const runGo = (op: Op) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }); } };
   const resumeGo = () => runGo('resume');
   useEffect(() => {
@@ -798,7 +812,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
   const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
-  const lockTag = !mine && stopHeld(s) && d.stopLine?.tone !== 'bad' ? lockHow(c, r, l.holder ?? r.holder ?? null, can) : null;
+  const lockTag = !mine && stopHeld(s) && d.stopLine?.tone !== 'bad' ? (takeGo ? TAKE_RESUME_HOW : lockHow(c, r, holderOf(r), can)) : null;
   const offTag = can && d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 «조종 시작»을 다시 누르세요' : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
   const tagTop = line ? 92 : 24;
@@ -899,6 +913,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>
         : <div data-go="u4_9_stopped" className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
+      {!latched && takeGo && <button type="button" className="vgo resume" onClick={() => takeResume()} aria-busy={afterTake ? true : undefined} data-u4-take-resume data-a23="resume">{afterTake ? '조종권 받는 중…' : '재개'}</button>}
       {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '재개 보내는 중…' : '재개'}</button>}
       {!latched && paused && returnOp.on && <button type="button" className="vgo resume" onClick={() => runGo('return')} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : '복귀'}</button>}
     </div>
