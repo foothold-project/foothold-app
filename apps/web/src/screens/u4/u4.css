@@ -241,4 +241,4 @@
 .u4 .ctl .keys.dwhy{justify-content:flex-start;padding:0 16px;font-weight:600;opacity:.8;overflow:hidden;text-overflow:ellipsis}
 /* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
 .u4 .vgo.resume{position:absolute;right:16px;bottom:120px;width:132px;z-index:3;border:0;font-family:inherit;cursor:pointer}
-.u4 .right[data-u4-zoom] .vgo.resume{bottom:128px;right:24px}
+.u4 .right[data-u4-zoom] .vgo.resume{bottom:216px;right:24px}   /* 확대: 정지 24~120 · 말하기 136~208 위 */

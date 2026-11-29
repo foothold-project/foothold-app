@@ -172,7 +172,7 @@ export const EN: Record<string, string> = {
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
-  '«조종 시작» 을 누르면 풀 수 있습니다': 'Press «Start driving» to release it', '임무 재개': 'Resume mission', '재개 보내는 중…': 'Sending resume…', '다른 운영자가 조종 중': 'Another operator is driving',
+  '«조종 시작» 을 누르면 풀 수 있습니다': 'Press «Start driving» to release it', '내 담당 로봇': 'My assigned robot', '«조종 시작» 으로 조종권을 되찾으면 풀 수 있습니다': 'Take control back with «Start driving» to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '재개 보내는 중…': 'Sending resume…', '다른 운영자가 조종 중': 'Another operator is driving',
   '말하기는 아직 서버에 없습니다': 'Talk is not on the server yet', '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
   '↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': 'Hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
