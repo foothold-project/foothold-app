@@ -21,7 +21,10 @@ export type Robot = { id: string; name: string; owner: string; ownerName?: strin
   /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
   /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
-  leaseActions?: string | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
+  leaseActions?: string | null;
+  /** 서버 RobotSummary.measure_vy(선택 · 9d65e3ca): 붙은 에이전트가 hello drive_features 에 measure_vy 를 알림. 없으면 false */
+  measureVy?: boolean;
+  battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
   /** 서버 요약 current_run 그대로(임무 이름 · 진행) · 없으면 null */
   run?: CurrentRun | null;
   /** 서버 status_since(그 status 를 서버가 처음 받은 시각 · ISO)와 그 값이 붙은 status. 서버가 안 주면(null · 칸 없음) null */
@@ -127,6 +130,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   approvalUntil: r.field_approval_expires_at ?? null, serial: r.robot_serial ?? null, attention: r.attention,
   statusSince: sinceOf(r), latchReason: (r as RobotSummary & { latch_reason?: string | null }).latch_reason ?? null,
   demo: (r as RobotSummary & { demo?: boolean }).demo,
+  measureVy: (r as { measure_vy?: boolean }).measure_vy === true,   // 계약 생성물에 칸이 오기 전 · 없으면 false
   leaseActions: ((x) => (noteTake(x), x ?? null))((r as RobotSummary & { lease_actions?: string | null }).lease_actions),   // noteTake = s20 서버(take) 알아 둠   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
 });
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)

@@ -74,7 +74,7 @@ export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
 const ended = new Set<() => void>();
 /** 로그인 세션이 끝날 때(만료 · 로그아웃) 비울 것(받아 둔 3D 모형 등) */
 export const onAuthEnd = (f: () => void) => { ended.add(f); };
-const endAuth = () => { csrf = null; setVoiceOn(false); ended.forEach((f) => f()); };
+const endAuth = () => { csrf = null; featuresOf(null); ended.forEach((f) => f()); };   // 로그아웃 · 만료 = 세션 기능 칸 모두 끔(말하기 · 측정)
 export const expireAuth = (why?: string) => { endAuth(); authLost(why); };
 /** 지금 로그인 세션 표식(CSRF 값) — 늦게 온 답이 같은 로그인 세션의 것인지 견줄 때만. 화면·로그에 내지 않는다 */
 export const authMark = () => csrf;

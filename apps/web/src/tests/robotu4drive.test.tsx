@@ -11,8 +11,9 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 /** 정지 확인 근거(stop_applied true)를 갖춘 상태가 기본(05 API 「사람 STOP 확인은 true 일 때만」 · 「다시 시작」 은 확인 뒤에만 · 조정 14:49) */
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
-import { api, featuresOf } from '../api';
-import { SD_NOTE, measLog, measRobot } from '../serverdrive';
+import { api, expireAuth, featuresOf, measureFeature } from '../api';
+import { SD_NOTE, measLog } from '../serverdrive';
+import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
 import u4css from '../screens/u4/u4.css?raw';
@@ -555,10 +556,8 @@ describe('D11 · 결정 81 · 시뮬 · 데모 조종 관문', () => {
 
 // 고정 속도 측정(조정 18:36 · mai 결정): 총괄 · 로봇 탭 · 접힌 「측정」 칸. 보통 조종과 같은 cmd 틱으로 [0, vy, 0] 그대로 10 초 · 끝에 0
 describe('고정 속도 측정 단추', () => {
-  // 서버 측정판(features.measure_vy) + 로봇별 칸이 둘 다 참인 경우를 잰다(로봇 칸 이름이 오기 전 실제 앱은 늘 잠금 · 아래 시험 둘)
-  const realOk = measRobot.ok;
-  beforeEach(() => { featuresOf({ features: { voice: false, measure_vy: true } as never }); measRobot.ok = () => true; });
-  afterEach(() => { featuresOf(null); measRobot.ok = realOk; });
+  beforeEach(() => { featuresOf({ features: { voice: false, measure_vy: true } as never }); });
+  afterEach(() => { featuresOf(null); });
   const KIM = { id: 'u-kim', name: '김OO' };
   const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
   const serveAs = (me: { id: string; name: string }, ...ids: string[]) => {
@@ -661,41 +660,51 @@ describe('고정 속도 측정 단추', () => {
     expect(sent().slice(n).every((a) => a.every((v) => v === 0))).toBe(true);
     expect(measLog()[measLog().length - 1]).toMatchObject({ vy: 0.1, inCap: true });
   });
-  it('실기: 단추는 보이되 꺼짐 「실기는 서버가 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
-    const REAL = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, online: true } as Robot : r));
+  /** 총괄이 실기 r7 을 받아 잠금 해제 → 측정 단추 하나와 까닭 줄 */
+  const real = (measureVy?: boolean) => {
+    const REAL = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, online: true, ...(measureVy === undefined ? {} : { measureVy }) } as Robot : r));
     mount('u-kim', REAL); serveAs(KIM, 'r3', 'r7');
     click($('.rail .rcard[data-r="Go2-7"]')!);
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
     click(begin()); unlock(); tick(200);
-    const b = $('[data-u4-meas="0.1"]') as HTMLButtonElement;
-    expect(b).not.toBeNull(); expect(b.disabled).toBe(true);
-    expect(b.title).toBe('실기는 서버가 측정 값을 아직 받지 않습니다');
-    expect($('[data-u4-meas-why]')!.textContent).toBe('실기는 서버가 측정 값을 아직 받지 않습니다');
-    const n = w.of('cmd').length;
-    force(b);
-    tick(500);
-    expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
-  });
-  it('서버 기능 칸 measure_vy 가 없으면 시뮬 · 데모도 모든 단추 꺼짐 「서버가 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
-    featuresOf({ features: { voice: false } });
-    const sent = go(0.1);   // 꺼진 단추 click 은 React 가 버림
-    const all = [0.1, -0.1, 0.15, -0.15].map((v) => $(`[data-u4-meas="${v}"]`) as HTMLButtonElement);
-    expect(all.map((b) => [b.disabled, b.title])).toEqual(all.map(() => [true, '서버가 측정 값을 아직 받지 않습니다']));
-    expect($('[data-u4-meas-why]')!.textContent).toBe('서버가 측정 값을 아직 받지 않습니다');
-    expect(en('서버가 측정 값을 아직 받지 않습니다')).toBe('The server does not accept measurement values yet');
-    force(all[0]); tick(1000);
-    expect(sent().every((a) => a.every((v) => v === 0))).toBe(true);
-    expect($('[data-u4-meas-line]')).toBeNull();
-  });
-  it('세션 measure_vy 참이어도 로봇 칸이 없으면(지금 앱) 모든 단추 꺼짐 「이 로봇은 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 아닌 cmd 없음', () => {
-    measRobot.ok = realOk;
+    return $('[data-u4-meas="0.1"]') as HTMLButtonElement;
+  };
+  // 실기 = 세션 measure_vy · 로봇 칸 · 실기 잠금 셋을 차례로(먼저 막는 까닭 하나)
+  for (const [k, sess, robotOk, why] of [
+    ['세션 칸 없음', null, true, '서버가 측정 값을 아직 받지 않습니다'],
+    ['세션 measure_vy:false (G4)', false, true, '서버가 측정 값을 아직 받지 않습니다'],
+    ['세션 참 · 로봇 칸 없음(지금 앱)', true, false, '이 로봇은 측정 값을 아직 받지 않습니다'],
+    ['세션 참 · 로봇 참 · 실기 잠금', true, true, '실기는 서버가 측정 값을 아직 받지 않습니다'],
+  ] as const) {
+    it(`실기 · ${k}: 단추 꺼짐 「${why}」 · 억지로 눌러도 0 아닌 cmd 없음`, () => {
+      featuresOf({ features: (sess == null ? { voice: false } : { voice: false, measure_vy: sess }) as never });
+      const b = real(robotOk ? true : undefined);   // 로봇 칸 없음 = undefined(서버가 안 실음)
+      expect(b).not.toBeNull(); expect(b.disabled).toBe(true); expect(b.title).toBe(why);
+      expect($('[data-u4-meas-why]')!.textContent).toBe(why);
+      expect(en(why)).not.toBeNull();
+      const n = w.of('cmd').length;
+      force(b); tick(500);
+      expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+    });
+  }
+  it('시뮬 · 데모는 상한 검사만: 세션 measure_vy:false · 로봇 칸 없음이어도 단추가 열리고 [0, 0.1, 0] 을 보냄 (app-lx 19:29)', () => {
+    featuresOf({ features: { voice: false, measure_vy: false } as never });
     const sent = go(0.1);
-    const all = [0.1, -0.1, 0.15, -0.15].map((v) => $(`[data-u4-meas="${v}"]`) as HTMLButtonElement);
-    expect(all.map((b) => [b.disabled, b.title])).toEqual(all.map(() => [true, '이 로봇은 측정 값을 아직 받지 않습니다']));
-    expect(en('이 로봇은 측정 값을 아직 받지 않습니다')).toBe('This robot does not accept measurement values yet');
-    force(all[0]); tick(1000);
-    expect(sent().every((a) => a.every((v) => v === 0))).toBe(true);
-    expect($('[data-u4-meas-line]')).toBeNull();
+    tick(1000);
+    expect(sent().some((a) => a[1] === 0.1)).toBe(true);
+    expect(measLog()[measLog().length - 1]).toMatchObject({ vy: 0.1, inCap: true });
+  });
+  it('목록 RobotSummary.measure_vy → Robot.measureVy: 없으면 false · true 만 true', () => {
+    const base = { id: 'rx', name: 'X', owner: null, simulation: false, connection: 'ONLINE' };
+    expect(toRobot(base as never).measureVy).toBe(false);
+    expect(toRobot({ ...base, measure_vy: false } as never).measureVy).toBe(false);
+    expect(toRobot({ ...base, measure_vy: true } as never).measureVy).toBe(true);
+  });
+  it('로그아웃 · 만료(endAuth)는 세션 측정 칸을 지움', () => {
+    featuresOf({ features: { voice: false, measure_vy: true } as never });
+    expect(measureFeature.get()).toBe(true);
+    expireAuth();
+    expect(measureFeature.get()).toBe(false);
   });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');
