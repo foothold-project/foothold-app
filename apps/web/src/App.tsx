@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { ANSWER_FAIL, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { ANSWER_FAIL, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
@@ -577,8 +577,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().map(({ robot }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
-        <span className="mu2">{HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
+      ...rt.left().map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
+        <span className="mu2">{run ? HIDDEN_RUN_WHY : HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
       // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
       ...pool.filter((r) => rt.get(r.id).answerFail).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{a.accept ? ANSWER_FAIL.accept : ANSWER_FAIL.reject}</span>{' '}
