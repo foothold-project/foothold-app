@@ -173,7 +173,7 @@ export const EN: Record<string, string> = {
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
   '«조종 시작» 을 누르면 풀 수 있습니다': 'Press «Start driving» to release it', '내 담당 로봇': 'My assigned robot', '«조종 시작» 으로 조종권을 되찾으면 풀 수 있습니다': 'Take control back with «Start driving» to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '재개 보내는 중…': 'Sending resume…', '다른 운영자가 조종 중': 'Another operator is driving',
-  '말하기는 아직 서버에 없습니다': 'Talk is not on the server yet', '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
+  '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
   '↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': 'Hold ↑ with A or D to turn while moving forward', '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
@@ -1281,6 +1281,12 @@ export const EN: Record<string, string> = {
   '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
+  // 말하기 A6 (voice.tsx)
+  '듣는 중': 'Listening', '보내는 중': 'Sending', '이 브라우저의 녹음 형식을 서버가 받지 않습니다. 다른 브라우저로 해 보세요.': 'The server does not accept this browser\'s recording format. Try another browser.',
+  '녹음이 너무 깁니다. 10 초 안으로 짧게 말하세요.': 'The recording is too long. Speak for under 10 seconds.', '녹음을 알아듣지 못했습니다. 다시 눌러 말하세요.': 'Could not read the recording. Press and speak again.',
+  '음성 인식을 지금 쓸 수 없습니다. 키나 단추로 조종하세요.': 'Voice recognition is unavailable right now. Use the keys or buttons.', '앞의 말을 처리하는 중입니다. 잠시 뒤 다시 말하세요.': 'Still processing the last phrase. Speak again in a moment.',
+  '마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.': 'The microphone is unavailable. Check the browser microphone permission.', '이 브라우저는 녹음을 지원하지 않습니다.': 'This browser cannot record audio.',
+  '말을 보내지 못했습니다. 서버 연결을 확인하세요.': 'Could not send the speech. Check the server connection.', '복귀를 시작했습니다.': 'Return started.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

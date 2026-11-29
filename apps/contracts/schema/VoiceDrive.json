@@ -1,0 +1,28 @@
+{
+  "$id": "fh-app/1/VoiceDrive",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "axes": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "title": "Axes",
+      "type": "array"
+    },
+    "duration_s": {
+      "exclusiveMinimum": 0,
+      "maximum": 5,
+      "title": "Duration S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "axes",
+    "duration_s"
+  ],
+  "title": "VoiceDrive",
+  "type": "object"
+}

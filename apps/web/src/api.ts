@@ -11,6 +11,7 @@ export type ArchivedRobot = { id: string; name: string; model: string; simulatio
 /** 현장 네트워크 한 줄 = 계약 SiteNetwork(통합 가지 계약에 들어옴 · OrgSettings.networks). 비밀번호 칸은 없다.
  *  WIFI 만 ssid · LTE 만 apn(다른 종류는 null) · priority 1~99(작을수록 먼저) · note 64 자 이하 · 최대 32 줄 · 같은 망 두 번 불가 */
 import type { SiteNetwork } from '../../contracts/ts';
+import type { VoiceResult } from '../../contracts/ts';
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
@@ -282,6 +283,8 @@ export const api = {
   unassign: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/assignments/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** STOP 대체 경로(§3, 실시간 연결이 끊겼을 때). 202 = 서버 접수일 뿐 로봇 정지 확인이 아니다 */
   stop: (robot: string, opt?: Opt) => call<unknown>('POST', `/robots/${encodeURIComponent(robot)}/stop`, undefined, opt),
+  /** 말하기(A6): 녹음 조각 그대로(webm · ogg · wav · mp4 · 512 KB · 10 초) → 들린 글 · 명령. CSRF · 권한은 HTTP STOP 과 같음 */
+  voice: (robot: string, audio: Blob, cancel?: AbortSignal) => call<VoiceResult>('POST', `/robots/${encodeURIComponent(robot)}/voice`, audio, { raw: audio.type || 'audio/webm', ms: 30_000, cancel }),
   // 시뮬 로봇(05 §13.9) — 서버가 시뮬 관리자에 중계한다. 조종·STOP·영상은 이 경로가 아니라 폰 ↔ 에이전트 직결(phone.ts)
   simWorlds: (cancel?: AbortSignal) => call<SimCatalog>('GET', '/simulation/worlds', undefined, { cancel, ms: 10_000 }),
   /** 내 시뮬 로봇(총괄은 조직 전체). 빈 목록만으로 «정리됨(IDLE)»이라고 단정하지 않는다 */

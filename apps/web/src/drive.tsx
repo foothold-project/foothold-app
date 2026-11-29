@@ -3,6 +3,7 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
+import { useVoice, dropVoiceDrive, voiceAxes } from './voice';
 import { CMD_MS, USE_RECALL, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
@@ -240,6 +241,7 @@ function Screen(c: Ctx) {
   const restart = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const [actMsg, setActMsg] = useState(''), [pending, setPending] = useState<string | null>(null), tm = useRef(0);   // 동작 까닭 · 결과 한 줄(2.6 초) · 접수된 요청 id
   const say = (m: string) => { setActMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setActMsg(''), 2600); };
+  const talk = useVoice(r.id, say);
   const res = l.state?.action_result;
   useEffect(() => { if (pending && res?.request_id === pending && res.status !== 'RUNNING') { say(actionResultText(res)); setPending(null); } }, [res?.request_id, res?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clearTimeout(tm.current), []);   // 「다시 시작」 확인 창(시안 u4_10 과 같은 글) · 일어서기만 잠금 해제를 보낸다
@@ -282,7 +284,9 @@ function Screen(c: Ctx) {
     gen.tick(r.id);
     const t = toks(), known = real && gotRef.current && isSettings(settingsRef.current), cmd = t && known ? (demo ? axesOf(keyToks(input.current.keys), settingsRef.current, true, [input.current.an.f, input.current.an.s, input.current.an.t]) : command(t)) : TABLE[''];
     setZero(!known && !!t && t.length > 0);
-    const [vx, vy, wz] = allow(cmd) ? cmd : TABLE[''];   // 표 밖 · 조직 상한 밖이면 0
+    if (t?.length) dropVoiceDrive(r.id);   // 말 이동(A6)은 손 입력이 오면 버림 · 손 입력이 없을 때만 그 축(같은 allow 검사)
+    const v = t && !t.length && known ? voiceAxes(r.id) : null, pick = (v ?? cmd) as typeof cmd;
+    const [vx, vy, wz] = allow(pick) ? pick : TABLE[''];   // 표 밖 · 조직 상한 밖이면 0
     setExp(demo && DEMO_RULE.mark && (vx < 0 || vy !== 0));
     rt.cmd(r.id, [vx, wz], vy, !t);
   };
@@ -469,9 +473,11 @@ function Screen(c: Ctx) {
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
     {mine && l.state?.latched !== false && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
       <Ic s={18}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic>다시 시작</button>}
-    {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길: 서버 길이 없어 「준비 중」 글만(보냄 0). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
-    {!(mine && l.state?.latched !== false) && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onClick={() => say('말하기는 아직 서버에 없습니다')} data-u1-talk>
-      <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>말하기</button>}
+    {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길(voice.tsx · 누르는 동안 듣기 → 서버 → 결과 한 줄). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
+    {!(mine && l.state?.latched !== false) && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void talk.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') talk.up(); }}
+      aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-u1-talk data-a23="talk">
+      <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
     {/* Damping(시안 u1_3 은 정지 자리를 Damping 으로 바꿈). 정지 단추(App 공통 층 · Space)는 늘 그 자리에 두고, Damping 은 「다시 시작」 위 같은 폭 · 시안 밖 자리 */}
     {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
     {/* 위 띠 줄(시안 .ban): 작은 지도와 오른쪽 줄 사이. red = 출력 지연, amb = 막은 까닭 · 리모컨 */}
