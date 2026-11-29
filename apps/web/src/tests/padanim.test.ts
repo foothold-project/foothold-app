@@ -87,9 +87,10 @@ describe('바닥 표시 오르는 층', () => {
     expect(shown(g)).toBe(0); expect(g.children[0].visible && g.children[1].visible).toBe(true);
   });
 
-  it('관제 타일 · 로봇 탭 큰 무대가 같은 함수(padGroup · padTick) · 로봇 탭 padMesh = padGroup 한 줄', () => {
-    expect(tileSrc).toContain("import { PAD_LINE_PX, padGroup, padRes, padTick } from './padanim';");
-    expect(tileSrc).toContain('padTick(this.pads[+light][look.pad], this.t)');
+  it('관제 타일 · 로봇 탭 큰 무대가 같은 꼴(padGroup) · 타일 = padFlow · 로봇 탭 = padTick · 로봇 탭 padMesh = padGroup 한 줄', () => {
+    // 관제 타일은 11/30 03:25 부터 같은 무리(padGroup)를 흐름(padFlow)으로 · 로봇 탭은 박 계단(padTick) 그대로
+    expect(tileSrc).toContain("import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';");
+    expect(tileSrc).toContain('padFlow(this.pads[+light][look.pad], this.t)'); expect(tileSrc).not.toContain('padTick(');
     // 관제 타일도 밝은 판이면 밝음 1 색(점검 #5E6662) 바닥 표시를 고름
     expect(tileSrc).toContain("this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l, undefined, PAD_LINE_PX.tile), check: padGroup('check', l, undefined, PAD_LINE_PX.tile) }));");
     expect(tileSrc).toContain("i === +light");

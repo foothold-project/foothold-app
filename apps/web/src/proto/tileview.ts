@@ -3,7 +3,7 @@
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
 import { STAND, ground } from '../screens/u4/go2view';
-import { PAD_LINE_PX, padGroup, padRes, padTick } from './padanim';
+import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';
 import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
 
 export type TileLook = {
@@ -260,7 +260,7 @@ class Tiles {
       const p = v.at;
       const ly = layers(!!p, !!this.site); this.world.visible = ly.world; this.grid.visible = ly.dots;
       if (this.pads) this.pads.forEach((p, i) => { p.charge.visible = ly.dots && look.pad === 'charge' && i === +light; p.check.visible = ly.dots && look.pad === 'check' && i === +light; });
-      if (this.pads && look.pad) { padTick(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 굵은 줄: 칸 크기(css px)
+      if (this.pads && look.pad) { padFlow(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 흐름(팀장 11/30 03:25 · 박 계단 대신 이어서 오름) · 굵은 줄: 칸 크기(css px)
       if (p) { this.world.rotation.set(0, -p.rot, 0); this.world.position.set(0, 0, 0); this.world.updateMatrix();
         const off = new THREE.Vector3(-p.x, 0, -p.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.rot); this.world.position.copy(off);
         // 가림 광선은 로봇이 0.2 m(또는 0.2 rad) 넘게 움직였거나 시점이 바뀌었을 때만 다시 쏜다(매 판 쏘지 않음)

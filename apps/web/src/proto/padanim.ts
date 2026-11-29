@@ -71,7 +71,7 @@ export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RIS
   for (let k = 1; k < rise.scale.length; k++) {
     const layer = new THREE.Group(); layer.name = `rise-${k}`;
     layer.scale.set(rise.scale[k], 1, rise.scale[k]); layer.position.y = rise.dy * k; layer.visible = false;
-    for (const [pts, op] of shapes) layer.add(px > 0 ? thick(pts, soft, op * rise.op[k], px) : loop(pts, soft, op * rise.op[k]));
+    for (const [pts, op] of shapes) { const l = px > 0 ? thick(pts, soft, op * rise.op[k], px) : loop(pts, soft, op * rise.op[k]); l.userData.op0 = op; layer.add(l); }
     up.add(layer);
   }
   return g;
@@ -82,4 +82,43 @@ export function padTick(g: THREE.Object3D, t: number, calm = calmMotion()) {
   const rise = g.getObjectByName('rise'); if (!rise) return;
   const n = calm ? 0 : padStep(t, rise.children.length + 1);
   rise.children.forEach((l, i) => { l.visible = i < n; });
+}
+
+/** 관제 타일 가드 흐름(팀장 11/30 03:25 「탕탕탕 끊김 → 조금 느리게 · 시작과 끝을 부드럽게 · 고리가 이어서 흐르듯 · 이음새 · 점프 없이」).
+ *  박 계단(padTick) 대신 고리 n 개가 바닥에서 꼭대기(PAD_TOP_C)까지 이어서 오른다. 고리 i 의 자리 u = frac(t / period + i · lag) · 높이 · 크기 = curve(u),
+ *  진하기 = 꼭대기 진하기 × sin(πu)^fade(u 0 · 1 에서 0 → 고리가 돌아 바닥으로 갈 때 보이지 않아 이음새 · 점프 없음).
+ *  안 A ~ D 는 곡선 · 주기 · 위상차가 다르다(영상 비교 · verify-1130/w11/guard-anim/README.md). 고른 안 = GUARD_FLOW */
+export type GuardFlow = { n: number; period: number; curve: 'sine' | 'cubic' | 'quint' | 'quad'; lag: number; fade: number; peak: number };
+export const GUARD_CURVES: Record<GuardFlow['curve'], (u: number) => number> = {
+  sine: (u) => (1 - Math.cos(Math.PI * u)) / 2,
+  quad: (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2),
+  cubic: (u) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2),
+  quint: (u) => u * u * u * (u * (u * 6 - 15) + 10),   // smootherstep
+};
+export const GUARD_FLOWS: Record<'A' | 'B' | 'C' | 'D', GuardFlow> = {
+  A: { n: 4, period: 3.6, curve: 'sine', lag: 1 / 4, fade: 1, peak: 0.55 },
+  B: { n: 3, period: 4.2, curve: 'cubic', lag: 1 / 3, fade: 1.2, peak: 0.6 },
+  C: { n: 4, period: 3.2, curve: 'quad', lag: 0.11, fade: 1, peak: 0.55 },
+  D: { n: 6, period: 4.8, curve: 'quint', lag: 1 / 6, fade: 1.5, peak: 0.5 },
+};
+export const GUARD_FLOW: keyof typeof GUARD_FLOWS = 'A';
+/** 주소 ?guard=A|B|C|D 로 안을 덮어씀(영상 비교용). 다른 값 · 없음 = GUARD_FLOW */
+export const guardFlowOf = (): keyof typeof GUARD_FLOWS => {
+  try { const v = new URLSearchParams(location.search || location.hash.split('?')[1] || '').get('guard'); return v === 'A' || v === 'B' || v === 'C' || v === 'D' ? v : GUARD_FLOW; } catch { return GUARD_FLOW; }
+};
+const GUARD_NOW = guardFlowOf();
+/** 고리 하나의 t 초 자리(높이 몫 y · 크기 · 진하기 몫 a). 같은 t 면 늘 같은 값(시계만 따름) */
+export function guardRing(f: GuardFlow, i: number, t: number, top: { dy: number; scale: number } = PAD_TOP_C) {
+  const x = t / f.period + i * f.lag, u = x - Math.floor(x), e = GUARD_CURVES[f.curve](u);
+  return { u, y: top.dy * e, scale: 1 - (1 - top.scale) * e, a: f.peak * Math.sin(Math.PI * u) ** f.fade };
+}
+/** 오르는 층 무리(padGroup 'rise')를 흐름으로: 앞 n 층만 쓰고 자리 · 크기 · 진하기를 매 판 바꿈. 움직임 줄이기면 바닥만(padTick 과 같음) */
+export function padFlow(g: THREE.Object3D, t: number, f: GuardFlow = GUARD_FLOWS[GUARD_NOW], calm = calmMotion()) {
+  const rise = g.getObjectByName('rise'); if (!rise) return;
+  rise.children.forEach((l, i) => {
+    if (calm || i >= f.n) { l.visible = false; return; }
+    const r = guardRing(f, i, t); l.visible = r.a > 0.002;
+    l.position.y = r.y; l.scale.set(r.scale, 1, r.scale);
+    for (const c of l.children) { const m = (c as THREE.Line).material as THREE.Material & { opacity: number }; if (m && typeof c.userData.op0 === 'number') m.opacity = c.userData.op0 * r.a; }
+  });
 }
