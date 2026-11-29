@@ -211,7 +211,7 @@ export interface AgentRunControl {
   lease_id: string;
   run_id: string;
   screen_id: string;
-  op: "pause" | "resume" | "abort";
+  op: "pause" | "resume" | "abort" | "return";
   resume_from?: number | null;
 }
 
@@ -3181,7 +3181,7 @@ export interface PhoneRunControl {
   proto?: "fh-phone/1";
   t: "run.control";
   run_id: string;
-  /** return은 예약된 요청이며 항상 UNSUPPORTED_OPERATION으로 거부한다. */
+  /** return: 복귀 (남은 지점 건너뛰고 끝 자리 · 출발점으로). ScreenRunControl 주석과 같음. */
   op: "pause" | "resume" | "abort" | "return";
   lease_id?: string;
   screen_id?: string;
@@ -3593,7 +3593,7 @@ export interface RobotSummary {
 
 export interface RunCommandResult {
   request_id: string;
-  op: "start" | "pause" | "resume" | "abort";
+  op: "start" | "pause" | "resume" | "abort" | "return";
   run_id: string;
   status: "SUCCEEDED" | "REJECTED";
   code: string;
@@ -3773,7 +3773,7 @@ export interface RunWaypointSkipped {
   mission_name: string;
   floor_id: string;
   map_version_id: string;
-  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED";
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN";
   pose: AgentPose | null;
   agent_instance_id: string;
   report_seq: number;
@@ -4031,7 +4031,7 @@ export interface ScreenRunControl {
   lease_id?: string | null;
   run_id: string;
   screen_id: string;
-  op: "pause" | "resume" | "abort";
+  op: "pause" | "resume" | "abort" | "return";
   resume_from?: number | null;
 }
 
@@ -4528,6 +4528,20 @@ export interface UserPatch {
   locked?: boolean;
 }
 
+export interface VoiceDrive {
+  axes: number[];
+  duration_s: number;
+}
+
+export interface VoiceResult {
+  transcript: string;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | null;
+  stop_delivered: boolean | null;
+  drive: VoiceDrive | null;
+  run_op: "resume" | "return" | null;
+  posture: "stand_up" | "stand_down" | null;
+}
+
 export interface VoxelCells {
   summary: VoxelMapSummary;
   cells: [number, number, number][];
@@ -4605,7 +4619,7 @@ export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENAR
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
 export type RunRecordStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
 export type RunWaitReason = "LINK_LOST" | "STOPPED_BY_USER" | "RECORDING_UNAVAILABLE" | "SIM_SELF_STOP";
-export type RunFailCode = "NAV_GOAL_REJECTED" | "NAV_TIMEOUT" | "LOCALIZATION_LOST" | "BATTERY_LOW" | "DEVICE_MISSING" | "OPERATOR_ABORT" | "PAUSE_TIMEOUT" | "FLOOR_TRANSITION_FAILED" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE" | "RECORDING_REJECTED";
+export type RunFailCode = "NAV_GOAL_REJECTED" | "NAV_TIMEOUT" | "LOCALIZATION_LOST" | "BATTERY_LOW" | "DEVICE_MISSING" | "OPERATOR_ABORT" | "PAUSE_TIMEOUT" | "FLOOR_TRANSITION_FAILED" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE" | "RECORDING_REJECTED" | "OPERATOR_RETURN";
 export type RunRejectCode = "NOT_CONTROLLER" | "FORBIDDEN" | "RUN_ACTIVE" | "RUN_CONFLICT" | "RUN_NOT_FOUND" | "RUN_STATE_CONFLICT" | "RUN_OWNER_MISMATCH" | "RESUME_REJECTED" | "UNSUPPORTED_OPERATION" | "RECORDING_UNAVAILABLE" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE";
 export type RunReportTransientCode = "RUN_REPORT_SEQUENCE" | "RUN_REPORT_STORAGE";
 export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RUN_REPORT_PLAN" | "RUN_REPORT_STATE" | "RUN_REPORT_STEP" | "RUN_REPORT_PROVENANCE" | "RUN_REPORT_CONFLICT" | "RUN_REPORT_INSTANCE" | "RUN_REPORT_ROBOT" | "RUN_REPORT_NOT_FOUND" | "RUN_REPORT_INVALID";
@@ -4613,6 +4627,8 @@ export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd 
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits;
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand";
+export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;
 export type MediaChannel = "rgb" | "external" | "lidar" | "depth";

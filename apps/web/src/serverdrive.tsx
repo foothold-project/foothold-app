@@ -4,6 +4,7 @@
 // 로봇 상세 서랍에는 작게(STOP·정지 단계·잠금 해제·조종 시작/끝내기), «조종 화면 열기» = 전체화면 모달(카메라·라이다 drivemedia.ts·조작부·상태줄, 다시 누르거나 Esc 로 복귀).
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
+import { dropVoiceDrive, voiceAxes } from './voice';
 import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
@@ -316,12 +317,15 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const send = () => {
     g.tick(r.id);
     const t = pressed(), cmd = t && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? axesOf(t, settingsRef.current, sim, sim ? analog() : null) : TABLE[''];
-    const [vx, vy, wz] = allowedAxes(cmd, settingsRef.current, sim) ? cmd : TABLE['']; rt.cmd(r.id, [vx, wz], vy, !t);
+    // 말 이동(A6): 손 입력이 없을 때만 그 축 · 손 입력이 오면 버림. 상한 검사는 같은 allowedAxes
+    if (t?.size) dropVoiceDrive(r.id);
+    const v = t && !t.size && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? voiceAxes(r.id, g.current) : null, pick = v ?? cmd;
+    const [vx, vy, wz] = allowedAxes(pick, settingsRef.current, sim) ? pick : TABLE['']; rt.cmd(r.id, [vx, wz], vy, !t);
   };
   /** 누름이 바뀜: 그리고 바로 한 번 보낸다(뗀 그 자리에서 0) */
   const changed = () => { setOn(id(pressed() ?? [])); if (rt.get(r.id).lease) send(); };
   /** 0 으로: 입력 세대를 올려 지금 누른 것을 모두 앞 세대로 — 떼고 새로 눌러야 움직인다. 바로 보낸다 + 안내 */
-  const zero = useRef((note = '') => { g.bump(); changed(); if (note) setWhy(note); }).current;
+  const zero = useRef((note = '') => { dropVoiceDrive(r.id); g.bump(); changed(); if (note) setWhy(note); }).current;   // 0 으로 = 말 이동도 버림
   /** 누른 순간의 세대 — 공백 검사를 먼저(공백 뒤 새 누름은 새 세대) */
   const now = () => { g.tick(r.id); return sync(); };
   // 잠긴 동안·상한 밖 단추도 키처럼 누른 세대를 적는다(RV-426 ④) — 명령은 ready·permitted 일 때만 나간다

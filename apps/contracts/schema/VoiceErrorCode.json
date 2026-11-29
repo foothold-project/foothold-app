@@ -1,0 +1,10 @@
+{
+  "$id": "fh-app/1/VoiceErrorCode",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "enum": [
+    "VOICE_AUDIO_INVALID",
+    "VOICE_UNAVAILABLE",
+    "VOICE_BUSY"
+  ],
+  "type": "string"
+}

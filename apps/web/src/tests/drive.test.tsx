@@ -245,7 +245,9 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
 });
 
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {
-  it('조종 중 정지 위에 말하기 · 누르면 PC 와 같은 「준비 중」 글 · 보냄 0', () => {
+  // 말하기 단추는 서버가 features.voice 를 줄 때만(A6 · lead 17:51)
+  beforeEach(async () => { const f = globalThis.fetch; vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ client: 'web', csrf_token: 'c', features: { voice: true } }), { status: 200, headers: { 'Content-Type': 'application/json' } })); await api.session(); vi.stubGlobal('fetch', f); });
+  it('조종 중 정지 위에 말하기 · 누르기만 해서는 보냄 0 (누르는 동안 듣기 · voice.test 가 녹음 · 보냄)', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -255,8 +257,8 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     expect(talk.closest('.u1d')).not.toBeNull();
     const n = w.sent.length;
     click(talk);
-    expect($('[data-act-msg]').textContent).toBe('말하기는 아직 서버에 없습니다');
-    expect(w.sent.length).toBe(n);
+    expect(w.sent.filter((m, i) => i >= n && m.t !== 'cmd').length).toBe(0);
+    expect(talk.getAttribute('data-a23')).toBe('talk');
   });
   it('높이 320 화면에서도 말하기가 STOP 과 겹치지 않음 · 둘 다 아래 안전 영역 기준(Codex P2 drive.tsx)', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -2560,6 +2562,8 @@ describe('폰 실기 조종 = 서버 명령표', () => {
 
 // 임무 부품을 u1 조종 화면에(시안 u1_1 · u1_15 자리 · app-lead 11-28 22:58): 보이기만. 임무(state.run · 끝나지 않음)이고 내 조종이 아닐 때 바탕 지도 · 왼쪽 아래 카드 · 칩 글
 describe('폰 u1 임무 화면(보이기만)', () => {
+  // 말하기 단추는 서버가 features.voice 를 줄 때만(A6 · lead 17:51)
+  beforeEach(async () => { const f = globalThis.fetch; vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ client: 'web', csrf_token: 'c', features: { voice: true } }), { status: 200, headers: { 'Content-Type': 'application/json' } })); await api.session(); vi.stubGlobal('fetch', f); });
   const RUN = { run_id: 'run-2', status: 'MOVING' as const, step: 1, progress: { done: 1, total: 4 }, wait_reason: null, fail_code: null };
   const at = (min: number) => new Date(Date.now() + min * 60000).toISOString();
   const SLOT = { id: 's2', robot_id: 'r7', scenario_id: 'sc-a', scenario_version: 3, gait: null, start: at(-10), end: at(20), kind: 'CONFIRMED', assignment_id: null, memo: '', created_by: 'u', created_at: at(-60), run_state: 'STARTED', run_id: 'run-2', run_code: null, confirmed_by: null };

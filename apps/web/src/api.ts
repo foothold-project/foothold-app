@@ -11,6 +11,7 @@ export type ArchivedRobot = { id: string; name: string; model: string; simulatio
 /** 현장 네트워크 한 줄 = 계약 SiteNetwork(통합 가지 계약에 들어옴 · OrgSettings.networks). 비밀번호 칸은 없다.
  *  WIFI 만 ssid · LTE 만 apn(다른 종류는 null) · priority 1~99(작을수록 먼저) · note 64 자 이하 · 최대 32 줄 · 같은 망 두 번 불가 */
 import type { SiteNetwork } from '../../contracts/ts';
+import type { VoiceResult } from '../../contracts/ts';
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
@@ -49,6 +50,13 @@ export class ApiFail extends Error {
 }
 
 let csrf: string | null = null;
+/** 서버가 말하기(POST /robots/{id}/voice)를 지원하는가: GET /auth/session(또는 로그인 답)의 features.voice === true 일 때만(칸이 없으면 false · lead 17:51 (가)).
+ *  보낸 뒤 404 NOT_FOUND 이면 이 세션 동안 끔(안전망 (나)) */
+let voiceOn = false;
+const voiceSubs = new Set<() => void>();
+const setVoiceOn = (v: boolean) => { if (v !== voiceOn) { voiceOn = v; voiceSubs.forEach((f) => f()); } };
+const featuresOf = (r: unknown) => setVoiceOn((r as { features?: { voice?: unknown } } | null)?.features?.voice === true);
+export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voiceSubs.add(f); return () => { voiceSubs.delete(f); }; }, off: () => setVoiceOn(false) };
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */
 export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
@@ -56,7 +64,7 @@ export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
 const ended = new Set<() => void>();
 /** 로그인 세션이 끝날 때(만료 · 로그아웃) 비울 것(받아 둔 3D 모형 등) */
 export const onAuthEnd = (f: () => void) => { ended.add(f); };
-const endAuth = () => { csrf = null; ended.forEach((f) => f()); };
+const endAuth = () => { csrf = null; setVoiceOn(false); ended.forEach((f) => f()); };
 export const expireAuth = (why?: string) => { endAuth(); authLost(why); };
 /** 지금 로그인 세션 표식(CSRF 값) — 늦게 온 답이 같은 로그인 세션의 것인지 견줄 때만. 화면·로그에 내지 않는다 */
 export const authMark = () => csrf;
@@ -113,11 +121,11 @@ export const api = {
   async login(username: string, password: string) {
     const app = /\bFootholdApp\/(\S+)/.exec(navigator.userAgent)?.[1];
     const r = await call<LoginResponse>('POST', '/auth/login', { username, password, client: 'web', device_label: app ? `FOOTHOLD 앱 ${app}`.slice(0, 128) : '웹 브라우저' });
-    csrf = r.csrf_token;
+    csrf = r.csrf_token; featuresOf(r);
     return r;
   },
   /** 새로고침·새 탭: 쿠키로 CSRF 다시 받기. 401 = 로그인 안 됨 */
-  async session() { const r = await call<SessionInfo>('GET', '/auth/session'); csrf = r.csrf_token; return r; },
+  async session() { const r = await call<SessionInfo>('GET', '/auth/session'); csrf = r.csrf_token; featuresOf(r); return r; },
   async logout() { await call<void>('POST', '/auth/logout'); endAuth(); },
   me: (cancel?: AbortSignal) => call<User>('GET', '/me', undefined, { cancel }),
   /** 화면은 listScope(fake.ts): 모두 all(D11 lead 11/29 09:14 · 남의 로봇은 보기 + lease_actions 단추만) */
@@ -282,6 +290,8 @@ export const api = {
   unassign: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/assignments/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** STOP 대체 경로(§3, 실시간 연결이 끊겼을 때). 202 = 서버 접수일 뿐 로봇 정지 확인이 아니다 */
   stop: (robot: string, opt?: Opt) => call<unknown>('POST', `/robots/${encodeURIComponent(robot)}/stop`, undefined, opt),
+  /** 말하기(A6): 녹음 조각 그대로(webm · ogg · wav · mp4 · 512 KB · 10 초) → 들린 글 · 명령. CSRF · 권한은 HTTP STOP 과 같음 */
+  voice: (robot: string, audio: Blob, cancel?: AbortSignal) => call<VoiceResult>('POST', `/robots/${encodeURIComponent(robot)}/voice`, audio, { raw: audio.type || 'audio/webm', ms: 30_000, cancel }),
   // 시뮬 로봇(05 §13.9) — 서버가 시뮬 관리자에 중계한다. 조종·STOP·영상은 이 경로가 아니라 폰 ↔ 에이전트 직결(phone.ts)
   simWorlds: (cancel?: AbortSignal) => call<SimCatalog>('GET', '/simulation/worlds', undefined, { cancel, ms: 10_000 }),
   /** 내 시뮬 로봇(총괄은 조직 전체). 빈 목록만으로 «정리됨(IDLE)»이라고 단정하지 않는다 */
