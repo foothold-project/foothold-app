@@ -82,7 +82,8 @@ const unfold = async (label: string) => {
 };
 /** 브라우저(앱 밖)는 고를 것이 «새 로봇 추가»뿐이라 «+ 로봇 연결하기» 한 번에 바로 새 로봇 추가 화면(RB-EASY-PAIR) */
 // 로봇 0대 폰은 시안 u13_4 화면의 «로봇 연결»(같은 data-robot-connect · 같은 길)
-const startPair = async () => { await click($('[data-robot-connect]')); expect(card('새 로봇 추가').dataset.pair).toBe('code'); };
+// 폰 첫 단계 = 시안 u2_1 폰 QR(로봇 연결). 노트북 6자리 길은 그 화면의 보조 단추
+const startPair = async () => { await click($('[data-robot-connect]')); await click(btn('노트북에서 받은 6자리 코드 입력')); expect(card('새 로봇 추가').dataset.pair).toBe('code'); };
 
 describe('폰 운영 관리자 — 새 로봇 추가', () => {
   it('6자리 → claim → 바로 이름 단계(기체번호 작게, 확인 단계 없음) → 기본 이름 Go2-끝4자리 → confirm → 목록 다시 받기, 연결 키는 어디에도 없음', async () => {
@@ -231,7 +232,26 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     serve(signedIn(KIM, [RA]));
     await open('#/drive', true);
     await click(btn('+ 로봇 연결하기'));
-    expect($('[aria-label="새 로봇 추가"]')).not.toBeNull();
+    expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();
+  });
+
+  it('폰 브라우저(앱 밖)도 첫 단계 = 시안 u2_1: 폰이 연결 QR(foothold-offer)을 띄움 · 노트북 연결 프로그램 · 6자리는 보조 단추로 그대로', async () => {
+    serve(signedIn(LEE, [], {
+      'POST /pairing/offer': { status: 200, body: { offer_id: 'o1', code: 'abcdefghijklmnopqrstuvwx', expires_at: inMin(5) } },
+      'GET /pairing/offer/o1': { status: 200, body: { offer_id: 'o1', state: 'WAITING', expires_at: inMin(5), robot_serial: null, pairing_id: null, robot_id: null } },
+    }));
+    await open('#/drive', true);
+    await click($('[data-robot-connect]'));
+    const s = $('[aria-label="로봇 연결"][data-pair]')!;
+    expect(s.dataset.pair).toBe('waiting');
+    expect(s.querySelector('svg[aria-label="로봇 연결 QR"]')).not.toBeNull();
+    expect(s.textContent).toMatch(/\d:\d\d 후 만료 · 1회용/);
+    expect(sent('POST', '/pairing/offer')).toHaveLength(1);
+    expect($('[data-installer]')).toBeNull();   // 첫 화면에 설치 파일 안내 없음
+    await click(btn('노트북에서 받은 6자리 코드 입력'));
+    expect(card('새 로봇 추가').dataset.pair).toBe('code');
+    expect($('[data-installer]')).not.toBeNull();
+    expect($('[data-pair-code]')).not.toBeNull();
   });
 });
 

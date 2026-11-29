@@ -51,7 +51,7 @@ const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = docume
 const btn = (t: string, from: ParentNode = document) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const card = () => $('[aria-label="새 로봇 추가"]')!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
-const startPair = async () => { await click($('[data-robot-connect]')); expect(card().dataset.pair).toBe('code'); };   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
+const startPair = async () => { await click($('[data-robot-connect]')); await click(btn('노트북에서 받은 6자리 코드 입력')); expect(card().dataset.pair).toBe('code'); };   // 폰 첫 단계 = 폰 QR(u2_1), 6자리는 보조   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
 const putCode = async (c = '123456') => {
   const el = $<HTMLInputElement>('[data-pair-code]')!;
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, c); el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -96,7 +96,7 @@ describe('단계 막대(U2-01)', () => {
     await startPair();
     await putCode();
     await click(btn('처음으로'));
-    expect(steps().textContent).toBe('1 / 3');
+    expect($('[aria-label="로봇 연결"][data-pair] .top')!.textContent).toContain('1 / 3');   // 처음 = 폰 QR(u2_1)
   });
 });
 

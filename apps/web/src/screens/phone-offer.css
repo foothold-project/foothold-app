@@ -1,5 +1,10 @@
-.u2-offer{position:relative;min-height:0;overflow:auto;background:#192129;color:#182127}
+.u2-offer{position:relative;min-height:0;overflow:auto;overflow-x:hidden;background:#192129;color:#182127}
 .u2-offer>.top{z-index:1}
+/* 시안 ui.pv.css «.proto .g{position:absolute}» 가 같은 무게로 뒤에 실려 두 칸이 겹치고 QR 칸이 가려졌다(W23 폰 브라우저 촬영) · 한 겹 더 무겁게 */
+.proto.u2-offer .u2-offer-grid>.g{position:relative}
+/* u2.css «.u2 *{padding:0}» 도 뒤에 실려 격자 여백(머리 줄 아래 68)을 지웠다 · 뒤 배경(inset -20)은 칸 밖으로 스크롤을 만들어 칸 안에 둔다 */
+.proto.u2-offer .u2-offer-grid{padding:68px 12px 12px}
+.proto.u2-offer>.bgcam{inset:0}
 .u2-offer-grid{position:relative;display:grid;grid-template-columns:minmax(185px,1fr) minmax(260px,1fr);gap:12px;padding:68px 12px 12px;min-height:100%;box-sizing:border-box}
 .u2-offer-grid>.g,.u2-offer-reminder{position:relative;padding:16px 20px;border-radius:22px;background:#f4f5f3}
 .u2-offer-code{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px}
@@ -11,3 +16,7 @@
 .u2-offer-reminder{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);width:min(450px,calc(100% - 36px));box-sizing:border-box;box-shadow:0 0 0 100vmax #080b0db0}
 .u2-offer-reminder>div{display:flex;gap:8px}
 @media(max-width:519px){.u2-offer-grid{grid-template-columns:1fr}}
+/* 세로: u2.app.css 가 겉 칸에 12 를 두르고 머리 줄을 흐름에 둔다 → 격자는 위 12 만(시안 위 68 은 가로 판의 떠 있는 머리 줄 몫) */
+@media (orientation:portrait){
+.proto.u2-offer .u2-offer-grid{padding:12px 0 0;min-height:0}
+}
