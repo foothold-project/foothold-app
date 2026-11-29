@@ -10,7 +10,8 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서: screens.tsx BODY 가 화면을 모듈 평가 때 잡는다)
 import { tabFromHash } from '../menu';
 import { NOTE_MS } from '../api';
-import { BELL_MS, stamp, when } from '../screens/history';
+import { BELL_MS, stamp, told, when } from '../screens/history';
+import { en } from '../lang';
 import { FakeWS } from './fakeWs';
 import { fleetRow } from './fleetRow';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
@@ -555,6 +556,19 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     await click(a);
     expect($('[data-code]')!.textContent).toBe('기록 코드 PHONE_LEASE_RELEASED');
     expect($('[data-said]')!.textContent).toBe('Go2-A: 폰 조종권을 반납했습니다.');
+  });
+  it('u8_1(W6 1130): 데모 · 시뮬 로봇이 내는 임무 실행 사건 넷 = 뜻 있는 한국어 · 영어 문장(「기타 사건」 아님) · 코드는 자세히에 그대로', async () => {
+    const said4: [string, string][] = [['RUN_STARTED', '임무 실행을 시작했습니다.'], ['RUN_WAYPOINT_ARRIVED', '임무 지점에 도착했습니다.'], ['RUN_WAYPOINT_RECORDED', '임무 지점의 작업 결과를 기록했습니다.'], ['RUN_WAYPOINT_SKIPPED', '임무 지점을 건너뛰었습니다.']];
+    for (const [code, ko] of said4) {
+      expect(told(`03:02 K-07에서 사건 ${code}이(가) 기록되었습니다.`)).toEqual({ text: `K-07: ${ko}`, code });
+      expect([code, /[가-힣]/.test(en(`K-07: ${ko}`) ?? '가')]).toEqual([code, false]);
+    }
+    serve(withSims({ 'GET /events': list([ev('1', { category: 'RUN', code: 'RUN_WAYPOINT_RECORDED', severity: 'INFO', message: '03:02 K-05에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.' })]) }));
+    await open('#/history');
+    const [a] = evs();
+    expect(said(a)).toBe('K-05: 임무 지점의 작업 결과를 기록했습니다.');
+    await click(a);
+    expect($('[data-code]')!.textContent).toBe('기록 코드 RUN_WAYPOINT_RECORDED');
   });
   it('시뮬 로봇 16진 id 는 «시뮬 로봇 N»(목록·문장 같은 번호), 사람이 붙인 이름은 그대로, 빈 이유는 «이유 없음»', async () => {
     serve(withSims({ 'GET /events': list([

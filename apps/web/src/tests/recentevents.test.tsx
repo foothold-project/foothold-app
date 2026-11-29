@@ -28,12 +28,12 @@ describe('최근 사건(D20)', () => {
     expect([...list.querySelectorAll('[data-ev-code]')].map((x) => x.textContent)).toEqual(['CODE_1', 'CODE_2', 'CODE_3', 'CODE_4', 'CODE_5']);
   });
   it('open · code: 서버가 모르는 로봇 사건(「기타 사건」)도 「상세」 접힘 없이 코드가 줄 아래에 (팀장 20:03 · 15)', async () => {
-    const odd = { ...ev('9', 'RUN_WAYPOINT_SKIPPED'), message: 'K-02에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.' } as Ev;
+    const odd = { ...ev('9', 'SOMETHING_NEW'), message: 'K-02에서 사건 SOMETHING_NEW이(가) 기록되었습니다.' } as Ev;   // RUN_WAYPOINT_SKIPPED 는 이제 표에 있음(W8 u8_1)
     vi.spyOn(api, 'events').mockResolvedValue({ items: [odd], next_cursor: null });
     await render(<RecentEvents robot="r-a" open code />); await flush();
     expect(box.querySelector('details')).toBeNull();
     expect(box.querySelector('[aria-label="최근 사건"]')!.textContent).toContain('K-02: 기타 사건');
-    expect(box.querySelector('[data-ev-code]')!.textContent).toBe('RUN_WAYPOINT_SKIPPED');
+    expect(box.querySelector('[data-ev-code]')!.textContent).toBe('SOMETHING_NEW');
   });
   it('옵션 없이(다른 자리)는 접힌 채 · 코드 없음', async () => {
     vi.spyOn(api, 'events').mockResolvedValue({ items: [ev('1', 'CODE_1')], next_cursor: null });
