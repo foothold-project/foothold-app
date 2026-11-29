@@ -58,19 +58,36 @@ export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
   return <PcToasts>{children}{more}</PcToasts>;
 }
 
+/** 정지 결과 줄(App 의 data-stop-band · 시뮬 정지 data-sim-stop-band): 로봇마다 카드가 아니라 «정지 결과» 한 장에 로봇마다 한 줄 */
+const isStopLine = (el: ReactElement) => { const p = el.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
+/** 풀릴 때까지 남는 경고(팀장 · lead 14:40): ▲ 정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」. 같은 자리 · 같은 움직임, 닫기 가능 */
+const holds = (el: ReactElement) => {
+  const p = el.props as Record<string, unknown>, warn = /^\s*▲/.test(textOf(el));
+  return warn && (isStopLine(el) || p['data-link-band'] !== undefined || p['data-stop-none'] !== undefined);
+};
+
 function PcToasts({ children }: { children: ReactNode }) {
-  const cards = toCards(children), sigs = cards.map((c) => c.sig);
+  const all = toCards(children);
+  // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
+  const lines = all.filter((c) => isStopLine(c.el)), rest = all.filter((c) => !isStopLine(c.el));
+  const stopCard: Card | null = lines.length ? { key: 'stops', sig: `stops\u0000${lines.map((c) => c.sig).join('\u0001')}`, tone: 'safe',
+    el: <div key="stops" data-stop-result data-hold={lines.some((c) => holds(c.el)) || undefined}>{lines.map((c) => <div key={c.key} className="ap-line">{c.el}</div>)}</div> } : null;
+  const cards = stopCard ? [stopCard, ...rest] : rest;
+  const hold = (c: Card) => (c === stopCard ? lines.some((l) => holds(l.el)) : holds(c.el));
+  const sigs = cards.map((c) => c.sig);
   const born = useRef(new Map<string, number>());   // 알림(열쇠 + 글) → 처음 보인 차례
   const [done, setDone] = useState<string[]>([]);   // 보여 주고 사라진 알림 · 닫은 알림
-  const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false);
+  const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false), [open, setOpen] = useState(false);
   let n = born.current.size ? Math.max(...born.current.values()) : 0;
   for (const s of sigs) if (!born.current.has(s)) born.current.set(s, ++n);
   for (const s of [...born.current.keys()]) if (!sigs.includes(s)) born.current.delete(s);   // 풀렸다 다시 생기면 새 알림
   useEffect(() => { setDone((d) => { const k = d.filter((s) => sigs.includes(s)); return k.length === d.length ? d : k; }); }, [sigs.join('|')]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // 차례: 먼저 온 것부터 한 장
-  // 차례: 경고(▲ · 보내지 못함 · 닿지 않음 등)가 먼저, 같은 무게면 먼저 온 것부터 한 장(모두 정지 열 장 뒤에 실패 한 장이 기다리지 않게)
-  const rank = (c: Card) => (c.tone === 'warn' || /^\s*▲/.test(textOf(c.el)) ? 0 : 1);
-  const queue = cards.filter((c) => !done.includes(c.sig)).sort((a, b) => rank(a) - rank(b) || born.current.get(a.sig)! - born.current.get(b.sig)!);
+  const live = cards.filter((c) => !done.includes(c.sig));
+  // 남는 경고: 한 장 위에 「경고 N」 · 펼치기(머리줄 오른쪽 상태 칸을 덮지 않게 한 자리)
+  const held = live.filter(hold);
+  // 지나가는 알림: 먼저 온 것부터 한 장씩 차례로
+  // 정지 결과 한 장은 다른 지나가는 알림보다 먼저(보내는 중 · 잠금 확인이 끊김 알림 뒤에서 기다리지 않게)
+  const queue = live.filter((c) => !hold(c)).sort((a, b) => Number(b === stopCard) - Number(a === stopCard) || born.current.get(a.sig)! - born.current.get(b.sig)!);
   const cur = queue[0];
   const end = (s: string) => { setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
   const leave = (s: string) => { const ms = calm() ? 0 : TOAST_LEAVE_MS; if (!ms) { end(s); return; } setLeaving(s); };
@@ -88,9 +105,15 @@ function PcToasts({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [leaving]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!cur) setHover(false); }, [cur]);
+  useEffect(() => { if (held.length < 2) setOpen(false); }, [held.length]);
+  const box = (c: Card, extra: ReactNode = null, i?: number) => <div key={c.sig} className="ap-toast" data-toast={c.tone} data-hold={hold(c) || undefined} data-i={i}
+    data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{extra}{c.el}
+    {/* 카드가 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
+    {!/닫기/.test(textOf(c.el)) && <button type="button" className="btn ap-toast-x" aria-label="알림 닫기" onClick={() => { left.current.delete(c.sig); if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>;
   return <div className="fh-band" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>
-    {cur && <div key={cur.sig} className="ap-toast" data-toast={cur.tone} data-leave={leaving === cur.sig || undefined} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>{cur.el}
-      {/* 카드가 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
-      {!/닫기/.test(textOf(cur.el)) && <button type="button" className="btn ap-toast-x" aria-label="알림 닫기" onClick={() => { left.current.delete(cur.sig); leave(cur.sig); }}>닫기</button>}</div>}
+    {!!held.length && <div className="ap-held" data-held={held.length} data-open={open || undefined}>
+      {held.map((c, i) => box(c, i === 0 && held.length > 1 ? <button type="button" className="ap-held-t" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length}`} · {open ? '접기' : '펼치기'}</button> : null, i))}
+    </div>}
+    {cur && box(cur)}
   </div>;
 }

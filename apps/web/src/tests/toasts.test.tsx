@@ -59,15 +59,60 @@ describe('알림 한 자리', () => {
     away(); expect(cards()).toHaveLength(0);
   });
 
-  it('정지 결과 같은 표 없는 카드도 같은 자리 · 몇 초 뒤 사라짐(덮고 남지 않음 · 5195 K-03) · 글이 바뀌면 새 알림', () => {
-    draw([stop('▲ K-03 정지 잠금 · 출력이 아직 멈추지 않았습니다.')]);
-    expect(cards()).toHaveLength(1);
-    away(); expect(cards()).toHaveLength(0);
+  it('정지 결과: ■ 성공 줄은 몇 초 뒤 사라짐(덮고 남지 않음 · 5195 K-03) · 같은 글이면 다시 나오지 않음', () => {
     draw([stop('■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.')]);
     expect(shown()).toEqual(['■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.']);
+    expect(cards()[0].hasAttribute('data-hold')).toBe(false);
     away(); expect(cards()).toHaveLength(0);
-    draw([stop('■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.')]);   // 같은 글이면 다시 나오지 않음
+    draw([stop('■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.')]);
     expect(cards()).toHaveLength(0);
+    draw([stop('■ K-03 다시 연결 · 잠긴 채 시작')]);   // 같은 열쇠라도 글이 바뀌면 새 알림
+    expect(shown()).toEqual(['■ K-03 다시 연결 · 잠긴 채 시작']);
+  });
+
+  it('▲ 정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 = 같은 자리에서 풀릴 때까지 남음 · 닫기 가능 · 글이 바뀌면 다시', () => {
+    const warns = [
+      stop('▲ K-03 정지 요청을 보내지 못했습니다.'),
+      <span key="link" data-link-band>▲ 서버 연결 끊김 <button type="button" className="btn">다시 연결</button></span>,
+      <span key="none" data-stop-none>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요.</span>,
+    ];
+    draw(warns);
+    tick(TOAST_MS * 10);
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held()).toHaveLength(3);
+    expect(host.querySelector('.ap-held')!.getAttribute('data-held')).toBe('3');
+    expect(held().every((c) => !c.hasAttribute('data-leave'))).toBe(true);
+    // 「경고 3 · 펼치기」 는 첫 장 위에 하나
+    const t = host.querySelector<HTMLButtonElement>('[data-held-toggle]')!;
+    expect(t.textContent).toBe('경고 3 · 펼치기'); expect(held()[0].contains(t)).toBe(true);
+    act(() => t.click());
+    expect(host.querySelector('.ap-held')!.hasAttribute('data-open')).toBe(true);
+    expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 3 · 접기');
+    // 닫기 → 그 장만 빠짐(원인은 App 이 쥐고 있음) · 같은 글이면 다시 안 나옴
+    act(() => held()[2].querySelector<HTMLButtonElement>('.ap-toast-x')!.click());
+    expect(held()).toHaveLength(2);
+    draw(warns); expect(held()).toHaveLength(2);
+    // 풀림(띠에서 빠짐) → 사라짐
+    draw([warns[0]]); expect(held()).toHaveLength(1);
+    expect(host.querySelector('[data-held-toggle]')).toBeNull();
+    draw([]); expect(cards()).toHaveLength(0);
+  });
+
+  it('「모두 정지」 결과는 로봇마다 한 장이 아니라 한 장에 로봇마다 한 줄 · 경고 줄이 있으면 그 한 장이 남음 · 다른 알림보다 먼저', () => {
+    draw([lostOne(9)]); tick(1000);
+    const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
+    draw([lostOne(9), ...lines]);
+    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    expect(one).toHaveLength(1);
+    expect(one[0].querySelectorAll('.ap-line > [data-stop-band]')).toHaveLength(10);
+    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(one[0].textContent).toContain('▲ K-07 정지 요청을 보내지 못했습니다.');
+    // 경고 줄 없음 = 지나가는 알림이지만 끊김 알림보다 먼저
+    act(() => root.unmount()); root = createRoot(host);
+    draw([lostOne(9)]); tick(1000);
+    draw([lostOne(9), <span key="stop-k5" data-stop-band>K-05 정지 요청을 보내는 중입니다</span>]);
+    expect(shown()).toEqual(['K-05 정지 요청을 보내는 중입니다']);
+    away(); expect(shown()).toEqual(['▲ Go2-9 연결 끊김.']);
   });
 
   it('마우스를 올려 둔 동안은 멈추고, 떼면 남은 시간만큼 더 있다가 사라짐', () => {
