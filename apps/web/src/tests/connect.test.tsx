@@ -254,7 +254,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(new Set(scopes().slice(m))).toEqual(new Set(['all']));
     } finally { vi.useRealTimers(); }
   });
-  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
+  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 설정 · 로그아웃', async () => {
     serve(signedIn(LEE, ROBOTS, { 'POST /auth/logout': { status: 204 } }));
     await open('#/fleet', true);
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-A']);
@@ -263,8 +263,8 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(location.hash).toBe('#/history');
     expect($('header, .bar .rt')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
     const more = $('header details')!;
-    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로그아웃']);
-    click(more.querySelector('button')!);
+    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['설정', '로그아웃']);   // 설정 = A12 폰 설정 길
+    click([...more.querySelectorAll('button')].find((b) => b.textContent === '로그아웃')!);
     await flush();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
     expect($('main[aria-label="로그인"]')).not.toBeNull();
