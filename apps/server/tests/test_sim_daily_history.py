@@ -9,7 +9,7 @@ from apps.contracts.models import OrgSettings
 from apps.server.fh_server.demo_org import COMPANY
 from apps.server.fh_server.models import Organization, Robot, User
 from apps.server.tools import sim_daily_history as daily
-from apps.server.tools.sim_ui1_history import select_clips
+from apps.server.tools.sim_ui1_history import fleet_history_links, select_clips, validate_fleet_roster
 from apps.server.tools.sim_history_batch import BatchError
 from foothold_agent.mujoco_bridge.route import Grid
 
@@ -120,3 +120,21 @@ def test_one_clipped_incident_per_robot_and_keep_the_other_events():
     select_clips(specs, episodes)
     assert [episode['clip_keys'] for episode in episodes] == [[], ['BATTERY_LOW-0'], ['RUN_FAILED']]
     assert episodes[0]['alerts']
+
+
+def test_ui1_history_uses_original_visible_simulator_uuids(tmp_path):
+    import json
+
+    fleet = tmp_path / 'fleet8.json'
+    fleet.write_text(json.dumps([dict(name=f'K-{i:02}', robot_id=str(UUID(int=i))) for i in range(1, 9)]))
+    links, excluded = fleet_history_links(fleet)
+    assert excluded == {UUID(int=1)}
+    assert links[UUID(int=2)] == daily.PLANT_ENTRY
+    rosters = {}
+    for robot, world in links.items():
+        rosters.setdefault(world, []).append(robot)
+    validate_fleet_roster(rosters, links, excluded)
+    with pytest.raises(BatchError, match='assigned history maps'):
+        validate_fleet_roster({daily.PLANT_ENTRY: list(links)}, links, excluded)
+    with pytest.raises(BatchError, match='off-screen'):
+        validate_fleet_roster({**rosters, 'extra/f1': list(excluded)}, links, excluded)

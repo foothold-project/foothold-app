@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from apps.server.fh_server.models import Building, Floor, MapVersion, Site, Upload, User, now
-from apps.server.fh_server.sim_maps import WORLD_FOLDER, identifier, sync_worlds
+from apps.server.fh_server.sim_maps import identifier
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
 from apps.server.tools import sim_history_batch as B
@@ -25,7 +25,7 @@ from apps.server.tools import sim_history_batch as B
 # Source hashes and approved approach segments from tools/seed_map_missions.js (UI1).
 MAPS = (
     ('factory-yard', '큰 공장 · 1층 마당과 배관', '03d855d8ac26d610de1357bb0b7b44b3a4dec501e5654912e3a755a06ecaa727',
-     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 4),
+     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 3),
     ('factory-inside', '큰 공장 · 2층 공정동 안', '84736a23805274cf81ce774186c5fccb17445084cdc3bda07e89dbf675ec076c',
      (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 4),
     ('factory-roof', '큰 공장 · 지붕 배관층', '942451a704643ef87f410cbdc45edef230a2d1d5b90e5be8f6a21db510949692',
@@ -41,6 +41,29 @@ MAPS = (
     ('arena', '장애물 경기장', '1f97d84a158c375e417574569c6802f14faa772c4c935ed157c3388eb1e006d9',
      (63.5, -83.), (68., -83.), 2.2, ('장애물 진입 중지', '발판 재점검', '출발 구간 통제'), 2),
 )
+
+S8_HISTORY_MAP = {
+    'K-02': D.PLANT_ENTRY, 'K-03': D.PLANT_ENTRY, 'K-05': D.PLANT_ENTRY,
+    'K-04': 's30_tunnel_a/f1', 'K-06': 's30_factory_yard/f1',
+    'K-08': 's30_factory_yard/f1', 'K-07': 's30_arena/f1',
+}
+
+
+def fleet_history_links(path):
+    rows = json.loads(path.read_text())
+    ids = {UUID(row['robot_id']) for row in rows}
+    by_name = {row['name']: UUID(row['robot_id']) for row in rows if row['name'] in S8_HISTORY_MAP}
+    if set(by_name) != set(S8_HISTORY_MAP) or len(set(by_name.values())) != len(S8_HISTORY_MAP):
+        raise B.BatchError('the fleet registry must contain unique UUIDs for K-02 through K-08')
+    return {robot: S8_HISTORY_MAP[name] for name, robot in by_name.items()}, ids - set(by_name.values())
+
+
+def validate_fleet_roster(rosters, links, excluded):
+    by_robot = {robot: world for world, ids in rosters.items() for robot in ids}
+    if len(by_robot) != sum(map(len, rosters.values())) or set(by_robot) & excluded:
+        raise B.BatchError('each rehearsal robot must appear once, excluding off-screen fleet members')
+    if any(by_robot.get(robot) != world for robot, world in links.items()):
+        raise B.BatchError('the roster must keep the seven S8 simulation UUIDs on their assigned history maps')
 
 
 def grayscale_png(width, height, pixels):
@@ -85,9 +108,7 @@ def corridor(assets, world, a, target, half_width):
 
 
 def stage(db, source_org, target_org, actor, source_files, files, assets):
-    """Only create records in a separate rehearsal organization."""
-    if source_org == target_org:
-        raise B.BatchError('the rehearsal organization must be separate from the source')
+    """Add simulation corridors without altering the approved source floors."""
     assets.mkdir(exist_ok=True, parents=True, mode=0o700)
     site_id = identifier(target_org, 's30/ui1')
     db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
@@ -155,7 +176,10 @@ def select_clips(specs, episodes):
         episode['frames']['items'] = S.clip_frames(episode['frames']['items'], marks)
 
 
-def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, end_day, jobs=16):
+def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, end_day, jobs=16,
+             fleet_links=None):
+    if fleet_links is not None:
+        validate_fleet_roster(rosters, fleet_links, excluded)
     tasks = []
     groups = []
     for world, entry in profiles.items():
@@ -170,8 +194,9 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
         for world, batch, specs in groups:
             episodes = [next(results) for _ in specs]
             pairs = [(spec, episode) for spec, episode in zip(specs, episodes) if spec['drill'] == 'opposing']
-            (a, left), (b, right) = pairs
-            D.record_conflict(left, right, a, b)
+            if pairs:
+                (a, left), (b, right) = pairs
+                D.record_conflict(left, right, a, b)
             select_clips(specs, episodes)
             reviewed.append((world,batch,specs,episodes))
             print('MEASURED', world, len(episodes), flush=True)
@@ -194,21 +219,21 @@ def main(argv=None):
     parser.add_argument('--approved-files', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--roster', required=True, type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
-    parser.add_argument('--exclude-fleet', required=True, type=Path)
+    parser.add_argument('--fleet', '--exclude-fleet', dest='fleet', required=True, type=Path,
+                        help='S8 fleet8.json, used to pin the seven real registry UUIDs for simulation history')
     parser.add_argument('--end-date', required=True, type=date.fromisoformat)
     parser.add_argument('--seed', required=True, type=int)
     parser.add_argument('--jobs', type=int, default=16, choices=range(1, 17))
     args = parser.parse_args(argv)
-    if args.source_org == args.org or args.end_date >= now().astimezone(D.H.ZONE).date():
-        parser.error('use separate rehearsal organization and a historical end date')
+    if args.source_org != args.org or args.end_date >= now().astimezone(D.H.ZONE).date():
+        parser.error('use the organization that owns the S8 robot UUIDs and an approved historical end date')
     counts = {D.PLANT_ENTRY: 3}
     counts.update({'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS})
     roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
-    excluded = D.fleet_exclusions(args.exclude_fleet)
-    all_robots = [robot for ids in roster.values() for robot in ids]
-    if ({key: len(ids) for key, ids in roster.items()} != counts or set(all_robots) & excluded
-            or len(set(all_robots)) != len(all_robots) or not excluded):
-        parser.error('roster must contain the required number of distinct simulator IDs per map, outside the S8 fleet')
+    links, excluded = fleet_history_links(args.fleet)
+    validate_fleet_roster(roster, links, excluded)
+    if {key: len(ids) for key, ids in roster.items()} != counts:
+        parser.error('roster must contain the required number of simulation robots per map')
     args.out.mkdir(mode=0o700, exist_ok=True, parents=True)
     files, assets = Path(os.environ['FH_FILES_ROOT']), args.out / 'assets'
     os.environ['FH_SIM_MAPS_DIR'] = str(assets)
@@ -221,12 +246,11 @@ def main(argv=None):
             if (actor is None or actor.org_id != args.org or actor.role != 'ORG_ADMIN'
                     or actor.locked or actor.archived_at is not None):
                 raise B.BatchError('rehearsal administrator is not active')
-            sync_worlds(db, args.org, args.actor, WORLD_FOLDER, files)
             profiles = {D.PLANT_ENTRY: None, **stage(db, args.source_org, args.org, args.actor,
                                                     args.approved_files, files, assets)}
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
-                 end_day=args.end_date, jobs=args.jobs)
+                 end_day=args.end_date, jobs=args.jobs, fleet_links=links)
     finally:
         engine.dispose()
 

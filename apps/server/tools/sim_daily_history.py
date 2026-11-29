@@ -124,7 +124,7 @@ def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
         day = end_day - timedelta(days=DAYS - 1 - index)
         starts = [start_near_shift(day, minute, settings.busy_hours, rng) for minute in (515, 655, 845, 975)]
         incident = incident_days.index(index) if index in incident_days else None
-        if incident == 0:
+        if incident == 0 and len(robots) > 1:
             starts[1] = starts[0]
         scheduled = []
         for leg, robot in enumerate(robots):
@@ -133,7 +133,7 @@ def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
                 drill = 'demo'
             elif index == 1 + leg:
                 drill = 'battery'
-            elif incident == 0 and leg < 2:
+            elif incident == 0 and len(robots) > 1 and leg < 2:
                 drill = 'opposing'
             elif incident and leg == (incident - 1) % len(robots):
                 drill = conditions[incident - 1]
