@@ -40,6 +40,14 @@ describe('타일 3D 바닥 맞춤', () => {
     expect(Math.max(...on) - Math.min(...on)).toBeGreaterThan(0.001);
     for (const y of off) expect(Math.abs(y)).toBeLessThan(1e-6);
   });
+  it('[GAP 64 · 팀장 11-28 14:48] 숨은 서버 관절이 오는 시뮬(K-08 등)에서도: 관절 자세 위에 위로만 0 ~ 3 mm · breathe 아니면 움직이지 않음', () => {
+    const q = [...STAND];
+    const ys = (breathe: boolean) => [0, 0.4, 0.8, 1.6, 2.3].map((t) => { const b = fake(); poseBody(b, { q, walk: false, down: false, breathe }, null, t); return minY(b.root); });
+    const on = ys(true), off = ys(false);
+    for (const y of on) { expect(y).toBeGreaterThanOrEqual(-1e-6); expect(y).toBeLessThanOrEqual(BREATH + 1e-6); }
+    expect(Math.max(...on) - Math.min(...on)).toBeGreaterThan(0.001);
+    for (const y of off) expect(Math.abs(y)).toBeLessThan(1e-6);
+  });
   it('pad 모양 = 시안 u5_1 pad() 값: 충전 초록 고리 둘(r 0.34 · 0.40, 앞뒤 1.25 배) · 점검 회색 네모 둘(0.38 × 0.5, 바깥 +0.06)', () => {
     const c = padGroup('charge'), k = padGroup('check');
     const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);

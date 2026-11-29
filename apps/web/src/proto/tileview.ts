@@ -124,6 +124,7 @@ export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | '
   if (look.q && look.q.length === 12) {
     ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`)).forEach((n, i) => { const j = b.joints[n]; if (!j) return; j.o.rotation.copy(j.r0); j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += look.q![i] - STAND[i]; });
     ground(b.root);   // 서버 자세는 엎드림 · 넘어짐일 수 있어 몸 전체 기준(로봇 탭 go2view 와 같음)
+    if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2;   // 임무 전 시뮬 숨: 관절이 오는 시뮬도(GAP 64 · 전에는 관절 갈래에서 빠짐)
   } else if (look.walk && walk) {
     applyWalk(b, walk, t); b.root.position.y = feetUp(b) + 0.003 * (1 + Math.sin(t * 14));
   } else if (look.down) { applyDown(b); at('down', () => { ground(b.root); return b.root.position.y; }); }
