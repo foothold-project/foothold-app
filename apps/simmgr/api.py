@@ -14,6 +14,13 @@ from .preflight import ResourceGateError, startup_preflight
 from .launcher import CleanupUnconfirmed
 
 
+def _spawn(start):
+    # The server resolves map point ids before relaying; the manager only takes world-frame x, y, yaw.
+    if start.waypoint_id is not None:
+        raise SimError('SIM_VALIDATION', 400)
+    return (start.x, start.y, start.yaw or 0.0)
+
+
 def create_app(settings, launcher=None):
     manager = Manager(settings, launcher)
 
@@ -123,7 +130,8 @@ def create_app(settings, launcher=None):
     async def add(body: C.SimProvision):
         return await manager.add(body.world_id, str(body.robot_id), str(body.owner_id), str(body.org_id), body.agent_token, body.generation, body.spawn_floor_id,
                                  [b.model_dump(mode='json') for b in body.map_bindings],
-                                 vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None)
+                                 vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None,
+                                 spawn=None if body.start is None else _spawn(body.start))
 
     @app.patch('/v1/robots/{robot_id}/owner', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
     async def reassign(robot_id: UUID, body: C.SimOwnerChange):

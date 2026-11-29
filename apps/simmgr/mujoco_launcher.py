@@ -53,7 +53,7 @@ def spawn_arg(world, xyyaw):
     """Slot spawn [x, y, yaw] -> 'x,y,yaw' for FH_SIM_SPAWN, refused (never moved) unless finite, inside the
     repository map of that world (apps/simmgr/worlds/worlds.json gt_map) and on a free cell of its occupancy image."""
     import math
-    from apps.server.fh_server.map_files import gray_pixels, map_yaml
+    from apps.server.fh_server.map_files import cell_free, gray_pixels, map_yaml
     try:
         x, y, yaw = (float(v) for v in xyyaw)
     except (TypeError, ValueError):
@@ -72,9 +72,7 @@ def spawn_arg(world, xyyaw):
     col, row = math.floor((x - ox) / meta['resolution']), math.floor((y - oy) / meta['resolution'])
     if not (0 <= col < width and 0 <= row < height):
         raise WorldValidationError(f'시작 자리 ({x}, {y}) 가 지도 밖', 'SIM_SPAWN_INVALID')
-    value = pixels[(height - 1 - row) * width + col]
-    occupancy = (value if meta['negate'] else 255 - value) / 255
-    if occupancy > meta['free_thresh']:
+    if not cell_free(pixels, width, height, col, row, meta['negate'], meta['free_thresh']):
         raise WorldValidationError(f'시작 자리 ({x}, {y}) 가 빈 칸이 아님', 'SIM_SPAWN_INVALID')
     return f'{x!r},{y!r},{yaw!r}'  # repr: no rounding of the catalogue value
 
@@ -114,6 +112,10 @@ class MujocoLauncher:
     async def check_health(self):
         return False  # per-robot liveness is alive(); a dead child never latches the manager
 
+    def check_spawn(self, world, xyyaw):
+        # Manager calls this before any row or process: a requested start point is refused, never moved.
+        return spawn_arg(world, xyyaw)
+
     def alive(self, slot):
         child = self.children.get(slot.robot_id)
         return child is not None and child.poll() is None
@@ -134,7 +136,8 @@ class MujocoLauncher:
     async def add(self, slot, credentials):
         if slot.robot_id in self.children or self.world is None:
             raise RuntimeError('MuJoCo slot busy or no world')
-        xyyaw = (slot.spawns or {}).get(self.world.id)  # another world's value is never used here
+        # The server-chosen start point (POST /v1/robots start) wins over the slot's catalogue spawn.
+        xyyaw = credentials.get('spawn_xyyaw') or (slot.spawns or {}).get(self.world.id)  # another world's slot value is never used here
         spawn = None if xyyaw is None else spawn_arg(self.world, xyyaw)
         folder = self._folder(slot)
         ready = folder / 'ready'

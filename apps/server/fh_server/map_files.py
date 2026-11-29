@@ -260,6 +260,13 @@ def sha256(data):
     return hashlib.sha256(data).digest()
 
 
+def cell_free(pixels, width, height, col, row, negate, free_thresh):
+    """ROS map_server trinary rule for one grid cell (row 0 = bottom of the map, image row 0 = top).
+    Shared by the simmgr spawn check and the server start-point check: unknown (205) counts as not free."""
+    value = pixels[(height - 1 - row) * width + col]
+    return (value if negate else 255 - value) / 255 <= free_thresh
+
+
 def gray_pixels(data):
     """Decode only the generator's bounded noninterlaced 8-bit grayscale PNG."""
     _, width, height = png_image(data)

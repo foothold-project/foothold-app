@@ -190,10 +190,10 @@ class Manager:
                 for row in self.expired.values() if row['org_id'] == org_id]
 
     async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=(),
-                  vitals=None):
+                  vitals=None, spawn=None):
         async with self.lock:
             await self.healthy()
-            world_id, spawn_floor_id, _ = self.selection(world_id, spawn_floor_id)
+            world_id, spawn_floor_id, key = self.selection(world_id, spawn_floor_id)
             for value in (robot_id, owner_id, org_id):
                 if str(UUID(value)) != value:
                     raise SimError('SIM_IDENTITY_INVALID', 400)
@@ -215,6 +215,18 @@ class Manager:
                 raise SimError('SIM_ROBOT_LIMIT')
             if not isinstance(agent_token, str) or not 32 <= len(agent_token) <= 256:
                 raise SimError('SIM_CREDENTIAL_INVALID', 400)
+            if spawn is not None:
+                # Requested start point: checked before any row/process, so a refusal never latches the manager.
+                check = getattr(self.launcher, 'check_spawn', None)
+                if check is None:
+                    raise SimError('SIM_SPAWN_UNSUPPORTED')
+                if key not in self.settings.worlds:
+                    raise SimError('SIM_WORLD_NOT_FOUND', 404)
+                try:
+                    check(self.settings.worlds[key], spawn)
+                except WorldValidationError as error:
+                    raise SimError(error.code, 400) from None
+                spawn = [float(v) for v in spawn]
             row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id)
             self.starting = row
             try:
@@ -225,7 +237,8 @@ class Manager:
             self.robots[robot_id] = row
             try:
                 await self.launcher.add(slot, {'agent_token': agent_token, 'generation': generation,
-                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.world_bindings, 'vitals': vitals})
+                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.world_bindings, 'vitals': vitals,
+                    'spawn_xyyaw': spawn})
             except BaseException:
                 row.state = 'ERROR'
                 # Retain ownership and capacity until confirmed cleanup; never reuse.
