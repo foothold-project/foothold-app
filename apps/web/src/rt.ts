@@ -57,8 +57,8 @@ export type Live = {
   /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
   actions: LeaseAction | null;
 };
-export type LeaseAction = 'none' | 'request' | 'cancel' | 'recall' | 'return';
-const LEASE_ACTIONS: readonly string[] = ['none', 'request', 'cancel', 'recall', 'return'];
+export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
+const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
 /** 이 로봇에 조종 조각을 붙일 서버 신호(웹에서 규칙을 계산하지 않음): 마지막 lease 프레임이 내 lease_id · 내 요청 진행 중(lease_actions cancel) · 허가 뒤 정지 확인 중(내 요청 뒤 lease null) */
 /** 총괄은 요청하지 않는다(lead 07:28 · 05:24 규칙): 남이 쥐면 조종 시작 대신 이 한 줄, 단추는 서버 lease_actions(회수 · 돌려주기) */

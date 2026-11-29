@@ -423,7 +423,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       onContextMenu={(e) => e.preventDefault()}><b className="mono">{k}</b> {text}</PadButton>; })}
   </div>;
   const age = s ? Math.round(rt.now() - l.stateAt) : null, stalled = !!s?.latched && s.safety_reason === 'OUTPUT_STALLED';
-  const sl = stopLine(l), stopNote = sl && <span role="status" data-sd-stop-phase data-tone={sl.tone}><Chip {...sl} /></span>;
+  const sl = stopLine(l), stopNote = sl && <span role="status" data-sd-stop-phase data-a23="stop-line" data-tone={sl.tone}><Chip {...sl} /></span>;
   const refused = refusedText(s?.unlock_refused);
   const late = asked != null && rt.now() - asked >= UNLOCK_WAIT_MS;
   const unlock = mine && s?.latched && <div className="fh-row" style={{ flexWrap: 'wrap' }} data-sd-lock>

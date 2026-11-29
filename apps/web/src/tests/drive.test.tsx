@@ -2188,15 +2188,15 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
     expect(w.of('lease.take')).toHaveLength(0);
   });
 
-  // #547 검토 5: 실기와 남이 띄운 시뮬이 함께 있으면 실기만 후보(남의 시뮬은 빠짐) · PC · 폰 같음
-  for (const phone of [false, true]) it(`${phone ? '폰' : 'PC'} 총괄 + 실기 둘 + 남이 띄운 시뮬: STOP 고르기는 실기만, 남의 시뮬로 정지 안 보냄`, () => {
+  // #547 검토 5 → 조정 17:18(한 대 STOP = 옛 규칙 ∪ 「모두」 범위 · lead 17:13 같은 차례): 총괄은 남이 띄운 시뮬도 후보 · PC · 폰 같음
+  for (const phone of [false, true]) it(`${phone ? '폰' : 'PC'} 총괄 + 실기 둘 + 남이 띄운 시뮬: STOP 고르기에 남의 시뮬도 듦(조정 17:18) · 여는 누름은 보냄 0`, () => {
     const OTHER: Robot = { ...SIM, id: 's9', name: '남의 시뮬', owner: 'u-lee', demo: false };   // 사용자 시뮬(데모 아님 · 22:04)
     mount(phone, ADMIN, phone ? '#/drive' : '#/mission', [ROBOTS[0], ROBOTS[1], OTHER]);
     serve(KIM, 'r3', 'r7', 's9');
     click($('[data-stop]'));
     const pick = $<HTMLSelectElement>('select[aria-label="정지할 로봇"]');
-    expect([...pick.options].map((o) => o.value)).toEqual(['', 'r3', 'r7']);
-    expect(w.of('stop').map((m) => m.robot)).not.toContain('s9');
+    expect([...pick.options].map((o) => o.value)).toEqual(['', 'r3', 'r7', 's9']);
+    expect(w.of('stop')).toHaveLength(0);
   });
 
   it('PC 다른 탭: STOP 고르기는 실기 + 내 시뮬, 실기만 있어도 STOP', () => {
@@ -2263,15 +2263,15 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
   });
 
   // PR #99: 폰 총괄도 PC 와 같은 판정 · 담당 없는 IDLE 슬롯·남이 띄운 시뮬은 STOP 후보가 아니다. 11/28: 실기가 있으면 총괄도 STOP(시뮬 판정만 보려고 실기 없이)
-  it('폰 총괄 + IDLE 시뮬 슬롯만 → STOP·Space 없음, 내가 띄운 시뮬이면 STOP, 운영자는 늘 STOP', () => {
+  it('폰 총괄 + IDLE 시뮬 슬롯만 → STOP·Space 없음, 남이 띄운 시뮬 · 내가 띄운 시뮬이면 STOP(조정 17:18), 운영자는 늘 STOP', () => {
     const IDLE = { ...SIM, owner: '' };
     mount(true, ADMIN, '#/drive', MIX);
-    for (const robots of [[IDLE], [IDLE, { ...IDLE, id: 's2', name: '시뮬 로봇 2', owner: 'u-lee', demo: false }]]) {
-      again(true, '#/drive', robots);
-      expect(box.querySelector('[data-stop]')).toBeNull();
-      space();
-      expect(w.of('stop')).toHaveLength(0);
-    }
+    again(true, '#/drive', [IDLE]);
+    expect(box.querySelector('[data-stop]')).toBeNull();
+    space();
+    expect(w.of('stop')).toHaveLength(0);
+    again(true, '#/drive', [IDLE, { ...IDLE, id: 's2', name: '시뮬 로봇 2', owner: 'u-lee', demo: false }]);
+    expect(box.querySelector('[data-stop]')).not.toBeNull();
     again(true, '#/drive', MIX);   // SIM 담당 = 나(김OO)
     expect(box.querySelector('[data-stop]')).not.toBeNull();
     act(() => root?.unmount()); box.remove();

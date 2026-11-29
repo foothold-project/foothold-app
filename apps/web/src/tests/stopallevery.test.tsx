@@ -100,25 +100,24 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k2', 'k3', 'k5', 'k6']);
   });
-  // Codex ae6b4573 P1(App 고르기 창): 창을 연 뒤 고른 타일이 lease · 움직임으로 정지 가능해져도 두 번째 누름은 창의 대상(모두 정지)
-  it('고른 타일(정지 못 함)로 창을 연 뒤 그 타일이 lease 로 정지 가능해져도 두 번째 누름 = 모두 정지', () => {
+  // Codex ae6b4573 P1(App 고르기 창): 창을 연 뒤 타일을 고르거나 그 타일이 정지 가능해져도 두 번째 누름은 창의 대상(모두 정지).
+  // 조정 17:18 뒤 총괄에게 보이는 타일은 모두 한 대로도 멈춤 → 「창을 연 뒤 고른 타일」 로 같은 불변을 봄
+  it('창을 연 뒤 정지 가능한 타일을 골라도 두 번째 누름 = 모두 정지', () => {
     mount({}, ['k1', 'k2']);
-    act(() => { controlPick.set('k6'); });   // 타일에 보이는 남의 시뮬 · 임무 없음 · holder 없음 = 정지 대상 아님
     act(() => { bar().click(); });
-    expect(w.of('stop').length).toBe(0); expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
-    act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
+    expect(w.of('stop').length).toBe(0); expect(box.querySelector('.fh-pick')).not.toBeNull();
+    act(() => { controlPick.set('k6'); });
     expect(bar().textContent).toBe('모두 정지');   // 글 = 누르면 할 일(Codex 44df44ae P1)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
   });
-  it('고른 타일(남의 시뮬)이 움직임(speed)으로 정지 가능해져도 두 번째 누름 = 모두 정지', () => {
+  it('창을 연 뒤 끝낸 슬롯이 움직임(speed)으로 후보가 돼도 두 번째 누름 = 모두 정지(그 슬롯 포함)', () => {
     mount({}, ['k1', 'k2']);
-    act(() => { controlPick.set('k6'); });
     act(() => { bar().click(); });
-    expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
-    act(() => { w.recv(state('k6', { latched: false, speed: 0.4 })); });
+    expect(box.querySelector('.fh-pick')).not.toBeNull();
+    act(() => { w.recv(state('k4', { latched: false, speed: 0.4 })); });
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
-    expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
+    expect(sent()).toEqual(['k1', 'k2', 'k4', 'k5', 'k6']);
   });
   it('창이 닫혀 있고 고른 타일이 정지 가능 → 글에 그 이름 · 한 번 누름이 그 한 대', () => {
     mount({}, ['k1', 'k2']);
@@ -130,14 +129,13 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
   // Codex 62a9b905 P2: 창이 열린 동안 정지 가능해진 로봇을 창에서 고르면 글 = 그 로봇 · 누름도 그 한 대
   it('창에서 고른 로봇 = 글의 이름 = 실제로 멈추는 로봇', () => {
     mount({}, ['k1', 'k2']);
-    act(() => { controlPick.set('k6'); });
     act(() => { bar().click(); });
-    act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
+    act(() => { w.recv(lease('k4', { id: 'u-hold', name: '임무 대기' })); });
     const sel = box.querySelector<HTMLSelectElement>('.fh-pick select')!;
-    act(() => { sel.value = 'k6'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
-    expect(bar().textContent).toBe('K6 정지');
+    act(() => { sel.value = 'k4'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(bar().textContent).toBe('K4 정지');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
-    expect(sent()).toEqual(['k6']);
+    expect(sent()).toEqual(['k4']);
   });
   // reviewer 62a9b905 낮음(M9): 빌린 로봇(lent)의 조종권이 끝나 구독에서 빠지면 실시간 lease 기록도 지움 → 목록 holder
   it('빌린 로봇의 조종권이 끝나 구독에서 빠지면 lease 프레임 전에는 목록 holder', () => {
@@ -255,19 +253,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     expect(face()).toBe(`${short('sx')} 정지`);   // 목록 밖 이름 = short(id) · 번호 붙음(Codex 848a8c70 P3)
     expect(short('sx')).toMatch(/^시뮬 로봇 \d+$/);
   });
-  // reviewer N3(살아남은 변이: stopGoes 의 `toSim || !canStop ? null` 지움): 로봇 탭이 못 멈추는 로봇이고 내 시뮬이 떠 있으면 누름은 시뮬로 → 글도 시뮬
-  it('[reviewer N3] 로봇 탭 = 못 멈추는 로봇(K6) · 내 시뮬 떠 있음 → 글은 K6 아님 · 실제로 멈추는 시뮬 이름', async () => {
-    vi.spyOn(sim, 'live').mockReturnValue(SX as never);
-    const simStop = vi.spyOn(sim, 'stop').mockImplementation(() => {});
-    await pcAt('#/fleet', [R('k6', { sim: true, owner: 'u-lee', ownerName: '이OO', demo: false })]);
-    expect(box.querySelector('[data-robot-head]')?.getAttribute('data-robot-head')).toBe('k6');
-    expect(bar().textContent).not.toContain('K6');
-    expect(face()).toBe(`${short('sx')} 정지`);   // 목록 밖 이름 = short(id) · 번호 붙음(Codex 848a8c70 P3)
-    expect(short('sx')).toMatch(/^시뮬 로봇 \d+$/);
-    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
-    expect(simStop).toHaveBeenCalledTimes(1);
-    expect(sent()).toEqual([]);
-  });
+  // reviewer N3(로봇 탭 = 못 멈추는 로봇 · 내 시뮬 떠 있음)은 조정 17:18 뒤 총괄 로봇 탭에 못 멈추는 로봇이 없어(끝낸 빈 슬롯은 탭에 안 나옴) 뺌
 
   // Codex 62a9b905..194bce1f P2 · P3: 긴 이름 · 접근 이름 · 영어
   const LONG = '현'.repeat(120) + ' 로봇 끝';
@@ -366,13 +352,17 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['d1', 's1']);
   });
-  it('[결정 76] 총괄: 남의 시뮬(임무 없음)도 「모두」 에 듦 · 그 타일을 고르면 한 대 STOP 은 지금 규칙대로 못 해 「모두 정지」 를 엶', () => {
+  it('[결정 76 · 조정 17:18] 총괄: 남의 시뮬(임무 없음)도 「모두」 에 듦 · 그 타일을 고르면 한 대 STOP 도 그 로봇(「정지할 수 없어」 줄 없음)', () => {
     const X = R('x9', { sim: true, demo: false, owner: 'u-lee', ownerName: '이OO' });
-    act(() => { controlPick.set('x9'); });
     expect(pickAt([D('d1'), D('d2'), G, X])).toBe('모두 정지 (3 대)');
-    expect(kindsLine()).toBe('시뮬 1 · 데모 2');
-    expect(box.querySelector('[data-cant-stop]')?.textContent).toBe('X9 은 이 계정으로 정지할 수 없어 모두 정지를 엽니다');
+    act(() => { [...box.querySelectorAll<HTMLButtonElement>('.fh-pick button')].find((b) => b.textContent === '닫기')!.click(); });
+    act(() => { controlPick.set('x9'); });
+    expect(box.querySelector('[data-cant-stop]')).toBeNull();
+    expect(bar().textContent).toBe('X9 정지');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['x9']);
   });
+
 
   // Codex 31e82e66 P3: 사람이 「시뮬 로봇 2」 라고 붙인 이름은 옮기지 않음 · 앱이 붙인 이름(autoName · 목록 밖 short)만
   it('[Codex 31e82e66 P3] 사람이 붙인 「시뮬 로봇 2」 = 「Stop 시뮬 로봇 2」 · 목록 밖 시뮬(short) = 「Stop Sim robot N」 · 서버 기본 이름 → autoName', async () => {

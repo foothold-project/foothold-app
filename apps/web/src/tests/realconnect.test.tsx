@@ -566,7 +566,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).length).toBe(2);
   });
 
-  it('M6: 총괄 폰 · 남의 시뮬이 섞인 목록 → 서버 끊김 STOP 은 정지 가능한(내) 로봇에만', async () => {
+  it('M6: 총괄 폰 · 남의 시뮬이 섞인 목록 → 서버 끊김 STOP 은 정지 가능한 로봇에(조정 17:18 뒤 남의 시뮬도)', async () => {
     serve();
     const mine = { id: 'sa', name: '시뮬 A', owner: 'u-kim', ownerName: '김OO', battery: null, online: true, seenAt: '', status: 'IDLE', sim: true } as unknown as (typeof ROBOTS)[number];
     const other = { ...mine, id: 'sb', name: '시뮬 B', owner: 'u-lee', ownerName: '이OO', demo: false };   // 사용자 시뮬(데모 아님 · 22:04)
@@ -579,7 +579,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await cut();
     await click($('[data-stop]'));
     await wait(50);
-    expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c))).toEqual(['POST /robots/sa/stop']);
+    expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).sort()).toEqual(['POST /robots/sa/stop', 'POST /robots/sb/stop']);
   });
 
   it('Q1: 폰에서 내 시뮬이 떠 있고 서버가 끊긴 채 대상 없이 STOP → 내 시뮬(sim.stop)과 정지 가능한 실기(대체 경로) 둘 다', async () => {
