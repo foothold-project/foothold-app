@@ -506,6 +506,38 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     expect(btn('내보내기', dlg())!.disabled).toBe(false);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:csv2');
   });
+  it('u8_6(W6 1130): 내보내기 전에 건수를 셈 · 기본 7 일이 10,000 건을 넘으면 들어가는 기간으로 줄여 둠 · 넘는 기간이면 단추 꺼짐 + 까닭 + 줄일 기간', async () => {
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
+    // 새 것부터: 오늘 5000 · 어제 4000 · 그제 1050 → 10,000 번째는 그제, 어제부터면 9,000 건
+    const all = Array.from({ length: 10_050 }, (_, i) => ev(`x${i}`, { at: new Date(`${day(i < 5000 ? 0 : i < 9000 ? 1 : 2)}T12:00:00`).toISOString() }));
+    const page = (q: URLSearchParams) => {
+      if (q.get('limit') !== '100') return list([ev('1')]);
+      const from = q.get('from'), rows = from ? all.filter((e) => e.at >= from) : all, at = Number(q.get('cursor') ?? 0), next = at + 100;
+      return list(rows.slice(at, next), next < rows.length ? String(next) : null);
+    };
+    serve(signedIn(KIM, { 'GET /events': page, 'GET /events/export.csv': { status: 200, body: 'id,at\n' } }));
+    await open('#/history');
+    await click($('#n-export'));
+    const counted = () => $('[data-export-count]', dlg())?.dataset.exportCount;
+    const settle = async (want: string) => { for (let i = 0; i < 600 && counted() !== want; i++) await flush(); };
+    await settle('done');
+    const from = $<HTMLInputElement>('[aria-label="내보낼 기간 시작"]', dlg())!;
+    expect(from.value).toBe(day(1));   // 기본 7 일(넘음) → 어제부터(그제가 10,000 번째)
+    expect($('[data-export-cut]', dlg())!.textContent).toContain(`${day(6)} → ${day(1)}`);
+    expect($('[data-export-count]', dlg())!.querySelector('[data-n]')!.textContent).toBe('9,000');
+    expect(btn('내보내기', dlg())!.disabled).toBe(false);
+    await setVal(from, day(6));
+    await settle('over');
+    const go = btn('내보내기', dlg())!;
+    expect(go.disabled).toBe(true); expect(go.title).toBe('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.');
+    expect($('[data-export-count]', dlg())!.getAttribute('role')).toBe('alert');
+    expect($('[data-export-count]', dlg())!.textContent).toContain('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다. 기간을 줄이세요.');
+    await click(go); expect(sent('GET', '/events/export.csv')).toHaveLength(0);   // 서버 400 으로 가지 않음
+    await click($(`[data-export-fit="${day(1)}"]`, dlg()));
+    await settle('done');
+    expect(from.value).toBe(day(1)); expect(btn('내보내기', dlg())!.disabled).toBe(false);
+    for (const k of ['내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.', '기간을 줄이세요.', '내보낼 기록', '이 기간으로 줄이기', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+  });
   it('400 EXPORT_LIMIT → 기간을 줄이라는 쉬운 안내, 파일 없음', async () => {
     serve(signedIn(KIM, withRows({ 'GET /events/export.csv': err(400, 'EXPORT_LIMIT', '기록이 10,000개를 넘습니다. 기간이나 필터를 좁혀 주세요.') })));
     await open('#/history');

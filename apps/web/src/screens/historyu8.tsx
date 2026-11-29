@@ -519,14 +519,62 @@ function DayBox({ label, value, set }: { label: string; value: string; set: (v: 
   return <input className="num u8-day" type="text" inputMode="numeric" maxLength={10} placeholder="YYYY-MM-DD" aria-label={label} value={d}
     onChange={(x) => { const v = x.target.value; setD(v); if (ok(v)) set(v); }} onBlur={() => setD(value)} />;
 }
+/** 서버 내보내기 한도(events_api EXPORT_LIMIT · 넘으면 400 EXPORT_LIMIT) */
+export const EXPORT_MAX = 10_000;
+/** 셈 결과: n = 센 건수(over 면 한도 + 1 에서 멈춤) · cut = 한도째(새 것부터 10,000 번째) 사건의 현지 날짜 · err = 끝까지 못 셈 */
+export type Count = { n: number; done: boolean; over: boolean; cut: string; err: string };
+/** 내보내기 전에 건수를 셈(u8_6 · W6 1130): 서버에 건수 API 가 없어 같은 거르기로 GET /events(100 건씩)를 한도 + 1 건까지 넘겨 셈. 읽기만.
+ *  거르기가 바뀌면 앞 셈은 끊는다. 같은 cursor 가 다시 오면(어긋난 응답) 멈추고 «세지 못함» */
+function useExportCount(q: URLSearchParams | null, cancel?: AbortSignal): Count | null {
+  const [c, setC] = useState<Count | null>(null), key = q?.toString() ?? '';
+  useEffect(() => {
+    if (!q) { setC(null); return; }
+    const stop = new AbortController(), off = () => stop.abort();
+    cancel?.addEventListener('abort', off);
+    let n = 0, cut = '', cursor: string | null = null;
+    const seen = new Set<string>();
+    setC({ n: 0, done: false, over: false, cut: '', err: '' });
+    (async () => {
+      try {
+        for (;;) {
+          const p = new URLSearchParams(q); p.set('limit', '100'); if (cursor) p.set('cursor', cursor);
+          const r = await api.events(p, stop.signal);
+          if (stop.signal.aborted) return;
+          const items = Array.isArray(r?.items) ? r.items : [];
+          if (!cut && n + items.length >= EXPORT_MAX) cut = new Date(items[EXPORT_MAX - n - 1].at).toLocaleDateString('sv');
+          n += items.length;
+          if (n > EXPORT_MAX) { setC({ n, done: true, over: true, cut, err: '' }); return; }
+          if (!r.next_cursor) { setC({ n, done: true, over: false, cut, err: '' }); return; }
+          if (seen.has(r.next_cursor)) { setC({ n, done: true, over: false, cut, err: '서버가 같은 쪽을 다시 주었습니다.' }); return; }
+          seen.add(r.next_cursor); cursor = r.next_cursor;
+          setC({ n, done: false, over: false, cut, err: '' });
+        }
+      } catch (x) {
+        if (stop.signal.aborted || (x instanceof ApiFail && x.code === 'CANCELED')) return;
+        setC({ n, done: true, over: false, cut, err: x instanceof ApiFail ? x.message : '서버에 연결하지 못했습니다.' });
+      }
+    })();
+    return () => { stop.abort(); cancel?.removeEventListener('abort', off); };
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return c;
+}
+/** 한도 안에 드는 기간 시작: 한도째 사건 날의 다음 날(그날 뒤 사건은 한도보다 적음). 끝을 넘으면(하루만으로도 넘음) 없음 */
+export const fitFrom = (cut: string, to: string) => { if (!cut) return ''; const d = new Date(`${cut}T00:00:00`); d.setDate(d.getDate() + 1); const s = d.toLocaleDateString('sv'); return to && s > to ? '' : s; };
 function ExportModal({ c, f, close, done }: { c: HistoryCtx; f: Filter; close: () => void; done: (g: Got) => void }) {
   // 시안 u8_6: 지금 필터에 기간이 있으면 그 기간, 없으면 최근 7 일(오늘 포함)을 채워 둔다
   const [from, setFrom] = useState(() => (f.from || f.to ? f.from : ymd(-6))), [to, setTo] = useState(() => (f.from || f.to ? f.to : ymd(0))), [cat, setCat] = useState(f.category), [sev, setSev] = useState(f.severity);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const late = !!from && !!to && from > to, days = from && to && !late ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 0;
+  // 건수를 먼저 셈(W6 1130 u8_6: 기본 7 일 · 전체가 서버 400 「10,000개 넘음」). 넘으면 내보내기를 끄고 까닭 + 줄일 기간
+  const count = useExportCount(late ? null : params({ ...f, category: cat, severity: sev, from, to }), c.cancel);
+  const over = !!count?.over, fit = over && !f.source ? fitFrom(count.cut, to) : '';
+  // 기본 7 일(지금 필터에 기간 없음)이 한도를 넘으면 한 번만 들어가는 기간으로 줄여 둔다(무엇을 줄였는지 한 줄로)
+  const auto = useRef(!(f.from || f.to)), [cut, setCut] = useState('');
+  useEffect(() => { if (auto.current && over && fit) { auto.current = false; setCut(from); setFrom(fit); } else if (count?.done) auto.current = false; }, [over, fit, count?.done]);   // eslint-disable-line react-hooks/exhaustive-deps
   const go = async () => {
     const q = params({ ...f, category: cat, severity: sev, from, to });
     if (late) { setErr('기간 시작이 끝보다 늦습니다.'); return; }
+    if (over) return;
     if (!q) { setErr(`내보내지 못했습니다. ${BAD_DAY.message}`); return; }
     setBusy(true); setErr('');
     try { done(await download(q, fileName(from, to), c.cancel)); } catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setErr((x as Error).message); setBusy(false); }
@@ -549,10 +597,16 @@ function ExportModal({ c, f, close, done }: { c: HistoryCtx; f: Filter; close: (
       <span>클립</span>
       <div className="row" style={{ justifyContent: 'space-between', fontWeight: '700' }} aria-disabled="true" data-missing="clip-zip">영상 (MP4) 과 관절 재현 기록 묶기 · 서버에 없음<span className="sw" /></div>
     </div>
-    <p className="note">서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다. 건수 · 크기는 미리 알 수 없습니다.{md(from) && md(to) ? ` ${md(from)} ~ ${md(to)}.` : ''}</p>
+    <p className="note">서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다.{md(from) && md(to) ? ` ${md(from)} ~ ${md(to)}.` : ''}</p>
+    {count && <p className={over ? 'u8-msg' : 'note'} role={over ? 'alert' : 'status'} data-export-count={over ? 'over' : count.err ? 'err' : count.done ? 'done' : 'counting'}>
+      {over ? <>{'내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.'} {fit ? '기간을 줄이세요.' : '묶음이나 등급을 하나로 골라 줄이세요.'}</>
+        : count.err ? <>{'건수를 세지 못했습니다.'} {count.err}</>
+        : <>{count.done ? '내보낼 기록' : '내보낼 기록을 세는 중'} <b className="num" data-n={count.n}>{count.n.toLocaleString('en-US')}</b> {'건'}</>}
+      {fit && <> <button type="button" className="btns" data-export-fit={fit} onClick={() => { setCut(''); setFrom(fit); }}>{'이 기간으로 줄이기'} <span className="num">{fit} ~ {to}</span></button></>}</p>}
+    {cut && !over && <p className="note" data-export-cut={cut}>{'기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.'} <span className="num">{cut} → {from}</span></p>}
     {err && <p className="u8-msg" role="alert">{err}</p>}
     <div className="mb"><button type="button" className="cn" id="n-cancel" onClick={close}>취소</button>
-      <button type="button" className="btnp" id="n-go" disabled={busy || late} onClick={go}><Ic d={IC.dl} s={18} />{busy ? '내보내는 중…' : '내보내기'}</button></div>
+      <button type="button" className="btnp" id="n-go" disabled={busy || late || over} title={over ? '내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.' : undefined} onClick={go}><Ic d={IC.dl} s={18} />{busy ? '내보내는 중…' : '내보내기'}</button></div>
   </Modal>;
 }
 

@@ -1346,6 +1346,10 @@ export const EN: Record<string, string> = {
   // W8 1130 검증 고침(u11_6 빈 관제 · u15_2 · u8_1 사건 글 · u8_6 내보내기)
   '내 로봇이 없습니다': 'You have no robots', '보이는 로봇이 없습니다': 'No robots to show', '«모두»를 누르면 다른 로봇도 봅니다.': 'Press «All» to see the other robots.', '데모 표시를 켜면 데모 로봇도 봅니다.': 'Turn on Show demo to see demo robots too.',
   '이 칸의 로봇이 로봇 목록에 없어 시작 전 점검을 열 수 없습니다. 볼 권한이 없거나 지워진 로봇일 수 있습니다.': 'This slot\'s robot is not in your robot list, so the pre-start check cannot open. You may not have access to it, or it was removed.',
+  '서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다.': 'The server filters group and level one at a time or all. The server builds the CSV, up to 10,000 items.',
+  '내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.': 'More than 10,000 records match, so they cannot be exported.', '기간을 줄이세요.': 'Shorten the period.', '묶음이나 등급을 하나로 골라 줄이세요.': 'Pick one group or level to narrow it.',
+  '건수를 세지 못했습니다.': 'Could not count the records.', '서버가 같은 쪽을 다시 주었습니다.': 'The server returned the same page again.', '내보낼 기록': 'Records to export', '내보낼 기록을 세는 중': 'Counting records to export',
+  '이 기간으로 줄이기': 'Shorten to this period', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.': 'The default 7 days had more than 10,000 records, so the start date was moved later.',
   '임무 실행을 시작했습니다.': 'Mission run started.', '임무 지점에 도착했습니다.': 'Arrived at a mission point.', '임무 지점의 작업 결과를 기록했습니다.': 'Recorded the task results at a mission point.', '임무 지점을 건너뛰었습니다.': 'Skipped a mission point.',
   '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
 };
