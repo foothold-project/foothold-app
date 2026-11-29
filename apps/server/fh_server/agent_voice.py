@@ -70,7 +70,10 @@ def install(app, realtime, api_error, stop_records):
 
     @app.post('/api/v1/agent/voice')
     async def agent_voice(request: Request):
-        realtime.agent_identity(request.headers)  # 401 · 403 · 503 (끊은 로봇) 은 여기서
+        robot_id = realtime.agent_identity(request.headers)  # 401 · 403 · 503 (끊은 로봇) 은 여기서
         audio = await read_audio(request, api_error)
-        transcript = await transcribe(realtime, audio, api_error)
-        return result(transcript, parse(transcript)).model_dump(mode='json')
+        called = names(realtime, UUID(robot_id))
+        # 로봇 마이크 (A25): 깨움 판정도 이 글로 하므로 이름을 미리 알려 준다 (/voice/wake 와 같은 안내).
+        transcript = await transcribe(realtime, audio, api_error, prompt=' '.join('헤이 ' + n + '.' for n in called) + ' ' + PROMPT)
+        hit = match(transcript, called)  # 「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2)
+        return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')

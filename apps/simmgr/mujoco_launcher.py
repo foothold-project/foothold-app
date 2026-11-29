@@ -32,7 +32,7 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             # A24 로봇 이름 부르기 (켤 때만 둔다, 없으면 음성 없음): 시뮬 에이전트는 녹음 파일 · PC 마이크로 시험한다.
             'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_SPOOL', 'FOOTHOLD_VOICE_CAPTURE',
             'FOOTHOLD_VOICE_PLAYBACK', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_REPLIES',
-            'FOOTHOLD_VOICE_THRESHOLD')
+            'FOOTHOLD_VOICE_THRESHOLD', 'FOOTHOLD_VOICE_STT')  # STT: auto · local · server (A25 · Codex 7 차 P2)
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
 

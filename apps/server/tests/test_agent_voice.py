@@ -122,3 +122,14 @@ def test_real_stt_wake_on_recordings(name, woke, command):
     assert (hit is not None) == woke, text
     if woke:
         assert V.parse(hit[1]) == command if len(hit[1]) >= 2 else command is None, text
+
+
+def test_agent_voice_parses_after_the_wake_name(client, seeded, rt, monkeypatch):
+    # Codex 7 차 P2: 이름 (별명) 에 명령 낱말이 있어도 이름을 뺀 뒤 명령을 고른다. 받아쓰기에 이름을 알려 준다.
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '전진이')
+    with agent(client, seeded):
+        for text, command in (('헤이 전진이', None), ('헤이 전진이 멈춰', 'stop'), ('헤이 전진이 뒤로 가', 'back')):
+            rt.voice = fake = Fake(text)
+            body = C.VoiceResult.model_validate(post(client, bearer(seeded)).json())
+            assert (body.transcript, body.command) == (text, command)
+            assert '헤이 전진이.' in fake.prompt
