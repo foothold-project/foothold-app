@@ -88,6 +88,7 @@ export interface AgentGait {
 
 export interface AgentHello {
   execution_capabilities?: ExecutionCapabilities;
+  drive_features?: "measure_vy"[];
   t: "hello";
   proto: "fh-agent/2";
   agent_version: string;
@@ -4165,6 +4166,7 @@ export interface Session {
 
 export interface SessionFeatures {
   voice: boolean;
+  measure_vy?: boolean;
 }
 
 export interface SessionInfo {

@@ -231,15 +231,15 @@ def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
     """GET /auth/session features.voice: STT 가 있으면 true, 모델이 없으면 false (웹은 말하기 단추를 숨긴다)."""
     headers = app_token(client)
     rt.voice = t = V.Transcriber(model_dir=str(tmp_path))  # no model files here
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False, 'measure_vy': True}
     _settle(t)
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False, 'measure_vy': True}
     # Codex daee1e88 P2: files present but not a model (empty or broken) is not voice either.
     (tmp_path / 'model.bin').write_bytes(b''); (tmp_path / 'tokenizer.json').write_text('')
     rt.voice = t = V.Transcriber(model_dir=str(tmp_path))
     client.get('/api/v1/auth/session', headers=headers)
     _settle(t)
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False, 'measure_vy': True}
     real = V.Transcriber()
     real._probe()
     if not real.ready:
@@ -249,10 +249,10 @@ def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
     # and the load runs in its own thread. The next call after it finishes says true.
     import time
     t0 = time.monotonic()
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False, 'measure_vy': True}
     assert time.monotonic() - t0 < 1.0
     _settle(rt.voice)
-    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True}
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True, 'measure_vy': True}
     C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())
 
 
@@ -267,7 +267,7 @@ def test_session_survives_any_stt_failure(client, seeded, rt, monkeypatch):
     assert client.get('/api/v1/auth/session', headers=headers).status_code == 200
     _settle(t)
     response = client.get('/api/v1/auth/session', headers=headers)
-    assert response.status_code == 200 and response.json()['features'] == {'voice': False}
+    assert response.status_code == 200 and response.json()['features'] == {'voice': False, 'measure_vy': True}
 
 
 def test_readiness_recovers_without_restart(monkeypatch):

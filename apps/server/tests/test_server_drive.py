@@ -404,3 +404,82 @@ def test_lowering_caps_stops_retained_translation_or_rotation_after_commit(trial
             time.sleep(.1)
             rejected = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=2, axes=axes))
             assert not rejected['ok'] and rejected['error']['code'] in ('POLICY_STALE', 'SERVER_DRIVE_COMMAND')
+
+
+MEASURE_AXES = [[0, .1, 0], [0, -.1, 0], [0, .15, 0], [0, -.15, 0]]
+
+
+def trial_agent(trial, rid):
+    ag = trial.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)})
+    return ag
+
+
+@pytest.mark.parametrize('axes', MEASURE_AXES)
+def test_measure_vy_from_an_operator_is_stopped_like_any_outside_frame(trial, seeded, axes):
+    """mai 18:37: 측정 고정 옆 속도 ±0.10 · ±0.15 는 총괄만 (권한 'A'). 담당자가 보내면 표 밖 입력과 같이 STOP + 400."""
+    rid = seeded['robots']['mine']
+    with trial_agent(trial, rid) as ag:
+        ag.send_json(hello(drive_features=['measure_vy'])); receive(ag, 'lease'); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial)) as ws:
+            lease = take(ws, ag, rid)
+            result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=1, axes=axes))
+            assert not result['ok'] and result['error']['code'] == 'SERVER_DRIVE_COMMAND'
+            assert receive(ag, 'stop')['cause'] == 'drive_command_rejected'
+
+
+@pytest.mark.parametrize('axes', MEASURE_AXES)
+def test_measure_vy_to_an_agent_that_did_not_announce_it_is_stopped_even_for_the_chief(trial, seeded, axes):
+    """Codex e099175c P2: 옛 Jetson 에이전트는 표 밖 값에 STOP 한다. hello 에 drive_features 'measure_vy' 가 없으면
+    서버가 먼저 STOP + 400 으로 막는다 (ok 를 돌려주지 않는다)."""
+    rid = seeded['robots']['mine']
+    with trial_agent(trial, rid) as ag:
+        ag.send_json(hello()); receive(ag, 'lease'); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial, 'admin')) as tower:
+            lease = take(tower, ag, rid)
+            result = reply(tower, send(tower, 'cmd', rid, lease_id=lease, seq=1, axes=axes))
+            assert not result['ok'] and result['error']['code'] == 'SERVER_DRIVE_COMMAND'
+            assert receive(ag, 'stop')['cause'] == 'drive_command_rejected'
+
+
+def test_measure_vy_reaches_agent_unchanged_for_the_chief(trial, seeded):
+    from apps.contracts.server_drive import MEASURE, MEASURE_VY
+    assert MEASURE_VY == (.10, .15) and not MEASURE & ALLOWED
+    assert MEASURE == frozenset(tuple(float(a) for a in axes) for axes in MEASURE_AXES)
+    rid = seeded['robots']['mine']
+    with trial_agent(trial, rid) as ag:
+        ag.send_json(hello(drive_features=['measure_vy'])); receive(ag, 'lease'); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial, 'admin')) as tower:
+            lease = take(tower, ag, rid)
+            assert reply(tower, send(tower, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
+            receive(ag, 'unlock')
+            for seq, axes in enumerate(MEASURE_AXES, start=1):
+                time.sleep(.06)  # Keep the real 20 Hz command-rate guard enabled.
+                ack = reply(tower, send(tower, 'cmd', rid, lease_id=lease, seq=seq, axes=axes))
+                assert ack['ok'], (axes, ack)
+                assert receive(ag, 'cmd')['axes'] == axes
+            time.sleep(.06)
+            result = reply(tower, send(tower, 'cmd', rid, lease_id=lease, seq=9, axes=[0, .12, 0]))
+            assert not result['ok'] and result['error']['code'] == 'SERVER_DRIVE_COMMAND'
+            assert receive(ag, 'stop')['cause'] == 'drive_command_rejected'
+
+
+def test_measure_vy_obeys_the_organization_caps_for_the_chief(trial, seeded):
+    admin = app_token(trial, 'admin')
+    assert trial.patch('/api/v1/org/settings', headers=admin, json={'real_no_fast_server_drive': True}).status_code == 200
+    rid = seeded['robots']['mine']
+    with trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello(drive_features=['measure_vy'])); receive(ag, 'lease'); receive(ag, 'stop')
+        receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, admin) as tower:
+            lease = take(tower, ag, rid)
+            result = reply(tower, send(tower, 'cmd', rid, lease_id=lease, seq=1, axes=[0, .1, 0]))
+            assert not result['ok'] and result['error']['code'] == 'SERVER_DRIVE_COMMAND'
+            assert receive(ag, 'stop')['cause'] == 'drive_command_rejected'
+
+
+def test_session_features_report_measure_vy(trial):
+    assert trial.get('/api/v1/auth/session', headers=app_token(trial)).json()['features']['measure_vy'] is True

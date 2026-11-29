@@ -186,6 +186,28 @@ def test_keyboard_drive_under_start_goes_to_runner_not_factory(tmp_path, monkeyp
     assert runner.stops == [1] and runner.velocities[-1] != ZERO   # 속도 대신 정지 묶음
 
 
+@pytest.mark.parametrize('vy', [.1, -.1, .15, -.15])
+def test_measure_vy_under_start_reaches_runner_unchanged_after_the_server_ramp(tmp_path, monkeypatch, runner, vy):
+    now, sink, session, feedback, measured, frame = start_drive_rig(tmp_path, monkeypatch, runner)
+    sink.check_watchdog()
+    assert measured()
+    frame('lease', lease_id='fake-lease', holder_type='USER')
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    measured()
+    frame('cmd', lease_id='fake-lease', seq=0, axes=[0, 0, 0])
+    sink.drain()
+    runner.velocities.clear()
+    for _ in range(20):   # 1 초 (옆 0.5 m/s² 오름은 0.3 s 안에 끝남)
+        now.value += .05
+        measured()
+        frame('cmd', lease_id='fake-lease', seq=session.last_seq + 1, axes=[0, vy, 0])
+        sink.drain()
+        assert not sink.check_watchdog()
+    runner.serve()
+    assert runner.velocities[-1] == (0, vy, 0)   # 실행기에 닿는 값. 그 뒤 실행기 lateral_min 은 이 저장소 밖
+    assert all(v[0] == 0 and v[2] == 0 and abs(v[1]) <= abs(vy) for v in runner.velocities)
+
+
 def test_drive_under_start_stops_when_runner_goes_quiet_or_leaves_policy(tmp_path, monkeypatch, runner):
     now, sink, session, feedback, measured, frame = start_drive_rig(tmp_path, monkeypatch, runner)
     sink.check_watchdog()
