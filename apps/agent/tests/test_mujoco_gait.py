@@ -124,3 +124,15 @@ def test_link_loss_cancels_a_running_switch_and_keeps_the_old_mode():
         s.connect()
         state = s._state()
         assert (state['gait_result']['code'], state['control']) == ('GAIT_CANCELLED', 'FACTORY')
+
+
+def test_initial_gait_follows_the_start_policy_folder():
+    # 11/29 mai 20:08: START 정책 폴더로 띄운 시뮬은 처음부터 start · LOWLEVEL. 아니면 지금처럼 classic · FACTORY.
+    from foothold_agent.mujoco_bridge.gait import initial_gait
+    start = initial_gait({'FH_SIM_POLICY_DIR': '/data/foothold-policy/start-F-Gamp3s2-m250-app'})
+    assert start == 'start' and SimGait(initial=start).control == 'LOWLEVEL'
+    assert SimGait(initial=start).state()['gait'] == 'start'
+    assert initial_gait({'FH_SIM_POLICY_DIR': '/data/foothold-policy/start-F-Gamp3s2-m250-app/'}) == 'start'
+    assert initial_gait({}) == 'classic' and initial_gait({'FH_SIM_SRC': '/x/start-m15500'}) == 'classic'
+    assert initial_gait({'FH_SIM_POLICY_DIR': '/data/policies'}) == 'classic'
+    assert SimGait(initial=initial_gait({})).control == 'FACTORY'

@@ -2145,7 +2145,8 @@ class Realtime:
             action=msg.action).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('POSTURE_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
-        if peer.state.get('control') == 'LOWLEVEL' and msg.action != 'stand_down':
+        # A sim re-stands without the StandDown key (mujoco_bridge/posture.py), so only a real LOWLEVEL body is limited.
+        if peer.state.get('control') == 'LOWLEVEL' and not peer.simulation and msg.action != 'stand_down':
             raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 엎드리기만 쓸 수 있습니다.')
         if (self.clock()-peer.state_received_at > .5 or peer.state.get('applied') != [0, 0, 0]
                 or peer.server_drive_axes != (0, 0, 0)):

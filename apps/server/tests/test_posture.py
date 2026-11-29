@@ -116,3 +116,18 @@ def test_queued_posture_cannot_survive_stop_or_authority_change(relay, transitio
         assert not any(m.get('t') == 'posture' for m in peer.queue._queue)
     else:
         assert realtime.blocked_agent_control(peer, body)
+
+
+def test_lowlevel_simulation_may_stand_up_but_real_lowlevel_only_stands_down(relay):
+    # 11/29 mai 20:08: START 정책 시뮬은 control LOWLEVEL 로 시작한다. 시뮬은 StandDown 키 없이 일어서므로
+    # (mujoco_bridge/posture.py) stand_up 도 넘긴다. 실기 LOWLEVEL 은 지금처럼 엎드리기만.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    peer.state['control'] = 'LOWLEVEL'
+    realtime.send_posture(rid, actor, msg)
+    assert peer.queue.get_nowait()['action'] == 'stand_up'
+    peer.simulation, peer.server_drive = False, True
+    with pytest.raises(LeaseError) as e: realtime.send_posture(rid, actor, msg)
+    assert e.value.code == 'LOWLEVEL_UNSUPPORTED' and peer.queue.empty()
+    realtime.send_posture(rid, actor, msg.model_copy(update={'action': 'stand_down'}))
+    assert peer.queue.get_nowait()['action'] == 'stand_down'
