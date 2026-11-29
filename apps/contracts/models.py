@@ -916,7 +916,8 @@ class OrgSettings(Contract):
         'real_no_fast_server_drive', 'real_max_vx', 'real_max_vx_back',
         'real_max_vy', 'real_max_wz', 'model_overrides',
         'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
-        'voice_reply_output'))
+        'voice_reply_output', 'joint_temp_caution_c', 'joint_temp_warning_c', 'joint_temp_danger_c',
+        'alert_sound'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
@@ -944,6 +945,12 @@ class OrgSettings(Contract):
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
+    # Alert policy (u9_5). Defaults are the former fixed tiers (agent demo 50 / 60, web 50 / 60 / 70).
+    # Alerts only: motor protection and robot stopping thresholds are not here.
+    joint_temp_caution_c: int = Field(default=50, ge=30, le=100, strict=True, description="최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험.")
+    joint_temp_warning_c: int = Field(default=60, ge=30, le=100, strict=True, description="최고 관절 온도 경고 단계 시작 °C.")
+    joint_temp_danger_c: int = Field(default=70, ge=30, le=110, strict=True, description="최고 관절 온도 위험 단계 시작 °C. 서버 알림은 아직 주의 · 경고 두 단계만 낸다.")
+    alert_sound: bool = Field(default=True, strict=True, description="경고 · 위험 알림에 소리. 지금은 값만 두고 소리를 내는 곳은 없다.")
 
     @classmethod
     def from_stored(cls, settings):
@@ -960,6 +967,8 @@ class OrgSettings(Contract):
 
     @model_validator(mode='after')
     def simulation_speed_order(self):
+        if not self.joint_temp_caution_c < self.joint_temp_warning_c < self.joint_temp_danger_c:
+            raise ValueError('관절 온도 기준은 주의 < 경고 < 위험 순이어야 합니다.')
         if self.sim_min_vx > self.sim_max_vx:
             raise ValueError('시뮬 최소 전진 속도는 최대 전진 속도 이하여야 합니다.')
         if self.sim_key_vx > self.sim_max_vx:
@@ -1009,6 +1018,10 @@ class OrgSettingsPatch(Contract):
     dup_inspect_min: int = omitted(ge=30, le=1440, strict=True)
     # Range lives on OrgSettings: out-of-range is a merged-settings 422, not a 400 body error.
     clip_retention_days: int = omitted(strict=True)
+    joint_temp_caution_c: int = omitted(ge=30, le=100, strict=True)
+    joint_temp_warning_c: int = omitted(ge=30, le=100, strict=True)
+    joint_temp_danger_c: int = omitted(ge=30, le=110, strict=True)
+    alert_sound: bool = omitted(strict=True)
 
     @field_validator('model_overrides', mode='before')
     @classmethod

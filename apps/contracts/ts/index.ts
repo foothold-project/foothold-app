@@ -3008,6 +3008,14 @@ export interface OrgSettings {
   /** 클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다. */
   clip_retention_days?: number;
   voice_reply_output?: "body" | "app";
+  /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */
+  joint_temp_caution_c?: number;
+  /** 최고 관절 온도 경고 단계 시작 °C. */
+  joint_temp_warning_c?: number;
+  /** 최고 관절 온도 위험 단계 시작 °C. 서버 알림은 아직 주의 · 경고 두 단계만 낸다. */
+  joint_temp_danger_c?: number;
+  /** 경고 · 위험 알림에 소리. 지금은 값만 두고 소리를 내는 곳은 없다. */
+  alert_sound?: boolean;
 }
 
 export interface OrgSettingsPatch {
@@ -3037,6 +3045,10 @@ export interface OrgSettingsPatch {
   networks?: SiteNetwork[];
   dup_inspect_min?: number;
   clip_retention_days?: number;
+  joint_temp_caution_c?: number;
+  joint_temp_warning_c?: number;
+  joint_temp_danger_c?: number;
+  alert_sound?: boolean;
 }
 
 export interface PairingClaim {
