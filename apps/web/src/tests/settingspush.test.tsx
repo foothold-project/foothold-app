@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../api';
+import { tabFromHash } from '../menu';
 import { PushSettings } from '../screens/pushSettings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,4 +79,9 @@ it('shows a failed save and keeps the device disabled', async () => {
   await act(async () => view.querySelector('button')!.click());
   expect(view.querySelector('[role="alert"]')).toBeTruthy();
   expect(view.querySelector('button')?.textContent).toBe('알림 켜기');
+});
+
+it('opens the settings route on both surfaces', () => {
+  expect(tabFromHash('#/settings', true)).toBe('settings');
+  expect(tabFromHash('#/settings', false)).toBe('settings');
 });

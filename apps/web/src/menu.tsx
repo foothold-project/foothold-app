@@ -49,7 +49,7 @@ export const PHONE_SHEETS: { id: SheetId; label: string }[] = [
   { id: 'scenario', label: '시나리오' }, { id: 'goal', label: '지도·목표' }, { id: 'policy', label: '정책' },
 ];
 
-export const tabsFor = (phone: boolean) => (phone ? PHONE_TABS : [...PC_TABS, PC_BOTTOM]);
+export const tabsFor = (phone: boolean) => (phone ? [...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
 export const labelOf = (t: Tab, role: Role) => (typeof t.label === 'string' ? t.label : t.label[role]);
 /** 주소(#/<id>[/<로봇 id>][?…])에서 탭 고르기. 이 틀에 없는 탭이면 첫 탭(PC 관제, 폰 조종). PC 옛 #/drive(·/<로봇 id>)는 로봇 탭, 폰의 #/map 은 조종 */
 export function tabFromHash(hash: string, phone: boolean): TabId {
