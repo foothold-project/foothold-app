@@ -1,0 +1,163 @@
+"""A25 본체 소리 DDS 길 (키 없음): 가짜 audiohub 손님 · 가짜 마이크 구독. libopus 가 있으면 진짜 Opus 조각도 풀어 본다.
+실기: 스피커는 11/29 팀장이 들음 (megaphone 4001 · 4003 · 4002). 마이크 받아쓰기 품질은 미확인."""
+import base64
+import ctypes
+import ctypes.util
+import io
+import json
+import math
+import threading
+import wave
+from array import array
+
+import pytest
+
+from foothold_agent.voice import go2_dds, runner, sound
+from foothold_agent.voice.go2_dds import ALLOWED, B64_BLOCK, Go2Dds, Hub, down16k
+
+
+class FakeClient:
+    def __init__(self, codes=None):
+        self.sent, self.codes = [], dict(codes or {})
+
+    def _Call(self, api, parameter):
+        self.sent.append((api, json.loads(parameter)))
+        return self.codes.get(api, 0), ''
+
+
+def pcm_of(seconds, freq=440, amp=8000):
+    n = int(seconds * sound.RATE)
+    return array('h', [int(amp * math.sin(2 * math.pi * freq * i / sound.RATE)) for i in range(n)]).tobytes()
+
+
+def test_hub_plays_through_megaphone_only_and_waits_for_the_sound():
+    client, slept = FakeClient(), []
+    pcm = pcm_of(1.5)
+    Hub(client, sleep=slept.append, margin_s=0.3).play(pcm)
+    apis = [a for a, _ in client.sent]
+    assert apis[0] == 4001 and apis[-1] == 4002 and set(apis[1:-1]) == {4003} and set(apis) <= set(ALLOWED)
+    blocks = [p for a, p in client.sent if a == 4003]
+    assert [b['current_block_index'] for b in blocks] == list(range(1, len(blocks) + 1))
+    assert all(b['total_block_number'] == len(blocks) and len(b['block_content']) <= B64_BLOCK for b in blocks)
+    wav = base64.b64decode(''.join(b['block_content'] for b in blocks))
+    with wave.open(io.BytesIO(wav)) as w:  # 올린 것을 이어 붙이면 그 wav (16 kHz mono)
+        assert (w.getframerate(), w.getnchannels()) == (16000, 1) and w.readframes(w.getnframes()) == pcm
+    assert slept == [pytest.approx(1.8)]
+
+
+def test_hub_upload_failure_still_exits_megaphone():
+    client = FakeClient({4003: 3104})
+    with pytest.raises(ConnectionError):
+        Hub(client, sleep=lambda s: None).play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002]
+
+
+def test_hub_enter_refused_sends_nothing_more():
+    client = FakeClient({4001: 3203})
+    with pytest.raises(ConnectionError):
+        Hub(client, sleep=lambda s: None).play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001]
+
+
+def test_down16k_mixes_stereo_and_takes_every_third():
+    stereo48 = array('h', [v for i in range(9) for v in (i * 30, i * 30 + 6)])
+    assert array('h', down16k(stereo48, 2)).tolist() == [33, 123, 213]
+
+
+class FakeDecoder:
+    def decode(self, packet):
+        return bytes(packet) * 2  # 시험: 조각 그대로 (두 배 길이)
+
+
+def make(report=None, **kw):
+    box = {}
+
+    def open_dds(nic):
+        box['nic'] = nic
+
+        def subscribe(cb):
+            box['cb'] = cb
+            return object()
+        return FakeClient(), subscribe
+    seen = []
+    dds = Go2Dds('enP8p1s0', report=report or (lambda s, c: seen.append((s, c))), open_dds=open_dds,
+                 decoder=FakeDecoder, **kw)
+    return dds, box, seen
+
+
+def test_mic_packets_become_100ms_chunks_and_report_body_source():
+    dds, box, seen = make()
+    for _ in range(4):
+        box['cb'](b'\1\0' * 1000)  # 2000 B → 4000 B pcm 씩
+    out = []
+    for chunk in dds.chunks():
+        out.append(chunk)
+        if len(out) == 5:
+            dds.close()
+            break
+    assert box['nic'] == 'enP8p1s0' and all(len(c) == sound.CHUNK * 2 for c in out)
+    assert seen == [('go2', None)]
+
+
+def test_mic_silence_reports_lost_then_back():
+    t = [0.0]
+    dds, box, seen = make(now=lambda: t[0], silence_s=1.0)
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    t[0] = 5.0
+
+    def later():
+        while ('app', 'lost') not in seen:
+            pass
+        box['cb'](b'\0' * 1600)
+    threading.Thread(target=later, daemon=True).start()
+    next(gen)
+    dds.close()
+    assert seen == [('go2', None), ('app', 'lost'), ('go2', None)]
+
+
+def test_no_sdk_falls_back_to_app_sound():
+    seen = []
+
+    def broken(nic):
+        raise ImportError('unitree_sdk2py')
+    dds = Go2Dds(report=lambda s, c: seen.append((s, c)), open_dds=broken, decoder=FakeDecoder)
+    assert list(dds.chunks()) == [] and seen == [('app', 'unreachable')]
+    dds.play(pcm_of(0.1))  # 스피커 없음: 조용히 아무것도 안 함
+
+
+def test_play_drops_own_echo_queued_during_reply():
+    dds, box, _ = make()
+    dds.hub.sleep = lambda s: box['cb'](b'\0' * 3200)  # 대답 동안 마이크로 들어온 것
+    dds.play(pcm_of(0.2))
+    assert dds.q.empty()
+
+
+def test_make_io_default_is_body_dds_and_webrtc_is_opt_in(monkeypatch):
+    made = []
+    monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (_ for _ in ()).throw(ImportError('x')))
+    io_ = runner.make_io({}, report=lambda s, c: made.append((s, c)))
+    assert isinstance(io_, Go2Dds)
+    with pytest.raises(ValueError):
+        runner.make_io({'FOOTHOLD_VOICE_IO': 'nope'})
+
+
+@pytest.mark.skipif(not ctypes.util.find_library('opus'), reason='libopus 없음')
+def test_real_opus_packet_decodes_to_16k_mono():
+    lib = ctypes.CDLL(ctypes.util.find_library('opus'))
+    lib.opus_encoder_create.restype = ctypes.c_void_p
+    lib.opus_encoder_create.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+    lib.opus_encode.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int16), ctypes.c_int, ctypes.c_char_p, ctypes.c_int32]
+    err = ctypes.c_int()
+    enc = lib.opus_encoder_create(48000, 2, 2049, ctypes.byref(err))  # OPUS_APPLICATION_AUDIO
+    frame = (ctypes.c_int16 * 1920)(*[int(8000 * math.sin(2 * math.pi * 440 * (i // 2) / 48000)) for i in range(1920)])
+    out = ctypes.create_string_buffer(400)
+    dec = go2_dds.Opus()
+    pcm = b''
+    for _ in range(5):  # 첫 조각은 앞 지연이 있어 몇 개 이어서
+        n = lib.opus_encode(enc, frame, 960, out, 400)
+        assert n > 0
+        pcm = dec.decode(out.raw[:n])
+    a = array('h', pcm)
+    assert len(a) == 320 and max(abs(x) for x in a) > 2000  # 20 ms · 16 kHz · 소리 있음

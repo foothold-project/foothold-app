@@ -155,7 +155,10 @@ class Runner:
 
 def make_io(env, report=lambda source, code: None):
     kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
-    if kind == 'go2':
+    if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
+        from .go2_dds import Go2Dds
+        return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)
+    if kind == 'go2webrtc':
         from .go2_webrtc import Go2Voice
         return Go2Voice(env.get('FOOTHOLD_VOICE_GO2_IP', '192.168.123.161'),
                         key_file=env.get('FOOTHOLD_GO2_AES_KEY_FILE'), report=report)
@@ -163,7 +166,7 @@ def make_io(env, report=lambda source, code: None):
         return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
     if kind == 'spool':
         return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
-    raise ValueError('FOOTHOLD_VOICE_IO must be go2, alsa or spool')
+    raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
 
 
 def attach(hub, env, *, token, ws_url, loop=None):
