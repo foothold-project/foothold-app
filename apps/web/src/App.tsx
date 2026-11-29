@@ -108,7 +108,7 @@ function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now:
 // 폭 768px 미만 = 폰(02 §1.3). 예외: 손가락 입력이고 가로이며 높이 480px 이하면 눕힌 폰 — 폰 조종 탭은 가로 화면(03 §5.7·§7).
 // 마우스 쓰는 낮은 PC 창(1440×400 등)은 PC 틀 유지(10-19 조정 결정 R1)
 /** 알림 링크가 여는 항목(주소 매개변수 이름) */
-const FOCUS: Partial<Record<TabId, string>> = { history: 'event_id', approval: 'approval_id' };
+const FOCUS: Partial<Record<TabId, string>> = { history: 'event_id', approval: 'approval_id', terrain: 'add' };
 /** 임무 탭 주소(옛 #/mission·#/mission/<id>·?scenario_id= 포함)면 임무 탭이 그 임무를 고르게. 북마크·알림 링크가 깨지지 않게(W2). 임무 탭 주소였으면 true */
 const toMission = (h: string) => { const id = oldScenario(h); if (id == null) return false; if (id) keptMission.sel = id; return true; };
 

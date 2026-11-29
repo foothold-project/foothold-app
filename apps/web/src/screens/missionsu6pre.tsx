@@ -8,6 +8,7 @@ import type { Robot, User } from '../fake';
 import { failStamp, rt, runSay, useLive, type RunReq } from '../rt';
 import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
 import { IC, Ic } from './missionsu6';
+import type { Rehearse as AtMap } from './keep';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 const GAIT: Record<string, string> = { classic: 'Classic', sport: 'Sport', start: 'START', ame2: 'AME-2' };
@@ -18,14 +19,17 @@ export const START_OFF_M = 0.5;
 export type Row = { key: string; ok: boolean; label: string; text: string };
 export type Act = { label: string; run: () => void; busy?: boolean } | null;
 
+export const REHEARSE_MAP_MISMATCH = '이 임무는 다른 지도 판에 저장돼 있습니다. 선택한 지도로 저장된 임무에서 모의 실행을 시작하세요.';
+
 /** 한 로봇 · 한 임무의 실행 관문. go = 실행(run.start), act = 지금 막힌 관문을 푸는 한 단추(조종권 잡기 · 잠금 해제 · 배정) */
-export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined, user: User, cancel?: AbortSignal) {
+export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined, user: User, cancel?: AbortSignal, chosenMap?: AtMap | null) {
   const id = robot?.id ?? '';
   useEffect(() => (id ? rt.watch(id) : undefined), [id]);
   const l = useLive(id), link = rt.link(), s = l.state, run = s?.run, on = !!run && !DONE.includes(run.status), q = l.runReq;
   const [n, setN] = useState(0), a0 = useAssign(id, scen?.id, cancel), [made, setMade] = useState<Assignment | null>(null);
   useEffect(() => setMade(null), [id, scen?.id]);
   const assign = made ?? a0, ref = useRef0(scen ?? null, assign);
+  const mapMismatch = !!chosenMap && !!ref && (ref.floor_id !== chosenMap.floor || (!!chosenMap.version && ref.map_version_id !== chosenMap.version));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [key, setKey] = useState(''), [mine, setMine] = useState('');
   void n;
   useEffect(() => { setErr(''); setKey(''); setMine(''); }, [id, scen?.id]);
@@ -51,6 +55,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   let why = '', act: Act = null;
   const may = !!robot && (user.role === 'ORG_ADMIN' || robot.owner === user.id);
   if (!robot || !scen) why = '로봇과 임무를 고르세요.';
+  else if (mapMismatch) why = REHEARSE_MAP_MISMATCH;
   else if (!on && assign === null) {
     why = may ? '이 로봇에 이 임무의 배정이 없습니다.' : '이 로봇에 이 임무의 배정이 없습니다. 배정은 담당 로봇에만 할 수 있습니다.';
     // 답을 못 받은 시도를 다시 보내면 같은 key(서버가 첫 결과를 돌려줌 · 두 번 배정 안 됨). 서버가 답한 거절이면 key 를 비운다
@@ -82,7 +87,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
     runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
-  return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
+  return { rows, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;
 

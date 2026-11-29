@@ -122,8 +122,19 @@ function Shape({ it }: { it: Item }) {
 /** 다른 화면이 «시뮬 지형 수정하기»로 넘긴 서버 지형 id — 지형 화면이 서버 목록을 받은 뒤 그 지형을 연다(목록 줄 누름과 같은 길). 연 뒤 비운다 */
 export const terrainAsk = { id: '' };
 
+function newTool(): 'select' | Kind | null {
+  if (!location.hash.startsWith('#/terrain?')) return null;
+  const add = new URLSearchParams(location.hash.slice('#/terrain?'.length)).get('add');
+  return add === 'select' || (add && Object.prototype.hasOwnProperty.call(KIND, add)) ? add as 'select' | Kind : null;
+}
+function clearNewTool() {
+  if (newTool()) location.replace('#/terrain');
+}
+
 export function Terrain() {
-  const [spec, setSpec] = useState<Spec>(() => loadLast() ?? blank());
+  const [add] = useState(newTool);
+  const [spec, setSpec] = useState<Spec>(() => (add ? blank() : loadLast() ?? blank()));
+  const [sel, setSel] = useState<number | 'spawn' | null>(null), [tool, setTool] = useState<Tool>(add ?? 'select');
   const current = useRef(spec); current.current = spec;
   const bases = useRef<Record<string, number>>({});
   if (bases.current[spec.id] === undefined) {
@@ -151,7 +162,7 @@ export function Terrain() {
     api.terrains(controller.signal).then((rows) => {
       if (controller.signal.aborted) return;
       acceptRows(rows);
-      if (terrainAsk.id) { const id = terrainAsk.id; terrainAsk.id = ''; pull(id); }
+      if (terrainAsk.id) { const id = terrainAsk.id; terrainAsk.id = ''; if (!add) pull(id); }
     }, (e: ApiFail) => { if (!controller.signal.aborted) setNotice(`서버 지형 목록을 받지 못했습니다. ${e.message}`); });
     return () => { controller.abort(); };
   }, []);
@@ -169,6 +180,7 @@ export function Terrain() {
       // Keep edits made while saving, but persist their new server baseline too.
       const kept = current.current.id === next.id ? current.current : null;
       const persisted = kept ? save(kept, t.version) : saveBase(next.id, t.version);
+      if (persisted && kept) clearNewTool();
       setFailed(!persisted);
       setNotice('서버에 저장하고 위에서 본 지도도 만들었습니다. 시뮬 탭에서 볼 수 있습니다.');
     } catch (e) {
@@ -186,10 +198,14 @@ export function Terrain() {
     else openServer(latest);
     after?.();
   });
-  const [sel, setSel] = useState<number | 'spawn' | null>(null), [tool, setTool] = useState<Tool>('select');
   const [failed, setFailed] = useState(false), [wipe, setWipe] = useState(''), [, again] = useState(0), [view, setView] = useState<'top' | '3d'>('top');
-  const update = (next: Spec) => { setSpec(next); setFailed(!save(next, bases.current[next.id])); };
-  const open = (next: Spec) => { setSpec(next); setSel(null); setTool('select'); setWipe(''); setFailed(false); setPendingOpen(null); };
+  const update = (next: Spec) => {
+    setSpec(next);
+    const saved = save(next, bases.current[next.id]);
+    if (saved) clearNewTool();
+    setFailed(!saved);
+  };
+  const open = (next: Spec) => { clearNewTool(); setSpec(next); setSel(null); setTool('select'); setWipe(''); setFailed(false); setPendingOpen(null); };
   const openServer = (t: ServerTerrain) => {
     bases.current[t.spec.id] = t.version; setConflicted(null);
     open(t.spec); setFailed(!save(t.spec, t.version));
@@ -327,10 +343,12 @@ export function Terrain() {
       {!synced && (conflict || (!!server && !bases.current[spec.id])) && <button type="button" className="btn" disabled={!admin || busy || !!errors.length} onClick={() => { const copy = { ...spec, id: newId() }; open(copy); save(copy); void storeServer(copy); }}>새 지형으로 저장</button>}
       {(errors.length > 0 || warnings.length > 0) && <span className="mx-tag" data-terrain-count>{[errors.length && `오류 ${errors.length}`, warnings.length && `경고 ${warnings.length}`].filter(Boolean).join(' · ')}</span>}
       {errors.length
-        ? <button type="button" className="btn pri" disabled title="오류를 고쳐야 열 수 있습니다" data-terrain-open>시뮬로 열기</button>
-        : <a className="btn pri" href={terrainUrl(spec.id)} data-terrain-open onClick={(e) => { if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); }
-            // PC 웹 = 앱 안 시뮬 창(simwin.tsx, RB-WEBSIM-PIP) — 새 탭 열기(Ctrl·가운데 단추)와 폰 틀·앱 안은 링크 그대로
-            else if (simWin.hosted() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); simWin.go(terrainUrl(spec.id)); } }}>시뮬로 열기</a>}
+        ? <button type="button" className="btn pri" disabled title="오류를 고쳐야 열 수 있습니다" data-terrain-open>이 지형으로 모의 실행</button>
+        : <a className="btn pri" href={terrainUrl(spec.id)} data-terrain-open onClick={(e) => {
+            if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); return; }
+            clearNewTool();
+            // PC 웹은 앱 안 시뮬 창에서 열고, 새 탭 열기와 폰 틀은 링크를 쓴다.
+            if (simWin.hosted() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); simWin.go(terrainUrl(spec.id)); } }}>이 지형으로 모의 실행</a>}
     </div>
     {pendingOpen && <div className="tr-wipe" role="group" aria-label="지형 덮어쓰기 확인" data-terrain-replace>
       <span>«{pendingOpen.spec.name}»의 이 브라우저 수정본을 서버 사본으로 덮어쓸까요?</span>

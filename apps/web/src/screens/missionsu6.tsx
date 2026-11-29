@@ -29,6 +29,15 @@ import { useTheme } from '../theme';
 import { useToast } from '../proto/toasts';
 import { DAY_KEYS, busyText, useOrgBusy } from '../orgbusy';
 
+function usesMap(scenario: Scenario, { floor, version }: AtMap) {
+  return scenario.floor_ids[0] === floor && (!version || scenario.map_version_ids?.[0] === version);
+}
+
+function canUpdateToMap(scenario: Scenario, { floor, version }: AtMap) {
+  return !!version && scenario.floor_ids.length === 1 && scenario.floor_ids[0] === floor
+    && scenario.map_update?.status === 'AUTO_APPLICABLE' && scenario.map_update.map_version_ids.includes(version);
+}
+
 /** 화면(시안 장): 목록 · 일정(u6_1 · u6_8 · u6_9) / 새 임무 고르기(u6_2) / 만들기(u6_3 · 4 · 5) / 모의 실행(u6_6) / 보고서(u6_7) */
 export type View = { at: 'main' } | { at: 'setup' } | { at: 'plan'; id: string; floor: string; robot: string; gait: string } | { at: 'rehearse' } | { at: 'result'; run: string; robot: string };
 
@@ -42,14 +51,15 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   const main = () => { setView({ at: 'main' }); setAt(null); m.again(); };
   // 고장 재배정(u6_9): «이 배정으로 모의 실행» → u6_6 → u6_7 에서 통과하면 «이 배정으로 일정 바꾸기»(→ u6_8). 화면을 옮겨도 안이 남게 여기서 든다
   const fix = useReassign(c.robots, plan, c.cancel), [fixOff, setFixOff] = useState(false), [pend, setPend] = useState(false);
-  // 지도 탭 「이 지도로 모의 실행」(시안 u7_3 → u6_6): 목록이 오면 그 층의 첫 임무를 골라 바로 모의 실행 칸. 그 층 임무가 없으면 목록 그대로 + 한 줄
+  // 지도 탭에서 고른 판의 임무로 바로 이동한다. 층에 임무가 없으면 선택한 판으로 새 임무를 연다.
   const [noScen, setNoScen] = useState('');
   useEffect(() => {
     const req = keptMission.rehearse; if (!req || !m.all) return;
     keptMission.rehearse = null;
-    const fl = req.floor, x = m.all.find((y) => y.floor_ids.includes(fl));
+    const fl = req.floor, x = m.all.find((y) => usesMap(y, req)) ?? m.all.find((y) => canUpdateToMap(y, req)) ?? m.all.find((y) => y.floor_ids.includes(fl));
+    setAt(req);
     // 그 층에 임무가 없으면 그 층 빈 지도 위 새 임무 만들기(D16 · 목록에 남으면 고른 임무의 다른 지도가 떠 「창고 1층」 처럼 보였음)
-    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else { setNoScen(fl); setView({ at: 'plan', id: '', floor: fl, robot: '', gait: '' }); }   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
+    if (x) { m.setSel(x.id); setView({ at: 'rehearse' }); } else { setNoScen(fl); setView({ at: 'plan', id: '', floor: fl, robot: '', gait: '' }); }   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
   // D16: 임무 없는 층이면 그 층 새 임무 만들기 칸으로 넘어가므로, 안내도 지금 칸에 맞게(app-lx 14:39)
@@ -63,8 +73,8 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     {view.at === 'setup' && <Setup robots={c.robots} places={places} cancel={c.cancel} p={plan} close={main}
       make={(floor, robot, gait) => setView({ at: 'plan', id: '', floor, robot, gait })} />}
     {view.at === 'plan' && <MissionPlan id={view.id} floor={view.floor} robot={view.robot} gait={view.gait} user={c.user} robots={c.robots} cancel={c.cancel} places={places}
-      p={plan} jobs={m.jobs} names={(id) => (id ? m.list.find((y) => y.id === id)?.name : undefined)} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={() => setView({ at: 'rehearse' })} />}
-    {view.at === 'rehearse' && m.cur && <Rehearse x={m.cur} route={route} robots={c.robots} user={c.user} cancel={c.cancel} p={plan} close={main}
+      p={plan} jobs={m.jobs} at={at} names={(id) => (id ? m.list.find((y) => y.id === id)?.name : undefined)} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={() => setView({ at: 'rehearse' })} />}
+    {view.at === 'rehearse' && m.cur && <Rehearse x={m.cur} route={route} chosenMap={at} savedMapMismatch={!!at && !usesMap(m.cur, at) && !canUpdateToMap(m.cur, at)} robots={c.robots} user={c.user} cancel={c.cancel} p={plan} close={main}
       result={(run, robot) => setView({ at: 'result', run, robot })} />}
     {view.at === 'result' && m.cur && <Result x={m.cur} route={route} run={view.run} robot={c.robots.find((r) => r.id === view.robot)} cancel={c.cancel} close={main}
       again={() => setView({ at: 'rehearse' })} edit={() => setView({ at: 'plan', id: m.cur!.id, floor: route.floor, robot: '', gait: '' })}
@@ -149,7 +159,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
         <circle cx={a} cy={b} r={r} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
         <text x={a} y={b + r * 0.38} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" style={{ fill: '#1f2421', pointerEvents: 'none' }}>{i + 1}</text></g>; })}
   </>;
-  const label = `${x.name || '임무'} 경로 · ${floorName(place!.floor.name)}`;
+  const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>

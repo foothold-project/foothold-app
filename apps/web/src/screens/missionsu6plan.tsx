@@ -10,9 +10,10 @@ import { Guess, hm, hourOf, mins, MODES, type Plan } from './missiontab';
 import { IC, Ic, Why, dist } from './missionsu6';
 import { blockOf, EditMap, ListPane, MapSteps, NodePane, useDraftRoute, type Look } from './missionsu6edit';
 import { RouteStage } from './missionsu6';
+import type { Rehearse as AtMap } from './keep';
 
 
-type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>;
+type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
   /** 일정 칸 임무 이름(시나리오 목록에서 · ScheduleSlot.scenario_name 이 오면 그것) */ names: (id: string | null) => string | undefined;
   close: () => void; saved: (id: string) => void; rehearse: () => void };
 
@@ -26,10 +27,10 @@ export function MissionPlan(props: Props) {
     done={(x, m) => { setMsg(m); if (x) { props.saved(x.id); if (x.id !== cur) setCur(x.id); } }} />;
 }
 
-function Body({ id, floor, user, robots, cancel, places, p, jobs, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
+function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
   const e = usePlanEdit('scenarios', id, user, cancel, (x, m) => done(x, m));
   const body = e.body as ScenarioWrite | null, ro = !!e.view || !e.editable;
-  const { x, route, checking } = useDraftRoute(body, id, floor, places, cancel);
+  const { x, route, checking } = useDraftRoute(body, id, floor, places, cancel, at);
   const block = blockOf(body, route, checking);
   useEffect(() => { e.setBlock(block); }, [block]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<number | 'end' | null>(null), [adding, setAdding] = useState(false), [pending, setPending] = useState<Mission | null>(null), [last, setLast] = useState<number | null>(null);
