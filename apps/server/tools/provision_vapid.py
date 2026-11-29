@@ -16,6 +16,11 @@ def encode(data):
     return base64.urlsafe_b64encode(data).rstrip(b'=')
 
 
+def public_key(key):
+    return encode(key.public_key().public_bytes(serialization.Encoding.X962,
+                                                serialization.PublicFormat.UncompressedPoint))
+
+
 def provision(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as source:
         original = os.fstat(source.fileno())
@@ -24,17 +29,23 @@ def provision(path):
         if original.st_mode & 0o077:
             raise ValueError('Restrict the environment file to its owner before adding push keys.')
         data = source.read()
-    matches = re.findall(rb'(?m)^\s*(?:export\s+)?FH_VAPID_(PUBLIC|PRIVATE)\s*=([^\r\n]*)', data)
+    matches = re.findall(rb'(?m)^[ \t]*(?:export[ \t]+)?FH_VAPID_(PUBLIC|PRIVATE)[ \t]*=([^\r\n]*)', data)
     present = dict(matches)
     if matches:
         if len(matches) != 2 or any(not re.fullmatch(rb'[A-Za-z0-9_-]{%d}' % length, present.get(name, b''))
                                     for name, length in [(b'PUBLIC', 87), (b'PRIVATE', 43)]):
             raise ValueError('An incomplete or unexpected Web Push key entry already exists.')
+        try:
+            raw = base64.urlsafe_b64decode(present[b'PRIVATE'] + b'=')
+            key = ec.derive_private_key(int.from_bytes(raw, 'big'), ec.SECP256R1())
+            if encode(raw) != present[b'PRIVATE'] or public_key(key) != present[b'PUBLIC']:
+                raise ValueError
+        except ValueError:
+            raise ValueError('The existing Web Push key pair is invalid.') from None
         return False
 
     key = ec.generate_private_key(ec.SECP256R1())
-    public = encode(key.public_key().public_bytes(serialization.Encoding.X962,
-                                                 serialization.PublicFormat.UncompressedPoint))
+    public = public_key(key)
     private = encode(key.private_numbers().private_value.to_bytes(32, 'big'))
     backup = path.with_name(path.name + '.bak-' + datetime.now().strftime('%H%M'))
     with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as output:

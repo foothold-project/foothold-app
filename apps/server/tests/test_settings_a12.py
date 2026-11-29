@@ -104,6 +104,9 @@ def test_robot_cap_after_restart_is_sent_on_agent_connection(seeded, tmp_path):
 
 def test_push_reports_unconfigured_and_validates_provider(client):
     headers = auth(client, 'one')
+    assert web_push.PROVIDER_ENDPOINT.fullmatch('https://web.push.apple.com/opaque-test')
+    assert web_push.PROVIDER_ENDPOINT.fullmatch('https://web-2.push.apple.com/opaque-test')
+    assert not web_push.PROVIDER_ENDPOINT.fullmatch('https://web.push.apple.com.example.test/opaque-test')
     response = client.get('/api/v1/push/config', headers=headers)
     assert response.status_code == 200
     assert response.json() == {'public_key': None, 'registered': False}

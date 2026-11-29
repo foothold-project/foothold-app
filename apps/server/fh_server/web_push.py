@@ -19,8 +19,8 @@ log = logging.getLogger(__name__)
 PUSH_TTL = timedelta(minutes=5)
 MAX_SUBSCRIPTIONS = 8
 PROVIDER_ENDPOINT = re.compile(
-    r'https://(?:fcm\.googleapis\.com/fcm/send/|updates\.push\.services\.mozilla\.com/(?:w?push)/v[12]/'
-    r'|web\.push\.apple\.com/)[A-Za-z0-9._~:-]+\Z', re.ASCII)
+    r'https://(?:fcm\.googleapis\.com/fcm/send/|updates\.push\.services\.mozilla\.com/w?push/v[12]/'
+    r'|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.push\.apple\.com/)[A-Za-z0-9._~:-]+\Z', re.ASCII)
 
 
 def b64url(data):
