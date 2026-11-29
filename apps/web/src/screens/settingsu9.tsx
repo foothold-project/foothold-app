@@ -1,14 +1,14 @@
 /** 설정 탭 = 시안 u9 (proto/screens/u9_1 ~ u9_9). 화면 마크업은 시안 body 를 기계적으로 옮긴 것(태그 · class · 순서 · 글 그대로),
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 「서버에 값 없음」 또는 까닭 한 줄 */
 import { KindIcon } from './u4/kindicon';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
 import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './settingsu9.css';
 import './settingsu9.app.css';
-import { api, expireAuth, type ApiFail } from '../api';
+import { api, expireAuth, voiceFeature, type ApiFail } from '../api';
 import type { User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
@@ -19,6 +19,7 @@ import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
 import { VoiceGuide } from './voice-guide';
+import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
 import { Crowd, Network, NO, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
 export { NO, netCheck, when } from './field-settings';
@@ -422,13 +423,32 @@ function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       <div>소리{sound != null && <small data-u9-sound-note>{!admin ? ONLY_ADMIN : why('alert_sound') || SOUND_STORED}</small>}</div>
       <div className="r">{sound == null ? FIXED_SETTING : <span className={`sw${sound ? ' on' : ''}${admin ? '' : ' lock'}`} role="switch" tabIndex={admin ? 0 : -1} aria-checked={sound} aria-disabled={!admin || undefined} aria-label="경고 · 위험 알림 소리"
         onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }} data-u9-sound />}</div></div></div>
-  <div className="pane" style={{left: 368, top: 788, width: 1528, height: grow(268)}}>
+  <AlertExamples caution={c ?? TEMPS[0].design} warning={w ?? TEMPS[1].design} danger={d ?? TEMPS[2].design} />
+  <div className="pane" style={{left: 1432, top: 788, width: 464, height: grow(268)}} aria-label="받을 알림">
     <div className="ph"><span className="ttl">받을 알림</span></div>
     <NotificationPreferences cancel={cancel} />
   </div>
   </>;
 }
 
+
+/** 시안 u9_5 「이렇게 알립니다」: 지금 기준값으로 만든 예시 카드 셋(실제 로봇 · 사건 아님). 주의 = 주의 기준 + 2 °C, 경고 = 경고 기준 + 3 °C(다음 단계 아래로),
+ *  위험 = 배터리 위험 10 % 아래. 「멈춤」 은 모양만(예시라 누를 수 없음) */
+export const ALERT_EXAMPLE = '예시 · 실제 로봇이 아닙니다 · 정지는 권하기만 합니다';
+function AlertExamples({ caution, warning, danger }: { caution: number; warning: number; danger: number }) {
+  const cards: { lv: string; tone: string; fill: string; who: string; what: string; val: string; note: string }[] = [
+    { lv: '주의', tone: '#f2b705', fill: 'rgba(242,183,5,.08)', who: 'K-02', what: '오른쪽 앞다리 무릎', val: `${Math.min(caution + 2, warning - 1)} °C`, note: '계속 걷는 중' },
+    { lv: '경고', tone: '#ff4d4f', fill: 'rgba(255,77,79,.08)', who: 'K-03', what: '왼쪽 뒷다리 무릎', val: `${Math.min(warning + 3, danger - 1)} °C`, note: '같은 다리 다른 관절보다 16 °C 높음' },
+    { lv: '위험', tone: '#ff4d4f', fill: 'rgba(255,77,79,.16)', who: 'K-05', what: '배터리', val: '9 %', note: '반복 알림 중' },
+  ];
+  return <div className="pane" style={{left:"368px",top:"788px",width:"1040px",height:grow(268)}} aria-label="이렇게 알립니다">
+    <div className="ph"><span className="ttl">이렇게 알립니다</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>{ALERT_EXAMPLE}</span></span></div>
+    <div className="row" style={{gap:"20px",alignItems:"stretch",marginTop:"20px"}}>
+      {cards.map((k) => <div key={k.lv} className="u9-ex" style={{position:"relative",flex:1,minWidth:0,padding:"22px 18px 18px",borderRadius:"16px",background:k.fill,border:`1px solid ${k.tone}`,boxShadow:"inset 0 1px 0 rgba(255,255,255,.08)"}} data-u9-example={k.lv}>
+        <span style={{position:"absolute",left:"16px",top:"-12px",height:"24px",padding:"0 10px",borderRadius:"8px",background:k.tone,color:"#fff",fontSize:"12px",fontWeight:800,display:"flex",alignItems:"center"}}>{k.lv}</span>
+        <div className="row" style={{gap:"10px"}}><b style={{fontSize:"17px",color:k.lv === '주의' ? undefined : k.tone}}>{k.who}</b><span className="mu2" style={{fontSize:"13.5px",fontWeight:600,whiteSpace:"nowrap"}}>{k.what}</span><b style={{marginLeft:"auto",fontSize:"26px",color:k.lv === '주의' ? undefined : k.tone}} data-u9-example-val>{k.val}</b></div>
+        <div className="row" style={{gap:"10px",marginTop:"14px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>{k.note}</span><span className="btns" aria-hidden="true" style={{marginLeft:"auto",height:"36px",padding:"0 14px",fontSize:"13px"}}>멈춤</span></div></div>)}</div></div>;
+}
 
 /** 영어로 바뀌는 범위(사전 lang.en.ts). 서버 글까지 바뀌면(서버 locale) 이 줄을 뺀다 */
 export const LANG_SCOPE = '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.';
@@ -520,9 +540,7 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
         {/* 시안 밖 · 새로 그림: 시안 「모드 변경도 조이스틱 입력이 우선합니다」 는 아직 아님(스틱 이동 · 돌기만) → 연결된 조이스틱 이름 또는 연결 방법 */}
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-pad-note>{pad ? pad.id.slice(0, 60) : '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.'}</div></div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
   <div className="pane" style={{left:"1232px",top:"467px",width:"664px",height:"282px"}} aria-label="음성">
-    <div className="ph"><span className="ttl">음성</span></div>
-    <p className="mu2 u9-voice-summary">한국어와 영어 명령, 부르는 말과 사용 조건을 확인합니다.</p>
-    <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령</button>
+    <VoicePane openVoiceGuide={openVoiceGuide} />
   </div>
   <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:grow(282)}}>
     <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{FIXED_SETTING}</span></div>
@@ -530,6 +548,29 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></span>왼쪽 스틱 이동 · 동작 단추</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>정지 버튼은 늘 오른쪽 아래에 있습니다.</div></div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
+  </>;
+}
+
+/** 조작 · 음성(u9_7 「누르는 동안 듣기」). 스위치 = 이 기기에서 로봇 탭 · 폰 조종의 말하기 단추를 보일지(voicePref · fh.voice).
+ *  단추를 누르는 동안만 마이크를 열어 파형을 보이고 떼면 끈다(로봇이 정해지지 않은 화면이라 서버로 보내지 않음). Space 는 정지 키라 묶지 않고 Enter 만 */
+function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
+  const on = useVoicePref(), server = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), mic = useMicTest();
+  const flip = () => { if (on) mic.up(); voicePref.set(!on); };
+  return <>
+    <div className="ph"><span className="ttl">음성</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>
+      <span className={`sw${on ? ' on' : ''}`} role="switch" tabIndex={0} aria-checked={on} aria-label="이 기기에서 음성 쓰기" data-u9-voice-sw
+        onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }} /></span></div>
+    <div className="row" style={{gap:"20px",alignItems:"center"}}>
+      <div style={{flex:1}}>
+        <button type="button" className="btns u9-ptt" disabled={!on} aria-pressed={mic.on} data-u9-ptt={mic.on ? 'listen' : 'idle'}
+          onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
+          <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.</div>
+        <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
+      <div className="row u9-wave" aria-hidden="true" style={{gap:"5px",height:"90px",width:"220px",justifyContent:"center"}} data-u9-wave>
+        {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 72)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div></div>
+    <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령</button>
   </>;
 }
 

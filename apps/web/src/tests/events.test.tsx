@@ -463,7 +463,10 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     expect($('[role="dialog"]')).toBeNull();
     expect($('[data-got]')!.textContent).toMatch(/^내려받음 · foothold-기록-\d{4}-\d{4}\.csv · \d+ B$/);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:csv');   // 만든 URL 정리(R1)
+    expect($('[data-got-where]')!.textContent).toBe('브라우저 다운로드 폴더에 저장됨 · Ctrl+J');   // 「폴더 열기」 자리: 브라우저는 폴더를 못 열어 어디 있는지만(W26)
+    expect([...$('[data-hs-main] .tool')!.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('폴더 열기');
     await click(btn('닫기', $('[data-hs-main] .tool')!));
+    expect($('[data-got-where]')).toBeNull();
     expect($('[data-got]')).toBeNull();
     expect($('#n-export')).not.toBeNull();
   });

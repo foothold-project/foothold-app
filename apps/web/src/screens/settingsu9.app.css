@@ -5,7 +5,9 @@
 .u9 .inp input{flex:1;min-width:0;height:100%;border:0;background:none;color:inherit;font:inherit;outline:none}
 .u9 .inp input.dots{font-size:18px;letter-spacing:.18em}
 .u9 .ni{cursor:pointer}
-.u9 .u9-voice-summary{line-height:1.6;margin-bottom:14px}
+.u9 .u9-ptt{height:48px;padding:0 18px;gap:10px;white-space:nowrap;font-size:15px;font-weight:700;touch-action:none;user-select:none}
+.u9 .u9-ptt[aria-pressed="true"]{border-color:#00c389;color:#00c389}
+.u9 .u9-ptt:disabled{opacity:.45}
 .u9 .u9-why{font-size:13px;font-weight:600;padding:14px 0;border-top:1px solid var(--line)}
 .u9 .u9-pager .btns.sb{width:38px;padding:0}
 .u9 [aria-disabled="true"]{opacity:.45;cursor:default}

@@ -189,6 +189,7 @@ export function HistoryU8(c: HistoryCtx) {
               <MarkButton c={c} open={() => setModal('mark')} />
               {got ? <>
                 <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap' }} role="status" data-got><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
+                <span className="mu2 u8-got-where" title={GOT_WHERE_HINT} data-got-where>{GOT_WHERE}</span>
                 <button type="button" className="btns" id="n-folder" style={{ borderColor: 'rgba(0,195,137,.45)' }} onClick={() => setGot(null)}><Ic d={IC.x} s={16} />닫기</button>
               </> : <button type="button" className="btns" id="n-export" onClick={() => setModal('export')}><Ic d={IC.dl} s={17} />내보내기</button>}
             </div>
@@ -529,6 +530,9 @@ function DayBox({ label, value, set }: { label: string; value: string; set: (v: 
 }
 /** 서버 내보내기 한도(events_api EXPORT_LIMIT · 넘으면 400 EXPORT_LIMIT) */
 export const EXPORT_MAX = 10_000;
+/** 시안 u8_7 「폴더 열기」 자리: 브라우저는 내려받은 폴더를 열 수 없어 어디 있는지만 알린다(단추로 꾸미지 않음) */
+export const GOT_WHERE = '브라우저 다운로드 폴더에 저장됨 · Ctrl+J';
+export const GOT_WHERE_HINT = '웹 화면은 폴더를 직접 열 수 없습니다. 브라우저 다운로드 목록(Chrome · Edge 는 Ctrl+J, Mac 은 ⌘+Shift+J)에서 파일을 여세요.';
 /** 셈 결과: n = 센 건수(over 면 한도 + 1 에서 멈춤) · cut = 한도째(새 것부터 10,000 번째) 사건의 현지 날짜 · err = 끝까지 못 셈 */
 export type Count = { n: number; done: boolean; over: boolean; cut: string; err: string };
 /** 내보내기 전에 건수를 셈(u8_6 · W6 1130): 서버에 건수 API 가 없어 같은 거르기로 GET /events(100 건씩)를 한도 + 1 건까지 넘겨 셈. 읽기만.

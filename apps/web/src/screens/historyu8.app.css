@@ -137,3 +137,4 @@
 .proto.light .u8 .kp{background:rgba(31,36,33,.03);border-color:rgba(31,36,33,.08)}
 .proto.light .u8 .tbl th{border-bottom-color:rgba(31,36,33,.12)}
 .proto.light .u8 .tbl td{border-bottom-color:rgba(31,36,33,.07)}
+.u8 .tool .u8-got-where{font-size:12px;font-weight:600;white-space:nowrap}
