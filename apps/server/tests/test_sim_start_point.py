@@ -176,3 +176,96 @@ def test_world_without_an_approved_floor_map_refuses_a_start_point(warehouse):
     response = start(http, rid, start=dict(x=FREE[0], y=FREE[1]))
     assert response.status_code == 409 and response.json()['error']['code'] == 'SIM_START_MAP_MISSING'
     assert relay.sent == []
+
+
+# 검토 3a320b07 후속 (app-reviewer-lx 03:27): NO_GO · 이름 되돌리기 · 같은 칸 다시 요청 · worlds.json 밖 세계.
+
+def add_no_go(seeded, polygon):
+    owner = create_engine(seeded['urls']['migrate'])
+    with Session(owner) as db, db.begin():
+        floor = db.scalar(select(Floor).where(Floor.org_id == seeded['org'], Floor.sim_floor_id == 'f1'))
+        version = db.get(MapVersion, floor.approved_version_id)
+        version.features = {**version.features, 'zones': [
+            dict(id='no-go-1', type='NO_GO', name='출입 금지', polygon=polygon)]}
+    owner.dispose()
+
+
+def test_free_cell_inside_a_no_go_zone_is_refused(warehouse, seeded):
+    http, rid, relay, launcher, _ = warehouse
+    add_no_go(seeded, [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]])  # (0, 0) 는 빈 칸 (254)
+    response = start(http, rid, start=dict(x=0.0, y=0.0))
+    assert response.status_code == 422 and response.json()['error']['code'] == 'SIM_START_BLOCKED', response.text
+    assert relay.sent == [] and launcher.credentials == []
+    assert start(http, rid, start=dict(x=FREE[0], y=FREE[1])).status_code == 201  # 구역 밖 빈 칸은 그대로
+
+
+def robot_name(http, rid):
+    with Session(http.app.state.engine) as db:
+        row = db.get(Robot, rid)
+        return None if row is None else row.name
+
+
+@pytest.mark.parametrize('error', [('SIM_ROBOT_LIMIT', 409, None),   # 만들기 전 거절 (START_REJECTIONS)
+                                   ('SIM_UNAVAILABLE', 503, None)])  # 시간 초과 같은 불확실한 실패
+def test_failed_start_rolls_the_name_back(warehouse, error):
+    from apps.server.fh_server.simulation import RelayError
+    http, rid, relay, _, _ = warehouse
+    assert start(http, rid).status_code == 201
+    assert http.delete('/api/v1/simulation/robots/' + rid, headers=csrf(http, 'one')).status_code == 204
+    before = robot_name(http, rid)
+    original = type(relay).request
+    def failing(self, method, path, body=None):
+        if method == 'POST' and path == '/v1/robots':
+            raise RelayError(*error)
+        return original(self, method, path, body)
+    type(relay).request = failing
+    try:
+        response = start(http, rid, name='창고 2호')
+    finally:
+        type(relay).request = original
+    assert response.status_code == error[1] and response.json()['error']['code'] == error[0], response.text
+    assert robot_name(http, rid) == before
+
+
+def test_same_name_on_your_own_slot_is_not_taken(warehouse):
+    http, rid, _, _, _ = warehouse
+    assert start(http, rid, name='창고 1호').status_code == 201
+    assert start(http, rid, name='창고 1호').status_code == 201  # 띄운 몸 다시 요청 (같은 값)
+    assert http.delete('/api/v1/simulation/robots/' + rid, headers=csrf(http, 'one')).status_code == 204
+    again = start(http, rid, name='창고 1호')  # 쉬는 자기 칸을 같은 이름으로 다시
+    assert again.status_code == 201, again.text
+    assert robot_name(http, rid) == '창고 1호'
+
+
+def test_running_slot_rerequest_with_other_values_is_a_clear_conflict(warehouse):
+    http, rid, relay, _, _ = warehouse
+    first = start(http, rid, name='창고 1호', start=dict(waypoint_id='dock-a'))
+    assert first.status_code == 201, first.text
+    for extra in (dict(name='창고 9호'), dict(start=dict(x=FREE[0], y=FREE[1])),
+                  dict(name='창고 1호', start=dict(x=FREE[0], y=FREE[1], yaw=0.0))):
+        response = start(http, rid, **extra)
+        assert response.status_code == 409 and response.json()['error']['code'] == 'SIM_SLOT_ALREADY_RUNNING', (extra, response.text)
+    for extra in ({}, dict(name='창고 1호'), dict(start=dict(waypoint_id='dock-a')),
+                  dict(name=' 창고 1호 ', start=dict(x=FREE[0], y=FREE[1], yaw=0.5))):
+        response = start(http, rid, **extra)
+        assert response.status_code == 201 and response.json()['generation'] == first.json()['generation'], (extra, response.text)
+    assert robot_name(http, rid) == '창고 1호' and len(relay.sent) == 1
+
+
+def test_running_slot_started_without_a_start_point_refuses_a_new_one(warehouse):
+    http, rid, _, _, _ = warehouse
+    assert start(http, rid).status_code == 201
+    response = start(http, rid, start=dict(x=FREE[0], y=FREE[1]))
+    assert response.status_code == 409 and response.json()['error']['code'] == 'SIM_SLOT_ALREADY_RUNNING'
+
+
+def test_world_outside_the_simulator_catalogue_refuses_a_start_point_early(warehouse, tmp_path, monkeypatch):
+    http, rid, relay, _, _ = warehouse
+    root = tmp_path / 'other-worlds'
+    root.mkdir()
+    (root / 'worlds.json').write_text(json.dumps({'worlds': {'plant_a/l1': {'world_id': 'plant_a', 'gt_map': 'x.yaml'}}}))
+    monkeypatch.setattr('apps.server.fh_server.sim_maps.WORLD_FOLDER', root)
+    response = start(http, rid, start=dict(x=FREE[0], y=FREE[1]))
+    assert response.status_code == 409 and response.json()['error']['code'] == 'SIM_SPAWN_UNSUPPORTED', response.text
+    assert relay.sent == []
+    assert start(http, rid).status_code == 201  # 시작 자리 없이는 그대로 뜬다

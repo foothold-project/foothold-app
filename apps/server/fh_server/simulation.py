@@ -1,5 +1,6 @@
 """Authenticated lifecycle relay. Phone commands and pass issuance stay independent."""
 import asyncio
+from contextlib import suppress
 from datetime import timedelta
 import json
 import logging
@@ -16,6 +17,7 @@ from fastapi import Response
 from sqlalchemy import select
 
 from .floor_maps import approved_bindings
+from . import sim_maps
 from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
 from .map_files import cell_free, gray_pixels
@@ -227,6 +229,25 @@ def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
     return [x, y, yaw]
 
 
+def simulator_world(world_id, spawn_floor_id):
+    """True when the simulator's own start check can see this world: the repository catalogue
+    (simmgr/worlds/worlds.json, read by mujoco_launcher.spawn_arg) has its floor map."""
+    key = world_id + '/' + spawn_floor_id if spawn_floor_id else world_id
+    try:
+        entries = json.loads((sim_maps.WORLD_FOLDER / 'worlds.json').read_text())['worlds']
+        return key in entries or any(e.get('world_id') == key for e in entries.values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def started_at(db, org_id, robot_id, generation):
+    """The start point this generation was requested with ([x, y, yaw]), or None for the world default."""
+    data = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
+        Event.data['robot_id'].astext == robot_id, Event.data['generation'].astext == str(generation))
+        .order_by(Event.id.desc()).limit(1))
+    return None if data is None else data.get('start')
+
+
 def parse_robot_list(payload):
     """Use one contract boundary for lifecycle listings and observer bindings."""
     return C.SimRobotList.model_validate(payload)
@@ -382,6 +403,13 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                         or found.generation != generation or found.world_id != body.world_id or found.owner_id != user.id
                         or found.spawn_floor_id != body.spawn_floor_id):
                     fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 사용 중입니다.', {'reason': 'slot_busy'})
+                # Same owner re-request of the running body: the same (or omitted) name/start is the old
+                # idempotent answer; a different one is never silently dropped.
+                if ((name is not None and name != row.name) or (body.start is not None and start_pose(
+                        db, user.org_id, body.world_id, body.spawn_floor_id, body.start, settings.files_root, fail)
+                        != started_at(db, user.org_id, rid, generation))):
+                    fail(409, 'SIM_SLOT_ALREADY_RUNNING', '이 시뮬 로봇은 이미 떠 있습니다. 이름 · 시작 자리를 바꾸려면 내린 뒤 다시 띄우세요.',
+                         {'reason': 'slot_busy'})
                 return found
         building = db.scalar(select(Building).where(Building.org_id == user.org_id,
             Building.sim_world_id == world_key))
@@ -393,6 +421,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         if name is not None and db.scalar(select(Robot.id).where(Robot.org_id == user.org_id,
                 Robot.archived_at.is_(None), Robot.name == name, Robot.id != body.robot_id).limit(1)):
             fail(409, 'ROBOT_NAME_TAKEN', '같은 이름의 로봇이 있습니다. 다른 이름을 쓰세요.')
+        if body.start is not None and not simulator_world(body.world_id, body.spawn_floor_id):
+            fail(409, 'SIM_SPAWN_UNSUPPORTED', '이 시뮬 월드는 시작 자리를 고를 수 없습니다. 시작 자리 없이 띄우세요.')
         spawn = None if body.start is None else start_pose(db, user.org_id, body.world_id, body.spawn_floor_id,
                                                            body.start, settings.files_root, fail)
         bindings = []
@@ -438,59 +468,71 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 row.sim_state = 'IDLE'
                 row.owner_user_id = None
                 row.demo = False
-                row.name = previous_name  # a refused start keeps the slot's old name
                 row.agent_token_hash = digest(token())
                 event(db, user.org_id, 'SIM_ROBOT_START_REJECTED', user.id,
                       {'robot_id': rid, 'generation': generation, 'reason': error.code}, category='LINK')
                 db.commit()
-        start_error = None
         try:
-            result = app.state.simmgr.request('POST', '/v1/robots', dict(world_id=body.world_id,
-                robot_id=rid, owner_id=str(user.id), org_id=str(user.org_id), agent_token=raw, generation=generation,
-                spawn_floor_id=body.spawn_floor_id, map_bindings=bindings,
-                # an older simmgr forbids these keys: only sent when present
-                **({'vitals': vitals} if vitals is not None else {}),
-                **({'start': dict(x=spawn[0], y=spawn[1], yaw=spawn[2])} if spawn is not None else {})))
-        except RelayError as error:
-            if (error.status, error.code) in START_REJECTIONS or start_not_created(error):
-                start_rejected(error)
-                fail(error.status, error.code, '시뮬 요청을 처리하지 못했습니다.', error.detail)
-            start_error = error
-        # Even an uncertain first delivery can cross a manager restart.
-        lock_organization(db, user.org_id)
-        db.refresh(row)
-        not_created = start_error is not None and (start_error.status, start_error.code) == (409, 'SIM_GENERATION_STALE')
-        if row.sim_generation != generation or row.sim_state != 'STARTING' or not_created:
-            # Release the organization write lock before the single best-effort
-            # compensating RPC. Never mutate a successor's credentials/ownership.
-            db.commit()
-            compensation = 'NOT_CREATED' if not_created else 'REMOVED_OR_ABSENT'
-            if not not_created:
-                try:
-                    app.state.simmgr.request('DELETE', '/v1/robots/' + rid,
-                        {'generation': generation, 'request_nonce': str(uuid4())})
-                except RelayError as error:
-                    compensation = error.code
-            event(db, user.org_id, 'SIM_ROBOT_START_STALE', user.id,
-                  {'robot_id': rid, 'generation': generation, 'compensation': compensation}, category='LINK')
-            db.commit()
+            start_error = None
+            try:
+                result = app.state.simmgr.request('POST', '/v1/robots', dict(world_id=body.world_id,
+                    robot_id=rid, owner_id=str(user.id), org_id=str(user.org_id), agent_token=raw, generation=generation,
+                    spawn_floor_id=body.spawn_floor_id, map_bindings=bindings,
+                    # an older simmgr forbids these keys: only sent when present
+                    **({'vitals': vitals} if vitals is not None else {}),
+                    **({'start': dict(x=spawn[0], y=spawn[1], yaw=spawn[2])} if spawn is not None else {})))
+            except RelayError as error:
+                if (error.status, error.code) in START_REJECTIONS or start_not_created(error):
+                    start_rejected(error)
+                    fail(error.status, error.code, '시뮬 요청을 처리하지 못했습니다.', error.detail)
+                start_error = error
+            # Even an uncertain first delivery can cross a manager restart.
+            lock_organization(db, user.org_id)
+            db.refresh(row)
+            not_created = start_error is not None and (start_error.status, start_error.code) == (409, 'SIM_GENERATION_STALE')
+            if row.sim_generation != generation or row.sim_state != 'STARTING' or not_created:
+                # Release the organization write lock before the single best-effort
+                # compensating RPC. Never mutate a successor's credentials/ownership.
+                db.commit()
+                compensation = 'NOT_CREATED' if not_created else 'REMOVED_OR_ABSENT'
+                if not not_created:
+                    try:
+                        app.state.simmgr.request('DELETE', '/v1/robots/' + rid,
+                            {'generation': generation, 'request_nonce': str(uuid4())})
+                    except RelayError as error:
+                        compensation = error.code
+                event(db, user.org_id, 'SIM_ROBOT_START_STALE', user.id,
+                      {'robot_id': rid, 'generation': generation, 'compensation': compensation}, category='LINK')
+                db.commit()
+                if start_error is not None:
+                    fail(start_error.status, start_error.code, '시뮬 요청을 처리하지 못했습니다.', start_error.detail)
+                fail(409, 'SIM_GENERATION_MISMATCH', '시뮬 슬롯의 세대가 바뀌었습니다.')
             if start_error is not None:
                 fail(start_error.status, start_error.code, '시뮬 요청을 처리하지 못했습니다.', start_error.detail)
-            fail(409, 'SIM_GENERATION_MISMATCH', '시뮬 슬롯의 세대가 바뀌었습니다.')
-        if start_error is not None:
-            fail(start_error.status, start_error.code, '시뮬 요청을 처리하지 못했습니다.', start_error.detail)
-        try:
-            result = C.SimRobot.model_validate(result)
-        except (ValueError, TypeError):
-            fail(503, 'SIM_IDENTITY_MISMATCH', '시뮬 연결 정보를 확인하지 못했습니다.')
-        if (result.robot_id != row.id or result.owner_id != user.id or result.world_id != body.world_id
-                or result.generation != generation or result.spawn_floor_id != body.spawn_floor_id):
-            fail(503, 'SIM_IDENTITY_MISMATCH', '시뮬 연결 정보를 확인하지 못했습니다.')
-        row.sim_state = 'ACTIVE'
-        event(db, user.org_id, 'SIM_ROBOT_REGISTERED', user.id, {'robot_id': rid, 'world_id': body.world_id,
-              'generation': generation, 'launcher': result.launcher, 'simulation': True}, category='LINK')
-        response.headers['Cache-Control'] = 'no-store'
-        return result
+            try:
+                result = C.SimRobot.model_validate(result)
+            except (ValueError, TypeError):
+                fail(503, 'SIM_IDENTITY_MISMATCH', '시뮬 연결 정보를 확인하지 못했습니다.')
+            if (result.robot_id != row.id or result.owner_id != user.id or result.world_id != body.world_id
+                    or result.generation != generation or result.spawn_floor_id != body.spawn_floor_id):
+                fail(503, 'SIM_IDENTITY_MISMATCH', '시뮬 연결 정보를 확인하지 못했습니다.')
+            row.sim_state = 'ACTIVE'
+            event(db, user.org_id, 'SIM_ROBOT_REGISTERED', user.id, {'robot_id': rid, 'world_id': body.world_id,
+                  'generation': generation, 'launcher': result.launcher, 'simulation': True}, category='LINK')
+            response.headers['Cache-Control'] = 'no-store'
+            return result
+        except BaseException:
+            # Any failure after the rename (refusal, timeout, mismatch) gives the slot its old name back,
+            # unless a later generation owns the row now. The original error still propagates.
+            if name is not None and name != previous_name:
+                with suppress(Exception):
+                    db.rollback()
+                    lock_organization(db, user.org_id)
+                    db.refresh(row)
+                    if row.sim_generation == generation and row.name == name:
+                        row.name = previous_name
+                    db.commit()
+            raise
 
     @app.delete('/api/v1/simulation/robots/{robot_id}', status_code=204)
     def remove(robot_id: UUID, auth: Identity, db: DB):
