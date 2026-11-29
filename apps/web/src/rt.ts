@@ -96,9 +96,9 @@ export const ASK_CHIEF = '총괄에게 조종권을 요청했습니다', CHIEF_D
 /** A4 요청 기간(서버 24fe8c22 LeaseDuration). 고르지 않음 = null(기간 없음) */
 export type Duration = 'URGENT' | 'H1' | 'TODAY' | 'PERMANENT';
 export const DURATIONS: readonly Duration[] = ['URGENT', 'H1', 'TODAY', 'PERMANENT'];
-export const DURATION_NAME: Record<Duration, string> = { URGENT: '긴급 · 조종을 끝내면 바로 돌려줌', H1: '1 시간', TODAY: '오늘 23:59 까지', PERMANENT: '계속 · 담당을 바꿈(총괄 결재)' };
-export const OWNER_FAIL = '조종권은 넘겼지만 담당을 바꾸지 못했습니다. 로봇 설정에서 담당을 바꾸세요.';
-export const PERIOD_END = '요청한 기간이 끝나 조종권을 담당자에게 돌려드렸습니다';
+export const DURATION_NAME: Record<Duration, string> = { URGENT: '긴급 · 조종을 마치면 바로 반납', H1: '1 시간', TODAY: '오늘 23:59 까지', PERMANENT: '계속 · 담당자를 나로 바꿈(총괄 결재)' };
+export const OWNER_FAIL = '조종권은 넘겼지만 담당자는 바뀌지 않았습니다. 로봇 설정에서 담당자를 바꾸세요.';
+export const PERIOD_END = '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다';
 const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (DURATIONS as readonly string[]).includes(v) ? v as Duration : null);
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   const who = q.name || '다른 사람', name = q.robotName || robot;
@@ -107,7 +107,7 @@ export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
 };
 export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
 /** A4 리모컨 우선(서버 1057be47): 리모컨이 쥔 동안 화면 조종 · 입력은 서버가 REMOTE_HELD 로 거절. STOP 은 그대로 */
-export const REMOTE_TEXT = '리모컨으로 조종 중입니다';
+export const REMOTE_TEXT = '현장 리모컨이 조종하고 있습니다';
 /** state.remote_held true, 또는 REMOTE_HELD 거절을 받은 뒤 state.remote_held false 가 오기 전(null · 없음 = 관측 없음 → 거절 기록만 봄) */
 export const remoteHeld = (id: string) => { const l = get(id), v = l.state?.remote_held; return v === true || (!!l.remote && v !== false); };
 export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {

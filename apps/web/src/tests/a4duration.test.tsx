@@ -80,7 +80,7 @@ describe('A4 요청 기간', () => {
     expect(box.textContent).toContain(DURATION_NAME.TODAY);
     expect(rt.get('r7').incoming?.duration).toBe('TODAY');
   });
-  it('기간 끝(cause lease_period_end · holder null): 쥐었던 화면에 「돌려드렸습니다」 글', () => {
+  it('기간 끝(cause lease_period_end · holder null): 쥐었던 화면에 「담당자에게 돌아갔습니다」 글', () => {
     mount('u-lee', ON()); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, 'L1')); });
     act(() => { w.recv(leaseA('r7', null, null, 'none', 'lease_period_end')); });
