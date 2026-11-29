@@ -211,10 +211,41 @@ def test_a9_owner_change_moves_control_to_new_owner(trial, seeded):
         receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
         with screen(trial, one) as old_ws:
             denied = reply(old_ws, send(old_ws, 'lease.take', rid))
-            assert not denied['ok'], denied
+            assert not denied['ok'] and denied['error']['code'] == 'LEASE_REQUEST_REQUIRED', denied
             evidence('C2 옛 담당 one 조종 시작', [{'ok': denied['ok'], 'code': denied['error']['code']}])
         with screen(trial, two) as ws:
             lease = take(ws, ag, rid)
-            assert lease is not None
+            holder = trial.app.state.realtime.arbiter.robot(rid).holder
+            assert lease is not None and holder.actor.user == str(seeded['users']['two'])
             evidence('C3 새 담당 two 조종 시작', [{'ok': True, 'holder': 'two'}])
-        assert trial.app.state.realtime.arbiter.robot(rid) is not None
+
+
+def test_a9_sim_owner_change_rechecks_admin_role_after_manager_call(simulation_context, seeded):
+    """Codex A9 P1: 시뮬 관리자를 부르는 사이 총괄이 운영자로 내려가면, 그 사람이 이 로봇 담당이어도 담당 바꾸기를 쓰지 않는다."""
+    from sqlalchemy import update
+    from apps.server.fh_server.models import Robot as RobotRow, User
+    from .test_sim_robot_admin import wrap_relay
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'admin')[0].status_code == 201  # 띄운 총괄이 담당
+    admin_id = seeded['users']['admin']
+
+    def demote(real, method, path, body):
+        out = real(method, path, body)
+        if method == 'PATCH' and body['owner_id'] == str(seeded['users']['two']):
+            engine = create_engine(seeded['urls']['app'])
+            with engine.begin() as conn:
+                conn.execute(update(User).where(User.id == admin_id).values(role='OPERATOR'))
+            engine.dispose()
+        return out
+    undo = wrap_relay(client, demote)
+    try:
+        refused = client.patch(f'{P}/robots/{rid}', headers=csrf(client, 'admin'),
+                               json={'owner_user_id': str(seeded['users']['two'])})
+    finally:
+        undo()
+    assert refused.status_code == 403, refused.text
+    assert manager_owner(sim, rid) == str(admin_id)
+    engine = create_engine(seeded['urls']['migrate'])
+    with engine.connect() as conn:
+        assert conn.execute(text('SELECT owner_user_id FROM robots WHERE id = :r'), {'r': rid}).scalar() == admin_id
+    engine.dispose()
