@@ -223,6 +223,7 @@ const keyToks = (keys: Map<string, number>) => [...new Set([...keys.keys()].map(
 
 /** F-TO-02~05: 조종 화면 */
 function Screen(c: Ctx) {
+  const native = !!c.pickDrive;
   const demo = !!c.robot.sim && c.robot.demo === true;   // 데모 = 실기처럼 서버 경유(목록 server_drive 는 늘 거짓 · app-lx 11-28 22:41)
   const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at, real = (!!r.serverDrive && !r.sim) || demo;
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
@@ -403,7 +404,10 @@ function Screen(c: Ctx) {
   // 꼴 = 시안 u1_2(조종 판 안 시안 겹 .proto.pv.u1d · 마크업은 시안 그대로, 단추 div 는 button). 글 · 단추 · 동작 · 표지(data-*)는 옛 상태 판 그대로
   const why = mine ? null : driveBlock(c.user, r) ?? (wait || null), whyId = `why-${r.id}`;
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
-  const views = <div className="g dk row u1-views" role="group" aria-label="보기">
+  const views = native ? <button type="button" className="g dk btn u1-view-toggle" onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
+    <Ic s={18}><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" /></Ic>
+    {view === 'map' ? '영상으로' : '지도로'}
+  </button> : <div className="g dk row u1-views" role="group" aria-label="보기">
     {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).map(([v, t]) =>
       <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}</button>)}
   </div>;
@@ -423,7 +427,7 @@ function Screen(c: Ctx) {
   const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
-  const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
+  const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-native-driving={native && mine || undefined} data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
     {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} />}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>]] as const).map(([v, t, ic]) =>
@@ -459,7 +463,7 @@ function Screen(c: Ctx) {
         <button key={x.id} type="button" aria-expanded={sheet === x.id} onClick={() => { setChip(false); pick(sheet === x.id ? null : x.id); }}>{x.label}</button>)}</div>
     </div>
     {/* 큰 보기 표지(팀장 05:24 D8 · D9 · 시안 밖 · 새로 그림): RGB 면 실기 · 데모 「앞 카메라」, 시뮬 「시뮬 시점」. PC 로봇 탭 조종 칸과 같은 말 · 위 가운데 */}
-    {!mrun && view === 'rgb' && <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>}
+    {!native && !mrun && view === 'rgb' && <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>}
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도 ↔ 영상으로. 반납 중에는 숨김(보기 단추로 같은 일) */}
     {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label={view === 'map' ? '영상 크게' : '지도 크게'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
@@ -469,7 +473,7 @@ function Screen(c: Ctx) {
       <button type="button" className="g dk u1-mode" aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
         <b>{gaitNow}</b><span>{GAIT_NOTE[l.state?.gait?.gait ?? ''] ?? '걷기 모드'}</span></button>
       {!mrun && views}   {/* 임무 화면(시안 u1_1)은 보기 줄 대신 왼쪽 지도 시점(u1-vcol) */}
-      {mine ? <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>
+      {mine ? !native && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}

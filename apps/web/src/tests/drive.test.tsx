@@ -249,6 +249,9 @@ describe('설치형 앱의 첫 화면', () => {
     expect($('[data-layout=phone]')).not.toBeNull();
     expect($('.dv-cards')).toBeNull();
     expect($('.u1-chip .chipnum').textContent).toBe('K-01');
+    click(btn('지도로'));
+    expect(btn('영상으로')).toBeTruthy();
+    click(btn('영상으로'));
     click($('.u1-chip'));
     expect($('[data-app-robot-picker]').textContent).not.toContain('K-03');
     click($('[data-app-robot-picker] button'));
