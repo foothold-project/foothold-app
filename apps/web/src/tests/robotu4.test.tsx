@@ -955,7 +955,10 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
     expect(canDrive({ user: park, phone: false }, { ...r7, serverDrive: false })).toBe(false);   // 실기 Go2 X · 서버 허용 없음 = 그대로 막힘
     expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: false })).toBe(false);
     expect(canDrive({ user: park, phone: false }, { ...r7, serverDrive: true })).toBe(true);
-    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true })).toBe(true);    // 총괄 · 실기 규칙 그대로
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true, leaseActions: 'take' })).toBe(true);    // 총괄 · 남 담당 실기: 서버 take(아무도 안 쥠)일 때만(s20)
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: true, leaseActions: 'none' })).toBe(false);   // none = 누를 것 없음(쥔 사람 있음 · 넘기는 중)
+    expect(canDrive({ user: kim, phone: false }, { ...r7, serverDrive: false, leaseActions: 'take' })).toBe(false);  // take 여도 서버 경유 조종 꺼짐이면 막힘
+    expect(canDrive({ user: kim, phone: false }, { ...sim, leaseActions: 'take' })).toBe(true);                     // 결정 81: 총괄 · 아무도 안 쥔 남의 시뮬
     expect(canDrive({ user: park, phone: false }, sim)).toBe(true);
     expect(canDrive({ user: park, phone: false }, { ...sim, online: false })).toBe(false);
     expect(canDrive({ user: park, phone: true }, sim)).toBe(false);

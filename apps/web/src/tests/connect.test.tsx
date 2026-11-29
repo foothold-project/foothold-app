@@ -428,7 +428,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     else expect(w.of('hidden')).toMatchObject([{ robot: 'r-k' }]);   // 닫기 전에 조종권 반납(정지·잠금)
     expect(w.readyState).toBe(3);
     expect(rt.get('r-k').lease).toBeNull();
-    expect(FakeWS.all).toHaveLength(1);                     // 로그인 화면에서는 다시 연결하지 않음
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 로그인 화면에서는 실시간을 다시 연결하지 않음(보기 영상 소켓은 따로 · s20)
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);
   });
   it('폰 조종 화면에서 조종하다 ⋯ 기록 → ⋯ 로그아웃', async () => {

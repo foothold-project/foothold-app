@@ -97,12 +97,17 @@ describe('서버 경유 시험 조종 패널', () => {
     expect($('[data-sd-stop]')).not.toBeNull();
     unmount();
     const k = FakeWS.all.length;
-    mount('u-park', ROBOTS); serve('r7'); click(row('Go2-7'));   // 서버가 켜지 않음 → 보기만(카메라·라이다 연결도 없음)
+    mount('u-park', ROBOTS); serve('r7'); click(row('Go2-7'));   // 서버가 켜지 않음 → 조종 없이 보기만. 실기 보기(카메라)는 조종 관문 없이 연다(s20)
     expect($('[data-u4-can]')).toBeNull(); expect($('[data-server-drive]')).toBeNull();
-    expect(FakeWS.all.slice(k).some((x) => x.url.includes('drive-media'))).toBe(false);
+    expect(FakeWS.all.slice(k).some((x) => x.url.includes('drive-media/rgb'))).toBe(true);
     unmount();
-    mount('u-kim', ON, false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 총괄 = 모든 권한(#547 · 11/28): 서버가 허용한 실기면 로봇 탭에 조종이 붙음
+    mount('u-kim', ON, false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 총괄 · 남 담당 실기 · 서버 action 없음 = 조종 없음(s20 · none 은 누를 것 없음)
+    expect($('[data-u4-can]')).toBeNull();
+    unmount();
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));   // 아무도 안 쥠 = 서버 take → 조종이 붙고 「조종 시작」 = lease.take
     expect($('[data-u4-can]')).not.toBeNull();
+    click($('[data-u4-drive]')!);
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
   });
 
   it('키(11-28 17:25): W·↑ 전진 · S·↓ 후진 · ← / → 옆걸음 · A / D 제자리 회전 · Q · E 없음, ↑+A/D · 표의 SI 값 그대로, 그 밖 조합은 0', () => {
@@ -617,7 +622,7 @@ describe('서버 경유 카메라·라이다', () => {
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }, { key: 'go2-identity', kind: 'OTHER', label: '로봇 확인', state: 'MISSING' }] }));
       tick(5000); expect(media()).toBe(0);
       act(() => push('r7', identOk));
-      expect(media()).toBe(3 - 1);   // rgb·lidar (뎁스는 고른 동안만)
+      expect(media()).toBe(3 - 1 + 1);   // rgb·lidar (뎁스는 고른 동안만)   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
       const rgb = mediaSock('rgb');
       act(() => { rgb.open(); rgb.recv(video()); });
       act(() => push('r7', { devices: [{ key: 'go2-identity', kind: 'OTHER', label: IDENTITY_FAULT_LABEL, state: 'MISSING' }] }));   // 오래돼 MISSING 이지만 영구 오류 문구
@@ -637,7 +642,7 @@ describe('서버 경유 카메라·라이다', () => {
       listed(p);
       try {
         mount('u-park'); serve('r7'); click(row('Go2-7'));
-        expect(media()).toBe(2);
+        expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
         unmount(); FakeWS.all.length = 0;
       } finally { LIST.length = 0; }
     }
@@ -651,8 +656,8 @@ describe('서버 경유 카메라·라이다', () => {
       mount('u-park'); serve('r7'); click(row('Go2-7'));
       expect(media()).toBe(0);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }] }));
-      expect(media()).toBe(2);
-      view(); ch('depth'); expect(media()).toBe(3);
+      expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
+      view(); ch('depth'); expect(media()).toBe(4);
     } finally { LIST.length = 0; }
   });
 
@@ -1032,11 +1037,11 @@ describe('서버 경유 뎁스', () => {
     expect($('[data-sd-full] [data-feed-held]')!.textContent).toContain('마지막 그림 · 2초 전');
   });
 
-  it('로봇 관측 칸에 «뎁스» 보기 — 받는 연결 없이 «뎁스 카메라 신호 없음»', () => {
+  it('로봇 관측 칸에 «뎁스» 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 «뎁스 카메라 신호 없음»', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     click($('.u4 .views .vsel [data-view="depth"]')!);   // PC 로봇 탭(시안 u4) 보기 고르기
     expect($('[data-u4-big="depth"]')!.textContent).toContain(NO_SIGNAL.depth);
-    expect(has()).toBe(false);
+    expect(has()).toBe(true);
   });
 });
 

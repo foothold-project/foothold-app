@@ -4,7 +4,7 @@
 // 로봇 상세 서랍에는 작게(STOP·정지 단계·잠금 해제·조종 시작/끝내기), «조종 화면 열기» = 전체화면 모달(카메라·라이다 drivemedia.ts·조작부·상태줄, 다시 누르거나 Esc 로 복귀).
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
-import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
+import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, simDriveOk, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -241,7 +241,9 @@ export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <
  *  시뮬 · 데모 로봇(r.sim === true)은 서버가 server_drive_allowed 를 늘 거짓으로 준다(실기 전용 값) — 「내 것 && 연결됨」 으로 연다(총괄도 남의 시뮬은 막힘). 조종권 · 인증 · 주인은 서버 WS 가 다시 본다 */
 const linked = (r: Robot) => (r.sim === true ? r.online : !!r.serverDrive);
 export const canDrive = (c: Pick<Ctx, 'user' | 'phone'>, r: Robot) => linked(r) && !c.phone && !inApp()
-  && (r.sim === true ? r.owner === c.user.id : r.owner === c.user.id || c.user.role === 'ORG_ADMIN');
+  && (r.sim === true ? simDriveOk(r, c.user.id) : r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && (leaseNow(r) === 'take' || !!rt.get(r.id).lease)));
+   // 시뮬 · 데모: 담당 또는 서버 take(결정 81). 실기: 담당, 또는 총괄 + 서버 take(아무도 안 쥠) · 이미 쥔 조종권. none = 누를 것 없음(쥔 사람 있음 · 넘기는 중 · s20)이라 총괄도 바로 조종 아님
+   // 실기는 take 여도 server_drive_allowed 거짓이면 linked 에서 막힘(서버 PHONE_DIRECT_REQUIRED · FIELD_APPROVAL_REQUIRED · 쉬운 글은 rt TEXT)
 /** 이 로그인 세션(사용자·세션 취소 신호)에서 한 번이라도 canDrive 였던 로봇 id — RB-PC-DRIVE-OFFLINE. 사용자가 바뀌거나 로그아웃(세션 신호 끝남)하면 비운다(RB-PC-DRIVE-OFFLINE-FIX) */
 let drove = { user: '', cancel: undefined as AbortSignal | undefined, ids: new Set<string>() };
 const droveIds = (c: Pick<Ctx, 'user' | 'cancel'>) => {

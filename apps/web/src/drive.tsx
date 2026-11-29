@@ -3,7 +3,7 @@
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
-import { CMD_MS, USE_RECALL, holdWhy, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CMD_MS, USE_RECALL, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -225,11 +225,13 @@ function Screen(c: Ctx) {
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
   const [view, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');
   // 카메라 · 라이다 · 뎁스(시안 u1_2): PC 로봇 탭과 같은 서버 drive-media 를 받기만. 서버 경유 실기 · 데모만 연다. 뎁스는 고른 동안만
-  const fs = { rgb: useDriveFeed(r.id, 'rgb', real), lidar: useDriveFeed(r.id, 'lidar', real), depth: useDriveFeed(r.id, 'depth', real && view === 'depth') };
-  useFeedClock(real);   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
+  // 보기 구독은 조종 관문(server_drive_allowed)과 떼어 둔다(s20 · Codex P2 17:50): 실기 · 데모면 늘 연다 · 조종만 막는다
+  const see = r.sim !== true || demo;
+  const fs = { rgb: useDriveFeed(r.id, 'rgb', see), lidar: useDriveFeed(r.id, 'lidar', see), depth: useDriveFeed(r.id, 'depth', see && view === 'depth') };
+  useFeedClock(see);   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
   const [mview, setMview] = useState<MapSight>('follow'), [d3, setD3] = useState(false);   // 임무 바탕 지도 시점(시안 u1_1 왼쪽 고르개 · 보이기만)
   useEffect(() => { if (!d3) return; const id = window.setTimeout(() => setD3(false), 3000); return () => clearTimeout(id); }, [d3]);
-  const [ask, setAsk] = useState(false);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10)
+  const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
   const [chip, setChip] = useState(false), light = useTheme()[1];   // chip = 로봇 칩 펼침(시안 u1_10)
@@ -344,11 +346,14 @@ function Screen(c: Ctx) {
   }, [mine, r.id]);
 
   const la = leaseNow(r), recalling = la === 'recall' && l.busy === 'take';   // D11: lease 프레임 → 없으면 목록 값 · 회수는 정지 확인까지 진행 중
-  const start = (pauseRun = false) => {
-    setAsk(false);
+  /** pauseRun = 일시정지 창에서 확인한 임무 run_id(없으면 「조종」). 지금 임무가 그 임무가 아니거나 회수 · 받기가 걸려 있으면 보내지 않는다(Codex P2 17:30 · 두 번째 lease.take 막음) */
+  const start = (pauseRun: string | null = null) => {
+    setAsk(null);
     if (rt.get(r.id).releasing) return;   // 반납 확인 전에는 요청·받기를 보내지 않는다(내게 요청하게 됨)
-    if (l.holder?.type === 'RUN' && !pauseRun) return setAsk(true);
-    if (!pauseRun && holdWhy(r, c.user.id)) return;   // D11: 남이 쥠 · 걸린 요청이면 「조종」 은 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만) · 임무 일시정지(창 확인 뒤)는 조종권 일이 아님
+    const runNow = rt.get(r.id).state?.run?.run_id ?? '';
+    if (pauseRun != null && (pauseRun !== runNow || !!rt.get(r.id).busy)) return;
+    if (l.holder?.type === 'RUN' && pauseRun == null) return setAsk(runNow);
+    if (pauseRun == null && (holdWhy(r, c.user.id) || !simDriveOk(r, c.user.id))) return;   // D11: 남이 쥠 · 걸린 요청이면 「조종」 은 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만) · 임무 일시정지(창 확인 뒤)는 조종권 일이 아님
     // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
     if (admin && l.holder?.type === 'USER' && l.holder.id !== c.user.id) return;   // 총괄은 요청하지 않음 · 회수 단추(lease_actions)로(lead 07:28)
@@ -394,7 +399,9 @@ function Screen(c: Ctx) {
   // 꼴 = 시안 u1_2(조종 판 안 시안 겹 .proto.pv.u1d · 마크업은 시안 그대로, 단추 div 는 button). 글 · 단추 · 동작 · 표지(data-*)는 옛 상태 판 그대로
   // D11 폰도 PC 와 같은 막음 · 까닭(rt.holdWhy · lead 16:34): 연결 끊김 · 반납 확인 · 내 요청 줄(남은 초)이 먼저, 그다음 조종권 상태, 그다음 담당 · 기체 관문
   const hold = mine ? '' : holdWhy(r, c.user.id);
-  const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || (l.outgoing && requestLine(l, now)) || hold || (driveBlock(c.user, r) ?? (wait || null)), whyId = `why-${r.id}`;
+  // 로봇 끊김 · 상태 모름(driveBlock)이 조종권 상태보다 먼저(Codex P2 17:08). 시뮬 · 데모는 담당 · 서버 take · 내 lease 만(결정 81 · PC canDrive 와 같은 rt.simDriveOk)
+  const simNo = mine || simDriveOk(r, c.user.id) ? '' : r.demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
+  const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || driveBlock(c.user, r) || (l.outgoing && requestLine(l, now)) || hold || simNo || wait || null, whyId = `why-${r.id}`;
   const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
@@ -440,7 +447,7 @@ function Screen(c: Ctx) {
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
       <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{r.sim ? (r.demo ? '데모' : '시뮬') : '실제'}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
       <div className="r"><span className="k">조종</span><span>{holderText(l, me, r)}</span></div>
-      {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono">{speed.toFixed(1)} m/s</span></div>}
+      {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono" data-a23="speed">{speed.toFixed(1)} m/s</span></div>}
       {r.online && l.state?.latency_ms != null && <div className="r"><span className="k">지연</span><span className="mono">{l.state.latency_ms} ms</span></div>}
       <div className="r"><span className="k">걷기</span><span>{gaitNow}</span></div>
       {hot && <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>최고 {Math.round(hot.t)} °C<span className="v">{lv ? TEMP_TEXT[lv] : '정상'}</span></div>}
@@ -463,7 +470,7 @@ function Screen(c: Ctx) {
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
-      {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la}
+      {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la} data-a23={la === 'recall' ? 'recall' : undefined}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
       {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy} onClick={() => start()} data-u1-pause>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
@@ -515,11 +522,11 @@ function Screen(c: Ctx) {
     {/* 낮은 세로 폰(u1.app.css 높이 문턱)에서만 보임: 줄 대신 이 단추 → 「동작」 시트(같은 일곱 · 같은 막음 · 같은 길) */}
     <button type="button" className="g dk btn u1-acts" aria-expanded={acts} onClick={pickActs} data-u1-acts>동작</button>
     {/* 시나리오가 쥔 로봇 «조종 시작» 확인(시안 .scrim + .dlg · 가림막은 손가락을 막지 않음) */}
-    {ask && l.holder?.type === 'RUN' && <><div className="scrim" />
+    {ask != null && ask === (l.state?.run?.run_id ?? '') && l.holder?.type === 'RUN' && <><div className="scrim" />
       <div className="g dlg dv-ask" role="dialog" aria-labelledby="dv-run-t">
         <div className="h" id="dv-run-t">조종 시작</div>
         <div className="s"><span translate="no">{r.name}</span>이 시나리오를 실행 중입니다. 조종을 시작하면 시나리오가 일시정지됩니다.</div>
-        <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(false)}>취소</button><button type="button" className="dpri" onClick={() => start(true)}>일시정지하고 조종</button></div>
+        <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(null)}>취소</button><button type="button" className="dpri" onClick={() => start(ask)}>일시정지하고 조종</button></div>
       </div></>}
     {modeAsk && modeBind.live && <><div className="scrim" />
       <div className="g dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>
@@ -596,7 +603,7 @@ export function Stick({ label, vertical, both, on, epoch, gen, press, set, grip,
     setK(both ? [y, x] : vertical ? [y, 0] : [0, x]); set(both || vertical ? y : x, both ? x : 0);
   };
   const end = (e: PointerEvent<HTMLDivElement>) => { if (own.current?.id !== e.pointerId) return; own.current = null; setK([0, 0]); set(0, 0); grip?.(null); lift?.(); };
-  return <div ref={el} className={`dv-stick ${vertical || both ? 'v' : 'h'}${cls ? ` ${cls}` : ''}`} aria-label={`${label} 조이스틱`} aria-disabled={!on}
+  return <div ref={el} className={`dv-stick ${vertical || both ? 'v' : 'h'}${cls ? ` ${cls}` : ''}`} aria-label={`${label} 조이스틱`} aria-disabled={!on} data-a23={both ? 'stick' : undefined}
     onPointerDown={(e) => {
       if (own.current) return;   // 이미 잡은 손가락이 있으면 무시
       own.current = { id: e.pointerId, n: on ? press?.() ?? gen.current : -1 }; grip?.(own.current.n);
