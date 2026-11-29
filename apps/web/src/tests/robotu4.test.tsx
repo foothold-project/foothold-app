@@ -235,7 +235,6 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { metrics: { cam_fps: 1 } } as never); });
     expect(cam()).toBe('카메라 1 fps');
     expect($('[data-metric="cam_fps"]')!.className).toBe('lchip bad');
-    act(() => { ($('.lmx-row') as HTMLButtonElement).click(); });
     act(() => { push('r7', { robot_info: { temperature: { body: [40] } } } as never); });
     const body = () => text($('[data-metric-row="body"] td'));
     expect(body()).toBe('40 °C');
@@ -255,7 +254,6 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     off();
     act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 1 fps');          // 돌아오면 담아 둔 값
-    act(() => { ($('.lmx-row') as HTMLButtonElement).click(); });
     expect(text($('[data-metric-row="body"] td'))).toBe('70 °C');
     act(() => { push('r7', { robot_info: { temperature: { body: [41] } } } as never); });
     expect(text($('[data-metric-row="body"] td'))).toBe('41 °C');            // 온도만 바뀌어도 다시 그림
@@ -776,7 +774,6 @@ describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
     mount('u-park'); serve('r7');
     const head = () => $('[data-cell="link"] small')!.textContent, chip = () => text($('[data-metric="rtt"] b')), row = () => text($('[data-metric-row="rtt"] td'));
     act(() => { push('r7', { metrics: { rtt_ms: 42 }, latency_ms: 9 } as unknown as Partial<ScreenState>); });
-    click($('[data-u4-metrics] .lmx-row')!);
     expect([head(), chip(), row()]).toEqual(['42 ms', '42', '42 ms']);
     act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
     expect([head(), chip(), row()]).toEqual(['17 ms', '17', '17 ms']);
