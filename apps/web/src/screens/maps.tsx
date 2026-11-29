@@ -29,6 +29,7 @@ import { ScanScreen } from './u7/scan';
 import { UploadScreen } from './u7/upload';
 import { CUBE, EDIT as PEN, HIST, LAYERS, PickU7, ic, light, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
+import { MapSplat, splatKey } from './u4/mapsplat';
 import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 
@@ -467,6 +468,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   // 데모 현장(지도 탭): 3D = 시안 공장 모형(서버 모형 유무와 상관없이 · u7/site3d). 실제 현장은 서버 모형(Map3D) 그대로
   const demo3 = !sim && demoBoard(p.site, p.building);
   const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && (!!model || demo3) && !editing && !cmp;
+  const splat = splatKey(v);
   const vox = voxelOf(v), [d3, setD3] = useState(false), [vu, setVu] = useState(false), [vbusy, setVbusy] = useState(false), on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
   // 시뮬 탭(SIM-PAIR 11-09): 편집·새 지도 올리기·되돌리기 없음(지형 판은 «지형 만들기» 저장만 바꾼다), 짝 없는 시뮬 층은 안내.
   // 실기 장소 층(RB-SCEN-SIMTAB 11-11)은 지도 편집·올리기가 지도 탭 — 짝 없음 안내 대신 «시뮬 열기» 이유(«실기만»)
@@ -511,7 +513,10 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
           : v && show3 && !on3d && demo3 ? <DemoSite3D key="site3d" nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
           : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
-          : v ? <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined} demo={!sim && demoBoard(p.site, p.building)}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
+          : v ? <>
+            <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined} demo={!sim && demoBoard(p.site, p.building)}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
+            {left && splat && <MapSplat key={splat} version={v.id} />}
+          </>
           : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
             {/* 층에 지도 0 개(U11-04 빈 화면): 다음 할 일 하나 = 올리기. «지도 만들기»는 ··· 메뉴에 그대로 */}
             <Empty kind="floor" title="이 층에 아직 지도가 없습니다" why="지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다." card={false}>
@@ -569,14 +574,15 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const who = now && names(now.created_by);
   // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만 · 서버가 주지 않는 칸(점 · 보정 · 실사 표면 · 카메라)은 「확인 안 됨」
   const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${v.resolution} m / 칸`],
-    ['점', NA], ['보정', NA], ['3D 모형', model ? '있음' : '없음'], ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
+    ['점', NA], ['보정', NA], ['3D 모형', model ? '있음' : '없음'], ...(splat ? [['실사 표면 (3DGS)', '있음'] as [string, ReactNode]] : []),
+    ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
     {/* D14: 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층 · 아래로 갈수록 한 칸 안쪽). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
     {flz.length >= 2 && pickFloor && <div className="u7-stairs" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f, k) =>
       <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} data-step={k} style={{ marginLeft: `${k * 12}px` }} title={f.name} onClick={() => pickFloor(f.id)}>{f.name}</button>)}</div>}
-    {lays && <div role="group" aria-label="보이기"><div className="h3">보이기</div>
+    {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
       {/* 「지나온 경로」: 서버에 로봇이 지나온 길 기록(계약 · API)이 아직 없다 → 꺼 둔 채 까닭 한 줄 */}

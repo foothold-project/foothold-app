@@ -18,6 +18,7 @@ import { MapFrame, MapImage, toView } from '../mapframe';
 import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
+import { approvedMapPlaces, purposeOf } from './mapbase';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
@@ -44,9 +45,23 @@ export type View = { at: 'main' } | { at: 'setup' } | { at: 'plan'; id: string; 
 export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
   const light = useTheme()[1];
   const tree = useTree(c.cancel), places = useMemo(() => floorsOf(tree.tree), [tree.tree]);
+  const maps = useMemo(() => approvedMapPlaces(places), [places]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
   const [at, setAt] = useState<AtMap | null>(null);
-  const m = useMissionList(c.cancel), plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
+  const missions = useMissionList(c.cancel);
+  const listed = useMemo(() => {
+    if (!tree.tree) return [];
+    const catalog = new Map(maps.map((p) => [p.floor.id, p]));
+    const current = missions.list.filter((s) => s.floor_ids.length && s.floor_ids.every((id) => catalog.has(id)));
+    const real = (s: Scenario) => s.floor_ids.every((id) => purposeOf(catalog.get(id)!.site) === 'REAL');
+    const selected = missions.sel ? missions.cur : undefined;
+    return [...(selected && !current.some((s) => s.id === selected.id) ? [selected] : []),
+      ...current.filter(real), ...current.filter((s) => !real(s))];
+  }, [maps, missions.list, missions.cur, missions.sel, tree.tree]);
+  const m = { ...missions, list: listed, cur: missions.sel ? missions.cur : listed[0],
+    ready: !!tree.tree && !!missions.all, err: tree.err || missions.err,
+    retry: () => { if (tree.err) tree.again(); if (missions.err) missions.again(); } };
+  const plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
   const [view, setView] = useState<View>(c.initial ?? { at: 'main' });
   const main = () => { setView({ at: 'main' }); setAt(null); m.again(); };
   // 고장 재배정(u6_9): «이 배정으로 모의 실행» → u6_6 → u6_7 에서 통과하면 «이 배정으로 일정 바꾸기»(→ u6_8). 화면을 옮겨도 안이 남게 여기서 든다
@@ -70,10 +85,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
-    {view.at === 'setup' && <Setup robots={c.robots} places={places} cancel={c.cancel} p={plan} close={main}
+    {view.at === 'setup' && <Setup robots={c.robots} maps={maps} cancel={c.cancel} p={plan} close={main}
       make={(floor, robot, gait) => setView({ at: 'plan', id: '', floor, robot, gait })} />}
     {view.at === 'plan' && <MissionPlan id={view.id} floor={view.floor} robot={view.robot} gait={view.gait} user={c.user} robots={c.robots} cancel={c.cancel} places={places}
-      p={plan} jobs={m.jobs} at={at} names={(id) => (id ? m.list.find((y) => y.id === id)?.name : undefined)} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={() => setView({ at: 'rehearse' })} />}
+      p={plan} jobs={m.jobs} at={at} names={(id) => m.all?.find((y) => y.id === id)?.name} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={() => setView({ at: 'rehearse' })} />}
     {view.at === 'rehearse' && m.cur && <Rehearse x={m.cur} route={route} chosenMap={at} savedMapMismatch={!!at && !usesMap(m.cur, at) && !canUpdateToMap(m.cur, at)} robots={c.robots} user={c.user} cancel={c.cancel} p={plan} close={main}
       result={(run, robot) => setView({ at: 'result', run, robot })} />}
     {view.at === 'result' && m.cur && <Result x={m.cur} route={route} run={view.run} robot={c.robots.find((r) => r.id === view.robot)} cancel={c.cancel} close={main}
@@ -82,7 +97,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   </div>;
 }
 
-type List = ReturnType<typeof useMissionList>;
+type List = ReturnType<typeof useMissionList> & { ready: boolean; retry: () => void };
 /** 시안 아이콘(lucide 그대로) */
 export const IC = {
   plus: <><path d="M5 12h14" /><path d="M12 5v14" /></>,
@@ -183,10 +198,12 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
 function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }: { c: Pick<Ctx, 'user' | 'robots' | 'cancel'>; m: List; plan: Plan; route: Route; go: (v: View) => void;
   fix: Fix; fixOff: boolean; setFixOff: (v: boolean) => void; rehearseFix: (scenario: string) => void }) {
   const x = m.cur, [pick, setPick] = useState<string | null>(null), [pre, setPre] = useState(false), [hide, setHide] = useState<{ route?: boolean; zone?: boolean }>({});
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const org = useOrgBusy(c.cancel);
   const showFix = !fixOff && fix.items.length > 0, rob = c.robots.find((r) => r.id === p.rid), av = p.avail?.find((a) => a.robot_id === p.rid);
   // u6_8: 방금 넣은 칸, 또는 오늘 일정에서 누른 칸 → «실제 로봇 시작 전 점검»(u15_2)
-  const made = pick ?? (p.msg?.ok ? p.made : null), slot = made ? p.slots?.find((y) => y.id === made) : undefined;
+  const made = pick ?? (p.msg?.ok && p.made !== dismissed ? p.made : null);
+  const slot = made ? p.slots?.find((y) => y.id === made) : undefined;
   const sx = slot?.scenario_id ? m.all?.find((y) => y.id === slot.scenario_id) : undefined, sr = slot ? c.robots.find((r) => r.id === slot.robot_id) : undefined;
   useToast('mission-add', p.msg?.ok && x ? <span data-add-msg data-tone="info"><Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</span> : null);
   return <>
@@ -201,9 +218,15 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
       {fix.running && <div className="g dk rrun u6-rrun" data-live-run><Ic d={IC.robot} s={16} />실제 로봇 실행 중 <span className="lab">{fix.running}</span></div>}
       {x && <Stat x={x} route={route} est={p.est} />}
     </div>
-    {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.list.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
-      : <Side x={slot && sx ? sx : x} robots={c.robots} p={p} slot={slot} rehearse={() => go({ at: 'rehearse' })} made={!!slot} preflight={() => setPre(true)} unpick={() => setPick(null)} />}
-    <Day robots={c.robots} p={p} names={(id) => m.list.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => { setPick(id); setPre(false); }} />
+    {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
+      : <Side x={slot && sx ? sx : x} robots={c.robots} p={p} slot={slot} rehearse={() => go({ at: 'rehearse' })} made={!!slot} preflight={() => setPre(true)}
+        unpick={() => { setPick(null); setDismissed(p.made); setPre(false); }} />}
+    <Day robots={c.robots} p={p} names={(id) => m.all?.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => {
+      const scenario = p.slots?.find((entry) => entry.id === id)?.scenario_id;
+      if (scenario) m.setSel(scenario);
+      setPick(id);
+      setPre(false);
+    }} />
     {pre && slot && sr && sx && <Preflight robot={sr} scen={sx} user={c.user} cancel={c.cancel} close={() => setPre(false)}
       sub={`${sx.name} · ${route.place && sx.floor_ids[0] === route.place.floor.id ? floorName(route.place.floor.name) : '층'} · ${hm(slot.start)} ~ ${hm(slot.end)}`} />}
   </>;
@@ -263,9 +286,9 @@ function List({ x, m, p, edit, add }: { x?: Scenario; m: List; p: Plan; edit: (i
           <div><div>{y.name}{y.archived_at && <span className="lab" data-trash> 휴지통</span>}</div>
             <div className="mmeta num">{y.waypoints.length} 지점{y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}{n ? ` · 오늘 ${n} 번` : ''}</div></div>
           <span className="mu2 num" style={{ fontSize: '13px', alignSelf: 'flex-start', marginTop: '14px' }} data-dur /></button>; })}
-    {m.all && !m.list.length && !m.err && <Why>임무가 없습니다. «새 임무»로 지도에 지점을 찍고 지점마다 할 일을 고르세요.</Why>}
-    {!m.all && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
-    {m.err && <p className="lab u6-why" role="alert">임무 목록을 받지 못했습니다. {m.err} <button type="button" className="btns" onClick={m.again}>다시 시도</button></p>}
+    {m.ready && !m.list.length && !m.err && <Why>임무가 없습니다. «새 임무»로 지도에 지점을 찍고 지점마다 할 일을 고르세요.</Why>}
+    {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
+    {m.err && <p className="lab u6-why" role="alert">임무 목록을 받지 못했습니다. {m.err} <button type="button" className="btns" onClick={m.retry}>다시 시도</button></p>}
   </div>;
 }
 
@@ -477,8 +500,7 @@ export const cardMeta = (v: MapVersion | null | undefined) => {
   return [`${dateOf(v)} 스캔`, `판 ${v.number}`, ...(n ? [`출입 금지 ${n} 곳`] : [])].join(' · ');
 };
 /** u6_2 새 임무: 지도(승인 판이 있는 층) · 로봇(고른 시간 가용) · 걷기 모드를 고르고 «임무 만들기» */
-function Setup({ robots, places, cancel, p, close, make }: { robots: Robot[]; places: Place[]; cancel?: AbortSignal; p: Plan; close: () => void; make: (floor: string, robot: string, gait: string) => void }) {
-  const maps = places.filter((x) => x.floor.approved_version_id);
+function Setup({ robots, maps, cancel, p, close, make }: { robots: Robot[]; maps: Place[]; cancel?: AbortSignal; p: Plan; close: () => void; make: (floor: string, robot: string, gait: string) => void }) {
   const [floor, setFloor] = useState(''), [robot, setRobot] = useState(''), [gait, setGait] = useState<string>('start'), [mp, setMp] = useState(0), [rp, setRp] = useState(0);
   const f = floor || maps[0]?.floor.id || '', avail = p.avail ?? [];
   const r = avail.find((a) => a.robot_id === robot);

@@ -38,8 +38,6 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** 오늘 HH:MM → ISO */
 export const isoAt = (hm: string) => { const [h, m] = hm.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
 export const hm = (iso: string) => { const d = new Date(iso); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
-/** 지금 HH:MM */
-const nowHm = () => hm(new Date().toISOString());
 /** 처음 시작 = 다음 30분 칸, 마감 = 30분 뒤(사용자가 바꾸는 입력의 처음 값). 오늘 안에 칸이 없으면 23:30~23:59(지난 시각 한 줄이 막는다) */
 const firstTimes = () => { const n = new Date(), d = new Date(n); d.setSeconds(0, 0); d.setMinutes(Math.floor(n.getMinutes() / 30) * 30 + 30);
   if (d.getDate() !== n.getDate()) return ['23:30', '23:59'];
@@ -241,8 +239,9 @@ export const busyOverlaps = (e: Estimate): BusyOverlap[] => {
 };
 export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   // 지금 시각은 분마다 다시 잰다(폼을 열어 둔 채 시각이 지나도 «지난 시각»이 걸리게)
-  const [nowM, setNowM] = useState(nowHm);
-  useEffect(() => { const t = setInterval(() => setNowM(nowHm()), 60_000); return () => clearInterval(t); }, []);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
+  const nowM = hm(now.toISOString());
   const [[start, end], setTimes] = useState(firstTimes), past = start < nowM, ok = start < end && !past;
   const [rid, setRid] = useState(''), [gait, setGait] = useState<Gait | ''>('');
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
@@ -264,7 +263,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     setDayErr('');
     api.schedule(today(), zone(), cancel).then((r) => { if (live) setSlots(r.slots); }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setDayErr(e.message); });
     return () => { live = false; };
-  }, [dn]);
+  }, [dn, now]);
   const base = x && rid && gait && ok ? `${x.id}:${x.number}:${rid}:${gait}:${start}:${end}` : '';
   const skip = made && made.key === base ? made.id : null, key = base && `${base}:${skip ?? ''}`;
   useEffect(() => {

@@ -2712,6 +2712,16 @@ describe('지도 탭 · 시안 u7', () => {
     expect($('[data-u7="u7_9_history"]')).not.toBeNull();
   });
 
+  it('UI1 지도 보기에서 승인 판의 실사 표면을 열 수 있다', async () => {
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200,
+      body: { items: [{ ...V2, splat_sha256: 'a'.repeat(64) }, V1], next_cursor: null } } }));
+    await toPick();
+    await click($('[data-open-map]'));
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');
+    expect($('[data-map]')).toBeTruthy();
+    expect($('[data-map-side]')?.textContent).toContain('실사 표면 (3DGS)');
+  });
+
   it('u7_2 관리: 장소 · 건물 · 층 편집(이름 바꾸기 · 삭제 · 더하기) + 지형 만들기 · 지도 올리기 · 휴지통', async () => {
     serve(signedIn(KIM));
     await toPick();
