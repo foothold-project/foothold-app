@@ -1506,13 +1506,16 @@ export interface MessageParamsAgentTokenRotated {
 
 export interface MessageParamsApprovalCanceled {
   time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
   kind: string | null;
   number: number | null;
+  number_text: string | null;
   person: string | null;
 }
 
 export interface MessageParamsApprovalDecided {
   time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
   approved: boolean | null;
   kind: string | null;
   other: string | null;
@@ -1521,28 +1524,34 @@ export interface MessageParamsApprovalDecided {
 
 export interface MessageParamsApprovalRequested {
   time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
   kind: string | null;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   reason: string | null;
 }
 
 export interface MessageParamsApprovalStale {
   time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
   kind: string | null;
   number: number | null;
+  number_text: string | null;
   other: string | null;
 }
 
 export interface MessageParamsApprovalStaleAssignment {
   time: string;
   number: number | null;
+  number_text: string | null;
   other: string | null;
 }
 
 export interface MessageParamsAssignmentCreated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   robot: string | null;
   scenario: string | null;
@@ -1551,6 +1560,7 @@ export interface MessageParamsAssignmentCreated {
 export interface MessageParamsAssignmentRemoved {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   robot: string | null;
   scenario: string | null;
@@ -1559,6 +1569,7 @@ export interface MessageParamsAssignmentRemoved {
 export interface MessageParamsAuditDropped {
   time: string;
   count: number | null;
+  count_text: string | null;
   robot: string | null;
 }
 
@@ -1570,6 +1581,7 @@ export interface MessageParamsAuditQuarantined {
 export interface MessageParamsBatteryLow {
   time: string;
   battery: number | null;
+  battery_text: string | null;
   robot: string | null;
 }
 
@@ -1999,6 +2011,7 @@ export interface MessageParamsLeaseRequestStale {
 export interface MessageParamsLinkBufferDropped {
   time: string;
   count: number | null;
+  count_text: string | null;
   robot: string | null;
 }
 
@@ -2025,6 +2038,7 @@ export interface MessageParamsLoginFailed {
 export interface MessageParamsLoginRateLimited {
   time: string;
   count: number | null;
+  count_text: string | null;
 }
 
 export interface MessageParamsLogout {
@@ -2040,19 +2054,23 @@ export interface MessageParamsLowlevelUnsupported {
 export interface MessageParamsMapVersionApproved {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
 }
 
 export interface MessageParamsMapVersionModelAttached {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
 }
 
 export interface MessageParamsMapVersionRolledBack {
   time: string;
   copied_from_number: number | null;
+  copied_from_number_text: string | null;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   reason: string | null;
 }
@@ -2060,6 +2078,7 @@ export interface MessageParamsMapVersionRolledBack {
 export interface MessageParamsMapVersionUpdated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
 }
 
@@ -2072,6 +2091,7 @@ export interface MessageParamsMissionArchived {
 export interface MessageParamsMissionCreated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   place: string | null;
 }
@@ -2079,6 +2099,7 @@ export interface MessageParamsMissionCreated {
 export interface MessageParamsMissionVersionCreated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   place: string | null;
 }
@@ -2145,6 +2166,7 @@ export interface MessageParamsPasswordChangeFailed {
 export interface MessageParamsPasswordChangeRateLimited {
   time: string;
   count: number | null;
+  count_text: string | null;
 }
 
 export interface MessageParamsPasswordChanged {
@@ -2272,6 +2294,7 @@ export interface MessageParamsRobotUpdated {
 export interface MessageParamsRouteDeviation {
   time: string;
   distance: number | null;
+  distance_text: string | null;
   robot: string | null;
 }
 
@@ -2283,7 +2306,9 @@ export interface MessageParamsRunAssignmentInvalid {
 export interface MessageParamsRunCompleted {
   time: string;
   minutes: number | null;
+  minutes_text: string | null;
   points: number | null;
+  points_text: string | null;
   robot: string | null;
   scenario: string | null;
 }
@@ -2294,6 +2319,7 @@ export interface MessageParamsRunFailed {
   robot: string | null;
   scenario: string | null;
   step: number | null;
+  step_text: string | null;
 }
 
 export interface MessageParamsRunMoving {
@@ -2342,6 +2368,7 @@ export interface MessageParamsScenarioArchived {
 export interface MessageParamsScenarioCreated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   place: string | null;
 }
@@ -2361,6 +2388,7 @@ export interface MessageParamsScenarioRestored {
 export interface MessageParamsScenarioVersionAutoMap {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   place: string | null;
 }
@@ -2368,6 +2396,7 @@ export interface MessageParamsScenarioVersionAutoMap {
 export interface MessageParamsScenarioVersionCreated {
   time: string;
   number: number | null;
+  number_text: string | null;
   person: string | null;
   place: string | null;
 }

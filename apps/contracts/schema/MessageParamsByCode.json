@@ -402,6 +402,22 @@
     "MessageParamsApprovalCanceled": {
       "additionalProperties": false,
       "properties": {
+        "approval_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "MAP_REVISION",
+                "MAP_ROLLBACK",
+                "SCENARIO_ASSIGNMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Kind"
+        },
         "kind": {
           "anyOf": [
             {
@@ -427,6 +443,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -446,8 +473,10 @@
       },
       "required": [
         "time",
+        "approval_kind",
         "kind",
         "number",
+        "number_text",
         "person"
       ],
       "title": "MessageParamsApprovalCanceled",
@@ -456,6 +485,22 @@
     "MessageParamsApprovalDecided": {
       "additionalProperties": false,
       "properties": {
+        "approval_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "MAP_REVISION",
+                "MAP_ROLLBACK",
+                "SCENARIO_ASSIGNMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Kind"
+        },
         "approved": {
           "anyOf": [
             {
@@ -508,6 +553,7 @@
       },
       "required": [
         "time",
+        "approval_kind",
         "approved",
         "kind",
         "other",
@@ -519,6 +565,22 @@
     "MessageParamsApprovalRequested": {
       "additionalProperties": false,
       "properties": {
+        "approval_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "MAP_REVISION",
+                "MAP_ROLLBACK",
+                "SCENARIO_ASSIGNMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Kind"
+        },
         "kind": {
           "anyOf": [
             {
@@ -543,6 +605,17 @@
             }
           ],
           "title": "Number"
+        },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
         },
         "person": {
           "anyOf": [
@@ -574,8 +647,10 @@
       },
       "required": [
         "time",
+        "approval_kind",
         "kind",
         "number",
+        "number_text",
         "person",
         "reason"
       ],
@@ -585,6 +660,22 @@
     "MessageParamsApprovalStale": {
       "additionalProperties": false,
       "properties": {
+        "approval_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "MAP_REVISION",
+                "MAP_ROLLBACK",
+                "SCENARIO_ASSIGNMENT"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Approval Kind"
+        },
         "kind": {
           "anyOf": [
             {
@@ -610,6 +701,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "other": {
           "anyOf": [
             {
@@ -629,8 +731,10 @@
       },
       "required": [
         "time",
+        "approval_kind",
         "kind",
         "number",
+        "number_text",
         "other"
       ],
       "title": "MessageParamsApprovalStale",
@@ -653,6 +757,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "other": {
           "anyOf": [
             {
@@ -673,6 +788,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "other"
       ],
       "title": "MessageParamsApprovalStaleAssignment",
@@ -694,6 +810,17 @@
             }
           ],
           "title": "Number"
+        },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
         },
         "person": {
           "anyOf": [
@@ -737,6 +864,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "robot",
         "scenario"
@@ -761,6 +889,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -803,6 +942,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "robot",
         "scenario"
@@ -827,6 +967,17 @@
           ],
           "title": "Count"
         },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
         "robot": {
           "anyOf": [
             {
@@ -847,6 +998,7 @@
       "required": [
         "time",
         "count",
+        "count_text",
         "robot"
       ],
       "title": "MessageParamsAuditDropped",
@@ -896,6 +1048,17 @@
           ],
           "title": "Battery"
         },
+        "battery_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Battery Text"
+        },
         "robot": {
           "anyOf": [
             {
@@ -916,6 +1079,7 @@
       "required": [
         "time",
         "battery",
+        "battery_text",
         "robot"
       ],
       "title": "MessageParamsBatteryLow",
@@ -2300,6 +2464,17 @@
           ],
           "title": "Count"
         },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
         "robot": {
           "anyOf": [
             {
@@ -2320,6 +2495,7 @@
       "required": [
         "time",
         "count",
+        "count_text",
         "robot"
       ],
       "title": "MessageParamsLinkBufferDropped",
@@ -2450,6 +2626,17 @@
           ],
           "title": "Count"
         },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
         "time": {
           "pattern": "^[0-2][0-9]:[0-5][0-9]$",
           "title": "Time",
@@ -2458,7 +2645,8 @@
       },
       "required": [
         "time",
-        "count"
+        "count",
+        "count_text"
       ],
       "title": "MessageParamsLoginRateLimited",
       "type": "object"
@@ -2534,6 +2722,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -2554,6 +2753,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person"
       ],
       "title": "MessageParamsMapVersionApproved",
@@ -2576,6 +2776,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -2596,6 +2807,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person"
       ],
       "title": "MessageParamsMapVersionModelAttached",
@@ -2618,6 +2830,17 @@
           ],
           "title": "Copied From Number"
         },
+        "copied_from_number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Copied From Number Text"
+        },
         "number": {
           "anyOf": [
             {
@@ -2631,6 +2854,17 @@
             }
           ],
           "title": "Number"
+        },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
         },
         "person": {
           "anyOf": [
@@ -2663,7 +2897,9 @@
       "required": [
         "time",
         "copied_from_number",
+        "copied_from_number_text",
         "number",
+        "number_text",
         "person",
         "reason"
       ],
@@ -2687,6 +2923,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -2707,6 +2954,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person"
       ],
       "title": "MessageParamsMapVersionUpdated",
@@ -2768,6 +3016,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -2799,6 +3058,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "place"
       ],
@@ -2822,6 +3082,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -2853,6 +3124,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "place"
       ],
@@ -3062,6 +3334,17 @@
           ],
           "title": "Count"
         },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
         "time": {
           "pattern": "^[0-2][0-9]:[0-5][0-9]$",
           "title": "Time",
@@ -3070,7 +3353,8 @@
       },
       "required": [
         "time",
-        "count"
+        "count",
+        "count_text"
       ],
       "title": "MessageParamsPasswordChangeRateLimited",
       "type": "object"
@@ -3797,6 +4081,17 @@
           ],
           "title": "Distance"
         },
+        "distance_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distance Text"
+        },
         "robot": {
           "anyOf": [
             {
@@ -3817,6 +4112,7 @@
       "required": [
         "time",
         "distance",
+        "distance_text",
         "robot"
       ],
       "title": "MessageParamsRouteDeviation",
@@ -3866,6 +4162,17 @@
           ],
           "title": "Minutes"
         },
+        "minutes_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes Text"
+        },
         "points": {
           "anyOf": [
             {
@@ -3879,6 +4186,17 @@
             }
           ],
           "title": "Points"
+        },
+        "points_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points Text"
         },
         "robot": {
           "anyOf": [
@@ -3911,7 +4229,9 @@
       "required": [
         "time",
         "minutes",
+        "minutes_text",
         "points",
+        "points_text",
         "robot",
         "scenario"
       ],
@@ -3968,6 +4288,17 @@
           ],
           "title": "Step"
         },
+        "step_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Text"
+        },
         "time": {
           "pattern": "^[0-2][0-9]:[0-5][0-9]$",
           "title": "Time",
@@ -3979,7 +4310,8 @@
         "reason",
         "robot",
         "scenario",
-        "step"
+        "step",
+        "step_text"
       ],
       "title": "MessageParamsRunFailed",
       "type": "object"
@@ -4253,6 +4585,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -4284,6 +4627,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "place"
       ],
@@ -4385,6 +4729,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -4416,6 +4771,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "place"
       ],
@@ -4439,6 +4795,17 @@
           ],
           "title": "Number"
         },
+        "number_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Number Text"
+        },
         "person": {
           "anyOf": [
             {
@@ -4470,6 +4837,7 @@
       "required": [
         "time",
         "number",
+        "number_text",
         "person",
         "place"
       ],

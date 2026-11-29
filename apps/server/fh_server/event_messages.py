@@ -261,16 +261,23 @@ def plain(code):
 # codes with their params; tests/test_message_codes.py keeps the two equal.
 KO = {**TEMPLATES, **VARIANTS}
 
-# Template placeholder -> flat param. Particles and Korean defaults are derived here, never sent.
+# Numbers travel twice: the JSON number and the exact text the sentence shows (`<name>_text`),
+# because a JSON parser folds 100.0 into 100 (S8 review P2).
+NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')
+# Approval type label (approvals.py uses the same table for data['kind']).
+APPROVAL_LABELS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정'}
+
+# Template placeholder -> flat params. Particles and Korean defaults are derived here, never sent.
 PLACEHOLDER_PARAM = {
-    'robot': 'robot', 'subject': 'robot', 'with_particle': 'robot', 'object_particle': 'robot',
-    'person': 'person', 'other': 'other', 'action': 'action', 'copied_from_number': 'copied_from_number',
-    'place': 'place', 'number': 'number', 'code': 'code', 'count': 'count', 'status': 'status',
-    'scenario': 'scenario', 'points': 'points', 'minutes': 'minutes', 'step': 'step',
-    'compensation': 'compensation', 'reason': 'reason', 'distance': 'distance', 'battery': 'battery',
-    'kind': 'kind', 'decision': 'approved',
+    'robot': ('robot',), 'subject': ('robot',), 'with_particle': ('robot',), 'object_particle': ('robot',),
+    'person': ('person',), 'other': ('other',), 'action': ('action',), 'place': ('place',), 'code': ('code',),
+    'status': ('status',), 'scenario': ('scenario',), 'compensation': ('compensation',), 'reason': ('reason',),
+    # approval_kind is the stable value; kind is only the label text when it is not approval_kind's own label.
+    'kind': ('approval_kind', 'kind'), 'decision': ('approved',),
+    **{name: (name, name + '_text') for name in NUMBER_PARAMS},
 }
-FIELDS = {code: frozenset(PLACEHOLDER_PARAM[name] for _, name, _, _ in string.Formatter().parse(template) if name)
+FIELDS = {code: frozenset(param for _, name, _, _ in string.Formatter().parse(template) if name
+                          for param in PLACEHOLDER_PARAM[name])
           for code, template in KO.items()}
 COMPENSATION = {
     'NOT_CREATED': '생성되지 않아 정리할 로봇이 없습니다.',
@@ -305,17 +312,21 @@ def message_code(ev, agent):
 
 def render_ko(code, params):
     """Korean sentence from a message code and its flat params (the text the server stores)."""
+    if code in PLAIN:
+        return PLAIN[code]
+    kind = params.get('kind')
+    if kind is None:
+        kind = APPROVAL_LABELS.get(params.get('approval_kind'), '결재')
     robot = or_default(params.get('robot'), '로봇')
     values = dict(
         time=params['time'], robot=robot, subject=particle(robot, '이', '가'),
         with_particle=particle(robot, '과', '와'), object_particle=particle(robot, '을', '를'),
         person=or_default(params.get('person'), '운영자'), other=or_default(params.get('other'), '운영자'),
-        scenario=or_default(params.get('scenario'), '시나리오'), kind=or_default(params.get('kind'), '결재'),
+        scenario=or_default(params.get('scenario'), '시나리오'), kind=str(kind),
         compensation=COMPENSATION.get(params.get('compensation'), '이전 세대 로봇 정리를 확인하지 못했습니다.'),
         decision={True: '승인', False: '반려'}.get(params.get('approved'), '처리'),
-        **{key: or_default(params.get(key), UNKNOWN) for key in (
-            'action', 'copied_from_number', 'place', 'number', 'code', 'count', 'status',
-            'points', 'minutes', 'step', 'reason', 'distance', 'battery')})
+        **{key: or_default(params.get(key), UNKNOWN) for key in ('action', 'place', 'code', 'status', 'reason')},
+        **{key: or_default(params.get(key + '_text'), UNKNOWN) for key in NUMBER_PARAMS})
     return values['time'] + ' ' + KO[code].format(**values)
 
 
@@ -340,7 +351,12 @@ def render(db, ev, *, agent=False, other_user_id=None):
         compensation=compensation if compensation in COMPENSATION else None,
         reason=text_value(data.get('reason'), None), distance=number_param(data.get('distance_m')),
         battery=number_param(data.get('soc')), kind=text_value(data.get('kind'), None),
+        approval_kind=data.get('approval_kind') if data.get('approval_kind') in APPROVAL_LABELS else None,
         approved=approved if isinstance(approved, bool) else None)
+    for key in NUMBER_PARAMS:
+        raw[key + '_text'] = None if raw[key] is None else str(raw[key])
+    if raw['kind'] is not None and raw['kind'] == APPROVAL_LABELS.get(raw['approval_kind']):
+        raw['kind'] = None  # the stable approval_kind already says it
     ev.at = ev.at or now()
     stamp = ev.at
     if ev.robot_at is not None and timedelta(0) <= ev.at - ev.robot_at <= timedelta(hours=24):

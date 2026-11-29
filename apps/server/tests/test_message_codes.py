@@ -79,7 +79,8 @@ def test_server_korean_templates_match_the_contract_registry():
     assert not set(messages.KO) & set(messages.PLAIN)
     for code, template in messages.KO.items():
         fields = {name for _, name, _, _ in string.Formatter().parse(template) if name}
-        assert {messages.PLACEHOLDER_PARAM[f] for f in fields} | {'time'} == set(R.EVENT_MESSAGE_PARAMS[code]), code
+        params = {param for f in fields for param in messages.PLACEHOLDER_PARAM[f]}
+        assert params | {'time'} == set(R.EVENT_MESSAGE_PARAMS[code]), code
     for code in messages.PLAIN:
         assert R.EVENT_MESSAGE_PARAMS[code] == ()
 
@@ -93,6 +94,9 @@ def test_sim_map_events_written_without_render_keep_their_sentence_and_get_a_cod
         'SIM_MODEL_REJECTED': '시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.',
         'SIM_MODEL_REJECTED_DETACHED': '시뮬 월드 3D 모형을 검사에서 거절해 이전 모형을 떼고 2D 로 되돌렸습니다.',
     }
+    for code, sentence in messages.PLAIN.items():
+        stored = messages.plain(code)
+        assert messages.render_ko(stored['message_code'], stored['message_params']) == sentence
     assert messages.plain('SIM_MAP_REGISTERED') == {'message': messages.PLAIN['SIM_MAP_REGISTERED'],
                                                     'message_code': 'SIM_MAP_REGISTERED', 'message_params': {}}
     # No server module writes an Event message by hand any more: render() or plain() only.
@@ -183,3 +187,40 @@ def test_rows_written_before_s8_read_back_with_null_codes(client, seeded):
     assert got['message_code'] is None and got['message_params'] is None
     note = client.get('/api/v1/notifications').json()['items'][0]
     assert note['title_code'] is None and note['message_code'] is None and note['message_params'] is None
+
+
+def test_params_survive_a_javascript_json_parse_and_rebuild_the_same_text(tmp_path):
+    """A web client parses params with JSON.parse: 100.0 becomes 100 there, so text comes from <name>_text."""
+    import shutil
+    import subprocess
+    from apps.server.fh_server import event_messages as messages
+    node = shutil.which('node')
+    assert node, 'node is required for the JavaScript round trip'
+    rows = []
+    for case in GOLDEN['cases']:
+        ev, old = golden_event(case)
+        rows.append([ev.message_code, ev.message_params, old])
+    rows.append([*[v for k, v in messages.plain('SIM_MODEL_REJECTED').items() if k != 'message'], messages.PLAIN['SIM_MODEL_REJECTED']])
+    source = tmp_path / 'rows.json'
+    source.write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+    parsed = subprocess.run([node, '-e', 'const fs = require("fs"); process.stdout.write('
+                             'JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1], "utf8"))))', str(source)],
+                            check=True, capture_output=True, text=True).stdout
+    back = json.loads(parsed)
+    assert len(back) == len(rows)
+    assert any(row[1].get('battery_text') == '100.0' and row[1]['battery'] == 100 for row in back)
+    for code, params, old in back:
+        assert messages.render_ko(code, params) == old, (code, params)
+
+
+def test_approval_params_carry_the_stable_kind_not_the_korean_label():
+    from apps.server.fh_server import event_messages as messages
+    names = {'robot': '나비', 'person': '한별', 'other': '도윤'}
+    for kind, label in [('MAP_REVISION', '지도 수정'), ('MAP_ROLLBACK', '지도 되돌리기'), ('SCENARIO_ASSIGNMENT', '시나리오 배정')]:
+        ev = Event(org_id=ORG, user_id=IDS['p'], code='APPROVAL_REQUESTED', at=AT,
+                   data={'kind': label, 'approval_kind': kind, 'number': 4, 'reason': '벽 수정'})
+        messages.render(FakeDB(names), ev)
+        assert ev.message == f'14:02 한별님이 {label} 4판 결재를 요청했습니다. 이유: 벽 수정.'
+        assert ev.message_params['approval_kind'] == kind and ev.message_params['kind'] is None
+        assert messages.render_ko(ev.message_code, ev.message_params) == ev.message
+    assert set(messages.APPROVAL_LABELS) == {'MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'}

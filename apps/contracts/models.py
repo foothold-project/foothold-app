@@ -535,6 +535,8 @@ _MESSAGE_PARAM_TYPES = {
     'number': StrictInt | StrictFloat | None,
     'bool': StrictBool | None,
     'compensation': Literal['NOT_CREATED', 'REMOVED_OR_ABSENT'] | None,
+    'approval_kind': Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'] | None,
+    'number_text': StrictStr | None,
 }
 
 

@@ -12,6 +12,13 @@ code + params to its own ko / en string; older builds keep reading the sentence.
   cut to 128 characters. null means the server had no usable value; the Korean sentence then shows
   its own default (로봇 · 운영자 · 시나리오 · 결재 · 확인되지 않음), and Korean particles are derived from `robot`.
 - `approved`: true · false · null (승인 · 반려 · 처리). `compensation`: NOT_CREATED · REMOVED_OR_ABSENT · null.
+- Every number param has a `<name>_text` twin: the exact text the sentence shows (100.0 stays "100.0";
+  a JSON parser would fold it into 100). Render text from `_text`, compute from the number.
+- `approval_kind`: MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · null, the stable approval type.
+  `kind` is null whenever the label is approval_kind's own Korean label; it carries text only for
+  rows whose label does not come from approval_kind.
+- Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED)
+  have no params and no time prefix.
 - Notice title codes (NOTICE_*) have no params; their Korean titles live in fh_server/notifications.py.
 - Rows written before migration 0046 carry null codes and params.
 apps/server/tests/test_message_codes.py keeps this file, the server sentences and the golden texts equal.
@@ -23,7 +30,9 @@ PARAM_TYPES = {
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
-    'compensation': 'compensation', 'approved': 'bool',
+    'compensation': 'compensation', 'approved': 'bool', 'approval_kind': 'approval_kind',
+    **{name + '_text': 'number_text' for name in (
+        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')},
 }
 
 # event message code -> params it carries (all keys always present, values may be null).
@@ -69,8 +78,8 @@ EVENT_MESSAGE_PARAMS = {
     'RECORD_MARKED': ('time', 'person', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
     'PHOTO_STORE_FAILED': ('time', 'reason', 'robot'),
-    'ASSIGNMENT_CREATED': ('time', 'number', 'person', 'robot', 'scenario'),
-    'ASSIGNMENT_REMOVED': ('time', 'number', 'person', 'robot', 'scenario'),
+    'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
+    'ASSIGNMENT_REMOVED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'SCHEDULE_SLOT_CREATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_UPDATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_DELETED': ('time', 'person', 'robot'),
@@ -92,15 +101,15 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_ROBOT_REMOVED': ('time', 'person'),
     'PHONE_PASS_ISSUED': ('time', 'person'),
     'PHONE_PASS_DENIED': ('time',),
-    'MISSION_CREATED': ('time', 'number', 'person', 'place'),
-    'MISSION_VERSION_CREATED': ('time', 'number', 'person', 'place'),
+    'MISSION_CREATED': ('time', 'number', 'number_text', 'person', 'place'),
+    'MISSION_VERSION_CREATED': ('time', 'number', 'number_text', 'person', 'place'),
     'MISSION_ARCHIVED': ('time', 'person', 'place'),
-    'SCENARIO_CREATED': ('time', 'number', 'person', 'place'),
-    'SCENARIO_VERSION_CREATED': ('time', 'number', 'person', 'place'),
+    'SCENARIO_CREATED': ('time', 'number', 'number_text', 'person', 'place'),
+    'SCENARIO_VERSION_CREATED': ('time', 'number', 'number_text', 'person', 'place'),
     'SCENARIO_ARCHIVED': ('time', 'person', 'place'),
-    'APPROVAL_REQUESTED': ('time', 'kind', 'number', 'person', 'reason'),
-    'APPROVAL_CANCELED': ('time', 'kind', 'number', 'person'),
-    'APPROVAL_STALE': ('time', 'kind', 'number', 'other'),
+    'APPROVAL_REQUESTED': ('time', 'approval_kind', 'kind', 'number', 'number_text', 'person', 'reason'),
+    'APPROVAL_CANCELED': ('time', 'approval_kind', 'kind', 'number', 'number_text', 'person'),
+    'APPROVAL_STALE': ('time', 'approval_kind', 'kind', 'number', 'number_text', 'other'),
     'SITE_CREATED': ('time', 'person', 'place'),
     'SITE_UPDATED': ('time', 'person', 'place'),
     'SITE_DELETED': ('time', 'person', 'place'),
@@ -110,10 +119,10 @@ EVENT_MESSAGE_PARAMS = {
     'FLOOR_CREATED': ('time', 'person', 'place'),
     'FLOOR_UPDATED': ('time', 'person', 'place'),
     'FLOOR_DELETED': ('time', 'person', 'place'),
-    'MAP_VERSION_ROLLED_BACK': ('time', 'copied_from_number', 'number', 'person', 'reason'),
-    'MAP_VERSION_APPROVED': ('time', 'number', 'person'),
-    'MAP_VERSION_UPDATED': ('time', 'number', 'person'),
-    'MAP_VERSION_MODEL_ATTACHED': ('time', 'number', 'person'),
+    'MAP_VERSION_ROLLED_BACK': ('time', 'copied_from_number', 'copied_from_number_text', 'number', 'number_text', 'person', 'reason'),
+    'MAP_VERSION_APPROVED': ('time', 'number', 'number_text', 'person'),
+    'MAP_VERSION_UPDATED': ('time', 'number', 'number_text', 'person'),
+    'MAP_VERSION_MODEL_ATTACHED': ('time', 'number', 'number_text', 'person'),
     'LOGIN': ('time', 'person'),
     'LOGIN_FAILED': ('time',),
     'LOGOUT': ('time', 'person'),
@@ -121,8 +130,8 @@ EVENT_MESSAGE_PARAMS = {
     'SESSION_REVOKED': ('time',),
     'PASSWORD_CHANGE_FAILED': ('time',),
     'PASSWORD_CHANGED': ('time',),
-    'LOGIN_RATE_LIMITED': ('time', 'count'),
-    'PASSWORD_CHANGE_RATE_LIMITED': ('time', 'count'),
+    'LOGIN_RATE_LIMITED': ('time', 'count', 'count_text'),
+    'PASSWORD_CHANGE_RATE_LIMITED': ('time', 'count', 'count_text'),
     'USER_CREATED': ('time', 'person'),
     'USER_UPDATED': ('time', 'person'),
     'USER_ARCHIVED': ('time', 'person'),
@@ -143,7 +152,7 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_PAUSE_TAKEOVER': ('time', 'person', 'robot'),
     'STOP': ('time', 'person', 'robot'),
     'STOP_CONFIRM_FAILED': ('time', 'robot'),
-    'AUDIT_DROPPED': ('time', 'count', 'robot'),
+    'AUDIT_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'AUDIT_QUARANTINED': ('time', 'robot'),
     'HISTORY_STORAGE_BLOCKED': ('time', 'robot'),
     'AGENT_HISTORY_STORAGE_BLOCKED': ('time', 'robot'),
@@ -185,22 +194,22 @@ EVENT_MESSAGE_PARAMS = {
     'STOP_GEN_EXHAUSTED': ('time', 'robot'),
     'LEASE_INVALID': ('time', 'robot'),
     'BRIDGE_STATE_INVALID': ('time', 'robot'),
-    'LINK_BUFFER_DROPPED': ('time', 'count', 'robot'),
+    'LINK_BUFFER_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
-    'RUN_COMPLETED': ('time', 'minutes', 'points', 'robot', 'scenario'),
-    'RUN_FAILED': ('time', 'reason', 'robot', 'scenario', 'step'),
-    'ROUTE_DEVIATION': ('time', 'distance', 'robot'),
+    'RUN_COMPLETED': ('time', 'minutes', 'minutes_text', 'points', 'points_text', 'robot', 'scenario'),
+    'RUN_FAILED': ('time', 'reason', 'robot', 'scenario', 'step', 'step_text'),
+    'ROUTE_DEVIATION': ('time', 'distance', 'distance_text', 'robot'),
     'LINK_LOST': ('time', 'robot', 'status'),
     'OPERATOR_DISCONNECTED': ('time', 'person', 'robot'),
     'LEASE_HANDOVER': ('time', 'other', 'person', 'robot'),
     'STOP_PRESSED': ('time', 'person', 'robot'),
-    'APPROVAL_DECIDED': ('time', 'approved', 'kind', 'other', 'person'),
+    'APPROVAL_DECIDED': ('time', 'approval_kind', 'approved', 'kind', 'other', 'person'),
     'EMERGENCY_RUN': ('time', 'person', 'reason', 'scenario'),
-    'BATTERY_LOW': ('time', 'battery', 'robot'),
-    'SCENARIO_VERSION_AUTO_MAP': ('time', 'number', 'person', 'place'),
-    'APPROVAL_STALE_ASSIGNMENT': ('time', 'number', 'other'),
+    'BATTERY_LOW': ('time', 'battery', 'battery_text', 'robot'),
+    'SCENARIO_VERSION_AUTO_MAP': ('time', 'number', 'number_text', 'person', 'place'),
+    'APPROVAL_STALE_ASSIGNMENT': ('time', 'number', 'number_text', 'other'),
     'ROBOT_DISCONNECTED_SIM': ('time', 'robot'),
     'SIM_PAIR_REPAIRED': (),
     'SIM_MAP_REGISTERED': (),
