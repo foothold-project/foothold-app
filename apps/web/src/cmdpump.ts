@@ -1,11 +1,12 @@
 // 조종 cmd 펌프(조정 19:38 · 실측 9333 로봇 탭 cmd 간격 p95 318~346 ms · 최대 329~384 ms): 3D 그림이 주 스레드를 막아 50 ms 틱이 밀리면
 // 에이전트가 300 ms 뒤 중립(input_deadman)으로 떨어진다. 그래서 50 ms 로 보내는 일만 워커(rtworker)로 옮긴다.
-// 주 스레드는 로봇마다 「지금 축 · lease」 만 넘기고(rt.cmd), 펌프가 50 ms 마다 같은 값을 보낸다. 보내는 길은 로봇마다 이 펌프 하나 · seq 는 펌프가 올린다.
+// 주 스레드는 로봇마다 「지금 축 · lease」 만 넘기고(rt.cmd), 펌프가 PUMP_MS 마다 같은 값을 보낸다. 보내는 길은 로봇마다 이 펌프 하나 · seq 는 펌프가 올린다.
 // deadman: 주 스레드가 DEADMAN_MS 넘게 새 값을 안 주면(화면 멈춤) 0 을 보낸다 — 멈춘 화면이 마지막 입력을 계속 밀지 않게(안전한 쪽). 다시 오면 그 값으로 이어 감.
 // IDLE_MS 넘게 안 오면(조종 화면을 닫음 · 조종권 끝) 그 로봇은 보내기를 그친다(예전 주 스레드 틱이 멈춘 것과 같음).
 // 보내기 한도(조정 20:27 · 서버 leases.py 25/s · 터짐 3 · 0 은 늘 통과): 움직임 cmd 는 로봇마다 MIN_GAP_MS 넘게 띄우고 1 초에 MAX_PER_S 개까지.
 // 더 빨리 바뀐 값은 가장 새 값만 두었다가 다음 허용 때 보냄. 0(뗌 · deadman) 은 한도 없이 바로(STOP 은 이 펌프를 거치지 않음)
-export const PUMP_MS = 50, DEADMAN_MS = 300, IDLE_MS = 1000, MIN_GAP_MS = 45, MAX_PER_S = 20;
+// 조정 20:55(app-lx r2: 웹 간격 44.86 ms 이상인데 429 10 번 · 받는 쪽 몰림): 펌프 66 ms · 움직임 60 ms 넘게 · 1 초 16 개. 300 ms 안 4 개 넘게 = deadman 여유
+export const PUMP_MS = 66, DEADMAN_MS = 300, IDLE_MS = 1000, MIN_GAP_MS = 60, MAX_PER_S = 16;
 export type CmdFrame = { t: 'cmd'; robot: string; lease_id: string; seq: number; axes: number[]; id: string; proto: 'fh-rt/1' };
 type Want = { lease: string; axes: number[]; at: number };
 

@@ -12,7 +12,7 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api, expireAuth, featuresOf, measureFeature } from '../api';
-import { SD_NOTE, measLog } from '../serverdrive';
+import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
@@ -609,6 +609,24 @@ describe('고정 속도 측정 단추', () => {
       expect(en(line())).toMatch(/cmd sent$/);
     });
   }
+  // 조정 21:03 · app-lx: deadman 뒤 에이전트가 need_neutral 을 세우고 정확한 0 이 와야 풂 → state.safety_reason = 'NEED_NEUTRAL'
+  it('NEED_NEUTRAL: 측정 중에 오면 측정을 끝내고 0 · 줄 끝 · 단추 옆 · 조종 칸 말풍선에 「손을 떼고 다시 누르세요」 · 영어 · 풀리면 사라짐', () => {
+    const sent = go(0.1);
+    tick(500);
+    act(() => { push('r7', { latched: false, safety_reason: 'NEED_NEUTRAL' } as never); });
+    tick(200);
+    const ax = sent(), k = ax.findIndex((a) => a[1] === 0);
+    expect(k).toBeGreaterThan(0); expect(ax.slice(k).every((a) => a.every((v) => v === 0))).toBe(true);
+    expect(line()).toMatch(/ · 손을 떼고 다시 누르세요$/);
+    expect(en(line())).toMatch(/ · release and press again$/);
+    expect($('[data-u4-meas-why]')?.textContent).toContain(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect(en(NEED_NEUTRAL)).toBe('Release and press again');
+    const n = w.of('cmd').length; force($('[data-u4-meas="0.1"]')!); tick(200);
+    expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);   // 그동안 측정을 다시 시작하지 않음
+    act(() => { push('r7', { latched: false, safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+  });
   it('측정 중 다른 키(↑)는 바로 끝내고 0 · 그 키로도 움직이지 않음(뗄 때까지)', () => {
     const sent = go(0.1);
     tick(500);
@@ -763,7 +781,7 @@ describe('조종 cmd 워커 펌프', () => {
   };
   const cmds = () => w.of('cmd').map((m) => ({ axes: m.axes as number[], seq: m.seq as number, lease: m.lease_id as string, id: String(m.id) }));
   const moving = (c: { axes: number[] }) => c.axes.some((v) => v !== 0);
-  it('워커 소켓으로 열림 · 누른 키는 50 ms 마다 · 주 스레드 멈춤 600 ms 동안도 50 ms 로 보내고 300 ms 뒤 0 · 멈춤이 풀려도 새로 눌러야 움직임 · seq 오름', () => {
+  it('워커 소켓으로 열림 · 누른 키는 펌프 66 ms 마다 · 주 스레드 멈춤 600 ms 동안도 66 ms 로 보내고 300 ms 뒤 0 · 멈춤이 풀려도 새로 눌러야 움직임 · seq 오름', () => {
     ready();
     expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 워커 안의 소켓 하나(보내는 길 하나)
     key('keydown', 'ArrowUp'); tick(500);
@@ -771,9 +789,9 @@ describe('조종 cmd 워커 펌프', () => {
     const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});   // 주 스레드가 막혀 화면 틱이 rt.cmd 를 못 부름
     tick(600);
     const during = cmds().slice(a);
-    expect(during.length).toBeGreaterThanOrEqual(11); expect(during.length).toBeLessThanOrEqual(13);   // 50 ms 간격 그대로
+    expect(during.length).toBeGreaterThanOrEqual(8); expect(during.length).toBeLessThanOrEqual(10);   // 66 ms 간격 그대로(조정 20:55)
     expect(moving(during[0])).toBe(true);
-    expect(during.slice(-5).every((c) => !moving(c))).toBe(true);   // 300 ms 넘음 = 0
+    expect(during.slice(-4).every((c) => !moving(c))).toBe(true);   // 300 ms 넘음 = 0 (66 ms × 4)
     stall.mockRestore();
     const b = cmds().length; tick(300);
     expect(cmds().slice(b).length).toBeGreaterThan(0);
@@ -825,7 +843,7 @@ describe('조종 cmd 워커 펌프', () => {
       tick(120); stall.mockRestore(); tick(200);
     }
     const held = cmds().slice(a);
-    expect(held.length).toBeGreaterThanOrEqual(36);   // 워커 50 ms · 1.92 s
+    expect(held.length).toBeGreaterThanOrEqual(28);   // 워커 66 ms · 1.92 s
     expect(held.every(moving)).toBe(true);
     key('keyup', 'ArrowUp'); tick(60);
     expect(moving(cmds().slice(-1)[0])).toBe(false);   // 떼면 바로 0

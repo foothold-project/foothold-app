@@ -257,7 +257,10 @@ export const keepDrive = (c: Pick<Ctx, 'user' | 'phone' | 'cancel'>, r: Robot) =
  *  보내는 곳은 늘 이 훅의 send 하나(로봇마다 보내는 길 하나 · seq 는 rt 가 올림). 조직 상한 · 손잡이 곡선을 거치지 않는다(서버 자름은 서버 몫).
  *  끝 = 시간(done) · 다른 키 · 단추 · 손잡이 입력(input) · Space · STOP · 잠금 · 끊김 · 조종권 잃음(stop). 끝나면 다음 틱부터 0 */
 export const MEAS_MS = 10_000, MEAS_VY = [0.1, -0.1, 0.15, -0.15] as const, MEAS_KEEP = 20;
-export type MeasEnd = 'done' | 'input' | 'stop';
+export type MeasEnd = 'done' | 'input' | 'stop' | 'neutral';
+/** 조정 21:03 · app-lx: 에이전트가 입력 공백(deadman) 뒤 need_neutral 을 세우면 state.safety_reason = 'NEED_NEUTRAL'. 정확한 0 이 와야 풀림 — 웹은 누르는 동안 0 을 끼워 넣지 않고 사람에게 떼게 함 */
+export const NEED_NEUTRAL = '손을 떼고 다시 누르세요';
+export const needNeutral = (s: unknown) => (s as { safety_reason?: string | null } | null | undefined)?.safety_reason === 'NEED_NEUTRAL';
 export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
 const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
@@ -278,7 +281,7 @@ export const measWhy = (vy: number, o: Partial<OrgSettings> | null, sim: boolean
 const hms = (ms: number) => { const d = new Date(ms), p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
 /** 화면 한 줄: 「vy +0.10 · 18:52:03 ~ 18:52:13 · 보낸 cmd 200 개」(끝나기 전 「~ 측정 중」 · 일찍 끝나면 까닭) */
-export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : ''}`;
+export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : m.how === 'neutral' ? ` · ${NEED_NEUTRAL}` : ''}`;
 
 /** stopText = STOP 뒤 입력 0 안내(화면마다 상태 줄 자리가 달라 바꿔 씀 · 로봇 탭은 U4_STOP_NOTE) */
 export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false, stopText: string = SD_NOTE.stop) {
@@ -348,6 +351,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       if (!t0 || t0.size) endMeas('input');
       else if (rt.now() - m.at >= MEAS_MS) endMeas('done');
       else if (!readyRef.current || !rt.get(r.id).lease) endMeas('stop');
+      else if (needNeutral(rt.get(r.id).state)) { endMeas('neutral'); setWhy(NEED_NEUTRAL); }
       else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false); m.rec.n++; setMeasNow({ ...m.rec }); return; }
     }
     g.tick(r.id);
@@ -506,7 +510,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
     {why && <p className="dv-note" role="status" data-sd-why>{why}</p>}
     {l.notice && <p className="dv-note" role="status">{l.notice}</p>}
-    {stalled && <p className="dv-note" role="status">{STALLED}</p>}</>;
+    {stalled && <p className="dv-note" role="status">{STALLED}</p>}
+    {needNeutral(s) && <p className="dv-note" role="status" data-sd-need-neutral>{NEED_NEUTRAL}</p>}</>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
     : admin && othersHold && l.busy !== 'take' ? USE_RECALL
@@ -533,7 +538,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */
   const voiceGate = useRef(() => ({ ready: !!(readyRef.current && gotRef.current && isSettings(settingsRef.current)), gen: g.current })).current;
-  return { measure: { start: measure, now: measNow, why: (vy: number) => measWhy(vy, settings, sim, measOn, measRobotOk(r)) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
+  return { measure: { start: measure, now: measNow, why: (vy: number) => (needNeutral(s) ? NEED_NEUTRAL : measWhy(vy, settings, sim, measOn, measRobotOk(r))) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
     take, takeWhy: (lent ? null : driveBlock(c.user, r)) ?? (wait || ''), stick, stopPress, why, on, ready, askPose, poseNow, poseMsg: poseMsg || lost, gait,
     unlockAsk: () => { setAsked(rt.now()); rt.unlock(r.id); }, unlockState: asked == null ? null : late ? 'unconfirmed' as const : 'wait' as const, stopLine: sl };
 }

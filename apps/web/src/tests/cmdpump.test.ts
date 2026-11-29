@@ -73,4 +73,30 @@ describe('CmdPump', () => {
     for (const f of m) expect(m.filter((g) => g.at > f.at - 1000 && g.at <= f.at).length).toBeLessThanOrEqual(MAX_PER_S);
     expect(m.every((f, i) => !i || f.at - m[i - 1].at >= MIN_GAP_MS)).toBe(true);
   });
+  // 조정 20:55 · app-lx r2: 웹은 44.86 ms 아래로 보낸 적이 없는데 429 가 10 번. 받는 쪽(망 · 서버 이벤트 고리)에서 몰림 → 20/s 는 25/s · 터짐 3 에 여유가 없음
+  // 서버 통(leases.py heartbeat) 흉내: 보낸 시각에 ±20 ms 받는 흔들림을 얹어도 움직임 cmd 거절 0
+  it('서버 통 25/s · 터짐 3 · 받는 시각 ±20 ms 흔들림: 30 초 누름(값이 자주 바뀜 · 뗌 · 다시 누름)에도 움직임 거절 0', () => {
+    expect([PUMP_MS, MIN_GAP_MS, MAX_PER_S]).toEqual([66, 60, 16]);
+    const k = make();
+    let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (let t = 0; t < 30000; t += 10) {   // 주 스레드 50 ms 마다 값 · 가끔 바뀜 · 가끔 뗌(0)
+      if (t % 50 === 0) { const phase = Math.floor(t / 700) % 4; k.p.set('r1', 'L1', phase === 3 ? [0, 0, 0] : [phase === 0 ? 1.5 : 1.2 + (t % 200) / 1000, 0, 0]); }
+      if (t % PUMP_MS < 10) k.p.tick();
+      k.go(10);
+    }
+    const rx = k.out.map((f) => ({ at: f.at + (rnd() * 40 - 20), zero: f.axes.every((v) => v === 0) })).sort((a, b) => a.at - b.at);
+    let tok = 3, last = rx[0].at, rej = 0;
+    for (const f of rx) { tok = Math.min(3, tok + Math.max(0, f.at - last) * 25 / 1000); last = f.at; if (tok < 1 && !f.zero) { rej++; continue; } tok = Math.max(0, tok - 1); }
+    expect(rej).toBe(0);
+    expect(k.out.filter((f) => f.axes.some((v) => v !== 0)).length).toBeGreaterThan(300);   // 실제로 보냄
+  });
+  it('T7: 0 바로 뒤 움직임은 MIN_GAP_MS 를 기다림(서버는 0 에도 토큰을 씀)', () => {
+    const k = make();
+    k.p.set('r1', 'L1', [1.5, 0, 0]); k.go(5); k.p.set('r1', 'L1', [0, 0, 0]); k.go(5); k.p.set('r1', 'L1', [1.5, 0, 0]);
+    expect(k.out.map((f) => [f.at, f.axes[0]])).toEqual([[0, 1.5], [5, 0]]);
+    k.go(MIN_GAP_MS);
+    const m = k.out.filter((f) => f.axes[0] === 1.5);
+    expect(m[1]?.at).toBe(5 + MIN_GAP_MS);
+  });
+  it('deadman 여유: 300 ms 안에 펌프 cmd 4 개 넘게', () => { expect(Math.floor(DEADMAN_MS / PUMP_MS)).toBeGreaterThanOrEqual(4); expect(DEADMAN_MS / PUMP_MS).toBeGreaterThan(4); });
 });
