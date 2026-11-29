@@ -974,6 +974,19 @@
       "title": "Source",
       "type": "string"
     },
+    "splat_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Splat Sha256"
+    },
     "status": {
       "enum": [
         "APPROVED",

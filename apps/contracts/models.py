@@ -2640,8 +2640,13 @@ class MappingBundleLink(Contract):
 class MapVersion(Contract):
     slam_bundle: MappingBundleLink | None = Field(default=None, exclude_if=lambda value: value is None)
     voxel_map: VoxelMapSummary | None = Field(default=None, exclude_if=lambda value: value is None)
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z', *MAP_VERSION_META))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('provenance', 'terrain_spec', 'voxel_map', 'slam_bundle', 'model_sha256', 'model_floor_z', 'splat_sha256', *MAP_VERSION_META))
     provenance: Literal['HUMAN', 'SIMULATION'] = 'HUMAN'
+    # 3DGS of a SLAM post-processing version, served by GET .../splat with ETag = this hex sha256;
+    # null: no 3DGS. File = 32 B per Gaussian: float32 x,y,z (m, same map world frame as origin and
+    # model_sha256, z up, no glTF axis swap) · float32 scale x,y,z (m) · uint8 r,g,b,a (a = opacity) ·
+    # uint8 w,x,y,z rotation as round(q * 128 + 128). Largest-and-most-opaque first.
+    splat_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
     # Display facts; null = unknown. See MapVersionCreate.
     point_count: int | None = None
     area_m2: float | None = None

@@ -79,12 +79,45 @@ def test_done_post_job_becomes_the_floors_approved_2d_3d_map_once(setup, tmp_pat
     assert image.content == post_png
     model = http.get(P + f'/map-versions/{version_id}/model', headers=admin)
     assert model.status_code == 200 and model.content[:4] == b'glTF'
+    assert mine[0]['splat_sha256'] is None   # dump input: no camera, no 3DGS
+    assert http.get(P + f'/map-versions/{version_id}/splat', headers=admin).json()['error']['code'] == 'SPLAT_NOT_FOUND'
 
     # Polling again, and the background watcher, never add a second version.
     assert http.get(status, headers=headers).json()['map_version_id'] == version_id
     http.app.state.slam_post_publish_all()
     again = http.get(P + f'/floors/{floor}/map-versions', headers=admin).json()['items']
     assert len(again) == len(versions)
+
+
+def test_done_3dgs_is_published_with_the_map_version(setup, tmp_path):
+    """A18: the SPLAT stage's web file rides on the same approved version (GET .../splat, splat_sha256)."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    web = bytes(range(32)) * 3   # three Gaussians
+    def worker(root):
+        # The worker runs jobs in child processes; stand in for a camera bag's SPLAT stage on the finished job.
+        W.run_all(root)
+        for folder in (Path(root) / 'slam-post').iterdir():
+            job = J.read(folder) if folder.is_dir() else None
+            if job and job['state'] == 'DONE':
+                (folder / 'out' / 'splat.splat').write_bytes(web)
+                job['stages']['SPLAT'], job['splat'] = 'DONE', dict(status='DONE', gaussians=3, psnr_test=21.5)
+                J.write_json(folder / 'job.json', job)
+        return True
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = worker
+    session = start(s)['session_id']
+    assert action(s, 'save', session).status_code == 202
+    _upload_dump(http, rid, session, dump_files(tmp_path, np))
+    job = http.get(P + f'/robots/{rid}/slam/{session}/post', headers=headers).json()
+    assert job['state'] == 'DONE' and job['stages']['SPLAT'] == 'DONE', job
+    admin = auth(http)
+    version = http.get(P + f"/map-versions/{job['map_version_id']}", headers=admin).json()
+    assert version['splat_sha256'] == hashlib.sha256(web).hexdigest()
+    got = http.get(P + f"/map-versions/{job['map_version_id']}/splat", headers=admin)
+    assert got.status_code == 200 and got.content == web and got.headers['etag'] == f'"{version["splat_sha256"]}"'
+    assert http.get(P + f"/map-versions/{job['map_version_id']}/splat").status_code == 401
 
 
 def test_watcher_publishes_without_anyone_polling(setup, tmp_path):
@@ -166,6 +199,11 @@ def test_a1_real_bag(setup, tmp_path):
     assert image.status_code == 200 and model.status_code == 200
     (out / 'map-image.png').write_bytes(image.content)
     (out / 'map-model.glb').write_bytes(model.content)
+    (out / 'post-job.json').write_text(json.dumps(job, ensure_ascii=False, indent=1))
+    if version.json().get('splat_sha256'):   # A18: bag with camera topics and FH_SLAM_SPLAT_CMD set
+        splat = http.get(P + f'/map-versions/{job["map_version_id"]}/splat', headers=admin)
+        assert splat.status_code == 200 and hashlib.sha256(splat.content).hexdigest() == version.json()['splat_sha256']
+        (out / 'map-splat.splat').write_bytes(splat.content)
     root = Path(spawned[0])
     worker_log = J.job_dir(root, session) / 'worker.log'
     if worker_log.is_file():

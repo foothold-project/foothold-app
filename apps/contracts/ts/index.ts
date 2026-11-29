@@ -1040,6 +1040,7 @@ export interface MapVersion {
   slam_bundle?: MappingBundleLink | null;
   voxel_map?: VoxelMapSummary | null;
   provenance?: "HUMAN" | "SIMULATION";
+  splat_sha256?: string | null;
   point_count?: number | null;
   area_m2?: number | null;
   origin_kind?: "FIELD_SCAN" | "IMPORTED" | "TEST_TERRAIN" | null;
