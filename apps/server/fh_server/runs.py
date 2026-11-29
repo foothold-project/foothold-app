@@ -157,14 +157,32 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
         finish_data['target'] = translated(finish_data['target'])
     finish = C.ScenarioFinish.model_validate(finish_data)
     all_points = [*points, *([finish.target] if finish.target is not None else [])]
+    charge = charge_target(robot, row.waypoints[0], points[0], translated)
     proofs = [map_proof(db, robot, floor, version_id, fail) for floor, version_id in
               dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
         return row, C.ExecutableAgentScenario(id=identifier, number=version, waypoints=points,
-            finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision)
+            finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision, **charge)
     return row, C.ProvenAgentScenario(id=identifier, number=version, waypoints=points,
-                                      finish=finish, map_proofs=proofs)
+                                      finish=finish, map_proofs=proofs, **charge)
+
+
+def charge_target(robot, stored_first, first, translated):
+    """복귀 끝 자리 (11/29): the robot's charge pose when it was set on the mission's floor and map version
+    (stored or simulation twin). Coordinates belong to their map version's frame (05-API-SPEC), so a pose from
+    another version, or one saved without a version, is not used and the agent returns to the mission start point."""
+    pose = robot.charge_pose
+    if not pose or not pose.get('map_version_id'):
+        return {}
+    point = dict(x=float(pose['x']), y=float(pose['y']), yaw=float(pose.get('yaw', 0)))
+    if (pose['floor_id'], pose['map_version_id']) == (str(stored_first['floor_id']), str(stored_first['map_version_id'])):
+        point = translated(dict(point, floor_id=pose['floor_id'], map_version_id=str(stored_first['map_version_id'])))
+    elif (pose['floor_id'], pose['map_version_id']) == (str(first.floor_id), str(first.map_version_id)):
+        point.update(floor_id=str(first.floor_id), map_version_id=str(first.map_version_id))
+    else:
+        return {}
+    return {'charge_target': C.ScenarioPoint(**point)}
 
 
 def install(app, DB, fail):

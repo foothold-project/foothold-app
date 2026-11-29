@@ -36,6 +36,43 @@
       "title": "Battery",
       "type": "object"
     },
+    "ChargePose": {
+      "additionalProperties": false,
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.\n좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음).",
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "floor_id",
+        "map_version_id",
+        "x",
+        "y"
+      ],
+      "title": "ChargePose",
+      "type": "object"
+    },
     "CurrentRun": {
       "additionalProperties": false,
       "properties": {
@@ -976,6 +1013,18 @@
               "type": "null"
             }
           ]
+        },
+        "charge_pose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChargePose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. 정하지 않으면 null (복귀는 임무 출발점으로)."
         },
         "connection": {
           "enum": [

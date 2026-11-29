@@ -521,7 +521,9 @@ def create_app(settings: Settings | None = None):
             csrf = web_csrf(request.cookies['fh_s'])
             session.csrf_hash = digest(csrf)
         response.headers['Cache-Control'] = 'no-store'
-        return C.SessionInfo(client=session.client, csrf_token=csrf)
+        voice = getattr(app.state.realtime, 'voice', None)
+        return C.SessionInfo(client=session.client, csrf_token=csrf,
+                             features=C.SessionFeatures(voice=bool(voice is not None and voice.available())))
 
     @app.post(prefix + '/auth/logout', status_code=204)
     def logout(response: Response, auth: Identity, db: DB):
@@ -849,6 +851,8 @@ def create_app(settings: Settings | None = None):
         changing_owner = ('owner_user_id' in body.model_fields_set
                           and body.owner_user_id != row.owner_user_id)
         values = body.model_dump(exclude_unset=True)
+        if body.charge_pose is not None:
+            values['charge_pose'] = body.charge_pose.model_dump(mode='json')  # JSONB: UUID as text
         if 'name' in values and values['name'] is None:
             fail(400, 'VALIDATION', '이름을 입력하세요.')
         if 'demo' in values and values['demo'] is None:
@@ -909,7 +913,8 @@ def create_app(settings: Settings | None = None):
                     robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'old_owner_user_id': str(old_owner) if old_owner else None,
                          'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
                          **({'default_gait': row.default_gait} if 'default_gait' in values else {}),
-                         **({'max_speed_mps': row.max_speed_mps} if 'max_speed_mps' in values else {})})
+                         **({'max_speed_mps': row.max_speed_mps} if 'max_speed_mps' in values else {}),
+                         **({'charge_pose': row.charge_pose} if 'charge_pose' in values else {})})
                     if 'max_speed_mps' in values:
                         cap_seq[0] = next(SPEED_CAP_SEQ)
                     db.commit()

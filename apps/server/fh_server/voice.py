@@ -1,0 +1,218 @@
+"""음성 명령 (A6 · 11/29). 녹음 조각 → 이 서버 안 STT (faster-whisper, CPU) → 정해진 낱말 → 명령.
+
+소리는 이 서버 밖으로 나가지 않는다 (모델은 FH_VOICE_MODEL 디렉터리, 내려받지 않는다).
+정지는 이 자리에서 STOP 길로 건다. 그 밖의 명령은 화면이 지금 쓰는 WS 길로 보낸다 (contracts VoiceResult 주석).
+"""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import io
+import os
+import re
+import threading
+from uuid import UUID
+
+from fastapi import Request
+
+from apps.contracts import models as C
+
+MAX_BYTES = 512 * 1024
+MAX_SECONDS = 10.0
+RATE = 16000
+TYPES = ('audio/webm', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/mpeg')
+MODEL_DIR = '/home/jay/data/models/faster-whisper-small'
+
+# 이동 한 번의 크기 (시뮬 SI · SIM_CEILING 안). 화면이 duration_s 동안 cmd 로 넣고 0 으로 돌린다.
+DRIVES = {
+    'forward': ([0.5, 0.0, 0.0], 2.0),      # 1 m
+    'back': ([-0.3, 0.0, 0.0], 2.0),        # 0.6 m
+    'left': ([0.0, 0.3, 0.0], 2.0),         # 옆걸음 0.6 m
+    'right': ([0.0, -0.3, 0.0], 2.0),
+    'turn_left': ([0.0, 0.0, 0.8], 2.0),    # 약 90 도
+    'turn_right': ([0.0, 0.0, -0.8], 2.0),
+    'turn_around': ([0.0, 0.0, 0.8], 3.9),  # 약 180 도
+}
+
+# 정지: 띄어쓰기 · 문장부호를 지운 글 어디에든 있으면 정지 (안전 쪽, 「전진 말고 멈춰」 · 「멈추지 마」 도 정지).
+STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
+# 그 밖: 말 전체가 정해진 말 (+ 높임 · 부탁 끝말) 일 때만 (Codex 07203ea8 P1: 「앞으로도 잘 부탁해」 를 전진으로
+# 읽지 않는다. 「전진하지 마」 · 「전진 후진」 도 명령 없음).
+WORDS = {
+    'stop': STOP_WORDS,
+    'return': ('복귀', '돌아와', '돌아오세요', '귀환', '충전하러가', '충전하러가세요', '집으로가', '집으로가세요', '집으로'),
+    'resume': ('재개', '계속', '계속가', '계속가세요'),
+    'turn_left': ('왼쪽으로돌아', '좌회전', '왼쪽돌아'),
+    'turn_right': ('오른쪽으로돌아', '우회전', '오른쪽돌아'),
+    'turn_around': ('돌아', '뒤로돌아', '반대로', '반대로돌아'),
+    'left': ('왼쪽', '왼쪽으로', '좌로', '왼쪽으로가', '왼쪽으로가세요'),
+    'right': ('오른쪽', '오른쪽으로', '우로', '오른쪽으로가', '오른쪽으로가세요'),
+    'back': ('후진', '뒤로', '뒤로가', '뒤로가세요'),
+    'forward': ('전진', '앞으로', '앞으로가', '앞으로가세요', '직진'),
+    'sit': ('앉아', '앉으세요', '엎드려', '엎드리세요'),
+    'stand': ('일어나', '일어나세요', '일어서', '일어서세요'),
+}
+ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
+PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
+           for phrase in phrases for ending in ENDINGS}
+PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 일어나.'
+
+
+def parse(text):
+    """들린 글 → VoiceCommand 하나 또는 None (모름 · 정해진 말이 아님)."""
+    flat = re.sub(r'[\s\W_]+', '', text or '')
+    if any(w in flat for w in STOP_WORDS):
+        return 'stop'
+    return PHRASES.get(flat)
+
+
+def result(transcript, command, stop_delivered=None):
+    drive = DRIVES.get(command)
+    return C.VoiceResult(
+        transcript=transcript[:200], command=command,
+        stop_delivered=stop_delivered if command == 'stop' else None,
+        drive=C.VoiceDrive(axes=drive[0], duration_s=drive[1]) if drive else None,
+        run_op=command if command in ('resume', 'return') else None,
+        posture={'sit': 'stand_down', 'stand': 'stand_up'}.get(command))
+
+
+class Unavailable(Exception):
+    pass
+
+
+class Transcriber:
+    """한 번에 하나씩 (CPU), 기다리는 것은 둘까지. 모델은 처음 쓸 때 읽는다."""
+
+    def __init__(self, model_dir=None, threads=None, waiting=2):
+        self.model_dir = model_dir or os.environ.get('FH_VOICE_MODEL', MODEL_DIR)
+        self.threads = int(threads or os.environ.get('FH_VOICE_THREADS', '4'))
+        self.executor = ThreadPoolExecutor(1, thread_name_prefix='fh-voice')
+        self.capacity, self.busy = 1 + waiting, 0
+        self.model = None
+        self.ready = None  # available(): unknown until checked
+        self.loading = threading.Lock()  # /auth/session and the worker may both load first
+
+    def available(self):
+        """STT can run here (Codex daee1e88 P2): av imports and the model actually initializes. The first call loads
+        the model (once, a few seconds on CPU); the answer is kept, so later calls are free."""
+        if self.ready is None:
+            try:
+                import av  # noqa: F401
+                self._load()
+                self.ready = True
+            except (ImportError, Unavailable):
+                self.ready = False
+        return self.ready
+
+    def _load(self):
+        with self.loading:
+            return self._load_once()
+
+    def _load_once(self):
+        if self.model is None:
+            try:
+                from faster_whisper import WhisperModel
+            except ImportError as exc:
+                raise Unavailable('faster_whisper not installed') from exc
+            # tokenizer.json 이 없으면 faster-whisper 가 HF 에서 내려받는다: 밖으로 나가지 않게 여기서 거절 (Codex P2).
+            if not all(os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json')):
+                raise Unavailable('model missing')
+            try:
+                self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+            except Exception as exc:  # broken or partial model files: no voice here, never a 500
+                raise Unavailable('model failed to load') from exc
+        return self.model
+
+    @staticmethod
+    def decode(audio):
+        """16 kHz mono float32, stopping as soon as MAX_SECONDS is passed (Codex P2: a long compressed clip
+        must not hold the only worker while a spoken STOP waits)."""
+        try:
+            import av
+        except ImportError as exc:
+            raise Unavailable('av not installed') from exc
+        import numpy as np
+        limit, total, chunks = int(MAX_SECONDS * RATE), 0, []
+        try:
+            with av.open(io.BytesIO(audio), mode='r') as container:
+                resampler = av.AudioResampler(format='s16', layout='mono', rate=RATE)
+                def take(frames):
+                    nonlocal total
+                    for out in frames:
+                        pcm = out.to_ndarray().reshape(-1)
+                        total += len(pcm)
+                        if total > limit:
+                            raise OverflowError()
+                        chunks.append(pcm)
+                for frame in container.decode(audio=0):
+                    take(resampler.resample(frame))
+                take(resampler.resample(None))
+        except OverflowError:
+            raise ValueError('length') from None
+        except Exception as exc:
+            raise ValueError('decode') from exc
+        if not total:
+            raise ValueError('length')
+        return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+    def _run(self, audio):
+        model = self._load()
+        samples = self.decode(audio)
+        segments, _ = model.transcribe(samples, language='ko', beam_size=5, initial_prompt=PROMPT,
+                                       condition_on_previous_text=False, vad_filter=False)
+        # 말이 없는 조각에서 지어낸 글 (낱말표 단어 포함) 로 움직이지 않게 no_speech 가 높은 토막은 버린다.
+        return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
+
+    async def __call__(self, audio):
+        # A slot lives as long as the executor work, not the request (Codex P2): a caller that goes away
+        # does not free room while its clip is still queued or being transcribed.
+        if self.busy >= self.capacity:
+            raise BlockingIOError()
+        self.busy += 1
+        work = asyncio.get_running_loop().run_in_executor(self.executor, self._run, audio)
+        work.add_done_callback(lambda _: setattr(self, 'busy', self.busy - 1))
+        return await asyncio.shield(work)
+
+
+async def read_audio(request, api_error):
+    kind = request.headers.get('content-type', '').split(';')[0].strip().lower()
+    if kind not in TYPES:
+        raise api_error(415, 'VOICE_AUDIO_INVALID', '녹음 형식 (webm · ogg · wav · mp4) 을 확인하세요.')
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BYTES:
+            raise api_error(413, 'VOICE_AUDIO_INVALID', '녹음이 너무 깁니다. 10 초 안으로 말해 주세요.')
+    if not body:
+        raise api_error(400, 'VOICE_AUDIO_INVALID', '녹음이 비어 있습니다.')
+    return bytes(body)
+
+
+def install(app, realtime, api_error, stop_records, transcriber=None):
+    realtime.voice = transcriber or Transcriber()
+
+    @app.post('/api/v1/robots/{robot_id}/voice')
+    async def voice(robot_id: UUID, request: Request):
+        if realtime.owner_connection is None:
+            raise api_error(503, 'SERVER_BUSY', '실시간 중재기 연결을 확인하세요.')
+        # 인증 · CSRF · 권한은 STOP 과 같다 (ROBOT_STOP). 글로 바꾸는 CPU 를 쓰기 전에 본다.
+        await realtime.stop_actor(request.headers, request.cookies, robot_id)
+        audio = await read_audio(request, api_error)
+        try:
+            transcript = await realtime.voice(audio)
+        except BlockingIOError:
+            raise api_error(503, 'VOICE_BUSY', '앞선 말을 알아듣는 중입니다. 잠시 뒤 다시 말해 주세요.')
+        except Unavailable:
+            raise api_error(503, 'VOICE_UNAVAILABLE', '이 서버에 음성 인식 모델이 없습니다.')
+        except ValueError:
+            raise api_error(400, 'VOICE_AUDIO_INVALID', '녹음을 읽지 못했습니다. 10 초 안으로 다시 말해 주세요.')
+        command = parse(transcript)
+        delivered = None
+        if command == 'stop':
+            # 글로 바꾸는 동안 권한이 바뀌었을 수 있어 STOP 앞에서 한 번 더 본다 (캐시면 DB 를 읽지 않음).
+            actor, epoch = await realtime.stop_actor(request.headers, request.cookies, robot_id)
+            records, reservations, delivered = stop_records(robot_id, actor, epoch)
+            if reservations is not None:
+                for reservation in reservations:
+                    realtime.audit.commit(reservation)
+            else:
+                realtime.apply(records)
+        return result(transcript, command, delivered).model_dump(mode='json')

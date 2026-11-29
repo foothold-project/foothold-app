@@ -1,0 +1,5 @@
+# 음성 명령 (A6) 서버 안 STT. 없으면 /voice 가 503 VOICE_UNAVAILABLE 을 돌려줄 뿐 서버는 돈다.
+# 모델은 내려받지 않는다: FH_VOICE_MODEL (기본 /home/jay/data/models/faster-whisper-small, Systran/faster-whisper-small).
+# av 16 이상은 faster-whisper 1.2.1 의 decode_audio (metadata_errors) 와 맞지 않는다.
+faster-whisper==1.2.1
+av==15.1.0

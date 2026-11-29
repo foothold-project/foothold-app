@@ -15,7 +15,7 @@
       "type": "string"
     },
     "op": {
-      "description": "return은 예약된 요청이며 항상 UNSUPPORTED_OPERATION으로 거부한다.",
+      "description": "return: 복귀 (남은 지점 건너뛰고 끝 자리 · 출발점으로). ScreenRunControl 주석과 같음.",
       "enum": [
         "pause",
         "resume",

@@ -315,6 +315,9 @@
   "additionalProperties": false,
   "description": "New execution input: missing map evidence fails closed before motion.",
   "properties": {
+    "charge_target": {
+      "$ref": "#/$defs/ScenarioPoint"
+    },
     "finish": {
       "$ref": "#/$defs/ScenarioFinish"
     },

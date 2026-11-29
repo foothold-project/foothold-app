@@ -258,7 +258,7 @@ class ScenarioRun:
 
     def handle(self, peer, f):
         h, c, kind = self.hub, self.current, f['t']
-        if kind == 'run.confirm' or f.get('op') == 'return':
+        if kind == 'run.confirm':
             return 'UNSUPPORTED_OPERATION', None
         if kind == 'run.start':
             request = {k: v for k, v in f.items() if k not in ('id', 'proto')}
@@ -320,8 +320,13 @@ class ScenarioRun:
                 return 'FORBIDDEN', None
             self._halt('CANCELED', 'OPERATOR_ABORT', hold=True)
             return None, None
-        if not self.owns(peer, f, token=op == 'resume'):
+        # A paused Return carrying the resume token rebinds a reconnected screen exactly as Resume does
+        # (Codex 07203ea8 P2, 05-API-SPEC same-screen reconnect).
+        if not self.owns(peer, f, token=op == 'resume' or (
+                op == 'return' and c['status'] == 'PAUSED' and 'resume_token' in f)):
             return 'RUN_OWNER_MISMATCH', None
+        if op == 'return':
+            return self._return(peer, f)
         if op == 'pause':
             if c['status'] == 'PAUSED':
                 return None, None
@@ -361,6 +366,73 @@ class ScenarioRun:
             c.pop('manual', None)
             self._goal()
         return None, dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
+
+    def _return(self, peer, f):
+        """복귀 (A6 · 11/29, 팀장 17:13 「충전 자리, 없으면 임무 출발점」): skip what is left and go to the robot's
+        charge place on this floor (plan.charge from AgentScenario.charge_target), else the mission start point
+        (the first waypoint). The scenario's own finish (STAY · GO_TO) does not apply to a return.
+        Moving: the same gate as pause (this controller, this lease). PAUSED: the same gates as resume.
+        Arrival ends the run CANCELED · OPERATOR_RETURN. Already returning: OK, nothing changes."""
+        h, c = self.hub, self.current
+        if c['plan'] is None:
+            return 'RUN_STATE_CONFLICT', None
+        if c.get('returning') and c['status'] != 'PAUSED':
+            return None, None  # the return leg is active: nothing changes
+        if c['status'] == 'PAUSED':
+            if (not self.cancel_confirmed() or h.owner is not peer
+                    or f['lease_id'] != h.session.lease_id or not self._safe()):
+                return 'RESUME_REJECTED', None
+            if self.storage_failed or self.recording_rejected or self.journal is None or not self.journal.available:
+                return 'RECORDING_UNAVAILABLE', None
+            if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
+                return 'RESUME_REJECTED', None
+            # Same proof rotation and reply as Resume (Codex daee1e88 P2): the old token dies here, the
+            # (possibly reconnected) screen gets the new one.
+            token = secrets.token_urlsafe(32)
+            c['token_hash'] = hashlib.sha256(token.encode()).digest()
+            h.peers[peer].run_start_reply = None
+            detail = dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
+            self._promote(peer)
+            if c.get('returning'):
+                # A paused return leg (Codex 07203ea8 P2): restart the same return goal, no skips again.
+                self._goal()
+                return None, detail
+        else:
+            detail = None
+            if h.owner is not peer or f['lease_id'] != h.session.lease_id:
+                return 'NOT_CONTROLLER', None
+            # Zero output first, synchronously, then cancel the leg (Codex P1). _goal() keeps ZERO until the
+            # cancel is confirmed (next_goal_pending).
+            s = h.session
+            s.core._void()
+            h._emit(s.executor_command(c['run_id'], Z))
+            binding, self.binding = self.binding, None
+            if binding is not None:
+                self.cancel_binding = binding
+                self.nav.revoke('OPERATOR_RETURN')
+        # A waypoint whose RUN_WAYPOINT_RECORDED waits for its ACK is done, never skipped (Codex P2).
+        recorded = self.execution is not None and self.execution.get('phase') == 'RECORDED'
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.execution = self.performer = None
+        goals = c['plan']['segments'][0]['goals']
+        for idx in range(c['step'] + recorded, 0 if c['ending'] else len(goals)):
+            goal = goals[idx]
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'], reason='OPERATOR_RETURN', pose=None)
+            self._event('RUN_WAYPOINT_SKIPPED', data)
+            if not self.active or self.storage_failed:
+                return None, None
+        c.pop('manual', None)
+        c.pop('manual_pose', None)
+        if not c['ending']:
+            c['progress']['done'] = len(goals)  # every waypoint is settled: recorded or skipped (Codex P3)
+        charge = getattr(c['plan'], 'charge', None)
+        c['end'] = deepcopy(charge) if charge is not None else deepcopy(goals[0])
+        c['ending'] = c['returning'] = True
+        self._goal()
+        return None, detail
 
     def _skip_to(self, target):
         """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""
@@ -581,7 +653,10 @@ class ScenarioRun:
             self.binding = None
             self.nav.revoke('ARRIVED')
             if c['ending']:
-                self._halt('COMPLETED', hold=True)
+                if c.get('returning'):
+                    self._halt('CANCELED', 'OPERATOR_RETURN', hold=True)
+                else:
+                    self._halt('COMPLETED', hold=True)
                 return
             self._status('AT_WAYPOINT')
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}

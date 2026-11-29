@@ -42,9 +42,9 @@ def test_contract_shapes_match_phone_run_and_require_assignment():
                                         **{k: v for k, v in fields.items() if k != 'assignment_id'}})
     control = dict(t='run.control', id='r2', robot=str(rid), lease_id=str(uuid4()), run_id=str(uuid4()),
                    screen_id=str(uuid4()))
-    for op in ('pause', 'resume', 'abort'):
+    for op in ('pause', 'resume', 'abort', 'return'):
         assert isinstance(screen_adapter.validate_python({**control, 'op': op}), C.ScreenRunControl)
-    for bad in ({**control, 'op': 'return'}, {**control, 'op': 'pause', 'resume_token': 'x'},
+    for bad in ({**control, 'op': 'jump'}, {**control, 'op': 'pause', 'resume_token': 'x'},
                 {k: v for k, v in {**control, 'op': 'abort'}.items() if k != 'lease_id'}):
         with pytest.raises(ValidationError):
             screen_adapter.validate_python(bad)

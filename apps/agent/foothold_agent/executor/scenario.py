@@ -60,6 +60,15 @@ def plan_from_data(data, request, support=None):
         if executable:
             plan.update(run_contract='scenario/2', execution_capability_revision=revision)
         plan.map_proof = deepcopy(proofs[0])
+        charge = data.get('charge_target')
+        if charge is not None:
+            # 복귀 (11/29): only a charge place on this run's floor and map; anything else is no charge place.
+            if (not isinstance(charge, dict) or charge.get('floor_id') != request['floor_id']
+                    or charge.get('map_version_id') != request['map_version_id']
+                    or not all(type(charge.get(k, 0. if k == 'yaw' else None)) in (float, int)
+                               and math.isfinite(charge.get(k, 0. if k == 'yaw' else None)) for k in ('x', 'y', 'yaw'))):
+                raise ValueError('PLAN_UNAVAILABLE')
+            plan.charge = {k: float(charge.get(k, 0.)) for k in ('x', 'y', 'yaw')}
         return plan, end
     except (KeyError, TypeError, OverflowError):
         raise ValueError('PLAN_UNAVAILABLE') from None

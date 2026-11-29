@@ -1,0 +1,237 @@
+"""음성 명령 (A6 · 11/29): POST /robots/{id}/voice. 낱말표 · 엔드포인트 관문 · 정지 길 · 실제 STT (녹음 파일)."""
+import os
+from pathlib import Path
+
+import pytest
+
+from apps.contracts import models as C
+from apps.server.fh_server import voice as V
+from .test_realtime import agent, app_token, receive, reply, rt, screen, send  # noqa: F401
+
+FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app-final/voice-a6/audio'))
+
+
+@pytest.mark.parametrize('text, command', [
+    ('전진', 'forward'), (' 앞으로 가', 'forward'), ('후진!', 'back'), ('뒤로', 'back'),
+    ('왼쪽', 'left'), ('오른쪽으로', 'right'), ('왼쪽으로 돌아', 'turn_left'), ('오른쪽으로 돌아.', 'turn_right'),
+    ('돌아', 'turn_around'), ('뒤로 돌아', 'turn_around'),
+    ('멈춰', 'stop'), ('정지.', 'stop'), ('스톱', 'stop'), ('그만!', 'stop'), ('전진 말고 멈춰', 'stop'),
+    ('재개', 'resume'), ('복귀', 'return'), ('돌아와', 'return'), ('앉아', 'sit'), ('일어나', 'stand'),
+    ('안녕하세요', None), ('', None), ('전진 후진', None),
+    ('전진하지 마', None), ('전진 하지 말고', None), ('앞으로 가지 마', None), ('복귀 안 돼', None), ('돌지 마', None),
+    ('후진 금지', None), ('멈추지 마', 'stop'), ('전진하지 말고 멈춰', 'stop'),
+    ('앞으로도 잘 부탁해', None), ('왼쪽에 뭐가 있어', None), ('돌아가신 분', None), ('계속 그러면 곤란해', None),
+    ('전진해 주세요', 'forward'), ('복귀해', 'return'), ('앉아요.', 'sit'),
+    ('앞으로 가세요', 'forward'), ('일어나세요', 'stand'), ('뒤로 가세요', 'back'), ('앉으세요', 'sit'),
+    ('왼쪽으로 가세요', 'left'), ('계속 가세요', 'resume'), ('돌아오세요', 'return'),
+])
+def test_words(text, command):
+    assert V.parse(text) == command
+
+
+def test_result_shapes():
+    forward = V.result('전진', 'forward')
+    assert forward.drive.axes == [0.5, 0.0, 0.0] and forward.run_op is None and forward.stop_delivered is None
+    assert V.result('복귀', 'return').run_op == 'return'
+    assert V.result('앉아', 'sit').posture == 'stand_down'
+    unknown = V.result('안녕하세요', None)
+    assert (unknown.command, unknown.drive, unknown.run_op, unknown.posture) == (None, None, None, None)
+    # Every drive is inside the simulation box the screen cmd path accepts.
+    from apps.contracts.teleop import within_sim_ceiling
+    assert all(within_sim_ceiling(axes) for axes, _ in V.DRIVES.values())
+    assert set(V.DRIVES) | set(V.WORDS) == set(C.VoiceCommand.__args__)
+
+
+class Fake:
+    def __init__(self, text):
+        self.text, self.calls = text, []
+
+    async def __call__(self, audio):
+        self.calls.append(audio)
+        if isinstance(self.text, BaseException):
+            raise self.text
+        return self.text
+
+
+def post(client, rid, headers, body=b'RIFF0000WAVE', kind='audio/wav'):
+    return client.post(f'/api/v1/robots/{rid}/voice', headers={**headers, 'content-type': kind}, content=body)
+
+
+def test_spoken_stop_takes_the_stop_path_without_a_lease(client, seeded, rt):
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    rt.voice = Fake('정지')
+    with agent(client, seeded) as ag:
+        response = post(client, rid, headers)
+        assert response.status_code == 200, response.text
+        body = C.VoiceResult.model_validate(response.json())
+        assert (body.command, body.stop_delivered, body.transcript) == ('stop', True, '정지')
+        receive(ag, 'stop')
+
+
+def test_other_words_return_the_command_and_send_nothing(client, seeded, rt):
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        before = rt.arbiter.robot(str(rid)).stop_ref  # the connect STOP
+        for text, command in (('전진', 'forward'), ('복귀', 'return'), ('안녕하세요', None)):
+            rt.voice = Fake(text)
+            body = post(client, rid, headers).json()
+            assert body['command'] == command and body['transcript'] == text and body['stop_delivered'] is None
+        # The agent saw no stop and no command: a ping round trip on the screen is the next thing.
+        assert reply(ws, send(ws, 'ping'))['ok']
+        assert rt.arbiter.robot(str(rid)).stop_ref == before
+
+
+def test_gates(client, seeded, rt):
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    rt.voice = fake = Fake('정지')
+    assert post(client, rid, {}).status_code == 401
+    assert post(client, rid, headers, kind='text/plain').json()['error']['code'] == 'VOICE_AUDIO_INVALID'
+    assert post(client, rid, headers, body=b'').json()['error']['code'] == 'VOICE_AUDIO_INVALID'
+    too_big = post(client, rid, headers, body=b'x' * (V.MAX_BYTES + 1))
+    assert (too_big.status_code, too_big.json()['error']['code']) == (413, 'VOICE_AUDIO_INVALID')
+    assert fake.calls == []  # nothing reached the transcriber
+    for error, code in ((V.Unavailable(), 'VOICE_UNAVAILABLE'), (BlockingIOError(), 'VOICE_BUSY'),
+                        (ValueError(), 'VOICE_AUDIO_INVALID')):
+        rt.voice = Fake(error)
+        assert post(client, rid, headers).json()['error']['code'] == code
+    assert rt.arbiter.robot(str(rid)).stop_ref == 0
+
+
+def test_web_needs_csrf(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    rt.voice = Fake('정지')
+    login = client.post('/api/v1/auth/login', json={'username': 'one', 'password': 'fake-test-password', 'client': 'web'})
+    assert post(client, rid, {}).status_code == 403
+    assert post(client, rid, {'x-fh-csrf': login.json()['csrf_token']}).json()['command'] == 'stop'
+
+
+def _transcriber():
+    t = V.Transcriber()
+    if not t.available():
+        pytest.skip('로컬 STT (faster_whisper · av · 모델 파일) 없음')
+    try:
+        t._load()
+    except V.Unavailable as exc:
+        pytest.skip(f'로컬 STT 없음: {exc}')
+    return t
+
+
+@pytest.mark.parametrize('name, command', [('forward', 'forward'), ('stop', 'stop'), ('return', 'return'),
+                                           ('unknown', None)])
+def test_real_stt_on_recordings(name, command):
+    path = FIXTURES / f'{name}.wav'
+    if not path.exists():
+        pytest.skip(f'녹음 파일 없음: {path}')
+    t = _transcriber()
+    text = t._run(path.read_bytes())
+    assert V.parse(text) == command, text
+
+
+def test_real_stt_silence_gives_no_command():
+    import io
+    import wave
+    t = _transcriber()
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(b'\0\0' * 32000)
+    assert V.parse(t._run(buf.getvalue())) is None
+
+
+def test_real_stt_rejects_garbage():
+    with pytest.raises(ValueError):
+        _transcriber()._run(b'not audio at all')
+
+
+def test_real_stt_mobile_upload_formats(client, seeded, rt):
+    """(2) 모바일: 폰 앱 토큰 (Bearer) 으로 iOS Safari (audio/mp4 AAC) · Android Chrome (audio/webm opus) 녹음이
+    같은 /voice 길을 탄다. 진짜 STT."""
+    av = pytest.importorskip("av")  # requirements-voice.txt (보통 서버 시험 묶음에는 없음)
+    import wave
+    path = FIXTURES / 'forward.wav'
+    if not path.exists():
+        pytest.skip('녹음 파일 없음')
+    t = _transcriber()
+    rt.voice = t
+    rid = seeded['robots']['mine']
+    headers = app_token(client)
+    with wave.open(str(path)) as w:
+        rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+    import numpy as np
+    samples = np.frombuffer(pcm, '<i2').reshape(1, -1)
+    for fmt, codec, kind in (('mp4', 'aac', 'audio/mp4'), ('webm', 'libopus', 'audio/webm')):
+        import io
+        buf = io.BytesIO()
+        with av.open(buf, 'w', format=fmt) as c:
+            s = c.add_stream(codec, rate=48000)
+            s.layout = 'mono'
+            frame = av.AudioFrame.from_ndarray(samples, format='s16', layout='mono')
+            frame.sample_rate = rate
+            for f in av.AudioResampler(format='fltp' if codec == 'aac' else 's16', layout='mono', rate=48000).resample(frame):
+                for p in s.encode(f):
+                    c.mux(p)
+            for p in s.encode(None):
+                c.mux(p)
+        body = post(client, rid, headers, body=buf.getvalue(), kind=kind).json()
+        assert body['command'] == 'forward', (kind, body)
+
+
+def test_long_clip_rejected_while_decoding():
+    pytest.importorskip('av')
+    import io, wave
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as f:
+        f.setnchannels(1); f.setsampwidth(1); f.setframerate(8000); f.writeframes(b'\x80' * 8000 * 30)  # 30 s, 240 KB
+    with pytest.raises(ValueError, match='length'):
+        V.Transcriber.decode(buf.getvalue())
+
+
+def test_without_av_decode_is_unavailable(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, 'av', None)  # import av -> ImportError
+    with pytest.raises(V.Unavailable):
+        V.Transcriber.decode(b'x')
+
+
+def test_slot_held_until_work_ends():
+    import asyncio, threading
+    gate = threading.Event()
+    t = V.Transcriber(waiting=0)
+    t._run = lambda audio: gate.wait(5) and 'ok'
+    async def scenario():
+        first = asyncio.create_task(t(b'a'))
+        await asyncio.sleep(.05)
+        first.cancel()
+        await asyncio.sleep(.05)
+        with pytest.raises(BlockingIOError):  # the cancelled caller's work still runs
+            await t(b'b')
+        gate.set()
+        await asyncio.sleep(.2)
+        assert t.busy == 0
+    asyncio.run(scenario())
+
+
+def test_missing_tokenizer_is_unavailable(tmp_path):
+    (tmp_path / 'model.bin').write_bytes(b'x')
+    with pytest.raises(V.Unavailable):
+        V.Transcriber(model_dir=str(tmp_path))._load()
+
+
+def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
+    """GET /auth/session features.voice: STT 가 있으면 true, 모델이 없으면 false (웹은 말하기 단추를 숨긴다)."""
+    headers = app_token(client)
+    rt.voice = V.Transcriber(model_dir=str(tmp_path))  # no model files here
+    body = client.get('/api/v1/auth/session', headers=headers).json()
+    assert body['features'] == {'voice': False}
+    # Codex daee1e88 P2: files present but not a model (empty or broken) is not voice either.
+    (tmp_path / 'model.bin').write_bytes(b''); (tmp_path / 'tokenizer.json').write_text('')
+    rt.voice = V.Transcriber(model_dir=str(tmp_path))
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': False}
+    real = V.Transcriber()
+    if not real.available():
+        pytest.skip('로컬 STT 없음')
+    rt.voice = real
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': True}
+    C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())

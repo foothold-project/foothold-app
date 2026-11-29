@@ -208,7 +208,7 @@ def test_malformed_relay_never_reaches_machine(cloud, bad):
     if bad == 'extra': body['resume_token'] = 'x'
     if bad == 'user': body['user_id'] = 'nobody'
     if bad == 'op': body = dict(t='run.control', request_id='req', user_id=uid(), lease_id=r.lease,
-                                run_id=uid(), screen_id=uid(), op='return')
+                                run_id=uid(), screen_id=uid(), op='jump')
     r.observer.receive(body)
     assert r.runs.current is None
     if bad in ('no_request', 'long_request'):
