@@ -132,6 +132,20 @@ export function jointOf(o: THREE.Object3D | null): string | null {
   return null;
 }
 
+/** 끌어 돌리기(OrbitControls) 설정. 처음 무대(원점 로봇)에서만 update() 로 카메라를 원점 둘레(0.7 ~ 2.6 m)에 맞춘다.
+ *  이미 서버 자세를 따라가는 중(posed)이면 끈 채로 두고 카메라를 건드리지 않음: 늦게 붙어 update() 하면 먼 자리(x ≈ 608 m) 로봇에서
+ *  카메라를 원점 곁으로 당겨, 로봇을 고른 뒤 1 ~ 3 초 동안 아주 작게 보였다(5195 데모 K-07 · K-04 · reviewer 14:49) */
+type Orbit = { target: THREE.Vector3; enablePan: boolean; enableDamping: boolean; dampingFactor: number; minDistance: number; maxDistance: number;
+  minPolarAngle: number; maxPolarAngle: number; enabled: boolean; update(): unknown };
+export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamera, el: HTMLElement) => O, cam: THREE.PerspectiveCamera, el: HTMLElement, posed: boolean): O {
+  const p0 = cam.position.clone(), q0 = cam.quaternion.clone();   // 만들기만 해도 update() 하는 판(three r16x)이 있어 먼저 잡아 둠
+  const o = new Ctor(cam, el); o.target.set(0, 0.17, 0);
+  o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
+  o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
+  if (posed) { o.enabled = false; cam.position.copy(p0); cam.quaternion.copy(q0); } else o.update();
+  return o;
+}
+
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
@@ -228,10 +242,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let ctl: { update(): void; dispose(): void } | null = null;
   if (opt.orbit) import('three/examples/jsm/controls/OrbitControls.js').then(({ OrbitControls }) => {
     if (!live) return;
-    const o = new OrbitControls(cam, canvas); o.target.set(0, 0.17, 0);
-    o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
-    o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
-    o.update(); ctl = o;
+    ctl = startOrbit(OrbitControls, cam, canvas, seen);
   }).catch(() => {});
 
   // 밝은 판(.light 틀 안): 바닥 점을 보통 섞기 · 밝음 1 민트로. 판이 바뀌면 다음 그림부터 따라감
