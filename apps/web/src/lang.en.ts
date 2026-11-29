@@ -1478,6 +1478,8 @@ export const EN: Record<string, string> = {
   '이 기간으로 줄이기': 'Shorten to this period', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.': 'The default 7 days had more than 10,000 records, so the start date was moved later.',
   '임무 실행을 시작했습니다.': 'Mission run started.', '임무 지점에 도착했습니다.': 'Arrived at a mission point.', '임무 지점의 작업 결과를 기록했습니다.': 'Recorded the task results at a mission point.', '임무 지점을 건너뛰었습니다.': 'Skipped a mission point.',
   '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
+  // 중복 점검 확인 창(u9_8 · robotact DupAskBox · missionsu6pre DupAsk) · 시각 · 분 글은 EN_RULES
+  '그래도 시작': 'Start anyway',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1509,6 +1511,10 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 중복 점검 확인 창(u9_8 · robotact dupText): 분 · 이 기기 시각 HH:MM
+  [/^같은 시나리오를 (\d+)분 안에 다시 점검합니다$/, (m) => `Inspecting the same scenario again within ${m[1]} min`],
+  [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
+  [/^겹치지 않고 시작할 수 있는 시각 (\d{2}:\d{2}|--:--)$/, (m) => `No overlap from ${m[1]}`],
   // 일정 칸 title(GATE c2878d44 X01): «임무 이름 · 08:15~09:00 · 확정» · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
   [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검)$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}`],
   [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],

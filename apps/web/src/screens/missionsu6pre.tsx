@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
-import { failStamp, rt, runSay, useLive, type RunReq } from '../rt';
+import { failStamp, rt, runSay, useLive, type DupInspect, type RunReq } from '../rt';
+import { dupText } from '../robotact';
 import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
 import { IC, Ic } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
@@ -85,11 +86,28 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   // 가장 새 실패가 앞(03 U8 · Codex 98d1936b · 51141c0c · 8318bde6): 배정 실패 · 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) · 실행 거절 중
   // 담을 때 매긴 차례(rt failStamp)가 가장 늦은 것. 화면을 닫았다 열어도 차례는 그대로
   const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
-    runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
+    dup = q?.phase === 'rejected' ? q.dup : undefined,   // 중복 점검(u9_8): 거절 줄 대신 확인 창(DupAsk)
+    runFail = q?.phase === 'rejected' && robot && !dup ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
-  return { rows, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
+  return { rows, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status),
+    dup, dupGo: () => { if (robot) rt.runDupGo(robot.id); }, dupCancel: () => { if (robot) rt.runDupCancel(robot.id); } };
 }
 export type Gate = ReturnType<typeof useRunGate>;
+
+/** 중복 점검 확인 창(u9_8 · 서버 RUN_DUPLICATE_INSPECTION) · 꼴은 이 파일의 점검 창(.dim · .md) 그대로, 점검 창 위에 겹친다. 취소 = 아무것도 보내지 않음 */
+export function DupAsk({ dup, cancel, go }: { dup: DupInspect; cancel: () => void; go: () => void }) {
+  const t = dupText(dup);
+  return <>
+    <div className="dim" style={{ zIndex: 22 }} />
+    <div className="md" role="alertdialog" aria-labelledby="dup-ask-t" style={{ left: '660px', top: '300px', width: '600px', padding: '26px 30px 24px', zIndex: 23 }} data-dup-ask>
+      <h2 id="dup-ask-t" style={{ fontSize: '20px' }}>{t.title}</h2>
+      <div className="sb" data-dup-last>{t.last}</div><div className="sb" data-dup-allowed>{t.allowed}</div>
+      <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+        <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }} onClick={cancel} data-dup-cancel>취소</button>
+        <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} onClick={go} data-dup-go>그래도 시작</button></div>
+    </div>
+  </>;
+}
 
 /** 시안 u15_2: 일정 칸 위에 뜨는 «○○ 실제 로봇으로 시작» 창 */
 export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void }) {
@@ -113,5 +131,6 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
       <div style={{ fontSize: '12.5px', fontWeight: '600', color: g.say ? '#ff4d4f' : 'var(--mu2)', marginTop: '10px', textAlign: 'right' }} role={g.say ? 'alert' : 'status'} data-preflight-why>
         {g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : g.why)}</div>
     </div>
+    {g.dup && <DupAsk dup={g.dup} cancel={g.dupCancel} go={g.dupGo} />}
   </>;
 }
