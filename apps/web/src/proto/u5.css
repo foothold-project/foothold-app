@@ -145,6 +145,12 @@
 .u5 .mk3.r .lb{border-color:rgba(255,77,79,.7)}
 .u5 .mk3.o .lb{border-color:rgba(242,183,5,.6)}
 .u5 .mk3.sim .lb{border-style:dashed;border-color:rgba(76,155,255,.6)}
+/* 지도 보기 고른 로봇(팀장 13:58): 이름표 · 오른쪽 줄을 타일 .sel 과 같은 초록으로. 이름표는 누르면 로봇 탭 */
+.u5 .mk3{pointer-events:auto;cursor:pointer}
+.u5 .mk3.sel .lb{border-color:#00c389;box-shadow:0 0 0 3px rgba(0,195,137,.28)}
+.u5 .rrow[aria-pressed="true"]{box-shadow:inset 3px 0 0 #00c389;background:rgba(0,195,137,.08)}
+.proto.light .u5 .mk3.sel .lb{border-color:#18A07E;box-shadow:0 0 0 3px rgba(24,160,126,.22)}
+.proto.light .u5 .rrow[aria-pressed="true"]{box-shadow:inset 3px 0 0 #18A07E;background:rgba(24,160,126,.08)}
 .u5 .rrow{display:flex;align-items:center;gap:10px;height:60px;padding:0 6px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:700}
 .u5 .rrow:last-child{border-bottom:0}
 .u5 .rrow small{font-size:12px;color:var(--mu2);font-weight:600}

@@ -8,7 +8,7 @@ import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
 import { IC, ic, type TileFacts } from './u5';
-import { pickPress } from '../screens/control';
+import { controlPick } from '../screens/control';
 
 const ST_COL = { walk: 0x00c389, link: 0xf2b705, rest: 0x4c9bff, bad: 0xff4d4f, idle: 0xa9b8c6 } as const;
 /** 지도 보기 로봇 모형 배율(시안 data-site scale 20 → 12 · 팀장 02:03 «모형이 큼» · 점 · 줄기와 어울리게). 고리 · 빛 웅덩이도 이 배율 */
@@ -90,6 +90,20 @@ export function flight(a: SiteShot, b: SiteShot, dur = flyTime()) {
     stop() { live = false; },
   };
 }
+/** 3D 판 위 누른 자리(x, y · 판 안 px)의 로봇: 이름표 자리(로봇 머리 위로 투영한 점 · 이름표 transform)에서 몸통이 아래로 있는 칸.
+ *  보이는 이름표만 · 가장 가까운 것 하나. 이름표 transform 을 쓰므로 3D 를 다시 투영하지 않는다(팀장 13:58 · 지도 위 로봇 누름) */
+export function robotAt(marks: HTMLElement | null, x: number, y: number): string | null {
+  let best: string | null = null, d0 = Infinity;
+  for (const el of marks ? [...marks.querySelectorAll<HTMLElement>('[data-r3]')] : []) {
+    if (el.style.display === 'none') continue;
+    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(el.style.transform); if (!m) continue;
+    const dx = x - Number(m[1]), dy = y - Number(m[2]);
+    if (Math.abs(dx) > HIT_W || dy < -8 || dy > HIT_H) continue;
+    const d = dx * dx + (dy - HIT_H / 2) ** 2; if (d < d0) { d0 = d; best = el.dataset.r3 ?? null; }
+  }
+  return best;
+}
+const HIT_W = 36, HIT_H = 80;
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 /** from = 작은 지도 칸 자리(화면 px). 있으면 그 자리에서 큰 지도 자리로 자람(320 ms). focus = 작은 지도 더블클릭 때 고른 로봇: 첫 시점에서 그 로봇으로 다가감. 움직임 줄이기면 바로 */
@@ -103,6 +117,10 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
       { transformOrigin: '0 0', transform: 'none', borderRadius: '22px' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const cv = useRef<HTMLCanvasElement>(null), marks = useRef<HTMLDivElement>(null), now = useRef(all);
+  // 고른 로봇(controlPick): 3D 고리 강조 · 고르면 지금 카메라에서 그 로봇으로 날아감(컷 없음 · 팀장 13:58)
+  const picked = useRef(sel), flyTo = useRef<((id: string) => void) | null>(null);
+  picked.current = sel;
+  useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);
   const goHome = useRef<(() => void) | null>(null);
   useEffect(() => { if (homeTick) goHome.current?.(); }, [homeTick]);
   now.current = all;
@@ -191,6 +209,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     // 날아가는 중 사용자가 끌거나 휠을 굴리면 그 자리에서 멈추고 손을 넘김
     const grab = () => { if (!trip || trip.done) return; trip.stop(); trip = null; touched = true; ctl.enabled = true; ctl.update(); };
     canvas.addEventListener('pointerdown', grab, true); canvas.addEventListener('wheel', grab, { capture: true, passive: true });
+    flyTo.current = (id) => { const p = pts().find((q) => q.id === id); if (!p) return; fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), nearShot(p)); ctl.enabled = false; };
     goHome.current = () => { fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), fullShot(w / h, FULL_EL, FULL_OVER, siteBox(site))); ctl.enabled = false; };
     const v = new THREE.Vector3(), clock = new THREE.Clock(); let raf = 0;
     r.autoClear = false;
@@ -209,6 +228,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
         seen.add(f.x.id); R.t += dt;
         R.at = follow(R.at ?? null, p, dt); R.g.position.set(R.at.x, 0, R.at.z); R.g.rotation.y = R.at.rot;   // 서버 자리 · 방향을 시안 곡선(dt × 6)으로 따라감
         const c = ST_COL[tone(f)]; if (c !== R.col) { (R.ring.material as THREE.LineBasicMaterial).color.setHex(c); R.col = c; }
+        R.ring.scale.setScalar(f.x.id === picked.current ? 1.3 : 1);   // 고른 로봇 = 고리 크게(이름표 · 오른쪽 줄과 같은 로봇)
         if (f.walk && walk) applyWalk(R.body, walk, R.t); else applyRest(R.body);
         if (!el) continue;
         v.copy(R.g.position); v.y += R.top + 2; v.project(cam);
@@ -251,14 +271,21 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => { live = false; goHome.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
+    return () => { live = false; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
   const icon = (f: TileFacts): ReactNode => (f.sim ? ic(13, IC.box, '#4c9bff') : f.level === 'bad' || f.level === 'crit' ? ic(13, IC.warn, '#ff4d4f') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
   const sub = (f: TileFacts) => f.mission?.name ?? (f.lostNow ? '연결 끊김' : f.sim ? '시뮬 대기' : f.x.status ? STATUS_NAME[f.x.status] : '');
+  // 지도 위 로봇: 한 번 = 고름 · 두 번 = 로봇 탭. 끌어 돌린 뒤 떼는 click 은 고르지 않음(5 px 넘게 움직임)
+  const down = useRef<{ x: number; y: number } | null>(null);
+  const hit = (e: { clientX: number; clientY: number }) => {
+    const d = down.current; if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return null;
+    const b = marks.current?.getBoundingClientRect(); return robotAt(marks.current, e.clientX - (b?.left ?? 0), e.clientY - (b?.top ?? 0));
+  };
   return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}>
-    <canvas id="site" ref={cv} aria-label="현장 3D"></canvas>
+    <canvas id="site" ref={cv} aria-label="현장 3D" onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
+      onClick={(e) => { const id = hit(e); if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = hit(e); if (id) open(id); }}></canvas>
     <div className="mks" ref={marks}>{all.map((f) => { const k = tone(f); return <div key={f.x.id} className={`mk3 ${k === 'bad' ? 'r' : k === 'link' ? 'o' : k === 'rest' ? 'sim' : ''}${f.x.id === sel ? ' sel' : ''}`} data-n={f.x.name} data-r3={f.x.id} style={{ display: 'none' }}
-      role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small></span><i></i></div>; })}</div>
+      role="button" tabIndex={0} aria-pressed={f.x.id === sel} title="로봇 탭에서 열기" onClick={() => open(f.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f.x.id); } }}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small></span><i></i></div>; })}</div>
     <span className="g dk ov" style={{ left: '14px', bottom: '14px' }}>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>
     {home && <span className="g dk ov" style={{ right: '14px', top: '14px', cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={home} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); home(); } }}>{ic(14, IC.undo)}전체 보기</span>}
   </div>;

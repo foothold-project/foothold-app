@@ -17,6 +17,7 @@ import { stopLine } from '../serverdrive';
 import { eunNeun, idleSim, toRobot } from '../fake';
 import u5Css from '../proto/u5.css?raw';
 import u5Src from '../proto/u5.tsx?raw';
+import u5MapSrc from '../proto/u5map.tsx?raw';
 import { fleetRow } from './fleetRow';
 import { en } from '../lang';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
@@ -514,9 +515,9 @@ describe('관제 탭', () => {
     }
     vi.useRealTimers();
   });
-  it('지도 보기 3D 표식 · 오른쪽 줄도 같은 규칙(고름 · 풂 · 더블클릭 로봇 탭)', () => {
+  it('지도 보기 오른쪽 줄도 같은 규칙(고름 · 풂 · 더블클릭 로봇 탭) · 떠다니는 이름표는 한 번에 로봇 탭(팀장 13:58)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    for (const sel of ['.u5 .mks .mk3[data-r3="g7"]', '.u5 .side .rrow[data-r="K-08"]']) {
+    for (const sel of ['.u5 .side .rrow[data-r="K-08"]']) {
       mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
       act(() => { seg('보기', 1).click(); });
       const el = () => $(sel) as HTMLElement;
@@ -526,6 +527,89 @@ describe('관제 탭', () => {
       act(() => root?.unmount()); box.remove();
     }
     vi.useRealTimers();
+  });
+
+  // 팀장 13:58: 지도 보기 «선택된 로봇». 길 넷(타일 · 오른쪽 줄 · 지도 위 로봇 · 이름표) · 줄과 지도 강조가 같은 로봇 · 고르면 머리 줄 «로봇 탭에서 열기»
+  describe('지도 보기 선택된 로봇', () => {
+    const S8 = () => TWENTY.slice(0, 8);
+    const toMap = () => act(() => { seg('보기', 1).click(); });
+    const row = (n: string) => $(`.u5 .side .rrow[data-r="${n}"]`) as HTMLElement;
+    const mk = (id: string) => $(`.u5 .mks .mk3[data-r3="${id}"]`) as HTMLElement;
+    const btn = () => box.querySelector<HTMLElement>('.u5 .tb [data-map-open]');
+    /** 고른 로봇: 오른쪽 줄 강조 · 이름표 강조 · 단추가 가리키는 로봇이 모두 같아야 함 */
+    const marked = () => ({ pick: controlPick.get(), rows: $$('.u5 .side .rrow[aria-pressed="true"]').map((e) => e.dataset.r), mks: $$('.u5 .mks .mk3.sel').map((e) => e.dataset.r3), btn: btn()?.dataset.mapOpen ?? null });
+    const one = (id: string, name: string) => ({ pick: id, rows: [name], mks: [id], btn: id });
+    const canvas = () => $('.u5 .big canvas#site') as HTMLElement;
+    const press = (ev: 'click' | 'dblclick', at: [number, number], to: [number, number] = at, detail = ev === 'dblclick' ? 2 : 1) => act(() => {
+      canvas().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: at[0], clientY: at[1] }));
+      canvas().dispatchEvent(new MouseEvent(ev, { bubbles: true, detail, clientX: to[0], clientY: to[1] }));
+    });
+    /** 지도 위 로봇: 이름표 자리(transform)를 놓고 그 아래 몸통 자리를 누름(3D 투영 대신 · robotAt) */
+    const place = (id: string, x: number, y: number) => { const m = mk(id); m.style.display = ''; m.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`; };
+    /** 로봇 탭(이 시험 파일은 옛 PC 판 · pcBoard)에서 골라진 줄의 로봇 이름 */
+    const fleetRobot = () => { const t = box.querySelector('.fl-row[aria-pressed="true"]')?.textContent ?? ''; return TWENTY.find((r) => t.includes(r.name))?.id ?? null; };
+    const unmount = () => { act(() => root?.unmount()); root = null; box.remove(); controlPick.set(''); };
+
+    it('기본 지도 보기 = 선택 없음 · 단추 없음 · 강조 없음', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      expect(marked()).toEqual({ pick: '', rows: [], mks: [], btn: null });
+    });
+    it('길 넷이 같은 선택: (a) 타일 (b) 오른쪽 줄 (c) 지도 위 로봇 (d) 이름표(로봇 탭으로)', () => {
+      // (a) 타일에서 골라 지도 보기로
+      mount('u-kim', S8(), '#/control'); feed(S8());
+      act(() => { tile('g7').click(); }); toMap();
+      expect(marked()).toEqual(one('g7', 'K-08'));
+      unmount();
+      // (b) 오른쪽 줄
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      act(() => { row('K-08').click(); });
+      expect(marked()).toEqual(one('g7', 'K-08'));
+      // (c) 지도 위 로봇 한 번 = 고름(다른 로봇으로 옮김)
+      place('g5', 300, 200); press('click', [300, 230]);
+      expect(marked()).toEqual(one('g5', 'K-06'));
+      // 끌어 돌린 뒤 떼는 click · 빈 자리 누름은 고르지 않음
+      place('g3', 600, 200); press('click', [900, 230], [600, 230]);
+      expect(controlPick.get()).toBe('g5');
+      press('click', [900, 900]);
+      expect(controlPick.get()).toBe('g5');
+      // (d) 이름표 = 바로 그 로봇의 로봇 탭(한 번 누름)
+      act(() => { mk('g3').click(); });
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g3');
+    });
+    it('«로봇 탭에서 열기» 는 선택이 있을 때만 · 누르면 그 로봇의 로봇 탭 · 지도 보기에서만', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8());
+      act(() => { tile('g6').click(); });
+      expect(btn()).toBeNull();   // 타일 보기는 그대로(단추 없음)
+      toMap();
+      expect(btn()!.textContent).toBe('로봇 탭에서 열기');
+      expect(btn()!.nextElementSibling!.hasAttribute('data-demo-show')).toBe(true);   // 「데모 표시」 옆
+      act(() => { btn()!.click(); });
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g6');
+    });
+    it('지도 위 로봇 두 번 누름 = 그 로봇의 로봇 탭', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('dblclick', [200, 180]);
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
+    });
+    it('남의 로봇(가린 요약)도 고르고 열림 · 로봇 탭은 그 화면 규칙대로', () => {
+      pcBoard.on = false;
+      const S = S8(); mount('u-lee', S, '#/control'); feed(S.filter((r) => r.owner === 'u-lee'));
+      act(() => { $('.u5 .flt [data-f="모두"]').click(); }); toMap();
+      act(() => { row('K-02').click(); });   // g1 = 박OO 담당
+      expect(marked()).toEqual(one('g1', 'K-02'));
+      act(() => { btn()!.click(); });
+      // 로봇 탭 = 지금 앱의 u4 판(pcBoard 끔): 그 로봇 카드가 골라진 채, 담당 아님 규칙(상태 볼 수 없음)대로
+      expect(location.hash).toBe('#/fleet');
+      expect(box.querySelector('.rcard.on')?.getAttribute('data-robot-row')).toBe('g1');
+    });
+    it('고르면 카메라는 지금 자리에서 그 로봇으로 날아감(컷 없음 · jsdom 에 WebGL 없음 → 글로 확인 · 사진은 Chrome)', () => {
+      expect(u5MapSrc).toContain('flyTo.current = (id) => {');
+      expect(u5MapSrc).toMatch(/flyTo\.current = \(id\) => \{[^\n]*trip = flight\(shotOf\(cam\.position, ctl\.target\), nearShot\(p\)\)/);
+      expect(u5MapSrc).toContain('useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);');
+    });
+    it('영어판 단추 글', () => {
+      expect(en('로봇 탭에서 열기')).toBe('Open in Robots');   // 이미 있는 영어 글(선택 칸 단추와 같은 말)
+    });
   });
 
   it('두 번 누름(dblclick)도 로봇 탭 · 선택 칸 «로봇 탭에서 열기» 도 같음', () => {
