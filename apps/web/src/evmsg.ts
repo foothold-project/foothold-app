@@ -146,6 +146,8 @@ export const EN_MSG: Record<string, string> = {
   LEASE_NOT_APPROVER: 'Rejected: you cannot approve {robot} lease requests.',
   LEASE_NO_APPROVER: 'No owner or chief who can approve {robot} lease requests is online.',
   LEASE_ADMIN_ONLY: 'Only the chief can recall or return the {robot} lease.',
+  LEASE_PERIOD_END: 'The requested period ended, so the {robot} lease went back to its owner.',
+  LEASE_OWNER_CHANGED: '{robot} owner changed on {person}\'s approval.',
   LEASE_NOT_RECALLED: 'The {robot} lease was not recalled, so it cannot be returned.',
   NOT_FOUND: 'Rejected the request: {robot} could not be found.',
   POLICY_STALE: 'Rejected the request: {robot} drive permission could not be confirmed.',

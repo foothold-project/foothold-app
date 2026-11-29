@@ -676,6 +676,23 @@ describe('[A4] 조종권 요청 결재(LEASE_REQUEST · app-lx 19:13)', () => {
     expect(btn('승인', detail())).toBeUndefined(); expect(btn('반려', detail())).toBeUndefined();
     expect(writes()).toEqual([]);
   });
+  it('[A4 #643 · 894578c7] 다섯 상태 줄 · STALE = 30 초 답 없음(지도 · 배정 글 아님) · 기간 줄', async () => {
+    const T = 'TODAY', pv = { robot_id: 'r-a', robot_name: 'K-08', assignee: PARK, duration: T };
+    serve(KIM, [lr('s1', { status: 'PENDING', decider: null, decided_at: null, preview: pv }), lr('s2', { preview: pv }), lr('s3', { status: 'REJECTED', preview: pv }),
+      lr('s4', { status: 'STALE', decider: who(LEE), preview: pv }), lr('s5', { status: 'CANCELED', decider: who(LEE), preview: pv })]);
+    await open('#/approval');
+    await click(btn('전체'));
+    expect(rows().map((r) => r.querySelector('.chip, [data-tone]')?.textContent ?? r.textContent)).toHaveLength(5);
+    const txt = rows().map((r) => r.textContent!);
+    expect(txt[0]).toContain('대기'); expect(txt[1]).toContain('승인'); expect(txt[2]).toContain('반려'); expect(txt[4]).toContain('취소');
+    expect(txt[3]).toContain('답 없음'); expect(txt[3]).not.toContain('지도');
+    await pick('s4');
+    expect($('[data-lease-preview]', detail())!.textContent).toContain('결과시간 지남(답 없음)');
+    expect($('[data-lease-duration]', detail())!.textContent).toBe('오늘 23:59 까지');
+    expect(detail().textContent).not.toContain('지도가 바뀌어');
+    expect(detail().textContent).not.toContain('배정 대상이 바뀌어');
+    expect(writes()).toEqual([]);
+  });
   it('preview 모양이 어긋나면(robot_name 없음) 오류 한 줄', async () => {
     serve(KIM, [lr('l4', { preview: { robot_id: 'r-a', assignee: null, duration: null } as never })]);
     await open('#/approval');

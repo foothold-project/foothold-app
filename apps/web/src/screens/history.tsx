@@ -49,6 +49,11 @@ export function told(m: string) {
   const x = /^(.*)에서 사건 (\S+)이\(가\) 기록되었습니다\.$/.exec(sentence(m));
   return x ? { text: `${x[1]}: ${AGENT_EVENT[x[2]] ?? '기타 사건'}`, code: x[2] } : null;
 }
+/** 알림 본문: 영어면 S8 message_code + message_params 로 지은 글(translate="no"), 아니면 서버 글(sentence). 제목은 사전(lang.en) */
+const noteSaid = (x: Notification, l: Lang) => {
+  const t = l === 'en' ? enMessage(x.message_code, x.message_params) : null;
+  return t != null ? <span data-bell-said translate="no">{t}</span> : <span data-bell-said>{sentence(x.body)}</span>;
+};
 /** 화면에 보일 사건 글. 영어면 S8 message_code + message_params 로 지은 영어 글(시뮬 16진 이름은 «Sim robot N»).
  *  코드가 없거나(0046 이전 행) 모르는 코드 · 로봇 사건(AGENT_EVENT 는 told 표) · 한국어면 서버 문장(sentence · told) */
 export function evText(e: Ev, l: Lang = langPref()) {
@@ -239,7 +244,7 @@ const BELL_TOP = 5;
 export type BellRoute = (link: string) => { go?: string; why?: string };
 export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute }) {
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
-  const whyEl = useRef<HTMLParagraphElement>(null);
+  const whyEl = useRef<HTMLParagraphElement>(null), lang = useLang();
   useEffect(() => { whyEl.current?.scrollIntoView?.({ block: 'nearest' }); }, [why]);   // 고른 때(why 가 새로 정해질 때)만 한 번 — 갱신으로 다시 그려도 끌지 않음
   const ALL = '#all';   // 「기록에서 모두 보기」 까닭 줄 열쇠(알림 id 와 겹치지 않음)
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
@@ -289,7 +294,7 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
       {list && !list.items.length && <p className="lv-note">알림이 없습니다.</p>}
       {!list && !err && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
-        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {sentence(x.body)}</span><span className="lbl">{when(x.created_at)}</span></button>
+        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {noteSaid(x, lang)}</span><span className="lbl">{when(x.created_at)}</span></button>
         {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={whyEl}>{why.text}</p>}</li>)}</ul>}
       {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={(e) => {   // 낱 알림과 같은 막기(조종 중 이탈 · Codex P2-6): 못 가면 창을 연 채 까닭 한 줄
         const to = route ? route('#/history') : { go: '#/history' };
