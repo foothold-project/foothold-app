@@ -677,3 +677,36 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
         r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert isinstance(r.flow.local, R.ServerSTT)
         r.close()
+
+
+def test_utterance_crossing_a_boundary_is_stop_only(h):
+    # Codex 9 차 P1: 경계 표시를 지나는 말 (앞쪽이 바뀌기 전 소리) 은 통째로 정지만.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.feed(quiet(0.5))
+        speech = tone(0.7)
+        r.feed(speech[:6400])
+        r.feed(None)  # 경계
+        r.feed(speech[6400:])
+        for i in range(0, len(quiet(1)), 3200):
+            r.feed(quiet(1)[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_slow_speaker_does_not_block_the_mic_thread(h):
+    # Codex 9 차 P1: 깨움 대답은 다른 스레드에서. 스피커가 느려도 feed 는 바로 돌아온다.
+    import time as _t
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gate = threading.Event()
+    io.play = lambda pcm: gate.wait(5)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        t0 = _t.monotonic()
+        r.say('wake')
+        assert _t.monotonic() - t0 < 0.5 and r.echo_until > clock.t
+        gate.set()
+        r.play_q.put(None)
+        r.player.join(5)

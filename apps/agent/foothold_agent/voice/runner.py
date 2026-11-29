@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import queue
 import re
 import threading
 import time
@@ -76,23 +77,41 @@ class Runner:
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
+        self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
-    def say(self, *names, worker=False):
-        pcm = self.replies.pcm(*names)
+    def _play(self, pcm):
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
             log.warning('voice reply failed: %s', type(error).__name__)
+
+    def _player_loop(self):
+        while True:
+            pcm = self.play_q.get()
+            if pcm is None:
+                return
+            self._play(pcm)
+
+    def say(self, *names, worker=False):
+        pcm = self.replies.pcm(*names)
+        if worker:
+            self._play(pcm)
+        else:
+            # 마이크 스레드 대답은 다른 스레드에서 낸다: 스피커가 느려도 (audiohub RPC) 마이크는 계속 정지 말을 듣는다 (Codex 9 차 P1)
+            if self.player is None:
+                self.player = threading.Thread(target=self._player_loop, name='fh-voice-say', daemon=True)
+                self.player.start()
+            self.play_q.put(pcm)
+            self.echo_until = max(self.echo_until, self.now()) + len(pcm) / (2 * sound.RATE) + 0.6
+            return
         if worker:
             # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
             # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
             self.busy_until = self.now() + 0.6
             return
-        # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
-        # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
-        self.echo_until = self.now() + 0.6
+        # (위에서 끝남) 마이크 스레드 대답: 소리 길이 + 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않고 정지만 본다 (Codex 8 차 P2).
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -145,6 +164,8 @@ class Runner:
     def feed(self, chunk):
         if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
             self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
+            if self.segmenter.speaking:  # 경계를 가로지르는 말은 통째로 정지만 (Codex 9 차 P1)
+                self.stop_tail = True
             return
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
             self.segmenter.reset()
@@ -221,6 +242,9 @@ class Runner:
         finally:
             if self.worker is not None:
                 self.worker.join(self.timeout_s + 5)
+            if self.player is not None:
+                self.play_q.put(None)
+                self.player.join(self.timeout_s)
             self.io.close()
 
     def close(self):

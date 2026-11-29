@@ -278,3 +278,17 @@ def test_pin_binds_only_the_calling_thread():
     t.start()
     t.join()
     assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
+
+
+def test_evicted_boundaries_are_all_delivered():
+    # Codex 9 차 P2: 넘쳐 버린 경계 표시가 둘이면 None 도 둘.
+    dds, box, _ = make()
+    dds.q = __import__('queue').Queue(maxsize=2)
+    dds.boundary()
+    dds.boundary()
+    for i in range(3):
+        box['cb'](bytes([i + 1]) * 1600)
+    gen = dds.chunks()
+    out = [next(gen) for _ in range(3)]
+    dds.close()
+    assert out[0] == b'' and out[1] is None and out[2] is None

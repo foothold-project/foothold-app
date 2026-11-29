@@ -144,3 +144,11 @@ def test_agent_voice_uses_the_robot_side_wake_names(client, seeded, rt):
                                headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-names': quote('전진이')})
         body = C.VoiceResult.model_validate(response.json())
         assert body.command == 'back' and '헤이 전진이.' in fake.prompt
+
+
+def test_follow_up_command_keeps_a_name_like_word(client, seeded, rt, monkeypatch):
+    # Codex 9 차 P2: 「헤이」 없이 따로 한 명령은 이름을 빼지 않는다 (별명이 「전진」 이어도 전진).
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '전진')
+    with agent(client, seeded):
+        rt.voice = Fake('전진')
+        assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'forward'
