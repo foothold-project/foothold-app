@@ -73,7 +73,9 @@ def _private_write(path, data):
     try:
         try:
             os.fchmod(fd, 0o600)
-            os.write(fd, data)
+            view = memoryview(data)
+            while view:  # 짧게 써지면 나머지도 (Codex 7 차 P2)
+                view = view[os.write(fd, view):]
             os.fsync(fd)
         finally:
             os.close(fd)

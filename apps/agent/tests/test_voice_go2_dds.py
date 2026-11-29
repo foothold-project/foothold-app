@@ -236,3 +236,27 @@ def test_normalize_boosts_quiet_speech_but_caps_gain():
     assert max(abs(x) for x in silent) <= 20 * 20 + 1  # 거의 무음은 20 배까지만
     loud = pcm_of(0.5, amp=20000)
     assert sound.normalize(loud) == loud  # 이미 큰 소리는 그대로
+
+
+def test_full_queue_keeps_fresh_audio_and_marks_the_gap():
+    # Codex 7 차 P1: 가득 차면 오래된 소리를 버리고 새 소리 (정지 말일 수 있음) 를 살린다. 버린 자리는 b'' 로.
+    dds, box, _ = make()
+    dds.q = __import__('queue').Queue(maxsize=3)
+    for i in range(5):
+        box['cb'](bytes([i + 1]) * 1600)
+    gen = dds.chunks()
+    assert next(gen) == b''
+    got = next(gen)
+    dds.close()
+    assert got[:1] == bytes([3])  # 1 · 2 는 버리고 3 부터
+
+
+def test_boundary_marker_comes_after_queued_audio():
+    dds, box, _ = make()
+    box['cb'](b'\1' * 1600)
+    dds.boundary()
+    box['cb'](b'\2' * 1600)
+    gen = dds.chunks()
+    first, second, third = next(gen), next(gen), next(gen)
+    dds.close()
+    assert first[:1] == b'\1' and second is None and third[:1] == b'\2'

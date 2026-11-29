@@ -496,7 +496,7 @@ def test_spoken_stop_cuts_a_voice_drive_in_progress(h, stop_said):
 
     def chunks():
         for i, chunk in enumerate(real_chunks()):
-            if i == 20:  # 명령 말까지 넣은 뒤 움직임이 시작될 때까지 기다렸다가 정지 말
+            if i == 38:  # 명령 말 (25~31) 이 끝나 넘겨진 뒤 움직임이 시작될 때까지 기다렸다가 정지 말 (39~)
                 started.wait(30)
             yield chunk
     io.chunks = chunks
@@ -544,8 +544,9 @@ def test_control_change_mid_utterance_is_stop_only(h, said, want):
     # Codex 6 차 P1: 그래도 그 말이 정지면 정지는 그대로 (조종권이 넘어가는 순간의 「멈춰」 를 버리지 않음).
     relay = fake_relay([FORWARD])
     io, clock, flow, a = make_runner(h, scripted_local([said]), relay)
-    gen = [0]
+    gen, marks = [0], []
     a.mark = lambda: ('gen', gen[0])
+    io.boundary = lambda: marks.append(True)
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
         pcm = tone(0.7) + quiet(1)
@@ -554,6 +555,9 @@ def test_control_change_mid_utterance_is_stop_only(h, said, want):
                 gen[0] += 1  # 말 도중 남이 쥠 · 풀기
             clock.t += 0.1
             r.feed(pcm[i:i + 3200])
+        assert marks == [True] and r.stop_only_backlog  # 경계가 나올 때까지 쌓인 소리는 정지만 (Codex 7 차 P1)
+        r.feed(None)
+        assert not r.stop_only_backlog
     assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == want, r.log
 
 

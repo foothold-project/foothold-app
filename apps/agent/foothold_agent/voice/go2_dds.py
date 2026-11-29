@@ -123,6 +123,7 @@ class Go2Dds:
         self.q = queue.Queue(maxsize=500)  # 10 s
         self.hub = None
         self.speaker_ok = True
+        self.dropped = self._requeue_boundary = False
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
             self.decoder = decoder()
@@ -146,18 +147,44 @@ class Go2Dds:
         except Exception:
             return
         if pcm:
+            self._put(pcm)
+
+    def _put(self, item):
+        """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
+        while True:
             try:
-                self.q.put_nowait(pcm)
-            except queue.Full:  # 받아쓰기가 밀리면 오래된 소리는 버린다
-                pass
+                self.q.put_nowait(item)
+                return
+            except queue.Full:
+                try:
+                    old = self.q.get_nowait()
+                except queue.Empty:
+                    continue
+                if old is None:  # 경계 표시는 버리지 않고 앞으로 (아래에서 다시 넣음)
+                    self._requeue_boundary = True
+                self.dropped = True
+
+    def boundary(self):
+        """Runner: 조종권 · 정지 세대가 바뀜. 지금까지 쌓인 소리 뒤에 경계 (None) 를 넣는다."""
+        self._put(None)
 
     def chunks(self):
         if self.sub is None:
             return
         buf, last = b'', self.now()
         while not self.closed.is_set():
+            if self.dropped or self._requeue_boundary:
+                self.dropped, buf = False, b''
+                yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
+                if self._requeue_boundary:
+                    self._requeue_boundary = False
+                    yield None
             try:
-                buf += self.q.get(timeout=0.2)
+                item = self.q.get(timeout=0.2)
+                if item is None:
+                    yield None
+                    continue
+                buf += item
             except queue.Empty:
                 if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
                     self._set('app', 'lost')
@@ -193,7 +220,8 @@ class Go2Dds:
         """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
         while True:
             try:
-                self.q.get_nowait()
+                if self.q.get_nowait() is None:
+                    self._requeue_boundary = True  # 경계는 지우지 않는다
             except queue.Empty:
                 break
 
