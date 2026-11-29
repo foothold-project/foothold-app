@@ -601,7 +601,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await click($('[data-charge-save]'));
       expect(sent('PATCH', '/robots/r-a')).toEqual([]);
       setVal($('[data-charge-floor]') as HTMLSelectElement, ''); await flush();
-      expect(why()).toBe(CHARGE_NO_FLOOR); expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);
+      expect(why()).toBe(''); expect(hint()!.textContent).toBe(CHARGE_NO_FLOOR); expect(hint()!.getAttribute('role')).toBe('status'); expect(hint()!.classList.contains('fh-msg')).toBe(false);   // 층 고르기는 안내(조정 18:55)
+      expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);
       setVal($('[data-charge-floor]') as HTMLSelectElement, 'f1'); await flush();
       expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(false);
     });
