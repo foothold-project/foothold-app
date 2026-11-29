@@ -10,7 +10,7 @@ import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
-import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallPick, walking } from '../proto/u5';
+import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallH, wallPick, walking } from '../proto/u5';
 import { JOINTS } from '../go2model';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -24,8 +24,11 @@ import u5MapSrc from '../proto/u5map.tsx?raw';
 import { fleetRow } from './fleetRow';
 import { en } from '../lang';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
-beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; });
-afterEach(() => { pcBoard.on = false; });
+/** 창 크기(jsdom 기본 1024 × 768 = 4:3 이면 무대가 1440 으로 늘어남 · stage.ts). 관제 시험은 시안 무대 16:9(1920 × 1080)에서, 늘어난 무대는 따로 */
+const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidth', { value: w, configurable: true }); Object.defineProperty(window, 'innerHeight', { value: h, configurable: true }); };
+const WIN0 = [innerWidth, innerHeight] as const;
+beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; win(1920, 1080); });
+afterEach(() => { pcBoard.on = false; win(...WIN0); });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -188,6 +191,19 @@ describe('관제 탭', () => {
     act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
     const f = wallCheck(want);
     expect(f).toEqual({ tiles: want, count: String(want), cells: f.grid, grid: f.grid, states: n });
+  });
+  it('무대 높이(조정 00:15): 16:10 창(1440 × 1000 · 무대 1333)은 타일 벽이 세로로 늘어난 높이(1153)로 격자를 고름 · 16:9 는 900 그대로', () => {
+    mount('u-kim', TWENTY); feed(TWENTY);
+    expect($('.proto[data-layout=pc]').dataset.stageH).toBe('1080'); expect(wallH()).toBe(900);
+    act(() => root!.unmount()); root = null; box.remove();
+    win(1440, 1000); mount('u-kim', TWENTY); feed(TWENTY);
+    const p = $('.proto[data-layout=pc]');
+    expect(p.dataset.stageH).toBe('1333'); expect(p.style.height).toBe('1333px'); expect(p.style.getPropertyValue('--stage-h')).toBe('1333px');
+    expect(frameCss).toContain('.proto[data-layout=pc] .proto:where(.u4,.u7,.u9){height:var(--stage-h,1080px)}');   // 무대를 덮는 안쪽 화면도 같은 높이(시안 pc.pv.css 1080 은 그대로)
+    const tall = wallGrid(20, 1153);
+    expect(wallH()).toBe(1153); expect(tall.zoom).toBeGreaterThan(wallGrid(20).zoom);
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateRows).toBe(`repeat(${tall.rows},1fr)`);
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe(`repeat(${tall.units ?? tall.cols},1fr)`);
   });
   it('네 칸 문턱(CELLS_MAX): 문턱 이하 = 타일에 있음 · 넘으면 뺌 · ?cells=on|off 로 두 판', () => {
     expect(CELLS_MAX).toBe(8);

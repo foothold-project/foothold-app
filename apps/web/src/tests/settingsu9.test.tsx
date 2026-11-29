@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
 import { NO, SettingsU9, netCheck, when, type Page } from '../screens/settingsu9';
 import uiCss from '../proto/ui.css?raw';
+import { setStage } from '../stage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -92,6 +93,19 @@ describe('계정(u9_1)', () => {
     expect($('[data-u9-pager]').textContent).toContain('1 / 2');
     await click($('[aria-label="다음 쪽"]'));
     expect(texts('[data-u9-act]')).toHaveLength(2);
+  });
+  it('무대가 세로로 늘면(1440 × 1000 · 무대 1333 · 조정 00:39) 아래 끝 칸이 253 px 길어지고 최근 활동 한 쪽이 6 + 253/52 = 10 줄 · 16:9 는 시안 값', async () => {
+    const evs = list(Array.from({ length: 12 }, (_, i) => E(`l${i}`, 'LOGIN', `2026-11-${10 + i}T01:00:00Z`)));
+    serve({ ...base(), 'GET /events': evs }); await open();
+    expect(pane('최근 활동').style.height).toBe('462px'); expect(texts('[data-u9-act]')).toHaveLength(6);
+    act(() => root!.unmount()); root = null; box.remove();
+    setStage({ s: 0.75, x: 0, y: 0, h: 1333 });
+    try {
+      serve({ ...base(), 'GET /events': evs }); await open();
+      expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
+      expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
+      expect(u9src.match(/height:grow\(\d+\)/g)).toHaveLength(11);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두
+    } finally { setStage(null); }
   });
 });
 

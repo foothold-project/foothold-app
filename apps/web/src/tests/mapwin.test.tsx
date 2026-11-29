@@ -79,7 +79,7 @@ describe('지도 창(Float)', () => {
   });
   it('무대 배율 0.5(PC 화면 맞춤): 본문 · 노드 칸은 무대 px 로 재고, 화면 100 px 끌기 = 창 200 px (stage.ts)', async () => {
     const { setStage } = await import('../stage');
-    setStage({ s: 0.5, x: 0, y: 0 });
+    setStage({ s: 0.5, x: 0, y: 0, h: 1080 });
     try {
       body = document.createElement('div'); body.className = 'mx-body'; document.body.append(body);
       body.getBoundingClientRect = () => ({ left: 0, top: 0, width: BW / 2, height: BH / 2, right: BW / 2, bottom: BH / 2, x: 0, y: 0, toJSON() {} }) as DOMRect;   // 화면에는 반 크기로 보임

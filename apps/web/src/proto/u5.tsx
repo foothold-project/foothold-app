@@ -11,6 +11,7 @@ import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
 import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
 import { JOINTS, REPORT_STALE_MS, go2Pose } from '../go2model';
+import { stageOn, vh } from '../stage';
 import { fleetKind, fleetOrder, robotKind, type Urgent } from '../fleetorder';
 import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
@@ -224,17 +225,20 @@ export function wallPick(all: TileFacts[], max = WALL_MAX): TileFacts[] {
 }
 /** 타일 칸 배치. 8 대까지는 시안 그대로(2×2 · 4×2). 9 대부터는 시안 한 칸(357.5 × 440)을 줄여 가장 크게 들어가는 열 · 줄을 고르고,
  *  남는 칸이 생기면 줄마다 대수를 고르게 나눠(예: 9 대 = 5 + 4) 빈 칸 없이 한 줄을 꽉 채운다(span = 각 타일이 차지하는 칸 수, 열 = 줄별 대수의 최소공배수) */
-export function wallGrid(n: number): { cols: number; rows: number; zoom: number; units?: number; span?: number[] } {
+/** 타일 벽 높이: 시안 무대 1080 - 위 156 - 아래 24. 무대가 세로로 늘면(stage.ts · 16:10 · 4:3) 그만큼 커짐 */
+export const WALL_H = 900;
+export const wallH = () => (stageOn() ? vh() : 1080) - 180;
+export function wallGrid(n: number, h = WALL_H): { cols: number; rows: number; zoom: number; units?: number; span?: number[] } {
   if (n <= 4) return { cols: 2, rows: 2, zoom: 1 };
   if (n <= 8) return { cols: 4, rows: 2, zoom: 1 };
-  const b = fitGrid(n);
+  const b = fitGrid(n, h);
   if (b.cols * b.rows === n) return b;
   const base = Math.floor(n / b.rows), extra = n % b.rows, ks = Array.from({ length: b.rows }, (_, r) => base + (r < extra ? 1 : 0));
   const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x), units = ks.reduce((l, k) => (l * k) / gcd(l, k), 1);
   return { ...b, units, span: ks.flatMap((k) => Array<number>(k).fill(units / k)) };
 }
-function fitGrid(n: number): { cols: number; rows: number; zoom: number } {
-  const W = 1472, H = 900, TW = 357.5, TH = 440;   // 시안 4×2 한 칸
+function fitGrid(n: number, H: number): { cols: number; rows: number; zoom: number } {
+  const W = 1472, TW = 357.5, TH = 440;   // 시안 4×2 한 칸 · H = 타일 벽 높이(.wall top 156 · bottom 24)
   let best = { cols: 4, rows: Math.ceil(n / 4), zoom: 0 };
   for (let c = 4; c <= n; c++) {
     const r = Math.ceil(n / c), z = Math.min(1, (W - 14 * (c - 1)) / c / TW, (H - 20 * (r - 1)) / r / TH);
@@ -598,7 +602,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const n = (f: (x: TileFacts) => boolean) => all.filter(f).length;
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
   // 모든 로봇을 한 화면에(팀장 02:41 · 스크롤 0): 대수에 따라 wallGrid 가 열 · 줄을 늘리고 줄임. 문턱을 넘으면 아래 네 칸은 고른 로봇 정보 칸으로
-  const wall = wallOrder(shown), cells = cellsOn(wall.length), drop = dropLines(wallGrid(wall.length).zoom), g = wallGrid(wall.length), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
+  const wall = wallOrder(shown), cells = cellsOn(wall.length), g = wallGrid(wall.length, wallH()), drop = dropLines(g.zoom), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
   // 총괄: 수 칸 = 서버 요약(GET /dashboard · 시뮬 몫은 뺌 · realDash)의 임무 중 · 주의 필요(=경고). 받지 못하면 수를 비우고 까닭(title · 화면 읽기 한 줄). 운영 관리자 = 받은 로봇 상태로 셈
   const d = admin ? realDash(c.dash?.d ?? null, c.robots) : null, dErr = admin ? c.dash?.err ?? '' : '';
