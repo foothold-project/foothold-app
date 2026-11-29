@@ -589,7 +589,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
 }
 
 /** 점검(시안 u4_4): 오른쪽 칸 = 순서 점검 일곱 줄(readycheck checks 그대로 · 보기 전용) + 다시 점검. 시안에 없는 «조종 준비» 세 단계 · 실기 보기는 같은 줄 모양으로 그 아래 */
-function Check({ c, r, guide, meas }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode }) {
+function Check({ c, r, guide, meas, openSettings }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode; openSettings: () => void }) {
   useRt();
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
   const { pill, steps, net } = prepSteps(c, r), list = checks(r, net), bad = list.filter((x) => x.state === 'blocked').length, unknown = list.filter((x) => x.state === 'none').length;
@@ -599,10 +599,11 @@ function Check({ c, r, guide, meas }: { c: Ctx; r: Robot; guide: () => void; mea
   const row = (k: string, state: keyof typeof tone, name: ReactNode, small: ReactNode, attrs: Record<string, unknown> = {}) => <div className="r" key={k} {...attrs}>
     <span style={{ color: tone[state] }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{CHECK_IC[state]}</svg></span>{name}<small>{small}</small></div>;
   return <div className="pane2 chk" style={{ position: 'absolute', inset: '0', padding: '22px 8px 8px' }} aria-label="점검" data-u4-tab="check">
-    <div className="row" style={{ justifyContent: 'space-between', padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
+    <div className="row u4-check-tools" style={{ padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
       <div className="seg2 chksub" role="tablist" aria-label="점검 보기">{([['list', '순서 점검'], ['detail', '상세']] as const).map(([k, t]) =>
-        <span key={k} className={sub === k ? 'on' : ''} role="tab" tabIndex={0} aria-selected={sub === k} data-u4-sub={k} onClick={() => setSub(k)}>{t}</span>)}</div>
+        <button type="button" key={k} className={sub === k ? 'on' : ''} role="tab" aria-selected={sub === k} data-u4-sub={k} onClick={() => setSub(k)}>{t}</button>)}</div>
       {meas}{/* 측정은 「순서 점검 · 상세」 옆(팀장 20:03 · 15) */}
+      {mineOrAdmin && <button type="button" className="btns u4-settings-shortcut" onClick={openSettings}>설정 열기</button>}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} data-u4-check-head>{mineOrAdmin ? `${at} · ${bad ? `${bad} 곳 막힘` : unknown ? `${unknown} 곳 확인 전` : '모두 통과'}` : ''}</span></div>
     {sub === 'detail' ? <Detail c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p> : <>
       <div data-readycheck-list>{list.map((x) => row(x.key, x.state, CHECK_NAME[x.key] ?? x.name, checkShort(x.key, x.state, x.why, r), { 'data-check': x.key, 'data-state': x.state, title: x.why }))}</div>
@@ -615,7 +616,7 @@ function Check({ c, r, guide, meas }: { c: Ctx; r: Robot; guide: () => void; mea
       </section>
       <RealView r={r} />
     </>}
-    <div className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} role="button" tabIndex={0} onClick={c.refresh} data-u4-recheck>다시 점검</div>
+    <button type="button" className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} onClick={c.refresh} data-u4-recheck>다시 점검</button>
   </div>;
 }
 /** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 단추 → 아래 칸(vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개) */
@@ -864,9 +865,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : '관절값을 받지 않아 서 있는 모양 그대로'}</span></div>}</div>
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
-        <div className="row" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span></div>
+        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span>
+          <button type="button" className="btns u4-settings-shortcut" onClick={() => setTab('check')}>점검으로 돌아가기</button></div>
         <Settings c={c} r={r} /></div></div>
-      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
+      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} openSettings={() => setTab('settings')} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} /> : view === 'rgb' ? <Cam fs={fs} big can={can} see={see} b={b} demo={demo} /> : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}

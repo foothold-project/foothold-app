@@ -293,6 +293,17 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     await click(inp.closest('form')!.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ clip_retention_days: 60 }]);
   });
+  it('대답 소리 출력은 본체 기본값을 읽고 앱 선택을 저장한다', async () => {
+    serve(r({ voice_reply_output: 'body' })); await open(ADMIN, 'robot');
+    const trigger = $('button[aria-label="대답 소리 출력"]');
+    expect(trigger.textContent).toBe('본체 스피커 (기본)');
+    act(() => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    await flush();
+    const app = $('[role="option"][data-pick="app"]');
+    await click(app);
+    expect(patches()).toEqual([{ voice_reply_output: 'app' }]);
+    expect(trigger.textContent).toBe('앱');
+  });
   it('옛 서버(네 칸 없음): 지어내지 않고 「서버에 값 없음」 그대로', async () => {
     serve(r({ battery_low_pct: 25 })); await open(ADMIN, 'crowd');
     expect(box.querySelectorAll('.tl2 b')).toHaveLength(0);

@@ -20,7 +20,10 @@
 .u8 .u8-pick{cursor:pointer}
 .u8 .u8-pick select{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:none;border:0;color:inherit;font:inherit;outline:none;cursor:pointer;color-scheme:dark}
 .u8 .u8-pick select option{color:#1f2421}
-.u8 .flt .seg2{opacity:.5}
+.u8 .flt{overflow-y:auto}
+.u8 .flt .u8-history-scope{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.u8 .flt button.tg{width:100%;margin-top:6px}
+.u8 .u8-retention{display:flex;align-items:center;gap:8px;margin:16px 8px 0;padding-top:14px;border-top:1px solid var(--line);color:var(--mu2);font-size:13px}
 
 /* 오른쪽 목록 판: 머리(찾기 · 필터 줄 · 표 머리)는 고정, 줄만 판 안에서 넘김 */
 .u8 .lst{display:flex;flex-direction:column}
@@ -28,10 +31,13 @@
 .u8 .u8-rows{flex:1;min-height:0;overflow:hidden;padding-bottom:8px}
 .u8 .srch input{flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;outline:none}
 .u8 .srch input::placeholder{color:var(--mu2)}
+.u8 .srch button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px}
+.u8 .srch button:hover{background:var(--line)}
 .u8 .u8-tag{margin:0;white-space:nowrap;font-size:11.5px}
 .u8 .seg2 button{height:36px;padding:0 18px;border-radius:10px;display:flex;align-items:center;font-size:14px;font-weight:700;color:var(--mu2)}
 .u8 .seg2 button.on{background:#ffffff;color:#000000}
 .u8 .chips button.chip{font-weight:700}
+.u8 .chips button.chip{max-width:210px;overflow:hidden}
 .u8 .ev{cursor:pointer}
 .u8 .ev .t2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .u8 .ev .t2 small{-webkit-line-clamp:1}
@@ -54,6 +60,7 @@
 .u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:140px;padding:0;font-size:12.5px}
 .u8 .vid.c{background:radial-gradient(520px 360px at 50% 62%,#1d2833,#0d1116 75%);border:1px solid var(--line)}
 .u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.u8 .u8-clip-download{right:18px;bottom:18px;text-decoration:none}
 .u8 .u8-vwhy{position:absolute;left:48px;right:48px;top:50%;transform:translateY(-50%);z-index:2;text-align:center;font-size:15px;font-weight:700;line-height:1.6;color:rgba(255,255,255,.75)}
 .u8 .u8-vwhy .btns{display:inline-flex;height:38px;padding:0 14px;margin-left:8px;font-size:13.5px;vertical-align:middle}
 .u8 .pp:disabled{opacity:.45;box-shadow:none}

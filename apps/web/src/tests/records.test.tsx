@@ -172,18 +172,15 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     expect(card('기간').querySelector('[aria-pressed="true"]')).toBeNull();
     expect($<HTMLSelectElement>('select[aria-label="로봇"]')!.value).toBe('');
   });
-  it('서버에 없는 거르기는 잠근 칸 + 까닭(찾기 · 실제/모의 · 클립 있는 것만 · 모드 전환 · 보관 기간)', async () => {
+  it('모드 전환 필터는 잠기고 보관 설정이 없는 서버에서는 보관값을 숨긴다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
-    expect($<HTMLInputElement>('[data-missing="search"] input')!.disabled).toBe(true);
-    for (const k of ['clip-filter', 'mode']) expect($(`[data-missing="${k}"]`)!.getAttribute('aria-disabled')).toBe('true');
+    expect($('[data-missing="mode"]')!.getAttribute('aria-disabled')).toBe('true');
     expect($('[data-missing="mode"]')!.textContent).toContain('서버에 없음');
-    expect($('[data-keep]')!.textContent).toContain('서버가 보관 일수를 주지 않아');
+    expect($('[data-keep]')).toBeNull();
   });
 });
 
-/** 서버 거르기가 아직 없는 시험. 서버 매개변수가 생기면 it 로 바꾼다 */
-const WAIT = it.fails;
 const T0 = Date.parse(NOW), iso = (ms: number) => new Date(T0 + ms).toISOString();
 const MARK = ev('9', { category: 'RUN', code: 'RECORD_MARKED', severity: 'WARN', user_id: LEE.id, data: { note: '밸브 주변 물 고임', clip: true } });
 const clipOf = (p: Record<string, unknown> = {}) => ({ clip_id: 'c1', event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), end_at: iso(5_000), status: 'READY', url: '/media/c1.mp4', reason: null, ...p });
@@ -311,11 +308,12 @@ describe('「지금 장면 저장」 초점 · 기본 로봇(reviewer N3 · V11)
 });
 
 describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로로)', () => {
-  it('data.clip === true 만 클립 칸(재생 표시), 아니면 까닭 글(정보 단계 · 안 남김), 누르기 전에는 /records 안 부름', async () => {
-    serve({ 'GET /events': list([ev('1', { data: { clip: true } }), ev('2', { severity: 'INFO', category: 'RUN', code: 'RUN_DONE' }), ev('3', { data: { clip: false } }), ev('4', { data: { clip: { url: '/x.mp4', duration_s: 19.6 } } })]) });
+  it('만들어진 영상만 재생 표시와 길이를 보이고 누르기 전에는 /records를 부르지 않는다', async () => {
+    serve({ 'GET /events': list([ev('1', { data: { clip: true, joint_log: { video: { id: 'c1', start_at: iso(-10_000), end_at: iso(5_000) } } } }), ev('2', { severity: 'INFO', category: 'RUN', code: 'RUN_DONE' }), ev('3', { data: { clip: false } }), ev('4', { data: { clip: true } })]) });
     await open();
     expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.getAttribute('data-clip-cell'))).toEqual(['yes', 'no', 'no', 'no']);
-    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '정보 단계', '안 남김', '클립 없음']);
+    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '정보 단계', '안 남김', '클립 요청됨']);
+    expect(rows()[0].querySelector('[data-len]')!.textContent).toBe('15.0 초');
     expect(calls.some((c) => c.path.includes('/records/'))).toBe(false);
   });
   it('누르면 사건 자세히(u8_2): 클립 목록 · 관절 기록을 부르고, 501 이면 서버 까닭 한 줄씩 · 영상 · 재현은 없음 · 재생기 잠김', async () => {
@@ -351,10 +349,14 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
     expect(sent('GET', '/robots/r-a/records/clips/c1')).toHaveLength(1);
     expect($('video')!.getAttribute('src')).toBe('/media/c1.mp4');
   });
-  WAIT('「클립 있는 것만」 거르기(서버 /events 매개변수 없음)', async () => {
+  it('클립 필터를 켜고 끌 때 실제 요청의 has_clip을 바꾼다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
-    expect($('[data-missing="clip-filter"]')!.getAttribute('aria-disabled')).toBeNull();
+    const toggle = $('[role="switch"]')!;
+    await click(toggle);
+    expect(lastQuery()).toHaveProperty('has_clip', 'true');
+    await click(toggle);
+    expect(lastQuery()).not.toHaveProperty('has_clip');
   });
 });
 

@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as KeyEv, type ReactNode } from 'react';
 
 export type PickItem = { value: string; label: ReactNode; text?: string };
-type Props = { value: string; items: PickItem[]; onChange: (v: string) => void; label: string; disabled?: boolean; style?: CSSProperties; attrs?: Record<string, unknown> };
+type Props = { value: string; items: PickItem[]; onChange: (v: string) => void; label: string; disabled?: boolean; initiallyOpen?: boolean; style?: CSSProperties; attrs?: Record<string, unknown> };
 const CHEV = <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px', flex: 'none' }} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
 
-export function Pick({ value, items, onChange, label, disabled = false, style, attrs = {} }: Props) {
-  const [open, setOpen] = useState(false), box = useRef<HTMLSpanElement>(null), btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null);
+export function Pick({ value, items, onChange, label, disabled = false, initiallyOpen = false, style, attrs = {} }: Props) {
+  const [open, setOpen] = useState(initiallyOpen && !disabled), box = useRef<HTMLSpanElement>(null), btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null);
   /** 닫기. back = 초점을 단추로(고름 · Esc · Tab 아님). 바깥 누름은 그 자리 초점을 뺏지 않음 */
   const close = (back: boolean) => { setOpen(false); if (back) btn.current?.focus(); };
   useEffect(() => {

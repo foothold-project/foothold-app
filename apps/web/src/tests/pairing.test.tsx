@@ -471,9 +471,10 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
   const CAND = 'GET /robots/r-a/owner-candidates';
   const cands = (items: { user_id: string; display_name: string }[]) => ({ status: 200, body: { items, next_cursor: null } });
   const transfer = () => $('[data-u4-settings] [data-transfer]') as HTMLElement;   // 총괄이 보는 남 담당 실기 설정 창(A9)
-  const pick = (name: string) => act(() => { [...transfer().querySelectorAll<HTMLLabelElement>('label')].find((l) => l.textContent === name)!.querySelector('input')!.click(); });
+  const candidates = () => [...transfer().querySelectorAll<HTMLElement>('[role="option"]:not([data-pick=""])')];
+  const pick = (name: string) => act(() => { candidates().find((option) => option.textContent === name)!.click(); });
 
-  it('펼치면 후보 목록(라디오) → 고르기 → 같은 화면 확인(포커스 이동·취소) → 넘기기 PATCH {owner_user_id} 한 번 → 목록 다시 받아 «다른 로봇»으로', async () => {
+  it('펼치면 후보 드롭다운 → 고르기 → 같은 화면 확인(포커스 이동·취소) → 넘기기 PATCH {owner_user_id} 한 번', async () => {
     let moved = false;
     serve(signedIn(KIM, [RA], {
       [CAND]: cands([{ user_id: 'o2', display_name: '박운영' }, { user_id: 'o4', display_name: '정운영' }]),
@@ -487,8 +488,7 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     await click(open1);
     expect(open1.getAttribute('aria-expanded')).toBe('true');
     expect(sent('GET', '/robots/r-a/owner-candidates?limit=100')).toHaveLength(1);
-    const radios = [...transfer().querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(radios.map((x) => x.parentElement!.textContent)).toEqual(['박운영', '정운영']);
+    expect(candidates().map((x) => x.textContent)).toEqual(['박운영', '정운영']);
     expect(transfer().querySelector('legend')!.textContent).toBe('넘겨받을 운영 관리자');
     expect(btn('넘기기…', transfer())!.disabled).toBe(true);
     pick('박운영'); await flush();
@@ -519,8 +519,8 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     expect(transfer().closest('[data-u4-tab="settings"]')!.closest('.right')).not.toBeNull();
     await click(btn('담당 넘기기', transfer()));
     const lst = transfer().querySelector<HTMLElement>('[data-transfer-list]')!;
-    expect(lst.querySelectorAll('input[type="radio"]')).toHaveLength(20);
-    expect([lst.style.maxHeight, lst.style.overflowY]).toEqual(['200px', 'auto']);
+    expect(candidates()).toHaveLength(20);
+    expect(lst.querySelector('[role="listbox"].pick-list')).not.toBeNull();
     expect(btn('넘기기…', transfer())!.closest('[data-transfer-list]')).toBeNull();   // 넘기기 단추는 스크롤 상자 밖(늘 보임)
     pick('운영3'); await flush();
     await click(btn('넘기기…', transfer()));
@@ -536,7 +536,7 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     expect(at.compareDocumentPosition($('[data-u4-delete]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await flush();
     expect(sent('GET', '/robots/r-a/owner-candidates?limit=100')).toHaveLength(1);
-    expect(transfer().querySelectorAll('input[type="radio"]')).toHaveLength(1);
+    expect(candidates()).toHaveLength(1);
   });
   it('후보 0명 = 안내, 목록 실패 = 서버 문구 + 다시 불러오기, 넘기기 실패 = 서버 문구 그대로', async () => {
     let list: Reply = cands([]);
@@ -607,7 +607,7 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     await click($('.u4 .rail .rcard[data-r="창고 시뮬"]')); await seg('로봇 설정');
     const tr = () => $('[data-u4-settings] [data-transfer]') as HTMLElement;
     await click(btn('담당 넘기기', tr()));
-    act(() => { tr().querySelector<HTMLInputElement>('input[type="radio"]')!.click(); }); await flush();
+    act(() => { tr().querySelector<HTMLElement>('[role="option"]:not([data-pick=""])')!.click(); }); await flush();
     await click(btn('넘기기…', tr())); await click(btn('넘기기', card('담당 넘기기 확인')));
     expect(sent('PATCH', '/robots/s-1')[0].body).toEqual({ owner_user_id: 'o2' });
     expect(tr().textContent).toContain(ROBOT_409.SIM_ROBOT_IDLE);

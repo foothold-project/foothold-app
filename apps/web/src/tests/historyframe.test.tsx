@@ -36,6 +36,7 @@ function serve(next = false) {
   const routes: Record<string, unknown> = {
     'GET /auth/session': { client: 'web', csrf_token: 'csrf-1' }, 'GET /me': LEE, 'GET /robots': { items: [RA], next_cursor: null }, 'GET /robots/r-a': RA,
     'GET /notifications': { items: [], next_cursor: null, unread_count: 0 }, 'GET /runs/run-1/history': HIST,
+    'GET /org/settings': { clip_retention_days: 30 },
     'GET /robots/r-a/records/events/1/joint-log': { event_id: '1', robot_id: 'r-a', start_at: AT, rate_hz: 10,
       joint_names: ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`)),
       frames: [0, 1].map((t) => ({ t, q: Array(12).fill(t / 10), base: { xyz: [0, 0, 0.3], wxyz: [1, 0, 0, 0] } })) },
@@ -95,17 +96,26 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(asked[asked.length - 1].has('severity')).toBe(false);
     expect(lv().every((b) => b.classList.contains('on') && b.getAttribute('aria-pressed') === 'false')).toBe(true);
   });
-  it('서버에 없는 찾기와 클립 거르기는 잠기고 기록 범위는 쓸 수 있다', async () => {
+  it('검색, 실기 범위, 재생 가능한 클립을 쿼리로 보내고 보관 설정을 읽는다', async () => {
     serve(); await open(false);
     const side = $('[data-hs-side]')!, main = $('[data-hs-main]')!;
-    const search = main.querySelector<HTMLInputElement>('[data-missing="search"] input')!;
-    expect(search.disabled).toBe(true); expect(main.querySelector('[data-missing="search"]')!.textContent).toContain('서버에 찾기 없음');
+    const search = main.querySelector<HTMLInputElement>('input[type="search"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '  Go2-A  ');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => { main.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await flush();
+    expect(asked[asked.length - 1].get('q')).toBe('Go2-A');
     expect(btn('전체 기록', side)!.getAttribute('aria-pressed')).toBe('true');
     expect(btn('시뮬 이력', side)!.getAttribute('aria-pressed')).toBe('false');
-    expect(side.querySelector('[data-missing="clip-filter"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect(side.textContent).toContain('서버에 클립 거르기가 없습니다');
+    act(() => { btn('실기', side)!.click(); }); await flush();
+    expect(asked[asked.length - 1].get('simulation')).toBe('false');
+    const clips = side.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    act(() => { clips.click(); }); await flush();
+    expect(asked[asked.length - 1].get('has_clip')).toBe('true');
     expect(side.textContent).toContain('묶음별 건수는 서버가 주지 않습니다.');
-    expect(side.querySelector('[data-keep]')!.textContent).toContain('서버에 값 없음');
+    expect(side.querySelector('[data-keep]')!.textContent).toContain('30일');
     const before = asked.length;
     act(() => { side.querySelector<HTMLElement>('[data-missing="mode"]')!.click(); }); await flush();
     expect(asked.length).toBe(before);   // 눌러도 요청 없음
@@ -117,8 +127,8 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     const kids = [...list.children].filter((x) => x.matches('.day, .ev')).map((x) => (x.classList.contains('day') ? 'D' : 'E')).join('');
     expect(kids).toBe('DEEEEDE');
     const [one, two, , , five] = [...list.querySelectorAll<HTMLElement>('.ev')];
-    expect(one.querySelector('[data-clip-cell]')!.getAttribute('data-clip-cell')).toBe('yes');
-    expect(one.querySelector('[data-len]')!.textContent).toBe('서버에 값 없음');   // 클립 길이는 서버가 주지 않음
+    expect(one.querySelector('[data-clip-cell]')!.textContent).toBe('클립 요청됨');
+    expect(one.querySelector('[data-len]')!.textContent).toBe('영상 미생성');
     expect(two.querySelector('[data-clip-cell]')!.textContent).toBe('골라서 · 안 남김');   // 주의 + clip false = 사람이 끈 것
     expect(five.querySelector('[data-clip-cell]')!.textContent).toBe('정보 단계');
     expect(one.querySelector('.tm')!.textContent).toBe('14:20:00');

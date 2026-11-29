@@ -129,7 +129,8 @@ const Detail = ({ e, n, id }: { e: Ev; n: Names; id: string }) => { const r = n.
   </div>; };
 
 /** 필터(기간은 날짜 칸 값 yyyy-mm-dd · 그날 0시부터 끝까지, 브라우저 시간대) */
-export type Filter = { category: string; severity: string; robot: string; from: string; to: string; source?: 'sim_history' };
+export type Filter = { category: string; severity: string; robot: string; from: string; to: string;
+  source?: 'sim_history'; simulation?: boolean; search?: string; clips?: boolean };
 export const NONE: Filter = { category: '', severity: '', robot: '', from: '', to: '' };
 /** 현지 오늘에서 n 일 전 yyyy-mm-dd */
 export const back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
@@ -156,6 +157,9 @@ export function params(f: Filter) {
   if (f.severity) q.set('severity', f.severity);
   if (f.robot) q.set('robot_id', f.robot);
   if (f.source) q.set('source', f.source);
+  if (f.simulation !== undefined) q.set('simulation', String(f.simulation));
+  if (f.search?.trim()) q.set('q', f.search.trim());
+  if (f.clips) q.set('has_clip', 'true');
   if (from) q.set('from', from);
   if (to) q.set('to', f.source ? to.replace(/Z$/, '999Z') : to);
   return q;
