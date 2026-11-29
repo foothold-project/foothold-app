@@ -376,7 +376,8 @@ it('[reviewer N6] 안내 화면이 내려가면(end) 나가기 줄을 비움: �
 
 // Codex 7cf00b95 (P1 · P2 셋): 조종 화면이 붙은 뒤에 깨짐(실제 길 · rt.watch 정리가 hidden 을 보내고 조종권을 지움)
 const crash = { on: false, subs: new Set<() => void>() };
-async function crashMountedDrive() {
+async function crashMountedDrive(opt: { lease?: boolean; releaseOnUnmount?: boolean } = {}) {
+  const { lease = true, releaseOnUnmount = false } = opt;
   vi.resetModules();
   crash.on = false;
   vi.doMock('../App', async () => {
@@ -384,7 +385,7 @@ async function crashMountedDrive() {
     const { rt } = await import('../rt');
     function Drive() {
       const on = React.useSyncExternalStore((f) => { crash.subs.add(f); return () => { crash.subs.delete(f); }; }, () => crash.on);
-      React.useEffect(() => rt.watch('r7'), []);
+      React.useEffect(() => { const off = rt.watch('r7'); return () => { if (releaseOnUnmount) rt.release('r7'); off(); }; }, []);   // releaseOnUnmount = 내리며 반납을 보내는 화면
       if (on) throw new Error('drive screen render fail');
       return <p data-drive>조종 화면</p>;
     }
@@ -410,8 +411,8 @@ async function crashMountedDrive() {
   act(() => { root = createRoot(box!); root.render(<Root />); });
   await flush();
   expect(box.querySelector('[data-drive]')).not.toBeNull();   // 조종 화면이 붙음(rt.watch)
-  act(() => { w.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L1', since: null }); });
-  expect(rt.get('r7').lease).toBe('L1');
+  if (lease) act(() => { w.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L1', since: null }); });
+  expect(rt.get('r7').lease).toBe(lease ? 'L1' : null);
   const boom = () => { act(() => { crash.on = true; crash.subs.forEach((f) => f()); }); };
   const done = () => { rt.disconnect(); err.mockRestore(); vi.useRealTimers(); crash.on = false; };
   return { rt, w, reload, httpStop, ch, FakeWS, RELEASE_MS, LEAVE_NOTE_MS, LEASE_EXPIRES_TEXT, boom, done,
@@ -482,5 +483,31 @@ it('[Codex P2 STOP 글] 서버가 받았으나 로봇에 못 넣음(delivered:fa
     act(() => { t.w.recv({ t: 'state', robot: 'r7', connection: 'ONLINE', latched: true, stop_gen: g, stop_applied: true, applied: [0, 0, 0], speed: 0 }); });
     await flush();
     expect(said()).toBe('로봇 정지 확인 · 잠금·출력 0·수평 속도 0');
+  } finally { t.done(); }
+});
+
+it('[reviewer Xi] 조종 화면만 열고 조종권이 없던 로봇이 깨지고 소켓이 죽으면 15 초 줄 없이 바로 새로 고침', async () => {
+  const t = await crashMountedDrive({ lease: false });
+  try {
+    t.boom();
+    act(() => { t.w.drop(1006); });
+    await act(async () => { t.leaveBtn().click(); });
+    await flush();
+    expect(box!.querySelector('[data-held-note]')).toBeNull();
+    expect(t.reload).toHaveBeenCalledTimes(1);   // LEAVE_NOTE_MS 를 기다리지 않음
+  } finally { t.done(); }
+});
+
+it('[reviewer Xe] 화면 정리가 이미 반납을 보내 확인(released 증가)을 받았으면 나가기는 release 를 다시 보내지 않고 바로 새로 고침', async () => {
+  const t = await crashMountedDrive({ releaseOnUnmount: true });
+  try {
+    t.boom();
+    const rel = () => t.w.sent.filter((m) => m.t === 'lease.release' && m.robot === 'r7');
+    expect(rel()).toHaveLength(1);   // 정리가 보낸 반납(가짜 서버가 바로 ok)
+    expect(t.rt.get('r7').releasing).toBeNull();
+    await act(async () => { t.leaveBtn().click(); });
+    await flush();
+    expect(rel()).toHaveLength(1);
+    expect(t.reload).toHaveBeenCalledTimes(1);
   } finally { t.done(); }
 });
