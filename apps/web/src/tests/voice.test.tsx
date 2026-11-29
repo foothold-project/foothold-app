@@ -137,7 +137,7 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
     mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     expect(talkBtn()).not.toBeNull();
-    expect($('[data-a24="wake"]')!.textContent).toMatch(/^헤이 .+ 듣기 · 끔$/);   // A24 부르기 알약: 말하기 옆 · 끔이 기본
+    expect($('[data-a24="wake"]')).toBeNull();   // 「헤이 <이름> 듣기」 알약은 화면에서 뺌(팀장 00:50)
     await speak(ok(FWD));
     expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 2 초`);
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
@@ -288,7 +288,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc(); expect(talkBtn()).toBeNull(); expect($('[data-a24="wake"]')).toBeNull();
     voiceOn = true; await act(async () => { await api.session(); });
     expect(talkBtn()).not.toBeNull();
-    expect($('[data-a24="wake"]')!.getAttribute('aria-pressed')).toBe('false');   // A24 부르기 알약도 말하기와 같은 때만 (app-design-lx 18:24)
+    expect($('[data-a24="wake"]')).toBeNull();   // 알약은 화면에서 뺌(팀장 00:50)
     feat = false; await act(async () => { await api.session(); });   // 칸이 아예 없는 서버 = false
     expect(talkBtn()).toBeNull(); expect($('[data-a24="wake"]')).toBeNull();
   });

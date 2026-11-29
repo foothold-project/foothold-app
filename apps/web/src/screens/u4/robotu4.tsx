@@ -9,7 +9,6 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
-import { useWake, WakePill } from '../../wake';
 import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
@@ -717,7 +716,6 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { setMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setMsg(''), 2600); };
   const talk = useVoice(r.id, say, !r.sim, d.voiceGate), voiceOn = useVoiceOn();
-  const wake = useWake(r.id, say, !r.sim, d.voiceGate);   // A24 「헤이 <이름>」 부르기 (wake.tsx)
   useEffect(() => { if (d.why && d.why !== U4_STOP_NOTE) say(d.why); }, [d.why]);   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
@@ -991,7 +989,6 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void talk.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') talk.up(); }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</div>}
-        {voiceOn && <WakePill w={wake} name={r.name} />}
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>

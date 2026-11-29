@@ -47,7 +47,7 @@
 .u4 .views .job{position:absolute;left:16px;bottom:16px;z-index:2;width:330px;padding:12px 16px 14px;border-radius:16px;display:flex;flex-direction:column;gap:3px}
 .u4 .views .job b{font-size:15px}.u4 .views .job span{font-size:12.5px;font-weight:600;color:var(--mu2)}
 .u4 .views .job i{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.14);margin-top:7px}.u4 .views .job em{display:block;height:100%;border-radius:2px;background:#00c389}
-/* 실패 58: 취소 확인 줄이 뜨면 카드가 위로 자라 「일시정지」 가 「헤이」 알약(.ctl .wake · z 4) 밑으로 들어감 → 확인 중에만 카드를 알약 위로 */
+/* 실패 58: 취소 확인 줄이 뜨면 카드가 위로 자라 「일시정지」 가 「헤이」 알약 밑으로 들어갔음. 알약은 뺐고(팀장 00:50) 확인 중 카드는 그대로 위로 */
 .u4 .views .job:has([data-u4-run-confirm]){z-index:5}
 .u4 .views .mapname{position:absolute;left:16px;top:62px;z-index:2;padding:5px 10px;border-radius:9px;font-size:11.5px;font-weight:600;color:var(--mu2)}
 .u4 .u4-splat{position:absolute;inset:0;width:100%;height:100%;display:block;background:#12161d;touch-action:none}
@@ -293,14 +293,6 @@
 .u4 .right[data-u4-zoom] .ctl .keys.haswhy{height:auto;min-height:44px;padding:4px 14px}
 .u4 .right[data-u4-zoom] .ctl .keys .dwhy{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
 /* A24 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 왼쪽 옆 같은 높이 가운데 · 켜면 파랑(--ok) · 이름 들은 뒤 한 마디는 A6 듣는 중 모양(기본 눌림) */
-.u4 .ctl .wake{height:32px;padding:0 12px;border-radius:16px;font-size:12.5px;white-space:nowrap}
-.u4 .ctl .wake:is([data-wake="listen"],[data-wake="send"]){border-color:var(--ok);background:var(--ok-bg);color:var(--text)}
-.u4 .right[data-u4-zoom] .ctl .wake{position:fixed;right:164px;bottom:156px}
-.u4 .right[data-u4-zoom] .ctl.dim .wake{bottom:216px}
-.u4 .right:not([data-u4-zoom]) .ctl .wake{position:absolute;right:156px;top:-178px;z-index:4}
-.u4 .right:not([data-u4-zoom]) .ctl.dim .wake{top:-238px}
-.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .wake{top:-178px}
-.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .wake{top:-238px}
 /* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
 .u4 .chk .meas{position:relative;display:inline-flex}
 .u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}

@@ -487,7 +487,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '취소 확정')!); tick(50);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['pause', 'abort']);
   });
-  it('[58] 취소 확인 줄이 떠도 「일시정지」 가 보이고 눌림 · 확인 중인 임무 카드는 「헤이」 알약(z 4) 위로', () => {
+  it('[58] 취소 확인 줄이 떠도 「일시정지」 가 보이고 눌림 · 확인 중인 임무 카드는 위로 · 「헤이」 알약 없음', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
     click($('[data-u4-run-abort]')!);
@@ -496,10 +496,11 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(pause).not.toBeNull(); expect(pause.disabled).toBe(false);
     click(pause); tick(50);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['pause']);
-    // 1440 실측(W1 00:34:09): 확인 줄만큼 카드가 위로 자라 일시정지가 「헤이 K-01」 알약 자리(834,512)로 올라가 가려짐 → 확인 중 카드 z 가 알약 z 보다 커야 함
+    // 1440 실측(W1 00:34:09): 일시정지를 가리던 「헤이 K-01」 알약은 팀장 00:50 결정으로 뺌 → 화면에 알약 없음 · css 에 알약 자리 규칙 없음 · 확인 중 카드는 위로(z 5)
+    expect($('[data-a24="wake"]')).toBeNull();
     const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
-    const z = (sel: RegExp) => Math.max(...[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => +(/z-index:(\d+)/.exec(m[2])?.[1] ?? -1)));
-    expect(z(/\.job:has\(\[data-u4-run-confirm\]\)/)).toBeGreaterThan(z(/\.ctl \.wake$/));
+    expect(css).not.toMatch(/\.ctl(\.dim)? \.wake/);
+    expect(css).toMatch(/\.job:has\(\[data-u4-run-confirm\]\)\{z-index:5\}/);
   });
   it('[F7-2] 멈춘 임무(PAUSED): 「일시정지」 없음 · 「취소」 는 그대로(확인 뒤 abort) · 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이)', () => {
     mount('u-park'); serve('r7');

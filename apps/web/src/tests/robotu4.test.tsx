@@ -19,6 +19,7 @@ import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
+import driveSrc from '../drive.tsx?raw';
 import { WALK_MIN_SPEED } from '../proto/u5';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -446,6 +447,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   afterEach(() => { spies.splice(0).forEach((x) => x.mockRestore()); });
   const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
   const withRun = () => ON.map((r) => (r.id === 'r7' ? { ...r, run: RUN } : r));
+
+  it('「헤이 <이름> 듣기」 알약 없음(팀장 00:50 · 임무 카드 위에 겹쳐 뜻을 몰랐음 · 로봇 마이크가 늘 들음) · 웹 로봇 탭 · 폰 조종 둘 다 코드에서 뺌', () => {
+    mount('u-park'); serve('r7');
+    expect($('[data-a24="wake"]')).toBeNull();
+    expect(u4src).not.toContain('WakePill');
+    expect(driveSrc).not.toContain('WakePill');
+  });
 
   it('3D 판 WebGL 맥락을 잃으면(숨긴 탭 · 맥락 수 한도 · 8830 순간 빈 칸 후보) 새 캔버스로 다시 그림(예전: 빈 판이 그대로)', () => {
     mount('u-park'); serve('r7');
