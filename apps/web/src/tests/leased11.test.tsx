@@ -1,5 +1,6 @@
 // D11 조종권 단추(REQ-lead-1129-0524 · W2-lease-contract-1129): 단추는 서버 lease_actions 로만 켬, 웹에서 규칙을 계산하지 않음.
 // 가짜 응답 시험(서버 77a4adbe 묶음 재기동 전). 받는 쪽: lease.requested(route OWNER|ADMIN) = 허가 · 거절 창 · 30 s 세기
+import { HIDDEN_BACK } from '../rt';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -105,6 +106,13 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     act(() => { w.recv(leaseA('r7', PARK, 'L5', 'none')); });
     act(() => { w.recv(leaseA('r7', LEE, null, 'request', 'owner_takeover')); });
     expect(box.textContent).toContain('담당자가 조종권을 되찾았습니다.');
+  });
+  it('[app-lx 18:25] 탭을 숨겨 돌려놓은 뒤(cause screen_hidden) 돌아오면 「화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다」', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L5', 'none')); });
+    expect(box.textContent).not.toContain(HIDDEN_BACK);
+    act(() => { w.recv(leaseA('r7', null, null, 'none', 'screen_hidden')); });
+    expect(box.textContent).toContain(HIDDEN_BACK);
   });
 });
 

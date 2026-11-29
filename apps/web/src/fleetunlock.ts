@@ -12,6 +12,8 @@ import { stopConfirmed } from './serverdrive';
 export const NEED_LEASE = '조종권 필요 · 로봇 탭에서 재개';
 export const NOT_OURS = '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐';
 export const NEWER = '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐';
+/** 재개 뒤 조종권은 이 화면의 cmd 로만 이어짐 · 숨기면 hidden 으로 돌려줌(정지 · 잠김 · app-lx 18:13) */
+export const TAB_NOTE = '이 화면이 열려 있는 동안만 이어 갑니다 · 탭을 떠나면 멈춤';
 export const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 /** 로봇마다 결과 한 줄(모두 정지 결과 줄과 같은 꼴) */
 export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' | 'warn' | 'bad'; /** 재개 뒤 조종권을 쥔 채(「돌려주기」 단추) */ held?: true };
@@ -57,8 +59,8 @@ export function resumeAll(go: { r: Robot; take: boolean }[], note: (n: FleetNote
 }
 
 function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
-  const id = r.id, stopN = rt.get(id).stop?.n ?? null, gen = rt.get(id).stop?.gen ?? null, fail0 = rt.get(id).fail?.seq ?? null;
-  let hold = 0, end = false, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
+  const id = r.id, stopN = rt.get(id).stop?.n ?? null, gen0 = rt.get(id).stop?.gen ?? null, fail0 = rt.get(id).fail?.seq ?? null;
+  let hold = 0, end = false, gen = gen0, step: 'take' | 'unlock' | 'zero' | 'resume' | 'running' = take ? 'take' : 'unlock', lease = rt.get(id).lease, runId = '', beat = 0, wait = 0, z0 = 0;
   // 관제 탭은 조종 화면이 아니라 받은 lease 를 바로 돌려줌 → rt.keep = 이 차례(와 재개 뒤 쥔 채) 동안 조종 화면처럼 엶 + 화면이 없으면 rt 가 0 을 보냄(cmd = 조종권 심장 박동 · app-lx 18:04).
   // 0 · 입력을 보내는 곳은 로봇마다 rt 하나(화면이 열리면 그 화면 입력 고리) · 이 모듈은 cmd 를 보내지 않음(같은 lease 두 보냄 → seq 어긋남 · 0 과 움직임 번갈아)
   const unwatch = rt.keep(id);
@@ -72,7 +74,12 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
   // 재개 뒤: 조종권을 쥔 채(rt keep 틱이 0 을 이어 보냄) 확인 고리만 끝냄. 조종권이 사라지면(사람 「돌려주기」 · 서버 회수) keep 을 풂 = 0 도 끝
   function keep(text: string, tone: FleetNote['tone']) {
     if (end) return; end = true; off(); clearTimeout(wait); clearTimeout(hold); clearTimeout(beat);
-    const gone = rt.subscribe(() => { if (!rt.get(id).lease) { gone(); unwatch(); } });
+    // 쥔 채 그 임무를 계속 지켜봄: 끝나면(COMPLETED · FAILED · CANCELED) 이 차례가 받은 조종권은 돌려줌(USER lease 는 서버가 임무 끝에 거두지 않음 · Codex 88f4c870 P2)
+    const gone = rt.subscribe(() => {
+      const l = rt.get(id), run = l.state?.run;
+      if (l.lease && take && run?.run_id === runId && RUN_END.has(run.status)) { note({ robot: id, name: r.name, text: `임무 끝남(${run.status}) · 받은 조종권을 돌려줌`, tone: 'ok' }); rt.release(id); return; }
+      if (!l.lease) { gone(); unwatch(); }
+    });
     note({ robot: id, name: r.name, text, tone, held: true });
   }
   function unlock() {
@@ -96,8 +103,8 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
     if (end) return;
     const l = rt.get(id);
     if (l.stop && l.stop.n !== stopN) return finish('STOP 으로 멈춤', 'warn');   // 새 STOP(받은 lease 가 stop 기록을 비우는 것은 새 STOP 이 아님)
-    // 풀기 전: 지금 잠김 세대가 이 STOP 의 세대보다 새로우면(다른 화면 STOP · 에이전트가 올림) 풀지 않음(Codex 2bf41b7d P1)
-    if ((step === 'take' || step === 'unlock') && gen != null && l.state?.latched !== false && l.state?.stop_gen !== gen) return finish(NEWER, 'warn');
+    // 풀기 전: 지금 잠김 세대가 이 STOP(받을 때 넘김 STOP 이면 그 세대)보다 새로우면(다른 화면 STOP · 에이전트가 올림) 풀지 않음(Codex 2bf41b7d P1). 받는 중(take)에는 넘김 STOP 이 오므로 보지 않음
+    if (step === 'unlock' && gen != null && l.state?.latched !== false && l.state?.stop_gen !== gen) return finish(NEWER, 'warn');
     if (step === 'running') {   // resume 접수 뒤(app-lx 17:19 · models.py RunStatus): 다시 돎 = 조종권 쥔 채 끝(반납 없음) · 임무 끝 = 반납
       const q = l.runReq, run = l.state?.run;
       // 전달 뒤 에이전트 거절(state.run_result REJECTED → rt runReq rejected) = 거절과 까닭(시간 넘김 아님 · Codex c856e6f4 P2)
@@ -110,7 +117,8 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
       return;
     }
     if (step === 'take') {
-      if (l.lease) { lease = l.lease; return unlock(); }
+      // 받음 = 서버가 넘김 STOP(stop_ref)을 확인한 뒤에만 lease 를 줌(05-API §10.5). 그 STOP 이 올린 세대는 이 차례의 것 → 그 세대로 다시 맞춤(Codex 88f4c870 P1)
+      if (l.lease) { lease = l.lease; const s = l.state; if (gen != null && s?.latched === true && s.stop_applied === true && s.stop_gen === gen + 1) gen = s.stop_gen; return unlock(); }   // 넘김 STOP 은 한 세대(+1) · 서버 STOP 적용 확인(stop_applied). 더 올랐거나 에이전트가 올린 잠금(stop_applied false)은 unlock() 에서 NEWER
       if (l.fail && l.fail.seq !== fail0) return finish(`조종권 받기 거절 · ${l.fail.text}`, 'bad');
       return;
     }

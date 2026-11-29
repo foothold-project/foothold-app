@@ -161,9 +161,12 @@ let era = new AbortController();   // 이번 로그인 세션: 끊으면(disconn
 let sock: WebSocket | null = null, robots: string[] = [], conn = 0;   // conn = 몇 번째 소켓
 let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof setInterval> | undefined, keepBeat: ReturnType<typeof setInterval> | undefined;
 /** 조종 화면 없이 조종권을 쥐는 곳(모두 재개 · keep) 수. 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · app-lx 18:04) → 화면이 없으면 rt 가 KEEP_MS 마다 0 을 보냄.
- *  화면이 열리면(active > keepers) 그 화면의 입력 고리만 보냄 = 로봇마다 보내는 곳 하나 · seq 하나(++seq) */
+ *  조종 화면 입력 고리(50 ms)가 보내는 동안은 그 고리만(마지막 cmd 뒤 KEEP_GAP_MS 안이면 쉼) = 로봇마다 보내는 곳 하나 · seq 하나(++seq).
+ *  보기만 하는 화면(watch 만 · cmd 없음: 임무 실행 · 로봇 탭 보기 등)이 열려도 0 은 이어 감(reviewer 17d2c3d2) */
 const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
-export const KEEP_MS = 100;
+/** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
+export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
+export const KEEP_MS = 100, KEEP_GAP_MS = 90;   // 조종 화면 고리는 50 ms 마다라 90 ms 안에 늘 보냄 → 그동안 rt 는 쉼
 
 /** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
 let failSeq = 0;
@@ -279,7 +282,7 @@ function closed(code: number, upMs: number) {
 /** 1 s 마다 ping(조종 중에도 — 받는 쪽 3 s 판정용), 3 s 동안 아무것도 못 받으면 끊김으로 보고 다시 연결 */
 function startBeat() {
   stopBeat();
-  keepBeat = setInterval(() => { for (const [id] of keepers) if ((active.get(id) ?? 0) <= (keepers.get(id) ?? 0) && get(id).lease) rt.cmd(id, [0, 0]); }, KEEP_MS);
+  keepBeat = setInterval(() => { for (const [id] of keepers) { const t = cmdAt.get(id), g = t == null ? Infinity : now() - t; if (get(id).lease && (g >= KEEP_GAP_MS || g < 0)) rt.cmd(id, [0, 0]); } }, KEEP_MS);   // g < 0 = 시계가 앞선 옛 기록(새 세션)
   beat = setInterval(() => {
     if (!sock) return;
     const t = now();
@@ -378,7 +381,8 @@ function onLease(m: ScreenLeaseUpdate) {
   const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '' } : null;
   const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
-  if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
+  if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
+  if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease && lease !== l.lease) Object.assign(p, {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
@@ -474,7 +478,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -492,8 +496,6 @@ export const rt = {
   },
   /** 끊김·거부 뒤 [다시 연결] */
   reconnect() { if (!want) { want = true; startBeat(); } tries = 0; open(); },
-  /** 이 로봇을 연 곳 수(조종 화면 · 모두 재개 차례). 2 이상이면 다른 화면도 입력을 보냄 */
-  watching(id: string) { return active.get(id) ?? 0; },
   /** 마지막으로 실제 보낸 cmd 때와 0 이었는지(모두 재개의 0.3 s 0 확인) */
   lastCmd(id: string) { return { at: cmdAt.get(id) ?? null, zero: lastZero.get(id) ?? false }; },
   /** 화면 없이 조종권을 쥠(모두 재개): watch 와 같고 + 화면이 없는 동안 rt 가 0 을 KEEP_MS 마다(심장 박동). 닫으면 watch 처럼 마지막이 돌려줌 */

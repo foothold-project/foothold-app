@@ -14,7 +14,7 @@ import { USERS, type Robot } from './fixtures';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { api } from '../api';
 import { rt } from '../rt';
-import { HELD, NEWER, NO_RUN_HOLD, RUN_WAIT_MS, ZERO_HOLD_MS, canTake } from '../fleetunlock';
+import { HELD, NEWER, NO_RUN_HOLD, RUN_WAIT_MS, TAB_NOTE, ZERO_HOLD_MS, canTake } from '../fleetunlock';
 import { NOTHING_HELD, returnOp } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -73,10 +73,10 @@ const steps = (id: string) => of(id).filter((t, i, a) => t !== 'cmd' || a[i - 1]
 
 describe('결정 76 · 「모두 정지」 범위 = 권한 범위 · 글 「모두 정지 (N 대)」', () => {
   // Codex 00a68908 P2(App.tsx:558): 대상 없음 · 고르기 닫힘에서 누름 = 고르기만 엶 → 접근 이름 · title 도 그 동작. 고르기가 「모두」 면 모두 정지
-  it('고르기 닫힘: 접근 이름 「비상 정지 · 정지할 로봇 고르기」 · 누르면 보냄 0 · 고르기 「모두」 면 「비상 정지 · 모두 정지」', () => {
+  it('고르기 닫힘: 접근 이름 = 보이는 글 「비상 정지 · 모두 정지」 · title 「누르면 정지할 로봇 고르기」 · 누르면 보냄 0 · 고르기 「모두」 면 「비상 정지 · 모두 정지」', () => {
     mount('u-kim', [R('k1', {}), R('d1', { sim: true, demo: true })], {}, {});
-    expect(bar()!.getAttribute('aria-label')).toBe('비상 정지 · 정지할 로봇 고르기');
-    expect(bar()!.getAttribute('title')).toBe('정지할 로봇 고르기');
+    expect(bar()!.getAttribute('aria-label')).toBe('비상 정지 · 모두 정지');   // 보이는 글을 접근 이름에 그대로(Codex 88f4c870 P2) · 고르기는 title
+    expect(bar()!.getAttribute('title')).toBe('누르면 정지할 로봇 고르기');
     click(bar()!);
     expect(w.of('stop')).toHaveLength(0);
     expect(bar()!.getAttribute('aria-label')).toBe('비상 정지 · 모두 정지');
@@ -184,18 +184,18 @@ describe('결정 78 · 「모두 재개」', () => {
     click(resAll()!); tick(500);
     expect(steps('s1').slice(s0)).toEqual(['lease.take', 'unlock', 'cmd', 'run.control', 'cmd']);
     expect(steps('d1').slice(d0)).toEqual(['lease.take', 'unlock', 'cmd', 'run.control', 'cmd']);
-    expect(res('s1')).toBe(`■ S1 · ${HELD} 돌려주기`); expect(res('d1')).toBe(`■ D1 · ${HELD} 돌려주기`);
+    expect(res('s1')).toBe(`■ S1 · ${HELD}`); expect(res('d1')).toBe(`■ D1 · ${HELD}`);
     expect(rt.get('s1').lease).not.toBeNull(); expect(rt.get('d1').lease).not.toBeNull();
     const c0 = of('d1').filter((t) => t === 'cmd').length;
     tick(20_000);   // lease 마감(15 s)보다 오래 · 0 입력이 이어져야 조종권이 남음
     expect(of('d1').filter((t) => t === 'cmd').length).toBeGreaterThan(c0 + 100);
     expect(of('d1')).not.toContain('lease.release'); expect(of('d1')).not.toContain('hidden');
-    click($('[data-resume-give="d1"]')!);   // 사람이 돌려줌
+    click($('[data-held-give="d1"]')!);   // 사람이 돌려줌
     expect(of('d1')).toContain('lease.release');
     const c1 = of('d1').filter((t) => t === 'cmd').length;
     tick(1000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBe(c1);   // 돌려준 뒤 0 입력 멈춤
-    expect($('[data-resume-give="d1"]')).toBeNull();
+    expect($('[data-held-give="d1"]')).toBeNull();
   });
   it('멈춘 임무 없음: 풀기만(resume 없음) · 받은 조종권은 반납', () => {
     mount();
@@ -231,7 +231,7 @@ describe('결정 78 · 「모두 재개」', () => {
     click(resAll()!); tick(500);
     expect(steps('d1').slice(d0).filter((t) => t !== 'cmd')).toEqual(['lease.take', 'unlock', 'run.control', 'lease.release']);
     expect(res('d1')).toMatch(/^▲ D1 · 잠금 풀림 · 재개 거절 · /);
-    expect(res('s1')).toBe(`■ S1 · ${HELD} 돌려주기`);
+    expect(res('s1')).toBe(`■ S1 · ${HELD}`);
   });
   it('재개 차례 중 STOP: 그 로봇은 resume 0 · 받은 조종권 반납 · 「STOP 으로 멈춤」', () => {
     mount('u-lee', FOUR, { stuck: ['d1'] });
@@ -268,9 +268,9 @@ describe('결정 78 · 「모두 재개」', () => {
   it('[조정 17:50 · 낮음 2] 재개 접수 뒤 10 s 안에 다시 돎이 안 보임 → 확인만 멈춤 · 조종권 · 0 입력 그대로 · 「돌려주기」 줄', () => {
     afterResume({ status: 'PREPARING' } as never);
     tick(RUN_WAIT_MS - 1000);
-    expect(res('d1')).not.toBe(`▲ D1 · ${NO_RUN_HOLD} 돌려주기`);
+    expect(res('d1')).not.toBe(`▲ D1 · ${NO_RUN_HOLD}`);
     tick(1000);
-    expect(res('d1')).toBe(`▲ D1 · ${NO_RUN_HOLD} 돌려주기`);
+    expect(res('d1')).toBe(`▲ D1 · ${NO_RUN_HOLD}`);
     const c0 = of('d1').filter((t) => t === 'cmd').length;
     tick(20_000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBeGreaterThan(c0 + 100);
@@ -282,7 +282,7 @@ describe('결정 78 · 「모두 재개」', () => {
   });
   // app-lx 18:04: 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · seq 는 늘어야 · 0 은 늘 받음). 같은 lease 를 두 곳이 보내면 seq 어긋남 → 보내는 곳은 rt 하나
   const cmds = (id: string) => order.filter((m) => m.robot === id && m.t === 'cmd') as unknown as { seq: number; axes: number[] }[];
-  const heldD1 = () => { mount(); stopAll(); act(() => { push('d1', PAUSED('d1')); }); click(resAll()!); tick(500); expect(res('d1')).toBe(`■ D1 · ${HELD} 돌려주기`); };
+  const heldD1 = () => { mount(); stopAll(); act(() => { push('d1', PAUSED('d1')); }); click(resAll()!); tick(500); expect(res('d1')).toBe(`■ D1 · ${HELD}`); };
   it('[app-lx 18:04] 재개 뒤 쥔 채: 15 s 창마다 cmd 가 나감 · seq 는 늘기만(같은 값 · 거꾸로 없음) · 0 [0,0,0]', () => {
     heldD1();
     const c0 = cmds('d1').length;
@@ -291,19 +291,35 @@ describe('결정 78 · 「모두 재개」', () => {
     expect(all.every((v, i) => i === 0 || v > all[i - 1])).toBe(true);   // 이 화면이 보낸 cmd 전부(모든 로봇) seq 하나 줄
     expect(cmds('d1').slice(c0).every((m) => m.axes.length === 3 && m.axes.every((v) => v === 0))).toBe(true);
   });
-  it('[reviewer 88f4c870 중간 · app-lx 18:04] 다른 화면이 그 로봇을 열면 그 화면 입력만(rt keep 0 은 멈춤) · 입력 값 그대로 · 닫으면 rt 가 0 을 이어 감', () => {
+  it('[reviewer 88f4c870 중간 · app-lx 18:04] 조종 화면 입력 고리(50 ms)가 보내는 동안은 그 고리만 · 입력 값 그대로 · 사이에 0 없음 · 멈추면 rt 가 0 을 이어 감', () => {
     heldD1();
-    const un = rt.watch('d1');   // 로봇 탭 · 조종 화면이 그 로봇을 엶(그 화면의 입력 고리)
-    const c0 = cmds('d1').length;
-    tick(1000);
-    expect(cmds('d1').length).toBe(c0);   // 화면이 보내지 않으면 rt keep 도 보내지 않음 = 보내는 곳 하나
-    act(() => { rt.cmd('d1', [0.4, 0]); });
-    expect(cmds('d1').slice(c0).map((m) => m.axes)).toEqual([[0.4, 0, 0]]);   // 입력 값 그대로 · 사이에 0 이 끼지 않음
-    tick(300);
-    expect(cmds('d1').length).toBe(c0 + 1);
+    const un = rt.watch('d1'), c0 = cmds('d1').length;
+    for (let t = 0; t < 1000; t += 50) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(50); }   // 조종 화면 입력 고리
+    expect(cmds('d1').slice(c0).every((m) => m.axes[0] === 0.4)).toBe(true);   // rt keep 0 이 끼지 않음 = 보내는 곳 하나
+    expect(cmds('d1').length - c0).toBe(20);
+    tick(1000);   // 고리가 멈춤(화면은 열린 채)
+    expect(cmds('d1').slice(c0 + 20).length).toBeGreaterThan(5);
+    expect(cmds('d1').slice(c0 + 20).every((m) => m.axes.every((v) => v === 0))).toBe(true);
     un();
-    tick(1000);
-    expect(cmds('d1').length).toBeGreaterThan(c0 + 5);   // 화면을 닫으면 쥔 채 rt keep 0 을 다시
+  });
+  it('[reviewer 17d2c3d2] 보기만 하는 화면(watch 만 · cmd 없음)이 열려도 0 은 이어 감 · 20 s 동안 15 s 창마다', () => {
+    heldD1();
+    const un = rt.watch('d1'), c0 = cmds('d1').length;
+    tick(20_000);
+    expect(cmds('d1').length - c0).toBeGreaterThan(100);
+    un();
+  });
+  it('[reviewer 17d2c3d2] 임무 실행 칸(RunCtl watch)을 열어도 0 은 이어 감', async () => {
+    const { RunCtl } = await import('../screens/missionrun');   // 모듈 순서는 App 먼저(정적 import 로 앞에 두면 순환 import 로 App 이 빔)
+    heldD1();
+    const c0 = cmds('d1').length;
+    const b2 = document.createElement('div'); document.body.append(b2);
+    let r2: Root | null = null;
+    act(() => { r2 = createRoot(b2); r2.render(<RunCtl robot={R('d1', { sim: true, demo: true })} assign={null} watch user={USERS.find((u) => u.id === 'u-lee')} />); });   // 임무 실행 칸(watch = 조종 화면 노릇 · cmd 없음)
+    tick(20_000);
+    expect(cmds('d1').length - c0).toBeGreaterThan(100);
+    expect(rt.get('d1').lease).not.toBeNull();
+    act(() => r2?.unmount()); b2.remove();
   });
   it('[app-lx 18:04] 풀린 뒤 0.3 s 0 확인 중 다른 화면이 움직임을 보내면 resume 은 그 뒤 0 이 0.3 s 이어진 다음에', () => {
     mount(); stopAll(); act(() => { push('d1', PAUSED('d1')); });
@@ -330,10 +346,10 @@ describe('결정 78 · 「모두 재개」', () => {
     heldD1();
     act(() => { push('s1', { latched: false }); });
     stopAll();
-    expect($('[data-resume-give="d1"]')).not.toBeNull();
-    click($('[data-resume-give="d1"]')!);
+    expect($('[data-held-give="d1"]')).not.toBeNull();
+    click($('[data-held-give="d1"]')!);
     expect(of('d1')).toContain('lease.release');
-    expect($('[data-resume-give="d1"]')).toBeNull();
+    expect($('[data-held-give="d1"]')).toBeNull();
   });
   it('[Codex c856e6f4 P2] 전달 뒤 에이전트 거절(run_result REJECTED) = 시간 넘김이 아니라 거절과 까닭 · 반납', () => {
     mount('u-lee', FOUR, { agentNo: ['d1'] });
@@ -367,13 +383,64 @@ describe('결정 78 · 「모두 재개」', () => {
     mount();
     stopAll();
     const a0 = w.auto!;
-    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') push('d1', { latched: true, stop_gen: st.d1.stop_gen! + 1 }); a0(m); };
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') push('d1', { latched: true, stop_gen: st.d1.stop_gen! + 2 }); a0(m); };   // 넘김 STOP(+1) 말고 다른 STOP 이 하나 더
     const d0 = of('d1').length;
     click(resAll()!); tick(500);
     expect(of('d1').slice(d0)).not.toContain('unlock');
     expect(of('d1').slice(d0).some((t) => t === 'lease.release' || t === 'hidden')).toBe(true);   // 받은 조종권은 돌려줌(답 전이면 늦게 온 lease 를 hidden 으로)
     expect(rt.get('d1').lease).toBeNull();
     expect(res('d1')).toBe(`▲ D1 · ${NEWER}`);
+  });
+  it('[Codex 88f4c870 P1] 받을 때 에이전트가 올린 잠금(stop_applied false · 한 세대)은 넘김 STOP 이 아님 → unlock 0 · 반납', () => {
+    mount();
+    stopAll();
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') push('d1', { latched: true, stop_applied: false, stop_gen: st.d1.stop_gen! + 1 }); a0(m); };
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(of('d1').slice(d0)).not.toContain('unlock');
+    expect(res('d1')).toBe(`▲ D1 · ${NEWER}`);
+  });
+  it('[Codex 88f4c870 P1] 쥔 사람 없는 로봇을 받을 때 서버 넘김 STOP(05-API §10.5 · 한 세대 · 적용 확인) → 그 세대로 풀고 재개', () => {
+    mount();
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    const a0 = w.auto!, g0 = st.d1.stop_gen!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') push('d1', { latched: true, stop_applied: true, stop_gen: st.d1.stop_gen! + 1 }); a0(m); };
+    const d0 = order.length;
+    click(resAll()!); tick(ZERO_HOLD_MS + 500);
+    const un = order.slice(d0).find((m) => m.robot === 'd1' && m.t === 'unlock');
+    expect(un).toBeTruthy(); expect(un!.stop_gen).toBe(g0 + 1);
+    expect(of('d1')).toContain('run.control');
+    expect(res('d1')).toBe(`■ D1 · ${HELD}`);
+  });
+  it('[Codex 88f4c870 P2] 재개한 임무가 끝나면(COMPLETED) 모두 재개가 받은 조종권을 돌려줌 · 「돌려주기」 사라짐', () => {
+    heldD1();
+    expect($('[data-held-give="d1"]')).not.toBeNull();
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'COMPLETED' } } as Partial<ScreenState>); }); tick(100);
+    expect(of('d1')).toContain('lease.release');
+    expect(rt.get('d1').lease).toBeNull();
+    expect($('[data-held-give="d1"]')).toBeNull();
+    const c = of('d1').filter((t) => t === 'cmd').length; tick(1000);
+    expect(of('d1').filter((t) => t === 'cmd').length).toBe(c);
+  });
+  it('[Codex 88f4c870 P2] 「돌려주기」 는 결과 알림과 따로 · 알림이 사라져도 남음 · 그 lease 가 끝나면 사라지고 새로 받은 조종권에는 안 붙음', () => {
+    heldD1();
+    tick(60_000);   // 알림이 저절로 사라질 만큼
+    expect($('[data-held-give="d1"]')).not.toBeNull();
+    expect($('[data-held-give="d1"]')!.textContent).toBe('D1 돌려주기');
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') { order.push(m); w.recv({ t: 'reply', id: m.id, ok: true }); return void w.recv(lease('d1', LEE, 'T-new')); } a0(m); };
+    const un = rt.watch('d1');   // 조종 화면을 열고
+    act(() => { rt.release('d1'); rt.take('d1', false); }); tick(50);   // 다른 길(로봇 탭)로 돌려주고 곧바로 다시 받음 = 새 lease(그 사이 화면이 안 그려져도)
+    expect(rt.get('d1').lease).toBe('T-new');
+    expect($('[data-held-give="d1"]')).toBeNull();
+    un();
+  });
+  it('[app-lx 18:13] 모두 재개 옆 · 실기 확인 줄에 「이 화면이 열려 있는 동안만 이어 갑니다 · 탭을 떠나면 멈춤」', () => {
+    mount();
+    stopAll();
+    expect($('[data-resume-tab-note]')!.textContent).toBe(TAB_NOTE);
   });
   it('[Codex 2bf41b7d P1] 풀기를 보낸 뒤 풀림 전에 새 세대로 잠김 → 그 자리에서 끝 · resume 0 · 반납 · 줄', () => {
     mount('u-lee', FOUR, { stuck: ['d1'] });
@@ -414,7 +481,7 @@ describe('결정 78 · 「모두 재개」', () => {
     expect(of('d1')).not.toContain('lease.release');
     expect(res('d1')).toBe('▲ D1 · 재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채');
     act(() => { push('d1', { run: { ...st.d1.run!, status: 'AT_WAYPOINT', wait_reason: null } } as Partial<ScreenState>); });
-    expect(res('d1')).toBe(`■ D1 · ${HELD} 돌려주기`);
+    expect(res('d1')).toBe(`■ D1 · ${HELD}`);
     expect(of('d1')).not.toContain('lease.release');
   });
   it('[17:19 ③] PAUSED 그대로(STOPPED_BY_USER) → 반납 없음 · 까닭 줄', () => {

@@ -278,7 +278,8 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
   // Codex 00a68908 P2(App.tsx:558): 대상 없음 · 고르기 닫힘 = 누름이 고르기만 엶 → 접근 이름도 그 동작. 고른 한 대면 그 대상
   it('[Codex P2 접근 이름] aria-label = 누름이 하는 일(고르기 닫힘 = 고르기 · 고른 한 대 = 그 대상)', () => {
     mount({}, ['k1', 'k2']);
-    expect(bar().getAttribute('aria-label')).toBe('비상 정지 · 정지할 로봇 고르기');
+    expect(bar().getAttribute('aria-label')).toBe('비상 정지 · 모두 정지');   // 보이는 글 그대로(Codex 88f4c870 P2)
+    expect(bar().getAttribute('title')).toBe('누르면 정지할 로봇 고르기');
     act(() => { controlPick.set('k1'); });
     expect(face()).toBe('K1 정지');
     expect(bar().getAttribute('aria-label')).toBe('비상 정지 · K1 정지');

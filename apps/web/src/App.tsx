@@ -13,7 +13,7 @@ import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
-import { isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
+import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
@@ -305,7 +305,11 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // allSent = 이 「모두 정지」 가 보낸 STOP(로봇 → rt stop 차례 n). 그 STOP 이 건 잠금만 재개 대상(이미 잠김 · 남의 STOP 은 빠짐 · Codex c856e6f4 P1)
   const [allSent, setAllSent] = useState<Record<string, number | null>>({}), [resNotes, setResNotes] = useState<FleetNote[]>([]), [realAsk, setRealAsk] = useState<{ ids: string[]; sent: Record<string, number | null> } | null>(null);
   const allIds = Object.keys(allSent);
-  const resNote = (n: FleetNote) => setResNotes((x) => [...x.filter((y) => y.robot !== n.robot), n]);
+  // held = 모두 재개 뒤 조종권을 쥔 로봇과 그때의 lease(「돌려주기」 는 결과 알림과 따로 · 그 lease 가 끝나면 사라짐 · Codex 88f4c870 P2)
+  const [resKept, setResKept] = useState<{ robot: string; name: string; lease: string }[]>([]);
+  const resNote = (n: FleetNote) => { setResNotes((x) => [...x.filter((y) => y.robot !== n.robot), n]); const ls = rt.get(n.robot).lease; if (n.held && ls) setResKept((x) => [...x.filter((y) => y.robot !== n.robot), { robot: n.robot, name: n.name, lease: ls }]); };
+  const heldNow = resKept.filter((h) => rt.get(h.robot).lease === h.lease);
+  useEffect(() => { if (heldNow.length !== resKept.length) setResKept(heldNow); });
   const resGo = ctl && !ctlPick && allIds.length ? resumePlan(user, pool.filter((r) => allIds.includes(r.id)), allSent).go.length : 0;
   const resumeNow = () => {
     const p = resumePlan(user, pool.filter((r) => allIds.includes(r.id)), allSent), sent = allSent;   // 누르는 순간 최신 프레임으로 다시 판정
@@ -416,7 +420,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // #529 H2: 다시 붙음(ONLINE)만으로는 지우지 않는다. 이 STOP 뒤 같은 소켓에서 끊기기 전보다 새 세대의 잠김(rt stop.latched)을 받아야 «다시 연결 · 잠긴 채 시작»
   // r2 M2: 기준 세대(g0)가 없으면 원래 잠김과 가를 수 없어 확인으로 치지 않음 · 거절 · 불확실이면 그 결과 글이 앞선다
   useEffect(() => { const ok = ctlOff.filter((id) => { const l = rt.get(id); return !!l.stop?.latched && l.stop.g0 >= 0 && taken(l); }); if (ok.length) { setCtlOff(ctlOff.filter((id) => !ok.includes(id))); setRelatch([...relatch, ...ok]); } });
-  const halt = (rs: Robot[], all = false) => { for (const r of rs) rt.stop(r.id); if (all && mySim) sim.stop(); setStopped(rs); setAllSent(all ? Object.fromEntries(rs.map((r) => [r.id, rt.get(r.id).stop?.n ?? null])) : {}); setResNotes((x) => x.filter((n) => n.held && !!rt.get(n.robot).lease)); /* 새 정지에도 아직 쥔 로봇의 「돌려주기」 는 남김(reviewer 88f4c870) */ setRealAsk(null); setCtlOff(ctl ? rs.filter((r) => !r.online).map((r) => r.id) : []); setRelatch([]); setSimStop(all && !!mySim); setChoose(null); setNoWay(''); setGrouped(false); };   // 로봇마다 기존 정지(rt.stop) 그대로 · 시뮬은 기존 sim.stop
+  const halt = (rs: Robot[], all = false) => { for (const r of rs) rt.stop(r.id); if (all && mySim) sim.stop(); setStopped(rs); setAllSent(all ? Object.fromEntries(rs.map((r) => [r.id, rt.get(r.id).stop?.n ?? null])) : {}); setResNotes([]); setRealAsk(null); setCtlOff(ctl ? rs.filter((r) => !r.online).map((r) => r.id) : []); setRelatch([]); setSimStop(all && !!mySim); setChoose(null); setNoWay(''); setGrouped(false); };   // 로봇마다 기존 정지(rt.stop) 그대로 · 시뮬은 기존 sim.stop
   // 서버 실시간이 끊긴 STOP(d2 11-28 · B1~B3): 대상이 정해지지 않았으면 고르기 창 대신 정지할 수 있는 로봇 모두에 기존 정지(rt.stop · HTTP 대체 경로 포함)를 보내고
   // 결과는 로봇마다 한 줄(stopText). 보낼 로봇이 하나도 없을 때만 «로봇에 닿을 길 없음» 한 줄(via none) · 서버가 다시 붙으면 «보내지 못했음» 으로 바꿔 닫을 때까지 둔다
   // grouped = 서버 끊김 폰 STOP 결과를 같은 결과끼리 한 줄로(로봇 이름만 나열 · 폰 말풍선 줄이기)
@@ -507,6 +511,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
   const realEl = realAsk && <div className="fh-pick" role="dialog" aria-label="실기 일으키기 확인" data-real-ask>
       <span style={LINE}>실기 {realAsk.ids.length} 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요</span>
+      <span style={LINE} data-real-ask-tab>{TAB_NOTE}</span>
       <button type="button" className="btn pri" data-real-ask-go onClick={realGo}>일으키고 재개</button>
       <button type="button" className="btn" data-real-ask-cancel onClick={() => setRealAsk(null)}>닫기</button></div>;
   const pickEl = realEl || choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기">
@@ -552,7 +557,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band>{simStopText(sim.get())}</span>,
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
-      ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}{n.held && !!rt.get(n.robot).lease && <>{' '}<button type="button" className="btn" data-resume-give={n.robot} onClick={() => rt.release(n.robot)}>돌려주기</button></>}</span>),   // 재개 뒤 USER lease 를 쥔 채 → 사람이 돌려줌(app-lx 17:49)
+      ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       ...problems.map((r) => <span key={r.id} data-tone="warn">▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
     ].filter(Boolean)}</Toasts>;
   // 폰 u1 세로: 띠는 조종 화면 위 띠 줄(.u1-says) 맨 위 칸에 · 끊김 「다시 연결」과 한 줄로 쌓여 덮지 않음(Codex 715442e0 P2). 가로(시안 u1_7) · 다른 화면은 그대로
@@ -591,7 +596,12 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}{!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopOpens ? `${tr('비상 정지')} · ${tr('정지할 로봇 고르기')}` : stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
+        stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}
+          {/* 재개 뒤 쥔 로봇 「돌려주기」: 알림(사라짐)과 따로 늘 · 그때 받은 lease 일 때만(Codex 88f4c870 P2) · 탭을 떠나면 hidden 으로 돌려줌 = 멈춤(app-lx 18:13) */}
+          {(!!resGo || !!heldNow.length) && <span className="mu2" style={{ fontSize: 12, marginRight: 8 }} data-resume-tab-note>{TAB_NOTE}</span>}
+          {heldNow.map((h) => <button key={`held-${h.robot}`} type="button" className="btn" style={{ minHeight: 36, marginRight: 8 }} data-held-give={h.robot}
+            onClick={() => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); setResKept((x) => x.filter((y) => y.robot !== h.robot)); }}><span translate="no">{h.name}</span> 돌려주기</button>)}
+          {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}
