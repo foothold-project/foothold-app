@@ -270,11 +270,21 @@ class Session:
                 "devices_changed": self._device_snapshot(),
                 "latched": self.core.latch, "stop_gen": self._generation(),
                 "latch_cause": self._latch_cause(),
-                "safety_reason": "OUTPUT_STALLED" if self._output_stall_locked and self.core.latch else None,
+                "safety_reason": self._safety_reason(),
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
                 "stop_ref": self.stop_ref, "applied": list(self.core.out), "mode": self.holder_type or "FREE",
                 **self._gait_report(measured)}
+
+    def _safety_reason(self):
+        """OUTPUT_STALLED while the stall latch holds. NEED_NEUTRAL (report only, rule unchanged): after an
+        input void (deadman, take, unlock) a held non-zero stick stays at 0 until an exact-zero cmd arrives."""
+        core = self.core
+        if self._output_stall_locked and core.latch:
+            return "OUTPUT_STALLED"
+        if core.need_neutral and core.intent != Z and not core.latch:
+            return "NEED_NEUTRAL"
+        return None
 
     def _gait_report(self, measured):
         handler = self.gait_handler

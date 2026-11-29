@@ -1853,7 +1853,10 @@
     "safety_reason": {
       "anyOf": [
         {
-          "const": "OUTPUT_STALLED",
+          "enum": [
+            "OUTPUT_STALLED",
+            "NEED_NEUTRAL"
+          ],
           "type": "string"
         },
         {

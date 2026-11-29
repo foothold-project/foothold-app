@@ -34,7 +34,7 @@ SitePurpose = Literal['SIM', 'REAL']
 
 Role = Literal['ORG_ADMIN', 'OPERATOR']
 Category = Literal['RUN', 'ROUTE', 'LINK', 'LEASE', 'APPROVAL', 'SAFETY', 'ACCOUNT']
-SafetyReason = Literal['OUTPUT_STALLED']
+SafetyReason = Literal['OUTPUT_STALLED', 'NEED_NEUTRAL']
 # Why the current STOP latch was first set, folded by the server from the agent's
 # lock cause name (AgentState.latch_cause). Display only: no lock or unlock
 # decision reads it. null: not latched, not reported (old agent) or stale state.

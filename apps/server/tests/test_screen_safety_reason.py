@@ -11,7 +11,7 @@ from .test_leases import Clock
 from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state
 
 
-@pytest.mark.parametrize('value', ['OUTPUT_STALLED', None])
+@pytest.mark.parametrize('value', ['OUTPUT_STALLED', 'NEED_NEUTRAL', None])
 def test_agent_and_screen_contracts_accept_same_safety_reason(value):
     report = AGENT.validate_python(state(safety_reason=value))
     payload = dict(robot=UUID(int=1), connection='ONLINE', status='STOP_LATCHED',
@@ -36,7 +36,7 @@ def runtime():
     peers = {key: Peer(None, auth_checked=clock(), simulation=True) for key in (rid, other_rid)}
     arbiter = SimpleNamespace(robot=lambda _: SimpleNamespace(transfer=None), state=lambda *args: [])
     return SimpleNamespace(agents=peers, clock=clock, arbiter=arbiter, owner_uncertain=False,
-        runs={}, last_state_received={}, apply=lambda _: None,
+        runs={}, last_state_received={}, apply=lambda _: None, handoff_live=lambda _: None,
         note_latch=lambda *_: None), rid, other_rid   # 서버 잠금 해제 기록(#542 note_latch) · 이 시험은 STOP 기록을 보지 않음
 
 
@@ -108,3 +108,10 @@ def test_screen_websocket_reason_legacy_clear_and_invalid_input(client, seeded, 
         assert frame['safety_reason'] == 'OUTPUT_STALLED'
         assert accepted == [(2, 'OUTPUT_STALLED'), (3, None), (4, 'OUTPUT_STALLED'),
                             (5, None), (6, 'OUTPUT_STALLED')]
+
+
+def test_need_neutral_reason_reaches_screen_unchanged(runtime):
+    realtime, rid, _ = runtime
+    assert Realtime.accept_state(realtime, rid, realtime.agents[rid],
+        C.AgentState.model_validate(state(safety_reason='NEED_NEUTRAL')))
+    assert Realtime.screen_state(realtime, rid)['safety_reason'] == 'NEED_NEUTRAL'
