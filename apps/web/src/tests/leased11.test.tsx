@@ -273,3 +273,37 @@ describe('[A4] 영어 키', () => {
     expect(en('K-08 · 운영자 B 담당')).toBe('K-08 · owned by 운영자 B');
   });
 });
+
+describe('[A4 뒤따름 · 조정 19:31] 숨김 반납(hidden)이 총괄 요청 창을 닫지 않음', () => {
+  beforeEach(() => { reply = () => ({ ok: true }); });
+  const KIM = { id: 'u-kim', name: '김OO' };
+  const askK08 = () => ({ t: 'lease.requested', robot: 'r7', request_id: 'qk', route: 'ADMIN', requester: { id: 'u-lee', display_name: '운영자 A', role: 'OPERATOR' },
+    assignee: { id: 'u-park', display_name: '운영자 B' }, robot_name: 'K-08', expires_at: new Date(Date.now() + 30_000).toISOString() });
+  it('K-08 총괄 요청 창이 열린 채 K-03 을 hidden 반납해도 K-08 창은 남음', () => {
+    mount('u-kim'); serve('r7', 'r1');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    act(() => { w.recv(askK08()); });
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    act(() => { w.recv(leaseA('r1', KIM, 'L1', 'return')); });   // K-03 자리 = r1(로봇 탭은 r3 을 보는 중) · 보고 있지 않은 로봇의 조종권 = 바로 hidden 반납
+    expect(sent('hidden').map((m) => m.robot)).toContain('r1');
+    expect($('[data-ask-title]')!.textContent).toBe('운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect(rt.get('r7').incoming?.id).toBe('qk');
+  });
+  it('같은 로봇(K-08)을 hidden 반납해도 총괄 경로 요청은 남고, 경로 없는 옛 요청만 지움', () => {
+    mount('u-kim'); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    act(() => { w.recv(askK08()); });
+    act(() => { w.recv(leaseA('r7', KIM, 'L7', 'return')); });
+    expect(sent('hidden').map((m) => m.robot)).toContain('r7');
+    expect(rt.get('r7').incoming?.id).toBe('qk');
+    expect($('[data-takeover-ask]')).not.toBeNull();
+  });
+  it('반납하면 쥔 사람에게 온 경로 없는 옛 요청 창은 닫힘(조종권과 함께 끝남)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });
+    act(() => { w.recv({ t: 'lease.requested', robot: 'r7', request_id: 'qold', requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 10_000).toISOString() }); });
+    expect(rt.get('r7').incoming?.id).toBe('qold');
+    act(() => { rt.release('r7'); });
+    expect(rt.get('r7').incoming).toBeNull();
+  });
+});

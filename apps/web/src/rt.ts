@@ -478,13 +478,15 @@ function onRevoked(m: ScreenSubscriptionRevoked) {
   emit();
 }
 
+/** 조종권을 내려놓을 때 남길 요청: 담당자 · 총괄 경로(route) 허가 창은 조종권과 따로라 그대로, 쥔 사람에게 온 옛 요청만 지움(onLease 와 같은 규칙) */
+const kept = (l: Live) => (l.incoming?.route ? l.incoming : null);
 /** 숨기거나 떠남: 조종권(또는 넘겨받는 중인 것)을 0·잠금·반납 */
 function leave(id: string) {
   const l = get(id);
   if (!l.lease && l.busy !== 'take') return;
   send({ t: 'hidden', robot: id });
   if (l.lease) gone.add(l.lease);
-  set(id, { lease: null, busy: null, neutral: false, incoming: null, notice: undefined });   // «계속 조종합니다» 같은 앞 안내를 남기지 않음
+  set(id, { lease: null, busy: null, neutral: false, incoming: kept(l), notice: undefined });   // «계속 조종합니다» 같은 앞 안내를 남기지 않음 · 담당자 · 총괄 경로 허가 창은 남김(A4 · 조정 19:31)
 }
 const onVisible = () => { if (hiddenPage()) for (const [id] of live) leave(id); };
 const onPageHide = () => { for (const [id] of live) leave(id); };
@@ -592,7 +594,7 @@ export const rt = {
     if (!lease && !l.releasing) return;
     const target = lease ?? l.releasing!.lease, r = { lease: target, why: null, n: k, me: l.releasing?.me ?? l.holder?.id ?? null };
     if (lease) gone.add(lease);
-    set(id, { releasing: r, ...(lease ? { lease: null, neutral: false, incoming: null } : {}) });   // 보내기 전에 — 닫힌 소켓은 바로 답한다
+    set(id, { releasing: r, ...(lease ? { lease: null, neutral: false, incoming: kept(l) } : {}) });   // 보내기 전에 — 닫힌 소켓은 바로 답한다
     const fail = (why: string) => { if (get(id).releasing?.n === k) set(id, { releasing: { ...r, why } }); };
     const t = setTimeout(() => fail('서버가 답하지 않습니다.'), RELEASE_MS);
     send({ t: 'lease.release', robot: id }, (x) => {
