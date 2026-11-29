@@ -284,7 +284,7 @@ export const EN: Record<string, string> = {
   'PC 에서 조종 중입니다. 여기로 가져올까요? PC 조종은 끝납니다': 'Your PC has control. Take it here? Driving on the PC will end.',
   '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다': 'Another device has control. Take it here? Driving on that device will end.',
   'PC 로 조종이 넘어갔습니다': 'Control moved to your PC.', '휴대폰으로 조종이 넘어갔습니다': 'Control moved to your phone.', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
-  '가져오기': 'Take control',
+  '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',
