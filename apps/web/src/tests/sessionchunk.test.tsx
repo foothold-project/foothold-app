@@ -698,6 +698,29 @@ it('[Codex f65cbb7c P2] 쥔 채 깨진 뒤 끊기고 다시 잇기가 LEASE_HOLD
   } finally { t.done(); }
 });
 
+it('[reviewer O2] 끊긴 조종권 창(LEASE_HOLD_MS)이 끝난 뒤 새 연결에서 새 조종권을 받고 깨짐 → 나가기는 그 새 조종권 반납을 보냄', async () => {
+  const t = await crashMountedDrive();
+  const { LEASE_HOLD_MS } = await import('../rt');
+  try {
+    act(() => { t.w.drop(1006); });
+    const t0 = performance.now();
+    while (performance.now() - t0 < LEASE_HOLD_MS + 1100) {   // 다시 잇기가 창보다 오래 실패
+      await act(async () => { vi.advanceTimersByTime(250); });
+      const x = t.FakeWS.last;
+      if (x !== t.w && x.readyState === 0) act(() => { x.drop(1006); });
+    }
+    for (let i = 0; i < 60 && t.FakeWS.last.readyState !== 0; i++) await act(async () => { vi.advanceTimersByTime(500); });   // 다음 다시 잇기는 열림
+    const w2 = t.FakeWS.last; expect(w2).not.toBe(t.w); expect(w2.readyState).toBe(0);
+    w2.auto = () => ({ ok: true });
+    act(() => { w2.open(); });
+    act(() => { w2.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'Lnew', since: null }); });   // 새 조종권
+    expect(t.rt.get('r7').lease).toBe('Lnew');
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); });
+    expect(w2.sent.filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r7']);
+  } finally { t.done(); }
+});
+
 it('[Codex f65cbb7c P3] A 는 15 초 줄 · B 반납 답이 없어 나가기가 멈춤 → A 조종권자 없음 · B 답 뒤 다시 누르면 옛 줄 없이 새로 고침', async () => {
   const t = await crashMountedDrive({ ids: ['r7', OTHER], summaries: SUMS });
   try {
