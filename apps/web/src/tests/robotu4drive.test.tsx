@@ -93,6 +93,19 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(can()).toBeNull(); click(begin()); expect(w.of('lease.take').length).toBe(0);
   });
 
+  it('[조정 21:26] PC 로봇 탭 조종 중(측정 아님): state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐 · 웹은 0 을 끼워 넣지 않음', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); unlock(); tick(100);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    expect($('[data-sd-need-neutral]')).toBeNull();
+    act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+    key('keyup', 'ArrowUp');
+  });
+
   const drop = (rs: Robot[], blocked: NonNullable<Robot['serverDriveBlocked']>) => rs.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false, serverDriveBlocked: blocked } : r));
   const relist = (robots: Robot[]) => act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={robots} />); });
   it('로봇 연결이 끊겨도 화면 유지 — 조종 시작 · 키 꺼짐 · 명령 0, 쉬운 말 안내, STOP 은 그대로 · 다시 연결돼도 자동 조종 없음', () => {
