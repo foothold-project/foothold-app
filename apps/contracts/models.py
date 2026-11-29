@@ -1319,6 +1319,7 @@ class AgentHello(AgentInput):
     # 이 에이전트가 받는 실기 server-drive 추가 표. 'measure_vy' = server_drive.MEASURE (측정 고정 옆 속도).
     # 없으면 (옛 에이전트) 서버는 그 표의 cmd 를 총괄이 보내도 STOP + 400 으로 막는다.
     drive_features: list[Literal['measure_vy']] = omitted(max_length=4, exclude_if=lambda value: value is None)
+    remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
     t: Literal['hello']
     proto: Literal['fh-agent/2']
     agent_version: str = Field(max_length=128)
@@ -1476,6 +1477,7 @@ class StartMapState(Contract):
 
 
 class AgentState(AgentInput):
+    remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
     response_health: RobotResponseHealth | None = None
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
@@ -1552,6 +1554,8 @@ class AgentEvent(AgentInput):
         import json
         # Also checks finite numbers in recursive JsonValue leaves.
         json.dumps(self.data, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        if self.code == 'REMOTE_CONTROL_CHANGED' and type(self.data.get('held')) is not bool:
+            raise ValueError('remote control events require a boolean held field')
         identity = {'agent_instance_id', 'report_seq', 'monotonic_s'} & self.model_fields_set
         if identity and len(identity) != 3:
             raise ValueError('report identity and monotonic time must be supplied together')
@@ -2070,7 +2074,7 @@ AgentLockCause = Literal[
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
-    'scheduled_run', 'run_paused', 'admin_takeover',
+    'scheduled_run', 'run_paused', 'admin_takeover', 'remote_takeover',
 ]
 
 
@@ -2281,8 +2285,12 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields(
+        'safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused',
+        'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose',
+        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held'))
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
+    remote_held: StrictBool | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
