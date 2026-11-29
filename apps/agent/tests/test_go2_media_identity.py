@@ -314,3 +314,35 @@ def test_view_media_uploads_without_field_approval(monkeypatch, expires):
         source.close()
         for thread in source.threads: thread.join(timeout=.5)
         publisher.executor.shutdown(wait=True)
+
+
+def test_pre_approval_lidar_scan_never_reaches_recording():
+    """승인 전에 받은 lidar 스캔은 승인이 그 사이 켜져도 디스크 기록으로 가지 않는다 (Codex P2)."""
+    from foothold_agent.setup.runtime import ApprovedRecording
+    saved, approval = [], [None]
+    shared = NS(start=lambda: None, rgb=lambda _: None, lidar=saved.append)
+    publisher = approved_publisher(credentials(), Approval(NIC_VALUE.name, 'fake', float('-inf')),
+                                   NS(state=NS(mac_identity=None)),
+                                   ApprovedRecording(shared, lambda: approval[0]), lambda: True)
+    source = publisher.source
+    source.last_odom_points = float('-inf')
+    def scan(n):
+        message = cloud()
+        message.header.stamp.nanosec = n  # each scan is a new sensor sample
+        source.next_cloud = source.next_lidar_publish = float('-inf')
+        source.cloud(message)
+    try:
+        scan(1)                        # 승인 전 수신
+        approval[0] = object()         # 수신과 꺼내기 사이에 승인
+        source.publish_clouds()
+        assert saved == [] and source.sample('lidar') is not None  # 보기는 그대로
+        scan(2)                        # 승인 중 수신
+        source.publish_clouds()
+        assert len(saved) == 1
+        scan(3)                        # 이 승인 중 수신
+        approval[0] = object()         # 다른 승인으로 바뀜
+        source.publish_clouds()
+        assert len(saved) == 1
+    finally:
+        source.close()
+        publisher.executor.shutdown(wait=True)

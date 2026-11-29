@@ -216,9 +216,16 @@ class Inputs(Measurements):
 
 
 class ApprovedRecording:
-    """View media flow on the connection session; disk recording stays approval-scoped."""
-    def __init__(self, recorder, allowed):
-        self.recorder, self.allowed = recorder, allowed
+    """View media flow on the connection session; disk recording stays approval-scoped.
+
+    `epoch()` is the current approval epoch (None without approval). Buffered
+    sources compare the epoch at receipt with the epoch at drain.
+    """
+    def __init__(self, recorder, epoch):
+        self.recorder, self.epoch = recorder, epoch
+
+    def allowed(self):
+        return self.epoch() is not None
 
     def start(self):
         if self.allowed():
@@ -496,6 +503,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     logging.getLogger(__name__).warning('서버 시험 운동 상태 허용: 100(Agile)')
     nic_valid = True
     nic_cause = "nic_mismatch"
+    nic_confirmed = False  # view media wait for a completed, matching NIC check
     gate = Gate(nic, credentials.robot_serial, inputs, ready=ready, nic_matches=lambda: nic_valid,
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
@@ -563,9 +571,10 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                     except Exception:
                         nic_valid = False
                         nic_cause = "nic_check_failed"
+                    nic_confirmed = nic_valid
                     nic_task = None
                 elif stamp-next_nic > .20:
-                    nic_valid = False  # hung kernel query cannot keep motion enabled
+                    nic_valid = nic_confirmed = False  # hung kernel query cannot keep motion enabled
                     nic_cause = "nic_check_delayed"
             gate.allowed()
             if identity is None:
@@ -628,16 +637,16 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                     media_task.cancel()
                     retired_media.append(media_task)
                     media_task = None
-            elif media_started != media_session and observation_enabled():
+            elif media_started != media_session and nic_confirmed and observation_enabled():
                 media_started = current = media_session
                 try:
                     # Body binding only (NIC and serial); its expiry is never read.
                     binding = Approval(nic.name, identity.serial if identity is not None
                                        else credentials.robot_serial, float('-inf'))
                     media = media_factory(credentials, binding, subscriptions,
-                                          ApprovedRecording(recorder, lambda: gate.active is not None),
+                                          ApprovedRecording(recorder, lambda: gate.active),
                                           lambda current=current: (link_up and media_session == current
-                                                                   and observation_enabled()))
+                                                                   and nic_confirmed and observation_enabled()))
                     media_task = asyncio.create_task(media.run())
                 except Exception as error:
                     media = None
