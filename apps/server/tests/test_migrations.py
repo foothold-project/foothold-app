@@ -41,9 +41,9 @@ def test_demo_org_names_keep_identities_and_skip_other_organizations(monkeypatch
                     VALUES (:org, 'K-03', 'unitree_go2', decode('00','hex'), :owner) RETURNING id
                 """), {'org': org, 'owner': users[2]})
             for revision, company, expected in (
-                ('head', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
+                ('0051', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
                 ('a12_web_push', '로컬 개발 조직', ['나', '로컬 총괄', '운영자 A', '운영자 A']),
-                ('head', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
+                ('0051', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
             ):
                 current = command.downgrade if revision == 'a12_web_push' else command.upgrade
                 current(config, revision)

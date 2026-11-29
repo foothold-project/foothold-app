@@ -114,6 +114,8 @@ class User(Contract):
     username: str
     display_name: str
     role: Role
+    lease_site: Literal['factory', 'tunnel', 'overseas'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     locked: bool
     robot_ids: list[UUID]
     created_at: UTCDateTime
@@ -613,6 +615,7 @@ class RobotSummary(Contract):
     battery: Battery | None
     location: Location | None
     lease: Lease | None
+    lease_supervisor: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
         'none · take (총괄 · 아무도 안 잡은 로봇, 결정 81 · 같은 사람이 다른 기기에서 쥠: 확인 뒤 lease.take handover) · request · cancel · recall · return. '
         '화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다.')

@@ -1,7 +1,7 @@
 """Stage scoped MuJoCo corridors from the eight reviewed UI1 approved map routes."""
 import argparse
 import base64
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import hashlib
@@ -9,14 +9,15 @@ import json
 import math
 import os
 from pathlib import Path
+import secrets
 import struct
 import zlib
 from uuid import UUID
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, or_, select
 from sqlalchemy.orm import sessionmaker
 
-from apps.server.fh_server.models import Building, Floor, MapVersion, Site, Upload, User, now
+from apps.server.fh_server.models import Building, Floor, MapVersion, Organization, Robot, Site, Upload, User, now
 from apps.server.fh_server.sim_maps import identifier
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
@@ -25,11 +26,11 @@ from apps.server.tools import sim_history_batch as B
 # Source hashes and approved approach segments from tools/seed_map_missions.js (UI1).
 MAPS = (
     ('factory-yard', '큰 공장 · 1층 마당과 배관', '03d855d8ac26d610de1357bb0b7b44b3a4dec501e5654912e3a755a06ecaa727',
-     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 3),
+     (350., -284.5), (364.2857, -284.5), 3., ('사람 감지', '지게차 통행', '교대 작업'), 6),
     ('factory-inside', '큰 공장 · 2층 공정동 안', '84736a23805274cf81ce774186c5fccb17445084cdc3bda07e89dbf675ec076c',
-     (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 4),
+     (4.75, -86.), (12., -86.), 2., ('교대 인수', '출입구 작업자', '운반차 통행'), 3),
     ('factory-roof', '큰 공장 · 지붕 배관층', '942451a704643ef87f410cbdc45edef230a2d1d5b90e5be8f6a21db510949692',
-     (12., -101.), (18., -101.), 1.8, ('강풍 작업 중지', '배관 정비 구간', '교대 작업'), 4),
+     (12., -101.), (18., -101.), 1.8, ('강풍 작업 중지', '배관 정비 구간', '교대 작업'), 2),
     ('tunnel-a', '지하 공동구 · 구간 A', 'e1d66e96eb2c42a54e9d076ce68b96a30bd30f3d63b2d809ea595b9508e28096',
      (10.828, 13.006), (24.83, 13.786), .85, ('좁은 통로 양보', '조명 저하', '통신 끊김', '침수 확인', '가스 경보', '온도 상승'), 3),
     ('tunnel-b', '지하 공동구 · 구간 B', 'd13214c777b1eeabac7bd555ac07f46755a4c8be7e67d9cd17d553e6cda27e57',
@@ -58,12 +59,82 @@ def fleet_history_links(path):
     return {robot: S8_HISTORY_MAP[name] for name, robot in by_name.items()}, ids - set(by_name.values())
 
 
-def validate_fleet_roster(rosters, links, excluded):
+def validate_fleet_roster(rosters, links, excluded, *, s8_only=False):
     by_robot = {robot: world for world, ids in rosters.items() for robot in ids}
     if len(by_robot) != sum(map(len, rosters.values())) or set(by_robot) & excluded:
         raise B.BatchError('each rehearsal robot must appear once, excluding off-screen fleet members')
+    if s8_only and (set(by_robot) != set(links) or set(rosters) != set(links.values())):
+        raise B.BatchError('the S8-only roster must contain exactly the seven visible simulators')
     if any(by_robot.get(robot) != world for robot, world in links.items()):
         raise B.BatchError('the roster must keep the seven S8 simulation UUIDs on their assigned history maps')
+
+
+def validate_roster_owners(db, org, roster, *, s8_only=False, auxiliary_only=False):
+    """Check ownership in the registry before creating the rehearsal maps."""
+    robot_ids = [robot for members in roster.values() for robot in members]
+    query = (select(Robot.id, Robot.owner_user_id)
+        .join(User, (User.id == Robot.owner_user_id) & (User.org_id == Robot.org_id))
+        .where(Robot.id.in_(robot_ids), Robot.org_id == org, Robot.simulation.is_(True),
+               or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)),
+               User.archived_at.is_(None), User.locked.is_(False)))
+    if auxiliary_only:
+        query = query.where(Robot.history_only.is_(True))
+    owners = dict(db.execute(query).all())
+    if len(owners) != len(robot_ids):
+        raise B.BatchError('rehearsal robots must be active simulators with active owners in the organization')
+    for world, members in roster.items():
+        if (not s8_only and world.startswith(('s30_tunnel_', 's30_overseas_'))
+                and len({owners[robot] for robot in members}) != 2):
+            raise B.BatchError(f'{world}: assign this rehearsal area to two distinct operators')
+
+
+def lock_rehearsal_registry(db, org):
+    site_id = identifier(org, 's30/ui1')
+    db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(site_id.bytes[:8], 'big', signed=True))))
+    return site_id
+
+
+def provision_history_robots(db, org, roster, manifest):
+    """Create or verify only the auxiliary records named in the reviewed roster."""
+    from apps.server.fh_server.demo_org import COMPANY
+    from apps.server.fh_server.org_roster_0052 import DIRECTOR, REHEARSAL, WORLD_SITE
+
+    requested = {world: [UUID(row['id']) for row in rows] for world, rows in manifest.items()}
+    if requested != roster:
+        raise B.BatchError('the history robot manifest does not match the roster')
+    names = [row['name'] for rows in manifest.values() for row in rows]
+    if len(set(names)) != len(names):
+        raise B.BatchError('history robot names must be unique in the roster')
+    lock_rehearsal_registry(db, org)
+    organization = db.get(Organization, org)
+    scoped_org = organization is not None and organization.name == COMPANY and db.scalar(select(User.id).where(
+        User.org_id == org, User.role == 'ORG_ADMIN', User.display_name == DIRECTOR,
+        User.archived_at.is_(None)).limit(1)) is not None
+    for world, rows in manifest.items():
+        labels = dict(REHEARSAL.get(world, ())) if scoped_org else {}
+        for row in rows:
+            robot_id = UUID(row['id'])
+            name = row['name'].strip()
+            if (not name or name != row['name'] or len(name) > 64 or name == 'Go2 X'
+                    or D.is_live_demo(robot_id, name, set())):
+                raise B.BatchError('the history robot manifest contains an invalid robot name')
+            display = f'운영자 {labels[name]}' if name in labels else row['owner']
+            owners = db.scalars(select(User.id).where(User.org_id == org, User.display_name == display,
+                User.archived_at.is_(None), User.locked.is_(False))).all()
+            if len(owners) != 1:
+                raise B.BatchError(f'{name}: expected exactly one active owner in the organization')
+            robot = db.get(Robot, robot_id)
+            if robot is None:
+                if db.scalar(select(Robot.id).where(Robot.org_id == org, Robot.name == name,
+                        or_(Robot.archived_at.is_(None), Robot.history_only.is_(True))).limit(1)):
+                    raise B.BatchError(f'{name}: an existing robot already uses this name')
+                db.add(Robot(id=robot_id, org_id=org, name=name, model='unitree_go2',
+                    simulation=True, history_only=True, archived_at=now(), owner_user_id=owners[0],
+                    lease_site=WORLD_SITE.get(world) if name in labels else None,
+                    agent_token_hash=hashlib.sha256(secrets.token_bytes(32)).digest()))
+            elif (robot.org_id != org or not robot.history_only or robot.name != name
+                    or robot.owner_user_id != owners[0]):
+                raise B.BatchError(f'{name}: the existing robot does not match the history manifest')
 
 
 def grayscale_png(width, height, pixels):
@@ -107,14 +178,22 @@ def corridor(assets, world, a, target, half_width):
     return grayscale_png(w,h,pixels), (ox,oy,0.), res, w,h,b,pixels
 
 
-def stage(db, source_org, target_org, actor, source_files, files, assets):
+def stage(db, source_org, target_org, actor, source_files, files, assets, *, worlds=None):
     """Add simulation corridors without altering the approved source floors."""
     assets.mkdir(exist_ok=True, parents=True, mode=0o700)
-    site_id = identifier(target_org, 's30/ui1')
-    db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
-    db.flush()
+    site_id = lock_rehearsal_registry(db, target_org)
+    site = db.get(Site, site_id)
+    if site is None:
+        db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
+        db.flush()
+    elif site.org_id != target_org or site.archived_at or site.purpose != 'SIM':
+        raise B.BatchError('the existing rehearsal site cannot be reused')
     entries = {}
     for key, name, checksum, origin, target, width, conditions, count in MAPS:
+        world = 's30_' + key.replace('-', '_')
+        world_key = world + '/f1'
+        if worlds is not None and world_key not in worlds:
+            continue
         source = db.scalar(select(MapVersion).join(Floor, Floor.approved_version_id == MapVersion.id)
             .where(MapVersion.org_id == source_org, MapVersion.status == 'APPROVED',
                    MapVersion.image_sha256 == bytes.fromhex(checksum), Floor.archived_at.is_(None)))
@@ -125,37 +204,54 @@ def stage(db, source_org, target_org, actor, source_files, files, assets):
             if not (source.origin_x <= x <= source.origin_x + source.width*source.resolution
                     and source.origin_y <= y <= source.origin_y + source.height*source.resolution):
                 raise B.BatchError(f'{name}: published route is outside the approved map')
-        world = 's30_' + key.replace('-', '_')
         raw, xy, res, w, h, endpoint, cells = corridor(assets, world, origin, target, width)
         pixel_sha = hashlib.sha256(raw).digest()
         bld, floor_id = identifier(target_org, 'world/'+world), identifier(target_org, 'world/'+world+'/f1')
-        db.add(Building(id=bld, org_id=target_org, site_id=site_id, name=name, sim_world_id=world))
-        db.flush()
-        floor = Floor(id=floor_id, org_id=target_org, building_id=bld, name=name, level=1,
-                      provenance='SIMULATION', sim_floor_id='f1', floor_z=0.)
-        db.add(floor)
-        db.flush()
         relative = f'maps/s30/{S.mujoco_map(world)}-{pixel_sha.hex()[:12]}.png'
         path = files / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
+        if path.is_file() and hashlib.sha256(path.read_bytes()).digest() != pixel_sha:
+            raise B.BatchError(f'{name}: existing rehearsal image differs from approved corridor')
+        if not path.is_file():
+            pending = path.with_suffix('.partial')
+            pending.write_bytes(raw)
+            pending.replace(path)
         source_map = dict(map_version_id=str(source.id), sha256=checksum, name=name, geometry='approved_waypoint_corridor')
         proof = dict(world_id=world, ros_floor_id='f1', source='SIMULATION', sha256=pixel_sha.hex(),
                      source_pgm_sha256=hashlib.sha256(f'P5\n{w} {h}\n255\n'.encode()+cells).hexdigest())
-        upload = Upload(org_id=target_org, provenance='SIMULATION', image_path=relative, image_sha256=pixel_sha,
-            png_sha256=pixel_sha, size_bytes=len(raw), width=w, height=h, created_by=actor,
-            metadata_json=dict(origin=list(xy), resolution=res, connected_gt=proof, source_map=source_map))
-        db.add(upload)
-        db.flush()
-        version = MapVersion(org_id=target_org, floor_id=floor.id, number=1, upload_id=upload.id, status='APPROVED',
-            provenance='SIMULATION', source='IMPORT', image_path=relative, image_sha256=pixel_sha, width=w, height=h,
-            resolution=res, origin_x=xy[0], origin_y=xy[1], origin_yaw=0., created_by=actor,
-            reason='UI1 승인 원본의 지점 경로를 사용한 2.5D 모의 예행',
-            features=dict(zones=[], waypoints=[], connectors=[], edits=[]))
-        db.add(version)
-        db.flush()
-        floor.approved_version_id = version.id
-        entries[world+'/f1'] = dict(name=name, world_id=world, floor_id='f1', floor_z=0., endpoints=[origin,endpoint],
+        metadata = dict(origin=list(xy), resolution=res, connected_gt=proof, source_map=source_map)
+        building, floor = db.get(Building, bld), db.get(Floor, floor_id)
+        if building is None and floor is None:
+            db.add(Building(id=bld, org_id=target_org, site_id=site_id, name=name, sim_world_id=world))
+            db.flush()
+            floor = Floor(id=floor_id, org_id=target_org, building_id=bld, name=name, level=1,
+                          provenance='SIMULATION', sim_floor_id='f1', floor_z=0.)
+            db.add(floor)
+            db.flush()
+            upload = Upload(org_id=target_org, provenance='SIMULATION', image_path=relative, image_sha256=pixel_sha,
+                png_sha256=pixel_sha, size_bytes=len(raw), width=w, height=h, created_by=actor,
+                metadata_json=metadata)
+            db.add(upload)
+            db.flush()
+            version = MapVersion(org_id=target_org, floor_id=floor.id, number=1, upload_id=upload.id, status='APPROVED',
+                provenance='SIMULATION', source='IMPORT', image_path=relative, image_sha256=pixel_sha, width=w, height=h,
+                resolution=res, origin_x=xy[0], origin_y=xy[1], origin_yaw=0., created_by=actor,
+                reason='UI1 승인 원본의 지점 경로를 사용한 2.5D 모의 예행',
+                features=dict(zones=[], waypoints=[], connectors=[], edits=[]))
+            db.add(version)
+            db.flush()
+            floor.approved_version_id = version.id
+        else:
+            version = db.get(MapVersion, floor.approved_version_id) if floor and floor.approved_version_id else None
+            upload = db.get(Upload, version.upload_id) if version else None
+            if (building is None or floor is None or building.org_id != target_org or building.site_id != site_id
+                    or building.sim_world_id != world or building.archived_at or floor.archived_at
+                    or floor.org_id != target_org or floor.building_id != bld or floor.sim_floor_id != 'f1'
+                    or floor.floor_z != 0 or version is None or version.floor_id != floor.id
+                    or version.status != 'APPROVED' or version.image_sha256 != pixel_sha or version.image_path != relative
+                    or upload is None or upload.metadata_json != metadata):
+                raise B.BatchError(f'{name}: existing rehearsal map differs from the approved corridor')
+        entries[world_key] = dict(name=name, world_id=world, floor_id='f1', floor_z=0., endpoints=[origin,endpoint],
                                    conditions=conditions, source_map=source_map, count=count)
     B.replace_json(assets/'maps.json', [dict(id=S.mujoco_map(e['world_id']), name=e['name']) for e in entries.values()])
     return entries
@@ -204,7 +300,7 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
         for episode in episodes:
             episode['videos'] = S.episode_videos(episode, output/'videos', render=True)
         reports = D.write_all(factory, org, files, batch, specs, episodes, output/'videos')
-        refused = [row for row in reports if row['status'] != 'WRITTEN']
+        refused = [row for row in reports if row['status'] not in ('WRITTEN', 'EXISTS')]
         if len(reports) != D.DAYS * len(rosters[world]) or refused:
             raise B.BatchError(f'{world}: rehearsal storage rejected a run: {refused[:3]}')
         B.replace_json(output/f'{batch}.json', D.summary(specs, episodes, reports))
@@ -221,6 +317,11 @@ def main(argv=None):
     parser.add_argument('--roster', required=True, type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
     parser.add_argument('--fleet', '--exclude-fleet', dest='fleet', required=True, type=Path,
                         help='S8 fleet8.json, used to pin the seven real registry UUIDs for simulation history')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--s8-only', action='store_true', help='backfill only the seven existing S8 simulators')
+    mode.add_argument('--auxiliary-only', action='store_true', help='backfill only the 20 history-only simulators')
+    parser.add_argument('--provision-history', type=Path,
+                        help='with --auxiliary-only, create missing history-only robots from the reviewed manifest')
     parser.add_argument('--end-date', required=True, type=date.fromisoformat)
     parser.add_argument('--seed', required=True, type=int)
     parser.add_argument('--jobs', type=int, default=16, choices=range(1, 17))
@@ -231,8 +332,14 @@ def main(argv=None):
     counts.update({'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS})
     roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     links, excluded = fleet_history_links(args.fleet)
-    validate_fleet_roster(roster, links, excluded)
-    if {key: len(ids) for key, ids in roster.items()} != counts:
+    if args.provision_history and not args.auxiliary_only:
+        parser.error('--provision-history requires --auxiliary-only')
+    if args.auxiliary_only:
+        excluded |= set(links)
+        counts = Counter(counts) - Counter(links.values())
+        links = {}
+    validate_fleet_roster(roster, links, excluded, s8_only=args.s8_only)
+    if not args.s8_only and {key: len(ids) for key, ids in roster.items()} != counts:
         parser.error('roster must contain the required number of simulation robots per map')
     args.out.mkdir(mode=0o700, exist_ok=True, parents=True)
     files, assets = Path(os.environ['FH_FILES_ROOT']), args.out / 'assets'
@@ -246,8 +353,12 @@ def main(argv=None):
             if (actor is None or actor.org_id != args.org or actor.role != 'ORG_ADMIN'
                     or actor.locked or actor.archived_at is not None):
                 raise B.BatchError('rehearsal administrator is not active')
-            profiles = {D.PLANT_ENTRY: None, **stage(db, args.source_org, args.org, args.actor,
-                                                    args.approved_files, files, assets)}
+            if args.provision_history:
+                provision_history_robots(db, args.org, roster, json.loads(args.provision_history.read_text()))
+            validate_roster_owners(db, args.org, roster, s8_only=args.s8_only, auxiliary_only=args.auxiliary_only)
+            profiles = {D.PLANT_ENTRY: None} if D.PLANT_ENTRY in roster else {}
+            profiles.update(stage(db, args.source_org, args.org, args.actor,
+                                  args.approved_files, files, assets, worlds=roster))
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
                  end_day=args.end_date, jobs=args.jobs, fleet_links=links)

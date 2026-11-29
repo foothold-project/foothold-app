@@ -98,7 +98,7 @@ def require_free(db, org_id, robot_id, start, end, fail, exclude=None):
 
 def scenario_version(db, user, scenario_id, number, fail):
     scenario = db.scalar(select(Scenario).where(Scenario.org_id == user.org_id, Scenario.id == scenario_id))
-    if scenario is None:
+    if scenario is None or scenario.sim_history:
         fail(404, 'NOT_FOUND', '시나리오를 찾을 수 없습니다.')
     version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == user.org_id,
         ScenarioVersion.scenario_id == scenario.id,
@@ -194,7 +194,7 @@ def install(app, DB, Identity, fail):
             day = now().astimezone(zone_of(tz, fail)).date()
         start, end = day_range(day, tz, fail)
         query = select(ScheduleSlot).where(ScheduleSlot.org_id == auth[0].org_id,
-            ScheduleSlot.start_at < end, ScheduleSlot.end_at > start)
+            ScheduleSlot.sim_history.is_(False), ScheduleSlot.start_at < end, ScheduleSlot.end_at > start)
         if robot_id is not None:
             query = query.where(ScheduleSlot.robot_id == robot_id)
         rows = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id))

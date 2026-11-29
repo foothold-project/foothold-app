@@ -69,8 +69,8 @@ def scenario_plan(factory, org_id, robot_id, scenario_id, version):
     """The same fixed plan the agent would receive (scenario/1, map proof checked)."""
     with factory() as db:
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))
-        if robot is None or robot.simulation is not True or robot.archived_at is not None:
-            raise HistoryRefused('history is written for live simulation robots only')
+        if robot is None or robot.simulation is not True or (robot.archived_at and not robot.history_only):
+            raise HistoryRefused('history requires an active or history-only simulation robot')
         try:
             row, plan = fixed_scenario(db, robot, scenario_id, version, reject)
         except ReportRejected as exc:
@@ -140,8 +140,8 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
     key, run_id, instance = history_identity(batch, robot_id, start_at)
     with factory() as db:
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))
-        if robot is None or robot.simulation is not True or robot.archived_at is not None:
-            raise HistoryRefused('history is written for live simulation robots only')
+        if robot is None or robot.simulation is not True or (robot.archived_at and not robot.history_only):
+            raise HistoryRefused('history requires an active or history-only simulation robot')
         user = user_id or robot.owner_user_id
         if user is None:
             raise HistoryRefused('robot has no owner to start its runs')

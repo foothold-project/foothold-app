@@ -17,6 +17,23 @@
           "title": "Id",
           "type": "string"
         },
+        "lease_site": {
+          "anyOf": [
+            {
+              "enum": [
+                "factory",
+                "tunnel",
+                "overseas"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lease Site"
+        },
         "locked": {
           "title": "Locked",
           "type": "boolean"

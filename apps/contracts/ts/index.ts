@@ -965,6 +965,7 @@ export interface LoginResponse {
   username: string;
   display_name: string;
   role: "ORG_ADMIN" | "OPERATOR";
+  lease_site?: "factory" | "tunnel" | "overseas" | null;
   locked: boolean;
   robot_ids: string[];
   created_at: string;
@@ -1432,6 +1433,7 @@ export interface Me {
   username: string;
   display_name: string;
   role: "ORG_ADMIN" | "OPERATOR";
+  lease_site?: "factory" | "tunnel" | "overseas" | null;
   locked: boolean;
   robot_ids: string[];
   created_at: string;
@@ -3770,6 +3772,7 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
+  lease_supervisor?: true | null;
   /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · take (총괄 · 아무도 안 잡은 로봇, 결정 81 · 같은 사람이 다른 기기에서 쥠: 확인 뒤 lease.take handover) · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다. */
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
@@ -4721,6 +4724,7 @@ export interface User {
   username: string;
   display_name: string;
   role: "ORG_ADMIN" | "OPERATOR";
+  lease_site?: "factory" | "tunnel" | "overseas" | null;
   locked: boolean;
   robot_ids: string[];
   created_at: string;

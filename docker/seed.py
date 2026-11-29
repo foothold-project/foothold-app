@@ -20,7 +20,7 @@ ACCOUNTS = tuple(
     (username, person.name, 'OPERATOR')
     for username, person in zip(
         ('local-operator', 'local-operator-2', 'local-demo-operator-3',
-         'local-demo-operator-4', 'local-demo-operator-5'), OPERATORS, strict=True,
+         'local-demo-operator-4', 'local-demo-operator-5', 'local-demo-operator-6'), OPERATORS, strict=True,
     )
 )
 LEGACY_OPERATOR_NAMES = ('로컬 운영자', '로컬 운영자 2')

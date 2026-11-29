@@ -4,7 +4,7 @@ import type { CurrentRun, Device, Go2RobotInfo, Location, PhoneRelayState, Robot
 /** 배터리 화면 표시(정수 %): 서버 값은 그대로 두고 그릴 때만. 0 초과 1 미만은 0 이 아니라 1(남아 있음을 숨기지 않음), 나머지는 반올림 */
 export const batPct = (v: number) => (v > 0 && v < 1 ? 1 : Math.floor(v + 1e-6));   // 1 이상은 내림(높게 보이지 않게) · 소수 오차는 위 정수로
 export type Role = 'ORG_ADMIN' | 'OPERATOR';
-export type User = { id: string; name: string; role: Role };
+export type User = { id: string; name: string; role: Role; leaseSite?: 'factory' | 'tunnel' | 'overseas' | null };
 /** 로봇 요약 상태(02 §4 «로봇 요약 상태와 실행 상태»). 끊긴 로봇이면 마지막 확인 값 */
 export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' | 'IDLE';
 /** online = connection ONLINE. status null = 아직 상태를 받은 적 없음(연결 전). seenAt = 마지막 확인 시각. mission = current_run(끝나지 않은 실행) 이름.
@@ -15,6 +15,7 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
 export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
+  leaseSupervisor?: boolean;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
   /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
@@ -127,6 +128,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   statusSince: sinceOf(r), latchReason: (r as RobotSummary & { latch_reason?: string | null }).latch_reason ?? null,
   demo: (r as RobotSummary & { demo?: boolean }).demo,
   leaseActions: (r as RobotSummary & { lease_actions?: string | null }).lease_actions ?? null,   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
+  leaseSupervisor: r.lease_supervisor === true,
 });
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)
 const sinceOf = (r: RobotSummary & { status_since?: string | null }) => (typeof r.status_since === 'string' && r.status_since ? { status: r.status, at: r.status_since } : null);
