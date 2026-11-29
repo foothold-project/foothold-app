@@ -19,6 +19,9 @@
 /* 목록이 칸보다 길면 칸 안에서만 넘긴다(화면은 스크롤 0) · 타일 테두리 · 고른 테가 잘리지 않게 */
 .u33 .list{overflow-y:auto;scrollbar-width:none}
 .u33 .list::-webkit-scrollbar{display:none}
+.u33 .u33-history-filter{display:flex;align-items:center;gap:8px;padding:0 4px;font-size:12px;font-weight:700}
+.u33 .u33-history-filter select{flex:1;min-width:0;min-height:44px;padding:4px 10px;border:1px solid currentColor;border-radius:10px;background:transparent;color:inherit;font:inherit;color-scheme:dark}
+.u33.light .u33-history-filter select{color-scheme:light}
 /* 오른쪽 칸: 긴 문장은 줄바꿈, 아래 단추와 겹치지 않게 넘김 */
 .u33 .det{overflow-y:auto;scrollbar-width:none}
 .u33 .det:has(.act2){padding-bottom:62px}

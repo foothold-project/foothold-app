@@ -267,7 +267,9 @@ function place(r: Rig, pose: Pose, mo: Motion, w: number, h: number, view: View 
 
 /** 그림 칸 — 3D(메시 또는 상자, WebGL 이 없으면 선 그림) + 관절 값·화살표 글자. 그림 안에 자리가 없는 관절 값은 그림 아래 줄. showJoints=false 면 관절 값 숨김.
  *  temps = 관절 온도 12개(JOINTS 순서, °C, 모르면 null) — 관절 자리 점을 온도 색으로(없으면 회색) + 범례. 점에 마우스·키보드 초점·누름 = «이름 온도 · 각도» 설명 */
-export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null }: { pose: Pose; motion?: Motion; showJoints?: boolean; temps?: (number | null)[] | null }) {
+export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = true, poseLabel, temps = null }: {
+  pose: Pose; motion?: Motion; showJoints?: boolean; showTemps?: boolean; poseLabel?: string; temps?: (number | null)[] | null;
+}) {
   const box = useRef<HTMLDivElement>(null), gl = useRef<THREE.WebGLRenderer | null>(null);
   const [rig] = useState(() => { const r = makeRig(typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)); dress(r, null); return r; });
   const [tip, setTip] = useState(-1), [fail, setFail] = useState(false), [size, setSize] = useState({ w: 300, h: 260 }), [kind, setKind] = useState(rig.kind);
@@ -335,7 +337,7 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null
   const k = at.sketch, line = (p: readonly (readonly [number, number])[]) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return <div className="pd-go2" data-go2-model={kind}>
     {/* 끌기 = 돌려 보기 · 휠 = 확대 · 두 번 누름 = 처음 보기. 눌러도 초점을 옮기지 않는다(mousedown 기본 막음 — 조종 키 입력 그대로, serverdrive 11-11 과 같은 이유). 그림만 — 명령 0 */}
-    <div ref={box} className="pd-go2-view" role="img" aria-label={pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)'}
+    <div ref={box} className="pd-go2-view" role="img" aria-label={poseLabel ?? (pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)')}
       data-go2-orbit={moved ? 'moved' : 'home'} style={{ touchAction: 'none', cursor: 'grab' }}
       onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(HOME)}
       onPointerDown={(e) => { if (e.button) return; drag.current = { x: sx(e), y: sy(e) }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
@@ -358,14 +360,14 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null
     </div>
     {moved && <button type="button" className="btn" data-go2-home onMouseDown={(e) => e.preventDefault()} onClick={() => setView(HOME)}
       style={{ position: 'absolute', zIndex: 3, left: RESET.x, top: RESET.y, width: RESET.w, height: RESET.h, minHeight: 0, padding: 0, fontSize: 12 }}>처음 보기</button>}
-    {(q || temps) && <div className="pd-go2-dots" role="group" aria-label="관절 온도" style={{ width: size.w, height: size.h, zIndex: 2 }}>
+    {showTemps && (q || temps) && <div className="pd-go2-dots" role="group" aria-label="관절 온도" style={{ width: size.w, height: size.h, zIndex: 2 }}>
       {at.joints.map((j, i) => <button key={JOINTS[i]} type="button" className="pd-dot" data-go2-temp={JOINTS[i]} aria-label={tipText(i)} aria-describedby={tip === i ? 'pd-go2-tip' : undefined}
         style={{ left: j.x, top: j.y, zIndex: near[i], background: tempColor(cOf(i)) }}
         onMouseEnter={() => setTip(i)} onMouseLeave={() => setTip(-1)} onFocus={() => setTip(i)} onBlur={() => setTip(-1)} onClick={() => setTip(i)} />)}
       <span className="pd-legend" data-go2-legend style={{ width: LEGEND.w, height: LEGEND.h, right: LEGEND.pad, bottom: LEGEND.pad }}>
         {TEMP_MIN}°C<i style={{ background: `linear-gradient(90deg, ${RAMP.join(', ')})` }} />{TEMP_MAX}°C<i className="pd-legend-none" style={{ background: NO_TEMP }} title="온도 모름" /></span>
     </div>}
-    {(q || temps) && tj && <span ref={tipEl} id="pd-go2-tip" className="pd-tip" role="tooltip" data-go2-tip style={{ left: Math.min(Math.max(tj.x, 70), size.w - 70), top: tj.y - 9 }}>{tipText(tip)}</span>}
+    {showTemps && (q || temps) && tj && <span ref={tipEl} id="pd-go2-tip" className="pd-tip" role="tooltip" data-go2-tip style={{ left: Math.min(Math.max(tj.x, 70), size.w - 70), top: tj.y - 9 }}>{tipText(tip)}</span>}
     {fail && <p className="pd-go2-fail">간단한 그림(3D 를 못 그리는 브라우저)</p>}
     {spill.length > 0 && <ul className="pd-go2-more" aria-label="그림에 다 못 넣은 관절 값" data-go2-more>
       {spill.map((t) => <li key={t.name}><b>{jointName(t.name)}</b>{val(t)}</li>)}

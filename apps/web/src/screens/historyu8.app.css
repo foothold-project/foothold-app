@@ -86,6 +86,11 @@
 .u8 .empty .art{width:560px;height:340px}
 .u8 .empty h2{font-size:26px;font-weight:800;letter-spacing:-.02em;margin-top:18px}
 .u8 .empty p{font-size:15px;font-weight:600;color:var(--mu2);margin-top:10px;line-height:1.6}
+.u8 .u8-empty-sim{position:absolute;top:108px;right:44px}
+.u8 .u8-history-scope button{flex:1;justify-content:center;white-space:nowrap}
+.u8 .u8-history-dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:8px 4px}
+.u8 .u8-history-dates label{color:var(--mu2);display:grid;gap:4px;font-size:12.5px}
+.u8 .u8-history-dates input{min-width:0;width:100%;font-size:14px}
 
 /* 밝은 판(시안은 어둠 판만): 화면 <style> 의 어둠 전용 흰 글자 · 흰 테두리를 DESIGN.md 밝음 1 값으로. 공통 유리 · 단추 · 판은 light.pv.css */
 .proto.light.u8 .cat,.proto.light.u8 .tg,.proto.light.u8 .catx,.proto.light.u8 .cl,.proto.light.u8 .ev .tm{color:#3A413D}

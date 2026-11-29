@@ -119,27 +119,35 @@ const Detail = ({ e, n, id }: { e: Ev; n: Names; id: string }) => { const r = n.
   </div>; };
 
 /** 필터(기간은 날짜 칸 값 yyyy-mm-dd · 그날 0시부터 끝까지, 브라우저 시간대) */
-export type Filter = { category: string; severity: string; robot: string; from: string; to: string };
+export type Filter = { category: string; severity: string; robot: string; from: string; to: string; source?: 'sim_history' };
 export const NONE: Filter = { category: '', severity: '', robot: '', from: '', to: '' };
 /** 현지 오늘에서 n 일 전 yyyy-mm-dd */
 export const back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
 /** 기간 빠른 단추: 오늘 포함 n 일(0 = 오늘만) */
-export const QUICK: [string, number][] = [['오늘', 0], ['7 일', 6], ['30 일', 29]];
+export const QUICK: [string, number][] = [['오늘', 0], ['7 일', 6], ['14 일', 13], ['30 일', 29]];
+/** S4의 날짜는 서울 기준으로 지난 날만 채운다. 일반 기록은 기존 현지 날짜를 쓴다. */
+export function historyRange(daysBefore: number, source?: Filter['source'], now = new Date()) {
+  if (!source) return { from: back(daysBefore), to: back(0) };
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const before = (n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  return { from: before(daysBefore + 1), to: before(1) };
+}
 /** 날짜 칸 값 + 시각 → ISO. 서버가 못 읽는 날짜(날짜 칸이 받는 다섯 자리 연도 등)는 null · toISOString 의 RangeError 를 렌더까지 올리지 않는다 */
-function iso(day: string, time: string) {
-  const d = /^\d{4}-\d\d-\d\d$/.test(day) ? new Date(`${day}T${time}`) : null;
+function iso(day: string, time: string, source?: Filter['source']) {
+  const d = /^\d{4}-\d\d-\d\d$/.test(day) ? new Date(`${day}T${time}${source ? '+09:00' : ''}`) : null;
   const s = d && !isNaN(d.getTime()) ? d.toISOString() : '';
   return /^\d{4}-/.test(s) ? s : null;   // UTC 로 옮기며 연도가 네 자리를 벗어나는 경계(0000·9999년 끝)도 거른다
 }
 /** 필터 → 요청 매개변수. 기간 날짜를 읽을 수 없으면 null(요청하지 않고 칸 안에 안내) */
 export function params(f: Filter) {
-  const q = new URLSearchParams(), from = f.from && iso(f.from, '00:00:00'), to = f.to && iso(f.to, '23:59:59.999');
-  if (from === null || to === null) return null;
+  const q = new URLSearchParams(), from = f.from && iso(f.from, '00:00:00', f.source), to = f.to && iso(f.to, '23:59:59.999', f.source);
+  if (from === null || to === null || (from && to && from > to)) return null;
   if (f.category) q.set('category', f.category);
   if (f.severity) q.set('severity', f.severity);
   if (f.robot) q.set('robot_id', f.robot);
+  if (f.source) q.set('source', f.source);
   if (from) q.set('from', from);
-  if (to) q.set('to', to);
+  if (to) q.set('to', f.source ? to.replace(/Z$/, '999Z') : to);
   return q;
 }
 export const BAD_DAY = new ApiFail(0, 'BAD_DATE', '기간 날짜를 읽을 수 없습니다. yyyy/mm/dd 날짜(예: 2026/10/20)로 다시 쓰세요.');
