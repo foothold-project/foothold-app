@@ -169,6 +169,21 @@ export const EN: Record<string, string> = {
   '배터리': 'Battery', '주의 · 반복 알림': 'Caution · repeats', '위험 · 반복 알림': 'Danger · repeats',
   '받는 곳': 'Recipients', 'PC 위쪽 알림 종': 'PC top-bar bell', '소리': 'Sound', '경고 · 위험': 'Warning · Danger',
   '멈춤': 'Stopped',
+  '주의 시작 온도': 'Caution starts at', '경고 시작 온도': 'Warning starts at', '위험 시작 온도': 'Danger starts at',
+  '주의 < 경고 < 위험 순으로 넣으세요.': 'Enter them in order: Caution < Warning < Danger.',
+  '30 ~ 100 °C 정수로 넣으세요.': 'Enter a whole number from 30 to 100 °C.', '위험은 30 ~ 110 °C 정수로 넣으세요.': 'Enter a whole number from 30 to 110 °C for Danger.',
+  '저장된 다른 기준과 순서가 맞지 않아 저장하지 않았습니다. 주의 < 경고 < 위험 순으로 고치세요.': 'Not saved: out of order with the other saved levels. Keep Caution < Warning < Danger.',
+  '범위 밖 값이라 저장하지 않았습니다. 주의 · 경고는 30 ~ 100, 위험은 30 ~ 110 °C 정수입니다.': 'Not saved: out of range. Caution and Warning take 30 to 100, Danger 30 to 110 °C, whole numbers.',
+  '시뮬은 50 · 60 °C 를 넘을 때만 보고해 50 °C 아래 기준은 아직 효과가 없습니다. 위험 단계는 화면 표시만 합니다. 실기는 서버 온도 알림이 아직 없습니다.': 'The sim only reports above 50 and 60 °C, so levels below 50 °C have no effect yet. Danger is shown on screen only. Physical robots have no server temperature alerts yet.',
+  '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).': 'The server cannot store joint temperature levels yet (design defaults 50 · 60 · 70 °C).',
+  '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.': 'Stored only. Nothing plays a sound yet.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
+  // 로봇 추가 거절(pairing.tsx ADD_FAIL · 서버 단위 1 · 2)
+  '고른 시작 지점이 이 층 지도에 없습니다. 지도에서 지점을 다시 고르세요.': 'That start point is not on this floor map. Pick a point on the map again.',
+  '시작 자리가 지도 밖입니다. 지도 안쪽 자리를 고르세요.': 'The start spot is outside the map. Pick a spot inside the map.',
+  '시작 자리가 막힌 칸이거나 진입 금지 구역입니다. 빈 바닥을 고르세요.': 'The start spot is blocked or in a no-go zone. Pick open floor.',
+  '이 층에 승인된 지도가 없어 시작 자리를 정할 수 없습니다. 지도를 승인한 뒤 다시 하세요.': 'This floor has no approved map, so no start spot can be set. Approve a map, then try again.',
+  '같은 이름의 로봇이 이미 있습니다. 다른 이름을 넣으세요.': 'A robot with this name already exists. Enter a different name.',
+  '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.': 'That floor was not found. Reload the floor list and pick again.',
 
 
   // 조작(u9_7)

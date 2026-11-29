@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import type { PairingClaimed, RobotSummary, User as ApiUser } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
-import { MAKING, OS_NAME, Scan, WHY, myOs, useInstallers } from '../../pairing';
+import { ADD_FAIL, MAKING, OS_NAME, Scan, WHY, myOs, useInstallers } from '../../pairing';
 import { useTheme } from '../../theme';
 import { KindIcon } from '../u4/kindicon';
 import { Pick } from '../u4/pick';
 import './robot-add.css';
 
 const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
-const failText = (f: ApiFail) => {
+export const failText = (f: ApiFail) => {
+  if (ADD_FAIL[f.code]) return ADD_FAIL[f.code];
   if (f.code === 'PAIRING_NOT_FOUND' || f.status === 404) return NOT_FOUND;
   if (f.code === 'ROBOT_ALREADY_PAIRED') return '다른 운영 관리자가 담당하는 로봇입니다. 담당자에게 넘겨받기를 요청하세요.';
   if (f.status === 403) return '운영 관리자 계정으로 로그인해야 로봇을 연결할 수 있습니다.';
@@ -141,7 +142,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
     } catch (e) {
       const f = e as ApiFail;
       if (f.code === 'CANCELED') return;
-      if (f.status === 404) reset();
+      if (f.status === 404 && f.code !== 'FLOOR_NOT_FOUND') reset();
       setMessage(failText(f));
     } finally { settled(); }
   };

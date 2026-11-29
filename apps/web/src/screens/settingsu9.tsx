@@ -48,7 +48,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'account' && <Account user={c.user} admin={admin} cancel={c.cancel} logout={c.logout} openPw={() => setPw(true)} setMe={c.setMe} />}
     {at === 'users' && admin && <Users me={c.user} cancel={c.cancel} />}
     {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
-    {at === 'alerts' && <Alerts cancel={c.cancel} />}
+    {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
     {at === 'controls' && <Controls openVoiceGuide={() => {
       setPage('voice');
@@ -280,11 +280,52 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
   </>;
 }
 
-/** 알림(u9_5). 관절 온도 단계 · 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
- *  배터리 주의 = 조직 설정 battery_low_pct. 켜고 끄는 스위치는 서버 값이 없어 잠근다(lock) */
-function Alerts({ cancel }: { cancel?: AbortSignal }) {
-  const org = useLoad(() => api.settings(cancel), []);
-  const low = org.v?.battery_low_pct;
+type Temp = 'joint_temp_caution_c' | 'joint_temp_warning_c' | 'joint_temp_danger_c';
+/** 관절 온도 세 칸: 계약 이름 · 시안 눈금 자리(px) · 위 끝 · 화면 이름(서버 ed292210: 주의 · 경고 30~100, 위험 30~110 정수) */
+const TEMPS: { k: Temp; x: number; max: number; label: string; design: number }[] = [
+  { k: 'joint_temp_caution_c', x: 558, max: 100, label: '주의 시작 온도', design: 50 },
+  { k: 'joint_temp_warning_c', x: 838, max: 100, label: '경고 시작 온도', design: 60 },
+  { k: 'joint_temp_danger_c', x: 1118, max: 110, label: '위험 시작 온도', design: 70 },
+];
+export const TEMP_ORDER = '주의 < 경고 < 위험 순으로 넣으세요.';
+export const TEMP_ORDER_422 = '저장된 다른 기준과 순서가 맞지 않아 저장하지 않았습니다. 주의 < 경고 < 위험 순으로 고치세요.';
+export const TEMP_RANGE_400 = '범위 밖 값이라 저장하지 않았습니다. 주의 · 경고는 30 ~ 100, 위험은 30 ~ 110 °C 정수입니다.';
+/** 관절 온도 한계(서버 ed292210 · app-lx): 화면에 그대로 밝힌다 */
+export const TEMP_LIMITS = '시뮬은 50 · 60 °C 를 넘을 때만 보고해 50 °C 아래 기준은 아직 효과가 없습니다. 위험 단계는 화면 표시만 합니다. 실기는 서버 온도 알림이 아직 없습니다.';
+export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
+/** 소리 스위치(alert_sound): 값은 저장되지만 소리를 내는 곳이 아직 없다(서버 ed292210) → 스위치는 열고 「저장만」 을 밝힌다 */
+export const SOUND_STORED = '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.';
+/** 한 칸 검사: 정수 · 범위, 그리고 서버가 합쳐 볼 저장값(stored)과 순서. 맞으면 '' */
+export function tempCheck(stored: Record<Temp, number>, k: Temp, raw: string): string {
+  const t = TEMPS.find((x) => x.k === k)!, n = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  if (!Number.isInteger(n) || n < 30 || n > t.max) return t.max === 110 ? '위험은 30 ~ 110 °C 정수로 넣으세요.' : '30 ~ 100 °C 정수로 넣으세요.';
+  const v = { ...stored, [k]: n };
+  return v.joint_temp_caution_c < v.joint_temp_warning_c && v.joint_temp_warning_c < v.joint_temp_danger_c ? '' : TEMP_ORDER;
+}
+/** PATCH /org/settings 거절 → 읽을 글: 422 = 순서(저장값과 합쳐 본 것) · 400 = 범위 · 형식 · 403 = 총괄만 */
+export const alertFail = (f: ApiFail) => f.status === 422 ? TEMP_ORDER_422 : f.status === 400 ? TEMP_RANGE_400 : f.status === 403 ? ONLY_ADMIN : f.message;
+
+/** 알림(u9_5). 관절 온도 단계 = 조직 설정 joint_temp_*_c(총괄만 바꿈 · 옛 서버면 시안 값 50 · 60 · 70 + 까닭). 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
+ *  배터리 주의 = 조직 설정 battery_low_pct. 소리 = alert_sound(저장만 · 소리 내는 곳 없음을 밝힘) */
+function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
+  const org = useOrgSettings(cancel, alertFail);
+  const low = org.v?.battery_low_pct, sound = org.v?.alert_sound;
+  const c = org.v?.joint_temp_caution_c, w = org.v?.joint_temp_warning_c, d = org.v?.joint_temp_danger_c;
+  const temps = c != null && w != null && d != null ? { joint_temp_caution_c: c, joint_temp_warning_c: w, joint_temp_danger_c: d } : null;
+  const [draft, setDraft] = useState<Partial<Record<Temp, string>>>({}), [bad, setBad] = useState<{ k: Temp | 'alert_sound'; why: string } | null>(null);
+  const edit = admin && !!temps;
+  const commit = async (k: Temp) => {
+    const raw = draft[k];
+    if (!temps || raw == null || org.busy) return;
+    if (raw.trim() === String(temps[k])) { setDraft(({ [k]: _, ...x }) => x); setBad(null); return; }
+    const why = tempCheck(temps, k, raw);
+    if (why) { setBad({ k, why }); return; }
+    setBad(null);
+    if (await org.save({ [k]: Number(raw.trim()) })) setDraft(({ [k]: _, ...x }) => x); else setBad({ k, why: '' });   // why '' = 서버 글(org.err)
+  };
+  const flip = async () => { if (admin && sound != null && !org.busy) { setBad(null); if (!await org.save({ alert_sound: !sound })) setBad({ k: 'alert_sound', why: '' }); } };
+  const why = (k: Temp | 'alert_sound') => bad?.k === k ? bad.why || org.err : '';
+  const tempWhy = TEMPS.find((t) => why(t.k));
   return <>
   <div className="hd"><span className="ttl">알림</span>
     <p>언제 알릴지 정합니다. 단계마다 숫자와 글을 함께 보여 줍니다.</p></div>
@@ -299,13 +340,18 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
       <div style={{position:"absolute",left:"854.0px",top:"55px",fontSize:"15px",fontWeight:800,color:"#fff",textShadow:"0 1px 2px rgba(0,0,0,.3)"}}>경고</div>
       <div style={{position:"absolute",left:"1120.0px",width:"276.0px",top:"44px",height:"44px",borderRadius:"10px",background:"#ff4d4f",opacity:0.95,boxShadow:"inset 0 1px 0 rgba(255,255,255,.3)"}} />
       <div style={{position:"absolute",left:"1134.0px",top:"55px",fontSize:"15px",fontWeight:800,color:"#fff",textShadow:"0 1px 2px rgba(0,0,0,.3)"}}>위험</div>
-      <div style={{position:"absolute",left:"558.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>50 °C</div>
-      <div style={{position:"absolute",left:"558.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} />
-      <div style={{position:"absolute",left:"838.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>60 °C</div>
-      <div style={{position:"absolute",left:"838.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} />
-      <div style={{position:"absolute",left:"1118.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>70 °C</div>
-      <div style={{position:"absolute",left:"1118.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} /></div>
-    <div className="row" style={{gap:"28px",marginTop:"22px",fontSize:"14.5px",fontWeight:700}}><span className="row" style={{gap:"8px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>모터 보호 기능이 작동하면 온도와 상관없이 위험</span><span className="row mu2" style={{gap:"8px",fontWeight:600}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>알림은 로봇을 세우지 않고, 멈출지 물어봅니다.</span></div></div>
+      {TEMPS.map((t) => <div key={t.k}>
+        {edit ? <div className={why(t.k) ? 'inp bad' : 'inp'} style={{position:"absolute",left:`${t.x}px`,top:"-6px",transform:"translateX(-50%)",height:"38px",width:"112px",padding:"0 10px",gap:"4px"}}>
+          <input type="number" min={30} max={t.max} step={1} inputMode="numeric" aria-label={t.label} aria-invalid={!!why(t.k) || undefined} aria-describedby={why(t.k) ? 'u9-temp-why' : undefined}
+            value={draft[t.k] ?? String(temps![t.k])} readOnly={org.busy} onChange={(e) => { const v = e.target.value; setDraft((x) => ({ ...x, [t.k]: v })); }}
+            onBlur={() => commit(t.k)} onKeyDown={(e) => { if (e.key === 'Enter') commit(t.k); }} data-u9-temp={t.k}
+            style={{width:"58px",background:"transparent",border:0,color:"inherit",font:"inherit",fontSize:"20px",fontWeight:800,textAlign:"right",outline:"none"}} /><span style={{fontSize:"16px",fontWeight:800}}>°C</span></div>
+        : <div style={{position:"absolute",left:`${t.x}px`,top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}} data-u9-temp={t.k}>{temps?.[t.k] ?? t.design} °C</div>}
+        <div style={{position:"absolute",left:`${t.x}px`,top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} /></div>)}
+      {tempWhy && <div id="u9-temp-why" role="alert" className="why" style={{position:"absolute",left:`${tempWhy.x - 56}px`,top:"100px",margin:0,whiteSpace:"nowrap",color:"#ff4d4f",fontSize:"12.5px"}} data-why>{why(tempWhy.k)}</div>}</div>
+    <div className="row" style={{gap:"28px",marginTop:"22px",fontSize:"14.5px",fontWeight:700}}><span className="row" style={{gap:"8px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>모터 보호 기능이 작동하면 온도와 상관없이 위험</span><span className="row mu2" style={{gap:"8px",fontWeight:600}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>알림은 로봇을 세우지 않고, 멈출지 물어봅니다.</span></div>
+    {org.v && temps && !admin && <div className="why" style={{marginTop:"12px",color:"#f2b705"}} data-u9-temp-admin>{ONLY_ADMIN}</div>}
+    {org.v && <p className="why" style={{marginTop:temps && !admin ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-note data-why>{temps ? TEMP_LIMITS : TEMP_NO_SERVER}</p>}</div>
   <div className="pane" style={{left:"368px",top:"464px",width:"560px",height:"300px"}}>
     <div className="ph"><span className="ttl">이상 감지</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="rw" style={{minHeight:"76px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>
@@ -329,8 +375,9 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
       <div className="r"><span className="mu2">항상 표시</span></div></div>
     <PushSettings cancel={cancel} />
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
-      <div>소리</div>
-      <div className="r">{FIXED_SETTING}</div></div></div>
+      <div>소리{sound != null && <small data-u9-sound-note>{!admin ? ONLY_ADMIN : why('alert_sound') || SOUND_STORED}</small>}</div>
+      <div className="r">{sound == null ? FIXED_SETTING : <span className={`sw${sound ? ' on' : ''}${admin ? '' : ' lock'}`} role="switch" tabIndex={admin ? 0 : -1} aria-checked={sound} aria-disabled={!admin || undefined} aria-label="경고 · 위험 알림 소리"
+        onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }} data-u9-sound />}</div></div></div>
   <div className="pane" style={{left: 368, top: 788, width: 1528, height: grow(268)}}>
     <div className="ph"><span className="ttl">받을 알림</span></div>
     <NotificationPreferences cancel={cancel} />

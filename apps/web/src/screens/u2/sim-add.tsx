@@ -4,6 +4,7 @@ import { api, type ApiFail } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
 import { AddFrame } from './pairflow';
+import { ADD_FAIL } from '../../pairing';
 import { Pick } from '../u4/pick';
 import { KindIcon } from '../u4/kindicon';
 
@@ -60,7 +61,7 @@ export function SimAdd({ user, close, done, cancel }: {
       const f = e as ApiFail;
       if (f.code === 'CANCELED') return;
       if (robot) {
-        setMessage(`시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다. ${f.message}`);
+        setMessage(`시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다. ${ADD_FAIL[f.code] ?? f.message}`);
       } else if (f.code === 'SIM_SLOT_BUSY' && available) {
         setExcluded((ids) => [...ids, available]);
         setMessage('다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.');
@@ -68,7 +69,7 @@ export function SimAdd({ user, close, done, cancel }: {
         setUncertain(true);
         setMessage('시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.');
       } else {
-        setMessage(f.message);
+        setMessage(ADD_FAIL[f.code] ?? f.message);
       }
     } finally {
       working.current = false;

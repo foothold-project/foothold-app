@@ -18,8 +18,18 @@ type Cancel = { cancel?: AbortSignal };
 const QR = /^foothold-pair:(\d{6})$/;
 
 const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
+/** 로봇 추가 거절 code → 읽을 글(app-lx 서버 단위 1 · 2: 시뮬 추가 이름 · 시작 자리 3a320b07, 연결 확인 층 e85702b1). 시뮬 추가 · 연결 확인 · 폰 연결이 같이 쓴다 */
+export const ADD_FAIL: Record<string, string> = {
+  SIM_START_POINT_UNKNOWN: '고른 시작 지점이 이 층 지도에 없습니다. 지도에서 지점을 다시 고르세요.',
+  SIM_START_OUT_OF_BOUNDS: '시작 자리가 지도 밖입니다. 지도 안쪽 자리를 고르세요.',
+  SIM_START_BLOCKED: '시작 자리가 막힌 칸이거나 진입 금지 구역입니다. 빈 바닥을 고르세요.',
+  SIM_START_MAP_MISSING: '이 층에 승인된 지도가 없어 시작 자리를 정할 수 없습니다. 지도를 승인한 뒤 다시 하세요.',
+  ROBOT_NAME_TAKEN: '같은 이름의 로봇이 이미 있습니다. 다른 이름을 넣으세요.',
+  FLOOR_NOT_FOUND: '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.',
+};
 const pairFail = (e: unknown) => {
   const f = e as ApiFail;
+  if (ADD_FAIL[f.code]) return ADD_FAIL[f.code];
   if (f.code === 'PAIRING_NOT_FOUND' || f.status === 404) return NOT_FOUND;
   if (f.code === 'ROBOT_ALREADY_PAIRED') return '이 로봇은 다른 운영 관리자가 담당하고 있습니다. 담당 운영 관리자에게 넘겨받기 또는 삭제를 요청하세요.';
   if (f.status === 403) return '운영 관리자 계정으로 로그인해야 로봇을 연결할 수 있습니다.';
@@ -157,7 +167,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     } catch (err) {
       const f = err as ApiFail;
       if (f.code === 'CANCELED') return;
-      if (f.status === 404) { setStep({ at: 'code' }); setCode(''); }   // 만료·남이 씀 — 처음부터
+      if (f.status === 404 && f.code !== 'FLOOR_NOT_FOUND') { setStep({ at: 'code' }); setCode(''); }   // 만료·남이 씀 — 처음부터(층 없음은 그 화면에서 다시 고름)
       setMsg(pairFail(err));
     } finally { setBusy(false); }
   };

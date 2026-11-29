@@ -1,0 +1,159 @@
+// 알림(u9_5) 관절 온도 기준 · 소리 스위치(서버 단위 3 ed292210) 와 로봇 추가 거절 글(서버 단위 1 · 2). W10 11/30
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, ApiFail } from '../api';
+import type { User } from '../fake';
+import { en } from '../lang';
+import { ADD_FAIL } from '../pairing';
+import { failText } from '../screens/u2/pairflow';
+import { SimAdd } from '../screens/u2/sim-add';
+import { ONLY_ADMIN } from '../screens/field-settings';
+import { SOUND_STORED, SettingsU9, TEMP_LIMITS, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ADMIN: User = { id: 'u-lead', name: '나', role: 'ORG_ADMIN' }, OP: User = { id: 'u-a', name: '운영자 A', role: 'OPERATOR' };
+const NEW = { battery_low_pct: 20, joint_temp_caution_c: 45, joint_temp_warning_c: 60, joint_temp_danger_c: 70, alert_sound: true };
+type Rep = { status: number; body?: unknown };
+let calls: { method: string; path: string; body?: unknown }[] = [];
+function serve(get: object, patch?: (body: Record<string, unknown>) => Rep) {
+  calls = [];
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://x'), method = init?.method ?? 'GET', path = url.pathname.replace('/api/v1', '');
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, path, body });
+    const rep: Rep = path === '/org/settings' ? (method === 'PATCH' && patch ? patch(body) : { status: 200, body: get })
+      : { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
+    return new Response(JSON.stringify(rep.body), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
+  });
+}
+const err = (status: number, code: string) => ({ status, body: { error: { code, message: `server ${code}`, detail: {} } } });
+let root: Root | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+async function open(who: User) {
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<SettingsU9 user={who} setMe={() => {}} refresh={() => {}} initial="alerts" />); });
+  await flush();
+}
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
+const setVal = (el: HTMLInputElement, v: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const blur = async (el: HTMLElement) => { act(() => { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); }); await flush(); };
+const temp = (k: string) => $<HTMLInputElement>(`input[data-u9-temp="${k}"]`)!;
+const patches = () => calls.filter((c) => c.method === 'PATCH');
+
+describe('관절 온도 기준 순서 검사(tempCheck)', () => {
+  const stored = { joint_temp_caution_c: 50, joint_temp_warning_c: 60, joint_temp_danger_c: 70 };
+  it('저장값과 합쳐 주의 < 경고 < 위험이 아니면 순서 글, 맞으면 빈 글', () => {
+    expect(tempCheck(stored, 'joint_temp_caution_c', '55')).toBe('');
+    expect(tempCheck(stored, 'joint_temp_caution_c', '60')).toBe(TEMP_ORDER);
+    expect(tempCheck(stored, 'joint_temp_warning_c', '75')).toBe(TEMP_ORDER);
+    expect(tempCheck(stored, 'joint_temp_danger_c', '60')).toBe(TEMP_ORDER);
+  });
+  it('정수 · 범위: 주의 · 경고 30~100, 위험 30~110', () => {
+    expect(tempCheck(stored, 'joint_temp_caution_c', '20')).toBe('30 ~ 100 °C 정수로 넣으세요.');
+    expect(tempCheck(stored, 'joint_temp_caution_c', '55.5')).toBe('30 ~ 100 °C 정수로 넣으세요.');
+    expect(tempCheck(stored, 'joint_temp_danger_c', '105')).toBe('');
+    expect(tempCheck(stored, 'joint_temp_danger_c', '111')).toBe('위험은 30 ~ 110 °C 정수로 넣으세요.');
+  });
+  it('서버 거절 글: 422 = 순서 · 400 = 범위 · 403 = 총괄만', () => {
+    expect(alertFail(new ApiFail(422, 'VALIDATION', 'x'))).toBe(TEMP_ORDER_422);
+    expect(alertFail(new ApiFail(400, 'VALIDATION', 'x'))).toBe(TEMP_RANGE_400);
+    expect(alertFail(new ApiFail(403, 'FORBIDDEN', 'x'))).toBe(ONLY_ADMIN);
+  });
+});
+
+describe('알림(u9_5) 화면', () => {
+  it('총괄: 세 칸에 서버 값, 순서가 틀리면 칸 옆 글 · 보내지 않음, 맞으면 그 칸만 PATCH', async () => {
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect(temp('joint_temp_caution_c').value).toBe('45');
+    expect(temp('joint_temp_danger_c').value).toBe('70');
+    setVal(temp('joint_temp_caution_c'), '65'); await blur(temp('joint_temp_caution_c'));
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_ORDER);
+    expect(temp('joint_temp_caution_c').getAttribute('aria-invalid')).toBe('true');
+    expect(temp('joint_temp_caution_c').closest('.inp')!.classList.contains('bad')).toBe(true);
+    expect(patches()).toHaveLength(0);
+    setVal(temp('joint_temp_caution_c'), '55'); await blur(temp('joint_temp_caution_c'));
+    expect(patches().map((c) => c.body)).toEqual([{ joint_temp_caution_c: 55 }]);
+    expect($('#u9-temp-why')).toBeNull();
+    expect($('[data-u9-temp-note]')!.textContent).toBe(TEMP_LIMITS);
+  });
+  it('서버 422 는 순서 글로, 400 은 범위 글로 칸 옆에', async () => {
+    let rep = err(422, 'VALIDATION');
+    serve(NEW, () => rep);
+    await open(ADMIN);
+    setVal(temp('joint_temp_warning_c'), '65'); await blur(temp('joint_temp_warning_c'));
+    expect(patches()).toHaveLength(1);
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_ORDER_422);
+    rep = err(400, 'VALIDATION');
+    setVal(temp('joint_temp_warning_c'), '66'); await blur(temp('joint_temp_warning_c'));
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_RANGE_400);
+    expect(box.textContent).not.toContain('server VALIDATION');
+  });
+  it('운영자: 값은 읽기만(입력 칸 없음) · 까닭 「총괄만」 · 소리 스위치 잠김', async () => {
+    serve(NEW);
+    await open(OP);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp="joint_temp_caution_c"]')!.textContent).toBe('45 °C');
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(ONLY_ADMIN);
+    const sw = $('[data-u9-sound]')!;
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    act(() => sw.click()); await flush();
+    expect(patches()).toHaveLength(0);
+  });
+  it('소리: 스위치는 저장만 된다고 밝히고, 누르면 alert_sound 만 PATCH', async () => {
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect($('[data-u9-sound-note]')!.textContent).toBe(SOUND_STORED);
+    const sw = $('[data-u9-sound]')!;
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    act(() => sw.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
+    expect($('[data-u9-sound]')!.getAttribute('aria-checked')).toBe('false');
+  });
+  it('옛 서버(칸 없음): 시안 값 50 · 60 · 70 읽기만 + 서버 기능 없음 까닭 · 소리는 변경 불가', async () => {
+    serve({ battery_low_pct: 20 });
+    await open(ADMIN);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp-note]')!.textContent).toBe(TEMP_NO_SERVER);
+    expect($('[data-u9-sound]')).toBeNull();
+  });
+  it('새 글은 모두 영어 사전에 있다', () => {
+    for (const k of [TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
+      expect(en(k), k).toMatch(/^[^가-힣]+$/);
+  });
+});
+
+describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
+  const CODES: [string, number][] = [['SIM_START_POINT_UNKNOWN', 422], ['SIM_START_OUT_OF_BOUNDS', 422], ['SIM_START_BLOCKED', 422], ['SIM_START_MAP_MISSING', 409], ['ROBOT_NAME_TAKEN', 409], ['FLOOR_NOT_FOUND', 404]];
+  it('연결 확인(failText): 각 코드가 서버 글 대신 읽을 글 · 영어 있음 · 층 없음 404 를 코드 만료로 읽지 않음', () => {
+    for (const [code, status] of CODES) {
+      const t = failText(new ApiFail(status, code, `server ${code}`));
+      expect(t, code).toBe(ADD_FAIL[code]);
+      expect(t).not.toContain('server');
+      expect(en(t), code).toMatch(/^[^가-힣]+$/);
+    }
+    expect(ADD_FAIL.FLOOR_NOT_FOUND).not.toContain('코드');
+  });
+  it('시뮬 추가: 시작 거절 코드를 읽을 글로 보인다', async () => {
+    vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }], slots: ['s1'] } as never);
+    vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
+    const start = vi.spyOn(api, 'simStart');
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    await flush();
+    for (const [code, status] of CODES.slice(0, 4)) {
+      start.mockRejectedValueOnce(new ApiFail(status, code, `server ${code}`));
+      const pick = $<HTMLButtonElement>('button[aria-label="지도"]', document)!;
+      if (pick.closest('[data-pick-value]')!.getAttribute('data-pick-value') !== 'w1') { act(() => pick.click()); await flush(); act(() => $<HTMLElement>('[data-pick="w1"]', document)!.click()); await flush(); }
+      setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+      act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush();
+      expect($('[role="alert"]', document)!.textContent, code).toBe(ADD_FAIL[code]);
+    }
+  });
+});
