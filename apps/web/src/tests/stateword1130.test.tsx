@@ -188,3 +188,23 @@ describe('[GATE d279366c] W15 되돌림 세 가지', () => {
     } finally { stop?.(); act(() => setLang('ko')); }
   });
 });
+
+describe('W37 작은 칸 이름표는 왼쪽 위 칸 이름(「지도」 · 시뮬 시점) 자리를 피함', () => {
+  it('피할 자리를 주면 겹치던 오른쪽 자리 대신 겹치지 않는 자리 · 안 주면 그대로', () => {
+    const k = { id: 'k4', x: 20, y: 20, name: 'K-04', word: '충전 중' }, v = [0, 0, 248, 150] as const, cap = [0, 0, 104, 30] as const;
+    expect(otherLabels([k], null, v).get('k4')!.at).toBe('right');
+    const l = otherLabels([k], null, v, [cap]).get('k4')!;
+    const w = [...l.text].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
+    const q = l.at === 'right' ? [36, 8, 36 + w, 26] : l.at === 'left' ? [4 - w, 8, 4, 26] : l.at === 'below' ? [20 - w / 2, 32, 20 + w / 2, 50] : [20 - w / 2, -10, 20 + w / 2, 8];
+    expect(q[0] < cap[2] && q[2] > cap[0] && q[1] < cap[3] && q[3] > cap[1], JSON.stringify(l)).toBe(false);
+  });
+  it('작은 칸에서 빈 자리가 칸 밖뿐이면 칸 밖(잘려 안 보임) 대신 칸 안 이름만(내 위치 원 위 허용) · 큰 칸(피할 자리 없음)은 예전 그대로', () => {
+    const k = { id: 'k4', x: 20, y: 60, name: 'K-04', word: '대기' }, me = [90, 70] as const, v = [0, 0, 248, 150] as const, cap = [0, 0, 104, 30] as const;
+    const l = otherLabels([k], me, v, [cap]).get('k4')!;
+    const w = [...l.text].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
+    const q = l.at === 'right' ? [36, 48, 36 + w, 66] : l.at === 'left' ? [4 - w, 48, 4, 66] : l.at === 'below' ? [20 - w / 2, 72, 20 + w / 2, 90] : [20 - w / 2, 30, 20 + w / 2, 48];
+    expect(q[0] >= v[0] && q[2] <= v[2] && q[1] >= v[1] && q[3] <= v[3], JSON.stringify(l)).toBe(true);
+    expect(l.text).toBe('K-04');
+    expect(otherLabels([k], me, v).get('k4')!.at).toBe('left');   // 피할 자리 없는 부름(큰 칸)은 바꾸지 않음
+  });
+});

@@ -490,10 +490,13 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(css).not.toMatch(/\.ctl(\.dim)? \.wake/);
     expect(css).toMatch(/\.job:has\(\[data-u4-run-confirm\]\)\{z-index:5\}/);
   });
-  it('[F7-2] 멈춘 임무(PAUSED): 「일시정지」 없음 · 「취소」 는 그대로(확인 뒤 abort) · 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이)', () => {
+  it('[F7-2] 멈춘 임무(PAUSED): 「일시정지」 없음 · 취소는 멈춘 임무 단추 묶음의 「임무 취소」 한 자리(W37 · 카드 「취소」 없음 · 확인 뒤 abort) · 잠금 중이면 카드 「취소」 · 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이)', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
-    expect($('[data-u4-run-pause]')).toBeNull(); expect($('[data-u4-run-abort]')).not.toBeNull();
+    expect($('[data-u4-run-pause]')).toBeNull(); expect($('[data-u4-run-abort]')).toBeNull();
+    expect($('[data-u4-vgos]')).not.toBeNull();   // 묶음(펼침 = 임무 취소 · 직접 조종 중 = 접힘)이 취소 자리 · 확인 줄 흐름은 u4bigstate 「멈춘 임무」
+    act(() => { push('r7', { ...PAUSED, latched: true } as Partial<ScreenState>); });   // 잠금 = 묶음 없음 → 카드 「취소」 그대로
+    expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-run-abort]')).not.toBeNull();
     act(() => { root?.unmount(); }); root = null; box.remove();
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); push('r7', RUNNING); });

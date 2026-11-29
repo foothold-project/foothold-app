@@ -81,3 +81,24 @@ describe('D10 뒤따름: 정지 잠금 「하나」 꼴(다시 시작만 96)', (
     expect((600 - 16 - 96) - (614 + px(one, 'top') + h)).toBe(8);
   });
 });
+
+describe('W37 잠금 칸에 복귀까지 있으면 말하기가 가려지지 않음(팀장 그림 29 · OWNER-0243 12)', () => {
+  it('재개 52 + Damping 96 + 복귀 52(사이 8) 위 8 px · 다시 시작 96 + 복귀 52 면 그 위 8 px', () => {
+    const h = px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
+    const three = rule('.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk');
+    expect((600 - 16 - (52 + 8 + 96 + 8 + 52)) - (614 + px(three, 'top') + h)).toBe(8);
+    const two = rule('.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big):has(.vslot [data-u4-return]) .ctl.dim .talk');
+    expect((600 - 16 - (96 + 8 + 52)) - (614 + px(two, 'top') + h)).toBe(8);
+  });
+});
+
+describe('W37 정지 줄은 한 문단(글 + 뒷말이 두 단으로 갈라지지 않음)', () => {
+  it('정지 상태 줄 · 정지됨 줄은 block · 앞 점은 inline-block', () => {
+    for (const a of ['[data-sd-stop-phase]', '[data-u4-stopped]']) {
+      expect(rule(`.u4 .tag${a}`), a).toMatch(/display:block/);
+      expect(rule(`.u4 .tag${a}::before`), a).toMatch(/display:inline-block/);
+    }
+    expect(u4src).toContain('data-u4-stopped data-a23="stop-line"');
+    expect(u4src).toContain('data-a23="stop-line" data-sd-stop-phase');
+  });
+});

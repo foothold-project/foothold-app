@@ -179,7 +179,7 @@ export function fitShift(box: { w: number; h: number }, me: readonly [number, nu
  *  자리 차례: 전체 글(이름 · 상태) 점 오른쪽 → 왼쪽 → 아래 → 위, 그다음 이름만 같은 차례. 내 위치(반지름 66 원 = 시야 부채꼴까지) · 다른 점 · 앞에 놓은 이름표와
  *  겹치지 않고 보이는 칸(view · 지도 좌표) 안인 첫 자리 · 칸 안 자리가 없으면 겹치지 않는 첫 자리 · 다 겹치면 오른쪽 이름만 */
 export type OtherLabel = { text: string; at: 'right' | 'left' | 'below' | 'above' };
-export function otherLabels(items: { id: string; x: number; y: number; name: string; word: string }[], me: readonly [number, number] | null, view?: readonly [number, number, number, number]) {
+export function otherLabels(items: { id: string; x: number; y: number; name: string; word: string }[], me: readonly [number, number] | null, view?: readonly [number, number, number, number], avoid: readonly (readonly [number, number, number, number])[] = []) {
   const tw = (t: string) => [...t].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
   type Box = [number, number, number, number];
   const hitBox = (q: Box, k: Box) => q[0] < k[2] && q[2] > k[0] && q[1] < k[3] && q[3] > k[1];
@@ -192,15 +192,20 @@ export function otherLabels(items: { id: string; x: number; y: number; name: str
     const box = (l: OtherLabel): Box => { const w = tw(l.text);
       return l.at === 'right' ? [o.x + 16, o.y - 12, o.x + 16 + w, o.y + 6] : l.at === 'left' ? [o.x - 16 - w, o.y - 12, o.x - 16, o.y + 6]
         : l.at === 'below' ? [o.x - w / 2, o.y + 12, o.x + w / 2, o.y + 30] : [o.x - w / 2, o.y - 30, o.x + w / 2, o.y - 12]; };
-    const free = (l: OtherLabel) => { const q = box(l); return !hitMe(q) && !dots.some((k) => hitBox(q, k)) && !put.some((k) => hitBox(q, k)); };
+    const free = (l: OtherLabel) => { const q = box(l); return !hitMe(q) && !dots.some((k) => hitBox(q, k)) && !put.some((k) => hitBox(q, k)) && !avoid.some((k) => hitBox(q, k as Box)); };
     const inside = (l: OtherLabel) => { if (!view) return true; const q = box(l); return q[0] >= view[0] && q[1] >= view[1] && q[2] <= view[2] && q[3] <= view[3]; };
-    const pick = tries.find((l) => free(l) && inside(l)) ?? tries.find(free) ?? tries[4];
+    // 칸 안 빈 자리가 없으면: 칸 안에서 다른 글(이름표 · 칸 이름)과는 겹치지 않는 자리, 이름만 먼저(점 · 내 위치 원 위는 허용 · 칸 밖으로 잘려 안 보이는 것보다 나음 · W37)
+    const soft = (l: OtherLabel) => { const q = box(l); return inside(l) && !put.some((k) => hitBox(q, k)) && !avoid.some((k) => hitBox(q, k as Box)); };
+    const pick = tries.find((l) => free(l) && inside(l)) ?? (avoid.length ? [...tries.slice(4), ...tries.slice(0, 4)].find(soft) : undefined) ?? tries.find(free) ?? tries[4];
     put.push(box(pick)); out.set(o.id, pick);
   }
   return out;
 }
 /** mid = 로봇 점을 칸 한가운데에(지도 끝에서도 멈추지 않음 · 폰 작은 지도가 위에 라이다를 같은 가운데로 겹침 · SiteMini) */
-function MapView({ c, r, b, run, route, onFactory, avs, mid = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null; mid?: boolean }) {
+/** 작은 칸 왼쪽 위 칸 이름 자리(u4.css .small .cl · .simtag: left 8 top 7 · 「시뮬 시점」 표 폭까지) */
+const INSET_CAP = [104, 30] as const;
+/** inset = 오른쪽 위 작은 칸에 들어감: 왼쪽 위 칸 이름(「지도」 · 시뮬 시점 표) 자리를 이름표가 피함(W37 · 팀장 그림 29 · OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
+function MapView({ c, r, b, run, route, onFactory, avs, mid = false, inset = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   const [miss, setMiss] = useState<string | null>(null);
@@ -224,7 +229,7 @@ function MapView({ c, r, b, run, route, onFactory, avs, mid = false }: { c: Ctx;
   const yaw = loc?.yaw ?? null;
   // 이름표 글 = 관제 타일 배지와 같은 상태 낱말(stateWord) · 내 위치 · 다른 이름표와 겹치면 다른 자리, 그래도 겹치면 이름만(otherLabels) · 보이는 칸 = 지도 칸에서 옮긴 만큼 뺀 자리
   const tags = otherLabels(others.map(({ x, p }) => ({ id: x.id, x: p[0], y: p[1], name: x.name, word: stateWord(facts(x, c.user.id, NOPLACE, avs?.get(x.id))) ?? railLine(x, c.user.id).split(' · ')[1] ?? '' })), me,
-    [-sh[0], -sh[1], box.w - sh[0], box.h - sh[1]]);
+    [-sh[0], -sh[1], box.w - sh[0], box.h - sh[1]], inset ? [[-sh[0], -sh[1], -sh[0] + INSET_CAP[0], -sh[1] + INSET_CAP[1]]] : []);
   const wps = route && 'wps' in route && v ? route.wps.map((w, i) => ({ w, i })).filter(({ w }) => w.map_version_id === v.id) : [];
   const nx = run && route && 'wps' in route ? nextIdx(run.progress, route.wps.length) : null;
   const pts = (l: (readonly [number, number])[]) => l.map((p) => `${p[0].toFixed(0)},${p[1].toFixed(0)}`).join(' ');
@@ -281,7 +286,8 @@ function usePlace(c: Ctx, b: Board) {
   if (!p) return ['', demo] as const;
   const name = p.building.name;
   const floor = p.floor.name.startsWith(name + ' ') ? p.floor.name.slice(name.length + 1) : p.floor.name;
-  const display = (part: string) => lang === 'en' ? en(part) ?? part : part;
+  // 영어: 층 이름 「1 층」(띄어 씀)은 사전 규칙 「N floors」 에 걸려 「Large Factory 1 floors」 가 됨 → 붙인 꼴(「1층」 → Floor 1)로 옮겨 찾음(W37 · AUDIT-tabs-0243 15행 · OWNER-0243 7)
+  const display = (part: string) => lang === 'en' ? en(part.replace(/^(\d+) 층$/, '$1층')) ?? part : part;
   return [name === floor ? display(name) : `${display(name)} ${display(floor)}`, demo] as const;
 }
 function MapName({ place, b }: { place: string; b: Board }) {
@@ -1004,15 +1010,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const byRun = !mine && l.holder?.type === 'RUN', ctlBusy = !!live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'sending';
   const ctlWhy = live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'rejected' ? runSay(runRq.code ?? '', r.name) : '';
   const pauseGo = () => { if (!live0) return; if (mine) rt.run(r.id, 'pause', { run_id: live0.run_id }); else rt.pauseRun(r.id, live0.run_id); };
+  // 멈춘 임무 단추 묶음(vgos: 임무 재개 · 복귀 · 임무 취소 · 직접 조종 중이면 접힘)이 있으면 임무 카드의 「취소」 는 빼서 한 자리에만(W37 · SCREEN-SPEC-1130 R06 40행 · R08 42행). 확인 줄은 여기 그대로
   const runCtl = live0 && (mine || byRun || askAbort) ? <>
     <div className="row" style={{ gap: '6px', marginTop: '8px' }} data-u4-runctl>
       {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
-      {mine && !askAbort && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
+      {mine && !askAbort && !(paused && !latched) && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
     {askAbort && <p role="group" aria-label="임무 취소 확인" data-u4-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>{' '}
       <button type="button" className="btns" onClick={() => { setAskAbort(false); if (mine) rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
-  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} avs={avs} /> : <NoMap />;
+  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} avs={avs} inset={view !== 'map'} /> : <NoMap />;
   // 작은 칸: 실기 · 임무 없음 = 라이다(없으면 깊이) · 임무 중 · 시뮬 = 지도. 큰 칸이 이미 그것이면 지도(지도가 크면 앞 카메라)
   const sense = !r.sim && !run ? sensorCh(fs) : null, subV: View = view === 'map' ? 'rgb' : sense && view !== sense ? sense : 'map';
   const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={false} see={see} /> : map;

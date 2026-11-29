@@ -193,7 +193,8 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 재개', '충전 자리로 복귀', '임무 취소']);
     check('멈춘 임무');
-    click($('[data-u4-run-abort]')!); check('멈춘 임무 · 취소 확인 줄');
+    expect($('[data-u4-run-abort]')).toBeNull();   // 임무 카드에 「취소」 를 또 두지 않음(W37 · 같은 일 한 자리 · SCREEN-SPEC R08)
+    click($('[data-u4-abort]')!); check('멈춘 임무 · 취소 확인 줄');
   });
   it('임무 중(예약 임무가 쥠 · 걷는 중)', () => {
     mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7', { latched: false, ...MOVING, speed: 0.5 });
