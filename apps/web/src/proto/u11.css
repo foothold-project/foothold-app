@@ -48,3 +48,6 @@
 .proto.light .empty .art [stroke="rgba(0,195,137,.6)"]{stroke:rgba(24,160,126,.6)}
 .proto.light .empty .art [fill="rgba(0,195,137,.08)"]{fill:rgba(24,160,126,.08)}
 .proto.light .empty .art [fill="rgba(0,195,137,.10)"]{fill:rgba(24,160,126,.10)}
+.fh-sheet.duration-win{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:1000;width:min(420px,calc(100vw - 32px));padding:16px;border-radius:16px}
+.duration-choices{display:flex;flex-direction:column;gap:8px}
+.fh-sheet.duration-win .btn{flex:none;font-size:14px;background:var(--panel2);color:var(--text);border:1px solid var(--line2)}

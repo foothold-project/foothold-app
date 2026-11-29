@@ -661,7 +661,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
       <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
-      <Guard quiet><DurationWin robots={pool} /></Guard>
+      <div className={`fh${light ? ' light' : ''}`}><Guard quiet><DurationWin robots={pool} /></Guard></div>
       {!inApp() && <Guard quiet><SimWindow /></Guard>}
     </div></div></DemoIncidents.Provider>;
   }

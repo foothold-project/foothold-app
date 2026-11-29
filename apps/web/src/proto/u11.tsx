@@ -69,9 +69,9 @@ export function DurationWin({ robots }: { robots: readonly { id: string; name: s
   useRt();
   const r = robots.find((x) => !!rt.get(x.id).durAsk);
   if (!r) return null;
-  return <div className="fh-sheet" role="dialog" aria-labelledby="dur-t" data-duration style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', zIndex: 1000, width: 'min(420px, calc(100vw - 32px))', padding: '16px', borderRadius: '16px', background: 'var(--bg, #fff)', boxShadow: '0 8px 30px rgba(0,0,0,.3)' }}>
-    <div id="dur-t" style={{ fontSize: '16px', fontWeight: 800, marginBottom: '10px' }}><span translate="no">{r.name}</span> · <span>얼마 동안 조종할까요?</span></div>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+  return <div className="fh-sheet duration-win" role="dialog" aria-labelledby="dur-t" data-duration>
+    <h2 id="dur-t"><span translate="no">{r.name}</span> · <span>얼마 동안 조종할까요?</span></h2>
+    <div className="duration-choices">
       {DURATIONS.map((d) => <button key={d} type="button" className="btn" data-duration-pick={d} onClick={() => rt.request(r.id, d)}>{DURATION_NAME[d]}</button>)}
       <button type="button" className="btn" data-duration-cancel onClick={() => rt.closeDuration(r.id)}>취소</button>
     </div>
