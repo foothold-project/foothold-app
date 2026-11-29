@@ -747,3 +747,27 @@ def test_sync_to_jetson_refuses_a_directory_destination(tmp_path):
         return subprocess.run(['bash', '-c', argv[-1]], input=input, capture_output=True, timeout=timeout, cwd=tmp_path)
     code, said = go2_key.sync(str(env), 'h', remote=str(tmp_path / 'd'), run=local_ssh)
     assert code == 1 and list((tmp_path / 'd').iterdir()) == []
+
+
+def test_go2voice_marks_the_gap_when_the_connection_drops(robot, key):
+    # Codex 31 차 P1: 연결이 끊긴 그 자리에서 바로 b'' (다음 연결을 기다리지 않음).
+    robot.frames = tone(1.0)
+    robot.drop_after = 2
+    voice = Go2Voice('ip', key_file=key, retry_s={'lost': 30.0})
+    got, t = collect(voice, 3)
+    t.join(2)
+    voice.close()
+    assert b'' in got
+
+
+def test_dds_close_waits_for_the_megaphone_exit():
+    # Codex 31 차 P2: 대답을 내는 중에 닫으면 EXIT 를 보낼 때까지 (기한 안에서) 기다린다.
+    from foothold_agent.voice.go2_dds import Go2Dds
+    dds = Go2Dds.__new__(Go2Dds)
+    dds.closed, dds.sub = threading.Event(), None
+    dds.hub = types.SimpleNamespace(lock=threading.Lock())
+    dds.hub.lock.acquire()
+    threading.Timer(0.2, dds.hub.lock.release).start()
+    t0 = time.monotonic()
+    dds.close()
+    assert time.monotonic() - t0 >= 0.15

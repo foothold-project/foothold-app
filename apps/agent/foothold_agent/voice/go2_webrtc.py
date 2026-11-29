@@ -240,6 +240,9 @@ class Go2Voice:
                 finally:
                     self.audio = None
                     audio.close()
+                if self.connected_once:
+                    yield b''  # 끊긴 그 자리에서 알림: 받아쓰는 중인 움직임을 버리게 (다음 연결을 기다리지 않음 · Codex 31 차 P1)
+                    self.connected_once = False
             if self.closed.is_set():
                 return
             self._set('app', code)

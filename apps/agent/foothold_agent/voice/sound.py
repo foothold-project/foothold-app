@@ -203,6 +203,7 @@ class Spool:
 
 class Recorded:
     """시험 · 시뮬: 녹음 파일들을 차례로 듣고, 낸 소리는 이름만 남긴다."""
+    eof_is_loss = False  # 녹음이 끝난 것은 마이크를 잃은 것이 아님 (끝난 뒤에도 명령을 마저 함)
 
     def __init__(self, paths, realtime=False, gap_s=1.0):
         self.paths, self.realtime, self.gap = list(paths), realtime, gap_s

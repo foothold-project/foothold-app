@@ -242,8 +242,11 @@ class Go2Dds:
         self.speaker_ok = True
         self._refresh()
 
-    def close(self):
+    def close(self, timeout=6.0):
         self.closed.set()
+        hub = self.hub
+        if hub is not None and hub.lock.acquire(timeout=timeout):  # 내는 중인 대답이 EXIT 를 보낼 때까지 (Codex 31 차 P2)
+            hub.lock.release()
         sub = self.sub
         if sub is not None and hasattr(sub, 'Close'):
             try:

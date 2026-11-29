@@ -1358,3 +1358,24 @@ def test_threshold_outside_the_shared_range_is_refused():
     assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': '0.98'}) == 0.75
     assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': '0.8'}) == 0.8
     assert voice_threshold({'FOOTHOLD_VOICE_THRESHOLD': 'x'}) == 0.75
+
+
+def test_mic_eof_invalidates_pending_moves(h):
+    # Codex 31 차 P1: 소리 입력이 끝나면 (EOF) 받아쓰는 중인 움직임도 버린다 (worker 를 기다리기 전에).
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    io.chunks = lambda: iter(())
+    io.eof_is_loss = True  # 실제 마이크 (alsa) 처럼
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        before = r.mic_gap
+        r.run()
+    assert r.mic_gap > before
+
+
+def test_old_webrtc_settings_keep_webrtc(monkeypatch):
+    # Codex 31 차 P2: 예전에 go2 (WebRTC) 로 IP · 키 파일을 적어 둔 설치는 그대로 WebRTC.
+    from foothold_agent.voice import go2_webrtc, runner as R
+    monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: ('webrtc', ip, key_file))
+    assert R.make_io({'FOOTHOLD_VOICE_GO2_IP': '10.0.0.5'})[0] == 'webrtc'
+    assert R.make_io({'FOOTHOLD_GO2_AES_KEY_FILE': '/k'})[0] == 'webrtc'

@@ -412,6 +412,8 @@ class Runner:
         except Exception:
             log.exception('voice input stopped')
         finally:
+            if getattr(self.io, 'eof_is_loss', True):
+                self.mic_gap += 1  # 소리 입력이 끝남: 받아쓰는 중인 움직임은 하지 않는다 (worker 를 기다리기 전에 · Codex 31 차 P1)
             if self.worker is not None:
                 self.worker.join(self.timeout_s + 5)
             if self.player is not None:
@@ -440,6 +442,8 @@ class Runner:
 
 def make_io(env, report=lambda source, code: None):
     kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
+    if kind == 'go2' and (env.get('FOOTHOLD_VOICE_GO2_IP') or env.get('FOOTHOLD_GO2_AES_KEY_FILE')):
+        kind = 'go2webrtc'  # 예전 go2 (WebRTC) 설정을 적어 둔 설치는 그대로 (Codex 31 차 P2)
     if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
         from .go2_dds import Go2Dds
         return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)
