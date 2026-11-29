@@ -29,7 +29,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number };   // at = 거절을 담은 차례(failStamp)
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null };   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
@@ -582,7 +582,7 @@ export const rt = {
   run(id: string, op: RunReq['op'], ref: { run_id: string } & Partial<RunStartRef>) {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return false;
-    const rid = crypto.randomUUID(), q: RunReq = { op, id: rid, run_id: ref.run_id, phase: 'sending' };
+    const rid = crypto.randomUUID(), q: RunReq = { op, id: rid, run_id: ref.run_id, phase: 'sending', stopN: l.stop?.n ?? null };
     set(id, { runReq: q });
     const body = op === 'start' ? { t: 'run.start', ...ref } : { t: 'run.control', op, run_id: ref.run_id };
     const mine = () => get(id).runReq?.id === rid;

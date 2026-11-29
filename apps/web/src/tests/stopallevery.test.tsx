@@ -100,7 +100,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); });
     expect(w.of('stop').length).toBe(0); expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
     act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
-    expect(bar().textContent).not.toContain('K6');   // 글 = 누르면 할 일(Codex 44df44ae P1)
+    expect(bar().textContent).toBe('모두 정지');   // 글 = 누르면 할 일(Codex 44df44ae P1)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
   });
@@ -116,9 +116,35 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
   it('창이 닫혀 있고 고른 타일이 정지 가능 → 글에 그 이름 · 한 번 누름이 그 한 대', () => {
     mount({}, ['k1', 'k2']);
     act(() => { controlPick.set('k1'); });
-    expect(bar().textContent).toContain('K1');
+    expect(bar().textContent).toBe('K1 정지');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1']);
+  });
+  // Codex 62a9b905 P2: 창이 열린 동안 정지 가능해진 로봇을 창에서 고르면 글 = 그 로봇 · 누름도 그 한 대
+  it('창에서 고른 로봇 = 글의 이름 = 실제로 멈추는 로봇', () => {
+    mount({}, ['k1', 'k2']);
+    act(() => { controlPick.set('k6'); });
+    act(() => { bar().click(); });
+    act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
+    const sel = box.querySelector<HTMLSelectElement>('.fh-pick select')!;
+    act(() => { sel.value = 'k6'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(bar().textContent).toBe('K6 정지');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['k6']);
+  });
+  // reviewer 62a9b905 낮음(M9): 빌린 로봇(lent)의 조종권이 끝나 구독에서 빠지면 실시간 lease 기록도 지움 → 목록 holder
+  it('빌린 로봇의 조종권이 끝나 구독에서 빠지면 lease 프레임 전에는 목록 holder', () => {
+    const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={listed} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); });
+    act(() => { rt.follow(['k1', 'k2', 'k3', 'k5', 'k6']); });
+    act(() => { w.recv(lease('k4', { id: 'u-kim', name: '김OO' }, 'Lk4')); });   // 허가로 쥠 = 빌림(구독에 더해짐)
+    act(() => { w.recv(lease('k4', null)); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)?.id).toBe('u-hold');
   });
   // Codex 44df44ae P3: 구독에서 빠진 로봇(watch 끝 · 목록에서 빠짐)의 실시간 lease 기록도 지움
   it('구독에서 빠진 로봇은 다시 구독돼도 lease 프레임 전에는 목록 holder', () => {
@@ -186,6 +212,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });   // 로봇 탭 조각(later) 불러오기
     const head = box.querySelector('[data-robot-head]');
     expect(head?.getAttribute('data-robot-head')).toBe('k1');
+    expect(bar().textContent).toBe('K1 정지');   // 로봇 탭: 글 = 멈출 한 대(「모두 정지」 아님 · reviewer 16:05)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1']);
   });
