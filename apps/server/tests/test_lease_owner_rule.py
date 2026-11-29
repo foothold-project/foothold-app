@@ -368,7 +368,7 @@ def test_recall_during_unconfirmed_grant_records_no_original(arb):
     a.respond('r', owner, a.robot('r').request.id, True)
     assert a.robot('r').transfer.actor == other
     a.recall('r', admin)
-    assert a.robot('r').recall == (admin, None, False)
+    assert a.robot('r').recall == (admin, None, False, None)
     confirm(a)
     a.return_('r', admin, reachable=lambda actor, granted: True)
     assert a.robot('r').holder is None and a.robot('r').transfer is None

@@ -104,7 +104,7 @@ class Transfer:
     request: Request | None = None
     hold: bool = False  # our own STOP was a handover: the agent confirms with zero output, not a latch
     granted: bool = False  # see Holder.granted
-    period: tuple | None = None  # (duration, until) carried by a same-user handover (A4 #643)
+    period: tuple | None = None  # (duration, until) carried by a same-user handover or a return (A4 #643)
 
 
 @dataclass(frozen=True)
@@ -125,8 +125,9 @@ class RobotLease:
     stop_ref: int = 0  # causal server STOP reference; never wrap or reuse for grants
     latched: bool = True
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
-    # actor's lease was granted). lease.return hands the lease back through the same safe handover.
-    recall: tuple[Actor, Actor | None, bool] | None = None
+    # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
+    # back through the same safe handover, with the same period end (the remaining time goes on).
+    recall: tuple[Actor, Actor | None, bool, tuple | None] | None = None
 
 
 class Arbiter:
@@ -264,12 +265,12 @@ class Arbiter:
         r = self.robot(robot)
         slot = r.holder or r.transfer
         previous, granted = r.recall, slot.granted
-        period = (slot.duration, slot.until) if isinstance(slot, Holder) and slot.duration else None
+        period = ((slot.duration, slot.until) if slot.duration else None) if isinstance(slot, Holder) else slot.period
         effects = self.begin(robot, actor, cause='lease_transfer', notice='same_user_handover', granted=granted)
         if r.transfer and period:
             r.transfer.period = period  # 기간 (A4) 은 사람을 따라간다: 끝 시각 그대로
         if previous and slot.actor == previous[0] and r.transfer:
-            r.recall = (actor, previous[1], previous[2])
+            r.recall = (actor, *previous[1:])
         return effects
 
     def take(self, robot, actor, *, force=False, owner=None, handover=False):
@@ -305,13 +306,14 @@ class Arbiter:
             previous = r.recall
             held = r.holder.actor if r.holder else None
             if previous and other == previous[0]:
-                original, granted = previous[1], previous[2]
+                original, granted, period = previous[1:]
             elif held is not None and held.user != actor.user:
-                original, granted = held, r.holder.granted
+                h = r.holder
+                original, granted, period = held, h.granted, (h.duration, h.until) if h.duration else None
             else:
-                original, granted = None, False
+                original, granted, period = None, False, None
             effects = self.begin(robot, actor, cause='admin_takeover')
-            r.recall = (actor, original, granted)
+            r.recall = (actor, original, granted, period)
             return effects
         if (owner and not force and other is not None and other.user != actor.user
                 and other.role != 'ORG_ADMIN' and not (r.recall and other == r.recall[0])):
@@ -336,10 +338,13 @@ class Arbiter:
         if not rec or rec[0] != actor:
             raise LeaseError('LEASE_NOT_RECALLED', '회수한 조종권이 아닙니다.')
         r.recall = None
-        original, granted = rec[1], rec[2]
+        original, granted, period = rec[1:]
         if original is None or not reachable(original, granted):
             return self.release(robot, actor)  # nobody to hand back to: a release (a running mission goes on)
-        return self.begin(robot, original, cause='lease_transfer', granted=granted)
+        effects = self.begin(robot, original, cause='lease_transfer', granted=granted)
+        if r.transfer:
+            r.transfer.period = period  # 기간 (A4) 은 사람을 따라간다: 끝 시각 그대로
+        return effects
 
     def lease_actions(self, robot, user, *, owner, admin, connection=None, session=None):
         """The one lease button a viewer may see (11/29 D11). The web never computes this policy.
@@ -532,7 +537,10 @@ class Arbiter:
         req = tr.request
         r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted,
                           duration=req.duration if req else tr.period[0] if tr.period else None,
-                          until=(at + req.hold_s if req and req.hold_s is not None
+                          # TODAY's hold_s was measured to 23:59 KST when asked: count it from the request,
+                          # so the approval wait never runs it past the day's end. H1 counts from the grant.
+                          until=((req.started if req.duration == 'TODAY' else at) + req.hold_s
+                                 if req and req.hold_s is not None
                                  else tr.period[1] if tr.period and not req else None))
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]

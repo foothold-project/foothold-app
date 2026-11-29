@@ -118,6 +118,52 @@ def test_no_duration_keeps_old_behaviour(arb):
     assert (row.get('duration'), row.get('reason')) == (None, None)  # 기간 없는 조종권은 옛 audit 그대로
 
 
+def test_recall_then_return_keeps_remaining_period(arb):
+    # 검토 P1 (app-reviewer-lx 11/29 9217dca8): 총괄이 회수했다 돌려줘도 기간 끝 시각은 그대로 (새로 세지 않음).
+    clock, a, admin, other = arb
+    h = granted(a, admin, other, 'H1', 3600)
+    end = h.until
+    clock.at += 600
+    a.recall('r', admin)
+    held = confirm(a)
+    assert held.actor == admin and held.until is None  # 총괄 자신의 회수에는 기간이 없다
+    clock.at += 300
+    a.return_('r', admin, reachable=lambda *_: True)
+    back = confirm(a)
+    assert back.actor == other and back.granted
+    assert (back.duration, back.until) == ('H1', end)  # 회수해 있던 동안도 시간은 흐른다
+    clock.at = end
+    back.heartbeat = clock.at
+    effects = a.tick()
+    assert a.robot('r').holder is None
+    (row,) = audits(effects, 'EXPIRE')
+    assert (row['duration'], row['reason']) == ('H1', 'lease_period_end')
+
+
+def test_same_user_handover_during_return_keeps_period(arb):
+    # 돌려주기가 0 확인을 기다리는 동안 같은 사람이 다른 기기로 넘겨받아도 기간은 따라간다.
+    clock, a, admin, other = arb
+    end = granted(a, admin, other, 'H1', 3600).until
+    a.recall('r', admin)
+    confirm(a)
+    a.return_('r', admin, reachable=lambda *_: True)
+    phone = Actor(other.user, 's3', 'c3', other.display_name, other.role)
+    a.take('r', phone, owner=False, handover=True)
+    moved = confirm(a)
+    assert moved.actor == phone and (moved.duration, moved.until) == ('H1', end)
+
+
+def test_today_period_ends_at_day_end_despite_approval_wait(arb):
+    # hold_s 는 요청 때 잰 「23:59 까지」 초. 결재를 기다린 만큼 23:59 를 넘기지 않게 요청 시각부터 센다.
+    clock, a, admin, other = arb
+    started = clock.at
+    effects = a.request('r', other, approvers=[admin.connection], route='ADMIN', duration='TODAY', hold_s=600)
+    rid = next(e.body for e in effects if e.body.get('t') == 'lease.requested')['request_id']
+    clock.at += 25
+    a.respond('r', admin, rid, True)
+    assert confirm(a).until == started + 600
+
+
 def test_contract_duration_values():
     rid = '00000000-0000-0000-0000-000000000001'
     for value in ('URGENT', 'H1', 'TODAY', 'PERMANENT'):
