@@ -1269,7 +1269,7 @@ export const EN: Record<string, string> = {
   '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
   // A7 순정 · 저수준 표시(lead 16:55)
   '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
-  '실기 START 띄우기가 시험 모드라 기록만 했습니다': 'Real START launch is in test mode, so it was only logged', 'START 실행기 서비스를 띄우지 못했습니다': 'Could not start the START runner service',
+  
   '리모컨 위+Start 를 누르세요': 'Press Up+Start on the remote', '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
   'Shift + 1 ~ 4 · 시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'Shift + 1 ~ 4 · In the sim both modes walk with the same canonical ONNX',
 };

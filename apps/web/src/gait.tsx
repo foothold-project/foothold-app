@@ -20,11 +20,13 @@ export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · 
 export const GAIT_WAIT_MS = 60000;
 /** 그 밖(시뮬 · 데모 · 실기의 START 아닌 모드) 기다림 (reviewer 17:28) */
 export const GAIT_WAIT_SHORT_MS = 20000;
+/** 현장 리모컨 확인 중 안전 상한: 에이전트가 60 초 뒤 GAIT_TIMEOUT 을 보내지만, 그 결과조차 안 오면 이 시간 뒤 「결과를 받지 못함」 (A7 v2 lead 17:38) */
+export const GAIT_REMOTE_MAX_MS = 90000;
 export const gaitWaitMs = (real: boolean, g: GaitName) => (real && g === 'start' ? GAIT_WAIT_MS : GAIT_WAIT_SHORT_MS);
 /** 시뮬 · 데모 모드 칸 설명(A7 · 시뮬에는 Unitree 순정 걸음이 없음) */
 export const SIM_GAIT_NOTE = '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다';
 /** 바꾸는 중(RUNNING) 단계 글: 실기 순정 → START */
-const STEP: Record<string, string> = { RUNNER_LAUNCHING: '띄우는 중', RUNNER_WAIT_REMOTE: '리모컨 위+Start 를 누르세요' };
+const STEP: Record<string, string> = { RUNNER_WAIT_REMOTE: '리모컨 위+Start 를 누르세요' };   // A7 v2(90ab940f): 실기 START 단계는 이것 하나
 /** 로봇이 보낸 쓸 수 있는 모드가 빈 목록(시뮬 등) = 바꾸기 단추 꺼짐 · 까닭 */
 /** 다리를 쥔 쪽(로봇 보고 state.control · 계약 ControlMode). 보고가 없으면 짐작하지 않고 「모드 확인 못 함」(A7 · lead 16:55) */
 export const CONTROL_NONE = '모드 확인 못 함';
@@ -42,8 +44,6 @@ const WHY: Record<string, string> = {
   GAIT_LEASE_LOST: '바꾸는 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.',
   GAIT_TIMEOUT: '시간 안에 끝나지 않았습니다. 현장에서 로봇을 확인하세요.',
   GAIT_SDK_ERROR: '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.',
-  GAIT_DRY_RUN: '실기 START 띄우기가 시험 모드라 기록만 했습니다',
-  GAIT_LAUNCH_FAILED: 'START 실행기 서비스를 띄우지 못했습니다',
 };
 export const gaitWhy = (code?: string | null) => WHY[code ?? ''] ?? `로봇이 모드를 바꾸지 못했습니다 (${code || '까닭 모름'}). 현장에서 로봇을 확인하세요.`;
 const LOST = '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.';
@@ -80,9 +80,9 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     if (!ask || !res || res.request_id !== ask.rid || res.status === 'RUNNING') return;
     setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.` : gaitWhy(res.code));
   }, [ask, res?.request_id, res?.status]);
-  // 현장 리모컨 확인(RUNNER_WAIT_REMOTE)을 기다리는 동안은 놓지 않는다(사람이 누를 때까지 · 끝은 에이전트 GAIT_TIMEOUT 결과). 그 단계를 벗어나면 기다림을 새로 센다 (Codex A7 17:30)
+  // 현장 리모컨 확인(RUNNER_WAIT_REMOTE) 중에는 보통 기다림으로 놓지 않는다(끝은 에이전트 GAIT_TIMEOUT 결과 · Codex A7 17:30). 그 결과도 안 오면 안전 상한 90 초. 단계를 벗어나면 기다림을 새로 센다
   const remote = !!ask && !!res && res.request_id === ask.rid && res.status === 'RUNNING' && res.code === 'RUNNER_WAIT_REMOTE';
-  useEffect(() => { if (!ask || remote) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, gaitWaitMs(real, ask.g)); return () => clearTimeout(t); }, [ask, remote]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!ask) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, remote ? GAIT_REMOTE_MAX_MS : gaitWaitMs(real, ask.g)); return () => clearTimeout(t); }, [ask, remote]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!mine) { setAsk(null); setMsg(''); } }, [mine]);
   // STOP(머리줄 · Space · 패널 단추)은 이 칸을 기다리지 않는다. 바꾸는 중이었으면 대기를 끝내고 결과는 로봇 보고로
   useEffect(() => { if (l.stop && ask) { setAsk(null); setMsg('정지 요청을 먼저 보냈습니다. 모드가 바뀌었는지는 로봇 보고로 확인하세요.'); } }, [l.stop?.n]);   // eslint-disable-line react-hooks/exhaustive-deps

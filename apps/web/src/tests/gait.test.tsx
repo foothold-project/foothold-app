@@ -11,7 +11,7 @@ import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
-import { GAITS, GAIT_WAIT_MS, GAIT_WAIT_SHORT_MS, gaitWhy } from '../gait';
+import { GAITS, GAIT_REMOTE_MAX_MS, GAIT_WAIT_MS, GAIT_WAIT_SHORT_MS, gaitWhy } from '../gait';
 import { api } from '../api';
 import { rt } from '../rt';
 
@@ -166,34 +166,44 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     } finally { r7patch = {}; }
   });
 
-  it('현장 리모컨 확인(RUNNER_WAIT_REMOTE) 동안은 60 초가 지나도 놓지 않고 안내 · 결과가 오면 그대로 받음 (Codex A7 17:30)', () => {
+  it('현장 리모컨 확인(RUNNER_WAIT_REMOTE) 동안은 60 초가 지나도 놓지 않고 안내 · 결과가 오면 그대로 받음 (Codex A7 17:30 · 90ab940f)', () => {
     gaitMode = 'ok'; readyPc();
     shift(3); const id1 = String(sent()[0].id);
     result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE');
-    tick(GAIT_WAIT_MS * 3);
+    tick(GAIT_WAIT_MS + 20000);
     expect(msg()).toBe('START 모드로 바꾸는 중… 리모컨 위+Start 를 누르세요');
     result(id1, 'start', 'SUCCEEDED');
     expect(msg()).toBe('START 모드로 바꿨습니다.');
   });
 
-  it('리모컨 확인 단계를 벗어나 RUNNING 이 이어지면 기다림을 새로 셈 (그 뒤로도 결과 없으면 풀림)', () => {
+  it('리모컨 확인 중 결과가 아예 안 오면(에이전트 GAIT_TIMEOUT 도 없음) 안전 상한 90 초 뒤 「결과를 받지 못함」 · 끝없이 걸려 있지 않음 (lead 17:38)', () => {
     gaitMode = 'ok'; readyPc();
+    expect(GAIT_REMOTE_MAX_MS).toBe(90000);
     shift(3); const id1 = String(sent()[0].id);
-    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); tick(GAIT_WAIT_MS * 2);
-    result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING');
-    tick(GAIT_WAIT_MS - 100); expect(msg()).toContain('바꾸는 중');
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE');
+    tick(GAIT_REMOTE_MAX_MS - 100); expect(msg()).toContain('리모컨 위+Start');
     tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    shift(3); expect(sent()).toHaveLength(2);   // 다시 고를 수 있음
   });
 
-  it('A7 실기 START 단계 글(RUNNER_LAUNCHING · RUNNER_WAIT_REMOTE) · 새 거절 코드 GAIT_DRY_RUN · GAIT_LAUNCH_FAILED', () => {
+  it('리모컨 확인 단계를 벗어나 RUNNING 이 이어지면 보통 기다림을 새로 셈 · 에이전트 GAIT_TIMEOUT 은 그 글', () => {
     gaitMode = 'ok'; readyPc();
     shift(3); const id1 = String(sent()[0].id);
-    result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중… 띄우는 중');
-    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); expect(msg()).toBe('START 모드로 바꾸는 중… 리모컨 위+Start 를 누르세요');
-    result('other', 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중…');   // 남의 요청 단계는 내 글이 아님
-    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(msg()).toBe('실기 START 띄우기가 시험 모드라 기록만 했습니다');
-    shift(3); result(String(sent()[1].id), 'start', 'FAILED', 'GAIT_LAUNCH_FAILED'); expect(msg()).toBe('START 실행기 서비스를 띄우지 못했습니다');
-    expect(gaitWhy('GAIT_DRY_RUN')).toBe('실기 START 띄우기가 시험 모드라 기록만 했습니다');
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); tick(GAIT_WAIT_MS);
+    result(id1, 'start', 'RUNNING');
+    expect(msg()).toBe('START 모드로 바꾸는 중…');
+    tick(GAIT_WAIT_MS - 100); expect(msg()).toContain('바꾸는 중');
+    tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    shift(3); result(String(sent()[1].id), 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); result(String(sent()[1].id), 'start', 'FAILED', 'GAIT_TIMEOUT');
+    expect(msg()).toBe(gaitWhy('GAIT_TIMEOUT'));
+  });
+
+  it('v1 코드(RUNNER_LAUNCHING · GAIT_DRY_RUN · GAIT_LAUNCH_FAILED)는 없어짐 · 모르는 코드는 기본 한 줄 (90ab940f)', () => {
+    gaitMode = 'ok'; readyPc();
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중…');
+    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(msg()).toBe(gaitWhy('GAIT_DRY_RUN'));
+    expect(gaitWhy('GAIT_DRY_RUN')).toContain('GAIT_DRY_RUN'); expect(gaitWhy('GAIT_LAUNCH_FAILED')).toContain('현장에서 로봇을 확인하세요');
   });
 
   it('움직이는 중(입력 0 아님)에는 보내지 않고 까닭 한 줄 · 떼면 보냄', () => {
