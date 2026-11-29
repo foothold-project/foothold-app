@@ -64,6 +64,24 @@ const card = (label: string) => $(`[aria-label="${label}"]`)!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const rows = () => [...card('사건').querySelectorAll<HTMLElement>('.ev')];
 
+it('기록 전용 로봇은 기록 필터와 사건에서 읽고 장면 저장·로봇 탭에서는 고르지 못한다', async () => {
+  const offline = { ...RA, id: 'r-history', name: '공동구 기록 로봇', simulation: true };
+  serve({
+    'GET /robots/history': { status: 200, body: { items: [offline], next_cursor: null } },
+    'GET /events': list([ev('1', { robot_id: offline.id })]),
+  });
+  await open();
+  const historyOption = $('select[aria-label="로봇"] option[value="r-history"]');
+  expect(historyOption?.textContent).toBe(offline.name);
+  await click(btn('지금 장면 저장'));
+  expect($('[role="dialog"]')?.textContent).not.toContain(offline.name);
+  expect($('[role="dialog"]')?.textContent).toContain(RA.name);
+  await click($('[role="dialog"] #n-cancel'));
+  await click(rows()[0]);
+  expect($('#n-robot')).toBeNull();
+  expect(box.textContent).toContain(offline.name);
+});
+
 describe('등급 거르기(U8-10 중 지금 자료로 되는 것)', () => {
   it('줄 등급 칸: ERROR = 위험 · WARN = 주의 · INFO = 정보(옅은 칸), INFO 로 저장된 실패 코드는 주의', async () => {
     serve({ 'GET /events': list([ev('1'), ev('2', { severity: 'WARN' }), ev('3', { severity: 'INFO', code: 'RUN_DONE' }), ev('4', { severity: 'INFO', code: 'STOP_CONFIRM_FAILED' }), ev('5', { severity: 'INFO', code: 'PHONE_LEASE_TIMEOUT' })]) });

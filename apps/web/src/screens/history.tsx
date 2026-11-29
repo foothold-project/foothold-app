@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Event as Ev, EventList, NotificationList, Notification, NotificationsRead } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
-import { idleSim, myRobots, simName, type Robot, type Tone } from '../fake';
+import { idleSim, myRobots, simName, toRobots, type Robot, type Tone } from '../fake';
 import { Chip, Line, inApp, type Ctx } from '../screens';
 import './history.css';
 import { Empty } from '../empty';
@@ -203,11 +203,22 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
 }
 
 /** 기록 탭에 필요한 것만 · 로봇이 0대여도 계정·내 행동 기록과 알림 링크는 연다(LG-01·05) */
-export type HistoryCtx = Pick<Ctx, 'user' | 'robots' | 'go' | 'phone' | 'cancel' | 'focus'> & { robot?: Robot; pick?: Ctx['pick'] };
+export type HistoryCtx = Pick<Ctx, 'user' | 'robots' | 'go' | 'phone' | 'cancel' | 'focus'> & { robot?: Robot; pick?: Ctx['pick']; historyOnly?: ReadonlySet<string> };
 /** 기록 탭(03 §5.5). PC = 시안 u8(historyu8.tsx), 폰 = 시안 u3_3 알림 목록(phonehistory.tsx · 머리줄에서 고른 로봇의 기록, 담당 로봇 0대면 서버가 주는 내 기록) */
 export function History(c: HistoryCtx) {
-  if (!c.phone) return <HistoryU8 {...c} />;   // PC = 시안 u8(screens/historyu8.tsx)
-  return <PhoneHistory {...c} />;
+  const [archive, setArchive] = useState<{ user: string; robots: Robot[] }>();
+  const owner = c.user.id;
+  useEffect(() => {
+    let live = true;
+    api.historyRobots(c.cancel).then(
+      (rows) => { if (live) setArchive({ user: owner, robots: toRobots(rows) }); },
+      () => { if (live) setArchive(undefined); },
+    );
+    return () => { live = false; };
+  }, [owner, c.cancel]);
+  const extra = archive?.user === owner ? archive.robots : [];
+  const view = { ...c, robots: [...c.robots, ...extra], historyOnly: new Set(extra.map((robot) => robot.id)) };
+  return c.phone ? <PhoneHistory {...view} /> : <HistoryU8 {...view} />;
 }
 
 
