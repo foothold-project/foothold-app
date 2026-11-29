@@ -12,7 +12,7 @@ from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import or_, select, tuple_
 from apps.contracts import models as C
-from .models import Event, Robot, User
+from .models import Event, Robot, Run, User
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -148,12 +148,13 @@ def install(app, DB, Identity, fail):
     app.add_middleware(CSVResourcesMiddleware)
     def filters(category: C.Category | None = None, severity: Literal['INFO', 'WARN', 'ERROR'] | None = None,
                 robot_id: UUID | None = None, user_id: UUID | None = None, run_id: UUID | None = None,
+                source: Literal['sim_history'] | None = None,
                 start: Annotated[C.UTCDateTime | None, Query(alias='from')] = None,
                 end: Annotated[C.UTCDateTime | None, Query(alias='to')] = None):
         if start and end and start > end:
             fail(400, 'VALIDATION', '시작 시각은 끝 시각보다 늦을 수 없습니다.')
         return dict(category=category, severity=severity, robot_id=robot_id, user_id=user_id,
-                    run_id=run_id, start=start, end=end)
+                    run_id=run_id, source=source, start=start, end=end)
 
     def filtered(db, user, values):
         query = visible_events(user)
@@ -171,12 +172,16 @@ def install(app, DB, Identity, fail):
         if values['user_id'] and not db.scalar(select(User.id).where(
                 User.org_id == user.org_id, User.id == values['user_id'])):
             missing()
-        # runs does not exist yet; only an already-visible event proves the ID.
+        # Only an already-visible event proves the run ID.
         if values['run_id'] and not db.scalar(query.where(Event.run_id == values['run_id']).with_only_columns(Event.id).limit(1)):
             missing()
         for key in ('category', 'severity', 'robot_id', 'user_id', 'run_id'):
             if values[key] is not None:
                 query = query.where(getattr(Event, key) == values[key])
+        if values['source'] == 'sim_history':
+            from .sim_history import HISTORY_DEVICE
+            query = query.where(Event.run_id.in_(select(Run.id).where(
+                Run.org_id == user.org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)))
         if values['start']:
             query = query.where(Event.at >= values['start'])
         if values['end']:

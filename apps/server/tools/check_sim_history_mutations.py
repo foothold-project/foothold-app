@@ -39,12 +39,12 @@ MUTATIONS = [
     ('done count not kept', TOOL, 'end = dict(body[\'end\'], done=len(arrivals))', "end = dict(body['end'])", M + '::test_return_leg_is_measured_and_its_failure_keeps_the_waypoints'),
     ('map bytes unchecked', TOOL, '!= image_sha256:', '!= image_sha256 and False:', M + '::test_map_bytes_must_match_the_proof'),
     ('spawn not in cache key', TOOL, 'CONTROL_HZ, spawn, CACHE_FORMAT', 'CONTROL_HZ, CACHE_FORMAT', M + '::test_cache_key_follows_the_spawn'),
-    ('empty write exits 0', TOOL, '        return 2\n', '        return 0\n', M + '::test_write_run_without_history_fails'),
+    ('empty write exits 0', TOOL, "    if not dry_run and not (counts.get('WRITTEN') or counts.get('EXISTS')):\n        return 2", "    if not dry_run and not (counts.get('WRITTEN') or counts.get('EXISTS')):\n        return 0", M + '::test_write_run_without_history_fails'),
     ('fallback starts collide', TOOL, '((9 + 2 * i) % 24, 0)', '((9, 15)[i % 2], 0)', M + '::test_fallback_assignments_get_distinct_kept_starts'),
     ('thinned scenarios dropped silently', TOOL, 'if sid not in have', 'if False', M + '::test_fallback_assignments_get_distinct_kept_starts'),
     ('history lock blocks key-share', H, 'with_for_update(key_share=True))', 'with_for_update())', T + '::test_history_write_never_blocks_a_concurrent_event_of_the_robot'),
     ('report lock blocks key-share', RUNS, 'Robot.id == UUID(rid)).with_for_update(key_share=True))', 'Robot.id == UUID(rid)).with_for_update())', T + '::test_history_write_never_blocks_a_concurrent_event_of_the_robot'),
-    ('rejected attempt keeps staged logs', H, "    if result['status'] not in ('WRITTEN', 'EXISTS'):\n        _drop(staged)\n", '', T + '::test_rolled_back_write_removes_only_its_staged_joint_logs'),
+    ('rejected attempt publishes staged logs', H, '                    raise _Rejected(', '                    publish()\n                    raise _Rejected(', T + '::test_rolled_back_write_removes_only_its_staged_joint_logs'),
     ('calendar fills today', H, 'for back in range(days, 0, -1):', 'for back in range(days - 1, -1, -1):', T + '::test_calendar_repeats_slot_times_on_past_days_only'),
 ]
 

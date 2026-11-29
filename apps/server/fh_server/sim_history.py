@@ -13,6 +13,8 @@ events that allow free data also carry data.sim_history. Real robots are refused
 """
 import hashlib
 import json
+import shutil
+from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid5
@@ -35,6 +37,11 @@ FAIL_TEXT = {'ROBOT_FALLEN': '시뮬에서 넘어짐', 'NAV_TIMEOUT': '이동 �
 
 class HistoryRefused(ValueError):
     """Nothing was written: the request itself is not allowed."""
+
+
+def history_identity(batch, robot_id, start_at):
+    key = f'{batch}:{robot_id}:{start_at.isoformat()}'
+    return key, uuid5(NS, 'run:' + key), uuid5(NS, 'instance:' + key)
 
 
 def calendar(slots, *, days, now):
@@ -87,6 +94,12 @@ def window(episode, t):
     return (picked[0][0] if picked else lo), picked
 
 
+def clip_marks(episode):
+    yield from ((f'{alert["code"]}-{i}', alert['t']) for i, alert in enumerate(episode['alerts']))
+    if episode['end']['status'] == 'FAILED':
+        yield 'RUN_FAILED', episode['end']['t']
+
+
 def joint_log(root, robot_id, run_id, key, start, episode, t):
     first, picked = window(episode, t)
     body = json.dumps(dict(robot_id=str(robot_id), start_at=(start + timedelta(seconds=first)).isoformat(),
@@ -105,7 +118,7 @@ class _Rejected(Exception):
     """A report of the run was refused: roll the whole run back."""
 
 
-def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None):
+def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None, video_cache=None):
     """One measured episode as one past run, committed as one transaction. Returns {status, run_id[, code]}.
     WRITTEN · EXISTS (same batch/start already written) · BUSY (a live run is active) · REJECTED (nothing kept).
     An interruption or error mid-run also keeps nothing, so no open history run can block the live robot."""
@@ -114,8 +127,7 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
     end_t = float(episode['end']['t'])
     if start_at.tzinfo is None or start_at + timedelta(seconds=end_t) > now():
         raise HistoryRefused('history must end in the past (no future records)')
-    key = f'{batch}:{robot_id}:{start_at.isoformat()}'
-    run_id, instance = uuid5(NS, 'run:' + key), uuid5(NS, 'instance:' + key)
+    key, run_id, instance = history_identity(batch, robot_id, start_at)
     with factory() as db:
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))
         if robot is None or robot.simulation is not True or robot.archived_at is not None:
@@ -129,32 +141,51 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
             return dict(status='BUSY', run_id=str(run_id))
     provenance = dict(source=SOURCE, batch=batch, map=episode['map'], seed=episode['seed'],
                       battery_start=episode['battery_start'], derived=['at'])
-    reports, total, staged = [], len(plan['waypoints']), []
+    reports, total, staged, published = [], len(plan['waypoints']), [], []
 
     def log(key, t):
-        # Staged by this attempt: removed again unless the run commits (or already exists, same paths).
-        written = joint_log(files_root, robot_id, run_id, key, start_at, episode, t)
-        staged.append(Path(files_root) / written['path'])
+        written = joint_log(stage, robot_id, run_id, key, start_at, episode, t)
+        staged.append(Path(written['path']))
+        video = episode.get('videos', {}).get(key)
+        if video is not None:
+            digest = video['sha256']
+            if video_cache is None or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                raise HistoryRefused('invalid video cache reference')
+            media = staged[-1].with_suffix('.mp4')
+            path = Path(stage) / media
+            shutil.copyfile(Path(video_cache) / f'{digest}.mp4', path)
+            with path.open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                    raise HistoryRefused('event video does not match the reviewed clip')
+            staged.append(media)
+            first = start_at + timedelta(seconds=video['first'])
+            written['video'] = dict(id=str(uuid5(NS, f'clip:{run_id}:{key}')), sha256=digest,
+                                    start_at=first.isoformat(),
+                                    end_at=(first + timedelta(seconds=video['length'])).isoformat())
         return written
 
-    try:
-        result = _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
-                        reports, total, end_t, log)
-    except BaseException:
-        _drop(staged)
-        raise
-    if result['status'] not in ('WRITTEN', 'EXISTS'):
-        _drop(staged)
-    return result
+    def publish():
+        for relative in staged:
+            root = Path(files_root).resolve()
+            dest = root / relative
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.parent.resolve() != dest.parent:
+                raise HistoryRefused('history directory must not contain a symbolic link')
+            (Path(stage) / relative).replace(dest)
+            published.append(dest)
 
-
-def _drop(paths):
-    for path in paths:
-        path.unlink(missing_ok=True)
+    with TemporaryDirectory(prefix='.sim-history-', dir=files_root) as stage:
+        try:
+            return _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user,
+                          provenance, reports, total, end_t, log, publish)
+        except BaseException:
+            for path in published:
+                path.unlink(missing_ok=True)
+            raise
 
 
 def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
-           reports, total, end_t, log):
+           reports, total, end_t, log, publish):
     def put(t, msg):
         reports.append((float(t), msg))
 
@@ -227,6 +258,7 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 if result is None or result.get('t') != 'run.recorded':
                     raise _Rejected(dict(status='REJECTED', run_id=str(run_id), code=(result or {}).get('code'),
                                          report=msg.get('code') or msg['status']))
+            publish()
     except _Rejected as exc:
         return exc.args[0]
     return dict(status='WRITTEN', run_id=str(run_id))

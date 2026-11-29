@@ -15,17 +15,28 @@ Never a real robot. Exit 2 when a write run keeps no history (all busy, refused 
 
   FH_DATABASE_URL=... FH_ORG_ID=... FH_FILES_ROOT=... FH_SIM_SRC=... FH_SIM_ORT_NODE=... \\
   FH_SIM_POLICY_DIR=... PYTHONPATH=<repo>/apps/agent:<repo> python apps/server/tools/sim_history.py \\
-      --batch d19-1129 --days 30 --episodes 3 --spawns <factory-spawns.json> [--dry-run]
+      --batch d19-1129 --days 30 --episodes 3 --spawns <factory-spawns.json> --out <private-dir> --dry-run
+
+Review manifest.json, then repeat with --apply to back up the database and write the plan.
+Add --video to both commands for MP4 replays. The dry run measures and renders offline.
+Set FH_VIDEO_PYTHON to a Python with MuJoCo installed, FH_FFMPEG to an H.264 encoder,
+and MUJOCO_GL=egl on a headless Linux host. These are needed for dry run only.
+Use FH_MIGRATE_DATABASE_URL for pg_dump if the app role lacks full read privileges.
+FH_PG_DUMP can name the PostgreSQL client executable. Keep the batch folder and its backup private.
+To undo the batch, set FH_DATABASE_URL to the database owner URL and run with --rollback.
 """
 import argparse
+import fcntl
+import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -189,15 +200,54 @@ def clip_frames(frames, marks):
     return [f for f in frames if any(m - CLIP_PRE_S - 1e-9 <= f[0] <= m + CLIP_POST_S + 1e-9 for m in marks)]
 
 
-CACHE_FORMAT = 2  # 2: return leg measured, end.done, spawn in the key
+CACHE_FORMAT = 3  # remeasure S4 episodes for the current bundle, independent of the old 8830 cache
 
 
 def cache_name(robot_id, plan, k, thresholds, spawn):
-    import hashlib
     digest = hashlib.sha256(json.dumps([plan['waypoints'], plan['finish'], plan['map_proof'], list(thresholds),
                                         BATTERY_STARTS, CONTROL_HZ, spawn, CACHE_FORMAT],
                                        sort_keys=True).encode()).hexdigest()[:12]
     return f"{robot_id}-{plan['scenario_id']}-v{plan['version']}-k{k}-{digest}.json"
+
+
+def episode_videos(episode, folder, *, render):
+    from apps.server.fh_server import sim_history as H
+    from apps.server.tools import sim_history_batch as B
+    folder.mkdir(exist_ok=True)
+    videos = {}
+    rate = episode['frames']['rate_hz']
+    renderer = Path(__file__).with_name('sim_history_video.py')
+    script_sha = hashlib.sha256(renderer.read_bytes()).hexdigest()
+    for key, stamp in H.clip_marks(episode):
+        first, frames = H.window(episode, stamp)
+        if not frames:
+            raise B.BatchError('an event window has no measured frames for its video')
+        job = dict(world=episode['map'], joint_names=H.JOINT_NAMES, rate_hz=rate, frames=frames)
+        spec = folder / f'{B.digest([script_sha, job])}.json'
+        if spec.exists():
+            metadata = json.loads(spec.read_text())
+        elif render:
+            pending = spec.with_suffix('.encoded.mp4')
+            command = [os.environ.get('FH_VIDEO_PYTHON', sys.executable),
+                       str(renderer), str(pending)]
+            try:
+                subprocess.run(command, input=json.dumps(job), text=True, check=True, timeout=240)
+                with pending.open('rb') as stream:
+                    checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
+                pending.replace(folder / f'{checksum}.mp4')
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise B.BatchError('MuJoCo event video rendering failed') from exc
+            finally:
+                pending.unlink(missing_ok=True)
+            metadata = dict(sha256=checksum, first=first, length=len(frames) / rate)
+            B.replace_json(spec, metadata)
+        else:
+            raise B.BatchError('the reviewed video cache is incomplete; re-run the dry run')
+        with (folder / f"{metadata['sha256']}.mp4").open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != metadata['sha256']:
+                raise B.BatchError('the reviewed video cache checksum differs')
+        videos[key] = metadata
+    return videos
 
 
 def thin_slots(slots, gap_min):
@@ -245,6 +295,8 @@ def exit_code(counts, dry_run):
     """Nonzero when a report was rejected, or a write run kept no history (all busy, refused, none eligible)."""
     if counts.get('REJECTED'):
         return 1
+    if dry_run and not counts.get('DRY_RUN'):
+        return 2
     if not dry_run and not (counts.get('WRITTEN') or counts.get('EXISTS')):
         return 2
     return 0
@@ -263,7 +315,7 @@ def robot_slots(db, org_id, robot_id):
     if slots:
         return sorted(slots, key=lambda s: (s[0], s[1], str(s[2])))  # thinned by thin_slots in main
     for i, row in enumerate(db.scalars(select(Assignment).where(Assignment.org_id == org_id,
-            Assignment.robot_id == robot_id, Assignment.status == 'ACTIVE'))):
+            Assignment.robot_id == robot_id, Assignment.status == 'ACTIVE').order_by(Assignment.created_at, Assignment.id))):
         version = db.get(ScenarioVersion, row.scenario_version_id)
         if version is not None:
             hour, minute = fallback_time(i)
@@ -280,25 +332,66 @@ def main(argv=None):
     ap.add_argument('--robot', action='append', default=[], help='only these robot ids')
     ap.add_argument('--jobs', type=int, default=4, help='parallel MuJoCo children')
     ap.add_argument('--gap-min', type=int, default=60, help='least minutes between a robot\'s daily starts')
-    ap.add_argument('--out', default='/home/jay/data/foothold/sim-history')
-    ap.add_argument('--dry-run', action='store_true', help='measure and write the manifest, no DB writes')
+    ap.add_argument('--out', required=True, help='private directory for the manifest, episode cache and backup')
+    ap.add_argument('--video', action='store_true', help='store MP4 replays of the recorded MuJoCo event windows')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true', help='measure and write the manifest without DB writes (default)')
+    mode.add_argument('--apply', action='store_true', help='write the reviewed plan after a database backup')
+    mode.add_argument('--rollback', action='store_true', help='undo the applied batch using the database owner role')
     a = ap.parse_args(argv)
-    from sqlalchemy import create_engine, select
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', a.batch):
+        ap.error('--batch must be 1 to 64 letters, digits, hyphens or underscores')
+    if a.episodes < 1 or a.jobs < 1 or a.gap_min < 0:
+        ap.error('--episodes and --jobs must be positive, and --gap-min must be zero or greater')
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import SQLAlchemyError
     from sqlalchemy.orm import sessionmaker
-    from apps.server.fh_server import sim_history as H
-    from apps.server.fh_server.models import Robot, now
+    from apps.server.tools import sim_history_batch as B
+
     org_id, files_root = UUID(os.environ['FH_ORG_ID']), os.environ['FH_FILES_ROOT']
     engine = create_engine(os.environ['FH_DATABASE_URL'])
     factory = sessionmaker(engine, expire_on_commit=False)
+    out = Path(a.out).resolve() / a.batch
+    try:
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if out.is_symlink():
+            raise B.BatchError('batch directory must not be a symbolic link')
+        with (out / '.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            target = dict(database=B.identity(engine), org=str(org_id), files=str(Path(files_root).resolve()))
+            review = B.read_review(out, target) if a.apply or a.rollback else None
+            if a.rollback:
+                removed = B.rollback(factory, org_id, files_root, a.batch, review, out)
+                print(f'{removed} history runs rolled back')
+                return 0
+            if not a.apply and (out / 'before-apply.pgdump').exists():
+                raise B.BatchError('this batch already has an apply backup; use a new batch for a fresh plan')
+            return process(a, out, target, review, engine, factory, org_id, files_root)
+    except B.BatchError as exc:
+        ap.error(str(exc))
+    except BlockingIOError:
+        ap.error('another command is using this batch directory')
+    except SQLAlchemyError:
+        ap.error('database operation failed; check the database URL, schema and role privileges')
+    finally:
+        engine.dispose()
+
+
+def process(a, out, target, review, engine, factory, org_id, files_root):
+    from sqlalchemy import select
+    from apps.server.fh_server import sim_history as H
+    from apps.server.fh_server.models import Robot, Run, now
+    from apps.server.tools import sim_history_batch as B
+
     spawns = json.loads(Path(a.spawns).read_text()) if a.spawns else {}
     thresholds = H.thresholds(factory, org_id)
-    out = Path(a.out) / a.batch
-    out.mkdir(parents=True, exist_ok=True)
-    manifest = dict(batch=a.batch, days=a.days, episodes=a.episodes, started=now().isoformat(),
-                    thresholds=thresholds, robots=[])
+    started = now()
+    as_of = datetime.fromisoformat(review['as_of']) if a.apply else started
+    manifest = dict(batch=a.batch, days=a.days, episodes=a.episodes, started=started.isoformat(),
+                    thresholds=thresholds, video=a.video, robots=[])
     with factory() as db:
         robots = [r for r in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.simulation.is_(True),
-                  Robot.archived_at.is_(None)).order_by(Robot.name)) if not a.robot or str(r.id) in a.robot]
+                  Robot.archived_at.is_(None)).order_by(Robot.name, Robot.id)) if not a.robot or str(r.id) in a.robot]
         jobs, grids = [], {}
         for robot in robots:
             entry = dict(robot_id=str(robot.id), name=robot.name, scenarios=[], skipped=[])
@@ -345,45 +438,73 @@ def main(argv=None):
         if stored.exists():
             s['episodes'][k] = json.loads(stored.read_text())
             return
+        if a.apply:
+            raise B.BatchError('the reviewed episode cache is incomplete; re-run the dry run')
         s['episodes'][k] = run_episode(plan, grid, spawn, rid, k, thresholds)
-        stored.write_text(json.dumps(s['episodes'][k]))
+        B.replace_json(stored, s['episodes'][k])
         e = s['episodes'][k]
         print(f"  {s['name']} k={k}: {e['end']['status']} {e['end']['fail_code'] or ''} sim {e['end']['t']:.0f} s"
               f" wall {e['wall_s']} s alerts {[x['code'] for x in e['alerts']]}", flush=True)
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         list(pool.map(work, jobs))
-    counts = {}
+    video_cache = out / 'videos' if a.video else None
+    if video_cache is not None:
+        for s, k, *_ in jobs:
+            ep = s['episodes'][k]
+            ep['videos'] = episode_videos(ep, video_cache, render=not a.apply)
+    counts, pending = {}, []
     for entry in manifest['robots']:
         planned = []  # every past run of this robot, oldest first, across its scenarios
         for s in entry['scenarios']:
             s['runs'] = []
             times = [(h, m, UUID(s['key'][0]), s['key'][1]) for h, m in s['times']]
-            planned += [(start, n, s) for n, (start, _, _) in enumerate(H.calendar(times, days=a.days, now=now()))]
+            planned += [(start, n, s) for n, (start, _, _) in enumerate(H.calendar(times, days=a.days, now=as_of))]
         busy_until = None
         for start, n, s in sorted(planned, key=lambda p: p[0]):
             ep = s['episodes'][n % a.episodes]
             if busy_until is not None and start < busy_until:
-                result = dict(status='OVERLAP')  # the previous measured run of this robot was still going
-            elif a.dry_run:
-                result = dict(status='DRY_RUN')
+                row = dict(status='OVERLAP')
             else:
-                try:
-                    result = H.write_run(factory, org_id, UUID(entry['robot_id']), s['plan'], ep, start,
-                                         batch=a.batch, files_root=files_root)
-                except H.HistoryRefused as exc:
-                    result = dict(status='REFUSED', reason=str(exc))
-            if result['status'] != 'OVERLAP':
+                row = dict(status='DRY_RUN')
+                pending.append((UUID(entry['robot_id']), start, s['plan'], ep, row))
                 busy_until = start + timedelta(seconds=ep['end']['t'])
-            counts[result['status']] = counts.get(result['status'], 0) + 1
-            s['runs'].append(dict(start=start.isoformat(), episode=n % a.episodes, **result))
+            row.update(start=start.isoformat(), episode=n % a.episodes)
+            s['runs'].append(row)
+    planned_review = dict(target=target, as_of=as_of.isoformat(),
+                          runs=[[str(r), start.isoformat()] for r, start, *_ in pending],
+                          digest=B.digest([a.days, a.episodes, a.video, thresholds,
+                              [(r, start, plan, B.digest(ep)) for r, start, plan, ep, _ in pending]]))
+    if a.apply:
+        if review != planned_review or not pending:
+            raise B.BatchError('plan differs from the reviewed dry run; review a new dry run before applying')
+        if not (out / 'before-apply.pgdump').exists():
+            ids = [H.history_identity(a.batch, rid, start)[1] for rid, start, *_ in pending]
+            with factory() as db:
+                if db.scalar(select(Run.id).where(Run.id.in_(ids)).limit(1)) is not None:
+                    raise B.BatchError('this batch already has history without an apply backup; choose a new batch')
+        B.backup(engine, out)
+        for rid, start, plan, ep, row in pending:
+            try:
+                row.update(H.write_run(factory, org_id, rid, plan, ep, start, batch=a.batch,
+                                       files_root=files_root, video_cache=video_cache))
+            except H.HistoryRefused as exc:
+                row.update(status='REFUSED', reason=str(exc))
+    elif pending:
+        B.replace_json(out / 'review.json', planned_review)
+    else:
+        (out / 'review.json').unlink(missing_ok=True)
+    for entry in manifest['robots']:
         for s in entry['scenarios']:
+            for row in s['runs']:
+                counts[row['status']] = counts.get(row['status'], 0) + 1
             for ep in s['episodes']:
                 ep['frames'] = dict(rate_hz=ep['frames']['rate_hz'], count=len(ep['frames']['items']))
             s.pop('plan')
     manifest.update(finished=now().isoformat(), counts=counts)
-    (out / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=1, default=str))
-    print(json.dumps(counts), 'manifest', out / 'manifest.json')
-    code = exit_code(counts, a.dry_run)
+    report = out / ('apply.json' if a.apply else 'manifest.json')
+    B.replace_json(report, manifest)
+    print(json.dumps(counts), 'manifest', report)
+    code = exit_code(counts, not a.apply)
     if code == 2:
         print('no history written or present: every run was busy, refused or had no eligible scenario'
               ' (see skipped / runs in the manifest)', file=sys.stderr)
