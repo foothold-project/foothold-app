@@ -1049,7 +1049,7 @@ describe('관제 탭', () => {
   });
 
   // C2 · D1(app-design-lx 05:12 결정): 관제 탭 STOP 은 고른 타일 로봇을 한 번에 · 고른 것이 없으면 첫 누름 = 고르기, 맨 위 «모두 정지 (N 대)»
-  const stopBtn = () => $('[aria-label="비상 정지"]');
+  const stopBtn = () => $('[data-stop]');
   const press = (b: HTMLElement) => act(() => { b.click(); });
   it('관제 STOP: 타일에서 고른 로봇이 있으면 한 번 누름으로 그 로봇만 정지(로봇 탭의 ctx.robot 이 다른 로봇이어도)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);

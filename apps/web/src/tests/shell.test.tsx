@@ -190,7 +190,7 @@ describe('역할 전환', () => {
 // 11/28: 총괄도 실기 STOP(서버 #544) · 모든 역할 모든 탭에 STOP 1개 + 상태 띠(예전 «총괄·실기만 0개» 예외 없음)
 describe('STOP 상시 표시', () => {
   const one = (phone: boolean, where: string) => {
-    const s = $$('[aria-label="비상 정지"]');
+    const s = $$('[data-stop]');
     expect(s, where).toHaveLength(1);
     expect(s[0].closest('header, .bar'), where).not.toBeNull();   // 폰 머리줄 · PC 시안 머리줄
     expect($('header, .bar .rt').lastElementChild, where).toBe(s[0]);
@@ -209,7 +209,7 @@ describe('STOP 상시 표시', () => {
   it('STOP 을 누르면 실시간 연결로 보내고, 서버가 받으면 띠에 «정지 요청됨»', () => {
     mount(false, 'u-lee', '#/fleet');   // 로봇 탭 = 고른 로봇이 STOP 대상(관제 탭은 다른 탭처럼 고르기)
     act(() => FakeWS.last.open());
-    click($('[aria-label="비상 정지"]'));
+    click($('[data-stop]'));
     expect(FakeWS.last.of('stop')).toMatchObject([{ robot: 'r3' }]);
     expect($('[data-band]').textContent).toContain('Go2-3 정지 요청됨');
   });

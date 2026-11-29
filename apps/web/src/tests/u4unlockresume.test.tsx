@@ -222,6 +222,31 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 닫혀 정지가 로봇에 가지 않음');
     expect(how()).toBeNull();
   });
+  // 조정 16:24: 보기만 하는 화면(Viewed)의 STOP 은 rt.stop(정지 요청)만 보내고 입력 0 명령(cmd)은 보내지 않음 → 답 전 글도 요청만
+  it('보기만 하는 화면 · STOP 답 전: 「입력 0 보냄」 이 아니라 요청만 · cmd 0 개', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r))); serve('r7');
+    act(() => { push('r7', { latched: false }); });
+    const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? undefined : a0(m));   // STOP 에 아직 답 없음
+    click($('.views .vstop')!);
+    expect(w.of('stop')).toHaveLength(1);
+    expect(w.of('cmd')).toHaveLength(0);
+    const said = $('[data-sd-stop-phase]')?.textContent ?? '';
+    expect(said).toBe('정지 요청을 보내는 중입니다.');
+    expect(said).not.toContain('입력 0');
+    expect(en(said)).toBe('Sending stop request.');
+  });
+  // Codex 62a9b905..194bce1f P2: 옛 내 STOP 실패가 남은 채 다른 콘솔 STOP 으로 새 잠금 · 현장 승인 닫힘 → 지금 잠금 경고(리모컨으로)가 옛 실패를 이김
+  it('옛 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘 → 「리모컨으로 멈추세요」 줄 · 옛 실패 글은 안 보임', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); });
+    const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? void w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'INTERNAL', message: '', detail: {} } }) : a0(m));
+    click($('.views .vstop')!); tick(100);
+    expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('정지 요청 실패');
+    act(() => { push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, field_gate: 'CLOSED' }); });   // 다른 콘솔 STOP
+    const shown = box.querySelector('.stage3d [role="status"]')?.textContent ?? '';
+    expect(shown).toContain('리모컨으로 멈추세요');
+    expect(shown).not.toContain('정지 요청 실패');
+  });
   it('조종권 없음 · 내 STOP 이 서버에 거절됨(failed) · 옛 잠금이 확인 근거를 다 갖춤 → 실패 경고가 풀 길 줄보다 이김', () => {
     mount('u-park'); serve('r7');
     const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? void w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'INTERNAL', message: '', detail: {} } }) : a0(m));

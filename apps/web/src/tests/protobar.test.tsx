@@ -73,7 +73,7 @@ describe('PC 시안 머리줄', () => {
     mount('u-lee');
     for (const id of ['control', 'fleet', 'map', 'missions', 'history', 'settings']) {
       act(() => { location.hash = `#/${id}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });
-      const s = $$('[aria-label="비상 정지"]');
+      const s = $$('[data-stop]');
       expect(s, id).toHaveLength(1);
       expect($('.bar .rt').lastElementChild, id).toBe(s[0]);
       expect(parseInt(s[0].style.minHeight), id).toBeGreaterThanOrEqual(44);

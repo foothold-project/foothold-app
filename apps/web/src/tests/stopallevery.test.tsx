@@ -11,7 +11,8 @@ import { holderOf, rt } from '../rt';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { sim } from '../phone';
-import { en } from '../lang';
+import { setLang } from '../lang';
+import frameCss from '../proto/frame.pv.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS;
@@ -31,7 +32,8 @@ function mount(p: Record<string, Partial<ScreenState>> = {}, held: string[] = ['
   w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
   act(() => { w.open(); ROBOTS.forEach((r) => w.recv(state(r.id, { latched: false, ...p[r.id] }))); held.forEach((id) => w.recv(lease(id, { id: 'u-hold', name: '임무 대기' }))); });
 }
-const bar = () => box.querySelector<HTMLElement>('[aria-label="비상 정지"]')!;
+const bar = () => box.querySelector<HTMLElement>('.bar button.allstop[data-stop]')!;
+const face = () => bar().querySelector('.allstop-t')?.textContent;
 const stopAll = () => { act(() => { bar().click(); }); act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); }); };
 const sent = () => w.of('stop').map((m) => m.robot as string).sort();
 
@@ -237,7 +239,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     const simStop = vi.spyOn(sim, 'stop').mockImplementation(() => {});
     await pcAt('#/history', [R('k5', { owner: 'u-lee', ownerName: '이OO' }), R('sx', { sim: true, owner: 'u-kim', name: '시뮬 로봇 2' })]);
     expect(bar().textContent).toBe('시뮬 로봇 2 정지');
-    expect(en('시뮬 로봇 2 정지')).toBe('Stop sim robot 2');
+    expect(bar().getAttribute('aria-label')).toBe('비상 정지 · 시뮬 로봇 2 정지');   // 접근 이름도 같은 대상(Codex 194bce1f P2)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(sent()).toEqual([]);
@@ -248,7 +250,6 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     await pcAt('#/history', [R('k5', { owner: 'u-lee', ownerName: '이OO' })]);
     expect(bar().textContent).not.toBe('모두 정지');
     expect(bar().textContent).toMatch(/^시뮬 로봇( \d+)? 정지$/);
-    expect(en(bar().textContent!)).toMatch(/^Stop sim robot( \d+)?$/);
   });
   // reviewer N3(살아남은 변이: stopGoes 의 `toSim || !canStop ? null` 지움): 로봇 탭이 못 멈추는 로봇이고 내 시뮬이 떠 있으면 누름은 시뮬로 → 글도 시뮬
   it('[reviewer N3] 로봇 탭 = 못 멈추는 로봇(K6) · 내 시뮬 떠 있음 → 글은 K6 아님 · 실제로 멈추는 시뮬 이름', async () => {
@@ -261,5 +262,51 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(sent()).toEqual([]);
+  });
+
+  // Codex 62a9b905..194bce1f P2 · P3: 긴 이름 · 접근 이름 · 영어
+  const LONG = '현'.repeat(120) + ' 로봇 끝';
+  it('[Codex P2 폭] 긴 이름(128 자)도 단추는 폭 상한 240 px · 이름은 말줄임 칸 · title 에 다 씀', () => {
+    const list = ROBOTS.map((r) => (r.id === 'k1' ? { ...r, name: LONG } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={list} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); list.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k1', { id: 'u-hold', name: '임무 대기' })); });
+    act(() => { controlPick.set('k1'); });
+    expect(face()).toBe(`${LONG} 정지`);
+    expect(bar().title).toBe(`${LONG} 정지`);
+    const rule = (sel: string) => { const i = frameCss.lastIndexOf(`${sel}{`); expect(i, sel).toBeGreaterThanOrEqual(0); return frameCss.slice(i, frameCss.indexOf('}', i)); };
+    expect(rule('.proto .bar button.allstop')).toMatch(/max-width:240px/);
+    expect(rule('.proto .bar button.allstop>.allstop-t')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+  });
+  it('[Codex P2 접근 이름] aria-label = 보이는 대상과 같은 값(고른 한 대 · 모두 정지)', () => {
+    mount({}, ['k1', 'k2']);
+    expect(bar().getAttribute('aria-label')).toBe('비상 정지 · 모두 정지');
+    act(() => { controlPick.set('k1'); });
+    expect(face()).toBe('K1 정지');
+    expect(bar().getAttribute('aria-label')).toBe('비상 정지 · K1 정지');
+  });
+  it('[Codex P3 영어] 한글 이름은 그대로 두고 동작만 옮김: 「Stop 현장1」 · 접근 이름 · 시뮬 기본 이름은 옮김', async () => {
+    setLang('en');
+    try {
+      const list = ROBOTS.map((r) => (r.id === 'k1' ? { ...r, name: '현장1' } : r));
+      window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+      location.hash = '#/control';
+      box = document.createElement('div'); document.body.append(box);
+      act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={list} />); });
+      w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+      act(() => { w.open(); list.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k1', { id: 'u-hold', name: '임무 대기' })); });
+      expect(face()).toBe('Stop all');
+      act(() => { controlPick.set('k1'); });
+      expect(face()).toBe('Stop 현장1');
+      expect(bar().getAttribute('aria-label')).toBe('Emergency stop · Stop 현장1');
+      expect(bar().title).toBe('Stop 현장1');
+      act(() => root!.unmount()); root = null; box.remove();
+      vi.spyOn(sim, 'live').mockReturnValue(SX as never);
+      await pcAt('#/history', [R('sx', { sim: true, owner: 'u-kim', name: '시뮬 로봇 2' })]);
+      expect(face()).toBe('Stop Sim robot 2');
+    } finally { setLang('ko'); }
   });
 });

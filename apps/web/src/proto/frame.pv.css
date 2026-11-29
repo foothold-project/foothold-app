@@ -1,6 +1,9 @@
 /* 시안 틀(.proto)에 앱을 꽂는 자리만. 시안 값(ui.proto.css · pc.proto.css)은 건드리지 않고, 시안에 없던 것(단추 기본값 · 펼침 차림 · 옛 화면 자리)만 둔다 */
 /* 시안 «모두 정지» 는 span 이지만 앱은 눌러야 해서 button: 브라우저 기본 테두리 · 글꼴만 지운다(값은 .allstop 그대로) */
 .proto .bar button.allstop{border:0;font-family:inherit;letter-spacing:inherit;line-height:inherit;cursor:pointer;touch-action:manipulation}
+/* 긴 이름(128 자까지) STOP 이 무대 밖 · 알림 자리로 넓어지지 않게: 폭 상한 · 이름은 말줄임(W3 알림 가지와 같은 240 px · Codex P2) */
+.proto .bar button.allstop{max-width:240px;flex:none}
+.proto .bar button.allstop>.allstop-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto .bar .tabs span,.proto .bar .who{cursor:pointer;user-select:none}
 .proto .bar .ap-whobox{position:relative;display:flex}
 .proto .bar .ap-menu{position:absolute;right:0;top:calc(100% + 12px);z-index:30;min-height:0;display:flex;flex-direction:column;gap:8px;padding:12px;min-width:220px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow);color:var(--text)}
