@@ -15,7 +15,7 @@
 .u13 .msg{height:auto;min-height:36px;padding-top:8px;padding-bottom:8px;line-height:1.4;word-break:keep-all}
 .u13 .msg .ic{flex:none}
 .u13 .msg.u13-note{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.08);color:#1f2421}
-.u13 form.g{max-height:calc(100% - 24px);overflow-y:auto}
+.u13 form.g{max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow-y:auto}
 
 /* 로봇 없음(u13_4): 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(조종 화면 .dv.ph 와 같은 길) */
 .fh:has(.u134){height:100dvh;min-height:0}

@@ -73,6 +73,9 @@ describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
     expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');
     expect(u13AppCss).not.toMatch(/\.u13 \.bg\s*\{[^}]*background-image\s*:\s*none/);
   });
+  it('폰 로그인 카드와 비밀번호 창은 좁은 화면에서도 양쪽 여백을 둔다', () => {
+    expect(u13AppCss).toMatch(/\.u13 form\.g\s*\{[^}]*max-width:\s*calc\(100% - 24px\)/);
+  });
   it('그림이 없어도 PC 어둠 · 밝음에 기존 바탕을 그린다', () => {
     expect(loginCss).toMatch(/\/ cover,\s*radial-gradient\(900px 600px at 72% 46%, #2a3a36, #121820 70%\)/);
     expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg\s*\{[^}]*\/ cover,\s*#F6F7F6;/);
