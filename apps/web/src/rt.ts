@@ -49,7 +49,7 @@ export type Live = {
   busy: 'take' | 'give' | null;          // 넘김 중: take = 정지 확인 뒤 받는 중, give = 넘기는 중
   failed: boolean;                       // 마지막 넘김이 정지 확인 실패로 끝남(조종권 빔)
   fail?: { text: string; seq: number } | null;   // 마지막 조종권 실패 글과 그 차례(failStamp) — 늘 leaseFail 로 함께 바꿈(글만 바뀌지 않게 · Codex 31401128)
-  incoming: { id: string; name: string; role: string; until: number; ms: number; route?: 'OWNER' | 'ADMIN'; assignee?: string | null; robotName?: string | null; duration?: Duration | null } | null;   // 내게 온 요청(route = 담당자 · 총괄로 온 허가 요청 · D11 · A4 담당자 · 로봇 이름)
+  incoming: { id: string; name: string; role: string; until: number; ms: number; route?: LeaseRoute; assignee?: string | null; robotName?: string | null; duration?: Duration | null } | null;
   outgoing: { until: number; canceling?: boolean } | null;    // 내가 보낸 요청(보낸 때부터 — 서버 답 전에도 취소할 수 있다)
   cooldown: number;
   notice?: string;
@@ -97,8 +97,10 @@ export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null
  *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
 export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '옆 조종권 요청을 누르세요', recall: '옆 조종권 회수를 누르세요' };
 export const LEASE_HELD = '다른 사람이 조종 중입니다', LEASE_OWNER = '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요';   // action none · 없음이면 조종권 단추가 없으니 가리키지 않음(Codex P3 16:41)
-/** A4(app-lx 19:13): 조종권 요청은 총괄 화면에만 감 · 결과 lease.result route ADMIN */
-export const ASK_CHIEF = '총괄에게 조종권을 요청했습니다', CHIEF_DECLINED = '총괄님이 조종권 요청을 반려했습니다.', CHIEF_TIMEOUT = '총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.';
+type LeaseRoute = 'OWNER' | 'ADMIN' | 'SITE';
+const leaseRoute = (v: unknown): LeaseRoute | undefined => v === 'OWNER' || v === 'ADMIN' || v === 'SITE' ? v : undefined;
+export const approvalRoute = (v?: LeaseRoute) => v === 'ADMIN' || v === 'SITE';
+export const ASK_APPROVAL = '조종권을 요청했습니다', CHIEF_DECLINED = '총괄님이 조종권 요청을 반려했습니다.', CHIEF_TIMEOUT = '총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.';
 /** 총괄 창 제목(이름은 서버 display_name 그대로): 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 담당자 없으면 「운영자 A 가 K-08 조종권을 요청했습니다」 */
 /** A4 요청 기간(서버 24fe8c22 LeaseDuration). 고르지 않음 = null(기간 없음) */
 export type Duration = 'URGENT' | 'H1' | 'TODAY' | 'PERMANENT';
@@ -153,7 +155,7 @@ const TEXT: Record<string, string> = {
   LEASE_REQUEST_REQUIRED: '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.',
   LEASE_REQUEST_NOT_NEEDED: '내 담당 로봇이라 요청 없이 조종할 수 있습니다.',
   LEASE_NOT_APPROVER: '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.',
-  LEASE_NO_APPROVER: '총괄이 접속해 있지 않아 조종권 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.',   // A4: 요청은 총괄에게만
+  LEASE_NO_APPROVER: '허가할 현장 책임자나 총괄이 접속해 있지 않습니다. 잠시 뒤 다시 누르세요.',
   LEASE_NOT_RECALLED: '회수하지 못했습니다. 지금 조종권 상태를 확인한 뒤 다시 누르세요.',
   LEASE_ADMIN_ONLY: '총괄만 조종권을 회수하거나 돌려줄 수 있습니다.',
   NOT_ROBOT_OWNER: '이 로봇의 담당자가 아닙니다.',
@@ -568,15 +570,15 @@ function onRequested(m: ScreenLeaseRequested) {
   // ponytail: 벽시계 차로 남은 시간을 얻는다. 시계가 크게 어긋나면(0 이하·30 s 초과) 기본 10 s — 판정은 서버가 한다
   // 시계가 어긋나도 서버 기다림(최대 30 s)보다 먼저 닫지 않게 범위 밖은 자른다(D11 검토 중간). 날짜를 못 읽으면 기본값
   const ms = left > 0 && left <= 30_000 ? left : 30_000;   // (0, 30 s] 밖(시계 어긋남 · 못 읽음)은 받은 순간부터 30 s · 닫는 판단은 서버 lease.result(lead 06:57)
-  const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
+  const route = leaseRoute(m.route);
   const x = m as unknown as { assignee?: { display_name?: unknown } | null; robot_name?: unknown };
   const assignee = typeof x.assignee?.display_name === 'string' ? x.assignee.display_name : null, robotName = typeof x.robot_name === 'string' ? x.robot_name : null;
-  set(m.robot, { answerFail: null, incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}), assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration) } });
+  set(m.robot, { answerFail: null, incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, route, assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration) } });
 }
 
 /** 거절 글(lead 09:31 · 13:19): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). lease.result.route(S10 계약 · ACCEPTED · DECLINED 에만)로 고르고,
  *  없으면(옛 서버 · null) 역할을 꾸미지 않는다. 담당자이자 총괄이면 서버가 ADMIN */
-export const DECLINE_TEXT = { OWNER: '담당자가 거절했습니다.', ADMIN: '총괄이 거절했습니다.', none: '조종권 요청이 거절되었습니다.' } as const;
+export const DECLINE_TEXT = { OWNER: '담당자가 거절했습니다.', ADMIN: '총괄이 거절했습니다.', SITE: '현장 책임자가 조종권 요청을 거절했습니다.', none: '조종권 요청이 거절되었습니다.' } as const;
 /** 조종권 없이 허가만 한 로봇(담당자 · 총괄 경로) — 결과 글을 「허가했습니다」 로 */
 const approvedOnly = new Set<string>();
 function onResult(m: ScreenLeaseResult) {
@@ -585,7 +587,7 @@ function onResult(m: ScreenLeaseResult) {
   const moving = l.busy === 'give' || l.busy === 'take';   // 수락 뒤 정지 확인 중이던 넘김 — 취소되면 조종권은 이미 비었다
   if (!giver && !asker) return;
   const err = m.error ? RESULT_ERR[m.error] ?? say({ code: m.error, message: '', detail: {} }) : undefined;
-  const only = approvedOnly.delete(m.robot), chief = (m as { route?: unknown }).route === 'ADMIN';   // A4: 총괄이 답한 요청
+  const only = approvedOnly.delete(m.robot), route = leaseRoute(m.route), chief = route === 'ADMIN';
   const back = asker && !giver && m.result !== 'ACCEPTED' && (l.actions ?? 'cancel') === 'cancel' ? { actions: 'request' as const } : {};   // 요청이 끝남 = 다시 요청(서버 lease 프레임이 뒤따르면 그 값)
   if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: only ? '허가했습니다.' : '조종권을 넘겼습니다. 보는 중입니다.' } : {});
   // 요청자가 취소해도 양쪽에 같은 CANCELED 가 온다 — 요청자의 대기 표시와 조종권자의 «넘겨줄까요» 창을 둘 다 닫는다
@@ -599,7 +601,7 @@ function onResult(m: ScreenLeaseResult) {
   if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? (l.lease ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : '응답하지 않아 요청이 끝났습니다.') : undefined });
   set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
     notice: chief ? (m.result === 'TIMEOUT' ? CHIEF_TIMEOUT : CHIEF_DECLINED)
-      : m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[m.route === 'OWNER' || m.route === 'ADMIN' ? m.route : 'none'] });
+      : m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[route ?? 'none'] });
 }
 
 /** 구독 회수: 서버가 조종권을 먼저 비우고(lease null → 정지) 보낸다. 이 로봇의 조종권·요청·상태를 버리고 구독에서 뺀다 — STOP 결과 줄만 남긴다.

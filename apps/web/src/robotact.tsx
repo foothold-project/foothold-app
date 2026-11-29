@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ScreenAction } from '../../contracts/ts';
 import type { Tok } from './serverdrive';
-import { ASK_CHIEF, type Live } from './rt';
+import { ASK_APPROVAL, type Live } from './rt';
 import { ACTION_NAMES, FACTORY_OFF, LOWLEVEL } from './screens/actiontrial';
 import { eulReul } from './fake';
 
@@ -53,7 +53,7 @@ const secsOf = (until: number, now: number) => Math.max(0, Math.ceil((until - no
 export function requestLine(l: Pick<Live, 'outgoing' | 'busy' | 'cooldown' | 'holder'>, now: number) {
   return l.outgoing?.canceling ? '요청을 취소하는 중입니다.'
     : l.busy ? BUSY_TEXT[l.busy]
-    : l.outgoing ? `${ASK_CHIEF}. (${secsOf(l.outgoing.until, now)}초)` /* A4: 총괄에게 */
+    : l.outgoing ? `${ASK_APPROVAL}. (${secsOf(l.outgoing.until, now)}초)`
     : l.cooldown > now ? `${secsOf(l.cooldown, now)}초 뒤 다시 요청할 수 있습니다.` : '';
 }
 

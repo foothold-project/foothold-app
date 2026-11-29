@@ -3,7 +3,7 @@
 // 버튼은 기존 동작만 부른다(rt.respond · rt.cancel). Enter · Space 로는 고르지 않는다(Space = 정지 키, 시안 u11_1 문구).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Device } from '../../../contracts/ts';
-import { ASK_CHIEF, DURATIONS, DURATION_NAME, HANDOVER_ASK, chiefAsk, durTail, rt, useLive, useRt, type Link, type Live } from '../rt';
+import { ASK_APPROVAL, DURATIONS, DURATION_NAME, HANDOVER_ASK, approvalRoute, chiefAsk, durTail, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
 import { HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
@@ -22,7 +22,7 @@ const noKey = (e: { key: string; preventDefault: () => void }) => { if (e.key ==
 
 /** u11_1 조종권 요청 창(내가 조종 중일 때 rt.incoming). 남은 시간 막대 · 계속 조종 = 거절 · 넘기기 = 수락(rt.respond) */
 export function TakeoverAsk({ robot, q, now, answer }: { robot: string; q: NonNullable<Live['incoming']>; now: number; answer: (accept: boolean) => void }) {
-  const left = Math.max(0, q.until - now), s = Math.ceil(left / 1000), chief = q.route === 'ADMIN';   // A4: 총괄에게 온 요청 = 수락 · 거절(쥔 사람 말 「계속 조종 · 넘기기」 아님)
+  const left = Math.max(0, q.until - now), s = Math.ceil(left / 1000), chief = approvalRoute(q.route);
   return <>
     <div className="veil" />
     <div className="g modal" style={{ width: '600px', zIndex: 6 }} role="dialog" aria-modal="true" aria-label="조종권 요청" data-takeover-ask>
@@ -50,7 +50,7 @@ export function PcAsk({ robots, phone, admin = false }: { robots: readonly { id:
   if (!r || !q) return null;   // 마감 지난 요청은 위 find 가 거름(조정 22:07)
   if (phone) {
     const tap = (accept: boolean) => (e: { detail: number }) => { if (e.detail > 0) rt.respond(r.id, accept); };
-    return <PhoneAsk id="app-ask-t" chief={q.route === 'ADMIN'} title={q.route === 'ADMIN' ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
+    return <PhoneAsk id="app-ask-t" chief={approvalRoute(q.route)} title={approvalRoute(q.route) ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
       left={Math.max(0, Math.ceil((q.until - now) / 1000))} bar={(Math.max(0, q.until - now) / q.ms) * 100} give={tap(true)} keep={tap(false)} />;
   }
   return <TakeoverAsk robot={r.name} q={q} now={now} answer={(accept) => rt.respond(r.id, accept)} />;
@@ -89,7 +89,7 @@ export function driveLine(o: { link: Link; l: Live; me: string; now: number; han
   if (link.at === 'lost' || link.at === 'denied') return { kind: 'err', title: '서버와 연결이 끊겼습니다', sub: link.at === 'denied' ? '서버가 연결을 받지 않습니다' : '다시 연결하는 중입니다', at: 'link' };
   const remote = o.fresh ? remoteWhy(l.state?.devices) : null;
   if (remote) return { kind: 'amb', title: '리모컨이 우선입니다', sub: remote, at: 'remote' };
-  if (l.outgoing && !l.lease) return { kind: 'amb', title: ASK_CHIEF, /* A4: 요청은 총괄에게만 */ sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };
+  if (l.outgoing && !l.lease) return { kind: 'amb', title: ASK_APPROVAL, sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };
   if (o.handedTo && !l.lease) return { kind: 'ok', title: `조종권을 ${o.handedTo} 님에게 넘겼습니다`, sub: '보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다', at: 'handed' };
   return null;
 }
