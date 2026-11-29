@@ -525,18 +525,19 @@ def test_output_watchdog_stays_armed_while_app_start_is_pending(tmp_path, monkey
         assert sink._expired(clock.value)
 
 
-def test_normal_handover_cancels_app_start_without_latching(tmp_path, monkeypatch, runner):
-    # P2: 보통의 조종권 넘김은 SF-02 대로 잠그지 않는다. 실행기에는 정지 한 번 뒤 풀기가 간다
+@pytest.mark.parametrize('cause', [None, 'lease_expired'])
+def test_handover_during_app_start_latches_and_keeps_the_runner_locked(tmp_path, monkeypatch, runner, cause):
+    # Codex r5 결정: 넘어가는 중인 START 를 조종권 넘김 · 만료가 끊으면 정지 잠금. 실행기는 잠긴 채로 남고
+    # (자동 풀기 없음), 다음 조종권자는 명시적 잠금 풀기로 시작한다
     (clock, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='l1')
     runner.serve(phase='acquiring', key_result='STARTED'); sink.drain()
     runner.stops.clear()
-    frame('lease', lease_id='other-lease', holder_type='USER')
+    frame('lease', lease_id='other-lease', holder_type='USER', **({'cause': cause} if cause else {}))
     sink.drain()
-    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and not sink._operator_stop
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink._operator_stop
+    for _ in range(5):
+        clock.value += .1
+        sink.drain()
     runner.serve()
-    assert runner.stops[:1] == [1]
-    clock.value += .2
-    sink.drain(); sink.drain()
-    runner.serve()
-    assert runner.stops[-1] == 0 and not runner.locked and not sink._operator_stop
+    assert runner.stops and set(runner.stops) == {1} and runner.locked

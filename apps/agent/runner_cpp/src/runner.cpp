@@ -277,6 +277,9 @@ void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
 }
 
 void Runner::damp(Tick now, const char* reason) {
+    // Any damp ends an app START transition: a later physical restand is not the app's (Codex r5 P2).
+    app_started_ = false;
+    app_cancel_on_low_ = false;
     pending_sample_.reset();
     phase_ = Phase::damping;
     send(Joints{}, 0, 3);

@@ -811,6 +811,16 @@ int main() {
         live.app_tick(app, {live.stop(true, 2)}, emergency);
         require(live.runner.phase() != Phase::sitting && live.robot.position_gain == 0,
                 "remote L2+B wins over the app START cancel: damp at once");
+        // Codex r5 P2: the damp ends the app's ownership. A physical L2+A restand under the still-held app
+        // STOP is the remote's own START and is not cancelled as the app's.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        if (live.runner.phase() == Phase::damping) {
+            live.app_tick(app, {}, lie);
+            for (int i = 0; i < 20; ++i) live.app_tick(app);
+            require(live.runner.phase() != Phase::sitting &&
+                        std::count(live.events.seen.begin(), live.events.seen.end(), Event::app_start_cancelled) == 0,
+                    "a physical restand after the emergency is not cancelled by the app STOP");
+        }
     }
     {
         // A7 dry-run: the same app START reaches the start branch with zero LowCmd writes.

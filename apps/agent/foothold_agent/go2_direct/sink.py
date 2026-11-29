@@ -185,8 +185,6 @@ class Go2Sink:
         self._runner_stop_id = 0
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
-        self._runner_pulse = False       # 넘김 취소: 잠금 없이 실행기 정지 한 번 (Codex r4 P2)
-        self._runner_pulse_release = None
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -323,24 +321,20 @@ class Go2Sink:
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:
             self.actions.cancel(reason)
-            self._cancel_runner_gait(latch=reason != 'LEASE_CHANGED')
+            self._cancel_runner_gait()
             if self._posture is not None:
                 self._posture_finish('FAILED', reason, None)
 
-    def _cancel_runner_gait(self, *, latch=True):
+    def _cancel_runner_gait(self):
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
         # 앱 STOP 과 같은 정지 묶음이 실행기의 다시 서기 · 걸음 선택을 지운다. 풀기는 조종권자의 잠금 풀기.
         # Caller owns the memory lock.
         # 앱 START 키 (A7 · Codex r3 P1 #2) 도 같다: 정지 묶음은 순정 중에도 실행기로 간다 (_runner_sync), 실행기는
         # 앱이 시작한 START 의 넘겨받기 · 서기를 그 정지에 끊는다 (runner.cpp app_started_).
-        if self.gait.start_key_pending() and not latch:
-            # Codex r4 P2: 보통의 조종권 넘김 (SF-02 잠금 없음). 실행기에 정지 한 번 뒤 풀기 (0.1 초 뒤, 다른
-            # 틱에 닿게) 를 보내 앱 START 를 끊고, 다음 조종권자에게 정지 잠금을 물려주지 않는다.
-            self._wait_operator_neutral = True
-            self.gait.cancel()
-            self._runner_pulse = True
-            self._stop_requested.set()
-        elif self.gait.runner_pending() or self.gait.start_key_pending():
+        # 조종권 넘김도 같다 (Codex r5 결정): 저수준으로 넘어가는 중인 실행기를 끊는 일은 보통 주행의 넘김이
+        # 아니라 정지 사건으로 다룬다. 잠금 없는 정지 · 자동 풀기 (r4 의 펄스) 는 만료 · 재시작 · 막힌 길에서
+        # 남의 잠금을 풀 수 있어 (r5 P1 셋) 두지 않는다. 다음 조종권자는 명시적 잠금 풀기로 시작한다.
+        if self.gait.runner_pending() or self.gait.start_key_pending():
             self._operator_stop = True
             self._wait_operator_neutral = True
             self.gait.cancel()
@@ -878,8 +872,9 @@ class Go2Sink:
                 self._runner_stopping = True
                 self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
             self._runner_release_until = None
-            stop_id = self._runner_stop_id
-        self.runner.stop(True, stop_id)
+            # 결정과 보냄을 한 잠금 안에서 (Codex r5 P2 · H2 와 같음): 잠시 멈춘 비상 작업자가 그 사이의 잠금 풀기
+            # 뒤에 옛 정지를 보내 실행기를 다시 잠그지 않게. UDP 한 묶음이라 막히지 않는다.
+            self.runner.stop(True, self._runner_stop_id)
 
     def _runner_sync(self):
         """순정 중 (START 표시 파일 없음) 실행기 정지 잠금 맞추기 (Codex r3 P1 #1 · #2): 속도는 보내지 않고 정지 묶음 ·
@@ -900,8 +895,7 @@ class Go2Sink:
             now = self.now()
             status = self.runner.status()
             locked = status is not None and status['stopped']
-            if locked and not self._operator_stop and not self._runner_stopping and not self._runner_pulse and (
-                    self._runner_pulse_release is None) and (
+            if locked and not self._operator_stop and not self._runner_stopping and (
                     self._runner_release_until is None or now >= self._runner_release_until):
                 # 실행기는 잠겼는데 이쪽은 풀림: 실행기 재시작 (잠긴 채 시작, H4) 또는 해제가 닿지 않음 (M6).
                 # 화면도 잠금으로 맞추고 조종권자의 명시적 잠금 풀기를 기다린다 (SF-02).
@@ -910,18 +904,7 @@ class Go2Sink:
                 self._operator_stop = True
                 self._wait_operator_neutral = True
                 self._runner_release_until = None
-            if self._runner_pulse and not self._operator_stop:
-                self._runner_pulse = False
-                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
-                self.runner.stop(True, self._runner_stop_id)
-                self._runner_pulse_release = now + .1
-                self._runner_release_until = None
-            elif (self._runner_pulse_release is not None and not self._operator_stop
-                    and now >= self._runner_pulse_release):
-                self._runner_pulse_release = None
-                self._runner_release_until = now + RUNNER_RELEASE_S
             if self._operator_stop:
-                self._runner_pulse_release = None
                 if not self._runner_stopping:
                     self._runner_stopping = True
                     self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
