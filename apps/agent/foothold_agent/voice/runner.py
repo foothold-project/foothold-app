@@ -408,6 +408,9 @@ class Runner:
 
     def run(self):
         try:
+            if hasattr(self.io, 'prepare'):  # 소리 길 고르기 (음성 스레드에서) · 고른 길의 말 자르기 기준으로
+                self.io.prepare()
+                self.segmenter = Segmenter(**getattr(self.io, 'segmenter_opts', {}))
             for chunk in self.io.chunks():
                 if self.closed:
                     break
@@ -451,21 +454,11 @@ def make_io(env, report=lambda source, code: None):
     kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
     if kind == 'go2' and (env.get('FOOTHOLD_VOICE_GO2_IP') or env.get('FOOTHOLD_GO2_AES_KEY_FILE')):
         kind = 'go2webrtc'  # 예전 go2 (WebRTC) 설정을 적어 둔 설치는 그대로 (Codex 31 차 P2)
-    if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
+    if kind == 'go2dds':  # 본체 DDS 만 (키 없음 · 11/29 실기 스피커 확인)
         from .go2_dds import Go2Dds
-        if 'FOOTHOLD_VOICE_IO' not in env:  # 설정 없이 쓰던 WebRTC 설치: DDS 를 못 쓰면 WebRTC 로 (Codex 34 차 P2)
-            dds = Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))
-            # 구독만 되고 소리가 안 오면 DDS 로 정하지 않는다: 잠깐 풀린 소리를 기다린다 (Codex 35 차 P2)
-            deadline = time.monotonic() + float(env.get('FOOTHOLD_VOICE_DDS_PROBE_S', '3'))
-            while dds.sub is not None and not dds.packet_at_seen and time.monotonic() < deadline:
-                time.sleep(0.05)
-            if dds.sub is not None and dds.packet_at_seen:
-                dds.report = report
-                return dds
-            dds.close(timeout=0.1)
-            from .go2_webrtc import Go2Voice
-            return Go2Voice('192.168.123.161', key_file=None, report=report)
         return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)
+    if kind == 'go2':  # 본체 DDS 먼저 · 소리가 안 오면 예전 WebRTC 로 (설정 없음 · 예전 go2 · Codex 34 · 36 차 P2)
+        return AutoGo2(env, report)
     if kind == 'go2webrtc':
         from .go2_webrtc import Go2Voice
         return Go2Voice(env.get('FOOTHOLD_VOICE_GO2_IP', '192.168.123.161'),
@@ -474,7 +467,58 @@ def make_io(env, report=lambda source, code: None):
         return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
     if kind == 'spool':
         return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
-    raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
+    raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2dds, go2webrtc, alsa or spool')
+
+
+class AutoGo2:
+    """go2 소리 길 고르기: 본체 DDS 에서 잠깐 풀린 소리를 기다리고, 안 오면 WebRTC. 고르기는 prepare() 에서
+    (Runner.run · 음성 스레드): 에이전트 이벤트 루프를 막지 않게 (Codex 36 차 P2)."""
+
+    def __init__(self, env, report):
+        from .go2_dds import Go2Dds
+        self.env, self.report, self.inner = env, report, None
+        self.segmenter_opts = Go2Dds.segmenter_opts
+        self.mark_fn = self.loss_fn = None
+        self.last_marks = self.last_at = None
+        self.closed = threading.Event()
+
+    def prepare(self):
+        from .go2_dds import Go2Dds
+        dds = Go2Dds(self.env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))
+        dds.mark_fn, dds.loss_fn = self.mark_fn, self.loss_fn
+        deadline = time.monotonic() + float(self.env.get('FOOTHOLD_VOICE_DDS_PROBE_S', '3'))
+        while dds.sub is not None and not dds.packet_at_seen and time.monotonic() < deadline and not self.closed.is_set():
+            time.sleep(0.05)
+        if dds.sub is not None and dds.packet_at_seen:
+            dds.report = self.report
+            self.inner = dds
+        else:
+            dds.close(timeout=0.1)
+            from .go2_webrtc import Go2Voice
+            self.inner = Go2Voice('192.168.123.161', key_file=None, report=self.report)
+            for name in ('mark_fn', 'loss_fn'):
+                if hasattr(self.inner, name):
+                    setattr(self.inner, name, getattr(self, name))
+            self.segmenter_opts = getattr(self.inner, 'segmenter_opts', {})
+        if self.closed.is_set():
+            self.inner.close()
+
+    def chunks(self):
+        if self.inner is None:
+            self.prepare()
+        for chunk in self.inner.chunks():
+            self.last_marks, self.last_at = getattr(self.inner, 'last_marks', None), getattr(self.inner, 'last_at', None)
+            yield chunk
+
+    def play(self, pcm):
+        if self.inner is None:
+            raise ConnectionError('voice io not ready')
+        self.inner.play(pcm)
+
+    def close(self):
+        self.closed.set()
+        if self.inner is not None:
+            self.inner.close()
 
 
 class ServerSTT:

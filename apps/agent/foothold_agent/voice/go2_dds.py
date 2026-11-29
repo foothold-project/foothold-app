@@ -186,8 +186,10 @@ class Go2Dds:
 
     def _watch(self):
         told = False
-        while not self.closed.wait(min(0.5, self.silence_s / 2)):
-            silent = self.now() - self.packet_at > self.silence_s
+        # 짧은 사이 (GAP_S) 로 본다: 다음 조각을 기다리지 않고 받아쓰는 중인 움직임을 버리게 (Codex 36 차 P1).
+        # 앱에 보일 끊김 (silence_s) 은 chunks() 가 알린다.
+        while not self.closed.wait(0.1):
+            silent = self.now() - self.packet_at > (GAP_S if self.packet_at_seen else self.silence_s)
             if silent and not told and self.loss_fn is not None:
                 try:
                     self.loss_fn()

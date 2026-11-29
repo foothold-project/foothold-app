@@ -905,7 +905,9 @@ def test_default_go2_falls_back_to_webrtc_when_dds_is_missing(monkeypatch):
     from foothold_agent.voice import go2_dds, go2_webrtc, runner as R
     monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (_ for _ in ()).throw(ImportError('unitree_sdk2py')))
     monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: 'webrtc')
-    assert R.make_io({}) == 'webrtc'
+    io_ = R.make_io({})
+    io_.prepare()
+    assert io_.inner == 'webrtc'
 
 
 def test_dds_undecodable_packets_count_as_silence():
@@ -936,4 +938,20 @@ def test_implicit_go2_without_mic_audio_falls_back_to_webrtc(monkeypatch):
     monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (types.SimpleNamespace(_Call=None, SetTimeout=None), lambda cb: object()))
     monkeypatch.setattr(go2_dds, 'Opus', lambda: types.SimpleNamespace(decode=lambda p: b''))
     monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: 'webrtc')
-    assert R.make_io({'FOOTHOLD_VOICE_DDS_PROBE_S': '0.2'}) == 'webrtc'
+    for env in ({}, {'FOOTHOLD_VOICE_IO': 'go2'}):  # 예전 go2 를 적어 둔 설치도 물러남 (Codex 36 차 P2)
+        io_ = R.make_io({**env, 'FOOTHOLD_VOICE_DDS_PROBE_S': '0.2'})  # 고르기는 prepare (음성 스레드) 에서 (Codex 36 차 P2)
+        io_.prepare()
+        assert io_.inner == 'webrtc'
+
+
+def test_dds_watchdog_invalidates_after_the_short_gap():
+    # Codex 36 차 P1: 조각이 GAP_S 넘게 없으면 (다음 조각을 기다리지 않고) 감시가 바로 알린다.
+    from foothold_agent.voice.go2_dds import Go2Dds
+    lost = threading.Event()
+    dds = Go2Dds(open_dds=lambda nic: (None, lambda cb: object()), decoder=lambda: types.SimpleNamespace(decode=lambda p: b'\1\0' * 320))
+    dds.loss_fn = lost.set
+    dds._on_packet(b'x')
+    try:
+        assert lost.wait(1.0)  # silence_s (3 s) 전에
+    finally:
+        dds.close(timeout=0.1)
