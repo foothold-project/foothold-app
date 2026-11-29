@@ -107,15 +107,15 @@ class Alsa:
         while True:
             b = self.proc.stdout.read(CHUNK * 2)
             if not b:
-                q.put(None)
-                return
-            mark_fn = self.mark_fn
-            try:
-                mark = mark_fn() if mark_fn is not None else None
-            except Exception:
-                mark = ('unavailable',)
-            seq += 1
-            item = (seq, mark, time.monotonic(), b)  # 순번: 꺼낸 쪽이 빠진 자리에서 끊김을 본다 (Codex 21 차 P2)
+                item = None  # 끝 표시도 자리가 없으면 옛 조각을 버리고 넣는다 (막혀 기다리지 않게 · Codex 23 차 P3)
+            else:
+                mark_fn = self.mark_fn
+                try:
+                    mark = mark_fn() if mark_fn is not None else None
+                except Exception:
+                    mark = ('unavailable',)
+                seq += 1
+                item = (seq, mark, time.monotonic(), b)  # 순번: 꺼낸 쪽이 빠진 자리에서 끊김을 본다 (Codex 21 차 P2)
             while True:
                 try:
                     q.put_nowait(item)
@@ -125,6 +125,8 @@ class Alsa:
                         q.get_nowait()
                     except queue.Empty:
                         pass
+            if item is None:
+                return
 
     def chunks(self):
         import queue

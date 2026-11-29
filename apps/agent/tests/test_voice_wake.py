@@ -1197,3 +1197,10 @@ def test_relay_failure_on_a_follow_up_still_stops_on_a_compound_stop(h):
     with LoopThread() as loop:
         r = Runner(io, flow, relay, a, loop, now=clock)
         assert r.handle(tone(0.5), heard='앞으로 말고 멈춰', followup=True) == 'stopped'
+
+
+def test_codex23_stop_phrase_and_tie_order():
+    # Codex 23 차 P2: 「정지하라」 도 이름 없이 정지 · 같은 점수의 이름 고르기는 순서에 안 흔들림 (반올림은 고른 뒤).
+    from foothold_agent.voice.wake import stop_phrase
+    assert stop_phrase('정지하라') and stop_phrase('정지해라')
+    assert match('Hey botf 돌아', ['botx', 'bof']) == match('Hey botf 돌아', ['bof', 'botx'])

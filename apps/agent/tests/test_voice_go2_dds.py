@@ -367,3 +367,21 @@ def test_sequence_gap_is_reported_even_if_the_drop_flag_was_missed():
     out = [next(gen), next(gen), next(gen)]
     dds.close()
     assert out[0][:1] == b'\1' and out[1] == b'' and out[2][:1] == b'\2'
+
+
+def test_undecodable_packet_leaves_a_sequence_gap():
+    # Codex 23 차 P2: 풀지 못한 Opus 조각도 순번을 먹어서, 그 앞뒤를 한 말로 잇지 않는다.
+    class Flaky(FakeDecoder):
+        def decode(self, packet):
+            if packet[:1] == b'\x09':
+                raise ValueError('bad opus')
+            return super().decode(packet)
+    dds, box, _ = make()
+    dds.decoder = Flaky()
+    box['cb'](b'\1' * 1600)
+    box['cb'](b'\x09' * 1600)
+    box['cb'](b'\2' * 1600)
+    gen = dds.chunks()
+    out = [next(gen), next(gen), next(gen)]
+    dds.close()
+    assert out[0][:1] == b'\1' and out[1] == b'' and out[2][:1] == b'\2'

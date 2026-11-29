@@ -222,7 +222,8 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
                  f'o=$(LC_ALL=C git -C {folder} rev-parse --is-inside-work-tree 2>&1); '
                  f'if [ "$o" = true ]; then git -C {folder} check-ignore -q {q} && git -C {folder} check-ignore -q "$t" || exit 3; '
                  f'else case "$o" in *"not a git repository"*) ;; *) exit 3;; esac; fi; '
-                 f'else d={folder}; while [ "$d" != / ] && [ "$d" != . ]; do [ -e "$d/.git" ] && exit 3; d=$(dirname "$d"); done; fi')
+                 f'else d=$(cd {folder} && pwd -P) || exit 3; while [ "$d" != / ]; do [ -e "$d/.git" ] && exit 3; d=$(dirname "$d"); done; fi')
+        # (git 없을 때 · 상대 경로도 절대 경로로 풀어 위로 올라가며 본다 · Codex 23 차 P2)
         # 빈 임시 파일을 먼저 만들고 그 실제 이름을 검사한 뒤 키를 넣는다. 실패하면 지운다 (Codex 22 차 P2).
         r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && trap \'rm -f "$t"\' EXIT && {guard} '
                       f'&& cat > "$t" && chmod 600 "$t" && mv "$t" {q}',

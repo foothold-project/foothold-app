@@ -223,3 +223,14 @@ def test_server_uses_the_robot_wake_threshold(client, seeded, rt):
         headers = {**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '0', 'x-fh-voice-names': quote('풋홀드')}
         response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE', headers={**headers, 'x-fh-voice-threshold': '0.600'})
         assert C.VoiceResult.model_validate(response.json()).command == 'forward'
+
+
+def test_follow_up_does_not_stop_on_a_stop_word_inside_the_name(client, seeded, rt):
+    # Codex 23 차 P2: 깨운 뒤 「정지봇 앞으로 가」 는 로봇처럼 이름을 빼고 앞으로 (이름 안의 「정지」 로 서지 않음).
+    from urllib.parse import quote
+    with agent(client, seeded):
+        rt.voice = Fake('정지봇 앞으로 가')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1',
+                                        'x-fh-voice-names': quote('정지봇')})
+        assert C.VoiceResult.model_validate(response.json()).command == 'forward'

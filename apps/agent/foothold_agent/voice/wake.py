@@ -19,7 +19,7 @@ HEY = ('헤이', '에이', '해이', 'hey', 'hay', 'hi', '하이')
 # 정지 말은 이름 없이도 받는다 (정지 우선 · mai 11/29 20:19). 서버 voice.STOP_WORDS 와 같음.
 STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
 # 이름 없이 받는 정지는 「정지 말만」 일 때 (그만큼 · 정지선 같은 보통 말에 섞인 낱말은 아님 · Codex P1).
-_STOP_PHRASE = re.compile(r'(?:(?:멈춰|멈춤|멈추|정지|스톱|스탑|그만)(?:해|해요|하세요|해라|요|라|세요)?(?:주세요|줘|줘요)?){1,3}')
+_STOP_PHRASE = re.compile(r'(?:(?:멈춰|멈춤|멈추|정지|스톱|스탑|그만)(?:해|해요|하세요|해라|하라|요|라|세요)?(?:주세요|줘|줘요)?){1,3}')
 
 
 def stop_phrase(text):
@@ -90,7 +90,7 @@ def match(text, names, threshold=0.75, *, greeted=False):
                 score = SequenceMatcher(None, n, jamo(rest[:cut])).ratio()
                 need = threshold if hey else max(threshold, 0.9)
                 if score >= need and _better(score, len(rest) - cut, best):
-                    best = (round(score, 3), rest[cut:])
+                    best = (score, rest[cut:])
         # 「헤이」 까지 한 덩어리로 견준다: 받아쓰기가 첫 소리를 바꿔 적는 경우 (비이 풋홀드 · 해이풋홀드).
         # 단, 이름 쪽 자모가 threshold 만큼 실제로 맞아야 한다: 짧은 이름 (X) 은 「헤이」 만으로도 전체 점수가 높게 나옴 (Codex P1).
         greet = len(jamo('헤이'))
@@ -104,8 +104,8 @@ def match(text, names, threshold=0.75, *, greeted=False):
             if greeted and hello * 2 < greet:  # 인사 없는 별명만 (「왼쪽으로 돌아」) 은 다시 부른 말이 아님
                 continue
             if score >= threshold + 0.03 and named >= threshold * len(n) and _better(score, len(f) - cut, best):
-                best = (round(score, 3), f[cut:])
-    return best
+                best = (score, f[cut:])
+    return None if best is None else (round(best[0], 3), best[1])  # 고른 뒤에만 반올림 (같은 점수 비교가 순서에 안 흔들리게 · Codex 23 차 P2)
 
 
 def level_db(samples):

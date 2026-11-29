@@ -627,3 +627,28 @@ def test_webrtc_full_queue_keeps_the_newest_audio_and_marks_the_gap():
     audio.inbox.put_nowait((5, 'g', 0.0, b'\5' * 4))  # 4 가 빠짐
     audio.inbox.put_nowait(None)
     assert list(audio.chunks()) == [b'\2' * 4, b'\3' * 4, b'', b'\5' * 4]
+
+
+def test_alsa_eof_does_not_block_on_a_full_queue(monkeypatch):
+    # Codex 23 차 P3: 큐가 가득 찬 채 arecord 가 끝나도 읽는 스레드가 끝 표시를 넣고 끝난다 (막히지 않음).
+    import io as _io
+    import queue as _q
+    from foothold_agent.voice import sound as S
+
+    class Out(_io.RawIOBase):
+        def __init__(self):
+            self.n = 0
+
+        def read(self, size=-1):
+            self.n += 1
+            return b'\0' * size if self.n <= 5 else b''
+
+    class Proc:
+        stdout = Out()
+    alsa = S.Alsa()
+    alsa.proc = Proc()
+    q = _q.Queue(maxsize=2)
+    t = threading.Thread(target=alsa._read, args=(q,), daemon=True)
+    t.start()
+    t.join(2)
+    assert not t.is_alive() and q.get_nowait() is not None and q.get_nowait() is None

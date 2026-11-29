@@ -95,6 +95,9 @@ def install(app, realtime, api_error, stop_records):
         if followup == '1':
             # 깨운 뒤 따로 한 말: 이름을 빼지 않음. 「헤이 <이름> …」 으로 다시 부르면 (받아쓰기가 「비이 풋홀드」 로 적어도) 뺀다 (Codex 16 · 18 차 P2)
             hit = match(transcript, strip_names, threshold, greeted=True)
+            bare = match(transcript, strip_names, threshold) if hit is None else None
+            if bare is not None and parse(transcript) == 'stop' and parse(bare[1]) != 'stop':
+                hit = bare  # 「정지봇 앞으로 가」: 이름 안의 「정지」 로 서지 않게 로봇과 같이 이름을 뺌 (Codex 23 차 P2)
         elif followup != '0' and hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
             hit = None  # 모름 · 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
         return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')

@@ -163,6 +163,7 @@ class Go2Dds:
                 pass
 
     def _on_packet(self, packet):
+        self.seq += 1  # 순번은 풀기 전에: 풀지 못한 조각도 빈자리로 남아 꺼낸 쪽이 끊김을 본다 (Codex 23 차 P2)
         try:
             pcm = self.decoder.decode(packet)
         except Exception:
@@ -173,7 +174,6 @@ class Go2Dds:
                 mark = mark_fn() if mark_fn is not None else None
             except Exception:
                 mark = ('unavailable',)
-            self.seq += 1  # 순번: 꺼낸 뒤 이어지는지 본다 (넘쳐 버린 소리를 끊김으로 · Codex 20 차 P2)
             self._put((self.seq, self.now(), mark, pcm))  # 받은 시각도 (큐가 밀려도 끊김을 받은 시각으로 본다 · Codex 11 차 P2)  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
 
     def _put(self, item):
