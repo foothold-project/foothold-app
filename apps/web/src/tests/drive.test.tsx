@@ -3751,6 +3751,20 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(r(low, '.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts')).toBe('visibility:hidden');
   });
 
+  it('접힌 낮은 세로: 위 띠 줄 왼쪽은 「동작」 단추 오른끝 이상(띠 개수와 상관없이 겹침 0) · 접히지 않은 세로의 띠 줄은 그대로(좌우 12 · 위 222)', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!, low = m[2], rest = u1AppCss.replace(m[0], '');
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    const sum = (v: string) => [...v.matchAll(/(\d+)px/g)].reduce((a, x) => a + Number(x[1]), 0);   // calc(… + …px + env(…,0px)) 의 px 합(여백 0)
+    const b = r(low, '.u1d .u1-acts')!, says = r(low, '.u1d .u1-says')!;
+    const bl = sum(/(?:^|;)left:([^;]*)/.exec(b)![1]), bw = Number(/(?:^|;)width:(\d+)px/.exec(b)![1]), sl = sum(/(?:^|;)left:([^;]*)/.exec(says)![1]);
+    expect([bl, bw]).toEqual([12, 56]);
+    expect(sl).toBeGreaterThanOrEqual(bl + bw);
+    expect(/(?:^|;)left:([^;]*)/.exec(says)![1]).toContain('env(safe-area-inset-left,0px)');   // 단추와 같은 왼 여백을 따라감
+    expect(says).not.toMatch(/(?:^|;)(?:top|right):/);                     // 위 · 오른쪽은 그대로
+    const tall = [...rest.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((x) => x[1]).join('\n');
+    expect(r(tall, '.u1d .u1-says')).toBe('left:12px;right:12px;top:222px');   // 접히지 않은 세로(넓은 · 높은)는 지금과 같음
+  });
+
   it('다른 시트를 열면 동작 시트는 닫히고, 동작 시트를 열면 다른 시트가 닫힌다(한 번에 하나 · 입력 0)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
