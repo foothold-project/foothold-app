@@ -829,7 +829,6 @@ export const EN: Record<string, string> = {
   '이 사건은 영상 없이 기록만 남았습니다': 'This event has only a record, no video', '진행 순서는 서버에 값 없음': 'Order: no value from server', '그날 사건을 받지 못했습니다.': 'Could not load events for that day.',
   '영상이 있는 사건만': 'Only events with video get the', '표시가 붙습니다.': 'mark.', '기간 시작이 끝보다 늦습니다.': 'The period start is later than the end.', '내보낼 기간 시작': 'Export period start', '내보낼 기간 끝': 'Export period end',
   '· 처음부터 지금까지': '· from the start until now', 'CSV · 표': 'CSV · table', '영상 (MP4) 과 관절 재현 기록 묶기 · 서버에 없음': 'Bundle video (MP4) with joint replay logs · not on server',
-  '서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다. 건수 · 크기는 미리 알 수 없습니다.': 'The server filters groups · levels only one at a time or all. The server makes the CSV and takes up to 10,000 rows. The count · size cannot be known in advance.',
   '지금 장면을 남겼습니다': 'Moment saved', '클립이 준비됐습니다.': 'The clip is ready.', '영상 없이 기록만 남겼습니다.': 'Saved a record without video.', '메모(200 자까지)': 'Memo (up to 200 characters)',
   '영상 클립 · 메모 · 남긴 사람': 'Video clip · memo · saved by', '의 10 초 전부터 5 초 뒤까지': '· from 10 s before to 5 s after', '클립은 서버가 만듭니다. 묶음은 「임무」 로 들어갑니다.': 'The server makes the clip. It goes into the «Missions» group.',
   '남기는 중…': 'Saving…', '아직 기록이 없습니다': 'No history yet', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.': 'Missions you run and alerts that occur appear here in time order.', '조종 화면으로': 'Back to drive screen',
