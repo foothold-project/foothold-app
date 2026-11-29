@@ -157,3 +157,16 @@ def test_wire_h1_period_end_returns_lease_and_logs(client, seeded, rt):
     assert (rows['EXPIRE'].duration, rows['EXPIRE'].end_reason) == ('H1', 'lease_period_end')
     with DBSession(client.app.state.engine) as db:  # 결재 (LEASE_REQUEST) 에도 기간
         assert db.scalar(select(Approval.duration).where(Approval.kind == 'LEASE_REQUEST')) == 'H1'
+
+
+def test_same_user_handover_keeps_period(arb):
+    # app-lx 같은 사람 다른 기기 넘겨받기 (handover) 뒤에도 기간 (duration · 끝 시각) 은 그대로 (A4 #643).
+    clock, a, admin, other = arb
+    h = granted(a, admin, other, 'H1', 3600)
+    until = h.until
+    clock.at += 100
+    h.heartbeat = clock.at
+    phone = Actor('two', 's3', 'c3', 'two', 'OPERATOR')
+    a.take('r', phone, owner=False, handover=True)
+    moved = confirm(a)
+    assert moved.actor == phone and (moved.duration, moved.until) == ('H1', until)

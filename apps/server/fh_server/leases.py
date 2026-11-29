@@ -104,6 +104,7 @@ class Transfer:
     request: Request | None = None
     hold: bool = False  # our own STOP was a handover: the agent confirms with zero output, not a latch
     granted: bool = False  # see Holder.granted
+    period: tuple | None = None  # (duration, until) carried by a same-user handover (A4 #643)
 
 
 @dataclass(frozen=True)
@@ -263,7 +264,10 @@ class Arbiter:
         r = self.robot(robot)
         slot = r.holder or r.transfer
         previous, granted = r.recall, slot.granted
+        period = (slot.duration, slot.until) if isinstance(slot, Holder) and slot.duration else None
         effects = self.begin(robot, actor, cause='lease_transfer', notice='same_user_handover', granted=granted)
+        if r.transfer and period:
+            r.transfer.period = period  # 기간 (A4) 은 사람을 따라간다: 끝 시각 그대로
         if previous and slot.actor == previous[0] and r.transfer:
             r.recall = (actor, previous[1], previous[2])
         return effects
@@ -527,8 +531,9 @@ class Arbiter:
         r.transfer = None
         req = tr.request
         r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted,
-                          duration=req.duration if req else None,
-                          until=at + req.hold_s if req and req.hold_s is not None else None)
+                          duration=req.duration if req else tr.period[0] if tr.period else None,
+                          until=(at + req.hold_s if req and req.hold_s is not None
+                                 else tr.period[1] if tr.period and not req else None))
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
         if tr.request:
