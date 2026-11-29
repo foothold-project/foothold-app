@@ -587,6 +587,30 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     b.mockRestore();
   });
 
+  it('D8 3D 대체 그림 표지: 데모(실기 꼴) = 「앞 카메라」 · 사용자 시뮬 = 「시뮬 시점」 (실기 RGB 없는 대체 그림은 위 시험대로 「시뮬 시점」 · lead 14:32)', async () => {
+    const V = { id: 'v1', floor_id: 'f1', number: 3, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+      width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, -1980 / 3.5, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+      reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-25T09:00:00Z' };
+    const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+    const sp = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'assignments').mockResolvedValue([] as never)];
+    const tagOf = async (demo: boolean) => {
+      const a = avail(demo);
+      mount('u-park', [...ON, SIM]); serve('r7', 's9'); await flush();
+      pickSim();
+      act(() => { push('s9', { location: LOC } as Partial<ScreenState>); });
+      await flush(); await flush();
+      const t = $('[data-u4-big="rgb"] [data-u4-simtag]');
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '2' })); });   // 지도가 크게 · 카메라는 작은 칸
+      const u = $('.views .small [data-u4-simtag]');
+      const r = [text(t), t?.classList.contains('rehearse') ?? null, text(u), u?.classList.contains('rehearse') ?? null] as const;
+      a.mockRestore(); again();
+      return r;
+    };
+    expect(await tagOf(true)).toEqual(['앞 카메라', false, '앞 카메라', false]);   // 데모: 파란 시뮬 표지 없이
+    expect(await tagOf(false)).toEqual(['시뮬 시점', true, '시뮬 시점', true]);
+    sp.forEach((x) => x.mockRestore());
+  });
+
   it('배터리 작은 글 = battery.minutes_left 「약 N 분」, null · 범위 밖이면 비움(지어내지 않음)', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { battery: { soc: 66, minutes_left: 47 } } as unknown as Partial<ScreenState>); });
