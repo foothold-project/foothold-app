@@ -24,6 +24,8 @@
 /* 확인 칸 dl: 줄마다 div(dt · dd)로 묶어도 시안 격자 그대로 */
 .u2 .kv>div{display:contents}
 .u2 .kv dd{overflow-wrap:anywhere}
+/* 완료 안내의 로봇 이름: 띄어쓰기 없는 긴 이름(서버 100 자)이 keep-all 때문에 칸 오른쪽 밖으로 나가던 것(실화면 320 × 568) */
+.u2 [data-pair-done] .h{overflow-wrap:anywhere}
 /* div · span 단추를 button, div 이름 칸을 input 으로 바꾼 데서 생기는 기본 모양 지우기(값은 시안 칸 그대로) */
 .u2 button{font:inherit;color:inherit;letter-spacing:inherit;border:0;background:none;cursor:pointer}
 .u2 button:disabled{cursor:default;opacity:.6}

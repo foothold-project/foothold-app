@@ -345,6 +345,13 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(css).toContain('.dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}');
     expect(rule(portrait(css), '.dv-stage:has(>.u1d)>.fh-sheet')).toBe('right:8px;bottom:calc(12px + 68px + 8px + env(safe-area-inset-bottom,0px))');
   });
+  it('u2 완료(3/3): 띄어쓰기 없는 긴 로봇 이름(서버 100 자)도 칸 안에서 줄바꿈(실화면 320 × 568: keep-all 이라 칸 오른쪽 밖으로 나감)', async () => {
+    const css = (await import('../screens/u2.app.css?raw')).default, pv = (await import('../proto/u2.pv.css?raw')).default;
+    expect(pv).toContain('.u2{word-break:keep-all}');   // 까닭: 한글 낱말을 끊지 않는 시안 규칙
+    expect(rule(css, '.u2 [data-pair-done] .h')).toBe('overflow-wrap:anywhere');
+    const src = (await import('../screens/phonepair.tsx?raw')).default;
+    expect(src).toMatch(/<div role="status" data-pair-done>\s*<div className="h"/);
+  });
   it('u2 어둠 판(lead 09:38 · 11/26 어둠 색): 밝은 유리 칸 = 브랜드 --card · 글 = 브랜드 어둠 --ink · --ink-2 · 흐린 글 --ink-3 · 모두 4.5:1 이상 · 토큰 밖 색 없음 · 밝은 판은 시안 값 그대로', async () => {
     const css = (await import('../screens/u2.app.css?raw')).default;
     expect(css).toContain('.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}');   // 밝은 판(시안)
