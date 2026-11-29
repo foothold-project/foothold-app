@@ -1312,6 +1312,7 @@ export const EN: Record<string, string> = {
   '정하지 않음 · 복귀는 임무 출발점으로': 'Not set · Return goes to the mission start', '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.': 'This floor has no approved map, so a spot cannot be picked.', '지도를 눌러 충전 자리를 찍으세요.': 'Click the map to pick the charging spot.', '충전 자리': 'Charging spot', '자리 정하기': 'Set spot', '자리 바꾸기': 'Change spot', '충전 자리를 저장했습니다.': 'Charging spot saved.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.': 'Charging spot cleared. Return goes to the mission start.', '방향': 'Heading', '방향은 도 단위 숫자로 넣으세요 (예: 90).': 'Enter the heading in degrees (e.g. 90).', '충전 자리 고르기': 'Pick charging spot', '충전 자리 층': 'Charging spot floor', '충전 자리 방향 (도)': 'Charging spot heading (degrees)', '충전 자리 지도': 'Charging spot map',
   '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.': 'Pick a floor to place the spot on its approved map.',
   '시뮬 몸이 바뀌는 중입니다 · 잠시 뒤 다시': 'The sim body is changing · try again shortly',
+  '일으키고 재개': 'Stand up and resume', '실기 일으키기 확인': 'Confirm standing up real robots',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1349,6 +1350,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
+  [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
   [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],

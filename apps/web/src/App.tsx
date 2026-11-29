@@ -529,7 +529,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <ThemePick /></div></details>;
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
   const realEl = realAsk && <div className="fh-pick" role="dialog" aria-label="실기 일으키기 확인" data-real-ask>
-      <span style={LINE}>실기 {realAsk.ids.length} 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요</span>
+      <span style={LINE}>{`실기 ${realAsk.ids.length} 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요`}</span>{/* 한 글 조각(영어판 규칙 · lang.en) */}
       <span style={LINE} data-real-ask-tab>{TAB_NOTE}</span>
       <button type="button" className="btn pri" data-real-ask-go onClick={realGo}>일으키고 재개</button>
       <button type="button" className="btn" data-real-ask-cancel onClick={() => setRealAsk(null)}>닫기</button></div>;
