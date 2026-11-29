@@ -384,18 +384,22 @@ describe('관제 탭', () => {
     const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return (this as HTMLElement).classList?.contains('mini') ? width : 0; } });
     const RO0 = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
-    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { constructor(cb: () => void) { ro = cb; } observe() {} disconnect() {} };
+    const watched = new Set<Element>();   // observe 로 등록한 요소만 알림(Codex P3: 등록을 빼면 실패)
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe(el: Element) { watched.add(el); const f = this.cb; ro = () => { if ([...watched].some((x) => x.classList.contains('mini'))) f(); }; } disconnect() { watched.clear(); } };
     try {
       const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
-      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(140), k5: at(5000) });
+      const atY = (x: number, y: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(140), k5: at(5000), k6: atY(100, 50) });
       await act(async () => {});
       const mini = () => $('.u5 .mini') as HTMLElement, dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
       const px = (id: string) => { const m = /calc\(50% ([+-]) (-?[\d.]+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
       const gap400 = px('k4') - px('k3');
       expect(mini().style.backgroundSize).toBe('');
       expect(dot('k5')).toBeNull(); expect($('.u5 .mini [data-dot-label="k5"]')).toBeNull();   // 그림 밖(칸 밖) 점: 이름표도 없음
+      expect(dot('k6')).toBeNull();   // 그림 위쪽 밖 자리: 400 칸에서도 · 줄인 칸(여백 안으로 들어와도)에서도 그리지 않음
       width = 200; act(() => { ro?.(); });   // 창 resize 없이 칸만 좁아짐
       expect(mini().style.backgroundSize).toBe('200px 125px');
+      expect(dot('k6')).toBeNull(); expect($('.u5 .mini [data-dot-label="k6"]')).toBeNull();   // 그림 위쪽 밖(칸 여백 y≈53): 그리지 않음(Codex P2 재현 x=100 · y=50)
       expect(Math.abs((px('k4') - px('k3')) - gap400 / 2)).toBeLessThanOrEqual(1);   // 점 사이도 같은 0.5 배
       expect(Math.abs(px('k3') - Math.round(px('k3')))).toBe(0);
     } finally {
