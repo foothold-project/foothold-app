@@ -65,7 +65,8 @@ def test_restart_starts_from_the_last_reported_vitals(context, seeded):
     # a later link that never reported a state leaves no vitals; the earlier report stays the last one
     disconnected(client, seeded, rid, ago_s=300, data={'close_code': 1006, 'notify': True})
     vitals = start(client, cfg, rid)  # same owner after the manager restart: re-attach (test_sim_restart_keep)
-    assert vitals['battery_soc'] == 73.25 and vitals['joint_temp_c'] == TEMPS
+    # S16b: the 600 s off count as charging time (simulation.CHARGE_PCT_PER_H)
+    assert 73.25 + 7.29 <= vitals['battery_soc'] <= 73.25 + 7.55 and vitals['joint_temp_c'] == TEMPS
     assert 600.5 <= vitals['rest_s'] < 620
 
 
@@ -97,4 +98,49 @@ def test_user_delete_ends_the_body_history(context, seeded):
     # the new body's own report after that start is used again
     disconnected(client, seeded, rid, ago_s=0, data={'sim_vitals': {
         'battery_soc': 88.0, 'joint_temp_c': [33] * 12, 'state_age_s': 0}})
-    assert start(client, cfg, rid)['battery_soc'] == 88.0
+    assert 88.0 <= start(client, cfg, rid)['battery_soc'] < 88.1
+
+
+# S16b (11/29): the time a sim was off counts as charging time (Go2 X charges with the battery out).
+# soc + CHARGE_PCT_PER_H x off hours, at most 100. Off time = AGENT_DISCONNECTED event time to now.
+def off_for(context, seeded, ago_s, soc=0.0):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None
+    disconnected(client, seeded, rid, ago_s=ago_s, data={'sim_vitals': {
+        'battery_soc': soc, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
+    return start(client, cfg, rid)
+
+
+def test_empty_sim_off_one_hour_starts_charged_by_the_charger_rate(context, seeded):
+    vitals = off_for(context, seeded, 3600)
+    assert 43.75 <= vitals['battery_soc'] < 43.75 + 0.2, vitals
+
+
+def test_off_three_hours_starts_full(context, seeded):
+    assert off_for(context, seeded, 3 * 3600)['battery_soc'] == 100
+
+
+def test_off_time_in_the_future_adds_nothing(context, seeded):
+    vitals = off_for(context, seeded, -3600, soc=12.5)
+    assert vitals['battery_soc'] == 12.5 and vitals['rest_s'] == 0
+
+
+def test_no_event_starts_from_the_simulator_default(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None  # no vitals: child.mjs --battery-start default 100
+
+
+def test_server_charge_rate_matches_the_sim_charger():
+    import re
+    from apps.server.fh_server.simulation import CHARGE_PCT_PER_H
+    text = (Path(__file__).resolve().parents[2] / 'simagent' / 'vitals.mjs').read_text()
+    amps, amp_hours = map(float, re.search(r'CHARGER = \{ currentA: ([\d.]+), capacityAh: ([\d.]+) \}', text).groups())
+    assert CHARGE_PCT_PER_H == 100 * amps / amp_hours == 43.75
+
+
+def test_an_out_of_range_recorded_soc_is_still_never_used(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None
+    disconnected(client, seeded, rid, ago_s=60, data={'sim_vitals': {
+        'battery_soc': 180, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
+    assert start(client, cfg, rid) is None

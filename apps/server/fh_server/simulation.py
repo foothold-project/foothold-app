@@ -107,6 +107,13 @@ class Relay:
             raise RelayError() from None
 
 
+# Charging while off (S16b, 11/29): Go2 X charges only with the battery out, so the time a sim was off counts as
+# charging time on the standard charger 33.6 V 3.5 A into the 8000 mAh pack: 100 x 3.5 / 8 = 43.75 %/h.
+# Same values as apps/simagent/vitals.mjs CHARGER (test_sim_vitals_resume checks they match). Source:
+# MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt «Charger standard (33.6V 3.5A)».
+CHARGE_PCT_PER_H = 100 * 3.5 / 8.0
+
+
 def last_vitals(db, org_id, robot_id):
     """Same body restart: the server's last received battery/joint report for this robot, or None.
 
@@ -131,8 +138,13 @@ def last_vitals(db, org_id, robot_id):
         return None
     try:
         saved = record.data['sim_vitals']
-        rest_s = max(0.0, (now() - record.at).total_seconds()) + float(saved.get('state_age_s') or 0)
-        return C.SimVitalsStart(battery_soc=saved.get('battery_soc'), joint_temp_c=saved.get('joint_temp_c'),
+        off_s = max(0.0, (now() - record.at).total_seconds())  # an event time in the future adds nothing
+        rest_s = off_s + float(saved.get('state_age_s') or 0)
+        soc = saved.get('battery_soc')
+        if soc is not None:
+            soc = C.SimVitalsStart(battery_soc=soc, rest_s=0).battery_soc  # the recorded value must be valid (no clamp of 180)
+            soc = min(100.0, soc + CHARGE_PCT_PER_H * off_s / 3600)
+        return C.SimVitalsStart(battery_soc=soc, joint_temp_c=saved.get('joint_temp_c'),
                                 rest_s=round(rest_s, 3)).model_dump(mode='json')
     except (ValueError, TypeError, KeyError, AttributeError):
         return None  # never start from a value the server did not cleanly record
