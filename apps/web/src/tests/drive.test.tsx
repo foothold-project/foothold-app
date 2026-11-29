@@ -2377,7 +2377,21 @@ describe('전체화면(⋯ 메뉴)', () => {
     expect($('header, .bar .rt').lastElementChild).toBe($('[data-stop]'));
   });
 
-  it('아이폰(요소 전체화면 없음): 단추 없이 «홈 화면에 추가» 안내, 홈 화면 앱으로 열렸으면 안내도 없음 — STOP 그대로', () => {
+  it('Android Chrome: 전체화면 단추와 Chrome 설치 안내를 함께 표시한다', () => {
+    fsApi();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36');
+    onTestFinished(() => ua.mockRestore());
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    window.matchMedia = ((q: string) => ({ matches: q === PHONE_Q, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    act(() => push('r7', { speed: 0.1 }));
+    expect($('[data-full]').textContent).toBe('전체화면');
+    expect($('[data-full-tip]').textContent).toContain('Chrome 메뉴(⋮)에서 홈 화면에 추가 → 설치');
+  });
+
+  it('iPhone: Safari 설치와 알림·마이크 안내, 홈 화면 앱에서는 숨김', () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) Version/16.4 Mobile Safari/604.1');
+    onTestFinished(() => ua.mockRestore());
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     expect($('[data-full]')).toBeNull();
@@ -2385,7 +2399,9 @@ describe('전체화면(⋯ 메뉴)', () => {
     window.matchMedia = ((q: string) => ({ matches: q === PHONE_Q, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     act(() => push('r7', { speed: 0.1 }));
     expect($('[data-full]')).toBeNull();
-    expect($('[data-full-tip]').textContent).toContain('홈 화면에 추가');
+    expect($('[data-full-tip]').textContent).toContain('Safari에서 공유 → 홈 화면에 추가');
+    expect($('[data-full-tip]').textContent).toContain('iOS 16.4');
+    expect($('[data-full-tip]').textContent).toContain('마이크 권한');
     expect($('header, .bar .rt').lastElementChild).toBe($('[data-stop]'));
   });
 

@@ -120,7 +120,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh-more>summary::-webkit-details-marker{display:none}
 .fh-more>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:20;padding:8px;white-space:nowrap}
 .fh-more>.card{display:flex;flex-direction:column;gap:6px}
-.fh-more [data-full-tip]{margin:0;max-width:200px;white-space:normal}   /* 아이폰 «홈 화면에 추가» 안내 — 메뉴 폭을 늘리지 않게 꺾음 */
+.fh-more [data-full-tip]{width:min(216px, 55vw);white-space:normal;font-size:.875rem;line-height:1.5;padding:4px;color:var(--text)}
+.fh-more [data-full-tip] p{margin:0}
+.fh-more [data-full-tip] p+p{margin-top:6px}
 /* 고르기 목록(.fh-sel, 10-26): 닫힌 칸은 .fh-user 값, 펼친 목록은 패널·선·강조 토큰으로(Chromium 135+ base-select).
    다른 브라우저는 OS 목록 그대로 — 어두운 틀에서는 어두운 목록(color-scheme). 키보드(↑↓·Enter·Esc)·role(combobox/listbox)은 브라우저 기본 */
 .fh-sel,.fh-sel::picker(select){appearance:base-select}
