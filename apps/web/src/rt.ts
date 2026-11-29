@@ -8,6 +8,7 @@ import type { Holder, Robot, Status, Tone } from './fake';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
+import { CmdPump } from './cmdpump';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -292,7 +293,7 @@ let failSeq = 0;
 export const failStamp = () => ++failSeq;
 const emit = () => { ver++; subs.forEach((f) => f()); };
 const get = (id: string) => live.get(id) ?? EMPTY;
-const set = (id: string, p: Partial<Live>) => { const o = get(id), n = { ...o, ...p }; if (!n.neutral) n.zeroed = false; live.set(id, n); if (o.lease && n.lease !== o.lease) sock?.end?.(id); emit(); };   // 조종권이 끝나거나 바뀜 = 워커 펌프도 그 로봇을 그침
+const set = (id: string, p: Partial<Live>) => { const o = get(id), n = { ...o, ...p }; if (!n.neutral) n.zeroed = false; live.set(id, n); if (o.lease && n.lease !== o.lease) { sock?.end?.(id); mainPump.end(id); } emit(); };   // 조종권이 끝나거나 바뀜 = 워커 펌프도 그 로봇을 그침
 /** 조종권 실패 한 곳: 안내 글과 실패 차례를 같이 담는다(모든 조종권 오류 길) */
 const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
 /** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
@@ -301,8 +302,11 @@ const setLink = (l: Link) => { link = l; emit(); };
 const hiddenPage = () => document.visibilityState === 'hidden';
 
 /** 조종 cmd 한 길: 워커 소켓이면 펌프에 지금 값(펌프가 50 ms 마다 보내고 seq 를 올림 · 주 스레드가 막혀도), 아니면 바로 보냄. 닫혀 있으면 false */
+/** 워커 없는 길(워커 실패 · 시험 jsdom)도 워커 펌프와 같은 한도(CmdPump 한 곳 · 움직임 60 ms 넘게 · 1 초 16 개 · 0 은 바로 · STOP 은 거치지 않음 · 조정 21:27) */
+const newPump = () => new CmdPump((f) => send({ t: 'cmd', robot: f.robot, lease_id: f.lease_id, seq: ++seq, axes: f.axes }), () => performance.now(), (f, ms) => { setTimeout(f, ms); });
+let mainPump = newPump();
 function sendCmd(id: string, lease: string, axes: number[]) {
-  if (!sock?.cmd) return send({ t: 'cmd', robot: id, lease_id: lease, seq: ++seq, axes });
+  if (!sock?.cmd) return sock?.readyState === 1 ? mainPump.set(id, lease, axes, true) : send({ t: 'cmd', robot: id, lease_id: lease, seq: ++seq, axes });
   if (sock.readyState !== 1) return false;
   sock.cmd(id, lease, axes); return true;
 }
@@ -354,6 +358,7 @@ function subscribe() {
 function open() {
   clearTimeout(retry); clearTimeout(subRetry); drop();
   if (link.at !== 'lost') setLink({ at: 'connecting' });
+  mainPump = newPump();   // 새 소켓 = 새 한도 기록(시계가 다시 시작해도 옛 기록이 막지 않게)
   const ws = openSock(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`);
   let up = -1;   // 열린 시각(-1 = 수락 전)
   sock = ws; lastRx = now(); conn++;
@@ -824,6 +829,7 @@ export const rt = {
       });
     };
     const late = setTimeout(() => { if (via === 'ws') http(); }, STOP_WS_MS);
+    mainPump.end(id);   // 주 스레드 길: 한도로 미뤄 둔 움직임이 STOP 뒤에 나가지 않게
     const L = get(id).lease; if (L) sock?.cmd?.(id, L, [0, 0, 0]);   // 워커 펌프에 0 을 먼저(바뀌면 바로 보냄): STOP 글과 이 글 사이에 펌프 틱이 옛 축을 보내지 않게(reviewer 19:57)
     viaWs = send({ t: 'stop', robot: id }, (r) => {
       if (r.ok) { acked = true; clearTimeout(late); return mark({ phase: 'sent', delivered: r.delivered }); }

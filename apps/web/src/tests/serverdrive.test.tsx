@@ -244,7 +244,8 @@ describe('서버 경유 시험 조종 패널', () => {
     for (const [k, v] of Object.entries(want)) {
       const b = $(`[data-sd-move="${k}"]`)!;
       if (k.startsWith('rot')) expect(b.textContent).toContain('최대 2.5 rad/s');
-      ptr(b, 'pointerdown'); expect(lastAxes()).toBe(v); tick(100); expect(lastAxes()).toBe(v);
+      ptr(b, 'pointerdown'); tick(60); expect(lastAxes()).toBe(v); tick(100);   // 0 바로 뒤 움직임은 60 ms 뒤(펌프 한도 · 조정 21:27)
+      expect(lastAxes()).toBe(v);
       const n = axes().length;
       ptr(b, 'pointerup');
       expect(axes().length).toBe(n + 1); expect(lastAxes()).toBe('0,0,0');
@@ -1366,7 +1367,7 @@ describe('RV-426: PC 입력 세대 마무리', () => {
 
   it('정상: 새로 누르면 표 값, 놓으면 그 자리에서 0, STOP 은 입력 0 먼저', () => {
     ready();
-    key('keydown', 'ArrowUp'); expect(lastAxes()).toBe('1.5,0,0');
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');   // 0 바로 뒤 움직임은 60 ms 뒤(펌프 한도 · 조정 21:27)
     key('keyup', 'ArrowUp'); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'ArrowUp'); tick(60);
     click($('[data-sd-stop="panel"]')!);

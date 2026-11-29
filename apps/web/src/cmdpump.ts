@@ -21,10 +21,11 @@ export class CmdPump {
   private lastTick: number;
   constructor(private out: (f: CmdFrame) => boolean, private now: () => number, private later: (f: () => void, ms: number) => void = () => {}) { this.lastTick = now(); }
   /** 주 스레드가 준 지금 값. 바뀌었으면 바로 한 번(뗀 그 자리에서 0 · 새 누름 바로) */
-  set(robot: string, lease: string, axes: number[]) {
+  /** again = 같은 값이어도 지금 한 번 보내려 함(워커 없는 주 스레드 길: 화면 틱이 곧 보내기 · 한도는 같은 push 가 지킴 · 조정 21:27) */
+  set(robot: string, lease: string, axes: number[], again = false) {
     const p = this.want.get(robot), changed = !p || p.lease !== lease || p.axes.join() !== axes.join();
     this.want.set(robot, { lease, axes: [...axes], at: this.now() });
-    return changed ? this.push(robot) : true;
+    return changed || again ? this.push(robot) : true;
   }
   /** 이 로봇 보내기를 그침(조종권 반납 · 끝) */
   end(robot: string) { this.want.delete(robot); }

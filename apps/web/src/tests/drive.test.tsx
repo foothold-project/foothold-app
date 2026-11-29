@@ -419,7 +419,7 @@ describe('조종 화면', () => {
     key('keydown', 'KeyW'); key('keydown', 'KeyA');   // 동시 입력 두 곳
     const n = cmds().length;
     tick(1000);
-    expect(cmds().length - n).toBe(1000 / 50);
+    expect(cmds().length - n).toBeGreaterThanOrEqual(15); expect(cmds().length - n).toBeLessThanOrEqual(16);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
     expect(lastAxes()).toEqual([1.5, 0, MAX_TURN_RATE]);
     const seq = cmds().map((m) => m.seq as number);
     expect(seq.every((s, i) => i === 0 || s > seq[i - 1])).toBe(true);
@@ -649,7 +649,9 @@ describe('조종 화면', () => {
     const n = cmds().length;
     tick(300);
     expect(cmds().length).toBeGreaterThan(n);
-    expect(cmds().slice(n).every((m) => String(m.axes) === '0,0,0')).toBe(true);
+    const z = cmds().slice(n).findIndex((m) => String(m.axes) === '0,0,0');
+    expect(z).toBeGreaterThanOrEqual(0); expect(z).toBeLessThanOrEqual(1);   // 한도로 미뤄 둔 한 번(넘기기 전 값)까지만 · 그 뒤 다음 화면 틱부터 0(워커 펌프와 같음 · 조정 21:27)
+    expect(cmds().slice(n + z).every((m) => String(m.axes) === '0,0,0')).toBe(true);
     expect($('.u1d .u1-chip .u1-st').textContent).toContain('정지 확인 중');
     recv(lease('r7', null));                               // 서버: 옛 조종권 회수 → 정지 확인 → 새 조종권자
     expect(text()).toContain('조종권 넘기는 중');
@@ -2478,7 +2480,7 @@ describe('전체화면(⋯ 메뉴)', () => {
     expect($('[data-full]').textContent).toBe('전체화면 끄기');
     const n = cmds().length;
     tick(500);
-    expect(cmds().length - n).toBe(500 / 50);
+    expect(cmds().length - n).toBeGreaterThanOrEqual(8); expect(cmds().length - n).toBeLessThanOrEqual(9);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     expect(end(cmds()).lease_id).toBe(lid);
     await act(async () => { $('[data-full]').click(); });
