@@ -130,6 +130,7 @@ class Go2Dds:
         self.q = queue.Queue(maxsize=500)  # 10 s
         self.hub = None
         self.speaker_ok = True
+        self.mic_ok = None  # None 아직 모름 · True 조각이 옴 · False 끊김
         self.dropped = False
         self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
         self.last_marks = frozenset()
@@ -142,6 +143,15 @@ class Go2Dds:
         except Exception:  # SDK · libopus 없음 · DDS 안 됨: 앱 소리 길
             self.sub = None
             self._set('app', 'unreachable')
+
+    def _refresh(self):
+        """마이크 · 스피커를 따로 보고 앱에 보일 소리 길을 정한다 (Codex 13 차 P3)."""
+        if not self.speaker_ok:
+            self._set('app', 'speaker_error')
+        elif self.mic_ok is False:
+            self._set('app', 'lost')
+        elif self.mic_ok:
+            self._set('go2', None)
 
     def _set(self, source, code):
         if (source, code) != self.state:
@@ -189,8 +199,9 @@ class Go2Dds:
             try:
                 at, mark, pcm = self.q.get(timeout=0.2)
             except queue.Empty:
-                if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
-                    self._set('app', 'lost')
+                if self.now() - last > self.silence_s and self.mic_ok is not False:
+                    self.mic_ok = False
+                    self._refresh()
                     buf, marks, arrived = b'', set(), None  # 끊김은 여기서 알렸음 (받은 시각으로 또 알리지 않게)
                     yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
                 continue
@@ -201,8 +212,8 @@ class Go2Dds:
             buf += pcm
             marks.add(mark)
             last = self.now()
-            if self.speaker_ok:
-                self._set('go2', None)
+            self.mic_ok = True
+            self._refresh()
             while len(buf) >= CHUNK * 2:
                 self.last_marks, self.last_at = frozenset(marks), at
                 yield buf[:CHUNK * 2]
@@ -218,11 +229,10 @@ class Go2Dds:
             self.hub.play(pcm)
         except Exception:
             self.speaker_ok = False
-            self._set('app', 'speaker_error')
+            self._refresh()
             raise
-        if not self.speaker_ok:
-            self.speaker_ok = True
-            self._set('go2', None)
+        self.speaker_ok = True
+        self._refresh()
 
     def close(self):
         self.closed.set()

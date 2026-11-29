@@ -119,6 +119,7 @@ class Segmenter:
         self.recent = []  # 말 앞 여유
         self.loud = self.silent = 0
         self.speaking = False
+        self.capped = []
 
     def reset(self):
         self.buf = array('h')
@@ -130,6 +131,7 @@ class Segmenter:
         """bytes (s16le) → 끝난 말 (bytes) 목록."""
         self.buf.frombytes(pcm)
         out = []
+        self.capped = []  # out 과 같은 순서: True 면 6 s 내내 「말」 이라 소음으로 본 덩이 (정지 말만 본다)
         while len(self.buf) >= FRAME:
             frame, self.buf = self.buf[:FRAME], self.buf[FRAME:]
             db = level_db(frame)
@@ -156,6 +158,8 @@ class Segmenter:
             self.voiced += loud
             if self.relearn and len(self.frames) >= self.max_frames and self.silent < self.quiet_frames:
                 self.noise = sorted(self.dbs)[len(self.dbs) // 2]  # 6 s 내내 「말」: 소음이었다
+                out.append(b''.join(f.tobytes() for f in self.frames))  # 그래도 그 안의 「멈춰」 는 본다 (Codex 13 차 P1)
+                self.capped.append(True)
                 self.speaking, self.frames, self.recent, self.loud, self.dbs = False, [], [], 0, []
                 continue
             if self.silent >= self.quiet_frames or len(self.frames) >= self.max_frames:
@@ -163,6 +167,7 @@ class Segmenter:
                 body = self.frames[:len(self.frames) - self.silent + 2] if self.silent else self.frames
                 if self.voiced >= self.min_frames:  # 소리 난 시간만 센다 (앞 여유 · 끝 쉼 빼고)
                     out.append(b''.join(f.tobytes() for f in body))
+                    self.capped.append(False)
                 self.speaking, self.frames, self.recent, self.loud = False, [], [], 0
         return out
 

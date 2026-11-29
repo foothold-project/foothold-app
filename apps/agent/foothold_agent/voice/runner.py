@@ -88,7 +88,7 @@ class Runner:
         pre = (self.segmenter.pre + 2) * 480 / sound.CHUNK
         self.recent_marks = collections.deque(maxlen=int(pre) + 3)
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
-        self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None)]
+        self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None), 'mic' | 'worker']
         self.seg_from = None  # 지금 말 (앞 소리 포함) 의 첫 조각을 받은 시각
         self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
@@ -104,7 +104,7 @@ class Runner:
         if start is None:
             start = end
         with self.pending_lock:
-            return any(a <= end and (b is None or start <= b) for a, b in self.reply_spans)
+            return any(a <= end and (b is None or start <= b) for a, b, _ in self.reply_spans)
 
     def replying(self):
         return self.pending > 0
@@ -114,7 +114,7 @@ class Runner:
         self.echo_until = self.now() + 0.6
         with self.pending_lock:
             for span in self.reply_spans:
-                if span[1] is None:
+                if span[1] is None and span[2] == 'mic':
                     span[1] = self.echo_until - 0.3  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
                     break
         until = self.flow.until
@@ -140,7 +140,7 @@ class Runner:
             # 내는 동안과 다 낸 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않고 정지만 본다 (Codex 8 · 10 차 P2).
             with self.pending_lock:
                 self.pending += 1
-                self.reply_spans.append([self.now(), None])  # 대답 · 메아리 창 (받은 시각으로 견줌)
+                self.reply_spans.append([self.now(), None, 'mic'])  # 대답 · 메아리 창 (받은 시각으로 견줌)
             if not self.threaded_replies:  # 시험용: 그 자리에서 냄
                 try:
                     self._play(pcm)
@@ -152,10 +152,17 @@ class Runner:
                 self.player.start()
             self.play_q.put(pcm)
             return
-        self._play(pcm)
-        # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
-        # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
-        self.busy_until = self.now() + 0.6
+        span = [self.now(), None, 'worker']
+        with self.pending_lock:
+            self.reply_spans.append(span)
+        try:
+            self._play(pcm)
+        finally:
+            # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
+            # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy · 밀려 나중에 처리되는 소리는 받은 시각으로 · Codex 13 차 P1).
+            self.busy_until = self.now() + 0.6
+            with self.pending_lock:
+                span[1] = self.busy_until - 0.3
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -238,8 +245,9 @@ class Runner:
         if not self.replying() and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
-        for utterance in map(sound.normalize, utterances):  # 작은 말은 키워서 받아쓰기 · 서버로
-            old = bool(self.seg_marks - {mark})
+        capped = list(getattr(self.segmenter, 'capped', [])) + [False] * len(utterances)
+        for utterance, noise in zip(map(sound.normalize, utterances), capped):  # 작은 말은 키워서 받아쓰기 · 서버로
+            old = bool(self.seg_marks - {mark}) or noise  # noise: 6 s 내내 소리 (소음): 정지만 본다
             # 대답 · 메아리 창과 받은 시각이 겹치는 말: 받아쓰기가 밀려 나중에 처리돼도 메아리로 본다 (Codex 12 차 P2)
             echo = self.now() < self.echo_until or self.replying() or (at is not None and self._overlaps_reply(self.seg_from, at))
             stop_only = echo or self.seg_busy or self._busy() or old
@@ -329,10 +337,20 @@ class ServerSTT:
     def send(self, wav, keep=False):
         key = hashlib.sha256(wav).digest()
         with self.lock:
-            hit = self.cache.pop(key, None)
+            hit = self.cache.get(key)
+            if isinstance(hit, RelayError):  # 이미 실패한 말: 다시 올리지 않는다 (바쁜 서버 · 늦은 움직임 · Codex 13 차 P2)
+                raise RelayError(hit.code)
+            self.cache.pop(key, None)
         if hit is not None:
             return hit
-        result = self.relay(wav)
+        try:
+            result = self.relay(wav)
+        except RelayError as error:
+            with self.lock:
+                self.cache[key] = error
+                while len(self.cache) > self.keep:
+                    self.cache.pop(next(iter(self.cache)))
+            raise
         if keep:
             with self.lock:
                 self.cache[key] = result

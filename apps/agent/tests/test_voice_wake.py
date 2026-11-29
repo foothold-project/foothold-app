@@ -840,3 +840,58 @@ def test_wake_window_is_not_expired_while_the_reply_is_pending(h):
         clock.t += 10
         r.feed(quiet(0.1))
         assert flow.until is not None and ('timeout', None) not in r.log
+
+
+def test_capped_noise_segment_is_still_checked_for_stop(h):
+    # Codex 13 차 P1: 소음이 바닥보다 커져 6 s 끝까지 「말」 로 이어진 덩이도 버리기 전에 정지 말은 본다 (움직임은 안 함).
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['멈춰']), relay)
+    io.segmenter_opts = {'relearn': True}
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = quiet(0.5) + tone(6.5)
+        for i in range(0, len(pcm), 3200):
+            clock.t += 0.1
+            r.feed(pcm[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
+
+
+def test_capped_noise_segment_never_moves(h):
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    io.segmenter_opts = {'relearn': True}
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = quiet(0.5) + tone(6.5)
+        for i in range(0, len(pcm), 3200):
+            clock.t += 0.1
+            r.feed(pcm[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_command_captured_during_a_worker_reply_is_stop_only(h):
+    # Codex 13 차 P1: 명령 스레드 대답 동안 받은 소리가 밀려 busy 뒤에 처리돼도 움직이지 않는다 (받은 시각으로).
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.say('done', worker=True)
+        said = clock.t  # 대답하는 동안 받은 소리
+        clock.t += 5  # 처리는 busy (0.6 s) 가 지난 뒤
+        io.last_at = said
+        for part in (quiet(0.3), tone(0.7), quiet(1)):
+            for i in range(0, len(part), 3200):
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_server_stt_failure_is_not_uploaded_again(h):
+    # Codex 13 차 P2: 서버 받아쓰기가 실패한 말은 명령 처리 · 대체 길에서 다시 올리지 않는다.
+    from foothold_agent.voice.runner import ServerSTT
+    relay = fake_relay([RelayError('VOICE_BUSY'), FORWARD, FORWARD])
+    stt = ServerSTT(relay)
+    pcm = tone(0.5)
+    assert stt(pcm) == '' and len(relay.sent) == 1
+    with pytest.raises(RelayError):
+        stt.send(sound.to_wav(pcm))
+    assert stt(pcm) == '' and len(relay.sent) == 1

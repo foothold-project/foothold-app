@@ -311,3 +311,25 @@ def test_hub_exit_refused_is_a_speaker_error():
     with pytest.raises(ConnectionError):
         dds.play(pcm_of(0.2))
     assert seen[-1] == ('app', 'speaker_error')
+
+
+def test_speaker_recovery_does_not_hide_a_lost_mic():
+    # Codex 13 차 P3: 마이크 · 스피커를 따로 본다. 스피커가 나아도 마이크가 끊겼으면 lost, 마이크가 와도 스피커가 탈이면 speaker_error.
+    t = [0.0]
+    dds, box, seen = make(now=lambda: t[0], silence_s=1.0)
+    dds.hub.sleep = lambda s: None
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    dds.hub.client.codes[4001] = 3203
+    with pytest.raises(ConnectionError):
+        dds.play(pcm_of(0.1))
+    box['cb'](b'\0' * 1600)
+    next(gen)  # 마이크가 와도
+    assert seen[-1] == ('app', 'speaker_error')
+    t[0] = 5.0
+    assert next(gen) == b''  # 마이크 끊김
+    dds.hub.client.codes[4001] = 0
+    dds.play(pcm_of(0.1))  # 스피커가 나아도
+    dds.close()
+    assert seen[-1] == ('app', 'lost')
