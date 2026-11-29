@@ -51,6 +51,43 @@ const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested
   assignee: { id: 'u-park', display_name: '박OO' }, robot_name: 'Go2-7', duration, expires_at: new Date(Date.now() + 30_000).toISOString() });
 
 describe('A4 요청 기간', () => {
+  it('폰 연결에서 남의 로봇 선택 → 기간 요청 → 허가를 받으면 그 로봇 조종 화면', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }), true, '#/drive'); serve('r3', 'r1');
+    const foreign = $('[data-borrow-pick="r7"]');
+    expect(foreign?.textContent ?? '').toContain('Go2-7');
+    click(foreign!);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-u1d]')).toBeNull();
+    expect(w.of('sub').flatMap((m) => m.robots as string[])).not.toContain('r7');
+    click($('[data-borrow-lease="request"]')!);
+    expect(w.of('lease.request')).toHaveLength(0);
+    click($('[data-duration-pick="H1"]')!);
+    expect(w.of('lease.request').map((m) => [m.robot, m.duration])).toEqual([['r7', 'H1']]);
+    expect($('[data-borrow-lease="cancel"]')).not.toBeNull();
+    expect($('[data-u1d]')).toBeNull();
+    act(() => { w.recv(leaseA('r7', LEE, 'L1', 'none')); push('r7'); });
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-u1d]')?.textContent).toContain('Go2-7');
+    expect(w.of('hidden')).toHaveLength(0);
+    expect(w.of('lease.take')).toHaveLength(0);
+    expect(rt.get('r7').lease).toBe('L1');
+  });
+
+  it('폰에서 요청 뒤 연결 목록으로 돌아가면 늦게 받은 조종권은 반납', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }), true, '#/drive'); serve('r3', 'r1');
+    const foreign = $('[data-borrow-pick="r7"]');
+    expect(foreign).not.toBeNull();
+    click(foreign!);
+    click($('[data-borrow-lease="request"]')!);
+    click($('[data-duration-pick="H1"]')!);
+    click($('[data-borrow-back]')!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L1', 'none')); });
+    expect(location.hash).toBe('#/drive');
+    expect($('[data-u1d]')).toBeNull();
+    expect(w.of('hidden').map((m) => m.robot)).toEqual(['r7']);
+    expect(rt.get('r7').lease).toBeNull();
+  });
+
   it('로봇 탭 「조종권 요청」 → 기간 창 · 고르면 lease.request duration · 취소면 보냄 0', () => {
     mount('u-lee', ON({ leaseActions: 'request' })); serve('r3', 'r7'); pick('Go2-7');
     act(() => { w.recv(leaseA('r7', PARK, null, 'request')); });
