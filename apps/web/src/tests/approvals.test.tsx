@@ -673,4 +673,12 @@ describe('[A4] 조종권 요청 결재(LEASE_REQUEST · app-lx 19:13)', () => {
     await pick('l4');
     expect(alertText()).toContain('받은 결재 형식이 맞지 않습니다');
   });
+  it('[L5] 요청자 본인(운영 관리자 내 요청)이 대기 중인 조종권 요청을 봐도 「요청 취소」 단추 없음', async () => {
+    serve(LEE, [lr('l5', { status: 'PENDING', decider: null, decided_at: null })]);
+    await open('#/approval');
+    await pick('l5');
+    expect($('[data-lease-preview]', detail())).not.toBeNull();
+    expect(btn('요청 취소', detail())).toBeUndefined();
+    expect(writes()).toEqual([]);
+  });
 });

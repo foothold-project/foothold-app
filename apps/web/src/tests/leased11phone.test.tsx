@@ -22,9 +22,9 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); settingsMock.mockRestore(); simTune(null); vi.useRealTimers(); });
 
-function mount(user = 'u-park') {
+function mount(user = 'u-park', hash = '#/drive/r7') {
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  location.hash = '#/drive/r7';
+  location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
 }
@@ -129,5 +129,13 @@ describe('[A4] 폰 조종 화면: 총괄 경로 요청은 총괄만', () => {
     expect(keep.textContent).toBe('거절');
     act(() => { keep.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
     expect(w.of('lease.respond').map((m) => [m.request_id, m.accept])).toEqual([['qa', false]]);
+  });
+  it('[L3b] 운영자 폰 앱 틀(조종 화면 밖 · App PcAsk) = 총괄 경로 요청 창 없음 · 담당자 경로는 뜸', () => {
+    mount('u-park', '#/history'); serve();
+    act(() => { w.recv(leaseA(PARK, 'L1', 'return')); });
+    act(() => { w.recv(askA4()); });
+    expect($('[data-takeover]')).toBeNull();
+    act(() => { w.recv({ ...askA4(), route: 'OWNER', request_id: 'qo' }); });
+    expect($('[data-takeover]')).not.toBeNull();   // 같은 틀에서 창 자체는 그려짐(시험이 헛돌지 않음)
   });
 });

@@ -799,4 +799,14 @@ describe('canTake', () => {
     act(() => { w.recv({ ...lease('p1', null), lease_actions: 'request' }); });
     expect(canTake(u, P1)).toBe(false);
   });
+  it("새 서버(lease_actions 를 한 번이라도 보냄)면 'take' 만 받음 · 'none' 이면 내 담당 · 쥔 사람 없음이어도 못 받음 · 옛 서버(값 없음)는 옛 판정 (D11b 6fed83ec serverTakes · 조정 19:31)", () => {
+    const K1 = R('k1', {});
+    mount('u-lee', [K1], {}, {});
+    const u = USERS.find((x) => x.id === 'u-lee')!;
+    expect(canTake(u, K1)).toBe(true);   // 옛 서버: 내 담당 · 쥔 사람 없음
+    act(() => { w.recv({ ...lease('k1', null), lease_actions: 'none' }); });
+    expect(canTake(u, K1)).toBe(false);
+    act(() => { w.recv({ ...lease('k1', null), lease_actions: 'take' }); });
+    expect(canTake(u, K1)).toBe(true);
+  });
 });
