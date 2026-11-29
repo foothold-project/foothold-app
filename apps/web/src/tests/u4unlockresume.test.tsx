@@ -6,6 +6,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { heldGap, lockHow } from '../screens/u4/robotu4';
 import { en } from '../lang';
+import { rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
@@ -292,6 +293,40 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(resume()!); tick(50);
     act(() => { w.recv({ t: 'reply', id: held, ok: false, error: { code: 'ROBOT_LATCHED', message: '', detail: {} } }); });
     expect($('[data-u4-resume-why]')).not.toBeNull();
+  });
+  // Codex 62a9b905 P1: 재개 거절 뒤 다른 콘솔의 STOP 으로 새 잠금(stop_gen 바뀜 · stop_applied 없음) → 지금 잠금 · 정지 확인 줄이 재개 거절보다 먼저(02 L60)
+  it('재개 거절 뒤 다른 곳 STOP 으로 새 잠금 · 정지 미확인 → 정지 확인 줄이 보이고 재개 거절은 가려짐', () => {
+    for (const sa of [false, null]) {
+      act(() => root?.unmount()); box?.remove();
+      mount('u-park'); serve('r7');
+      let held: string | null = null; const a0 = w.auto!;
+      w.auto = (m) => (m.t === 'run.control' ? void (held = m.id as string) : a0(m));
+      click(begin()); tick(100);
+      act(() => { push('r7', PAUSED); });
+      click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(200);
+      click(resume()!); tick(50);
+      act(() => { w.recv({ t: 'reply', id: held, ok: false, error: { code: 'ROBOT_LATCHED', message: '', detail: {} } }); });
+      expect($('[data-u4-resume-why]')).not.toBeNull();
+      act(() => { push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, stop_applied: sa } as Partial<ScreenState>); });
+      expect($('[data-u4-resume-why]')).toBeNull();
+      expect(gap()).toBe('정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
+    }
+  });
+  // reviewer 62a9b905 낮음: 재개를 보낸 때의 STOP 차례는 화면(useRef)이 아니라 rt 의 재개 요청(runReq.stopN)에 둠 → 로봇 탭이 다시 마운트돼도 같은 판정
+  it('재개 요청은 보낸 때의 STOP 차례를 rt 에 담음 · 그 뒤 새 STOP 이면 달라짐', () => {
+    mount('u-park'); serve('r7');
+    let held: string | null = null; const a0 = w.auto!;
+    w.auto = (m) => (m.t === 'run.control' ? void (held = m.id as string) : m.t === 'stop' ? { ok: false, error: { code: 'INTERNAL', message: '', detail: {} } } : a0(m));
+    click(begin()); tick(100);
+    act(() => { push('r7', { latched: false }); });
+    press($('.views .vstop')!); tick(3000);
+    act(() => { push('r7', { latched: true, ...PAUSED }); });
+    click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(200);
+    const n0 = rt0.get('r7').stop!.n;
+    click(resume()!); tick(50);
+    expect(rt0.get('r7').runReq?.stopN).toBe(n0);
+    act(() => { w.recv({ t: 'reply', id: held, ok: false, error: { code: 'ROBOT_LATCHED', message: '', detail: {} } }); });
+    expect(rt0.get('r7').runReq?.stopN).toBe(n0);
   });
   it('말하기 칸은 재개 단추와 겹치지 않는 자리(css: 재개가 있으면 말하기를 위로)', () => {
     expect(u4css).toMatch(/:has\(\.vgo\.resume\) \.ctl \.talk\{top:-250px\}/);
