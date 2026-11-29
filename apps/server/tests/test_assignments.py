@@ -152,8 +152,8 @@ def test_stale_four_causes_commits_terminal_decision(maps, seeded, change):
             conn.execute(text('UPDATE scenarios SET archived_at=now() WHERE id=:id'), {'id': value['id']})
         engine.dispose()
     elif change == 'owner':
-        http.patch(P + '/robots/' + str(seeded['robots']['mine']), headers=one,
-            json={'owner_user_id': str(seeded['users']['two'])})
+        assert http.patch(P + '/robots/' + str(seeded['robots']['mine']), headers=admin,  # 담당 바꾸기는 총괄만 (A9)
+            json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
     elif change == 'map':
         # A different Upload remains incompatible; annotation-only changes have
         # their own pending-preservation acceptance test in test_zones.py.
