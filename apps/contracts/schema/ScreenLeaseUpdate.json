@@ -8,7 +8,8 @@
         {
           "enum": [
             "admin_takeover",
-            "owner_takeover"
+            "owner_takeover",
+            "lease_period_end"
           ],
           "type": "string"
         },

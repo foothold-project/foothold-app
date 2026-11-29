@@ -146,11 +146,11 @@ def test_wire_h1_period_end_returns_lease_and_logs(client, seeded, rt):
         assert (holder.duration, holder.until) == ('H1', clock.at + 3600)
         clock.at += 3600
         holder.heartbeat = clock.at
-        assert reply(two, send(two, 'ping'))['ok']  # 화면 입력 전 tick: 기간 끝
+        send(two, 'ping')  # 화면 입력 전 tick: 기간 끝 (reply 를 기다리면 그 앞 프레임을 버리므로 보내기만)
         assert receive(ag, 'lease')['lease_id'] is None
         receive(ag, 'stop')
         ended = receive(two, 'lease', predicate=lambda x: x.get('cause') == 'lease_period_end')
-        assert ended['lease_id'] is None and lease
+        assert ended.get('lease_id') is None and ended['holder'] is None and lease
     drain_audit(client, rt)
     with DBSession(client.app.state.engine) as db:
         rows = {r.op: r for r in db.scalars(select(LeaseLog).where(LeaseLog.robot_id == UUID(str(rid))))}

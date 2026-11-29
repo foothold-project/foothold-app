@@ -7,10 +7,10 @@
       "anyOf": [
         {
           "enum": [
-            "M30",
+            "URGENT",
             "H1",
             "TODAY",
-            "URGENT10"
+            "PERMANENT"
           ],
           "type": "string"
         },

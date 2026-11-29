@@ -897,7 +897,7 @@ export interface LeaseApprovalItem {
   decider: Person | null;
   at: string | null;
   expires_at: string | null;
-  duration: "M30" | "H1" | "TODAY" | "URGENT10" | null;
+  duration: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
 }
 
 export interface LeaseApprovalList {
@@ -3972,7 +3972,7 @@ export interface ScreenLease {
   proto?: "fh-rt/1";
   robot: string;
   t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
-  duration?: "M30" | "H1" | "TODAY" | "URGENT10" | null;
+  duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
 }
 
 export interface ScreenLeaseRequested {
@@ -3982,7 +3982,7 @@ export interface ScreenLeaseRequested {
   requester: Record<string, string>;
   expires_at: string;
   route: "OWNER" | "ADMIN";
-  duration?: "M30" | "H1" | "TODAY" | "URGENT10" | null;
+  duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
 }
 
 export interface ScreenLeaseResult {
@@ -4000,7 +4000,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "lease_period_end" | null;
   lease_actions?: "none" | "request" | "cancel" | "recall" | "return" | null;
 }
 

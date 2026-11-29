@@ -23,7 +23,7 @@ def pending_requests(rt):
         req = record.request
         if req is None or req.route != 'ADMIN' or clock >= req.deadline:
             continue
-        out.append((rid, req.id, req.actor.user, req.deadline - clock))
+        out.append((rid, req.id, req.actor.user, req.deadline - clock, req.duration))
     return out
 
 
@@ -31,9 +31,9 @@ def build(db, user, pending, limit):
     stamp = now()
     rows = db.scalars(select(LeaseLog).where(LeaseLog.org_id == user.org_id, LeaseLog.op.in_(tuple(RESULTS)))
                       .order_by(LeaseLog.at.desc(), LeaseLog.id.desc()).limit(limit)).all()
-    robot_ids = {UUID(rid) for rid, *_ in pending} | {row.robot_id for row in rows}
+    robot_ids = {UUID(p[0]) for p in pending} | {row.robot_id for row in rows}
     robots = {r.id: r for r in db.scalars(select(Robot).where(Robot.org_id == user.org_id, Robot.id.in_(robot_ids)))}
-    people_ids = {UUID(u) for _, _, u, _ in pending} | {r.owner_user_id for r in robots.values() if r.owner_user_id}
+    people_ids = {UUID(p[2]) for p in pending} | {r.owner_user_id for r in robots.values() if r.owner_user_id}
     people_ids |= {x for row in rows for x in (row.user_id, row.other_user_id) if x}
     people = {u.id: u for u in db.scalars(select(User).where(User.org_id == user.org_id, User.id.in_(people_ids)))}
 
@@ -46,21 +46,22 @@ def build(db, user, pending, limit):
                                    owner=person(robot.owner_user_id), **fields)
 
     waiting = []
-    for rid, request_id, requester, remaining in pending:
+    for rid, request_id, requester, remaining, duration in pending:
         robot, who = robots.get(UUID(rid)), person(UUID(requester))
         if robot is None or who is None:  # 다른 조직 · 지워진 로봇은 보이지 않는다
             continue
         asked = db.scalar(select(LeaseLog.at).where(LeaseLog.org_id == user.org_id, LeaseLog.robot_id == robot.id,
             LeaseLog.op == 'REQUEST', LeaseLog.user_id == who.id).order_by(LeaseLog.at.desc()).limit(1))
         waiting.append(item(robot, status='PENDING', request_id=request_id, requester=who, decider=None,
-                            at=asked, expires_at=stamp + timedelta(seconds=remaining)))
+                            at=asked, expires_at=stamp + timedelta(seconds=remaining), duration=duration))
     decided = []
     for row in rows:
         robot, who = robots.get(row.robot_id), person(row.other_user_id)
         if robot is None or who is None:
             continue
         decided.append(item(robot, status=RESULTS[row.op], request_id=None, requester=who,
-                            decider=person(row.user_id), at=row.at, expires_at=None))
+                            decider=person(row.user_id), at=row.at, expires_at=None,
+                            duration=row.duration))
     return C.LeaseApprovalList(pending=waiting, decided=decided)
 
 

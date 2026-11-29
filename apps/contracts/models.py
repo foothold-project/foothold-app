@@ -994,16 +994,18 @@ class ScreenSub(ScreenEnvelope):
     streams: list[Literal['state', 'rgb', 'depth', 'lidar', 'map']]
 
 
-# 조종권 요청 기간 (팀장 11/29 18:04 A4 「방향만」 · 팀장 확인 전). M30: 30 분 · H1: 1 시간 · TODAY: 오늘 끝까지 ·
-# URGENT10: 긴급 10 분 (사후 결재). 지금은 계약 칸만 있고 서버는 받아도 쓰지 않는다 (lease.requested 에는 늘 null).
-LeaseDuration = Literal['M30', 'H1', 'TODAY', 'URGENT10']
+# 조종권 요청 기간 (팀장 11/29 20:40 · A4). URGENT: 긴급 (조종을 끝내면 바로 반납 · 시간 끝 없음) · H1: 1 시간 ·
+# TODAY: 그날 23:59 (KST) 까지 · PERMANENT: 아예 (담당 바꾸기를 총괄이 결재 · 시간 끝 없음).
+# H1 · TODAY 는 총괄이 수락해 조종권이 넘어간 때부터 센다. 끝나면 서버가 0 으로 세우고 (잠그지 않음) 조종권을 푼다:
+# 쥐었던 화면은 lease 프레임 cause 'lease_period_end' 를 받고, 담당자는 요청 없이 다시 쥘 수 있다.
+LeaseDuration = Literal['URGENT', 'H1', 'TODAY', 'PERMANENT']
 
 
 class ScreenLease(ScreenRobot):
     # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
     t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
                'lease.recall', 'lease.return']
-    # lease.request 에만. 생략 · null = 기간 없음 (지금 동작). 다른 t 에 주면 거부한다.
+    # lease.request 에만. 생략 · null = 기간 없음 (heartbeat 15 초 만료만). 다른 t 에 주면 거부한다.
     duration: LeaseDuration | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode='after')
@@ -2146,8 +2148,9 @@ class ScreenLeaseUpdate(Contract):
     lease_id: UUID | None = None
     since: UTCDateTime | None
     # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28) or to the
-    # robot's assignee taking it back (owner_takeover, 11/29).
-    cause: Literal['admin_takeover', 'owner_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # robot's assignee taking it back (owner_takeover, 11/29), or when the requested period (H1 · TODAY)
+    # ended (lease_period_end, A4 11/29): the lease is freed and the assignee may take it without asking.
+    cause: Literal['admin_takeover', 'owner_takeover', 'lease_period_end'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -2161,7 +2164,7 @@ class ScreenLeaseRequested(Contract):
     expires_at: UTCDateTime
     # 팀장 11/29 18:04 (A4): 요청은 언제나 총괄 화면에 오므로 서버는 ADMIN 만 보낸다. OWNER 는 옛 프레임 호환.
     route: Literal['OWNER', 'ADMIN'] = 'OWNER'
-    # 요청한 기간 (LeaseDuration). 지금은 늘 null (구현은 다음 · 팀장 확인 뒤).
+    # 요청한 기간 (LeaseDuration). 고르지 않았으면 null.
     duration: LeaseDuration | None = None
 
 
@@ -2807,7 +2810,7 @@ class LeaseApprovalItem(Contract):
     decider: Person | None  # 결재한 총괄 (PENDING 은 null)
     at: UTCDateTime | None  # 결정 시각 · PENDING 은 요청 시각 (기록이 아직 안 남았으면 null)
     expires_at: UTCDateTime | None  # PENDING 에만
-    duration: LeaseDuration | None = None  # 요청 기간 (지금은 늘 null)
+    duration: LeaseDuration | None = None  # 요청 기간 (고르지 않았으면 null)
 
 
 class LeaseApprovalList(Contract):

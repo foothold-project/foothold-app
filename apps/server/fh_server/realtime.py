@@ -31,7 +31,7 @@ from sqlalchemy.orm import sessionmaker, Session as ORMSession
 from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError, TimeoutError as PoolTimeout
 
 from apps.contracts import models as C
-from .leases import Actor, Arbiter, Effect, LeaseError, Transfer
+from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
 from .robots import latch_reason, live_state, phone_relay, screen_metrics
 from .event_messages import render, CATEGORIES, AGENT_CODES
@@ -1859,7 +1859,8 @@ class Realtime:
                         elif msg.t == 'lease.request':
                             approvers, route = self.lease_approvers(rid, actor)
                             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s,
-                                                            approvers=approvers, route=route))
+                                                            approvers=approvers, route=route, duration=msg.duration,
+                                                            hold_s=period_seconds(msg.duration, now())))
                         elif msg.t == 'lease.respond':
                             pending = self.arbiter.robot(rid).request
                             if msg.accept and pending:
@@ -2953,7 +2954,9 @@ class Realtime:
             if op in ('TAKE', 'RELEASE', 'REQUEST', 'ACCEPT', 'DECLINE', 'TIMEOUT', 'EXPIRE', 'RUN_TAKE', 'RUN_PAUSE_TAKEOVER'):
                 db.add(LeaseLog(org_id=self.settings.org_id, robot_id=rid, op=op, user_id=user,
                     other_user_id=UUID(body['other_user_id']) if body.get('other_user_id') else None,
-                    session_id=UUID(body['session_id']) if body.get('session_id') else None, at=body['at']))
+                    session_id=UUID(body['session_id']) if body.get('session_id') else None, at=body['at'],
+                    duration=body.get('duration'),
+                    end_reason=body.get('reason') if op in ('RELEASE', 'EXPIRE') else None))
             ev = Event(org_id=self.settings.org_id, robot_id=rid, user_id=user, at=body['at'],
                 category='SAFETY' if op in ('STOP', 'STOP_CONFIRM_FAILED') else 'LINK' if op.startswith('AGENT_') else 'LEASE',
                 code=body.get('code', op), severity=body.get('severity', 'INFO').upper(),

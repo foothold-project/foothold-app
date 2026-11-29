@@ -34,9 +34,9 @@ def test_admin_decision_leaves_approval_record(client, seeded, rt, accept):
     rid = seeded['robots']['mine']  # 담당 one. 요청자 two, 답하는 총괄 admin
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
-        assert reply(two, send(two, 'lease.request', rid, duration='H1'))['ok']  # 기간은 받지만 아직 쓰지 않음
+        assert reply(two, send(two, 'lease.request', rid, duration='H1'))['ok']  # 기간은 lease.requested 에 실린다
         asked = receive(boss, 'lease.requested')
-        assert asked['route'] == 'ADMIN' and C.ScreenLeaseRequested.model_validate(asked).duration is None
+        assert asked['route'] == 'ADMIN' and C.ScreenLeaseRequested.model_validate(asked).duration == 'H1'
         no = reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
         assert no['error']['code'] == 'LEASE_NOT_APPROVER'  # 담당자는 답할 수 없다
         answer(ag, boss, rid, asked, accept)

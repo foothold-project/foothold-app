@@ -281,6 +281,7 @@ class LeaseLog(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'user_id'], ['users.org_id', 'users.id']),
         ForeignKeyConstraint(['org_id', 'other_user_id'], ['users.org_id', 'users.id']),
         CheckConstraint("op IN ('TAKE','RELEASE','REQUEST','ACCEPT','DECLINE','TIMEOUT','EXPIRE','RUN_TAKE','RUN_PAUSE_TAKEOVER')", name='lease_log_op'),
+        CheckConstraint("duration IS NULL OR duration IN ('URGENT','H1','TODAY','PERMANENT')", name='lease_log_duration'),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     robot_id: Mapped[UUID] = mapped_column(PGUUID)
@@ -289,6 +290,8 @@ class LeaseLog(Tenant, Base):
     other_user_id: Mapped[UUID | None] = mapped_column(PGUUID)
     session_id: Mapped[UUID | None] = mapped_column(PGUUID)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
+    duration: Mapped[str | None] = mapped_column(Text)  # 조종권 기간 (A4, 0048)
+    end_reason: Mapped[str | None] = mapped_column(Text)  # RELEASE · EXPIRE 의 까닭 (0048)
 
 
 Index('lease_log_org_robot_at', LeaseLog.org_id, LeaseLog.robot_id, LeaseLog.at.desc())
