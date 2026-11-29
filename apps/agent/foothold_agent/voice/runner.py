@@ -1,0 +1,317 @@
+"""흐름: 마이크 → 말 끊기 → 깨우기 판정 (로봇 안) → 대답 → 한 마디 → 서버 → 실행 → 대답 · 사건.
+
+마이크를 읽는 스레드 하나가 이 흐름을 돌리고, Hub 를 만지는 일은 Hub 의 이벤트 루프로 넘긴다.
+켜기: FOOTHOLD_VOICE_NAME (부를 이름, 쉼표로 여럿) 이 있을 때만 (attach). 없으면 아무것도 하지 않는다.
+"""
+import asyncio
+import hashlib
+import logging
+import os
+import re
+import threading
+import time
+
+from . import sound
+from .actor import Actor
+from .relay import Relay, RelayError, origin_from_ws
+from .wake import STOP_WORDS, Flow, Segmenter, stop_said
+
+log = logging.getLogger('foothold.voice')
+REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
+         'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
+         'refused': 'refused', 'stale': 'refused'}
+
+
+class Local:
+    """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
+
+    def __init__(self, model_dir, names, threads=2):
+        import importlib.util
+        if importlib.util.find_spec('faster_whisper') is None:
+            raise ImportError('faster_whisper')
+        if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
+            raise FileNotFoundError('voice wake model missing')
+        # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
+        self.model_dir, self.threads, self.model = model_dir, threads, None
+        self.lock = threading.Lock()
+        # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
+        self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
+
+    def __call__(self, pcm):
+        import numpy as np
+        with self.lock:
+            if self.model is None:
+                from faster_whisper import WhisperModel
+                self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
+                                            condition_on_previous_text=False, vad_filter=False)
+        return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
+
+
+def pin(cpus=None, nice=None):
+    """이 스레드 (와 여기서 생기는 스레드) 를 코어 · nice 에 묶는다 (JETSON-CORES-1129: 음성 모델은 코어 1 · nice +10).
+    리눅스만 · 실패해도 음성은 그대로 돈다."""
+    tid = threading.get_native_id()
+    try:
+        if cpus:
+            os.sched_setaffinity(tid, {int(c) for c in str(cpus).split(',') if c.strip()})
+        if nice:
+            os.setpriority(os.PRIO_PROCESS, tid, int(nice))
+    except (AttributeError, OSError, ValueError) as error:
+        log.warning('voice pin failed: %s', type(error).__name__)
+
+
+class Runner:
+    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
+        self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
+        self.replies = replies or sound.Replies()
+        self.now, self.timeout_s = now, timeout_s
+        self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}))  # 본체 DDS 마이크는 소음 큰 쪽 기준
+        self.mute_until = 0.0
+        self.closed = False
+        self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
+        self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
+        self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
+        self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
+        self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
+        self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
+        self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
+        self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
+
+    def say(self, *names, worker=False):
+        pcm = self.replies.pcm(*names)
+        try:
+            self.io.play(pcm)
+        except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
+            log.warning('voice reply failed: %s', type(error).__name__)
+        if worker:
+            # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
+            # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
+            self.busy_until = self.now() + 0.6
+            return
+        # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
+        # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
+        self.echo_until = self.now() + 0.6
+
+    def _on_loop(self, coroutine_or_fn):
+        if asyncio.iscoroutine(coroutine_or_fn):
+            return asyncio.run_coroutine_threadsafe(coroutine_or_fn, self.loop).result(self.timeout_s)
+        done = threading.Event()
+        box = {}
+
+        def call():
+            try:
+                box['v'] = coroutine_or_fn()
+            finally:
+                done.set()
+        self.loop.call_soon_threadsafe(call)
+        done.wait(self.timeout_s)
+        return box.get('v')
+
+    def handle(self, utterance, mark=None, heard=None):
+        """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
+        heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
+        t0 = self.now()
+        try:
+            result = self.relay(sound.to_wav(utterance))
+        except RelayError as error:
+            # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
+            heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
+            if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
+                outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+            else:
+                outcome = 'server_error'
+                self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
+                                                       error_code=error.code))
+            self.log.append(('command', outcome))
+            self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
+            return outcome
+        outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
+        self.log.append(('command', outcome))
+        # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
+        self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'), worker=True)
+        return outcome
+
+    def _busy(self):
+        return (self.worker is not None and self.worker.is_alive()) or self.now() < self.busy_until
+
+    def _mark_now(self):
+        try:
+            return self.actor.mark()  # 수 몇 개 읽기 (Hub 루프를 기다리지 않음)
+        except Exception:
+            return ('unavailable',)
+
+    def feed(self, chunk):
+        if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
+            self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
+            return
+        if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
+            self.segmenter.reset()
+            self.flow.until = None
+            self.stop_tail = False
+            return
+        busy = self._busy()
+        mark = self._mark_now()
+        if mark != self.cur_mark:
+            # 정지 · 풀기 · 반납 · 남이 쥠: 그 전에 듣던 말 조각과 io 에 쌓인 소리는 버린다 (Codex 5 차 P1, 다시 풀어도 옛 말로 안 움직임).
+            # 명령 스레드가 도는 동안의 바뀜 (우리 명령이 쥐고 놓음) 은 버리지 않는다: 그동안 말은 정지만 받으므로.
+            if self.cur_mark is not None and not busy:
+                # 듣던 말 · 쌓인 소리는 버리지 않고 「정지만」 으로 (그 말이 멈춰 일 수 있음 · Codex 6 차 P1).
+                # 움직임 말로는 쓰지 않는다 (풀린 뒤 옛 말로 안 움직임 · Codex 5 차 P1).
+                self.stop_tail = self.segmenter.speaking
+                boundary = getattr(self.io, 'boundary', None)  # io 에 쌓인 소리 끝에 표시 (그 앞은 바뀌기 전 소리)
+                if boundary is not None:
+                    self.stop_only_backlog += 1
+                    boundary()
+                self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
+            self.cur_mark = mark
+        if self.now() < self.mute_until:
+            return
+        if busy:
+            self.seg_busy = True
+        elif not self.segmenter.speaking:
+            self.seg_busy = False
+        if self.flow.expired():
+            self.log.append(('timeout', None))
+        utterances = self.segmenter.feed(chunk)
+        tail = self.stop_tail and bool(utterances)
+        if self.stop_tail and (utterances or not self.segmenter.speaking):
+            self.stop_tail = False
+        for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
+            stop_only = self.now() < self.echo_until or self.seg_busy or self._busy() or self.stop_only_backlog > 0 or (tail and i == 0)
+            self.seg_busy = busy
+            if stop_only:
+                # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
+                heard = self.flow.local(utterance)
+                if stop_said(heard, self.flow.names, self.flow.threshold):
+                    self._stop_now(heard)
+                    return
+                continue
+            t0 = self.now()
+            # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
+            kind, audio = self.flow.step(utterance)
+            self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if kind == 'wake':
+                self.log.append(('wake', self.flow.last))
+                self.say('wake')
+                return  # 대답 동안 들어온 나머지는 버림
+            if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
+                heard = (self.flow.last or {}).get('heard')
+                self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
+                self.worker.start()
+                return
+            if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
+                self._stop_now((self.flow.last or {}).get('heard', ''))
+                return
+
+    def _stop_now(self, heard):
+        outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+        self.log.append(('command', outcome))
+        self.say(outcome, REPLY.get(outcome, 'error'))
+
+    def run(self):
+        try:
+            for chunk in self.io.chunks():
+                if self.closed:
+                    break
+                self.feed(chunk)
+        except Exception:
+            log.exception('voice input stopped')
+        finally:
+            if self.worker is not None:
+                self.worker.join(self.timeout_s + 5)
+            self.io.close()
+
+    def close(self):
+        self.closed = True
+
+
+def make_io(env, report=lambda source, code: None):
+    kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
+    if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
+        from .go2_dds import Go2Dds
+        return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)
+    if kind == 'go2webrtc':
+        from .go2_webrtc import Go2Voice
+        return Go2Voice(env.get('FOOTHOLD_VOICE_GO2_IP', '192.168.123.161'),
+                        key_file=env.get('FOOTHOLD_GO2_AES_KEY_FILE'), report=report)
+    if kind == 'alsa':
+        return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
+    if kind == 'spool':
+        return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
+    raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
+
+
+class ServerSTT:
+    """로봇 안 받아쓰기 대신 서버 받아쓰기 (mai 11/29 21:55 · Jetson 에 faster-whisper 가 없을 때의 기본).
+    한 말을 서버 /api/v1/agent/voice 로 한 번 보내 글을 받고 (깨움 · 정지 판정), 같은 말의 명령 처리 (Runner.handle)
+    는 받아 둔 결과를 그대로 쓴다 (send). 서버에 못 닿으면 아무것도 못 들은 것으로 (움직이지 않음)."""
+
+    def __init__(self, relay, keep=4):
+        self.relay, self.keep = relay, keep
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def __call__(self, pcm):
+        try:
+            return str(self.send(sound.to_wav(pcm), keep=True).get('transcript', ''))
+        except RelayError:
+            return ''
+
+    def send(self, wav, keep=False):
+        key = hashlib.sha256(wav).digest()
+        with self.lock:
+            hit = self.cache.pop(key, None)
+        if hit is not None:
+            return hit
+        result = self.relay(wav)
+        if keep:
+            with self.lock:
+                self.cache[key] = result
+                while len(self.cache) > self.keep:
+                    self.cache.pop(next(iter(self.cache)))
+        return result
+
+
+def attach(hub, env, *, token, ws_url, loop=None):
+    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
+    names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
+    if not names:
+        return None
+    loop = loop or asyncio.get_running_loop()
+    origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
+    relay = Relay(origin, token, names=names)
+    mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
+    local = None
+    if mode in ('auto', 'local'):
+        try:
+            local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
+                          threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+        except (ImportError, FileNotFoundError):
+            if mode == 'local':
+                raise
+    if local is None and mode != 'server':
+        # 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
+        actor0 = Actor(hub)
+        loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
+        log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
+        return None
+    if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
+        local = ServerSTT(relay)
+        relay = local.send
+    actor = Actor(hub)
+
+    def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
+        loop.call_soon_threadsafe(actor.source, source, code)
+    runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
+                                               threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
+                    relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+    cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
+
+    def run():
+        pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
+        runner.run()
+    threading.Thread(target=run, name='fh-voice', daemon=True).start()
+    log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
+    return runner

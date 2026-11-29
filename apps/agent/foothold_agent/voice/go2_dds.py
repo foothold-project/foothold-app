@@ -1,0 +1,235 @@
+"""Go2 본체 마이크 · 스피커를 DDS 로 (키 없음 · WebRTC 아님). 11/29 실기에서 확인한 길:
+
+- 스피커: rt/api/audiohub (Request_ · Response_). megaphone 4001 들어가기 → 4003 wav 조각 (base64 16384 자) → 4002 나오기.
+  21:3x 팀장이 본체에서 「풋홀드 준비됐습니다」 를 들음. 이 모듈은 audiohub 의 4001 · 4003 · 4002 만 부른다 (몸 · 볼륨 요청 없음).
+- 마이크: rt/audiosender (unitree_go AudioData_) 는 Opus 조각 (TOC 0xfc: 48 kHz · 20 ms · 스테레오, 초당 50 개).
+  libopus (ctypes) 로 풀어 16 kHz mono 로. 받아쓰기 품질은 실기 미확인 (STATUS-A25.md).
+
+sound.Alsa 와 같은 꼴 (chunks · play · close). 본체 소리를 못 쓰면 report('app', 까닭) 로 알린다 (앱 소리 길, A24).
+"""
+import base64
+import ctypes
+import ctypes.util
+import json
+import queue
+import threading
+import time
+from array import array
+
+from .sound import CHUNK, RATE, to_wav
+
+HUB_SERVICE = 'audiohub'
+MIC_TOPIC = 'rt/audiosender'
+ENTER, EXIT, UPLOAD = 4001, 4002, 4003
+ALLOWED = (ENTER, EXIT, UPLOAD)  # 소리만. 다른 api 는 부르지 않는다.
+B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect webrtc_audiohub.py)
+SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
+
+
+class Opus:
+    """libopus 풀기 (48 kHz). 조각 하나 → 16 kHz mono s16 bytes."""
+
+    def __init__(self, channels=2, lib=None):
+        self.lib = lib or ctypes.CDLL(ctypes.util.find_library('opus') or 'libopus.so.0')
+        self.lib.opus_decoder_create.restype = ctypes.c_void_p
+        self.lib.opus_decoder_create.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+        self.lib.opus_decode.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32,
+                                         ctypes.POINTER(ctypes.c_int16), ctypes.c_int, ctypes.c_int]
+        err = ctypes.c_int()
+        self.channels = channels
+        self.dec = self.lib.opus_decoder_create(48000, channels, ctypes.byref(err))
+        if not self.dec or err.value:
+            raise OSError('opus decoder create failed')
+        self.buf = (ctypes.c_int16 * (5760 * channels))()
+
+    def decode(self, packet):
+        n = self.lib.opus_decode(self.dec, bytes(packet), len(packet), self.buf, 5760, 0)
+        if n <= 0:
+            return b''
+        return down16k(array('h', bytes(self.buf)[:n * self.channels * 2]), self.channels)
+
+
+def down16k(samples, channels):
+    """48 kHz 끼워 넣은 s16 → 16 kHz mono (세 표본 평균 · 두 통로 평균)."""
+    out = array('h')
+    step = 3 * channels
+    for i in range(0, len(samples) - step + 1, step):
+        out.append(sum(samples[i:i + step]) // step)
+    return out.tobytes()
+
+
+class Hub:
+    """audiohub megaphone 로 PCM (16 kHz mono) 을 한 번 낸다. 다 낼 때까지 막는다 (Runner 가 그 뒤 마이크를 잠깐 막음)."""
+
+    def __init__(self, client, *, sleep=time.sleep, margin_s=0.3):
+        self.client, self.sleep, self.margin_s = client, sleep, margin_s
+        self.lock = threading.Lock()
+        self.calls = []  # (api, code) 기록 (시험 · 진단)
+
+    def _call(self, api, param):
+        assert api in ALLOWED, api
+        code, _ = self.client._Call(api, json.dumps(param, ensure_ascii=True))
+        self.calls.append((api, code))
+        return code
+
+    def play(self, pcm):
+        wav = to_wav(pcm)
+        b64 = base64.b64encode(wav).decode('ascii')
+        blocks = [b64[i:i + B64_BLOCK] for i in range(0, len(b64), B64_BLOCK)]
+        with self.lock:
+            code = self._call(ENTER, {})
+            if code != 0:
+                raise ConnectionError(f'audiohub enter {code}')
+            try:
+                for i, block in enumerate(blocks, 1):
+                    code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
+                                               'current_block_index': i, 'total_block_number': len(blocks)})
+                    if code != 0:
+                        raise ConnectionError(f'audiohub upload {code}')
+                self.sleep(len(pcm) / (2 * RATE) + self.margin_s)
+            finally:
+                self._call(EXIT, {})
+
+
+def sdk_open(nic):
+    """실기: unitree_sdk2py 로 audiohub 손님과 마이크 구독을 만든다 (DDS 공장은 한 프로세스에 한 번, 이미 있으면 그대로)."""
+    from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
+    from unitree_sdk2py.idl.unitree_go.msg.dds_ import AudioData_
+    from unitree_sdk2py.rpc.client import Client
+    ChannelFactoryInitialize(0, nic)
+    client = Client(HUB_SERVICE, False)
+    client.SetTimeout(5.0)
+    for api in ALLOWED:
+        client._RegistApi(api, 0)
+
+    def subscribe(callback):
+        sub = ChannelSubscriber(MIC_TOPIC, AudioData_)
+        sub.Init(lambda msg: callback(msg.data), 0)
+        return sub
+    return client, subscribe
+
+
+class Go2Dds:
+    """본체 마이크 (rt/audiosender) · 본체 스피커 (audiohub). 키 · 순정 앱 연결과 상관없음."""
+
+    # 11/29 실기: 늘 나는 소음 RMS ~360 · 1 m 말 RMS 540~770 (+6 dB). 바닥 + 12 dB 로는 못 잡음.
+    segmenter_opts = {'margin_db': 4.5, 'warm_s': 1.0, 'relearn': True}
+
+    def __init__(self, nic='enP8p1s0', *, report=lambda source, code: None, open_dds=None, decoder=Opus,
+                 now=time.monotonic, silence_s=SILENCE_S):
+        self.report, self.now, self.silence_s = report, now, silence_s
+        self.state = None
+        self.closed = threading.Event()
+        self.q = queue.Queue(maxsize=500)  # 10 s
+        self.hub = None
+        self.speaker_ok = True
+        self.dropped = self._requeue_boundary = False
+        try:
+            client, subscribe = (open_dds or sdk_open)(nic)
+            self.decoder = decoder()
+            self.hub = Hub(client)
+            self.sub = subscribe(self._on_packet)
+        except Exception:  # SDK · libopus 없음 · DDS 안 됨: 앱 소리 길
+            self.sub = None
+            self._set('app', 'unreachable')
+
+    def _set(self, source, code):
+        if (source, code) != self.state:
+            self.state = (source, code)
+            try:
+                self.report(source, code)
+            except Exception:
+                pass
+
+    def _on_packet(self, packet):
+        try:
+            pcm = self.decoder.decode(packet)
+        except Exception:
+            return
+        if pcm:
+            self._put(pcm)
+
+    def _put(self, item):
+        """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
+        while True:
+            try:
+                self.q.put_nowait(item)
+                return
+            except queue.Full:
+                try:
+                    old = self.q.get_nowait()
+                except queue.Empty:
+                    continue
+                if old is None:  # 경계 표시는 버리지 않고 앞으로 (아래에서 다시 넣음)
+                    self._requeue_boundary = True
+                self.dropped = True
+
+    def boundary(self):
+        """Runner: 조종권 · 정지 세대가 바뀜. 지금까지 쌓인 소리 뒤에 경계 (None) 를 넣는다."""
+        self._put(None)
+
+    def chunks(self):
+        if self.sub is None:
+            return
+        buf, last = b'', self.now()
+        while not self.closed.is_set():
+            if self.dropped or self._requeue_boundary:
+                self.dropped, buf = False, b''
+                yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
+                if self._requeue_boundary:
+                    self._requeue_boundary = False
+                    yield None
+            try:
+                item = self.q.get(timeout=0.2)
+                if item is None:
+                    yield None
+                    continue
+                buf += item
+            except queue.Empty:
+                if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
+                    self._set('app', 'lost')
+                    buf = b''
+                    yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
+                continue
+            last = self.now()
+            if self.speaker_ok:
+                self._set('go2', None)
+            while len(buf) >= CHUNK * 2:
+                yield buf[:CHUNK * 2]
+                buf = buf[CHUNK * 2:]
+
+    def play(self, pcm):
+        """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
+        스피커가 받지 않으면 앱 소리 길로 알리고, 다음에 낼 수 있을 때까지 「본체」 로 되돌리지 않는다."""
+        if self.hub is None:
+            return
+        try:
+            self.hub.play(pcm)
+        except Exception:
+            self.speaker_ok = False
+            self._set('app', 'speaker_error')
+            raise
+        if not self.speaker_ok:
+            self.speaker_ok = True
+            self._set('go2', None)
+
+    def backlog_s(self):
+        return self.q.qsize() * CHUNK / RATE  # 조각 하나 ≈ 0.1 s 이하 (Opus 20 ms 를 풀면 320 표본)
+
+    def flush(self):
+        """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
+        while True:
+            try:
+                if self.q.get_nowait() is None:
+                    self._requeue_boundary = True  # 경계는 지우지 않는다
+            except queue.Empty:
+                break
+
+    def close(self):
+        self.closed.set()
+        sub = self.sub
+        if sub is not None and hasattr(sub, 'Close'):
+            try:
+                sub.Close()
+            except Exception:
+                pass

@@ -3130,3 +3130,5 @@ def install(app, settings, factory, authorize, api_error):
 
     from .voice import install as install_voice
     install_voice(app, realtime, api_error, stop_records)
+    from .agent_voice import install as install_agent_voice
+    install_agent_voice(app, realtime, api_error, stop_records)

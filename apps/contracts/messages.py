@@ -199,6 +199,8 @@ EVENT_MESSAGE_PARAMS = {
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
+    'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 「들린 글」 → 한 일
+    'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로
     'RUN_COMPLETED': ('time', 'minutes', 'minutes_text', 'points', 'points_text', 'robot', 'scenario'),
     'RUN_FAILED': ('time', 'reason', 'robot', 'scenario', 'step', 'step_text'),
     'ROUTE_DEVIATION': ('time', 'distance', 'distance_text', 'robot'),

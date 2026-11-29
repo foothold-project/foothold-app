@@ -248,7 +248,7 @@ async def run(settings, command, cfg=None):
     client = hub = local = journal = verifier = None
     pose = Pose(__import__('time').monotonic)
     tasks = []
-    media = None
+    media = voice = None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -314,10 +314,19 @@ async def run(settings, command, cfg=None):
             media = sim_media.start(os.environ, settings, pose)
         except Exception:
             log.info('SIM_MEDIA start failed; agent continues without media', exc_info=True)
+        # A24 로봇 이름 부르기 (FOOTHOLD_VOICE_NAME 이 있을 때만, Hub 길에서만): 시뮬은 녹음 폴더 (FOOTHOLD_VOICE_IO=spool) 나 PC 마이크 (alsa).
+        if hub is not None:
+            try:
+                from foothold_agent.voice.runner import attach as attach_voice
+                voice = attach_voice(hub, os.environ, token=settings.token, ws_url=settings.url)
+            except Exception:
+                log.warning('VOICE start failed; agent continues without voice', exc_info=True)
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
     finally:
+        if voice is not None:
+            voice.close()
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
         for task in tasks + ([media] if media else []):

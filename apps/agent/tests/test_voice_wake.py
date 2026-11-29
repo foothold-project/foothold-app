@@ -1,0 +1,679 @@
+"""A24 로봇 이름 부르기: 깨우기 말 판정 · 말 끊기 · 조종권 규칙 (폰과 같은 Hub 문) · 녹음 파일 흐름.
+
+녹음 파일은 로컬 TTS (facebook/mms-tts-kor) 로 만든 /home/jay/data/foothold-app-final/voice-a24/audio/*.wav.
+실제 받아쓰기 (faster-whisper) 시험은 모델 · 파일이 없으면 건너뛴다.
+"""
+import asyncio
+import os
+from pathlib import Path
+import threading
+
+import pytest
+
+from test_phone import Harness
+from foothold_agent.safety.core import Z
+from foothold_agent.voice import sound
+from foothold_agent.voice.actor import Actor
+from foothold_agent.voice.relay import RelayError, origin_from_ws
+from foothold_agent.voice.runner import Runner
+from foothold_agent.voice.wake import Flow, Segmenter, match
+
+AUDIO = Path(os.environ.get('FH_VOICE_A24_AUDIO', '/home/jay/data/foothold-app-final/voice-a24/audio'))
+MODEL = os.environ.get('FH_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small')
+NAMES = ['풋홀드']
+
+
+@pytest.mark.parametrize('text, hit', [
+    ('헤이 풋홀드', ''), ('헤이, 풋홀드!', ''), ('Hey 풋홀드', ''), ('에이 풋홀드', ''), ('헤이 폿홀드', ''),
+    ('헤이 풋홀드 앞으로', '앞으로'), ('풋홀드', ''),
+    ('비이 풋홀드 앞으로', '앞으로'), ('헤이 구글', None), ('헤이 시리', None), ('헤이 부탁해', None), ('안녕하세요', None), ('앞으로 가', None), ('', None), ('헤이', None),
+    ('풋볼', None),
+])
+def test_wake_match(text, hit):
+    got = match(text, NAMES)
+    assert (got[1] if got else None) == hit, got
+
+
+def test_similar_sounding_name_no_longer_wakes():
+    # A24 의 알려진 한계 (풋볼도 깸) 는 「헤이」 한 덩어리 비교 때문이었음. 이름 쪽 자모를 따로 세면서 (Codex P1) 없어짐.
+    assert match('헤이 풋볼', NAMES) is None
+
+
+def test_english_alias():
+    assert match('hey foothold', ['풋홀드', 'foothold'])[1] == ''
+    assert match('hey football', ['풋홀드', 'foothold']) is None
+
+
+def tone(sec, db=-20.0):
+    import math
+    amp = 32768 * 10 ** (db / 20)
+    from array import array
+    return array('h', (int(amp * math.sin(2 * math.pi * 440 * i / 16000)) for i in range(int(16000 * sec)))).tobytes()
+
+
+def quiet(sec):
+    return b'\0\0' * int(16000 * sec)
+
+
+def test_segmenter_splits_on_pauses_and_drops_clicks():
+    s = Segmenter()
+    pcm = quiet(1) + tone(0.8) + quiet(0.6) + tone(0.6) + quiet(1) + tone(0.05) + quiet(1)
+    out = []
+    for i in range(0, len(pcm), 3200):
+        out += s.feed(pcm[i:i + 3200])
+    assert len(out) == 2  # 0.05 s 딸깍은 말이 아님
+    assert 0.7 < len(out[0]) / 32000 < 1.2 and 0.5 < len(out[1]) / 32000 < 1.0
+
+
+def test_segmenter_caps_long_speech():
+    s = Segmenter(max_s=2.0)
+    out = s.feed(quiet(0.5) + tone(5))
+    assert len(out) == 2 and all(len(u) / 32000 <= 2.01 for u in out)
+
+
+class Clock:
+    t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_flow_wake_then_one_command_then_back_to_sleep():
+    clock = Clock()
+    heard = iter(['헤이 풋홀드', '앞으로 가는 말 (서버가 받아씀)', '앞으로 가'])
+    flow = Flow(lambda pcm: next(heard), NAMES, now=clock)
+    assert flow.step(b'a') == ('wake', None)
+    assert flow.step(b'b') == ('command', b'b')  # 깨운 뒤 한 마디는 로컬로 판정하지 않고 그대로 서버로
+    assert flow.step(b'c') == ('ignore', None)   # 다시 잠: 깨우기 말 없는 명령은 버림
+
+
+def test_flow_one_breath_and_timeout():
+    clock = Clock()
+    flow = Flow(lambda pcm: {b'1': '헤이 풋홀드 앞으로 가', b'2': '헤이 풋홀드', b'4': '헤이 풋홀드 멈춰'}.get(pcm, '음'),
+                NAMES, now=clock, listen_s=5)
+    assert flow.step(b'1') == ('command', b'1')
+    assert flow.step(b'4') == ('stop', b'4')  # 이름 붙인 정지도 서버 없이 (Codex 5 차 P2)
+    assert flow.step(b'2') == ('wake', None)
+    clock.t = 6
+    assert flow.expired()
+    assert flow.step(b'3') == ('ignore', None)
+
+
+def test_origin_from_ws():
+    assert origin_from_ws('wss://fh.example.com:8443/api/v1/agent/ws') == 'https://fh.example.com:8443'
+    assert origin_from_ws('ws://127.0.0.1:8871/api/v1/agent/ws') == 'http://127.0.0.1:8871'
+    with pytest.raises(ValueError):
+        origin_from_ws('ws://10.0.0.5/api/v1/agent/ws')
+
+
+# ---------------------------------------------------------------- 조종권 규칙 (Hub)
+
+@pytest.fixture
+def h():
+    fixture = Harness()
+    fixture.state(True)  # 시뮬이 시작 STOP 을 확인하면 시작 잠김은 사람 없이 풀린다 (owner 11/28 20:45)
+    fixture.hub.tick()
+    fixture.state(False)
+    fixture.hub.tick()
+    yield fixture
+    fixture.hub.close()
+    fixture.verifier.close()
+
+
+def run(h, coroutine):
+    return asyncio.run(coroutine)
+
+
+def actor(h):
+    async def sleep(s):
+        h.clock.t = round(h.clock.t + s, 6)
+        h.state(False)
+        h.hub.tick()
+    return Actor(h.hub, sleep=sleep)
+
+
+def moved(h, start=0):
+    return [o.velocity for o in h.outputs[start:] if getattr(o, 'velocity', None) not in (None, Z, (0, 0, 0))]
+
+
+def voice_events(h):
+    return [e['data'] for e in h.events if e.get('code') == 'VOICE_COMMAND']
+
+
+FORWARD = {'transcript': '앞으로 가', 'command': 'forward', 'drive': {'axes': [0.5, 0.0, 0.0], 'duration_s': 2.0}}
+
+
+def test_free_robot_drives_then_hands_back(h):
+    a = actor(h)
+    assert not h.hub.session.core.latch
+    assert run(h, a.execute(FORWARD)) == 'done'
+    moved = [o.velocity for o in h.outputs if getattr(o, 'velocity', None) not in (None, Z, (0, 0, 0))]
+    assert moved and all(v[0] > 0 and v[1] == 0 and v[2] == 0 for v in moved)
+    assert h.outputs[-1].velocity in (Z, (0, 0, 0))
+    assert h.hub.owner is None and not h.hub.session.core.latch  # 넘김: 잠김 없이 서 있음
+    assert a.device not in [p.device for p in h.hub.peers.values()]
+    assert voice_events(h)[-1] == {'transcript': '앞으로 가', 'command': 'forward', 'outcome': 'done', 'source': 'robot_mic',
+                                   'reason': '「앞으로 가」 → 전진 했습니다'}
+    taken = [e for e in h.events if e.get('code') == 'PHONE_LEASE_TAKEN']
+    assert taken and taken[-1]['data']['user_id'] == 'robot-voice'
+
+
+def test_someone_else_holds_control_voice_only_answers(h):
+    peer, _ = h.moving()
+    h.cmd(peer, 0)
+    before = len(h.outputs)
+    a = actor(h)
+    assert run(h, a.execute(FORWARD)) == 'held'
+    assert h.hub.owner is peer and not moved(h, before)
+    assert voice_events(h)[-1]['outcome'] == 'held'
+    assert h.cmd(peer)['applied'] != list(Z)  # 그 사람은 계속 조종한다
+
+
+def test_spoken_stop_always_works_even_when_someone_else_drives(h):
+    peer, _ = h.moving()
+    a = actor(h)
+    assert run(h, a.execute({'transcript': '멈춰', 'command': 'stop'})) == 'stopped'
+    assert h.hub.session.core.latch and h.outputs[-1].velocity in (Z, (0, 0, 0))
+    assert h.cmd(peer)['applied'] == list(Z)  # 잠김: 다시 움직이려면 앱에서 정지 풀기
+    assert voice_events(h)[-1]['outcome'] == 'stopped'
+
+
+def test_latched_robot_does_not_move_by_voice(h):
+    h.hub.stop(cause='user_stop')
+    before = len(h.outputs)
+    assert run(h, actor(h).execute(FORWARD)) == 'latched'
+    assert not moved(h, before) and h.hub.owner is None
+
+
+def test_stop_during_a_voice_drive_cuts_it(h):
+    a = actor(h)
+
+    async def sleep(s):
+        h.clock.t = round(h.clock.t + s, 6)
+        h.state(False)
+        h.hub.tick()
+        if h.clock.t > 0.5 and not h.hub.session.core.latch:
+            h.hub.stop(cause='user_stop')  # 앱의 정지 단추가 들어옴
+    a.sleep = sleep
+    assert run(h, a.execute(FORWARD)) == 'interrupted'
+    assert h.hub.session.core.latch and h.hub.owner is None
+    assert h.outputs[-1].velocity in (Z, (0, 0, 0))
+
+
+def test_unknown_and_app_only_commands_do_nothing(h):
+    a = actor(h)
+    before = len(h.outputs)
+    assert run(h, a.execute({'transcript': '안녕하세요', 'command': None})) == 'unknown'
+    assert run(h, a.execute({'transcript': '복귀', 'command': 'return', 'run_op': 'return'})) == 'unsupported'
+    assert run(h, a.execute({'transcript': '앉아', 'command': 'sit', 'posture': 'stand_down'})) == 'unsupported'
+    assert not moved(h, before) and [e['outcome'] for e in voice_events(h)] == ['unknown', 'unsupported', 'unsupported']
+
+
+# ---------------------------------------------------------------- 녹음 파일 → 흐름 전체 (가짜 서버)
+
+class LoopThread:
+    def __enter__(self):
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        return self.loop
+
+    def __exit__(self, *exc):
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(2)
+
+
+def fake_relay(results):
+    sent = []
+
+    def relay(wav):
+        sent.append(wav)
+        item = results.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+    relay.sent = sent
+    return relay
+
+
+def scripted_local(texts):
+    it = iter(texts)
+    return lambda pcm: next(it, '음')
+
+
+def make_runner(h, local, relay, files=None, pcm=None):
+    io = sound.Recorded(files or [])
+    clock = Clock()
+    if pcm is not None:
+        def chunks():  # 녹음 시간만큼 시계가 간다
+            for i in range(0, len(pcm), 3200):
+                clock.t += 0.1
+                yield pcm[i:i + 3200]
+        io.chunks = chunks
+    flow = Flow(local, NAMES, now=clock)
+    a = actor(h)
+    return io, clock, flow, a
+
+
+def drive_runner(h, local, relay, pcm):
+    io, clock, flow, a = make_runner(h, local, relay, pcm=pcm)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    return r, io
+
+
+def test_runner_wake_command_and_event(h):
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    relay = fake_relay([FORWARD])
+    r, io = drive_runner(h, scripted_local(['헤이 풋홀드']), relay, pcm)
+    assert [k for k, _ in r.log] == ['wake', 'command'] and r.log[-1][1] == 'done'
+    assert len(relay.sent) == 1 and relay.sent[0][:4] == b'RIFF'  # 깨운 뒤 한 마디만 밖으로
+    assert len(io.played) == 2  # 깨움 대답 · 한 일 대답
+    assert voice_events(h)[-1]['outcome'] == 'done'
+
+
+def test_runner_without_wake_word_sends_nothing(h):
+    pcm = quiet(1) + tone(0.7) + quiet(1) + tone(0.6) + quiet(1)
+    relay = fake_relay([])
+    r, io = drive_runner(h, scripted_local(['앞으로 가', '안녕하세요']), relay, pcm)
+    assert r.log == [] and relay.sent == [] and io.played == [] and voice_events(h) == []
+
+
+def test_runner_server_down_still_stops_but_never_moves(h):
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE'), RelayError('SERVER_UNREACHABLE')])
+    local = scripted_local(['헤이 풋홀드', '앞으로 가', '헤이 풋홀드', '멈춰'])
+    io, clock, flow, a = make_runner(h, local, relay, pcm=pcm)
+    real_chunks, box = io.chunks, {}
+
+    def chunks():  # 가짜 시계: 앞 명령 스레드가 끝나야 시계가 간다 (늦은 대답 소리가 다음 깨움 말을 덮지 않게)
+        for chunk in real_chunks():
+            if box['r'].worker is not None:
+                box['r'].worker.join(5)
+            yield chunk
+    io.chunks = chunks
+    with LoopThread() as loop:
+        r = box['r'] = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    assert [o for k, o in r.log if k == 'command'] == ['server_error', 'stopped']
+    # 서버에 못 닿은 말도 사건으로 남는다 (A25 에서 찾음: code= 가 _audit 의 code 와 겹쳐 사건이 사라졌음)
+    assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('server_error', 'SERVER_UNREACHABLE'), ('stopped', None)]
+    assert h.hub.session.core.latch
+    assert not [o for o in h.outputs if getattr(o, 'velocity', None) not in (None, Z, (0, 0, 0))]
+
+
+# ---------------------------------------------------------------- 실제 받아쓰기 · 녹음 파일
+
+def _local():
+    if not os.path.isfile(os.path.join(MODEL, 'model.bin')):
+        pytest.skip('로컬 받아쓰기 모델 없음')
+    pytest.importorskip('faster_whisper')
+    from foothold_agent.voice.runner import Local
+    return Local(MODEL, NAMES, threads=4)
+
+
+@pytest.fixture(scope='module')
+def local():
+    return _local()
+
+
+@pytest.mark.parametrize('name, kinds', [
+    ('wake_forward', ['wake', 'command']), ('wake_stop', ['wake', 'stop']), ('wake_jeongji', ['wake', 'stop']),
+    ('wake_jeonjin', ['wake', 'command']), ('wake_unknown', ['wake', 'command']),
+    ('wake_oneshot_forward', ['command']), ('wake', ['wake']),
+    ('no_wake_forward', []), ('no_wake_chat', []), ('other_name', []),
+])
+def test_recordings_with_real_wake_model(name, kinds, local):
+    path = AUDIO / f'{name}.wav'
+    if not path.exists():
+        pytest.skip(f'녹음 파일 없음: {path}')
+    clock = Clock()
+    flow = Flow(local, NAMES, now=clock)
+    seg = Segmenter()
+    got = []
+    for chunk in sound.file_chunks(str(path)):
+        for utterance in seg.feed(chunk):
+            kind, _ = flow.step(utterance)
+            if kind != 'ignore':
+                got.append(kind)
+    assert got == kinds, (name, flow.last)
+
+
+# ---------------------------------------------------------------- Codex P1 (11/29 20:19)
+
+@pytest.mark.parametrize('text, names', [('헤이', ['X']), ('헤이 앞으로 가', ['X']), ('헤이요 멈춰', ['X']),
+                                         ('하이 전진', ['X']), ('헤이', ['봇']), ('헤이 후진', ['엑스'])])
+def test_greeting_alone_is_not_the_name(text, names):
+    # (a) 짧은 이름이면 「헤이」 까지 한 덩어리 비교가 인사말만으로 지나갔음
+    assert match(text, names) is None
+
+
+def test_short_names_still_wake():
+    assert match('헤이 X', ['X']) is not None and match('헤이 엑스 앞으로', ['엑스'])[1] == '앞으로'
+    assert match('비이 풋홀드 앞으로', NAMES)[1] == '앞으로'
+
+
+def test_flow_stop_words_need_no_name():
+    # (a) 정함: 정지 말은 이름 없이도 (정지 우선). 다른 명령은 이름이 있어야 한다.
+    clock = Clock()
+    flow = Flow({b'1': '멈춰', b'2': '앞으로 가', b'3': '정지!', b'4': '복귀해'}.get, NAMES, now=clock)
+    assert flow.step(b'1') == ('stop', b'1')
+    assert flow.step(b'2') == ('ignore', None)
+    assert flow.step(b'3') == ('stop', b'3')
+    assert flow.step(b'4') == ('ignore', None)
+
+
+def test_runner_stop_without_name_latches_without_server(h):
+    pcm = quiet(1) + tone(0.6) + quiet(1)
+    relay = fake_relay([])
+    r, _ = drive_runner(h, scripted_local(['멈춰']), relay, pcm)
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == ['stopped']
+    assert h.hub.session.core.latch and voice_events(h)[-1]['command'] == 'stop'
+
+
+@pytest.mark.parametrize('between', ['stop_unlock', 'take_release'])
+def test_control_changed_while_transcribing_drops_the_command(h, between):
+    # (b) 받아쓰는 동안 STOP · 풀기 · 반납 (또는 남이 쥐었다 놓음) 이 끼면, 끝난 뒤 빈 조종권으로 그 전 말대로 움직이지 않는다.
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    results = [FORWARD]
+    sent = []
+    holder = {}
+
+    def relay(wav):
+        sent.append(wav)
+
+        def interleave():
+            peer = holder['peer']
+            assert h.take(peer)['ok']
+            if between == 'stop_unlock':
+                h.hub.stop(cause='user_stop')
+                h.unlock(peer)
+            assert h.send(peer, 'lease.release')['ok']
+            holder['free'] = h.hub.owner is None and not h.hub.session.core.latch
+        done = threading.Event()
+
+        def call():
+            try:
+                interleave()
+            except BaseException as error:
+                holder['error'] = repr(error)
+            finally:
+                done.set()
+        holder['loop'].call_soon_threadsafe(call)
+        done.wait(5)
+        return results.pop(0)
+    holder['peer'] = h.connect()[0]  # 앱 (폰) 하나가 붙어 있음
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드']), relay, pcm=pcm)
+    before = len(h.outputs)
+    with LoopThread() as loop:
+        holder['loop'] = loop
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    assert 'error' not in holder, holder.get('error')
+    assert holder['free']  # 끝났을 때는 빈 조종권 · 잠김 없음: 옛 코드는 여기서 움직였음
+    assert [o for k, o in r.log if k == 'command'] == ['stale']
+    assert not moved(h, before)
+    event = voice_events(h)[-1]
+    assert event['outcome'] == 'stale' and '바뀌어' in event['reason']
+
+
+def test_stop_is_never_dropped_as_stale(h):
+    a = actor(h)
+    mark = a.mark()
+    h.hub.stop(cause='user_stop')
+    assert run(h, a.execute({'transcript': '멈춰', 'command': 'stop'}, mark=mark)) == 'stopped'
+
+
+# ---------------------------------------------------------------- Codex 재검토 P1 (20:54)
+
+@pytest.mark.parametrize('text, stop', [('멈춰', True), ('정지!', True), ('멈춰 멈춰', True), ('그만해요', True), ('스톱', True),
+                                        ('그만큼 좋아요', False), ('정지선 앞에서', False), ('멈추는 게 좋겠다', False), ('', False)])
+def test_stop_phrase_is_the_whole_utterance(text, stop):
+    from foothold_agent.voice.wake import stop_phrase
+    assert stop_phrase(text) is stop
+
+
+def test_ordinary_speech_with_stop_syllables_does_not_stop():
+    flow = Flow({b'1': '그만큼 좋아요'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('ignore', None)
+
+
+def test_bare_stop_inside_wake_window_is_local():
+    clock = Clock()
+    flow = Flow({b'1': '헤이 풋홀드', b'2': '멈춰'}.get, NAMES, now=clock)
+    assert flow.step(b'1') == ('wake', None)
+    assert flow.step(b'2') == ('stop', b'2')  # 서버를 기다리지 않음
+
+
+def test_missing_snapshot_fails_closed_for_motion(h):
+    before = len(h.outputs)
+    assert run(h, actor(h).execute(FORWARD, mark=('unavailable',))) == 'stale'
+    assert not moved(h, before)
+    assert run(h, actor(h).execute({'transcript': '멈춰', 'command': 'stop'}, mark=('unavailable',))) == 'stopped'
+
+
+@pytest.mark.parametrize('name', ['wake_stop', 'wake_jeongji'])
+def test_recorded_stop_latches_with_server_down(h, local, name):
+    # Codex 재검토 P1: 실제 녹음의 정지 말이 서버 없이 로봇 안에서 잠김까지 가야 한다.
+    path = AUDIO / f'{name}.wav'
+    if not path.exists():
+        pytest.skip(f'녹음 파일 없음: {path}')
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')] * 3)
+    r, _ = drive_runner(h, local, relay, sound.read_wav(str(path)) + quiet(1))
+    assert relay.sent == [] and h.hub.session.core.latch, r.log
+
+
+@pytest.mark.parametrize('alias', ['정지', '스톱'])
+def test_stop_phrase_wins_over_a_colliding_name(alias):
+    flow = Flow({b'1': alias}.get, [alias], now=Clock())
+    assert flow.step(b'1') == ('stop', b'1')
+
+
+@pytest.mark.parametrize('text', ['정지해 주세요', '멈춰 주세요', '그만해 주세요', '멈춰주세요', '스톱해 주세요'])
+def test_polite_stop_without_name(text):
+    from foothold_agent.voice.wake import stop_phrase
+    assert stop_phrase(text)
+
+
+@pytest.mark.parametrize('stop_said', ['멈춰', '헤이 풋홀드 멈춰', '헤이 풋홀드, 정지해 주세요'])
+def test_spoken_stop_cuts_a_voice_drive_in_progress(h, stop_said):
+    # Codex 3 차 P1: 앞 명령이 움직이는 동안에도 마이크가 정지 말을 듣고 바로 잠근다 (SF-02).
+    # Codex 4 차 P1: 이름을 붙인 정지 (헤이 풋홀드 멈춰) 도 같은 길로.
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(0.8) + tone(0.6) + quiet(1)
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가', stop_said]), relay, pcm=pcm)
+    started = threading.Event()
+
+    async def slow_sleep(sec):  # 실제 시간으로 움직이는 2 s (마이크가 그동안 다음 말을 듣는다)
+        started.set()
+        await asyncio.sleep(0.05)
+        h.clock.t = round(h.clock.t + sec, 6)
+        h.state(False)
+        h.hub.tick()
+    a.sleep = slow_sleep
+    real_chunks = io.chunks
+
+    def chunks():
+        for i, chunk in enumerate(real_chunks()):
+            if i == 38:  # 명령 말 (25~31) 이 끝나 넘겨진 뒤 움직임이 시작될 때까지 기다렸다가 정지 말 (39~)
+                started.wait(30)
+            yield chunk
+    io.chunks = chunks
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    outcomes = [o for k, o in r.log if k == 'command']
+    assert 'stopped' in outcomes and 'interrupted' in outcomes, r.log
+    assert h.hub.session.core.latch and h.outputs[-1].velocity in (Z, (0, 0, 0))
+
+
+def test_relay_fallback_uses_its_own_transcript_not_a_later_stop(h):
+    # Codex 4 차 P2: 서버를 기다리는 동안 들은 정지 말이 flow.last 를 덮어도, 실패한 앞 명령은 자기 글로 처리한다.
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(0.8) + tone(0.6) + quiet(1)
+    stopped = threading.Event()
+
+    def relay(wav):
+        stopped.wait(5)  # 정지 말이 먼저 처리된 뒤에 서버 실패
+        raise RelayError('SERVER_UNREACHABLE')
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가', '멈춰']), relay, pcm=pcm)
+    real_execute = a.execute
+
+    def execute(result, **kw):
+        coro = real_execute(result, **kw)
+        if result.get('command') == 'stop':
+            async def wrap():
+                try:
+                    return await coro
+                finally:
+                    stopped.set()
+            return wrap()
+        return coro
+    a.execute = execute
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    outcomes = [o for k, o in r.log if k == 'command']  # 두 스레드라 기록 순서는 정해지지 않음
+    assert sorted(outcomes) == ['server_error', 'stopped'], r.log  # 예전: 정지가 두 번 (실패한 명령이 뒤 정지 글을 씀)
+    assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('stopped', None), ('server_error', 'SERVER_UNREACHABLE')]
+
+
+@pytest.mark.parametrize('said,want', [('헤이 풋홀드 앞으로 가', []), ('멈춰', ['stopped'])])
+def test_control_change_mid_utterance_is_stop_only(h, said, want):
+    # Codex 5 차 P1: 말 도중 정지 · 풀기 · 반납이 끼면 그 말로는 움직이지 않는다.
+    # Codex 6 차 P1: 그래도 그 말이 정지면 정지는 그대로 (조종권이 넘어가는 순간의 「멈춰」 를 버리지 않음).
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local([said]), relay)
+    gen, marks = [0], []
+    a.mark = lambda: ('gen', gen[0])
+    io.boundary = lambda: marks.append(True)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        pcm = tone(0.7) + quiet(1)
+        for i in range(0, len(pcm), 3200):
+            if i == 3200 * 3:
+                gen[0] += 1  # 말 도중 남이 쥠 · 풀기
+            clock.t += 0.1
+            r.feed(pcm[i:i + 3200])
+        assert marks == [True] and r.stop_only_backlog  # 경계가 나올 때까지 쌓인 소리는 정지만 (Codex 7 차 P1)
+        r.feed(None)
+        assert not r.stop_only_backlog
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == want, r.log
+
+
+def test_audio_gap_drops_the_pending_utterance_and_wake_window(h):
+    # Codex 6 차 P2: 본체 마이크가 끊겼다 이어지면 (Go2Dds 가 b'' 를 줌) 끊기 앞의 말 · 깨운 창을 잇지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(0.5), tone(0.7), quiet(1.0), tone(0.4)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.feed(b'')  # 끊김
+        for i in range(0, len(quiet(1.0)), 3200):
+            clock.t += 0.1
+            r.feed(quiet(1.0)[i:i + 3200])
+    assert [k for k, _ in r.log] == ['wake'] and relay.sent == [] and flow.until is None
+
+
+def test_named_stop_inside_the_wake_window_is_local():
+    flow = Flow({b'1': '헤이 풋홀드', b'2': '헤이 풋홀드 멈춰'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('wake', None)
+    assert flow.step(b'2') == ('stop', b'2')  # Codex 6 차 P2
+
+
+def test_worker_reply_keeps_the_mic_segment(h):
+    # Codex 5 차 P1: 명령 스레드의 대답이 마이크 스레드가 듣던 말 (정지일 수 있음) 을 지우지 않는다.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.segmenter.feed(tone(0.3))
+        assert r.segmenter.speaking
+        r.say('done', worker=True)
+        assert r.segmenter.speaking and r.mute_until == 0.0 and r.busy_until > clock.t
+        r.say('wake')  # 마이크 스레드 자기 대답도 듣던 말을 지우지 않음. 메아리 창 동안은 정지만 (Codex 8 차 P2)
+        assert r.segmenter.speaking and r.echo_until > clock.t
+
+
+def test_server_stt_hears_and_commands_with_one_request(h):
+    # mai 21:55: 오늘 밤 기본은 Jetson 마이크 → 서버 받아쓰기. 깨움 판정에 받은 결과를 명령에도 그대로 (서버 한 번).
+    from foothold_agent.voice.runner import ServerSTT
+    pcm = quiet(1) + tone(0.7) + quiet(1)
+    relay = fake_relay([{**FORWARD, 'transcript': '헤이 풋홀드 앞으로 가'}])
+    stt = ServerSTT(relay)
+    io, clock, flow, a = make_runner(h, stt, stt.send, pcm=pcm)
+    with LoopThread() as loop:
+        r = Runner(io, flow, stt.send, a, loop, now=clock)
+        r.run()
+    assert len(relay.sent) == 1 and [o for k, o in r.log if k == 'command'] == ['done'], r.log
+
+
+def test_server_stt_down_hears_nothing_and_never_moves(h):
+    from foothold_agent.voice.runner import ServerSTT
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')])
+    stt = ServerSTT(relay)
+    assert stt(tone(0.5)) == '' and len(relay.sent) == 1
+    relay2 = fake_relay([{'transcript': '멈춰', 'command': 'stop'}, {'transcript': '다른 말', 'command': None}])
+    stt2 = ServerSTT(relay2)
+    a, b = tone(0.5), tone(0.6)
+    assert stt2(a) == '멈춰' and stt2(b) == '다른 말'
+    assert stt2.send(sound.to_wav(a))['command'] == 'stop' and len(relay2.sent) == 2  # 캐시에서 (한 번 쓰면 비움)
+
+
+def test_two_boundaries_keep_backlog_stop_only_until_the_last(h):
+    # Codex 8 차 P1: 경계가 둘이면 둘 다 나올 때까지 정지만.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gen = [0]
+    a.mark = lambda: ('gen', gen[0])
+    io.boundary = lambda: None
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for g in (0, 1, 2):
+            gen[0] = g
+            r.feed(quiet(0.1))
+        assert r.stop_only_backlog == 2
+        r.feed(None)
+        assert r.stop_only_backlog == 1
+        r.feed(None)
+        assert r.stop_only_backlog == 0
+
+
+def test_addressed_stop_with_extra_words_is_stop():
+    from foothold_agent.voice.wake import stop_said
+    assert stop_said('헤이 풋홀드 제발 멈춰', NAMES) and stop_said('헤이 풋홀드, 정지해 줄래?', NAMES)
+    assert not stop_said('제발 멈춰 줄래 아니 됐어', NAMES)  # 이름 없는 말은 엄격한 정지 꼴만
+
+
+def test_stop_during_wake_echo_window_still_stops(h):
+    # Codex 8 차 P2: 깨움 대답 직후 (메아리 창) 에 끝난 「멈춰」 는 정지. 다른 말은 깨운 창을 쓰지 않음.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '멈춰']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.6), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        r.echo_until = clock.t + 5  # 메아리 창 안에서
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
+
+
+def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monkeypatch):
+    # mai 22:17 · Codex 8 차 P1: 모델이 없으면 깨우기 전 말을 서버로 올리지 않는다 (음성 끔 + 까닭).
+    from foothold_agent.voice import runner as R
+    monkeypatch.setattr(R, 'Local', lambda *a, **k: (_ for _ in ()).throw(ImportError('faster_whisper')))
+    monkeypatch.setattr(R, 'make_io', lambda env, report: sound.Recorded([]))
+    env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool'}
+    with LoopThread() as loop:
+        assert R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop) is None
+        r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert isinstance(r.flow.local, R.ServerSTT)
+        r.close()
