@@ -13,7 +13,7 @@ import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leas
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
-import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
+import { facts, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
 import { LINK, LiveMetrics, rttOf } from './metrics';
@@ -96,14 +96,21 @@ export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */
 export const hotBub = (joint: string, c: number) => { const k = joint.charCodeAt(joint.length - 1) - 0xac00; return `${joint}${k >= 0 && k <= 11171 && k % 28 ? '이' : '가'} 온도가 높습니다 · ${Math.round(c)} °C`; };
-/** rest = 관제 배지(tileBadge) 글: 쉬는 로봇이 점검 · 충전 중이면 「대기」 대신 그 글(목록 묶음 머리 「점검 중」 과 줄 글이 어긋났음 · W4 감사 0134 38) */
-export function railLine(x: Robot, me: string, demo = false, rest?: string) {
-  const live = rt.get(x.id), h = live.holder ?? x.holder ?? null, s = live.state;
+/** word = 관제 타일 배지와 같은 상태 낱말(proto/u5 stateWord · W15 11/30: K-04 타일 「충전 중」 · 목록 「조종 중」 이 어긋났음).
+ *  주면 그 낱말이 줄의 둘째 마디이고, 조종권을 쥔 사람이 있으면 덧말(조종 중 = 서버 lease.driving · 아니면 조종권)과 이름을 뒤에 붙인다.
+ *  조종권 판정은 타일 담당 칸과 같은 출처(목록 holder 먼저 · 없으면 실시간). 낱말을 아직 모르면(null · 요약 로봇) 예전 규칙 */
+export function railLine(x: Robot, me: string, demo = false, word?: string | null) {
+  const live = rt.get(x.id), h = x.holder ?? live.holder ?? null;
   const kind = KIND_NAME[robotKind(x, demo)];
-  if (!x.online && (!x.sim || demo) && x.unknown !== 'summary') return `${kind} · 연결 끊김`;   // summary = 구독 안 하는 남의 로봇(목록 요약 값으로 적음)
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
+  if (word) {
+    const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true ? '조종 중' : '조종권') : '';
+    const by = h ? (h.type === 'USER' && h.id === me ? '나' : h.name || '') : '';   // 임무(RUN)를 건 사람 이름도 예전처럼 남김(타일 담당 칸 「운영자 A 임무」)
+    return [kind, word, x.status === 'ERROR' && word === '대기' ? '오류' : '', note, by].filter(Boolean).join(' · ');
+  }
+  if (!x.online && (!x.sim || demo) && x.unknown !== 'summary') return `${kind} · 연결 끊김`;   // summary = 구독 안 하는 남의 로봇(목록 요약 값으로 적음)
   const doing = h?.type === 'USER' ? '조종 중' : x.status === 'RUNNING' ? (x.mission ? `${x.mission} 중` : '임무 중')
-    : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : rest === '점검 중' || rest === '충전 중' ? rest : '대기';
+    : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : '대기';
   return [kind, doing, who].filter(Boolean).join(' · ');
 }
 /** 목록 줄 배터리(D2): 아이폰식 그림 · 값 없으면 「없음」 */
@@ -122,7 +129,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
-    <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.text)}</small></div>
+    <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), stateWord(facts(x, c.user.id, NOPLACE, av?.get(x.id))))}</small></div>
     <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
@@ -168,7 +175,31 @@ export function fitShift(box: { w: number; h: number }, me: readonly [number, nu
   const one = (want: number, view: number, size: number) => (size <= view ? Math.round((view - size) / 2) : Math.min(0, Math.max(view - size, want)));
   return [one(Math.round(box.w / 2 - me[0]), box.w, W), one(Math.round(box.h * 0.55 - me[1]), box.h, H)];
 }
-function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean }) {
+/** 작은 지도 다른 로봇 이름표 자리(W15 B · 11/30 K-02 「조종 중」 이 K-06 내 위치 표시를 덮음). 글 폭은 15 px 굵은 글 추정(한글 15 · 그 밖 9 · 빈칸 5).
+ *  자리 차례: 전체 글(이름 · 상태) 점 오른쪽 → 왼쪽 → 아래 → 위, 그다음 이름만 같은 차례. 내 위치(반지름 66 원 = 시야 부채꼴까지) · 다른 점 · 앞에 놓은 이름표와
+ *  겹치지 않고 보이는 칸(view · 지도 좌표) 안인 첫 자리 · 칸 안 자리가 없으면 겹치지 않는 첫 자리 · 다 겹치면 오른쪽 이름만 */
+export type OtherLabel = { text: string; at: 'right' | 'left' | 'below' | 'above' };
+export function otherLabels(items: { id: string; x: number; y: number; name: string; word: string }[], me: readonly [number, number] | null, view?: readonly [number, number, number, number]) {
+  const tw = (t: string) => [...t].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
+  type Box = [number, number, number, number];
+  const hitBox = (q: Box, k: Box) => q[0] < k[2] && q[2] > k[0] && q[1] < k[3] && q[3] > k[1];
+  const hitMe = (q: Box) => { if (!me) return false; const dx = Math.max(q[0] - me[0], 0, me[0] - q[2]), dy = Math.max(q[1] - me[1], 0, me[1] - q[3]); return dx * dx + dy * dy < 66 * 66; };
+  const put: Box[] = [], out = new Map<string, OtherLabel>();
+  for (const o of items) {
+    const dots = items.filter((d) => d.id !== o.id).map((d): Box => [d.x - 9, d.y - 9, d.x + 9, d.y + 9]);
+    const full = o.word ? `${o.name} · ${o.word}` : o.name, ats: OtherLabel['at'][] = ['right', 'left', 'below', 'above'];
+    const tries: OtherLabel[] = [...ats.map((at) => ({ text: full, at })), ...ats.map((at) => ({ text: o.name, at }))];
+    const box = (l: OtherLabel): Box => { const w = tw(l.text);
+      return l.at === 'right' ? [o.x + 16, o.y - 12, o.x + 16 + w, o.y + 6] : l.at === 'left' ? [o.x - 16 - w, o.y - 12, o.x - 16, o.y + 6]
+        : l.at === 'below' ? [o.x - w / 2, o.y + 12, o.x + w / 2, o.y + 30] : [o.x - w / 2, o.y - 30, o.x + w / 2, o.y - 12]; };
+    const free = (l: OtherLabel) => { const q = box(l); return !hitMe(q) && !dots.some((k) => hitBox(q, k)) && !put.some((k) => hitBox(q, k)); };
+    const inside = (l: OtherLabel) => { if (!view) return true; const q = box(l); return q[0] >= view[0] && q[1] >= view[1] && q[2] <= view[2] && q[3] <= view[3]; };
+    const pick = tries.find((l) => free(l) && inside(l)) ?? tries.find(free) ?? tries[4];
+    put.push(box(pick)); out.set(o.id, pick);
+  }
+  return out;
+}
+function MapView({ c, r, b, run, route, onFactory, avs }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   const [miss, setMiss] = useState<string | null>(null);
@@ -190,6 +221,9 @@ function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Boar
   }) : [];
   const sh = me ? fitShift(box, me, W, H) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
   const yaw = loc?.yaw ?? null;
+  // 이름표 글 = 관제 타일 배지와 같은 상태 낱말(stateWord) · 내 위치 · 다른 이름표와 겹치면 다른 자리, 그래도 겹치면 이름만(otherLabels) · 보이는 칸 = 지도 칸에서 옮긴 만큼 뺀 자리
+  const tags = otherLabels(others.map(({ x, p }) => ({ id: x.id, x: p[0], y: p[1], name: x.name, word: stateWord(facts(x, c.user.id, NOPLACE, avs?.get(x.id))) ?? railLine(x, c.user.id).split(' · ')[1] ?? '' })), me,
+    [-sh[0], -sh[1], box.w - sh[0], box.h - sh[1]]);
   const wps = route && 'wps' in route && v ? route.wps.map((w, i) => ({ w, i })).filter(({ w }) => w.map_version_id === v.id) : [];
   const nx = run && route && 'wps' in route ? nextIdx(run.progress, route.wps.length) : null;
   const pts = (l: (readonly [number, number])[]) => l.map((p) => `${p[0].toFixed(0)},${p[1].toFixed(0)}`).join(' ');
@@ -209,9 +243,9 @@ function MapView({ c, r, b, run, route, onFactory }: { c: Ctx; r: Robot; b: Boar
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
         <circle r="15" fill="#0b0e12" stroke={ok ? '#00c389' : 'rgba(255,255,255,.55)'} strokeWidth="2.5" />
         <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill={ok ? '#00c389' : '#fff'}>{i + 1}</text></g>; })}
-      {others.map(({ x, p }) => <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
+      {others.map(({ x, p }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
-        <text x="16" y="5" fontSize="15" fontWeight="700" fill="#cfd6dc">{`${x.name} · ${railLine(x, c.user.id).split(' · ')[1] ?? ''}`}</text></g>)}
+        <text x={lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0} y={lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
       {me && <g id="me" transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
@@ -813,7 +847,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 바닥 점 흐름 = 서버 state.applied [0] vx(앞 m/s) · [1] vy(왼 m/s) · [2] wz(왼쪽 돎 rad/s) · 연결(ONLINE)일 때만(측정 속도 칸은 아직 계약에 없음 · 조정 23:56)
   const drive = a && online ? { v: a[0] ?? 0, side: a[1] ?? 0, turn: a[2] ?? 0 } : null;
   // 바닥 표시: 관제 타일과 같은 판정(proto/u5 useAvail · GET /robots/availability state CHARGING / MAINTENANCE). 충전이면 관절값이 없을 때 엎드림
-  const av = useAvail(c.cancel)?.get(r.id), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
+  const avs = useAvail(c.cancel), av = avs?.get(r.id), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
   // 관절값이 없을 때 엎드림으로 그릴지 = 관제 타일과 같은 함수(proto/u5 lying: 충전 > 자세 보고 > 상태). 모형 · 아래 두 글이 이 하나를 따른다
   const down = tileLying({ x: r, act: actOf(r, false), charging: !!av?.charging });
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
@@ -960,7 +994,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <button type="button" className="btns" onClick={() => { setAskAbort(false); if (mine) rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
-  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} /> : <NoMap />;
+  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} avs={avs} /> : <NoMap />;
   // 작은 칸: 실기 · 임무 없음 = 라이다(없으면 깊이) · 임무 중 · 시뮬 = 지도. 큰 칸이 이미 그것이면 지도(지도가 크면 앞 카메라)
   const sense = !r.sim && !run ? sensorCh(fs) : null, subV: View = view === 'map' ? 'rgb' : sense && view !== sense ? sense : 'map';
   const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={false} see={see} /> : map;

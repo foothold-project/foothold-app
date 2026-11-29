@@ -352,6 +352,10 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (f.driving) return { key: 'driving', text: '조종 중', icon: 'mode', col: 'var(--u5-ok)', pulse: true };
   return { key: 'idle', text: '대기 · 임무 전', icon: 'home', col: GREY, pulse: false };
 }
+/** 한 로봇의 상태 낱말(W15 11/30 · 팀장 「같은 로봇은 모든 화면이 같은 말」): 관제 타일 배지(tileBadge)와 같은 판정 · 같은 우선순위.
+ *  지도 보기 목록 · 지도 이름표 · 로봇 탭 목록 줄 · 로봇 탭 작은 지도가 이 함수 하나를 쓴다. 배지 «대기 · 임무 전» 은 줄 글에서 «대기».
+ *  충전 · 점검 중에 누가 조종권을 쥐고 있어도 낱말은 충전 · 점검(조종은 덧말). 배지를 아직 모르면(요약 · 받는 중) null */
+export const stateWord = (f: TileFacts): string | null => { const b = tileBadge(f); return b ? (b.key === 'idle' ? '대기' : b.text) : null; };
 /** 임무 중 점 두 안(팀장 03:14 · 주소 ?runDot=1|2, 없으면 1): 1 = 다른 초록 톤(--u5-dot-run) · 같은 깜빡임, 2 = 충전과 같은 초록 · 테 두른 점이 숨쉬듯 커졌다 작아짐 */
 /** 밝은 판 배지 후보(팀장 03:31 · 주소 ?lightBadge=a|b|c, 없으면 a): a = 상태색 옅은 채움 + 진한 글, b = 흰 바탕 + 상태색 테두리 + 진한 글, c = b 에 임무 · 충전만 상태색 채움 + 흰 글. 색은 u5.css */
 export const lightBadge = (): 'a' | 'b' | 'c' => { const v = urlParam('lightBadge'); return v === 'b' || v === 'c' ? v : 'a'; };
@@ -676,6 +680,7 @@ function MapSide({ all, sel, open }: { all: TileFacts[]; sel: string; open: (id:
     <div className="lg"><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" stroke="#ffffff" strokeWidth="2" strokeDasharray="6 4" strokeLinecap="round" /></svg>새 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div>
     <div className="lg" style={{ color: 'var(--u5-amb)' }}><svg width="40" height="18"><circle cx="20" cy="9" r="7" fill="none" stroke="#f2b705" strokeWidth="1.5" /></svg>겹치는 곳<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div></div>
     <div className="pane" style={{ padding: '8px 14px', flex: '1' }}>{all.map((f) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
-      <span style={{ color: f.level === 'bad' || f.level === 'crit' ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px' }}>{f.place}</small></div>
-      <small style={{ marginLeft: 'auto', width: '92px', textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.mission?.name ?? (f.lostNow ? '연결 중' : f.sim ? '시뮬 대기' : stText(f.x))}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>)}</div></>;
+      <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[f.mission?.name, f.place].filter(Boolean).join(' · ')}</small></div>
+      {/* 상태 낱말 = 관제 타일 배지와 같은 함수(stateWord · W15). 임무 이름은 위치 줄 앞으로 */}
+      <small style={{ marginLeft: 'auto', width: '92px', flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-state-word>{stateWord(f) ?? stText(f.x)}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>)}</div></>;
 }

@@ -7,7 +7,7 @@ import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
-import { IC, ic, type TileFacts } from './u5';
+import { GROUP, IC, ic, stateWord, type TileFacts } from './u5';
 import { controlPick } from '../screens/control';
 
 const ST_COL = { walk: 0x00c389, link: 0xf2b705, rest: 0x4c9bff, bad: 0xff4d4f, idle: 0xa9b8c6 } as const;
@@ -17,7 +17,8 @@ const S = MAP_GO2_S, STEM = 16;
 /** 이름표를 겹침 피하려 위로 밀 수 있는 최대(px). 넘으면 겹침을 받아들임 */
 export const LIFT_MAX = 44;
 // 시뮬 로봇은 시안 K-08 처럼 늘 파란 꼴(상자 아이콘 · 점선 이름표 · 파란 고리). 시뮬 경고는 타일 · 오른쪽 줄에 남음
-const tone = (f: TileFacts): keyof typeof ST_COL => (f.sim ? 'rest' : f.level === 'bad' || f.level === 'crit' ? 'bad' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
+// 경고 표시 = 머리 줄 「경고」 수와 같은 함수(GROUP · W15 C)
+const tone = (f: TileFacts): keyof typeof ST_COL => (f.sim ? 'rest' : GROUP['경고'](f) ? 'bad' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 const poseOf = (f: TileFacts) => sitePose((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location));
 
 type R = { id: string; g: THREE.Group; body: Body; ring: THREE.Line; col: number; sim: boolean; top: number; t: number; at?: Held | null };
@@ -280,8 +281,9 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     raf = requestAnimationFrame(frame);
     return () => { live = false; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
-  const icon = (f: TileFacts): ReactNode => (f.sim ? ic(13, IC.box, '#4c9bff') : f.level === 'bad' || f.level === 'crit' ? ic(13, IC.warn, '#ff4d4f') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
-  const sub = (f: TileFacts) => f.mission?.name ?? (f.lostNow ? '연결 끊김' : f.sim ? '시뮬 대기' : f.x.status ? STATUS_NAME[f.x.status] : '');
+  const icon = (f: TileFacts): ReactNode => (f.sim ? ic(13, IC.box, '#4c9bff') : GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
+  // 이름표 덧말 = 관제 타일 배지와 같은 상태 낱말(stateWord · W15 11/30 K-04 «사람 조종» · K-06 «대기» 가 타일과 달랐음) · 임무 이름은 그 뒤
+  const sub = (f: TileFacts) => [stateWord(f) ?? (f.x.status ? STATUS_NAME[f.x.status] : ''), f.mission?.name].filter(Boolean).join(' · ');
   // 지도 위 로봇: 한 번 = 고름 · 두 번 = 로봇 탭. 끌어 돌린 뒤 떼는 click 은 고르지 않음(5 px 넘게 움직임)
   const down = useRef<{ x: number; y: number } | null>(null);
   // 두 번 누름의 로봇 = 첫 누름이 고른 로봇. 첫 누름이 카메라를 그 로봇으로 날리거나(움직임 줄이기면 바로) 옮기므로, 두 번째 자리를 다시 재면 다른 로봇이 걸림(Chrome 14:2x)

@@ -20,7 +20,9 @@ describe('[38] 로봇 종류 한 규칙', () => {
     const idle = { ...K06, status: 'IDLE', online: true } as typeof K06;
     expect(railLine(idle, 'u-park', false, '점검 중')).toBe('데모 · 점검 중');
     expect(railLine(idle, 'u-park', false, '충전 중')).toBe('데모 · 충전 중');
-    expect(railLine(idle, 'u-park', false, '연결 전')).toBe('데모 · 대기');
+    // W15 11/30: 넷째 값 = 관제 배지와 같은 낱말(stateWord)이라 받은 그대로(예전엔 점검 · 충전 밖은 「대기」 로 바꿨음)
+    expect(railLine(idle, 'u-park', false, '대기')).toBe('데모 · 대기');
+    expect(railLine(idle, 'u-park', false, '연결 전')).toBe('데모 · 연결 전');
     const { EN_RULES } = await import('../lang.en');
     const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
     expect(en('데모 · 점검 중')).toBe('Demo · In inspection');
