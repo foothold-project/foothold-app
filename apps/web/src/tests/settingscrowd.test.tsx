@@ -18,6 +18,7 @@ async function open(org: object) {
   act(() => { root = createRoot(box); root.render(<Settings user={KIM} setMe={() => {}} refresh={() => {}} />); });
   await flush();
   act(() => box.querySelector<HTMLElement>('#st-t-crowd')!.click());
+  await flush();
   return box.querySelector<HTMLElement>('#st-p-crowd')!;
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -25,7 +26,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.res
 describe('폰 설정 현장 혼잡 시간(W4 ①)', () => {
   it('서버 값이 있으면 요일 · 시간 · 이름과 중복 점검 기준을 보이고 「아직 없음」 을 쓰지 않음', async () => {
     const p = await open({ ...BASE, busy_hours: [{ day: 'mon', start: '08:00', end: '09:30', label: '출근' }, { day: 'fri', start: '12:00', end: '13:00', label: '점심' }], dup_inspect_min: 240 });
-    expect([...p.querySelectorAll('[data-busy]')].map((x) => x.textContent)).toEqual(['월 08:00 ~ 09:30 출근', '금 12:00 ~ 13:00 점심']);
+    expect([...p.querySelectorAll('[data-busy]')].map((x) => x.textContent)).toEqual(['월 08:00 ~ 09:30 출근×', '금 12:00 ~ 13:00 점심×']);
     expect(p.querySelector('[data-dup]')!.textContent).toBe('4 시간');
     expect(p.textContent).not.toContain('아직 없');
   });
@@ -34,6 +35,6 @@ describe('폰 설정 현장 혼잡 시간(W4 ①)', () => {
     expect(p.querySelector('[data-busy-none]')!.textContent).toBe('정한 혼잡 시간이 없습니다');
     act(() => root?.unmount()); box.remove();
     const q = await open(BASE);
-    expect(q.textContent).toContain('서버 값이 아직 없습니다');
+    expect(q.textContent).toContain('서버에 값 없음');
   });
 });

@@ -1,7 +1,7 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
 import type { MappingPostJob } from '../../contracts/ts';
-import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
+import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, Me, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
@@ -16,6 +16,7 @@ import type { VoiceResult } from '../../contracts/ts';
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
+type AccountPreferences = User & Partial<Pick<Me, 'notify_prefs'>>;
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
 export type SlamManifest = Pick<MappingBundleLink, 'session_id' | 'source' | 'revision' | 'slam_save' | 'completeness'> & {
@@ -149,7 +150,7 @@ export const api = {
   /** 새로고침·새 탭: 쿠키로 CSRF 다시 받기. 401 = 로그인 안 됨 */
   async session() { const r = await call<SessionInfo>('GET', '/auth/session'); csrf = r.csrf_token; featuresOf(r); return r; },
   async logout() { await call<void>('POST', '/auth/logout'); endAuth(); },
-  me: (cancel?: AbortSignal) => call<User>('GET', '/me', undefined, { cancel }),
+  me: (cancel?: AbortSignal) => call<AccountPreferences>('GET', '/me', undefined, { cancel }),
   /** 화면은 listScope(fake.ts): 모두 all(D11 lead 11/29 09:14 · 남의 로봇은 보기 + lease_actions 단추만) */
   robots: (scope: 'mine' | 'all', cancel?: AbortSignal) => pages<RobotSummary>(`/robots?scope=${scope}`, cancel),
   historyRobots: (cancel?: AbortSignal) => pages<RobotSummary>('/robots/history', cancel),
@@ -180,7 +181,7 @@ export const api = {
   reconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('POST', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */
-  saveMe: (p: MePatch, cancel?: AbortSignal) => call<User>('PATCH', '/me', p, { cancel }),
+  saveMe: (p: MePatch, cancel?: AbortSignal) => call<AccountPreferences>('PATCH', '/me', p, { cancel }),
   pushConfig: (cancel?: AbortSignal) => call<{ public_key: string | null; registered?: boolean }>('GET', '/push/config', undefined, { cancel }),
   registerPush: (p: PushSubscriptionJSON, cancel?: AbortSignal) => call<void>('POST', '/push/subscribe', p, { cancel }),
   removePush: (endpoint: string, cancel?: AbortSignal) => call<void>('DELETE', '/push/subscribe', { endpoint }, { cancel }),

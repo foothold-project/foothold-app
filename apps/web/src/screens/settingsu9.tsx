@@ -1,26 +1,29 @@
 /** 설정 탭 = 시안 u9 (proto/screens/u9_1 ~ u9_9). 화면 마크업은 시안 body 를 기계적으로 옮긴 것(태그 · class · 순서 · 글 그대로),
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 「서버에 값 없음」 또는 까닭 한 줄 */
 import { KindIcon } from './u4/kindicon';
-import { useEffect, useRef, useState, type DependencyList, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
 import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './settingsu9.css';
 import './settingsu9.app.css';
-import { api, expireAuth, type ApiFail, type OrgNet, type SiteNetwork } from '../api';
-import type { BusyHour, OrgSettings, OrgSettingsPatch, User as ApiUser } from '../../../contracts/ts';
+import { api, expireAuth, type ApiFail } from '../api';
+import type { User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
 import { Account as AccountDetail, failText, PW_DONE, Settings, TAKEN, tempPassword } from './settings';
 import { PushSettings } from './pushSettings';
+import { NotificationPreferences } from './notification-preferences';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
-import { durText } from '../orgbusy';
-import { stageGrow } from '../stage';
+import { VoiceGuide } from './voice-guide';
+import { Crowd, Network, NO, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
-export type Page = 'account' | 'users' | 'network' | 'crowd' | 'robot' | 'safety' | 'alerts' | 'clip' | 'controls' | 'display' | 'demo' | 'system';
+export { NO, netCheck, when } from './field-settings';
+
+export type Page = 'account' | 'users' | 'network' | 'crowd' | 'robot' | 'safety' | 'alerts' | 'clip' | 'controls' | 'display' | 'voice' | 'demo' | 'system';
 
 export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { logout?: () => void; initial?: Page; pw?: boolean }) {
   const admin = c.user.role === 'ORG_ADMIN', [page, setPage] = useState<Page>(c.initial ?? 'account'), [pw, setPw] = useState(!!c.pw), light = useTheme()[1];
@@ -47,7 +50,17 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
     {at === 'alerts' && <Alerts cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
-    {at === 'controls' && <Controls />}
+    {at === 'controls' && <Controls openVoiceGuide={() => {
+      setPage('voice');
+      document.getElementById('nav-voice')?.focus();
+    }} />}
+    {at === 'voice' && <>
+      <div className="hd"><span className="ttl">음성 명령</span></div>
+      <div className="pane voice-guide-pane" role="region" aria-label="음성 명령" tabIndex={0}
+        style={{ left: 368, top: 160, width: 1528, height: 896 }}>
+        <VoiceGuide />
+      </div>
+    </>}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {LEGACY[at] && <>
       <div className="hd"><span className="ttl">{LEGACY[at][0]}</span></div>{/* D23: 「시안 그림이 아직 없어…」 남은 글 뺌 · 칸은 실제 설정 그대로 */}
@@ -57,17 +70,9 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
   </div>;
 }
 
-// 시안 u9 (proto/screens/u9_*.html) body 를 JSX 로 기계 변환한 판. 아래에서 고정 글 자리만 서버 값으로 바꾼다
-
-
-/** 서버에 값이 없는 자리 */
-export const NO = '서버에 값 없음';
 /** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템): 지금 앱 판(settings.tsx)의 그 묶음을 시안 칸 안에 그린다.
  *  알림 · 조작 시안에 자리가 없는 조직 기준값 · 시뮬 속도 칸은 «로봇» 묶음에 함께 둔다(값 고치기를 잃지 않게) */
 const LEGACY: Record<string, [string, string[]]> = { robot: ['로봇', ['robot', 'alert', 'ctl']], safety: ['안전', ['safety']], clip: ['기록과 클립', ['clip']], system: ['시스템', ['sys']] };
-/** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
-const grow = (px: number) => `${px + stageGrow()}px`;
-const more = (base: number, row: number) => base + Math.floor(stageGrow() / row);
 const ACT_PER = () => more(6, 52), DEV_PER = () => more(8, 76), LOG_PER = () => more(3, 48);   // 줄 높이 = 각 줄 minHeight(최근 활동 52 · 로그인 기기 76 · 바꾼 기록 48)
 const ROLE: Record<string, string> = { ORG_ADMIN: '총괄', OPERATOR: '운영자' };
 /** 내 최근 활동에 보이는 계정 사건(서버 event code) */
@@ -78,61 +83,23 @@ const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]
 const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now); return now.getTime() - Date.parse(iso) < 120000 ? '지금' : w.includes(' ') ? w.split(' ')[0] : w; };
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
-const NO_NET = '현장 네트워크를 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.';
 const NO_SWITCH = '켜고 끄는 값을 저장하는 서버 기능이 아직 없어 시안 기본값(켬)으로 보입니다.';
-const NO_CROWD = '혼잡 시간을 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.';
-const ONLY_ADMIN = '총괄만 바꿀 수 있습니다';
 const NO_TEMP = '임시 비밀번호를 다시 만드는 서버 기능이 아직 없습니다. 새 계정을 만들 때만 임시 비밀번호를 줍니다.';
-const two = (n: number) => String(n).padStart(2, '0');
-const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
-/** 시안 시각 꼴: 오늘이면 HH:MM(today=true 면 「오늘 HH:MM」), 어제면 「어제 HH:MM」(yesterday=false 면 M/D, 시안 최근 활동), 그 밖은 M/D HH:MM */
-export const when = (iso: string, today = false, now = new Date(), yesterday = true) => {
-  const d = new Date(iso), hm = `${two(d.getHours())}:${two(d.getMinutes())}`, day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const gap = Math.round((day(now) - day(d)) / 86400000);
-  return gap === 0 ? (today ? `오늘 ${hm}` : hm) : gap === 1 && yesterday ? `어제 ${hm}` : `${md(iso)} ${hm}`;
-};
-/** 서버에서 한 번 받기(deps 가 바뀌면 다시). err = 서버 문장 */
-function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
-  const [st, set] = useState<{ v?: T; err?: string }>({});
-  useEffect(() => {
-    let live = true;
-    get().then((v) => live && set({ v }), (e) => live && set({ err: (e as ApiFail).message ?? String(e) }));
-    return () => { live = false; };
-  }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
-  return st;
-}
-/** 조직 설정 한 벌(GET /org/settings) · save = 기존 PATCH 길(api.saveSettings) 로 그 칸만 보내고 받은 값으로 바꿈. 실패 = 서버 문장(err) */
-function useOrgSettings(cancel?: AbortSignal) {
-  const [v, setV] = useState<OrgNet | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { let live = true; api.settings(cancel).then((x) => live && setV(x), (e: ApiFail) => live && setErr(e.message)); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (p: OrgSettingsPatch & { networks?: SiteNetwork[] }) => { setBusy(true); setErr(''); return api.saveSettings(p, cancel).then((x) => { setV(x); return true; }, (e: ApiFail) => { setErr(e.message); return false; }).finally(() => setBusy(false)); };
-  return { v, err, busy, save };
-}
-/** 시안 칸에 다 안 들어가는 목록은 쪽으로 넘긴다(스크롤 없음). 한 쪽이면 아무것도 그리지 않는다 */
-const Pager = ({ n, per, at, go }: { n: number; per: number; at: number; go: (i: number) => void }) => {
-  const pages = Math.ceil(n / per);
-  if (pages <= 1) return null;
-  return <span className="row u9-pager" style={{ gap: '8px' }} data-u9-pager>
-    <button type="button" className="btns sb" aria-label="앞 쪽" disabled={at === 0} onClick={() => go(at - 1)}>‹</button>
-    <span className="mu2">{at + 1} / {pages}</span>
-    <button type="button" className="btns sb" aria-label="다음 쪽" disabled={at >= pages - 1} onClick={() => go(at + 1)}>›</button>
-  </span>;
-};
-/** 칸 안 한 줄 안내(빈 목록 · 서버 값 없음 까닭 · 오류) */
-const Why = ({ children, alert }: { children: ReactNode; alert?: boolean }) => <p className="mu2 u9-why" role={alert ? 'alert' : undefined} data-why>{children}</p>;
-
-const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
+const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
   <div {...ni('account')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>계정</div><h5>현장</h5>
   <div {...ni('users')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></svg>사용자와 권한<span className="only">총괄만</span></div>
   <div {...ni('network')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>현장 연결</div>
   <div {...ni('crowd')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>현장 혼잡 시간</div><h5>로봇과 안전</h5>
-  <div {...ni('robot')}><KindIcon kind="real" />로봇</div>
+  <div {...ni('robot')}><svg className="ic" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+    <rect x="4" y="8" width="16" height="9" rx="2" /><path d="M8 17v3m8-3v3M8 8V5h8v3M4 12H2m18 0h2m-13 0h6" />
+  </svg>로봇</div>
   <div {...ni('safety')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></svg>안전</div>
   <div {...ni('alerts')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>알림</div>
   <div {...ni('clip')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M7 3v18" /><path d="M3 7.5h4" /><path d="M3 12h18" /><path d="M3 16.5h4" /><path d="M17 3v18" /><path d="M17 7.5h4" /><path d="M17 16.5h4" /></svg>기록과 클립</div><h5>화면과 조작</h5>
   <div {...ni('controls')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></svg>조작</div>
   <div {...ni('display')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>표시</div>
+  <div {...ni('voice')}><svg className="ic" viewBox="0 0 24 24" width="19" height="19"><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>음성 명령</div>
   <div {...ni('demo')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>데모 로봇 표시<span className="only">총괄만</span></div><h5>기기</h5>
   <div {...ni('system')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>시스템</div></div>;
 
@@ -313,94 +280,6 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
   </>;
 }
 
-/** 현장 네트워크(W4 07:14 · OrgSettings.networks): 총괄은 넣기 · 고치기 · 지우기(PATCH 목록 전체), 운영자는 보기만.
- *  서버 규칙을 먼저 여기서 지킨다: 32 줄 · 같은 망(종류 + 이름) 두 번 불가 · 우선순위 1~99 · 메모 64 자. 비밀번호 칸은 두지 않는다 */
-const NET_MAX = 32, NET_PER = 6;
-/** 줄 수 한도 글(NET_MAX 32 와 같은 수 · 영어 사전 열쇠가 화면 글 그대로 있게) */
-const NET_FULL = '현장 네트워크는 32 개까지 넣을 수 있습니다.';
-const NET_KIND: [SiteNetwork['kind'], string][] = [['WIFI', 'Wi-Fi'], ['LTE', 'LTE'], ['ETHERNET', '유선']];
-const NO_PW = '비밀번호를 적지 마세요';
-type NetForm = { kind: SiteNetwork['kind']; name: string; priority: string; note: string; at: number | null };
-const netName = (n: SiteNetwork) => n.ssid ?? n.apn ?? '유선';
-/** 고친 한 줄 → 서버 모양(WIFI 만 ssid · LTE 만 apn), 틀리면 까닭 글 */
-export function netCheck(list: SiteNetwork[], f: NetForm): SiteNetwork | string {
-  const name = f.name.trim(), note = f.note.trim(), p = Number(f.priority);
-  if (f.at == null && list.length >= NET_MAX) return NET_FULL;
-  if (f.kind === 'WIFI' && !name) return 'Wi-Fi 이름(SSID)을 넣으세요.';
-  if (f.kind === 'WIFI' && name.length > 32) return 'Wi-Fi 이름(SSID)은 32 자까지입니다.';
-  if (f.kind === 'LTE' && !name) return 'LTE APN 을 넣으세요.';
-  if (f.kind === 'LTE' && name.length > 64) return 'LTE APN 은 64 자까지입니다.';
-  if (!/^\d+$/.test(f.priority.trim()) || p < 1 || p > 99) return '우선순위는 1 ~ 99 사이 정수로 넣으세요.';
-  if (note.length > 64) return '메모는 64 자까지입니다.';
-  const n: SiteNetwork = { kind: f.kind, ssid: f.kind === 'WIFI' ? name : null, apn: f.kind === 'LTE' ? name : null, priority: p, note };
-  if (list.some((x, i) => i !== f.at && x.kind === n.kind && x.ssid === n.ssid && x.apn === n.apn)) return '같은 네트워크가 이미 있습니다.';
-  return n;
-}
-
-function Network({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
-  const [why, setWhy] = useState('');
-  const org = useOrgSettings(cancel), nets = org.v?.networks;
-  const [form, setForm] = useState<NetForm | null>(null), [formWhy, setFormWhy] = useState(''), [pg, setPg] = useState(0);
-  const order = (nets ?? []).map((n, i) => ({ n, i })).sort((a, b) => a.n.priority - b.n.priority);
-  const open = (at: number | null) => { const n = at == null ? null : nets![at]; setFormWhy(''); setForm(n ? { kind: n.kind, name: n.ssid ?? n.apn ?? '', priority: String(n.priority), note: n.note ?? '', at } : { kind: 'WIFI', name: '', priority: String(Math.min(99, (nets?.length ?? 0) + 1)), note: '', at: null }); };
-  const add = () => { if (!nets) return setWhy(NO_NET); if (!admin) return setWhy(ONLY_ADMIN); if (nets.length >= NET_MAX) return setWhy(NET_FULL); setWhy(''); open(null); };
-  const put = (next: SiteNetwork[]) => org.save({ networks: next });
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!form || !nets) return;
-    const n = netCheck(nets, form);
-    if (typeof n === 'string') return setFormWhy(n);
-    if (await put(form.at == null ? [...nets, n] : nets.map((x, i) => (i === form.at ? n : x)))) { setForm(null); setFormWhy(''); }
-  };
-  const ed = (k: 'kind' | 'name' | 'priority' | 'note') => ({ name: k, value: form?.[k] ?? '', onChange: (e: { target: { value: string } }) => { setForm({ ...form!, [k]: e.target.value }); setFormWhy(''); } });
-  const shown = order.slice(pg * NET_PER, pg * NET_PER + NET_PER);
-  // 서버 점검 값이 따로 없어, 이 화면이 직접 재는 것만 쓴다: 앱 → 서버 API 한 번 오가는 시간(GET /me)
-  const ping = useLoad(async () => { const t = performance.now(); await api.me(cancel); return { ms: Math.round(performance.now() - t), at: new Date().toISOString() }; }, []);
-  return <>
-  <div className="hd"><span className="ttl">현장 연결</span>
-    <p>저장된 현장 네트워크와 서버. 연결 상태는 모든 탭 위쪽 줄에도 늘 보입니다.</p></div>
-  <div className="pane" style={{left:"368px",top:"160px",width:"900px",height:"600px"}} aria-label="현장 네트워크 목록">
-    <div className="ph"><span className="ttl">현장 네트워크 목록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{nets && <span className="mu2" style={{fontSize:"13px",fontWeight:700}} data-u9-net-nopw>{NO_PW}</span>}<button type="button" className="btnp sb" aria-disabled={!nets || !admin || nets.length >= NET_MAX || undefined} disabled={org.busy} onClick={add} data-u9-net-add><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>네트워크 추가</button></span></div>
-    {nets && shown.map(({ n, i }) => <div key={`${n.kind}-${netName(n)}`} className="rw" style={{minHeight:"58px"}} data-u9-net={i}>
-      <span className="mu2" style={{width:"64px",fontWeight:800}}>{NET_KIND.find((k) => k[0] === n.kind)![1]}</span>
-      <div>{netName(n)}<small>{n.note || '메모 없음'}</small></div>
-      <span className="mu2" style={{marginLeft:"auto",fontWeight:700}} data-u9-net-pri>우선 {n.priority}</span>
-      {admin && <><button type="button" className="btns sb" disabled={org.busy} onClick={() => open(i)} aria-label={`${netName(n)} 고치기`}>고치기</button>
-        <button type="button" className="btns sb" disabled={org.busy} onClick={() => put(nets.filter((_, j) => j !== i))} aria-label={`${netName(n)} 지우기`}>×</button></>}</div>)}
-    {nets && <Pager n={order.length} per={NET_PER} at={pg} go={setPg} />}
-    {form && <form className="row" style={{gap:"10px",marginTop:"10px",fontSize:"13.5px",fontWeight:600,flexWrap:"wrap"}} onSubmit={submit} data-u9-net-form aria-label={form.at == null ? '네트워크 추가' : '네트워크 고치기'} noValidate>
-      <select className="inp" style={{height:"40px"}} aria-label="종류" {...ed('kind')}>{NET_KIND.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-      {form.kind !== 'ETHERNET' && <input className="inp" style={{height:"40px",width:"220px"}} autoComplete="off" maxLength={form.kind === 'WIFI' ? 32 : 64} aria-label={form.kind === 'WIFI' ? 'Wi-Fi 이름(SSID)' : 'APN'} placeholder={form.kind === 'WIFI' ? 'Wi-Fi 이름(SSID)' : 'APN'} {...ed('name')} />}
-      <input className="inp" style={{height:"40px",width:"90px"}} type="number" min={1} max={99} step={1} aria-label="우선순위" {...ed('priority')} />
-      <input className="inp" style={{height:"40px",width:"240px"}} autoComplete="off" maxLength={64} aria-label="메모" placeholder="메모(64 자까지)" {...ed('note')} />
-      <button type="submit" className="btnp sb" disabled={org.busy}>저장</button><button type="button" className="btns sb" onClick={() => { setForm(null); setFormWhy(''); }}>취소</button>
-      {formWhy && <span role="alert" style={{color:"#ff4d4f"}}>{formWhy}</span>}</form>}
-    {(!nets || !nets.length || why || org.err) && <Why alert={!!(why || org.err)}>{why || org.err || (nets ? '저장된 현장 네트워크가 없습니다.' : org.v || org.err ? `저장된 현장 네트워크: ${NO}. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.` : '')}</Why>}
-    {nets && !admin && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}}>{ONLY_ADMIN}</p>}
-    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.</p></div>
-  <div className="pane" style={{left:"1292px",top:"160px",width:"604px",height:"600px"}} aria-label="서버">
-    <div className="ph"><span className="ttl">서버</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{ping.v ? <span className="okb">정상</span> : ping.err ? <span className="mu2">연결 안 됨</span> : null}</span></div>
-    <div className="row" style={{gap:"14px",paddingBottom:"18px"}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" /></svg></span>
-      <div style={{fontSize:"17px",fontWeight:800}}>{location.host}
-        <div className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"3px"}}>{ping.v ? `마지막 점검 ${when(ping.v.at)}` : ping.err ?? ''}</div></div></div>
-    <div className="rw" style={{minHeight:"58px"}}><span className="mu2"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></span>
-      <div>로봇과 앱이 연결됨<small>{NO}</small></div></div>
-    <div className="rw" style={{minHeight:"58px"}}><span className="mu2"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></span>
-      <div>Wi-Fi 추가 로그인 필요 없음<small>{NO}</small></div></div>
-    <div className="rw" style={{minHeight:"58px"}}><span className={ping.v ? 'yes' : 'mu2'}><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></span>
-      <div>서버까지 연결됨<small data-u9-ping>{ping.v ? `${ping.v.ms} ms` : ping.err ?? ''}</small></div></div></div>
-  <div className="pane" style={{left:"368px",top:"784px",width:"900px",height:grow(272)}} aria-label="현장 확인">
-    <div className="ph"><span className="ttl">현장 확인</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <div className="row" style={{gap:"16px",alignItems:"flex-start"}}>
-      <div style={{flex:1,fontSize:"15px",fontWeight:700}}>로봇을 처음 연결할 때 현장 담당자가 승인
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.6}}>{NO}. 켜고 끄는 값은 서버 권한 결정을 기다립니다. 정해지면 켤 때 로봇 옆 사람이 폰에서 승인해야 연결됩니다.</div></div><span className="sw lock" role="switch" aria-checked="false" aria-disabled="true" aria-label="현장 담당자 승인" /></div></div>
-  <div className="pane" style={{left:"1292px",top:"784px",width:"604px",height:grow(272)}} aria-label="끊겼을 때">
-    <div className="ph"><span className="ttl">끊겼을 때</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <p className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginBottom:"14px"}}>점검에서 문제가 하나라도 생기면 이유와 해결 버튼을 보여 줍니다.</p>
-    <Why>{NO}. 망 · 기기 간 차단 · Wi-Fi 추가 로그인을 점검하는 서버 기능이 아직 없어, 끊긴 까닭과 해결 단추를 보일 수 없습니다.</Why></div>
-  </>;
-}
-
 /** 알림(u9_5). 관절 온도 단계 · 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
  *  배터리 주의 = 조직 설정 battery_low_pct. 켜고 끄는 스위치는 서버 값이 없어 잠근다(lock) */
 function Alerts({ cancel }: { cancel?: AbortSignal }) {
@@ -452,18 +331,10 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
       <div>소리<small>경고 · 위험</small></div>
       <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div></div>
-  <div className="pane" style={{left:"368px",top:"788px",width:"1528px",height:grow(268)}}>
-    <div className="ph"><span className="ttl">이렇게 알립니다</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>단계와 숫자를 함께 보여 주고, 정지는 권하기만 합니다</span></span></div>
-    <div className="row" style={{gap:"24px",alignItems:"stretch",marginTop:"20px"}} aria-hidden="true" data-u9-example>
-      <div style={{position:"relative",width:"470px",padding:"22px 20px 18px",borderRadius:"16px",background:"rgba(242,183,5,.08)",border:"1px solid #f2b705",boxShadow:"inset 0 1px 0 rgba(255,255,255,.08)"}}><span style={{position:"absolute",left:"16px",top:"-12px",height:"24px",padding:"0 10px",borderRadius:"8px",background:"#f2b705",color:"#fff",fontSize:"12px",fontWeight:800,display:"flex",alignItems:"center"}}>주의</span>
-        <div className="row" style={{gap:"12px"}}><b style={{fontSize:"17px",color:"#ffffff"}}>K-02</b><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>오른쪽 앞다리 무릎</span><b style={{marginLeft:"auto",fontSize:"26px",color:"#ffffff"}}>52 °C</b></div>
-        <div className="row" style={{gap:"10px",marginTop:"14px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>계속 걷는 중</span><span className="btns" style={{marginLeft:"auto",height:"36px",padding:"0 14px",fontSize:"13px"}}>멈춤</span></div></div>
-      <div style={{position:"relative",width:"470px",padding:"22px 20px 18px",borderRadius:"16px",background:"rgba(255,77,79,.08)",border:"1px solid #ff4d4f",boxShadow:"inset 0 1px 0 rgba(255,255,255,.08)"}}><span style={{position:"absolute",left:"16px",top:"-12px",height:"24px",padding:"0 10px",borderRadius:"8px",background:"#ff4d4f",color:"#fff",fontSize:"12px",fontWeight:800,display:"flex",alignItems:"center"}}>경고</span>
-        <div className="row" style={{gap:"12px"}}><b style={{fontSize:"17px",color:"#ff4d4f"}}>K-03</b><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>왼쪽 뒷다리 무릎</span><b style={{marginLeft:"auto",fontSize:"26px",color:"#ff4d4f"}}>63 °C</b></div>
-        <div className="row" style={{gap:"10px",marginTop:"14px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>같은 다리 다른 관절보다 16 °C 높음</span><span className="btns" style={{marginLeft:"auto",height:"36px",padding:"0 14px",fontSize:"13px"}}>멈춤</span></div></div>
-      <div style={{position:"relative",width:"470px",padding:"22px 20px 18px",borderRadius:"16px",background:"rgba(255,77,79,.16)",border:"1px solid #ff4d4f",boxShadow:"inset 0 1px 0 rgba(255,255,255,.08)"}}><span style={{position:"absolute",left:"16px",top:"-12px",height:"24px",padding:"0 10px",borderRadius:"8px",background:"#ff4d4f",color:"#fff",fontSize:"12px",fontWeight:800,display:"flex",alignItems:"center"}}>위험</span>
-        <div className="row" style={{gap:"12px"}}><b style={{fontSize:"17px",color:"#ff4d4f"}}>K-05</b><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>배터리</span><b style={{marginLeft:"auto",fontSize:"26px",color:"#ff4d4f"}}>9 %</b></div>
-        <div className="row" style={{gap:"10px",marginTop:"14px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>반복 알림 중</span><span className="btns" style={{marginLeft:"auto",height:"36px",padding:"0 14px",fontSize:"13px"}}>멈춤</span></div></div></div></div>
+  <div className="pane" style={{left: 368, top: 788, width: 1528, height: grow(268)}}>
+    <div className="ph"><span className="ttl">받을 알림</span></div>
+    <NotificationPreferences cancel={cancel} />
+  </div>
   </>;
 }
 
@@ -520,7 +391,7 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
 }
 
 /** 조작(u9_7). 키 목록은 실제 키 배치(contracts/teleop KEYMAP)대로 · 줄 꼴은 시안 그대로(키 동작은 로봇 탭 몫, 여기서 바꾸지 않음). 켜고 끄는 값 · 조이스틱 · 음성은 앱 · 서버에 아직 없어 잠금 + 까닭 */
-function Controls() {
+function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
   const pad = usePad();
   return <>
   <div className="hd"><span className="ttl">조작</span>
@@ -558,71 +429,16 @@ function Controls() {
         {/* 시안 밖 · 새로 그림: 시안 「모드 변경도 조이스틱 입력이 우선합니다」 는 아직 아님(스틱 이동 · 돌기만) → 연결된 조이스틱 이름 또는 연결 방법 */}
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-pad-note>{pad ? pad.id.slice(0, 60) : '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.'}</div></div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
   <div className="pane" style={{left:"1232px",top:"467px",width:"664px",height:"282px"}} aria-label="음성">
-    <div className="ph"><span className="ttl">음성</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
-    <div className="row" style={{gap:"20px",alignItems:"center"}}>
-      <div style={{flex:1}}>
-        <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg></span>누르는 동안 듣기</div>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-why>음성 명령 기능이 앱에 아직 없습니다.</div></div>
-      <div className="row" style={{gap:"5px",height:"90px",width:"220px",justifyContent:"center",opacity:.35}} aria-hidden="true"><i style={{width:"7px",height:"14px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5277777777777778}} /><i style={{width:"7px",height:"26px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5944444444444444}} /><i style={{width:"7px",height:"44px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6944444444444444}} /><i style={{width:"7px",height:"66px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8166666666666667}} /><i style={{width:"7px",height:"80px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8944444444444444}} /><i style={{width:"7px",height:"58px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7722222222222223}} /><i style={{width:"7px",height:"36px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.65}} /><i style={{width:"7px",height:"52px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7388888888888889}} /><i style={{width:"7px",height:"72px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8500000000000001}} /><i style={{width:"7px",height:"48px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7166666666666667}} /><i style={{width:"7px",height:"28px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6055555555555556}} /><i style={{width:"7px",height:"40px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6722222222222223}} /><i style={{width:"7px",height:"22px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5722222222222222}} /><i style={{width:"7px",height:"12px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5166666666666667}} /></div></div></div>
+    <div className="ph"><span className="ttl">음성</span></div>
+    <p className="mu2 u9-voice-summary">한국어와 영어 명령, 부르는 말과 사용 조건을 확인합니다.</p>
+    <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령</button>
+  </div>
   <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:grow(282)}}>
     <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></span>왼쪽 스틱 이동 · 동작 단추</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>정지 버튼은 늘 오른쪽 아래에 있습니다.</div></div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
-  </>;
-}
-
-/** 현장 혼잡 시간(u9_8). 혼잡 시간 = 조직 설정 busy_hours(요일 막대 · 06:00 ~ 22:00 · 시간당 87.5 px), 중복 점검 기준 = dup_inspect_min(분 · 30 분씩).
- *  총괄만 고침(PATCH 기존 길 · busy_hours 는 목록 전체). 옛 서버라 값이 없으면 지어내지 않고 「서버에 값 없음」. 바꾼 기록은 서버 값이 없다 */
-const DAYS: [BusyHour['day'], string][] = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금'], ['sat', '토'], ['sun', '일']];
-const PX_H = 87.5, H0 = 6, H1 = 22;
-const hours = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h + m / 60; };
-function Crowd({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
-  const org = useOrgSettings(cancel), list = org.v?.busy_hours, dup = org.v?.dup_inspect_min;
-  const [why, setWhy] = useState(''), [add, setAdd] = useState<BusyHour | null>(null), [addWhy, setAddWhy] = useState('');
-  const put = (next: BusyHour[]) => org.save({ busy_hours: next });
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!add || !list) return;
-    if (!/^\d\d:\d\d$/.test(add.start) || !/^\d\d:\d\d$/.test(add.end) || add.start >= add.end) return setAddWhy('끝은 시작보다 늦어야 합니다. 자정을 넘으면 두 줄로 나눠 넣으세요.');
-    if (!add.label.trim()) return setAddWhy('이름을 넣으세요(예: 출근 · 점심).');
-    if (await put([...list, { ...add, label: add.label.trim() }])) { setAdd(null); setAddWhy(''); }
-  };
-  const step = (d: number) => { if (dup != null) org.save({ dup_inspect_min: Math.min(1440, Math.max(30, dup + d)) }); };
-  const ed = (k: keyof BusyHour) => ({ name: k, value: add?.[k] ?? '', onChange: (e: { target: { value: string } }) => { setAdd({ ...add!, [k]: e.target.value }); setAddWhy(''); } });
-  return <>
-  <div className="hd"><span className="ttl">현장 혼잡 시간</span>
-    <p>사람이 많은 시간입니다. 총괄이 정하며 바꾼 기록이 남습니다.</p></div>
-  <div className="pane" style={{left:"368px",top:"160px",width:"1528px",height:"620px"}} aria-label="혼잡 시간">
-    <div className="ph"><span className="ttl">혼잡 시간</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{!admin && list && <span className="mu2" style={{fontSize:"13px",fontWeight:600}}>{ONLY_ADMIN}</span>}<button type="button" className="btnp sb" disabled={!!list && (!admin || org.busy)} aria-disabled={!list || undefined} data-u9-crowd-add-open
-      onClick={() => (list ? setAdd({ day: 'mon', start: '08:00', end: '09:00', label: '' }) : setWhy(NO_CROWD))}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>시간 추가</button></span></div>
-    <div style={{position:"relative",height:"22px",marginBottom:"8px"}}>{Array.from({ length: 9 }, (_, i) => <span key={i} style={{position:"absolute",left:`${48 + i * 175}.0px`,transform:"translateX(-50%)",fontSize:"12.5px",fontWeight:600,color:"#9aa19d"}}>{two(H0 + i * 2)}:00</span>)}</div>
-    {DAYS.map(([d, name]) => <div key={d} className="row" style={{gap:"20px",marginBottom:"10px"}}><span style={{width:"28px",fontSize:"15px",fontWeight:800}}>{name}</span>
-      <div className="tl2" style={{width:"1400px"}}>{(list ?? []).filter((x) => x.day === d).map((x) => {
-        const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end));
-        return b > a && <b key={`${x.start}-${x.end}-${x.label}`} style={{left:`${(a - H0) * PX_H}px`,width:`${(b - a) * PX_H}px`}} title={`${x.start} ~ ${x.end}`}>{x.label}
-          {admin && <button type="button" aria-label={`${x.label} 지우기`} disabled={org.busy} onClick={() => put(list!.filter((y) => y !== x))} style={{marginLeft:"auto",paddingLeft:"6px",color:"inherit",background:"none",border:0,fontWeight:800,cursor:"pointer"}}>×</button>}</b>;
-      })}</div></div>)}
-    {add && <form className="row" style={{gap:"10px",marginTop:"6px",fontSize:"13.5px",fontWeight:600}} onSubmit={submit} data-u9-crowd-add aria-label="혼잡 시간 추가">
-      <select className="inp" style={{height:"40px"}} aria-label="요일" {...ed('day')}>{DAYS.map(([d, n]) => <option key={d} value={d}>{n}</option>)}</select>
-      <input className="inp" style={{height:"40px"}} type="time" aria-label="시작" {...ed('start')} />
-      <input className="inp" style={{height:"40px"}} type="time" aria-label="끝" {...ed('end')} />
-      <input className="inp" style={{height:"40px",width:"200px"}} maxLength={32} placeholder="이름(예: 점심)" aria-label="이름" {...ed('label')} />
-      <button type="submit" className="btnp sb" disabled={org.busy}>넣기</button><button type="button" className="btns sb" onClick={() => { setAdd(null); setAddWhy(''); }}>취소</button>
-      {addWhy && <span role="alert" style={{color:"#ff4d4f"}}>{addWhy}</span>}</form>}
-    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}} role={why || org.err ? 'alert' : undefined} data-why>{why || org.err || (list ? '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.' : org.v ? `혼잡 시간: ${NO}. 사람이 많은 시간을 저장하는 서버 기능이 아직 없어 막대를 그리지 않습니다.` : '')}</p></div>
-  <div className="pane" style={{left:"368px",top:"804px",width:"880px",height:grow(252)}}>
-    <div className="ph"><span className="ttl">중복 점검 기준</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <div className="row" style={{gap:"24px"}}>
-      <div className="step" aria-disabled={!admin || dup == null || undefined}>{dup == null ? <span>−</span> : <button type="button" aria-label="30 분 줄이기" disabled={!admin || dup <= 30 || org.busy} onClick={() => step(-30)} data-u9-dup-down>−</button>}
-        <b style={{fontSize:"15px"}} data-u9-dup>{dup != null ? durText(dup) : org.v || org.err ? NO : ''}</b>
-        {dup == null ? <span>+</span> : <button type="button" aria-label="30 분 늘리기" disabled={!admin || dup >= 1440 || org.busy} onClick={() => step(30)} data-u9-dup-up>+</button>}</div>
-      <div style={{fontSize:"14.5px",fontWeight:700}}>같은 곳을 이 시간 안에 다시 점검하면 겹친다고 알려 줍니다
-        <div className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"6px"}} data-why>{dup != null ? (admin ? '30 분 ~ 24 시간 · 30 분씩 바꿉니다. 기본 4 시간.' : ONLY_ADMIN) : '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).'}</div></div></div></div>
-  <div className="pane" style={{left:"1272px",top:"804px",width:"624px",height:grow(252)}}>
-    <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <Why>{NO}</Why></div>
   </>;
 }
 
