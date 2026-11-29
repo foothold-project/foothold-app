@@ -156,6 +156,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     expect(val(`${Z} .zdock`, 'flex-direction')).toBe('column');
     expect(val(`${Z} .ctl`, 'flex-direction')).toBe('column');
     expect(val(`${Z} .ztoast`, 'white-space')).toBe('nowrap');
+    expect(val(`${Z} .ztoast`, 'position')).toBe('relative');   // 흐름 안(키 줄 아래) · 다른 규칙의 absolute 가 키 줄 위에 얹었음(실측 1920 · 03:2x)
     expect(val(`${Z} .zleft>*`, 'position')).toBe('static');
     expect(val(`${Z} .zdock>.vstop`, 'position')).toBe('relative');
     for (const gone of [`${Z} .ctl .talk`, `${Z} .ctl.dim .talk`, `${Z} .vgos`, `${Z} .job`, `${Z} .mapname`, `${Z} .ctl .btn.lease`]) expect(val(gone, 'bottom') ?? val(gone, 'top'), gone).toBeNull();
