@@ -7,6 +7,7 @@ import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status, Tone } from './fake';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
+import { handleVoiceReply } from './voice-reply';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -441,6 +442,7 @@ function receive(m: { t?: unknown }) {
     case 'lease.requested': return onRequested(m as ScreenLeaseRequested);
     case 'lease.result': return onResult(m as ScreenLeaseResult);
     case 'subscription.revoked': return onRevoked(m as ScreenSubscriptionRevoked);
+    case 'voice.reply': return handleVoiceReply(m as { robot?: unknown; cue?: unknown });
     // ping·event·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
   }
 }
