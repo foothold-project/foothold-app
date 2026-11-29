@@ -179,6 +179,7 @@
 @media (orientation:portrait){
 .u1d .u1-says{left:12px;right:12px;top:222px}
 .u1d .u1-vtag{left:12px;top:168px;transform:none}
+.u1d[data-mission] .u1-vtag{left:70px;top:118px}   /* 임무 중(지도를 못 그려 영상): 왼쪽 지도 시점 열(left 12 · 폭 46 · top 118) 오른쪽 (mai 23:47) */
 .fh.phone:has(.fh-head[data-u1]) .u1-says>[data-u1-band-slot]{align-self:stretch;display:flex;flex-direction:column}
 .fh.phone:has(.fh-head[data-u1]) .u1-says .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:auto;max-width:none;min-width:0}
 }
@@ -186,6 +187,8 @@
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 넘치면 상태 글부터 줄임표(줄이는 몫 1000 : 이름 1 · 390 에서 이름이 「K..」 로 잘리던 것 · mai 23:47). 상태 글이 다 줄어도 넘치는 긴 이름만 이름을 줄임 */
+.u1d .u1-chip .u1-st{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 아래 시트(지도 · 목표 등 · drive.css .fh-sheet 좌우 · 아래 8)가 오른쪽 아래 정지(오른 12 · 아래 12 · 92 × 68)에 글이 가리던 것(폰 단추 점검 11/29).
    가로: 시트 오른쪽 끝을 정지 왼쪽 틈 8 로(위로 올리면 오른쪽 열 «조종 끝내기» 를 덮음). 세로: 폭은 그대로, 아래 끝을 정지 위 틈 8 로 */
 .dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}

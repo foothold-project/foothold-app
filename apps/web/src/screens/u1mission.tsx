@@ -27,11 +27,13 @@ const px = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, x: number, 
   return [(c * dx + s * dy) / v.resolution, v.height - (-s * dx + c * dy) / v.resolution].map((n) => Math.round(n * 10) / 10);
 };
 
-export type Mission = { n: number; of: number; slot: ScheduleSlot; name: string; wps: ScenarioWaypoint[]; mv: string | null };
+/** slot = 오늘 일정 칸(없으면 null · 일정 밖 실행은 실행 기록의 판 · 이름만 · n/of 0) */
+export type Mission = { n: number; of: number; slot: ScheduleSlot | null; name: string; wps: ScenarioWaypoint[]; mv: string | null };
 type Choose = (mine: ScheduleSlot[]) => number;
 
-/** 오늘 이 로봇 칸(배터리 교체 칸 빼고, 시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다 */
-function useSlot(robot: string, key: string, pick: Choose) {
+/** 오늘 이 로봇 칸(배터리 교체 칸 빼고, 시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
+ *  orphan = 고른 칸이 없을 때 쓸 값(일정 밖 실행 · mai 23:47 K-02 가스 점검: 바탕 지도가 비어 「카메라 신호 없음」 만 보였음) */
+function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>) {
   const [s, setS] = useState<Mission | null>(null);
   useEffect(() => {
     setS(null);
@@ -40,6 +42,7 @@ function useSlot(robot: string, key: string, pick: Choose) {
     api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
       const mine = d.slots.filter((x) => x.robot_id === robot && x.kind !== 'BATTERY_SWAP').sort((a, b) => a.start.localeCompare(b.start));
       const i = pick(mine), x = mine[i];
+      if (!x && orphan) return orphan(ac.signal).then((m) => { if (m && !ac.signal.aborted) setS(m); });
       if (!x?.scenario_id) return;
       return api.plan('scenarios', x.scenario_id, x.scenario_version, ac.signal).then((p) => {
         const sc = p as Scenario;
@@ -51,7 +54,9 @@ function useSlot(robot: string, key: string, pick: Choose) {
   return s;
 }
 /** 지금 실행(run_id)의 일정 칸 · 시나리오. 카드와 지도가 같이 쓴다 */
-export const useMission = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId));
+export const useMission = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId),
+  // 일정 칸에 없는 실행: 실행 기록의 판 · 이름(경로 · 지점은 시나리오 id 가 없어 못 받음 = 지도 · 로봇 점만)
+  (signal) => api.runHistory(runId, signal).then((h) => ({ n: 0, of: 0, slot: null, name: h.scenario_name_snapshot ?? h.scenario_name, wps: [], mv: h.map_version_id })));
 
 function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: string; pz?: boolean; dots?: ReactNode }) {
   return <div className="g dk u1-mission">
@@ -71,13 +76,14 @@ export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: Ru
     : !total ? missionChip(run).text
     : paused ? `${wp || `${at} / ${total} 지점`} 가기 전에 서 있음`
     : `${at} / ${total}${wp ? ` ${wp}` : ''}`;
-  return <Card head={m ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={m ? `예정 끝 ${hhmm(m.slot.end)}` : undefined} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
+  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={m?.slot ? `예정 끝 ${hhmm(m.slot.end)}` : undefined} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 
 /** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */
 /** 왼쪽 시점 단추(시안 u1_1 · U1-08 따라 · 위 · 3D). follow = 로봇 둘레(판의 반 · 판 밖으로 안 나감) · top = 판 전체 */
 export type MapSight = 'follow' | 'top';
-export function MissionMap({ m, run, pose, view = 'top' }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight }) {
+/** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
+export function MissionMap({ m, run, pose, view = 'top', fallback = null }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight; fallback?: ReactNode }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null);
   useEffect(() => {
     setV(null);
@@ -104,7 +110,7 @@ export function MissionMap({ m, run, pose, view = 'top' }: { m: Mission | null; 
       const a = b.width / b.height; if (asp == null || Math.abs(a - asp) > 1e-3) setAsp(a);
     }
   });
-  if (!m || !v) return null;
+  if (!m || !v) return <>{fallback}</>;
   const on = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);
   const pts = (l: typeof on) => l.map(([w]) => px(v, w.x, w.y).join(',')).join(' ');
   const now = on.find(([, i]) => i === run.step);
@@ -126,7 +132,7 @@ export function useNext(robot: string, on = true) {
 
 /** 다음 일 카드(시안 u1_15). 「밸브 4 곳」 의 할 일 이름은 서버 값이 없어 「지점 n 곳」 */
 export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
-  if (!m) return null;
+  if (!m?.slot) return null;
   const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000);
   return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={m.wps.length} done={0} line={`지점 ${m.wps.length} 곳 · 약 ${mins} 분`} dots={dots} />;
 }
