@@ -140,7 +140,7 @@ def test_live_control_revocation_preserves_only_authorized_subscriptions(client,
                 headers=admin_headers, json={'role': 'ORG_ADMIN'})
             assert result.status_code == 200, result.text
         else:
-            result = client.patch(f'/api/v1/robots/{rid}', headers=headers,
+            result = client.patch(f'/api/v1/robots/{rid}', headers=admin_headers,  # 담당 바꾸기는 총괄만 (A9)
                 json={'owner_user_id': str(seeded['users']['two'])})
             assert result.status_code == 200, result.text
 

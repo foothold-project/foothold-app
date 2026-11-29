@@ -126,9 +126,11 @@ def test_real_owner_management_admin_rights_transfer_clears_approval(client, see
     assert client.post(P + '/robots', headers=admin, json={'name': 'no'}).status_code == 403
     assert client.post(path + '/agent-token', headers=own).status_code == 403
     assert client.patch(path, headers=other, json={'name': 'no'}).status_code == 403
+    # 담당 바꾸기는 총괄만 (A9 · mai 11/29): 담당 운영자도 403, 총괄의 잘못된 대상은 400.
+    assert client.patch(path, headers=own, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 403
     for owner in ['admin', 'foreign', 'locked']:
-        assert client.patch(path, headers=own, json={'owner_user_id': str(seeded['users'][owner])}).status_code == 400
-    assert client.patch(path, headers=own, json={'owner_user_id': None}).status_code == 400
+        assert client.patch(path, headers=admin, json={'owner_user_id': str(seeded['users'][owner])}).status_code == 400
+    assert client.patch(path, headers=admin, json={'owner_user_id': None}).status_code == 400
     assert client.post(path + '/field-approval', headers=own, json={'checks': CHECKS[:-1]}).status_code == 410
     assert client.post(path + '/field-approval', headers=own, json={'checks': CHECKS + ['unknown']}).status_code == 410
     approved = client.post(path + '/field-approval', headers=own, json={'checks': CHECKS})
@@ -264,6 +266,12 @@ def test_owner_actions_stop_active_control(trial, seeded, operation, actor):
         with screen(trial, own) as ws:
             take(ws, ag, rid)
             before = rt.arbiter.robot(rid).stop_ref
+            if operation == 'transfer' and actor == 'one':
+                # 담당 바꾸기는 총괄만 (A9): 담당 운영자는 403 이고 조종권은 그대로.
+                assert trial.patch(path, headers=acting, json={
+                    'owner_user_id': str(seeded['users']['two'])}).status_code == 403
+                assert rt.arbiter.robot(rid).holder is not None
+                return
             if operation == 'transfer':
                 assert trial.patch(path, headers=acting, json={
                     'owner_user_id': str(seeded['users']['two'])}).status_code == 200
@@ -292,7 +300,7 @@ def test_owner_change_revokes_admin_server_lease(trial, seeded):
         with screen(trial, admin) as ws:
             take(ws, ag, rid)
             before = rt.arbiter.robot(rid).stop_ref
-            assert trial.patch(P + '/robots/' + rid, headers=own, json={
+            assert trial.patch(P + '/robots/' + rid, headers=admin, json={
                 'owner_user_id': str(seeded['users']['two'])}).status_code == 200
             receive(ag, 'lease', predicate=lambda m: m['lease_id'] is None)
             receive(ag, 'stop')

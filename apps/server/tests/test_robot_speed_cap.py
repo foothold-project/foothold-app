@@ -29,12 +29,13 @@ def test_sim_speed_cap_round_trip_audit_and_permission(simulation_context, seede
         assert db.get(Robot, rid).max_speed_mps == 0.8
         audit = [e.data for e in db.scalars(select(Event).where(Event.robot_id == rid, Event.code == 'ROBOT_UPDATED'))]
     assert any(d.get('max_speed_mps') == 0.8 for d in audit)
-    # 시뮬 로봇 설정은 총괄만 (기존 ROBOT_WRITE 규칙). 띄운 운영자 · 남 운영자 모두 403, 값은 그대로.
-    for name in ('one', 'two'):
-        refused = client.patch(f'{P}/robots/{rid}', headers=csrf(client, name), json={'max_speed_mps': 1.2})
-        assert refused.status_code == 403, (name, refused.text)
+    # 시뮬도 실기와 같은 규칙 (A9 · mai 11/29): 담당 (띄운 운영자) 은 바꾸고, 남 운영자는 403, 값은 그대로.
+    owned = client.patch(f'{P}/robots/{rid}', headers=csrf(client, 'one'), json={'max_speed_mps': 1.2})
+    assert owned.status_code == 200, owned.text
+    refused = client.patch(f'{P}/robots/{rid}', headers=csrf(client, 'two'), json={'max_speed_mps': 0.3})
+    assert refused.status_code == 403, refused.text
     admin = csrf(client, 'admin')  # 쿠키 세션은 마지막 로그인이다
-    assert client.get(f'{P}/robots/{rid}', headers=admin).json()['max_speed_mps'] == 0.8
+    assert client.get(f'{P}/robots/{rid}', headers=admin).json()['max_speed_mps'] == 1.2
     cleared = client.patch(f'{P}/robots/{rid}', headers=admin, json={'max_speed_mps': None})
     assert cleared.status_code == 200 and cleared.json()['max_speed_mps'] is None
 

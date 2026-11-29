@@ -96,10 +96,10 @@ def authorize(user: User, permission: str, robot: Robot | None = None):
         'LOGIN': valid_role,
         'A': user.role == 'ORG_ADMIN',
         'O': valid_role,
-        'ROBOT_WRITE': (user.role == 'ORG_ADMIN' if robot is not None and getattr(robot, 'simulation', False) is True
-                        # 운영 결정 2026-11-28: 총괄은 남이 담당하거나 담당 없는 실기도 관리한다.
-                        else robot is not None and (user.role == 'ORG_ADMIN' or (
-                            user.role == 'OPERATOR' and robot.owner_user_id == user.id))),
+        # A9 (mai 11/29 17:08 · 팀장 05:24): 시뮬 · 데모 · 실기 한 규칙. 이름 · 걷기 · 상한 · 연결 끊기 · 보관은
+        # 담당 운영자 또는 총괄. 담당 바꾸기 · 데모 여부는 총괄만 (patch_robot 에서 따로 본다). 로봇 추가 (pairing) 는 그대로.
+        'ROBOT_WRITE': robot is not None and (user.role == 'ORG_ADMIN' or (
+            user.role == 'OPERATOR' and robot.owner_user_id == user.id)),
         'ROBOT_SUMMARY': valid_role and robot is not None,
         'ROBOT_READ': valid_role and robot is not None and owns,
         'O_OWN': valid_role and robot is not None and owns,
@@ -766,6 +766,7 @@ def create_app(settings: Settings | None = None):
         user = auth[0]
         row = find_robot(db, user, robot_id)
         authorize(user, 'ROBOT_WRITE', row)
+        authorize(user, 'A')  # 담당 바꾸기는 총괄만 (A9). 후보 목록도 총괄에게만.
         query = select(User).where(User.org_id == user.org_id, User.archived_at.is_(None),
             User.locked.is_(False), User.role == 'OPERATOR', User.id != user.id)
         return page(db, query, User, limit, cursor,
@@ -843,8 +844,13 @@ def create_app(settings: Settings | None = None):
             fail(409, 'SIM_ROBOT_IDLE', '시뮬 로봇을 띄운 뒤에 담당을 바꿀 수 있습니다.')
         if 'equipment_tier' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
+        if ('owner_user_id' in body.model_fields_set and body.owner_user_id != row.owner_user_id
+                and user.role != 'ORG_ADMIN'):
+            fail(403, 'FORBIDDEN', '담당 바꾸기는 총괄 관리자만 할 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
+        if 'demo' in body.model_fields_set and body.demo != row.demo and user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '데모 여부는 총괄 관리자만 바꿀 수 있습니다.')
         if not row.simulation and body.max_speed_mps is not None:
             # 실기 server-drive 출력은 정해진 속도 표 (go2_direct SERVER_ALLOWED) 라 잘라 보낼 수 없다 (S19).
             fail(409, C.SPEED_CAP_REQUIRES_SIMULATION, '속도 상한은 아직 시뮬 로봇에만 적용됩니다.')
