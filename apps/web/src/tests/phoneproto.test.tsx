@@ -8,6 +8,7 @@ import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { NO_ROBOT_WHY } from '../screens/norobot';
+import { en } from '../lang';
 import { TakeoverAsk } from '../screens/takeover';
 import { FakeWS } from './fakeWs';
 
@@ -128,6 +129,24 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect($('[data-u13="no-robot"] h2')!.textContent).toBe('등록된 로봇이 없습니다');
     act(() => { $<HTMLButtonElement>('[data-sim-open]')!.click(); }); await flush();
     expect($('[data-u13="no-robot"]')).toBeNull();
+    expect($('[aria-label="내 로봇"]')).not.toBeNull();
+  });
+
+  it('u13_4 재검(W25 1130): 담당 0 대 운영자에게 조종권을 요청할 로봇이 있어도 시안 카드가 먼저 · 요청 목록 · 시뮬은 카드 아래 한 줄로 연다', async () => {
+    const RB = { ...RA, id: 'r-b', name: 'K-08', owner: { id: KIM.id, display_name: KIM.display_name }, connection: 'ONLINE', lease_actions: 'request' } as RobotSummary;
+    serve(signedIn(LEE, [RB]));
+    await open(true);
+    const s = $('[data-u13="no-robot"]')!;
+    expect(s).not.toBeNull();
+    expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
+    expect($('#borrow-robots')).toBeNull();   // 목록 화면은 아직 아님
+    const more = s.querySelector<HTMLButtonElement>('button[data-borrow-open]')!;
+    expect(more.textContent).toBe('조종권을 요청할 수 있는 로봇 1');
+    expect(en('조종권을 요청할 수 있는 로봇')).not.toBeNull();
+    act(() => { more.click(); }); await flush();
+    expect($('[data-u13="no-robot"]')).toBeNull();
+    expect($('#borrow-robots')!.textContent).toBe('조종권을 요청할 수 있는 로봇');
+    expect($('[data-borrow-pick="r-b"]')).not.toBeNull();
     expect($('[aria-label="내 로봇"]')).not.toBeNull();
   });
 

@@ -111,6 +111,7 @@ describe('관제 탭', () => {
     const pane = $('.u5 .wall[data-wall-empty="mine"] > .pane.empty[data-empty="robots"]');
     expect(pane).not.toBeNull();
     expect(pane.querySelector('svg.art')).not.toBeNull();
+    expect(pane.querySelector('svg.art image')!.getAttribute('href')).toMatch(/^\/proto-assets\/assets\/real\/go2_34_tight\.png/);   // 시안 그림(W25 · 「../assets」 상대 주소는 앱 index.html 로 떨어져 깨진 그림)
     expect(pane.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
     expect(pane.querySelector('p')!.textContent).toContain('«모두»를 누르면 다른 로봇도 봅니다.');
     expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.textContent).toBe('로봇 연결');
