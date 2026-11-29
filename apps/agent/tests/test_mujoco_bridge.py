@@ -399,3 +399,13 @@ def test_robot_id_alone_is_not_a_scenario_run_config():
     assert run_config({'FH_SIM_ROBOT_ID': 'r-1'}) is None
     with pytest.raises(ValueError):
         run_config({'FH_SIM_ROBOT_ID': 'r-1', 'FH_SIM_ORG_ID': 'o-1'})
+
+
+def test_sim_policy_name_follows_the_policy_folder(tmp_path):
+    # world.mjs pickStartPolicy 와 같은 순서: 후보 1 (F m250) 파일이 있으면 그 이름, 없으면 m15500
+    from foothold_agent.mujoco_bridge.__main__ import sim_policy_name
+    assert sim_policy_name({'FH_SIM_SRC': str(tmp_path)}) == 'start-m15500'
+    (tmp_path / 'start-F-Gamp3s2-m250_map_off.onnx').write_bytes(b'')
+    assert sim_policy_name({'FH_SIM_SRC': '/x', 'FH_SIM_POLICY_DIR': str(tmp_path)}) == 'start-F-Gamp3s2-m250'
+    assert sim_policy_name({'FH_SIM_SRC': str(tmp_path)}) == 'start-F-Gamp3s2-m250'
+    assert sim_policy_name({'FH_SIM_SRC': str(tmp_path), 'FH_SIM_START_MAP': 'reconstruction'}) == 'start-m15500'

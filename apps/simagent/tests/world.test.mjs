@@ -53,3 +53,59 @@ test('MuJoCo wasm 입구: npm 배치와 FH_SIM_ASSETS mujoco/ 배치 둘 다 찾
     assert.throws(() => mujocoEntry(empty), /MuJoCo wasm/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('정책 고르기: 후보 1 (F m250) 파일이 있으면 그것, 없으면 m15500, 둘 다 없으면 오류', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pickStartPolicy } = await import('../world.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'fh-policy-pick-'));
+  try {
+    const touch = (name) => writeFileSync(join(root, name), '');
+    assert.throws(() => pickStartPolicy(root, 'off'), /정책 파일/);
+    touch('start-m15500_map_off.onnx'); touch('start-m15500_map_on.onnx');
+    assert.equal(pickStartPolicy(root, 'off').model, 'start-m15500');
+    touch('start-F-Gamp3s2-m250_map_off.onnx'); touch('start-F-Gamp3s2-m250_map_on.onnx');
+    const off = pickStartPolicy(root, 'off'), on = pickStartPolicy(root, 'reconstruction');
+    assert.equal(off.model, 'start-F-Gamp3s2-m250');
+    assert.equal(off.file, 'start-F-Gamp3s2-m250_map_off.onnx');
+    assert.ok(off.sha256.startsWith('d2b1c4ed775d'));
+    assert.ok(on.sha256.startsWith('b1437db3f03f'));
+    assert.throws(() => pickStartPolicy(root, 'gt'), /FH_SIM_START_MAP/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('FH_SIM_START_MAP=auto: off 로 시작 · 느리게 3 s 깊이 뒤 on · 깊이 1 s 넘게 끊기면 off 로 계속 걸음 · 다시 흐르고 느리면 on', { skip }, async () => {
+  const policyDir = process.env.FH_SIM_POLICY_DIR;
+  const w = await loadWorld({ simSrc, mapId: 'factory-site', seed: 0, policyDir, startMap: 'auto' });
+  try {
+    assert.equal(w.policy.startMap, 'auto');
+    assert.equal(w.policy.map, 'off');
+    await w.run(2.5, [0, 0, 0]);
+    assert.equal(w.policy.map, 'off', '3 s 채우기 전');
+    await w.run(1.5, [0, 0, 0]);
+    assert.equal(w.policy.map, 'reconstruction', '느리게 3 s 넘게 깊이');
+    const on = w.mapEvents.at(-1);
+    assert.equal(on.map, 'reconstruction'); assert.ok(on.filled_s > 3, JSON.stringify(on));
+    await w.run(2, [0.3, 0, 0]);
+    assert.equal(w.policy.map, 'reconstruction', '걷는 중에도 깊이가 흐르면 on');
+    w.depth.stall(true);
+    await w.run(0.9, [0.3, 0, 0]);
+    assert.equal(w.policy.map, 'reconstruction', '1 s 안 끊김은 on 유지');
+    await w.run(0.3, [0.3, 0, 0]);
+    assert.equal(w.policy.map, 'off', '1 s 넘게 끊김');
+    const off = w.mapEvents.at(-1);
+    assert.equal(off.map, 'off'); assert.ok(off.gap_s > 1 && off.gap_s < 1.1, JSON.stringify(off));
+    const [x0, y0] = w.sim.d.qpos;
+    await w.run(3, [0.3, 0, 0]);
+    assert.ok(w.baseHeight() > 0.25 && w.upright() > 0.9, `몸통 ${w.baseHeight()} · ${w.upright()}`);
+    const walked = Math.hypot(w.sim.d.qpos[0] - x0, w.sim.d.qpos[1] - y0); // 출발 방향은 지도마다 달라 평면 거리
+    assert.ok(walked > 0.6, `map_off 로 3 s 걸은 거리 ${walked}`);
+    w.depth.stall(false);
+    await w.run(4, [0.3, 0, 0]);
+    assert.equal(w.policy.map, 'off', '빠르면 다시 켜지지 않음');
+    await w.run(0.5, [0, 0, 0]);
+    assert.equal(w.policy.map, 'reconstruction', '느려지면 (채움은 이미 3 s) on');
+    assert.deepEqual(w.mapEvents.map((e) => e.map), ['reconstruction', 'off', 'reconstruction']);
+  } finally { w.dispose(); }
+});

@@ -37,7 +37,9 @@ const SCHEMA = 'v2_live/state/1', STATE_S = 0.05, CMD_TTL_S = 0.5, Z = [0, 0, 0]
 const LIMIT = [1.5, 1.0, 2.0]; // |vx| m/s · |vy| m/s · |wz| rad/s 밖이면 잘못된 줄
 const spawnXyYaw = a.spawn === undefined ? null : a.spawn.split(',').map(Number);
 if (spawnXyYaw && (spawnXyYaw.length !== 3 || !spawnXyYaw.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
-const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw });
+// FH_SIM_START_MAP=auto 의 지도 켬/끔은 stderr 한 줄씩 (state 줄 계약은 그대로)
+const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw,
+  onMapSwitch: (e) => process.stderr.write(JSON.stringify({ event: 'map_switch', ...e }) + '\n') });
 const sim = world.sim;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
