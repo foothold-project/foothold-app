@@ -1657,6 +1657,82 @@ class MappingVoxelPage(Contract):
         return self
 
 
+# SLAM post-processing (raw upload → GLIM offline → top view · points · 3DGS), fh_server/mapping_post.py.
+MappingPostState = Literal['WAITING_UPLOAD', 'QUEUED', 'RUNNING', 'DONE', 'FAILED']
+MappingPostStage = Literal['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT']
+MappingPostStageResult = Literal['PENDING', 'DONE', 'SKIPPED', 'FAILED']
+MappingPostOutput = Literal['topview.png', 'topview.json', 'points.ply', 'points.glb', 'splat.ply']
+MAPPING_RAW_MAX_BYTES = 4_000_000_000
+MAPPING_RAW_MAX_FILES = 4096
+
+
+class MappingRawFile(Contract):
+    name: str = Field(min_length=1, max_length=129, pattern=r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$')
+    size: int = Field(ge=0, le=MAPPING_RAW_MAX_BYTES, strict=True)
+    sha256: str = Field(pattern=r'^[0-9a-fA-F]{64}$')
+
+
+class MappingRawComplete(Contract):
+    files: list[MappingRawFile] = Field(min_length=1, max_length=MAPPING_RAW_MAX_FILES)
+
+
+class MappingRawStatus(Contract):
+    session_id: UUID
+    state: MappingPostState | None
+    files: dict[str, int]
+
+
+class MappingPostSummary(Contract):
+    raw_points: int = Field(ge=0)
+    points: int = Field(ge=0)
+    poses: int = Field(ge=0)
+    floor_z: float
+    leveled_deg: float = Field(ge=0, le=90)
+    grid: tuple[int, int]
+    resolution: float = Field(gt=0)
+    path_length_m: float = Field(ge=0)
+    # Seconds cut from the start of the bag before GLIM (stand-up transient + settle); None for a GLIM dump input.
+    glim_skip_s: float | None = Field(ge=0)
+    glim_skip_reason: Literal['standup', 'no_standup', 'no_odom'] | None
+
+
+class MappingPostSplat(Contract):
+    status: Literal['DONE', 'SKIPPED', 'FAILED', '미구현']
+    reason: str | None = Field(default=None, max_length=200)
+    code: str | None = Field(default=None, max_length=80)
+    gaussians: int | None = Field(default=None, ge=0)
+    iterations: int | None = Field(default=None, ge=0)
+    frames: int | None = Field(default=None, ge=0)
+    train_frames: int | None = Field(default=None, ge=0)
+    test_frames: int | None = Field(default=None, ge=0)
+    image_size: tuple[int, int] | None = None
+    psnr_train: float | None = None
+    psnr_test: float | None = None
+    extrinsic: Literal['configured', 'guess'] | None = None
+    clock_offset_s: float | None = None
+    seconds: float | None = Field(default=None, ge=0)
+    gpu_peak_mib: float | None = Field(default=None, ge=0)
+
+
+class MappingPostJob(Contract):
+    """GET /robots/{r}/slam/{s}/post. progress = finished stages / 4; outputs maps a file name to its download path."""
+    session_id: UUID
+    state: MappingPostState
+    stage: MappingPostStage | None
+    stages: dict[MappingPostStage, MappingPostStageResult]
+    input_kind: Literal['rosbag', 'glim_dump'] | None
+    progress: float = Field(ge=0, le=1)
+    received_bytes: int | None = Field(ge=0)
+    outputs: dict[MappingPostOutput, str]
+    summary: MappingPostSummary | None
+    splat: MappingPostSplat | None
+    error_code: str | None = Field(max_length=80)
+    reason: str | None = Field(max_length=200)
+    attempts: int = Field(ge=0)
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
+
+
 class MappingGrid(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     """Snapshot row-major from bottom left; 0 unknown / 1 free / 2 occupied."""
@@ -4280,6 +4356,7 @@ TOP = {name: value for name, value in list(globals().items())
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})

@@ -78,7 +78,8 @@ class OnboardRuntime(MappingRuntime):
             now=self.now,fresh=self.pointlio.fresh)
         self.services_fault=None
         self.services_requested=False
-        self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services)
+        self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
+            if self.env.get('FH_MAPPING_RAW_UPLOAD_ENABLED','').lower()=='true' else None))
         self.seen=set()
         self.phase='UNKNOWN'
         self.command_id=None
@@ -594,6 +595,12 @@ class OnboardRuntime(MappingRuntime):
             result=self.request(session,'progress',encode(body))
             self.legacy_report_sessions.add(session)
             return result
+
+    def upload_raw(self, session, folder):
+        # Same agent token and server as the bundle upload; the server queues GLIM post-processing.
+        from .raw_upload import Client, upload
+        return upload(Client(self.base + session + '/raw', self.settings.token), folder,
+                      log=lambda line: None)
 
     def remove_bundle(self, session):
         try:

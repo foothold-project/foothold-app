@@ -81,7 +81,7 @@ def test_start_and_sigint_reap_keep_files_and_log_identity(recorder, caplog):
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
     args, kwargs = lane.calls[0]
     assert args[:8] == ['taskset','--cpu-list','0-3','nice','-n','10','ros2','bag']
-    assert args[-2:] == ['/utlidar/cloud', '/utlidar/imu']
+    assert args[-3:] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom']
     assert kwargs['start_new_session'] is True and kwargs['stdin'] == subprocess.DEVNULL
     assert kwargs['stderr'] == subprocess.STDOUT
     rec.stop('save_requested')
@@ -224,7 +224,14 @@ def test_old_files_preserved_and_configured_topics(recorder):
     rec.env.update(FH_MAPPING_RAW_CLOUD_TOPIC='/custom/cloud', FH_MAPPING_RAW_IMU_TOPIC='/custom/imu')
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
-    assert lane.calls[-1][0][-2:]==['/custom/cloud','/custom/imu']
+    assert lane.calls[-1][0][-3:]==['/custom/cloud','/custom/imu','/utlidar/robot_odom']
+    rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS=' /cam/image/compressed, /cam/info ,')
+    rec.start(str(uuid4()))
+    wait_for(lambda:lane.calls[-1][0][-1]=='/cam/info')
+    assert lane.calls[-1][0][-5:]==['/custom/cloud','/custom/imu','/utlidar/robot_odom','/cam/image/compressed','/cam/info']
+    rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS='/bad topic')
+    rec.start(str(uuid4()))
+    wait_for(lambda:rec.snapshot()['status']=='SKIPPED')
 
 
 def test_replacement_waits_for_sigint_flush_and_stop_loop_remains_responsive(recorder):
@@ -431,3 +438,85 @@ def test_recording_outcomes_do_not_prevent_live_mapping_and_reason_fits_contract
         rt.raw.thread.join(2)
         rt.services.thread.join(2)
         rt.io.shutdown(wait=True)
+
+
+def test_save_uploads_after_flush_and_cancel_does_not(recorder):
+    rec, lane, _ = recorder
+    seen, gate = [], threading.Event()
+    rec.uploader = lambda session, folder: (seen.append((session, folder, rec.snapshot()['status'])),
+                                            gate.set(), {'state': 'QUEUED'})[2]
+    lane.hold_flush = True
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    time.sleep(.05)
+    assert not seen  # never while the bag is still flushing
+    lane.processes[-1].release.set()
+    assert gate.wait(2)
+    session, folder, status = seen[0]
+    assert session == sid and folder.name == 'raw' and (folder / 'sample.db3').exists()
+    assert status not in ('RECORDING', 'STOPPING') and rec.uploads[sid] == 'UPLOADED'
+    rec.stop('save_requested')  # repeated save: one upload only
+    time.sleep(.05)
+    assert len(seen) == 1
+
+    lane.hold_flush = False
+    other = str(uuid4())
+    rec.start(other)
+    wait_for(lambda: rec.snapshot()['session_id'] == other and rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('cancelled')
+    wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
+    time.sleep(.05)
+    assert len(seen) == 1 and other not in rec.uploads
+
+
+def test_upload_failure_retries_and_keeps_the_bag(recorder):
+    rec, lane, _ = recorder
+    calls = []
+    def broken(session, folder):
+        calls.append(session)
+        raise OSError('link down')
+    rec.uploader, rec.upload_backoff_s = broken, 0
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    wait_for(lambda: rec.uploads.get(sid) == 'FAILED')
+    assert calls == [sid] * 3
+    assert (Path(rec.env['FH_MAPPING_RAW_RECORD_DIR']) / f'map-{sid}' / 'raw' / 'sample.db3').exists()
+
+
+def test_upload_waits_for_the_saved_bag_even_when_a_new_session_starts(recorder):
+    """Codex P2: a new session replacing the shared state is not proof that the old bag is closed."""
+    rec, lane, _ = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append(session) or {'state': 'QUEUED'}
+    lane.hold_flush = True
+    first = str(uuid4())
+    rec.start(first)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('save_requested')
+    rec.start(str(uuid4()))                 # operator starts the next map while the bag flushes
+    time.sleep(.1)
+    assert not seen and rec.uploads[first] == 'WAITING'
+    lane.processes[0].release.set()          # SIGINT flush completes, child reaped
+    wait_for(lambda: seen == [first])
+    assert rec.uploads[first] == 'UPLOADED'
+
+
+def test_save_before_the_recorder_picked_the_session_resolves_at_once(recorder):
+    """Codex P3: nothing was recording, so do not wait 15 minutes for a flush."""
+    rec, lane, _ = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append(session)
+    lane.hold_flush = True
+    first = str(uuid4())
+    rec.start(first)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('session_ended')                # first bag is still flushing: the worker is busy
+    second = str(uuid4())
+    rec.start(second)
+    rec.stop('save_requested')               # saved before the worker could pick it up
+    assert rec.uploads[second] == 'NO_RECORDING' and not seen
+    lane.processes[0].release.set()

@@ -1,4 +1,7 @@
-"""Optional local rosbag lane. No discovery, uploads, or recording deletion.
+"""Optional local rosbag lane. No discovery or recording deletion.
+
+Upload happens only when an uploader is given (FH_MAPPING_RAW_UPLOAD_ENABLED=true
+in onboard.py) and only after a save request, once the bag is flushed.
 
 Only the Popen handle created here owns a process group. All filesystem work,
 process launch, size polling and SIGINT finalization stay off the control loop.
@@ -33,8 +36,14 @@ def recording_size(folder):
 class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
                  disk_usage=shutil.disk_usage, size=recording_size,
-                 killpg=os.killpg, poll_interval=.25):
+                 killpg=os.killpg, poll_interval=.25, uploader=None,
+                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10):
         self.env, self.allowed, self.services = env, allowed, services
+        self.uploader = uploader
+        self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
+        self.uploads = {}
+        self.finished = {}  # session -> Event set once record() for it returned (child reaped)
+        self.picked = set()  # sessions the worker took (under lock); others never had a recorder
         self.popen = popen or subprocess.Popen
         self.disk_usage, self.size, self.killpg = disk_usage, size, killpg
         self.poll_interval = poll_interval
@@ -80,7 +89,53 @@ class RawRecorder:
             self.stop_reason = cause
             if self.state['status'] == 'STARTING':
                 self.state.update(status='STOPPED', cause=cause)
+            session = self.state['session_id']
+            upload = (cause == 'save_requested' and self.uploader is not None and session is not None
+                      and session not in self.uploads and self.state['status'] not in ('DISABLED', 'SKIPPED'))
+            if upload and session not in self.picked:
+                # Saved before the worker took this session (e.g. the previous bag still
+                # flushing): nothing was recorded, so there is nothing to wait for.
+                self.uploads[session] = 'NO_RECORDING'
+                upload = False
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING cause=not_started', session)
+            elif upload:
+                self.uploads[session] = 'WAITING'
+                self.finished.setdefault(session, threading.Event())
         self.wake.set()
+        if upload:
+            threading.Thread(target=self.upload_when_flushed, args=(session,), daemon=True,
+                             name='slam-raw-upload').start()
+
+    def upload_when_flushed(self, session):
+        """Wait until this session's recorder returned (bag closed, child reaped), then upload.
+
+        The shared state may already show the next session; only the per-session event
+        proves the old bag is complete, and append-only uploads cannot repair a partial one."""
+        with self.lock:
+            done = self.finished.setdefault(session, threading.Event())
+        if not done.wait(self.upload_wait_s):
+            self.uploads[session] = 'FLUSH_TIMEOUT'
+            LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=FLUSH_TIMEOUT', session)
+            return
+        root = Path(self.env.get('FH_MAPPING_RAW_RECORD_DIR', '~/foothold-slam/sessions')).expanduser()
+        folder = root / ('map-' + session) / 'raw'
+        if not folder.is_dir():
+            self.uploads[session] = 'NO_RECORDING'
+            LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING', session)
+            return
+        for attempt in range(1, self.upload_retries + 1):
+            try:
+                result = self.uploader(session, folder) or {}
+                self.uploads[session] = 'UPLOADED'
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=UPLOADED job=%s path=%s',
+                            session, result.get('state'), folder)
+                return
+            except Exception as error:  # keep the bag; a later manual raw_upload resumes
+                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=RETRY attempt=%d error=%s',
+                            session, attempt, type(error).__name__)
+                if attempt < self.upload_retries:
+                    time.sleep(self.upload_backoff_s * attempt)
+        self.uploads[session] = 'FAILED'
 
     def close(self):
         with self.lock:
@@ -120,6 +175,8 @@ class RawRecorder:
             self.wake.clear()
             with self.lock:
                 job, closed = self.desired, self.closed
+                if job is not None and job != previous and not closed:
+                    self.picked.add(job[0])
             if closed:
                 return
             if job is None or job == previous:
@@ -130,6 +187,9 @@ class RawRecorder:
             except Exception:
                 # Recorder faults never propagate into mapping/control workers.
                 self.publish(job, 'FAILED', 'recorder_error')
+            finally:
+                with self.lock:
+                    self.finished.setdefault(job[0], threading.Event()).set()
 
     def record(self, job):
         while self.wanted(job) and self.allowed() and self.services.status == 'STARTING':
@@ -146,7 +206,12 @@ class RawRecorder:
         try:
             topics = tuple(self.env.get(key, default) for key, default in (
                 ('FH_MAPPING_RAW_CLOUD_TOPIC', '/utlidar/cloud'),
-                ('FH_MAPPING_RAW_IMU_TOPIC', '/utlidar/imu')))
+                ('FH_MAPPING_RAW_IMU_TOPIC', '/utlidar/imu'),
+                # Body height lets the server start GLIM after the stand-up transient.
+                ('FH_MAPPING_RAW_ODOM_TOPIC', '/utlidar/robot_odom')))
+            # Optional camera topics for the server 3DGS stage (comma separated, default none).
+            extra = self.env.get('FH_MAPPING_RAW_EXTRA_TOPICS', '')
+            topics += tuple(t.strip() for t in extra.split(',') if t.strip())[:4]
             if any(not re.fullmatch(r'/[A-Za-z0-9_/]{1,199}', topic) for topic in topics):
                 self.publish(job, 'SKIPPED', 'invalid_topics')
                 return

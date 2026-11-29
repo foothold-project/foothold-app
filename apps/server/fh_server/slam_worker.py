@@ -1,0 +1,960 @@
+"""SLAM post-processing worker: GLIM offline → 2D top view → 3D points → 3DGS.
+
+Run as a separate process (the API never imports NumPy):
+
+    python -m apps.server.fh_server.slam_worker <files_root>
+
+It takes ``<files_root>/slam-post/.worker.lock`` and processes every QUEUED
+job, then exits. External tools are configured, never guessed:
+
+    FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
+                         (template: apps/server/slam/run_glim.sh)
+    FH_SLAM_GLIM_CONFIG  GLIM config folder (default apps/server/slam/glim_go2_l2)
+    FH_SLAM_SPLAT_CMD    argv prefix; called as  <cmd> <bag_dir> <dump_dir> <out_ply>
+                         (template: apps/server/slam/train_splat.py). Unset → SPLAT SKIPPED (미구현)
+    FH_SLAM_GLIM_TIMEOUT_S / FH_SLAM_SPLAT_TIMEOUT_S  defaults 3600 / 5400
+    FH_SLAM_JOB_TIMEOUT_S  whole job, default GLIM + SPLAT + 1800
+"""
+import fcntl
+import json
+import math
+import os
+import shlex
+import shutil
+import signal
+import sqlite3
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from . import slam_post_job as J
+from .map_files import gray_png
+
+REPO = Path(__file__).resolve().parents[3]
+DEFAULT_GLIM_CONFIG = REPO / 'apps' / 'server' / 'slam' / 'glim_go2_l2'
+RESOLUTION = 0.05
+MAX_POINTS = 500_000
+MAX_GRID = 4096
+# ROS map_server trinary PNG values: occupied black, free white, unknown grey.
+OCCUPIED, FREE, UNKNOWN = 0, 254, 205
+
+
+class StageError(Exception):
+    def __init__(self, code, reason):
+        super().__init__(reason)
+        self.code, self.reason = code, reason
+
+
+# ---------- GLIM dump ----------
+
+def _matrix(lines, label):
+    i = next((k for k, line in enumerate(lines) if line.strip().startswith(label)), None)
+    if i is None:
+        raise StageError('GLIM_DUMP_INVALID', f'data.txt 에 {label} 이 없습니다.')
+    rows = [list(map(float, lines[i + 1 + r].split())) for r in range(4)]
+    m = np.array(rows)
+    if m.shape != (4, 4) or not np.isfinite(m).all():
+        raise StageError('GLIM_DUMP_INVALID', f'{label} 행렬이 올바르지 않습니다.')
+    return m
+
+
+def load_dump(dump):
+    """World-frame points of every submap (T_world_origin applied) and the optimized IMU path."""
+    dump = Path(dump)
+    try:
+        header = (dump / 'graph.txt').read_text().splitlines()
+        count = int(header[0].split(':')[1])
+    except (OSError, IndexError, ValueError):
+        raise StageError('GLIM_DUMP_INVALID', 'GLIM 결과의 graph.txt 를 읽을 수 없습니다.') from None
+    clouds = []
+    for index in range(count):
+        folder = dump / f'{index:06d}'
+        try:
+            T = _matrix((folder / 'data.txt').read_text().splitlines(), 'T_world_origin')
+            local = np.fromfile(folder / 'points_compact.bin', dtype='<f4')
+        except OSError:
+            raise StageError('GLIM_DUMP_INVALID', f'submap {index} 이 빠졌습니다.') from None
+        if local.size % 3:
+            raise StageError('GLIM_DUMP_INVALID', f'submap {index} 점 파일이 잘렸습니다.')
+        local = local.reshape(-1, 3)
+        local = local[np.isfinite(local).all(1)]
+        clouds.append(local @ T[:3, :3].T + T[:3, 3])
+    if not clouds:
+        raise StageError('GLIM_DUMP_EMPTY', 'GLIM 결과에 submap 이 없습니다.')
+    try:
+        traj = np.loadtxt(dump / 'traj_imu.txt', ndmin=2)
+    except (OSError, ValueError):
+        traj = np.zeros((0, 8))
+    return np.concatenate(clouds).astype(np.float64), traj
+
+
+# ---------- 2D top view ----------
+
+def level(points, traj, tries=2000, band=0.03, max_tilt_deg=25):
+    """Rotate so the dominant floor plane under the path is z-up.
+
+    GLIM's world frame comes from its gravity estimate; on the 11/19 Go2 X bag it
+    was 4.1 deg off the floor, which smeared the floor over 0.4 m in the top view.
+    """
+    below = points[points[:, 2] < (np.median(traj[:, 3]) if len(traj) else np.median(points[:, 2]))]
+    if len(below) < 100:
+        return points, traj, 0.0
+    rng = np.random.default_rng(0)
+    sample = below[rng.choice(len(below), min(len(below), 200_000), replace=False)]
+    best, min_z = (0, None), np.cos(np.radians(max_tilt_deg))
+    for _ in range(tries):
+        a, b, c = sample[rng.choice(len(sample), 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        norm = np.linalg.norm(n)
+        if norm < 1e-9:
+            continue
+        n = n / norm * (1 if n[2] >= 0 else -1)
+        if n[2] < min_z:
+            continue
+        hits = int((np.abs((sample - a) @ n) < band).sum())
+        if hits > best[0]:
+            best = (hits, n)
+    n = best[1]
+    if n is None:
+        return points, traj, 0.0
+    axis = np.cross(n, [0, 0, 1.0])
+    s, c = np.linalg.norm(axis), n[2]
+    if s < 1e-9:
+        return points, traj, 0.0
+    k = axis / s
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) + s * K + (1 - c) * K @ K
+    traj = traj.copy()
+    if len(traj):
+        traj[:, 1:4] = traj[:, 1:4] @ R.T
+    return points @ R.T, traj, float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+
+def floor_height(points, traj):
+    """Densest 2 cm z bin below the robot path (the floor seen under the legs)."""
+    z = points[:, 2]
+    ceiling = np.median(traj[:, 3]) if len(traj) else np.percentile(z, 50)
+    below = z[z < ceiling]
+    if below.size < 100:
+        below = z
+    lo, hi = np.percentile(below, 1), np.percentile(below, 99)
+    if hi - lo < 0.04:
+        return float(np.median(below))
+    hist, edges = np.histogram(below, bins=max(2, int((hi - lo) / 0.02)), range=(lo, hi))
+    k = int(np.argmax(hist))
+    return float((edges[k] + edges[k + 1]) / 2)
+
+
+def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2):
+    floor = floor_height(points, traj)
+    rel = points[:, 2] - floor
+    keep = (rel > -floor_band) & (rel < obstacle[1])
+    xy, rel = points[keep, :2], rel[keep]
+    if xy.size == 0:
+        raise StageError('TOPVIEW_EMPTY', '바닥 높이 근처에 점이 없습니다.')
+    lo = np.floor(xy.min(0) / resolution) * resolution - resolution
+    size = np.floor((xy.max(0) - lo) / resolution).astype(int) + 2
+    if (size > MAX_GRID).any():
+        # Keep the cells around the path; a stray far return must not shrink everything else.
+        centre = traj[:, 1:3].mean(0) if len(traj) else np.median(xy, 0)
+        half = MAX_GRID * resolution / 2 - resolution
+        inside = (np.abs(xy - centre) < half).all(1)
+        xy, rel = xy[inside], rel[inside]
+        lo = np.floor((centre - half) / resolution) * resolution
+        size = np.array([MAX_GRID, MAX_GRID])
+    w, h = int(size[0]), int(size[1])
+    ij = np.floor((xy - lo) / resolution).astype(int)
+    ij = np.clip(ij, 0, [w - 1, h - 1])
+    flat = ij[:, 1] * w + ij[:, 0]
+    is_floor = np.abs(rel) <= floor_band
+    is_obstacle = (rel >= obstacle[0]) & (rel < obstacle[1])
+    free = np.bincount(flat[is_floor], minlength=w * h) > 0
+    occupied = np.bincount(flat[is_obstacle], minlength=w * h) >= min_hits
+    grid = np.full(w * h, UNKNOWN, np.uint8)
+    grid[free] = FREE
+    grid[occupied] = OCCUPIED
+    image = grid.reshape(h, w)[::-1]  # PNG top row = largest y
+    meta = dict(resolution=resolution, origin=[float(lo[0]), float(lo[1]), 0.0], width=w, height=h,
+        floor_z=round(floor, 4), frame_id='glim_map_leveled', occupied_cells=int(occupied.sum()),
+        free_cells=int((free & ~occupied).sum()), png_values=dict(occupied=OCCUPIED, free=FREE, unknown=UNKNOWN),
+        obstacle_band_m=list(obstacle), path=[[round(float(x), 3), round(float(y), 3)] for x, y in traj[::10, 1:3]])
+    return gray_png(w, h, image.tobytes()), meta
+
+
+# ---------- 3D points ----------
+
+def decimate(points, voxel=RESOLUTION, limit=MAX_POINTS):
+    while True:
+        keys = np.floor(points / voxel).astype(np.int64)
+        _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+        inverse = inverse.reshape(-1)
+        if len(counts) <= limit:
+            sums = np.zeros((len(counts), 3))
+            np.add.at(sums, inverse, points)
+            return (sums / counts[:, None]).astype(np.float32)
+        voxel *= 1.5
+
+
+def height_colors(points, floor):
+    t = np.clip((points[:, 2] - floor) / 2.0, 0, 1)
+    # Low = deep teal, high = warm sand: readable on both light and dark map tabs.
+    low, high = np.array([32, 96, 112]), np.array([232, 200, 150])
+    return (low + (high - low) * t[:, None]).astype(np.uint8)
+
+
+def write_ply(path, points, colors):
+    header = ('ply\nformat binary_little_endian 1.0\n'
+              f'element vertex {len(points)}\n'
+              'property float x\nproperty float y\nproperty float z\n'
+              'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n').encode()
+    rows = np.zeros(len(points), dtype=[('p', '<f4', 3), ('c', 'u1', 3)])
+    rows['p'], rows['c'] = points, colors
+    Path(path).write_bytes(header + rows.tobytes())
+
+
+def glb_points(points, colors):
+    """glTF 2 POINTS primitive. glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
+    pos = np.ascontiguousarray(np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1), dtype='<f4')
+    col = np.ascontiguousarray(np.concatenate([colors, np.full((len(colors), 1), 255, np.uint8)], 1))
+    blob = pos.tobytes() + col.tobytes()
+    gltf = {
+        'asset': {'version': '2.0', 'generator': 'foothold slam_worker'},
+        'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': 'slam_points'}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}],
+        'buffers': [{'byteLength': len(blob)}],
+        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': pos.nbytes},
+                        {'buffer': 0, 'byteOffset': pos.nbytes, 'byteLength': col.nbytes}],
+        'accessors': [
+            {'bufferView': 0, 'componentType': 5126, 'count': len(pos), 'type': 'VEC3',
+             'min': pos.min(0).tolist(), 'max': pos.max(0).tolist()},
+            {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(col), 'type': 'VEC4'}],
+    }
+    text = json.dumps(gltf, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    blob += b'\0' * (-len(blob) % 4)
+    total = 12 + 8 + len(text) + 8 + len(blob)
+    return (b'glTF' + struct.pack('<II', 2, total) + struct.pack('<II', len(text), 0x4E4F534A) + text
+            + struct.pack('<II', len(blob), 0x004E4942) + blob)
+
+
+# ---------- job runner ----------
+
+def _command(name):
+    value = os.environ.get(name, '').strip()
+    return shlex.split(value) if value else None
+
+
+_TOOL_PGID = None                 # process group of the tool running now (job child only)
+PDEATH_SIGNAL = signal.SIGUSR1   # not SIGTERM, so nothing that handles SIGTERM can disable it
+_LIBC = None
+
+
+def _prctl(option, arg):
+    global _LIBC
+    import ctypes
+    if _LIBC is None:
+        _LIBC = ctypes.CDLL(None, use_errno=True)
+    return _LIBC.prctl(option, arg)
+
+
+def _tool_preexec():
+    _prctl(1, signal.SIGKILL)    # PR_SET_PDEATHSIG: the tool leader dies with the job child
+
+
+def _read(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def _tool_group_live(pgid):
+    """True while any process in group `pgid` has a thread that is not a zombie. /proc is read as
+    bytes (process names need not be UTF-8) and a zombie leader with live threads counts."""
+    for entry in os.listdir(b'/proc'):
+        if not entry.isdigit():
+            continue
+        try:
+            stat = _read(b'/proc/' + entry + b'/stat')
+            if int(stat[stat.rindex(b')') + 2:].split()[2]) != pgid:
+                continue
+            tasks = os.listdir(b'/proc/' + entry + b'/task')
+        except (OSError, ValueError, IndexError):
+            continue
+        for task in tasks:
+            try:
+                tstat = _read(b'/proc/' + entry + b'/task/' + task + b'/stat')
+            except OSError:
+                continue
+            if tstat[tstat.rindex(b')') + 2:].split()[0] not in (b'Z', b'X'):
+                return True
+    return False
+
+
+def _stop_tool_group(pgid, grace_s):
+    """SIGTERM the tool's own process group, wait, SIGKILL, then confirm nothing in it still runs.
+    The leader is not reaped yet (waitid WNOWAIT), so `pgid` cannot belong to anyone else."""
+    import time
+    for sig, wait in ((signal.SIGTERM, grace_s), (signal.SIGKILL, 5.0)):
+        if not _tool_group_live(pgid):
+            return
+        _killpg(pgid, sig)
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            if not _tool_group_live(pgid):
+                return
+            time.sleep(0.05)
+    raise StageError('SLAM_POST_TOOL_STUCK', '도구 프로세스가 멈추지 않습니다.')
+
+
+def _on_term(signum, frame):
+    """Job child: SIGTERM from the supervisor (deadline) or PDEATH_SIGNAL from the kernel
+    (supervisor died) ends the running tool's group, then the job child's own group."""
+    if _TOOL_PGID:
+        _killpg(_TOOL_PGID, signal.SIGKILL)
+    os.killpg(os.getpgrp(), signal.SIGKILL)
+
+
+def _run(argv, log, timeout, code):
+    """Run a tool in its own process group. Whatever way it ends, its whole group is stopped and
+    confirmed empty before the tool leader is reaped and before any output is read."""
+    global _TOOL_PGID
+    with open(log, 'ab') as out:
+        try:
+            process = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT,
+                                       process_group=0, preexec_fn=_tool_preexec)
+        except OSError as exc:
+            raise StageError(code + '_UNAVAILABLE', f'실행할 수 없습니다: {exc.strerror}') from None
+        _TOOL_PGID = process.pid
+        try:
+            if not _waitid_nowait(process.pid, timeout):
+                _stop_tool_group(process.pid, 10)
+                raise StageError(code + '_TIMEOUT', f'{timeout} 초 안에 끝나지 않았습니다.')
+            # A tool that exits while leaving children behind must not keep writing our folders.
+            _stop_tool_group(process.pid, 2)
+        except BaseException:
+            _killpg(process.pid, signal.SIGKILL)
+            raise
+        finally:
+            returncode = process.wait()
+            _TOOL_PGID = None
+    if returncode != 0:
+        raise StageError(code + '_FAILED', f'종료 코드 {returncode}')
+
+
+def _save(folder, job):
+    J.write_json(Path(folder) / 'job.json', job)
+
+
+
+# --- GLIM input trim: skip the stand-up transient (lead 11/29 06:33) ---------------------------
+# 0520 bag: GLIM drifted 0.5-1.9 m while the robot stood still right after standing up (odom z
+# 0.05 -> 0.31 at 63 s); cutting the bag at stand-up + 1.5 s brought it to 0.12 m. The cut uses
+# /utlidar/robot_odom body height; without odom, or without a stand-up, the bag is used as is.
+STANDUP_RISE_M = 0.12
+
+
+def _cdr_string_end(data, offset):
+    offset = (offset + 3) & ~3
+    (size,) = struct.unpack_from('<I', data, offset)
+    return offset + 4 + size
+
+
+def odom_heights(db, topic):
+    """(bag receive time ns, x, y, z) of nav_msgs/Odometry rows in a rosbag2 sqlite file."""
+    with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
+        row = con.execute('SELECT id FROM topics WHERE name = ?', (topic,)).fetchone()
+        if row is None:
+            return []
+        out = []
+        for stamp, data in con.execute('SELECT timestamp, data FROM messages WHERE topic_id = ? ORDER BY timestamp', row):
+            body = bytes(data)[4:]                  # CDR encapsulation header
+            end = _cdr_string_end(body, 8)          # header.stamp, frame_id
+            end = _cdr_string_end(body, end)        # child_frame_id
+            end = (end + 7) & ~7
+            out.append((stamp, *struct.unpack_from('<3d', body, end)))
+        return out
+
+
+STANDUP_MAX_S = 3.0          # search window for the rise
+STANDUP_RISE_S = 1.5         # 10 -> 90 % of the rise; the Go2 stands up in ~1 s
+STANDUP_MAX_TRAVEL_M = 0.2   # stands up in place
+SURVEY_STARTED_M = 0.3       # once the robot walked this far, never cut the survey
+
+
+def standup_cut(rows, settle_s, rise=STANDUP_RISE_M):
+    """Bag time (ns) to start GLIM from, or None when the bag does not begin with a stand-up.
+
+    A stand-up starts from a steady height (1 s before it varies < 2 cm), rises `rise` m or more
+    with a 10-90 % rise time under STANDUP_RISE_S, moves less than STANDUP_MAX_TRAVEL_M
+    horizontally, and happens before the robot has walked SURVEY_STARTED_M. Walking up a
+    ramp or a slow lift does not qualify, so the survey is never cut by mistake."""
+    if len(rows) < 20:
+        return None
+    a = np.array(rows, dtype=float)
+    t = np.array([r[0] for r in rows], dtype=np.int64)
+    xy, z = a[:, 1:3], a[:, 3]
+    travel = np.linalg.norm(xy - xy[0], axis=1)
+    second = 1_000_000_000
+    for i in range(len(rows)):
+        if travel[i] > SURVEY_STARTED_M:
+            return None
+        before = z[int(np.searchsorted(t, t[i] - second)):i + 1]
+        if np.ptp(before) > 0.02:
+            continue
+        j_end = int(np.searchsorted(t, t[i] + int(STANDUP_MAX_S * 1e9), side='right'))
+        above = z[i:j_end] - z[i] >= rise
+        # Every crossing from this baseline, not only the first: a spike that falls back is
+        # skipped and the real stand-up after it is still found. After a rejected transient that
+        # came back near the baseline (below half the rise), the next rise is measured only from
+        # there, so the spike never stands in for its 10 % or 90 % point. A dip that stays high
+        # is part of one continuous lift and keeps the earlier start (a slow lift stays slow).
+        starts = np.flatnonzero(above & ~np.r_[False, above[:-1]])
+        ends = np.flatnonzero(above & ~np.r_[above[1:], False]) + 1
+        floor, rejected = i, None
+        for j, after in zip(i + starts, i + ends):
+            j, after = int(j), int(after)
+            if rejected is not None and z[rejected:j].min() < z[i] + rise / 2:
+                floor = rejected
+            spike_end, rejected = rejected, after
+            if np.linalg.norm(xy[j] - xy[i]) > STANDUP_MAX_TRAVEL_M:
+                continue
+            top = float(np.median(z[j:int(np.searchsorted(t, t[j] + second, side='right'))]))
+            if top - z[i] < rise:
+                continue  # the height must stay up
+            ten, ninety = z[i] + 0.1 * (top - z[i]), z[i] + 0.9 * (top - z[i])
+            low = j
+            while low > floor and z[low - 1] >= ten:
+                low -= 1      # start of this rise, not earlier than the last rejected crossing
+            # The 90 % point is the upward 90 % crossing that leads into this held rise: never on an
+            # earlier spike, never before this rise's start or the last rejected crossing.
+            first = max(low, spike_end) if spike_end is not None else low
+            if z[j] >= ninety:
+                up = j
+                while up > first and z[up - 1] >= ninety:
+                    up -= 1
+            else:
+                up = j + int(np.argmax(z[j:] >= ninety))
+            if (t[up] - t[low]) / 1e9 > STANDUP_RISE_S:
+                continue
+            return int(t[up] + settle_s * 1e9)
+    return None
+
+
+def _yaml_metadata(bag_name, topics, counts, first, last):
+    """rosbag2 metadata.yaml written as JSON (valid YAML 1.2, read by yaml-cpp).
+
+    Topic strings come from the uploaded db; serialising a structure keeps every one of them a
+    scalar, so none can add files or keys to the document GLIM and the 3DGS trainer read."""
+    total = int(sum(counts.values()))
+    duration = {'nanoseconds': int(last - first)}
+    start = {'nanoseconds_since_epoch': int(first)}
+    info = {
+        'version': 5, 'storage_identifier': 'sqlite3', 'duration': duration, 'starting_time': start,
+        'message_count': total,
+        'topics_with_message_count': [
+            {'topic_metadata': {'name': str(name), 'type': str(kind), 'serialization_format': str(fmt),
+                                'offered_qos_profiles': str(qos or '')},
+             'message_count': int(counts.get(tid, 0))}
+            for tid, name, kind, fmt, qos in topics],
+        'compression_format': '', 'compression_mode': '',
+        'relative_file_paths': [bag_name],
+        'files': [{'path': bag_name, 'starting_time': start, 'duration': duration, 'message_count': total}],
+    }
+    return json.dumps({'rosbag2_bagfile_information': info}, ensure_ascii=True, indent=1) + '\n'
+
+
+def _bag_db(raw):
+    dbs = sorted(raw.glob('*.db3'))
+    if len(dbs) != 1:
+        raise StageError('SLAM_RAW_KIND_UNKNOWN', '녹화는 sqlite 파일 하나여야 합니다.')
+    return dbs[0]
+
+
+def _fresh(path):
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+    return path
+
+
+def _topics(con):
+    cols = [r[1] for r in con.execute('PRAGMA table_info(topics)')]
+    rows = con.execute(f'SELECT {", ".join(cols)} FROM topics').fetchall()
+    picked = [(r[cols.index('id')], r[cols.index('name')], r[cols.index('type')], r[cols.index('serialization_format')],
+               r[cols.index('offered_qos_profiles')] if 'offered_qos_profiles' in cols else '') for r in rows]
+    return cols, rows, picked
+
+
+def link_bag(raw, out):
+    """Full recording for the readers: the uploaded db (hard link, else copy) plus metadata the server wrote.
+
+    The uploaded metadata.yaml is never handed to GLIM or the 3DGS trainer, so no reader
+    follows a path from the upload."""
+    db = _bag_db(raw)
+    _fresh(out)
+    target = out / 'bag_0.db3'
+    try:
+        os.link(db, target)
+    except OSError:
+        shutil.copyfile(db, target)
+    with sqlite3.connect(f'file:{target}?mode=ro', uri=True) as con:
+        _, _, picked = _topics(con)
+        counts = dict(con.execute('SELECT topic_id, COUNT(*) FROM messages GROUP BY topic_id').fetchall())
+        first, last = con.execute('SELECT MIN(timestamp), MAX(timestamp) FROM messages').fetchone()
+    if first is None:
+        raise StageError('SLAM_RAW_EMPTY', '녹화에 메시지가 없습니다.')
+    (out / 'metadata.yaml').write_text(_yaml_metadata(target.name, picked, counts, first, last))
+    return out
+
+
+def trim_bag(raw, out, cut_ns):
+    """Copy the sqlite bag in `raw` to `out` without messages before cut_ns, with fresh metadata."""
+    db = _bag_db(raw)
+    _fresh(out)
+    target = out / 'bag_0.db3'
+    with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:
+        # Same schema (tables, indexes) and every non-message row: rosbag2 reads `schema` (distro,
+        # version) and, on newer formats, `metadata`, so those rows must come along.
+        tables = src.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL").fetchall()
+        for _, sql in tables:
+            dst.execute(sql)
+        for name, _ in tables:
+            if name == 'messages' or name.startswith('sqlite_'):
+                continue
+            names = [r[1] for r in src.execute(f'PRAGMA table_info("{name}")')]
+            dst.executemany(f'INSERT INTO "{name}" ({", ".join(names)}) VALUES ({", ".join("?" * len(names))})',
+                            src.execute(f'SELECT {", ".join(names)} FROM "{name}"').fetchall())
+        _, _, picked = _topics(src)
+        rows = src.execute('SELECT topic_id, timestamp, data FROM messages WHERE timestamp >= ? ORDER BY timestamp', (cut_ns,))
+        counts, first, last = {}, None, None
+        while True:
+            chunk = rows.fetchmany(2000)
+            if not chunk:
+                break
+            dst.executemany('INSERT INTO messages (topic_id, timestamp, data) VALUES (?, ?, ?)', chunk)
+            for tid, stamp, _ in chunk:
+                counts[tid] = counts.get(tid, 0) + 1
+            first = chunk[0][1] if first is None else first
+            last = chunk[-1][1]
+        if first is None:
+            raise StageError('GLIM_TRIM_EMPTY', '일어선 뒤에 남은 녹화가 없습니다.')
+        for (sql,) in src.execute("SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"):
+            dst.execute(sql)
+    (out / 'metadata.yaml').write_text(_yaml_metadata(target.name, picked, counts, first, last))
+    return first
+
+
+def glim_input(folder, job):
+    """Bag folder GLIM should read (server-written metadata). Records the skipped seconds in job['glim_input']."""
+    raw, work = folder / 'raw', folder / 'work'
+    full = link_bag(raw, work / 'bag')
+    db = full / 'bag_0.db3'
+    settle = float(os.environ.get('FH_SLAM_GLIM_SETTLE_S', 1.5))
+    topic = os.environ.get('FH_SLAM_ODOM_TOPIC', '/utlidar/robot_odom')
+    try:
+        rows = odom_heights(db, topic)
+    except (sqlite3.DatabaseError, struct.error):
+        rows = []  # unreadable odom rows: GLIM gets the whole recording
+    if not rows:
+        job['glim_input'] = dict(skip_s=0.0, reason='no_odom')
+        return full
+    cut = standup_cut(rows, settle)
+    if cut is None:
+        job['glim_input'] = dict(skip_s=0.0, reason='no_standup')
+        return full
+    with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
+        (start,) = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
+    trim_bag(full, work / 'glim_input', cut)
+    job['glim_input'] = dict(skip_s=round((cut - start) / 1e9, 3), reason='standup')
+    return work / 'glim_input'
+
+
+def stage_glim(folder, job):
+    raw, dump = folder / 'raw', folder / 'work' / 'dump'
+    if job['input_kind'] == 'glim_dump':
+        return raw, 'SKIPPED'
+    cmd = _command('FH_SLAM_GLIM_CMD')
+    if cmd is None:
+        raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
+    if dump.exists():
+        dump.rename(folder / 'work' / f'dump.old.{job["attempts"]}')
+    dump.parent.mkdir(parents=True, exist_ok=True)
+    config = os.environ.get('FH_SLAM_GLIM_CONFIG') or str(DEFAULT_GLIM_CONFIG)
+    bag = glim_input(folder, job)
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"GLIM input {bag} {json.dumps(job['glim_input'])}\n")
+    _run(cmd + [str(bag), config, str(dump)], folder / 'worker.log',
+         int(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600)), 'GLIM')
+    if not (dump / 'graph.txt').is_file():
+        raise StageError('GLIM_DUMP_EMPTY', 'GLIM 이 결과 폴더를 만들지 않았습니다.')
+    return dump, 'DONE'
+
+
+SPLAT_FILES = ('splat.ply', 'splat.json', 'splat_preview.png')
+SPLAT_INTS = ('gaussians', 'iterations', 'frames', 'train_frames', 'test_frames')
+SPLAT_FLOATS = ('psnr_train', 'psnr_test', 'clock_offset_s', 'seconds', 'gpu_peak_mib')
+
+
+def splat_report(detail):
+    """Fields of the MappingPostSplat contract from the trainer's splat.json; anything malformed fails SPLAT."""
+    if not isinstance(detail, dict):
+        raise StageError('SPLAT_REPORT_INVALID', '3DGS 결과 보고 형식이 올바르지 않습니다.')
+    out = {}
+    for key in SPLAT_INTS:
+        if key in detail:
+            value = detail[key]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise StageError('SPLAT_REPORT_INVALID', f'3DGS 결과 보고의 {key} 값이 올바르지 않습니다.')
+            out[key] = value
+    for key in SPLAT_FLOATS:
+        if key in detail:
+            value = detail[key]
+            if value is None:  # e.g. psnr_test with no holdout frames; the contract allows null
+                out[key] = None
+                continue
+            if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+                    or (key in ('seconds', 'gpu_peak_mib') and value < 0)):
+                raise StageError('SPLAT_REPORT_INVALID', f'3DGS 결과 보고의 {key} 값이 올바르지 않습니다.')
+            out[key] = float(value)
+    if 'image_size' in detail:
+        size = detail['image_size']
+        if (not isinstance(size, list) or len(size) != 2
+                or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in size)):
+            raise StageError('SPLAT_REPORT_INVALID', '3DGS 결과 보고의 image_size 값이 올바르지 않습니다.')
+        out['image_size'] = size
+    if 'extrinsic' in detail:
+        if detail['extrinsic'] not in ('configured', 'guess'):
+            raise StageError('SPLAT_REPORT_INVALID', '3DGS 결과 보고의 extrinsic 값이 올바르지 않습니다.')
+        out['extrinsic'] = detail['extrinsic']
+    return out
+
+
+def stage_splat(folder, job, dump):
+    # Nothing from an earlier attempt may be published as this attempt's result.
+    for name in SPLAT_FILES:
+        (folder / 'out' / name).unlink(missing_ok=True)
+    cmd = _command('FH_SLAM_SPLAT_CMD')
+    if cmd is None:
+        return 'SKIPPED', dict(status='미구현', reason='3DGS 학습 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_SPLAT_CMD).')
+    if job['input_kind'] != 'rosbag':
+        return 'SKIPPED', dict(status='SKIPPED', reason='카메라 영상이 든 녹화가 있어야 3DGS 를 만듭니다.')
+    attempt = _fresh(folder / 'work' / f'splat-{job["attempts"]}')
+    out = attempt / 'splat.ply'
+    _run(cmd + [str(folder / 'work' / 'bag'), str(dump), str(out)], folder / 'worker.log',
+         int(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400)), 'SPLAT')
+    if not out.is_file() or out.is_symlink():
+        raise StageError('SPLAT_EMPTY', '3DGS 결과 파일이 없습니다.')
+    report = attempt / 'splat.json'
+    try:
+        detail = json.loads(report.read_text()) if report.is_file() else {}
+    except (ValueError, UnicodeDecodeError):
+        raise StageError('SPLAT_REPORT_INVALID', '3DGS 결과 보고를 읽을 수 없습니다.') from None
+    summary = splat_report(detail)
+    for name in SPLAT_FILES:
+        if (attempt / name).is_file() and not (attempt / name).is_symlink():
+            os.replace(attempt / name, folder / 'out' / name)
+    return 'DONE', dict(status='DONE', **summary)
+
+
+def process(folder):
+    folder = Path(folder)
+    job = J.read(folder)
+    J.transition(job, 'RUNNING', attempts=job['attempts'] + 1)
+    _save(folder, job)
+    (folder / 'out').mkdir(exist_ok=True)
+
+    def step(stage, result=None):
+        job['stage'] = stage
+        if result:
+            job['stages'][stage] = result
+        _save(folder, job)
+
+    try:
+        step('GLIM')
+        dump, result = stage_glim(folder, job)
+        step('GLIM', result)
+        points, traj = load_dump(dump)
+
+        step('TOPVIEW')
+        points, traj, tilt = level(points, traj)
+        png, meta = topview(points, traj)
+        meta['leveled_deg'] = round(tilt, 3)
+        (folder / 'out' / 'topview.png').write_bytes(png)
+        J.write_json(folder / 'out' / 'topview.json', meta)
+        job['outputs'].update({'topview.png': True, 'topview.json': True})
+        step('TOPVIEW', 'DONE')
+
+        step('POINTS')
+        small = decimate(points)
+        colors = height_colors(small, meta['floor_z'])
+        write_ply(folder / 'out' / 'points.ply', small, colors)
+        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors))
+        job['outputs'].update({'points.ply': True, 'points.glb': True})
+        job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
+            floor_z=meta['floor_z'], leveled_deg=meta['leveled_deg'], grid=[meta['width'], meta['height']], resolution=meta['resolution'],
+            path_length_m=round(float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum()), 3) if len(traj) > 1 else 0.0,
+            glim_skip_s=job.get('glim_input', {}).get('skip_s'), glim_skip_reason=job.get('glim_input', {}).get('reason'))
+        step('POINTS', 'DONE')
+    except StageError as exc:
+        job['stages'][job['stage']] = 'FAILED'
+        J.transition(job, 'FAILED', error_code=exc.code, reason=exc.reason)
+        _save(folder, job)
+        return job
+    except Exception as exc:  # keep the job inspectable; the log holds the trace
+        with open(folder / 'worker.log', 'a') as log:
+            log.write(f'{type(exc).__name__}: {exc}\n')
+        job['stages'][job['stage']] = 'FAILED'
+        J.transition(job, 'FAILED', error_code='SLAM_POST_INTERNAL', reason='후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+        _save(folder, job)
+        return job
+
+    # 3DGS is an extra: its failure leaves the map products DONE.
+    step('SPLAT')
+    try:
+        result, job['splat'] = stage_splat(folder, job, dump)
+        if result == 'DONE':
+            job['outputs']['splat.ply'] = True
+    except StageError as exc:
+        result, job['splat'] = 'FAILED', dict(status='FAILED', code=exc.code, reason=exc.reason)
+    except Exception as exc:  # optional stage: never strand the job in RUNNING
+        with open(folder / 'worker.log', 'a') as log:
+            log.write(f'SPLAT {type(exc).__name__}: {exc}\n')
+        result, job['splat'] = 'FAILED', dict(status='FAILED', code='SPLAT_INTERNAL', reason='3DGS 처리 중 오류가 났습니다.')
+    job['stages']['SPLAT'] = result
+    J.transition(job, 'DONE', stage=None)
+    _save(folder, job)
+    return job
+
+
+def pending(root):
+    return [p for p in sorted(root.iterdir()) if p.is_dir() and (J.read(p) or {}).get('state') == 'QUEUED']
+
+
+def _killpg(pgid, sig):
+    try:
+        os.killpg(pgid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def _waitid_nowait(pid, timeout):
+    """Wait until `pid` exits without reaping it: while it is a zombie its pid (and so its process
+    group id) cannot be reused, so a later killpg cannot reach an unrelated group."""
+    import time
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+        info = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+        if info is not None:
+            return True
+        if end is not None and time.monotonic() >= end:
+            return False
+        time.sleep(0.2)
+
+
+def recover(folder, attempts_before, reason_code, reason):
+    """After a job child ended abnormally, fail the job only if it still belongs to that attempt:
+    QUEUED with the old attempt count (the child never started it) or RUNNING with the child's
+    own count. A retry queued after the child saved its result is left alone."""
+    job = J.read(folder)
+    if not job:
+        return
+    ours = (job['state'] == 'QUEUED' and job['attempts'] == attempts_before) or \
+           (job['state'] == 'RUNNING' and job['attempts'] == attempts_before + 1)
+    if not ours:
+        return
+    if job['stage'] and job['state'] == 'RUNNING':
+        job['stages'][job['stage']] = 'FAILED'
+    J.transition(job, 'FAILED', error_code=reason_code, reason=reason)
+    _save(folder, job)
+
+
+def _tagged(pid, prefix):
+    """True if the process's environment has an entry starting with `prefix`. A zombie leader with
+    live threads hides its environ (EACCES or empty); its threads' environ still shows it."""
+    paths = [b'/proc/%d/environ' % pid]
+    for path in paths:
+        try:
+            data = _read(path)
+        except OSError:
+            data = b''
+        if any(e.startswith(prefix) for e in data.split(b'\0')):
+            return True
+        if not data and len(paths) == 1:
+            try:
+                paths += [b'/proc/%d/task/%s/environ' % (pid, t) for t in os.listdir(b'/proc/%d/task' % pid)]
+            except OSError:
+                pass
+    return False
+
+
+def _kill_tagged(prefix, wait_s=10.0):
+    """SIGKILL every process whose FH_SLAM_JOB tag starts with `prefix` (`<folder>.` covers every
+    attempt and every supervisor), through a pidfd opened and re-checked first (never a bare
+    numeric pid), until none is left. False if some remain."""
+    import errno
+    import time
+    entry = b'FH_SLAM_JOB=' + prefix.encode()
+    end = time.monotonic() + wait_s
+    while True:
+        left = 0
+        for name in os.listdir(b'/proc'):
+            if not name.isdigit() or not _tagged(int(name), entry):
+                continue
+            try:
+                fd = os.pidfd_open(int(name))
+            except OSError as exc:
+                if exc.errno != errno.ESRCH:
+                    left += 1             # matched but not pinned (EMFILE ...): not resolved
+                continue
+            try:
+                if _tagged(int(name), entry):     # the pidfd now pins this very process
+                    left += 1
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            finally:
+                os.close(fd)
+        if not left:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+
+
+def _stuck_marker(root):
+    return Path(root) / '.stuck.json'
+
+
+def _mark_stuck(root, folder, prefix):
+    J.write_json(_stuck_marker(root), {'session_id': Path(folder).name, 'prefix': prefix})
+
+
+def _barrier_clear(root):
+    """Under the queue lock: a worker starts nothing while a survivor from a cleanup timeout lives."""
+    marker = _stuck_marker(root)
+    if not marker.is_file():
+        return True
+    try:
+        prefix = json.loads(marker.read_text())['prefix']
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not _kill_tagged(prefix):
+        return False
+    marker.unlink(missing_ok=True)
+    return True
+
+
+def _finalize_stuck(folder, attempts_before):
+    """The attempt's processes would not die: FAILED SLAM_POST_TOOL_STUCK, even over a DONE the child
+    wrote. A retry queued meanwhile is failed too; the barrier would hold it anyway."""
+    job = J.read(folder)
+    if not job or job['attempts'] not in (attempts_before, attempts_before + 1):
+        return
+    if job['state'] == 'RUNNING' and job['stage']:
+        job['stages'][job['stage']] = 'FAILED'
+    job.update(state='FAILED', error_code='SLAM_POST_TOOL_STUCK', reason='도구 프로세스가 멈추지 않습니다. 관리자에게 알려 주세요.',
+               updated_at=J.utc())
+    _save(folder, job)
+
+
+def run_job(folder, timeout, lock_fd):
+    """Process one job in a child process that leads its own session (tools run in groups of their
+    own). The child inherits the queue lock fd and dies with the supervisor (PR_SET_PDEATHSIG).
+    Past the deadline the supervisor killpgs the child's group; after the child ends, it kills
+    every process carrying this attempt's FH_SLAM_JOB tag before the job is marked or the next one
+    starts. Returns False when such a process would not die."""
+    folder = Path(folder).resolve()
+    attempts_before = J.read(folder)['attempts']
+    prefix = f'{folder.name}.'
+    # Old tools of this folder (an earlier attempt, a supervisor that died) must not write into it
+    # while the new attempt runs.
+    if not _kill_tagged(prefix):
+        _mark_stuck(folder.parent, folder, prefix)
+        return False
+    tag = f'{prefix}{attempts_before + 1}.{os.getpid()}'
+    child = subprocess.Popen([sys.executable, '-m', 'apps.server.fh_server.slam_worker', '--job', str(folder), str(os.getpid())],
+                             cwd=REPO, start_new_session=True, stdin=subprocess.DEVNULL, pass_fds=(lock_fd,),
+                             env={**os.environ, 'PYTHONPATH': str(REPO), 'FH_SLAM_JOB': tag})
+    pgid = child.pid
+    timed_out = False
+    try:
+        if not _waitid_nowait(pgid, timeout):
+            timed_out = True
+            _killpg(pgid, signal.SIGTERM)
+            if not _waitid_nowait(pgid, 10):
+                _killpg(pgid, signal.SIGKILL)
+                _waitid_nowait(pgid, None)
+    finally:
+        _killpg(pgid, signal.SIGKILL)   # the zombie leader keeps the pgid ours
+        child.wait()
+    # Tools run in their own groups; whatever of this attempt outlived the child is found by the
+    # FH_SLAM_JOB tag every tool inherits, before this job is marked or the next one starts.
+    if not _kill_tagged(prefix):
+        _mark_stuck(folder.parent, folder, prefix)
+        _finalize_stuck(folder, attempts_before)
+        return False
+    if timed_out:
+        recover(folder, attempts_before, 'SLAM_POST_JOB_TIMEOUT', f'처리가 {int(timeout)} 초 안에 끝나지 않았습니다. 다시 시도해 주세요.')
+    elif child.returncode != 0:
+        recover(folder, attempts_before, 'SLAM_POST_INTERNAL', '후처리 중 오류가 났습니다. 다시 시도해 주세요.')
+    return True
+
+
+def _job_child(folder, supervisor_pid):
+    signal.signal(signal.SIGTERM, _on_term)
+    signal.signal(PDEATH_SIGNAL, _on_term)
+    try:
+        _prctl(1, PDEATH_SIGNAL)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass
+    if os.getppid() != supervisor_pid:
+        return 1  # the supervisor died before the death signal was set
+    process(folder)
+    return 0
+
+
+def job_timeout():
+    """Per job: both tool limits plus 30 min for reading, levelling and map building."""
+    glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
+    splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
+    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + splat + 1800))
+
+
+def run_all(files_root):
+    """Drain the queue under one lock, one child process per job (per-job deadline, no queue-wide
+    one). After releasing the lock, look again: a job queued between the last empty scan and the
+    release would otherwise be left with no worker (its own wake-up lost the lock)."""
+    root = Path(files_root).resolve() / 'slam-post'
+    root.mkdir(parents=True, exist_ok=True)
+    handled = 0
+    while True:
+        with open(root / '.worker.lock', 'w') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return handled  # the lock holder rescans after it releases
+            if not _barrier_clear(root):
+                return handled  # a survivor of an earlier cleanup timeout still lives
+            # A RUNNING job seen while we hold the only lock lost its worker.
+            for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+                job = J.read(folder)
+                if job and job['state'] == 'RUNNING':
+                    J.transition(job, 'FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.')
+                    _save(folder, job)
+            while True:
+                queued = pending(root)
+                if not queued:
+                    break
+                if not run_job(queued[0], job_timeout(), lock.fileno()):
+                    return handled  # a tool would not die: the stuck marker holds the queue
+                handled += 1
+        if not pending(root):
+            return handled
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 4 and sys.argv[1] == '--job':
+        sys.exit(_job_child(sys.argv[2], int(sys.argv[3])))
+    sys.exit(0 if run_all(sys.argv[1]) >= 0 else 1)

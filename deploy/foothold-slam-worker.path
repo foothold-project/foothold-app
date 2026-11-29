@@ -1,0 +1,10 @@
+# API 가 원본 올리기를 끝내거나 다시 처리를 받으면 slam-post/.queue 에 한 줄을 더한다 → 작업기 실행.
+[Unit]
+Description=Wake the Foothold SLAM worker when a job is queued
+
+[Path]
+PathModified=/var/lib/foothold/files/slam-post/.queue
+Unit=foothold-slam-worker.service
+
+[Install]
+WantedBy=multi-user.target
