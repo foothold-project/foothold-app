@@ -278,6 +278,13 @@ async def run(settings, command, cfg=None):
         if cfg is not None:
             from foothold_agent.phone.observer import DiscardSink
             hub, session, local, journal, verifier = build_hub(cfg, sink, settings, pose, __import__('time').monotonic)
+            weak_joint = bool(os.environ.get('FH_SIM_WEAK_JOINT'))
+            person = os.environ.get('FH_SIM_DEMO_PERSON') == '1'
+            if weak_joint or person:
+                from .demo_incidents import DemoIncidents
+                demo = DemoIncidents(now=hub.now, temperature=weak_joint, person=person)
+                local.velocity_filter = lambda binding, velocity: demo.velocity(
+                    hub.runs, binding, velocity, bridge.inputs.telemetry.snapshot)
             ready_file = os.environ.get('FH_SIM_READY_FILE')
             connect = session.connect
             def ready_connect():  # same readiness rule as ReadySession: only after the authenticated WS opened

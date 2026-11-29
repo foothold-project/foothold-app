@@ -30,13 +30,19 @@ PARAM_TYPES = {
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
+    'temperature': 'number',
     'compensation': 'compensation', 'approved': 'bool', 'approval_kind': 'approval_kind',
     **{name + '_text': 'number_text' for name in (
-        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery')},
+        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')},
 }
+
+DEMO_INCIDENT_CODES = frozenset(('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP'))
 
 # event message code -> params it carries (all keys always present, values may be null).
 EVENT_MESSAGE_PARAMS = {
+    'DEMO_TEMP_CAUTION': ('time', 'robot', 'temperature', 'temperature_text'),
+    'DEMO_TEMP_WARNING': ('time', 'robot', 'temperature', 'temperature_text'),
+    'DEMO_PERSON_STOP': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
     'ACTION_NOT_ALLOWED': ('time', 'robot'),
     'ACTION_MOVING': ('time', 'robot'),
@@ -223,6 +229,7 @@ EVENT_MESSAGE_PARAMS = {
 
 # notification title codes (no params).
 NOTICE_TITLE_CODES = (
+    'NOTICE_DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_WARNING', 'NOTICE_DEMO_PERSON_STOP',
     'NOTICE_STOP_REQUESTED', 'NOTICE_STOP_CONFIRMED', 'NOTICE_APPROVAL_REQUESTED', 'NOTICE_APPROVAL_DECIDED',
     'NOTICE_APPROVAL_CANCELED', 'NOTICE_APPROVAL_STALE', 'NOTICE_ASSIGNMENT_STALE', 'NOTICE_LEASE_REQUESTED',
     'NOTICE_LINK_LOST', 'NOTICE_BATTERY_LOW', 'NOTICE_ROUTE_DEVIATION', 'NOTICE_RUN_FAILED', 'NOTICE_RUN_COMPLETED',

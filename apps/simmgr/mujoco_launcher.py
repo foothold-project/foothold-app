@@ -105,6 +105,7 @@ class MujocoLauncher:
         self.base_env = {k: source[k] for k in (*BASE_KEYS, *SIM_KEYS) if k in source}
         self.base_env.setdefault('PATH', os.defpath)
         self.weak = weak_joints(source.get('FH_SIM_WEAK_JOINTS'))  # never in base_env: only the named slot gets its tier
+        self.demo_person_robot = source.get('FH_SIM_DEMO_PERSON_ROBOT')
         self.ready_timeout, self.stop_timeout = ready_timeout, stop_timeout
         self.children = {}
         self.world = None
@@ -150,6 +151,8 @@ class MujocoLauncher:
         env['FH_SIM_ROBOT_ID'] = slot.robot_id
         if slot.robot_id in self.weak:
             env['FH_SIM_WEAK_JOINT'] = self.weak[slot.robot_id]  # demo weak joint (child.mjs --weak-joint)
+        if slot.robot_id == self.demo_person_robot:
+            env['FH_SIM_DEMO_PERSON'] = '1'
         vitals = credentials.get('vitals')
         if vitals:
             # Same body restart: the server's last received report (SimVitalsStart), never a made-up value.

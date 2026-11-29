@@ -11,7 +11,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, TypeAdapter, ValidationError, create_model, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
 from .teleop import SIM_CEILING, sim_box, within_sim_ceiling
-from .messages import MESSAGE_PARAMS, PARAM_TYPES
+from .messages import DEMO_INCIDENT_CODES, MESSAGE_PARAMS, PARAM_TYPES
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
@@ -1579,6 +1579,8 @@ class AgentEvent(AgentInput):
         identity = {'agent_instance_id', 'report_seq', 'monotonic_s'} & self.model_fields_set
         if identity and len(identity) != 3:
             raise ValueError('report identity and monotonic time must be supplied together')
+        if self.code in DEMO_INCIDENT_CODES and (len(identity) != 3 or 'run_id' not in self.data):
+            raise ValueError('demo incidents require durable run identity')
         if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             if len(identity) != 3:
                 raise ValueError('run events require durable report identity')

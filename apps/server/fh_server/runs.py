@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from apps.contracts import models as C
+from apps.contracts.messages import DEMO_INCIDENT_CODES
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
@@ -447,6 +448,9 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
             run.ended_at = received
             run.wait_reason = None
     elif msg.t == 'event':
+        if msg.code in DEMO_INCIDENT_CODES and (
+                not robot.demo or run is None or not run.simulation or history):
+            raise ReportRejected('RUN_REPORT_STATE')
         if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             body = {'RUN_WAYPOINT_ARRIVED': C.RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': C.RunWaypointRecorded,
                     'RUN_WAYPOINT_SKIPPED': C.RunWaypointSkipped}[msg.code].model_validate(msg.data)
@@ -502,7 +506,8 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
         data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}
         ev = render(db, Event(org_id=org_id, robot_id=robot.id,
             run_id=run.id if run else None, at=received, robot_at=msg.robot_at,
-            code=msg.code, severity=msg.severity.upper(), category='RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
+            code=msg.code, severity=msg.severity.upper(),
+            category='SAFETY' if msg.code in DEMO_INCIDENT_CODES else 'RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
             data=public_data({**data, **{k: clean[k] for k in
                 ('agent_instance_id', 'report_seq', 'monotonic_s') if k in clean}})), agent=True)
         db.add(ev)

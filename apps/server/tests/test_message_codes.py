@@ -178,9 +178,11 @@ def test_variant_texts_have_their_own_codes():
 def test_notification_titles_have_codes_and_keep_the_korean_title():
     from apps.contracts import messages as R
     from apps.server.fh_server import notifications
-    assert set(notifications.KINDS) == set(OLD_TITLES)
+    expected = {**OLD_TITLES, 'DEMO_TEMP_CAUTION': '관절 온도 주의',
+                'DEMO_TEMP_WARNING': '관절 온도 경고', 'DEMO_PERSON_STOP': '사람 감지 정지'}
+    assert set(notifications.KINDS) == set(expected)
     assert set(notifications.TITLES) == set(R.NOTICE_TITLE_CODES)
-    for code, title in OLD_TITLES.items():
+    for code, title in expected.items():
         title_code = notifications.KINDS[code][1]
         assert title_code in R.NOTICE_TITLE_CODES and notifications.TITLES[title_code] == title
     assert notifications.TITLES['NOTICE_ASSIGNMENT_STALE'] == '배정 대상 변경으로 승인 불가'
