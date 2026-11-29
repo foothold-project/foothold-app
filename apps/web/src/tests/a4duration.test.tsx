@@ -1,0 +1,99 @@
+// A4 조종권 요청 기간(조정 21:13 · 서버 24fe8c22): 요청 기간 고르기 · 총괄 알림 기간 · 기간 끝 글 · PERMANENT 수락 = 담당 바꾸기 PATCH. 가짜 WS 만
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenState } from '../../../contracts/ts';
+import { App } from '../App';
+import { ROBOTS, USERS, type Robot } from './fixtures';
+import { FakeWS, lease, state } from './fakeWs';
+import { simTune } from '../phone';
+import { api } from '../api';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
+const PARK = { id: 'u-park', name: '박OO' }, LEE = { id: 'u-lee', name: '이OO' }, KIM = { id: 'u-kim', name: '김OO' };
+const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 30, link_loss_wait_s: 30 };
+let settingsMock: { mockRestore(): void };
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+});
+afterEach(() => { act(() => root?.unmount()); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
+function mount(user: string, robots: Robot[], phone = false, hash = '#/fleet') {
+  window.matchMedia = ((q: string) => ({ matches: phone, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = hash;
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+}
+const $ = (s: string) => box.querySelector<HTMLElement>(s);
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
+const leaseA = (r: string, holder: Parameters<typeof lease>[1], id: string | null, actions?: string, cause?: string) =>
+  ({ ...lease(r, holder, id), ...(actions ? { lease_actions: actions } : {}), ...(cause ? { cause } : {}) });
+let reply: (m: Record<string, unknown>) => unknown = () => ({ ok: true });
+function serve(...ids: string[]) {
+  w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
+  w.auto = (m) => { const x = reply(m); if (x !== null) w.recv({ t: 'reply', id: m.id, ...(x as object) }); };   // null = 답 안 함(아직 안 옴)
+  act(() => { w.open(); ids.forEach((id) => push(id)); });
+}
+const pick = (name: string) => click([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === name)!);
+const btn = () => $('[data-u4-lease]');
+const ON = (extra: Partial<Robot> = {}) => ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, ...extra } : r));
+beforeEach(() => { reply = () => ({ ok: true }); });
+
+
+// D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
+import { DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { EN } from '../lang.en';
+
+const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
+  assignee: { id: 'u-park', display_name: '박OO' }, robot_name: 'Go2-7', duration, expires_at: new Date(Date.now() + 30_000).toISOString() });
+
+describe('A4 요청 기간', () => {
+  it('로봇 탭 「조종권 요청」 → 기간 창 · 고르면 lease.request duration · 취소면 보냄 0', () => {
+    mount('u-lee', ON({ leaseActions: 'request' })); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, null, 'request')); });
+    click(btn()!);
+    expect($('[data-duration]')).not.toBeNull();
+    expect(w.of('lease.request')).toHaveLength(0);
+    click($('[data-duration-cancel]')!);
+    expect($('[data-duration]')).toBeNull();
+    expect(w.of('lease.request')).toHaveLength(0);
+    click(btn()!);
+    click($('[data-duration-pick="H1"]')!);
+    expect(w.of('lease.request').map((m) => [m.robot, m.duration])).toEqual([['r7', 'H1']]);
+    expect($('[data-duration]')).toBeNull();
+  });
+  it('총괄 알림에 기간이 보임 · 기간 없으면 기간 줄 없음', () => {
+    mount('u-kim', ON()); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    act(() => { w.recv(ask('TODAY')); });
+    expect(box.textContent).toContain(DURATION_NAME.TODAY);
+    expect(rt.get('r7').incoming?.duration).toBe('TODAY');
+  });
+  it('기간 끝(cause lease_period_end · holder null): 쥐었던 화면에 「돌려드렸습니다」 글', () => {
+    mount('u-lee', ON()); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, 'L1')); });
+    act(() => { w.recv(leaseA('r7', null, null, 'none', 'lease_period_end')); });
+    expect(rt.get('r7').lease).toBeNull();
+    expect(rt.get('r7').notice).toBe(PERIOD_END);
+  });
+  it('PERMANENT 수락: 수락 답이 오면 PATCH /robots/{id} owner_user_id = 요청자 · 다른 기간은 PATCH 없음', async () => {
+    const save = vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
+    try {
+      mount('u-kim', ON()); serve('r7');
+      act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+      act(() => { w.recv(ask('H1')); });
+      act(() => { rt.respond('r7', true); });
+      expect(save).not.toHaveBeenCalled();
+      act(() => { w.recv({ ...ask('PERMANENT'), request_id: 'q2' }); });
+      act(() => { rt.respond('r7', true); });
+      await act(async () => {});
+      expect(save).toHaveBeenCalledWith('r7', { owner_user_id: 'u-lee' });
+    } finally { save.mockRestore(); }
+  });
+  it('영어 키', () => {
+    for (const t of [PERIOD_END, ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
+  });
+});

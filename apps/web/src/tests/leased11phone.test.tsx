@@ -36,7 +36,8 @@ function serve() {
 }
 const leaseA = (holder: Parameters<typeof lease>[1], id: string | null, actions?: string) => ({ ...lease('r7', holder, id), ...(actions ? { lease_actions: actions } : {}) });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
-const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+// A4(조정 21:13): 「조종권 요청」 은 기간 창을 먼저 연다 → 이 파일의 요청 흐름 시험은 기간 1 시간을 고른 것으로 이어 감(기간 창 자체는 a4duration.test)
+const click = (el: Element) => { act(() => { (el as HTMLElement).click(); }); const d = document.querySelector<HTMLElement>('[data-duration-pick="H1"]'); if (d) act(() => { d.click(); }); };
 const btn = () => $('[data-u1-lease]');
 
 describe('D11 폰 조종 화면 조종권 단추', () => {

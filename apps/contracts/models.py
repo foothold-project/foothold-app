@@ -1046,10 +1046,25 @@ class ScreenSub(ScreenEnvelope):
     streams: list[Literal['state', 'rgb', 'depth', 'lidar', 'map']]
 
 
+# 조종권 요청 기간 (팀장 11/29 20:40 · A4). URGENT: 긴급 (조종을 끝내면 바로 반납 · 시간 끝 없음) · H1: 1 시간 ·
+# TODAY: 그날 23:59 (KST) 까지 · PERMANENT: 아예 (담당 바꾸기를 총괄이 결재 · 시간 끝 없음).
+# H1 · TODAY 는 총괄이 수락해 조종권이 넘어간 때부터 센다. 끝나면 서버가 0 으로 세우고 (잠그지 않음) 조종권을 푼다:
+# 쥐었던 화면은 lease 프레임 cause 'lease_period_end' 를 받고, 담당자는 요청 없이 다시 쥘 수 있다.
+LeaseDuration = Literal['URGENT', 'H1', 'TODAY', 'PERMANENT']
+
+
 class ScreenLease(ScreenRobot):
     # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
     t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
                'lease.recall', 'lease.return']
+    # lease.request 에만. 생략 · null = 기간 없음 (heartbeat 15 초 만료만). 다른 t 에 주면 거부한다.
+    duration: LeaseDuration | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode='after')
+    def duration_only_on_request(self):
+        if self.duration is not None and self.t != 'lease.request':
+            raise ValueError('duration is only for lease.request')
+        return self
 
 
 class ScreenRespond(ScreenRobot):
@@ -2215,14 +2230,15 @@ class ScreenLeaseUpdate(Contract):
     lease_id: UUID | None = None
     since: UTCDateTime | None
     # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28) or to the
-    # robot's assignee taking it back (owner_takeover, 11/29).
-    cause: Literal['admin_takeover', 'owner_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # robot's assignee taking it back (owner_takeover, 11/29), or when the requested period (H1 · TODAY)
+    # ended (lease_period_end, A4 11/29): the lease is freed and the assignee may take it without asking.
+    cause: Literal['admin_takeover', 'owner_takeover', 'lease_period_end'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ScreenLeaseRequested(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignee', 'robot_name'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('assignee', 'robot_name', 'duration'))
     t: Literal['lease.requested'] = 'lease.requested'
     robot: UUID
     request_id: UUID
@@ -2234,6 +2250,8 @@ class ScreenLeaseRequested(Contract):
     # 총괄 알림 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」: 요청 때 그 로봇 담당자 (없으면 null) · 로봇 이름.
     assignee: Person | None = None
     robot_name: str | None = None
+    # 요청한 기간 (LeaseDuration). 고르지 않았으면 null.
+    duration: LeaseDuration | None = None
 
 
 class ScreenLeaseResult(Contract):
@@ -2862,7 +2880,7 @@ class ApprovalLeasePreview(Contract):
     robot_id: UUID
     robot_name: str
     assignee: Person | None  # 요청 때 그 로봇 담당자
-    duration: str | None  # 요청 기간 자리 (방향만, 지금은 늘 null)
+    duration: str | None  # 요청 기간 (LeaseDuration 값 · 고르지 않았으면 null)
 
 
 class ApprovalDetail(Approval):

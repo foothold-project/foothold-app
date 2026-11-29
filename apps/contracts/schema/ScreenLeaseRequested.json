@@ -36,6 +36,24 @@
       ],
       "default": null
     },
+    "duration": {
+      "anyOf": [
+        {
+          "enum": [
+            "URGENT",
+            "H1",
+            "TODAY",
+            "PERMANENT"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Duration"
+    },
     "expires_at": {
       "format": "date-time",
       "title": "Expires At",

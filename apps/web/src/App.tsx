@@ -33,7 +33,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { EmptyRobots, HandoverWin, PcAsk } from './proto/u11';
+import { DurationWin, EmptyRobots, HandoverWin, PcAsk } from './proto/u11';
 import { Toasts } from './proto/toasts';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
@@ -649,6 +649,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
       <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
+      <Guard quiet><DurationWin robots={pool} /></Guard>
       {!inApp() && <Guard quiet><SimWindow /></Guard>}
     </div></div>;
   }
@@ -699,6 +700,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 담당자 · 총괄 경로 허가 요청(D11 Codex P2): 폰도 어느 화면에서나 창. 그 로봇 조종 화면이 열려 있으면 그 화면 창(askShown)이 그린다 */}
     <Guard quiet><PcAsk robots={pool} phone={phone} admin={user.role === 'ORG_ADMIN'} /></Guard>
     <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
+    <Guard quiet><DurationWin robots={pool} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div>;
 }
