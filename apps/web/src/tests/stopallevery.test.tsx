@@ -100,6 +100,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); });
     expect(w.of('stop').length).toBe(0); expect(controlPick.get()).toBe('k6'); expect(box.querySelector('.fh-pick')).not.toBeNull();
     act(() => { w.recv(lease('k6', { id: 'u-hold', name: '임무 대기' })); });
+    expect(bar().textContent).not.toContain('K6');   // 글 = 누르면 할 일(Codex 44df44ae P1)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
   });
@@ -111,6 +112,26 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { w.recv(state('k6', { latched: false, speed: 0.4 })); });
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1', 'k2', 'k5', 'k6']);
+  });
+  it('창이 닫혀 있고 고른 타일이 정지 가능 → 글에 그 이름 · 한 번 누름이 그 한 대', () => {
+    mount({}, ['k1', 'k2']);
+    act(() => { controlPick.set('k1'); });
+    expect(bar().textContent).toContain('K1');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['k1']);
+  });
+  // Codex 44df44ae P3: 구독에서 빠진 로봇(watch 끝 · 목록에서 빠짐)의 실시간 lease 기록도 지움
+  it('구독에서 빠진 로봇은 다시 구독돼도 lease 프레임 전에는 목록 holder', () => {
+    const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={listed} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k4', null)); });
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)).toBeNull();
+    act(() => { rt.follow(['k1', 'k2', 'k3', 'k5', 'k6']); });   // 목록 갱신으로 k4 가 구독에서 빠짐
+    expect(holderOf(listed.find((r) => r.id === 'k4')!)?.id).toBe('u-hold');
   });
   // reviewer ae6b4573 낮음: 끊기면(closed) 실시간 lease 기록을 비움 → 다시 붙은 뒤 lease 프레임 전에는 목록 요약 holder 로 판정
   it('끊긴 뒤 다시 붙으면 lease 프레임 전에는 목록 holder 가 다시 쓰임', () => {

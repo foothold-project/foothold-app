@@ -39,6 +39,7 @@ export type Live = {
   lease: string | null;                  // 내 연결의 lease_id(서버는 조종권자 연결에만 준다)
   rev: number;                           // 내 lease 가 바뀐 횟수 — 바뀌면 이전 입력은 버리고 새 중립부터
   neutral: boolean;
+  zeroed?: boolean;                      // 이 중립 뒤 0 명령을 실제로 보냄(재개는 이 뒤 · Codex 44df44ae P2). neutral 이 false 가 되면 함께 false
   busy: 'take' | 'give' | null;          // 넘김 중: take = 정지 확인 뒤 받는 중, give = 넘기는 중
   failed: boolean;                       // 마지막 넘김이 정지 확인 실패로 끝남(조종권 빔)
   fail?: { text: string; seq: number } | null;   // 마지막 조종권 실패 글과 그 차례(failStamp) — 늘 leaseFail 로 함께 바꿈(글만 바뀌지 않게 · Codex 31401128)
@@ -165,7 +166,7 @@ let failSeq = 0;
 export const failStamp = () => ++failSeq;
 const emit = () => { ver++; subs.forEach((f) => f()); };
 const get = (id: string) => live.get(id) ?? EMPTY;
-const set = (id: string, p: Partial<Live>) => { live.set(id, { ...get(id), ...p }); emit(); };
+const set = (id: string, p: Partial<Live>) => { const n = { ...get(id), ...p }; if (!n.neutral) n.zeroed = false; live.set(id, n); emit(); };
 /** 조종권 실패 한 곳: 안내 글과 실패 차례를 같이 담는다(모든 조종권 오류 길) */
 const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
 /** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
@@ -257,7 +258,7 @@ function probe() {
 function closed(code: number, upMs: number) {
   sock = null; leaseSeen.clear();   // 새 연결의 lease 프레임 전까지는 목록 요약 holder
   // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
-  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
+  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, zeroed: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
   if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
   const fail = [...waiting.values()]; waiting.clear();
   fail.forEach((f) => f({ t: 'reply', id: '', ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }));
@@ -388,7 +389,7 @@ function onLease(m: ScreenLeaseUpdate) {
   if (r && m.lease_id !== r.lease && (!holder || holder.type === 'RUN' || holder.id !== r.me)) Object.assign(p, { releasing: null, released: l.released + 1 });
   set(m.robot, p);
   if (lease && !robots.includes(m.robot)) { lent.add(m.robot); robots = [...robots, m.robot]; subscribe(); }   // 허가로 쥠 = 상태를 받음(서버가 ROBOT_READ 를 빌려줌)
-  else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); subscribe(); }
+  else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); leaseSeen.delete(m.robot); subscribe(); }
   if (lease && (!active.get(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
 }
 
@@ -479,7 +480,7 @@ export const rt = {
     for (const id of [...lent]) if (ids.includes(id)) lent.delete(id);   // 빌리던 로봇이 목록(영구 권한)에 들어옴 = 더는 빌림 아님(끊김 정리에서 빼지 않게 · Codex e7c6d551)
     for (const id of lent) if (!ids.includes(id) && !revoked.has(id)) ids = [...ids, id];   // 허가로 쥔 로봇은 목록 갱신에도 놓지 않음
     if (ids.join() === robots.join()) return;
-    for (const id of robots) if (!ids.includes(id)) { leave(id); live.delete(id); last.delete(id); gens.delete(id); }
+    for (const id of robots) if (!ids.includes(id)) { leave(id); live.delete(id); last.delete(id); gens.delete(id); leaseSeen.delete(id); }   // 구독에서 빠지면 실시간 lease 기록도(Codex 44df44ae P3)
     robots = ids;
     subscribe();
     emit();
@@ -602,7 +603,7 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) cmdAt.set(id, now());   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».
