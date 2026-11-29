@@ -337,7 +337,7 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   it('u1 아래 동작 줄: 세로면 손잡이(아래 14 + 118) 위 틈 14 에 좌우 12 로 펴고, 좁으면 두 줄로 접음(390 · 360 폭에서 일곱 단추 모두 화면 안)', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
     expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로
-    expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:calc(14px + 118px + 14px);flex-wrap:wrap;row-gap:18px');
+    expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:var(--u1-act-b);flex-wrap:wrap;row-gap:18px');
     expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px/);
     // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
     expect(7 * 44).toBeLessThanOrEqual(360 - 24);
@@ -345,8 +345,12 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   it('u1 손잡이 둘(세로): 320~430 폭 어디서도 닿는 칸이 겹치지 않음 · 크기는 폭 따라 곧게(343 이하 ≥ 92 · 그 위 ≥ 96) · 사이 ≥ 12 · 정지와 ≥ 12', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css);
     const vars = rule(p, '.proto.u1d')!;
-    expect(vars).toBe('--u1-w:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));--u1-stick:clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px);--u1-stick-l:clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px);--u1-stick-r:clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)');
-    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick)');
+    const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
+    expect(v('u1-w')).toBe('calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))');
+    expect(v('u1-stick')).toBe('clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px)');
+    expect(v('u1-stick-l')).toBe('clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px)');
+    expect(v('u1-stick-r')).toBe('clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)');
+    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)');
     expect(rule(p, '.u1d .stick.v')).toBe('left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))');
     expect(rule(p, '.u1d .stick.h')).toBe('right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))');
     expect(css).not.toMatch(/max-width:343px/);   // 폭 구간 끊김(343 → 108 · 344 → 96) 없음
@@ -365,6 +369,23 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
       prev = s;
     }
     expect([S(320), S(388), S(430)]).toEqual([92, 118, 118]);
+  });
+  it('u1 동작 줄(세로 · Codex P1): 손잡이 위끝(아래 안전 여백 포함)에서 한 변수로 띄움 · 320 · 360 · 390 · 430 × 여백 0 · 34 어디서도 동작 단추(아래로 처진 글 em 12 포함)가 손잡이 칸과 겹치지 않음', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css), vars = rule(p, '.proto.u1d')!;
+    const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
+    expect(v('u1-stick-b')).toBe('calc(14px + env(safe-area-inset-bottom,0px))');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px \+ env\(safe-area-inset-bottom,0px\)\)/);
+    expect(v('u1-act-b')).toBe('max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px)');
+    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toContain('bottom:var(--u1-stick-b)');
+    expect(rule(p, '.proto.u1d .act')).toContain('bottom:var(--u1-act-b)');
+    const m = /clamp\((\d+)px,calc\((\d+)px \+ \(var\(--u1-w\) - 320px\) \* (\d+) \/ 68\),(\d+)px\)/.exec(v('u1-stick')!)!;
+    const S = (w: number) => Math.min(+m[4], Math.max(+m[1], +m[2] + (w - 320) * +m[3] / 68));
+    const EM = 12, TALK_TOP = 94 + 44;   // 단추 아래로 처진 글(.act em · top 100%) · 말하기 위끝(.u1-talk bottom 94 · 높이 44)
+    for (const w of [320, 360, 390, 430]) for (const inset of [0, 34]) {
+      const stickTop = 14 + inset + S(w), actB = Math.max(stickTop + 26, 146);
+      expect(actB - EM - stickTop, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(12);   // 줄 아래끝(글 포함)과 손잡이 위끝 사이 12 이상
+      expect(actB, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(TALK_TOP + 8);
+    }
   });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;
