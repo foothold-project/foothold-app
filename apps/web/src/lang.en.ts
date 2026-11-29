@@ -1257,6 +1257,8 @@ export const EN: Record<string, string> = {
   '같은 네트워크가 이미 있습니다.': 'This network is already in the list.',
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
+  // 시뮬 연결은 총괄만(W3 09:50 · 서버 ROBOT_WRITE)
+  '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

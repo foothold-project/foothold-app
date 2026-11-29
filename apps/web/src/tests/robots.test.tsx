@@ -530,14 +530,38 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
   });
 
-  it('다시 연결(W4 07:24): 끊은 시뮬 · 데모만 단추 · POST /robots/{id}/connection 204 면 목록 다시 · 409 는 쉬운 글', async () => {
+  /** 서버 api.py authorize ROBOT_WRITE 와 같은 표: 시뮬은 총괄만(담당과 무관) · 실기는 총괄 또는 담당 운영자. 아니면 403 */
+  const robotWrite = (me: User, r: RobotSummary) => (r.simulation ? me.role === 'ORG_ADMIN' : me.role === 'ORG_ADMIN' || r.owner?.id === me.id);
+  const linkRoutes = (me: User, r: RobotSummary, ok: () => Reply = () => ({ status: 204 })) => {
+    const gate = () => (robotWrite(me, r) ? ok() : err(403, 'FORBIDDEN', '권한이 없습니다.'));
+    return { [`POST /robots/${r.id}/connection`]: gate, [`DELETE /robots/${r.id}/connection`]: gate };
+  };
+  it('다시 연결 · 연결 끊기(시뮬) = 서버 ROBOT_WRITE 표: 운영자가 담당한 시뮬도 꺼짐 + 까닭(보내지 않음 · 보냈다면 403) · 총괄은 남의 시뮬도 204 → 목록 다시 · 409 는 쉬운 글', async () => {
+    // 옛 시험(W4 07:24)은 LEE(운영자) 담당 시뮬에 가짜 204 를 주어 통과했다. 실서버는 403 → 이제 운영자는 막고 총괄 길로 204 · 409 를 본다
     const CUT = robot('s-1', '창고 시뮬', LEE, { simulation: true, disconnected_at: AT } as Partial<RobotSummary>);
-    let code = 204, why = '';
-    serve(signedIn(LEE, [CUT], { 'POST /robots/s-1/connection': () => (code === 204 ? { status: 204 } : { status: code, body: { error: { code: why, message: `server ${why}`, detail: {} } } }) }));
+    expect(robotWrite(LEE, CUT)).toBe(false);   // 표가 운영자 담당 시뮬에 403
+    serve(signedIn(LEE, [CUT], linkRoutes(LEE, CUT)));
     await open('#/fleet');
-    const s = await settings();
+    let s = await settings();
+    for (const k of ['[data-u4-reconnect]', '[data-u4-cut]']) {
+      const b = s.querySelector<HTMLElement>(k)!;
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      await click(b);
+      expect(s.textContent).toContain('시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.');
+    }
+    expect(s.querySelector('[data-u4-link-why]')!.textContent).toBe('시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.');
+    expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBeNull();   // 지우기는 담당 그대로(이 단위 밖)
+    act(() => root?.unmount()); root = null; box.remove();
+
+    let code = 204, why = '';
+    serve(signedIn(KIM, [CUT], linkRoutes(KIM, CUT, () => (code === 204 ? { status: 204 } : err(code, why, `server ${why}`)))));
+    await open('#/fleet');
+    s = await settings();
+    expect(s.querySelector('[data-u4-link-why]')).toBeNull();
     const b = s.querySelector<HTMLElement>('[data-u4-reconnect]')!;
     expect(b.textContent).toBe('다시 연결');
+    expect(b.getAttribute('aria-disabled')).toBeNull();
     const n0 = lists();
     await click(b);
     expect(sent('POST', '/robots/s-1/connection')).toHaveLength(1);
@@ -550,6 +574,31 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     why = 'PAIRING_REQUIRED';
     await click(s.querySelector('[data-u4-reconnect]'));
     expect(s.textContent).toContain('노트북 화면의 연결 코드가 필요합니다');
+    code = 204;
+    expect(s.querySelector('[data-u4-cut]')!.getAttribute('aria-disabled')).toBeNull();
+    await click(s.querySelector('[data-u4-cut]'));
+    expect(s.querySelector('[role="group"][aria-label="확인"]')).not.toBeNull();   // 총괄은 남의 시뮬 끊기 확인까지
+  });
+  it('보낸 뒤 서버가 403 이면(그 사이 총괄에서 운영자로 바뀜 = 표에서 403) 성공 글 없이 서버 까닭 · 목록 다시 받지 않음', async () => {
+    const CUT = robot('s-1', '창고 시뮬', LEE, { simulation: true, disconnected_at: AT } as Partial<RobotSummary>);
+    serve(signedIn(KIM, [CUT], linkRoutes({ ...KIM, role: 'OPERATOR' }, CUT)));
+    await open('#/fleet');
+    const s = await settings();
+    const n0 = lists();
+    await click(s.querySelector('[data-u4-reconnect]'));
+    expect(sent('POST', '/robots/s-1/connection')).toHaveLength(1);
+    expect(s.textContent).toContain('권한이 없습니다.');
+    expect(s.textContent).not.toContain('다시 연결했습니다.');
+    expect(lists()).toBe(n0);
+  });
+  it('실기 담당 운영자: 연결 끊기 켜짐 · 시뮬 까닭 줄 없음(실기 ROBOT_WRITE = 담당)', async () => {
+    const REAL = { ...RA } as RobotSummary;
+    expect(robotWrite(LEE, REAL)).toBe(true);
+    serve(signedIn(LEE, [REAL], linkRoutes(LEE, REAL)));
+    await open('#/fleet');
+    const s = await settings();
+    expect(s.querySelector('[data-u4-cut]')!.getAttribute('aria-disabled')).toBeNull();
+    expect(s.querySelector('[data-u4-link-why]')).toBeNull();
   });
   it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
     serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));
