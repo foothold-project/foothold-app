@@ -12,7 +12,8 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
@@ -287,6 +288,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 총괄도 실기 STOP(11/28 · 서버 #544 · #547): 실기는 운영 관리자처럼 후보. 사용자 시뮬은 내가 띄운 것만(IDLE 슬롯은 담당을 비운 채 남는다)
   // 데모(목록 demo)는 실기처럼 총괄 정지 대상 · 남이 띄운 사용자 시뮬(demo false 로 확실)이고 임무 중이 아닐 때만 뺀다. demo 를 모르면(undefined) 정지 쪽으로(reviewer · app-lx 22:04 · 22:06)
   const mayStop = (r: Robot) => inUse(r) || (!idleSim(r, liveOf(r)) && !(user.role === 'ORG_ADMIN' && r.sim && r.demo === false && r.owner !== user.id && !runOn(r, liveOf(r))));
+  // 결정 76(조정 16:53 · 16:54): 「모두 정지」 범위 = 권한 범위. 총괄 = 시뮬 · 데모 · 실기 전부(남의 시뮬도 · 22:04 규칙은 「모두」 에서 걷음), 운영자 = 내 담당 + 지금 내가 조종권을 쥔 로봇.
+  // 끝낸 빈 슬롯(idleSim)은 로봇이 아니라 빼되 쥔 사람 · 움직임이 있으면 듦(14:48 B). 한 대 STOP(mayStop)은 그대로(STOP 을 없애는 쪽이 위험)
+  const mayAll = (r: Robot) => (user.role === 'ORG_ADMIN' || r.owner === user.id || !!rt.get(r.id).lease || (holderOf(r)?.type === 'USER' && holderOf(r)?.id === user.id)) && (inUse(r) || !idleSim(r, liveOf(r)));
   // 관제 탭(D1 · app-design-lx 05:12): 타일에서 고른 로봇(관제 안 고름 — 로봇 탭의 rid 가 아님)이 정지 가능하면 그 로봇이 대상(한 번 누름).
   // 고른 것이 없으면 대상 없음 → 첫 누름 = 고르기, 맨 위 «모두 정지(N 대)» = 정지 가능한 연결된 로봇 전부(같은 자리 두 번째 누름·Enter 로 보냄)
   const ctl = !phone && tab === 'control', ctlSel = useControlPick(), ctlPick = ctl ? pool.find((r) => r.id === ctlSel && mayStop(r)) : undefined;
@@ -294,6 +298,14 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 머리 STOP 글의 이름도 이 target 에서(누르면 할 일과 같음 · Codex 44df44ae P1)
   // 고르기 창이 열린 동안은 창의 대상이 이김: 연 뒤 고른 타일이 lease · 움직임으로 정지 가능해져도 두 번째 누름이 그 한 대로 바뀌지 않음(Codex ae6b4573 P1)
   const target = open || (!phone && tab === 'fleet') ? robot : choose != null ? null : ctlPick ?? (phone && pool.length === 1 ? pool[0] : null);
+  // 결정 78: 관제 「모두 정지」 가 멈춘 로봇(allIds) 중 재개할 것이 있으면 머리줄 그 자리가 「모두 재개 (N 대)」(확인 창 없음 · Space 는 늘 STOP)
+  const [allIds, setAllIds] = useState<string[]>([]), [resNotes, setResNotes] = useState<FleetNote[]>([]);
+  const resGo = ctl && !ctlPick && allIds.length ? resumePlan(user, pool.filter((r) => allIds.includes(r.id))).go.length : 0;
+  const resumeNow = () => {
+    const p = resumePlan(user, pool.filter((r) => allIds.includes(r.id)));   // 누르는 순간 최신 프레임으로 다시 판정
+    setAllIds([]); setResNotes(p.no.map(({ r, why }) => ({ robot: r.id, name: r.name, text: why, tone: 'warn' })));
+    resumeAll(p.go, (n) => setResNotes((x) => [...x.filter((y) => y.robot !== n.robot), n]));
+  };
   const stops = pool.filter(mayStop), canStop = target ? mayStop(target) : user.role !== 'ORG_ADMIN' || !!stops.length;
   // r2 H1: 관제 고르기 · 모두 정지 후보에서 서버 경유 여부로 빼지 않는다. 꺼져 있을 수 있는 실기는 안내 한 줄(보냄 · 결과는 정지 띠)
   const here = stops;
@@ -301,20 +313,20 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 모두 정지 = 정지 가능한 로봇 중 붙어 있거나 실시간으로 끊김이 확인된 로봇(lost · 연결 전과 구독 밖 요약 로봇은 뺌, R1 · app-lx: 서버는 끊긴 로봇 정지를 받아 두고 다시 붙으면 먼저 멈춤).
   // 끊긴 로봇은 고르기 창 · 정지띠에서 «아직 닿지 않음»으로 따로 보인다(서버 delivered 값 전까지 화면 online 으로 가름). 연결 전(상태 0)은 뺀다
   // A1: 실시간 링크 끊김 · 거부(unknown 'link')와 첫 state 전('wait')도 넣는다. 그 줄은 «상태 모름»으로 따로
-  const every = ctl ? here.filter((r) => !phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
+  const allPool = ctl ? pool.filter(mayAll) : [];
+  const every = ctl ? allPool.filter((r) => !phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], cut = every.filter((r) => lost(r)), unsure = every.filter((r) => !r.online && !lost(r));
   // 관제에서 떠 있는 내 시뮬(Sonnet 3)은 모두 정지에 든다. 목록에 아직 없으면(띄우는 중) 한 대로 더 센다
   const mySim = ctl ? sim.live() : null, simX = !!mySim && !every.some((r) => r.id === mySim.robot_id), allN = every.length + (simX ? 1 : 0);
   // R2: 고른 타일을 이 계정이 못 세우면 «고른 로봇 없음» 흐름 + 고르기 맨 위 한 줄
   const cantPick = ctl && ctlSel && !ctlPick ? pool.find((r) => r.id === ctlSel) : undefined;
   // 후속 1: 화면의 실기 중 이 계정이 못 세우는 것(총괄 = 실기 STOP 없음, 10-25). 있으면 라벨을 실제 대상대로 · 그 수를 한 줄로. 0 대면 줄 없음
-  const realOff = ctl ? pool.filter((r) => !r.sim && !mayStop(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
+  const realOff = ctl ? pool.filter((r) => !r.sim && !mayAll(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [];
   // t21 · 07:09: 연결 전 로봇(상태 보고 0 · 마지막 상태 없음, 구독 밖 요약 로봇은 아님)은 모두 정지 수에 넣지 않고 그 수만 한 줄로. 총괄도 같음
   const pre = ctl ? pool.filter((r) => !r.online && !r.unknown && !lost(r)) : [];
-  const fieldOnly = ctl ? stops.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
-  // 이름 = 이 누름이 실제로 멈출 것(reviewer 16:31): 내 시뮬 = 내가 띄운 사용자 시뮬(데모 아님 · 띄우는 중인 내 시뮬 포함) · 데모는 따로(총괄에게 데모는 내 시뮬이 아님)
-  const mySimR = (r: Robot) => !!r.sim && r.demo !== true && r.owner === user.id;
-  const simOnly = !!off && every.every(mySimR), demoOnly = !!off && !!every.length && !simX && every.every((r) => r.demo === true);
-  const allName = simOnly ? '내 시뮬 모두 정지' : demoOnly ? '데모 로봇 모두 정지' : off ? '멈출 수 있는 로봇 모두 정지' : '모두 정지';
+  const fieldOnly = ctl ? allPool.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
+  // 이름 = 「모두 정지 (N 대)」(결정 76 · 이름에 범위를 지어 붙이지 않음). 든 것의 종류는 고르기 창의 한 줄(data-stop-kinds)에 실제 수대로
+  const kindN = { 시뮬: every.filter((r) => r.sim && r.demo !== true).length + (simX ? 1 : 0), 데모: every.filter((r) => r.demo === true).length, 실기: every.filter((r) => !r.sim && r.demo !== true).length };
+  const kinds = (Object.entries(kindN) as [string, number][]).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ');
   // 떠 있거나 띄우는 중인 내 시뮬(sim.live())이 있으면 STOP·Space 는 그 슬롯으로 — 폰 조종 화면, PC 로봇 탭에서 고른 정지 가능한 로봇은 예외(그 로봇)
   const toSim = !open && !!sim.live() && (ctl ? !target && !stops.length : phone || !target || !canStop);   // 관제는 고르기(D1) · 정지 가능 로봇이 하나도 없을 때만 시뮬로 바로
   // 머리 STOP 글의 로봇 이름 = stop() 이 halt([target]) 로 멈출 한 대(관제 고른 타일 · 로봇 탭 로봇). 시뮬로 가거나 고르기면 이름 없음(「모두 정지」 · reviewer 16:05)
@@ -391,7 +403,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // #529 H2: 다시 붙음(ONLINE)만으로는 지우지 않는다. 이 STOP 뒤 같은 소켓에서 끊기기 전보다 새 세대의 잠김(rt stop.latched)을 받아야 «다시 연결 · 잠긴 채 시작»
   // r2 M2: 기준 세대(g0)가 없으면 원래 잠김과 가를 수 없어 확인으로 치지 않음 · 거절 · 불확실이면 그 결과 글이 앞선다
   useEffect(() => { const ok = ctlOff.filter((id) => { const l = rt.get(id); return !!l.stop?.latched && l.stop.g0 >= 0 && taken(l); }); if (ok.length) { setCtlOff(ctlOff.filter((id) => !ok.includes(id))); setRelatch([...relatch, ...ok]); } });
-  const halt = (rs: Robot[], all = false) => { for (const r of rs) rt.stop(r.id); if (all && mySim) sim.stop(); setStopped(rs); setCtlOff(ctl ? rs.filter((r) => !r.online).map((r) => r.id) : []); setRelatch([]); setSimStop(all && !!mySim); setChoose(null); setNoWay(''); setGrouped(false); };   // 로봇마다 기존 정지(rt.stop) 그대로 · 시뮬은 기존 sim.stop
+  const halt = (rs: Robot[], all = false) => { for (const r of rs) rt.stop(r.id); if (all && mySim) sim.stop(); setStopped(rs); setAllIds(all ? rs.map((r) => r.id) : []); setResNotes([]); setCtlOff(ctl ? rs.filter((r) => !r.online).map((r) => r.id) : []); setRelatch([]); setSimStop(all && !!mySim); setChoose(null); setNoWay(''); setGrouped(false); };   // 로봇마다 기존 정지(rt.stop) 그대로 · 시뮬은 기존 sim.stop
   // 서버 실시간이 끊긴 STOP(d2 11-28 · B1~B3): 대상이 정해지지 않았으면 고르기 창 대신 정지할 수 있는 로봇 모두에 기존 정지(rt.stop · HTTP 대체 경로 포함)를 보내고
   // 결과는 로봇마다 한 줄(stopText). 보낼 로봇이 하나도 없을 때만 «로봇에 닿을 길 없음» 한 줄(via none) · 서버가 다시 붙으면 «보내지 못했음» 으로 바꿔 닫을 때까지 둔다
   // grouped = 서버 끊김 폰 STOP 결과를 같은 결과끼리 한 줄로(로봇 이름만 나열 · 폰 말풍선 줄이기)
@@ -478,10 +490,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <ThemePick /></div></details>;
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
   const pickEl = choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기">
-      {cantPick && <span style={LINE} data-cant-stop>{cantPick.name} 은 이 계정으로 정지할 수 없어 {simOnly ? '내 시뮬 정지' : demoOnly ? '데모 로봇 정지' : off ? '멈출 수 있는 로봇 정지' : '전체 정지'}를 엽니다</span>}
+      {cantPick && <span style={LINE} data-cant-stop>{cantPick.name} 은 이 계정으로 정지할 수 없어 모두 정지를 엽니다</span>}
       <span>어느 로봇을 정지할까요?</span>
       <select className="fh-user" aria-label="정지할 로봇" value={choose} onChange={(e) => setChoose(e.target.value)}>
-        {!!allN && <option value={ALL}>{allName} ({allN} 대{cut.length ? ` · 끊김 ${cut.length}` : ''}{unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})</option>}
+        {!!allN && <option value={ALL}>모두 정지 ({allN} 대{cut.length ? ` · 끊김 ${cut.length}` : ''}{unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})</option>}
         {!choose && <option value="">로봇 고르기</option>}
         {here.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}{rt.get(r.id).lease ? ` (${pickMark('lease')})` : rt.get(r.id).releasing ? ` (${pickMark('releasing')})` : ''}</option>)}</select>
       <button type="button" className="fh-stop" disabled={!choose} ref={pickBtn} {...pickPress} {...pickKeys}>정지</button>
@@ -489,6 +501,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {noSrv.map((r) => <span key={r.id} style={LINE} data-stop-noserver={r.id}>실기 <span translate="no">{r.name}</span> 는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요</span>)}
       {!!fieldOnly.length && <span style={LINE} data-phone-only>{fieldOnly.map((r) => r.name).join(' · ')} 은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요</span>}
       {!!realOff.length && <span style={LINE} data-cant-real>실기 로봇 {realOff.length} 대는 이 계정으로 멈출 수 없습니다 · 운영자 폰이나 현장에서 멈추세요</span>}
+      {choose === ALL && !!kinds && <span style={LINE} data-stop-kinds>{kinds}</span>}
       {choose === ALL && !!pre.length && <span style={LINE} data-stop-pre>연결 전 로봇 {pre.length} 대 · 정지를 보낼 수 없음</span>}
       {choose === ALL && cut.map((r) => <span key={r.id} style={LINE} data-stop-lost={r.id}>▲ {lostStop(r)}</span>)}
       {choose === ALL && unsure.map((r) => <span key={r.id} style={LINE} data-stop-unsure={r.id}>▲ {unsureStop(r)}</span>)}
@@ -519,6 +532,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : <span key={`stop-${r.id}`} data-stop-band>{stopText(r, rt.get(r.id))}</span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band>{simStopText(sim.get())}</span>,
+      // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
+      ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       ...problems.map((r) => <span key={r.id} data-tone="warn">▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
     ].filter(Boolean)}</Toasts>;
   // 폰 u1 세로: 띠는 조종 화면 위 띠 줄(.u1-says) 맨 위 칸에 · 끊김 「다시 연결」과 한 줄로 쌓여 덮지 않음(Codex 715442e0 P2). 가로(시안 u1_7) · 다른 화면은 그대로
@@ -557,7 +572,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopLabel(stopWho, lang, stopAuto)} data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
+        stop={resGo ? <button type="button" className="allstop" data-resume-all style={{ minHeight: 44 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>
+          : (canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopLabel(stopWho, lang, stopAuto)} data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}

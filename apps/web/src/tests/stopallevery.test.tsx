@@ -39,32 +39,33 @@ const face = () => bar().querySelector('.allstop-t')?.textContent;
 const stopAll = () => { act(() => { bar().click(); }); act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); }); };
 const sent = () => w.of('stop').map((m) => m.robot as string).sort();
 
+// 결정 76(조정 16:53): 총괄의 「모두 정지」 = 전부 · 남의 시뮬(k2 · k6)은 holder · 움직임과 상관없이 늘 듦(22:04 규칙은 「모두」 에서 걷음). 끝낸 빈 슬롯(k3 · k4) 규칙은 그대로
 describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝낸 시뮬 · 남의 시뮬도 뺄 수 없음', () => {
   it('K-01 꼴(시뮬 · 담당 없음 · 임무 없음 · holder 있음)과 남의 시뮬(임무 없음 · holder 있음)이 모두 정지에 듦', () => {
     mount();
     stopAll();
     expect(sent()).toContain('k1'); expect(sent()).toContain('k2');
   });
-  it('holder 없이 speed > 0.05 만 있는 끝낸 슬롯도 듦 · 멈춘 끝낸 슬롯 · 멈춘 남의 시뮬은 그대로 뺌', () => {
+  it('holder 없이 speed > 0.05 만 있는 끝낸 슬롯도 듦 · 멈춘 끝낸 슬롯은 그대로 뺌 · 멈춘 남의 시뮬(k6)은 결정 76 으로 듦', () => {
     mount({ k3: { speed: 0.3 } });
     stopAll();
-    expect(sent()).toEqual(['k1', 'k2', 'k3', 'k5']);
+    expect(sent()).toEqual(['k1', 'k2', 'k3', 'k5', 'k6']);
   });
   // reviewer dc43e90a 낮음(각속도): 계약에 잰 각속도가 없어(ScreenState.speed 는 수평 속도) 제자리 돌기는 보낸 출력 applied[2](wz)로 봄 · 문턱은 같은 0.05 · 부호 무관
   it('제자리 도는 끝낸 슬롯(speed 0 · applied wz 0.6 또는 -0.6)도 듦 · wz 0.05 는 빠짐', () => {
     mount({ k3: { speed: 0, applied: [0, 0, -0.6] }, k4: { speed: 0, applied: [0, 0, 0.05] } }, []);
     stopAll();
-    expect(sent()).toEqual(['k3', 'k5']);
+    expect(sent()).toEqual(['k2', 'k3', 'k5', 'k6']);
   });
   it('제자리 돌기(wz 0.6) 끝낸 슬롯도 듦', () => {
     mount({ k4: { speed: 0, applied: [0, 0, 0.6] } }, []);
     stopAll();
-    expect(sent()).toEqual(['k4', 'k5']);
+    expect(sent()).toEqual(['k2', 'k4', 'k5', 'k6']);
   });
   it('speed 0.05 는 움직임 아님(문턱 넘음만) · holder 없으면 빠짐', () => {
     mount({ k3: { speed: 0.05 } }, []);
     stopAll();
-    expect(sent()).toEqual(['k5']);
+    expect(sent()).toEqual(['k2', 'k5', 'k6']);
   });
   it('실시간 lease 가 오기 전 목록 요약에만 holder 가 있는 끝낸 슬롯도 듦(reviewer 낮음 1)', () => {
     const listed = ROBOTS.map((r) => (r.id === 'k4' ? { ...r, holder: { type: 'USER' as const, id: 'u-hold', name: '임무 대기' } } : r));
@@ -76,7 +77,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
     act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); });   // lease 프레임 없음
     stopAll();
-    expect(sent()).toEqual(['k4', 'k5']);
+    expect(sent()).toEqual(['k2', 'k4', 'k5', 'k6']);
   });
   // Codex dc43e90a P2: 실시간 lease 를 받은 뒤에는 실시간 값이 이김(null = 놓음 포함) · 목록의 옛 holder 로 남지 않음
   it('목록에 holder 가 있었어도 실시간 lease 가 holder null 로 오면 빠짐', () => {
@@ -89,7 +90,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
     act(() => { w.open(); listed.forEach((r) => w.recv(state(r.id, { latched: false }))); w.recv(lease('k4', null)); });
     stopAll();
-    expect(sent()).toEqual(['k5']);
+    expect(sent()).toEqual(['k2', 'k5', 'k6']);
   });
   // Codex dc43e90a P1-2: 고르기를 연 뒤 speed 가 0.05 → 0.06 으로 문턱을 넘으면(0.1 반올림은 같음) 다시 그려 모두 정지에 듦
   it('고르기를 연 뒤 speed 0.05 → 0.06(다른 값 같음) · 모두 정지에 듦', () => {
@@ -97,7 +98,7 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     act(() => { bar().click(); });
     act(() => { w.recv(state('k3', { latched: false, speed: 0.06 })); });
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
-    expect(sent()).toEqual(['k3', 'k5']);
+    expect(sent()).toEqual(['k2', 'k3', 'k5', 'k6']);
   });
   // Codex ae6b4573 P1(App 고르기 창): 창을 연 뒤 고른 타일이 lease · 움직임으로 정지 가능해져도 두 번째 누름은 창의 대상(모두 정지)
   it('고른 타일(정지 못 함)로 창을 연 뒤 그 타일이 lease 로 정지 가능해져도 두 번째 누름 = 모두 정지', () => {
@@ -344,32 +345,33 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     return box.querySelector<HTMLSelectElement>('.fh-pick select')!.options[0].textContent;
   };
   const D = (id: string) => R(id, { sim: true, demo: true, owner: 'u-lee', ownerName: '이OO' }), S = (id: string) => R(id, { sim: true, demo: false, owner: 'u-kim', ownerName: '김OO' });
-  it('[16:31 실화면 1] 데모만 + 못 멈추는 실기: 「데모 로봇 모두 정지 (2 대)」 · 누르면 그 둘', () => {
-    expect(pickAt([D('d1'), D('d2'), G])).toBe('데모 로봇 모두 정지 (2 대)');
+  // 결정 76: 이름에 범위를 지어 붙이지 않음 · 늘 「모두 정지 (N 대)」 · 든 종류는 고르기 창 한 줄(data-stop-kinds)에 실제 수대로
+  const kindsLine = () => box.querySelector('[data-stop-kinds]')?.textContent;
+  it('[결정 76] 데모만 + 못 멈추는 실기: 「모두 정지 (2 대)」 · 종류 줄 「데모 2」 · 누르면 그 둘', () => {
+    expect(pickAt([D('d1'), D('d2'), G])).toBe('모두 정지 (2 대)');
+    expect(kindsLine()).toBe('데모 2');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['d1', 'd2']);
   });
-  it('[16:31 실화면 1] 내 시뮬만 + 못 멈추는 실기: 「내 시뮬 모두 정지 (2 대)」', () => {
-    expect(pickAt([S('s1'), S('s2'), G])).toBe('내 시뮬 모두 정지 (2 대)');
+  it('[결정 76] 내 시뮬만: 「모두 정지 (2 대)」 · 종류 줄 「시뮬 2」(「내 시뮬 모두」 글 없음)', () => {
+    expect(pickAt([S('s1'), S('s2'), G])).toBe('모두 정지 (2 대)');
+    expect(kindsLine()).toBe('시뮬 2');
+    expect(box.textContent).not.toContain('내 시뮬 모두');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['s1', 's2']);
   });
-  it('[16:31 실화면 1] 데모 + 내 시뮬 섞임: 「내 시뮬」 · 「데모」 어느 쪽도 아님 · 「멈출 수 있는 로봇 모두 정지 (2 대)」', () => {
-    expect(pickAt([D('d1'), S('s1'), G])).toBe('멈출 수 있는 로봇 모두 정지 (2 대)');
+  it('[결정 76] 데모 + 내 시뮬 섞임: 「모두 정지 (2 대)」 · 종류 줄 「시뮬 1 · 데모 1」', () => {
+    expect(pickAt([D('d1'), S('s1'), G])).toBe('모두 정지 (2 대)');
+    expect(kindsLine()).toBe('시뮬 1 · 데모 1');
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['d1', 's1']);
   });
-  it('[16:31 실화면 1] 영어: 「Stop all demo robots」', () => {
-    pickAt([D('d1'), D('d2'), G]);
-    expect(en('데모 로봇 모두 정지')).toBe('Stop all demo robots');
-    expect(en('데모 로봇 정지')).toBe('Stop demo robots');
-  });
-
-  it('[16:31 실화면 1] 고를 수 없는 타일 줄도 같은 규칙: 데모만이면 「… 데모 로봇 정지를 엽니다」', () => {
-    const X = R('x9', { sim: true, demo: false, owner: 'u-lee', ownerName: '이OO' });   // 총괄이 못 세우는 남의 시뮬(임무 없음 · 22:04)
+  it('[결정 76] 총괄: 남의 시뮬(임무 없음)도 「모두」 에 듦 · 그 타일을 고르면 한 대 STOP 은 지금 규칙대로 못 해 「모두 정지」 를 엶', () => {
+    const X = R('x9', { sim: true, demo: false, owner: 'u-lee', ownerName: '이OO' });
     act(() => { controlPick.set('x9'); });
-    pickAt([D('d1'), D('d2'), G, X]);
-    expect(box.querySelector('[data-cant-stop]')?.textContent).toBe('X9 은 이 계정으로 정지할 수 없어 데모 로봇 정지를 엽니다');
+    expect(pickAt([D('d1'), D('d2'), G, X])).toBe('모두 정지 (3 대)');
+    expect(kindsLine()).toBe('시뮬 1 · 데모 2');
+    expect(box.querySelector('[data-cant-stop]')?.textContent).toBe('X9 은 이 계정으로 정지할 수 없어 모두 정지를 엽니다');
   });
 
   // Codex 31e82e66 P3: 사람이 「시뮬 로봇 2」 라고 붙인 이름은 옮기지 않음 · 앱이 붙인 이름(autoName · 목록 밖 short)만

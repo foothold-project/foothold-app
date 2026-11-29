@@ -1,0 +1,314 @@
+// 결정 76 · 78 · 단추 글(조정 16:53 · 16:54):
+// 76 「모두 정지」 = 권한 범위(총괄 전부 · 운영자 = 내 담당 + 내가 쥔 로봇) · 글 「모두 정지 (N 대)」 · 종류 한 줄 · 한 대 STOP 은 그대로
+// 78 「모두 정지」 뒤 같은 자리 「모두 재개 (N 대)」 · 확인 창 없음 · 그 누름이 멈춘 시뮬 · 데모만 · 실기는 현장 폰 줄 · 남이 쥠 = 조종권 필요 줄
+//    (받기) → unlock → 풀림 → 0 입력 → resume → 반납 · 한 대 실패는 그 로봇만 멈추고 반납
+// 로봇 탭 「잠금 풀기」 · 「임무 재개」 = 「재개」 하나 · 시뮬 · 데모 창 없음 · 실기 창 · 임무 없으면 풀기만
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenState } from '../../../contracts/ts';
+import { pcBoard } from '../pcboard';
+import { controlPick } from '../screens/control';
+import { App } from '../App';
+import { USERS, type Robot } from './fixtures';
+import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
+import { api } from '../api';
+import { rt } from '../rt';
+import { ZERO_HOLD_MS } from '../fleetunlock';
+import { returnOp } from '../screens/u4/robotu4';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {}, order: Msg[] = [];   // order = 보낸 차례(답이 바로 와도 · FakeWS.sent 는 안쪽 보냄이 먼저 쌓임)
+const LEE = { id: 'u-lee', name: '이OO' }, PARK = { id: 'u-park', name: '박OO' };
+const R = (id: string, p: Partial<Robot>): Robot => ({ id, name: id.toUpperCase(), owner: 'u-lee', ownerName: '이OO', battery: 70, online: true, seenAt: '14:02:00', status: 'IDLE', serverDrive: true, ...p });
+/** 이OO 담당: s1 시뮬 · d1 데모(쥔 사람 없음 → 받아서 · 관제 탭은 lease 를 쥐지 않음) · k1 실기(stop_applied true = 같은 규칙으로 듦 · lead 17:13) · s2 시뮬(박OO 이 쥠 → 조종권 필요 줄) */
+const FOUR: Robot[] = [R('s1', { sim: true, demo: false }), R('d1', { sim: true, demo: true }), R('k1', {}), R('s2', { sim: true, demo: false })];
+const PAUSED = (id: string) => ({ run: { run_id: `run-${id}`, status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as unknown as Partial<ScreenState>);
+let settingsMock: { mockRestore(): void };
+beforeEach(() => {
+  pcBoard.on = true; vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never);
+});
+afterEach(() => { controlPick.set(''); act(() => root?.unmount()); root = null; box?.remove(); pcBoard.on = false; settingsMock.mockRestore(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
+const $ = (s: string) => box.querySelector<HTMLElement>(s);
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+/** 50 ms 씩(그 사이 화면이 다시 그려짐 · 실제 브라우저처럼 effect 가 돈 뒤 다음 시간) */
+const walk = (ms: number) => { for (let t = 0; t < ms; t += 50) tick(50); };
+/** 기본 = 풀린 채 · 정지 확인 근거가 갖춰지는 꼴(stop_applied true · 관문 열림 · 출력 0 · 속도 0) */
+const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r, { latched: false, stop_applied: true, field_gate: 'OPEN' } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
+type Opt = { takeNo?: string[]; unlockNo?: string[]; resumeNo?: string[]; stuck?: string[]; idle?: string[] };   // idle = resume 접수 뒤에도 임무가 PAUSED 그대로   // stuck = unlock 접수 뒤 잠김 그대로
+function serve(opt: Opt) {
+  w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {}; order = [];
+  w.auto = (m) => {
+    order.push(m);
+    const r = m.robot as string;
+    if (m.t === 'lease.take' && opt.takeNo?.includes(r)) return void w.recv({ t: 'reply', id: m.id, ...fail('LEASE_HELD') });
+    if (m.t === 'unlock' && opt.unlockNo?.includes(r)) return void w.recv({ t: 'reply', id: m.id, ...fail('NOT_STOPPED', '아직 움직임') });
+    if (m.t === 'run.control' && opt.resumeNo?.includes(r)) return void w.recv({ t: 'reply', id: m.id, ...fail('RESUME_REJECTED') });
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    if (m.t === 'lease.take') w.recv(lease(r, LEE, `T-${r}`));
+    if (m.t === 'lease.release') w.recv(lease(r, null));
+    if (m.t === 'stop' && st[r]) push(r, { latched: true, stop_gen: st[r].stop_gen! + 1 });
+    if (m.t === 'unlock' && !opt.stuck?.includes(r)) push(r, { latched: false });
+    const run = st[r]?.run;
+    if (m.t === 'run.control' && run && !opt.idle?.includes(r)) push(r, { run: { ...run, status: 'MOVING' } } as Partial<ScreenState>);
+  };
+}
+function mount(user = 'u-lee', robots = FOUR, opt: Opt = {}, held: Record<string, { id: string; name: string }> = { s2: PARK }) {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = '#/control';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+  serve(opt);
+  act(() => { w.open(); robots.forEach((r) => push(r.id)); Object.entries(held).forEach(([id, h]) => w.recv(lease(id, h))); });
+}
+const bar = () => $('.bar button.allstop[data-stop]');
+const resAll = () => $('.bar button.allstop[data-resume-all]');
+const stopAll = () => { click(bar()!); click(bar()!); tick(50); };
+const of = (id: string) => order.filter((m) => m.robot === id).map((m) => m.t as string);
+const res = (id: string) => $(`[data-resume-res="${id}"]`)?.textContent ?? null;
+const steps = (id: string) => of(id).filter((t, i, a) => t !== 'cmd' || a[i - 1] !== 'cmd');   // 0 입력 되풀이는 한 번으로
+
+describe('결정 76 · 「모두 정지」 범위 = 권한 범위 · 글 「모두 정지 (N 대)」', () => {
+  it('총괄: 남의 시뮬(임무 없음 · 쥔 사람 없음 · K-08 꼴)도 듦 · 종류 줄은 실제 수', () => {
+    const K8 = R('k8', { sim: true, demo: false, owner: 'u-park', ownerName: '박OO' });
+    mount('u-kim', [K8, R('d1', { sim: true, demo: true }), R('k1', {})], {}, {});
+    click(bar()!);
+    expect($('.fh-pick select')!.querySelector('option')!.textContent).toBe('모두 정지 (3 대)');
+    expect($('[data-stop-kinds]')?.textContent).toBe('시뮬 1 · 데모 1 · 실기 1');
+    click(bar()!); tick(50);
+    expect(w.of('stop').map((m) => m.robot).sort()).toEqual(['d1', 'k1', 'k8']);
+  });
+  it('운영자: 내 담당만 · 남이 쓰는(inUse) 남의 로봇은 「모두」 에서 빠짐', () => {
+    const P1 = R('p1', { owner: 'u-park', ownerName: '박OO' });
+    mount('u-lee', [R('k1', {}), R('s1', { sim: true, demo: false }), P1], {}, { p1: PARK });
+    click(bar()!);
+    expect($('.fh-pick select')!.querySelector('option')!.textContent).toBe('모두 정지 (2 대)');
+    expect($('[data-stop-kinds]')?.textContent).toBe('시뮬 1 · 실기 1');
+    click(bar()!); tick(50);
+    expect(w.of('stop').map((m) => m.robot).sort()).toEqual(['k1', 's1']);
+  });
+  it('운영자: 「모두」 에서 빠진 남의 로봇도 한 대 STOP(고르기 줄)은 그대로', () => {
+    const P1 = R('p1', { owner: 'u-park', ownerName: '박OO' });
+    mount('u-lee', [R('k1', {}), P1], {}, { p1: PARK });
+    click(bar()!);
+    const opts = [...$('.fh-pick select')!.querySelectorAll('option')].map((o) => o.value);
+    expect(opts).toContain('p1');
+    act(() => { const s = box.querySelector<HTMLSelectElement>('.fh-pick select')!; s.value = 'p1'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+    click(bar()!); tick(50);
+    expect(w.of('stop').map((m) => m.robot)).toEqual(['p1']);
+  });
+});
+
+describe('결정 78 · 「모두 재개」', () => {
+  it('모두 정지 전에는 없음 · 정지 확인 뒤 같은 자리 「모두 재개 (3 대)」(정지 확인된 실기도 듦 · 남이 쥔 시뮬은 수에 없음)', () => {
+    mount();
+    expect(resAll()).toBeNull();
+    stopAll();
+    expect(resAll()?.textContent).toBe('모두 재개 (3 대)');
+    expect(bar()).toBeNull();
+  });
+  it('누르면 확인 창 없이 바로 · 실기(stop_applied true)도 시뮬과 같은 차례 · 남이 쥔 시뮬 = 조종권 필요 줄 · 보냄 0', () => {
+    mount();
+    stopAll();
+    const k0 = of('k1').length, s0 = of('s2').length;
+    click(resAll()!); tick(50);
+    expect($('[role="dialog"]')).toBeNull();
+    expect(steps('k1').slice(k0)).toEqual(['lease.take', 'unlock', 'lease.release']);
+    expect(res('k1')).toBe('■ K1 · 잠금 풀림');
+    expect(res('s2')).toBe('▲ S2 · 조종권 필요 · 로봇 탭에서 재개');
+    expect(of('s2').length).toBe(s0);
+    expect(res('s1')).toBe('■ S1 · 잠금 풀림');
+    expect(bar()).not.toBeNull();   // 누른 뒤 그 자리는 STOP 으로 돌아옴
+  });
+  it('[조정 17:14] STOP 확인 안 된 실기(stop_applied false · null)만 빠짐 · 현장 폰 줄 · 수에 없음 · 보냄 0', () => {
+    for (const v of [false, null]) {
+      mount();
+      stopAll();
+      act(() => { push('k1', { stop_applied: v } as Partial<ScreenState>); });
+      expect(resAll()?.textContent).toBe('모두 재개 (2 대)');
+      const k0 = of('k1').length;
+      click(resAll()!); tick(500);
+      expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+      expect(of('k1').length).toBe(k0);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('멈춘 임무 있음: 시뮬 · 데모 모두 take → unlock → 0 → resume → 반납(확인 뒤 바로)', () => {
+    mount();
+    stopAll();
+    act(() => { push('s1', PAUSED('s1')); push('d1', PAUSED('d1')); });
+    const s0 = of('s1').length, d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(steps('s1').slice(s0)).toEqual(['lease.take', 'unlock', 'cmd', 'run.control', 'lease.release']);
+    expect(steps('d1').slice(d0)).toEqual(['lease.take', 'unlock', 'cmd', 'run.control', 'lease.release']);
+    expect(res('s1')).toBe('■ S1 · 재개함'); expect(res('d1')).toBe('■ D1 · 재개함');
+  });
+  it('멈춘 임무 없음: 풀기만(resume 없음) · 받은 조종권은 반납', () => {
+    mount();
+    stopAll();
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(steps('d1').slice(d0)).toEqual(['lease.take', 'unlock', 'lease.release']);
+    expect(res('d1')).toBe('■ D1 · 잠금 풀림');
+  });
+  it('조종권 받기 거절: 그 로봇은 unlock 0 · 줄 · 다른 로봇은 그대로', () => {
+    mount('u-lee', FOUR, { takeNo: ['d1'] });
+    stopAll();
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(of('d1').slice(d0)).toEqual(['lease.take']);
+    expect(res('d1')).toMatch(/^▲ D1 · 조종권 받기 거절 · /);
+    expect(res('s1')).toBe('■ S1 · 잠금 풀림');
+  });
+  it('잠금 풀기 거절: resume 0 · 받은 조종권 반납 · 줄', () => {
+    mount('u-lee', FOUR, { unlockNo: ['d1'] });
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(steps('d1').slice(d0)).toEqual(['lease.take', 'unlock', 'lease.release']);
+    expect(res('d1')).toBe('▲ D1 · 잠금 풀기 거절 · 아직 움직임');
+  });
+  it('재개 거절: 받은 조종권 반납 · 거절 줄 · 다른 로봇은 재개', () => {
+    mount('u-lee', FOUR, { resumeNo: ['d1'] });
+    stopAll();
+    act(() => { push('s1', PAUSED('s1')); push('d1', PAUSED('d1')); });
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(steps('d1').slice(d0)).toEqual(['lease.take', 'unlock', 'cmd', 'run.control', 'lease.release']);
+    expect(res('d1')).toMatch(/^▲ D1 · 잠금 풀림 · 재개 거절 · /);
+    expect(res('s1')).toBe('■ S1 · 재개함');
+  });
+  it('재개 차례 중 STOP: 그 로봇은 resume 0 · 받은 조종권 반납 · 「STOP 으로 멈춤」', () => {
+    mount('u-lee', FOUR, { stuck: ['d1'] });
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    click(resAll()!); tick(50);
+    const d0 = of('d1').length;
+    act(() => { rt.stop('d1'); }); tick(50);   // 이 화면의 한 대 STOP(고르기 창 · 로봇 탭과 같은 rt.stop)
+    act(() => { push('d1', { latched: false }); }); tick(500);
+    expect(of('d1').slice(d0)).not.toContain('run.control');
+    expect(of('d1').slice(d0)).toContain('lease.release');
+    expect(res('d1')).toBe('▲ D1 · STOP 으로 멈춤');
+  });
+  it('[app-lx 17:08] 풀린 뒤 0 입력을 0.3 s 이상 보낸 다음에야 resume', () => {
+    mount();
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    click(resAll()!); tick(ZERO_HOLD_MS - 100);
+    expect(of('d1')).not.toContain('run.control');
+    expect(of('d1').filter((t) => t === 'cmd').length).toBeGreaterThanOrEqual(2);
+    tick(200);
+    expect(of('d1')).toContain('run.control');
+  });
+  it('[app-lx 17:08] resume 답만으로는 반납하지 않음 · 임무가 다시 도는 것(RUNNING 꼴)을 본 뒤 반납', () => {
+    mount('u-lee', FOUR, { idle: ['d1'] });
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    click(resAll()!); tick(500);
+    expect(of('d1')).toContain('run.control');
+    expect(of('d1')).not.toContain('lease.release');
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'MOVING' } } as Partial<ScreenState>); });
+    expect(of('d1')).toContain('lease.release');
+    expect(res('d1')).toBe('■ D1 · 재개함');
+  });
+  it('정지 확인 전 로봇은 수에 없음 · 새 STOP(한 대)을 보내면 모두 재개는 사라짐', () => {
+    mount();
+    stopAll();
+    act(() => { push('s1', { speed: 0.3 }); });
+    expect(resAll()?.textContent).toBe('모두 재개 (2 대)');
+    act(() => { controlPick.set('d1'); });
+    expect(resAll()).toBeNull();   // 고른 타일이 있으면 그 로봇 STOP
+  });
+});
+
+describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => {
+  function u4(r: Robot, paused = false) {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/fleet'; pcBoard.on = false;   // 로봇 탭 틀은 u4unlockresume 과 같게
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[r]} />); });
+    serve({});
+    act(() => { w.open(); push(r.id, { latched: true, ...(paused ? PAUSED(r.id) : {}) }); });
+    click($('[data-u4-drive]')!); tick(100);
+  }
+  const btn = () => $('[data-u4-unlock]');
+  it('시뮬: 단추 글 「재개」 · 창 없이 바로 unlock', () => {
+    u4(R('s1', { sim: true, demo: false }));
+    expect(btn()?.textContent).toBe('재개');
+    const n0 = of('s1').length;
+    click(btn()!); tick(10);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(of('s1').slice(n0)).toContain('unlock');
+  });
+  it('데모도 창 없음', () => {
+    u4(R('d1', { sim: true, demo: true }));
+    click(btn()!); tick(10);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(of('d1')).toContain('unlock');
+  });
+  it('실기: 「일으킬까요?」 창 · 창에서 「일어서기」 뒤에야 unlock', () => {
+    u4(R('k1', {}));
+    expect(btn()?.textContent).toBe('재개');
+    click(btn()!); tick(10);
+    expect($('[data-u4-restart-ask]')).not.toBeNull();
+    expect(of('k1')).not.toContain('unlock');
+    click($('[data-u4-restart-go]')!); tick(10);
+    expect(of('k1')).toContain('unlock');
+  });
+  it('멈춘 임무 없음: 풀기만 · resume 없음 · 더 보이는 단추 없음', () => {
+    u4(R('s1', { sim: true, demo: false }));
+    click(btn()!); walk(800);
+    expect(of('s1')).not.toContain('run.control');
+    expect($('[data-u4-resume]')).toBeNull();
+  });
+  it('멈춘 임무 있음: 한 번 누름 = unlock → 풀림 → 0 입력 → resume 차례대로', () => {
+    u4(R('s1', { sim: true, demo: false }), true);
+    const n0 = of('s1').length;
+    click(btn()!); walk(800);
+    const after = of('s1').slice(n0), u = after.indexOf('unlock'), z = after.indexOf('cmd', u), q = after.indexOf('run.control');
+    expect(u).toBeGreaterThanOrEqual(0); expect(z).toBeGreaterThan(u); expect(q).toBeGreaterThan(z);
+    expect(order.filter((m) => m.t === 'run.control')).toHaveLength(1);
+  });
+  it('[u4 0.3 s] 한 번 누름도 풀린 뒤 0 입력 0.3 s 를 채운 다음에 resume', () => {
+    u4(R('s1', { sim: true, demo: false }), true);
+    click(btn()!); walk(150);
+    expect(of('s1')).not.toContain('run.control');
+    walk(500);
+    expect(of('s1')).toContain('run.control');
+  });
+  it('「복귀」 는 계약이 합쳐지기 전(returnOp 꺼짐)에는 없음', () => {
+    u4(R('s1', { sim: true, demo: false }), true);
+    expect($('[data-u4-return]')).toBeNull();
+  });
+  it('「복귀」(returnOp 켬): 잠긴 채 멈춘 임무 → 재개 옆 「복귀」 · 누르면 unlock → 0 → run.control op return', () => {
+    returnOp.on = true;
+    try {
+      u4(R('s1', { sim: true, demo: false }), true);
+      expect($('[data-u4-return]')?.textContent).toBe('복귀');
+      click($('[data-u4-return]')!); walk(800);
+      const q = order.filter((m) => m.t === 'run.control');
+      expect(q.map((m) => m.op)).toEqual(['return']);
+      expect(q[0].run_id).toBe('run-s1'); expect(q[0].lease_id).toBeTruthy(); expect(q[0].screen_id).toBeTruthy();
+      expect(of('s1').indexOf('unlock')).toBeLessThan(of('s1').indexOf('run.control'));
+    } finally { returnOp.on = false; }
+  });
+  it('「복귀」(returnOp 켬) 실기는 「일으킬까요?」 창 뒤 · 창에서 일어서기 → op return', () => {
+    returnOp.on = true;
+    try {
+      u4(R('k1', {}), true);
+      click($('[data-u4-return]')!); tick(10);
+      expect($('[data-u4-restart-ask]')).not.toBeNull();
+      click($('[data-u4-restart-go]')!); walk(800);
+      expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
+    } finally { returnOp.on = false; }
+  });
+  it('풀린 뒤 멈춘 임무의 단추도 글은 「재개」', () => {
+    u4(R('s1', { sim: true, demo: false }));
+    act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
+    tick(300);
+    expect($('[data-u4-resume]')?.textContent).toBe('재개');
+  });
+});

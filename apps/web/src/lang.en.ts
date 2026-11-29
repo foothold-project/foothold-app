@@ -106,7 +106,7 @@ export const EN: Record<string, string> = {
   '조종자': 'Driver', '조종': 'Drive', '로봇 설정': 'Robot settings', '끌어서 돌려 보기': 'Drag to rotate', '서 있음': 'Standing', '위치 추정 켜짐': 'Localization on',
   '관절값을 받지 않아 서 있는 모양 그대로': 'No joint values · shown standing', '카메라': 'Camera', '라이다': 'LiDAR', '깊이': 'Depth', '시뮬 시점': 'Sim view', '앞 카메라': 'Front camera', '임무 없음': 'No mission',
   // 조종 단추 글 「조종」 · 「다시 시작」 (폰 조종 · 직결 시뮬 · 실기 · PC 시뮬 탭) · 다시 시작 확인 창(u4_10) · 이어 가기 안내
-  '다시 시작': 'Resume', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.',
+  '다시 시작': 'Resume', '재개': 'Resume', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '현장 폰에서 정지 · 잠금 풀기': 'Stop and unlock from the field phone', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.',
   '먼저 «조종»을 누르세요.': 'Press «Drive» first.', '먼저 «다시 시작»을 누르세요.': 'Press «Resume» first.',
   '이어가려면 «조종»을 누르세요.': 'To resume, press «Drive».', '이어가려면 STOP 을 확인한 뒤 «다시 시작»을 누르세요.': 'To resume, check STOP, then press «Resume».',
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 «일시정지» → 로봇이 멈춘 뒤 «조종» → «다시 시작».': 'Manual driving is blocked while a run is going. To switch to manual, «Pause» → once the robot stops, «Drive» → «Resume».',
@@ -168,7 +168,7 @@ export const EN: Record<string, string> = {
   '경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」': 'Warning above 60 °C · keeps walking · to rest, «Sit»', '주의 50 °C': 'Caution 50 °C', '경고 60 °C': 'Warning 60 °C',
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '현장 모름': 'Site unknown',
   '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
-  '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back', '일어섭니다': 'Standing up',
+  '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
@@ -287,7 +287,6 @@ export const EN: Record<string, string> = {
   '실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.': 'the live link is down, so the robot’s confirmation cannot be seen. Check on site.',
   '다시 연결': 'Reconnect', '연결 재시도 중입니다.': 'Retrying.', '로봇 상태를 알 수 없습니다.': 'Robot status is unknown.', '다시 연결 · 잠긴 채 시작': 'Reconnected · starts latched',
   '어느 로봇을 정지할까요?': 'Which robot should stop?', '정지할 로봇 고르기': 'Pick a robot to stop', '정지할 로봇': 'Robot to stop', '로봇 고르기': 'Pick a robot',
-  '내 시뮬 정지': 'Stop my sims', '멈출 수 있는 로봇 정지': 'Stop robots I can stop', '전체 정지': 'Stop everything', '내 시뮬 모두 정지': 'Stop all my sims', '데모 로봇 모두 정지': 'Stop all demo robots', '데모 로봇 정지': 'Stop demo robots', '멈출 수 있는 로봇 모두 정지': 'Stop all robots I can stop',
   '멈출 로봇 없음': 'No robot to stop', '▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.': '▲ No robot can be stopped from this app. Stop the robot on site.',
   '▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.': '▲ No way to reach the robot · stop it on site. The server link is down and this phone is not linked to the robot, so the stop was not sent.',
   '▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요.': '▲ Server reconnected · the earlier stop was not sent · check the robot.',

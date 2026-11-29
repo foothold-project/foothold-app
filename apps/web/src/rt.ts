@@ -29,7 +29,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null };   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number; stopN?: number | null };   // at = 거절을 담은 차례(failStamp) · stopN = 보낼 때의 STOP 차례(그 뒤 새 STOP 이면 STOP 줄이 이김)
 export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
@@ -548,11 +548,12 @@ export const rt = {
       else fail(say(x.error));
     });
   },
-  unlock(id: string) {
+  /** done = 서버 답(null 접수 · 글 거절). 모두 재개(fleetunlock)가 로봇마다 결과를 알리려고 받음 */
+  unlock(id: string, done?: (why: string | null) => void) {
     const l = get(id), gen = l.state?.stop_gen;
-    if (!l.lease) return;
-    if (gen == null) return set(id, { notice: '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.' });
-    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => set(id, { neutral: false, notice: r.ok ? undefined : say(r.error) }));
+    if (!l.lease) return done?.(say());
+    if (gen == null) { const t = '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.'; set(id, { notice: t }); return done?.(t); }
+    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => { set(id, { neutral: false, notice: r.ok ? undefined : say(r.error) }); done?.(r.ok ? null : say(r.error)); });
   },
   /** 자세 명령(contracts ScreenPosture: 일어서기 stand_up·엎드리기 stand_down) — 조종권자만. done(null) = 서버 접수, done(글) = 거부 이유.
    *  로봇이 한 결과는 state.posture_result 로 온다 */
