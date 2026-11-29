@@ -224,6 +224,7 @@
    세로 360 은 칩 최대 178px 라 이름(K-04 35 · Go2 X 43)과 배터리 % · 상태 글 · 시뮬 표가 다 안 들어감(이름 27px).
    · 시뮬 표: 글 칩 대신 로봇 아이콘 오른쪽 위 작은 아이콘(.u1-simk · 폭 0). 글은 화면 밖으로 숨겨 읽기 프로그램 이름에 남김
    · 배터리 · 상태: 바탕 폭 0 · 남는 폭만 받음(배터리 몫 1000 : 상태 1 · 둘 다 제 글 폭까지). 자리가 모자라면 글이 둘째 줄로 넘어가 잘려 아이콘(배터리 칸 · 상태 색 점)만 보임.
+     둘째 줄 위끝은 첫 줄 높이(점만이면 12 · 배터리 칸만이면 약 14) + 줄 틈 16 이라 늘 칸(16) 밖: 줄 틈이 없으면 첫 줄이 16 보다 낮아 넘어간 글 윗부분이 점 아래 2px 보이던 것(GATE 3c950807).
      넘어간 글은 지우지 않아 버튼 이름(읽기 프로그램)에 그대로 · 상태는 title 에도. 이름만 줄어들 수 있어(바탕 폭 auto) 긴 이름만 줄임표.
    가로 · PC 는 위 규칙 그대로(시안 9px · 글) */
 .u1d .u1-simk{display:none}
@@ -231,10 +232,10 @@
 .u1d .u1-chip .tag{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .u1d .u1-simk{display:flex;position:absolute;right:-5px;top:-5px;width:15px;height:15px;border-radius:50%;background:#fff;color:#0e7f63;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 .u1d .u1-simk .ic{stroke-width:2.6}
-.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;align-content:flex-start;overflow:hidden}
+.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;align-content:flex-start;row-gap:16px;overflow:hidden}
 .u1d .u1-chip .bat>*{flex:none;height:16px;display:inline-flex;align-items:center;white-space:nowrap}
 .u1d .u1-chip .bat>i{height:11px;margin-top:2.5px}
-.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:5px;line-height:16px;overflow:hidden;text-overflow:clip}
+.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:5px;row-gap:16px;line-height:16px;overflow:hidden;text-overflow:clip}
 .u1d .u1-chip .u1-st:not([data-keep])::before{content:"";flex:none;width:8px;height:8px;margin-top:4px;border-radius:50%;background:currentColor}
 .u1d .u1-chip:has(.u1-st[data-keep]) .bat{display:flex;position:absolute;width:1px;height:1px;min-width:0;overflow:hidden;clip:rect(0 0 0 0)}
 }
