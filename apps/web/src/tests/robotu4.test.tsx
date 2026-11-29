@@ -314,7 +314,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   // 키 배치(팀장 11-28 17:25): ↑ · W 앞 · ↓ · S 뒤 · ← → 옆걸음 · A D 돌기 · Q E 는 아무 동작 없음. 떼면 0 · 창 흐림에 0
   it('키 뜻: ↑ · W 앞으로 · ↓ · S 뒤로 · ← → 옆걸음 · A D 돌기 · Q E 없음 · 창 흐림이면 0', () => {
     mount('u-park'); serve('r7'); drive();
-    expect(text($('[data-u4-drive]'))).toBe('조종 중');
+    expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
@@ -1350,7 +1350,7 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
   it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
-    expect(driveLabel({ mine: true })).toBe('조종 중');
+    expect(driveLabel({ mine: true })).toBe('조종 끝내기');
     expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {

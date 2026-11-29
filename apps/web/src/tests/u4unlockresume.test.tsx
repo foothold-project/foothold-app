@@ -629,7 +629,7 @@ describe('조종 큰 보기(팀장 11/30 00:53): 조종권을 받으면 카메�
     click(begin()); tick(50); tick(300);
     expect(begin().getAttribute('data-u4-drive')).toBe('mine');
     expect($('[data-u4-zoom]')).not.toBeNull();
-    expect($('[data-u4-rear]')).not.toBeNull();
+    expect($('[data-u4-rear]')).toBeNull();   // 실기는 앞 카메라 (뒤 2 m 은 데모 · 시뮬만 · mai 01:43)
     expect($('[data-u4-zname]')!.textContent).toBe('Go2-7실제');
     key('keydown', 'Escape'); tick(50);
     expect($('[data-u4-zoom]')).toBeNull();
