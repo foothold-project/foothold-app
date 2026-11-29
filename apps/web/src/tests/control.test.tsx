@@ -997,17 +997,20 @@ describe('관제 탭', () => {
     expect(tiles()).toHaveLength(20);   // 타일도 지도 보기도 20 대 전부(팀장 02:41)
   });
 
-  it('지도 보기 이름표: 시뮬 로봇은 경고가 있어도 시안 K-08 꼴(파란 점선 · 상자 아이콘)', () => {
+  // GATE d279366c(W15): 경고는 시뮬 색보다 먼저(머리 줄 경고 수 = 3D 빨간 이름표 수). 경고 없는 시뮬은 그대로 K-08 꼴
+  it('지도 보기 이름표: 경고 시뮬 로봇은 경고 빨강(시뮬 파랑보다 먼저) · 경고 없는 시뮬은 시안 K-08 꼴', () => {
     const R: Robot[] = [
       { id: 'a1', name: 'K-21', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'ERROR' },
       { id: 's1', name: 'S-01', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'ERROR', sim: true },
+      { id: 's2', name: 'S-02', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', sim: true },
     ];
     mount('u-kim', R); feed(R);
     act(() => { seg('보기', 1).click(); });
     const mk = (id: string) => $(`.u5 .mks .mk3[data-r3="${id}"]`) as HTMLElement;
     expect(mk('a1').classList.contains('r')).toBe(true);
-    expect(mk('s1').classList.contains('sim')).toBe(true);
-    expect(mk('s1').classList.contains('r')).toBe(false);
+    expect(mk('s1').classList.contains('r')).toBe(true);
+    expect(mk('s1').classList.contains('sim')).toBe(false);
+    expect(mk('s2').classList.contains('sim')).toBe(true);
   });
   it('작은 지도를 두 번 누르면 지도 보기로(팀장 00:22 · 시안 밖): 한 번 누름으로는 넘어가지 않음 · 작은 지도 자리에서 자라 넘어감 · 위 단추로 가면 자라지 않음 · 고른 로봇 없으면 다가갈 대상 없음', () => {
     mount('u-kim', TWENTY); feed(TWENTY);

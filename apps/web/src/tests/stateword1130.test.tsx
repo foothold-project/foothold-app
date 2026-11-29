@@ -11,7 +11,8 @@ import { api } from '../api';
 import { pcBoard } from '../pcboard';
 import { fleetView, GROUP, facts, stateWord, tileBadge } from '../proto/u5';
 import { railLine, otherLabels } from '../screens/u4/robotu4';
-import { EN_RULES } from '../lang.en';
+import { EN, EN_RULES } from '../lang.en';
+import { setLang, syncLang } from '../lang';
 import u5Css from '../proto/u5.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,13 +27,13 @@ const ROB: Robot[] = [
   // 아무 일 없음
   { ...base, id: 'k8', name: 'K-08', status: 'IDLE' },
   // 임무 중 · 조종권 = 임무(RUN)
-  { ...base, id: 'k3', name: 'K-03', status: 'RUNNING', mission: '게이지 읽기 2/4', holder: { type: 'RUN', id: 'run-1', name: '운영자 A', driving: false } },
+  { ...base, id: 'k3', name: 'K-03', status: 'RUNNING', mission: '야간 점검 B7 2/4', holder: { type: 'RUN', id: 'run-1', name: '운영자 A', driving: false } },
   // 충전 중 + 사람이 실제로 조종 입력 중(lease.driving)
   { ...base, id: 'k5', name: 'K-05', status: 'TELEOP', holder: { type: 'USER', id: 'u-lee', name: '운영자 C', driving: true } },
 ] as Robot[];
 const AV = [
   { robot_id: 'k4', state: 'CHARGING' }, { robot_id: 'k6', state: 'MAINTENANCE', busy_label: '정기 점검' },
-  { robot_id: 'k8', state: 'FREE' }, { robot_id: 'k3', state: 'BUSY' }, { robot_id: 'k5', state: 'CHARGING' },
+  { robot_id: 'k8', state: 'FREE' }, { robot_id: 'k3', state: 'BUSY', location_label: '큰 공장' }, { robot_id: 'k5', state: 'CHARGING' },
 ].map((a) => ({ robot_name: a.robot_id, busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 90, demo: true, sim: false, location_label: null, ...a }));
 /** 기대: 타일 배지 낱말(대기 · 임무 전 → 「대기」) */
 const WANT = { k4: '충전 중', k6: '점검 중', k8: '대기', k3: '임무 중', k5: '충전 중' } as const;
@@ -99,8 +100,8 @@ describe('[W15] 같은 로봇 = 세 화면 같은 상태 낱말', () => {
   });
   it('영어: 새 낱말 · 덧말도 한글이 남지 않음', () => {
     const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
-    expect(en('실제 · 충전 중 · 조종권 · 운영자 B')).toBe('Real · Charging · Has control · 운영자 B');
-    expect(en('데모 · 점검 중 · 조종 중 · 나')).toBe('Demo · In inspection · Driving · me');
+    expect(en('실제 · 충전 중 · 조종권 · 운영자 B')).toBe('Real · Charging · Control · 운영자 B');
+    expect(en('데모 · 점검 중 · 조종 중 · 나')).toBe('Demo · Inspecting · Driving · me');
     expect(en('데모 · 다시 연결 중')).toBe('Demo · Reconnecting');
   });
 });
@@ -155,5 +156,35 @@ describe('[W15 D] 지도 보기 오른쪽 줄 배터리 % 밝은 판 대비', ()
     const flat = u5Css.replace(/\s+/g, ' ');
     expect(flat).toContain('.proto.light .u5 .rrow em{color:var(--mu2)}');
     expect(flat).toContain('.u5 .rrow em{width:44px;text-align:right;font-style:normal;font-size:12.5px;color:rgba(232,235,240,.78);');
+  });
+});
+
+describe('[GATE d279366c] W15 되돌림 세 가지', () => {
+  it('1 · 3D 지도: 경고 시뮬 로봇 이름표는 시뮬 파랑이 아니라 경고 빨강(머리 줄 경고 수 = 빨간 이름표 수)', async () => {
+    const L = [...ROB, { ...base, id: 'k1', name: 'K-01', status: 'ERROR', sim: true }, { ...base, id: 'k9', name: 'K-09', status: 'ERROR' }] as Robot[];
+    await mount('', L);
+    act(() => { [...box.querySelectorAll<HTMLElement>('[aria-label="보기"] [role="button"]')][1].click(); });
+    const k1 = $('.u5 .mks .mk3[data-r3="k1"]')!;
+    expect(k1.classList.contains('r')).toBe(true);
+    expect(k1.classList.contains('sim')).toBe(false);
+    expect(String(box.querySelectorAll('.u5 .mks .mk3.r').length)).toBe(txt($('[data-sum="경고"] b')));
+  });
+  it('2 · 영어: 로봇 탭 줄 낱말 = 공통 사전(관제 배지 · 지도 줄과 같은 영어)', () => {
+    const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
+    for (const w of ['점검 중', '충전 중', '임무 중', '대기', '조종 중', '배터리 교체', '다시 연결 중', '연결 전', '임무 멈춤', '시뮬 중', '정지 잠금']) {
+      expect(en(`데모 · ${w}`).split(' · ')[1]).toBe(EN[w]);
+    }
+  });
+  it('3 · C14: 영어 지도 보기 오른쪽 줄의 임무 이름 · 현장 이름이 마디가 나뉘어 「Large Factory」 로', async () => {
+    let stop: (() => void) | null = null;
+    try {
+      await mount('');
+      stop = syncLang(box); act(() => setLang('en'));
+      act(() => { [...box.querySelectorAll<HTMLElement>('[aria-label="보기"] [role="button"], [aria-label="View"] [role="button"]')][1].click(); });
+      await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
+      const place = txt($('.u5 .side .rrow[data-r="K-03"] [data-row-place]') ?? $('.u5 .side .rrow[data-r="K-03"]')?.querySelector('small'));
+      expect(place).toContain('Large Factory');
+      expect(place).not.toContain('큰 공장');
+    } finally { stop?.(); act(() => setLang('ko')); }
   });
 });

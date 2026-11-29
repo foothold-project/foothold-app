@@ -25,6 +25,6 @@ describe('[38] 로봇 종류 한 규칙', () => {
     expect(railLine(idle, 'u-park', false, '연결 전')).toBe('데모 · 연결 전');
     const { EN_RULES } = await import('../lang.en');
     const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
-    expect(en('데모 · 점검 중')).toBe('Demo · In inspection');
+    expect(en('데모 · 점검 중')).toBe('Demo · Inspecting');   // GATE d279366c: 관제 배지 · 지도 줄과 같은 공통 사전 낱말
   });
 });
