@@ -60,6 +60,13 @@ def jpeg_dimensions(data):
     raise ValueError('JPEG raster dimensions unavailable')
 
 
+class Close(Exception):
+    """A viewer close with a deliberate code; any other failure closes 1013."""
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
 def retrieve(task):
     if not task.cancelled():
         task.exception()
@@ -229,20 +236,37 @@ class Relay:
             self.pending -= 1
 
     async def viewer(self, ws: WebSocket, robot_id: str, channel: str):
+        # Close codes (S17). Every close comes after accept: uvicorn turns a
+        # pre-accept close into HTTP 403, which a browser only sees as 1006.
+        #   4401 login missing/expired · 4403 no ROBOT_READ, robot ineligible,
+        #   or Origin rejected (permanent) · 1008 unknown channel or input on
+        #   this receive-only socket · 1013 capacity, DB/timeout, send stall,
+        #   any other server error (retry later).
         queue = None
+        accepted = False
         key = robot_id, channel
         self.pending += 1
         try:
-            if self.pending > 16 or channel not in CHANNELS or len(self.viewers.get(key, ())) >= 4:
-                raise ValueError('capacity or channel')
+            if channel not in CHANNELS:
+                raise Close(1008)
+            if self.pending > 16 or len(self.viewers.get(key, ())) >= 4:
+                raise Close(1013)
             if not ws.headers.get('authorization'):
                 expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
                 if not ws.headers.get('origin') or ws.headers['origin'] not in (expected, self.rt.settings.tunnel_origin):
-                    raise ValueError('origin rejected')
+                    raise Close(4403)
             async def check():
-                await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
+                try:
+                    await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id)
+                except self.rt.api_error as exc:
+                    # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
+                    raise Close(4401 if exc.status == 401 else 4403) from None
+                except ValueError:
+                    # require_eligible (org, archive, physical gates) or a malformed robot id.
+                    raise Close(4403) from None
             await check()
             await ws.accept()
+            accepted = True
             self.sockets.add(ws)
             queue = asyncio.Queue(maxsize=1)
             self.viewers.setdefault(key, set()).add(queue)
@@ -251,12 +275,14 @@ class Relay:
             queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
                 (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
             async def reject_input():
-                await ws.receive()
-                raise ValueError('observation socket is receive-only')
+                if (await ws.receive())['type'] != 'websocket.disconnect':
+                    raise Close(1008)
             await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
-        except Exception:
+        except Exception as exc:
             with suppress(Exception):
-                await ws.close(code=4403)
+                if not accepted:
+                    await ws.accept()
+                await ws.close(code=exc.code if isinstance(exc, Close) else 1013)
         finally:
             self.pending -= 1
             self.sockets.discard(ws)

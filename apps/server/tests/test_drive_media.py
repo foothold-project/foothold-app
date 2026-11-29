@@ -38,6 +38,16 @@ def frame(rid,channel='rgb',seq=1):
     return header
 
 
+def closed_after_accept(client, path, headers, code):
+    # A pre-accept close is HTTP 403 in uvicorn, so a browser only sees 1006.
+    # The relay must accept first: the TestClient then enters the context and
+    # the close code arrives as the first (and only) frame, with no media.
+    with client.websocket_connect(path, headers=headers) as viewer:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            pytest.fail('closed viewer received %r' % (receive(viewer),))
+    assert closed.value.code == code
+
+
 def upload(client,rid,header,points=None,token=None):
     return client.post('/api/v1/agent/drive-media/'+header.get('channel','rgb'),headers={
         'authorization':'Bearer '+(token or 'fake-test-'+str(rid))},
@@ -129,10 +139,7 @@ def test_media_follows_server_drive_permission(drive_trial, seeded, monkeypatch,
     def check_denied():
         assert client.get(path, headers=owner).json()['server_drive_allowed'] is False
         assert upload(client, rid, frame(rid)).status_code == 403
-        with pytest.raises(WebSocketDisconnect) as denied:
-            with client.websocket_connect(path + '/drive-media/rgb', headers=owner):
-                pytest.fail('ineligible viewer accepted')
-        assert denied.value.code == 4403
+        closed_after_accept(client, path + '/drive-media/rgb', owner, 4403)
 
     check_denied()
     with agent(client, seeded, direct=not enabled) as ws:
@@ -186,7 +193,7 @@ def test_three_channels_relay_media_one_without_control_socket(trial,seeded):
 
 
 @pytest.mark.parametrize('channel',['rgb','depth'])
-@pytest.mark.parametrize('case',['other-owner','foreign-robot','bad-origin','outside-list'])
+@pytest.mark.parametrize('case',['other-owner','foreign-robot','bad-origin','outside-list','no-login'])
 def test_media_viewer_authentication_and_robot_scope(trial,seeded,case,channel):
     rid=seeded['robots']['mine']; headers=app_token(trial)
     path=f'/api/v1/robots/{rid}/drive-media/{channel}'
@@ -194,8 +201,9 @@ def test_media_viewer_authentication_and_robot_scope(trial,seeded,case,channel):
     elif case=='foreign-robot': path=f"/api/v1/robots/{seeded['robots']['foreign']}/drive-media/{channel}"
     elif case=='outside-list': path=f"/api/v1/robots/{seeded['robots']['theirs']}/drive-media/{channel}"; headers=app_token(trial,'two')
     elif case=='bad-origin': headers={'origin':'https://untrusted.invalid'}
-    with pytest.raises(WebSocketDisconnect):
-        with trial.websocket_connect(path,headers=headers): pass
+    elif case=='no-login': headers={'origin':'http://testserver'}
+    # Permanent denials are browser-visible: 4401 login, 4403 scope or origin.
+    closed_after_accept(trial,path,headers,4401 if case=='no-login' else 4403)
 
 
 @pytest.mark.parametrize('bad',['binding','oversize','rate','points','command','token','raster','replay'])
@@ -221,7 +229,8 @@ def test_viewer_is_receive_only_and_queue_is_latest_one(trial,seeded):
     with trial.websocket_connect(path,headers=app_token(trial)) as viewer:
         receive(viewer,'media.status')
         viewer.send_json({'t':'cmd','axes':[.4,0,0]})
-        with pytest.raises(WebSocketDisconnect): viewer.receive_json()
+        with pytest.raises(WebSocketDisconnect) as closed: viewer.receive_json()
+        assert closed.value.code==1008   # policy, not a permission denial
     relay=trial.app.state.realtime.drive_media
     async def bounded():
         key=str(rid),'rgb'; queue=asyncio.Queue(maxsize=1); relay.viewers[key]={queue}
@@ -254,7 +263,8 @@ def test_viewer_closes_after_user_lock_and_upload_token_rotation(trial,seeded,ch
         def heartbeat_only(body):
             assert body['t']=='media.status' and body['state']=='NO_VIDEO', body
             return False
-        with pytest.raises(WebSocketDisconnect): receive(viewer,predicate=heartbeat_only)
+        with pytest.raises(WebSocketDisconnect) as closed: receive(viewer,predicate=heartbeat_only)
+        assert closed.value.code==4401   # locked account: session no longer valid
 
 
 def test_viewer_cancelled_while_children_unwind_stays_a_scope_cancellation():
@@ -365,8 +375,56 @@ def test_unknown_channels_rejected_for_both_agent_and_viewer(trial,seeded):
     rid=seeded['robots']['mine']
     header=frame(rid);header['channel']='unknown'
     assert upload(trial,rid,header).status_code==403
-    with pytest.raises(WebSocketDisconnect):
-        with trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/unknown',headers=app_token(trial)): pass
+    # A channel that can never exist is a malformed request, not a lack of rights.
+    closed_after_accept(trial,f'/api/v1/robots/{rid}/drive-media/unknown',app_token(trial),1008)
+
+
+def test_viewer_over_capacity_is_told_to_try_again(trial,seeded):
+    from contextlib import ExitStack
+    rid=seeded['robots']['mine']; path=f'/api/v1/robots/{rid}/drive-media/rgb'; headers=app_token(trial)
+    with ExitStack() as stack:
+        for _ in range(4):
+            receive(stack.enter_context(trial.websocket_connect(path,headers=headers)),'media.status')
+        closed_after_accept(trial,path,headers,1013)
+    # Capacity freed: the same authorized viewer is admitted again.
+    with trial.websocket_connect(path,headers=headers) as viewer:
+        receive(viewer,'media.status')
+
+
+@pytest.mark.parametrize('error',['db','timeout'])
+def test_transient_failure_before_accept_is_retryable_not_denied(trial,seeded,monkeypatch,error):
+    from sqlalchemy.exc import OperationalError
+    relay=trial.app.state.realtime.drive_media
+    def broken(*args):
+        raise OperationalError('select', {}, Exception('fake-test')) if error=='db' else TimeoutError()
+    monkeypatch.setattr(relay,'viewer_auth',broken)
+    rid=seeded['robots']['mine']
+    closed_after_accept(trial,f'/api/v1/robots/{rid}/drive-media/rgb',app_token(trial),1013)
+
+
+@pytest.mark.parametrize('case',['recheck-db','send-timeout','revoked'])
+def test_after_accept_transient_is_1013_and_revocation_is_4403(trial,seeded,monkeypatch,case):
+    from sqlalchemy.exc import OperationalError
+    relay=trial.app.state.realtime.drive_media
+    rid=seeded['robots']['mine']
+    if case=='send-timeout':
+        async def stalled(ws,key,queue):
+            raise asyncio.TimeoutError()
+        monkeypatch.setattr(relay,'frames',stalled)
+    with trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/rgb',headers=app_token(trial)) as viewer:
+        if case=='recheck-db':
+            receive(viewer,'media.status')
+            def broken(*args):
+                raise OperationalError('select', {}, Exception('fake-test'))
+            monkeypatch.setattr(relay,'viewer_auth',broken)
+        elif case=='revoked':
+            receive(viewer,'media.status')
+            set_robot(seeded,'mine',owner_user_id=None)   # physical robot loses its owner gate
+        def heartbeat_only(body):
+            assert body['t']=='media.status', body
+            return False
+        with pytest.raises(WebSocketDisconnect) as closed: receive(viewer,predicate=heartbeat_only)
+    assert closed.value.code==(4403 if case=='revoked' else 1013)
 
 
 def run_slam_reader(client, rid, channel, monkeypatch):
@@ -472,10 +530,7 @@ def set_robot(seeded, key, **fields):
 
 
 def refused_viewer(client, rid, channel, headers):
-    with pytest.raises(WebSocketDisconnect) as denied:
-        with client.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}', headers=headers):
-            pytest.fail('ineligible viewer accepted')
-    assert denied.value.code == 4403
+    closed_after_accept(client, f'/api/v1/robots/{rid}/drive-media/{channel}', headers, 4403)
 
 
 @pytest.fixture
