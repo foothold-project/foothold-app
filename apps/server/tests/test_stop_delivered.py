@@ -71,10 +71,10 @@ def test_stop_not_delivered_when_connected_agent_cannot_take_it(client, seeded, 
 
 def test_reconnect_stop_cannot_reach_real_agent_with_server_drive_off(client, seeded, rt):
     # Review #536 M2: with the server drive switch off, a physical Go2 agent's
-    # reconnect STOP is filtered by blocked_agent_control like any server STOP.
-    # The phone link or the remote stops that robot, not a reconnect. The HTTP
-    # STOP itself is refused there (PHONE_DIRECT_REQUIRED), so only a STOP made
-    # while the switch was on can be waiting when the agent reconnects.
+    # reconnect STOP (cause agent_connected) is filtered by blocked_agent_control.
+    # The phone link or the remote stops that robot, not a reconnect. A person's
+    # HTTP STOP is accepted there since mai 11/29 19:34 (test_real_stop_drive_off);
+    # with no agent connected it is not delivered and is not replayed on reconnect.
     from apps.server.fh_server.models import Robot
     headers = app_token(client)
     rid = seeded['robots']['mine']
@@ -83,8 +83,8 @@ def test_reconnect_stop_cannot_reach_real_agent_with_server_drive_off(client, se
         db.commit()
     assert not rt.settings.drive_enabled(rid)
     response = client.post(f'/api/v1/robots/{rid}/stop', headers=headers)
-    assert response.status_code == 403
-    assert response.json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+    assert response.status_code == 202
+    assert response.json() == {'requested': True, 'delivered': False}
     # Same handshake as test_realtime.agent(direct=True), but every frame up to
     # the first ping is kept: the reconnect STOP would be queued before it.
     with client.websocket_connect('wss://testserver/api/v1/agent/ws', headers={

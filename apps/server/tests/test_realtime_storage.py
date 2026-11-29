@@ -248,9 +248,8 @@ def test_cached_http_stop_is_invalidated_immediately_by_account_or_session_chang
             db.commit()
     assert rt.stop_cache_epoch > epoch and not rt.stop_cache
     response = client.post(f'/api/v1/robots/{rid}/stop', headers=headers)
-    assert response.status_code == (403 if change == 'role' else 401)
-    if change == 'role':  # 총괄로 바뀌어도 서버 조종 꺼진 실기는 현장 폰 관문에 걸린다.
-        assert response.json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+    # 총괄로 바뀌어도 STOP 은 받는다: 서버 조종 꺼진 실기도 STOP 은 통과 (mai 11/29 19:34).
+    assert response.status_code == (202 if change == 'role' else 401)
 
 
 def test_warm_http_stop_never_waits_for_db_and_saturation_is_explicit(client, seeded, rt, monkeypatch):

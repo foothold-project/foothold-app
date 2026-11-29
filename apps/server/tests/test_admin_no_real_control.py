@@ -77,7 +77,7 @@ def test_admin_real_ws_keeps_phone_direct_gate_and_live_read(client, seeded, rt)
         operations = [('lease.take', {}), ('lease.request', {}),
             ('lease.respond', dict(request_id=str(uuid4()), accept=True)),
             ('cmd', dict(lease_id=str(uuid4()), seq=0, axes=[1, 0, 0])),
-            ('unlock', dict(lease_id=str(uuid4()), stop_gen=1)), ('stop', {})]
+            ('unlock', dict(lease_id=str(uuid4()), stop_gen=1))]
         # 총괄도 실기 서버 조종이 꺼진 로봇에는 같은 안전 관문(PHONE_DIRECT_REQUIRED)에 걸린다.
         for kind, fields in operations:
             result = reply(ws, send(ws, kind, rid, **fields))
@@ -85,9 +85,10 @@ def test_admin_real_ws_keeps_phone_direct_gate_and_live_read(client, seeded, rt)
         assert rt.arbiter.robot(str(rid)).holder == holder
         assert rt.arbiter.robot(str(rid)).stop_ref == before
         assert reply(owner, send(owner, 'cmd', rid, lease_id=str(uuid4()), seq=0, axes=[0, 0, 0]))['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-        denied = client.post(f'/api/v1/robots/{rid}/stop', headers=headers)
-        assert denied.status_code == 403
-        assert denied.json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+        # STOP 은 총괄 · 조종 꺼진 실기에도 받는다 (mai 11/29 19:34): 조종 입력만 현장 폰 관문.
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        assert client.post(f'/api/v1/robots/{rid}/stop', headers=headers).status_code == 202
+        assert rt.arbiter.robot(str(rid)).stop_ref == before + 2
         assert reply(ws, send(ws, 'ping'))['ok']
         assert client.get(f'/api/v1/robots/{rid}', headers=headers).status_code == 200
         assert client.get('/api/v1/dashboard', headers=headers).status_code == 200

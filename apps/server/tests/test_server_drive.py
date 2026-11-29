@@ -120,8 +120,8 @@ def test_outside_list_is_unchanged(trial, seeded):
     assert trial.get(f'/api/v1/robots/{rid}', headers=owner).json()['server_drive_allowed'] is False
     with screen(trial, owner) as ws:
         assert reply(ws, send(ws, 'lease.take', rid))['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-        assert reply(ws, send(ws, 'stop', rid))['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-    assert trial.post(f'/api/v1/robots/{rid}/stop', headers=owner).json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+        assert reply(ws, send(ws, 'stop', rid))['ok']  # STOP 은 조종 꺼진 실기에도 (mai 11/29 19:34)
+    assert trial.post(f'/api/v1/robots/{rid}/stop', headers=owner).status_code == 202
 
 
 def test_empty_list_retains_real_rejection(client, seeded):
@@ -129,9 +129,9 @@ def test_empty_list_retains_real_rejection(client, seeded):
     owner = app_token(client)
     assert client.get(f'/api/v1/robots/{rid}', headers=owner).json()['server_drive_allowed'] is False
     with screen(client, owner) as ws:
-        for kind in ('lease.take', 'stop'):
-            assert reply(ws, send(ws, kind, rid))['error']['code'] == 'PHONE_DIRECT_REQUIRED'
-    assert client.post(f'/api/v1/robots/{rid}/stop', headers=owner).json()['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+        assert reply(ws, send(ws, 'lease.take', rid))['error']['code'] == 'PHONE_DIRECT_REQUIRED'
+        assert reply(ws, send(ws, 'stop', rid))['ok']  # STOP 은 조종 꺼진 실기에도 (mai 11/29 19:34)
+    assert client.post(f'/api/v1/robots/{rid}/stop', headers=owner).status_code == 202
 
 
 @pytest.mark.parametrize('bad', [[0,1.5,0],[0,-1.5,0],[1.5000000001,0,0],[-1.5,0,.5],[1.5,1.5,0],[1,0,0],[True,0,0]])

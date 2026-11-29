@@ -104,10 +104,10 @@ def test_admin_manages_unowned_real_robot(client, seeded):
         assert client.request(method, path + suffix, headers=admin,
             **({'json': body} if body else {})).status_code == code
     with screen(client, admin) as ws:
-        for kind in ('lease.take', 'stop'):
-            result = reply(ws, send(ws, kind, rid))
-            # 운영 결정 2026-11-28: 총괄도 소유 관문은 지나고, 서버 조종 꺼진 실기는 현장 폰 관문에 걸린다.
-            assert (result.get('error') or {}).get('code') == 'PHONE_DIRECT_REQUIRED'
+        result = reply(ws, send(ws, 'lease.take', rid))
+        # 운영 결정 2026-11-28: 총괄도 소유 관문은 지나고, 서버 조종 꺼진 실기는 현장 폰 관문에 걸린다.
+        assert (result.get('error') or {}).get('code') == 'PHONE_DIRECT_REQUIRED'
+        assert reply(ws, send(ws, 'stop', rid))['ok']  # STOP 은 통과 (mai 11/29 19:34)
     response = client.patch(path, headers=admin, json=assigned)
     assert response.status_code == 200, response.text
     assert response.json()['owner']['id'] == assigned['owner_user_id']
