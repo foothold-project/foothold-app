@@ -588,3 +588,21 @@ def test_missing_git_inside_a_checkout_refuses_the_write(tmp_path, monkeypatch):
     real = go2_key.os.path.lexists  # 이 기계는 /tmp/.git 이 있음: tmp_path 밖은 안 본다
     monkeypatch.setattr(go2_key.os.path, 'lexists', lambda p: str(p).startswith(str(tmp_path)) and real(p))
     assert not go2_key.git_exposed(str(tmp_path / 'plain' / 'foothold.env'), run=no_git)
+
+
+def test_sync_to_jetson_refuses_a_remote_repo_path(tmp_path):
+    # Codex 20 차 P2: Jetson 쪽 키 경로가 git 저장소 안이고 무시되지 않으면 (종료 3) 쓰지 않았다고 알린다.
+    env = tmp_path / 'foothold.env'
+    go2_key.env_set(str(env), KEY)
+
+    class Refuse(FakeSsh):
+        def __call__(self, argv, input=None, capture_output=True, timeout=30):
+            from types import SimpleNamespace
+            if 'check-ignore' in argv[-1]:
+                self.commands.append(argv[-1])
+                return SimpleNamespace(returncode=3, stdout=b'', stderr=b'')
+            return super().__call__(argv, input, capture_output, timeout)
+    fake = Refuse()
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and 'git' in said and fake.remote is None
+    assert 'check-ignore -q' in fake.commands[0] and '.XXXXXX' in fake.commands[0]

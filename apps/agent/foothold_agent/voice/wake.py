@@ -51,6 +51,11 @@ def jamo(text):
     return ''.join(out)
 
 
+def _better(score, left, best):
+    """점수가 높은 쪽, 같으면 더 길게 맞춘 쪽 (남은 글이 짧은 쪽). 이름 순서와 상관없이 서버 · 로봇이 같은 이름을 고르게 (Codex 20 차 P2)."""
+    return best is None or score > best[0] or (score == best[0] and left < len(best[1]))
+
+
 def match(text, names, threshold=0.75, *, greeted=False):
     """들린 글이 「헤이 <이름>」 으로 시작하면 (점수, 남은 글) · 아니면 None.
 
@@ -74,7 +79,7 @@ def match(text, names, threshold=0.75, *, greeted=False):
             for cut in range(1, min(len(rest), len(name) + 3) + 1):
                 score = SequenceMatcher(None, n, jamo(rest[:cut])).ratio()
                 need = threshold if hey else max(threshold, 0.9)
-                if score >= need and (best is None or score > best[0]):
+                if score >= need and _better(score, len(rest) - cut, best):
                     best = (round(score, 3), rest[cut:])
         # 「헤이」 까지 한 덩어리로 견준다: 받아쓰기가 첫 소리를 바꿔 적는 경우 (비이 풋홀드 · 해이풋홀드).
         # 단, 이름 쪽 자모가 threshold 만큼 실제로 맞아야 한다: 짧은 이름 (X) 은 「헤이」 만으로도 전체 점수가 높게 나옴 (Codex P1).
@@ -88,7 +93,7 @@ def match(text, names, threshold=0.75, *, greeted=False):
             hello = sum(max(0, min(a + size, greet) - a) for a, _, size in blocks)  # 인사 쪽 자모가 실제로 맞은 수
             if greeted and hello * 2 < greet:  # 인사 없는 별명만 (「왼쪽으로 돌아」) 은 다시 부른 말이 아님
                 continue
-            if score >= threshold + 0.03 and named >= threshold * len(n) and (best is None or score > best[0]):
+            if score >= threshold + 0.03 and named >= threshold * len(n) and _better(score, len(f) - cut, best):
                 best = (round(score, 3), f[cut:])
     return best
 

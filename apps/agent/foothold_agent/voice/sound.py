@@ -92,19 +92,55 @@ def file_chunks(path, realtime=False):
 
 
 class Alsa:
-    """arecord · aplay (Jetson USB 마이크 · 스피커, PC 마이크 시험). device 는 ALSA 이름 (예: plughw:2,0) 또는 default."""
+    """arecord · aplay (Jetson USB 마이크 · 스피커, PC 마이크 시험). device 는 ALSA 이름 (예: plughw:2,0) 또는 default.
+    읽기는 따로 스레드에서: 받아쓰기가 밀려도 조각마다 받은 순간의 세대 (mark_fn) · 시각을 붙인다 (Codex 20 차 P1)."""
 
     def __init__(self, capture='default', playback='default'):
         self.capture, self.playback = capture, playback
         self.proc = None
+        self.mark_fn, self.last_marks, self.last_at = None, None, None
 
-    def chunks(self):
-        self.proc = subprocess.Popen(['arecord', '-q', '-D', self.capture, '-f', 'S16_LE', '-r', str(RATE),
-                                      '-c', '1', '-t', 'raw'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def _read(self, q, dropped):
+        import queue
+        import time
         while True:
             b = self.proc.stdout.read(CHUNK * 2)
             if not b:
+                q.put(None)
                 return
+            mark_fn = self.mark_fn
+            try:
+                mark = mark_fn() if mark_fn is not None else None
+            except Exception:
+                mark = ('unavailable',)
+            item = (mark, time.monotonic(), b)
+            while True:
+                try:
+                    q.put_nowait(item)
+                    break
+                except queue.Full:  # 가득 차면 가장 오래된 것을 버리고 끊김을 알린다
+                    try:
+                        q.get_nowait()
+                        dropped.set()
+                    except queue.Empty:
+                        pass
+
+    def chunks(self):
+        import queue
+        import threading
+        self.proc = subprocess.Popen(['arecord', '-q', '-D', self.capture, '-f', 'S16_LE', '-r', str(RATE),
+                                      '-c', '1', '-t', 'raw'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        q, dropped = queue.Queue(maxsize=100), threading.Event()  # 10 s
+        threading.Thread(target=self._read, args=(q, dropped), name='fh-voice-alsa', daemon=True).start()
+        while True:
+            item = q.get()
+            if dropped.is_set():
+                dropped.clear()
+                yield b''  # 버린 소리 앞뒤를 한 말로 잇지 않게
+            if item is None:
+                return
+            mark, self.last_at, b = item
+            self.last_marks = frozenset({mark})
             yield b
 
     def play(self, pcm):

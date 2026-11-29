@@ -1127,3 +1127,45 @@ def test_runner_close_does_not_wait_for_audio_teardown(h):
         r.close()
         assert _t.monotonic() - t0 < 0.5 and r.closed
         gate.set()
+
+
+def test_longer_alias_wins_a_tie_on_both_sides():
+    # Codex 20 차 P2: 등록 이름 「풋홀드」 와 별명 「풋홀드 왼쪽으로」 가 같은 점수면 더 길게 맞춘 쪽 (순서와 상관없이).
+    for names in (['풋홀드', '풋홀드 왼쪽으로'], ['풋홀드 왼쪽으로', '풋홀드']):
+        assert match('헤이 풋홀드 왼쪽으로 돌아', names)[1] == '돌아', names
+
+
+def test_alsa_stamps_capture_marks_on_its_own_thread(monkeypatch):
+    # Codex 20 차 P1: alsa 도 읽는 스레드에서 조각마다 받은 순간의 세대 · 시각을 붙인다.
+    import io as _io
+    import threading as _th
+    gate = _th.Event()
+
+    class Out(_io.RawIOBase):
+        def __init__(self):
+            self.n = 0
+
+        def read(self, size=-1):
+            self.n += 1
+            if self.n > 3:
+                return b''
+            if self.n == 3:
+                gate.wait(2)
+            return b'\0' * size
+
+    class Proc:
+        stdout = Out()
+
+        def terminate(self):
+            pass
+    monkeypatch.setattr(sound.subprocess, 'Popen', lambda *a, **k: Proc())
+    alsa = sound.Alsa()
+    gen = ['g0']
+    alsa.mark_fn = lambda: gen[0]
+    it = alsa.chunks()
+    next(it)
+    first = (alsa.last_marks, alsa.last_at)
+    gen[0] = 'g1'
+    gate.set()
+    rest = list(it)
+    assert first[0] == {'g0'} and first[1] is not None and alsa.last_marks == {'g1'} and len(rest) == 2

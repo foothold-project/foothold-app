@@ -216,8 +216,14 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     q = shlex.quote(remote)
     folder = shlex.quote(os.path.dirname(remote))
     if local:
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
+        tq = shlex.quote(remote + '.XXXXXX')
+        # Jetson 쪽도 git 저장소 안이면 키 파일과 임시 파일이 둘 다 무시될 때만 쓴다 (Codex 20 차 P2). 아니면 종료 3.
+        guard = (f'if command -v git >/dev/null 2>&1 && git -C {folder} rev-parse --is-inside-work-tree >/dev/null 2>&1; then '
+                 f'git -C {folder} check-ignore -q {q} && git -C {folder} check-ignore -q {tq} || exit 3; fi')
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && {guard} && t=$(mktemp {q}.XXXXXX) && cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
+        if r.returncode == 3:
+            return 1, 'Jetson 쪽 키 경로가 git 저장소 안이고 무시되지 않아 쓰지 않음'
         if r.returncode:
             return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'
         moved = 'foothold.env → Jetson'

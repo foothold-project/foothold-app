@@ -132,6 +132,7 @@ class Go2Dds:
         self.speaker_ok = True
         self.mic_ok = None  # None 아직 모름 · True 조각이 옴 · False 끊김
         self.dropped = False
+        self.seq = 0
         self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
         self.last_marks = frozenset()
         self.last_at = None  # 마지막 조각의 소리를 받은 시각 (Runner 가 메아리를 받은 시각으로 가림)
@@ -172,7 +173,8 @@ class Go2Dds:
                 mark = mark_fn() if mark_fn is not None else None
             except Exception:
                 mark = ('unavailable',)
-            self._put((self.now(), mark, pcm))  # 받은 시각도 (큐가 밀려도 끊김을 받은 시각으로 본다 · Codex 11 차 P2)  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
+            self.seq += 1  # 순번: 꺼낸 뒤 이어지는지 본다 (넘쳐 버린 소리를 끊김으로 · Codex 20 차 P2)
+            self._put((self.seq, self.now(), mark, pcm))  # 받은 시각도 (큐가 밀려도 끊김을 받은 시각으로 본다 · Codex 11 차 P2)  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
 
     def _put(self, item):
         """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
@@ -191,13 +193,13 @@ class Go2Dds:
         """0.1 s 조각. 조각마다 그 소리를 받은 순간의 세대 모음을 self.last_marks 에 둔다 (Runner 가 읽음)."""
         if self.sub is None:
             return
-        buf, marks, last, arrived = b'', set(), self.now(), None
+        buf, marks, last, arrived, last_seq, told = b'', set(), self.now(), None, None, False
         while not self.closed.is_set():
             if self.dropped:
-                self.dropped, buf, marks = False, b'', set()
+                self.dropped, buf, marks, told = False, b'', set(), True
                 yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
             try:
-                at, mark, pcm = self.q.get(timeout=0.2)
+                seq, at, mark, pcm = self.q.get(timeout=0.2)
             except queue.Empty:
                 if self.now() - last > self.silence_s and self.mic_ok is not False:
                     self.mic_ok = False
@@ -205,10 +207,16 @@ class Go2Dds:
                     buf, marks, arrived = b'', set(), None  # 끊김은 여기서 알렸음 (받은 시각으로 또 알리지 않게)
                     yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
                 continue
-            if arrived is not None and at - arrived > self.silence_s:
+            gap = last_seq is not None and seq != last_seq + 1
+            last_seq = seq
+            if gap and not told:
+                self.dropped = False
+                buf, marks = b'', set()
+                yield b''  # 사이 순번이 빠짐 (큐가 넘침 · 위 알림보다 먼저 꺼냄): 앞뒤를 한 말로 잇지 않게
+            elif arrived is not None and at - arrived > self.silence_s:
                 buf, marks = b'', set()
                 yield b''  # 받은 시각 사이가 끊김: 앞뒤를 한 말로 잇지 않게
-            arrived = at
+            arrived, told = at, False
             buf += pcm
             marks.add(mark)
             last = self.now()

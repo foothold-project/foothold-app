@@ -355,3 +355,15 @@ def test_runner_close_unblocks_a_silent_dds_reader():
     threading.Thread(target=read, daemon=True).start()
     r.close()
     assert done.wait(2)
+
+
+def test_sequence_gap_is_reported_even_if_the_drop_flag_was_missed():
+    # Codex 20 차 P2: 넘쳐 버린 소리를 알리는 표시보다 다음 조각을 먼저 꺼내도, 순번이 빠졌으면 b'' 를 먼저 준다.
+    dds, box, _ = make()
+    box['cb'](b'\1' * 1600)
+    dds.seq += 5  # 사이 조각이 버려짐
+    box['cb'](b'\2' * 1600)
+    gen = dds.chunks()
+    out = [next(gen), next(gen), next(gen)]
+    dds.close()
+    assert out[0][:1] == b'\1' and out[1] == b'' and out[2][:1] == b'\2'
