@@ -164,6 +164,7 @@ class LocalNav:
         self.nav, self.actions, self.pose, self.now = nav, nav.actions, pose, now
         self.grids = grids if grids is not None else {}  # map sha256 -> Grid; no grid -> straight line
         self.follower = follower or Follower()
+        self.velocity_filter = None
         self.pose_max_age_s = pose_max_age_s
         self.active = self.path = self.planning = None
         self.log = []  # (event, run_id, goal_id, detail) for validation tools
@@ -224,6 +225,8 @@ class LocalNav:
         if pose is None or pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
         velocity = self.follower.command(pose[1:4], self.path)
+        if self.velocity_filter is not None:
+            velocity = self.velocity_filter(self.active, velocity)
         if velocity is None:
             self._finish(self.active, 'SUCCEEDED', dict(pose=pose[1:4]))
             return

@@ -147,13 +147,14 @@ def csv_cell(value):
 def install(app, DB, Identity, fail):
     app.add_middleware(CSVResourcesMiddleware)
     def filters(category: C.Category | None = None, severity: Literal['INFO', 'WARN', 'ERROR'] | None = None,
+                code: Annotated[list[str] | None, Query(max_length=10)] = None,
                 robot_id: UUID | None = None, user_id: UUID | None = None, run_id: UUID | None = None,
                 source: Literal['sim_history'] | None = None,
                 start: Annotated[C.UTCDateTime | None, Query(alias='from')] = None,
                 end: Annotated[C.UTCDateTime | None, Query(alias='to')] = None):
         if start and end and start > end:
             fail(400, 'VALIDATION', '시작 시각은 끝 시각보다 늦을 수 없습니다.')
-        return dict(category=category, severity=severity, robot_id=robot_id, user_id=user_id,
+        return dict(category=category, severity=severity, code=code, robot_id=robot_id, user_id=user_id,
                     run_id=run_id, source=source, start=start, end=end)
 
     def filtered(db, user, values):
@@ -178,6 +179,8 @@ def install(app, DB, Identity, fail):
         for key in ('category', 'severity', 'robot_id', 'user_id', 'run_id'):
             if values[key] is not None:
                 query = query.where(getattr(Event, key) == values[key])
+        if values['code']:
+            query = query.where(Event.code.in_(values['code']))
         if values['source'] == 'sim_history':
             from .sim_history import HISTORY_DEVICE
             query = query.where(Event.run_id.in_(select(Run.id).where(

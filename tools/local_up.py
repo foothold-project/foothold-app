@@ -160,7 +160,7 @@ def extra_sim_robot_id(org_id, number):
 
 # Read from the shell (or .env) only for --sim mujoco; never reaches the API server.
 POLICY_KEYS = ('FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR', 'FH_SIM_MAX_PER_OWNER', 'FH_SIM_STEP_STATS', 'FH_SIM_RUNTIME_SECONDS',
-               'FH_SIM_WEAK_JOINTS')  # demo weak joint 'robot_id:warn,robot_id:caution' (simmgr mujoco_launcher)
+               'FH_SIM_WEAK_JOINTS', 'FH_SIM_DEMO_PERSON_ROBOT')
 
 
 def slot_spawns(path, robots, worlds):
