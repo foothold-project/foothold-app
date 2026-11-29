@@ -31,3 +31,4 @@
 .fh.phone:has(.u134[data-native-phone]) .fh-head{position:absolute;z-index:5;top:12px;right:12px;left:auto;padding:0;min-height:0;background:none;border:0}
 .fh.phone:has(.u134[data-native-phone]) .fh-head>:not(details.fh-more){display:none}
 .u134[data-native-phone] .u134-btns button{width:100%}
+.fh.phone[data-native-app]:has(.u134){padding-inline:0}

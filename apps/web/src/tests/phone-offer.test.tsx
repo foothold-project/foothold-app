@@ -69,3 +69,16 @@ it('shows a server check after ten seconds without a response', async () => {
     expect(box.textContent).toContain('확인 못 함');
   });
 });
+
+it('shows the field network check after ten seconds even if the first request hangs', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  vi.spyOn(api, 'newPairingOffer').mockReturnValue(new Promise(() => {}));
+  await inPanel(async (box) => {
+    await act(async () => vi.advanceTimersByTimeAsync(9_999));
+    expect(box.querySelector('[data-pair="start"]')).toBeTruthy();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(box.querySelector('[data-pair="network"]')).toBeTruthy();
+    expect(box.textContent).toContain('Wi-Fi 로그인');
+  });
+});

@@ -293,6 +293,20 @@ describe('설치형 앱의 첫 화면', () => {
     click($('.u2-offer button[aria-label="닫기"]'));
     expect($('.u1-chip .chipnum').textContent).toBe('K-01');
   });
+
+  it('정지 중 기울기 24도에서 Damping만 막고 정지를 남긴다', () => {
+    mount(true, PARK.id, '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', {
+      latched: true, posture: { state: 'STANDING' },
+      robot_info: { source: 'GO2_DDS', attitude: { roll: 0, pitch: 24 * Math.PI / 180 } },
+    } as never));
+    expect($<HTMLButtonElement>('[data-u1-damp]').disabled).toBe(true);
+    expect($('[data-damp-tilt]').textContent).toContain('24°');
+    expect($<HTMLButtonElement>('[data-stop]').disabled).toBe(false);
+    expect(w.of('action')).toHaveLength(0);
+  });
 });
 
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {

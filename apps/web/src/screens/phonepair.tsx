@@ -10,6 +10,7 @@ import './u2.app.css';
 import { STATUS_NAME, ownerName, type Robot, type User, batPct } from '../fake';
 import { useTheme } from '../theme';
 import { ScanStart } from './scanentry';
+import { inOperatorApp } from '../stage';
 
 const ASSET = '/proto-assets/assets/real/go2_34_tight.png';
 const BACK = <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }} aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>;
@@ -23,10 +24,10 @@ const hm = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime())
 /** 확인(u2_2): 이름 form. submit = AddRobot confirm, restart = 코드 단계로, close = 닫기 */
 export function PairName({ serial, expires, name, setName, busy, msg, submit, restart, close, fromOffer }: { fromOffer?: boolean; serial: string; expires: string; name: string; setName: (v: string) => void;
   busy: boolean; msg: string; submit: (e: FormEvent) => void; restart: () => void; close: () => void }) {
-  const light = useTheme()[1], until = hm(expires);
+  const native = inOperatorApp(), light = useTheme()[1] || native, until = hm(expires);
   return <section className={`proto pv u2 u22${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="name">
     <div className="bgcam" />
-    <div className="g dk top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={2} /></div>
+    <div className="g dk top"><button type="button" className="bk" aria-label={native ? 'QR로 돌아가기' : '닫기'} onClick={native ? restart : close} disabled={busy}>{BACK}</button><b>로봇 연결</b><Steps n={2} /></div>
     <div className="g pill" data-pair-pill style={{ left: '50%', top: '17px', transform: 'translateX(-50%)', color: 'var(--ink)' }}>{OK(16, 'var(--pr)')}{fromOffer ? '로봇이 QR을 읽었습니다' : '코드를 확인했습니다'}</div>
     <form className="u2-form" noValidate onSubmit={submit}>
       <div className="g" data-pair-card="check" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
@@ -36,10 +37,12 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, re
           <div style={{ flex: 1 }}>
             <div className="h">이 로봇이 맞나요?</div>
             <div className="sub">{fromOffer ? '로봇 몸통 아래 기체번호와 같은지 보세요. 다르면 «처음으로».' : '노트북 화면의 기체번호와 같은지 보세요. 다르면 «처음으로».'}</div>
-            <dl className="kv" data-pair-check><div><dt>기체번호</dt><dd data-pair-serial>{serial}</dd></div><div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div></dl>
+            <dl className="kv" data-pair-check>{native && <div><dt>기종</dt><dd>확인 전</dd></div>}<div><dt>기체번호</dt><dd data-pair-serial>{serial}</dd></div><div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div></dl>
           </div></div>
         <div className="chk" style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px', borderTop: '1px solid rgba(20,30,50,.08)' }}>
-          <div className="ok">{OK(16)}서버가 코드를 확인함<small>{until && `${until} 까지 등록`}</small></div>
+          {native && fromOffer && <div className="ok">{OK(16)}폰 · 로봇 연결 확인<small>{until && `${until} 까지 등록`}</small></div>}
+          {native && <div className="wait"><span aria-hidden="true">○</span>Wi-Fi 추가 로그인<small>확인 못 함</small></div>}
+          <div className="ok">{OK(16)}{native ? '서버 연결됨' : '서버가 코드를 확인함'}<small>{!native && until && `${until} 까지 등록`}</small></div>
         </div>
       </div>
       <div className="g" data-pair-card="name" style={{ right: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
@@ -47,7 +50,7 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, re
         <div className="sub">관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.</div>
         <input className="field" style={{ marginTop: '14px' }} name="name" aria-label="로봇 이름" value={name} maxLength={128} autoComplete="off" onChange={(e) => setName(e.target.value)} />
         {msg && <p className="u2-msg" role="alert">{msg}</p>}
-        <button type="button" className="sec" style={{ left: '22px', bottom: '22px', width: '112px', height: '52px' }} disabled={busy} onClick={restart}>처음으로</button>
+        {!native && <button type="button" className="sec" style={{ left: '22px', bottom: '22px', width: '112px', height: '52px' }} disabled={busy} onClick={restart}>처음으로</button>}
         <button type="submit" className="prim" style={{ left: '146px', right: '22px', bottom: '22px', height: '52px' }} disabled={busy}>{busy ? '연결하는 중…' : '연결하기'}</button>
       </div>
     </form>
@@ -65,7 +68,7 @@ const Row = ({ ic, k, v, em = '' }: { ic: JSX.Element; k: string; v: string; em?
 
 /** 완료(u2_3): 등록 안내(data-pair-done) · 지도 스캔(ScanStart 그대로) · 내 로봇 보기(= 옛 «내 로봇으로») · 오른쪽 = confirm 답 */
 export function PairDone({ name, again, robot, user, scan, toMine, close, fromOffer }: { fromOffer?: boolean; name: string; again: boolean; robot: Robot; user?: User; scan: () => void; toMine: () => void; close: () => void }) {
-  const light = useTheme()[1];
+  const light = useTheme()[1] || inOperatorApp();
   return <section className={`proto pv u2 u23${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="done">
     <div className="bgmap" />
     <div className="g top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={3} /></div>

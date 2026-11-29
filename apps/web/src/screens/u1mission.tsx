@@ -2,7 +2,8 @@
 // (서버 로봇의 일시정지 · 이어 가기는 app-lx 총괄 take 계약 뒤 · 내 시뮬은 simdrive 의 sim.runControl 그대로).
 // 카드 이름 · 「오늘 n / m」 · 「예정 끝」 = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판. 남은 거리는 서버 값이 없어 그리지 않는다.
 // 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { Proj } from './missionsu6map3d';
 import type { Location, MapVersion, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
 import type { Tone } from '../fake';
@@ -76,9 +77,12 @@ export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: Ru
 
 /** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */
 /** 왼쪽 시점 단추(시안 u1_1 · U1-08 따라 · 위 · 3D). follow = 로봇 둘레(판의 반 · 판 밖으로 안 나감) · top = 판 전체 */
-export type MapSight = 'follow' | 'top';
+const MissionSpace = lazy(() => import('./missionsu6map3d').then(x => ({ default: x.MissionMap3D })));
+export type MapSight = 'follow' | 'top' | 'space';
 export function MissionMap({ m, run, pose, view = 'top', rawImage }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight; rawImage?: boolean }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null);
+  const [space, setSpace] = useState<Proj | null>(null), [spaceError, setSpaceError] = useState('');
+  const wantsSpace = view === 'space';
   useEffect(() => {
     setV(null);
     if (!mv) return;
@@ -86,6 +90,7 @@ export function MissionMap({ m, run, pose, view = 'top', rawImage }: { m: Missio
     api.version(mv, ac.signal).then((x) => { if (!ac.signal.aborted) setV(x); }, () => {});
     return () => ac.abort();
   }, [mv]);
+  useEffect(() => { setSpace(null); setSpaceError(''); }, [wantsSpace, mv]);
   // 판 그림 1 px 이 화면에서 몇 px 인가(slice). 점 · 글 크기를 화면 px 로 맞춘다(작은 판이 크게 늘어나도 글이 커지지 않게). 못 재면 1
   // asp = 화면 칸 폭 / 높이(못 재면 null). 따라가기 상자는 이 비율로 잡아 slice 가 더 자르지 않게 — 정사각 판 · 넓은 폰에서 로봇 점이 밖으로 나가지 않음(Codex P2)
   const el = useRef<SVGSVGElement>(null), [k, setK] = useState(1), [asp, setAsp] = useState<number | null>(null);
@@ -105,17 +110,27 @@ export function MissionMap({ m, run, pose, view = 'top', rawImage }: { m: Missio
     }
   });
   if (!m || !v) return null;
-  const on = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);
-  const pts = (l: typeof on) => l.map(([w]) => px(v, w.x, w.y).join(',')).join(' ');
-  const now = on.find(([, i]) => i === run.step);
-  return <svg ref={el} className="u1-mmap" viewBox={box.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map>
-    {rawImage ? <image href={api.imageUrl(v.id)} width={v.width} height={v.height} /> : <MapImage id={v.id} width={v.width} height={v.height} />}
-    <polyline className="rt" points={pts(on)} />
-    <polyline className="rt done" points={pts(on.filter(([, i]) => i <= run.step))} />
-    {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < run.progress.done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
-    {now && (() => { const [x, y] = px(v, now[0].x, now[0].y); return <text className="lbl" x={x + 10 / k} y={y - 10 / k} style={{ fontSize: `${13 / k}px`, strokeWidth: `${3 / k}px` }} data-wp-now><tspan className="no">{now[1] + 1}</tspan>{now[0].name ?? ''}</text>; })()}
-    {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
-  </svg>;
+  const available = wantsSpace && !!v.model_sha256 && !spaceError;
+  const project = available ? space : null;
+  const drawAt = (x: number, y: number) => project?.to({ x, y }) ?? px(v, x, y);
+  const points = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);
+  const pts = (l: typeof points) => l.map(([w]) => drawAt(w.x, w.y).join(',')).join(' ');
+  const now = points.find(([, i]) => i === run.step), scale = project ? 1 : k;
+  const marker = project && me && pose ? project.to({ x: pose.x!, y: pose.y! }) : me;
+  const viewBox = project ? [0, 0, project.w, project.h] : box;
+  return <>
+    {available && <div className="u1-space" data-u1-space><Suspense fallback={null}><MissionSpace v={v} ready={setSpace} off={setSpaceError} interactive /></Suspense></div>}
+    <svg ref={el} className="u1-mmap" viewBox={viewBox.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map data-projected={!!project || undefined}>
+      {!project && (rawImage ? <image href={api.imageUrl(v.id)} width={v.width} height={v.height} /> : <MapImage id={v.id} width={v.width} height={v.height} />)}
+      <polyline className="rt" points={pts(points)} />
+      <polyline className="rt done" points={pts(points.filter(([, i]) => i <= run.step))} />
+      {points.map(([w, i]) => { const [x, y] = drawAt(w.x, w.y); return <circle key={i} className={`wp${i < run.progress.done ? ' on' : ''}`} cx={x} cy={y} r={5 / scale} />; })}
+      {now && (() => { const [x, y] = drawAt(now[0].x, now[0].y); return <text className="lbl" x={x + 10 / scale} y={y - 10 / scale} style={{ fontSize: `${13 / scale}px`, strokeWidth: `${3 / scale}px` }} data-wp-now><tspan className="no">{now[1] + 1}</tspan>{now[0].name ?? ''}</text>; })()}
+      {marker && <circle className="me" cx={marker[0]} cy={marker[1]} r={9 / scale} />}
+    </svg>
+    {wantsSpace && !available && <p className="g u1-vnote" role="status">{spaceError || '이 지도에는 3D 모형이 없습니다.'}</p>}
+    {project && <p className="g u1-vnote">두 손가락으로 돌리기</p>}
+  </>;
 }
 
 /** 지금 뒤 첫 칸(실행 전) · 그 시나리오. on 이 거짓이면 받지 않는다 */

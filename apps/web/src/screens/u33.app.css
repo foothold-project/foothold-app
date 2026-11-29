@@ -54,3 +54,4 @@
 .u33:has(>.det) .list{bottom:calc(42% + 6px)}
 .u33 .det{left:12px;right:12px;top:auto;height:calc(42% - 6px)}
 }
+.fh[data-native-app]:has([data-u33]) .fh-head{display:none}

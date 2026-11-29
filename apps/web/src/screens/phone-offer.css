@@ -1,4 +1,5 @@
 .fh.phone[data-native-app]:has(.u2-offer) .fh-head,.fh.phone[data-native-app]:has(.u2[data-pair="name"],.u2[data-pair="done"]) .fh-head{display:none}
+.fh[data-native-app] .u22 [data-pair-card="name"]>.prim{left:22px!important}
 .u2-offer{position:relative;min-height:0;overflow:auto;background:#192129;color:#182127}
 .u2-offer>.top{z-index:1}
 .u2-offer-progress{display:inline-flex;gap:4px}
@@ -7,7 +8,8 @@
 .u2-offer-grid{position:relative;display:grid;grid-template-columns:minmax(185px,1fr) minmax(260px,1fr);gap:12px;padding:68px 12px 12px;min-height:100%;box-sizing:border-box}
 .u2-offer-grid>.g,.u2-offer-reminder{position:relative;padding:16px 20px;border-radius:22px;background:#f4f5f3}
 .u2-offer-code{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px}
-.u2-offer-code>svg{display:block;width:min(232px,100%,48dvh);aspect-ratio:1}
+.u2-offer-code>svg{display:block;width:min(232px,100%,56dvh);aspect-ratio:1;border-radius:12px}
+.u2-offer-code small,.u2-offer-code strong{font-size:11.5px;color:#59615e}
 .u2-offer h2{margin:0;font-size:17px;line-height:1.25}
 .u2-offer p,.u2-offer dl{margin:8px 0 12px}
 .u2-offer dl>div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
@@ -17,12 +19,36 @@
 .u2-offer-reminder ol{padding-left:20px;margin:14px 0}
 .u2-offer-reminder li+li{margin-top:6px}
 .u2-offer-reminder>div{display:flex;gap:8px;margin-top:auto}
+.u2-offer-reminder .pri{flex:1}
+.u2-offer .offer-warning{display:flex;gap:12px;align-items:flex-start}
+.u2-offer .offer-warning>span{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:#fae1dd;color:#ae3228;font-weight:900}
+.u2-offer .offer-warning p{color:#495158;font-size:13px}
+.u2-offer .offer-checks{width:100%}
+.u2-offer .offer-checks>div{min-height:30px;padding:4px 8px;border-radius:9px}
+.u2-offer .offer-checks dt{display:flex;align-items:center;gap:8px}
+.u2-offer .offer-checks dt>span{width:16px;text-align:center}
+.u2-offer .offer-checks dd{font-size:11.5px}
+.u2-offer .offer-checks [data-st=ok]{color:#14745d;background:#d7eee7}
+.u2-offer .offer-checks [data-st=bad]{color:#a93327;background:#f7dcd5}
+.u2-offer:is([data-pair=check],[data-pair=network]) .u2-offer-code{align-items:stretch;text-align:left;justify-content:flex-start}
+.u2-offer:is([data-pair=check],[data-pair=network]) .u2-offer-code .pri{margin-top:auto;min-height:44px}
+.u2-offer-grid>.g.dk.u2-offer-steps{justify-content:space-between;gap:6px}
+.u2-offer-steps h2{display:flex;align-items:center;gap:8px;font-size:14px}
+.u2-offer-steps h2 i{display:grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;background:#14a47f;color:white;font-size:12px;font-style:normal}
+.u2-offer .offer-wifi,.offer-how{padding:8px 10px;border-radius:12px;background:#ffffff16;border:1px solid #ffffff27}
+.u2-offer .offer-wifi{margin:2px 0 7px;font-size:12px}
+.offer-how{display:flex;align-items:center;gap:6px;width:100%;min-height:84px}
+.offer-how>img{width:min(72px,22%);max-height:72px;object-fit:contain}
+.offer-phone{width:58px;aspect-ratio:1.8;display:grid;place-items:center;background:#e6edf0;color:#17272a;border-radius:8px;border:1px solid white;font-size:21px}
+.offer-beam{position:relative;width:42px;border-top:2px dashed #62d8b5;color:#62d8b5}
+.offer-beam b{position:absolute;bottom:4px;white-space:nowrap;font-size:10px}
+.offer-how [role=status]{margin-left:auto;font-size:12px;text-align:right}
+.offer-how small{display:block;opacity:.8;font-size:10px}
 .u2-offer[data-pair="network"] .u2-offer-grid{grid-template-columns:minmax(0,520px);justify-content:center;align-items:center}
-.u2-offer[data-pair="network"] dl{width:100%}
+.u2-offer[data-pair="network"] .u2-offer-code{min-height:min(248px,100%)}
 @media(max-width:519px){.u2-offer-grid{grid-template-columns:1fr}}
 @media (orientation:landscape){
 .fh[data-native-app] .u23 .scanb{bottom:84px!important;right:22px!important}
 .fh[data-native-app] .u23 .prim{left:22px!important}
 .fh[data-native-app] .u23 .u2-no{bottom:84px;right:22px}
-.fh[data-native-app] .u22 [data-pair-card="name"] .prim{left:22px!important}
 }

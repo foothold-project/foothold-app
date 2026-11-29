@@ -10,6 +10,7 @@ import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u33.css';
 import './u33.app.css';
+import { inOperatorApp } from '../stage';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { KIND_NAME, NONE, isEvent, namesOf, sentence, sevOf, shape, stamp, told, useEvents, why, type HistoryCtx } from './history';
@@ -53,7 +54,7 @@ function clock(e: Ev) {
 const full = (e: Ev) => { const d = new Date(stamp(e)); return `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`; };
 
 export function PhoneHistory(c: HistoryCtx) {
-  const light = useTheme()[1], robot = c.robot?.id ?? '', n = namesOf(c);
+  const light = useTheme()[1] || inOperatorApp(), robot = c.robot?.id ?? '', n = namesOf(c);
   const [g, setG] = useState<Grade>('');
   const all = useEvents({ ...NONE, robot }, c.cancel, 50), one = useEvents({ ...NONE, robot, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
   // 알림에서 연 사건(#/history?event_id=…): 목록에 없어도 오른쪽 칸에. 범위 밖 · 없음이면 그렇게 쓴다

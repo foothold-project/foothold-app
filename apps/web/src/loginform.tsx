@@ -34,10 +34,10 @@ export function LoginFoot({ done }: { done?: () => void }) {
 
 type PwBad = 'id' | 'cur' | 'new' | 'again' | 'both' | null;   // both = 서버 401(아이디 · 지금 비밀번호를 가르지 않음)
 /** 비밀번호 바꾸기 창의 값 확인 · 요청(PC u10_2 PwChange · 폰 u13_2 가 같이 쓴다). 보기는 각 창이 맡는다 */
-export function usePwChange(done: () => void) {
+export function usePwChange(done: () => void, focusOnOpen = true) {
   const [err, setErr] = useState(''), [bad, setBad] = useState<PwBad>(null), [busy, setBusy] = useState(false);
   const refs = { id: useRef<HTMLInputElement>(null), cur: useRef<HTMLInputElement>(null), new: useRef<HTMLInputElement>(null), again: useRef<HTMLInputElement>(null) };
-  useEffect(() => { refs.id.current?.focus(); }, []);
+  useEffect(() => { if (focusOnOpen) refs.id.current?.focus(); }, [focusOnOpen]);
   useEffect(() => { if (bad) refs[bad === 'both' ? 'id' : bad].current?.focus(); }, [bad, err]);
   const fail = (b: PwBad, m: string) => { setBad(b); setErr(m); };
   const submit = async (e: FormEvent<HTMLFormElement>) => {

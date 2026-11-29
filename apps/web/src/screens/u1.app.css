@@ -234,3 +234,12 @@
 /* 앱 u1의 보기 버튼은 시안처럼 지도와 앞 카메라를 바로 바꾼다. */
 .u1d .u1-view-toggle{min-height:44px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 @media (orientation:landscape) and (min-height:350px){.u1d[data-native-driving] .u1-col .u1-mode{display:flex}}
+.u1d .u1-damp:disabled{background:linear-gradient(#75808a,#515a64);border-color:#a5afb8;box-shadow:none;color:#fff;cursor:default}
+.u1d .u1-space{position:absolute;inset:0;z-index:0;touch-action:none;background:#e2e2df}
+.u1d .u1-mmap[data-projected]{background:transparent}
+.u1d>.u1-vnote{position:absolute;left:60px;bottom:90px;z-index:2;padding:8px 12px}
+.fh .dv-stage .u1d[data-native-remote] :is(.dv-stick,.u1-acts,.act){visibility:hidden;pointer-events:none}
+.u1d[data-native-mission] :is(.u1-chip,.u1-mission,.u1-col .g:not(.u1-resume)){background:linear-gradient(#fffffff0,#eff2efc9);color:#202624;border-color:#ffffffe0}
+.fh.phone:has([data-native-mission]) .fh-head[data-u1] :is(.u1-top,.u1-bell){background:linear-gradient(#fffffff0,#eff2efc9);color:#202624;border-color:#ffffffe0}
+.fh.phone[data-native-app]:has(.u1d){padding-inline:max(env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px)) max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))}
+.fh[data-native-app] .fh-head[data-u1] .fh-stop{right:calc(12px + max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px)));bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)))}

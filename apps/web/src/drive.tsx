@@ -398,8 +398,12 @@ function Screen(c: Ctx) {
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
   const [arm, setArm] = useState(-Infinity), dampOn = mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
-  useEffect(() => { if (!dampOn) setArm(-Infinity); }, [dampOn]);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
+  const attitude = l.state?.robot_info?.attitude;
+  const tilt = native && attitude && rt.now() - l.stateAt < 1000 ? Math.max(Math.abs(attitude.roll ?? 0), Math.abs(attitude.pitch ?? 0)) * 180 / Math.PI : 0;
+  const dampTilt = tilt >= 20;
+  useEffect(() => { if (!dampOn || dampTilt) setArm(-Infinity); }, [dampOn, dampTilt]);
   const damp = () => {
+    if (!dampOn || dampTilt) return;
     if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
     setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(`거부 · ${why}`); else setPending(id ?? null); });
   };
@@ -430,15 +434,18 @@ function Screen(c: Ctx) {
   const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
-  const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-native-driving={native && mine || undefined} data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
+  const sceneLight = light || (native && !!mrun);
+  const u1 = <div className={`proto pv u1d${sceneLight ? ' light' : ''}`} data-u1d data-native-driving={native && mine || undefined}
+    data-native-remote={native && !!remote || undefined} data-native-mission={native && !!mrun || undefined} data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
     {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} rawImage={native} />}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>]] as const).map(([v, t, ic]) =>
         <button key={v} type="button" className="btn" aria-pressed={mview === v} onClick={() => setMview(v)}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
-      <button type="button" className="btn" aria-pressed={false} aria-disabled="true" title="3D 지도 준비 중" onClick={() => setD3(true)} data-view-3d-off><svg className="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>3D</button>
+      <button type="button" className="btn" aria-pressed={mview === 'space'} aria-disabled={native ? undefined : true}
+        onClick={() => native ? setMview('space') : setD3(true)} data-view-3d-off={native ? undefined : true} data-view-3d={native || undefined}><svg className="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>3D</button>
       {d3 && <p className="g u1-vnote" role="status">3D 지도 준비 중</p>}
     </div>}
-    {!light && <div className="vig" />}
+    {!sceneLight && <div className="vig" />}
     <div className="tl">
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => { if (!chip && c.pickDrive) neutral(); setChip(!chip); }} style={{ left: '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
@@ -484,6 +491,8 @@ function Screen(c: Ctx) {
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
       {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-pause>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
+      {native && myRun && !runGate && <button type="button" className={`g btn${runMain[0] === 'resume' ? ' u1-resume' : ' dk'}`}
+        disabled={runBusy} data-u1-run-action onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}
     </div>
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
     {mine && l.state?.latched !== false && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
@@ -494,12 +503,13 @@ function Screen(c: Ctx) {
       aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-u1-talk data-a23="talk">
       <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
     {/* Damping(시안 u1_3 은 정지 자리를 Damping 으로 바꿈). 정지 단추(App 공통 층 · Space)는 늘 그 자리에 두고, Damping 은 「다시 시작」 위 같은 폭 · 시안 밖 자리 */}
-    {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
+    {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} disabled={dampTilt} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
     {/* 위 띠 줄(시안 .ban): 작은 지도와 오른쪽 줄 사이. red = 출력 지연, amb = 막은 까닭 · 리모컨 */}
     <div className="u1-says" data-u1-stack><div data-u1-band-slot ref={setBandSlot} />{down
       /* 시안 u1_8: 서버가 끊기면 띠 하나. 시안 「점검」 → 「다시 연결」(rt.reconnect): 폰에 망 점검 화면(u2_5 · u9_4)이 없어 시안 밖 · 새로 그림 */
       ? <p className="ban amb" role="status">서버 연결 안 됨 <button type="button" className="banbt" data-off-proto="reconnect" onClick={() => rt.reconnect()}>다시 연결</button></p>
       : <>
+      {dampOn && dampTilt && ban('red', `기울기 ${Math.round(tilt)}° · 엎드리지 않습니다`, { 'data-damp-tilt': true })}
       {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={hotBand === 'crit' ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
         <div style={{ flex: 1, minWidth: 0 }}><b>관절 온도 {Math.round(hot.t)} °C · {TEMP_TEXT[hotBand]}</b><p>{jointName(hot.j)} · 걷기는 계속됩니다</p></div>
         <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 로봇은 스스로 멈추지 않는다(관제 u5_5 와 같은 뜻) */}
@@ -518,7 +528,7 @@ function Screen(c: Ctx) {
       {combo && mine && ban('amb', COMBO_BLOCK, { 'data-combo-block': true })}
       {exp && mine && ban('u1-info', DEMO_EXP, { 'data-demo-exp': true })}
       {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
-        {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}</p>}
+        {runGate ? <span>{runGate}</span> : !native && <button type="button" className="banbt" disabled={runBusy} onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}</p>}
       {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
       {r.mission && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
     </>}

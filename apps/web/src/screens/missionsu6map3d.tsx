@@ -57,12 +57,13 @@ export const useRouteView = (route: Route) => useContext(RouteView) ?? route;
 export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 
 /** 점토 3D 칸: 모형을 받아 시안 시점으로 한 번 그리고(칸 크기가 바뀌면 다시), 투영을 ready 로 넘긴다. 못 그리면 off */
-export function MissionMap3D({ v, ready, off }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void }) {
+export function MissionMap3D({ v, ready, off, interactive }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; interactive?: boolean }) {
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
   useEffect(() => {
     let live = true, gl: THREE.WebGLRenderer | null = null, ro: ResizeObserver | null = null;
+    let clearControls: (() => void) | undefined;
     const stop = new AbortController(), scene = new THREE.Scene();
     ready(null);
     (async () => {
@@ -93,6 +94,18 @@ export function MissionMap3D({ v, ready, off }: { v: MapVersion; ready: (p: Proj
           ready({ w, h, to: (q) => toScreen(cam, [q.x, q.y], z, w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h) });
         };
         const g0 = gl;
+        if (interactive) {
+          const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
+          if (!live) return;
+          const controls = new OrbitControls(cam, g0.domElement);
+          controls.target.set(c.x, c.y, z);
+          controls.enablePan = false;
+          controls.maxPolarAngle = Math.PI / 2.1;
+          controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+          controls.update();
+          controls.addEventListener('change', draw);
+          clearControls = () => controls.dispose();
+        }
         look.current = (l) => { clayLight(g0, hemi, sun, g.scene, l); draw(); };
         clayLight(g0, hemi, sun, g.scene, lightNow.current);
         ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw); ro?.observe(el);
@@ -100,10 +113,10 @@ export function MissionMap3D({ v, ready, off }: { v: MapVersion; ready: (p: Proj
       } catch { if (live) off('3D 모형을 읽지 못했습니다.'); }
     })();
     return () => {
-      live = false; stop.abort(); ro?.disconnect(); look.current = null;
+      live = false; stop.abort(); ro?.disconnect(); clearControls?.(); look.current = null;
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mt = m.material as (THREE.Material & { map?: THREE.Texture }) | undefined; mt?.map?.dispose(); mt?.dispose?.(); });
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
-  }, [v.id, modelOf(v)]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [v.id, modelOf(v), interactive]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission />;
 }

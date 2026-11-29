@@ -21,18 +21,19 @@ const WARN = <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a
 
 /** note = 제출 전 받은 안내(로그인이 끝났습니다 등)라 오류 빨강이 아닌 중립 줄 */
 export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: { done?: () => void; msg?: string; bad: LoginBad; tick: number; busy: boolean; note?: boolean; light: boolean; submit: (e: FormEvent<HTMLFormElement>) => void }) {
+  const native = inOperatorApp();
   const user = useRef<HTMLInputElement>(null), pass = useRef<HTMLInputElement>(null), [foc, setFoc] = useState(''), [open, setOpen] = useState(false), [changed, setChanged] = useState(false), link = useRef<HTMLButtonElement>(null);
   useEffect(() => { (bad === 'username' || bad === 'both' ? user : bad === 'password' ? pass : null)?.current?.focus(); }, [bad, tick]);
   const cls = (k: 'username' | 'password') => `inp${foc === k ? ' foc' : ''}${bad === k || bad === 'both' ? ' bad' : ''}`;
   const on = (k: string) => ({ onFocus: () => setFoc(k), onBlur: () => setFoc('') });
-  return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login" data-native-phone={inOperatorApp() || undefined}>
+  return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login" data-native-phone={native || undefined}>
     <div className="bg" />
     <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '330px', padding: '20px 20px 16px', borderRadius: '22px' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontWeight: 900, letterSpacing: '.08em', fontSize: '13px' }}>FOOTHOLD</span><h1 style={{ fontSize: '19px', fontWeight: 800 }}>로그인</h1></div>
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}
       {msg && !note && <p className="msg err" role="alert" data-login-err style={{ marginTop: '12px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{msg}</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', marginTop: '12px' }}>
-        <div><label className="lab" htmlFor="u13-user">아이디</label><input id="u13-user" ref={user} className={cls('username')} name="username" autoComplete="username" autoFocus
+        <div><label className="lab" htmlFor="u13-user">아이디</label><input id="u13-user" ref={user} className={cls('username')} name="username" autoComplete="username" autoFocus={!native}
           aria-invalid={bad === 'username' || bad === 'both' || undefined} {...on('username')} /></div>
         <div><label className="lab" htmlFor="u13-pass">비밀번호</label><input id="u13-pass" ref={pass} className={cls('password')} name="password" type="password" autoComplete="current-password"
           aria-invalid={bad === 'password' || bad === 'both' || undefined} {...on('password')} /></div>
@@ -54,7 +55,7 @@ const PW_ALL = '바꾸면 모든 기기에서 로그아웃됩니다.';
 /** 시안 u13_2 비밀번호 바꾸기 창(가림 .veil · 560 폭 .g · 두 줄 두 칸). 값 확인 · 요청은 PC 창과 같은 usePwChange.
  *  시안 밖: 오류 한 줄(.msg.err 결). 아래 안내 글 = PC 와 같은 규칙 글 + 시안 「모든 기기에서 로그아웃」(서버 /me/password 가 그 사용자의 모든 세션을 끊음 · revoke_user_sessions) */
 function PhonePw({ close, done }: { close: () => void; done: () => void }) {
-  const { err, bad, busy, refs, submit } = usePwChange(done), title = useId();
+  const { err, bad, busy, refs, submit } = usePwChange(done, !inOperatorApp()), title = useId();
   const field = (k: 'id' | 'cur' | 'new' | 'again', label: string, name: string, type: string, auto: string) => <div><label className="lab" htmlFor={`u132-${k}`}>{label}</label>
     <input id={`u132-${k}`} ref={refs[k]} className={`inp${bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) ? ' bad' : ''}`} name={name} type={type} autoComplete={auto}
       aria-invalid={bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) || undefined} /></div>;
