@@ -238,10 +238,10 @@
 .proto .bat.low .bat-n{color:var(--red)}
 .proto .bat-bolt{width:7px;height:10px;fill:currentColor}
 .proto .bat-nub{width:2.5px;height:7px;border-radius:0 2px 2px 0;background:currentColor;opacity:.6}
-/* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 몸 뒤에 가려지면 라벨은 흐리게 · 선은 점선으로 남김 */
-.u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:3}
+/* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 라벨은 늘 몸 앞(3D 위 글 층 · 흐리게 하지 않음 · 재검 u4_2),
+   관절이 몸 뒤에 가려지면 선만 점선으로 남겨 「뒤쪽」 임을 보임 */
+.u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:4}
 .u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
-.u4 .jpin[data-behind] .tag{opacity:.35}
 .u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}
 /* 3D 칸 왼쪽 위 실시간 정보(D6 · 11-29): 칩 = 관제 타일 칩(.u5 .chip)과 같은 크기 · 투명 바탕, 기준 넘은 값만 색(관제 --u5-amb · --u5-red 값, .u4 밖이라 값으로) */
 .u4 .lmx{position:absolute;left:24px;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:flex-start}

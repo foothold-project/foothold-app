@@ -37,7 +37,11 @@ export function follow(cur: Held | null, to: Pose, dt: number): Held {
   const d = Math.atan2(Math.sin(to.rot - cur.rot), Math.cos(to.rot - cur.rot));
   return { x, z, rot: cur.rot + d * k, travel: cur.travel + Math.hypot(x - cur.x, z - cur.z) };
 }
-const HOT: Record<string, number> = { warn: 0xf2b705, hot: 0xff4d4f, ok: 0x00c389 }, SIM = 0x4c9bff;
+/** 관절 열 색(관제 타일 · 로봇 탭 3D 같은 값): 주의 = 노랑, 경고 · 위험 = 빨강 */
+export const HOT: Record<string, number> = { warn: 0xf2b705, hot: 0xff4d4f, ok: 0x00c389 };
+/** 온도 단계(proto/u5 tempLevel) → HOT 이름. 주의만 노랑, 경고 · 위험은 빨강(관제 타일 · 로봇 탭이 이 하나를 씀) */
+export const heatName = (lv: 'warn' | 'bad' | 'crit') => (lv === 'warn' ? 'warn' : 'hot');
+const SIM = 0x4c9bff;
 /** 시뮬(cyber) 로봇 재질. 시뮬 칸도 실기 · 데모와 같은 현장 · 따라가기 카메라(팀장 20:49) · 파란 결은 로봇 · 테두리 · 이름표로만.
  *  밝은 판: 흰 땅 위에서 더하기 섞기는 보이지 않아 보통 섞기 · 예행 색 #2F6FE0(u5.css 밝음 1 «예행», .chip.sim · .tile.sim 과 같은 값) */
 /** 현장 위 시뮬 로봇: 밝기 = k0 + k1 · 테두리 몫, 진하기 = a0 + a1 · 테두리 몫(보통 섞기). 점 바닥(어두운 바탕)은 로봇 탭과 같은 더하기 값 그대로 */
