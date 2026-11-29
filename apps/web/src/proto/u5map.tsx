@@ -1,14 +1,15 @@
 // 관제 지도 보기(시안 u5_3): 시안 shared/site3d.js mountSite 를 옮김. 현장 · 빛 · 땅 · 격자 · 카메라 · 표지 배치 값 그대로.
-// 로봇은 서버 위치가 온 것만 그 자리 · 방향에 둔다(시안의 정해 둔 경로 · 겹치는 곳은 서버에 없어 그리지 않음).
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+// 로봇은 서버 위치가 온 것만 그 자리 · 방향에 둔다. 동선 = 지금 임무 중인 로봇의 배정 시나리오 지점(로봇 탭 경로와 같은 routeOf) · 겹치는 곳은 그 동선끼리 잼.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
-import { GROUP, IC, ic, stateWord, type TileFacts } from './u5';
+import { GROUP, IC, ic, isFake, stateWord, type TileFacts } from './u5';
 import { controlPick } from '../screens/control';
+import { routeOf, runOf, type Route } from '../screens/u4/route';
 
 const ST_COL = { walk: 0x00c389, link: 0xf2b705, rest: 0x4c9bff, bad: 0xff4d4f, idle: 0xa9b8c6 } as const;
 /** 지도 보기 로봇 모형 배율(시안 data-site scale 20 → 12 · 팀장 02:03 «모형이 큼» · 점 · 줄기와 어울리게). 고리 · 빛 웅덩이도 이 배율 */
@@ -20,6 +21,84 @@ export const LIFT_MAX = 44;
 // 경고 표시 = 머리 줄 「경고」 수와 같은 함수(GROUP · W15 C)
 const tone = (f: TileFacts): keyof typeof ST_COL => (f.sim ? 'rest' : GROUP['경고'](f) ? 'bad' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 const poseOf = (f: TileFacts) => sitePose((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location));
+
+/** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),
+ *  Nav2 로봇 반경 robot_radius 0.782 m(apps/agent/tools/nav2/nav2_params.yaml) 두 대 몫 = 1.564 → 1.6 m. 이 안이면 두 로봇 몸 둘레가 닿을 수 있다 */
+export const ROUTE_NEAR_M = 1.6;
+/** 겹치는 곳 표지 고리 반지름(시안 site3d.js marks: 9 · 12) · 표지끼리 이 거리 안이면 하나로 */
+const MARK_R = 9, MARK_R2 = 12;
+/** 동선 한 줄(현장 좌표 x · z). 같은 로봇이라도 층이 바뀌면 줄을 나눔 */
+export type RouteLine = { id: string; pts: { x: number; z: number }[] };
+/** 배정 시나리오 경로 → 현장 좌표 줄들. 끝내기 RETURN_TO_START = 첫 지점으로 · GO_TO = 목표 지점으로 한 칸 더. 지점이 둘 못 되는 줄은 뺌 */
+export function routeLines(id: string, r: Route | undefined): RouteLine[] {
+  if (!r || !('wps' in r)) return [];
+  const wps: { floor_id: string; x: number; y: number }[] = [...r.wps];
+  if (r.finish?.mode === 'RETURN_TO_START' && wps.length) wps.push(wps[0]); else if (r.finish?.mode === 'GO_TO' && r.finish.target) wps.push(r.finish.target);
+  const out: RouteLine[] = []; let cur: RouteLine | null = null, fl = '';
+  for (const w of wps) {
+    if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) continue;
+    if (!cur || w.floor_id !== fl) { cur = { id, pts: [] }; out.push(cur); fl = w.floor_id; }
+    cur.pts.push({ x: w.x, z: -w.y });   // sitePose 와 같은 축(z = -y)
+  }
+  return out.filter((l) => l.pts.length >= 2);
+}
+type P2 = { x: number; z: number };
+const near = (p: P2, a: P2, b: P2): P2 => { const dx = b.x - a.x, dz = b.z - a.z, l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l)) : 0; return { x: a.x + dx * t, z: a.z + dz * t }; };
+/** 두 선분의 가장 가까운 두 점(만나면 그 점 둘) */
+function closest(a: P2, b: P2, c: P2, d: P2): [P2, P2] {
+  const r = { x: b.x - a.x, z: b.z - a.z }, s = { x: d.x - c.x, z: d.z - c.z }, den = r.x * s.z - r.z * s.x;
+  if (den) { const t = ((c.x - a.x) * s.z - (c.z - a.z) * s.x) / den, u = ((c.x - a.x) * r.z - (c.z - a.z) * r.x) / den; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) { const p = { x: a.x + r.x * t, z: a.z + r.z * t }; return [p, p]; } }
+  const c4: [P2, P2][] = [[a, near(a, c, d)], [b, near(b, c, d)], [near(c, a, b), c], [near(d, a, b), d]];
+  return c4.reduce((m, q) => (Math.hypot(q[0].x - q[1].x, q[0].z - q[1].z) < Math.hypot(m[0].x - m[1].x, m[0].z - m[1].z) ? q : m));
+}
+/** 겹치는 곳: 서로 다른 로봇의 동선 선분이 ROUTE_NEAR_M 안으로 다가온 자리(가까운 두 점 가운데). 표지끼리 MARK_R 안이면 하나만 */
+export function overlapMarks(lines: RouteLine[], m = ROUTE_NEAR_M): P2[] {
+  const out: P2[] = [];
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const A = lines[i], B = lines[j]; if (A.id === B.id) continue;
+    for (let a = 0; a < A.pts.length - 1; a++) for (let b = 0; b < B.pts.length - 1; b++) {
+      const [p, q] = closest(A.pts[a], A.pts[a + 1], B.pts[b], B.pts[b + 1]);
+      if (Math.hypot(p.x - q.x, p.z - q.z) > m) continue;
+      const at = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+      if (!out.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < MARK_R)) out.push(at);
+    }
+  }
+  return out;
+}
+/** 지금 임무 중인 로봇(가짜 로봇 빼고)의 동선. 로봇 · 임무 이름마다 한 번 받아 둠(이름이 바뀌면 새로). 받는 중이면 그 로봇은 아직 없음 */
+export function useRunRoutes(all: TileFacts[], cancel?: AbortSignal) {
+  const want = all.flatMap((f) => { const r = isFake(f.x.id) ? null : runOf(f.x, rt.get(f.x.id).state?.run); return r?.name ? [[f.x.id, r.name] as const] : []; });
+  const key = want.map(([id, n]) => `${id}\u0000${n}`).join('\u0001');
+  const got = useRef(new Map<string, Route>()), alive = useRef(true), [, bump] = useState(0);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    for (const [id, n] of want) { const k = `${id}\u0000${n}`; if (got.current.has(k)) continue;
+      got.current.set(k, { why: '받는 중' }); routeOf(id, n, cancel).then((r) => { got.current.set(k, r); if (alive.current) bump((x) => x + 1); }); }
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return new Map(want.map(([id, n]) => [id, got.current.get(`${id}\u0000${n}`)] as const));
+}
+/** 바닥에 눕힌 얇은 띠(시안 site3d.js ribbon) */
+function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number) {
+  const pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * wd / 2, nz = (dx / l) * wd / 2, k = pos.length / 3;
+    pos.push(a.x + nx, a.y - 0.1, a.z + nz, a.x - nx, a.y - 0.1, a.z - nz, b.x + nx, b.y - 0.1, b.z + nz, b.x - nx, b.y - 0.1, b.z - nz);
+    idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }));
+}
+/** 동선 · 겹치는 곳 묶음(시안 site3d.js routes · marks 값: 바닥 위 0.4 · 기존 = 0x00c389 선 + 2.4 띠 · 겹침 = 0xf2b705 고리 9 · 12). 건물에 가려도 보이게 depthTest 끔 */
+export function routeGroup(lines: RouteLine[], marks: P2[]) {
+  const g = new THREE.Group(), lift = 0.4; g.name = 'routes';
+  for (const l of lines) {
+    const pts = l.pts.map((p) => new THREE.Vector3(p.x, lift, p.z));
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: ST_COL.walk, transparent: true, opacity: 0.85, depthTest: false }));
+    ln.renderOrder = 5; ln.userData.route = l.id; g.add(ln, ribbon(pts, 2.4, ST_COL.walk, 0.14));
+  }
+  for (const m of marks) { const p = new THREE.Vector3(m.x, lift, m.z), a = ringLine(p, MARK_R, 0xf2b705, 0.95), b = ringLine(p, MARK_R2, 0xf2b705, 0.3); a.userData.mark = b.userData.mark = true; g.add(a, b); }
+  return g;
+}
 
 type R = { id: string; g: THREE.Group; body: Body; ring: THREE.Line; col: number; sim: boolean; top: number; t: number; at?: Held | null };
 
@@ -110,7 +189,8 @@ const HIT_W = 36, HIT_H = 80;
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 /** from = 작은 지도 칸 자리(화면 px). 있으면 그 자리에서 큰 지도 자리로 자람(320 ms). focus = 작은 지도 더블클릭 때 고른 로봇: 첫 시점에서 그 로봇으로 다가감. 움직임 줄이기면 바로 */
-export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number }) {
+export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
+  /** 기존 동선(지금 임무 중인 로봇의 경로) · show = 「동선 겹쳐 보기」 스위치 */ lines?: RouteLine[]; show?: boolean }) {
   const box = useRef<HTMLDivElement>(null), fromTop = useRef(!!from && !calm());
   useLayoutEffect(() => {
     const el = box.current; if (!el || !from || !fromTop.current || typeof el.animate !== 'function') return;
@@ -127,6 +207,12 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
   const goHome = useRef<(() => void) | null>(null);
   useEffect(() => { if (homeTick) goHome.current?.(); }, [homeTick]);
   now.current = all;
+  // 동선 · 겹치는 곳: 줄이 바뀔 때만 다시 만듦(lineKey) · 스위치는 묶음 visible 만
+  const lineKey = lines.map((l) => `${l.id}:${l.pts.map((p) => `${p.x},${p.z}`).join(' ')}`).join('|');
+  const lineNow = useRef(lines), showNow = useRef(show), putLines = useRef<((l: RouteLine[], m: P2[]) => void) | null>(null);
+  lineNow.current = lines; showNow.current = show;
+  const marksAt = useMemo(() => overlapMarks(lines), [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const marksNow = useRef(marksAt); marksNow.current = marksAt;
   useEffect(() => {
     const canvas = cv.current!; let r: THREE.WebGLRenderer;
     try { r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); } catch { return; }
@@ -163,6 +249,11 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gl, 3));
     const gridM = new THREE.LineBasicMaterial({ color: 0x2a3440, transparent: true, opacity: 0.35 });
     scene.add(new THREE.LineSegments(gg, gridM));
+    let routes: THREE.Group | null = null;
+    putLines.current = (ls, ms) => {
+      if (routes) { scene.remove(routes); routes.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
+      routes = routeGroup(ls, ms); routes.visible = showNow.current; scene.add(routes);
+    };
     const robots = new Map<string, R>(); let proto: Body | null = null, walk: Walk | null = null, live = true;
     let light: boolean | null = null;
     loadSite().then((s) => {
@@ -226,6 +317,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const frame = () => {
       const raw = clock.getDelta(), dt = Math.min(0.05, raw);   // 카메라 움직임(raw)은 벽시계대로 · 걸음 · 따라가기(dt)는 한 판 0.05 s 까지
       const l = lightNow(); if (l !== light) { light = l; shade(l); }
+      if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
       const seen = new Set<string>(), vis: { el: HTMLElement; x: number; y: number; hw: number; bh: number }[] = [];
@@ -279,8 +371,9 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => { live = false; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
+    return () => { live = false; putLines.current = null; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
+  useEffect(() => { putLines.current?.(lineNow.current, marksNow.current); }, [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const icon = (f: TileFacts): ReactNode => (f.sim ? ic(13, IC.box, '#4c9bff') : GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
   // 이름표 덧말 = 관제 타일 배지와 같은 상태 낱말(stateWord · W15 11/30 K-04 «사람 조종» · K-06 «대기» 가 타일과 달랐음) · 임무 이름은 그 뒤
   const sub = (f: TileFacts) => [stateWord(f) ?? (f.x.status ? STATUS_NAME[f.x.status] : ''), f.mission?.name].filter(Boolean).join(' · ');
@@ -294,7 +387,8 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const b = m.getBoundingClientRect(), k = m.offsetWidth ? b.width / m.offsetWidth : 1;   // 무대 배율(좁은 화면은 무대를 줄여 그림 · 이름표 transform 은 무대 px)
     return robotAt(m, (e.clientX - b.left) / (k || 1), (e.clientY - b.top) / (k || 1));
   };
-  return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}>
+  return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}
+    data-routes={new Set(lines.map((l) => l.id)).size} data-overlaps={marksAt.length} data-lines={show ? 'on' : 'off'}>
     <canvas id="site" ref={cv} aria-label="현장 3D" onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
       onClick={(e) => { if (e.detail >= 2) return; const id = hit(e); first.current = id; if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = first.current ?? hit(e); first.current = null; if (id) open(id); }}></canvas>
     <div className="mks" ref={marks}>{all.map((f) => { const k = tone(f); return <div key={f.x.id} className={`mk3 ${k === 'bad' ? 'r' : k === 'link' ? 'o' : k === 'rest' ? 'sim' : ''}${f.x.id === sel ? ' sel' : ''}`} data-n={f.x.name} data-r3={f.x.id} style={{ display: 'none' }}

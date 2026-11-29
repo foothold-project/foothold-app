@@ -20,7 +20,7 @@ import { floorName, floorsOf, useTree } from '../screens/mapbase';
 import { EmptyPane } from './u11';
 import { sitePose, toMapPx } from './site';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, tiles as tileGl, type TileLook, type TilePad } from './tileview';
-import { SiteView } from './u5map';
+import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -619,6 +619,9 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const open = (id: string) => { if (isFake(id)) return; c.pick(id); c.go('fleet'); };   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 보내지 않음
   const n = (f: (x: TileFacts) => boolean) => all.filter(f).length;
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
+  // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 지도 보기일 때만 받음. 스위치 = 「동선 겹쳐 보기」
+  const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(view === 'map' ? shown : [], c.cancel);
+  const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   // 모든 로봇을 한 화면에(팀장 02:41 · 스크롤 0): 대수에 따라 wallGrid 가 열 · 줄을 늘리고 줄임. 문턱을 넘으면 아래 네 칸은 고른 로봇 정보 칸으로
   const wall = wallOrder(shown), cells = cellsOn(wall.length), g = wallGridFor(wall.length, pick.length > 0, wallH()), split = pick.length > 0 && wall.length <= 2, drop = dropLines(g.zoom), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
@@ -658,14 +661,14 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         why={<>{'폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.'}{scope === 'mine' && robots.length > list.length ? <> {'«모두»를 누르면 다른 로봇도 봅니다.'}</> : every.length > all.length ? <> {'데모 표시를 켜면 데모 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
       : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
       {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} /></ZoomBox>)}</div>
-      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} />}
+      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
         {picked && <Picked key={picked.x.id} f={picked} open={() => open(picked.x.id)} me={me} cancel={c.cancel} refresh={c.refresh} cells={!cells} />}
         {crit && !picked && <Alarm f={crit} stop={!isFake(crit.x.id) && c.mayStop?.(crit.x.id) ? c.stop : undefined} open={() => open(crit.x.id)} />}
         <Recent list={all.filter((f) => (f.alert || f.lostNow) && f.x.id !== crit?.x.id)} pick={(id) => controlPick.set(id)} open={open} seen={seen} /></>
-        : <MapSide all={shown} sel={sel} open={open} />}
+        : <MapSide all={shown} sel={sel} open={open} lines={lines} on={lineOn} flip={() => setLineOn(!lineOn)} />}
     </div>
   </main>;
 }
@@ -673,10 +676,12 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
 /** zoom 으로 줄인 칸. --minpx = 글 바닥을 zoom 앞 크기로(실제 MIN_TEXT_PX 아래로 줄지 않게 · u5.css 가 글 칸마다 max 로 씀) */
 const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; children: ReactNode }) => (zoom >= 1 && !span ? children : <div data-tz={zoom < 1 ? zoom.toFixed(3) : undefined} style={{ ...(zoom < 1 ? { zoom, ...(minTextPx() ? { ['--minpx' as string]: `${(minTextPx() / zoom).toFixed(2)}px` } : {}) } : {}), ...(span ? { gridColumn: `span ${span}` } : {}), display: 'grid', minWidth: 0, minHeight: 0 }}>{children}</div>);
 
-function MapSide({ all, sel, open }: { all: TileFacts[]; sel: string; open: (id: string) => void }) {
-  const moving = all.filter((f) => f.walk).length;
-  return <><div className="pane" style={{ padding: '16px 18px' }}><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" style={{ fontSize: '17px' }}>동선 겹쳐 보기</span><span className="tgl on"><i></i></span></div>
-    <div className="lg" style={{ marginTop: '6px' }}><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" stroke="#00c389" strokeWidth="2" strokeLinecap="round" /></svg>기존 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>임무 중 {moving} 대</span></div>
+function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: string; open: (id: string) => void; lines: RouteLine[]; on: boolean; flip: () => void }) {
+  // 「임무 중 N 대」 = 3D 에 기존 동선을 그린 로봇 수(같은 lines). 걷는 로봇 수(f.walk)를 세던 것은 그린 선과 어긋났음
+  const moving = new Set(lines.map((l) => l.id)).size;
+  return <><div className="pane" style={{ padding: '16px 18px' }}><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" style={{ fontSize: '17px' }}>동선 겹쳐 보기</span>
+    <span className={on ? 'tgl on' : 'tgl'} role="switch" aria-checked={on} aria-label="동선 겹쳐 보기" tabIndex={0} data-lines-switch onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }}><i></i></span></div>
+    <div className="lg" style={{ marginTop: '6px' }}><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" stroke="#00c389" strokeWidth="2" strokeLinecap="round" /></svg>기존 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }} data-run-lines={moving}>임무 중 {moving} 대</span></div>
     <div className="lg"><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" stroke="#ffffff" strokeWidth="2" strokeDasharray="6 4" strokeLinecap="round" /></svg>새 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div>
     <div className="lg" style={{ color: 'var(--u5-amb)' }}><svg width="40" height="18"><circle cx="20" cy="9" r="7" fill="none" stroke="#f2b705" strokeWidth="1.5" /></svg>겹치는 곳<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div></div>
     <div className="pane" style={{ padding: '8px 14px', flex: '1' }}>{all.map((f) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
