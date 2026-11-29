@@ -3930,6 +3930,60 @@
       "title": "MessageParamsRelease",
       "type": "object"
     },
+    "MessageParamsRemoteControlChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteControlChanged",
+      "type": "object"
+    },
+    "MessageParamsRemoteHeld": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRemoteHeld",
+      "type": "object"
+    },
     "MessageParamsRequest": {
       "additionalProperties": false,
       "properties": {
@@ -5709,6 +5763,45 @@
       "title": "MessageParamsSessionRevoked",
       "type": "object"
     },
+    "MessageParamsSimJointHot": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSimJointHot",
+      "type": "object"
+    },
     "MessageParamsSimMapRegistered": {
       "additionalProperties": false,
       "properties": {},
@@ -5963,6 +6056,60 @@
         "person"
       ],
       "title": "MessageParamsSimRobotStartStale",
+      "type": "object"
+    },
+    "MessageParamsSimRouteConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distance"
+        },
+        "distance_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Distance Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "distance",
+        "distance_text",
+        "robot"
+      ],
+      "title": "MessageParamsSimRouteConflict",
       "type": "object"
     },
     "MessageParamsSimVitalsAdjusted": {
@@ -7216,6 +7363,12 @@
     "RELEASE": {
       "$ref": "#/$defs/MessageParamsRelease"
     },
+    "REMOTE_CONTROL_CHANGED": {
+      "$ref": "#/$defs/MessageParamsRemoteControlChanged"
+    },
+    "REMOTE_HELD": {
+      "$ref": "#/$defs/MessageParamsRemoteHeld"
+    },
     "REQUEST": {
       "$ref": "#/$defs/MessageParamsRequest"
     },
@@ -7354,6 +7507,9 @@
     "SESSION_REVOKED": {
       "$ref": "#/$defs/MessageParamsSessionRevoked"
     },
+    "SIM_JOINT_HOT": {
+      "$ref": "#/$defs/MessageParamsSimJointHot"
+    },
     "SIM_MAP_REGISTERED": {
       "$ref": "#/$defs/MessageParamsSimMapRegistered"
     },
@@ -7389,6 +7545,9 @@
     },
     "SIM_ROBOT_START_STALE": {
       "$ref": "#/$defs/MessageParamsSimRobotStartStale"
+    },
+    "SIM_ROUTE_CONFLICT": {
+      "$ref": "#/$defs/MessageParamsSimRouteConflict"
     },
     "SIM_VITALS_ADJUSTED": {
       "$ref": "#/$defs/MessageParamsSimVitalsAdjusted"
@@ -7609,6 +7768,8 @@
     "LEASE_MISMATCH",
     "LEASE_REQUEST_STALE",
     "LEASE_HELD",
+    "REMOTE_HELD",
+    "REMOTE_CONTROL_CHANGED",
     "LEASE_REQUEST_COOLDOWN",
     "LEASE_FREE",
     "LEASE_REQUEST_PENDING",
@@ -7653,6 +7814,8 @@
     "APPROVAL_DECIDED",
     "EMERGENCY_RUN",
     "BATTERY_LOW",
+    "SIM_JOINT_HOT",
+    "SIM_ROUTE_CONFLICT",
     "SCENARIO_VERSION_AUTO_MAP",
     "APPROVAL_STALE_ASSIGNMENT",
     "ROBOT_DISCONNECTED_SIM",
