@@ -13,7 +13,7 @@ import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
-import { en } from '../lang';
+import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
 import { ROBOTS as LIST, toRobot } from '../fake';
@@ -511,6 +511,8 @@ describe('서버 경유 카메라·라이다', () => {
     expect(closedText(1011)).toBe('서버가 영상 연결을 닫았습니다 (코드 1011)');
     expect(closedText(1013)).toBeNull();
     expect(closedText(1006)).toBeNull();
+    expect(closedText(1012)).toBeNull();   // 서버 재기동 = 1012(uvicorn 정상 재기동 · 서버가 죽으면 1006): 사람이 다시 열지 않아도 다시 붙음
+    expect(closedText(1001)).toBeNull();   // 서버 relay 닫힘 = 1001(Relay.close()): 다시 붙음
     expect(closedText(undefined)).toBeNull();   // 코드 없음 = 끊김(1006 과 같게)
     for (const c of [4401, 4403, 1008, 1011]) expect(en(closedText(c)!)).not.toMatch(/[가-힣]/);   // 영어 판도 한 줄씩(한글 남지 않음)
   });
@@ -532,8 +534,23 @@ describe('서버 경유 카메라·라이다', () => {
       tick(10_000); expect(n()).toBe(n0); expect(cam().textContent).toContain(why);
     });
   }
-  for (const code of [1013, 1006]) {
-    it(`S17 실기 ${code}: 그림은 남기고 2 초 뒤 다시 붙음`, () => {
+  it('S17 영어 모드: 거절 글이 칸 안에서 다른 글과 « · » 로 이어져도 한글이 남지 않음 (Codex ff7f945a P3)', async () => {
+    mount('u-park'); serve('r7'); click(row('Go2-7')); view();
+    const off = syncLang(box);
+    try {
+      act(() => setLang('en'));
+      for (const code of [4401, 4403, 1008, 1011]) {
+        const rgb = mediaSock('rgb');
+        act(() => { rgb.open(); rgb.drop(code); });
+        await act(async () => { await Promise.resolve(); });   // 언어 바꿈(MutationObserver)이 돌게
+        expect(cam().textContent, String(code)).not.toMatch(/[가-힣]/);
+        act(() => { click(row('Go2-7')); });
+      }
+      expect(en(`${NO_SIGNAL.rgb} · ${closedText(4401)}`)).not.toMatch(/[가-힣]/);   // 앞 글과 이어진 꼴(JOIN 이 « · » 로 쪼갬)
+    } finally { act(() => setLang('ko')); off(); }
+  });
+  for (const code of [1013, 1006, 1001, 1012]) {
+    it(`S17 실기 ${code}${code === 1012 ? '(서버 재기동 = 1012)' : code === 1001 ? '(서버 relay 닫힘 = 1001)' : ''}: 그림은 남기고 2 초 뒤 다시 붙음`, () => {
       mount('u-park'); serve('r7'); click(row('Go2-7')); view();
       const rgb = mediaSock('rgb');
       act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
