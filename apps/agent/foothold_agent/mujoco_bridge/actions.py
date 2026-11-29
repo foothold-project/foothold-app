@@ -6,7 +6,7 @@ import time
 from foothold_agent.safety.core import STATE_STALE
 from .posture import TIMEOUT_S, sample_of
 
-STOCK_ACTIONS = ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')
+STOCK_ACTIONS = ('Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')
 
 
 def child_result(raw):

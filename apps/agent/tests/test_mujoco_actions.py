@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from foothold_agent.link.session import Session
-from foothold_agent.mujoco_bridge.actions import SimActions
+from foothold_agent.mujoco_bridge.actions import SimActions, child_result
 from foothold_agent.mujoco_bridge.node import MujocoNode
 from test_mujoco_posture import Clock, cloud, telemetry
 
@@ -43,6 +43,18 @@ def test_session_only_reports_completion_for_current_child_request():
     report = session._state()['action_result']
     assert report['request_id'] == 'screen-action' and report['status'] == 'SUCCEEDED'
     assert session.core.latch is False and session.core.need_neutral is True
+
+
+def test_rise_sit_goes_to_child_and_its_result_is_read():
+    # Sit holds the sitting body (posture.mjs); RiseSit stands it up. Both must pass the parent like the other stock names.
+    clock, sent = Clock(), []
+    actions = SimActions(sent.append, now=clock)
+    sample = telemetry('UNKNOWN', clock())
+    assert actions.request(action('lease', 'RiseSit'), authorized=True, moving=False, latched=False,
+                           telemetry=sample, busy=False)
+    assert sent[-1]['action'] == 'RiseSit'
+    raw = dict(action_result=dict(request_id=sent[-1]['request_id'], action='RiseSit', status='SUCCEEDED', code='CONFIRMED'))
+    assert child_result(raw) == (sent[-1]['request_id'], 'RiseSit', 'SUCCEEDED', 'CONFIRMED')
 
 
 @pytest.mark.parametrize(('interruption', 'code'), [
@@ -129,6 +141,16 @@ def test_action_round_trip_across_real_child_pipes():
             await until(lambda row: (row.get('action_result') or {}).get('code') == 'STARTED')
             done = await succeeded('screen-action')
             assert done['posture']['state'] == 'STANDING'
+
+            # Sit stays seated (the wire has no SITTING: UNKNOWN, like the real Go2's factory sit) until RiseSit.
+            await until(lambda _: session._telemetry['posture_sample'][1] is True)
+            apply(session.receive(action(lease, name='Sit', request_id='sit')))
+            seated = await succeeded('sit')
+            assert seated['posture']['state'] == 'UNKNOWN'
+            await until(lambda _: session._telemetry['posture_sample'][1] is True)
+            apply(session.receive(action(lease, name='RiseSit', request_id='rise')))
+            risen = await succeeded('rise')
+            assert risen['posture']['state'] == 'STANDING'
 
             await until(lambda _: session._telemetry['posture_sample'][1] is True)
             apply(session.receive(action(lease, name='Stretch', request_id='cancel')))
