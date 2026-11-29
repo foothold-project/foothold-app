@@ -343,7 +343,9 @@ function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?:
     : !e ? <><Why data-est-why>{p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : x ? '로봇과 걷기 모드를 고르면 예상이 나옵니다.' : '임무를 고르세요.'}</Why>
       {x && p.rid && p.gait && <Why data-add-why>예상을 받은 뒤에 넣을 수 있습니다(마감 넘음을 확인해야 함).</Why>}</>
     : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why>
-    : crowd.length ? <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>혼잡 시간과 겹침 · {crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다</p> : null;
+    : crowd.length ? <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>혼잡 시간과 겹침 · {crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다</p>
+    // 서버 예상(end_battery_pct)은 로봇의 지금 배터리가 있어야 낸다 · 없으면 숫자를 만들지 않고 까닭만
+    : e.end_battery_pct == null ? <Why data-bat-why>종료 시 배터리: 서버에 이 로봇의 지금 배터리 값이 없어 낼 수 없습니다.</Why> : null;
   return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label={heading}>
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{heading}</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>

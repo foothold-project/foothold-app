@@ -434,6 +434,22 @@ describe('임무 탭(W2)', () => {
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);
   });
 
+  it('W27 u6_1 예상 칸: 고르기 전 「없음」 이 보임(빈칸 아님) · 서버 예상에 끝 배터리가 없으면 「없음」 + 까닭 한 줄', async () => {
+    expect(u6AppCss).not.toMatch(/\.u6-est\.none b\{visibility:hidden\}/);   // 값 자리를 숨기지 않는다
+    srv.est = { ...EST, end_battery_pct: null };
+    await mount('#/missions');
+    for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
+    await setTime('end', '23:50');   // 마감 넘음 줄이 까닭 자리를 먼저 쓰지 않게
+    await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
+    expect($('[data-est="eta"]')!.textContent).toBe(new Date(EST.eta).toTimeString().slice(0, 5));
+    expect($('[data-est="battery"]')!.textContent).toBe('없음');
+    expect($('[data-bat-why]')!.textContent).toContain('배터리');
+  });
+  it('W27 u6_1 밝은 판 경로 요약 칸: 이름 · 단위 글을 흰색으로 칠하지 않고 기존 토큰(--mu2)', () => {
+    expect(u6AppCss).not.toMatch(/\.proto\.light\.u6 \.stat \.lab,\.proto\.light\.u6 \.stat small\{color:rgba\(255,255,255/);
+    expect(u6AppCss).toMatch(/\.proto\.light\.u6 \.stat \.lab,\s*\.proto\.light\.u6 \.stat small\{color:var\(--mu2\)\}/);
+  });
+
   it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
     await mount('#/missions');
     await setTime('end', '13:30'); await setTime('start', '12:00');
