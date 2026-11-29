@@ -12,6 +12,7 @@ import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { fleetNames, fleetRow } from './fleetRow';
 import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -569,7 +570,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     }
     expect(s.querySelector('[data-u4-link-why]')!.textContent).toBe('시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.');
     expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);
-    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');   // 시뮬 삭제는 누구도(아래 시험)
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBeNull();   // 보관은 담당이면 시뮬도(lead 15:31 · 아래 시험)
     act(() => root?.unmount()); root = null; box.remove();
 
     let code = 204, why = '';
@@ -637,31 +638,46 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('시뮬 「로봇 삭제」 는 운영자(담당) · 총괄 모두 꺼짐 + 까닭 한 줄 · 보낸 요청 0 · 실기 담당은 그대로 확인 → DELETE (서버 403 · 409 SIM_ROBOT_MANAGED · reviewer 낮음)', async () => {
+  it('「로봇 삭제」 = 보관: 시뮬 · 데모 · 실기 모두 한 규칙(담당 또는 총괄) · 확인 한 번(시뮬 · 데모는 「시뮬 몸도 내려갑니다」) · 409 두 가지는 쉬운 글 (lead 15:31)', async () => {
     const SIMR = robot('s-1', '창고 시뮬', LEE, { simulation: true } as Partial<RobotSummary>);
-    const why = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
-    for (const me of [LEE, KIM]) {
-      serve(signedIn(me, [SIMR], { 'DELETE /robots/s-1': err(me === KIM ? 409 : 403, me === KIM ? 'SIM_ROBOT_MANAGED' : 'FORBIDDEN', 'x') }));
+    const DEMO = robot('d-2', 'K-02', LEE, { simulation: true, demo: true } as Partial<RobotSummary>);
+    const ALL = [[LEE, SIMR, true], [LEE, DEMO, true], [LEE, RA, false], [KIM, SIMR, true], [KIM, DEMO, true], [KIM, { ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary, false]] as const;
+    for (const [me, r, sim] of ALL) {
+      let code = 204, why = '';
+      serve(signedIn(me, [r], { [`DELETE /robots/${r.id}`]: () => (code === 204 ? { status: 204 } : err(code, why, `server ${why}`)) }));
       await open('#/fleet');
       const s = await settings();
+      expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
       const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
-      expect(b.getAttribute('aria-disabled')).toBe('true');
-      expect(s.querySelector('[data-u4-delete-why]')!.textContent).toBe(why);
-      await click(b);
-      expect(s.querySelector('[role="group"][aria-label="확인"]')).toBeNull();
-      expect(s.querySelector('.fh-msg')!.textContent).toBe(why);
-      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+      expect(b.getAttribute('aria-disabled')).toBeNull();
+      const ask = async () => { await click(s.querySelector('[data-u4-delete]')); return s.querySelector('[role="group"][aria-label="확인"]'); };
+      const go = () => click([...s.querySelectorAll('button')].find((x) => x.textContent === '지우기')!);
+      expect((await ask())!.textContent).toContain(`${r.name} 로봇을 보관합니다 · 기록은 남습니다${sim ? ' · 시뮬 몸도 내려갑니다' : '지우기'}`);
+      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);   // 확인 전에는 보내지 않음
+      code = 409; why = 'SIM_SLOT_BUSY';
+      await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시');
+      why = 'VERSION_CONFLICT';
+      await ask(); await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다');
+      code = 403; why = 'FORBIDDEN';
+      await ask(); await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('server FORBIDDEN');   // 권한 거절은 지금 글(서버 글) 그대로
+      code = 204;
+      await ask(); await go();
+      expect(sent('DELETE', `/robots/${r.id}`)).toHaveLength(4);
+      expect(s.querySelector('.fh-msg')!.textContent).toBe(`${r.name} 로봇을 지웠습니다.`);
       act(() => root?.unmount()); root = null; box.remove();
     }
-    serve(signedIn(LEE, [RA], { 'DELETE /robots/r-a': { status: 204 } }));
+    expect(en('K-02 로봇을 보관합니다 · 기록은 남습니다 · 시뮬 몸도 내려갑니다')).toBe('Archive robot K-02 · history is kept · the sim body is taken down too');
+    expect(en('Go2-7 로봇을 보관합니다 · 기록은 남습니다')).toBe('Archive robot Go2-7 · history is kept');
+    expect(en('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다')).not.toMatch(/[가-힣]/);
+    expect(en('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시')).not.toMatch(/[가-힣]/);
+  });
+  it('남의 로봇 보기만인 운영자에게는 「로봇 삭제」 가 없음', async () => {
+    serve(signedIn(LEE, [{ ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary]));
     await open('#/fleet');
-    const s = await settings();
-    expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
-    const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
-    expect(b.getAttribute('aria-disabled')).toBeNull();
-    await click(b);
-    await click([...s.querySelectorAll('button')].find((x) => x.textContent === '지우기')!);
-    expect(sent('DELETE', '/robots/r-a')).toHaveLength(1);
+    expect((await settings()).querySelector('[data-u4-delete]')).toBeNull();
   });
   it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
     serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));

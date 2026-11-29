@@ -3,7 +3,7 @@
 import { NO_SIGNAL, driveFeedText, useDriveFeed } from '../drivemedia';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Location, MapSite, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
-import { api, type ApiFail } from '../api';
+import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
 import { stopLine } from '../serverdrive';
@@ -528,7 +528,8 @@ const DEMO_KEY = 'fh-control-demo';
 const demoShown = () => { try { return localStorage.getItem(DEMO_KEY) !== '0'; } catch { return true; } };
 const keepDemo = (on: boolean) => { try { localStorage.setItem(DEMO_KEY, on ? '1' : '0'); } catch { /* 저장 불가 */ } };
 /** 관제에서 고른 보기(타일 · 지도). 다른 탭에 갔다 돌아와도 그대로(app-lx 14:49 · 이 탭을 연 동안 · 새로 고침이면 타일) */
-export const fleetView: { v: 'tiles' | 'map' } = { v: 'tiles' };
+export const fleetView: { v: 'tiles' | 'map'; who?: string } = { v: 'tiles' };
+onAuthEnd(() => { fleetView.v = 'tiles'; fleetView.who = undefined; });   // 로그아웃 · 세션 끝 → 다음 로그인은 타일(reviewer af445168 낮음)
 export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: string) => boolean }) {
   useRt();
   const me = c.user.id, admin = c.user.role === 'ORG_ADMIN';
@@ -538,7 +539,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const [homeTick, setHomeTick] = useState(0);
   const toHome = () => { if (view === 'map') { setHomeTick((k) => k + 1); return; } setFrom(null); setFocus(''); setHome((k) => k + 1); setView('map'); };   // 전체 보기 = 지도 보기 첫 시점(무리 가운데) · 지도 보기 안 단추(팀장 02:21)
   const [pick, setPick] = useState<Group[]>([]), flip = (g: Group) => setPick((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
-  const [view, setViewNow] = useState<'tiles' | 'map'>(() => fleetView.v), setView = (v: 'tiles' | 'map') => { fleetView.v = v; setViewNow(v); }, [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine'), [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
+  const [view, setViewNow] = useState<'tiles' | 'map'>(() => (fleetView.who === me ? fleetView.v : 'tiles')), setView = (v: 'tiles' | 'map') => { fleetView.v = v; fleetView.who = me; setViewNow(v); }, [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine'), [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
   // 데모 표시 = 조직 설정 show_demo_label(서버 값이 앞섬 · 못 받으면 이 브라우저 기억). 총괄이 바꾸면 PATCH, 실패하면 되돌림
   useEffect(() => { let live = true; api.settings(c.cancel).then((o) => { if (live && typeof o.show_demo_label === 'boolean') setDemoNow(o.show_demo_label); }, () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDemo = (on: boolean) => { setDemoNow(on); keepDemo(on); if (admin) api.saveSettings({ show_demo_label: on }, c.cancel).catch(() => { setDemoNow(!on); keepDemo(!on); }); };

@@ -545,6 +545,20 @@ describe('관제 탭', () => {
       act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
       expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');
     });
+    it('고른 지도 보기는 계정이 바뀌거나 로그아웃 · 세션 끝이면 타일로 (reviewer af445168 낮음)', async () => {
+      const again = (who: string) => { act(() => root?.unmount()); root = null; box.remove(); mount(who, TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8)); };
+      mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
+      act(() => { seg('보기', 1).click(); });
+      again('u-kim');
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');   // 같은 계정 · 세션 그대로면 기억
+      again('u-lee');
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');   // 다른 계정은 타일
+      act(() => { seg('보기', 1).click(); });
+      const { expireAuth } = await import('../api');
+      expireAuth();   // 로그아웃(api.logout) · 401 세션 끝이 같이 부르는 endAuth
+      again('u-lee');
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');
+    });
   });
   describe('지도 보기 선택된 로봇', () => {
     const S8 = () => TWENTY.slice(0, 8);
