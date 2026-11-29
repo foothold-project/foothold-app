@@ -346,7 +346,7 @@ export const EN: Record<string, string> = {
   '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.': 'The robot is lying down. After [Start driving], press «Stand up» to walk.', '· 가까움 빨강, 멀리 파랑, 검정은 거리 모름': '· near red, far blue, black = unknown distance',
   '앞+왼쪽 회전 최대': 'Fwd + left turn max', '앞 1.5': 'Fwd 1.5', '앞+오른쪽 회전 최대': 'Fwd + right turn max', '옆 왼쪽 1': 'Side left 1', '뒤 1.5': 'Back 1.5', '옆 오른쪽 1': 'Side right 1', '제자리 왼쪽 최대': 'Turn left max',
   '제자리 오른쪽 최대': 'Turn right max', '실기 · 서버 경유 시험 · 미검증': 'Real · server-routed test · unverified', '시나리오 실행 중': 'Scenario running', '리모컨만': 'Remote only', '안 멈춤': 'Not stopped', '리모컨 조종': 'Remote control',
-  '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '3D 지도 준비 중': '3D map not ready', '로봇 상태': 'Robot status', '기체번호 없음': 'No serial', '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
+  '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '이 지도는 3D 현장이 없어 평면으로 봅니다': 'This map has no 3D site · showing the flat map', '두 손가락으로 돌리기': 'Two fingers to rotate', '현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대': 'Site 3D · one finger to move · two fingers to rotate · pinch to zoom', '로봇 상태': 'Robot status', '기체번호 없음': 'No serial', '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
   '조종 메뉴': 'Drive menu', '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '· 걷기는 계속됩니다': '· keeps walking', '회전': 'Turn', '동작': 'Actions', '저수준 중 안 됨': 'Not during low-level',
   '지금 모드는 모릅니다.': 'Current mode unknown.', '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Driving pauses about 1 s while switching. Only switches when the robot is stopped.',
   '실기 영상 준비 중(미연결)': 'Real video not ready (not connected)', '뎁스 영상 없음 · 기능 준비 중': 'No depth video · coming soon', '지도·라이다 자료 없음 · 기능 준비 중': 'No map · LiDAR data · coming soon', '뎁스 영상': 'Depth video',
@@ -1679,7 +1679,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
-  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`],
+  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`], [/^예정 끝 없음$/, () => 'Ends unknown'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
   [/^(.+) \(마지막 위치\)$/, (m) => `${part(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)

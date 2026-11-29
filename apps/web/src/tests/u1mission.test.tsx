@@ -95,11 +95,11 @@ describe('임무 카드', () => {
     expect(ml.classList.contains('pz')).toBe(true);
   });
 
-  it('일정을 못 받거나 run_id 칸이 없으면 이름 칸은 「임무」 · 오늘 · 예정 끝 비움, 지점은 번호만', async () => {
+  it('일정을 못 받거나 run_id 칸이 없으면 이름 칸은 「임무」 · 오늘 비움 · 예정 끝 「없음」(지어내지 않음 · W22 1130), 지점은 번호만', async () => {
     await mount(run('MOVING', 2, 2, 3), null);
     expect($('.u1-mission b')!.textContent).toBe('임무');
     expect($('.u1-mission .mn')).toBeNull();
-    expect($('.u1-mission .me')).toBeNull();
+    expect($('.u1-mission .me')!.textContent).toBe('예정 끝 없음');
     expect($('.u1-mission .ml')!.textContent).toBe('3 / 3');
   });
 
