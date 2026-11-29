@@ -367,6 +367,8 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     expect(inp.value).toBe('30');
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inp, '60'); inp.dispatchEvent(new Event('input', { bubbles: true })); });
     await click(inp.closest('form')!.querySelector('button[type="submit"]')!);
+    expect(patches()).toEqual([]);   // 지우기가 되돌릴 수 없어 확인 한 번 더(서버 단위 6)
+    await click(inp.closest('form')!.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ clip_retention_days: 60 }]);
   });
   it('대답 소리 출력은 본체 기본값을 읽고 앱 선택을 저장한다', async () => {

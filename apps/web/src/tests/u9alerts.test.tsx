@@ -9,6 +9,8 @@ import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
+import { CLIP_NOTE, clipWarn } from '../screens/settings';
+import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
 import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_REARM, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,9 +33,9 @@ function serve(get: object, patch?: (body: Record<string, unknown>) => Rep) {
 const err = (status: number, code: string) => ({ status, body: { error: { code, message: `server ${code}`, detail: {} } } });
 let root: Root | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
-async function open(who: User) {
+async function open(who: User, initial: 'alerts' | 'clip' = 'alerts') {
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<SettingsU9 user={who} setMe={() => {}} refresh={() => {}} initial="alerts" />); });
+  act(() => { root = createRoot(box); root.render(<SettingsU9 user={who} setMe={() => {}} refresh={() => {}} initial={initial} />); });
   await flush();
 }
 const LIVE0 = TEMP_EDIT.live;   // 배포 판의 값(지금 false) · 시험마다 되돌림
@@ -338,5 +340,46 @@ describe('임시 비밀번호 다시 발급(서버 단위 4 · 배포 전)', () 
     rep = { status: 405, body: '{"detail":"Method Not Allowed"}' };
     setVal(pw()!, FAKE); await send();
     expect($('form[data-u9-reset-form] [role="alert"]')!.textContent).toBe(PW_NO_SERVER);
+  });
+});
+
+describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
+  const submit = () => $<HTMLButtonElement>('form button[type="submit"]', $('section[aria-label="클립 보관 기간"]')!)!;
+  const days = () => $<HTMLInputElement>('input[name="clip_retention_days"]')!;
+  it('저장 전에 되돌릴 수 없다는 확인 · 확인해야 PATCH · 취소면 보내지 않음', async () => {
+    serve({ clip_retention_days: 30 }, (b) => ({ status: 200, body: { clip_retention_days: 30, ...b } }));
+    await open(ADMIN, 'clip');
+    setVal(days(), '14');
+    act(() => submit().click()); await flush();
+    expect(patches()).toHaveLength(0);
+    expect($('[data-save-warn]')!.textContent).toBe(clipWarn(14));
+    expect(clipWarn(14)).toBe('저장하면 14 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다.');
+    expect(submit().textContent).toBe('이대로 저장');
+    act(() => [...$('section[aria-label="클립 보관 기간"]')!.querySelectorAll('button')].find((b) => b.textContent === '취소')!.click()); await flush();
+    expect($('[data-save-warn]')).toBeNull();
+    expect(patches()).toHaveLength(0);
+    act(() => submit().click()); await flush();
+    act(() => submit().click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ clip_retention_days: 14 }]);
+  });
+  it('GET 의 30 은 보이기 기본값 · 그대로 30 을 저장할 수도 있음(확인 뒤) · 글에 「기본 30」 · 「자동 정리는 아직」 없음', async () => {
+    serve({ clip_retention_days: 30 }, (b) => ({ status: 200, body: { clip_retention_days: 30, ...b } }));
+    await open(ADMIN, 'clip');
+    const card = $('section[aria-label="클립 보관 기간"]')!;
+    expect(card.textContent).toContain(CLIP_NOTE);
+    expect(card.textContent).toContain('저장하기 전에는 지우지 않음');
+    expect(card.textContent).not.toContain('기본 30');
+    expect(card.textContent).not.toContain('자동 정리는 아직');
+    act(() => submit().click()); await flush();
+    expect($('[data-save-warn]')!.textContent).toBe(clipWarn(30));
+    act(() => submit().click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ clip_retention_days: 30 }]);
+  });
+  it('410 CLIP_EXPIRED · 목록 FAILED/CLIP_EXPIRED = 「보관 기간이 지나 삭제된 클립입니다.」 · 영어', () => {
+    expect(clipFail(new ApiFail(410, 'CLIP_EXPIRED', 'server x', true))).toBe(CLIP_EXPIRED);
+    expect(clipReason({ status: 'FAILED', reason: 'CLIP_EXPIRED' } as never)).toBe(CLIP_EXPIRED);
+    expect(en(CLIP_EXPIRED)).toBe('This clip has passed its retention period and was deleted.');
+    expect(en(clipWarn(7))).toBe("Once saved, videos older than 7 days are deleted, and deleted videos can't be recovered.");
+    for (const t of [CLIP_NOTE, '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
   });
 });

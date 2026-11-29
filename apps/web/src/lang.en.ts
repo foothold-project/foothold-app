@@ -55,7 +55,9 @@ export const EN: Record<string, string> = {
   '로봇 몸통 아래 기체번호와 같은지 확인하세요.': 'Check that it matches the serial under the robot’s body.',
   '큰 공장': 'Big Factory', '장애물 경기장': 'Obstacle Arena', '인공지능사관학교': 'AI Academy',
   '지붕': 'Roof', '설정 열기': 'Open settings', '우선': 'Priority',
-  '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.': 'The organization saves this period. Automatic expiration is pending.',
+  '저장하면 서버가 10 분마다 보관 기간이 지난 사건 영상을 지웁니다(사건 기록은 남음). 값을 저장하기 전에는 아무것도 지우지 않습니다.': 'Once saved, the server deletes event videos past the retention period every 10 minutes (event records stay). Nothing is deleted until you save a value.',
+  '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값': 'Nothing is deleted before you save · the 30 shown is a display default',
+  '보관 기간이 지나 삭제된 클립입니다.': 'This clip has passed its retention period and was deleted.',
   "실기 로봇 추가": "Add a physical robot",
   "실기 등록 단계": "Physical robot registration steps",
   "등록 정보": "Registration details",
@@ -1507,6 +1509,7 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
   [/^지하\s*(\d+)\s*층$/, (m) => `Basement ${m[1]}`],
