@@ -2,11 +2,38 @@
 // D5 매치무브: 지도 자세로 로봇을 세계에서 옮기고 돌림 · 카메라는 뒤 2 · 높이 0.55 · 보는 높이 0.35 · 바닥 점은 세계에 붙음
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHASE, GRID_STEP, POSE_STALE_MS, UNIT, chase, gridLock, gridPoint, mapPose, poseClock } from '../screens/u4/go2view';
+import { CHASE, GRID_STEP, POSE_STALE_MS, STAGE_ANG, UNIT, camAngStep, chase, gridLock, gridPoint, mapPose, poseClock, stageCam } from '../screens/u4/go2view';
 import viewSrc from '../screens/u4/go2view.ts?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 
 const fwd = (rot: number) => new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot);
+describe('로봇 탭 무대 기본 시점 = 앞(팀장 14:33)', () => {
+  const P = { x: 3, y: 1, yaw: 0.7 };
+  it('기본(앞) 카메라는 로봇 몸 앞 축 쪽 · 따라가기(고를 때)는 뒤 · 높이 · 거리 · 보는 곳은 같음', () => {
+    const f = stageCam(P, STAGE_ANG.front), b = stageCam(P, STAGE_ANG.follow), c = chase(P), ax = fwd(f.rot);
+    expect(f.cam.clone().sub(f.at).dot(ax)).toBeCloseTo(CHASE.back);    // 몸 앞으로 2
+    expect(b.cam.clone().sub(b.at).dot(ax)).toBeCloseTo(-CHASE.back);   // 뒤 2
+    expect(b.cam.distanceTo(c.cam)).toBeCloseTo(0);                     // 따라가기 = 옛 chase 그대로
+    expect(f.cam.y).toBe(CHASE.height); expect(f.look.equals(c.look)).toBe(true);
+  });
+  it('앞 ↔ 따라가기 옮김은 한 틀에 건너뛰지 않고 로봇 둘레를 돌며 다가감(컷 없음 · 짧은 쪽)', () => {
+    let a = STAGE_ANG.front; const seen: number[] = [];
+    for (let i = 0; i < 30; i++) { a = camAngStep(a, STAGE_ANG.follow, 1 / 60); seen.push(a); }
+    const gap = (x: number) => Math.abs(Math.atan2(Math.sin(x - STAGE_ANG.follow), Math.cos(x - STAGE_ANG.follow)));
+    expect(Math.abs(seen[0] - STAGE_ANG.front)).toBeGreaterThan(0); expect(Math.abs(seen[0] - STAGE_ANG.front)).toBeLessThan(0.25);      // 첫 틀은 조금만(60 fps 한 틀 약 12°)
+    expect(gap(seen[29])).toBeLessThan(gap(seen[0]) / 2);   // 반 초 뒤 절반 넘게 다가감
+    for (let i = 1; i < 30; i++) expect(Math.abs(seen[i] - seen[i - 1])).toBeLessThan(0.25);   // 틀마다 작게
+    for (let i = 0; i < 400; i++) a = camAngStep(a, STAGE_ANG.follow, 1 / 60);
+    expect(Math.abs(Math.sin(a - STAGE_ANG.follow))).toBeLessThan(1e-3); expect(Math.cos(a - STAGE_ANG.follow)).toBeGreaterThan(0.999);
+  });
+  it('무대가 기본 앞 시점을 쓰고(api.view) 로봇 탭이 고르개를 넘김', () => {
+    expect(viewSrc).toMatch(/view: 'front'/);
+    expect(viewSrc).toMatch(/stageCam\(/);
+    expect(viewSrc).toMatch(/camAng = seen \? camAngStep\(camAng, STAGE_ANG\[api\.view\], dt\)/);   // 옮김은 틀마다(처음 자세만 바로)
+    expect(u4src).toMatch(/g\.current\.view = view/);
+  });
+});
+
 describe('매치무브(D5)', () => {
   it('mapPose: x · y · yaw 다 있어야 자세, 아니면 바닥 흐름', () => {
     expect(mapPose({ x: 1, y: 2, yaw: 0.5 })).toEqual({ x: 1, y: 2, yaw: 0.5 });

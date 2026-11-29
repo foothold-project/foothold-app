@@ -72,6 +72,16 @@ export function chase(p: MapPose) {
   const back = new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot)).multiplyScalar(-CHASE.back);   // 로봇 앞의 반대쪽
   return { at, rot, cam: at.clone().add(back).setY(CHASE.height), look: at.clone().setY(CHASE.look) };
 }
+/** 무대 시점(팀장 14:33): front = 로봇 앞에서 로봇을 봄(기본 · 로봇이 보는 사람 쪽을 봄), follow = 뒤따라 봄(옛 chase · 고를 때만).
+ *  카메라 각 = 로봇 앞 축 기준 돌림(0 = 뒤 · π = 앞). 거리 · 높이 · 보는 곳은 chase 와 같음 */
+export type StageView = 'front' | 'follow';
+export const STAGE_ANG: Record<StageView, number> = { front: Math.PI, follow: 0 };
+export function stageCam(p: MapPose, ang: number) {
+  const c = chase(p), back = new THREE.Vector3(Math.sin(c.rot + ang), 0, Math.cos(c.rot + ang)).multiplyScalar(-CHASE.back);
+  return { ...c, cam: c.at.clone().add(back).setY(CHASE.height) };
+}
+/** 시점 옮김은 컷 없이: 카메라 각을 짧은 쪽으로 틀마다 조금씩(로봇 둘레를 돌며 날아감 · 약 1 s) */
+export const camAngStep = (a: number, want: number, dt: number) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * (1 - Math.exp(-dt * 4));
 /** 바닥 점을 세계에 붙인 채 로봇 둘레로 다시 감기: 점 무리 자리 = 로봇 자리, 셰이더 off = -자리 → 점 세계 좌표는 늘 같은 격자 */
 export const gridLock = (at: THREE.Vector3) => ({ x: at.x, z: at.z, off: [-at.x, -at.z] as [number, number] });
 /** 셰이더(vertexShader)와 같은 감기 · 시험용 */
@@ -110,7 +120,8 @@ function cyberMat() {
 export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
-  /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 뒤를 따라감(끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 로봇을 따라감(view: 기본 앞 · 고르면 뒤 · 끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
+  /** 자세가 있을 때 카메라 자리(팀장 14:33 기본 front) */ view: StageView;
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
@@ -124,7 +135,7 @@ export function jointOf(o: THREE.Object3D | null): string | null {
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -253,7 +264,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
     });
   }
-  let seen = false; const look = new THREE.Vector3(0, CHASE.look, 0);
+  let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
   function frame() {
@@ -271,10 +282,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
     const P = api.pose;
     if (P) {
-      // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 뒤 · 로봇 방향에 붙어 같은 각도로
+      // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
       const c = chase(P), k = seen ? 1 - Math.exp(-dt * 6) : 1, kc = seen ? 1 - Math.exp(-dt * 4) : 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
-      const now = chase({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 });
+      camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
+      const now = stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng);
       cam.position.lerp(now.cam, kc); look.lerp(now.look, kc); cam.lookAt(look);
       const gl = gridLock(body.position); grid.position.set(gl.x, 0, gl.z); grid.rotation.y = 0; gm.uniforms.off.value.set(...gl.off);
       if (ctl) (ctl as { enabled?: boolean }).enabled = false;

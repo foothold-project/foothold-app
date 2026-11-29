@@ -432,6 +432,23 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
   const withRun = () => ON.map((r) => (r.id === 'r7' ? { ...r, run: RUN } : r));
 
+  it('무대 시점 고르개(팀장 14:33): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
+    board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
+    mount('u-park'); serve('r7');
+    expect($('[data-u4-stageview]')).toBeNull();
+    act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+    await flush();
+    const b = () => $('[data-u4-stageview]')!;
+    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+    expect(text(b())).toBe('뒤따라 보기');
+    click(b());
+    expect(b().getAttribute('data-u4-stageview')).toBe('follow');
+    expect(b().getAttribute('aria-pressed')).toBe('true');
+    expect(text(b())).toBe('앞에서 보기');
+    click(b());
+    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+  });
+
   it('기본 화면 글 · 읽어 주는 이름에 em dash 없음', () => {
     mount('u-park'); serve('r7');
     const top = $('[data-u4]')!;
