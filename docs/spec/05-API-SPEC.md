@@ -430,7 +430,7 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&from&to` | 로그인(운영자는 범위 제한) |
+| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&source=&from=&to=` | 로그인(운영자는 범위 제한) |
 | GET | `/events/export.csv` | 같은 필터로 CSV | 로그인(`/events` 와 같은 범위 판정) |
 | GET | `/notifications` | 내 알림 `?unread=1` | 로그인 |
 | POST | `/notifications/read` | `{ids}` 또는 `{all:true}` | 로그인 |
@@ -441,6 +441,8 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 - 범위 판정은 서버가 요청마다 한다. 목록에서 안 보이는 실행·사건·사진을 ID 로 직접 요청하면 **404**(있다는 사실도 숨김). 운영 관리자가 남의 로봇에 대해 볼 수 있는 것은 관제의 로봇 요약 객체뿐이다.
 - 남의 로봇에 내가 한 행동(예: 내가 누른 STOP)의 사건을 기록에서 볼 수 있는지는 **결정 필요**. [02 §10](02-FUNCTIONAL-SPEC.md#10-권한-표)의 «내 행동»과 위 범위 판정이 겹친다. 사건 REST 는 아직 구현 전이라 확인된 동작이 없다.
+
+- `source=sim_history` 는 S4 가 과거에 배치한 시뮬레이션 실행의 사건만 고른다. 목록과 CSV 모두 다른 필터 및 기존 권한과 함께 적용한다.
 
 **사건 객체**
 ```json
@@ -472,14 +474,15 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | 메서드 | 경로 | 설명 | 권한 | 지금 |
 |---|---|---|---|---|
 | POST | `/robots/{id}/records/mark-now` | 「지금 남기기」. 본문 `{severity?: INFO\|WARN\|ERROR (기본 WARN), note?: ≤200자, clip?: bool\|null}`. 201 `{event, clip}` | 그 로봇 보기 권한 (`ROBOT_READ`: 담당 운영자 · 총괄) | 사건은 실제로 `events` 에 남는다 (`category RUN`, `code RECORD_MARKED`). 영상은 `NOT_BUILT`, INFO · `clip:false` 면 `clip: null` |
-| GET | `/robots/{id}/records/clips` | 그 로봇의 사건 영상 목록 `EventClipList` | 같음 | **501** `CLIP_PIPELINE_NOT_BUILT` |
-| GET | `/robots/{id}/records/clips/{clip_id}` | 영상 하나 `EventClip` | 같음 | **501** `CLIP_PIPELINE_NOT_BUILT` |
-| GET | `/robots/{id}/records/events/{event_id}/joint-log` | 사건 둘레 관절 기록 `JointLogReplay` | 같음 | **501** `JOINT_LOG_NOT_BUILT` |
+| GET | `/robots/{id}/records/clips` | 최근 사건 영상 최대 50개 `EventClipList`. `?event_id=` 로 사건 하나의 영상 조회 | 같음 | S4 재현 영상은 `READY`. 시뮬에서 특정 사건에 영상이 없으면 빈 목록 |
+| GET | `/robots/{id}/records/clips/{clip_id}` | 영상 하나 `EventClip` | 같음 | S4 재현 영상은 `READY`. 그 밖의 영상은 **501** `CLIP_PIPELINE_NOT_BUILT` |
+| GET | `/robots/{id}/records/clips/{clip_id}/media` | `video/mp4`, 범위 요청 지원 | 같음 | S4 재현 영상. 파일 크기 범위와 무관하게 저장 시 남긴 SHA-256을 비교한다 |
+| GET | `/robots/{id}/records/events/{event_id}/joint-log` | 사건 둘레 관절 기록 `JointLogReplay` | 같음 | S4 관절 기록. 그 밖의 사건은 **501** `JOINT_LOG_NOT_BUILT` |
 
 - 권한 판정을 먼저 한다. 볼 수 없는 로봇은 501 이 아니라 404 다 (있다는 사실도 숨김).
 - 501 본문은 보통 오류 모양 `{error: {code, message, detail: {}}}` 이고 `message` 는 한 줄이다. 웹은 그대로 보여 준다. 까닭 코드 목록은 `RecordsNotBuiltCode`.
 - 규칙에 어긋난 고르기 (`ERROR` + `clip:false`, `INFO` + `clip:true`) 는 조용히 고치지 않고 400 `VALIDATION`.
-- 이번 범위 밖: 실제 영상 만들기 · 관절 기록 저장 (실기 · Jetson 쪽 일 없음), 「지금 남기기」 알림 발송.
+- S4 영상은 지난 날짜에 배치한 MuJoCo 위치·자세·관절 프레임을 해당 월드에서 재현해 만든다. 영상은 관측된 프레임 범위까지만 제공한다. 실기와 「지금 남기기」의 영상 생성은 별도다.
 
 ---
 

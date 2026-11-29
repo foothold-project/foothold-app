@@ -1,13 +1,13 @@
-"""u07 records skeleton (05 §8.1): mark-now is a real event row; clip and
-joint-log pipelines are not built, so they answer 501 with a reason code.
-Nothing here talks to a robot; sim and real robots share the same records."""
+"""Record marks and offline S4 media (05 §8.1). Live video keeps the 501 contract."""
 import hashlib
 import json
 from pathlib import Path as FilePath
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Path
+from fastapi import Path, Query
+from fastapi.responses import FileResponse
+from sqlalchemy import select
 
 from apps.contracts import models as C
 from .event_messages import render
@@ -27,6 +27,18 @@ def install(app, DB, Identity, fail, authorize):
         authorize(user, 'ROBOT_READ', row)
         return row
 
+    def videos(user, robot_id):
+        runs = select(Run.id).where(Run.org_id == user.org_id, Run.robot_id == robot_id,
+                                    Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)
+        return visible_events(user).where(Event.robot_id == robot_id, Event.run_id.in_(runs),
+                                          Event.data['joint_log']['video']['id'].as_string().is_not(None))
+
+    def clip_object(row):
+        video = row.data['joint_log']['video']
+        return C.EventClip(clip_id=video['id'], event_id=str(row.id), robot_id=row.robot_id,
+                           start_at=video['start_at'], end_at=video['end_at'], status='READY', reason=None,
+                           url=f'/api/v1/robots/{row.robot_id}/records/clips/{video["id"]}/media')
+
     @app.post('/api/v1/robots/{robot_id}/records/mark-now', status_code=201, response_model=C.RecordMarkResult)
     def mark_now(robot_id: UUID, body: C.RecordMarkRequest, auth: Identity, db: DB):
         user = auth[0]
@@ -45,14 +57,51 @@ def install(app, DB, Identity, fail, authorize):
         return C.RecordMarkResult(event=event, clip=clip)
 
     @app.get('/api/v1/robots/{robot_id}/records/clips', response_model=C.EventClipList)
-    def clips(robot_id: UUID, auth: Identity, db: DB):
-        readable(db, auth[0], robot_id)
-        fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+    def clips(robot_id: UUID, auth: Identity, db: DB,
+              event_id: Annotated[str | None, Query(pattern=r'^[1-9][0-9]{0,18}$')] = None):
+        robot = readable(db, auth[0], robot_id)
+        if not robot.simulation:
+            fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+        query = videos(auth[0], robot_id)
+        if event_id is not None:
+            if int(event_id) > 2**63 - 1:
+                return C.EventClipList(items=[], next_cursor=None)
+            query = query.where(Event.id == int(event_id))
+        rows = db.scalars(query.order_by(Event.at.desc(), Event.id.desc()).limit(50)).all()
+        if not rows and event_id is None:
+            fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+        return C.EventClipList(items=[clip_object(row) for row in rows], next_cursor=None)
 
     @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}', response_model=C.EventClip)
     def clip(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
-        readable(db, auth[0], robot_id)
-        fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+        robot = readable(db, auth[0], robot_id)
+        row = db.scalar(videos(auth[0], robot_id).where(
+            Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
+        if row is None:
+            fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
+        return clip_object(row)
+
+    @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}/media')
+    def history_clip_media(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
+        robot = readable(db, auth[0], robot_id)
+        row = db.scalar(videos(auth[0], robot_id).where(
+            Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
+        if row is None:
+            fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
+        log = row.data['joint_log']
+        root = FilePath(app.state.realtime.settings.files_root).resolve()
+        try:
+            path = (root / log['path']).with_suffix('.mp4').resolve()
+            if not path.is_relative_to(root / HISTORY_DIR / str(robot_id)):
+                raise OSError('outside sim history')
+            with path.open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != log['video']['sha256']:
+                    raise OSError('sha256 mismatch')
+        except (OSError, KeyError, TypeError, ValueError):
+            fail(503, 'FILE_STORAGE_ERROR', '사건 영상 파일을 읽을 수 없습니다.')
+        return FileResponse(path, media_type='video/mp4', headers={
+            'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        })
 
     @app.get('/api/v1/robots/{robot_id}/records/events/{event_id}/joint-log', response_model=C.JointLogReplay)
     def joint_log(robot_id: UUID, event_id: Annotated[str, Path(pattern=r'^[1-9][0-9]{0,18}$')], auth: Identity, db: DB):
