@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status } from './fake';
-import { appDown, holdReload } from './chunkreload';
+import { holdReload } from './chunkreload';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -165,12 +165,12 @@ const active = new Map<string, number>();   // 조종 화면이 열린 로봇(�
 const lent = new Set<string>();
 // 조종 화면이 열렸거나 내 lease 가 있으면 조각 실패의 새로 고침을 미룬다(Codex P1-1 · chunkreload)
 // 앱 전체가 깨져도(AppGuard 안내 화면) 서버 조종의 STOP · Space · 나가기가 남게(F-COM-01 · Codex gate-dialog P1). 깨지기 직전에 쥐었거나 연 로봇을 적어 둔다
-// (안내가 뜨면 appDown.on · 그 뒤로는 고정 · 조종 화면이 내려가며 조종권을 돌려줘도 STOP 할 로봇은 그대로)
 let crashIds: string[] = [];
 const holding = () => [...new Set([...[...live].filter(([, l]) => !!l.lease).map(([id]) => id), ...active.keys()])];
 const HELD_TEXT: Record<Stop['phase'], string> = { sending: '정지 요청 보내는 중', sent: '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요', fallback: '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요',
   unsure: '정지 접수 확인 못함 · 현장에서 로봇을 멈추세요', failed: '정지 요청 실패 · 현장에서 로봇을 멈추세요' };
-holdReload(() => { const ids = holding(); if (!appDown.on) crashIds = ids; return active.size > 0 || [...live.values()].some((l) => !!l.lease); }, {
+holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease), {
+  freeze: () => { crashIds = holding(); },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
   stop: () => { for (const id of crashIds) rt.stop(id); },   // rt.stop = 머리줄 STOP 과 같은 함수(소켓이 죽었으면 HTTP)
   leave: () => {
     for (const id of crashIds) if (get(id).lease || get(id).releasing?.why) rt.release(id);

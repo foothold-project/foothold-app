@@ -188,3 +188,106 @@ it('[Codex gate-dialog P1] 앱이 깨진 채(appDown.on) App 이 내려가도 �
     if (down) { const { rt } = await import('../rt'); rt.disconnect(); }
   }
 });
+
+// reviewer 13:41 (30cdd896 뮤 C · I · J · G · H · 술어 순서): 서버 조종 중 앱이 깨진 뒤의 STOP · 나가기
+async function crashHolding(opts: { first?: boolean; timers?: boolean } = {}) {
+  vi.resetModules();
+  vi.doMock('../App', () => { throw new Error('render fail'); });
+  // first: rt 보다 먼저 다른 잡음(true)을 걸어 reloadHeld(.some) 가 rt 술어를 부르지 않게(import 순서에 기대지 않는지)
+  const ch = await import('../chunkreload');
+  const offFirst = opts.first ? ch.holdReload(() => true) : () => {};
+  const { Root, AppGuard } = await import('../session');
+  const { api } = await import('../api');
+  const { rt, RELEASE_MS } = await import('../rt');
+  const FakeWS = globalThis.WebSocket as unknown as typeof import('./fakeWs').FakeWS;
+  vi.spyOn(api, 'session').mockResolvedValue({} as never);
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'u1', display_name: '가', role: 'OPERATOR' } as never);
+  vi.spyOn(api, 'robots').mockResolvedValue([] as never);
+  const httpStop = vi.spyOn(api, 'stop').mockResolvedValue({ delivered: true } as never);
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const reload = vi.fn();
+  AppGuard.reload = reload;
+  if (opts.timers) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  rt.connect(['r7']);
+  const w = FakeWS.last; act(() => { w.open(); });
+  const unwatch = rt.watch('r7');
+  act(() => { w.recv({ t: 'lease', robot: 'r7', holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L1', since: null }); });
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box!); root.render(<Root />); });
+  await flush();
+  const done = () => { offFirst(); unwatch(); rt.disconnect(); err.mockRestore(); vi.useRealTimers(); };
+  return { rt, w, reload, httpStop, unwatch, done, RELEASE_MS, ch, FakeWS,
+    stopBtn: () => box!.querySelector<HTMLButtonElement>('button[data-held-stop]'),
+    leaveBtn: () => box!.querySelector<HTMLButtonElement>('button[data-held-leave]')! };
+}
+const stopsTo = (w: { sent: { t: string; robot?: string }[] }, id: string) => w.sent.filter((m) => m.t === 'stop' && m.robot === id).length;
+
+it('[reviewer 13:41 C] 나가기: 서버가 반납에 답하기 전에는 새로 고침 0 번 · 답(ok) 뒤 1 번', async () => {
+  const t = await crashHolding({ timers: true });
+  try {
+    t.w.auto = null;   // 서버가 아직 답하지 않음
+    await act(async () => { t.leaveBtn().click(); });
+    const rel = t.w.sent.filter((m) => m.t === 'lease.release' && m.robot === 'r7');
+    expect(rel).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(t.RELEASE_MS - 500); });
+    expect(t.reload).not.toHaveBeenCalled();
+    act(() => { t.w.recv({ t: 'reply', id: rel[0].id, ok: true }); });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
+
+// 소켓이 죽으면 그 연결의 조종권은 서버 · 화면 모두 끝남(rt closed · 연결에 묶인 lease) → 돌려줄 것이 없어 나가기가 바로 새로 고침. 확인 못 하는 경우 = 소켓은 살았는데 서버가 답하지 않음
+it('[reviewer 13:41 I] 나가기: 서버가 반납에 끝내 답하지 않으면 RELEASE_MS+500 이 지나도 새로 고침 0 번 · 「반납을 확인하지 못했습니다」', async () => {
+  const t = await crashHolding({ timers: true });
+  try {
+    t.w.auto = null;
+    await act(async () => { t.leaveBtn().click(); });
+    await act(async () => { vi.advanceTimersByTime(t.RELEASE_MS + 1500); });
+    expect(t.reload).not.toHaveBeenCalled();
+    expect(box!.textContent).toContain('조종권 반납을 확인하지 못했습니다');
+  } finally { t.done(); }
+});
+
+it('[reviewer 13:41 J] 깨진 뒤 조종 화면이 내려가며 반납하고(unwatch · 조종권 지움) 나서도 STOP 은 그 로봇(r7)에', async () => {
+  const t = await crashHolding();
+  try {
+    act(() => { t.unwatch(); });   // 조종 화면 정리 = leave(r7): 조종권 지움 · active 비움
+    expect(t.rt.get('r7').lease).toBeNull();
+    // 미룬 새로 고침의 되풀이 확인(reloadSafely · DEFER_MS 마다)이 술어 · 길을 다시 부름 — 그래도 대상은 깨진 순간의 r7
+    t.ch.reloadHeld(); t.ch.heldActions();
+    act(() => { t.stopBtn()!.click(); });
+    expect(stopsTo(t.w, 'r7')).toBe(1);
+  } finally { t.done(); }
+});
+
+it('[reviewer 13:41 순서] rt 보다 먼저 걸린 잡음이 있어도(reloadHeld 가 rt 술어를 안 부름) 깨진 순간 r7 을 적어 STOP 이 감', async () => {
+  const t = await crashHolding({ first: true });
+  try {
+    expect(t.stopBtn()).not.toBeNull();
+    act(() => { t.stopBtn()!.click(); });
+    expect(stopsTo(t.w, 'r7')).toBe(1);
+  } finally { t.done(); }
+});
+
+it('[reviewer 13:41 H] 소켓 길로 접수된 STOP 글도 「정지됨」 아님 · 접수와 현장 확인', async () => {
+  const t = await crashHolding();
+  try {
+    act(() => { t.stopBtn()!.click(); });
+    await flush();
+    const said = box!.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    expect(said).toContain('정지 요청 접수');
+    expect(said).not.toContain('정지됨');
+  } finally { t.done(); }
+});
+
+it('[reviewer 13:41 G] 안내 화면(AppGuard)이 내려가면 남겨 둔 실시간 연결을 닫음', async () => {
+  const t = await crashHolding();
+  try {
+    expect(t.w.readyState).toBe(1);
+    act(() => root!.unmount()); root = undefined;
+    expect(t.w.readyState).toBe(3);
+    expect(t.ch.appDown.on).toBe(false);
+  } finally { t.done(); }
+});

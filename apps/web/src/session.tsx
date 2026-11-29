@@ -164,7 +164,7 @@ export class AppGuard extends Component<{ children: ReactNode }, { broken: boole
   static reload = () => location.reload();
   state = { broken: false };
   // 조종 중이면 App 이 내려가기 전에 표시: App 의 정리가 직결 연결을 닫지 않게(안내 화면의 STOP · 나가기가 그 연결을 씀 · Codex P1). 누른 입력은 조종 화면이 내려가며 0
-  static getDerivedStateFromError() { appDown.on = reloadHeld(); return { broken: true }; }
+  static getDerivedStateFromError() { if (!appDown.on) for (const a of allActions()) a.freeze?.(); appDown.on = reloadHeld(); return { broken: true }; }   // freeze = 조종 화면 정리(자동 반납)가 돌기 전에 대상을 적음(Codex gate-dialog P1 · reviewer 13:41)
   // 깨진 것이 확정된 뒤(commit): 직결 실행은 지켜볼 화면이 없으니 일시정지(예전엔 연결이 닫혀 LINK_LOST 로 멈췄음 · Codex)
   componentDidCatch() { if (appDown.on) for (const w of heldActions()) w.crashed?.(); }
   // 안내 화면이 내려가면(로그인 끝 · 화면 내림) 남겨 둔 연결도 닫고 비운다 · 다음 로그인에 옛 사람의 연결이 남지 않게(Codex P1)
