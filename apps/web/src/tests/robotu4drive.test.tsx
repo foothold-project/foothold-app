@@ -322,6 +322,23 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(lid.readyState).not.toBe(3);
     expect(FakeWS.all.some((x) => x.url.endsWith('/robots/r7/drive-media/depth') || x.url.endsWith('/robots/r7/drive-media/rgb'))).toBe(false);   // 시뮬은 라이다만 연다
   });
+  // 팀장 01:06 「시뮬 라이다 제대로 들어오는 거 맞아?」: 시뮬 판은 frame lidar_link 이름이지만 점은 이미 몸 좌표(mujoco_bridge/media.py scan · x 앞 y 왼쪽 z 0).
+  // 실기 L1 장착 회전(lidarmount)을 씌우면 고리가 약 120° 돌고 ±15° 기울어 칸 밖으로 나감 → 시뮬 판은 받은 몸 좌표 그대로
+  it('시뮬 lidar_link 판(실제 꼴 · pose null · z 0)은 몸 좌표 그대로 그림(실기 L1 장착 회전을 씌우지 않음) · 점 수 > 0', () => {
+    mount('u-park', SIMR); serve('r7'); view('lidar');
+    const lid = lidSock(); act(() => { lid.open(); });
+    const ring = [4, 0, 0, 0, 2.5, 0, -3, 0, 0, 0, -2, 0];
+    simScan(lid, 1, ring);
+    const m = $('[data-u4-big="lidar"] [data-lidar-map]')!;
+    expect(Number(m.getAttribute('data-lidar-map'))).toBeGreaterThan(0);
+    expect(m.getAttribute('data-lidar-frame')).toBe('body');
+  });
+  it('실기 lidar_link 판은 그대로 L1 장착 회전 대상(raw)', () => {
+    mount('u-park'); serve('r7'); view('lidar');
+    const lid = lidSock(); act(() => { lid.open(); });
+    simScan(lid, 1, [4, 0, 0]);
+    expect($('[data-u4-big="lidar"] [data-lidar-map]')?.getAttribute('data-lidar-frame')).toBe('lidar_link');
+  });
   it('D7 시뮬 깊이 칸: 서버가 보내지 않으니 「깊이 · 서버가 아직 보내지 않음」(「신호 없음」 아님) · 소켓 없음', () => {
     mount('u-park', SIMR); serve('r7'); view('depth');
     const big = $('[data-u4-big="depth"]')!;
