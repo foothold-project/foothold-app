@@ -12,11 +12,11 @@ import './u33.css';
 import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { KIND_NAME, NONE, historyRange, isEvent, namesOf, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
+import { KIND_NAME, NONE, historyRange, isEvent, namesOf, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
 import { fail, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
-import { langPref } from '../lang';
+import { langPref, useLang } from '../lang';
 
 type Grade = '' | 'ERROR' | 'WARN' | 'INFO';
 /** 시안 seg 칸: 이름 · 점 색 (전체는 점 없음) */
@@ -46,7 +46,7 @@ const OTHER = <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" />
 const Ic = ({ s, children }: { s: number; children: JSX.Element }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 
 /** 서버 문장(시각 접두 뗌 · 모르는 로봇 사건 코드는 한국어) */
-const said = (e: Ev) => told(e.message)?.text ?? sentence(e.message);
+const said = (e: Ev) => evText(e);
 /** 타일 오른쪽 시각: 오늘이면 시안처럼 HH:MM, 아니면 M/D */
 function clock(e: Ev) {
   const d = new Date(stamp(e)), now = new Date();
@@ -55,7 +55,7 @@ function clock(e: Ev) {
 const full = (e: Ev) => { const d = new Date(stamp(e)); return `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`; };
 
 export function PhoneHistory(c: HistoryCtx) {
-  const light = useTheme()[1], n = namesOf(c), en = langPref() === 'en';
+  const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
   const [g, setG] = useState<Grade>(''), [days, setDays] = useState(0);
   const robot = !days || c.robot?.sim ? c.robot?.id ?? '' : '';
   const filter: Filter = days ? { ...NONE, robot, source: 'sim_history', ...historyRange(days - 1, 'sim_history') } : { ...NONE, robot };

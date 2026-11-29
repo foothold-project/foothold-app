@@ -5,6 +5,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import { setLang, syncLang } from '../lang';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +26,11 @@ const ITEMS = [
 const HIST = { id: 'run-1', scenario_version_id: 'sv1', floor_id: 'f1', map_version_id: 'm1', scenario_name: '공정 순찰 A', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null,
   status: 'COMPLETED', started_at: AT, ended_at: AT };
 
-let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false;
+let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
+// S8: 서버 한국어 문장 + message_code/params · 0046 이전 행(코드 없음)
+const S8EV = [ev('s1', { category: 'RUN', code: 'RUN_PAUSE_REQUESTED', severity: 'INFO', message: '14:20 이운영님이 Go2-A 임무를 일시정지했습니다.',
+  message_code: 'RUN_PAUSE_REQUESTED', message_params: { time: '14:20', person: '이운영', robot: 'Go2-A' } }),
+  ev('s2', { category: 'SAFETY', code: 'STOP_PRESSED', message: '14:20 이운영님이 Go2-A STOP 을 눌렀습니다.', message_code: null, message_params: null })];
 function serve(next = false) {
   asked = []; more = next;
   const routes: Record<string, unknown> = {
@@ -38,7 +43,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -51,7 +56,7 @@ async function open(phone: boolean) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -191,5 +196,17 @@ describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)',
     expect(btn('더 보기')).toBeUndefined();
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
     expect(rows()).toBe(3); expect($('[data-page]')!.textContent).toBe('2 / 2'); expect(btn('더 보기')).toBeTruthy();
+  });
+  it('[A20 · S8] 영어 기록 줄 = message_code + params 로 지은 영어 글 · 한국어는 서버 문장 · 코드 없는 옛 행은 서버 문장 그대로', async () => {
+    S8 = true; serve(); await open(false);
+    const said = () => [...box.querySelectorAll<HTMLElement>('[data-hs-main] [data-ev] .t2')].map((x) => x.firstChild!.textContent);
+    expect(said()).toEqual(['이운영님이 Go2-A 임무를 일시정지했습니다.', '이운영님이 Go2-A STOP 을 눌렀습니다.']);
+    const off = syncLang(box); act(() => setLang('en')); await flush();
+    try {
+      expect(said()[0]).toBe('이운영 paused the Go2-A mission.');
+      expect(said()[1]).toBe('이운영님이 Go2-A STOP 을 눌렀습니다.');   // 코드 없음 = 서버 문장(지어내지 않음)
+    } finally { act(() => setLang('ko')); off(); }
+    await flush();
+    expect(said()[0]).toBe('이운영님이 Go2-A 임무를 일시정지했습니다.');
   });
 });

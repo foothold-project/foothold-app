@@ -3,7 +3,7 @@
  *  서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄(시안 결 · historyu8.app.css 의 .u8-why).
  *  화면: 목록 u8_1 · 거르기 칩 u8_3 · 사건 자세히 u8_2(클립) · u8_5(모의 실행 클립) · u8_4(기록만) · 내보내기 창 u8_6 → 내려받은 줄 u8_7 · 지금 장면 저장 창 u8_8 · 빈 기록 u11_8 */
 import { useToast } from '../proto/toasts';
-import { langPref } from '../lang';
+import { langPref, useLang } from '../lang';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
@@ -18,7 +18,7 @@ import { inApp } from '../screens';
 import { useTheme } from '../theme';
 import { RunReportU15 } from './runreport';
 import { fail, reason } from './records';
-import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
+import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
 
 /** 시안 아이콘(lucide 그대로 · 시안 html 에서 뽑음). key · fileCheck 는 시안에 없는 묶음(조종권 · 결재)이라 앱 기록 타일 아이콘(lucide key-round · file-check) */
@@ -75,7 +75,7 @@ const SEVS: [string, Lv][] = [['ERROR', 'r'], ['WARN', 'w'], ['INFO', 'i']];
 const SEV_NAME: Record<string, string> = { ERROR: '위험', WARN: '주의', INFO: '정보' };
 
 /** 사건 제목: 서버 문장(시각 접두 뗌 · 모르는 로봇 사건 코드는 한국어) */
-const title = (e: Ev) => told(e.message)?.text ?? sentence(e.message);
+const title = (e: Ev) => evText(e);
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
   const d = new Date(iso), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -125,7 +125,7 @@ type Got = { name: string; size: number };
 
 type View = { at: 'list' } | { at: 'event'; e: Ev };
 export function HistoryU8(c: HistoryCtx) {
-  const light = useTheme()[1], n = namesOf(c), en = langPref() === 'en';
+  const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const ev = useEvents(f, c.cancel, 50);
   const [view, setView] = useState<View>({ at: 'list' }), [modal, setModal] = useState<'' | 'export' | 'mark'>(''), [got, setGot] = useState<Got | null>(null);
