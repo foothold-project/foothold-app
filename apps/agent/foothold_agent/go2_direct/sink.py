@@ -188,6 +188,7 @@ class Go2Sink:
         self._runner_stop_id = 0
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
+        self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -337,11 +338,20 @@ class Go2Sink:
         # 조종권 넘김도 같다 (Codex r5 결정): 저수준으로 넘어가는 중인 실행기를 끊는 일은 보통 주행의 넘김이
         # 아니라 정지 사건으로 다룬다. 잠금 없는 정지 · 자동 풀기 (r4 의 펄스) 는 만료 · 재시작 · 막힌 길에서
         # 남의 잠금을 풀 수 있어 (r5 P1 셋) 두지 않는다. 다음 조종권자는 명시적 잠금 풀기로 시작한다.
+        # 세션도 잠근다 (Codex r6 P2): 보통 넘김 STOP 은 세션을 잠그지 않으므로, 이쪽만 잠기면 다음 조종권자가
+        # 잠금 풀기를 못 본다 (NOT_LATCHED). ServerSink 가 take_session_latch 로 core 잠금에 올린다.
         if self.gait.runner_pending() or self.gait.start_key_pending():
             self._operator_stop = True
             self._wait_operator_neutral = True
+            self._session_latch_due = True
             self.gait.cancel()
             self._stop_requested.set()
+
+    def take_session_latch(self):
+        """True once after this sink latched on its own (handover cancel) and the session must latch too."""
+        with self._lock:
+            due, self._session_latch_due = self._session_latch_due, False
+            return due and self._operator_stop
 
     def _posture_finish(self, status, code, sdk_code):
         job, self._posture = self._posture, None
@@ -560,6 +570,7 @@ class Go2Sink:
                         0 <= self.now()-self._feedback_received <= FEEDBACK_MAX_AGE_S):
                     self._operator_stop = False
                     self._runner_relatched = False
+                    self._session_latch_due = False
                     if self.runner is not None and not self._runner_stopping:
                         # 실행기는 id 0 정지 묶음을 버린다 (Codex r4 P1): 한 번도 정지를 안 보냈으면 지금 번호를 정한다
                         self._runner_stop_id = max(self._runner_stop_id, time.monotonic_ns())

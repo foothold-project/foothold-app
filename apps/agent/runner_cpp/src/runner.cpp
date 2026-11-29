@@ -743,7 +743,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // aborts back to factory; a stand-up sits down under control and returns to factory. A START from the
     // physical remote is not cancelled here (app STOP still zeroes its walk in policy).
     // The physical remote's L2+B (emergency) runs first: it damps below on the same tick (Codex r4 P1).
-    if (app_started_ && state.app_stop && !emergency) {
+    if (app_started_ && (state.app_stop || state.app_stop_pressed) && !emergency) {
         if (phase_ == Phase::acquiring) {
             // Recorded at once (Codex r4 P1), even with a mode call in flight: no new mode call for this
             // START, and a later unlock cannot revive it. No call in flight: give up in factory. A call in
@@ -756,7 +756,14 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             observer_.event(now, Event::app_start_cancelled, {"standing_up"});
             app_started_ = false;
             return_after_sit_ = true;
-            sit(now, q, stale);
+            // Same freshness gate as the remote's stand-up (Codex e3daa4d7 P1): stale feedback damps
+            // instead of a blind position-controlled sit on the last joint sample.
+            if (stale) {
+                damp(now, phase_ == Phase::folding ? "fold interrupted" : "stand-up interrupted");
+                return_to_factory(now);
+            } else {
+                sit(now, q, false);
+            }
             return;
         }
     }
