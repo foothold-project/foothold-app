@@ -729,9 +729,10 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
     expect(rt.get('s1').stop).toBeNull();
     expect(of('s1')).toContain('run.control');
   });
-  it('「복귀」 는 계약이 합쳐지기 전(returnOp 꺼짐)에는 없음', () => {
+  it('[F7-1] 계약(ScreenRunControl op return)이 합쳐져 「복귀」 는 기본으로 켜짐 · 잠긴 채 멈춘 임무에 「복귀」 · 끄면 없음', () => {
+    expect(returnOp.on).toBe(true);
     u4(R('s1', { sim: true, demo: false }), true);
-    expect($('[data-u4-return]')).toBeNull();
+    expect($('[data-u4-return]')?.textContent).toBe('복귀');
   });
   it('「복귀」(returnOp 켬): 잠긴 채 멈춘 임무 → 재개 옆 「복귀」 · 누르면 unlock → 0 → run.control op return', () => {
     returnOp.on = true;
@@ -743,7 +744,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
       expect(q.map((m) => m.op)).toEqual(['return']);
       expect(q[0].run_id).toBe('run-s1'); expect(q[0].lease_id).toBeTruthy(); expect(q[0].screen_id).toBeTruthy();
       expect(of('s1').indexOf('unlock')).toBeLessThan(of('s1').indexOf('run.control'));
-    } finally { returnOp.on = false; }
+    } finally { returnOp.on = true; }
   });
   it('「복귀」(returnOp 켬) 실기는 「일으킬까요?」 창 뒤 · 창에서 일어서기 → op return', () => {
     returnOp.on = true;
@@ -753,7 +754,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
       expect($('[data-u4-restart-ask]')).not.toBeNull();
       click($('[data-u4-restart-go]')!); walk(800);
       expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
-    } finally { returnOp.on = false; }
+    } finally { returnOp.on = true; }
   });
   it('풀린 뒤 멈춘 임무의 단추도 글은 「재개」', () => {
     u4(R('s1', { sim: true, demo: false }));
@@ -788,7 +789,7 @@ describe('A23 data-a23 이름', () => {
       expect($('[data-a23="stop-line"]')).not.toBeNull();
       expect($('[data-a23="resume"]')).toBe($('[data-u4-unlock]'));
       expect($('[data-a23="return"]')).toBe($('[data-u4-return]'));
-    } finally { returnOp.on = false; }
+    } finally { returnOp.on = true; }
   });
 });
 

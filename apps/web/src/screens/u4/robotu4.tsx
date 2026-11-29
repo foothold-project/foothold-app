@@ -12,7 +12,7 @@ import { useVoice, useVoiceOn } from '../../voice';
 import { useWake, WakePill } from '../../wake';
 import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
-import { idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
+import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
@@ -460,8 +460,8 @@ const noDrive = (c: Ctx, r: Robot, demo = false) => r.sim === true ? (r.owner !=
 /** 「재개」 한 번 누름이 풀림 보고 뒤 resume 까지 이어 가는 상한 */
 export const AUTO_RESUME_MS = 10_000;
 type Op = 'resume' | 'return';
-/** 「복귀」(run.control op return · threadfin 71d4f1d8) 단추. 계약이 이 가지에 합쳐지기 전에는 꺼 둠 · 합친 뒤 on: true 한 줄로 켬(조정 17:10) */
-export const returnOp = { on: false };
+/** 「복귀」(run.control op return · threadfin 71d4f1d8) 단추. 계약(ScreenRunControl op return)이 합쳐져 켬(F7 · 조정 23:40) · 시험이 끌 수 있게 값으로 둠 */
+export const returnOp = { on: true };
 export const RESUME_NEUTRAL = '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다';
 const CHEV = <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m6 9 6 6 6-6" /></svg>;
 const CHECK_IC = { ok: <path d="M20 6 9 17l-5-5" />, blocked: <><path d="M12 8v4" /><path d="M12 16h.01" /><circle cx="12" cy="12" r="10" /></>, none: <path d="M5 12h14" /> };
@@ -772,6 +772,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const stopNewer = (l.stop?.n ?? null) !== (rq?.stopN ?? null);   // 보낸 때의 STOP 차례는 rt 재개 요청에(다시 마운트해도 같음 · reviewer 62a9b905)
   // A3 P0 (팀장 14:33 「정지 뒤 재개 없음」): 임무(RUN) · 남이 아닌 빈 조종권으로 정지 잠긴 내 담당 로봇은 「재개」 한 번 = 조종권 받기 → 받으면 위 재개 길(풀기 → 0 → resume)
   const [afterTake, setAfterTake] = useState<{ op: Op; at: number } | null>(null);
+  const [askAbort, setAskAbort] = useState(false);
   const takeGo = !mine && can && online && !d.off && !d.takeWhy && !holdWhy(r, c.user.id) && !lentWhy && stopHeld(s) && d.stopLine?.tone !== 'bad';
   const takeResume = (op: Op = 'resume') => { if (afterTake) return; setAfterTake({ op, at: rt.now() }); d.take(); };
   useEffect(() => {
@@ -862,6 +863,20 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
   const splat = view === 'map' ? splatKey(b.v) : null;
+  // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
+  // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄
+  const live0 = s?.run && !RUN_END.has(s.run.status) ? s.run : null, runRq = l.runReq;
+  const byRun = !mine && l.holder?.type === 'RUN', ctlBusy = !!live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'sending';
+  const ctlWhy = live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'rejected' ? runSay(runRq.code ?? '', r.name) : '';
+  const pauseGo = () => { if (!live0) return; if (mine) rt.run(r.id, 'pause', { run_id: live0.run_id }); else rt.pauseRun(r.id, live0.run_id); };
+  const runCtl = live0 && (mine || byRun) ? <>
+    <div className="row" style={{ gap: '6px', marginTop: '8px' }} data-u4-runctl>
+      {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
+      {mine && !askAbort && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
+    {mine && askAbort && <p role="group" aria-label="임무 취소 확인" data-u4-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>{' '}
+      <button type="button" className="btns" onClick={() => { setAskAbort(false); rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
+      <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
+    {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
   const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} /> : <NoMap />;
   // 작은 칸: 실기 · 임무 없음 = 라이다(없으면 깊이) · 임무 중 · 시뮬 = 지도. 큰 칸이 이미 그것이면 지도(지도가 크면 앞 카메라)
   const sense = !r.sim && !run ? sensorCh(fs) : null, subV: View = view === 'map' ? 'rgb' : sense && view !== sense ? sense : 'map';
@@ -916,7 +931,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {splat && b.v && <MapSplat key={splat} version={b.v.id} />}
       <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : subV === 'depth' ? '깊이' : '지도'} />}</span></div>
-      <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i></div>
+      <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{runCtl}</div>
       <MapName place={place} b={b} />
       {latched ? <div className="vslot" data-u4-restart>
         {!dampShown ? <button type="button" className="vgo big" onClick={() => openRestart()} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-unlock data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>재개</button>

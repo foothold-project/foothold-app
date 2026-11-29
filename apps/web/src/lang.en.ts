@@ -1653,7 +1653,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^방금 넣은 「(.+)」 까지 더하면$/, (m) => `Including the just-added «${part(m[1])}»,`],
   [/^배터리 (\d+) %$/, (m) => `Battery ${m[1]} %`],
   [/^첫 지점과 ([\d.]+) m$/, (m) => `${m[1]} m from the first point`],
-  [/^지도와 ([\d.]+) m 어긋남$/, (m) => `${m[1]} m off the map`],
+  [/^첫 지점에서 ([\d.]+) m 떨어짐$/, (m) => `${m[1]} m away from the first point`],
   [/^배정하지 못했습니다\. (.+) \(([A-Z0-9_]+)\)$/, (m) => `Could not assign. ${part(m[1])} (${m[2]})`],
   [/^배정 요청의 답을 받지 못했습니다\. (.+) 다시 누르면 같은 요청으로 보냅니다\.$/, (m) => `No answer to the assignment request. ${part(m[1])} Pressing again resends the same request.`],
   [/^(.+) 임무를 시작했습니다\. 오늘 일정에서 진행을 봅니다\.$/, (m) => `${m[1]} started the mission. Follow progress in today’s schedule.`],

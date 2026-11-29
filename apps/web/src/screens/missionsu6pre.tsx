@@ -49,7 +49,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const w0 = scen?.waypoints[0], at = s?.location;
   const off = w0 && at && at.x != null && at.y != null && at.floor_id === w0.floor_id ? Math.hypot(at.x - w0.x, at.y - w0.y) : null;
   rows.push({ key: 'start', ok: off != null && off <= START_OFF_M, label: '시작 자리',
-    text: !w0 ? '지점 없음' : off == null ? (at?.floor_id && at.floor_id !== w0.floor_id ? '로봇이 다른 층에 있음' : '로봇 위치를 받지 못함') : off <= START_OFF_M ? `첫 지점과 ${off.toFixed(1)} m` : `지도와 ${off.toFixed(1)} m 어긋남` });
+    text: !w0 ? '지점 없음' : off == null ? (at?.floor_id && at.floor_id !== w0.floor_id ? '로봇이 다른 층에 있음' : '로봇 위치를 받지 못함') : off <= START_OFF_M ? `첫 지점과 ${off.toFixed(1)} m` : `첫 지점에서 ${off.toFixed(1)} m 떨어짐` });   // 로봇 지금 자리 ↔ 첫 지점 직선 거리(위치 오류 아님 · 주의만 · app-lx 23:42)
 
   // 실행을 막는 관문(옛 RunCtl 과 같은 순서). 시작 자리는 주의만(서버가 막지 않음)
   let why = '', act: Act = null;

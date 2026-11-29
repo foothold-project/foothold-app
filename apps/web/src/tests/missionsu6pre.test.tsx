@@ -55,4 +55,13 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
   });
+  it('[F7 · app-lx 23:42] 시작 자리: 로봇 지금 자리와 첫 지점 사이 거리 = 「첫 지점에서 N m 떨어짐」 · 위치 오류처럼 적지 않음 · 실행은 막지 않음', async () => {
+    const w = await mount(null);
+    act(() => { w.recv(state('r1', { latched: false, run: null, location: { floor_id: 'f1', map_version_id: 'mv1', x: 3, y: 4, yaw: 0, updated_at: '2026-11-29T14:00:00Z' } as never })); });
+    const ck = $('[data-ck="start"]')!;
+    expect(ck.dataset.ok).toBe('false');
+    expect(ck.textContent).toContain('첫 지점에서 5.0 m 떨어짐');
+    expect(ck.textContent).not.toContain('어긋남');
+    expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(false);
+  });
 });

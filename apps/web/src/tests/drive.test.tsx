@@ -2919,6 +2919,30 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     tick(1000);
     expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
   });
+  // 재검토 3 차 (C1 · C3): 한 번 재개는 시뮬 · 데모 · 멈춘(PAUSED) 임무만. 실기는 받기만 · 정지 잠금은 그대로
+  it('[3 차 C1] 실기(sim · demo 없음 · 정지 적용 확인)는 「조종 받기」 한 번에 풀리지 않음 · lease.take 만 · unlock 0 · run.control 0', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: false, demo: false } : r))); serve(PARK, 'r7');
+    recv(lease('r7', { id: null, name: '', type: 'RUN' }));
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' }, latched: true, stop_applied: true, posture: { state: 'STANDING' } } as never));
+    recv(lease('r7', null));
+    await act(async () => {});
+    const go = $('[data-u1-resume-take]');
+    expect(go.textContent).toBe('조종 받기');
+    click(go); tick(3000);
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('unlock')).toHaveLength(0);
+    expect(w.of('run.control')).toHaveLength(0);
+  });
+  it('[3 차 C3] 시뮬 · 내 조종권 · 정지 잠금인데 임무가 멈춤(PAUSED)이 아님(MOVING) → 띠에 한 번 재개 단추 없음 · 「다시 시작」 뒤 글', async () => {
+    await stoppedSim('STANDING');
+    recv(lease('r7', PARK, 'L-mine'));
+    act(() => push('r7', { run: { ...RUN, status: 'MOVING' } } as never));
+    await act(async () => {});
+    expect($('[data-u1-runctl] button')).toBeNull();
+    expect($('[data-u1-runctl]')?.textContent).toContain('「다시 시작」 뒤 이어 갈 수 있습니다.');
+    expect(w.of('unlock')).toHaveLength(0);
+  });
   it('A3 폰 한 번 재개: 이미 내 조종권(다른 화면의 모두 정지) · 선 채 잠김이면 띠 「이어 가기」 한 번 = 풀기 → 0 → resume', async () => {
     await stoppedSim('STANDING');
     recv(lease('r7', PARK, 'L-mine'));

@@ -472,6 +472,32 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(w.of('lease.release').length).toBe(1);
     } finally { css.remove(); }
   });
+  const RUNNING = { run: { run_id: 'run1', status: 'MOVING', step: 1, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }, latched: false } as unknown as Partial<ScreenState>;
+  it('[F7-2] PC 로봇 탭 · 내 조종권으로 도는 임무: 「일시정지」 = run.control pause · 「취소」 는 확인 창 뒤 abort · 아니오 = 안 보냄', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
+    click($('[data-u4-run-pause]')!); tick(50);
+    expect(w.of('run.control').map((m) => [m.op, m.run_id])).toEqual([['pause', 'run1']]);
+    click($('[data-u4-run-abort]')!);
+    expect($('[data-u4-run-confirm]')!.textContent).toContain('임무를 취소할까요?');
+    expect(w.of('run.control').length).toBe(1);
+    click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '아니오')!);
+    expect($('[data-u4-run-confirm]')).toBeNull(); expect(w.of('run.control').length).toBe(1);
+    click($('[data-u4-run-abort]')!);
+    click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '취소 확정')!); tick(50);
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['pause', 'abort']);
+  });
+  it('[F7-2] 멈춘 임무(PAUSED): 「일시정지」 없음 · 「취소」 는 그대로(확인 뒤 abort) · 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
+    expect($('[data-u4-run-pause]')).toBeNull(); expect($('[data-u4-run-abort]')).not.toBeNull();
+    act(() => { root?.unmount(); }); root = null; box.remove();
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); push('r7', RUNNING); });
+    expect($('[data-u4-run-abort]')).toBeNull();
+    click($('[data-u4-run-pause]')!); tick(50);
+    const q = w.of('run.control'); expect(q.map((m) => m.op)).toEqual(['pause']); expect(q[0].lease_id).toBeUndefined();
+  });
   // 재검토 A (15eb125d 「재개」 조건 · R3 · R5 · R6b) · B (15 초 시한 · R6)
   const empty = () => act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', PAUSED); });
   it('[재검토 A · R3] 조종권 없음 · 내 담당 · 정지 잠금 아님(풀림) → 「재개」 단추 없음 · lease.take 0', () => {
@@ -499,6 +525,21 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(w.of('lease.take').length).toBe(1);
     expect(box.textContent).not.toContain(NOTHING_HELD);
     expect(w.of('unlock').length + w.of('run.control').length).toBe(0);
+  });
+  it('[F7-3] 시뮬 · 데모: 「재개」 한 번 = 조종권 받기 → (lease 가 늦게 와도) 잠금 풀기 → 0 → 임무 재개 · 두 번째 누름 없음', () => {
+    for (const kind of [{ sim: true }, { sim: true, demo: true }]) {
+      mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...kind } : r))); serve('r7');
+      empty();
+      const auto = w.auto!;
+      w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ t: 'reply', id: m.id, ok: true }); setTimeout(() => { w.recv(lease('r7', PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' }); }, 400); return; } return auto(m); };
+      click($('[data-u4-take-resume]')!); tick(50);
+      expect(w.of('lease.take').length).toBe(1);
+      tick(500); tick(1500);
+      expect(w.of('unlock').length).toBe(1);
+      tick(1500);
+      expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
   });
   it('[재검토 A · R6b] 이미 내가 쥔 정지 잠금 로봇 → 「재개」(받기) 단추 없음 · 잠금 풀기 단추 · lease.take 0', () => {
     mount('u-park'); serve('r7');
