@@ -92,7 +92,8 @@
       "default": "OWNER",
       "enum": [
         "OWNER",
-        "ADMIN"
+        "ADMIN",
+        "SITE"
       ],
       "title": "Route",
       "type": "string"

@@ -86,9 +86,9 @@ class Request:
     actor: Actor
     holder: Actor | None  # whoever held when asked; None when the robot was free
     deadline: float
-    approver: Actor | None = None  # who answered (the assignee, or ORG_ADMIN when routed there)
+    approver: Actor | None = None  # who answered
     approvers: tuple[str, ...] = ()  # connections that may answer; the only ones asked
-    route: str = 'OWNER'  # ADMIN: ORG_ADMIN screens (11/29 18:04, always from the transport) · OWNER: legacy
+    route: str = 'OWNER'  # SITE: site supervisors · ADMIN: directors · OWNER: legacy
     started: float = 0.0  # injected clock when asked (the approval's created_at = decided - waited)
     assignee: dict | None = None  # {'id', 'display_name'} of the robot's assignee when asked, for the notice
     robot_name: str | None = None
@@ -390,7 +390,7 @@ class Arbiter:
     def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None,
                 assignee=None, robot_name=None, duration=None, hold_s=None):
         """A non-assignee asks for someone else's robot, free or held. approvers: the connections asked,
-        chosen by the transport: ORG_ADMIN screens (route ADMIN, 11/29 18:04), never the assignee's. Only
+        chosen by the transport: the site's supervisors or directors. Only
         they may answer. None keeps the old holder-asks rule; then the route follows the holder's role
         (ADMIN for an ORG_ADMIN holder), never a fixed OWNER. assignee ({'id', 'display_name'} or None)
         and robot_name ride on the notice so it names requester, assignee and robot."""
@@ -411,7 +411,7 @@ class Arbiter:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
         approvers = tuple(dict.fromkeys(c for c in approvers if c != actor.connection))
         if not approvers:
-            raise LeaseError('LEASE_NO_APPROVER', '허가할 총괄이 접속해 있지 않습니다.')
+            raise LeaseError('LEASE_NO_APPROVER', '허가할 현장 책임자나 총괄이 접속해 있지 않습니다.')
         route = route or 'OWNER'
         at = self.clock()
         req = Request(self.ids(), actor, holder, at + timeout, approvers=approvers, route=route, started=at,
@@ -426,10 +426,9 @@ class Arbiter:
                                  'route': route, 'duration': duration})]
 
     def respond(self, robot, actor, request_id, accept, *, eligible=None):
-        """Only a connection the request was sent to answers (11/29 D11: the assignee, or ORG_ADMIN
-        when the assignee was not connected). An admin recalls instead of answering the assignee's.
-        eligible(route) (A4 P1, 11/29): the transport rechecks the answerer's role now (ADMIN: still
-        ORG_ADMIN · OWNER: still the assignee). False keeps the request and refuses the answer."""
+        """Only a connection the request was sent to answers.
+        The transport also rechecks the answerer's role for the chosen route.
+        An ineligible answer leaves the request pending."""
         r = self.robot(robot)
         req = r.request
         if not req or req.id != request_id or self.clock() >= req.deadline:

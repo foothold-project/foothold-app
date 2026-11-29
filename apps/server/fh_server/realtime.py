@@ -996,22 +996,29 @@ class Realtime:
         return ('O_OWN' in rights and not admin), admin
 
     def lease_approvers(self, rid, actor, *, duration=None):
-        """A supervisor can answer for their site. Permanent reassignment remains with the director."""
+        """Ask the connected site supervisors first. Directors see its approval row."""
+        directors, supervisors = [], []
+        at = now()
+        for cid, peer in self.screens.items():
+            if (peer.closing or peer.policy is None or peer.policy.expires_at <= at
+                    or peer.actor.user == actor.user):
+                continue
+            rights = peer.policy.rights.get(rid, ())
+            if 'A' in rights:
+                directors.append(cid)
+            elif 'LEASE_ADMIN' in rights:
+                supervisors.append(cid)
+        if supervisors and duration != 'PERMANENT':
+            return supervisors, 'SITE'
         r = self.arbiter.robots.get(rid)
         held = r.holder.actor if r and r.holder else None
-        if held is not None and held.role == 'ORG_ADMIN':
-            peer = self.screens.get(held.connection)
-            return ([held.connection] if peer and not peer.closing and peer.actor == held else []), 'ADMIN'
-        permission = 'A' if duration == 'PERMANENT' else 'LEASE_ADMIN'
-        admins = [cid for cid, peer in self.screens.items()
-                  if not peer.closing and peer.policy is not None and peer.actor != actor
-                  and (permission in peer.policy.rights.get(rid, ())
-                       or self.owner_role(peer, rid)[1])]
-        return admins, 'ADMIN'
+        if held is not None and held.connection in directors and self.screens[held.connection].actor == held:
+            return [held.connection], 'ADMIN'
+        return directors, 'ADMIN'
 
     async def start_request(self, peer, rid, actor, msg):
         """lease.request from a non-assignee (11/29 18:04): read the assignee's and robot's names off the
-        receive loop (STOP never waits on it), then every gate again, then ask the admins."""
+        receive loop (STOP never waits on it), then every gate again, then ask the approvers."""
         try:
             assignee, name = await self.read(lease_request_names, self.factory, self.settings.org_id, rid)
             if rid in self.robot_changes:
@@ -1044,6 +1051,10 @@ class Realtime:
         if (peer.closing or policy is None or policy.expires_at <= now() or rid in self.deleted_robots
                 or 'ROBOT_SUMMARY' not in policy.rights.get(rid, ())):
             return False
+        if body.get('t') == 'lease.requested' and body.get('route') == 'SITE':
+            rights = policy.rights.get(rid, ())
+            if 'LEASE_ADMIN' not in rights or 'A' in rights:
+                return False
         lease = lease or body.get('lease_id')
         if lease:
             r = self.arbiter.robots.get(rid)
@@ -2083,7 +2094,7 @@ class Realtime:
                                       'cmd', 'unlock', 'posture', 'action', 'gait')
                                 or (msg.t == 'lease.respond' and msg.accept)):
                             self.check_remote_control(rid)
-                        # The assignee takes without asking, others request (to ORG_ADMIN only, 11/29 18:04),
+                        # The assignee takes without asking, others request from their site supervisor or director.
                         # ORG_ADMIN takes a free robot (81) and recalls and returns.
                         owner, admin = self.owner_role(peer, rid)
                         if msg.t == 'lease.take':
@@ -2102,15 +2113,17 @@ class Realtime:
                             self.cached_access(peer, robots, 'O_OWN')
                             self.apply(self.arbiter.recall(rid, actor) if admin else self.arbiter.take(rid, actor, owner=True))
                         elif msg.t == 'lease.request':
-                            # 팀장 11/29 18:04: 총괄에게. 이름 읽기는 따로 돌고 끝나면 스스로 답한다.
+                            # 요청할 이름은 따로 읽고 끝나면 스스로 답한다.
                             peer.run_tasks.add(task := asyncio.create_task(self.start_request(peer, rid, actor, msg)))
                             task.add_done_callback(peer.run_tasks.discard)
                             continue
                         elif msg.t == 'lease.respond':
                             pending = self.arbiter.robot(rid).request
                             def eligible(route):  # A4 P1: the answerer's role now, not when asked
+                                if route == 'SITE':
+                                    return scoped and pending is not None and pending.duration != 'PERMANENT'
                                 if route == 'ADMIN':
-                                    return admin or (scoped and pending and pending.duration != 'PERMANENT')
+                                    return admin
                                 return owner
                             if pending and actor.connection in pending.approvers and not eligible(pending.route):
                                 raise LeaseError('LEASE_NOT_APPROVER', '권한이 바뀌어 이 요청을 허가할 수 없습니다.', 403)
