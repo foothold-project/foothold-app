@@ -51,8 +51,8 @@ class Runner:
         self.closed = False
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
 
-    def say(self, name):
-        pcm = self.replies.pcm(name)
+    def say(self, *names):
+        pcm = self.replies.pcm(*names)
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
@@ -88,13 +88,14 @@ class Runner:
             else:
                 outcome = 'server_error'
                 self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
-                                                       code=error.code))
+                                                       error_code=error.code))
             self.log.append(('command', outcome))
-            self.say(REPLY.get(outcome, 'error'))
+            self.say(outcome, REPLY.get(outcome, 'error'))
             return outcome
         outcome = self._on_loop(self.actor.execute(result, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
-        self.say(REPLY.get(outcome, 'error'))
+        # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
+        self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'))
         return outcome
 
     def feed(self, chunk):
@@ -129,11 +130,12 @@ class Runner:
         self.closed = True
 
 
-def make_io(env):
+def make_io(env, report=lambda source, code: None):
     kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
     if kind == 'go2':
-        from .go2_webrtc import Go2Audio
-        return Go2Audio(env['FOOTHOLD_VOICE_GO2_IP'], key_file=env.get('FOOTHOLD_GO2_AES_KEY_FILE'))
+        from .go2_webrtc import Go2Voice
+        return Go2Voice(env.get('FOOTHOLD_VOICE_GO2_IP', '192.168.123.161'),
+                        key_file=env.get('FOOTHOLD_GO2_AES_KEY_FILE'), report=report)
     if kind == 'alsa':
         return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
     if kind == 'spool':
@@ -150,9 +152,13 @@ def attach(hub, env, *, token, ws_url, loop=None):
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
     local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                   threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
-    runner = Runner(make_io(env), Flow(local, names, now=time.monotonic,
-                                       threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    Relay(origin, token), Actor(hub), loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+    actor = Actor(hub)
+
+    def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
+        loop.call_soon_threadsafe(actor.source, source, code)
+    runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
+                                               threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
+                    Relay(origin, token), actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
     threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
     log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
     return runner

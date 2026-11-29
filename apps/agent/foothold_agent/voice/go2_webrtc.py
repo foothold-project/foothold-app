@@ -1,27 +1,64 @@
 """Go2 본체 마이크 · 스피커 (WebRTC LocalSTA, unitree_webrtc_connect 2.3.0). 민우 11/23 PoC (minwoo_voice) 의 길.
 
-실기 미확인 (11/29 18:0x): 팀장 옆 시험 순서는 STATUS-A24.md. 알려진 제약 (라이브러리 코드 · 문서):
+실기 미확인: 팀장 옆 시험 순서는 STATUS-A25.md. 알려진 제약 (라이브러리 코드 · 문서):
 - Go2 펌웨어 1.1.15 이상은 기기 AES-128 키가 있어야 붙는다 (con_notify data2 == 3). 키는 팀장이 둔 파일
-  (FOOTHOLD_GO2_AES_KEY_FILE) 에서만 읽고, 값은 출력 · 기록하지 않는다.
+  (FOOTHOLD_GO2_AES_KEY_FILE, 없으면 KEY_FILE) 에서만 읽고, 값은 출력 · 기록하지 않는다 (GUIDE-go2-key.md).
 - 로봇은 WebRTC 손님을 하나만 받는다: 순정 앱이 붙어 있으면 RobotBusyError, 우리가 붙어 있으면 순정 앱이 못 붙는다.
 - 이 연결로는 소리만 다룬다 (소리 통로 켜기 · 끄기 요청). 동작 · 자세 요청은 보내지 않는다.
+본체 길을 못 쓰면 (키 없음 · 순정 앱 연결 중 · 닿지 않음) Go2Voice 가 그 까닭을 알리고 (앱은 앱 마이크 · 앱 스피커 길,
+A24 부르기) 잠시 뒤 다시 붙어 본다.
 """
 import asyncio
+import os
 import queue
 import re
+import sys
 import threading
+import types
 
+from .go2_key import check_file
 from .sound import RATE
 
 SR = 48000
+KEY_FILE = os.path.expanduser('~/foothold-robot/private/go2_aes.key')
+# 까닭 → 다시 붙어 보기까지 (s). 순정 앱은 닫히면 바로 쓰고 싶으니 짧게.
+RETRY_S = {'no_key': 60.0, 'busy': 20.0, 'key_rejected': 300.0, 'unreachable': 30.0, 'lost': 5.0, 'error': 60.0}
+
+
+class Go2AudioError(ConnectionError):
+    def __init__(self, code):
+        super().__init__('Go2 audio: ' + code)
+        self.code = code
+
+
+def classify(error):
+    """라이브러리 · 망 오류 → 까닭 (키 값 · 오류 원문은 넣지 않는다)."""
+    name = type(error).__name__
+    if name == 'RobotBusyError':
+        return 'busy'
+    if name in ('AesKeyRequiredError', 'AesKeyRejectedError') or isinstance(error, ValueError) and 'aes' in str(error).lower():
+        return 'key_rejected'
+    if name in ('LocalSignalingPortError', 'NoSdpAnswerError', 'TimeoutError') or isinstance(
+            error, (asyncio.TimeoutError, OSError)):
+        return 'unreachable'
+    return 'error'
 
 
 def read_key(path):
+    ok, why = check_file(path)
+    if not ok:
+        raise Go2AudioError('no_key')  # 까닭 (missing · too_open · bad_format) 만, 값은 넣지 않는다
     with open(path, encoding='ascii') as f:
-        key = f.read().strip()
-    if not re.fullmatch(r'[0-9a-fA-F]{32}', key):
-        raise ValueError('Go2 AES key file must hold 32 hex characters')  # 값은 넣지 않는다
-    return key
+        return f.read().strip()
+
+
+def _no_portaudio():
+    """라이브러리 webrtc_audio 는 sounddevice 를 꼭 들여오지만 우리는 그 로컬 재생을 쓰지 않는다.
+    Jetson 에 PortAudio 가 없으면 (11/29 확인) 빈 모듈로 대신한다."""
+    try:
+        import sounddevice  # noqa: F401
+    except (ImportError, OSError):
+        sys.modules['sounddevice'] = types.ModuleType('sounddevice')
 
 
 def to16k(frame):
@@ -46,11 +83,13 @@ def to48k_stereo(pcm):
 
 
 class Go2Audio:
+    """한 번의 연결. chunks() 가 끝나거나 Go2AudioError(code) 를 내면 이 연결은 끝."""
+
     def __init__(self, ip, *, key_file=None, connect_timeout_s=20.0):
         self.ip, self.key_file, self.connect_timeout_s = ip, key_file, connect_timeout_s
         self.inbox = queue.Queue(maxsize=600)  # 0.1 s 남짓 조각 · 가득 차면 옛 것을 버린다
         self.loop = self.conn = self.track = None
-        self.ready, self.done = threading.Event(), threading.Event()
+        self.ready, self.done, self.finished = threading.Event(), threading.Event(), threading.Event()
         self.error = None
         threading.Thread(target=self._thread, name='fh-voice-go2', daemon=True).start()
 
@@ -58,21 +97,32 @@ class Go2Audio:
         self.loop = asyncio.new_event_loop()
         try:
             self.loop.run_until_complete(self._main())
+        except Go2AudioError as error:
+            self.error = error.code
         except BaseException as error:
-            self.error = type(error).__name__
+            self.error = classify(error)
         finally:
             self.ready.set()
             self.done.set()
             self.inbox.put(None)
+            self.finished.set()
 
     async def _main(self):
+        _no_portaudio()
         from unitree_webrtc_connect.webrtc_driver import UnitreeWebRTCConnection, WebRTCConnectionMethod
         from unitree_webrtc_connect.webrtc_audio import QueuedAudioTrack
         kwargs = {'ip': self.ip}
         if self.key_file:
             kwargs['aes_128_key'] = read_key(self.key_file)
         self.conn = UnitreeWebRTCConnection(WebRTCConnectionMethod.LocalSTA, **kwargs)
-        await asyncio.wait_for(self.conn.connect(), timeout=self.connect_timeout_s)
+        try:
+            await asyncio.wait_for(self.conn.connect(), timeout=self.connect_timeout_s)
+        except BaseException:
+            try:  # 거절 (순정 앱) · 시간 넘김: 반쯤 연 연결을 닫는다
+                await asyncio.wait_for(self.conn.disconnect(), timeout=5)
+            except Exception:
+                pass
+            raise
         try:
             self.track = QueuedAudioTrack()  # 첫 9 s 조용한 소리로 로봇 쪽 앞부분 버림을 흡수
             self.conn.pc.addTrack(self.track)
@@ -87,6 +137,8 @@ class Go2Audio:
             self.ready.set()
             while not self.done.is_set() and self.conn.isConnected:
                 await asyncio.sleep(0.2)
+            if not self.done.is_set():
+                self.error = 'lost'
         finally:
             try:
                 self.conn.audio.switchAudioChannel(False)
@@ -96,12 +148,15 @@ class Go2Audio:
     def chunks(self):
         self.ready.wait(self.connect_timeout_s + 5)
         if self.error:
-            raise ConnectionError('Go2 audio: ' + self.error)
+            raise Go2AudioError(self.error)
+        if not self.ready.is_set():
+            self.close()
+            raise Go2AudioError('unreachable')
         while True:
             chunk = self.inbox.get()
             if chunk is None:
                 if self.error:
-                    raise ConnectionError('Go2 audio: ' + self.error)
+                    raise Go2AudioError(self.error)
                 return
             yield chunk
 
@@ -112,5 +167,62 @@ class Go2Audio:
             await self.track.enqueue_pcm(to48k_stereo(pcm))
         asyncio.run_coroutine_threadsafe(send(), self.loop).result(len(pcm) / (2 * RATE) + 12)
 
-    def close(self):
+    def close(self, wait_s=6.0):
+        """소리 통로를 끄고 연결을 끊는다 (순정 앱이 바로 붙을 수 있게 끊길 때까지 잠깐 기다림)."""
         self.done.set()
+        self.finished.wait(wait_s)
+
+
+class Go2Voice:
+    """소리 길 (sound.Alsa 와 같은 꼴): 본체에 붙어 있으면 본체 마이크 · 스피커, 못 붙으면 그 까닭을 report(source, code)
+    로 알리고 (source 'app': 앱 마이크 · 앱 스피커를 쓰라는 뜻) 잠시 뒤 다시 붙어 본다. 못 붙은 동안에는 듣지도 말하지도 않는다."""
+
+    def __init__(self, ip, *, key_file=None, report=lambda source, code: None, connect=Go2Audio, retry_s=None):
+        self.ip, self.key_file, self.report, self.connect = ip, key_file or KEY_FILE, report, connect
+        self.retry_s = {**RETRY_S, **(retry_s or {})}
+        self.audio = None
+        self.state = None
+        self.closed = threading.Event()
+
+    def _set(self, source, code):
+        if (source, code) != self.state:
+            self.state = (source, code)
+            try:
+                self.report(source, code)
+            except Exception:  # 알리기가 안 돼도 소리 길은 이어 간다
+                pass
+
+    def chunks(self):
+        while not self.closed.is_set():
+            ok, _ = check_file(self.key_file)
+            if not ok:
+                code = 'no_key'
+            else:
+                audio = self.audio = self.connect(self.ip, key_file=self.key_file)
+                code = 'lost'
+                try:
+                    for chunk in audio.chunks():
+                        self._set('go2', None)
+                        yield chunk
+                        if self.closed.is_set():
+                            return
+                except Go2AudioError as error:
+                    code = error.code
+                finally:
+                    self.audio = None
+                    audio.close()
+            if self.closed.is_set():
+                return
+            self._set('app', code)
+            self.closed.wait(self.retry_s.get(code, 60.0))
+
+    def play(self, pcm):
+        audio = self.audio
+        if audio is not None and self.state == ('go2', None):
+            audio.play(pcm)
+
+    def close(self):
+        self.closed.set()
+        audio = self.audio
+        if audio is not None:
+            audio.close()

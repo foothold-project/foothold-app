@@ -284,6 +284,8 @@ def test_runner_server_down_still_stops_but_never_moves(h):
     local = scripted_local(['헤이 풋홀드', '앞으로 가', '헤이 풋홀드', '멈춰'])
     r, _ = drive_runner(h, local, relay, pcm)
     assert [o for k, o in r.log if k == 'command'] == ['server_error', 'stopped']
+    # 서버에 못 닿은 말도 사건으로 남는다 (A25 에서 찾음: code= 가 _audit 의 code 와 겹쳐 사건이 사라졌음)
+    assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('server_error', 'SERVER_UNREACHABLE'), ('stopped', None)]
     assert h.hub.session.core.latch
     assert not [o for o in h.outputs if getattr(o, 'velocity', None) not in (None, Z, (0, 0, 0))]
 

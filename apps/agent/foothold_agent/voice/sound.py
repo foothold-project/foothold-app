@@ -55,18 +55,22 @@ CHIMES = {
 
 
 class Replies:
-    """대답: 소리 파일 폴더 (<이름>.wav, 16 kHz mono) 가 있으면 그것, 없으면 CHIMES."""
+    """대답: 소리 파일 폴더 (<이름>.wav, 16 kHz mono, 미리 TTS 로 만든 말) 에서 names 차례로 처음 있는 것,
+    하나도 없으면 마지막 이름의 CHIMES. 이름에는 글자 · 숫자 · _ · - 만 (폴더 밖을 가리키지 않게)."""
 
     def __init__(self, folder=None):
         self.folder = folder
 
-    def pcm(self, name):
-        if self.folder:
+    def pcm(self, *names):
+        import re
+        for name in names if self.folder else ():
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
+                continue
             try:
                 return read_wav(f'{self.folder}/{name}.wav')
             except (OSError, ValueError, EOFError):
                 pass
-        return tones(*CHIMES.get(name, CHIMES['done']))
+        return tones(*CHIMES.get(names[-1], CHIMES['done']))
 
 
 def file_chunks(path, realtime=False):
