@@ -324,3 +324,4 @@
 .u4 .views .small .mapv.nomap{font-size:12px;padding:10px 10px 24px;line-height:1.35}
 /* 실패 45 (W1 s33_lidar): 큰 칸 라이다 「자세 정보 없음」(lidar3d 인라인 오른쪽 아래 bottom 46)이 정지 · 말하기 단추에 가려 잘림 → 오른쪽 위 작은 칸(right 16 · top 16 · 248 × 150) 바로 아래 */
 .u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}
+.u4 .deck .why:has(.ap-note-b){white-space:normal;width:max-content;max-width:440px;border-radius:12px;padding:8px 12px}   /* 제목 + 설명 두 줄이면 알약 대신 둥근 칸(팀장 23:41) */

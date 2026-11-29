@@ -110,3 +110,11 @@ html .fh[data-layout="pc"] .fh-main { padding: 20px 24px 24px; }
 
 /* 종 = 시안 머리줄 그대로 테두리 없는 아이콘(누름 자리 44 는 유지) */
 [data-slot="bell"] .fh-more > summary { border: 0; background: none; min-width: 44px; }
+/* 알림 글 = 아이콘 · 제목 한 줄 · 설명 한두 줄(팀장 23:41 · proto/toasts NoteText). 토스트 · 로봇 칸 안 알림 공통. 색은 둘레 글색을 따름 */
+.ap-note{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:start;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.ap-note-ic{grid-column:1;grid-row:1/span 2;display:flex;width:18px;height:18px;margin-top:1px;font-style:normal}
+.ap-note-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.ap-note[data-note-tone="warn"] .ap-note-ic{color:#FF8A80}
+.ap-note-t{grid-column:2;font-weight:700}
+.ap-note-b{grid-column:2;display:block;font-weight:500;font-size:.9em;line-height:1.45;opacity:.82}
+.ap-note-x{display:none}

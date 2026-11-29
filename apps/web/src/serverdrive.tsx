@@ -9,6 +9,7 @@ import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNo
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
+import { NoteText } from './proto/toasts';
 import { HeldTag, LidarMap } from './lidarmap';
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
@@ -127,10 +128,10 @@ const PAD: [Tok[], string, string][] = [
 export const TRIAL = '실기 · 서버 경유 시험 · 미검증';
 /** 입력 0 안내 — 화면이 보낸 0 일 뿐 로봇 정지 확인이 아니다(F-COM-01: 확인 없이 «멈췄습니다» 금지). 정지 확인은 stopLine 만 */
 export const SD_NOTE = {
-  blur: '창 초점을 잃어 조종 입력을 0으로 보냈습니다(로봇 정지 확인 아님). 다시 누르세요.',
-  hidden: '창이 가려져 조종 입력을 0으로 보내고 조종권을 반납했습니다(로봇 정지 확인 아님). [조종 시작]부터 다시 하세요.',
-  link: '서버 연결이 끊겨 입력 0이 로봇에 닿았는지 알 수 없습니다 · 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.',
-  stop: '조종 입력을 0으로 보냈습니다. 정지 확인은 STOP 옆 상태를 보세요 · 잠금 해제 뒤 새로 누르세요.',
+  blur: '창 초점이 빠져 조종 입력을 0으로 보냈습니다. 로봇이 섰다는 확인은 아닙니다. 계속하려면 다시 누르세요.',
+  hidden: '창이 가려져 조종권을 반납했습니다. 조종 입력은 0으로 보냈지만 로봇이 섰다는 확인은 아닙니다. [조종 시작]부터 다시 하세요.',
+  link: '서버 연결이 끊겼습니다. 입력 0이 로봇에 닿았는지 알 수 없으니 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.',
+  stop: '조종 입력을 0으로 보냈습니다. 로봇이 섰는지는 STOP 옆 상태에서 확인하세요. 잠금을 푼 뒤 다시 누르세요.',
 };
 /** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
 export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
@@ -513,8 +514,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const notes = <><DriveInputNote devices={freshState?.devices} /><SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{posture === 'LYING' && <p className="dv-note" role="status" data-sd-lying>{mine ? LYING_TEXT : '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.'}</p>}
     {posture === 'UNKNOWN' && mine && <p className="dv-note" role="status" data-sd-pose-unknown>로봇 자세를 아직 알 수 없어 이동 단추를 잠갔습니다. 현장에서 로봇을 확인한 뒤 «일어서기»를 누르세요.</p>}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
-    {why && <p className="dv-note" role="status" data-sd-why>{why}</p>}
-    {l.notice && <p className="dv-note" role="status">{l.notice}</p>}
+    {why && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
+    {l.notice && <p className="dv-note" role="status"><NoteText t={l.notice} /></p>}
     {stalled && <p className="dv-note" role="status">{STALLED}</p>}
     <NeedNeutralNote s={s} /></>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;

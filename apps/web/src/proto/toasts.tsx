@@ -4,7 +4,8 @@
 // 정지 확인 같은 «상태» 는 알림이 아니라 로봇 상태 칸 · 배지에 남긴다(그 칸은 이 파일 밖). 여기 카드는 모두 같은 자리 · 같은 움직임.
 // 글 · 단추 · 정지 동작은 App.tsx 와 화면들이 만든 그대로 넣고, 여기서는 보이는 방식만 정한다.
 // 남길 카드는 넣는 쪽이 단 data-persist 로 정하고, 지나가는 알림은 먼저 온 것부터(정지 결과 한 장은 맨 앞). 화면 안 알림(임무 · 기록 탭 등)은 useToast 로 같은 자리에 넣는다(흩어진 .toast 를 한 곳으로).
-import { Children, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { en, useLang } from '../lang';
 
 /** 카드 한 장이 머무는 시간(마우스 올림 동안은 멈춤) */
 export const TOAST_MS = 6000;
@@ -31,6 +32,34 @@ function toCards(items: ReactNode): Card[] {
     out.push({ key, sig: `${key}\u0000${textOf(el)}`, tone: t === 'info' || t === 'warn' ? t : 'safe', el });
   });
   return out;
+}
+
+// ── 알림 글 = 제목 한 줄 + 설명(팀장 23:41) ─────────────────
+/** 첫 문장(「. 」) 또는 첫 「 · 」 중 앞선 곳까지 제목, 나머지는 설명. ■ ▲ 은 아이콘 자리. 글자는 버리지 않는다(이어 붙이면 원문) */
+export function splitNote(t: string): { mark: string; title: string; sep: string; body: string } {
+  const mark = /^[■▲]\s?/.exec(t)?.[0] ?? '', s = t.slice(mark.length);
+  const dot = s.search(/[.!?]\s/), mid = s.indexOf(' · ');
+  const cut = [dot >= 0 ? [dot + 1, 1] : null, mid >= 0 ? [mid, 3] : null].filter((x): x is number[] => !!x).sort((a, b) => a[0] - b[0])[0];
+  if (!cut) return { mark, title: s, sep: '', body: '' };
+  return { mark, title: s.slice(0, cut[0]), sep: s.slice(cut[0], cut[0] + cut[1]), body: s.slice(cut[0] + cut[1]) };
+}
+const NOTE_IC = { warn: <svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>,
+  info: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg> };
+/** 알림 글 한 장: 아이콘 · 제목(굵게 한 줄) · 설명(한두 줄). 나눈 자리 글은 .ap-note-x 로 숨김(읽기 · 시험 · 사전은 원문 그대로).
+ *  영어판: 나누기 전에 마디마다(예전 글 마디와 같은 단위) 사전으로 옮기고 translate="no"(나눈 조각을 사전이 다시 찾지 않게) */
+export function NoteText({ t }: { t: string | (string | number)[] }) {
+  const l = useLang(), parts = (Array.isArray(t) ? t : [t]).map(String);
+  const all = parts.map((x) => (l === 'en' ? en(x) ?? x : x)).join('');
+  const { mark, title, sep, body } = splitNote(all), tone = mark.startsWith('▲') ? 'warn' : 'info';
+  return <span className="ap-note" data-note data-note-tone={tone} translate={l === 'en' ? 'no' : undefined}><i className="ap-note-ic" data-note-ic aria-hidden="true">{NOTE_IC[tone]}</i>
+    {mark && <span className="ap-note-x">{mark}</span>}<b className="ap-note-t" data-note-title>{title}</b>
+    {body && <><span className="ap-note-x">{sep}</span><span className="ap-note-b" data-note-body>{body}</span></>}</span>;
+}
+/** 글만 든 카드(문자열 · 문자열 나열)는 NoteText 로. 이름 칸 · 단추가 섞인 카드는 그대로 */
+function noted(el: ReactElement): ReactElement {
+  const ch = (el.props as { children?: ReactNode }).children, parts = Array.isArray(ch) ? ch : [ch];
+  if (!parts.length || !parts.every((x) => typeof x === 'string' || typeof x === 'number')) return el;
+  return cloneElement(el, undefined, <NoteText t={parts as (string | number)[]} />);
 }
 
 // ── 화면 안 알림을 같은 자리로 ──────────────────────────────
@@ -77,7 +106,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
   const lines = all.filter((c) => isStopLine(c.el)), rest = all.filter((c) => !isStopLine(c.el));
   const stopCard: Card | null = lines.length ? { key: 'stops', sig: `stops\u0000${lines.map((c) => c.sig).join('\u0001')}`, tone: 'safe',
-    el: <div key="stops" data-stop-result data-hold={lines.some((c) => holds(c.el)) || undefined}>{lines.map((c) => <div key={c.key} className="ap-line">{c.el}</div>)}</div> } : null;
+    el: <div key="stops" data-stop-result data-hold={lines.some((c) => holds(c.el)) || undefined}>{lines.map((c) => <div key={c.key} className="ap-line">{noted(c.el)}</div>)}</div> } : null;
   const cards = stopCard ? [stopCard, ...rest] : rest;
   const hold = (c: Card) => (c === stopCard ? lines.some((l) => holds(l.el)) : holds(c.el));
   const sigs = cards.map((c) => c.sig);
@@ -122,7 +151,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   useEffect(() => { setHover(false); }, [cur?.sig]);
   useEffect(() => { if (held.length < 2) setOpen(false); }, [held.length]);
   const box = (c: Card, extra: ReactNode = null, i?: number) => <div key={c.sig} className="ap-toast" data-toast={c.tone} data-hold={hold(c) || undefined} data-i={i}
-    data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{extra}{c.el}
+    data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{extra}{noted(c.el)}
     {/* 카드가 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
     {!/닫기/.test(textOf(c.el)) && <button type="button" className="btn ap-toast-x" aria-label="알림 닫기" onClick={() => { if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>;
   return <div className="fh-band" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>

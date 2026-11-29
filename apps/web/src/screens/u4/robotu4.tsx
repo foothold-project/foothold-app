@@ -47,6 +47,7 @@ import { legMode, mapPose, mount, type Go2Api, type MapPose, type PadKind, type 
 import { WALK_MIN_SPEED } from '../../proto/u5';
 import { Detail } from './detail';
 import { DriveLine, useRobotLine } from '../../proto/u11';
+import { NoteText } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { SITE_TOP } from '../../proto/site';
 import { FACTORY_H, FACTORY_W, attach, factoryFrame, factoryPx, site, siteKey } from './simcam';
@@ -395,7 +396,7 @@ type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'w
 /** 왼쪽 위 줄 칸 폭: 말풍선(left 58%)보다 12px 앞에서 끝남. 칸 안의 줄은 static · 줄바꿈 */
 const LEFT_COL = 'calc(58% - 36px)';
 const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
-export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 정지 확인은 로봇 그림 왼쪽 위 상태 줄을 보세요 · 잠금 해제 뒤 새로 누르세요.';
+export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 로봇이 섰는지는 로봇 그림 왼쪽 위 상태 줄에서 확인하세요. 잠금을 푼 뒤 다시 누르세요.';
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -977,7 +978,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
             aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>
             <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}<em>{name === 'StandUp' && !lowlevel ? 'L2+A' : name === 'StandUp' ? em : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
         })}</div>
-        <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg}</div>
+        <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg && <NoteText t={msg} />}</div>
         {!msg && actCommon && <div className="why on dim" data-u4-act-why>{actCommon}</div>}
       </div>
     </div>}
