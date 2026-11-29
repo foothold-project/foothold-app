@@ -10,6 +10,7 @@ import os
 import sys
 import threading
 import types
+import time
 
 import numpy as np
 import pytest
@@ -605,7 +606,7 @@ def test_sync_to_jetson_refuses_a_remote_repo_path(tmp_path):
     fake = Refuse()
     code, said = go2_key.sync(str(env), 'h', run=fake)
     assert code == 1 and 'git' in said and fake.remote is None
-    assert 'check-ignore -q' in fake.commands[0] and '.XXXXXX' in fake.commands[0]
+    assert 'check-ignore -q' in fake.commands[0] and '.tmp-XXXXXX' in fake.commands[0]
 
 
 def test_webrtc_full_queue_keeps_the_newest_audio_and_marks_the_gap():
@@ -652,3 +653,49 @@ def test_alsa_eof_does_not_block_on_a_full_queue(monkeypatch):
     t.start()
     t.join(2)
     assert not t.is_alive() and q.get_nowait() is not None and q.get_nowait() is None
+
+
+def test_sync_to_jetson_ignored_key_in_a_checkout_is_written(tmp_path):
+    # Codex 24 차 P2: Jetson 쪽이 「*.key」 로 무시되는 checkout 이면 임시 파일도 .key 로 끝나 검사를 지나야 한다.
+    import shutil
+    import subprocess
+    if not shutil.which('git'):
+        pytest.skip('git 없음')
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('*.key\n')
+    env = tmp_path / 'foothold.env'
+    go2_key.env_set(str(env), KEY)
+
+    def local_ssh(argv, input=None, capture_output=True, timeout=30):
+        return subprocess.run(['bash', '-c', argv[-1]], input=input, capture_output=True, timeout=timeout)
+    remote = repo / 'keys' / 'go2.key'
+    code, said = go2_key.sync(str(env), 'h', remote=str(remote), run=local_ssh)
+    assert code == 0, said
+    assert remote.read_text().strip() == KEY.lower()
+    assert sorted(p.name for p in remote.parent.iterdir()) == ['go2.key']  # 임시 파일 안 남음
+
+
+def test_alsa_play_serializes_and_reports_failure(monkeypatch):
+    # Codex 24 차 P2: 대답 스레드와 명령 스레드가 함께 내도 aplay 는 하나씩 · 실패 (장치 바쁨) 는 알린다.
+    from types import SimpleNamespace
+    from foothold_agent.voice import sound as S
+    active, peak = [0], [0]
+
+    def fake_run(argv, **kw):
+        active[0] += 1
+        peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        active[0] -= 1
+        return SimpleNamespace(returncode=fake_run.code)
+    fake_run.code = 0
+    monkeypatch.setattr(S.subprocess, 'run', fake_run)
+    alsa = S.Alsa()
+    threads = [threading.Thread(target=alsa.play, args=(b'\0' * 320,)) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert peak[0] == 1
+    fake_run.code = 1
+    with pytest.raises(OSError):
+        alsa.play(b'\0' * 320)

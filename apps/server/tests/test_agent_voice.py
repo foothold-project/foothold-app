@@ -234,3 +234,16 @@ def test_follow_up_does_not_stop_on_a_stop_word_inside_the_name(client, seeded, 
                                headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': '1',
                                         'x-fh-voice-names': quote('정지봇')})
         assert C.VoiceResult.model_validate(response.json()).command == 'forward'
+
+
+def test_stop_word_alias_keeps_stop_precedence(client, seeded, rt, monkeypatch):
+    # Codex 24 차 P1: 별명 「정지」 + 「정지, 뒤로 가」 는 깨운 뒤든 한숨이든 정지 (로봇과 같은 판정).
+    from urllib.parse import quote
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '정지')
+    with agent(client, seeded):
+        for followup in ('1', '0'):
+            rt.voice = Fake('정지, 뒤로 가')
+            response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                                   headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': followup,
+                                            'x-fh-voice-names': quote('정지')})
+            assert C.VoiceResult.model_validate(response.json()).command == 'stop', followup

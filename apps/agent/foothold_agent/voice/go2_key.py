@@ -215,6 +215,9 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
         return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
     q = shlex.quote(remote)
     folder = shlex.quote(os.path.dirname(remote))
+    # 임시 파일은 <파일>.tmp-XXXXXX<확장자>: 「*.key」 무시 규칙에 들게 (로컬과 같은 꼴 · Codex 24 차 P2)
+    root, ext = os.path.splitext(remote)
+    qbase, ext = shlex.quote(remote if not ext else root), shlex.quote(ext or '.tmp')
     if local:
         # Jetson 쪽도 git 저장소 안이면 키 파일과 임시 파일이 둘 다 무시될 때만 쓴다 (Codex 20 차 P2). 아니면 종료 3.
         # 모르면 쓰지 않는다 (git 없음 + 위에 .git · 소유자 거절 등 · Codex 21 차 P2)
@@ -225,7 +228,7 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
                  f'else d=$(cd {folder} && pwd -P) || exit 3; while [ "$d" != / ]; do [ -e "$d/.git" ] && exit 3; d=$(dirname "$d"); done; fi')
         # (git 없을 때 · 상대 경로도 절대 경로로 풀어 위로 올라가며 본다 · Codex 23 차 P2)
         # 빈 임시 파일을 먼저 만들고 그 실제 이름을 검사한 뒤 키를 넣는다. 실패하면 지운다 (Codex 22 차 P2).
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && trap \'rm -f "$t"\' EXIT && {guard} '
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp --suffix={ext} {qbase}.tmp-XXXXXX) && trap \'rm -f "$t"\' EXIT && {guard} '
                       f'&& cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode == 3:

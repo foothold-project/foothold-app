@@ -1204,3 +1204,12 @@ def test_codex23_stop_phrase_and_tie_order():
     from foothold_agent.voice.wake import stop_phrase
     assert stop_phrase('정지하라') and stop_phrase('정지해라')
     assert match('Hey botf 돌아', ['botx', 'bof']) == match('Hey botf 돌아', ['bof', 'botx'])
+
+
+def test_stop_word_alias_is_never_stripped():
+    # Codex 24 차 P1: 별명이 정지 말 그 자체 (「정지」) 면 이름으로 빼지 않는다. 「정지, 뒤로 가」 는 정지.
+    from foothold_agent.voice.wake import match, stop_in_follow_up
+    assert match('정지 뒤로 가', ['정지']) is None
+    assert match('헤이 정지 뒤로 가', ['정지']) is None
+    assert stop_in_follow_up('정지, 뒤로 가', ['정지'])
+    assert match('헤이 정지봇 앞으로 가', ['정지봇']) is not None  # 정지 말이 섞인 이름은 그대로

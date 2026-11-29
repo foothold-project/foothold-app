@@ -79,7 +79,7 @@ def match(text, names, threshold=0.75, *, greeted=False):
     best = None
     for name in names:
         n = jamo(flat(name))
-        if not n:
+        if not n or stop_phrase(name):  # 정지 말 그 자체인 별명 (「정지」) 은 이름으로 빼지 않는다: 정지가 먼저 (Codex 24 차 P1)
             continue
         for hey in HEY if greeted else ('',) + HEY:  # greeted: 「헤이」 (또는 바뀌어 적힌 인사) 가 붙은 꼴만
             if hey and not f.startswith(hey):

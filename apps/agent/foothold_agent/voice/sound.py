@@ -6,6 +6,7 @@ import io
 import math
 from array import array
 import subprocess
+import threading
 import time
 import wave
 
@@ -97,6 +98,7 @@ class Alsa:
 
     def __init__(self, capture='default', playback='default'):
         self.capture, self.playback = capture, playback
+        self.play_lock = threading.Lock()
         self.proc = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None
 
@@ -148,8 +150,12 @@ class Alsa:
             yield b
 
     def play(self, pcm):
-        subprocess.run(['aplay', '-q', '-D', self.playback], input=to_wav(pcm), timeout=15,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # 하나씩 낸다 (대답 스레드의 정지 대답과 명령 대답이 겹치면 배타 장치가 바쁨) · 실패는 올린다 (Codex 24 차 P2)
+        with self.play_lock:
+            r = subprocess.run(['aplay', '-q', '-D', self.playback], input=to_wav(pcm), timeout=15,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode:
+            raise OSError(f'aplay {r.returncode}')
 
     def close(self):
         if self.proc is not None:
