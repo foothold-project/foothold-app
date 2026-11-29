@@ -16,4 +16,13 @@ describe('[38] 로봇 종류 한 규칙', () => {
     expect(railLine({ ...K06, demo: false }, 'u-park').split(' · ')[0]).toBe('시뮬');
     expect(railLine({ ...K06, demo: false }, 'u-park', true).split(' · ')[0]).toBe('데모');
   });
+  it('[38] 묶음 머리가 「점검 중」 · 「충전 중」 이면 쉬는 로봇 줄도 같은 말(W4 02:19 · 줄만 「대기」 였음) · 영어 판도', async () => {
+    const idle = { ...K06, status: 'IDLE', online: true } as typeof K06;
+    expect(railLine(idle, 'u-park', false, '점검 중')).toBe('데모 · 점검 중');
+    expect(railLine(idle, 'u-park', false, '충전 중')).toBe('데모 · 충전 중');
+    expect(railLine(idle, 'u-park', false, '연결 전')).toBe('데모 · 대기');
+    const { EN_RULES } = await import('../lang.en');
+    const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
+    expect(en('데모 · 점검 중')).toBe('Demo · In inspection');
+  });
 });

@@ -1377,7 +1377,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134)
   [/^([^:]+): (폰[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
   // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저
-  [/^(시뮬|실제|데모) · (조종 중|대기|임무 중|정지 잠금|오류)(?: · (.+))?$/, (m) => `${{ 시뮬: 'Sim', 실제: 'Real', 데모: 'Demo' }[m[1]]} · ${{ '조종 중': 'Driving', 대기: 'Idle', '임무 중': 'On mission', '정지 잠금': 'Stop latched', 오류: 'Error' }[m[2]]}${m[3] ? ` · ${m[3] === '나' ? 'me' : m[3]}` : ''}`],
+  [/^(시뮬|실제|데모) · (조종 중|대기|임무 중|정지 잠금|오류|점검 중|충전 중)(?: · (.+))?$/, (m) => `${{ 시뮬: 'Sim', 실제: 'Real', 데모: 'Demo' }[m[1]]} · ${{ '조종 중': 'Driving', 대기: 'Idle', '임무 중': 'On mission', '정지 잠금': 'Stop latched', 오류: 'Error', '점검 중': 'In inspection', '충전 중': 'Charging' }[m[2]]}${m[3] ? ` · ${m[3] === '나' ? 'me' : m[3]}` : ''}`],
   // 고정 속도 측정 한 줄(serverdrive measLine)
   [/^vy ([+−]?[\d.]+) · (상한 안|상한 넘음) · (\d\d:\d\d:\d\d) ~ (\d\d:\d\d:\d\d|측정 중) · 보낸 cmd (\d+) 개( · 입력으로 끝남| · 정지로 끝남| · 손을 떼고 다시 누르세요)?$/, (m) => `vy ${m[1]} · ${m[2] === '상한 안' ? 'within cap' : 'over cap'} · ${m[3]} ~ ${m[4] === '측정 중' ? 'measuring' : m[4]} · ${m[5]} cmd sent${m[6] === ' · 입력으로 끝남' ? ' · ended by input' : m[6] === ' · 손을 떼고 다시 누르세요' ? ' · release and press again' : m[6] ? ' · ended by stop' : ''}`],
   [/^속도 상한 \(([\d.]+) m\/s\) 을 넘음$/, (m) => `Over the speed cap (${m[1]} m/s)`],

@@ -95,13 +95,14 @@ export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */
 export const hotBub = (joint: string, c: number) => { const k = joint.charCodeAt(joint.length - 1) - 0xac00; return `${joint}${k >= 0 && k <= 11171 && k % 28 ? '이' : '가'} 온도가 높습니다 · ${Math.round(c)} °C`; };
-export function railLine(x: Robot, me: string, demo = false) {
+/** rest = 관제 배지(tileBadge) 글: 쉬는 로봇이 점검 · 충전 중이면 「대기」 대신 그 글(목록 묶음 머리 「점검 중」 과 줄 글이 어긋났음 · W4 감사 0134 38) */
+export function railLine(x: Robot, me: string, demo = false, rest?: string) {
   const live = rt.get(x.id), h = live.holder ?? x.holder ?? null, s = live.state;
   const kind = KIND_NAME[robotKind(x, demo)];
   if (!x.online && (!x.sim || demo) && x.unknown !== 'summary') return `${kind} · 연결 끊김`;   // summary = 구독 안 하는 남의 로봇(목록 요약 값으로 적음)
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
   const doing = h?.type === 'USER' ? '조종 중' : x.status === 'RUNNING' ? (x.mission ? `${x.mission} 중` : '임무 중')
-    : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : '대기';
+    : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : rest === '점검 중' || rest === '충전 중' ? rest : '대기';
   return [kind, doing, who].filter(Boolean).join(' · ');
 }
 /** 목록 줄 배터리(D2): 아이폰식 그림 · 값 없으면 「없음」 */
@@ -120,7 +121,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
-    <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
+    <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.text)}</small></div>
     <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
