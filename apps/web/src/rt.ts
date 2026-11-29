@@ -189,16 +189,20 @@ holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease) ||
   },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
   stop: () => { for (const id of crashIds) rt.stop(id); },   // rt.stop = 머리줄 STOP 과 같은 함수(소켓이 죽었으면 HTTP)
   leave: () => {
-    // 조종권을 쥔 연결이 아님(끊김 · 다시 이음) = 서버가 옛 연결 조종권을 15 s 쥠
-    if (crashIds.some(lostFresh) || (crashLeases.size && (sock?.readyState !== 1 || conn !== crashConn))) { leaveNote = LEASE_EXPIRES_TEXT; emit(); return new Promise<boolean>((ok) => { setTimeout(() => ok(true), LEAVE_NOTE_MS); }); }
+    // 조종권을 쥔 연결이 아님(끊김 · 다시 이음) = 서버가 옛 연결 조종권을 15 s 쥠 → 그 로봇은 15 초 줄 · 반납을 보내지 않음.
+    // 다른 로봇(지금 소켓에서 쥔 조종권)은 그대로 반납하고 확인을 기다림(Codex 68efd6ee P2)
+    const moved = sock?.readyState !== 1 || conn !== crashConn, unsure = (id: string) => lostFresh(id) || (crashLeases.has(id) && moved);
+    const left = crashIds.filter((id) => !unsure(id)), noted = left.length < crashIds.length;
+    if (noted) { leaveNote = LEASE_EXPIRES_TEXT; emit(); }
     const owed = (id: string) => crashLeases.has(id) && get(id).released === crashRel.get(id);   // 잡아 둔 조종권의 반납 확인이 아직 없음
-    for (const id of crashIds) {
+    for (const id of left) {
       const l = get(id);
       if (l.lease || l.releasing?.why) rt.release(id);
       else if (!l.releasing && owed(id)) { set(id, { releasing: { lease: crashLeases.get(id)!, why: null, n: 0, me: null } }); rt.release(id); }   // 정리가 hidden 만 보냄 → 명시 반납
     }
-    const done = () => crashIds.every((id) => !get(id).lease && !get(id).releasing);   // 명시 반납도 releasing 으로 따라감(답이 와야 비워짐)
-    return new Promise<boolean>((ok) => { const t0 = now(), poll = () => (done() ? ok(true) : now() - t0 > RELEASE_MS + 500 ? ok(false) : setTimeout(poll, 100)); poll(); });
+    const done = () => left.every((id) => !get(id).lease && !get(id).releasing);   // 명시 반납도 releasing 으로 따라감(답이 와야 비워짐)
+    // 15 초 줄은 LEAVE_NOTE_MS 동안 보인 뒤에 새로 고침
+    return new Promise<boolean>((ok) => { const t0 = now(), poll = () => (done() && (!noted || now() - t0 >= LEAVE_NOTE_MS) ? ok(true) : !done() && now() - t0 > RELEASE_MS + 500 ? ok(false) : setTimeout(poll, 100)); poll(); });
   },
   // 로봇마다 한 줄(이름은 화면이 로봇 목록에서 · Codex r2 P1) · 로봇 탭 STOP 줄과 같은 판정(받았으나 못 넣음 · 로봇 정지 확인 · Codex P2). 답 전에는 요청만(입력 0 은 이 길이 보내지 않음)
   stopLines: () => crashIds.flatMap((id) => { const l = get(id), t = l.stop?.phase === 'sending' ? HELD_STOP_SENDING : stopLine(l)?.text; return t ? [{ id, text: t }] : []; }),
@@ -327,7 +331,7 @@ function probe() {
 /** 연결이 끝남(upMs = 열려 있던 시간, -1 = 수락 전): 조종권·요청은 연결에 묶여 있어 모두 비운다(서버도 이 연결의 lease 를 쓰지 못하게 한다) */
 function closed(code: number, upMs: number) {
   sock = null; leaseSeen.clear();   // 새 연결의 lease 프레임 전까지는 목록 요약 holder
-  for (const [id, l] of live) if (l.lease || l.releasing) lost.set(id, now());   // 서버는 이 연결의 조종권을 LEASE_HOLD_MS 쥠(Codex r2 P2)
+  for (const [id, l] of live) if ((l.lease || l.releasing) && !lost.has(id)) lost.set(id, now());   // 서버는 이 연결의 조종권을 LEASE_HOLD_MS 쥠(Codex r2 P2) · 끊긴 때는 처음 한 번(다시 잇기 실패로 늘리지 않음 · Codex 68efd6ee P2)
   // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
   for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, zeroed: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
   if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
@@ -447,7 +451,7 @@ function onLease(m: ScreenLeaseUpdate) {
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
-  if (lease) lost.delete(m.robot);   // 새 연결에서 새 조종권 = 옛 연결 것은 끝남
+  if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
   if (lease && lease !== l.lease) Object.assign(p, {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,

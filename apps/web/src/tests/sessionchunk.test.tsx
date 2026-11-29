@@ -628,3 +628,62 @@ it('[Codex r2 P2 새 조종권] 끊긴 뒤 새 소켓에서 새 조종권을 받
     expect(t.reload).toHaveBeenCalledTimes(1);
   } finally { t.done(); }
 });
+
+// Codex 68efd6ee (P2 둘 · P3): 끊김 기록이 다른 로봇의 반납을 막지 않음 · 끊긴 때는 처음 한 번 · 빈 조종권 보고면 지움
+it('[Codex 68efd6ee P2 다른 로봇] A 는 옛 연결에서 끊김 · B 는 새 소켓에서 새 조종권 → 나가기는 15 초 줄과 함께 B 를 반납하고 답 뒤 새로 고침', async () => {
+  const t = await crashMountedDrive({ ids: ['r7', OTHER], summaries: SUMS });
+  try {
+    act(() => { t.w.drop(1006); });
+    for (let i = 0; i < 40 && t.FakeWS.last === t.w; i++) await act(async () => { vi.advanceTimersByTime(500); });
+    const w2 = t.FakeWS.last; expect(w2).not.toBe(t.w);
+    w2.auto = (m) => (m.t === 'lease.release' ? undefined : { ok: true });
+    act(() => { w2.open(); });
+    act(() => { w2.recv({ t: 'lease', robot: OTHER, holder: { holder_type: 'USER', user: { id: 'u1', display_name: '가' } }, lease_id: 'L9', since: null }); });
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); });
+    const rel = w2.sent.filter((m) => m.t === 'lease.release');
+    expect(rel.map((m) => m.robot)).toEqual([OTHER]);   // 새 소켓의 B 만 · 옛 연결 A 는 보내지 않음
+    expect(box!.querySelector('[data-held-note]')?.textContent).toBe(t.LEASE_EXPIRES_TEXT);
+    await act(async () => { vi.advanceTimersByTime(t.LEAVE_NOTE_MS + 200); });
+    expect(t.reload).not.toHaveBeenCalled();   // B 반납 답 전
+    act(() => { w2.recv({ t: 'reply', id: rel[0].id, ok: true }); });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
+
+it('[Codex 68efd6ee P2 처음 끊김] 반납 확인 전 끊긴 뒤 다시 잇기가 계속 실패해도 끊긴 때는 처음 한 번 · LEASE_HOLD_MS 뒤에는 15 초 줄 없음', async () => {
+  const t = await crashMountedDrive();
+  const { LEASE_HOLD_MS } = await import('../rt');
+  try {
+    t.w.auto = (m) => (m.t === 'lease.release' ? undefined : { ok: true });
+    act(() => { t.rt.release('r7'); });
+    act(() => { t.w.drop(1006); });
+    const t0 = performance.now();
+    let drops = 0;
+    while (performance.now() - t0 < LEASE_HOLD_MS + 1100) {
+      await act(async () => { vi.advanceTimersByTime(250); });
+      const x = t.FakeWS.last;
+      if (x !== t.w && x.readyState === 0) { act(() => { x.drop(1006); }); drops++; }   // 다시 잇기 실패(열리기 전 닫힘)
+    }
+    expect(drops).toBeGreaterThanOrEqual(3);
+    expect(t.rt.get('r7').releasing).not.toBeNull();
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); });
+    expect(box!.querySelector('[data-held-note]')).toBeNull();
+  } finally { t.done(); }
+});
+
+it('[Codex 68efd6ee P3 빈 조종권] 끊긴 뒤 새 소켓이 조종권자 없음(holder null)을 알리면 끊김 기록을 지움 · 나가기는 바로 새로 고침', async () => {
+  const t = await crashMountedDrive();
+  try {
+    act(() => { t.w.drop(1006); });
+    for (let i = 0; i < 40 && t.FakeWS.last === t.w; i++) await act(async () => { vi.advanceTimersByTime(500); });
+    const w2 = t.FakeWS.last; act(() => { w2.open(); });
+    act(() => { w2.recv({ t: 'lease', robot: 'r7', holder: null, lease_id: null, since: null }); });
+    t.boom();
+    await act(async () => { t.leaveBtn().click(); }); await flush();
+    expect(box!.querySelector('[data-held-note]')).toBeNull();
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  } finally { t.done(); }
+});
