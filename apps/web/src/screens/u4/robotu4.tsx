@@ -910,7 +910,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸
   // 옛 내 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘(oldGate)이면 옛 정지 줄은 내리고 지금 잠금 줄만(Codex P2 · 위 gapTag)
   const stopRow = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
-  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused ? ' · 잠금을 풀면 임무를 이어 갈 수 있습니다' : ''}</div>
+  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused && <> · <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span></>}</div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how>{lockTag}</div>
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div>
     : gapTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>

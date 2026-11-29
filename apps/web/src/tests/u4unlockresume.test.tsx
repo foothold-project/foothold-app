@@ -98,6 +98,8 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', PAUSED); });
     expect(resume()).toBeNull();
     expect($('[data-u4-stopped]')!.textContent).toContain('잠금을 풀면 임무를 이어 갈 수 있습니다');
+    // GATE 3b55fef9 X01: 뒤 글은 따로 한 글 마디(영어판이 사전으로 바꿈 · 앞 정지 글에 붙으면 통째 한 글이 되어 한글이 남음)
+    expect(en($('[data-u4-stop-more]')!.textContent!)).toBe('Release the lock to continue the mission'); expect(en('복귀')).toBe('Return');
     click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(50);
     expect(resume()).not.toBeNull();
     click(resume()!); tick(50);
