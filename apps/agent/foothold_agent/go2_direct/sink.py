@@ -235,6 +235,9 @@ class Go2Sink:
                     return 'START 저수준 제어 중이라 화면 조종 · 순정 동작은 멈춰 있습니다 (리모컨 L2+A 앉기 · start+좌/우 로 순정 넘김)'
                 if self.runner.status() is None:
                     return 'START 실행기 응답이 없어 화면 조종은 멈춰 있습니다 (리모컨으로 조종하세요)'
+            if self.gait.start_key_pending():
+                # Codex r3 P1 #3: 앱 START 넘김 중에는 화면 조종을 붙잡고, 끝난 뒤 손 뗌 한 번을 받는다
+                return 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
             if active:
                 if self.remote.state_active():
                     return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'
@@ -326,14 +329,13 @@ class Go2Sink:
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
         # 앱 STOP 과 같은 정지 묶음이 실행기의 다시 서기 · 걸음 선택을 지운다. 풀기는 조종권자의 잠금 풀기.
         # Caller owns the memory lock.
-        if self.gait.runner_pending():
+        # 앱 START 키 (A7 · Codex r3 P1 #2) 도 같다: 정지 묶음은 순정 중에도 실행기로 간다 (_runner_sync), 실행기는
+        # 앱이 시작한 START 의 넘겨받기 · 서기를 그 정지에 끊는다 (runner.cpp app_started_).
+        if self.gait.runner_pending() or self.gait.start_key_pending():
             self._operator_stop = True
             self._wait_operator_neutral = True
             self.gait.cancel()
             self._stop_requested.set()
-        elif self.gait.pending is not None and self.gait.pending['route'] == 'start_key':
-            # 앱 START 키 (A7): 결과만 끝낸다. 앱 STOP 잠금 (_operator_stop) 이 남아 START 가 붙으면 실행기에 정지 묶음이 간다.
-            self.gait.cancel()
 
     def _posture_finish(self, status, code, sdk_code):
         job, self._posture = self._posture, None
@@ -551,6 +553,10 @@ class Go2Sink:
                         0 <= self.now()-self._feedback_received <= FEEDBACK_MAX_AGE_S):
                     self._operator_stop = False
                     self._runner_relatched = False
+                    if self.runner is not None and not self._runner_stopping:
+                        # 실행기는 잠긴 채 뜬다 (H4). 조종권자의 명시적 풀기가 순정 중에도 실행기 잠금을 풀게 한다
+                        # (Codex r3 P1 #1). START 중이면 _runner_output 의 _runner_stopping 길이 같은 창을 연다.
+                        self._runner_release_until = self.now() + RUNNER_RELEASE_S
                     self.latched = False
                     self._posture_stop_only = False
                     self._neutral_required = True
@@ -852,6 +858,13 @@ class Go2Sink:
         """START 이고 실행기 길이 있으면 참: 순정 SDK 이동 · 정지 RPC 를 보내지 않고 실행기로만 낸다."""
         return self.runner is not None and start_active()
 
+    def _runner_sync(self):
+        """순정 중 (START 표시 파일 없음) 실행기 정지 잠금 맞추기 (Codex r3 P1 #1 · #2): 속도는 보내지 않고 정지 묶음 ·
+        풀기만 START 때와 같은 규칙으로 보낸다. 새로 뜬 실행기는 잠긴 채라, 조종권자의 명시적 잠금 풀기 뒤에야
+        앱 START 키가 받아진다. 실행기가 없으면 (FH_START_MOVE_PORT 없음) 아무것도 안 한다."""
+        if self.runner is not None:
+            self._runner_output(None)
+
     def _runner_output(self, velocity, movement_epoch=None):
         # Move RPC 와 같은 관문: 리모컨 · 잠금 · 새 STOP 세대 · 손 떼기 대기면 0.
         # 앱 STOP 은 리모컨에 양보하지 않는다 (팀장 11/28): 실행기가 막대보다 먼저 받는 정지 묶음.
@@ -885,9 +898,11 @@ class Go2Sink:
             if not self._operator_stop and self._runner_release_until is not None:
                 if status is not None and not locked:
                     self._runner_release_until = None   # 실행기가 풀림을 알려 옴
+                elif velocity is None and now >= self._runner_release_until:
+                    self._runner_release_until = None   # 순정 중: 응답 없는 실행기에 풀기를 끝없이 보내지 않는다
                 else:
                     self.runner.stop(False, self._runner_stop_id)
-            if not self._operator_stop:
+            if not self._operator_stop and velocity is not None:
                 ok = (velocity != ZERO and not self._remote_active() and not self.latched
                       and not self._closed.is_set() and not self._wait_operator_neutral
                       and movement_epoch == (self.generation, self._last_remote_activity))
@@ -1030,8 +1045,11 @@ class Go2Sink:
                     self._runner_output(velocity if moving else ZERO, movement_epoch)
                 elif urgent or self.latched:
                     self._stop_output(self.client)
+                    self._runner_sync()
                 elif self._posture is None and not self.actions.busy and self._walkable():
                     self._movement_rpc(self.client, 'Move', velocity, movement_epoch=movement_epoch)
+                if not self._start_route() and not (urgent or self.latched):
+                    self._runner_sync()
                 self._posture_step()
                 self.actions.step()
                 self.actions.runner_acks()

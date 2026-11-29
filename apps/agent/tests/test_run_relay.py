@@ -332,6 +332,7 @@ def test_run_start_and_resume_refused_while_a_gait_switch_runs(cloud):
     r.run_id = uid()
     server_control(r)
     gait = r.hub.session.gait_handler = SimGait()
+    r.hub.session._gait_gen = r.hub.session.core.stop_gen   # as Session._gait sets it on acceptance
     gait.job = ('g-1', 'start', time.monotonic() + 60)  # a switch in progress
     got = send_run(r, 'run.start')
     assert (got['status'], got['code']) == ('REJECTED', 'GAIT_BUSY') and r.actions.goals == []
@@ -344,3 +345,21 @@ def test_run_start_and_resume_refused_while_a_gait_switch_runs(cloud):
     got = send_run(r, 'run.control', op='resume')
     assert (got['status'], got['code'], got['op']) == ('REJECTED', 'GAIT_BUSY', 'resume')
     assert r.runs.snapshot()['status'] == 'PAUSED'
+
+
+def test_run_frame_after_a_watchdog_trip_cancels_the_due_gait_switch(cloud):
+    """Codex A7 r3 P2: an output watchdog trip during a switch beats its due timer, even when a run frame
+    is the first thing to look at the switch (before, observer's bare refresh() committed SUCCEEDED)."""
+    from foothold_agent.mujoco_bridge.gait import SimGait
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    server_control(r)
+    session = r.hub.session
+    gait = session.gait_handler = SimGait()
+    session._gait_gen = session.core.stop_gen
+    gait.job = ('g-1', 'start', time.monotonic() - 1)   # timer already due
+    seen = session._output_stall_seen
+    session.output_safety = lambda: ((seen or 0) + 1, False)   # the watchdog tripped meanwhile
+    send_run(r, 'run.start')
+    assert (gait.result['status'], gait.result['code'], gait.mode) == ('FAILED', 'GAIT_CANCELLED', 'classic')

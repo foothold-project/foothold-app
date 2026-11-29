@@ -420,3 +420,80 @@ def test_factory_start_marker_without_policy_times_out_not_ok(tmp_path, monkeypa
     clock.value += DEADLINE_S   # 실행기 상태도 낡음 (0.2 초 넘김)
     session._state()
     assert result(sink) == ('FAILED', 'GAIT_TIMEOUT') and sink.gait.pending is None
+
+
+# ---- Codex A7 r3 (fff42c96): 순정 중 실행기 잠금 맞추기 · 앱 START 끊기 · 넘김 중 입력 붙잡기 · 맞는 회신 ----
+
+def test_fresh_runner_is_released_by_the_explicit_unlock_and_takes_app_start(tmp_path, monkeypatch, runner):
+    # P1 #1: 새로 뜬 실행기는 잠긴 채다. 순정 중 조종권자의 잠금 풀기가 실행기 잠금도 풀어 앱 START 가 받아진다
+    runner.locked = True
+    (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    runner.serve()   # 잠금 풀기 뒤 보낸 stop=0 묶음
+    assert 0 in runner.stops and not runner.locked
+    gait(frame, 'start', request_id='u1')
+    runner.serve(phase='high', key_result='STARTED'); sink.drain()
+    assert runner.keys[-1]['key'] == 'START+UP' and sink.gait.pending['code'] == 'RUNNER_STARTED'
+
+
+@pytest.mark.parametrize('how', ['user_stop', 'lease_lost'])
+def test_app_start_in_flight_is_cancelled_on_the_runner_too(tmp_path, monkeypatch, runner, how):
+    # P1 #2: 순정 중 (표시 파일 전) STOP · 조종권 잃음이면 결과만이 아니라 실행기에 정지 묶음이 간다.
+    # 실행기는 앱이 시작한 START 의 넘겨받기 · 서기를 그 정지에 끊는다 (runner_test A7 Codex r3 P1).
+    (_, sink, _, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='s1')
+    runner.serve(phase='acquiring', key_result='STARTED'); sink.drain()
+    assert sink.gait.pending['code'] == 'RUNNER_STARTED' and not flag.exists()
+    runner.stops.clear()
+    if how == 'user_stop':
+        frame('stop', cause=how, stop_ref=1)
+    else:
+        session.lease_confirmed = False
+        sink.automatic_stop_allowed(session)
+    sink.drain(); sink.drain()
+    runner.serve()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink._operator_stop
+    assert runner.stops and set(runner.stops) == {1}, '순정 중에도 실행기에 정지 묶음'
+
+
+def test_drive_input_is_held_through_app_start_and_needs_a_fresh_neutral(tmp_path, monkeypatch, runner):
+    # P1 #3: 넘김 중 막대 입력은 순정 Move 로 나가지 않고, 끝난 뒤 손 뗌 한 번을 받아야 움직인다
+    (clock, sink, normal, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='h1')
+    assert sink.movement_reason(neutral=True) == 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+    with sink._lock:
+        sink.pending = (.5, 0., 0.)   # 문을 지나 들어온 것처럼 놓아도
+    normal.calls.clear()
+    for _ in range(5):
+        clock.value += .1   # 서버 길 경사가 오를 시간
+        sink.drain()
+    assert all(args == (0., 0., 0.) for name, args in normal.calls if name == 'Move'), normal.calls
+    sink.gait.cancel()   # 넘김이 끝남 (여기서는 취소)
+    assert sink.movement_reason(neutral=False) == '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요'
+    assert sink.movement_reason(neutral=True) is None
+
+
+def test_runner_acks_reads_the_pending_gait_once(tmp_path, monkeypatch, runner):
+    # P2: 출력 스레드가 pending 을 두 번 읽는 사이 세션 스레드가 지우면 TypeError (출력 고장) 였다
+    (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='r1')
+    p = sink.gait.pending
+    reads = iter([p, None])
+    gait_type = type(sink.gait)
+    monkeypatch.setattr(gait_type, 'pending', property(lambda self: next(reads, None), lambda self, v: None),
+                        raising=False)
+    sink.actions.runner_acks()   # 예전 코드: 두 번째 읽기가 None -> TypeError
+
+
+def test_policy_without_this_requests_started_ack_is_not_ok(tmp_path, monkeypatch, runner):
+    # P2: 앱 키가 떨어지고 리모컨이 START 를 붙여 policy 가 돼도 이 요청의 성공이 아니다 (마감에 GAIT_TIMEOUT)
+    from foothold_agent.go2_direct.gait import DEADLINE_S
+    (clock, sink, _, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='n1')
+    runner.serve(reply=False)   # 키 묶음이 떨어짐: 회신 없음
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    session._state()
+    assert sink.gait.pending is not None and sink.gait.pending['code'] == 'RUNNER_SENT'
+    clock.value += DEADLINE_S
+    session._state()
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')

@@ -236,6 +236,7 @@ void AppInput::apply(Tick now, LowState& state) {
     if (stop_ || remote_ || (velocity_ && now - velocity_stamp_ > app_velocity_timeout)) velocity_.reset();
     state.app_want = velocity_;
     state.app_stop = stop_;
+    state.app_start = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.velocity || entry.packet.stop) continue;
@@ -244,6 +245,7 @@ void AppInput::apply(Tick now, LowState& state) {
         else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
         else {
             state.remote.keys |= entry.packet.keys;
+            state.app_start = entry.packet.keys == (start | up);
             entry.applied = true;
         }
     }

@@ -211,6 +211,7 @@ const char* event_name(Event event) {
     case Event::app_drop: return "APP_DROP";
     case Event::handover_refused: return "HANDOVER_REFUSED";
     case Event::gait_cancelled: return "GAIT_CANCELLED";
+    case Event::app_start_cancelled: return "APP_START_CANCELLED";
     }
     return "UNKNOWN";
 }
@@ -407,6 +408,7 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
     next_policy_ = scheduled + 20ms;
     fall_since_.reset();
     phase_ = Phase::policy;
+    app_started_ = false;  // in policy app STOP zeroes the walk like any START (infer)
     observer_.event(now, Event::policy_start, {options_.map == MapMode::off ? "off" : "reconstruction"});
 }
 
@@ -456,6 +458,7 @@ void Runner::run_move(Tick now, Tick scheduled, const LowState& state, const Vec
 }
 
 void Runner::return_to_factory(Tick now) {
+    app_started_ = false;
     phase_ = Phase::returning;
     attempts_ = 0;
     confirm_return_ = false;
@@ -662,6 +665,25 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         recover_gait(now);
         return;
     }
+    // App STOP cancels an app-started START before policy (A7 Codex r3 P1, SF-02 · SF-04): acquisition
+    // aborts back to factory; a stand-up sits down under control and returns to factory. A START from the
+    // physical remote is not cancelled here (app STOP still zeroes its walk in policy).
+    if (app_started_ && state.app_stop) {
+        if (phase_ == Phase::acquiring && !mode_pending_) {
+            // No mode call in flight: give up before low-level is taken (the body stays in factory).
+            // With a call in flight, wait: if it lands in low the stand-up below sits down instead of the
+            // damp an aborted acquisition would do from a standing body.
+            observer_.event(now, Event::app_start_cancelled, {"acquiring"});
+            app_started_ = false;
+            abort_acquire_ = true;
+        } else if (standing_up && !invalid) {
+            observer_.event(now, Event::app_start_cancelled, {"standing_up"});
+            app_started_ = false;
+            return_after_sit_ = true;
+            sit(now, q, stale);
+            return;
+        }
+    }
     if (phase_ == Phase::acquiring) {
         acquire(now, q, shutdown_ || emergency || stale || invalid ||
                         (options_.map == MapMode::reconstruction && !frame));
@@ -774,7 +796,10 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if ((phase_ == Phase::high || phase_ == Phase::damping) &&
         pressed(keys, start_button | up_button)) {
+        const auto from = phase_;
+        app_started_ = state.app_start;
         start(now, q, grav);
+        if (phase_ == from) app_started_ = false;  // refused (tilted): nothing started
         return;
     }
     if (pressed(keys, start_button | down_button)) {

@@ -446,10 +446,8 @@ class Observer:
             self.server_run is None or (op == 'start' and f.get('run_id') == self.server_run))
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
-        gait = h.session.gait_handler
-        if gait is not None:
-            gait.refresh()  # a switch whose time is up is no longer pending
-        if op in ('start', 'resume') and gait is not None and gait.busy:
+        # the session's safety-aware path: a watchdog trip beats a due timer (Codex A7 r3 P2)
+        if op in ('start', 'resume') and h.session.gait_switching():
             # Codex A7 P2 #3 (90ab940f): a run's executor writes past _command_input, so it never starts or
             # resumes over a running gait switch. run_result.code is an open string.
             return done('GAIT_BUSY')

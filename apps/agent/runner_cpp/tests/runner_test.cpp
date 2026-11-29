@@ -745,6 +745,30 @@ int main() {
         require(remote.runner.phase() == live.runner.phase(), "app and remote START end in the same phase");
     }
     {
+        // A7 Codex r3 P1: app STOP cancels an app-started START before policy. The stand-up sits down under
+        // control and returns to factory; it never reaches policy. A START from the remote is not cancelled.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        require(acked(live.app_tick(app, {live.key("START+UP", "StartPolicy", "x1")}), "STARTED"), "app START");
+        live.app_tick(app);
+        const auto before = live.runner.phase();
+        require(before == Phase::acquiring || before == Phase::standing || before == Phase::folding, "taking over");
+        live.app_tick(app, {live.stop(true)});
+        require(live.events.ordered({Event::app_start_cancelled}), "app STOP must cancel the app START");
+        for (int i = 0; i < 1600; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.factory &&
+                    !live.events.ordered({Event::policy_start}),
+                "a cancelled app START sits and returns to factory without entering policy");
+        Rig remote(true);
+        AppInput remote_app(remote.events, token);
+        remote.app_tick(remote_app, {}, start);
+        remote.app_tick(remote_app, {remote.stop(true)});
+        for (int i = 0; i < 800; ++i) remote.app_tick(remote_app);
+        require(remote.runner.phase() == Phase::policy && !remote.events.ordered({Event::app_start_cancelled}),
+                "app STOP does not cancel a START from the physical remote (it zeroes the walk in policy)");
+    }
+    {
         // A7 dry-run: the same app START reaches the start branch with zero LowCmd writes.
         Rig dry(false);
         AppInput app(dry.events, token);

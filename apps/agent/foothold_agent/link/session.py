@@ -236,10 +236,7 @@ class Session:
             self.core.reason = reason
 
     def _command_input(self, axes):
-        if self.gait_handler is not None:
-            self._gait_watch()
-            self.gait_handler.refresh()  # a switch whose time is up no longer drops input
-        if self.gait_handler is not None and self.gait_handler.busy:
+        if self.gait_switching():
             # A running switch drops every input, zero included, and keeps need_neutral (Codex A7 P2 #1,
             # 90ab940f): a stick still held through the switch never moves the body after it, only a
             # neutral sent once the switch ended does. No persistent latch (SF-02).
@@ -295,6 +292,16 @@ class Session:
             return
         if (self.core.st or {}).get('fallen') or self.core.stop_gen != self._posture_gen:
             handler.cancel('STOPPED')
+
+    def gait_switching(self):
+        """True while a simulated gait switch still runs. Safety first (Codex A7 r3 P2): the output watchdog
+        and any new stop generation cancel it before a due timer may report SUCCEEDED."""
+        if self.gait_handler is None:
+            return False
+        self._sync_output_hold()
+        self._gait_watch()
+        self.gait_handler.refresh()
+        return self.gait_handler.busy
 
     def _gait_watch(self):
         """Any lock taken while a switch runs (STOP from any path, episode change, output stall: a new
