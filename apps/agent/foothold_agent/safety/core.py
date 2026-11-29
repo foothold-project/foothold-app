@@ -167,6 +167,7 @@ class Core:
         self.velocity_projection = velocity_projection
         self.speed_cap = None       # 로봇별 속도 상한 m/s (서버 t='limits'). applied() 의 |(vx, vy)| 를 자른다. None = 그대로
         self.controller = None      # 조종권을 가진 연결 id
+        self.control_gen = 0        # 조종권 세대: 쥠 · 넘김 · 잃음마다 +1 (음성이 받아쓰는 동안 바뀌었는지 보려고, 관문에는 안 씀)
         self.latch = False          # 앱 STOP 래치
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
@@ -255,14 +256,14 @@ class Core:
         if self.controller not in (None, cid):
             return False
         if self.controller != cid:
-            self.controller = cid; self._void(); self.ev('ok', f'조종권 얻음 · {who}')
+            self.controller = cid; self.control_gen += 1; self._void(); self.ev('ok', f'조종권 얻음 · {who}')
         return True
 
     def drop(self, cid, why, *, cause=None, source="agent"):
         """조종권을 잃으면(반납·끊김·숨김·로그아웃) 0 + STOP 잠금 — 다음 조종자는 «STOP 해제»부터(정지 뒤 재움직임 원인 미확인이라 보수적으로)"""
         if self.controller == cid:
             cause = cause if cause is not None else (STOP_CAUSES.get(why, "lease_changed") if isinstance(why, str) else "lease_changed")
-            self.controller = None; self._lock(cause, source)
+            self.controller = None; self.control_gen += 1; self._lock(cause, source)
             self.lock_log.emit("release", cause, source)
             self.ev('warn', f'조종권 해제 · {why} → 명령 0 · STOP 잠금')
 
@@ -270,7 +271,7 @@ class Core:
         """정상 넘김 (팀장 11/28 19:24): 조종권만 놓는다. 0 · 입력 폐기 · 다음 비영은 새 손 뗌 뒤. 잠그지 않고,
         이미 있던 잠금 (STOP · 넘어짐 · 고장 · 끊김) 은 그대로 둔다."""
         if self.controller == cid:
-            self.controller = None; self._void()
+            self.controller = None; self.control_gen += 1; self._void()
             self.lock_log.emit("release", cause, source)
             self.ev('ok', f'조종권 넘김 · {why} → 명령 0 · 잠금 없음')
 

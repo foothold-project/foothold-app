@@ -8,17 +8,25 @@ unitree_cloud.py 를 그대로 쓴다. 그 도구의 unitree-fetch-aes-key 는 �
   python3 go2_key.py list --email <계정 메일>                       # SN · 별명 · 키 있음/없음 (키 값 없음)
   python3 go2_key.py save --email <계정 메일> --sn <SN> --out <파일>  # 키를 파일로 (600)
   python3 go2_key.py check <파일>                                   # 권한 · 꼴만 확인
-비밀번호는 묻는 칸에 친다 (명령 줄 · 셸 기록에 남지 않게).
+  save · check 에 --env <foothold.env> 를 주면 그 파일의 GO2_WEBRTC_AES_KEY 줄에도 쓰고 · 본다 (600 · 백업 .bak-HHMM).
+  python3 go2_key.py sync --env <foothold.env> --jetson nvidia@192.168.50.2   # foothold.env ↔ Jetson 키 파일 맞추기
+비밀번호는 묻는 칸에 친다 (명령 줄 · 셸 기록에 남지 않게). 키는 ssh 의 표준 입력으로만 건넌다 (명령 줄에 안 씀).
 """
 import argparse
 import getpass
+import hashlib
 import importlib.util
 import os
 import re
+import shlex
 import stat
+import subprocess
 import sys
+import time
 
 HEX32 = re.compile(r'[0-9a-fA-F]{32}')
+ENV_KEY = 'GO2_WEBRTC_AES_KEY'
+JETSON_KEY = '/home/nvidia/foothold-robot/private/go2_aes.key'
 
 
 def load_cloud():
@@ -71,6 +79,89 @@ def write_key(path, key):
     os.replace(tmp, path)
 
 
+def env_get(path, name=ENV_KEY):
+    """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                if line.startswith(name + '='):
+                    return line[len(name) + 1:].strip() or None
+    except FileNotFoundError:
+        return None
+    return None
+
+
+def env_set(path, value, name=ENV_KEY):
+    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            lines = f.readlines()
+        backup = f'{path}.bak-{time.strftime("%H%M")}'
+        if not os.path.exists(backup):
+            write_text(backup, ''.join(lines))
+    except FileNotFoundError:
+        lines = []
+    out, done = [], False
+    for line in lines:
+        if line.startswith(name + '='):
+            if not done:
+                out.append(f'{name}={value}\n')
+            done = True
+        else:
+            out.append(line)
+    if not done:
+        if out and not out[-1].endswith('\n'):
+            out[-1] += '\n'
+        out.append(f'{name}={value}\n')
+    write_text(path, ''.join(out))
+
+
+def write_text(path, text):
+    tmp = path + '.new'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, text.encode('utf-8'))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def digest(key):
+    return hashlib.sha256(key.strip().lower().encode('ascii')).hexdigest()
+
+
+def ssh(host, command, data=None, run=subprocess.run):
+    return run(['ssh', '-o', 'BatchMode=yes', host, command], input=data, capture_output=True, timeout=30)
+
+
+def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
+    """foothold.env 에 키가 있으면 Jetson 파일로, 없고 Jetson 파일이 쓸 만하면 foothold.env 로. 끝에 sha256 이 같은지만 말한다."""
+    local = env_get(env_path)
+    if local is not None and not HEX32.fullmatch(local):
+        return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
+    q = shlex.quote(remote)
+    folder = shlex.quote(os.path.dirname(remote))
+    if local:
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && cat > {q}.new && chmod 600 {q}.new && mv {q}.new {q}',
+                (local.lower() + '\n').encode('ascii'), run)
+        if r.returncode:
+            return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'
+        moved = 'foothold.env → Jetson'
+    else:
+        r = ssh(host, f'test "$(stat -c %a {q})" = 600 && head -c 64 {q}', None, run)
+        remote_key = r.stdout.decode('ascii', 'replace').strip() if r.returncode == 0 else ''
+        if not HEX32.fullmatch(remote_key):
+            return 1, '양쪽 다 키 없음 (foothold.env 줄 없음 · Jetson 파일 없음 또는 600 아님)'
+        env_set(env_path, remote_key.lower())
+        local, moved = remote_key, 'Jetson → foothold.env'
+    r = ssh(host, f'sha256sum < {q}', None, run)
+    # Jetson 쪽은 「값 + 줄바꿈」 의 해시
+    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256((local.lower() + '\n').encode()).hexdigest().encode()]
+    return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
+
+
 def login(args):
     cloud_mod = load_cloud()
     cloud = cloud_mod.UnitreeCloud(region=args.region, device_type='Go2', impersonate=args.impersonate)
@@ -91,17 +182,40 @@ def main(argv=None):
         s.add_argument('--email', required=True)
         s.add_argument('--region', choices=['global', 'cn'], default='global')
         s.add_argument('--impersonate', default=None, help='WAF 에 막히면 chrome120')
+        if name == 'list':
+            s.add_argument('--fields', action='store_true', help='클라우드 칸 이름 · 비었는지 (값 없음)')
         if name == 'save':
             s.add_argument('--sn', required=True)
-            s.add_argument('--out', required=True)
+            s.add_argument('--out')
+            s.add_argument('--env', help='foothold.env: GO2_WEBRTC_AES_KEY 줄에도 씀')
     c = sub.add_parser('check')
-    c.add_argument('path')
+    c.add_argument('path', nargs='?')
+    c.add_argument('--env')
+    y = sub.add_parser('sync')
+    y.add_argument('--env', required=True)
+    y.add_argument('--jetson', required=True, help='ssh 이름 (예: nvidia@192.168.50.2)')
+    y.add_argument('--remote', default=JETSON_KEY)
     args = p.parse_args(argv)
 
     if args.cmd == 'check':
-        ok, why = check_file(args.path)
-        print(('키 파일 쓸 수 있음 (32 hex · 600)' if ok else '키 파일 못 씀: ' + why) + ' · ' + args.path)
-        return 0 if ok else 1
+        code = 0
+        if args.path:
+            ok, why = check_file(args.path)
+            print(('키 파일 쓸 수 있음 (32 hex · 600)' if ok else '키 파일 못 씀: ' + why) + ' · ' + args.path)
+            code |= not ok
+        if args.env:
+            value = env_get(args.env)
+            ok = value is not None and bool(HEX32.fullmatch(value))
+            print(f'{ENV_KEY}: ' + (f'있음 (길이 {len(value)})' if value else '없음') + ('' if ok or not value else ' · 꼴 틀림') +
+                  ' · ' + args.env)
+            code |= not ok
+        return int(code)
+    if args.cmd == 'sync':
+        code, said = sync(args.env, args.jetson, args.remote)
+        print(said)
+        return code
+    if args.cmd == 'save' and not (args.out or args.env):
+        p.error('save 에는 --out 이나 --env 가 하나는 있어야 합니다')
 
     _, devices = login(args)
     if args.cmd == 'list':
@@ -110,15 +224,23 @@ def main(argv=None):
             online = '?' if d.online is None else ('켜짐' if d.online else '꺼짐')
             print(f'  SN {d.sn} · 별명 {d.alias or "-"} · {d.series or "-"} {d.model or ""} · {online} · '
                   f'키 {"있음" if d.key else "없음 (펌웨어 1.1.15 아래면 필요 없음)"}')
+            if args.fields:  # 클라우드가 돌려준 칸 이름과 비었는지만 (값은 찍지 않음): 키가 다른 이름 칸에 오는지 보려고
+                raw = getattr(d, 'raw', None) or {}
+                print('    칸: ' + ' · '.join(f'{k}({"값" if raw[k] not in (None, "", [], {}) else "빔"})' for k in sorted(raw)))
         return 0
     for d in devices:
         if d.sn == args.sn:
             if not d.key or not HEX32.fullmatch(d.key.strip()):
                 print('이 로봇은 계정에 있지만 키가 비어 있습니다 (펌웨어 1.1.15 아래면 키 없이 붙음)')
                 return 1
-            write_key(args.out, d.key.strip())
-            ok, why = check_file(args.out)
-            print(('저장함 (32 hex · 600): ' if ok else f'저장했지만 확인 실패 ({why}): ') + args.out)
+            ok = True
+            if args.out:
+                write_key(args.out, d.key.strip())
+                ok, why = check_file(args.out)
+                print(('저장함 (32 hex · 600): ' if ok else f'저장했지만 확인 실패 ({why}): ') + args.out)
+            if args.env:
+                env_set(args.env, d.key.strip().lower())
+                print(f'저장함 ({ENV_KEY} 줄 · 600): ' + args.env)
             return 0 if ok else 1
     print(f'SN {args.sn} 이 이 계정 ({args.region}) 에 없습니다. list 로 SN 을 다시 보세요')
     return 1

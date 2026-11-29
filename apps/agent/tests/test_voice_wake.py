@@ -34,9 +34,9 @@ def test_wake_match(text, hit):
     assert (got[1] if got else None) == hit, got
 
 
-def test_similar_sounding_name_also_wakes():
-    # 알려진 한계: 이름과 비슷한 소리 (풋볼) 도 깨운다. 깨움은 대답 소리 · 6 초 듣기뿐, 명령은 따로 맞아야 움직인다.
-    assert match('헤이 풋볼', NAMES) is not None
+def test_similar_sounding_name_no_longer_wakes():
+    # A24 의 알려진 한계 (풋볼도 깸) 는 「헤이」 한 덩어리 비교 때문이었음. 이름 쪽 자모를 따로 세면서 (Codex P1) 없어짐.
+    assert match('헤이 풋볼', NAMES) is None
 
 
 def test_english_alias():
@@ -274,7 +274,7 @@ def test_runner_wake_command_and_event(h):
 def test_runner_without_wake_word_sends_nothing(h):
     pcm = quiet(1) + tone(0.7) + quiet(1) + tone(0.6) + quiet(1)
     relay = fake_relay([])
-    r, io = drive_runner(h, scripted_local(['앞으로 가', '멈춰']), relay, pcm)
+    r, io = drive_runner(h, scripted_local(['앞으로 가', '안녕하세요']), relay, pcm)
     assert r.log == [] and relay.sent == [] and io.played == [] and voice_events(h) == []
 
 
@@ -324,3 +324,88 @@ def test_recordings_with_real_wake_model(name, kinds, local):
             if kind != 'ignore':
                 got.append(kind)
     assert got == kinds, (name, flow.last)
+
+
+# ---------------------------------------------------------------- Codex P1 (11/29 20:19)
+
+@pytest.mark.parametrize('text, names', [('헤이', ['X']), ('헤이 앞으로 가', ['X']), ('헤이요 멈춰', ['X']),
+                                         ('하이 전진', ['X']), ('헤이', ['봇']), ('헤이 후진', ['엑스'])])
+def test_greeting_alone_is_not_the_name(text, names):
+    # (a) 짧은 이름이면 「헤이」 까지 한 덩어리 비교가 인사말만으로 지나갔음
+    assert match(text, names) is None
+
+
+def test_short_names_still_wake():
+    assert match('헤이 X', ['X']) is not None and match('헤이 엑스 앞으로', ['엑스'])[1] == '앞으로'
+    assert match('비이 풋홀드 앞으로', NAMES)[1] == '앞으로'
+
+
+def test_flow_stop_words_need_no_name():
+    # (a) 정함: 정지 말은 이름 없이도 (정지 우선). 다른 명령은 이름이 있어야 한다.
+    clock = Clock()
+    flow = Flow({b'1': '멈춰', b'2': '앞으로 가', b'3': '정지!', b'4': '복귀해'}.get, NAMES, now=clock)
+    assert flow.step(b'1') == ('stop', b'1')
+    assert flow.step(b'2') == ('ignore', None)
+    assert flow.step(b'3') == ('stop', b'3')
+    assert flow.step(b'4') == ('ignore', None)
+
+
+def test_runner_stop_without_name_latches_without_server(h):
+    pcm = quiet(1) + tone(0.6) + quiet(1)
+    relay = fake_relay([])
+    r, _ = drive_runner(h, scripted_local(['멈춰']), relay, pcm)
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == ['stopped']
+    assert h.hub.session.core.latch and voice_events(h)[-1]['command'] == 'stop'
+
+
+@pytest.mark.parametrize('between', ['stop_unlock', 'take_release'])
+def test_control_changed_while_transcribing_drops_the_command(h, between):
+    # (b) 받아쓰는 동안 STOP · 풀기 · 반납 (또는 남이 쥐었다 놓음) 이 끼면, 끝난 뒤 빈 조종권으로 그 전 말대로 움직이지 않는다.
+    pcm = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    results = [FORWARD]
+    sent = []
+    holder = {}
+
+    def relay(wav):
+        sent.append(wav)
+
+        def interleave():
+            peer = holder['peer']
+            assert h.take(peer)['ok']
+            if between == 'stop_unlock':
+                h.hub.stop(cause='user_stop')
+                h.unlock(peer)
+            assert h.send(peer, 'lease.release')['ok']
+            holder['free'] = h.hub.owner is None and not h.hub.session.core.latch
+        done = threading.Event()
+
+        def call():
+            try:
+                interleave()
+            except BaseException as error:
+                holder['error'] = repr(error)
+            finally:
+                done.set()
+        holder['loop'].call_soon_threadsafe(call)
+        done.wait(5)
+        return results.pop(0)
+    holder['peer'] = h.connect()[0]  # 앱 (폰) 하나가 붙어 있음
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드']), relay, pcm=pcm)
+    before = len(h.outputs)
+    with LoopThread() as loop:
+        holder['loop'] = loop
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.run()
+    assert 'error' not in holder, holder.get('error')
+    assert holder['free']  # 끝났을 때는 빈 조종권 · 잠김 없음: 옛 코드는 여기서 움직였음
+    assert [o for k, o in r.log if k == 'command'] == ['stale']
+    assert not moved(h, before)
+    event = voice_events(h)[-1]
+    assert event['outcome'] == 'stale' and '바뀌어' in event['reason']
+
+
+def test_stop_is_never_dropped_as_stale(h):
+    a = actor(h)
+    mark = a.mark()
+    h.hub.stop(cause='user_stop')
+    assert run(h, a.execute({'transcript': '멈춰', 'command': 'stop'}, mark=mark)) == 'stopped'

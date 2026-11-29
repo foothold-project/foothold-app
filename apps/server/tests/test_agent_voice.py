@@ -66,10 +66,15 @@ def test_wake_word_gate_on_the_app_path(client, seeded, rt, monkeypatch):
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, headers) as ws:
         before = rt.arbiter.robot(str(rid)).stop_ref
-        for text in ('앞으로 가', '멈춰', '안녕하세요', '헤이 구글 멈춰'):
+        for text in ('앞으로 가', '안녕하세요', '헤이 구글 앞으로', '헤이 복귀해'):
             rt.voice = Fake(text)
             assert wake(client, rid, headers).json() == {'woke': False, 'result': None}  # 깨우기 말 없음: 글도 안 돌려주고 정지도 없음
         assert rt.arbiter.robot(str(rid)).stop_ref == before
+        # 정지 말은 이름 없이도 (정지 우선 · mai 11/29 20:19)
+        rt.voice = Fake('멈춰')
+        body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
+        assert body.woke and body.result.command == 'stop' and body.result.stop_delivered is True
+        receive(ag, 'stop')
         rt.voice = Fake('헤이 풋홀드')
         assert wake(client, rid, headers).json() == {'woke': True, 'result': None}
         rt.voice = Fake('헤이 풋홀드 앞으로')

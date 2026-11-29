@@ -16,6 +16,8 @@ _V = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'
 _T = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'
 # 받아쓰기가 「헤이」 를 영어로 적거나 ㅎ 을 흘리는 경우 (에이) 를 같은 소리로 본다.
 HEY = ('헤이', '에이', '해이', 'hey', 'hay', 'hi', '하이')
+# 정지 말은 이름 없이도 받는다 (정지 우선 · mai 11/29 20:19). 서버 voice.STOP_WORDS 와 같음.
+STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
 
 
 def flat(text):
@@ -58,10 +60,14 @@ def match(text, names, threshold=0.75):
                 if score >= need and (best is None or score > best[0]):
                     best = (round(score, 3), rest[cut:])
         # 「헤이」 까지 한 덩어리로 견준다: 받아쓰기가 첫 소리를 바꿔 적는 경우 (비이 풋홀드 · 해이풋홀드).
+        # 단, 이름 쪽 자모가 threshold 만큼 실제로 맞아야 한다: 짧은 이름 (X) 은 「헤이」 만으로도 전체 점수가 높게 나옴 (Codex P1).
+        greet = len(jamo('헤이'))
         whole = jamo('헤이' + flat(name))
         for cut in range(1, min(len(f), len(name) + 5) + 1):
-            score = SequenceMatcher(None, whole, jamo(f[:cut])).ratio()
-            if score >= threshold + 0.03 and (best is None or score > best[0]):
+            matcher = SequenceMatcher(None, whole, jamo(f[:cut]))
+            score = matcher.ratio()
+            named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in matcher.get_matching_blocks())
+            if score >= threshold + 0.03 and named >= threshold * len(n) and (best is None or score > best[0]):
                 best = (round(score, 3), f[cut:])
     return best
 
@@ -128,7 +134,7 @@ class Flow:
     """깨움 → 명령 한 마디. step(말) 은 할 일 하나를 돌려준다.
 
     ('ignore', None): 깨우기 말 아님 (소리는 버린다) · ('wake', None): 대답하고 다음 한 마디를 기다림 ·
-    ('command', 말): 이 말을 서버로 · ('timeout', None): 기다리다 아무 말 없음.
+    ('command', 말): 이 말을 서버로 · ('stop', 말): 이름 없는 정지 말 (바로 정지) · ('timeout', None): 기다리다 아무 말 없음.
     """
 
     def __init__(self, local, names, *, now, listen_s=6.0, threshold=0.75):
@@ -152,6 +158,9 @@ class Flow:
         hit = match(heard, self.names, self.threshold)
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
+            if any(w in flat(heard) for w in STOP_WORDS):
+                self.last = {'heard': heard, 'score': None}
+                return 'stop', utterance  # 이름 없는 정지: 서버에 묻지 않고 로봇 안에서 바로 (runner)
             return 'ignore', None
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
             return 'command', utterance
