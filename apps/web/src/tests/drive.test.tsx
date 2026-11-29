@@ -20,6 +20,7 @@ import { driveBlock } from '../fake';
 import { EN } from '../lang.en';
 import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
+import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
 import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
@@ -2674,6 +2675,16 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     expect(lastAxes()).toEqual([0, 0, 0]);
     click(btn('닫기')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 시트를 닫아도 쥐던 포인터는 되살리지 않음
     ptr(fwd, 'pointerup'); fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);     // 떼고 새로 누르면 움직임
+  });
+
+  // app-reviewer 3 차 하 3 (변이 C5): 시트 · ⋯ 를 열면 말 이동(A6)도 끊는다 — 그 전에 보낸 말의 답이 열린 뒤 와도 움직이지 않음(MOB 6469fd58)
+  it('시트를 열면 말로 준 이동이 끊김: 열기 전에 보낸 말의 「앞으로」 답이 뒤에 와도 「낡은 답」 으로 버림', () => {
+    mount(true, 'u-park', '#/drive/r7', SD); serve(PARK, 'r7');
+    click(btn('조종'));
+    const at = voiceAt('r7');   // 말하기를 누른 순간의 맥락
+    click($('.dv-sheets button')); tick(100);
+    expect(applyVoice('r7', { transcript: '전진.', command: 'forward', drive: { axes: [0.5, 0, 0], duration_s: 2 } } as never, () => {}, false, at)).toBe(`${heard('전진.')} · 앞으로: ${VOICE_STALE}`);
+    expect(voiceAxes('r7')).toBeNull();
   });
 
   it('[조정 21:26] 폰 조종: state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐 · 웹은 0 을 끼워 넣지 않음', () => {
