@@ -452,8 +452,8 @@ def floors(seeded):
     with DBSession(engine) as db:
         foreign_org = db.get(User, seeded['users']['foreign']).org_id
         made = {}
-        for key, org in [('ours', seeded['org']), ('gone', seeded['org']), ('foreign', foreign_org)]:
-            site = Site(org_id=org, name='층 ' + key); db.add(site); db.flush()
+        for key, org in [('ours', seeded['org']), ('gone', seeded['org']), ('foreign', foreign_org), ('sim', seeded['org'])]:
+            site = Site(org_id=org, name='층 ' + key, purpose='SIM' if key == 'sim' else 'REAL'); db.add(site); db.flush()
             building = Building(org_id=org, site_id=site.id, name='건물 ' + key); db.add(building); db.flush()
             floor = Floor(org_id=org, building_id=building.id, name='층 ' + key, level=1,
                           archived_at=now() if key == 'gone' else None)
@@ -515,7 +515,7 @@ def test_confirm_unknown_floor_is_refused(client, floors, key):
     own = app_token(client)
     floor = floors.get(key, uuid4())
     _, result = confirm_with(client, own, {'name': '없는 층', 'floor_id': str(floor)})
-    assert result.status_code == 404 and result.json()['error']['code'] == 'FLOOR_NOT_FOUND'
+    assert result.status_code == 404 and result.json()['error']['code'] == 'NOT_FOUND'
     with DBSession(client.app.state.engine) as db:
         assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
 
@@ -559,3 +559,41 @@ def test_repair_keeps_owner_and_floor_when_omitted_admin_may_move(client, seeded
         assert event.data['old_owner_user_id'] == str(seeded['users']['two'])
         assert event.data['owner_user_id'] == str(seeded['users']['one'])
         assert db.get(Robot, rid).last_floor_id == floors['ours']
+
+
+def test_confirm_refuses_real_robot_on_sim_floor(client, floors):
+    own = app_token(client)
+    _, result = confirm_with(client, own, {'name': '시뮬 층', 'floor_id': str(floors['sim'])})
+    assert result.status_code == 422 and result.json()['error']['code'] == C.SIM_MAP_REQUIRES_SIM_ROBOT
+    with DBSession(client.app.state.engine) as db:
+        assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
+
+
+@pytest.mark.parametrize('floor', ['unknown', 'sim'])
+def test_someone_elses_robot_gets_409_and_failed_offer_before_floor_check(client, seeded, floors, floor):
+    from apps.server.fh_server.models import PairingOffer
+    own = app_token(client)
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['theirs']).serial = '4234-5678'
+        db.commit()
+    made = client.post(P + '/pairing/offer', headers=own).json()
+    robot_side = client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': '4234-5678'}).json()
+    result = client.post(P + f'/pairing/{robot_side["pairing_id"]}/confirm', headers=own,
+                         json={'name': 'x', 'floor_id': str(floors.get(floor, uuid4()))})
+    assert result.status_code == 409 and result.json()['error']['code'] == 'ROBOT_ALREADY_PAIRED'
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(PairingOffer, UUID(made['offer_id'])).state == 'FAILED'
+
+
+def test_repair_owner_change_notifies_realtime(client, seeded, monkeypatch):
+    admin = app_token(client, 'admin')
+    rt, calls = client.app.state.realtime, []
+    original = rt.robot_changed
+    monkeypatch.setattr(rt, 'robot_changed', lambda rid, **kw: (calls.append((rid, kw)), original(rid, **kw))[1])
+    _, first = confirm_with(client, admin, {'name': '둘', 'owner_user_id': str(seeded['users']['two'])})
+    rid = first.json()['id']
+    _, same = confirm_with(client, admin, {'name': '그대로'})
+    assert same.status_code == 200 and calls == []
+    _, moved = confirm_with(client, admin, {'name': '옮김', 'owner_user_id': str(seeded['users']['one'])})
+    assert moved.status_code == 200
+    assert calls == [(rid, {'old_owner': str(seeded['users']['two'])})]

@@ -17,6 +17,7 @@ from . import phone_pass
 from .models import Event, Floor, Pairing, PairingOffer, PairingRate, Robot, now
 from .event_messages import render
 from .robots import robot_object
+from .scenario_targets import site_purposes
 from .security import digest, token
 
 TTL = timedelta(minutes=10)
@@ -286,9 +287,15 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         offer = await asyncio.to_thread(linked_offer, db, row)
         if not body.name.strip():
             fail(400, 'VALIDATION', '로봇 이름을 입력하세요.')
-        if body.floor_id is not None and await asyncio.to_thread(lambda: db.scalar(select(Floor.id).where(
-                Floor.id == body.floor_id, Floor.org_id == user.org_id, Floor.archived_at.is_(None)))) is None:
-            fail(404, 'FLOOR_NOT_FOUND', '층을 찾을 수 없습니다.')
+        def check_floor():
+            # 층 없음은 missions.py 와 같은 404 NOT_FOUND. 장소 용도 (Site.purpose) 가 SIM 이면 실기를 두지 않는다.
+            if body.floor_id is None:
+                return
+            if db.scalar(select(Floor.id).where(Floor.id == body.floor_id, Floor.org_id == user.org_id,
+                    Floor.archived_at.is_(None))) is None:
+                fail(404, 'NOT_FOUND', '층을 찾을 수 없습니다.')
+            if 'SIM' in site_purposes(db, user.org_id, [body.floor_id]):
+                fail(422, C.SIM_MAP_REQUIRES_SIM_ROBOT, '시뮬 장소의 층에는 실기 로봇을 둘 수 없습니다.')
 
         def owner_for(current):
             # 담당 규칙은 PATCH /robots/{id} 와 같다: 지금 (새 로봇은 확인한 사람) 과 다르면 총괄만, 대상은 check_owner.
@@ -317,6 +324,8 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 if offer is not None:
                     await asyncio.to_thread(fail_offer, db, row, offer)
                 fail(409, 'ROBOT_ALREADY_PAIRED', '담당 운영에게 넘겨받기 또는 삭제를 요청하세요.')
+        await asyncio.to_thread(check_floor)
+        if existing is not None:
             old_owner = existing.owner_user_id
             owner = await asyncio.to_thread(owner_for, old_owner)
             rt, rid = app.state.realtime, str(existing.id)

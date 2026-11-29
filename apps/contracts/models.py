@@ -4539,7 +4539,7 @@ class PairingClaimed(Contract):
 class PairingConfirm(Contract):
     name: str = Field(min_length=1, max_length=100)
     floor_id: UUID | None = Field(default=None, description=(
-        '로봇을 둘 층 (같은 조직의 보관되지 않은 층, 없으면 404 FLOOR_NOT_FOUND). 빼면 층을 정하지 않는다 '
+        '로봇을 둘 층 (같은 조직의 보관되지 않은 층, 없으면 404 NOT_FOUND · 시뮬 장소 층이면 422 SIM_MAP_REQUIRES_SIM_ROBOT). 빼면 층을 정하지 않는다 '
         '(재연결이면 지금 층 그대로).'))
     owner_user_id: UUID | None = Field(default=None, description=(
         '담당. 빼면 새 로봇은 확인한 사람, 재연결은 지금 담당 그대로. 그와 다른 사람은 총괄만 '
