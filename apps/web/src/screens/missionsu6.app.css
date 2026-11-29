@@ -16,7 +16,10 @@
 .u6 .rob{width:100%;text-align:left}
 .u6 .rob:disabled{opacity:.5}
 .u6 .u6-why{font-size:13px;font-weight:600;line-height:1.45;padding:8px 0}
-.u6 .u6-whyslot{position:absolute;left:20px;right:20px;bottom:76px}
+.u6 .u6-schedule-side{display:flex;flex-direction:column;overflow-y:auto;scrollbar-color:var(--mu2) transparent}
+.u6 .u6-schedule-side>*{flex:none}
+.u6 .u6-schedule-name,.u6 .u6-map-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u6 .u6-schedule-actions{gap:8px;margin-top:auto;padding-top:8px}
 .u6 .u6-whyslot .u6-why{padding:0}
 .u6 .u6-link{font-size:12.5px;font-weight:700;color:#00c389}
 .u6 .u6-later{position:absolute;right:20px;bottom:80px}

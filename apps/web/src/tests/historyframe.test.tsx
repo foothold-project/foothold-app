@@ -142,7 +142,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(side.tagName).toBe('ASIDE'); expect(side.getAttribute('aria-label')).toBe('기록 거르기');
     expect([...side.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['묶음', '등급', '기록 범위', '로봇']);
     for (const g of ['묶음', '등급', '기록 범위']) expect(side.querySelector(`[role="group"][aria-label="${g}"]`)).not.toBeNull();
-    expect(side.querySelector('select[aria-label="로봇"]')).not.toBeNull();
+    expect(side.querySelector('button[aria-label="로봇"][aria-haspopup="listbox"]')).not.toBeNull();
     expect([...main.querySelectorAll('[aria-label="기간"] button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '14 일', '30 일']);
     expect([...main.querySelector('.thd')!.children].map((x) => x.textContent)).toEqual(['등급', '클립', '사건', '묶음', '로봇', '시각', '클립 길이']);
     expect(main.querySelector('table')).toBeNull();   // 옛 표 모양 없음
@@ -150,6 +150,23 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(btn('내보내기', side)).toBeUndefined();
     expect(side.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(box.querySelector('.lv-card, .fh-wide')).toBeNull();   // 옛 앱 카드 없음
+  });
+  it('로봇 거르기를 키보드로 골라 API에 robot_id를 보내고 닫으면 단추로 돌아간다', async () => {
+    serve(); await open(false);
+    const trigger = $('[data-history-robot] [data-pick-open]')!;
+    const key = (target: Element, k: string) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    });
+    trigger.focus();
+    await key(trigger, 'ArrowDown');
+    expect(document.activeElement?.getAttribute('data-pick')).toBe('');
+    await key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement?.getAttribute('data-pick')).toBe(RA.id);
+    await key(document.activeElement!, 'Enter');
+    await flush();
+    expect(asked[asked.length - 1]?.get('robot_id')).toBe(RA.id);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
   });
   it('묶음은 세로 목록(시안 6 + 서버에만 있는 조종권 · 결재), 지어낸 개수 없음 · 모드 전환은 서버에 없어 잠금 · 등급은 안 고르면 셋 다 켜짐 · 고른 칸만 · 다시 누르면 풀림', async () => {
     serve(); await open(false);

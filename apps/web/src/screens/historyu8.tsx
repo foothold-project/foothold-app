@@ -11,6 +11,7 @@ import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './historyu8.css';
 import './historyu8.app.css';
+import './mission-history-pick.css';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import { ApiFail, api, records } from '../api';
 import { idleSim, myRobots, robotStatus } from '../fake';
@@ -21,6 +22,7 @@ import { clipEvent, fail, playable, reason, videoOf } from './records';
 import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
 import { stageGrow } from '../stage';
+import { Pick as FieldPick } from './u4/pick';
 
 /** 시안 아이콘(lucide 그대로 · 시안 html 에서 뽑음). key · fileCheck 는 시안에 없는 묶음(조종권 · 결재)이라 앱 기록 타일 아이콘(lucide key-round · file-check) */
 const IC = {
@@ -36,7 +38,6 @@ const IC = {
   alert: <><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></>,
   info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>,
   robot: <><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></>,
-  down: <path d="m6 9 6 6 6-6" />,
   server: <><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" /></>,
   search: <><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></>,
   flag: <path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />,
@@ -254,9 +255,10 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
       <label>{en ? 'To (KST)' : '종료 (한국 시간)'} <DayBox label={en ? 'Sim history end date' : '시뮬 이력 종료일'} value={f.to} set={(v) => date('to', v)} /></label>
     </div>}
     <h4>로봇</h4>
-    <label className="cat u8-pick"><Ic d={IC.robot} s={19} />
-      <select aria-label="로봇" value={f.robot} onChange={(e) => set({ robot: e.target.value })}><option value="">모든 로봇</option>{robots.filter((r) => f.source ? r.sim : f.simulation === undefined || !!r.sim === f.simulation).map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select>
-      <Ic d={IC.down} s={17} style={{ marginLeft: 'auto', color: '#9aa19d' }} /></label>
+    <FieldPick label="로봇" value={f.robot} onChange={(robot) => set({ robot })}
+      attrs={{ 'data-history-robot': '' }} items={[{ value: '', label: '모든 로봇' },
+        ...robots.filter((r) => f.source ? r.sim : f.simulation === undefined || !!r.sim === f.simulation)
+          .map((r) => ({ value: r.id, label: <span translate="no">{r.name}</span> }))]} />
     <button type="button" className="tg" role="switch" aria-checked={!!f.clips} onClick={() => set({ clips: !f.clips })}>
       {en ? 'Playable clips only' : '재생 가능한 클립만'}<span className={f.clips ? 'sw on' : 'sw'} aria-hidden="true" /></button>
     {retention != null && <div data-keep className="u8-retention"><Ic d={IC.server} s={16} />
@@ -378,6 +380,7 @@ function SevRow({ e, n, on, pick }: { e: Ev; n: Names; on: boolean; pick: () => 
 type Load<T> = { ok: T } | { why: string } | null;
 /** 클립 있는 사건(u8_2 · 모의 실행이면 u8_5): 영상 = 이 사건 EventClip(READY 만 재생), 3D 관절 재현 = joint-log. 서버가 501 이면 그 까닭 한 줄, 받지 않은 영상 · 재현을 그리지 않는다 */
 function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
+  const english = useLang() === 'en';
   const history = !!e.data?.sim_history, sim = history || !!n.sim(e), l = lvOf(e), robot = e.robot_id;
   const [clip, setClip] = useState<Load<EventClip | undefined>>(null), [joint, setJoint] = useState<Load<JointLogReplay>>(null);
   useEffect(() => {
@@ -395,18 +398,19 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   useEffect(() => { if (v.current) { v.current.playbackRate = rate; v.current.loop = loop; } }, [rate, loop, ready]);
   const p = (x: number) => `${(Math.min(Math.max((x - S) / (E - S || 1), 0), 1) * 100).toFixed(2)}%`;
   const ticks = [] as number[]; for (let x = Math.ceil(S / 5) * 5; x <= E + 1e-9; x += 5) ticks.push(x);
-  const sign = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(1)} 초`;
-  const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} 초`;
+  const unit = english ? 's' : '초';
+  const sign = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(1)} ${unit}`;
+  const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} ${unit}`;
   const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
   const toggle = () => { const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause(); };
-  const at = e.robot_at ?? e.at, sub = history ? '시뮬 이력 시각' : e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
+  const at = e.robot_at ?? e.at, sub = history ? (english ? 'Simulation history time' : '시뮬 이력 시각') : e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
   const off = !ready || mediaError;
   return <>
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>
       {ready && <video ref={v} src={ready.url!} playsInline preload="metadata" onTimeUpdate={(x) => setT(S + x.currentTarget.currentTime)}
         onLoadedMetadata={(x) => { setDur(x.currentTarget.duration || null); setT(S + x.currentTarget.currentTime); }}
         onError={() => setMediaError(true)} onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
-      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{history ? (langPref() === 'en' ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>서버가 만든 클립 · {(E - S).toFixed(1)} 초</small></span>}
+      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{history ? (english ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>{english ? 'Server-made clip' : '서버가 만든 클립'} · {(E - S).toFixed(1)} {unit}</small></span>}
       {sim && <span className="g dk ov" style={{ right: '18px', top: '18px', borderStyle: 'dashed' }}>모의 실행</span>}
       {ready && !inApp() && <a className="g dk ov u8-clip-download" href={ready.url!} download={`foothold-${e.id}.mp4`}>
         <Ic d={IC.dl} s={16} />{langPref() === 'en' ? 'Download MP4' : 'MP4 다운로드'}</a>}
@@ -437,10 +441,12 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     </div>
     <div className="pane inf">
       <div className="mm"><div className="im" /><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></div></div>
-      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>최대 기울기 기록 없음</span></div>
+      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>{english ? 'No peak tilt recorded' : '최대 기울기 기록 없음'}</span></div>
       <div style={{ flex: '1' }}><span>사건 전 속도</span><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></div>
-      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} 초</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
-        <span>{history ? (ready ? `${sign(S)} ~ ${sign(E)}` : '측정 프레임 범위') : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
+      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
+        <span>{history ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
+          : english ? (end === null && got ? '10 s before until recovery' : '10 s before to 5 s after')
+            : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
       <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : '로봇은 기록만 보냄'}</span></div>
       <div style={{ flex: '1.2' }}><span>알림</span><b className="u8-none"><Ic d={IC.bell} s={20} />{NONE_TEXT}</b><span>사건별 알림 기록 없음</span></div>
     </div>
