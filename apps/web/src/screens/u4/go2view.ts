@@ -231,7 +231,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       }
       return;
     }
-    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(!!api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
+    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
     for (const [name, lvl] of Object.entries(map)) {
       const n = root.getObjectByName(name); if (!n) continue;
       n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) {
