@@ -3640,6 +3640,22 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);   // 연 때와 같은 세대일 때만 한 번
   });
 
+  it('좁은 세로(320)에서 확인 창(.dlg · 시안 폭 372)이 화면 밖(-26 ~ 346)으로 나가지 않게: 무대 폭 - 좌우 12 를 넘지 않음(다시 시작 · 걷기 모드 · 조종 시작 창 모두)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    click(btn('조종'));
+    click(btn('다시 시작'));
+    const ask = $('.u1d [data-restart-ask]');
+    expect(ask.classList.contains('dlg')).toBe(true);
+    expect(ask.parentElement!.classList.contains('u1d')).toBe(true);     // 100% = 무대(.u1d) 폭
+    expect(u1dCss).toContain('.u1d .dlg{left:50%;top:50%;transform:translate(-50%,-50%);width:372px;');   // 시안 값은 그대로
+    const r = new RegExp('(?:^|\\n)\\.proto\\.u1d \\.dlg\\{([^}]*)\\}').exec(u1AppCss)?.[1] ?? '';
+    expect(r).toMatch(/(?:^|;)max-width:calc\(100% - 24px\)(?:;|$)/);
+    expect(r).toMatch(/(?:^|;)box-sizing:border-box(?:;|$)/);
+    const w320 = Math.min(372, 320 - 24);
+    expect([(320 - w320) / 2, (320 + w320) / 2]).toEqual([12, 308]);
+  });
+
   it('[H1 · L1] 같은 계정이 다른 기기에서 조종권을 가져가 lease id 만 바뀜(L→L10, 빈 조종권을 거치지 않음): 창이 닫히고 unlock 0', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
