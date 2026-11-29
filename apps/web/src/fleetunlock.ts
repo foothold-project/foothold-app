@@ -12,8 +12,8 @@ import { stopConfirmed } from './serverdrive';
 export const NEED_LEASE = '조종권 필요 · 로봇 탭에서 재개';
 export const NOT_OURS = '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐';
 export const NEWER = '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐';
-/** A3 (팀장 11/29 19:10): 재개한 임무는 탭을 떠나도 계속(서버가 hidden 에서 lease 를 임무 RUN 으로 넘김) · 직접 조종하던 로봇만 섬 */
-export const TAB_NOTE = '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤';
+/** 재개 뒤 조종권은 이 화면의 cmd 로만 이어짐 · 숨기면 hidden 으로 돌려줌(정지 · 잠김 · app-lx 18:13) */
+export const TAB_NOTE = '이 화면이 열려 있는 동안만 이어 갑니다 · 탭을 떠나면 멈춤';
 export const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 /** 로봇마다 결과 한 줄(모두 정지 결과 줄과 같은 꼴) */
 export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' | 'warn' | 'bad'; /** 재개 뒤 조종권을 쥔 채(「돌려주기」 단추) */ held?: true };
