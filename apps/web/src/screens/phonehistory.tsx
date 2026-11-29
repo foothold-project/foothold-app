@@ -17,6 +17,8 @@ import { fail, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
 import { langPref, useLang } from '../lang';
+/** #19: 「사람 · 계정」 을 한 글로 이으면 영어 사전이 통째로 못 찾아 한국어로 남음 → 칸마다 따로(각각 번역) */
+const dots = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).flatMap((x, i) => (i ? [' · ', <span key={i}>{x}</span>] : [<span key={i}>{x}</span>]));
 
 type Grade = '' | 'ERROR' | 'WARN' | 'INFO';
 /** 시안 seg 칸: 이름 · 점 색 (전체는 점 없음) */
@@ -85,7 +87,7 @@ export function PhoneHistory(c: HistoryCtx) {
           {[7, 14, 30].map((n) => <option value={n} key={n}>{en ? `Sim history · ${n} days` : `시뮬 이력 · ${n} 일`}</option>)}
         </select>
       </label>
-      {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = [n.who(e), KIND_NAME[e.category] ?? '기타'].filter(Boolean).join(' · ');
+      {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = dots([n.who(e), KIND_NAME[e.category] ?? '기타']);
         return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: light ? PICKED : PICKED_DK } : {}) }}>
           <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{PATH[e.category] ?? OTHER}</Ic></span>
           <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{said(e)}</b><p data-tile-sub>{sub}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
@@ -126,7 +128,7 @@ function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; c
   const photo = e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '', [bad, setBad] = useState(false);
   return <>
     <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{said(e)}</b></div>
-    <div className="ln" style={{ marginTop: '5px' }}>{[who, full(e), KIND_NAME[e.category] ?? '기타'].filter(Boolean).join(' · ')}</div>
+    <div className="ln" style={{ marginTop: '5px' }}>{dots([who, full(e), KIND_NAME[e.category] ?? '기타'])}</div>
     {e.data?.clip === true && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
       {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" />
         : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
