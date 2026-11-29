@@ -457,6 +457,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
         aria-disabled={!own || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
     </div>
+    {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(linkWhy))} data-u4-reconnect>다시 연결</div>}
     {r.sim && !admin && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-link-why>{SIM_LINK_ADMIN}</p>}

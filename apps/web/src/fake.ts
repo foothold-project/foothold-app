@@ -115,7 +115,7 @@ export const robotName = (r: Pick<RobotSummary, 'id' | 'name' | 'simulation'>, s
 export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
-  disconnectedAt: (r as { disconnected_at?: string | null }).disconnected_at,
+  disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
   mission: r.current_run ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,
   holder: r.lease && { type: r.lease.holder_type === 'RUN' ? 'RUN' : 'USER', id: r.lease.user?.id ?? null, name: r.lease.user?.display_name ?? '', driving: (r.lease as { driving?: boolean }).driving === true },   // driving: 계약 생성물에 오기 전이라 선택 칸으로 읽음
