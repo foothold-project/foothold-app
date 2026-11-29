@@ -68,12 +68,12 @@ const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(ro
  *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 시뮬은 SIM_CH 채널만 열고, 나머지 칸은 SIM_CAM_NONE */
 export const simMedia = { on: true };
 const SIM_CH: readonly DriveCh[] = ['lidar'];
-export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상을 볼 권한이 없습니다';
+export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)';
 /** 서버 drive-media 닫힘 코드(S17 · 실기 · 시뮬 같은 규칙) → 다시 붙지 않을 때의 글. null = 1013(서버 잠시 못 받음) · 1006(끊김 · 코드 없음) · 1001(서버 나감) · 1012(서버 다시 켬)만 2 초 뒤 다시 */
 export const closedText = (code: number | undefined): string | null =>
   code === undefined || code === 1006 || code === 1001 || code === 1012 || code === 1013 ? null
   : code === 4401 ? '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요'
-  : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부
+  : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부 — 서버(S17)가 reason 을 싣지 않아 가를 수 없어 두 까닭을 다 말함
   : code === 1008 ? '서버가 이 영상 채널을 받지 않습니다'
   : `서버가 영상 연결을 닫았습니다 (코드 ${code})`;
 /** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음). 닫힘 코드 규칙은 실기와 같음(closedText) */

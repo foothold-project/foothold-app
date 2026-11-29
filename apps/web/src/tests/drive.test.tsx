@@ -2786,7 +2786,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     act(() => media('lidar')[0].drop(4403));
     act(() => { vi.advanceTimersByTime(10_000); });
     expect(media('lidar')).toHaveLength(1);   // 4403 이면 다시 붙지 않음
-    expect(box.textContent).toContain('영상을 볼 권한이 없습니다');
+    expect(box.textContent).toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
     expect(box.textContent).not.toContain('시뮬 로봇은 아직 영상 없음');
     act(() => root?.unmount()); root = null; box.remove();
     simMedia.on = false;
@@ -2806,13 +2806,13 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     for (const code of [1013, 1006]) {
       const n = media().length;
       act(() => live()[0].drop(code));
-      expect(box.textContent).not.toContain('영상을 볼 권한이 없습니다');
+      expect(box.textContent).not.toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
       tick(2000);
       expect(media()).toHaveLength(n + 1);   // 다시 엶
       expect(live()).toHaveLength(1);
     }
     act(() => live()[0].drop(4403));
-    const n = media().length, denied = () => expect(box.textContent).toContain('영상을 볼 권한이 없습니다');
+    const n = media().length, denied = () => expect(box.textContent).toContain('영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)');
     denied();
     hide();
     denied();
