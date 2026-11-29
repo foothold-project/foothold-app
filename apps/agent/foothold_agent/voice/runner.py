@@ -364,7 +364,7 @@ class Runner:
 
                 # 받은 시각이 없는 입력 (spool) 은 말 끝을 본 지금으로 기한을 잰다 (Codex 28 차 P2)
                 def work(audio=audio, mark=mark[0], heard=heard, span=span, followup=window,
-                         captured=at if at is not None else t0, mic=mic_before):
+                         captured=at if at is not None else t0, mic=min(mic_before, mark[1])):  # 말의 세대로 (Codex 38 차 P1)
                     try:
                         self.handle(audio, mark, heard, followup=followup, captured_at=captured, mic=mic)
                     finally:

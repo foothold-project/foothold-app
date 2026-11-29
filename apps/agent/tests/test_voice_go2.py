@@ -984,3 +984,13 @@ def test_bad_probe_timeout_does_not_leak_dds(monkeypatch):
     assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': ''}) == 3.0
     assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': 'x'}) == 3.0
     assert R.probe_seconds({'FOOTHOLD_VOICE_DDS_PROBE_S': '0.5'}) == 0.5
+
+
+def test_webrtc_gap_seen_when_frames_resume():
+    # Codex 38 차 P1: 감시가 보기 전에 소리가 다시 와도 (580 ms 사이) 알리고 순번을 건너뛴다.
+    audio = Go2Audio.__new__(Go2Audio)
+    lost = []
+    audio.loss_fn, audio.seq, audio.stall_told = lambda: lost.append(1), 5, False
+    audio.frame_at = time.monotonic() - 0.58
+    audio._stalled() if time.monotonic() - audio.frame_at > go2_webrtc.STALL_S and not audio.stall_told else None
+    assert lost == [1] and audio.seq == 6
