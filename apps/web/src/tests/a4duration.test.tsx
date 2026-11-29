@@ -51,6 +51,19 @@ const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested
   assignee: { id: 'u-park', display_name: '박OO' }, robot_name: 'Go2-7', duration, expires_at: new Date(Date.now() + 30_000).toISOString() });
 
 describe('A4 요청 기간', () => {
+  it.each([false, true])('현장 책임자에게 온 SITE 요청은 수락 창을 연다 (폰 %s)', (phone) => {
+    mount('u-lee', ON(), phone, phone ? '#/drive' : '#/history');
+    serve('r3', 'r1');
+    act(() => { w.recv(ask('H1', 'SITE')); });
+    const dialog = $(phone ? '[data-takeover]' : '[data-takeover-ask]');
+    expect(dialog?.textContent ?? '').toContain('수락');
+    expect(dialog!.textContent).toContain('Go2-7');
+    expect(dialog!.textContent).toContain(DURATION_NAME.H1);
+    const accept = [...dialog!.querySelectorAll('button')].find((button) => button.textContent?.includes('수락'))!;
+    act(() => { accept.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    expect(w.of('lease.respond').map((m) => [m.robot, m.accept])).toEqual([['r7', true]]);
+  });
+
   it('폰 연결에서 남의 로봇 선택 → 기간 요청 → 허가를 받으면 그 로봇 조종 화면', () => {
     mount('u-lee', ON({ leaseActions: 'request' }), true, '#/drive'); serve('r3', 'r1');
     const foreign = $('[data-borrow-pick="r7"]');

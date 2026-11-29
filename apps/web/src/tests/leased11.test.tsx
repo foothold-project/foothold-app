@@ -101,7 +101,7 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
     click(btn()!);
-    expect(box.textContent).toContain('총괄이 접속해 있지 않아 조종권 요청을 보낼 수 없습니다.');   // A4: 요청은 총괄에게만
+    expect(box.textContent).toContain('허가할 현장 책임자나 총괄이 접속해 있지 않습니다.');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     click(btn()!);
     expect(box.textContent).toContain('회수하지 못했습니다');
@@ -246,7 +246,7 @@ describe('[A4] 조종권 요청은 총괄 화면에만(app-lx 19:13)', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
     click(btn()!);
-    expect(box.textContent).toContain('총괄에게 조종권을 요청했습니다');
+    expect(box.textContent).toContain('조종권을 요청했습니다');
     expect(box.textContent).not.toContain('이OO 님에게 조종권을 요청했습니다');
     act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', route: 'ADMIN' }); });
     expect(box.textContent).toContain('총괄님이 조종권 요청을 반려했습니다.');
@@ -264,13 +264,13 @@ describe('[A4] 영어 키', () => {
     const { en } = await import('../lang');
     expect(en('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08, owned by 운영자 B');
     expect(en('운영자 A가 K-08 조종권을 요청했습니다')).toBe('운영자 A requested control of K-08');
-    expect(en('총괄에게 조종권을 요청했습니다')).toBe('Requested control from the admin');
-    expect(en('총괄에게 조종권을 요청했습니다.')).toBe('Requested control from the admin.');
-    expect(en('총괄에게 조종권을 요청했습니다. (7초)')).toBe('Requested control from the admin. (7 s)');
+    expect(en('조종권을 요청했습니다')).toBe('Requested control');
+    expect(en('조종권을 요청했습니다.')).toBe('Requested control.');
+    expect(en('조종권을 요청했습니다. (7초)')).toBe('Requested control. (7 s)');
     expect(en('총괄님이 조종권 요청을 반려했습니다.')).toBe('The admin rejected the control request.');
     expect(en('총괄님이 운영자 A님의 조종권 요청을 반려했습니다')).toBe("The admin rejected 운영자 A's control request.");
     expect(en('총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.')).toMatch(/^The admin did not answer within 30 s/);
-    expect(en('총괄이 접속해 있지 않아 조종권 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.')).toMatch(/^The admin is not online/);
+    expect(en('허가할 현장 책임자나 총괄이 접속해 있지 않습니다. 잠시 뒤 다시 누르세요.')).toMatch(/^No site supervisor or director is online/);
     expect(en('수락')).toBe('Accept'); expect(en('거절')).toBe('Decline'); expect(en('조종권 요청')).toBe('Request control');
     expect(en('K-08 · 운영자 B 담당')).toBe('K-08 · owned by 운영자 B');
   });
