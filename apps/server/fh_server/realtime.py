@@ -1174,15 +1174,24 @@ class Realtime:
 
     def run_continues(self, rid):
         """A3 (팀장 11/29 19:10): 이 로봇의 임무가 지금 돌고 있으면 사람이 떠나도 임무는 계속 (Arbiter.to_run).
-        멈춘 (PAUSED · 잠김) · 끝난 임무 · 연결 없는 로봇은 아님 = 지금 규칙 (lease null → STOP). 넘길 때 그 lease 를
-        임무에 적어 둔다: 임무가 끝나면 run_finished 로 반납되고, 임무 일시정지는 schedule_pause 길을 탄다."""
+        판정은 에이전트가 방금 (0.5 s 안) 보낸 상태의 reported_run 과 잠김으로만 한다. 늦게 고쳐지는 self.runs 표는
+        보지 않는다 (Codex 304054fa P1). 멈춤 (PAUSED) · 끝 · 잠김 · 보고 없음 · 오래된 보고 · 대기 중 pause/abort
+        (Codex P2) 는 아님 = 지금 규칙 (lease null → STOP). 넘기면 (run_id, lease) 를 self.handoffs 에 따로 묶는다:
+        그 임무가 멈추거나 끝나면 그 lease 만 비운다 (run_lease_end)."""
         from .runs import TERMINAL
-        run = self.__dict__.get('runs', {}).get(rid)  # bare test rigs (Realtime.__new__) have no runs
         peer, record = self.agents.get(rid), self.arbiter.robots.get(rid)
-        if (not run or run.get('status') in TERMINAL or run.get('status') == 'PAUSED' or not peer or peer.closing
-                or record is None or record.latched or record.holder is None):
+        if not peer or peer.closing or record is None or record.holder is None or record.latched:
             return False
-        run['lease_id'], run['handoff'] = record.holder.lease_id, run.get('run_id')
+        state = peer.state or {}
+        run = state.get('reported_run') or {}
+        if (not 0 <= self.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5
+                or state.get('latched') is not False or not run.get('run_id')
+                or run.get('status') in TERMINAL or run.get('status') == 'PAUSED'):
+            return False
+        if any(item.get('t') == 'run.control' and item.get('op') in ('pause', 'abort')
+               for item in list(getattr(peer.queue, '_queue', ()))):
+            return False  # a queued pause/abort wins: it would be refused under a RUN holder
+        self.__dict__.setdefault('handoffs', {})[rid] = (str(run['run_id']), record.holder.lease_id)
         return True
 
     def disconnect_pending(self, actor):
@@ -2123,8 +2132,9 @@ class Realtime:
         holder = record.holder
         # Any RUN holder (a schedule slot's, or a reconnected run's reservation) whose run is this run id.
         run = self.scheduled_runs.get(rid) or self.runs.get(rid) or {}
+        handed = holder is not None and self.__dict__.get('handoffs', {}).get(rid) == (str(msg.run_id), holder.lease_id)
         if not (msg.op == 'pause' and holder and holder.holder_type == 'RUN' and holder.actor is None
-                and str(run.get('run_id')) == str(msg.run_id) and run.get('lease_id') == holder.lease_id):
+                and (handed or (str(run.get('run_id')) == str(msg.run_id) and run.get('lease_id') == holder.lease_id))):
             return False
         self.apply(self.arbiter.revoke(rid, op=None, cause='run_paused') + [self.pause_audit(rid, actor, msg, 'RUN')])
         return True
@@ -2484,17 +2494,21 @@ class Realtime:
                 peer.phone_ack_queue.task_done()
 
     def run_lease_end(self, rid):
-        """The run's RUN lease goes back when its run ends. A3: a lease a leaving person handed to the run
-        (run_continues) also goes back when that run pauses (STOP · 모두 정지 · 대기): a paused run cannot
-        resume on a RUN lease, a person takes the lease and resumes (모두 재개 · #537)."""
+        """The run's RUN lease goes back when its run ends. A3: a lease a leaving person handed to a run
+        (run_continues · self.handoffs) goes back only when a report of THAT run id says it paused or ended
+        (Codex 304054fa P2: a replayed old run's report never revokes the current lease)."""
         run = self.runs.get(rid)
         holder = self.arbiter.robot(rid).holder
-        if not (run and holder and holder.holder_type == 'RUN' and run.get('lease_id') == holder.lease_id):
+        handed = self.__dict__.get('handoffs', {}).get(rid)
+        if run and holder and handed and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id == handed[1]:
+            if str(run.get('run_id')) == handed[0] and (run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
+                                                         or run['status'] == 'PAUSED'):
+                self.handoffs.pop(rid, None)
+                self.apply(self.arbiter.revoke(rid, cause='run_finished' if run['status'] != 'PAUSED' else 'run_paused'))
             return
-        if run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+        if (run and holder and holder.holder_type == 'RUN' and run.get('lease_id') == holder.lease_id
+                and run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
             self.apply(self.arbiter.revoke(rid, cause='run_finished'))
-        elif run['status'] == 'PAUSED' and run.get('handoff') == run.get('run_id') and holder.actor is None:
-            self.apply(self.arbiter.revoke(rid, cause='run_paused'))
 
     async def run_report_writer(self, rid, peer):
         from .runs import record, sample_path, snapshot, rejection, execution_capabilities

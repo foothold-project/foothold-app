@@ -124,12 +124,27 @@ from .test_realtime import app_token, receive, reply, screen, send, state, take 
 from .test_run_relay import demo_trial, hello, trial  # noqa: E402,F401
 
 
-def _going(client, rid, status='MOVING'):
+def _snap(run_id, status):
+    return {'run_id': run_id, 'status': status, 'step': 0, 'progress': {'done': 0, 'total': 2},
+            'wait_reason': 'STOPPED_BY_USER' if status == 'PAUSED' else None, 'fail_code': None}
+
+
+def _going(client, ag, rid, status='MOVING', projection=None):
+    """에이전트가 지금 보고하는 임무 (reported_run, 잠김 아님). projection = 늦게 고쳐지는 self.runs 표에 남은 다른 상태."""
     rt = client.app.state.realtime
-    async def put():
-        rt.runs[str(rid)] = {'run_id': str(uuid4()), 'status': status}
-    client.portal.call(put)
-    return rt
+    run_id = str(uuid4())
+    ag.send_json({**state(3, stop_ref=ag.stop_ref), 'latched': False, 'mode': 'USER', 'reported_run': _snap(run_id, status)})
+    for _ in range(40):
+        async def read():
+            return (rt.agents[str(rid)].state.get('reported_run') or {}).get('status')
+        if client.portal.call(read) == status:
+            break
+        time.sleep(.05)
+    if projection:
+        async def put():
+            rt.runs[str(rid)] = {'run_id': run_id, 'status': projection}
+        client.portal.call(put)
+    return rt, run_id
 
 
 def _unlatched(client, rid):
@@ -149,8 +164,9 @@ def _quiet(ag, timeout=.4):
         receive(ag, predicate=lambda x: x.get('t') in ('lease', 'stop'), timeout=timeout)
 
 
-@pytest.mark.parametrize('leave', ['hidden', 'close'])
-def test_rt_leaving_while_run_goes_keeps_run_and_stop_still_wins(demo_trial, seeded, leave):
+@pytest.mark.parametrize('leave,projection', [('hidden', None), ('close', None), ('hidden', 'PAUSED')])
+def test_rt_leaving_while_run_goes_keeps_run_and_stop_still_wins(demo_trial, seeded, leave, projection):
+    """projection PAUSED = 표는 늦어 아직 멈춤이지만 에이전트는 이미 다시 돎 (Codex P1 거꾸로 방향): 임무 계속."""
     rid = seeded['robots']['mine']
     with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
@@ -161,7 +177,7 @@ def test_rt_leaving_while_run_goes_keeps_run_and_stop_still_wins(demo_trial, see
                 lease = take(ws, ag, rid)
                 ag.send_json({**state(3, stop_ref=ag.stop_ref), 'latched': False, 'mode': 'USER'})
                 _unlatched(demo_trial, rid)
-                rt = _going(demo_trial, rid)
+                rt, run_id = _going(demo_trial, ag, rid, projection=projection)
                 if leave == 'hidden':
                     send(ws, 'hidden', rid)  # the notice may come before the reply: read it first
                     gone = receive(ws, 'lease', predicate=lambda x: bool(x.get('holder')) and x['holder']['holder_type'] == 'RUN')
@@ -169,13 +185,15 @@ def test_rt_leaving_while_run_goes_keeps_run_and_stop_still_wins(demo_trial, see
             _quiet(ag)
             h = rt.arbiter.robot(str(rid)).holder
             assert h.holder_type == 'RUN' and h.actor is None and h.lease_id == lease
-            assert rt.runs[str(rid)]['lease_id'] == lease
+            assert rt.handoffs[str(rid)] == (run_id, lease)
             # (c) 정지는 RUN 으로 넘긴 뒤에도 바로 에이전트로.
             assert reply(watcher, send(watcher, 'stop', rid))['ok']
             assert receive(ag, 'stop')['cause'] == 'user_stop'
 
 
-def test_rt_hidden_while_driving_stops_that_robot(demo_trial, seeded):
+@pytest.mark.parametrize('status,projection', [('PAUSED', None), ('PAUSED', 'MOVING')])
+def test_rt_hidden_while_driving_stops_that_robot(demo_trial, seeded, status, projection):
+    """잠기지 않은 채 멈춘 임무를 손으로 조종 중. projection MOVING = 표는 늦어 아직 돎 (Codex P1): 그래도 STOP."""
     rid = seeded['robots']['mine']
     with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
@@ -185,43 +203,70 @@ def test_rt_hidden_while_driving_stops_that_robot(demo_trial, seeded):
             take(ws, ag, rid)
             ag.send_json({**state(3, stop_ref=ag.stop_ref), 'latched': False, 'mode': 'USER'})
             _unlatched(demo_trial, rid)
-            _going(demo_trial, rid, status='PAUSED')  # 잠기지 않은 채 멈춘 임무를 손으로 조종 중
+            _going(demo_trial, ag, rid, status=status, projection=projection)
             assert reply(ws, send(ws, 'hidden', rid))['ok']
             assert receive(ag, 'lease')['lease_id'] is None
             assert receive(ag, 'stop')['cause'] == 'screen_hidden'
 
 
-def test_handed_run_lease_goes_back_when_that_run_pauses_or_ends():
-    """넘긴 RUN lease 는 그 임무가 멈추면 (STOP · 모두 정지) 비워 사람이 조종권을 받아 재개한다 (모두 재개).
-    예약 실행의 RUN lease (넘김 아님) 는 멈춤으로 비우지 않는다 (예전 그대로 · 끝날 때만)."""
-    from types import SimpleNamespace
+def _bare():
     from apps.server.fh_server.realtime import Peer, Realtime
     rt = Realtime.__new__(Realtime)
     rt.clock = Clock()
     rt.arbiter = Arbiter(rt.clock, lambda: 'L')
     rt.arbiter.run_continues = rt.run_continues
-    rt.runs, rt.agents, sent = {}, {'r': Peer(socket=None)}, []
+    peer = Peer(socket=None)
+    rt.runs, rt.agents, sent = {}, {'r': peer}, []
     rt.apply = lambda effects: sent.extend(effects)
     owner = Actor('a', 'sa', 'ca')
     rt.arbiter.take('r', owner)
     rt.arbiter.state('r', True, [0, 0, 0], 1, stop_ref=1)
     rt.arbiter.robot('r').latched = False
-    rt.runs['r'] = {'run_id': 'run-1', 'status': 'MOVING'}
+    peer.state = {'latched': False, 'reported_run': {'run_id': 'run-1', 'status': 'MOVING'}}
+    peer.state_received_at = 0.0
+    return rt, peer, owner, sent
+
+
+def test_handed_run_lease_goes_back_when_that_run_pauses_or_ends():
+    """넘긴 RUN lease 는 그 임무 (같은 run id) 가 멈추면 (STOP · 모두 정지) 비워 사람이 조종권을 받아 재개한다.
+    옛 임무의 끝 보고가 다시 와도 지금 lease 를 거두지 않는다 (Codex 304054fa P2)."""
+    rt, peer, owner, sent = _bare()
     rt.arbiter.hidden('r', owner)
-    assert rt.arbiter.robot('r').holder.holder_type == 'RUN'
-    rt.runs['r']['status'] = 'MOVING'
+    assert rt.arbiter.robot('r').holder.holder_type == 'RUN' and rt.handoffs['r'] == ('run-1', 'L')
+    rt.runs['r'] = {'run_id': 'run-1', 'status': 'MOVING'}
     rt.run_lease_end('r')
     assert sent == []
-    rt.runs['r']['status'] = 'PAUSED'
+    rt.runs['r'] = {'run_id': 'run-0', 'status': 'COMPLETED', 'lease_id': 'L'}  # replayed old run, merged projection
+    rt.run_lease_end('r')
+    assert sent == [] and rt.arbiter.robot('r').holder.holder_type == 'RUN'
+    rt.runs['r'] = {'run_id': 'run-1', 'status': 'PAUSED', 'lease_id': 'L'}
     rt.run_lease_end('r')
     assert [(e.body['t'], e.cause) for e in sent if e.target == 'agent'] == [('lease', 'run_paused'), ('stop', 'run_paused')]
-    # 예약 실행 RUN lease (넘김 표시 없음 · 다른 임무): 멈춤으로는 비우지 않음
+    # 예약 실행 RUN lease (넘김 아님): 멈춤으로는 비우지 않음 · 끝나면 예전처럼 반납
     sent.clear()
     from apps.server.fh_server.leases import Holder
     rt.arbiter.robot('r').holder = Holder(None, 'S', 0, 0, 'RUN')
-    rt.runs['r'] = {'run_id': 'run-2', 'status': 'PAUSED', 'lease_id': 'S', 'handoff': 'run-1'}
+    rt.runs['r'] = {'run_id': 'run-2', 'status': 'PAUSED', 'lease_id': 'S'}
     rt.run_lease_end('r')
     assert sent == []
     rt.runs['r']['status'] = 'COMPLETED'
     rt.run_lease_end('r')
     assert [e.cause for e in sent if e.target == 'agent'] == ['run_finished', 'run_finished']
+
+
+@pytest.mark.parametrize('case', ['stale', 'latched', 'paused', 'queued_pause', 'queued_abort'])
+def test_no_handoff_without_fresh_live_moving_report_or_with_queued_pause(case):
+    """판정은 에이전트가 0.5 s 안에 보낸 reported_run 만 (Codex P1). 대기 중 pause/abort 가 있으면 넘기지 않고 STOP (Codex P2)."""
+    rt, peer, owner, sent = _bare()
+    rt.runs['r'] = {'run_id': 'run-1', 'status': 'MOVING'}  # the lagging projection always says moving
+    if case == 'stale':
+        rt.clock.at = 0.6
+    elif case == 'latched':
+        peer.state['latched'] = True
+    elif case == 'paused':
+        peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    else:
+        peer.queue.put_nowait({'t': 'run.control', 'op': case.split('_')[1], 'run_id': 'run-1', 'lease_id': 'L'})
+    effects = rt.arbiter.hidden('r', owner)
+    assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
+    assert rt.arbiter.robot('r').holder is None
