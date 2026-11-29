@@ -4,7 +4,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveMetrics, METRICS_OPEN_KEY, SIM_NONE } from '../screens/u4/metrics';
+import { LiveMetrics, METRICS_OPEN_KEY, POLICY_REST, REAL_NONE, SIM_NONE } from '../screens/u4/metrics';
 import { en } from '../lang';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
@@ -96,5 +96,25 @@ describe('시뮬 · 데모 문턱과 「시뮬 없음」(app-lx 01:42)', () => {
   });
   it('로봇 탭은 시뮬 · 데모(robotKind ≠ real)를 sim 으로 넘김', () => {
     expect(u4src).toMatch(/<LiveMetrics s=\{online \? s : null\} robot=\{r\.id\} sim=\{robotKind\(r\) !== 'real'\} \/>/);
+  });
+});
+
+// app-lx 03:29 · 03:30: policy_hz 는 MuJoCo 다리만 냄. 시뮬 · 데모는 멈춰 선 · 앉은 · 엎드린 동안 null = 「정책 쉼」, 실기는 늘 null = 「실기 값 없음」, metrics 자체가 없으면 「없음」
+describe('정책 줄 빈 값의 까닭(app-lx 03:30)', () => {
+  const mk = (sim: boolean, st: object) => { act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={st as never} robot="r7" sim={sim} /></div>); }); };
+  it('시뮬 · 서 있음 · policy null = 정책 쉼(색 없음) · 걸으면 숫자 · 자세 바꾸는 중이면 없음', () => {
+    mk(true, { ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 2, imu_hz: 20, policy_hz: null } });
+    expect(td('policy_hz')).toBe(POLICY_REST); expect($('[data-metric-row="policy_hz"]')!.className).toBe('');
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, posture: { state: 'STANDING' }, metrics: { policy_hz: 50 } } as never} robot="r7" sim /></div>); });
+    expect(td('policy_hz')).toBe('50 Hz');
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, posture: { state: 'TRANSITIONING' }, metrics: { lidar_hz: 2 } } as never} robot="r7" sim /></div>); });
+    expect(td('policy_hz')).toBe('없음');
+  });
+  it('실기 · policy null = 실기 값 없음 · metrics null(낡은 상태) = 없음 · 영어판', () => {
+    mk(false, { ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 10 } });
+    expect(td('policy_hz')).toBe(REAL_NONE);
+    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, metrics: null } as never} robot="r7" /></div>); });
+    expect(td('policy_hz')).toBe('없음');
+    expect(en(POLICY_REST)).toBe('Policy idle'); expect(en(REAL_NONE)).toBe('Not reported by robot');
   });
 });

@@ -12,7 +12,7 @@ import { mountMetrics, showMetrics } from '../../rt';
 /** 계약 LiveMetrics(contracts/ts) 와 같은 칸 · 웹에서 읽는 데 쓰는 꼴(gait_mode · link 는 모르는 값도 그대로 보이게 넓게) */
 export type Metrics = { rtt_ms?: number | null; cam_latency_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null;
   policy_hz?: number | null; gait_mode?: string | null; link?: string | null; body_temp_c?: number | null };
-type St = { latency_ms?: number | null; metrics?: Metrics | null; gait?: { gait?: string | null } | null; robot_info?: { temperature?: { body?: (number | null)[] } | null } | null } | null | undefined;
+type St = { latency_ms?: number | null; metrics?: Metrics | null; gait?: { gait?: string | null } | null; robot_info?: { temperature?: { body?: (number | null)[] } | null } | null; posture?: { state?: string | null } | null } | null | undefined;
 export type Tone = 'warn' | 'bad' | null;
 /** 기준(가정 · 11-29 W3): 높을수록 나쁨 = hi, 낮을수록 나쁨 = lo. [주의, 나쁨].
  *  cam_fps 4 / 2 는 임시(가정): 실기 서버가 앞 카메라를 0.2 s 마다 읽어 5 Hz 안팎이 정상이라 15 / 8 이면 늘 빨강 · 팀장 결정 전 */
@@ -27,6 +27,9 @@ export const SIM_RULES = { ...RULES, lidar_hz: { lo: [1.5, 1] }, imu_hz: { lo: [
 /** 시뮬이 만들지 않는 줄(app-lx 01:42): 값이 비면 「없음」 대신 까닭이 보이는 SIM_NONE */
 export const SIM_NOT_MADE = new Set(['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']);
 export const SIM_NONE = '시뮬 없음';
+/** 정책 주기(app-lx 03:29 · 03:30): MuJoCo 다리만 policy_hz 를 냄. 시뮬 · 데모는 멈춰 서기 · 앉음 · 엎드림(PD 붙잡기)에서 1 s 넘게 정책이 안 돌면 null = 「정책 쉼」(색 없음).
+ *  실기 에이전트는 policy_hz 를 내지 않음(늘 null) = 「실기 값 없음」. metrics 자체가 없으면(낡은 상태) 「없음」 */
+export const POLICY_REST = '정책 쉼', REAL_NONE = '실기 값 없음';
 export function tone(k: keyof typeof RULES, v: number | null | undefined, sim = false): Tone {
   if (v == null || !Number.isFinite(v)) return null;
   const r: { hi?: readonly number[]; lo?: readonly number[] } = (sim ? SIM_RULES : RULES)[k];
@@ -36,7 +39,7 @@ export function tone(k: keyof typeof RULES, v: number | null | undefined, sim = 
 export const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
 /** 걷기 모드 글: metrics.gait_mode, 없으면 rt 에 이미 오는 state.gait.gait(시뮬 · 데모도 보냄 · 팀장 01:14) */
 const gaitName = (g: string | null | undefined) => (g ? GAITS.find((x) => x.g === g)?.name ?? g : null);
-export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone; /** 값이 비면 「시뮬 없음」(시뮬이 만들지 않는 줄) */ simNone?: boolean };
+export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone; /** 값이 비면 「시뮬 없음」(시뮬이 만들지 않는 줄) */ simNone?: boolean; /** 값이 비면 보일 까닭 글(정책 쉼 · 실기 값 없음) */ note?: string };
 /** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
 export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
 export function metricRows(s: St, sim = false): { chips: Row[]; rest: Row[] } {
@@ -59,6 +62,8 @@ export function metricRows(s: St, sim = false): { chips: Row[]; rest: Row[] } {
     { k: 'link', name: '링크', v: m.link ? LINK[m.link.toLowerCase()] ?? m.link : null, unit: '', tone: null },
   ];
   if (sim) for (const r of [...chips, ...rest]) if (r.v == null && SIM_NOT_MADE.has(r.k)) r.simNone = true;
+  const pol = rest.find((r) => r.k === 'policy_hz')!;
+  if (pol.v == null && !gone && s?.metrics) pol.note = !sim ? REAL_NONE : s?.posture?.state === 'TRANSITIONING' ? undefined : POLICY_REST;
   return { chips, rest };
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
@@ -67,7 +72,7 @@ showMetrics((s) => JSON.stringify(metricRows(s as St)));
 export const METRICS_OPEN_KEY = 'fh.u4.metrics.open';
 const readOpen = () => { try { return localStorage.getItem(METRICS_OPEN_KEY) !== '0'; } catch { return true; } };
 const saveOpen = (on: boolean) => { try { localStorage.setItem(METRICS_OPEN_KEY, on ? '1' : '0'); } catch { /* 기억만 못 함 */ } };
-const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">{r.simNone ? SIM_NONE : '없음'}</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
+const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">{r.note ?? (r.simNone ? SIM_NONE : '없음')}</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
 /** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
 /** sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 · 「시뮬 없음」 */
