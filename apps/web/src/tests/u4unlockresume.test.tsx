@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
-import { heldGap, lockHow } from '../screens/u4/robotu4';
+import { NOTHING_HELD, heldGap, lockHow } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
 import { GATE_STOP_TEXT, rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -458,6 +458,52 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(w.of('unlock').length).toBe(1);
     tick(1000);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+  });
+  // 재검토 A (15eb125d 「재개」 조건 · R3 · R5 · R6b) · B (15 초 시한 · R6)
+  const empty = () => act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', PAUSED); });
+  it('[재검토 A · R3] 조종권 없음 · 내 담당 · 정지 잠금 아님(풀림) → 「재개」 단추 없음 · lease.take 0', () => {
+    mount('u-park'); serve('r7');
+    empty(); act(() => { push('r7', { latched: false }); });
+    expect($('[data-u4-take-resume]')).toBeNull();
+    expect(w.of('lease.take').length).toBe(0);
+  });
+  it('[재검토 A · R5] 조종권을 받는 사이 잠금이 풀렸으면 「일으킬까요?」 창을 열지 않음 · unlock 0', () => {
+    mount('u-park'); serve('r7');
+    empty();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ t: 'reply', id: m.id, ok: true }); push('r7', { latched: false }); w.recv(lease('r7', PARK, `L${m.id}`)); return; } return auto(m); };
+    click($('[data-u4-take-resume]')!); tick(300);
+    expect(w.of('lease.take').length).toBe(1);
+    expect($('[data-u4-restart-go]')).toBeNull();
+    expect(w.of('unlock').length).toBe(0);
+  });
+  it('[재검토 A · R5 · 시뮬] 받는 사이 잠금이 풀렸으면 바로 재개 길도 「멈춰 있지 않아…」 안내도 없음 · unlock 0 · run.control 0', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r))); serve('r7');
+    empty();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ t: 'reply', id: m.id, ok: true }); push('r7', { latched: false }); w.recv(lease('r7', PARK, `L${m.id}`)); return; } return auto(m); };
+    click($('[data-u4-take-resume]')!); tick(300);
+    expect(w.of('lease.take').length).toBe(1);
+    expect(box.textContent).not.toContain(NOTHING_HELD);
+    expect(w.of('unlock').length + w.of('run.control').length).toBe(0);
+  });
+  it('[재검토 A · R6b] 이미 내가 쥔 정지 잠금 로봇 → 「재개」(받기) 단추 없음 · 잠금 풀기 단추 · lease.take 0', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', PAUSED); });
+    expect($('[data-u4-take-resume]')).toBeNull();
+    expect(w.of('lease.take').length).toBe(0);
+  });
+  it('[재검토 B · R6] 받기가 거절되고 상태 변화가 없어도 15 초 뒤 「조종권 받는 중…」 이 풀림 · 다시 누르면 take 한 번 더', () => {
+    mount('u-park'); serve('r7');
+    empty();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'CONFLICT', message: '거절', detail: {} } }); return; } return auto(m); };
+    click($('[data-u4-take-resume]')!); tick(50);
+    expect($('[data-u4-take-resume]')!.textContent).toBe('조종권 받는 중…');
+    tick(15_100);
+    expect($('[data-u4-take-resume]')!.textContent).toBe('재개');
+    click($('[data-u4-take-resume]')!); tick(50);
+    expect(w.of('lease.take').length).toBe(2);
   });
   it('조종권 없음 · 남이 쥠 → 재개 단추 없이 무엇을 하면 풀 수 있는지 한 줄', () => {
     mount('u-park'); serve('r7');

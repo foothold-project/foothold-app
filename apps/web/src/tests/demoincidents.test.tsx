@@ -19,11 +19,13 @@ const ev = (id: string, minAgo: number, robot = 'd1'): Ev => ({ id, at: new Date
 const D: Robot = { id: 'd1', name: 'D-1', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:02:00', status: 'IDLE', serverDrive: true, sim: true, demo: true };
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 
-async function mount(polls: Ev[][]) {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+async function mount(polls: (Ev[] | null)[]) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.setSystemTime(SERVER_NOW + 10 * 60_000);   // 브라우저 시계가 서버보다 10 분 앞섬
   let n = 0;
-  vi.spyOn(api, 'events').mockImplementation(async () => ({ items: polls[Math.min(n++, polls.length - 1)], next_cursor: null }) as never);
+  vi.spyOn(api, 'events').mockImplementation(async () => { const p = polls[Math.min(n++, polls.length - 1)]; if (!p) throw new Error('lost'); return { items: p, next_cursor: null } as never; });
+  const p0 = performance.now();
+  vi.spyOn(api, 'serverNow').mockImplementation(() => SERVER_NOW + (performance.now() - p0));   // 서버 시계(응답 Date) = 브라우저와 10 분 어긋남
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width') || q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/control';
   box = document.createElement('div'); document.body.append(box);
@@ -42,6 +44,22 @@ describe('[검토 stage 3 · 2] 시연 사건 띠', () => {
     expect(toasts()).toEqual([]);
     await next();
     expect(toasts()).toEqual(['bb']);
+  });
+  it('[재검토 C] 첫 폴링이 실패하고 늦게 성공 → 그 사이(화면을 연 뒤)에 난 사건은 띠에 뜸 · 연 전 사건은 안 뜸', async () => {
+    const before = ev('pre', 2), gap = ev('gap', -4 / 60);   // 연 때보다 2 분 전 · 연 뒤 4 초
+    await mount([null, null, null, [gap, before]]);
+    expect(toasts()).toEqual([]);
+    await next(); await next(); await next();   // 6 초 뒤 첫 성공
+    expect(toasts()).toEqual(['gap']);
+  });
+  it('[재검토 C] api.serverNow = 마지막 응답 Date 헤더 + 그 뒤 흐른 단조 시간(브라우저 시계와 무관)', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] }); vi.setSystemTime(SERVER_NOW + 10 * 60_000);
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ items: [], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json', Date: new Date(SERVER_NOW).toUTCString() } }));
+    try {
+      await api.events(new URLSearchParams());
+      vi.advanceTimersByTime(3000);
+      expect(api.serverNow()).toBe(SERVER_NOW + 3000);
+    } finally { vi.unstubAllGlobals(); }
   });
   it('닫기 = 그 사건만 띠에서 빠짐 · 다음 답에도 다시 안 뜸', async () => {
     await mount([[], [ev('x1', 1), ev('x2', 0)]]);
