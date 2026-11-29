@@ -125,6 +125,7 @@ function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; b
   const next = cur ? Math.max(0, ...cur.building.floors.map((f) => f.level)) + 1 : 1;
   const [mode, setMode0] = useState<'floor' | 'site'>(cur ? 'floor' : 'site'), [site, setSite] = useState(''), [name, setName] = useState(levelName(next)), [level, setLevel] = useState(String(next));
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), prog = useRef<{ key?: string; site?: string }>({});
+  const [known] = useState(() => new Set(cur?.building.floors.map((f) => f.id) ?? []));   // 열 때 있던 층
   const setMode = (m: 'floor' | 'site') => { setMode0(m); setErr(''); const n = m === 'floor' ? next : 1; setName(levelName(n)); setLevel(String(n)); };
   const bad = (x: string) => (!x.trim() ? '이름을 입력하세요.' : /[\p{Cc}\p{Cf}]/u.test(x) ? '이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.' : '');
   const save = async (e?: FormEvent) => {
@@ -141,10 +142,23 @@ function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; b
         if (!prog.current.site) prog.current.site = (await api.createSite(key, 'REAL', cancel)).id;
         k = 'floors'; f = await api.createSiteFloor(prog.current.site, p, cancel);
       } else { k = 'floors'; f = await api.createFloor(cur!.building.id, p, cancel); }
-      prog.current = {}; done(f.building_id, f.id, mode === 'site' ? `${site.trim()} ${name.trim()}` : `${cur!.building.name} ${name.trim()}`);
-    } catch (x) { const f = x as ApiFail; if (f.code !== 'CANCELED') setErr(placeFail(f, k)); }
+      prog.current = {}; ok(f);
+    } catch (x) {
+      const f = x as ApiFail;
+      // 같은 층 번호 409: 답만 끊기고 층은 만들어졌을 수 있음 → 현장 층을 다시 받아, 열 때 없던 같은 이름 · 번호 층이면 성공으로(reviewer · A1)
+      if (f.code === 'FLOOR_LEVEL_EXISTS') {
+        const sid = mode === 'site' ? prog.current.site : cur?.site.id, p = { name: name.trim(), level: Number(level) };
+        try {
+          const t = await api.sites(cancel), st = t.items.find((x) => x.id === sid);
+          const g = st?.buildings.filter((b) => mode === 'site' || b.id === cur?.building.id).flatMap((b) => b.floors).find((x) => x.level === p.level && x.name === p.name && !known.has(x.id));
+          if (g) { prog.current = {}; ok(g); return; }
+        } catch { /* 다시 받기 실패 = 지금 글 */ }
+      }
+      if (f.code !== 'CANCELED') setErr(placeFail(f, k));
+    }
     finally { setBusy(false); }
   };
+  const ok = (f: MapFloor) => { done(f.building_id, f.id, mode === 'site' ? `${site.trim()} ${name.trim()}` : `${cur!.building.name} ${name.trim()}`); };
   const field = (label: string, v: string, set: (x: string) => void, more: Record<string, unknown> = {}) => <label className="fh-field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px', fontWeight: 700, color: 'var(--mu2)' }}>
     <span>{label}</span><input className="inp" maxLength={128} value={v} onChange={(e) => set(e.target.value)} style={{ height: '44px', fontSize: '15px' }} {...more} /></label>;
   return <form className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 22px', display: 'flex', flexDirection: 'column', gap: '16px' }} aria-label="현장 · 층 추가" data-add-pane onSubmit={save} noValidate>
