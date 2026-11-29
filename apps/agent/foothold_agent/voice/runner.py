@@ -77,6 +77,7 @@ class Runner:
         return box.get('v')
 
     def handle(self, utterance):
+        t0 = self.now()
         try:
             result = self.relay(sound.to_wav(utterance))
         except RelayError as error:
@@ -91,7 +92,7 @@ class Runner:
             self.log.append(('command', outcome))
             self.say(REPLY.get(outcome, 'error'))
             return outcome
-        outcome = self._on_loop(self.actor.execute(result))
+        outcome = self._on_loop(self.actor.execute(result, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
         self.say(REPLY.get(outcome, 'error'))
         return outcome
@@ -102,7 +103,9 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         for utterance in self.segmenter.feed(chunk):
+            t0 = self.now()
             kind, audio = self.flow.step(utterance)
+            self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':
                 self.log.append(('wake', self.flow.last))
                 self.say('wake')

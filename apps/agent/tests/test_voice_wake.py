@@ -150,7 +150,8 @@ def test_free_robot_drives_then_hands_back(h):
     assert h.outputs[-1].velocity in (Z, (0, 0, 0))
     assert h.hub.owner is None and not h.hub.session.core.latch  # 넘김: 잠김 없이 서 있음
     assert a.device not in [p.device for p in h.hub.peers.values()]
-    assert voice_events(h)[-1] == {'transcript': '앞으로 가', 'command': 'forward', 'outcome': 'done', 'source': 'robot_mic'}
+    assert voice_events(h)[-1] == {'transcript': '앞으로 가', 'command': 'forward', 'outcome': 'done', 'source': 'robot_mic',
+                                   'reason': '「앞으로 가」 → 전진 했습니다'}
     taken = [e for e in h.events if e.get('code') == 'PHONE_LEASE_TAKEN']
     assert taken and taken[-1]['data']['user_id'] == 'robot-voice'
 

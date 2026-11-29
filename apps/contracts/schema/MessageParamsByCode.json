@@ -6482,6 +6482,45 @@
       ],
       "title": "MessageParamsUserUpdated",
       "type": "object"
+    },
+    "MessageParamsVoiceCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "reason"
+      ],
+      "title": "MessageParamsVoiceCommand",
+      "type": "object"
     }
   },
   "$id": "fh-app/1/MessageParamsByCode",
@@ -7061,6 +7100,9 @@
     },
     "USER_UPDATED": {
       "$ref": "#/$defs/MessageParamsUserUpdated"
+    },
+    "VOICE_COMMAND": {
+      "$ref": "#/$defs/MessageParamsVoiceCommand"
     }
   },
   "required": [
@@ -7225,6 +7267,7 @@
     "SERVER_CLOSED",
     "SERVER_RETRY",
     "RUN_SERVER_CMD_IGNORED",
+    "VOICE_COMMAND",
     "RUN_COMPLETED",
     "RUN_FAILED",
     "ROUTE_DEVIATION",

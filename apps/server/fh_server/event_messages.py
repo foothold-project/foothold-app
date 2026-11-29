@@ -190,6 +190,7 @@ TEMPLATES = {
     'APPROVAL_DECIDED': '{person}님이 {other}님의 {kind} 요청을 {decision}했습니다.',
     'EMERGENCY_RUN': "{person}님이 결재 없이 '{scenario}'를 긴급 실행했습니다. 이유: {reason}.",
     'BATTERY_LOW': '{robot} 배터리가 부족합니다. 남은 배터리: {battery} %.',
+    'VOICE_COMMAND': '{robot} 음성: {reason}',
 }
 
 # Known agent event semantics override the previous all-agent LINK category.
@@ -211,6 +212,7 @@ AGENT_CODES = frozenset({
     'TRANSPORT_BACKPRESSURE', 'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
     'HISTORY_STORAGE_BLOCKED', 'LINK_BUFFER_DROPPED', 'SERVER_CLOSED', 'SERVER_RETRY',
     'RUN_SERVER_CMD_IGNORED', 'RUN_COMPLETED', 'RUN_FAILED', 'ROUTE_DEVIATION', 'LINK_LOST', 'BATTERY_LOW',
+    'VOICE_COMMAND',
 })
 
 

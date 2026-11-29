@@ -15,6 +15,13 @@ from foothold_agent.safety.core import Z
 
 TICK_S = 0.05
 VOICE_USER = 'robot-voice'
+COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
+              'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
+              'sit': '앉기', 'stand': '일어서기'}
+OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
+              'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
+              'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
+              'unknown': '알아듣지 못했습니다', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
 HELD = ('LEASE_HELD', 'RUN_ACTIVE', 'LEASE_ACQUIRE_LIMIT', 'STOP_CONFIRM_FAILED', 'FORBIDDEN')
 
 
@@ -40,7 +47,7 @@ class Actor:
             return 'latched'
         return None
 
-    async def execute(self, result):
+    async def execute(self, result, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, outcome = result.get('command'), None
         try:
@@ -55,11 +62,15 @@ class Actor:
                 outcome = self.busy_reason() or await self._drive(result['drive'])
             return outcome
         finally:
-            self.audit(result, outcome or 'error')
+            self.audit(result, outcome or 'error', **extra)
 
     def audit(self, result, outcome, **extra):
-        self.hub._audit('VOICE_COMMAND', transcript=str(result.get('transcript', ''))[:200],
-                        command=result.get('command'), outcome=outcome, source='robot_mic', **extra)
+        transcript = str(result.get('transcript', ''))[:200]
+        said = COMMAND_KO.get(result.get('command'))
+        # 화면 문장 (서버 VOICE_COMMAND 「{robot} 음성: {reason}」): 들린 글 · 한 일
+        reason = f'「{transcript}」 → ' + (f'{said} {OUTCOME_KO.get(outcome, outcome)}' if said else OUTCOME_KO.get(outcome, outcome))
+        self.hub._audit('VOICE_COMMAND', transcript=transcript, command=result.get('command'), outcome=outcome,
+                        source='robot_mic', reason=reason[:240], **extra)
 
     async def _drive(self, drive):
         axes, duration = [float(v) for v in drive['axes']], float(drive['duration_s'])
