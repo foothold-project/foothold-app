@@ -21,6 +21,7 @@ import { EN } from '../lang.en';
 import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
 import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
+import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
 import { ACTS, STANDUP_WHY, actWhy } from '../robotact';
@@ -2663,6 +2664,18 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     expect(lastAxes()).toEqual([0, 0, 0]);
     click(btn('닫기')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 시트를 닫아도 쥐던 포인터는 되살리지 않음
     ptr(fwd, 'pointerup'); fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);     // 떼고 새로 누르면 움직임
+  });
+
+  it('[조정 21:26] 폰 조종: state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐 · 웹은 0 을 끼워 넣지 않음', () => {
+    const { fwd } = open();
+    expect($('[data-sd-need-neutral]')).toBeNull();
+    fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect(lastAxes()).toEqual([1.5, 0, 0]);   // 누르는 동안 웹이 0 을 넣지 않음(사람이 떼야 풀림)
+    act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+    ptr(fwd, 'pointerup');
   });
 
   // 시뮬 로봇은 이 화면이 열리지 않는다(App — simdrive 직결). 서버 경유 허용이 확인 안 된 로봇은 비례 대신 0

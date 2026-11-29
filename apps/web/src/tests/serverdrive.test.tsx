@@ -11,7 +11,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
-import { isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
+import { NEED_NEUTRAL, isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
@@ -90,6 +90,14 @@ const ch = (c: 'rgb' | 'lidar' | 'depth') => click($(`[data-sd-full] [data-sd-ch
 const hold = (keys: string[]) => { keys.forEach((k) => key('keydown', k)); tick(60); const a = lastAxes(); [...keys].reverse().forEach((k) => key('keyup', k)); return a; };
 
 describe('서버 경유 시험 조종 패널', () => {
+  it('[조정 21:26] 조종 패널: state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐', () => {
+    ready();
+    expect($('[data-sd-need-neutral]')).toBeNull();
+    act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+  });
   it('[reviewer c2b00e99] 조종권을 쥔 동안 입력 고리를 rt 에 등록(rt keep 0 은 그 로봇에 쉼) · 닫으면 풂', () => {
     const on = vi.spyOn(rt, 'driving'), offs: ReturnType<typeof vi.fn>[] = [];
     on.mockImplementation(() => { const f = vi.fn(); offs.push(f); return f; });

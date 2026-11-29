@@ -261,6 +261,8 @@ export type MeasEnd = 'done' | 'input' | 'stop' | 'neutral';
 /** 조정 21:03 · app-lx: 에이전트가 입력 공백(deadman) 뒤 need_neutral 을 세우면 state.safety_reason = 'NEED_NEUTRAL'. 정확한 0 이 와야 풀림 — 웹은 누르는 동안 0 을 끼워 넣지 않고 사람에게 떼게 함 */
 export const NEED_NEUTRAL = '손을 떼고 다시 누르세요';
 export const needNeutral = (s: unknown) => (s as { safety_reason?: string | null } | null | undefined)?.safety_reason === 'NEED_NEUTRAL';
+/** 한 줄 하나(조정 21:26): 조종 패널 · PC 로봇 탭 · 폰 조종이 같은 state 로 같은 글. 0 은 넣지 않는다(사람이 떼야 풀림) */
+export const NeedNeutralNote = ({ s, className = 'dv-note' }: { s: unknown; className?: string }) => (needNeutral(s) ? <p className={className} role="status" data-sd-need-neutral>{NEED_NEUTRAL}</p> : null);
 export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
 const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
@@ -511,7 +513,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     {why && <p className="dv-note" role="status" data-sd-why>{why}</p>}
     {l.notice && <p className="dv-note" role="status">{l.notice}</p>}
     {stalled && <p className="dv-note" role="status">{STALLED}</p>}
-    {needNeutral(s) && <p className="dv-note" role="status" data-sd-need-neutral>{NEED_NEUTRAL}</p>}</>;
+    <NeedNeutralNote s={s} /></>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
     : admin && othersHold && l.busy !== 'take' ? USE_RECALL
