@@ -70,7 +70,9 @@
 .u1d .u1-says .ban.u1-info,.u1d .u1-says .ban.u1-who{background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);color:#fff}
 .u1d .u1-says .fh-why{color:inherit}
 .u1d .u1-says>[data-u1-band-slot]:not(:has(>.fh-band:not(:empty))){display:none}
-.u1d .u1-says:has(>[data-u1-band-slot]>.fh-band:not(:empty)){z-index:61}   /* 정지 결과가 있으면 띠 줄(끊김 줄 포함)은 조종 판의 창 · 가림막 · 작은 지도 펼침(60)보다 위 · 정지 단추(머리 겹 80)보다 아래 (Codex 3e9de32d P2) */   /* 띠 칸이 비면(가로 · 띠 없음) 자리 · 틈 0 */
+.u1d .u1-says:has(>[data-u1-band-slot]>.fh-band:not(:empty)){z-index:auto}
+.u1d .u1-says>[data-u1-band-slot]{position:relative;z-index:61}   /* 정지 결과 띠 칸만 조종 판의 창(4) · 가림막 · 작은 지도 펼침(60) 위 · 정지 단추(머리 겹 80) 아래. 띠 줄은 그때 쌓기 맥락을 풀어(auto)
+   끊김 「다시 연결」 · 안내 줄(.ban 2)은 창 아래 그대로 · 창의 확인 · 취소 단추를 덮지 않는다 (Codex 3e9de32d P2 · reviewer d9f3fecd 중간) */
 .u1d .u1-says .banbt{flex:none;white-space:nowrap}
 .u1d .u1-says .dv-run{gap:8px}.u1d .u1-says .dv-run [data-run-stop]{opacity:.75;font-weight:600}
 /* 손잡이: 같은 Stick 에 시안 .stick 꼴 · 자리(left 22 · right 118). 옛 .dv-stick 크기 · 색(가로 낮은 폰 88 · 밝은 판 판 색)이 이기지 않게 */

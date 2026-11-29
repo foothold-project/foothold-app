@@ -2598,9 +2598,12 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(dlg.closest('.u1d')).toBe(stack.closest('.u1d'));   // 같은 층(조종 판) 안에서 z 로 가름
     // 띠가 든 띠 줄의 z > 조종 판의 창 · 가림막 · 단추 줄 · 작은 지도 펼침, 정지 단추(머리 겹)는 조종 판 밖 그 위
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
-    const lift = +(/\.u1d \.u1-says:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
+    const lift = +(/\.u1d \.u1-says>\[data-u1-band-slot\]\{position:relative;z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
+    // 띠 칸만 올린다: 그때 띠 줄은 쌓기 맥락을 풀고(auto) 끊김 「다시 연결」 · 안내 줄(.ban)은 창 아래 · 창 단추를 덮지 않음(reviewer d9f3fecd 중간)
+    expect(css).toMatch(/\.u1d \.u1-says:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:auto\}/);
     const zOf = (sel: string) => +(new RegExp(`\\.u1d ${sel.replace(/\./g, '\\.')}\\{[^}]*z-index:(\\d+)`).exec(u1dCss)?.[1] ?? NaN);
     for (const sel of ['.dlg', '.scrim', '.go', '.mm.full']) expect(lift).toBeGreaterThan(zOf(sel));
+    expect(zOf('.ban')).toBeLessThan(zOf('.dlg'));   // 띠 줄의 다른 줄(끊김 · 안내)은 창 아래
     const head = +(/\.fh\.phone \.fh-head\[data-u1\]\{[^}]*z-index:(\d+)/.exec(u1AppCss)?.[1] ?? NaN);
     expect(head).toBeGreaterThan(lift);
     expect(stop.closest('.fh-head[data-u1]')).toBeTruthy();
@@ -2609,6 +2612,26 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     const n = w.of('stop').length;
     click(stop);
     expect(w.of('stop').length).toBe(n + 1);   // 다시 눌러 보냄
+  });
+  it('창 열림 + STOP 거절(+ 서버 끊김): 띠 칸만 창 위 · 창의 확인 · 취소 단추는 띠 줄 밖 · 「다시 연결」은 띠 칸 밖(창 아래 층) (reviewer d9f3fecd 중간)', async () => {
+    await open(RUN);
+    click($('[data-u1-pause]'));
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    const dlg = $('.dv-ask[role="dialog"]')!, stack = $('[data-u1-stack]')!, slot = $('[data-u1-band-slot]')!;
+    expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
+    const dbs = [...dlg.querySelectorAll('button')];
+    expect(dbs.map((b) => b.textContent)).toEqual(['취소', '일시정지하고 조종']);
+    for (const b of dbs) expect(stack.contains(b)).toBe(false);   // 창 단추는 띠 줄 밖(띠 줄에서 올라가는 것은 누를 것 없는 띠 칸뿐)
+    expect(slot.querySelectorAll('button')).toHaveLength(0);
+    act(() => w.drop(1006)); tick(100);
+    const re = $('.u1-says [data-off-proto="reconnect"]')!;
+    expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
+    expect(slot.contains(re)).toBe(false);   // 올라가는 것은 띠 칸뿐
+    expect(re.closest('.ban')).toBeTruthy();   // .ban 층(2) < 창(4)
+    expect(slot.querySelectorAll('button')).toHaveLength(0);   // 올라간 칸에 누를 것 없음 → 창 단추 위 손가락을 가져가지 않음
+    // (끊기면 이 창은 조종권 정보가 없어 닫힌다 · 창이 남아 있으면 취소로 닫힘을 본다)
+    if ($('.dv-ask[role="dialog"]')) { click(btn('취소')); expect($('.dv-ask[role="dialog"]')).toBeNull(); }
   });
   it('시안 u1_1 「일시정지」 = 이미 있는 「일시정지하고 조종」 창(조종권 받기 · 서버가 임무를 멈춤). 창 전에는 보냄 0', async () => {
     await open(RUN);
@@ -3945,6 +3968,22 @@ describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · S
     esc(sum);
     expect(more.open).toBe(false);
     expect(document.activeElement).toBe(sum);
+  });
+  it('가로 화면은 띠를 조종 화면 띠 줄로 옮기지 않음(시안 u1_7 가운데 위 그대로) · 빈 띠 칸은 숨김 (reviewer d9f3fecd Q5 · Q4)', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    window.matchMedia = ((q: string) => ({ matches: !/orientation:\s*portrait/.test(q), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    act(() => root!.render(<App {...as('u-park', SD_ROBOTS)} />));
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    const failBand = $('[data-stop-failed-phone]')!, slot = $('[data-u1-band-slot]')!;
+    expect(failBand).toBeTruthy();
+    expect(slot.childElementCount).toBe(0);   // 가로: 칸은 비어 있고
+    expect(failBand.closest('.u1-says')).toBeNull();   // 띠는 앱 띠 자리(.fh > .fh-band)
+    expect(failBand.closest('.fh-band')!.parentElement!.classList.contains('fh')).toBe(true);
+    // 빈 칸(가로 · 띠 없음)은 자리 · 틈 0 (.u1-says 는 column gap 6)
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const outside = css.replace(/@media \(orientation:portrait\)\{[^@]*?\}\s*\}/, '');
+    expect(outside).toMatch(/\.u1d \.u1-says>\[data-u1-band-slot\]:not\(:has\(>\.fh-band:not\(:empty\)\)\)\{display:none\}/);
   });
   it('PC 화면의 Escape(창 · 입력 칸)는 알림 종을 건드리지 않음 · 폰 조종 화면(u1) 머리 메뉴만 (Codex 715442e0 P3)', async () => {
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
