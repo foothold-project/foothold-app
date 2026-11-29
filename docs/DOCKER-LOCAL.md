@@ -99,7 +99,7 @@ Vite 의 `localSim` 이 그 폴더를 `/sim/` 으로 내준다. 자산 자리가
 | `FH_DB_PASSWORD` | 로컬 DB 관리자와 전용 역할의 비밀번호; 빈 값은 시작 거절 |
 | `FH_DATABASE_URL` | `db:5432`의 `fh_app` SQLAlchemy 주소; 비밀번호는 `FH_DB_PASSWORD`에서 URL 인코딩해 주입. `docker/server.py` 는 이 PC(127.0.0.1 · localhost · ::1)의 5432 아닌 포트도 받는다(`--no-docker`). 원격 · 127.0.0.1:5432 는 거절 |
 | `FH_ORG_ID`, `FH_ORG_NAME` | 최초 로컬 조직 UUID·이름 |
-| `FH_WS_ORIGIN` | 브라우저의 정확한 `http://localhost:<웹 포트>` 출처 |
+| `FH_WS_ORIGIN` | 브라우저의 정확한 `http://localhost:<웹 포트>` 출처. 쉼표로 여럿 (정확히 같을 때만 · 첫 값이 설치 파일 서버 주소) |
 | `FH_FILES_ROOT` | 컨테이너 안 파일 volume 연결 위치(기본 `/var/lib/foothold/files`) |
 | `FH_ROBOT_INSTALLER_ENABLED` | 예제 값 0; Compose에서도 0으로 고정 |
 | `FH_BOOTSTRAP_USERNAME`, `FH_BOOTSTRAP_DISPLAY_NAME`, `FH_BOOTSTRAP_PASSWORD` | 최초 로컬 총괄 계정; 비밀번호가 비면 시작 거절 |

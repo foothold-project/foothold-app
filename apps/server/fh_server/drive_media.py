@@ -286,8 +286,8 @@ class Relay:
             self.admitting += 1
             held = True
             if not ws.headers.get('authorization'):
-                expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
-                if not ws.headers.get('origin') or ws.headers['origin'] not in (expected, self.rt.settings.tunnel_origin):
+                expected = self.rt.settings.ws_origin or (str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:'),)
+                if not ws.headers.get('origin') or ws.headers['origin'] not in (*expected, self.rt.settings.tunnel_origin):
                     raise Close(4403)
             async def check():
                 try:

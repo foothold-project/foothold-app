@@ -30,12 +30,20 @@ from . import approvals, assignments, phone_pass, trash
 from .tunnel import tunnel_origin
 
 
+def parse_origins(value):
+    """'a, b' · ['a'] · None → ('a', 'b') · ('a',) · (). A string is never matched as a substring."""
+    items = value.split(',') if isinstance(value, str) else (value or ())
+    return tuple(dict.fromkeys(item.strip() for item in items if item and item.strip()))
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str
     org_id: UUID
     web_session_seconds: int = 86400
-    ws_origin: str | None = None
+    # FH_WS_ORIGIN 쉼표 목록 (11/29): 브라우저 WS 가 열리는 Origin 들. 정확히 같을 때만 (접두 · 와일드카드 없음).
+    # 비면 같은 출처 하나. 첫 값은 설치 파일이 쓰는 서버 주소다.
+    ws_origin: tuple[str, ...] = ()
     files_root: str = '/var/lib/foothold/files'
     phone_pass_keys: str | None = None
     simmgr_url: str | None = None
@@ -46,6 +54,9 @@ class Settings:
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
+
+    def __post_init__(self):
+        object.__setattr__(self, 'ws_origin', parse_origins(self.ws_origin))
 
     def drive_enabled(self, robot_id):
         return (self.server_drive_enabled if self.server_drive_enabled is not None
