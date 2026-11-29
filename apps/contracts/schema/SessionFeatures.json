@@ -14,8 +14,7 @@
     }
   },
   "required": [
-    "voice",
-    "measure_vy"
+    "voice"
   ],
   "title": "SessionFeatures",
   "type": "object"

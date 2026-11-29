@@ -67,6 +67,24 @@ def test_existing_server_command_to_sdk_alphabet(axes, expected):
     assert state['battery']['soc'] == 75 and state['speed'] == 0
 
 
+def test_measure_vy_table_is_separate_exact_and_announced_in_hello():
+    """측정 고정 옆 속도 넷 (mai 18:37) 은 일반 표와 따로. 총괄만인지는 서버가 가리고, 서버는 hello 의
+    drive_features 를 본 에이전트에게만 보낸다 (Codex e099175c P2)."""
+    from foothold_agent.go2_direct.sink import SERVER_ALLOWED, SERVER_MEASURE, server_velocity
+    from apps.contracts.server_drive import MEASURE
+    from apps.contracts import models as C
+    assert SERVER_MEASURE == MEASURE == {(0., .1, 0.), (0., -.1, 0.), (0., .15, 0.), (0., -.15, 0.)}
+    assert not SERVER_MEASURE & SERVER_ALLOWED
+    assert all(server_velocity(list(v)) == v for v in SERVER_MEASURE)
+    for bad in ([0, .12, 0], [.1, .1, 0], [0, .1, .5], [0, .2, 0]):
+        with pytest.raises(ValueError):
+            server_velocity(bad)
+    _, _, _, _, session, _, _, _ = rig()
+    hello = session.connect().messages[0]
+    assert hello['t'] == 'hello' and hello['drive_features'] == ['measure_vy']
+    assert C.AgentHello.model_validate(dict(hello, lease_id=None)).drive_features == ['measure_vy']  # rig lease is not a UUID
+
+
 @pytest.mark.parametrize('vy', [.1, -.1, .15, -.15])
 def test_measure_vy_reaches_sdk_move_unchanged_after_the_server_ramp(vy):
     now, sink, normal, _, session, client, measured, frame = rig()
@@ -315,10 +333,8 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
 
 def test_server_si_table_is_exact_and_phone_forward_ceiling_matches():
     from foothold_agent.go2_direct.sink import PHONE_FORWARD_STEPS, SERVER_ALLOWED
-    from apps.contracts.server_drive import ALLOWED as CONTRACT, MEASURE
-    # 측정 고정 옆 속도 넷 (mai 18:37): 총괄만인지는 서버가 가리고, 에이전트는 표로만 받는다.
-    assert SERVER_ALLOWED == CONTRACT | MEASURE and len(SERVER_ALLOWED) == 17
-    assert MEASURE == {(0., .1, 0.), (0., -.1, 0.), (0., .15, 0.), (0., -.15, 0.)}
+    from apps.contracts.server_drive import ALLOWED as CONTRACT
+    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 13
     assert PHONE_FORWARD_STEPS == {step / 10 for step in range(3, 16)}
 
 

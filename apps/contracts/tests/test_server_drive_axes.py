@@ -58,3 +58,21 @@ def test_schema_and_runtime_agree(model, build, axes, ok):
     except ValueError:
         runtime_ok = False
     assert (schema_ok, runtime_ok) == (ok, ok)
+
+
+def test_measure_vy_feature_is_optional_on_the_wire_for_old_servers():
+    """Codex e099175c P2: 옛 서버의 features {'voice': ...} 도 발행 계약 (JSON schema · TS) 에 맞아야 한다."""
+    old = dict(client='web', csrf_token=None, features={'voice': False})
+    Draft202012Validator(C.SessionInfo.model_json_schema(mode='serialization')).validate(old)
+    assert C.SessionInfo.model_validate(old).features.measure_vy is False
+    new = dict(old, features={'voice': False, 'measure_vy': True})
+    Draft202012Validator(C.SessionInfo.model_json_schema(mode='serialization')).validate(new)
+
+
+def test_agent_hello_drive_features_are_optional_and_closed():
+    base = dict(t='hello', proto='fh-agent/2', agent_version='fake-test', robot_model=None, firmware=None,
+                devices=[], map_versions=[], last_floor_id=None, latched=True, stop_gen=1, lease_id=None, run=None)
+    assert C.AgentHello.model_validate(base).drive_features is None
+    assert C.AgentHello.model_validate(dict(base, drive_features=['measure_vy'])).drive_features == ['measure_vy']
+    with pytest.raises(ValueError):
+        C.AgentHello.model_validate(dict(base, drive_features=['fast']))

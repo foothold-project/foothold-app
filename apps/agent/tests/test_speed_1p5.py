@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from apps.contracts.server_drive import ALLOWED as DRIVE_AXES, MEASURE
+from apps.contracts.server_drive import ALLOWED as DRIVE_AXES
 from foothold_agent.go2_direct.sink import SERVER_ALLOWED, Limits, server_velocity
 from foothold_agent.phone.protocol import LIMITS, project_velocity, simulation_velocity
 from foothold_agent.safety.core import Core, Z, quantize, quantize_phone
@@ -16,7 +16,7 @@ from test_go2_direct import command, make_sink, unlock
 def test_phone_and_unchanged_server_share_exact_forward_ceiling(wz):
     velocity = (1.5, 0, wz)
     assert max(v[0] for v in DRIVE_AXES) == LIMITS['vx_max'] == 1.5
-    assert SERVER_ALLOWED == DRIVE_AXES | MEASURE
+    assert SERVER_ALLOWED == DRIVE_AXES
     assert velocity in SERVER_ALLOWED
     assert server_velocity(velocity) == Limits().project(velocity) == velocity
     axes, clipped = project_velocity(*velocity)

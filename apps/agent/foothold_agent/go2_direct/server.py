@@ -31,7 +31,7 @@ class DriveSession(Session):
         self.posture_sink = None
         self.posture_gate = lambda: True
         self.run_result = None
-        super().__init__(identity={'robot_model': 'unitree_go2'},
+        super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=project_velocity, **kwargs)
 
     def disconnect(self):
