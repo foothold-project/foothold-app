@@ -295,7 +295,10 @@ async def run(settings, command, cfg=None):
             task.result()
     finally:
         if voice is not None:
-            voice.close()
+            try:
+                voice.close()
+            except Exception:  # 음성 정리가 실패해도 아래 정지는 한다 (Codex 35 차 P2)
+                log.warning('voice close failed', exc_info=True)
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
         if voice is not None and hasattr(voice, 'wait_closed'):

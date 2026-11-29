@@ -273,3 +273,16 @@ def test_overlapping_aliases_keep_stop_on_the_app_path(client, seeded, rt, monke
         body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
         assert body.woke and body.result.command == 'stop'
         receive(ag, 'stop')
+
+
+def test_app_path_honors_a_standalone_stop_clause(client, seeded, rt, monkeypatch):
+    # Codex 35 차 P1: 앱 길도 이름 없는 「정지. 뒤로 가」 는 정지.
+    from .test_realtime import receive, screen
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '풋홀드')
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, headers):
+        rt.voice = Fake('정지. 뒤로 가')
+        body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
+        assert body.woke and body.result.command == 'stop'
+        receive(ag, 'stop')

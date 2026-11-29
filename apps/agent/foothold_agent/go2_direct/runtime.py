@@ -87,7 +87,10 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         errors = []
         try:
             if voice is not None:
-                voice.close()
+                try:
+                    voice.close()
+                except Exception as error:  # 음성 정리가 실패해도 아래 정지는 한다 (Codex 35 차 P2)
+                    errors.append(error)
             if hub is not None:
                 hub.close()
             if voice is not None and hasattr(voice, 'wait_closed'):

@@ -196,19 +196,20 @@ class Go2Dds:
             told = silent
 
     def _on_packet(self, packet):
-        now = self.now()
-        if now - self.packet_at > GAP_S and self.packet_at_seen and self.loss_fn is not None:
-            try:  # 받는 순간 끊김을 알린다 (꺼내는 쪽이 받아쓰기로 막혀 있어도 · Codex 34 차 P1)
-                self.loss_fn()
-            except Exception:
-                pass
-        self.packet_at, self.packet_at_seen = now, True
         self.seq += 1  # 순번은 풀기 전에: 풀지 못한 조각도 빈자리로 남아 꺼낸 쪽이 끊김을 본다 (Codex 23 차 P2)
         try:
             pcm = self.decoder.decode(packet)
         except Exception:
             return
         if pcm:
+            # 감시 · 사이 판정은 풀린 소리로 본다: 조각만 오고 풀리지 않으면 끊김 (Codex 35 차 P1)
+            now = self.now()
+            if now - self.packet_at > GAP_S and self.packet_at_seen and self.loss_fn is not None:
+                try:  # 받는 순간 끊김을 알린다 (꺼내는 쪽이 받아쓰기로 막혀 있어도 · Codex 34 차 P1)
+                    self.loss_fn()
+                except Exception:
+                    pass
+            self.packet_at, self.packet_at_seen = now, True
             mark_fn = self.mark_fn
             try:
                 mark = mark_fn() if mark_fn is not None else None

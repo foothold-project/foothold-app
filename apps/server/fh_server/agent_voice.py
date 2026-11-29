@@ -52,7 +52,8 @@ def install(app, realtime, api_error, stop_records):
         # 받아쓰기에 이름을 미리 알려 준다 (A6 낱말 앞에): 「에이프톨드」 가 아니라 「헤이 풋홀드」 로 적게.
         transcript = await transcribe(realtime, audio, api_error, prompt=' '.join('헤이 ' + n + '.' for n in called) + ' ' + PROMPT)
         # 정지 말은 이름 없이도, 이름 비교보다 먼저 (정지 우선 · mai 11/29 20:19). 다른 명령은 이름이 있어야
-        hit = (None, transcript) if stop_phrase(transcript) else match(transcript, called)
+        # 따로 끊어 말한 정지 (「정지. 뒤로 가」) 도 이름 없이 정지 (로봇 마이크 길과 같은 stop_said · Codex 35 차 P1)
+        hit = (None, transcript) if stop_said(transcript, called) else match(transcript, called)
         if hit is None:
             return C.VoiceWake(woke=False).model_dump(mode='json')
         if len(hit[1]) < 2 and not stop_said(transcript, called):

@@ -455,9 +455,14 @@ def make_io(env, report=lambda source, code: None):
         from .go2_dds import Go2Dds
         if 'FOOTHOLD_VOICE_IO' not in env:  # 설정 없이 쓰던 WebRTC 설치: DDS 를 못 쓰면 WebRTC 로 (Codex 34 차 P2)
             dds = Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))
-            if dds.sub is not None:
+            # 구독만 되고 소리가 안 오면 DDS 로 정하지 않는다: 잠깐 풀린 소리를 기다린다 (Codex 35 차 P2)
+            deadline = time.monotonic() + float(env.get('FOOTHOLD_VOICE_DDS_PROBE_S', '3'))
+            while dds.sub is not None and not dds.packet_at_seen and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if dds.sub is not None and dds.packet_at_seen:
                 dds.report = report
                 return dds
+            dds.close(timeout=0.1)
             from .go2_webrtc import Go2Voice
             return Go2Voice('192.168.123.161', key_file=None, report=report)
         return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)

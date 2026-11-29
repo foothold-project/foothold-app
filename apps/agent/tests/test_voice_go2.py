@@ -906,3 +906,34 @@ def test_default_go2_falls_back_to_webrtc_when_dds_is_missing(monkeypatch):
     monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (_ for _ in ()).throw(ImportError('unitree_sdk2py')))
     monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: 'webrtc')
     assert R.make_io({}) == 'webrtc'
+
+
+def test_dds_undecodable_packets_count_as_silence():
+    # Codex 35 차 P1: 조각은 오는데 풀리지 않으면 (빈 소리) 감시가 끊김으로 본다.
+    from foothold_agent.voice.go2_dds import Go2Dds
+    lost = threading.Event()
+    dds = Go2Dds(open_dds=lambda nic: (None, lambda cb: object()), decoder=lambda: types.SimpleNamespace(decode=lambda p: b''),
+                 silence_s=0.2)
+    dds.loss_fn = lost.set
+    stop = threading.Event()
+    def feed():
+        while not stop.is_set():
+            dds._on_packet(b'x')
+            time.sleep(0.02)
+    feeder = threading.Thread(target=feed)
+    feeder.start()
+    try:
+        assert lost.wait(1.0)  # 조각이 계속 오는 동안에
+    finally:
+        stop.set()
+        feeder.join()
+        dds.close(timeout=0.1)
+
+
+def test_implicit_go2_without_mic_audio_falls_back_to_webrtc(monkeypatch):
+    # Codex 35 차 P2: 설정 없는 설치: DDS 구독은 되었는데 소리가 안 오면 WebRTC 로.
+    from foothold_agent.voice import go2_dds, go2_webrtc, runner as R
+    monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (types.SimpleNamespace(_Call=None, SetTimeout=None), lambda cb: object()))
+    monkeypatch.setattr(go2_dds, 'Opus', lambda: types.SimpleNamespace(decode=lambda p: b''))
+    monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: 'webrtc')
+    assert R.make_io({'FOOTHOLD_VOICE_DDS_PROBE_S': '0.2'}) == 'webrtc'
