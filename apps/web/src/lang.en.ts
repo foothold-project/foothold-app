@@ -1249,6 +1249,8 @@ export const EN: Record<string, string> = {
   '시뮬 장소에 시나리오가 없습니다.': 'There are no scenarios in the sim place.',
   // 시뮬 영상은 S9 전(app-lx ③)
   '시뮬 로봇은 아직 영상 없음': 'No video from sim robots yet',
+  // 시뮬 영상 S9 · S9b 뒤(reviewer 13:27)
+  '시뮬 로봇은 카메라 영상 없음 · 라이다만': 'No camera video from sim robots · lidar only', '시뮬 로봇은 카메라 영상 없음': 'No camera video from sim robots', '라이다만': 'lidar only', '영상을 볼 권한이 없습니다': 'You do not have permission to view this video',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

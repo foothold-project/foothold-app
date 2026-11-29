@@ -64,12 +64,12 @@ const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(ro
 
 /** 이 칸이 떠 있는 동안(on) 그 채널을 받는다 — on=false 면 열지 않고, 꺼지면 닫고 비운다.
  *  그 로봇의 장치 표를 이번 상태 연결에서 받고 go2-identity 가 영구 오류가 아닐 때만 연다. 영구 오류면 구독을 놓고 남은 그림을 버린 채 «신호 없음 — 까닭» */
-/** 시뮬 로봇의 drive-media 는 서버 S9 전까지 늘 403(app-lx ③). 이 한 곳만 켜면(재기동 뒤 true) 시뮬도 연다. 꺼진 동안 시뮬은 소켓을 열지 않고 「영상 없음」.
- *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 켜도 시뮬은 SIM_CH 채널만 연다 */
-export const simMedia = { on: false };
+/** 시뮬 로봇 drive-media 스위치 한 곳. 서버 S9 · S9b(app-lx 다음 묶음 67eded21)부터 시뮬도 보내므로 켬(true). 끄면 시뮬은 소켓을 열지 않고 SIM_NO_MEDIA.
+ *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 시뮬은 SIM_CH 채널만 열고, 나머지 칸은 SIM_CAM_NONE */
+export const simMedia = { on: true };
 const SIM_CH: readonly DriveCh[] = ['lidar'];
-export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음';
-/** sim = 이 로봇이 시뮬(시뮬은 simMedia.on 일 때만 열고, 열었는데 4403 이면 다시 붙지 않음) */
+export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상을 볼 권한이 없습니다';
+/** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열고, 열었는데 4403 = S9 뒤엔 권한 거절이라 다시 붙지 않음) */
 export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false): DriveFeed {
   const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
   const [feed, setFeed] = useState<Raw>(blank), hold = useRef((_g: Gate) => {});
@@ -132,7 +132,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
       const w = ws = new WebSocket(driveMediaUrl(robot, ch));
       w.binaryType = 'arraybuffer';
       w.onmessage = (e: { data?: unknown }) => { if (ws === w) frame(e.data); };
-      w.onclose = (e?: { code?: number }) => { if (ws !== w) return; ws = null; if (sim && e?.code === 4403) { alive = false; return clear('none', SIM_NO_MEDIA, true); } again('lost', '연결이 끊겼습니다'); };   // 시뮬 4403 = S9 전 거절(다시 붙지 않음)
+      w.onclose = (e?: { code?: number }) => { if (ws !== w) return; ws = null; if (sim && e?.code === 4403) { alive = false; return clear('none', MEDIA_DENIED, true); } again('lost', '연결이 끊겼습니다'); };   // 시뮬 4403 = 권한 거절(다시 붙지 않음)
     }
     const vis = () => { if (document.visibilityState === 'hidden') { close(); clear('off'); } else open(); };
     // 장치 표 확인 전·로봇 끊김이면 닫고 받은 그림은 남긴다(«마지막 그림»), 영구 오류면 닫고 그림을 버린다
@@ -142,7 +142,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
     return () => { alive = false; hold.current = () => {}; close(); document.removeEventListener('visibilitychange', vis); setFeed(blank()); };
   }, [robot, ch, on, simOff]);
   useEffect(() => hold.current(gate), [gate]);
-  return simOff ? blank('none', SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
+  return simOff ? blank('none', simMedia.on ? SIM_CAM_NONE : SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
 }
 
 /** 신선도 시계: 켜진 동안 0.25 s 마다 다시 그림 — 소켓이 열린 채 판이 멈춰도 2 초(STALE_MS) 뒤 «마지막 그림» · «신호 없음» 으로 바꾼다.
