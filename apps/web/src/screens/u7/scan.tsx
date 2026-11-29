@@ -3,12 +3,12 @@
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 카메라 사진 · 3DGS · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」.
 import { useMemo } from 'react';
 import { batPct } from '../../fake';
-import type { MapVersion, MappingProgress } from '../../../../contracts/ts';
+import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
 import { ServerDrive } from '../../serverdrive';
 import { GAITS } from '../../gait';
 import { useLive } from '../../rt';
-import { BEFORE, GLIM_STAGE, MapBox, Sources, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useMakeMap } from '../mapmake';
+import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
 import '../../proto/ui.pv.css';
@@ -48,6 +48,16 @@ export function lioOf(p: MappingProgress | null): 'ok' | 'bad' | null {
   return null;
 }
 
+/** 후처리 일(GET .../post)로 세 칸: GLIM · 3DGS · 저장. SPLAT 미구현은 실패가 아니라 그 칸만 「준비 안 됨」 */
+const postSteps = (j: MappingPostJob, at: Place) => {
+  const st = (k: string) => j.stages?.[k], run = (k: string) => j.state === 'RUNNING' && j.stage === k;
+  const glim: '' | 'done' | 'now' = st('GLIM') === 'DONE' ? 'done' : j.state === 'FAILED' ? '' : 'now';
+  const none = splatNone(j), sp: '' | 'done' | 'now' = none ? '' : st('SPLAT') === 'DONE' ? 'done' : run('SPLAT') ? 'now' : '';
+  const save: '' | 'done' | 'now' = j.state === 'DONE' ? 'done' : run('TOPVIEW') || run('POINTS') ? 'now' : '';
+  return [['glim', glim, 'GLIM 후처리', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? '로봇 원본을 받는 중' : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
+    ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? '3DGS · 만듦' : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '3DGS · 만들지 못함' : `3DGS · ${NOPE}`],
+    ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
+};
 type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null };
 
 /** p = 지금 층 지도 만들기. back = 층 화면(u7_3) 또는 지도 고르기(u7_1) · 지도 목록(u7_8 「지도 목록으로」) = toList.
@@ -94,14 +104,15 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <span key={k} role={bad ? 'alert' : 'status'} style={bad ? { color: '#ff4d4f' } : undefined} data-note={k} {...{ [`data-${k}`]: '' }}>{t}</span>)}
     {m.got?.map_version_id && <span role="button" tabIndex={0} style={{ textDecoration: 'underline', cursor: 'pointer' }} data-scan-received onClick={() => m.madeRef.current(m.got!.map_version_id!, RECEIVED_TEXT)}>받은 지도 보기</span>}</div>;
 
-  if (saving && p) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
+  const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
+  if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
     <div className="pane" style={{ left: '24px', top: '88px', right: '24px', height: '170px', padding: '26px 30px' }}>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }}>남은 시간 {NOPE} · 창을 닫아도 계속됩니다</span></div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{j ? postLine(j) : `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span></div>
       <div className="row" style={{ alignItems: 'flex-start' }}>
-        {([['scan', 'done', '지도 스캔', [ 'Point-LIO', fin(p.elapsed_s) && clock(p.elapsed_s), fin(p.distance_m) && meters(p.distance_m), fin(p.point_count) && `${points(p.point_count)} 점`].filter(Boolean).join(' · ')],
-          ['glim', 'now', `GLIM 후처리${g?.gpu ? ' · GPU' : ''}`, [GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
-          ['3dgs', '', '실사 표면 만들기', `3DGS · ${NOPE}`], ['save', '', '실측 지도로 저장', `${at.building.name} · ${at.floor.name}`]] as const).map(([k, s2, name, small], i) =>
-          <div key={k} className={`step ${s2}`} style={{ flex: '1', flexDirection: 'column', gap: '10px', padding: '0' }} data-step={k}>
+        {([['scan', 'done', '지도 스캔', [ 'Point-LIO', fin(pr.elapsed_s) && clock(pr.elapsed_s), fin(pr.distance_m) && meters(pr.distance_m), fin(pr.point_count) && `${points(pr.point_count)} 점`].filter(Boolean).join(' · ')],
+          ...(j ? postSteps(j, at) : [['glim', 'now', `GLIM 후처리${g?.gpu ? ' · GPU' : ''}`, [GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
+          ['3dgs', '', '실사 표면 만들기', `3DGS · ${NOPE}`], ['save', '', '실측 지도로 저장', `${at.building.name} · ${at.floor.name}`]] as const)] as const).map(([k, s2, name, small], i) =>
+          <div key={k} className={`step ${s2}`} style={{ flex: '1', flexDirection: 'column', gap: '10px', padding: '0' }} data-step={k} data-state={s2 || 'wait'}>
             <div className="row" style={{ width: '100%', gap: '10px' }}><i>{s2 === 'done' ? <Ic d={I.ok} s={15} /> : s2 === 'now' ? <Ic d={I.now} s={15} /> : null}</i>
               <span style={{ flex: '1', height: '2px', background: s2 === 'done' ? '#00c389' : 'rgba(255,255,255,.12)', display: i === 3 ? 'none' : undefined }} /></div>
             <div style={{ paddingRight: '20px' }}>{name}<small>{small}</small></div></div>)}
@@ -124,8 +135,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
         <div className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} data-scan-tolist onClick={toList}>지도 목록으로</div>
         <span className="mu2" style={{ fontSize: '12px' }}>끝나면 {at.building.name} · {at.floor.name} 실측 지도로 저장됩니다</span>
+        {j?.state === 'FAILED' && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', maxWidth: '420px', textAlign: 'right' }} data-post-fail>{postFail(j)}</span>}
+        {j?.state === 'FAILED' && <div className="btnp" style={{ height: '42px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={busy || undefined} data-post-retry onClick={() => { if (!busy) m.retry(); }}>다시 처리</div>}
+        {!!m.postMsg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{m.postMsg}</span>}
         <span className="mu2" style={{ fontSize: '12px' }}>{noteList}</span>
-        <div style={{ fontSize: '12px' }} data-scan-sources><Sources st={st} s={p.sources} /></div></div></div>
+        <div style={{ fontSize: '12px' }} data-scan-sources><Sources st={pr.status} s={pr.sources} /></div></div></div>
   </div>;
 
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>

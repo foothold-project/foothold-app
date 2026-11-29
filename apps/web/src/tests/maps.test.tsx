@@ -2920,6 +2920,26 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click($('[data-add-save]', pane()));
     expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors', 'POST /sites/s9/floors', 'POST /sites/s9/floors']);
   });
+  it('[A1] 층 409 FLOOR_LEVEL_EXISTS 인데 다시 받은 현장에 열 때 없던 같은 이름 · 번호 층이 있으면(답만 끊김) 성공으로 그 층을 고름', async () => {
+    let made = false;
+    serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
+      'POST /sites': { status: 201, body: S9 },
+      'POST /sites/s9/floors': () => { made = true; return err(409, 'FLOOR_LEVEL_EXISTS', 'level exists'); } }));   // 앞 요청이 이미 만들었고 답이 끊긴 꼴
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]')); await click($('[data-add-mode="site"]', pane()));
+    await setVal(field('현장 이름', pane()), '새 공장'); await setVal(field('층 이름', pane()), '1층'); await setVal(field('층 번호', pane()), '1');
+    await click($('[data-add-save]', pane()));
+    expect($('[aria-label="현장 · 층 추가"]')).toBeNull();
+    expect($('[data-floor-row="f9"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+  it('[A1] 이 건물에 층: 409 이고 같은 번호 층이 열 때부터 있던 것이면 쉬운 글(성공으로 보지 않음)', async () => {
+    serve(signedIn(KIM, { 'POST /buildings/b1/floors': err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') }));
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]'));
+    await setVal(field('층 이름', pane()), '1층'); await setVal(field('층 번호', pane()), '1');
+    await click($('[data-add-save]', pane()));
+    expect(pane().querySelector('[role="alert"]')!.textContent).toBe(FLOOR_EXISTS);
+  });
   it('추가 → 이 건물에 층(기본): 다음 층 번호 · 이름이 채워지고 층만 만듦 · 빈 이름 · 틀린 번호는 보내지 않음', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));
     await open('#/map'); await toPick();
