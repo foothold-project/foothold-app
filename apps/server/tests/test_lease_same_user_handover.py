@@ -163,7 +163,8 @@ def test_wire_borrower_two_devices(client, seeded, rt):
     rid = seeded['robots']['mine']
     phone_headers = app_token(client, 'two')
     assert login(client, 'two').status_code == 200
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
+    # 요청은 총괄 화면에만 간다 (팀장 11/29 18:04): 승인자는 총괄.
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as one, \
             screen(client, WEB) as tab, screen(client, phone_headers) as phone:
         assert reply(tab, send(tab, 'lease.request', rid))['ok']
         asked = receive(one, 'lease.requested')
