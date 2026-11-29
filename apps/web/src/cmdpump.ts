@@ -29,6 +29,8 @@ export class CmdPump {
   }
   /** 이 로봇 보내기를 그침(조종권 반납 · 끝) */
   end(robot: string) { this.want.delete(robot); }
+  /** 모든 로봇 보내기를 그침(다시 연결로 이 펌프를 버릴 때 · 미뤄 둔 타이머가 옛 축 · 옛 lease 를 새 소켓으로 내지 않게) */
+  endAll() { this.want.clear(); }
   /** 지금 값을 보냄: 0 은 바로 · 움직임은 한도 안이면 바로, 아니면 다음 허용 때 한 번(그때의 가장 새 값) */
   private push(robot: string): boolean {
     const w = this.want.get(robot); if (!w) return true;

@@ -198,7 +198,7 @@ export function HistoryU8(c: HistoryCtx) {
               {ev.err && <p className="u8-msg" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
               {ev.busy && <p className="u8-msg mu2" role="status">기록을 불러오는 중…</p>}
               {!ev.busy && !ev.err && !items.length && filtered && <p className="u8-msg mu2" role="status" data-empty-rows={f.clips ? 'clips' : undefined}>{f.source
-                ? (en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.') : f.clips ? CLIPS_EMPTY : '조건에 맞는 기록이 없습니다.'}</p>}
+                ? (en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.') : f.clips ? ev.next ? CLIPS_EMPTY_LOADED : CLIPS_EMPTY : '조건에 맞는 기록이 없습니다.'}</p>}
               {/* 시안 밖 · 새로 그림: 쪽 넘김 · 더 보기(시안은 8 줄만) */}
               {(pages > 1 || (!ev.busy && (ev.next || (ev.err && ev.err !== BAD_DAY)))) && <div className="u8-more" data-pager>
                 {pages > 1 && <span className="row lab num" style={{ gap: '8px' }}><button type="button" className="btns" disabled={pg === 0} aria-label="앞 쪽" onClick={() => setPg(pg - 1)}>‹</button>
@@ -590,5 +590,7 @@ export function MarkModal({ c, close, done }: { c: HistoryCtx; close: () => void
 const LOG_ART = '<g stroke="rgba(255,255,255,.07)" stroke-width="1"><path d="M160 310 l-200 100" /><path d="M200 290 l-200 100" /><path d="M240 270 l-200 100" /><path d="M280 250 l-200 100" /><path d="M320 230 l-200 100" /><path d="M360 210 l-200 100" /><path d="M400 190 l-200 100" /><path d="M400 310 l200 100" /><path d="M360 290 l200 100" /><path d="M320 270 l200 100" /><path d="M280 250 l200 100" /><path d="M240 230 l200 100" /><path d="M200 210 l200 100" /><path d="M160 190 l200 100" /></g><ellipse cx="280" cy="300" rx="200" ry="26" fill="rgba(0,195,137,.08)"/><g fill="none" stroke-linecap="round"><rect x="170" y="110" width="220" height="180" rx="18" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.25)" stroke-width="1.6"/><path d="M200 150h120M200 190h160M200 230h90" stroke="rgba(255,255,255,.16)" stroke-width="10"/><circle cx="380" cy="270" r="34" fill="rgba(0,195,137,.10)" stroke="#00c389" stroke-width="2"/><path d="M380 254v16l10 8" stroke="#00c389" stroke-width="2.2"/></g>';
 /** #26: 클립만 보기인데 서버가 준 사건 중 클립을 남긴 것이 없음 */
 export const CLIPS_EMPTY = '재생할 수 있는 클립이 없습니다. 영상을 남긴 사건이 생기면 여기에 보입니다.';
+/** 클립만 거름은 받은 쪽에만 걸림: 다음 쪽(ev.next)이 남았으면 「없다」 고 단정하지 않음(검토 stage 3 · 4) */
+export const CLIPS_EMPTY_LOADED = '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.';
 export const EmptyLog = () => <div className="pane empty" data-empty="log" aria-label="아직 기록이 없습니다"><svg className="art" viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOG_ART }} />
   <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p></div>;

@@ -13,6 +13,7 @@ export const EN: Record<string, string> = {
 
   // 설정 왼쪽 메뉴
   '재생할 수 있는 클립이 없습니다. 영상을 남긴 사건이 생기면 여기에 보입니다.': 'No playable clips. Events that saved video will show up here.',
+  '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
   '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',

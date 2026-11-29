@@ -584,9 +584,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
           <button type="button" className="btn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></span>; }),
       ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
-      ...incidents.items.filter((event) => Date.parse(event.at) >= incidents.since).slice().reverse().map((event) =>
+      ...incidents.fresh.slice().reverse().map((event) =>
         <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
-          <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>
+          <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>{' '}
+          <button type="button" className="btn" onClick={() => incidents.close(event.id)}>닫기</button>
         </span>),
     ].filter(Boolean)}</Toasts>;
   // 폰 u1 세로: 띠는 조종 화면 위 띠 줄(.u1-says) 맨 위 칸에 · 끊김 「다시 연결」과 한 줄로 쌓여 덮지 않음(Codex 715442e0 P2). 가로(시안 u1_7) · 다른 화면은 그대로

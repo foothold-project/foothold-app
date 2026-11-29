@@ -371,7 +371,7 @@ function subscribe() {
 function open() {
   clearTimeout(retry); clearTimeout(subRetry); drop();
   if (link.at !== 'lost') setLink({ at: 'connecting' });
-  mainPump = newPump();   // 새 소켓 = 새 한도 기록(시계가 다시 시작해도 옛 기록이 막지 않게)
+  mainPump.endAll(); mainPump = newPump();   // 옛 펌프의 미뤄 둔 움직임은 버림(검토 stage 3 · 3) · 새 소켓 = 새 한도 기록(시계가 다시 시작해도 옛 기록이 막지 않게)
   const ws = openSock(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`);
   let up = -1;   // 열린 시각(-1 = 수락 전)
   sock = ws; lastRx = now(); conn++;
