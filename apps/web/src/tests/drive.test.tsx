@@ -129,6 +129,20 @@ function ready() {
   expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
 }
 
+describe('[reviewer c2b00e99] 폰 조종 입력 고리 등록', () => {
+  it('조종권을 쥔 동안 rt.driving(r7) · 화면을 내리면 풂', () => {
+    const on = vi.spyOn(rt, 'driving'), offs: ReturnType<typeof vi.fn>[] = [];
+    on.mockImplementation(() => { const f = vi.fn(); offs.push(f); return f; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    expect(on.mock.calls.map((c) => c[0])).toContain('r7');
+    act(() => root?.unmount()); root = null;
+    expect(offs.length).toBeGreaterThan(0); expect(offs.every((f) => f.mock.calls.length === 1)).toBe(true);
+    on.mockRestore();
+  });
+});
+
 describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-media)', () => {
   const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`) && x.readyState !== 3).pop();
   const video = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA', ...p });

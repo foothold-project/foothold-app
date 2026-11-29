@@ -166,7 +166,8 @@ let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof se
 const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
 /** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
-export const KEEP_MS = 100, KEEP_GAP_MS = 90;   // 조종 화면 고리는 50 ms 마다라 90 ms 안에 늘 보냄 → 그동안 rt 는 쉼
+/** KEEP_GAP_MS = 등록 안 한 다른 곳이 보낸 cmd 뒤 쉼(안전망 · lease 15 s 에 넉넉). 조종 고리는 rt.driving 으로 등록 = 아예 쉼(reviewer c2b00e99) */
+export const KEEP_MS = 100, KEEP_GAP_MS = 1000;
 
 /** 실패를 담은 차례(모듈 하나 · 늘기만 함). 화면은 이 값으로 가장 새 실패를 고른다 · 화면을 다시 열어도 그대로(Codex 8318bde6) */
 let failSeq = 0;
@@ -282,7 +283,7 @@ function closed(code: number, upMs: number) {
 /** 1 s 마다 ping(조종 중에도 — 받는 쪽 3 s 판정용), 3 s 동안 아무것도 못 받으면 끊김으로 보고 다시 연결 */
 function startBeat() {
   stopBeat();
-  keepBeat = setInterval(() => { for (const [id] of keepers) { const t = cmdAt.get(id), g = t == null ? Infinity : now() - t; if (get(id).lease && (g >= KEEP_GAP_MS || g < 0)) rt.cmd(id, [0, 0]); } }, KEEP_MS);   // g < 0 = 시계가 앞선 옛 기록(새 세션)
+  keepBeat = setInterval(() => { for (const [id] of keepers) { if (drivers.get(id) || !get(id).lease) continue; const t = cmdAt.get(id), g = t == null ? Infinity : now() - t; if (cmdKeep.get(id) || g >= KEEP_GAP_MS || g < 0) { keeping = true; try { rt.cmd(id, [0, 0]); } finally { keeping = false; } } } }, KEEP_MS);   // g < 0 = 시계가 앞선 옛 기록(새 세션)
   beat = setInterval(() => {
     if (!sock) return;
     const t = now();
@@ -478,7 +479,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -499,6 +500,11 @@ export const rt = {
   /** 마지막으로 실제 보낸 cmd 때와 0 이었는지(모두 재개의 0.3 s 0 확인) */
   lastCmd(id: string) { return { at: cmdAt.get(id) ?? null, zero: lastZero.get(id) ?? false }; },
   /** 화면 없이 조종권을 쥠(모두 재개): watch 와 같고 + 화면이 없는 동안 rt 가 0 을 KEEP_MS 마다(심장 박동). 닫으면 watch 처럼 마지막이 돌려줌 */
+  /** 입력을 보내는 조종 고리(drive · serverdrive 50 ms)가 도는 동안 등록 = 그 로봇에 rt keep 0 을 아예 보내지 않음(고리가 늦어도 사이에 0 이 끼지 않음 · reviewer c2b00e99). watch 와 따로 */
+  driving(id: string) {
+    drivers.set(id, (drivers.get(id) ?? 0) + 1);
+    return () => { const k = (drivers.get(id) ?? 1) - 1; if (k > 0) drivers.set(id, k); else drivers.delete(id); };
+  },
   keep(id: string) {
     keepers.set(id, (keepers.get(id) ?? 0) + 1); const un = rt.watch(id);
     return () => { const k = (keepers.get(id) ?? 1) - 1; if (k > 0) keepers.set(id, k); else keepers.delete(id); un(); };
@@ -620,7 +626,7 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    if (send({ t: 'cmd', robot: id, lease_id: l.lease, seq: ++seq, axes })) { cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».
@@ -664,6 +670,9 @@ export const undelivered = (s: Stop | null | undefined, st: ScreenState | null |
 let outer = 0;
 /** 로봇마다 cmd 를 실제로 보낸 마지막 때(단조) — 명령 틱 공백 검사의 유일한 기준. 키 누름·화면 이벤트·보내지 못한 전송은 갱신하지 않는다(RV-430 ①) */
 const cmdAt = new Map<string, number>();
+/** 마지막 cmd 를 rt keep 이 보냈는가 · 조종 고리 등록 수 */
+const cmdKeep = new Map<string, boolean>(), drivers = new Map<string, number>();
+let keeping = false;
 export const bumpInputs = () => { outer++; };
 /** 맥은 Cmd(Meta) 누른 동안 다른 키의 keyup 을 주지 않을 수 있다 — Meta 를 누르거나 뗄 때·Meta 가 눌린 채 온 키 = 적은 키를 모두 지우고 세대 +1(RV-429 ③) */
 export const metaCut = (e: KeyboardEvent) => e.key === 'Meta' || e.metaKey;

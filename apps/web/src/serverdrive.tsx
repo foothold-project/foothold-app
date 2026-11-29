@@ -352,8 +352,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 50 ms 마다(0 포함 — 조종권 심장 박동 겸). 잠금·넘김 중 0 과 새 중립은 rt.cmd 가 지킨다
   useEffect(() => {
     if (!mine) return;
-    const i = setInterval(send, CMD_MS);
-    return () => clearInterval(i);
+    const i = setInterval(send, CMD_MS), un = rt.driving(r.id);   // 도는 동안 rt keep 0 은 쉼
+    return () => { clearInterval(i); un(); };
   }, [mine, r.id]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

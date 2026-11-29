@@ -599,8 +599,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}
           {/* 재개 뒤 쥔 로봇 「돌려주기」: 알림(사라짐)과 따로 늘 · 그때 받은 lease 일 때만(Codex 88f4c870 P2) · 탭을 떠나면 hidden 으로 돌려줌 = 멈춤(app-lx 18:13) */}
           {(!!resGo || !!heldNow.length) && <span className="mu2" style={{ fontSize: 12, marginRight: 8 }} data-resume-tab-note>{TAB_NOTE}</span>}
-          {heldNow.map((h) => <button key={`held-${h.robot}`} type="button" className="btn" style={{ minHeight: 36, marginRight: 8 }} data-held-give={h.robot}
-            onClick={() => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); setResKept((x) => x.filter((y) => y.robot !== h.robot)); }}><span translate="no">{h.name}</span> 돌려주기</button>)}
+          {heldNow.length === 1 ? heldNow.map((h) => <button key={`held-${h.robot}`} type="button" className="btn" style={{ minHeight: 36, marginRight: 8 }} data-held-give={h.robot}
+            onClick={() => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); setResKept((x) => x.filter((y) => y.robot !== h.robot)); }}><span translate="no">{h.name}</span> 돌려주기</button>)
+            : heldNow.length > 1 && <button type="button" className="btn" style={{ minHeight: 36, marginRight: 8 }} data-held-give-all={heldNow.length} title={heldNow.map((h) => h.name).join(' · ')}
+              onClick={() => { const now = heldNow; now.forEach((h) => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); }); setResKept((x) => x.filter((y) => !now.some((h) => h.robot === y.robot))); }}>돌려주기 ({heldNow.length} 대)</button>}   {/* 두 대 이상은 한 단추(왼쪽으로 늘지 않게 · reviewer c2b00e99) */}
           {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>모두 재개 ({resGo} 대)</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}

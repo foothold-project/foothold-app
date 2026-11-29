@@ -190,7 +190,10 @@ describe('결정 78 · 「모두 재개」', () => {
     tick(20_000);   // lease 마감(15 s)보다 오래 · 0 입력이 이어져야 조종권이 남음
     expect(of('d1').filter((t) => t === 'cmd').length).toBeGreaterThan(c0 + 100);
     expect(of('d1')).not.toContain('lease.release'); expect(of('d1')).not.toContain('hidden');
-    click($('[data-held-give="d1"]')!);   // 사람이 돌려줌
+    expect($('[data-held-give-all]')!.textContent).toBe('돌려주기 (2 대)');   // 두 대 = 한 단추
+    act(() => { rt.release('s1'); }); tick(50);   // 한 대는 다른 길로
+    expect($('[data-held-give-all]')).toBeNull();
+    click($('[data-held-give="d1"]')!);   // 남은 한 대 = 「D1 돌려주기」 · 사람이 돌려줌
     expect(of('d1')).toContain('lease.release');
     const c1 = of('d1').filter((t) => t === 'cmd').length;
     tick(1000);
@@ -297,10 +300,43 @@ describe('결정 78 · 「모두 재개」', () => {
     for (let t = 0; t < 1000; t += 50) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(50); }   // 조종 화면 입력 고리
     expect(cmds('d1').slice(c0).every((m) => m.axes[0] === 0.4)).toBe(true);   // rt keep 0 이 끼지 않음 = 보내는 곳 하나
     expect(cmds('d1').length - c0).toBe(20);
-    tick(1000);   // 고리가 멈춤(화면은 열린 채)
+    tick(2000);   // 고리가 멈춤(화면은 열린 채 · 등록 안 한 곳 뒤 안전망 1 s)
     expect(cmds('d1').slice(c0 + 20).length).toBeGreaterThan(5);
     expect(cmds('d1').slice(c0 + 20).every((m) => m.axes.every((v) => v === 0))).toBe(true);
     un();
+  });
+  it('[reviewer c2b00e99] 안전망: 등록 안 한 곳이 400 ms 늦게 보내도 그 사이 0 없음(1 s)', () => {
+    heldD1();
+    const un = rt.watch('d1'), c0 = cmds('d1').length;
+    for (let i = 0; i < 4; i++) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(400); }
+    expect(cmds('d1').slice(c0).every((m) => m.axes[0] === 0.4)).toBe(true);
+    un();
+  });
+  it.each([60, 200, 400, 1500])('[reviewer c2b00e99] 등록한 조종 고리가 %i ms 늦어도 앞으로 누르는 사이에 0 이 끼지 않음 · 등록을 풀면 1 s 안에 0 다시', (late) => {
+    heldD1();
+    const un = rt.watch('d1'), off = rt.driving('d1'), c0 = cmds('d1').length;
+    for (let i = 0; i < 10; i++) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(50 + (i % 3 === 1 ? late : 0)); }   // 긴 작업(3D · 지도 · 영상)으로 고리가 가끔 늦음
+    act(() => { rt.cmd('d1', [0.4, 0]); });
+    const sent = cmds('d1').slice(c0);
+    expect(sent.length).toBe(11);
+    expect(sent.every((m) => m.axes[0] === 0.4)).toBe(true);
+    off();
+    const c1 = cmds('d1').length;
+    tick(1100);
+    expect(cmds('d1').length).toBeGreaterThan(c1);
+    expect(cmds('d1').slice(c1).every((m) => m.axes.every((v) => v === 0))).toBe(true);
+    un();
+  });
+  it('[reviewer c2b00e99] 두 대 이상 쥐면 「돌려주기 (N 대)」 한 단추 · 누르면 그 lease 들만 돌려줌 · 한 대면 「D1 돌려주기」', () => {
+    mount();
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); push('s1', PAUSED('s1')); });
+    click(resAll()!); tick(500);
+    expect($('[data-held-give]')).toBeNull();
+    expect($('[data-held-give-all]')!.textContent).toBe('돌려주기 (2 대)');
+    click($('[data-held-give-all]')!);
+    expect(of('d1')).toContain('lease.release'); expect(of('s1')).toContain('lease.release');
+    expect($('[data-held-give-all]')).toBeNull();
   });
   it('[reviewer 17d2c3d2] 보기만 하는 화면(watch 만 · cmd 없음)이 열려도 0 은 이어 감 · 20 s 동안 15 s 창마다', () => {
     heldD1();
