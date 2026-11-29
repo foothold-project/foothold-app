@@ -17,6 +17,7 @@ export const EN: Record<string, string> = {
   '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
+  '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '한국어와 영어 명령, 부르는 말과 사용 조건을 확인합니다.': 'See the Korean and English commands, wake phrase and conditions.',
   '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
 
   // 계정(u9_1) · 비밀번호(u9_2)
@@ -72,8 +73,7 @@ export const EN: Record<string, string> = {
   '이상 감지': 'Anomalies', '급상승': 'Sudden rise', '2 분 안에 10 °C 넘게 오르면': 'Up more than 10 °C within 2 min', '한 관절만 뜨거움': 'One joint hot',
   '같은 다리 다른 관절보다 15 °C 높으면': '15 °C above other joints on the same leg', '배터리': 'Battery', '주의 · 반복 알림': 'Caution · repeats', '위험 · 반복 알림': 'Danger · repeats',
   '받는 곳': 'Recipients', 'PC 위쪽 알림 종': 'PC top-bar bell', '모든 알림': 'All alerts','소리': 'Sound', '경고 · 위험': 'Warning · Danger',
-  '이렇게 알립니다': 'How alerts look', '단계와 숫자를 함께 보여 주고, 정지는 권하기만 합니다': 'Level and number together. Stopping is only suggested',
-  '오른쪽 앞다리 무릎': 'Front-right knee', '왼쪽 뒷다리 무릎': 'Rear-left knee', '계속 걷는 중': 'Still walking', '멈춤': 'Stopped', '같은 다리 다른 관절보다 16 °C 높음': '16 °C above other joints on the same leg', '반복 알림 중': 'Repeating',
+  '멈춤': 'Stopped',
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없어 시안 기본값(켬)으로 보입니다.': 'The server cannot store this switch yet, so the design default (on) is shown.',
 
   // 조작(u9_7)
@@ -85,7 +85,7 @@ export const EN: Record<string, string> = {
   '어느 화면에서나 · 이동 입력보다 먼저': 'On any screen · before any move input', '멈춰 있을 때만 · 한 번 확인': 'Only while stopped · confirm once', '입력이 겹치면': 'When inputs overlap',
   '정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.': 'Stop beats movement. The remote beats the app. A robot takes one input at a time.',
   '조이스틱': 'Joystick', '연결됨 · 1 순위': 'Connected · first', '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.': 'Plug in a joystick and press any button to connect. It drives with the same rules as the keyboard.', '앱에 아직 없음': 'Not in the app yet', '왼쪽 스틱 이동 · 오른쪽 스틱 돌기': 'Left stick moves · right stick turns', '조이스틱 입력을 받는 기능이 앱에 아직 없습니다.': 'The app cannot read a joystick yet.',
-  '음성': 'Voice', '누르는 동안 듣기': 'Listens while held', '음성 명령 기능이 앱에 아직 없습니다.': 'The app has no voice commands yet.', '모바일 (폰 터치)': 'Mobile (phone touch)',
+  '음성': 'Voice', '누르는 동안 듣기': 'Listens while held', '모바일 (폰 터치)': 'Mobile (phone touch)',
   '왼쪽 스틱 이동 · 동작 단추': 'Left stick moves · action buttons', '정지 버튼은 늘 오른쪽 아래에 있습니다.': 'The stop button is always at the bottom right.',
 
   // 표시(u9_6)
@@ -142,6 +142,7 @@ export const EN: Record<string, string> = {
   'AME-2 는 아직 일정에 넣을 수 없습니다': 'AME-2 cannot be scheduled yet', '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
   '조종권': 'Control', '묶음별 건수는 서버가 주지 않습니다.': 'The server does not give counts per group.', '등급': 'Level', '정보': 'Info', '실제 · 모의 실행': 'Real · simulated',
 '모든 로봇': 'All robots', '클립 있는 것만': 'With clips only',
+  '기록에서 클립 보기': 'Find clips in Records', '기록으로 가기': 'Open Records', '기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.': 'Choose a date range and a robot in Records to view available clips.',
   '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.': 'No value from server. Once the server gives a retention period, change it here.', '클립 보관 기간': 'Clip retention period', '오늘': 'Today', '7 일': '7 days', '30 일': '30 days',
   '지금 장면 저장': 'Save this moment', '내보내기': 'Export', '필터 없음': 'No filter', '클립': 'Clips', '사건': 'Events', '시각': 'Time', '클립 길이': 'Clip length', '정보 단계': 'Info level', '기록만': 'Record only',
   '이어진 상태': 'Ongoing',
@@ -837,17 +838,13 @@ export const EN: Record<string, string> = {
   '사건 기준 시각': 'Event reference time', '0 초 사건': '0 s event', '값을 받지 못했습니다': 'Could not load the value', '시뮬 속도 상한': 'Sim speed limits',
   '모드·연결별 상한 안에서 적용합니다. 조직 설정으로 상한을 넓히지는 않습니다.': 'Applied within the per-mode and per-link limits. Org settings do not raise the limits.', '조종 입력·임무 실행기': 'Drive input · mission runner', '설정 묶음': 'Settings groups',
   '표시 뜻': 'Legend', '총괄만 고침': 'Admin edits only', '시뮬 모드·연결 상한 안에서만': 'Only within sim mode · link limits', '바꾸려면 별도 승인(보기만)': 'Separate approval to change (view only)',
-  '현장 네트워크를 저장하는 서버 값이 아직 없어 목록을 보일 수 없습니다. 연결 상태는 위쪽 줄에서 봅니다.': 'The server has no saved site network value yet, so the list cannot be shown. Connection status is in the top bar.',
-  '현장 확인 자동 통과': 'Auto-pass site check', '로봇을 처음 연결할 때 현장 승인을 켜고 끄는 설정은 서버 권한 결정을 기다립니다.': 'The switch for site approval on first robot connection waits for a server permission decision.',
-  '사람이 많은 시간을 저장하는 서버 값이 아직 없습니다.': 'The server has no value yet for storing busy hours.',
-  '같은 곳을 다시 점검하는 기준(시안 기본 4 시간)을 저장하는 서버 값이 아직 없습니다.': 'The server has no value yet for storing the re-check interval for the same place (design default 4 h).', '속도 제한': 'Speed limits',
+  '속도 제한': 'Speed limits',
   '실기 미검증': 'Unverified on real robot', '고정 안전값': 'Fixed safety values', '로봇·서버 코드에 묶인 값. 화면에서는 보기만 합니다.': 'Values fixed in robot · server code. View only on screen.', '0.3초 뒤': 'after 0.3 s',
   '로봇 출력 마감': 'Robot output deadline', '0.30초': '0.30 s', '실기 서버 경유 조종': 'Real robot server-routed driving', '담당·연결·전체 스위치': 'Owner · link · global switch', '조직 기준값': 'Org defaults',
   '실기·시뮬 모두에 쓰는 값. 저장하면 다음 실행부터 적용.': 'Values for both real and sim. Saved values apply from the next run.', '관절 온도 기준': 'Joint temperature thresholds',
   '관절 온도 단계(주의 · 경고 · 위험) 기준은 서버 값이 아직 없습니다.': 'The server has no values yet for the joint temperature level (caution · warning · danger) thresholds.', '값을 고칠 모델': 'Model to edit', '공통': 'Common',
   '모든 모델의 기본값입니다. 모델을 고르면 그 모델에서만 쓸 값을 정할 수 있습니다.': 'Defaults for all models. Pick a model to set values used only for that model.',
-  '화면 글을 바꾸는 기능은 아직 없습니다. 지금은 한국어만 씁니다.': 'Changing the screen language is not available yet. Only Korean is used for now.', '데모 로봇 표시 (총괄만)': 'Demo robot label (Admin only)',
-  '데모 로봇에 «데모» 표시': 'Show «Demo» on demo robots', '켜고 끄는 값은 서버 권한 결정을 기다립니다. 정해지면 총괄만 바꿀 수 있습니다.': 'This switch waits for a server permission decision. Once set, only admins can change it.',
+  '데모 로봇 표시 (총괄만)': 'Demo robot label (Admin only)',
   '서버 · 앱 정보': 'Server · app info', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.': 'The server does not provide the server address · version · check results yet.',
   '이 기기에만 기억합니다. 왼쪽 메뉴(폰은 «⋯ 더 보기»)의 밝기와 같은 값입니다.': 'Remembered on this device only. Same value as the brightness in the left menu («⋯ More» on phone).', '서버 경유 고정 명령표': 'Server-routed fixed command table',
   '앞뒤 1.5 m/s, 옆걸음 1.0 m/s. 컴퓨터는 항상': 'Forward/back 1.5 m/s, sideways 1.0 m/s. The computer always requests turns at',
@@ -884,7 +881,6 @@ export const EN: Record<string, string> = {
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
   '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted', '복원 중…': 'Restoring…',
-  
   '아직 층이 있는 건물이 없습니다. 「관리」 에서 장소 · 건물 · 층을 만듭니다.': 'No building has floors yet. Create sites · buildings · floors in «Manage».', '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.': 'Drive the robot around once and a map is made.',
   '이 층은 아직 스캔하지 않았습니다.': 'This floor has not been scanned yet.', '장소 · 건물 · 층 편집': 'Edit sites · buildings · floors', '＋ 장소': '＋ Site', '＋ 건물': '＋ Building', '＋ 층': '＋ Floor',
   '이름 바꾸기 · 삭제는 바로 서버에 저장됩니다. 지운 것은 휴지통에서 되돌립니다.': 'Renames · deletions are saved to the server right away. Restore deleted items from the trash.',
@@ -1277,7 +1273,7 @@ export const EN: Record<string, string> = {
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
   '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
   '이 로봇은 서버를 거친 정지가 꺼져 있습니다.': 'Server-relayed stop is turned off for this robot.', '지금 리모컨이나 현장에서 멈추세요.': 'Now use the remote or stop it on site.',
-  '정한 혼잡 시간이 없습니다': 'No busy hours set', '고치기는 PC 설정 「현장 혼잡 시간」 에서 총괄이 합니다.': 'The admin edits these in PC settings, Site busy hours.', '기본 걷기 모드': 'Default gait', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
+  '정한 혼잡 시간이 없습니다': 'No busy hours set', '기본 걷기 모드': 'Default gait', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
   // S2 2 단계(W4 07:14): 로봇 409 쉬운 글 · 현장 네트워크 칸
   '쉬고 있는 시뮬 자리라 담당을 바꿀 수 없습니다. 시뮬을 띄운 뒤 다시 바꾸세요.': 'This sim slot is idle, so its owner cannot change. Start the sim, then try again.',
   '시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.': 'The sim is starting or shutting down. Try again when it finishes.',
@@ -1317,7 +1313,6 @@ export const EN: Record<string, string> = {
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)
   '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
-  
   '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
   'Shift + 1 ~ 4 · 시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'Shift + 1 ~ 4 · In the sim both modes walk with the same canonical ONNX',
   '깊이 · 서버가 아직 보내지 않음': 'Depth · not sent by the server yet',

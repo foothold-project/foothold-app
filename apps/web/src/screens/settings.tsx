@@ -1,7 +1,7 @@
 // 설정 탭(02 F-ST-01·02, 03 UX §5). 묶음은 시안 u9 배치(U9-04, 11-28): 나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기. 조직 값은 서버(05 §8)가 범위·교차 검사,
 // 고치기는 총괄만(운영 관리자는 보기만). 계정 관리(05 §2 /users)·시뮬 로봇 이름(05 §3)은 총괄에게만 보인다(01 AU-04: 권한 없는 기능은 숨김).
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import type { BusyHour, OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
+import type { OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
 import { api, expireAuth, type ApiFail } from '../api';
 import { ROLE_NAME, robotName, type Role, type User } from '../fake';
 import orgSettingsSchema from '../../../contracts/schema/OrgSettings.json';
@@ -11,12 +11,14 @@ import { ControlsGuide } from './controls';
 import { PushSettings } from './pushSettings';
 import { THEMES, setThemePref, useTheme } from '../theme';
 import './settings.css';
-import { durText } from '../orgbusy';
 import { ROBOT_409 } from './robotarchive';
 import { Pick } from './u4/pick';
 import { KindIcon } from './u4/kindicon';
-import { useLang } from '../lang';
+import { setLang, useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
+import { VoiceGuide } from './voice-guide';
+import { NotificationPreferences } from './notification-preferences';
+import { Crowd, Network } from './field-settings';
 
 const NO_VALUE = '값을 받지 못했습니다';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
@@ -36,7 +38,7 @@ const GROUPS = [
   ['나', [['acct', '계정']]],
   ['현장', [['users', '사용자와 권한', true, true], ['net', '현장 연결'], ['crowd', '현장 혼잡 시간']]],
   ['로봇과 안전', [['robot', '로봇'], ['safety', '안전'], ['alert', '알림'], ['clip', '기록과 클립']]],
-  ['화면과 조작', [['ctl', '조작'], ['view', '표시'], ['demo', '데모 로봇 표시', false, true]]],
+  ['화면과 조작', [['ctl', '조작'], ['view', '표시'], ['voice', '음성 명령'], ['demo', '데모 로봇 표시', false, true]]],
   ['기기', [['sys', '시스템']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [string, string, boolean?, boolean?])[]])[];
 type Tab = (typeof GROUPS)[number][1][number][0];
@@ -44,17 +46,6 @@ type Tab = (typeof GROUPS)[number][1][number][0];
 const Later = ({ items, label }: { label: string; items: [string, string][] }) => <section className="lv-card" aria-label={label}>
   {(items.length > 1 || items[0][0] !== label) && <h2>{label}</h2>}
   {items.map(([name, why]) => <div key={name} className="st-later" data-later><b>{name}</b><span className="st-note" data-why>{why}</span></div>)}
-</section>;
-
-/** 현장 혼잡 시간(조직 설정 busy_hours · dup_inspect_min): 서버 값을 보기만 한다. 고치기는 PC 설정(시안 u9_8)에서.
- *  옛 서버라 busy_hours 칸이 없을 때만 위 Later(「서버 값이 아직 없습니다」) */
-const DAY_KO: Record<BusyHour['day'], string> = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
-const Crowd = ({ busy, dup }: { busy: BusyHour[]; dup: number | null }) => <section className="lv-card" aria-label="현장 혼잡 시간">
-  <h2>현장 혼잡 시간</h2>
-  {busy.length ? busy.map((b, i) => <div key={i} className="st-row" data-busy><span>{DAY_KO[b.day]}{' '}{`${b.start} ~ ${b.end}`}</span>{' '}<b>{b.label}</b></div>)
-    : <p className="st-note" data-busy-none>정한 혼잡 시간이 없습니다</p>}
-  <div className="st-row"><span>중복 점검 기준</span>{' '}<b data-dup>{dup == null ? '서버에 값 없음' : durText(dup)}</b></div>
-  <p className="st-note">고치기는 PC 설정 「현장 혼잡 시간」 에서 총괄이 합니다.</p>
 </section>;
 
 /** 시뮬 탭에서 고를 모델: 등록부(mobile/sim/policy-modes.js) 정식 id·이름. go2-demo 는 명령·물리 없는 보기 전용이라 고칠 값이 없어 뺀다.
@@ -105,12 +96,8 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {org.err && <p className="fh-msg" role="alert">{org.err}</p>}
     {panel('acct', <MyInfo user={c.user} setMe={c.setMe} cancel={c.cancel} />)}
     {admin && panel('users', <Accounts me={c.user} cancel={c.cancel} />)}
-    {panel('net', <Later label="현장 연결" items={[
-      ['현장 네트워크 목록', '현장 네트워크를 저장하는 서버 값이 아직 없어 목록을 보일 수 없습니다. 연결 상태는 위쪽 줄에서 봅니다.'],
-      ['현장 확인 자동 통과', '로봇을 처음 연결할 때 현장 승인을 켜고 끄는 설정은 서버 권한 결정을 기다립니다.']]} />)}
-    {panel('crowd', org.saved?.busy_hours ? <Crowd busy={org.saved.busy_hours} dup={org.saved.dup_inspect_min ?? null} /> : <Later label="현장 혼잡 시간" items={[
-      ['혼잡 시간', '사람이 많은 시간을 저장하는 서버 값이 아직 없습니다.'],
-      ['중복 점검 기준', '같은 곳을 다시 점검하는 기준(시안 기본 4 시간)을 저장하는 서버 값이 아직 없습니다.']]} />)}
+    {panel('net', tab === 'net' && <Network admin={admin} cancel={c.cancel} mobile />)}
+    {panel('crowd', tab === 'crowd' && <Crowd admin={admin} cancel={c.cancel} mobile />)}
     {panel('robot', <>
       {admin && <Robots refresh={c.refresh} cancel={c.cancel} />}
       <VoiceOutput org={org} admin={admin} cancel={c.cancel} />
@@ -129,13 +116,23 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     </>)}
     {panel('alert', <>
       {tab === 'alert' && <section className="lv-card"><PushSettings cancel={c.cancel} /></section>}
+      {tab === 'alert' && <section className="lv-card">
+        <h2>받을 알림</h2>
+        <NotificationPreferences cancel={c.cancel} />
+      </section>}
       {card({ id: 'org', label: '조직 기준값', note: '실기·시뮬 모두에 쓰는 값. 저장하면 다음 실행부터 적용.', fields: COMMON })}
       {!c.only && <Later label="관절 온도" items={[['관절 온도 기준', '관절 온도 단계(주의 · 경고 · 위험) 기준은 서버 값이 아직 없습니다.']]} />}
     </>)}
-    {/* 시안 기록 탭(u8_1 등) 「보관 기간은 설정 · 기록과 클립에서 바꿉니다」 · 보관 기간 서버 값이 아직 없어 일수를 쓰지 않는다(서버 요청) */}
-    {/* 클립 보관 기간 = 조직 설정 clip_retention_days(1 ~ 365 일). 지금은 값만 두고 지난 클립을 지우지는 않는다(서버). 옛 서버라 값이 없으면 「서버에 값 없음」 그대로 */}
-    {panel('clip', org.saved && org.saved.clip_retention_days == null ? <Later label="기록과 클립" items={[['클립 보관 기간', '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.']]} />
-      : card({ id: 'clip', label: '기록과 클립', note: '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.', fields: CLIP }))}
+    {panel('clip', <>
+      {org.saved && org.saved.clip_retention_days == null
+        ? <Later label="클립 보관 기간" items={[['클립 보관 기간', '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.']]} />
+        : card({ id: 'clip', label: '클립 보관 기간', note: '보관 일수는 조직에 저장됩니다. 자동 정리는 아직 연결되지 않았습니다.', fields: CLIP })}
+      <section className="lv-card st-records-link" aria-label="기록에서 클립 보기">
+        <h2>기록에서 클립 보기</h2>
+        <p className="st-note">기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.</p>
+        <a className="btn" href="#/history">기록으로 가기</a>
+      </section>
+    </>)}
     {panel('ctl', <>
       {!c.only && <ControlsGuide />}
       <div className="st-modelbar">
@@ -149,9 +146,10 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     </>)}
     {panel('view', <>
       <ThemeCard />
-      <Later label="언어" items={[['언어', '화면 글을 바꾸는 기능은 아직 없습니다. 지금은 한국어만 씁니다.']]} />
+      <LanguageCard />
     </>)}
-    {panel('demo', <Later label="데모 로봇 표시 (총괄만)" items={[['데모 로봇에 «데모» 표시', '켜고 끄는 값은 서버 권한 결정을 기다립니다. 정해지면 총괄만 바꿀 수 있습니다.']]} />)}
+    {panel('voice', tab === 'voice' && <section className="lv-card"><VoiceGuide /></section>)}
+    {panel('demo', card({ id: 'demo', label: '데모 로봇 표시', fields: DEMO }))}
     {panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
     </div>
   </div>;
@@ -207,6 +205,19 @@ function ThemeCard() {
   </section>;
 }
 
+function LanguageCard() {
+  const language = useLang();
+  return <section className="lv-card" aria-label="언어">
+    <h2>언어</h2>
+    <div role="radiogroup" aria-label="언어">
+      {(['ko', 'en'] as const).map((value) => <label key={value} className="st-sw">
+        <span lang={value} translate="no">{value === 'ko' ? '한국어' : 'English'}</span>
+        <input type="radio" name="st-language" value={value} checked={language === value} onChange={() => setLang(value)} />
+      </label>)}
+    </div>
+  </section>;
+}
+
 /** 서버 경유 가속 · 멈춤(에이전트 sink SERVER_RAMP_S 2.0 이 세 축 모두 · SERVER_BRAKE_S 0.30). 글 한 덩이로 둬 영어 줄과 맞춤 */
 const RAMP = '실기 서버 경유: 앞뒤 · 옆 · 회전 모두 누르고 있으면 2 초에 걸쳐 최고 속도까지, 떼면 0.3 초 안에 멈춥니다.';
 /** 고정표는 조직 상한으로 늘리거나 비례 조정하지 않는다. */
@@ -222,6 +233,7 @@ const COMMON = [
   num('deviation_m', '경로 이탈 거리', 'm', 0.5, 5, 0.1),
 ];
 const CLIP = [num('clip_retention_days', '클립 보관 기간', '일', 1, 365, 1, { hint: '기본 30' })];
+const DEMO = [num('show_demo_label', '데모 로봇에 「데모」 표시', '', 0, 1, 1, { kind: 'switch' })];
 const LEASE = [
   num('lease_request_timeout_s', '조종권 요청 응답 시간', '초', 5, 30, 1),
   num('link_loss_wait_s', '연결 끊김 대기 시간', '초', 0, 30, 1, { hint: '임무 중 서버 연결이 끊기고 이 시간이 지나면 로봇을 정지 잠금하고 임무를 멈춥니다. 3 초보다 짧게 둬도 3 초 뒤에 판단합니다.' }),   // 에이전트 session: 끊김 판단 LINK_TIMEOUT 3 초 뒤 · 임무 RUNNING 일 때만 잠금
