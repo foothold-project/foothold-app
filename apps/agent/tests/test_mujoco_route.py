@@ -92,6 +92,16 @@ def test_follower_turns_in_place_then_drives_and_stops_at_goal():
     assert f.command((1.9, 0, 0), [(2, 0)]) is None  # inside reach
 
 
+def test_follower_corrects_lateral_error_before_the_end_of_a_long_leg():
+    f = Follower()
+    route = [(0., 0.), (40., 0.)]
+    f.command((0., 0., 0.), route)
+    # A 1 m side drift with 15 m still to go needs correction at the next
+    # few strides. Pointing at the endpoint gives a yaw command near zero.
+    _, _, yaw = f.command((25., -1., 0.), route)
+    assert yaw >= .4
+
+
 def test_astar_goes_through_the_door():
     path = room_with_door().plan((1, 1), (9, 1))
     assert path is not None and path[-1] == (9, 1)

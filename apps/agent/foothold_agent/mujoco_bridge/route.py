@@ -137,15 +137,30 @@ class Follower:
     def __init__(self, *, vmax=.6, wmax=.5, reach_m=.25, lookahead_m=.4, turn_in_place_rad=.6, k_heading=1.5):
         self.vmax, self.wmax, self.reach, self.lookahead = vmax, wmax, reach_m, lookahead_m
         self.turn_in_place, self.k = turn_in_place_rad, k_heading
+        self.anchor = None
+
+    def reset(self):
+        self.anchor = None
 
     def command(self, pose, path):
         x, y, yaw = pose
+        if self.anchor is None:
+            self.anchor = (x, y)
         while len(path) > 1 and math.hypot(path[0][0] - x, path[0][1] - y) <= self.lookahead:
-            path.pop(0)
+            self.anchor = path.pop(0)
         tx, ty = path[0]
         distance = math.hypot(tx - x, ty - y)
         if len(path) == 1 and distance <= self.reach:
             return None
+        # Aim along the active segment near the robot. A distant endpoint
+        # produces too little heading correction when the gait drifts sideways.
+        ax, ay = self.anchor
+        dx, dy = tx - ax, ty - ay
+        length = math.hypot(dx, dy)
+        if length > 0:
+            along = ((x - ax) * dx + (y - ay) * dy) / length
+            fraction = min(1., (max(0., along) + 1.5) / length)
+            tx, ty = ax + dx * fraction, ay + dy * fraction
         error = wrap(math.atan2(ty - y, tx - x) - yaw)
         wz = max(-self.wmax, min(self.wmax, self.k * error))
         if abs(error) > self.turn_in_place:
@@ -191,6 +206,7 @@ class LocalNav:
             if self.active is not None:
                 self.actions.complete(self.active)
             self.active, self.path, self.planning = binding, None, None
+            self.follower.reset()
             if pose is None:
                 self._finish(binding, 'ABORTED', 'NO_POSE')
                 return
