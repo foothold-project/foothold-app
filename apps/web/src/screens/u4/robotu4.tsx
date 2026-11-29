@@ -105,9 +105,9 @@ export function railLine(x: Robot, me: string, demo = false) {
 /** 목록 줄 배터리(D2): 아이폰식 그림 · 값 없으면 「없음」 */
 const bat = (x: Robot, charging: boolean) => { const v = rt.get(x.id).state?.battery?.soc ?? x.battery; return v == null ? NONE : <Battery v={v} charging={charging} />; };
 
-/** 로봇 목록 줄 순서(팀장 11-28 17:33 · 관제 타일과 같은 공용 fleetOrder): 긴급(관절 온도 단계, 아니면 연결 중 로봇의 경고 · 오류 · 정지 잠금) → 실기 → 데모 → 사용자 시뮬 → 받은 순서.
- *  긴급 판정은 관제 타일(proto/u5 facts)과 같다. 끊김은 이 목록도 칠하지 않아 올리지 않음 */
-export const railUrgent = (x: Robot): Urgent => tempLevel(hotOf(x)?.t ?? null) ?? (isLost(x) || !needs(x) ? null : robotStatus(x).tone === 'bad' ? 'bad' : 'warn');
+/** 로봇 목록 줄 순서 = 관제 타일과 같은 배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시 · 공용 fleetOrder): 위험 → 경고 → 주의 → 연결 끊김 → 그 밖, 같은 단계는 실기 → 데모 → 시뮬, 그다음 받은 순서.
+ *  긴급 판정은 관제 타일(proto/u5 facts)과 같다(관절 온도 단계, 아니면 연결 중 로봇의 경고 · 오류 · 정지 잠금). 끊김 = isLost(한 번 붙었다 끊김 · 「연결 전」 은 아님) */
+export const railUrgent = (x: Robot): Urgent => tempLevel(hotOf(x)?.t ?? null) ?? (isLost(x) ? 'lost' : !needs(x) ? null : robotStatus(x).tone === 'bad' ? 'bad' : 'warn');
 export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>) => fleetOrder(l, railUrgent, (x) => robotKind(x, demo.has(x.id)));
 const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
