@@ -257,8 +257,10 @@ def damage(root, catalog, how):
 
 
 @pytest.mark.parametrize('how', ['missing_asset', 'bad_hash', 'duplicate'])
-def test_damaged_catalogue_refused_by_0028_before_any_archive(seeded, monkeypatch, tmp_path, how):
-    """Codex P2 (d26c27d9): a damaged or partial packaged list must not make its worlds look removed."""
+def test_intact_list_with_damaged_assets_refused_like_old_load_worlds(seeded, monkeypatch, tmp_path, how):
+    """(a) worlds.json intact, map assets damaged (or a floor listed twice): refused before any archive,
+    as the old ORM 0028 (sim_maps.load_worlds) refused. d26c27d9 did not refuse here, but with every
+    entry still listed it archived nothing either."""
     migration = import_module('apps.server.migrations.versions.0028_sim_orphan_worlds')
     root, catalog = packaged_copy(tmp_path)
     assert migration.supported_world_ids(root) == supported_world_ids()  # the intact copy is accepted
@@ -280,6 +282,37 @@ def test_damaged_catalogue_refused_by_0028_before_any_archive(seeded, monkeypatc
             assert one(conn, 'SELECT version_num FROM alembic_version') == '0027'
             assert one(conn, 'SELECT count(*) FROM floors WHERE archived_at IS NOT NULL') == 0
             assert one(conn, "SELECT count(*) FROM events WHERE code='SIM_PAIR_REPAIRED'") == 0
+    finally:
+        monkeypatch.delenv('FH_SIM_WORLDS_FOLDER')
+        command.upgrade(config, 'head')
+        engine.dispose()
+
+
+def test_partial_list_archives_unlisted_worlds_same_as_old_version(seeded, monkeypatch, tmp_path):
+    """(b) a valid list with whole entries missing: 0028 treats those worlds as removed and archives
+    their unused floors. Same as the old ORM 0028 (same IDs as sim_maps.load_worlds), not better and
+    not worse: the asset checks do not see what was left out. No extra guard added."""
+    from apps.server.fh_server.sim_maps import load_worlds
+    migration = import_module('apps.server.migrations.versions.0028_sim_orphan_worlds')
+    root, catalog = packaged_copy(tmp_path)
+    catalog['worlds'] = {k: v for k, v in catalog['worlds'].items() if not k.startswith('factory_zone/')}
+    (root / 'worlds.json').write_text(json.dumps(catalog))
+    ids = migration.supported_world_ids(root)
+    assert ids == supported_world_ids(load_worlds(root)) and 'factory_zone' not in ids
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_SIM_WORLDS_FOLDER', str(root))
+    config = Config(str(CONFIG))
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0027')
+        with engine.begin() as conn:
+            floors = {world: place(conn, seeded['org'], world, world=world, provenance='SIMULATION')[2]
+                for world in ('factory_zone', 'warehouse')}
+        command.upgrade(config, 'head')
+        with engine.connect() as conn:
+            archived = {world: one(conn, 'SELECT archived_at IS NOT NULL FROM floors WHERE id=:f', f=floor)
+                for world, floor in floors.items()}
+        assert archived == {'factory_zone': True, 'warehouse': False}
     finally:
         monkeypatch.delenv('FH_SIM_WORLDS_FOLDER')
         command.upgrade(config, 'head')
