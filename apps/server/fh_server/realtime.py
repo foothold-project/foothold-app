@@ -164,6 +164,12 @@ def screen_cmd_axes_ok(axes, *, simulation, settings=None):
             and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz'])
 
 
+def robot_speed_cap(factory, org_id, rid):
+    """로봇별 속도 상한 (robots.max_speed_mps, 0047). 시뮬 에이전트가 붙을 때 t='limits' 로 보낸다."""
+    with factory() as db:
+        return db.scalar(select(Robot.max_speed_mps).where(Robot.org_id == org_id, Robot.id == UUID(rid)))
+
+
 def run_assignment_valid(factory, org_id, rid, msg):
     """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
     with factory() as db:
@@ -349,6 +355,10 @@ class Realtime:
         self.stop_changes = deque(maxlen=1024)
         # Screen policy snapshots older than a committed simulation cap change cannot admit a sim cmd.
         self.sim_settings_changed_at = float('-inf')
+        # rid -> (clock, max_speed_mps) of the last committed robot-settings speed cap (speed_cap_changed).
+        # A connecting agent's DB read started before that change uses this value instead.
+        self.speed_caps = {}
+        self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
         self.stop_cache_ttl = .25
         self.stop_listeners = []
         self.policy_peers = {}
@@ -1345,6 +1355,19 @@ class Realtime:
             asyncio.create_task(peer.socket.close(code=1013))
             return False
         return True
+
+    def speed_cap_changed(self, rid, value, seq=None):
+        # After the robot PATCH commit, on the owning loop. Only simulation agents cap planar output (S19).
+        # seq is drawn under the write locks just before commit, so it follows commit order. A callback
+        # that arrives after a later commit already published is stale and dropped (Codex b6f0d537 P2).
+        if seq is not None:
+            if seq <= self.speed_cap_seq.get(rid, 0):
+                return
+            self.speed_cap_seq[rid] = seq
+        self.speed_caps[rid] = (self.clock(), value)
+        peer = self.agents.get(rid)
+        if peer is not None and peer.simulation:
+            self.put(peer, C.AgentLimits(max_speed_mps=value).model_dump(mode='json'))
 
     def simulation_settings_changed(self, org_id):
         # After the settings commit, on the owning loop (as real_settings_changed_at).
@@ -2537,6 +2560,8 @@ class Realtime:
             auth_started = self.clock()
             change_epoch = self.__dict__.get('robot_change_epochs', {}).get(rid, 0)
             _, peer.simulation = await self.read(self.agent_auth, ws.headers)
+            cap_read_at = self.clock()
+            speed_cap = await self.read(robot_speed_cap, self.factory, self.settings.org_id, rid) if peer.simulation else None
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.auth_checked = auth_started
             if rid in self.deleted_robots:
@@ -2570,6 +2595,12 @@ class Realtime:
             r.stop_gen = hello.stop_gen
             r.latched = hello.latched
             self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_connected'))
+            if peer.simulation:
+                # Right after the first lease frame, with no await since publishing this peer:
+                # a later PATCH reaches it through speed_cap_changed.
+                changed_at, latest = self.speed_caps.get(rid, (float('-inf'), None))
+                self.put(peer, C.AgentLimits(max_speed_mps=latest if changed_at >= cap_read_at else speed_cap)
+                         .model_dump(mode='json'))
             peer.state = {'devices': [d.model_dump(mode='json') for d in hello.devices],
                           'latched': hello.latched, 'stop_gen': hello.stop_gen}
             if hello.execution_capabilities is not None:

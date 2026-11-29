@@ -221,6 +221,8 @@ class Observer:
                 self._posture(f)
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
+            elif f.get('t') == 'limits' and self.connected:
+                self.phone.session.limits(f)  # 로봇별 속도 상한: 시뮬 자식을 움직이는 Hub Session 의 Core 가 자른다
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
                 self.server_metrics = advertised(f)
