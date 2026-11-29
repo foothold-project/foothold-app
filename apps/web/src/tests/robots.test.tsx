@@ -14,6 +14,7 @@ import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
 import { en } from '../lang';
 import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL } from '../screens/u4/robotu4';
+import { CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -548,6 +549,104 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     const w = live(LEE); act(() => { w.recv(state('r-a', { metrics: { link: 'lte' } } as never)); });
     expect($('[data-u4-settings] [data-u4-link]')!.textContent).toBe('LTE');
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
+  });
+
+  describe('충전 자리 = RobotSummary.charge_pose · PATCH {charge_pose} (threadfin 6e6b5fdc · lead 17:24)', () => {
+    const V = { upload_id: 'up-v1', id: 'v1', floor_id: 'f1', number: 1, base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'ab'.repeat(32),
+      width: 100, height: 80, resolution: 0.05, origin: [-1, -2, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] }, reason: '', source: 'IMPORT', created_by: 'o1', created_at: AT };
+    const TREE = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [
+      { id: 'f1', building_id: 'b1', name: 'l1', level: 1, approved_version_id: 'v1', pending_count: 0 },
+      { id: 'f2', building_id: 'b1', name: 'l2', level: 2, approved_version_id: null, pending_count: 0 }] }] }], next_cursor: null };
+    const MAPS = { 'GET /sites': { status: 200, body: TREE }, 'GET /map-versions/v1': { status: 200, body: V } };
+    const cp = () => $('[data-u4-settings] [data-charge-pose]')!;
+    const why = () => $('[data-u4-settings] [data-charge-why]')?.textContent ?? '';
+    const tap = async (x: number, y: number) => {
+      const svg = $<SVGSVGElement>('[data-charge-map]')!, vb = svg.getAttribute('viewBox')!.split(/[\s,]+/).map(Number);
+      svg.getBoundingClientRect = () => ({ left: vb[0], top: vb[1], width: vb[2], height: vb[3], right: vb[0] + vb[2], bottom: vb[1] + vb[3], x: vb[0], y: vb[1], toJSON() {} }) as DOMRect;
+      act(() => { svg.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: y })); }); await flush();
+    };
+    const RAP = (p: unknown) => ({ ...RA, charge_pose: p } as RobotSummary);
+    it('담당: 정하지 않음 → 층 고르고 지도 누름 + 방향 → PATCH · 지도 픽셀은 지도 좌표(m)로 · 안 찍으면 까닭 · 범위 밖 막음', async () => {
+      serve(signedIn(LEE, [RAP(null)], { ...MAPS, 'PATCH /robots/r-a': () => ({ status: 200, body: RAP((calls[calls.length - 1].body as { charge_pose: unknown }).charge_pose) }) }));
+      await open('#/fleet'); await settings();
+      expect($('[data-charge-now]')!.textContent).toBe(CHARGE_NONE);
+      expect($('[data-charge-clear]')).toBeNull();
+      await click($('[data-charge-edit]'));
+      expect(($('[data-charge-floor]') as HTMLSelectElement).value).toBe('f1');   // 승인 지도가 있는 첫 층
+      expect($('[data-charge-map]')).not.toBeNull();
+      expect(why()).toBe(CHARGE_PICK);
+      await click($('[data-charge-save]'));
+      expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      await tap(500, 500);
+      expect(why()).toBe(CHARGE_OUT);
+      await tap(50, 40);   // 픽셀 (50, 40) → x = -1 + 50·0.05 = 1.5 · y = -2 + (80 - 40)·0.05 = 0
+      expect($('[data-charge-mark]')).not.toBeNull();
+      setVal($('[data-charge-yaw]') as HTMLInputElement, '90');
+      await click($('[data-charge-save]'));
+      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: { floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: 1.571 } }]);
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 저장했습니다.');
+    });
+    it('승인 지도가 없는 층은 찍을 수 없고 저장도 안 보냄', async () => {
+      serve(signedIn(LEE, [RAP(null)], MAPS));
+      await open('#/fleet'); await settings();
+      await click($('[data-charge-edit]'));
+      setVal($('[data-charge-floor]') as HTMLSelectElement, 'f2'); await flush();
+      expect($('[data-charge-map]')).toBeNull();
+      expect(why()).toBe(CHARGE_NO_MAP);
+      expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);   // 승인 지도 판이 없으면 저장 막음 (daee1e88 map_version_id)
+      expect($('[data-charge-save]')!.getAttribute('title')).toBe(CHARGE_NO_MAP);
+      await click($('[data-charge-save]'));
+      expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      setVal($('[data-charge-floor]') as HTMLSelectElement, ''); await flush();
+      expect(why()).toBe(CHARGE_NO_FLOOR); expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(true);
+      setVal($('[data-charge-floor]') as HTMLSelectElement, 'f1'); await flush();
+      expect(($('[data-charge-save]') as HTMLButtonElement).disabled).toBe(false);
+    });
+    it('저장 · 취소는 한 짝(줄바꿈 안 함) · 설정 창은 화면 높이 안에서 안쪽 스크롤', async () => {
+      serve(signedIn(LEE, [RAP(null)], MAPS));
+      await open('#/fleet'); await settings();
+      await click($('[data-charge-edit]'));
+      const pair = $('[data-charge-save]')!.parentElement!;
+      expect(pair.contains($('[data-charge-cancel]'))).toBe(true); expect(pair.style.whiteSpace).toBe('nowrap');
+      const modal = $('[data-u4-settings]')!.closest('.modal') as HTMLElement;
+      expect(modal.style.maxHeight).toBe('calc(1080px - 144px)'); expect(modal.style.overflowY).toBe('auto'); expect(modal.style.scrollbarColor).toBe('var(--muted) transparent');   // 머리줄(64 px) 아래에 머리가 보이게
+      expect($('[data-charge-map]')!.style.height).toBe('220px');   // 지도 높이는 svg 에: 감싼 칸이 높이를 모르면 svg 가 아래 줄(지금 링크)을 덮음
+    });
+    it('정해 둔 자리의 층이 지금 승인 지도가 없으면(승인이 빠짐) 그대로 다시 저장해도 보내지 않고 까닭', async () => {
+      serve(signedIn(LEE, [RAP({ floor_id: 'f2', map_version_id: 'v0', x: 1, y: 1, yaw: 0 })], MAPS));
+      await open('#/fleet'); await settings();
+      await click($('[data-charge-edit]'));
+      expect(($('[data-charge-floor]') as HTMLSelectElement).value).toBe('f2');
+      await click($('[data-charge-save]'));
+      expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      expect(why()).toBe(CHARGE_NO_MAP);
+    });
+    it('정해진 자리는 층 · x · y · 방향 한 줄 · 「지우기」 = PATCH null', async () => {
+      serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
+      await open('#/fleet'); await settings();
+      expect($('[data-charge-now]')!.textContent).toBe('본동 1층 · x 1.50 m · y 0.00 m · 방향 90°');
+      await click($('[data-charge-clear]'));
+      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: null }]);
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.');
+    });
+    it('권한 = 다른 로봇 설정과 같음: 총괄은 남의 로봇도 바꿈 · 담당 아닌 운영자는 보기만 · 옛 서버(칸 없음)는 「서버에 아직 없음」', async () => {
+      serve(signedIn(KIM, [RAP(null)], MAPS));
+      await open('#/fleet'); await settings();
+      expect($('[data-charge-edit]')).not.toBeNull();
+      act(() => root?.unmount()); box.remove();
+      serve(signedIn(PARK, [{ ...RB, charge_pose: null } as RobotSummary, RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1, y: 2, yaw: 0 })], MAPS));
+      await open('#/fleet'); await pick('Go2-A'); await settings();
+      expect(cp().getAttribute('aria-disabled')).toBe('true');
+      expect(cp().textContent).toBe('본동 1층 · x 1.00 m · y 2.00 m · 방향 0°');
+      expect($('[data-charge-edit]')).toBeNull(); expect($('[data-charge-clear]')).toBeNull();
+      act(() => root?.unmount()); box.remove();
+      serve(signedIn(LEE, [RA], MAPS));
+      await open('#/fleet'); await settings();
+      expect(cp().textContent).toBe('서버에 아직 없음');
+    });
+    it('영어 사전에 새 글', () => {
+      for (const k of [CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OUT, CHARGE_PICK, '충전 자리', '자리 정하기', '자리 바꾸기', '지우기', '충전 자리를 저장했습니다.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.', '층 고르기']) expect(en(k), k).toBeTruthy();
+    });
   });
 
   describe('속도 한도 = S19 max_speed_mps (lead 15:54)', () => {

@@ -267,7 +267,7 @@ class Location(Contract):
 # cancel: 내 요청이 기다리는 중 → lease.cancel
 # recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
 # return: 총괄이 회수해 쥔 중 → lease.return (원래 쥔 사람에게, 없으면 비움)
-LeaseAction = Literal['none', 'request', 'cancel', 'recall', 'return']
+LeaseAction = Literal['none', 'take', 'request', 'cancel', 'recall', 'return']
 
 
 class Lease(Contract):
@@ -519,9 +519,11 @@ SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
 class ChargePose(Contract):
-    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad."""
+    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.
+    좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음)."""
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     floor_id: UUID
+    map_version_id: UUID
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
@@ -577,7 +579,8 @@ class RobotSummary(Contract):
     location: Location | None
     lease: Lease | None
     lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
-        'none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.')
+        'none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. '
+        '화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다.')
     current_run: CurrentRun | None
     devices: list[Device]
     attention: list[str]
@@ -1141,6 +1144,11 @@ class ScreenPosture(ScreenRobot):
 #   비동기 gait_result (status REJECTED · FAILED, 에이전트가 막음): GAIT_MOVING (실측 속도),
 #     GAIT_NOT_STANDING, GAIT_NOT_READY, GAIT_BUSY (다른 전환 중), GAIT_CANCELLED (STOP · lease 전환으로 취소),
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
+#   순정 -> start (실기, A7 11/29): 기존 길 그대로. 실행기 서비스는 Jetson 이 켜질 때 떠서 순정으로 기다리고, 저수준
+#     진입은 현장 사람의 리모컨 위+Start 다. 에이전트는 멈춰 서 있음을 확인하고 RUNNING · RUNNER_WAIT_REMOTE
+#     (리모컨을 누르세요) 로 60 초 기다린다. START 표시 파일이 생기면 SUCCEEDED · OK, 없으면 GAIT_TIMEOUT.
+#   시뮬 · 데모 (mujoco_bridge.gait): 처음 classic (FACTORY). 어느 모드든 같은 ONNX 가 걷고 control 과 서버 관문만 바뀐다.
+#     바꾸는 1 초 동안 입력 0 (정지 잠금은 걸지 않음), 끊김 · STOP · 조종권 바뀜이면 GAIT_CANCELLED.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
 # GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.
@@ -1827,6 +1835,8 @@ class MappingPostJob(Contract):
     error_code: str | None = Field(max_length=80)
     reason: str | None = Field(max_length=200)
     attempts: int = Field(ge=0)
+    # DONE and published: the floor's new approved map version (2D top view + 3D model). Open it in the map tab.
+    map_version_id: UUID | None = None
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -1996,6 +2006,8 @@ class MappingProgress(Contract):
     slam_save: Literal['SLAM_SAVED', 'UNKNOWN', 'FAILED'] | None = None
     terrain_status: Literal['PENDING', 'READY', 'FAILED', 'SKIPPED_UNCONFIRMED_SAVE'] | None = None
     last_report_rejection: MappingReportRejection | None = None
+    # Server-owned: True after POST .../slam/pause until resume/save/cancel. Points are not added while paused.
+    paused: bool | None = None
 
 
 class AgentMappingUpdate(MappingProgress):
@@ -2005,7 +2017,8 @@ class AgentMappingUpdate(MappingProgress):
 class AgentMappingCommand(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     t: Literal['slam'] = 'slam'
-    op: Literal['start', 'save', 'cancel']
+    # pause/resume (A1 «잠시 멈춤»): Point-LIO pipeline only; the agent stops adding points, keeps poses and raw recording.
+    op: Literal['start', 'save', 'cancel', 'pause', 'resume']
     session_id: UUID
     floor_id: UUID
     source: MappingSource | Literal['legacy'] | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -2260,9 +2273,9 @@ class RobotCreate(Contract):
 class RobotPatch(Contract):
     name: str = omitted(min_length=1, max_length=128)
     owner_user_id: UUID | None = omitted(description=(
-        '실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 '
-        '같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다.'))
-    demo: bool = omitted(description='시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
+        '담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). '
+        '같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).'))
+    demo: bool = omitted(description='총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
     max_speed_mps: RobotSpeedCap | None = omitted(description=(

@@ -38,7 +38,9 @@
       "enum": [
         "start",
         "save",
-        "cancel"
+        "cancel",
+        "pause",
+        "resume"
       ],
       "title": "Op",
       "type": "string"

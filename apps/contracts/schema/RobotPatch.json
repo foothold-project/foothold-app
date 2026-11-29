@@ -2,11 +2,16 @@
   "$defs": {
     "ChargePose": {
       "additionalProperties": false,
-      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad.",
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.\n좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음).",
       "properties": {
         "floor_id": {
           "format": "uuid",
           "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
           "type": "string"
         },
         "x": {
@@ -25,6 +30,7 @@
       },
       "required": [
         "floor_id",
+        "map_version_id",
         "x",
         "y"
       ],
@@ -66,7 +72,7 @@
       "title": "Default Gait"
     },
     "demo": {
-      "description": "시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.",
+      "description": "총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.",
       "title": "Demo",
       "type": "boolean"
     },
@@ -116,7 +122,7 @@
           "type": "null"
         }
       ],
-      "description": "실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다.",
+      "description": "담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). 같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).",
       "title": "Owner User Id"
     }
   },

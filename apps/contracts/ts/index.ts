@@ -119,7 +119,7 @@ export interface AgentLimits {
 
 export interface AgentMappingCommand {
   t?: "slam";
-  op: "start" | "save" | "cancel";
+  op: "start" | "save" | "cancel" | "pause" | "resume";
   session_id: string;
   floor_id: string;
   source?: "point_lio" | "glim" | "legacy" | null;
@@ -160,6 +160,7 @@ export interface AgentMappingUpdate {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+  paused?: boolean | null;
   t?: "slam.update";
 }
 
@@ -494,6 +495,7 @@ export interface CameraStatus {
 
 export interface ChargePose {
   floor_id: string;
+  map_version_id: string;
   x: number;
   y: number;
   yaw?: number;
@@ -1227,6 +1229,7 @@ export interface MappingPostJob {
   error_code: string | null;
   reason: string | null;
   attempts: number;
+  map_version_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1299,6 +1302,7 @@ export interface MappingProgress {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+  paused?: boolean | null;
 }
 
 export interface MappingRawComplete {
@@ -3533,9 +3537,9 @@ export interface RobotOwnerCandidateList {
 
 export interface RobotPatch {
   name?: string;
-  /** 실기는 담당 운영이 넘긴다. 담당 없는 실기에 한해 총괄이 이 필드만 보내 같은 조직의 활성 운영을 지정할 수 있으며 null은 허용하지 않는다. */
+  /** 담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). 같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE). */
   owner_user_id?: string | null;
-  /** 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION. */
+  /** 총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION. */
   demo?: boolean;
   /** 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
@@ -3598,8 +3602,8 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
-  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. */
-  lease_actions?: "none" | "request" | "cancel" | "recall" | "return";
+  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다. */
+  lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
   devices: Device[];
   attention: string[];
@@ -3991,7 +3995,7 @@ export interface ScreenLeaseUpdate {
   lease_id?: string | null;
   since: string | null;
   cause?: "admin_takeover" | "owner_takeover" | null;
-  lease_actions?: "none" | "request" | "cancel" | "recall" | "return" | null;
+  lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 
 export interface ScreenPing {
