@@ -126,9 +126,17 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             save(credentials, args.config)
         media_config = SimpleNamespace(robot=credentials.robot_id, link=credentials.link)
         depth.bind(media_config)
-        media_task = asyncio.create_task(DepthPublisher(media_config, source=depth).run())
+        media_args = {}
+        if os.environ.get('FH_GO2_MEDIA_WS') == '1':
+            from foothold_agent.media.uplink import Uplink
+            uplink = Uplink(media_config)
+            uplink.attach(('depth',), depth)
+            media_task = asyncio.create_task(uplink.run())
+            media_args['media_uplink'] = uplink
+        else:
+            media_task = asyncio.create_task(DepthPublisher(media_config, source=depth).run())
         await runtime(credentials, nic, inputs, subscriptions, remember=remember, ready=report['installation_ready'],
-                      check_nic=check_nic, status=status, stop=stop, depth_source=depth)
+                      check_nic=check_nic, status=status, stop=stop, depth_source=depth, **media_args)
     finally:
         if depth is not None:
             depth.close()
