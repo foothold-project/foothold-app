@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
 import { ACT_NEED_LEASE } from './robotact';
+import { command, type Tok } from './serverdrive';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
 export const VOICE_MAX_MS = 10_000;
@@ -29,7 +30,11 @@ export const heard = (t: string) => `들린 말: 「${t.trim() || '없음'}」`;
 
 /** 서버가 말하기를 지원할 때만 단추를 보인다(features.voice) */
 export const useVoiceOn = () => useSyncExternalStore(voiceFeature.sub, voiceFeature.get);
-export const VOICE_REAL_DRIVE = '실기는 음성 이동 안 됨 · 정지 · 자세만';
+/** 실기 말 이동(mai 19:02 · 팀장 17:41): 키와 같은 고정 명령표 값(serverdrive TABLE · 서버 ALLOWED)으로만, 짧게 VOICE_REAL_S 초 뒤 0 */
+export const VOICE_REAL_S = 2;
+/** 실기 말 → 키 낱말(키보드와 같은 표 칸). 뒤로 돌기는 표에 「반 바퀴」 가 없어 실기에서는 움직이지 않음 */
+const REAL_TOK: Partial<Record<VoiceCommand, Tok>> = { forward: 'up', back: 'down', left: 'left', right: 'right', turn_left: 'rotl', turn_right: 'rotr' };
+export const VOICE_REAL_NO = '실기는 이 말로 움직이지 않음 · 왼쪽 · 오른쪽으로 돌기를 쓰세요';
 export const VOICE_STALE = '그 사이 정지돼 버림';
 export const VOICE_NO_SERVER = '이 서버에는 음성 기능이 없습니다.';
 export const VOICE_NOT_READY = '지금은 움직일 수 없어 버림';
@@ -64,7 +69,7 @@ const sameAt = (a: VoiceAt, b: VoiceAt) => a.n === b.n && a.gen === b.gen && a.l
 export type VoiceGate = () => { ready: boolean; gen: number };
 
 /** 서버 답 하나를 기존 길로 옮기고 보일 글을 돌려준다 */
-/** real = 실기(시간 이동 없음 · 고정 명령 표만 받음) · at = 보낸 순간 맥락(없으면 검사 안 함) */
+/** real = 실기(고정 명령표 값 · VOICE_REAL_S 초) · at = 보낸 순간 맥락(없으면 검사 안 함) */
 export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void = () => {}, real = false, at?: VoiceAt, gate?: VoiceGate): string {
   const h = heard(v.transcript);
   drives.delete(id);   // 새 말이 오면 앞 말 이동은 버림(cut 은 그대로: 이 답 자신을 무효로 만들지 않음)
@@ -74,10 +79,15 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
   if (at && !sameAt(at, voiceAt(id))) return `${h} · ${name}: ${VOICE_STALE}`;
   const l = rt.get(id);
   if (v.drive) {
-    if (real) return `${h} · ${name}: ${VOICE_REAL_DRIVE}`;
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     const g = gate?.();
     if (g && !g.ready) return `${h} · ${name}: ${VOICE_NOT_READY}`;   // 누워 있음 · 설정 모름 등: 나중에 일어서도 이 말로 움직이지 않음
+    if (real) {   // 실기: 서버 축 값은 쓰지 않고 키와 같은 표 값만(표 밖 값은 서버가 STOP) · 같은 조종 틱 · 같은 상한 검사(permitted)
+      const tok = REAL_TOK[v.command];
+      if (!tok) return `${h} · ${name}: ${VOICE_REAL_NO}`;
+      startVoiceDrive(id, command([tok]), VOICE_REAL_S, g?.gen);
+      return `${h} · ${name} ${VOICE_REAL_S} 초`;
+    }
     startVoiceDrive(id, v.drive.axes, v.drive.duration_s, g?.gen);
     return `${h} · ${name} ${v.drive.duration_s} 초`;
   }

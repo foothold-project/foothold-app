@@ -5,10 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceResult } from '../../../contracts/ts';
 import { rt } from '../rt';
 import { ACT_NEED_LEASE } from '../robotact';
-import { VOICE_REAL_DRIVE } from '../voice';
 import { api } from '../api';
-import { voiceAt, voiceAxes } from '../voice';
-import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WAKE_REAL, WakePill, wav16k } from '../wake';
+import { voiceAt, voiceAxes, VOICE_REAL_NO } from '../voice';
+import { makeWakeFlow, Segmenter, spoken, useWake, WAKE_LISTEN_MS, WakePill, wav16k } from '../wake';
 import { EN } from '../lang.en';
 
 const RATE = 48_000;
@@ -48,12 +47,12 @@ describe('앱 스피커 말 (spoken) · 영어 키', () => {
   it('명령 없음 · 정지 · 실기 이동 · 조종권 없음 · 이동', () => {
     expect(spoken(res({ transcript: '안녕' }), '')).toBe('잘 못 들었어요');
     expect(spoken(STOP, '')).toBe('정지합니다');
-    expect(spoken(FWD, `앞으로: ${VOICE_REAL_DRIVE}`)).toBe(WAKE_REAL);
+    expect(spoken(FWD, `앞으로: ${VOICE_REAL_NO}`)).toBe('지금은 못 해요');   // 실기 뒤로 돌기 등 표에 없는 말
     expect(spoken(FWD, `앞으로: ${ACT_NEED_LEASE}`)).toBe('조종권이 없어서 못 해요');
     expect(spoken(FWD, '앞으로 2 초')).toBe('앞으로 갑니다');
   });
   it('화면 · 스피커 글은 모두 영어 키가 있음', () => {
-    for (const k of ['부르기', '듣는 중 · 헤이', '부르기: 네, 말씀하세요', WAKE_REAL, '네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요', '앞으로 갑니다', '복귀합니다'])
+    for (const k of ['부르기', '듣는 중 · 헤이', '부르기: 네, 말씀하세요', VOICE_REAL_NO, '네', '잘 못 들었어요', '정지합니다', '조종권이 없어서 못 해요', '지금은 못 해요', '앞으로 갑니다', '복귀합니다'])
       expect(EN[k], k).toBeTruthy();
   });
 });
@@ -102,10 +101,10 @@ describe('흐름 (makeWakeFlow · 마이크와 뗌)', () => {
     expect(await s.f.utterance(blob, () => {})).toBe('listen');
     expect(stop).toHaveBeenCalledWith('rW'); expect(s.heardSay).toEqual(['정지합니다']);
   });
-  it('실기에 이동 말 → 보내지 않고 「실기는 말로 움직이지 않습니다」', async () => {
+  it('실기에 이동 말 → 실기 막음 없이 A6 과 같은 규칙(조종권 없으면 「조종권이 없어서 못 해요」 · mai 19:02)', async () => {
     const s = setup(true, { woke: true, result: FWD });
     await s.f.utterance(blob, () => {});
-    expect(s.said[s.said.length - 1]).toContain(VOICE_REAL_DRIVE); expect(s.heardSay).toEqual([WAKE_REAL]);
+    expect(s.said[s.said.length - 1]).toContain(ACT_NEED_LEASE); expect(s.heardSay).toEqual(['조종권이 없어서 못 해요']);
   });
   it('서버 오류 → 화면 한 줄 · 듣는 창 닫힘', async () => {
     const s = setup();

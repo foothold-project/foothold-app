@@ -6,13 +6,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { en, langPref } from './lang';
 import { api, ApiFail } from './api';
-import { applyVoice, dropVoiceDrive, voiceAt, voiceFail, VOICE_NOT_READY, VOICE_REAL_DRIVE, VOICE_STALE, type VoiceGate } from './voice';
+import { applyVoice, dropVoiceDrive, voiceAt, voiceFail, VOICE_NOT_READY, VOICE_REAL_NO, VOICE_STALE, type VoiceGate } from './voice';
 import { ACT_NEED_LEASE } from './robotact';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
 export const WAKE_LISTEN_MS = 6_000;
-/** 실기에 말 이동이 오면 (A6 과 같이 보내지 않음 · app-design-lx 18:24) */
-export const WAKE_REAL = '실기는 말로 움직이지 않습니다';
 /** 앱 스피커가 하는 짧은 말 (영어판은 lang.en.ts 키로 바꿔 읽음) */
 export const WAKE_SAY: Partial<Record<VoiceCommand, string>> = {
   forward: '앞으로 갑니다', back: '뒤로 갑니다', left: '왼쪽으로 갑니다', right: '오른쪽으로 갑니다', turn_left: '왼쪽으로 돕니다', turn_right: '오른쪽으로 돕니다',
@@ -76,9 +74,8 @@ export function wav16k(x: Float32Array, rate: number): Blob {
 export function spoken(v: VoiceResult, line: string): string {
   if (!v.command) return '잘 못 들었어요';
   if (v.command === 'stop') return '정지합니다';
-  if (line.includes(VOICE_REAL_DRIVE)) return WAKE_REAL;
   if (line.includes(ACT_NEED_LEASE)) return '조종권이 없어서 못 해요';
-  if (line.includes(VOICE_STALE) || line.includes(VOICE_NOT_READY) || line.includes('없습니다') || line.includes('확인하세요')) return '지금은 못 해요';
+  if (line.includes(VOICE_STALE) || line.includes(VOICE_NOT_READY) || line.includes(VOICE_REAL_NO) || line.includes('없습니다') || line.includes('확인하세요')) return '지금은 못 해요';
   return WAKE_SAY[v.command] ?? '알겠습니다';
 }
 

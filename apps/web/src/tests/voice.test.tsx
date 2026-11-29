@@ -10,11 +10,12 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetRow } from './fleetRow';
 import { FakeWS, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
-import { ServerDrive } from '../serverdrive';
+import { ServerDrive, TABLE } from '../serverdrive';
 import { api, voiceFeature } from '../api';
-import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NO_SERVER, VOICE_REAL_DRIVE, VOICE_STALE, VOICE_WHY, VOICE_ROUTE_GONE, VOICE_NOT_READY } from '../voice';
+import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NAME, VOICE_NO_SERVER, VOICE_REAL_NO, VOICE_REAL_S, VOICE_STALE, VOICE_WHY, VOICE_ROUTE_GONE, VOICE_NOT_READY } from '../voice';
 import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
+import { rt } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -69,7 +70,9 @@ function mountPc() {
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
   const ON = on(), u = USERS.find((x) => x.id === 'u-park')!, side = ON.find((x) => x.id === 'r7')!;
-  act(() => { root = createRoot(box); root.render(<><App user={u} robots={ON.map((x) => ({ ...x, serverDrive: false }))} />{<ServerDrive c={{ user: u }} r={side} />}</>); });
+  // 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각(Driven · server_drive 허용)이라 말 관문도 그 조각 것. 시뮬 · 데모는 예전 그대로 옆 조각
+  const real = !r7.sim;
+  act(() => { root = createRoot(box); root.render(<><App user={u} robots={ON.map((x) => ({ ...x, serverDrive: real && x.id === 'r7' }))} />{!real && <ServerDrive c={{ user: u }} r={side} />}</>); });
 }
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
@@ -95,6 +98,15 @@ function readyPc() {
   click(fleetRow(box, 'Go2-7'));
   click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100);
   expect($('[data-server-drive]')!.textContent).toContain('움직일 수 있음');
+}
+/** 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각 · 「조종 시작」(data-u4-drive) → 「다시 시작」 → 「일어서기」 → 키로 움직일 수 있음 */
+function readyReal() {
+  mountPc(); serve(rtSock());
+  push('r7', { stop_applied: true } as Partial<ScreenState>);   // 정지 확인 근거(robotu4drive 와 같음): 「다시 시작」 은 확인 뒤에만
+  click(fleetRow(box, 'Go2-7'));
+  click($('[data-u4-drive="take"]')!); tick(100);
+  click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const talkBtn = () => $('[data-a23="talk"]')!;
@@ -140,12 +152,13 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
 });
 
 describe('말하기 (A6 · 폰 실기)', () => {
-  it('폰 실기도 들린 이동은 「실기는 음성 이동 안 됨 · 정지 · 자세만」 · 축 0', async () => {
+  it('폰 실기: 들린 앞으로 = 키와 같은 표 값 [1.5, 0, 0] 을 2 초 · 그 뒤 0 (서버 축 값 0.5 는 쓰지 않음 · mai 19:02)', async () => {
     r7 = {}; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     await speak(ok(FWD));
-    expect($('[data-act-msg]')!.textContent).toContain(VOICE_REAL_DRIVE);
-    tick(300); expect(lastCmd()).toEqual([0, 0, 0]); expect(voiceAxes('r7')).toBeNull();
+    expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 ${VOICE_REAL_S} 초`);
+    tick(200); expect(lastCmd()).toEqual(TABLE.up);
+    tick(VOICE_REAL_S * 1000); expect(lastCmd()).toEqual([0, 0, 0]); expect(voiceAxes('r7')).toBeNull();
   });
 });
 
@@ -337,12 +350,57 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(posts).toHaveLength(0); expect(talkBtn().getAttribute('data-voice')).toBe('idle');
   });
 
-  it('실기: 들린 이동은 시간 이동 없이 「실기는 음성 이동 안 됨 · 정지 · 자세만」 · 0 이 아닌 cmd 0 (Codex A6 P1 · realtime 고정 명령 표)', async () => {
-    r7 = {}; readyPc();
-    await speak(ok(FWD));
-    expect(line()).toBe(`${heard('전진.')} · 앞으로: ${VOICE_REAL_DRIVE}`);
+  it('실기: 들린 이동 = 키와 같은 고정 표 값만 2 초 · 그 뒤 0 · 보낸 0 아닌 축은 모두 표(서버 ALLOWED) 안 (mai 19:02)', async () => {
+    r7 = {}; readyReal();
+    const ALLOWED = Object.values(TABLE).map((x) => x.join(','));
+    for (const [cmd, tok, axes] of [['forward', 'up', [0.5, 0, 0]], ['back', 'down', [-0.3, 0, 0]], ['left', 'left', [0, 0.4, 0]], ['right', 'right', [0, -0.4, 0]], ['turn_left', 'rotl', [0, 0, 0.8]], ['turn_right', 'rotr', [0, 0, -0.8]]] as const) {
+      const n0 = w.of('cmd').length;
+      await speak(ok({ transcript: cmd, command: cmd, drive: { axes: [...axes], duration_s: 3 } }));
+      expect(line()).toBe(`${heard(cmd)} · ${VOICE_NAME[cmd]} ${VOICE_REAL_S} 초`);
+      tick(200); expect(lastCmd()).toEqual(TABLE[tok]);
+      tick(VOICE_REAL_S * 1000 - 300); expect(lastCmd()).toEqual(TABLE[tok]);   // 서버가 준 3 초가 아니라 2 초
+      tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
+      expect(w.of('cmd').slice(n0).every((m) => ALLOWED.includes((m.axes as number[]).join(',')))).toBe(true);
+    }
+  });
+
+  it('실기 말 이동도 같은 조직 상한(permitted): 옆 상한 0 이면 「왼쪽으로」 는 0 만', async () => {
+    settingsMock.mockRestore();
+    settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (k: (o: object) => void) => { k({ ...ORG, real_max_vy: 0 }); } }) as never);
+    r7 = {}; readyReal();
+    await speak(ok({ transcript: '왼쪽', command: 'left', drive: { axes: [0, 0.4, 0], duration_s: 3 } }));
+    tick(500); expect(w.of('cmd').slice(-4).every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+    await speak(ok(FWD)); tick(200); expect(lastCmd()).toEqual(TABLE.up);   // 앞은 상한 안
+  });
+
+  it('실기 뒤로 돌기는 표에 반 바퀴가 없어 움직이지 않음 · 까닭 한 줄', async () => {
+    r7 = {}; readyReal();
+    await speak(ok({ transcript: '뒤로 돌아', command: 'turn_around', drive: { axes: [0, 0, 1], duration_s: 3 } }));
+    expect(line()).toBe(`${heard('뒤로 돌아')} · 뒤로 돌기: ${VOICE_REAL_NO}`);
+    tick(300); expect(voiceAxes('r7')).toBeNull(); expect(lastCmd()).toEqual([0, 0, 0]);
+  });
+
+  it.each([
+    ['Space', async () => { key('keydown', 'Space'); }],
+    ['머리줄 정지', async () => { click($('[data-stop]')!); }],
+    ['말 정지', async () => { await speak(ok({ transcript: '멈춰', command: 'stop', stop_delivered: true })); }],
+    ['키 입력', async () => { key('keydown', 'ArrowLeft'); key('keyup', 'ArrowLeft'); }],
+  ] as const)('실기 말 이동 중 %s → 바로 0 · 말 이동 버림', async (_n, cut) => {
+    r7 = {}; readyReal();
+    await speak(ok(FWD)); tick(200); expect(lastCmd()).toEqual(TABLE.up);
+    await cut();
     expect(voiceAxes('r7')).toBeNull();
-    tick(500); expect(w.of('cmd').every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+    expect(lastCmd()).toEqual([0, 0, 0]);   // 틱을 기다리지 않고
+    tick(500); expect(w.of('cmd').slice(-5).every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+  });
+
+  it('실기 조종권 없이: 말 정지는 그대로 STOP 길 · 이동은 보내지 않고 조종권 안내', () => {
+    const stop = vi.spyOn(rt, 'stop').mockImplementation(() => true as never);
+    vi.spyOn(rt, 'get').mockImplementation(() => ({ lease: null, state: null, stop: null }) as never);
+    expect(applyVoice('r9', ok({ transcript: '멈춰', command: 'stop', stop_delivered: true }).body as VoiceResult, () => {}, true)).toContain('정지를 걸었습니다');
+    expect(stop).toHaveBeenCalledWith('r9');
+    expect(applyVoice('r9', ok(FWD).body as VoiceResult, () => {}, true)).toBe(`${heard('전진.')} · 앞으로: ${ACT_NEED_LEASE}`);
+    expect(voiceAxes('r9')).toBeNull();
   });
 
   it('보낸 뒤 답이 오기 전에 STOP 이 나가면 정지 밖 명령은 「그 사이 정지돼 버림」 · 이동 0 (Codex A6 P1)', async () => {
@@ -408,11 +466,12 @@ describe('말하기 (A6 · 로봇 탭)', () => {
   });
 
   it('정지(실기): 서버가 이미 걸었고 화면도 기존 STOP 길(rt.stop)로 한 번 더', async () => {
-    r7 = {}; readyPc();
+    r7 = {}; readyReal();
     const n0 = w.of('stop').length;
     await speak(ok({ transcript: '정지', command: 'stop', stop_delivered: true }));
     expect(w.of('stop').length).toBe(n0 + 1);
-    expect(line()).toBe(`${heard('정지')} · 정지를 걸었습니다`);
+    // 실기 로봇 탭(조종 조각): 잠금 보고가 오면 키 STOP 과 같은 정지 안내 줄이 말 줄을 덮음(기존 STOP 길 그대로)
+    expect(line()).toContain('정지 확인은 STOP 옆 상태를 보세요');
   });
 
   it('이동: 기존 cmd 틱이 duration_s 동안 그 축 · 그 뒤 0', async () => {
