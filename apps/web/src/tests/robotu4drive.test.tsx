@@ -20,6 +20,7 @@ import { rt } from '../rt';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
+import { KeyLine } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -121,6 +122,19 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(css).toContain('.u4 .ctl .keys{min-width:0}');
     expect(css).toContain('.u4 .ctl .keys .khint{flex-wrap:wrap;row-gap:2px;max-width:100%}');
     expect(css).toContain('.u4 .ctl .keys.haswhy{height:auto;min-height:54px;padding-top:4px;padding-bottom:4px}');
+  });
+
+  it('[조정 22:07] 키 줄이 두 줄로 접히면 줄 첫 칸에만 data-line-start(앞 「·」 숨김)', () => {
+    const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop')!;
+    Object.defineProperty(HTMLElement.prototype, 'offsetTop', { configurable: true, get() { return Number((this as HTMLElement).dataset.top ?? 0); } });
+    try {
+      const host = document.createElement('div'); document.body.append(host);
+      const r2 = createRoot(host);
+      act(() => { r2.render(<KeyLine><span data-top="0">a</span><span data-top="0">b</span><span data-top="20">c</span><span data-top="20">d</span></KeyLine>); });
+      expect([...host.querySelectorAll('.khint > span')].map((x) => x.hasAttribute('data-line-start'))).toEqual([true, false, true, false]);
+      expect(u4css).toContain('.u4 .ctl .keys span[data-line-start]::before{content:none}');
+      act(() => r2.unmount()); host.remove();
+    } finally { Object.defineProperty(HTMLElement.prototype, 'offsetTop', d); }
   });
 
   const drop = (rs: Robot[], blocked: NonNullable<Robot['serverDriveBlocked']>) => rs.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false, serverDriveBlocked: blocked } : r));

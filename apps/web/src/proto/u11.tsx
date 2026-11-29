@@ -3,7 +3,7 @@
 // 버튼은 기존 동작만 부른다(rt.respond · rt.cancel). Enter · Space 로는 고르지 않는다(Space = 정지 키, 시안 u11_1 문구).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Device } from '../../../contracts/ts';
-import { ASK_CHIEF, DURATIONS, DURATION_NAME, HANDOVER_ASK, chiefAsk, rt, useLive, useRt, type Link, type Live } from '../rt';
+import { ASK_CHIEF, DURATIONS, DURATION_NAME, HANDOVER_ASK, chiefAsk, durTail, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
 import { HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
@@ -27,7 +27,7 @@ export function TakeoverAsk({ robot, q, now, answer }: { robot: string; q: NonNu
     <div className="veil" />
     <div className="g modal" style={{ width: '600px', zIndex: 6 }} role="dialog" aria-modal="true" aria-label="조종권 요청" data-takeover-ask>
       <div className="row" style={{ gap: '14px' }}><span style={{ width: '48px', height: '48px', borderRadius: '15px', background: 'var(--u11-ok-bg)', color: 'var(--u11-ok)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{I(24, HAND)}</span>
-        <div><div style={{ fontSize: '20px', fontWeight: 800, color: '#1f2421' }} data-ask-title>{chief ? chiefAsk(q, robot) : <>{q.name} 님이 <span translate="no">{robot}</span> 조종권을 요청했습니다</>}</div><div style={{ fontSize: '14.5px', fontWeight: 600, color: '#5e6662', marginTop: '4px' }}>{chief ? '수락하시겠습니까?' : '넘겨주시겠습니까?'}</div></div></div>
+        <div><div style={{ fontSize: '20px', fontWeight: 800, color: '#1f2421' }} data-ask-title>{chief ? chiefAsk(q, robot) : <>{q.name} 님이 <span translate="no">{robot}</span> 조종권을 요청했습니다{q.duration && <> · <span data-ask-duration>{DURATION_NAME[q.duration]}</span></>}</>}</div><div style={{ fontSize: '14.5px', fontWeight: 600, color: '#5e6662', marginTop: '4px' }}>{chief ? '수락하시겠습니까?' : '넘겨주시겠습니까?'}</div></div></div>
       <div className="tbar"><i style={{ width: `${Math.round((left / q.ms) * 100)}%` }}></i></div>
       <div className="row" style={{ justifyContent: 'space-between', marginTop: '8px', fontSize: '12.5px', fontWeight: 600, color: '#5e6662' }}><span>{s}{chief ? ' 초 안에 답하지 않으면 요청이 끝납니다' : ' 초 안에 답하지 않으면 조종권을 넘기지 않습니다'}</span><span>Enter · Space 키로는 선택되지 않습니다</span></div>
       <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
@@ -43,14 +43,14 @@ export const askShown = new Set<string>();
 /** phone: 폰 틀은 폰 조종 화면과 같은 창(screens/takeover · 손가락 누름만) — 조종 화면 밖(연결 목록 · 기록 · 다른 로봇)에서도(D11 Codex P2) */
 export function PcAsk({ robots, phone, admin = false }: { robots: readonly { id: string; name: string }[]; phone?: boolean; admin?: boolean }) {
   // 총괄로 온 요청(route ADMIN)은 총괄 화면만(A4 · 운영자 화면에 총괄 창 없음)
-  const r = robots.find((x) => { const l = rt.get(x.id), q = l.incoming; return !!q && (q.route === 'ADMIN' ? admin : !!l.lease || !!q.route) && !askShown.has(x.id); });   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
+  const r = robots.find((x) => { const l = rt.get(x.id), q = l.incoming; return !!q && q.until > rt.now() && (q.route === 'ADMIN' ? admin : !!l.lease || !!q.route) && !askShown.has(x.id); });   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도
   const q = r ? rt.get(r.id).incoming : null;
   const [now, setNow] = useState(() => rt.now());
   useEffect(() => { if (!q) return; setNow(rt.now()); const t = setInterval(() => setNow(rt.now()), 250); return () => clearInterval(t); }, [q?.id]);
-  if (!r || !q || q.until <= now) return null;
+  if (!r || !q) return null;   // 마감 지난 요청은 위 find 가 거름(조정 22:07)
   if (phone) {
     const tap = (accept: boolean) => (e: { detail: number }) => { if (e.detail > 0) rt.respond(r.id, accept); };
-    return <PhoneAsk id="app-ask-t" chief={q.route === 'ADMIN'} title={q.route === 'ADMIN' ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다`}
+    return <PhoneAsk id="app-ask-t" chief={q.route === 'ADMIN'} title={q.route === 'ADMIN' ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
       left={Math.max(0, Math.ceil((q.until - now) / 1000))} bar={(Math.max(0, q.until - now) / q.ms) * 100} give={tap(true)} keep={tap(false)} />;
   }
   return <TakeoverAsk robot={r.name} q={q} now={now} answer={(accept) => rt.respond(r.id, accept)} />;

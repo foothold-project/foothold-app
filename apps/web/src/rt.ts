@@ -104,8 +104,10 @@ const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (D
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   const who = q.name || '다른 사람', name = q.robotName || robot;
   const t = q.assignee ? `${who} 가 ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who} 가 ${name} 조종권을 요청했습니다`;
-  return q.duration ? `${t} · ${DURATION_NAME[q.duration]}` : t;   // A4 기간(고르지 않았으면 글 그대로)
+  return t + durTail(q);   // A4 기간(고르지 않았으면 글 그대로)
 };
+/** 요청 창 글 끝 기간(총괄 · 쥔 사람 창 같은 꼴 「 · 1 시간」 · 조정 22:07) */
+export const durTail = (q: { duration?: Duration | null }) => (q.duration ? ` · ${DURATION_NAME[q.duration]}` : '');
 export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
 /** A4 리모컨 우선(서버 1057be47): 리모컨이 쥔 동안 화면 조종 · 입력은 서버가 REMOTE_HELD 로 거절. STOP 은 그대로 */
 export const REMOTE_TEXT = '현장 리모컨이 조종하고 있습니다';

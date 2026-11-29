@@ -124,13 +124,13 @@ describe('A4 요청 기간', () => {
   });
   // 조정 21:52 · app-lx 21:58 #15: 서버는 쥔 ADMIN 연결 하나에 route ADMIN 으로 보냄 → 4 s 뒤 ADMIN 이 반납해 요청이 취소됨. PC 창은 data-takeover-ask(proto u11)
   for (const route of ['ADMIN', 'OWNER', null] as const) {
-    it(`[#15] 총괄이 쥔 남의 로봇(담당 박) · PC 로봇 탭: 기간(H1) 든 lease.requested route ${route} → 수락 창 · 총괄 글이면 기간`, () => {
+    it(`[#15] 총괄이 쥔 남의 로봇(담당 박) · PC 로봇 탭: 기간(H1) 든 lease.requested route ${route} → 수락 창 · 글 끝 「 · 1 시간」`, () => {
       mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
       act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
       act(() => { w.recv({ ...ask('H1', route ?? 'ADMIN'), ...(route ? {} : { route: undefined }) }); });
       expect(rt.get('r7').incoming?.duration).toBe('H1');
       expect($('[data-takeover-ask]')).not.toBeNull();
-      if (route === 'ADMIN') expect($('[data-takeover-ask]')!.textContent).toContain(DURATION_NAME.H1);   // 총괄 글(chiefAsk)에만 기간 · 쥔 사람 창 글에는 아직 없음
+      expect($('[data-ask-title]')!.textContent).toMatch(new RegExp(` · ${DURATION_NAME.H1}$`));   // 총괄 · 쥔 사람 창 같은 꼴(조정 22:07)
     });
   }
   it('[#15] 받은 뒤 쥔 총괄이 반납 → 서버 lease.result CANCELED(같은 request_id) → 창 닫힘 · 응답 보냄 0', () => {
@@ -143,6 +143,39 @@ describe('A4 요청 기간', () => {
     expect(rt.get('r7').incoming).toBeNull();
     expect($('[data-takeover-ask]')).toBeNull();
     expect(w.of('lease.respond')).toHaveLength(0);
+  });
+  it('[조정 22:07] route ADMIN 창: CANCELED 없이 반납 프레임만 오면 마감(until) 지나 창이 닫힘 · 응답 0', () => {
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); });
+    act(() => { w.recv({ ...ask('H1'), expires_at: new Date(Date.now() + 5_000).toISOString() }); });
+    expect($('[data-takeover-ask]')).not.toBeNull();
+    act(() => { w.recv(leaseA('r7', null, null, 'take')); });   // 반납 · CANCELED 없음
+    tick(4_000);
+    expect($('[data-takeover-ask]')).not.toBeNull();   // 마감 전에는 그대로
+    tick(1_500);
+    expect($('[data-takeover-ask]')).toBeNull();
+    expect(w.of('lease.respond')).toHaveLength(0);
+  });
+  it('[조정 22:07] 폰 쥔 사람 창 글도 끝에 기간', () => {
+    mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/fleet'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L1', 'return')); });
+    act(() => { w.recv(ask('TODAY', 'OWNER')); });
+    expect(box.textContent).toContain(`조종권을 요청했습니다 · ${DURATION_NAME.TODAY}`);
+  });
+  it('[조정 22:07] 마감 지난 요청(r7)이 남아 있어도 다른 로봇(r3)의 살아 있는 요청 창은 뜸', () => {
+    mount('u-kim', ON()); serve('r3', 'r7'); pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', KIM, 'L1', 'return')); w.recv(leaseA('r3', KIM, 'L3', 'return')); });
+    act(() => { w.recv({ ...ask('H1'), expires_at: new Date(Date.now() + 2_000).toISOString() }); });
+    tick(2_500);
+    expect($('[data-takeover-ask]')).toBeNull();
+    act(() => { w.recv({ ...ask('TODAY'), robot: 'r3', request_id: 'q3', robot_name: 'Go2-3' }); });
+    expect($('[data-takeover-ask]')?.textContent).toContain('Go2-3');
+  });
+  it('[조정 22:07] 폰 조종 화면(drive.tsx) 쥔 사람 창 글도 끝에 기간', () => {
+    mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/drive/r7'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L1', 'return')); });
+    act(() => { w.recv(ask('TODAY', 'OWNER')); });
+    expect(box.textContent).toContain(`조종권을 요청했습니다 · ${DURATION_NAME.TODAY}`);
   });
   it('영어 키', () => {
     for (const t of [PERIOD_END, ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
