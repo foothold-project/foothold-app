@@ -14,7 +14,7 @@ export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를
 export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
 export const CHARGE_NO_FLOOR = '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.';
 /** 오류가 아니라 할 일 안내: 흐린 글 · role=status */
-const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR]), HINT = { margin: 0, fontSize: '13px' } as const;
+const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
 export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
 const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
 const fix = (n: number) => Math.round(n * 100) / 100;
