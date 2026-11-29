@@ -10,7 +10,7 @@ import { pcBoard } from '../pcboard';
 import type { MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { FLOOR_EXISTS, SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
+import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -2931,6 +2931,20 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click($('[data-add-save]', pane()));
     expect($('[aria-label="현장 · 층 추가"]')).toBeNull();
     expect($('[data-floor-row="f9"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+  it('[A1 낮음 · A7] 409 뒤 다시 받은 현장의 새 층이 번호만 같고 이름이 다르면(다른 사람이 만든 층) 그 층으로 잇지 않고 알린 뒤 멈춤', async () => {
+    let made = false;
+    serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
+      'POST /sites': { status: 201, body: S9 },
+      'POST /sites/s9/floors': () => { made = true; return err(409, 'FLOOR_LEVEL_EXISTS', 'level exists'); } }));   // 서버에는 「1층」 번호 1 이 생겼고 나는 「로비」 번호 1 을 요청
+    await open('#/map'); await toPick();
+    await click($('[data-add-place]')); await click($('[data-add-mode="site"]', pane()));
+    await setVal(field('현장 이름', pane()), '새 공장'); await setVal(field('층 이름', pane()), '로비'); await setVal(field('층 번호', pane()), '1');
+    await click($('[data-add-save]', pane()));
+    expect(pane()).not.toBeNull();                                                         // 창 그대로 · 그 층을 고르지 않음
+    expect($('[data-floor-row="f9"]')?.getAttribute('aria-pressed') ?? null).not.toBe('true');
+    expect(pane().querySelector('[role="alert"]')!.textContent).toBe(floorTaken('1층'));
+    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors']);
   });
   it('[A1] 이 건물에 층: 409 이고 같은 번호 층이 열 때부터 있던 것이면 쉬운 글(성공으로 보지 않음)', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') }));

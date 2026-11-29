@@ -41,6 +41,10 @@ export const SPLAT_NONE = '3D 장면 (3DGS) 준비 안 됨';
 export const POST_DONE = '실측 지도로 저장했습니다.';
 export const POST_STAGE: Record<string, string> = { GLIM: 'GLIM 으로 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '3D 장면 (3DGS) 만드는 중' };
 export const POST_STATE: Record<string, string> = { WAITING_UPLOAD: '로봇 원본을 받는 중', QUEUED: '차례를 기다리는 중', DONE: '끝남', FAILED: '실패' };
+/** 후처리 조회 5xx · 끊김 뒤 다시 묻는 간격(늘어남 · 세 번). 기본 조회 1 s 에 맞춤 */
+export const POST_BACKOFF_MS = [1000, 2000, 4000] as const;
+export const POST_GAVE_UP = '지도 다듬기 진행 상황을 서버에서 받지 못해 확인을 멈췄습니다. 로봇으로 받은 지도는 남아 있습니다. 잠시 뒤 지도 만들기를 다시 열어 확인하세요.';
+export const postStop = (why: string) => `지도 다듬기 진행 상황을 받지 못해 확인을 멈췄습니다 · ${why}`;
 export const postFail = (j: MappingPostJob) => `지도 다듬기에 실패했습니다${j.reason ? ` · ${j.reason.slice(0, 200)}` : ''}. 로봇으로 받은 지도는 남아 있습니다.`;
 /** 한 줄 진행: 상태 · 단계 · 몇 % */
 export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state,
@@ -195,18 +199,21 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const [post, setPost] = useState<MappingPostJob | null | undefined>(), [pn, setPn] = useState(0), [postMsg, setPostMsg] = useState('');
   useEffect(() => {
     setPost(undefined); if (!sid || !rid) return;
-    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
+    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined, bad = 0;   // bad = 잇달아 실패한 5xx · 끊김 수(성공하면 0)
     const go = async () => {
       try {
         const j = (await api.slamPost(rid, sid, ac.signal)) ?? null;
         if (ac.signal.aborted) return;
-        setPost(j);
+        bad = 0; setPost(j); setPostMsg('');
         if (j && j.state !== 'DONE' && j.state !== 'FAILED') t = setTimeout(go, 1000);
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;
         if (f.status === 404 || f.status === 409) return setPost(null);   // 후처리 없음(옛 방식 · Point-LIO 아님) = 저장 끝
-        t = setTimeout(go, 1000);
+        // 4xx(권한 등) = 다시 물어도 같음 → 바로 멈추고 글(A1 낮음). 5xx · 끊김 = 1 · 2 · 4 s 뒤 세 번만, 그래도 안 되면 멈추고 글
+        if (f.status > 0 && f.status < 500) return setPostMsg(postStop(actFail(f)));
+        if (bad >= POST_BACKOFF_MS.length) return setPostMsg(POST_GAVE_UP);
+        t = setTimeout(go, POST_BACKOFF_MS[bad++]);
       }
     };
     go();

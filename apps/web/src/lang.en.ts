@@ -881,6 +881,7 @@ export const EN: Record<string, string> = {
   '지도 파일을 올릴 층 고르기': 'Pick a floor to upload a map file', '내려받기는 서버가 아직 주지 않습니다.': 'The server does not offer downloads yet.', '머리줄에서 지도 만들 층을 고르세요.': 'Pick the floor to map in the header.',
   '진행 상황을 확인하는 중…': 'Checking progress…', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.': 'Starting… The robot is turning on mapping.', '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.': 'Could not check the robot status. Save or cancel.',
   '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.': 'Saving the map… Finishing may take a while.', '요청을 보내는 중… 답이 오면 단추가 다시 켜집니다.': 'Sending the request… The buttons come back when a reply arrives.', '받은 지도 보기': 'View received map',
+  '지도 다듬기 진행 상황을 서버에서 받지 못해 확인을 멈췄습니다. 로봇으로 받은 지도는 남아 있습니다. 잠시 뒤 지도 만들기를 다시 열어 확인하세요.': 'Could not get map refinement progress from the server, so checking stopped. The map received from the robot is kept. Reopen map making shortly to check again.',
   '새 지도 처리 중': 'Processing new map', '새 지도 처리 중 ·': 'Processing new map ·', '남은 시간': 'Time left', '· 창을 닫아도 계속됩니다': '· continues even if you close the window', 'GLIM 후처리': 'GLIM post-processing',
   '실사 표면 만들기': 'Build photoreal surface', '실측 지도로 저장': 'Save as scanned map', '받은 지도 칸이 없습니다.': 'No map cells received.', '보정 전 · Point-LIO 로 받은 것': 'Before correction · received via Point-LIO',
   '받은 GLIM 칸이 없습니다.': 'No GLIM cells received.', 'GLIM 미리보기를 아직 받지 못했습니다': 'GLIM preview not received yet', 'GLIM 으로 다듬은 것 ·': 'Refined with GLIM ·', '카메라 사진': 'Camera photos',
@@ -1495,6 +1496,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^총괄에게 조종권을 요청했습니다\. \((\d+)초\)$/, (m) => `Requested control from the admin. (${m[1]} s)`],
   [/^총괄님이 (.+)님의 조종권 요청을 반려했습니다\.?$/, (m) => `The admin rejected ${m[1]}'s control request.`],
   [/^(.+) · (.+) 담당$/, (m) => `${m[1]} · owned by ${m[2]}`],
+  [/^이 층 번호에 방금 다른 이름의 층 「(.+)」 이 만들어졌습니다\. 그 층을 쓰려면 목록에서 고르고, 아니면 다른 층 번호를 넣으세요\.$/, (m) => `A floor named "${m[1]}" was just created with this floor number. Pick it from the list to use it, or enter a different floor number.`],
+  [/^지도 다듬기 진행 상황을 받지 못해 확인을 멈췄습니다 · (.+)$/, (m) => `Could not get map refinement progress, so checking stopped · ${m[1]}`],
   [/^(.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[2]}`],
   [/^거절 사유: (.+)$/, (m) => `Rejection reason: ${m[1].replace(/ > 기준 /g, ' > limit ').replace(/ — /g, ' · ')}`],
   // 4 차(11/29 W1) 로봇 탭 · 폰 · 지도 · 기록 값 글

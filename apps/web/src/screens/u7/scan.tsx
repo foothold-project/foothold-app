@@ -99,6 +99,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [saving, 'saving', '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', false],
     [busy, 'make-busy', '요청을 보내는 중… 답이 오면 단추가 다시 켜집니다.', false],
     [!!m.poll, 'poll', m.poll, true],
+    [!m.postOn && !!m.postMsg, 'post-stop', m.postMsg, true],   // 후처리 조회를 멈춘 까닭(A1 낮음) · 처리 화면(u7_8)이면 그 칸의 data-post-msg 가 보임
   ] as [boolean, string, string, boolean][]).flatMap(([on, k, t, bad]) => (on && t ? [[k, t, bad] as [string, string, boolean]] : []));
   const noteList = <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }} data-scan-notes>{notes.map(([k, t, bad]) =>
     <span key={k} role={bad ? 'alert' : 'status'} style={bad ? { color: '#ff4d4f' } : undefined} data-note={k} {...{ [`data-${k}`]: '' }}>{t}</span>)}

@@ -8,7 +8,7 @@ import { inApp } from '../../screens';
 import { useLang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
-import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, type Kind, type Msg, type Place, type useTree } from '../maps';
+import { Thumb, areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { voxelOf } from '../voxelmap';
 
 import '../../proto/ui.pv.css';
@@ -150,8 +150,9 @@ function AddPlace({ cur, cancel, done, close }: { cur?: { site: Place['site']; b
         const sid = mode === 'site' ? prog.current.site : cur?.site.id, p = { name: name.trim(), level: Number(level) };
         try {
           const t = await api.sites(cancel), st = t.items.find((x) => x.id === sid);
-          const g = st?.buildings.filter((b) => mode === 'site' || b.id === cur?.building.id).flatMap((b) => b.floors).find((x) => x.level === p.level && x.name === p.name && !known.has(x.id));
-          if (g) { prog.current = {}; ok(g); return; }
+          const g = st?.buildings.filter((b) => mode === 'site' || b.id === cur?.building.id).flatMap((b) => b.floors).find((x) => x.level === p.level && !known.has(x.id));
+          if (g && g.name === p.name) { prog.current = {}; ok(g); return; }   // 요청한 그 층(이름까지 같음)만 성공으로
+          if (g) { setErr(floorTaken(g.name)); return; }   // 번호만 같은 남의 새 층 = 잇지 않고 알림(A1 낮음 A7)
         } catch { /* 다시 받기 실패 = 지금 글 */ }
       }
       if (f.code !== 'CANCELED') setErr(placeFail(f, k));
