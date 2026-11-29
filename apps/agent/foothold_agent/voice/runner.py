@@ -344,6 +344,7 @@ class Runner:
             if isinstance(self.flow.local, ServerSTT):
                 self.flow.local.followup = window
             t0 = self.now()
+            mic_before = self.mic_gap  # 받아쓰기 전에 (그새 끊기면 움직이지 않게 · Codex 33 차 P1)
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
             kind, audio = self.flow.step(utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
@@ -359,7 +360,7 @@ class Runner:
 
                 # 받은 시각이 없는 입력 (spool) 은 말 끝을 본 지금으로 기한을 잰다 (Codex 28 차 P2)
                 def work(audio=audio, mark=mark, heard=heard, span=span, followup=window,
-                         captured=at if at is not None else t0, mic=self.mic_gap):
+                         captured=at if at is not None else t0, mic=mic_before):
                     try:
                         self.handle(audio, mark, heard, followup=followup, captured_at=captured, mic=mic)
                     finally:

@@ -828,3 +828,38 @@ def test_dds_refuses_playback_after_close():
     with pytest.raises(ConnectionError):
         hub.play(b'\0\0' * 10)
     assert calls == []
+
+
+def test_fuzzy_greeting_does_not_eat_a_leading_stop():
+    # Codex 33 차 P1: 문턱 0.5 · 별명 「해이」 에서 「정지해요, 앞으로 가」 는 정지 (흐린 인사로 정지 말을 먹지 않음).
+    from foothold_agent.voice.wake import match, stop_in_follow_up
+    assert match('정지해요, 앞으로 가', ['해이'], 0.5) is None
+    assert stop_in_follow_up('정지해요, 앞으로 가', ['해이'], 0.5)
+
+
+def test_dds_watchdog_reports_silence_while_the_consumer_is_busy():
+    # Codex 33 차 P1: 꺼내는 쪽이 받아쓰기로 막혀 있어도 조각이 끊기면 loss_fn 을 부른다.
+    from foothold_agent.voice.go2_dds import Go2Dds
+    lost = threading.Event()
+    dds = Go2Dds(open_dds=lambda nic: (None, lambda cb: object()), decoder=lambda: types.SimpleNamespace(decode=lambda p: b'\1\0' * 320),
+                 silence_s=0.2)
+    dds.loss_fn = lost.set
+    dds._on_packet(b'x')
+    try:
+        assert lost.wait(2)
+    finally:
+        dds.close(timeout=0.1)
+
+
+def test_dds_close_cancels_a_long_reply():
+    # Codex 33 차 P2: 긴 대답을 내는 중에 닫으면 기다림을 끊고 EXIT 를 보낸다.
+    from foothold_agent.voice.go2_dds import EXIT, Hub
+    calls = []
+    hub = Hub(types.SimpleNamespace(_Call=lambda api, p: (calls.append(api), (0, ''))[1]))
+    t = threading.Thread(target=lambda: hub.play(b'\0\0' * 16000 * 30))  # 30 s
+    t.start()
+    time.sleep(0.2)
+    t0 = time.monotonic()
+    hub.close(timeout=3)
+    t.join(3)
+    assert time.monotonic() - t0 < 2 and calls[-1] == EXIT

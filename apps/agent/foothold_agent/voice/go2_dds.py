@@ -66,6 +66,7 @@ class Hub:
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
         self.lock = threading.Lock()
         self.closed = False
+        self.cancel = threading.Event()  # 닫을 때: 올리기 · 기다림을 끊고 EXIT 로 (Codex 33 차 P2)
         self.calls = []  # (api, code) 기록 (시험 · 진단)
 
     def _call(self, api, param):
@@ -76,6 +77,7 @@ class Hub:
 
     def close(self, timeout=6.0):
         """내는 중인 대답이 EXIT 를 보낼 때까지 (기한 안에서) 기다리고, 그 뒤의 대답은 막는다."""
+        self.cancel.set()
         got = self.lock.acquire(timeout=timeout)
         self.closed = True
         if got:
@@ -93,11 +95,17 @@ class Hub:
                 raise ConnectionError(f'audiohub enter {code}')
             try:
                 for i, block in enumerate(blocks, 1):
+                    if self.cancel.is_set():
+                        break
                     code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
                                                'current_block_index': i, 'total_block_number': len(blocks)})
                     if code != 0:
                         raise ConnectionError(f'audiohub upload {code}')
-                self.sleep(len(pcm) / (2 * RATE) + self.margin_s)
+                wait = len(pcm) / (2 * RATE) + self.margin_s
+                if self.sleep is time.sleep:
+                    self.cancel.wait(wait)
+                else:
+                    self.sleep(wait)
             except BaseException:
                 try:
                     self._call(EXIT, {})
@@ -145,6 +153,8 @@ class Go2Dds:
         self.dropped = False
         self.seq = 0
         self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
+        self.loss_fn = None  # Runner 가 넣는다: 조각이 silence_s 동안 없으면 부름 (꺼내는 쪽과 상관없이 · Codex 33 차 P1)
+        self.packet_at = now()
         self.last_marks = frozenset()
         self.last_at = None  # 마지막 조각의 소리를 받은 시각 (Runner 가 메아리를 받은 시각으로 가림)
         try:
@@ -152,6 +162,7 @@ class Go2Dds:
             self.decoder = decoder()
             self.hub = Hub(client)
             self.sub = subscribe(self._on_packet)
+            threading.Thread(target=self._watch, name='fh-voice-dds-watch', daemon=True).start()
         except Exception:  # SDK · libopus 없음 · DDS 안 됨: 앱 소리 길
             self.sub = None
             self._set('app', 'unreachable')
@@ -173,7 +184,19 @@ class Go2Dds:
             except Exception:
                 pass
 
+    def _watch(self):
+        told = False
+        while not self.closed.wait(min(0.5, self.silence_s / 2)):
+            silent = self.now() - self.packet_at > self.silence_s
+            if silent and not told and self.loss_fn is not None:
+                try:
+                    self.loss_fn()
+                except Exception:
+                    pass
+            told = silent
+
     def _on_packet(self, packet):
+        self.packet_at = self.now()
         self.seq += 1  # 순번은 풀기 전에: 풀지 못한 조각도 빈자리로 남아 꺼낸 쪽이 끊김을 본다 (Codex 23 차 P2)
         try:
             pcm = self.decoder.decode(packet)

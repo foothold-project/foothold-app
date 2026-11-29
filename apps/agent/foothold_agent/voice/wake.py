@@ -110,6 +110,8 @@ def match(text, names, threshold=0.75, *, greeted=False):
         # 단, 이름 쪽 자모가 threshold 만큼 실제로 맞아야 한다: 짧은 이름 (X) 은 「헤이」 만으로도 전체 점수가 높게 나옴 (Codex P1).
         greet = len(jamo('헤이'))
         whole = jamo('헤이' + flat(name))
+        if lead_stop and not f.startswith(flat(name)) and not any(f.startswith(x) for x in HEY):
+            continue  # 정지 말로 시작: 흐린 인사 + 별명으로 정지 말을 먹지 않는다 (Codex 33 차 P1)
         for cut in range(1, min(len(f), len(name) + 5) + 1):
             matcher = SequenceMatcher(None, whole, jamo(f[:cut]))
             score = matcher.ratio()
