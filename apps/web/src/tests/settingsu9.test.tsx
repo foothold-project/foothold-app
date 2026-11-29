@@ -162,7 +162,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두(설정 판 · 현장 설정 field-settings 로 나뉨)
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(13);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)
     } finally { setStage(null); }
   });
 });
@@ -476,5 +476,68 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
     const full = Array.from({ length: 32 }, (_, i) => ({ kind: 'WIFI' as const, ssid: `n${i}`, apn: null, priority: 1, note: '' }));
     expect(netCheck(full, f({}))).toBe('현장 네트워크는 32 개까지 넣을 수 있습니다.');
     expect(netCheck(full, f({ at: 0, name: 'n0' }))).toEqual({ kind: 'WIFI', ssid: 'n0', apn: null, priority: 1, note: '' });
+  });
+});
+
+// W26 재검(VERIFY-1130 u9_5 · u9_7): 「이렇게 알립니다」 예시 카드 · 「누르는 동안 듣기」
+describe('W26 알림 예시 카드 · 음성 누르는 동안 듣기', () => {
+  const r = (org: object) => ({ 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /org/settings': { status: 200, body: org }, 'GET /events': list([]) } as typeof routes);
+  it('알림: 예시 카드 셋이 지금 기준값으로 채워지고 「받을 알림」 은 그대로', async () => {
+    serve(r({ battery_low_pct: 25, joint_temp_caution_c: 55, joint_temp_warning_c: 65, joint_temp_danger_c: 75 })); await open(ADMIN, 'alerts');
+    const ex = pane('이렇게 알립니다');
+    expect(texts('[data-u9-example]', ex).length).toBe(3);
+    expect(texts('[data-u9-example-val]', ex)).toEqual(['57 °C', '68 °C', '9 %']);
+    expect(ex.textContent).toContain('예시 · 실제 로봇이 아닙니다');
+    expect(ex.querySelectorAll('button')).toHaveLength(0);   // 예시 「멈춤」 은 누를 수 없음
+    expect(pane('받을 알림')).not.toBeNull();
+  });
+  it('알림: 옛 서버(기준값 없음)면 시안 값 50 · 60 °C 로 52 · 63 °C', async () => {
+    serve(r({ battery_low_pct: 25 })); await open(ADMIN, 'alerts');
+    expect(texts('[data-u9-example-val]', pane('이렇게 알립니다'))).toEqual(['52 °C', '63 °C', '9 %']);
+  });
+  const ptt = () => $('[data-u9-ptt]');
+  const press = async (type: string) => { await act(async () => { ptt().dispatchEvent(new Event(type, { bubbles: true })); }); await flush(); };
+  it('조작 · 음성: 스위치는 이 기기(fh.voice)에 기억 · 끄면 누르는 단추 잠김', async () => {
+    localStorage.removeItem('fh.voice');
+    serve(r({})); await open(ADMIN, 'controls');
+    const sw = $('[data-u9-voice-sw]');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(ptt().textContent).toBe('누르는 동안 듣기');
+    await click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(localStorage.getItem('fh.voice')).toBe('off');
+    expect((ptt() as HTMLButtonElement).disabled).toBe(true);
+    await click(sw);
+    expect(localStorage.getItem('fh.voice')).toBe('on');
+  });
+  it('조작 · 음성: 마이크 권한이 없으면 까닭 한 줄 · Space 는 듣기를 시작하지 않음', async () => {
+    const gum = vi.fn(() => Promise.reject(new Error('NotAllowedError')));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: gum } });
+    vi.stubGlobal('AudioContext', class {});
+    serve(r({})); await open(ADMIN, 'controls');
+    await act(async () => { ptt().dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true })); }); await flush();
+    expect(gum).not.toHaveBeenCalled();
+    await press('pointerdown');
+    expect(gum).toHaveBeenCalledTimes(1);
+    expect($('[data-u9-voice-why]').textContent).toBe('마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.');
+    expect(ptt().getAttribute('aria-pressed')).toBe('false');
+  });
+  it('조작 · 음성: 누르는 동안만 마이크를 열고(파형) 떼면 트랙 · 오디오를 끈다', async () => {
+    const stop = vi.fn(), close = vi.fn(() => Promise.resolve());
+    const gum = vi.fn(() => Promise.resolve({ getTracks: () => [{ stop }] }));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: gum } });
+    vi.stubGlobal('AudioContext', class { createAnalyser() { return { fftSize: 0, getByteTimeDomainData: (b: Uint8Array) => b.fill(200) }; } createMediaStreamSource() { return { connect() {} }; } close = close; });
+    vi.stubGlobal('requestAnimationFrame', () => 1); vi.stubGlobal('cancelAnimationFrame', () => {});
+    serve(r({})); await open(ADMIN, 'controls');
+    await press('pointerdown');
+    expect(ptt().getAttribute('aria-pressed')).toBe('true');
+    expect(ptt().getAttribute('data-u9-ptt')).toBe('listen');
+    const hs = [...$('[data-u9-wave]').querySelectorAll('i')].map((i) => parseInt((i as HTMLElement).style.height));
+    expect(hs).toHaveLength(14);
+    expect(hs[13]).toBeGreaterThan(8);   // 마지막 막대 = 지금 소리 크기
+    await press('pointerup');
+    expect(stop).toHaveBeenCalled(); expect(close).toHaveBeenCalled();
+    expect(ptt().getAttribute('aria-pressed')).toBe('false');
+    expect(calls.some((c) => c.url.pathname.includes('/voice'))).toBe(false);   // 로봇에 보내지 않음
   });
 });

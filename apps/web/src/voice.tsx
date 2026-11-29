@@ -28,8 +28,72 @@ export const VOICE_WHY = {
 } as const;
 export const heard = (t: string) => `들린 말: 「${t.trim() || '없음'}」`;
 
-/** 서버가 말하기를 지원할 때만 단추를 보인다(features.voice) */
-export const useVoiceOn = () => useSyncExternalStore(voiceFeature.sub, voiceFeature.get);
+/** 이 기기에서 말하기를 쓸지(설정 · 조작 · 음성 스위치 u9_7). 이 기기에만 기억(localStorage fh.voice · lang.tsx 와 같은 방식), 못 읽으면 켬 */
+const PREF_KEY = 'fh.voice';
+let pref = (() => { try { return localStorage.getItem(PREF_KEY) !== 'off'; } catch { return true; } })();
+const prefSubs = new Set<() => void>();
+export const voicePref = {
+  get: () => pref,
+  sub: (f: () => void) => { prefSubs.add(f); return () => { prefSubs.delete(f); }; },
+  set: (on: boolean) => { try { localStorage.setItem(PREF_KEY, on ? 'on' : 'off'); } catch { /* 기억 못 해도 이 탭에는 반영 */ } if (on !== pref) { pref = on; prefSubs.forEach((f) => f()); } },
+};
+export const useVoicePref = () => useSyncExternalStore(voicePref.sub, voicePref.get);
+/** 서버가 말하기를 지원하고(features.voice) 이 기기에서 켰을 때만 단추를 보인다 */
+export const useVoiceOn = () => { const server = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), mine = useVoicePref(); return server && mine; };
+
+/** 파형 막대 수(시안 u9_7 열네 개) */
+export const MIC_BARS = 14;
+/** 소리 크기(시간 영역 바이트 0~255, 128 = 조용) → 0~1. 실효값을 키워 말소리가 막대를 채우게 */
+export function micLevel(buf: Uint8Array): number {
+  if (!buf.length) return 0;
+  let s = 0;
+  for (const b of buf) { const x = (b - 128) / 128; s += x * x; }
+  return Math.min(1, Math.sqrt(s / buf.length) * 4);
+}
+/** 설정 화면의 «누르는 동안 듣기»: 누르는 동안만 마이크를 열어(getUserMedia + AnalyserNode) 막대 MIC_BARS 개 크기를 보여 주고, 떼면 끈다.
+ *  로봇이 정해지지 않은 화면이라 서버로 보내지 않는다(명령은 로봇 탭 · 폰 조종의 useVoice). why = 못 들은 까닭 한 줄(VOICE_WHY) */
+export function useMicTest() {
+  const [bars, setBars] = useState<number[]>(() => Array(MIC_BARS).fill(0));
+  const [on, setOn] = useState(false), [why, setWhy] = useState('');
+  const cur = useRef<{ stream?: MediaStream; ctx?: AudioContext; raf?: number; held: boolean; n: number }>({ held: false, n: 0 });
+  const stop = () => {
+    const c = cur.current; c.held = false;
+    if (c.raf != null) cancelAnimationFrame(c.raf);
+    c.stream?.getTracks().forEach((t) => t.stop()); void c.ctx?.close().catch(() => {});
+    cur.current = { held: false, n: c.n };
+    setOn(false); setBars(Array(MIC_BARS).fill(0));
+  };
+  useEffect(() => {
+    let live = true;   // 들어올 때 이미 막힌 권한이면 누르기 전에 까닭을 보인다
+    const q = navigator.permissions?.query?.({ name: 'microphone' as PermissionName });
+    q?.then((p) => { if (live && p.state === 'denied') setWhy(VOICE_WHY.NO_MIC); }, () => {});
+    return () => { live = false; stop(); };
+  }, []);
+  const down = async () => {
+    const c = cur.current;
+    if (c.held) return;
+    const me = ++c.n; c.held = true; setWhy('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') { c.held = false; setWhy(VOICE_WHY.NO_RECORDER); return; }
+    setOn(true);
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { if (cur.current.n === me) { cur.current.held = false; setOn(false); setWhy(VOICE_WHY.NO_MIC); } return; }
+    if (cur.current.n !== me || !cur.current.held) { stream.getTracks().forEach((t) => t.stop()); return; }   // 허락을 기다리는 사이 뗌
+    const ctx = new AudioContext(), an = ctx.createAnalyser();
+    an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    Object.assign(cur.current, { stream, ctx });
+    const tick = () => {
+      if (!cur.current.held) return;
+      an.getByteTimeDomainData(buf);
+      const v = micLevel(buf);
+      setBars((b) => [...b.slice(1), v]);
+      cur.current.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  };
+  return { bars, on, why, down, up: stop };
+}
 /** 실기 말 이동(mai 19:02 · 팀장 17:41): 키와 같은 고정 명령표 값(serverdrive TABLE · 서버 ALLOWED)으로만, 짧게 VOICE_REAL_S 초 뒤 0 */
 export const VOICE_REAL_S = 2;
 /** 실기 말 → 키 낱말(키보드와 같은 표 칸). 뒤로 돌기는 표에 「반 바퀴」 가 없어 실기에서는 움직이지 않음 */

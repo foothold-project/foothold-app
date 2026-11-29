@@ -115,7 +115,15 @@ export const EN: Record<string, string> = {
   '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
-  '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '한국어와 영어 명령, 부르는 말과 사용 조건을 확인합니다.': 'See the Korean and English commands, wake phrase and conditions.',
+  '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '듣는 중 · 떼면 멈춤': 'Listening · release to stop', '이 기기에서 음성 쓰기': 'Use voice on this device',
+  '움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.': 'Movement commands appear once in the notice above before they run. Use the button for an emergency stop.',
+  '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.': 'When off, the talk button is hidden in the Robot tab and phone drive.',
+  '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.': 'This only checks the microphone level. Nothing is sent to a robot.',
+  '이 서버에는 음성 기능이 없습니다.': 'This server has no voice feature.',
+  '이렇게 알립니다': 'How alerts look', '예시 · 실제 로봇이 아닙니다 · 정지는 권하기만 합니다': 'Example · not a real robot · stopping is only suggested',
+  '계속 걷는 중': 'Still walking', '같은 다리 다른 관절보다 16 °C 높음': '16 °C above other joints on the same leg', '반복 알림 중': 'Repeating alert',
+  '브라우저 다운로드 폴더에 저장됨 · Ctrl+J': 'Saved to the browser downloads folder · Ctrl+J',
+  '웹 화면은 폴더를 직접 열 수 없습니다. 브라우저 다운로드 목록(Chrome · Edge 는 Ctrl+J, Mac 은 ⌘+Shift+J)에서 파일을 여세요.': 'A web page cannot open folders. Open the file from the browser downloads list (Chrome · Edge: Ctrl+J, Mac: ⌘+Shift+J).',
   '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
 
   // 계정(u9_1) · 비밀번호(u9_2)
