@@ -204,7 +204,8 @@
 .u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
 /* 골라 보기 칩 다섯은 한 줄 · 같은 폭(팀장 20:03 · 14) */
 .u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:0 0 10px}
-.u4 .rchips>span{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:28px;padding:0 2px;border-radius:9px;border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
+:root:lang(en) .u4 .rchips{grid-template-columns:repeat(3,minmax(0,1fr))}   /* 영어 이름은 다섯 칸에 겹침 → 세 칸 두 줄(A20) */
+.u4 .rchips>span{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:28px;padding:0 2px;border-radius:9px;border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
 .u4 .rchips>span b{font-weight:800}
 .u4 .rchips>span.on{background:var(--pr);border-color:var(--pr);color:#fff}
 .u4 .rlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}

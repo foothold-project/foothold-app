@@ -473,6 +473,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
     expect(flat).toContain('.u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));');   // 다섯 칩 한 줄 · 같은 폭(줄바꿈 없음)
     expect(flat).not.toMatch(/\.u4 \.rchips\{[^}]*flex-wrap:wrap/);
+    expect(flat).toContain(':root:lang(en) .u4 .rchips{grid-template-columns:repeat(3,minmax(0,1fr))}');   // A20: 영어는 세 칸 두 줄(겹침 없음)
     const card = $('.rail .rcard[data-r="Go2-7"]')!, rb = card.querySelector('[data-rail-bat]')!;
     expect(rb.classList.contains('rbat')).toBe(true); expect(rb.querySelector('.bat')).not.toBeNull();   // 목록은 아이폰식 그림 그대로
     expect(flat).toContain('.u4 .rcard .rbat{position:absolute;right:12px;top:11px;');   // 아래 줄 글이 배터리 밑으로 들어가지 않게

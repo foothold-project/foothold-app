@@ -11,7 +11,8 @@
 .proto.light.u6 .fld input{color-scheme:light}
 .u6 .mseg button{flex:1;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13.5px;font-weight:600;color:var(--mu2)}
 .u6 .mseg button.on{background:rgba(255,255,255,.14);color:#fff}
-.u6 .u6-soon{font-size:10.5px;font-weight:700}
+.u6 .u6-soon{font-size:10.5px;font-weight:700;white-space:nowrap}
+.u6 button[data-mode="AME-2"]{white-space:nowrap}   /* 영어 「Not ready」 가 「AME-」 「2」 로 쪼개지지 않게(A20) */
 .u6 .rob{width:100%;text-align:left}
 .u6 .rob:disabled{opacity:.5}
 .u6 .u6-why{font-size:13px;font-weight:600;line-height:1.45;padding:8px 0}

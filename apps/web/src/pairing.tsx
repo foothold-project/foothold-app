@@ -248,7 +248,7 @@ export function TransferOwner({ r, refresh, cancel, bare = false }: { r: Robot; 
     finally { transferring.delete(r.id); done(); setBusy(false); }
   };
   return <div className="fh-form" data-transfer>
-    <div className="fh-row" hidden={bare}><button type="button" className="btn" aria-expanded={open} disabled={busy} onClick={toggle}>담당 넘기기</button></div>
+    <div className="fh-row" style={bare ? { display: 'none' } : undefined}><button type="button" className="btn" aria-expanded={open} disabled={busy} onClick={toggle}>담당 넘기기</button></div>
     {open && list == null && !msg && <p className="lbl" role="status">넘길 수 있는 운영 관리자를 불러오는 중…</p>}
     {open && list == null && msg && <div className="fh-row"><button type="button" className="btn" onClick={load}>다시 불러오기</button></div>}
     {open && list?.length === 0 && <p className="lbl" role="status">넘길 수 있는 운영 관리자가 없습니다.</p>}

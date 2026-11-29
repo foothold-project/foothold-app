@@ -145,6 +145,7 @@ export const EN: Record<string, string> = {
   '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
   '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery',
   '담당 없음': 'No owner', '알 수 없음': 'Unknown', '운영 관리자': 'Operator', '최고 관절 온도': 'Hottest joint', '마지막 화면': 'Last frame',
+  '현장 승인 뒤 보임': 'Shown after field approval',
   '카메라 신호 없음': 'No camera signal', '라이다 신호 없음': 'No LiDAR signal', '뎁스 카메라 신호 없음': 'No depth signal', '로봇 상태를 확인하는 중입니다': 'Checking robot status',
   '기동 잠금': 'Boot latch', '사람 정지': 'Stopped by a person', '장치 고장': 'Device fault', '권한 확인 늦음': 'Permission check late', '조종권 끝남': 'Control ended', '기타': 'Other', '까닭 미상': 'Reason unknown',
   '선택한 로봇 강조': 'Selected robot highlighted', '작은 지도 · 두 번 누르면 지도 보기': 'Mini map · double-click for map',
