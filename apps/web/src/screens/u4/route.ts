@@ -18,7 +18,18 @@ export function runOf(r: Robot, live: RunSnapshot | null | undefined): Run | nul
   return { name: cur.scenario_name, status: live?.status ?? cur.status, progress: live?.progress ?? cur.progress };
 }
 
-export type Route = { wps: ScenarioWaypoint[] } | { why: string };
+export type Route = { wps: ScenarioWaypoint[]; finish?: Scenario['finish'] } | { why: string };
+/** 이 로봇 · 임무 이름의 경로(배정 → 시나리오 판). 로봇 탭 useRoute 와 관제 지도 보기 동선이 같이 쓴다 */
+export async function routeOf(robot: string, name: string, cancel?: AbortSignal): Promise<Route> {
+  try {
+    const l = await api.assignments(robot, cancel);
+    const hit = l.filter((a) => a.status === 'ACTIVE' && a.scenario_id && a.scenario_name === name);
+    if (hit.length !== 1) return { why: hit.length ? '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' : '이 임무의 배정을 찾지 못했습니다' };
+    const a = hit[0], v = a.effective_scenario_version ?? a.scenario_version;
+    const s = await api.plan('scenarios', a.scenario_id!, v ?? null, cancel) as Scenario;
+    return { wps: s.waypoints, finish: s.finish };
+  } catch { return { why: '경로를 받지 못했습니다' }; }
+}
 /** 경로 지점(받는 중 = null) */
 export function useRoute(robot: string, name: string | null, cancel?: AbortSignal): Route | null {
   const [x, setX] = useState<Route | null>(null);
@@ -26,13 +37,7 @@ export function useRoute(robot: string, name: string | null, cancel?: AbortSigna
     setX(null);
     if (!name) return;
     let live = true;
-    api.assignments(robot, cancel).then(async (l) => {
-      const hit = l.filter((a) => a.status === 'ACTIVE' && a.scenario_id && a.scenario_name === name);
-      if (hit.length !== 1) return live && setX({ why: hit.length ? '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' : '이 임무의 배정을 찾지 못했습니다' });
-      const a = hit[0], v = a.effective_scenario_version ?? a.scenario_version;
-      const s = await api.plan('scenarios', a.scenario_id!, v ?? null, cancel) as Scenario;
-      if (live) setX({ wps: s.waypoints });
-    }).catch(() => { if (live) setX({ why: '경로를 받지 못했습니다' }); });
+    routeOf(robot, name, cancel).then((r) => { if (live) setX(r); });
     return () => { live = false; };
   }, [robot, name]);
   return x;
