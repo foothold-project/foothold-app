@@ -138,12 +138,25 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).toContain('GAIT_SOMETHING_NEW');
   });
 
-  it('결과가 20 초 안에 안 오면 «결과를 받지 못함» 으로 풀림', () => {
+  it('결과가 60 초 안에 안 오면 «결과를 받지 못함» 으로 풀림(실기 START 기다림 60 초 · A7 17:12)', () => {
     gaitMode = 'ok'; readyPc();
+    expect(GAIT_WAIT_MS).toBe(60000);
     shift(3); expect(msg()).toContain('바꾸는 중');
-    tick(GAIT_WAIT_MS);
+    tick(20000); expect(msg()).toContain('바꾸는 중');   // 옛 20 초에는 아직 기다림
+    tick(GAIT_WAIT_MS - 20000);
     expect(msg()).toContain('결과를 받지 못했습니다');
     shift(3); expect(sent()).toHaveLength(2);
+  });
+
+  it('A7 실기 START 단계 글(RUNNER_LAUNCHING · RUNNER_WAIT_REMOTE) · 새 거절 코드 GAIT_DRY_RUN · GAIT_LAUNCH_FAILED', () => {
+    gaitMode = 'ok'; readyPc();
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중… 띄우는 중');
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); expect(msg()).toBe('START 모드로 바꾸는 중… 리모컨 위+Start 를 누르세요');
+    result('other', 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중…');   // 남의 요청 단계는 내 글이 아님
+    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(msg()).toBe('실기 START 띄우기가 시험 모드라 기록만 했습니다');
+    shift(3); result(String(sent()[1].id), 'start', 'FAILED', 'GAIT_LAUNCH_FAILED'); expect(msg()).toBe('START 실행기 서비스를 띄우지 못했습니다');
+    expect(gaitWhy('GAIT_DRY_RUN')).toBe('실기 START 띄우기가 시험 모드라 기록만 했습니다');
   });
 
   it('움직이는 중(입력 0 아님)에는 보내지 않고 까닭 한 줄 · 떼면 보냄', () => {
