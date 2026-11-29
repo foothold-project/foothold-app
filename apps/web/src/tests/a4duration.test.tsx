@@ -101,6 +101,27 @@ describe('A4 요청 기간', () => {
       expect(save).toHaveBeenCalledWith('r7', { owner_user_id: 'u-lee' });
     } finally { save.mockRestore(); }
   });
+  it('[변이 D3] 폰 조종 화면 「조종권 요청」(data-u1-lease) → 기간 창 · 고르기 전 보냄 0 · 고르면 duration', () => {
+    mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/drive/r7'); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
+    click($('[data-u1-lease]')!);
+    expect($('[data-duration]')).not.toBeNull();
+    expect(w.of('lease.request')).toHaveLength(0);
+    click($('[data-duration-pick="TODAY"]')!);
+    expect(w.of('lease.request').map((m) => m.duration)).toEqual(['TODAY']);
+  });
+  it('[변이 D10] PERMANENT 거절: PATCH 없음', async () => {
+    const save = vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
+    try {
+      mount('u-kim', ON()); serve('r7');
+      act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+      act(() => { w.recv(ask('PERMANENT')); });
+      act(() => { rt.respond('r7', false); });
+      await act(async () => {});
+      expect(w.of('lease.respond').map((m) => m.accept)).toEqual([false]);
+      expect(save).not.toHaveBeenCalled();
+    } finally { save.mockRestore(); }
+  });
   it('영어 키', () => {
     for (const t of [PERIOD_END, ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
   });

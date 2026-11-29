@@ -37,6 +37,20 @@ describe('CmdPump', () => {
     k.p.set('r1', 'L1', [1.5, 0, 0]); k.go(PUMP_MS); k.p.tick();   // 다시 옴
     expect(k.out[k.out.length - 1].axes).toEqual([1.5, 0, 0]);
   });
+  it('[조정 21:37] 워커가 멈췄다 풀린 늦은 타이머(한도 기다림)도 0 을 끼우지 않음 · 다음 틱은 쌓인 값을 그대로', () => {
+    let t = 0; const out: CmdFrame[] = [], due: (() => void)[] = [];
+    const p = new CmdPump((f) => { out.push(f); return true; }, () => t, (f) => { due.push(f); });
+    p.set('r1', 'L1', [1.5, 0, 0]);
+    p.set('r1', 'L1', [1.5, 0, 2.5]);   // MIN_GAP_MS 안에 바뀜 → 한도 기다림 타이머
+    expect(due).toHaveLength(1);
+    const n = out.length;
+    t += 700; due.shift()!();   // 워커 700 ms 멈춤 → 풀린 순간 늦은 타이머가 틱 · 쌓인 글보다 먼저
+    expect(out.slice(n)).toHaveLength(0);   // 0 을 내지 않음
+    p.set('r1', 'L1', [1.5, 0, 2.5]); p.tick();   // 쌓인 주 스레드 값 · 풀린 첫 틱은 보내지 않음
+    expect(out.slice(n)).toHaveLength(0);
+    t += PUMP_MS; p.set('r1', 'L1', [1.5, 0, 2.5]); p.tick();   // 다음 틱 = 누른 값
+    expect(out.slice(n).map((f) => f.axes.join())).toEqual(['1.5,0,2.5']);
+  });
   it('IDLE_MS 넘게 안 오면 그 로봇은 그침 · end 는 바로 그침 · 로봇마다 따로', () => {
     const k = make();
     k.p.set('r1', 'L1', [0, 0, 0.5]); k.p.set('r2', 'L2', [0, 0, 0]);

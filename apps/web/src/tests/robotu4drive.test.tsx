@@ -106,6 +106,16 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keyup', 'ArrowUp');
   });
 
+  it('[변이 N2] PC 로봇 탭 보기 화면(조종권 없음 · 담당 아님): NEED_NEUTRAL 한 줄 · 풀리면 사라짐', () => {
+    mount('u-lee'); serve('r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).not.toBe('mine');
+    act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
+    expect($('[data-u4-notes] [data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
+    expect($('[data-sd-need-neutral]')).toBeNull();
+  });
+
   const drop = (rs: Robot[], blocked: NonNullable<Robot['serverDriveBlocked']>) => rs.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false, serverDriveBlocked: blocked } : r));
   const relist = (robots: Robot[]) => act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={robots} />); });
   it('로봇 연결이 끊겨도 화면 유지 — 조종 시작 · 키 꺼짐 · 명령 0, 쉬운 말 안내, STOP 은 그대로 · 다시 연결돼도 자동 조종 없음', () => {
