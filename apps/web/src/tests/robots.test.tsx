@@ -600,6 +600,25 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-cut]')!.getAttribute('aria-disabled')).toBeNull();
     expect(s.querySelector('[data-u4-link-why]')).toBeNull();
   });
+  it('지우기 · 연결 끊기 확인이 열린 사이 목록 새로 고침으로 담당이 남에게 가면 확인을 닫고 까닭 · 보내지 않음 (Codex 0b3264b4 P2 #3)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    for (const k of ['[data-u4-delete]', '[data-u4-cut]']) {
+      serve(signedIn(LEE, [RA]));
+      await open('#/fleet');
+      const s = await settings();
+      await click(s.querySelector(k));
+      expect(s.querySelector('[role="group"][aria-label="확인"]')).not.toBeNull();
+      const gone = { ...RA, owner: { id: PARK.id, display_name: PARK.display_name } };
+      routes['GET /robots'] = { status: 200, body: { items: [gone], next_cursor: null } };
+      routes['GET /robots/r-a'] = { status: 200, body: gone };
+      act(() => { vi.advanceTimersByTime(10_000); }); await flush();
+      const now = $('[data-u4-settings]')!;
+      expect(now.querySelector('[role="group"][aria-label="확인"]')).toBeNull();
+      expect(now.textContent).toContain('내 담당 로봇만 설정을 바꿀 수 있습니다.');
+      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
   it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
     serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));
     await open('#/fleet');

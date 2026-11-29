@@ -425,7 +425,15 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 = 서버 ROBOT_WRITE: 시뮬은 총괄만(담당과 무관) · 실기는 담당(api.py authorize · lead 09:33 서버를 따름). 시뮬 운영자는 꺼짐 + 까닭 한 줄
   const link = r.sim ? admin : own, linkWhy = r.sim ? SIM_LINK_ADMIN : not;
-  const press = (k: 'cut' | 'delete') => ((k === 'cut' ? link : own) ? !busy && setAsk(k) : why(k === 'cut' ? linkWhy : not));
+  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : own), cant = (k: 'cut' | 'delete') => (k === 'cut' ? linkWhy : not);
+  const press = (k: 'cut' | 'delete') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
+  // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
+  const askOk = !ask || can(ask);
+  useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const send = (k: 'cut' | 'delete') => {
+    if (!can(k)) { setAsk(null); return why(cant(k)); }
+    return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`);
+  };
   const owner = () => (own && !r.sim ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : why(own ? '시뮬 로봇은 담당을 넘기지 않습니다.' : not));
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings>
     <div className="mrow">
@@ -453,13 +461,11 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(linkWhy))} data-u4-reconnect>다시 연결</div>}
     {r.sim && !admin && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-link-why>{SIM_LINK_ADMIN}</p>}
     <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
-    {ask && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
+    {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`
         : `${r.name} 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.`}</span>
-      <button type="button" className="btn bad" onClick={() => (ask === 'cut'
-        ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.')
-        : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`))}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
+      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
     {own && !r.sim && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
