@@ -9,7 +9,7 @@ from apps.contracts.models import OrgSettings
 from apps.server.fh_server.demo_org import COMPANY
 from apps.server.fh_server.models import Organization, Robot, User
 from apps.server.tools import sim_daily_history as daily
-from apps.server.tools.sim_ui1_history import fleet_history_links, select_clips, validate_fleet_roster
+from apps.server.tools.sim_ui1_history import FACTORY_YARD, fleet_history_links, select_clips, validate_fleet_roster
 from apps.server.tools.sim_history_batch import BatchError
 from foothold_agent.mujoco_bridge.route import Grid
 
@@ -96,7 +96,7 @@ def test_live_demo_fleet_ids_and_names_are_excluded(tmp_path):
     assert not daily.is_live_demo(UUID(int=1), 'S30 오전', {other})
 
 
-@pytest.mark.parametrize('robot_count', [2, 3, 4, 6])
+@pytest.mark.parametrize('robot_count', [2, 3, 4, 6, 9])
 def test_full_roster_has_one_slot_each_day_and_defined_site_incidents(robot_count):
     robots = list(range(robot_count))
     conditions = ['forklift', 'shift handoff', 'person']
@@ -132,7 +132,8 @@ def test_ui1_history_uses_original_visible_simulator_uuids(tmp_path):
     fleet.write_text(json.dumps([dict(name=f'K-{i:02}', robot_id=str(UUID(int=i))) for i in range(1, 9)]))
     links, excluded = fleet_history_links(fleet)
     assert excluded == {UUID(int=1)}
-    assert links[UUID(int=2)] == daily.PLANT_ENTRY
+    assert {links[UUID(int=i)] for i in (2, 3, 5, 6, 8)} == {FACTORY_YARD}
+    assert daily.PLANT_ENTRY not in links.values()
     rosters = {}
     for robot, world in links.items():
         rosters.setdefault(world, []).append(robot)

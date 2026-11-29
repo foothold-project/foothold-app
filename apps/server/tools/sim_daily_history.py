@@ -121,7 +121,7 @@ def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
     rng = random.Random(seed)
     incident_days = rng.sample(range(6, DAYS), len(conditions) + 1)
     # Keep the existing four draws so smaller rosters keep their seeded times.
-    shift_minutes = (515, 655, 845, 975, 720, 910)[:max(4, len(robots))]
+    shift_minutes = (515, 655, 845, 975, 720, 910, 585, 782, 1040)[:max(4, len(robots))]
     for index in range(DAYS):
         day = end_day - timedelta(days=DAYS - 1 - index)
         starts = [start_near_shift(day, minute, settings.busy_hours, rng) for minute in shift_minutes]
@@ -509,13 +509,15 @@ def main(argv=None):
     team.add_argument('--robot', nargs=2, type=UUID, metavar=('AM_ROBOT', 'PM_ROBOT'))
     team.add_argument('--demo-roster', action='store_true', help='use the organization roster for K-03 and K-05')
     parser.add_argument('--exclude-fleet', type=Path, help='S8 fleet8.json from the fleet owner')
-    parser.add_argument('--world', default=PLANT_ENTRY, metavar='WORLD/FLOOR',
+    parser.add_argument('--world', required=True, metavar='WORLD/FLOOR',
                         help='approved world/floor from apps/simmgr/worlds/worlds.json')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 17), metavar='1..16')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='measure without writing to the DB (default)')
     mode.add_argument('--apply', action='store_true', help='back up the DB and write the reviewed history')
     a = parser.parse_args(argv)
+    if a.world.partition('/')[0] == WORLD:
+        parser.error('Plant A is retired from S30; use sim_ui1_history with the approved UI1 roster')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', a.batch):
         parser.error('invalid batch name')
     if (a.robot and len(set(a.robot)) != 2) or a.end_date >= now().astimezone(H.ZONE).date():
