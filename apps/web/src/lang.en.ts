@@ -133,7 +133,7 @@ export const EN: Record<string, string> = {
   '이 임무는 다른 지도 판에 저장돼 있습니다. 선택한 지도로 저장된 임무에서 모의 실행을 시작하세요.': 'This mission uses a different map version. Choose a mission saved on the selected map to start a rehearsal.',
   '3D 보기 · 미리 보기': '3D view · preview', '시뮬 지형': 'Sim terrain', '금지 구역': 'No-go zones', '지도 열기': 'Open map', '버전 기록': 'Version history', '장소': 'Places', '지도 고르기': 'Pick map', '고르기 · 관리': 'Pick · manage',
   '층 목록': 'Floors', '미리 보기': 'Preview', '3D 미리 보기': '3D preview', '장소 닫기': 'Close place',
-  '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',
+  '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '조종 받고 복귀': 'Take control & return', '조종 받고 취소': 'Take control & cancel', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',
   '걷기 + 할 일': 'Walk + tasks', '미리 확인': 'Check', '모두 갈 수 있음': 'All reachable', '일정에 추가': 'Add to schedule', '시작': 'Start', '마감': 'End', '이 시간에 쓸 수 있는 로봇': 'Robots free at this time', '실제': 'Real',
   '비어 있음': 'Free', '걷기 모드': 'Walking mode', '준비 중': 'Not ready', '예상 끝': 'Expected end', '여유': 'Slack', '종료 시 배터리': 'Battery at end', '로봇과 걷기 모드를 고르면 예상이 나옵니다.': 'Pick a robot and a walking mode to see the estimate.',
   '모의 실행': 'Simulate', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed',
