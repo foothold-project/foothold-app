@@ -148,6 +148,8 @@ export const api = {
   restoreRobot: (id: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/robots/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   deleteRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}`, undefined, { cancel }),
   // 실기 연결(05 §3.1, 운영만). claim = 노트북 화면의 6자리 코드 → 기체번호, confirm = 이름 → 로봇(연결 키는 노트북 연결 프로그램만 받는다)
+  newPairingOffer: (cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOffered>('POST', '/pairing/offer', undefined, { cancel, ms: 10000 }),
+  pairingOffer: (id: string, cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOfferStatus>('GET', `/pairing/offer/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),
   claimPairing: (code: string, cancel?: AbortSignal) => call<PairingClaimed>('POST', '/pairing/claim', { code }, { cancel }),
   confirmPairing: (id: string, name: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/pairing/${encodeURIComponent(id)}/confirm`, { name }, { cancel }),
   /** 노트북 연결 프로그램 설치 파일 상태(운영체제별). 받기는 링크 GET /robot-installer/{linux|windows}(로그인 쿠키) — apps/server/ROBOT-INSTALLER.md */
