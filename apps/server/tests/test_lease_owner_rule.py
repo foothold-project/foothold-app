@@ -328,11 +328,14 @@ def test_wire_admin_recall_and_return(client, seeded, rt):
 
 def test_rest_lease_actions_per_viewer(client, seeded, rt):
     rid = seeded['robots']['mine']
-    with agent(client, seeded) as ag, screen(client, app_token(client)) as one:
+    holding = app_token(client)
+    with agent(client, seeded) as ag, screen(client, holding) as one:
         take(one, ag, rid)
         seen = {name: client.get(f'/api/v1/robots/{rid}', headers=app_token(client, name)).json()['lease_actions']
                 for name in ('one', 'two', 'admin')}
-        assert seen == {'one': 'none', 'two': 'request', 'admin': 'recall'}
+        # 새 로그인 = 다른 기기 (11/29 20:39): 같은 사람이 다른 세션에서 쥐고 있으면 take (확인 뒤 handover).
+        assert seen == {'one': 'take', 'two': 'request', 'admin': 'recall'}
+        assert client.get(f'/api/v1/robots/{rid}', headers=holding).json()['lease_actions'] == 'none'
 
 
 def test_wire_admin_takes_a_free_sim_robot_and_drives(client, seeded, rt):

@@ -753,7 +753,7 @@ def create_app(settings: Settings | None = None):
         if scope == 'mine':
             query = query.where(Robot.owner_user_id == user.id)
         return page(db, query, Robot, limit, cursor, None,
-            lambda db, rows: robot_objects(db, rows, user, app.state.realtime))
+            lambda db, rows: robot_objects(db, rows, user, app.state.realtime, str(auth[1].id)))
 
     @app.get(prefix + '/robots/{robot_id}', response_model=C.RobotSummary)
     def robot(robot_id: UUID, auth: Identity, db: DB):
@@ -764,7 +764,7 @@ def create_app(settings: Settings | None = None):
             fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
         authorize(user, 'ROBOT_SUMMARY', row)
         # Private live fields are masked for non-owners by the serializer.
-        return robot_object(db, row, user, app.state.realtime)
+        return robot_object(db, row, user, app.state.realtime, str(auth[1].id))
 
     def find_robot(db, user, rid):
         row = db.scalar(select(Robot).where(Robot.id == rid, Robot.org_id == user.org_id,
@@ -1056,7 +1056,7 @@ def create_app(settings: Settings | None = None):
             from .leases import Actor
             user, session = auth
             app.state.realtime.stop_fast_server_drives(user.org_id,
-                Actor(str(user.id), str(session.id), '', user.display_name, user.role),
+                Actor(str(user.id), str(session.id), '', user.display_name, user.role, session.client),
                 **({'settings': result} if caps_changed else {}))
         return result
 

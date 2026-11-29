@@ -296,16 +296,21 @@ def test_wire_real_robot_same_rule_behind_field_approval(trial, seeded):
 
 
 def test_admin_force_takes_from_its_own_other_connection(arb):
-    """22:36 실제 사례: 데모 임무 유지 도구가 같은 총괄 계정의 다른 연결로 쥐고 있다."""
+    """22:36 실제 사례: 데모 임무 유지 도구가 같은 총괄 계정의 다른 연결로 쥐고 있다.
+    11/29 20:09 (mai 결정) 부터: 같은 사람의 다른 기기는 총괄도 강제로 빼앗지 않는다. handover 확인 뒤에만
+    같은 사람 넘김 (lease_transfer · same_user_handover) 으로 넘겨받는다."""
     c, a, owner, admin, other = arb
     tool = Actor(admin.user, 's-tool', 'c-tool', 'boss', 'ORG_ADMIN')
     grant(a, tool)
     with pytest.raises(LeaseError) as error:
         a.request('r', admin)
     assert error.value.code == 'LEASE_REQUEST_PENDING'  # 요청 길은 같은 계정이라 막힌다 (그대로)
-    effects = a.take('r', admin, force=True)
-    assert [e.cause for e in effects if e.target == 'agent'] == ['admin_takeover', 'admin_takeover']
-    assert [e.body.get('cause') for e in effects if e.target == tool.connection] == ['admin_takeover']
+    with pytest.raises(LeaseError) as error:
+        a.take('r', admin, force=True)
+    assert error.value.code == 'LEASE_HELD' and error.value.detail['same_user'] is True
+    effects = a.take('r', admin, force=True, handover=True)
+    assert [e.cause for e in effects if e.target == 'agent'] == ['lease_transfer', 'lease_transfer']
+    assert [e.body.get('cause') for e in effects if e.target == tool.connection] == ['same_user_handover']
     a.state('r', True, [0, 0, 0], 2, stop_ref=a.robot('r').stop_ref)
     assert a.robot('r').holder.actor == admin
     # 같은 계정의 운영자는 지금 규칙대로 다른 화면의 자기 조종권을 take 로 가져오지 못한다.
@@ -323,10 +328,13 @@ def test_wire_admin_take_from_same_account_other_screen(client, seeded, rt):
     with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as tool, \
             screen(client, app_token(client, 'admin')) as web:
         old = take(tool, ag, rid)
-        # 옛 웹 호환 (11/29): 총괄의 lease.request 는 회수 (강제 가져오기) 로 처리한다.
-        assert reply(web, send(web, 'lease.request', rid))['ok']
-        assert receive(tool, 'lease', predicate=lambda m: m.get('cause') == 'admin_takeover')['holder'] is None
-        assert receive(ag, 'lease')['cause'] == 'admin_takeover'
+        # 옛 웹 호환 (11/29): 총괄의 lease.request 는 회수로 처리하지만, 같은 사람의 다른 기기는 회수하지 않는다
+        # (11/29 20:09). handover 확인 뒤 lease.take 로만 같은 사람 넘김.
+        held = reply(web, send(web, 'lease.request', rid))
+        assert held['error']['code'] == 'LEASE_HELD' and held['error']['detail']['same_user'] is True
+        assert reply(web, send(web, 'lease.take', rid, handover=True))['ok']
+        assert receive(tool, 'lease', predicate=lambda m: m.get('cause') == 'same_user_handover')['holder'] is None
+        assert receive(ag, 'lease')['cause'] == 'lease_transfer'
         stop = receive(ag, 'stop')
         ag.send_json(state(4, stop_ref=stop['stop_ref']))
         new = receive(ag, 'lease')['lease_id']
