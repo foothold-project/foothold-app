@@ -247,6 +247,17 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(shown).toContain('리모컨으로 멈추세요');
     expect(shown).not.toContain('정지 요청 실패');
   });
+  // Codex 31e82e66 P2: 옛 STOP 실패 뒤 새 잠금이 출력 보고 없이 오면 「출력 확인 못 함」 만이 아니라 현장 확인 줄을 정지 확인까지 남김
+  it('옛 STOP 실패 뒤 새 잠금 · 출력 보고 없음 → 현장 확인 줄과 「출력 확인 못 함」 을 함께', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); });
+    const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? void w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'INTERNAL', message: '', detail: {} } }) : a0(m));
+    click($('.views .vstop')!); tick(100);
+    act(() => { push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, applied: null } as Partial<ScreenState>); });
+    const shown = box.querySelector('.stage3d [role="status"]')?.textContent ?? '';
+    expect(shown).toContain('현장 확인');
+    expect(shown).toContain('출력 확인 못 함');
+  });
   it('조종권 없음 · 내 STOP 이 서버에 거절됨(failed) · 옛 잠금이 확인 근거를 다 갖춤 → 실패 경고가 풀 길 줄보다 이김', () => {
     mount('u-park'); serve('r7');
     const a0 = w.auto!; w.auto = (m) => (m.t === 'stop' ? void w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'INTERNAL', message: '', detail: {} } }) : a0(m));

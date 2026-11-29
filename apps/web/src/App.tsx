@@ -321,7 +321,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 창이 열려 한 대를 골랐으면 그 한 대(stop() 의 here.find(choose) 와 같음 · Codex 62a9b905 P2)
   const stopGoes = toSim || !canStop ? null : target ?? (choose && choose !== ALL ? here.find((x) => x.id === choose) ?? null : null);
   // 시뮬로 가면 stop() 은 그 한 슬롯만 멈춤(sim.stop · PC) → 글 = 그 슬롯 이름(「모두 정지」 아님 · 조정 16:16). 목록에 아직 없으면(띄우는 중) 시뮬 번호 이름
-  const simGoes = toSim ? sim.live() : null, simLabel = simGoes ? robots.find((r) => r.id === simGoes.robot_id)?.name || short(simGoes.robot_id) : null, stopWho = stopGoes?.name ?? simLabel;   // 머리 STOP 글 · title · 접근 이름이 모두 이 값
+  const simGoes = toSim ? sim.live() : null, simListed = simGoes ? robots.find((r) => r.id === simGoes.robot_id) : undefined,
+    simLabel = simGoes ? simListed?.name || short(simGoes.robot_id) : null, stopWho = stopGoes?.name ?? simLabel,
+    stopAuto = stopGoes ? !!stopGoes.autoName : !!simGoes && (!simListed?.name || !!simListed.autoName);   // 앱이 붙인 이름인지(영어판에서만 옮김 · Codex 31e82e66 P3)   // 머리 STOP 글 · title · 접근 이름이 모두 이 값
   // 폰 홈(로봇 연결) 머리의 STOP 은 멈출 것이 하나도 없다고 확인될 때만 숨긴다(10-28 사용자). 멈출 것 = 연결된 로봇·조종권자가 있는 로봇(내 조종권·반납 확인 중·실행 포함)·끝나지 않은 실행·
   // 떠 있는 내 시뮬(띄우는 중·끝내는 중·정리 대상). 모르면 보인다 — 실시간 끊김·첫 상태 전·로봇 목록 다시 받기 실패(stale)·시뮬 목록 전(처음으로 뒤 포함)·관리자 오류(설정 없음은 시뮬이 없다는 뜻이라 예외)
   const calm = phone && tab === 'drive' && !open && !simOpen && !toSim && net.at === 'open' && !stale
@@ -555,7 +557,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
         bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
-        stop={(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang)} title={stopLabel(stopWho, lang)} data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang)}</button>}
+        stop={(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopLabel(stopWho, lang, stopAuto)} data-stop style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}
