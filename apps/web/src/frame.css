@@ -120,6 +120,14 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh-more>summary::-webkit-details-marker{display:none}
 .fh-more>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:20;padding:8px;white-space:nowrap}
 .fh-more>.card{display:flex;flex-direction:column;gap:6px}
+.fh.phone .fh-more[open]>.card{
+  box-sizing:border-box;
+  max-height:calc(100vh - 80px);
+  max-height:calc(100dvh - 80px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.fh.phone .fh-more[open]>.card>*{flex-shrink:0}
 .fh-more [data-full-tip]{width:min(216px, 55vw);white-space:normal;font-size:.875rem;line-height:1.5;padding:4px;color:var(--text)}
 .fh-more [data-full-tip] p{margin:0}
 .fh-more [data-full-tip] p+p{margin-top:6px}
