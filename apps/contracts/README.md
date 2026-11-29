@@ -292,7 +292,9 @@ user_id/device_id/surface/screen_id·simulation을 담으며 resume_token 등 �
 고정 시나리오/임무 판으로 재구성한다. 이 계약만으로 validator/DB 강제가 구현되지는 않는다.
 
 `ServerAgentMessage`는 계약에 정의된 서버→에이전트 lease/cmd/stop/unlock/ping/streams와
-phone.revoke, run.recorded, run.report_rejected를 묶는다. `AgentMessage`는 반대 방향 입력이며 수신 확인을
+phone.revoke, run.recorded, run.report_rejected를 묶는다. `sim.charge` (`AgentSimCharge`, S16) 는 데모 시뮬
+로봇의 BATTERY_SWAP 칸 동안 서버가 보내는 충전 신호다: `on=true` 면 칸 끝 `until` 이 필수 (놓친 off 가 충전을 늘리지
+않게), `on=false` 면 `until=null`. MuJoCo 에이전트만 쓰고 다른 에이전트는 모르는 `t` 로 무시한다. `AgentMessage`는 반대 방향 입력이며 수신 확인을
 포함하지 않는다. 옛 서버 run.start/run.control 명령은 이 묶음으로 새로 계약화하지 않는다.
 
 `RunReportRejected`는 instance/seq/run_id(null 가능)에 묶인 거부이며 commit ACK가 아니다.
