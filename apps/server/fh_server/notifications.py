@@ -65,13 +65,15 @@ def append_for_event(db, event, *, other_user_id=None):
         recipients = select(User).where(or_(User.role == 'ORG_ADMIN', User.id == owner))
     recipients = recipients.where(User.org_id == event.org_id, User.locked.is_(False), User.archived_at.is_(None))
     db.flush()  # event ID is allocated inside the same audit transaction
+    # Only real values: an explicit None would still name the column (JSONB None is JSON null).
+    codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
+             if getattr(event, key, None) is not None}
     inserted = 0
     for user in db.scalars(recipients):
         if not kind.startswith('STOP_REQUEST') and user.notify_prefs.get(kind, True) is False:
             continue
         db.add(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
-            kind=kind, title=title, body=event.message, title_code=title_code,
-            message_code=event.message_code, message_params=event.message_params, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
+            kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
                 if kind.startswith('STOP_REQUEST') else f'#/approvals?approval_id={event.approval_id}'
                 if event.approval_id else f'#/history?event_id={event.id}')))
         inserted += 1

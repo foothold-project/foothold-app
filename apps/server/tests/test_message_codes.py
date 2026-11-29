@@ -56,6 +56,42 @@ def golden_event(case):
     return ev, message
 
 
+ENUMS = {'compensation': {'NOT_CREATED', 'REMOVED_OR_ABSENT'},
+         'approval_kind': {'MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'}}
+
+
+def value_has_kind(value, kind):
+    if kind == 'time':
+        return isinstance(value, str) and re.fullmatch(r'[0-2][0-9]:[0-5][0-9]', value) is not None
+    if value is None:
+        return True
+    if kind in ('text', 'number_text'):
+        return isinstance(value, str) and value != ''
+    if kind == 'number':
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == 'bool':
+        return isinstance(value, bool)
+    return value in ENUMS[kind]
+
+
+def test_params_schema_checks_value_types():
+    from pydantic import ValidationError
+    from apps.contracts import models as C
+    battery = C.MessageParamsByCode.model_fields['BATTERY_LOW'].annotation
+    battery.model_validate({'time': '14:02', 'battery': 100.0, 'battery_text': '100.0', 'robot': None})
+    for bad in ({'battery': '100'}, {'battery': True}, {'battery_text': 100}, {'robot': 3}, {'time': '1402'}):
+        with pytest.raises(ValidationError):
+            battery.model_validate({'time': '14:02', 'battery': 1, 'battery_text': '1', 'robot': 'x', **bad})
+    approval = C.MessageParamsByCode.model_fields['APPROVAL_DECIDED'].annotation
+    good = {'time': '14:02', 'approval_kind': 'MAP_REVISION', 'kind': None, 'approved': True, 'person': None, 'other': None}
+    approval.model_validate(good)
+    for bad in ({'approval_kind': '지도 수정'}, {'approved': 'yes'}, {'approved': 1}):
+        with pytest.raises(ValidationError):
+            approval.model_validate({**good, **bad})
+    with pytest.raises(ValidationError):  # every key is required, values may be null
+        approval.model_validate({k: v for k, v in good.items() if k != 'kind'})
+
+
 def test_registry_codes_are_upper_snake_with_a_params_schema_each():
     from apps.contracts import messages as R
     from apps.contracts import models as C
@@ -118,6 +154,8 @@ def test_every_golden_event_keeps_its_text_and_carries_code_and_params():
         assert ev.message_code in R.EVENT_MESSAGE_PARAMS, case[:2]
         assert set(ev.message_params) == set(R.EVENT_MESSAGE_PARAMS[ev.message_code]), case[:2]
         assert all(not isinstance(v, (dict, list)) for v in ev.message_params.values())
+        for name, value in ev.message_params.items():
+            assert value_has_kind(value, R.PARAM_TYPES[name]), (case[:2], name, value)
         C.MessageParamsByCode.model_fields[ev.message_code].annotation.model_validate(ev.message_params)
         stored = json.loads(json.dumps(ev.message_params, allow_nan=False))
         assert messages.render_ko(ev.message_code, stored) == old, case[:2]
@@ -224,3 +262,29 @@ def test_approval_params_carry_the_stable_kind_not_the_korean_label():
         assert ev.message_params['approval_kind'] == kind and ev.message_params['kind'] is None
         assert messages.render_ko(ev.message_code, ev.message_params) == ev.message
     assert set(messages.APPROVAL_LABELS) == {'MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'}
+
+
+def test_notification_insert_names_code_columns_only_when_the_event_has_them(client, seeded):
+    """A pre-0046 style event (no codes) must not make the notification INSERT name message_code/params."""
+    from sqlalchemy import event as sa_event
+    from apps.server.fh_server.notifications import append_for_event
+    engine = create_engine(seeded['urls']['migrate'])
+    statements = []
+    sa_event.listen(engine, 'before_cursor_execute',
+                    lambda conn, cursor, statement, *args: statements.append(statement))
+    with DBSession(engine) as db:
+        for codes in ({}, {'message_code': 'BATTERY_LOW', 'message_params': {'time': '14:02'}}):
+            statements.clear()
+            ev = Event(org_id=seeded['org'], robot_id=seeded['robots']['mine'], category='SAFETY',
+                       code='BATTERY_LOW', message='글', data={}, **codes)
+            db.add(ev)
+            assert append_for_event(db, ev) >= 1
+            db.flush()
+            inserts = [s for s in statements if s.startswith('INSERT INTO notifications')]
+            events = [s for s in statements if s.startswith('INSERT INTO events')]
+            assert inserts and events
+            assert ('message_code' in inserts[0]) is bool(codes) and ('message_params' in inserts[0]) is bool(codes)
+            assert ('message_code' in events[0]) is bool(codes)
+            assert 'title_code' in inserts[0]
+        db.rollback()
+    engine.dispose()

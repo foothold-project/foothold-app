@@ -258,8 +258,10 @@ class Notification(Tenant, Base):
     body: Mapped[str] = mapped_column(Text)
     link: Mapped[str] = mapped_column(Text)
     # S8 (0046): title code and the event's message code/params beside the Korean title/body.
-    title_code: Mapped[str | None] = mapped_column(Text)
-    message_code: Mapped[str | None] = mapped_column(Text)
+    # evaluates_none (as Event.message_code): an unset code stays out of the INSERT, so code
+    # that runs before 0046 never names these columns. Writers pass them only when they have a value.
+    title_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
+    message_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
     message_params: Mapped[dict | None] = mapped_column(JSONB)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
