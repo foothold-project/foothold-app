@@ -11,6 +11,7 @@ import { when } from './history';
 import { Compare } from './mapdiff';
 import { Note, isVersion, reasonBad, shape, type Msg } from './maps';
 import { deleted } from './trash';
+import { DURATION_NAME, type Duration } from '../rt';
 
 const KIND: Record<string, string> = { MAP_REVISION: '지도 수정', MAP_ROLLBACK: '지도 되돌리기', SCENARIO_ASSIGNMENT: '시나리오 배정', LEASE_REQUEST: '조종권 요청' };
 /** 조종권 요청(A4)은 지도 판 비교가 없음 · 수락 · 거절은 알림 창(WS lease.respond)에서만 — 이 결재의 REST 승인 · 반려는 서버가 409 */
@@ -208,7 +209,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
       <Line k="로봇"><span>{ap.robot_name}</span></Line><Line k="요청자"><span>{d.requester.display_name}</span></Line></div>}
     {lp && <div className="fh-form" aria-label="조종권 요청" data-lease-preview>
       <Line k="로봇"><span translate="no">{lp.robot_name}</span></Line><Line k="담당자"><span>{lp.assignee?.display_name ?? '없음'}</span></Line>
-      <Line k="요청자"><span>{d.requester.display_name}</span></Line><Line k="결과"><span>{status(d.status, d.kind).text}</span></Line>
+      <Line k="요청자"><span>{d.requester.display_name}</span></Line>{lp.duration && <Line k="기간"><span data-lease-duration>{DURATION_NAME[lp.duration as Duration] ?? lp.duration}</span></Line>}<Line k="결과"><span>{status(d.status, d.kind).text}</span></Line>
       <Line k="요청 시각"><span>{when(d.created_at)}</span></Line>{d.decided_at && <Line k="답한 시각"><span>{when(d.decided_at)}</span></Line>}
       {open && <p className="lv-note" data-lease-where>조종권 요청은 알림 창에서 수락하거나 거절합니다.</p>}</div>}
     {d.status === 'STALE' && <p className="fh-msg" role="alert">{ap ? `${STALE_ASSIGN} ${mine ? '' : '요청자가 다시 요청해야 합니다.'}` : `요청 이후 지도가 바뀌어 이 요청은 더 이상 적용할 수 없습니다. ${mine ? '새 승인 판에서 다시 요청하세요.' : '요청자가 새 승인 판에서 다시 요청해야 합니다.'}`}</p>}

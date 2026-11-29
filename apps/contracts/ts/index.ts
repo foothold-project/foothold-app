@@ -3987,6 +3987,7 @@ export interface ScreenLease {
   proto?: "fh-rt/1";
   robot: string;
   t: "lease.take" | "lease.request" | "lease.release" | "lease.cancel" | "hidden" | "stop" | "lease.recall" | "lease.return";
+  duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
 }
 
 export interface ScreenLeaseRequested {
@@ -3998,6 +3999,7 @@ export interface ScreenLeaseRequested {
   route: "OWNER" | "ADMIN";
   assignee?: Person | null;
   robot_name?: string | null;
+  duration?: "URGENT" | "H1" | "TODAY" | "PERMANENT" | null;
 }
 
 export interface ScreenLeaseResult {
@@ -4015,7 +4017,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "lease_period_end" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 

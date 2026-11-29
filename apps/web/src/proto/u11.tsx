@@ -3,7 +3,7 @@
 // 버튼은 기존 동작만 부른다(rt.respond · rt.cancel). Enter · Space 로는 고르지 않는다(Space = 정지 키, 시안 u11_1 문구).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Device } from '../../../contracts/ts';
-import { ASK_CHIEF, chiefAsk, rt, useLive, type Link, type Live } from '../rt';
+import { ASK_CHIEF, DURATIONS, DURATION_NAME, chiefAsk, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
 import { TakeoverAsk as PhoneAsk } from '../screens/takeover';
@@ -54,6 +54,20 @@ export function PcAsk({ robots, phone, admin = false }: { robots: readonly { id:
       left={Math.max(0, Math.ceil((q.until - now) / 1000))} bar={(Math.max(0, q.until - now) / q.ms) * 100} give={tap(true)} keep={tap(false)} />;
   }
   return <TakeoverAsk robot={r.name} q={q} now={now} answer={(accept) => rt.respond(r.id, accept)} />;
+}
+
+/** A4 요청 기간 창(App 한 곳): 「조종권 요청」 을 누른 로봇. 고르면 lease.request duration · 취소는 보냄 0 */
+export function DurationWin({ robots }: { robots: readonly { id: string; name: string }[] }) {
+  useRt();
+  const r = robots.find((x) => !!rt.get(x.id).durAsk);
+  if (!r) return null;
+  return <div className="fh-sheet" role="dialog" aria-labelledby="dur-t" data-duration style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', zIndex: 1000, width: 'min(420px, calc(100vw - 32px))', padding: '16px', borderRadius: '16px', background: 'var(--bg, #fff)', boxShadow: '0 8px 30px rgba(0,0,0,.3)' }}>
+    <div id="dur-t" style={{ fontSize: '16px', fontWeight: 800, marginBottom: '10px' }}><span translate="no">{r.name}</span> · <span>얼마 동안 조종할까요?</span></div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {DURATIONS.map((d) => <button key={d} type="button" className="btn" data-duration-pick={d} onClick={() => rt.request(r.id, d)}>{DURATION_NAME[d]}</button>)}
+      <button type="button" className="btn" data-duration-cancel onClick={() => rt.closeDuration(r.id)}>취소</button>
+    </div>
+  </div>;
 }
 
 /** 에이전트가 보낸 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽이면 그 글(시안 u11_4). 글은 에이전트 것 그대로 */

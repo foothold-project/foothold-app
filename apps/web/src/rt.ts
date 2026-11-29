@@ -44,7 +44,7 @@ export type Live = {
   busy: 'take' | 'give' | null;          // 넘김 중: take = 정지 확인 뒤 받는 중, give = 넘기는 중
   failed: boolean;                       // 마지막 넘김이 정지 확인 실패로 끝남(조종권 빔)
   fail?: { text: string; seq: number } | null;   // 마지막 조종권 실패 글과 그 차례(failStamp) — 늘 leaseFail 로 함께 바꿈(글만 바뀌지 않게 · Codex 31401128)
-  incoming: { id: string; name: string; role: string; until: number; ms: number; route?: 'OWNER' | 'ADMIN'; assignee?: string | null; robotName?: string | null } | null;   // 내게 온 요청(route = 담당자 · 총괄로 온 허가 요청 · D11 · A4 담당자 · 로봇 이름)
+  incoming: { id: string; name: string; role: string; until: number; ms: number; route?: 'OWNER' | 'ADMIN'; assignee?: string | null; robotName?: string | null; duration?: Duration | null; who?: string } | null;   // 내게 온 요청(route = 담당자 · 총괄로 온 허가 요청 · D11 · A4 담당자 · 로봇 이름)
   outgoing: { until: number; canceling?: boolean } | null;    // 내가 보낸 요청(보낸 때부터 — 서버 답 전에도 취소할 수 있다)
   cooldown: number;
   notice?: string;
@@ -57,6 +57,8 @@ export type Live = {
   runReq: RunReq | null;                 // 이 화면이 보낸 마지막 임무 실행 명령
   /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
   actions: LeaseAction | null;
+  /** 「조종권 요청」 을 눌러 기간 창이 열림(App 한 곳이 그림) */
+  durAsk?: boolean;
 };
 export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
 const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
@@ -77,9 +79,17 @@ export const LEASE_HELD = '다른 사람이 조종 중입니다', LEASE_OWNER = 
 /** A4(app-lx 19:13): 조종권 요청은 총괄 화면에만 감 · 결과 lease.result route ADMIN */
 export const ASK_CHIEF = '총괄에게 조종권을 요청했습니다', CHIEF_DECLINED = '총괄님이 조종권 요청을 반려했습니다.', CHIEF_TIMEOUT = '총괄이 30 초 안에 답하지 않아 요청이 끝났습니다. 다시 요청하세요.';
 /** 총괄 창 제목(이름은 서버 display_name 그대로): 「운영자 A 가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 담당자 없으면 「운영자 A 가 K-08 조종권을 요청했습니다」 */
+/** A4 요청 기간(서버 24fe8c22 LeaseDuration). 고르지 않음 = null(기간 없음) */
+export type Duration = 'URGENT' | 'H1' | 'TODAY' | 'PERMANENT';
+export const DURATIONS: readonly Duration[] = ['URGENT', 'H1', 'TODAY', 'PERMANENT'];
+export const DURATION_NAME: Record<Duration, string> = { URGENT: '긴급 · 조종을 끝내면 바로 돌려줌', H1: '1 시간', TODAY: '오늘 23:59 까지', PERMANENT: '계속 · 담당을 바꿈(총괄 결재)' };
+export const OWNER_FAIL = '조종권은 넘겼지만 담당을 바꾸지 못했습니다. 로봇 설정에서 담당을 바꾸세요.';
+export const PERIOD_END = '요청한 기간이 끝나 조종권을 담당자에게 돌려드렸습니다';
+const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (DURATIONS as readonly string[]).includes(v) ? v as Duration : null);
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   const who = q.name || '다른 사람', name = q.robotName || robot;
-  return q.assignee ? `${who} 가 ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who} 가 ${name} 조종권을 요청했습니다`;
+  const t = q.assignee ? `${who} 가 ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who} 가 ${name} 조종권을 요청했습니다`;
+  return q.duration ? `${t} · ${DURATION_NAME[q.duration]}` : t;   // A4 기간(고르지 않았으면 글 그대로)
 };
 export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
 export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {
@@ -469,6 +479,7 @@ function onLease(m: ScreenLeaseUpdate) {
   const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
+  if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
   if (lease && lease !== l.lease) Object.assign(p, {
@@ -498,7 +509,7 @@ function onRequested(m: ScreenLeaseRequested) {
   const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
   const x = m as unknown as { assignee?: { display_name?: unknown } | null; robot_name?: unknown };
   const assignee = typeof x.assignee?.display_name === 'string' ? x.assignee.display_name : null, robotName = typeof x.robot_name === 'string' ? x.robot_name : null;
-  set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}), assignee, robotName } });
+  set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}), assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration), who: m.requester.id } });
 }
 
 /** 거절 글(lead 09:31 · 13:19): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). lease.result.route(S10 계약 · ACCEPTED · DECLINED 에만)로 고르고,
@@ -623,9 +634,12 @@ export const rt = {
       leaseFail(id, say(r.error), r.error?.code === 'LEASE_REQUEST_REQUIRED' ? { actions: 'request' } : {});
     });
   },
-  request(id: string) {
-    set(id, { outgoing: { until: now() + REQUEST_S * 1000 }, notice: undefined });
-    send({ t: 'lease.request', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { outgoing: null }); else if (get(id).outgoing && !get(id).lease) set(id, { actions: 'cancel' }); });   // 접수 = 취소 단추(서버 lease 프레임이 앞서 와도 같은 값)
+  /** 「조종권 요청」: 기간 창을 연다(App DurationWin) · 고르면 request(id, 기간) */
+  askDuration(id: string) { set(id, { durAsk: true }); },
+  closeDuration(id: string) { set(id, { durAsk: false }); },
+  request(id: string, duration: Duration | null = null) {
+    set(id, { durAsk: false, outgoing: { until: now() + REQUEST_S * 1000 }, notice: undefined });
+    send({ t: 'lease.request', robot: id, ...(duration ? { duration } : {}) }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { outgoing: null }); else if (get(id).outgoing && !get(id).lease) set(id, { actions: 'cancel' }); });   // 접수 = 취소 단추(서버 lease 프레임이 앞서 와도 같은 값)
   },
   /** 보낸 요청 취소(답 전에도). 닫는 것은 서버의 lease.result(CANCELED). 취소도 서버의 30 s 재요청 제한에 들어간다 — 화면이 따로 세지 않고 서버 답을 따른다 */
   cancel(id: string) {
@@ -644,7 +658,11 @@ export const rt = {
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
     if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
     leaseClear(id, { incoming: null, busy: accept ? 'give' : null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
-    send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { busy: null }); });
+    send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => {
+      if (!r.ok) return leaseFail(id, say(r.error), { busy: null });
+      // A4 PERMANENT: 서버는 담당을 바꾸지 않는다 → 수락이 접수되면 화면이 담당 바꾸기(PATCH owner_user_id)를 한 번 더
+      if (accept && q.duration === 'PERMANENT' && q.who) api.saveRobot(id, { owner_user_id: q.who }).catch((e: ApiFail) => set(id, { notice: `${OWNER_FAIL} ${e.message ?? ''}`.trim() }));
+    });
   },
   /** 총괄 조종권 회수(D11 · 서버가 먼저 0 입력 · 정지 확인). 결과는 lease 프레임으로 */
   // 접수는 넘김 시작일 뿐 — take 처럼 받는 중(busy take)으로 두고 내 lease(성공) · lease.result CANCELED STOP_CONFIRM_FAILED(실패 글)까지 따라감(Codex P2)

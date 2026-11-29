@@ -33,7 +33,8 @@ function mount(_phone: boolean, user: string, hash: string, robots: Robot[]) {
 }
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => box.querySelector<T>(s)!;
 const text = () => box.textContent!;
-const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+// A4(조정 21:13): 「조종권 요청」 은 기간 창을 먼저 연다 → 이 파일의 요청 흐름 시험은 기간 1 시간을 고른 것으로 이어 감(기간 창 자체는 a4duration.test)
+const click = (el: Element) => { act(() => { (el as HTMLElement).click(); }); const d = document.querySelector<HTMLElement>('[data-duration-pick="H1"]'); if (d) act(() => { d.click(); }); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 const recv = (m: object) => act(() => { w.recv(m); });

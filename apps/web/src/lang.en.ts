@@ -278,6 +278,10 @@ export const EN: Record<string, string> = {
   '앞 카메라 · 멈춤': 'Front camera · Paused',
   // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
   '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.',
+  // A4 요청 기간
+  '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 끝내면 바로 돌려줌': 'Urgent · returned as soon as you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',
+  '계속 · 담당을 바꿈(총괄 결재)': 'Permanent · changes the owner (admin approval)', '요청한 기간이 끝나 조종권을 담당자에게 돌려드렸습니다': 'The requested period ended, so control went back to the owner.',
+  '조종권은 넘겼지만 담당을 바꾸지 못했습니다. 로봇 설정에서 담당을 바꾸세요.': 'Control was handed over, but the owner was not changed. Change the owner in robot settings.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',

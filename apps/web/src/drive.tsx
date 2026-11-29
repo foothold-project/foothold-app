@@ -117,7 +117,7 @@ export const stopWaiting = (r: Robot, l: Live) => !!stopLine(r, l).wait;
 export const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 /** 단추 하나 = 서버가 준 동작 하나. 회수 · 돌려주기 전에는 내 입력 0(조종권이 내게 있을 때) */
 export function leaseGo(id: string, a: LeaseAction, neutral?: () => void) {
-  if (a === 'request') return rt.request(id);
+  if (a === 'request') return rt.askDuration(id);   // A4: 기간을 고른 뒤 보냄
   if (a === 'cancel') return rt.cancel(id);
   if (rt.get(id).lease) { neutral?.(); rt.cmd(id, [0, 0]); }   // 누르던 손잡이 · 키도 버림(다시 눌러야 · PC d.zero 와 같음 · Codex P2)
   if (a === 'recall') rt.recall(id); else if (a === 'return') rt.giveBack(id);
