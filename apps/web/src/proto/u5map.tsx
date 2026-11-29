@@ -17,9 +17,9 @@ export const MAP_GO2_S = 12;
 const S = MAP_GO2_S, STEM = 16;
 /** 이름표를 겹침 피하려 위로 밀 수 있는 최대(px). 넘으면 겹침을 받아들임 */
 export const LIFT_MAX = 44;
-// 시뮬 로봇은 시안 K-08 처럼 늘 파란 꼴(상자 아이콘 · 점선 이름표 · 파란 고리). 시뮬 경고는 타일 · 오른쪽 줄에 남음
+// 시뮬 로봇은 시안 K-08 처럼 파란 꼴(상자 아이콘 · 점선 이름표 · 파란 고리). 단 경고는 시뮬 색보다 먼저(GATE d279366c: 경고 시뮬 K-01 이 파란 이름표로 남아 3D 빨간 이름표 1 · 머리 줄 경고 2)
 // 경고 표시 = 머리 줄 「경고」 수와 같은 함수(GROUP · W15 C)
-const tone = (f: TileFacts): keyof typeof ST_COL => (f.sim ? 'rest' : GROUP['경고'](f) ? 'bad' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
+const tone = (f: TileFacts): keyof typeof ST_COL => (GROUP['경고'](f) ? 'bad' : f.sim ? 'rest' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 const poseOf = (f: TileFacts) => sitePose((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location));
 
 /** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),
@@ -374,9 +374,11 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
     return () => { live = false; putLines.current = null; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
   useEffect(() => { putLines.current?.(lineNow.current, marksNow.current); }, [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const icon = (f: TileFacts): ReactNode => (f.sim ? ic(13, IC.box, '#4c9bff') : GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
+  const icon = (f: TileFacts): ReactNode => (GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.sim ? ic(13, IC.box, '#4c9bff') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
   // 이름표 덧말 = 관제 타일 배지와 같은 상태 낱말(stateWord · W15 11/30 K-04 «사람 조종» · K-06 «대기» 가 타일과 달랐음) · 임무 이름은 그 뒤
-  const sub = (f: TileFacts) => [stateWord(f) ?? (f.x.status ? STATUS_NAME[f.x.status] : ''), f.mission?.name].filter(Boolean).join(' · ');
+  // 낱말 · 임무 이름은 글 마디를 나눔(영어판은 마디마다 사전으로 바꿈 · 한 마디로 붙으면 번역이 빠짐 · GATE d279366c C14)
+  const sub = (f: TileFacts): ReactNode => { const w = stateWord(f) ?? (f.x.status ? STATUS_NAME[f.x.status] : ''), m = f.mission?.name;
+    return w && m ? <><span>{w}</span> · <span>{m}</span></> : w || m || ''; };
   // 지도 위 로봇: 한 번 = 고름 · 두 번 = 로봇 탭. 끌어 돌린 뒤 떼는 click 은 고르지 않음(5 px 넘게 움직임)
   const down = useRef<{ x: number; y: number } | null>(null);
   // 두 번 누름의 로봇 = 첫 누름이 고른 로봇. 첫 누름이 카메라를 그 로봇으로 날리거나(움직임 줄이기면 바로) 옮기므로, 두 번째 자리를 다시 재면 다른 로봇이 걸림(Chrome 14:2x)
