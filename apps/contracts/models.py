@@ -4538,6 +4538,12 @@ class PairingClaimed(Contract):
 
 class PairingConfirm(Contract):
     name: str = Field(min_length=1, max_length=100)
+    floor_id: UUID | None = Field(default=None, description=(
+        '로봇을 둘 층 (같은 조직의 보관되지 않은 층, 없으면 404 FLOOR_NOT_FOUND). 빼면 층을 정하지 않는다 '
+        '(재연결이면 지금 층 그대로).'))
+    owner_user_id: UUID | None = Field(default=None, description=(
+        '담당. 빼면 새 로봇은 확인한 사람, 재연결은 지금 담당 그대로. 그와 다른 사람은 총괄만 '
+        '(운영자는 403 FORBIDDEN), 같은 조직의 활성 운영만 (아니면 400 VALIDATION). RobotPatch.owner_user_id 와 같은 규칙.'))
 
 
 class PairingPoll(Contract):

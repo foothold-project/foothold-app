@@ -441,3 +441,121 @@ def test_mac_placeholder_always_creates_new_robot_and_keeps_old_token(client, se
         assert first.agent_token_hash == digest(old['agent_token']) and first.name == '첫 로봇'
         assert second.agent_token_hash == digest(new['agent_token'])
         assert (first.owner_user_id == second.owner_user_id) is (second_user == 'one')
+
+
+# 로봇 추가 흐름 단위 2 (11/30): confirm 이 층과 담당을 함께 받는다. 빼면 예전 그대로.
+@pytest.fixture
+def floors(seeded):
+    from sqlalchemy import create_engine
+    from apps.server.fh_server.models import Building, Floor, Site, User
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        foreign_org = db.get(User, seeded['users']['foreign']).org_id
+        made = {}
+        for key, org in [('ours', seeded['org']), ('gone', seeded['org']), ('foreign', foreign_org)]:
+            site = Site(org_id=org, name='층 ' + key); db.add(site); db.flush()
+            building = Building(org_id=org, site_id=site.id, name='건물 ' + key); db.add(building); db.flush()
+            floor = Floor(org_id=org, building_id=building.id, name='층 ' + key, level=1,
+                          archived_at=now() if key == 'gone' else None)
+            db.add(floor); db.flush()
+            made[key] = floor.id
+        db.commit()
+    engine.dispose()
+    return made
+
+
+def confirm_with(client, auth, body, serial='1234-5678'):
+    pending = start(client, serial)
+    assert client.post(P + '/pairing/claim', headers=auth, json={'code': pending['code']}).status_code == 200
+    return pending, client.post(P + f'/pairing/{pending["pairing_id"]}/confirm', headers=auth, json=body)
+
+
+def test_confirm_admin_sets_owner_and_floor(client, seeded, floors):
+    admin = app_token(client, 'admin')
+    _, result = confirm_with(client, admin, {'name': '층 기체', 'floor_id': str(floors['ours']),
+                                             'owner_user_id': str(seeded['users']['one'])})
+    assert result.status_code == 200, result.text
+    robot = result.json()
+    assert robot['owner']['id'] == str(seeded['users']['one'])
+    with DBSession(client.app.state.engine) as db:
+        row = db.get(Robot, UUID(robot['id']))
+        assert row.last_floor_id == floors['ours'] and row.last_floor_source == 'HUMAN'
+        created = db.scalar(select(Event).where(Event.code == 'ROBOT_CREATED', Event.robot_id == row.id))
+        assert created.user_id == seeded['users']['admin']
+        assert created.data['owner_user_id'] == str(seeded['users']['one'])
+        assert created.data['floor_id'] == str(floors['ours'])
+
+
+def test_confirm_operator_floor_only_and_omitted_fields_keep_old_behaviour(client, seeded, floors):
+    own = app_token(client)
+    _, result = confirm_with(client, own, {'name': '내 층', 'floor_id': str(floors['ours']),
+                                           'owner_user_id': str(seeded['users']['one'])})
+    assert result.status_code == 200, result.text
+    assert result.json()['owner']['id'] == str(seeded['users']['one'])
+    _, plain = confirm_with(client, own, {'name': '맨 기체'}, serial='5555-6666')
+    assert plain.status_code == 200 and plain.json()['owner']['id'] == str(seeded['users']['one'])
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(plain.json()['id'])).last_floor_id is None
+        assert db.get(Robot, UUID(result.json()['id'])).last_floor_id == floors['ours']
+
+
+def test_confirm_operator_cannot_assign_someone_else(client, seeded):
+    own = app_token(client)
+    pending, result = confirm_with(client, own, {'name': '남 담당', 'owner_user_id': str(seeded['users']['two'])})
+    assert result.status_code == 403 and result.json()['error']['code'] == 'FORBIDDEN'
+    with DBSession(client.app.state.engine) as db:
+        assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
+    # 고쳐서 다시 보내면 같은 코드로 붙는다 (거절이 연결을 버리지 않는다).
+    retry = client.post(P + f'/pairing/{pending["pairing_id"]}/confirm', headers=own, json={'name': '남 담당'})
+    assert retry.status_code == 200 and retry.json()['owner']['id'] == str(seeded['users']['one'])
+
+
+@pytest.mark.parametrize('key', ['gone', 'foreign', 'unknown'])
+def test_confirm_unknown_floor_is_refused(client, floors, key):
+    own = app_token(client)
+    floor = floors.get(key, uuid4())
+    _, result = confirm_with(client, own, {'name': '없는 층', 'floor_id': str(floor)})
+    assert result.status_code == 404 and result.json()['error']['code'] == 'FLOOR_NOT_FOUND'
+    with DBSession(client.app.state.engine) as db:
+        assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
+
+
+@pytest.mark.parametrize('key', ['foreign', 'locked', 'unknown'])
+def test_confirm_admin_bad_owner_is_refused(client, seeded, key):
+    admin = app_token(client, 'admin')
+    owner = seeded['users'].get(key, uuid4())
+    _, result = confirm_with(client, admin, {'name': '잘못 담당', 'owner_user_id': str(owner)})
+    assert result.status_code == 400 and result.json()['error']['code'] == 'VALIDATION'
+    with DBSession(client.app.state.engine) as db:
+        assert db.scalar(select(Robot).where(Robot.serial == '1234-5678')) is None
+
+
+def test_repair_keeps_owner_and_floor_when_omitted_admin_may_move(client, seeded, floors):
+    own, two, admin = app_token(client), app_token(client, 'two'), app_token(client, 'admin')
+    _, first = confirm_with(client, admin, {'name': '둘 기체', 'floor_id': str(floors['ours']),
+                                            'owner_user_id': str(seeded['users']['two'])})
+    assert first.status_code == 200 and first.json()['owner']['id'] == str(seeded['users']['two'])
+    rid = UUID(first.json()['id'])
+    # 총괄 재연결: 담당을 빼면 지금 담당 (two) 그대로, 부른 총괄로 바뀌지 않는다.
+    _, again = confirm_with(client, admin, {'name': '총괄 재연결'})
+    assert again.status_code == 200 and again.json()['id'] == str(rid)
+    assert again.json()['owner']['id'] == str(seeded['users']['two'])
+    # 담당 운영 재연결: 자기 id 는 그대로 받는다.
+    _, mine = confirm_with(client, two, {'name': '담당 재연결', 'owner_user_id': str(seeded['users']['two'])})
+    assert mine.status_code == 200 and mine.json()['owner']['id'] == str(seeded['users']['two'])
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, rid).last_floor_id == floors['ours']
+    # 담당 운영이 남에게 넘기려 하면 403, 남의 로봇 재연결은 예전처럼 409.
+    _, refused = confirm_with(client, two, {'name': '넘기기', 'owner_user_id': str(seeded['users']['one'])})
+    assert refused.status_code == 403 and refused.json()['error']['code'] == 'FORBIDDEN'
+    _, taken = confirm_with(client, own, {'name': '가로채기', 'owner_user_id': str(seeded['users']['one'])})
+    assert taken.status_code == 409 and taken.json()['error']['code'] == 'ROBOT_ALREADY_PAIRED'
+    # 총괄은 재연결하며 담당을 옮긴다. 기록에 옛 담당이 남는다.
+    _, moved = confirm_with(client, admin, {'name': '옮김', 'owner_user_id': str(seeded['users']['one'])})
+    assert moved.status_code == 200 and moved.json()['owner']['id'] == str(seeded['users']['one'])
+    with DBSession(client.app.state.engine) as db:
+        event = db.scalars(select(Event).where(Event.code == 'ROBOT_REPAIRED', Event.robot_id == rid)
+                           .order_by(Event.id.desc())).first()
+        assert event.data['old_owner_user_id'] == str(seeded['users']['two'])
+        assert event.data['owner_user_id'] == str(seeded['users']['one'])
+        assert db.get(Robot, rid).last_floor_id == floors['ours']
