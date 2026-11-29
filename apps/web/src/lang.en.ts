@@ -340,7 +340,7 @@ export const EN: Record<string, string> = {
   '실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.': 'Real robots cannot run missions from the screen yet · the real-robot run feature is not ready. To stop, use STOP.',
   '멈춤 · 이어 가기는 조종권이 있어야 보냅니다': 'Pause · resume are sent only when you have control', '나 · 다른 사람 없음': 'Me · no one else', '아무도 없음 · 잡아야 시작': 'No one · take control to start',
   '지도·위치 · 조종권 · 운행 승인': 'Map · position · control · run approval', '통신 끊김 · 장애물 · 운영자 대응': 'Comms loss · obstacles · operator response', '폰에서 조종권을 받았습니다.': 'Control taken from the phone.',
-  '폰 조종권을 반납했습니다.': 'Phone control released.', '폰에서 조종권을 요청했습니다.': 'Control requested from the phone.', '폰 조종권 요청이 받아들여졌습니다.': 'Phone control request accepted.', '폰 조종권 요청이 거절되었습니다.': 'Phone control request rejected.',
+  '점검으로 돌아가기': 'Back to inspection', '폰 조종권을 반납했습니다.': 'Phone control released.', '폰에서 조종권을 요청했습니다.': 'Control requested from the phone.', '폰 조종권 요청이 받아들여졌습니다.': 'Phone control request accepted.', '폰 조종권 요청이 거절되었습니다.': 'Phone control request rejected.',
   '폰 조종권 요청 시간이 지났습니다.': 'Phone control request timed out.', '폰 조종권 요청이 취소되었습니다.': 'Phone control request canceled.', '폰 조종권 요청이 너무 잦아 거절했습니다.': 'Phone control request rejected: too frequent.',
   '조종권·연결': 'Control · link', '입력이 끊기면 정지': 'Stop when input drops', '조종권 요청 응답 시간': 'Control request reply time',
   '로봇 쪽 상한보다 높게 넣어도 로봇 상한까지만. 0은 그 축을 끕니다. 폰 막대 끝은 실효 상한이며, 서버 경유 고정 명령이 상한을 넘으면 비활성·STOP 거절합니다.': 'Values above the robot-side limit only reach the robot limit. 0 turns that axis off. The end of the phone stick is the effective limit; a server-routed fixed command above the limit is disabled and refused with STOP.',
@@ -1374,6 +1374,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134)
+  [/^([^:]+): (폰[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
   // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저
   [/^(시뮬|실제|데모) · (조종 중|대기|임무 중|정지 잠금|오류)(?: · (.+))?$/, (m) => `${{ 시뮬: 'Sim', 실제: 'Real', 데모: 'Demo' }[m[1]]} · ${{ '조종 중': 'Driving', 대기: 'Idle', '임무 중': 'On mission', '정지 잠금': 'Stop latched', 오류: 'Error' }[m[2]]}${m[3] ? ` · ${m[3] === '나' ? 'me' : m[3]}` : ''}`],
   // 고정 속도 측정 한 줄(serverdrive measLine)
