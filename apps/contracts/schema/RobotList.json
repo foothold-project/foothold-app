@@ -36,6 +36,37 @@
       "title": "Battery",
       "type": "object"
     },
+    "ChargePose": {
+      "additionalProperties": false,
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad.",
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "floor_id",
+        "x",
+        "y"
+      ],
+      "title": "ChargePose",
+      "type": "object"
+    },
     "CurrentRun": {
       "additionalProperties": false,
       "properties": {
@@ -976,6 +1007,18 @@
               "type": "null"
             }
           ]
+        },
+        "charge_pose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChargePose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. 정하지 않으면 null (복귀는 임무 출발점으로)."
         },
         "connection": {
           "enum": [

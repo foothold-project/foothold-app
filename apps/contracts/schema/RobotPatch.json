@@ -1,8 +1,52 @@
 {
+  "$defs": {
+    "ChargePose": {
+      "additionalProperties": false,
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad.",
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "floor_id",
+        "x",
+        "y"
+      ],
+      "title": "ChargePose",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/RobotPatch",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "charge_pose": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChargePose"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움."
+    },
     "default_gait": {
       "anyOf": [
         {

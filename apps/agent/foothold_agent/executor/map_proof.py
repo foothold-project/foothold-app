@@ -25,3 +25,4 @@ def validate_proof(proof, request):
 class VerifiedPlan(dict):
     """Wire plan stays a RunPlan; local evidence is not an extra wire field."""
     map_proof = None
+    charge = None  # 복귀 끝 자리 (AgentScenario.charge_target), same floor/map as the run or None

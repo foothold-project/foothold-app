@@ -48,12 +48,32 @@ def test_return_while_moving_goes_to_start_and_ends_canceled(r):
     assert (snap['status'], snap['fail_code']) == ('CANCELED', 'OPERATOR_RETURN')
 
 
-def test_return_uses_finish_target(r):
+def test_return_goes_to_charge_place_not_finish_target(r):
+    target = dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'], x=-2., y=3., yaw=0.)
+    two_points(r, finish={'mode': 'GO_TO', 'target': target})
+    r.data['charge_target'] = dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'], x=7., y=-1., yaw=1.)
+    start(r)
+    assert back(r)['ok']
+    assert (r.actions.goals[-1][1]['x'], r.actions.goals[-1][1]['y']) == (7., -1.)
+
+
+def test_return_without_charge_place_ignores_finish_target(r):
     target = dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'], x=-2., y=3., yaw=0.)
     two_points(r, finish={'mode': 'GO_TO', 'target': target})
     start(r)
     assert back(r)['ok']
-    assert (r.actions.goals[-1][1]['x'], r.actions.goals[-1][1]['y']) == (-2., 3.)
+    assert (r.actions.goals[-1][1]['x'], r.actions.goals[-1][1]['y']) == (0., 0.)  # mission start point
+
+
+def test_charge_place_on_another_floor_is_refused(r):
+    r.data['charge_target'] = dict(floor_id=uid(), map_version_id=r.start['map_version_id'], x=7., y=-1., yaw=1.)
+    answer = r.send(r.peer, 'run.start', **r.start)
+    assert answer['ok']
+    for _ in range(50):
+        r.hub.tick()
+        if r.runs.snapshot()['status'] != 'PREPARING':
+            break
+    assert (r.runs.snapshot()['status'], r.runs.snapshot()['fail_code']) == ('FAILED', 'PLAN_UNAVAILABLE')
 
 
 def test_return_while_paused_needs_resume_gates(r):

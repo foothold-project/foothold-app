@@ -365,8 +365,9 @@ class ScenarioRun:
         return None, dict(run_id=c['run_id'], screen_id=c['screen_id'], resume_token=token)
 
     def _return(self, peer, f):
-        """복귀 (A6 · 11/29): skip what is left and go to the scenario's end place (RETURN_TO_START: the
-        start point, else the finish target such as the charger), or the first waypoint when there is none.
+        """복귀 (A6 · 11/29, 팀장 17:13 「충전 자리, 없으면 임무 출발점」): skip what is left and go to the robot's
+        charge place on this floor (plan.charge from AgentScenario.charge_target), else the mission start point
+        (the first waypoint). The scenario's own finish (STAY · GO_TO) does not apply to a return.
         Moving: the same gate as pause (this controller, this lease). PAUSED: the same gates as resume.
         Arrival ends the run CANCELED · OPERATOR_RETURN. Already returning: OK, nothing changes."""
         h, c = self.hub, self.current
@@ -404,8 +405,8 @@ class ScenarioRun:
                 return None, None
         c.pop('manual', None)
         c.pop('manual_pose', None)
-        if c['end'] is None:
-            c['end'] = deepcopy(goals[0])
+        charge = getattr(c['plan'], 'charge', None)
+        c['end'] = deepcopy(charge) if charge is not None else deepcopy(goals[0])
         c['ending'] = c['returning'] = True
         self._goal()
         return None, None

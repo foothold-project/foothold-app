@@ -511,11 +511,20 @@ RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx
 SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
+class ChargePose(Contract):
+    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad."""
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
+    floor_id: UUID
+    x: float = Field(strict=True, allow_inf_nan=False)
+    y: float = Field(strict=True, allow_inf_nan=False)
+    yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
+
+
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps'))
+        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -535,6 +544,9 @@ class RobotSummary(Contract):
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+    charge_pose: 'ChargePose | None' = Field(default=None, description=(
+        '로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. '
+        '정하지 않으면 null (복귀는 임무 출발점으로).'))
     max_speed_mps: float | None = Field(default=None, description=(
         '로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 '
         '|(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.'))
@@ -1145,8 +1157,8 @@ class ScreenGait(ScreenRobot):
 #   resume_token 없음 (서버 상태는 구독자 모두에게 가므로 비밀을 싣지 않는다. 같은 화면 증명은
 #   서버가 조종권 lease 와 사용자로 한다).
 # op 'return' (복귀 · A6 음성 11/29): 남은 지점을 건너뛰고 (RUN_WAYPOINT_SKIPPED reason OPERATOR_RETURN)
-#   시나리오 끝 자리 (끝내기 RETURN_TO_START 면 출발점, 아니면 끝내기 목표 · 충전 자리) 로 간다. 끝 자리가 없으면 첫 지점
-#   (출발점). 닿으면 CANCELED · fail_code OPERATOR_RETURN. 관문: 움직이는 중이면 pause 와 같고 (지금 조종자 ·
+#   로봇의 충전 자리 (Robot.charge_pose, 임무와 같은 층이면 AgentScenario.charge_target) 로 간다. 없으면 임무 출발점
+#   (첫 지점). 팀장 11/29 17:13 「복귀 = 충전 자리, 없으면 임무 출발점」. 닿으면 CANCELED · fail_code OPERATOR_RETURN. 관문: 움직이는 중이면 pause 와 같고 (지금 조종자 ·
 #   lease 일치), PAUSED 면 resume 과 같다 (멈춤 · 정지 잠김 아님 · 길 찾기 준비). 이미 복귀 중이면 OK (다시 보내도 같음).
 # 서버 관문: 담당 · 조종권 lease 일치 (USER) · 인증 0.5 초 안 · 담당 변경 중 아님 · 소유 확실,
 #   실기는 더해 서버 조종 켬 · 현장 승인 · 총괄 (ADMIN) 실기 조종 금지. 정지 · 반납 · 승인 바뀜 ·
@@ -2249,6 +2261,7 @@ class RobotPatch(Contract):
     max_speed_mps: RobotSpeedCap | None = omitted(description=(
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
         '실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).'))
+    charge_pose: ChargePose | None = omitted(description='충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움.')
 
 
 class ArchivedRobot(Contract):
@@ -3025,6 +3038,9 @@ class AgentScenario(Contract):
     finish: ScenarioFinish
     # Transitional read compatibility only; ProvenAgentScenario is the start gate.
     map_proofs: list[RunMapProof] | None = None
+    # 복귀 (run.control return, 11/29) 의 끝 자리: 이 로봇의 충전 자리가 임무 지점과 같은 층 · 지도면 서버가 싣는다.
+    # 없으면 에이전트는 임무 출발점 (첫 지점) 으로 간다.
+    charge_target: ScenarioPoint = omitted(exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def complete_map_proofs(self):
@@ -3032,6 +3048,9 @@ class AgentScenario(Contract):
             points = [*self.waypoints]
             if self.finish.target is not None:
                 points.append(self.finish.target)
+            if self.charge_target is not None and (self.charge_target.floor_id, self.charge_target.map_version_id) not in {
+                    (p.floor_id, p.map_version_id) for p in self.waypoints}:
+                raise ValueError('charge target must be on a waypoint floor/map')
             wanted = {(p.floor_id, p.map_version_id) for p in points}
             supplied = [(p.floor_id, p.map_version_id) for p in self.map_proofs]
             if len(set(supplied)) != len(supplied) or set(supplied) != wanted:

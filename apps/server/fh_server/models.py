@@ -79,6 +79,7 @@ class Robot(Tenant, Base):
     default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
     max_speed_mps: Mapped[float | None] = mapped_column(Float)  # per-robot planar speed cap, simulation only (0047)
+    charge_pose: Mapped[dict | None] = mapped_column(JSONB)  # ChargePose {floor_id, x, y, yaw} | null, 복귀 끝 자리 (0048)
     sim_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.

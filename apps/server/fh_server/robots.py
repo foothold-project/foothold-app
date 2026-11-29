@@ -259,7 +259,7 @@ def robot_objects(db, robots, user, realtime):
                 if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, equipment_tier=robot.equipment_tier, default_gait=robot.default_gait,
-            max_speed_mps=robot.max_speed_mps,
+            max_speed_mps=robot.max_speed_mps, charge_pose=robot.charge_pose,
             disconnected_at=robot.disconnected_at,
             server_drive_allowed=server_drive,
             server_drive_blocked=server_drive_blocked,
