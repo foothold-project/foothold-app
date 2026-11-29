@@ -378,8 +378,7 @@ export const EN: Record<string, string> = {
   '현장 폰에서만 멈출 수 있습니다': 'can only be stopped from the field phone', '▲ 명령이 닿지 않았습니다 ·': '▲ Command did not arrive ·', '초 지남': 's elapsed', '조종권 반납 확인 못함': 'Control release not confirmed',
   '확인되면 로봇 연결로 넘어갑니다.': 'Moves to robot connection once confirmed.', '조종권을 반납하는 중입니다…': 'Releasing control…', '연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'Disconnected, so you cannot drive. Check the robot power on site.',
   '로봇이 아직 연결되지 않아 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'The robot is not connected yet, so you cannot drive. Check the robot power on site.',
-  '정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.': 'Stop is latched. You can switch after releasing the latch.', '정지 요청으로 모드 바꾸기를 멈췄습니다. 현장에서 로봇을 확인하세요.': 'The mode switch was halted by a stop request. Check the robot on site.',
-  '바꾸는 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed during the switch. Start again from [Start driving].',
+  '정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.': 'Stop is latched. You can switch after releasing the latch.',   '바꾸는 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed during the switch. Start again from [Start driving].',
   '정지 요청을 처리하는 중입니다. 로봇이 멈춘 것을 확인한 뒤 바꾸세요.': 'A stop request is being processed. Switch after confirming the robot has stopped.',
   '정지 요청을 먼저 보냈습니다. 모드가 바뀌었는지는 로봇 보고로 확인하세요.': 'A stop request was sent first. Check the robot report to see whether the mode changed.', '님이': '·',
   '초 안에 답하지 않으면 조종권을 넘기지 않습니다': 's without an answer: control is not handed over', 'Enter · Space 키로는 선택되지 않습니다': 'Enter · Space do not select', '요청을 취소하는 중입니다': 'Canceling the request',
@@ -1118,8 +1117,7 @@ export const EN: Record<string, string> = {
   '담당 로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.': 'You have no robots. Use «+ Connect a robot» and enter the code on the laptop screen to register one.', 'Mode 로 바꿀까요?': 'Mode, switch to it?',
   '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sport · START · AME-2)',
   '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.': 'The robot is moving. You can switch after it stops.', '로봇이 서 있지 않습니다. «일어서기» 뒤 바꿀 수 있습니다.': 'The robot is not standing. You can switch after «Stand up».',
-  '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.': 'The robot is not ready to switch modes yet. Pick again shortly.', '모드를 바꾸는 중입니다. 끝난 뒤 다시 고르세요.': 'Switching modes. Pick again when it finishes.',
-  '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.': 'Walking mode switching is not ready yet, so the server did not accept it. The mode is unchanged.',
+  '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.': 'The robot is not ready to switch modes yet. Pick again shortly.',   '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.': 'Walking mode switching is not ready yet, so the server did not accept it. The mode is unchanged.',
   '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.': 'The robot did not accept the mode switch. Pick again shortly.', '까닭 모름': 'unknown reason',
   '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.': 'No result from the robot. Check on site whether the mode changed.', '조종 시작 뒤 바꿀 수 있습니다.': 'You can switch after you start driving.',
   '서버 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the server is disconnected.', '로봇 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the robot is disconnected.', ': 이 로봇에서 지금 쓸 수 없음': ': not available on this robot right now',
@@ -1286,9 +1284,14 @@ export const EN: Record<string, string> = {
   // A7 순정 · 저수준 표시(lead 16:55)
   '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
   
-  '리모컨 위+Start 를 누르세요': 'Press Up+Start on the remote', '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
+  '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
   'Shift + 1 ~ 4 · 시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'Shift + 1 ~ 4 · In the sim both modes walk with the same canonical ONNX',
   '깊이 · 서버가 아직 보내지 않음': 'Depth · not sent by the server yet',
+  // 걷기 모드 A7 3 판
+  '모드를 바꾸는 중입니다. 끝난 뒤 다시 고르세요.': 'Switching modes. Pick again when it finishes.',
+  '실행기에 START 를 보냄': 'Sent START to the runner', '실행기 시작 · 정책 확인 중': 'Runner started · checking the policy', '막대를 한 번 뗀 뒤 움직입니다': 'Release the stick once before it moves',
+  '리모컨을 쓰는 중이거나 다른 전환 · 임무 시작이 진행 중입니다. 끝난 뒤 다시 고르세요.': 'The remote is in use, or another switch or mission start is in progress. Pick again when it is done.',
+  '정지 요청으로 모드 바꾸기를 멈췄습니다. 현장에서 로봇을 확인하세요.': 'The mode switch was halted by a stop request. Check the robot on site.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
