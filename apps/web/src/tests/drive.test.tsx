@@ -2733,6 +2733,28 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     await act(async () => {});
   };
 
+  // mai 23:47 · 폰 390 K-02 가스 점검: 지금 실행이 오늘 일정 칸이 아니면(서버 데모 러너 등) 바탕 지도가 비어 「카메라 신호 없음」 만 보였음
+  it('[23:47] 일정 칸에 없는 실행: 실행 기록(runs/{id}/history)의 판 · 이름으로 바탕 지도 · 카드 이름 · 지도면 보기 표지 없음', async () => {
+    const hist = vi.spyOn(api, 'runHistory').mockResolvedValue({ id: 'run-9', scenario_version_id: 'x', floor_id: 'f1', map_version_id: 'mv-x', scenario_name: '가스 점검', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null, status: 'MOVING', started_at: at(-1), ended_at: null } as never);
+    await open({ ...RUN, run_id: 'run-9' });
+    expect(hist.mock.calls.map((c) => c[0])).toEqual(['run-9']);
+    expect($('.u1d svg.u1-mmap')).not.toBeNull();
+    expect($('.u1d .u1-mission b')!.textContent).toBe('가스 점검');
+    expect($('.u1d .u1-mission .mn')).toBeNull();   // 오늘 n / m 은 일정 칸이 있을 때만
+    expect($('[data-u1-vtag]')).toBeNull();
+  });
+  it('[23:47] 임무 중 지도를 못 받으면 큰 보기는 영상 → 보기 표지 「앞 카메라」 · 세로는 왼쪽 지도 시점 열 오른쪽(겹치지 않음)', async () => {
+    await open(RUN, null);
+    expect($('.u1d svg.u1-mmap')).toBeNull();
+    expect($('[data-u1-vtag]')!.textContent).toBe('앞 카메라');
+    expect(u1AppCss).toMatch(/\.u1d\[data-mission\] \.u1-vtag\{left:70px;top:118px\}/);   // vcol 은 left 12 · 폭 46
+  });
+  it('[23:47] 세로 390 칩: 넘치면 상태 글부터 줄임표(줄이는 몫 1000 : 이름 1) · 이름은 상태 글이 다 줄어도 넘칠 때만', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.u1d .u1-chip .u1-st{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.u1d .u1-chip .chipnum{flex:0 1 auto;');
+  });
+
   it('임무가 있을 때: 바탕 지도 · 카드 「오늘 1 / 1 공정 순찰 A」 · 칩 「순찰 중」 · 작은 지도 칸 없음', async () => {
     await open(RUN);
     expect($('.u1d')!.hasAttribute('data-mission')).toBe(true);
