@@ -3556,6 +3556,25 @@ export interface ProvenRunStarted {
   map_proof: RunMapProof;
 }
 
+export interface PushConfig {
+  public_key: string | null;
+}
+
+export interface PushSubscribe {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  expirationTime?: number | null;
+}
+
+export interface PushSubscriptionKeys {
+  auth: string;
+  p256dh: string;
+}
+
+export interface PushUnsubscribe {
+  endpoint: string;
+}
+
 export interface RecordMarkRequest {
   severity?: "INFO" | "WARN" | "ERROR";
   note?: string | null;

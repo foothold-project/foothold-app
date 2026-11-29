@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, tuple_, update
 from apps.contracts import models as C
 from .events_api import cursor_decode, cursor_encode
 from .models import Notification, Robot, User, now
+from .web_push import enqueue
 
 # Notice title code -> Korean title (S8). Codes live in apps/contracts/messages.py.
 TITLES = {
@@ -51,6 +52,13 @@ KINDS = {
     'RUN_FAILED': ('RUN_FAILED', 'NOTICE_RUN_FAILED'),
     'RUN_COMPLETED': ('RUN_COMPLETED', 'NOTICE_RUN_COMPLETED'),
 }
+CONFIGURABLE_KINDS = frozenset(kind for kind, _ in KINDS.values() if not kind.startswith('STOP_REQUEST'))
+
+
+def save_preferences(user, values, fail):
+    if not values.keys() <= CONFIGURABLE_KINDS:
+        fail(400, 'VALIDATION', '변경할 수 있는 알림 종류를 확인하세요.')
+    user.notify_prefs = {**user.notify_prefs, **values}
 
 
 def append_for_event(db, event, *, other_user_id=None):
@@ -83,16 +91,17 @@ def append_for_event(db, event, *, other_user_id=None):
     # Only real values: an explicit None would still name the column (JSONB None is JSON null).
     codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
              if getattr(event, key, None) is not None}
-    inserted = 0
+    notes = []
     for user in db.scalars(recipients):
         if not kind.startswith('STOP_REQUEST') and user.notify_prefs.get(kind, True) is False:
             continue
-        db.add(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
+        notes.append(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
             kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
                 if kind.startswith('STOP_REQUEST') else f'#/approvals?approval_id={event.approval_id}'
                 if event.approval_id else f'#/history?event_id={event.id}')))
-        inserted += 1
-    return inserted
+    db.add_all(notes)
+    enqueue(db, notes)
+    return len(notes)
 
 
 def notification_object(row):

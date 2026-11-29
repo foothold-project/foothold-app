@@ -157,7 +157,25 @@ class SessionInfo(Contract):
 
 class MePatch(Contract):
     display_name: str = omitted(min_length=1, max_length=128)
-    notify_prefs: dict[str, bool] = omitted()
+    notify_prefs: dict[str, StrictBool] = omitted(max_length=30)
+
+
+class PushConfig(Contract):
+    public_key: str | None
+
+
+class PushUnsubscribe(Contract):
+    endpoint: str = Field(min_length=1, max_length=1024)
+
+
+class PushSubscriptionKeys(Contract):
+    auth: str = Field(pattern=r'^[A-Za-z0-9_-]{22}$')
+    p256dh: str = Field(pattern=r'^[A-Za-z0-9_-]{87}$')
+
+
+class PushSubscribe(PushUnsubscribe):
+    keys: PushSubscriptionKeys
+    expirationTime: StrictInt | None = Field(default=None, ge=0, le=2**53 - 1)
 
 
 class PasswordChange(Contract):
@@ -4588,6 +4606,7 @@ TOP = {name: value for name, value in list(globals().items())
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.update({PushSubscribe, PushUnsubscribe})
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
