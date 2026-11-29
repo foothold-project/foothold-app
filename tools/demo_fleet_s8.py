@@ -4,11 +4,24 @@ import argparse
 import json
 import shlex
 from pathlib import Path
+import sys
 from uuid import UUID
 
+# The operator roster is also consumed by the server seed.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from apps.server.fh_server.demo_org import COMPANY, DIRECTOR, demo_operator  # noqa: E402
 
 HELD = ('K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08')
 MISSIONS = ('K-02', 'K-03', 'K-05', 'K-08')
+
+
+def roster():
+    assignments = []
+    for name in ('Go2 X', *HELD):
+        person = demo_operator(name)
+        assignments.append(dict(robot=name, operator=person.name, title=person.title, site=person.site,
+                                hours_kst=person.hours, screen_owner=DIRECTOR if name == 'K-08' else person.name))
+    return dict(company=COMPANY, director=DIRECTOR, assignments=assignments)
 
 
 def main():
@@ -34,6 +47,7 @@ def main():
     runs.mkdir()
     (runs / 'fleet8.json').write_text(json.dumps(selected, ensure_ascii=False, indent=2) + '\n')
     (runs / 'hold_missions.json').write_text(json.dumps(selected_missions, ensure_ascii=False, indent=2) + '\n')
+    (runs / 'organization.json').write_text(json.dumps(roster(), ensure_ascii=False, indent=2) + '\n')
     vitals = shlex.quote(f"{ids['K-03']}:warn,{ids['K-05']}:caution")
     (args.output / 'incidents.env').write_text(
         f'export FH_SIM_WEAK_JOINTS={vitals}\n'
