@@ -341,11 +341,16 @@ describe('설정 › 로봇(총괄 — 시뮬 이름만, ROBOT-PAIRING: 실기 �
     expect($('.u9-legacy section[aria-label="로봇"]')).toBeNull();
   });
   it('총괄: 시뮬 로봇만 목록, 실기 등록·토큰·지우기·담당 단추 없음 + 실기는 운영 관리자가 연결한다는 안내', async () => {
-    serve(signedIn(KIM, [RA, SIM]));
+    // D23: 데모 로봇(simulation=true · demo=true)은 시뮬 목록에 섞이지 않음(종류 판정 fleetKind 하나)
+    const DEMO = robot('d-1', '데모 K-02', KIM, { simulation: true, demo: true });
+    serve(signedIn(KIM, [RA, SIM, DEMO]));
     await open('#/settings');
     await robotPage();
     expect(sims().textContent).toContain('시뮬 로봇 (1)');
     expect(sims().textContent).not.toContain('Go2-A');
+    expect(sims().textContent).not.toContain('데모 K-02');
+    // 「이 묶음은 시안 그림이 아직 없어…」 남은 글 없음
+    expect($('[data-u9="robot"]')!.textContent).not.toContain('시안 그림이 아직 없어');
     expect($('[data-real-note]')!.textContent).toContain('새 로봇 추가');
     expect(btn('로봇 등록')).toBeUndefined();
     await pickRobot('시뮬 실험');
