@@ -1262,6 +1262,7 @@ export const EN: Record<string, string> = {
   '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
   // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
   '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
+  '에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'has no missions · Add tasks and save, then you can simulate',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1858,6 +1859,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // S2 2 단계(W4 07:14)
   [/^우선 (\d+)$/, (m) => `Priority ${m[1]}`],
   [/^되살리지 못했습니다\. ([\s\S]+)$/, (m) => `Could not restore. ${en0(m[1])}`],
+  [/^(.+) 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다$/, (m) => `${part(m[1])} has no missions · Add tasks and save, then you can simulate`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],

@@ -48,10 +48,13 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     const req = keptMission.rehearse; if (!req || !m.all) return;
     keptMission.rehearse = null;
     const fl = req.floor, x = m.all.find((y) => y.floor_ids.includes(fl));
-    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else setNoScen(fl);   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
+    // 그 층에 임무가 없으면 그 층 빈 지도 위 새 임무 만들기(D16 · 목록에 남으면 고른 임무의 다른 지도가 떠 「창고 1층」 처럼 보였음)
+    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else { setNoScen(fl); setView({ at: 'plan', id: '', floor: fl, robot: '', gait: '' }); }   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
-  useToast('mission-no-scen', view.at === 'main' && noScen ? <span data-no-scen data-tone="info">{floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층')} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요</span> : null);
+  // D16: 임무 없는 층이면 그 층 새 임무 만들기 칸으로 넘어가므로, 안내도 지금 칸에 맞게(app-lx 14:39)
+  const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
+  useToast('mission-no-scen', noScen && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
