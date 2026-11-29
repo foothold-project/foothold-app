@@ -48,7 +48,8 @@ class DriveSession(Session):
         return effects
 
     def _finish(self, actions=(), *, state=False):
-        active, _ = self.feedback.remote.snapshot()
+        remote = getattr(self.feedback, 'remote', None)
+        active = remote.snapshot()[0] if remote is not None else None
         if active is not None and active != self.remote_held:
             if active or self.remote_held is True:
                 self._event('REMOTE_CONTROL_CHANGED', held=active)
