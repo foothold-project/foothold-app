@@ -364,7 +364,7 @@ function Operator(c: Ctx) {
       {others.length > 0 && <details className="lv-card fh-fold fl-others" aria-label="다른 로봇" open={!own || undefined}>
         <summary>다른 로봇 {others.length}대 · 남의 로봇은 요약만</summary>
         <ul className="fh-list robots">{others.map((x) => <SummaryRow key={x.id} c={c} x={x} />)}</ul></details>}
-      {own && <Sheet title="로봇 설정" open={sheet === 'settings'} close={() => setSheet('')}><ManageRobot key={`${r.id}-${r.owner}`} r={r} refresh={c.refresh} cancel={c.cancel} /></Sheet>}
+      {own && <Sheet title="로봇 설정" open={sheet === 'settings'} close={() => setSheet('')}><ManageRobot key={`${r.id}-${r.owner}`} r={r} admin={c.user.role === 'ORG_ADMIN'} refresh={c.refresh} cancel={c.cancel} /></Sheet>}
       {own && <Sheet title="로봇 연결 방법" open={sheet === 'guide'} close={() => setSheet('')}><Guide r={r} /></Sheet>}
     </div>
   </Pair>;

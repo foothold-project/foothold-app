@@ -9,7 +9,7 @@ import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../.
 import { api } from '../../api';
 import { GATE_STOP_TEXT, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
-import { ADMIN_LATER, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
+import { idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { fleetKind, fleetOrder, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
@@ -424,10 +424,7 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
 
 /** 로봇 설정 창(시안 u4_5 칸 · 순서 · 글 그대로): 이름 · 기체번호 · 담당 | 연결 끊기 · 로봇 삭제 | 지우면 … 기록은 남습니다.
  *  논리는 pairing ManageRobot 과 같다(이름 PATCH · 연결 끊기 · 지우기 확인 · 담당 넘기기). 시안에 없는 것(확인 줄 · 결과 · 담당 넘기기 목록 · 총괄 담당 지정)은 그 아래 */
-/** 시뮬 연결 끊기 · 다시 연결은 총괄만(서버 ROBOT_WRITE 시뮬 갈래) */
-export const SIM_LINK_ADMIN = '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.';
-/** 시뮬 로봇 삭제는 누구도 못 함(서버: 운영자 403 · 총괄도 409 SIM_ROBOT_MANAGED · 시뮬 슬롯은 시뮬 관리자가 다룸) */
-export const SIM_NO_DELETE = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
+/** A9(서버 ROBOT_WRITE 한 규칙 · 시뮬 · 데모 · 실기 같음): 이름 · 걷기 · 연결 끊기 · 다시 연결 · 보관(로봇 삭제)은 담당 운영자 또는 총괄. 담당 바꾸기는 총괄만 */
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
@@ -452,11 +449,10 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   // D22: 속도 한도 · 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
   const linkNow = (useLive(r.id).state as { metrics?: { link?: string | null } | null } | null | undefined)?.metrics?.link;
-  const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
-  // 연결 끊기 · 다시 연결 = 서버 ROBOT_WRITE: 시뮬은 총괄만(담당과 무관) · 실기는 담당(api.py authorize · lead 09:33 서버를 따름). 시뮬 운영자는 꺼짐 + 까닭 한 줄
-  const link = r.sim ? admin : own, linkWhy = r.sim ? SIM_LINK_ADMIN : not;
-  const del = own && !r.sim, delWhy = r.sim ? SIM_NO_DELETE : not;   // 시뮬은 모두 꺼짐 + 까닭 한 줄(reviewer 낮음 · 서버 403 / 409 SIM_ROBOT_MANAGED)
-  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (k: 'cut' | 'delete') => (k === 'cut' ? linkWhy : delWhy);
+  const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
+  // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
+  const link = may, del = may;
+  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (_k: 'cut' | 'delete') => not;
   const press = (k: 'cut' | 'delete') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
   const askOk = !ask || can(ask);
@@ -465,20 +461,21 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`);
   };
-  const owner = () => (own && !r.sim ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : why(own ? '시뮬 로봇은 담당을 넘기지 않습니다.' : not));
+  // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
+  const owner = () => (admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings>
     <div className="mrow">
       <span className="mu" style={{ fontWeight: 600 }}>이름</span>
-      {own ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
+      {may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
       <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
-      {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
-        : <div className="fld" data-u4-owner>{ownerName(r)}</div>}
+      {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+        : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
-      {own && r.defaultGait !== undefined ? <select className="fld" style={{ font: 'inherit', fontSize: '15px', fontWeight: 800, color: 'inherit' }} aria-label="기본 걷기 모드" disabled={busy}
+      {may && r.defaultGait !== undefined ? <select className="fld" style={{ font: 'inherit', fontSize: '15px', fontWeight: 800, color: 'inherit' }} aria-label="기본 걷기 모드" disabled={busy}
         value={r.defaultGait ?? ''} onChange={(e) => setGait((e.target.value || null) as GaitName | null)} data-u4-gait>
         <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
@@ -496,9 +493,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     </div>
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
-      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(linkWhy))} data-u4-reconnect>다시 연결</div>}
-    {r.sim && !admin && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-link-why>{SIM_LINK_ADMIN}</p>}
-    {r.sim && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-delete-why>{SIM_NO_DELETE}</p>}
+      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}
     <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
@@ -507,9 +502,8 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
-    {own && !r.sim && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
-    {!own && admin && !r.sim && !r.owner && <AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
-    {!own && admin && !r.sim && !!r.owner && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-admin-later>{ADMIN_LATER}</p>}
+    {admin && (r.sim || !!r.owner) && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
+    {admin && !r.sim && !r.owner && <AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
   </div>;
 }
 

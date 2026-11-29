@@ -292,9 +292,9 @@ describe('PC 총괄 · 로봇 탭 대시보드(남 담당 실기 관리는 2 차
     const d = card('로봇 상세');
     expect(d.textContent).toContain(SERIAL);
     expect($('[data-field-check]')).toBeNull();
-    expect($('[data-manage]')).toBeNull();
+    expect($('[data-manage]')).not.toBeNull();   // 총괄 = 남 담당 실기도 관리(A9 · 서버 ROBOT_WRITE)
     expect($('[data-assign-owner]')).toBeNull();   // 담당 있는 실기는 지정 없음
-    expect(d.querySelector('[data-admin-later]')).not.toBeNull();   // 남 담당 실기 관리 = 서버 2 차
+    expect(d.querySelector('[data-admin-later]')).toBeNull();
     expect(btn('+ 새 로봇 추가')).not.toBeUndefined();   // 총괄도 붙임(11/28)
     expect($('[data-stop]')).not.toBeNull();   // 총괄도 실기 STOP(11/28)
   });
@@ -463,15 +463,15 @@ describe('r1 — 총괄 실기 상세에는 «배정» 없음(시뮬은 로봇 �
   });
 });
 
-describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
+describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', () => {
   const CAND = 'GET /robots/r-a/owner-candidates';
   const cands = (items: { user_id: string; display_name: string }[]) => ({ status: 200, body: { items, next_cursor: null } });
-  const transfer = () => card('내 로봇 관리').querySelector<HTMLElement>('[data-transfer]')!;
+  const transfer = () => $('[data-u4-settings] [data-transfer]') as HTMLElement;   // 총괄이 보는 남 담당 실기 설정 창(A9)
   const pick = (name: string) => act(() => { [...transfer().querySelectorAll<HTMLLabelElement>('label')].find((l) => l.textContent === name)!.querySelector('input')!.click(); });
 
   it('펼치면 후보 목록(라디오) → 고르기 → 같은 화면 확인(포커스 이동·취소) → 넘기기 PATCH {owner_user_id} 한 번 → 목록 다시 받아 «다른 로봇»으로', async () => {
     let moved = false;
-    serve(signedIn(LEE, [RA], {
+    serve(signedIn(KIM, [RA], {
       [CAND]: cands([{ user_id: 'o2', display_name: '박운영' }, { user_id: 'o4', display_name: '정운영' }]),
       'PATCH /robots/r-a': () => { moved = true; return { status: 200, body: { ...RA, owner: { id: 'o2', display_name: '박운영' } } }; },
       'GET /robots': () => ({ status: 200, body: { items: [moved ? { ...RA, owner: { id: 'o2', display_name: '박운영' } } : RA], next_cursor: null } }),
@@ -504,13 +504,13 @@ describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(1);
     expect(sent('PATCH', '/robots/r-a')[0].body).toEqual({ owner_user_id: 'o2' });
     expect(sent('GET', '/robots?scope=all&limit=100').length).toBeGreaterThan(before);   // refresh
-    expect($('[data-manage]')).toBeNull();   // 이제 담당 아님 — 관리·넘기기 사라짐
-    expect($('[data-transfer]')).toBeNull();
+    expect($('[data-u4-owner]')!.textContent).toContain('박운영');   // 새 담당. 총괄 화면이라 넘기기는 그대로 남음(A9)
+    expect($('[data-transfer]')).not.toBeNull();
   });
 
   it('후보 0명 = 안내, 목록 실패 = 서버 문구 + 다시 불러오기, 넘기기 실패 = 서버 문구 그대로', async () => {
     let list: Reply = cands([]);
-    serve(signedIn(LEE, [RA], {
+    serve(signedIn(KIM, [RA], {
       [CAND]: () => list,
       'PATCH /robots/r-a': err(409, 'VERSION_CONFLICT', '조종 중인 로봇은 담당을 넘길 수 없습니다.'),
     }));
@@ -535,7 +535,7 @@ describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
   it('넘기기 응답 대기 중 내 로봇 A→B→A 로 다시 들어와도 «넘기는 중» 잠금 — 같은 로봇 두 번째 PATCH 0, 끝나면 풀림', async () => {
     const RB = robot('r-b', 'Go2-B', LEE);
     let answer = (_: Reply) => {};
-    serve(signedIn(LEE, [RA, RB], {
+    serve(signedIn(KIM, [RA, RB], {
       [CAND]: cands([{ user_id: 'o2', display_name: '박운영' }, { user_id: 'o4', display_name: '정운영' }]),
       'PATCH /robots/r-a': () => new Promise<Reply>((res) => { answer = res; }),
     }));
@@ -567,11 +567,11 @@ describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
     answer({ status: 409, body: { error: { code: 'VERSION_CONFLICT', message: '-', detail: {} } } }); await flush();
   });
 
-  it('시뮬 로봇·담당 아닌 실기·총괄에는 담당 넘기기 없음', async () => {
+  it('담당 넘기기는 총괄만(A9): 운영자는 내 시뮬 · 내 실기 · 남의 실기 모두 없음 · 총괄은 남 담당 실기에 있음', async () => {
     const SIM = robot('s-1', '창고 시뮬', LEE, { simulation: true }), RP = robot('r-p', 'Go2-P', PARK);
-    serve(signedIn(LEE, [SIM, RP]));
+    serve(signedIn(LEE, [SIM, RP, RA]));
     await open('#/fleet', false);
-    for (const n of ['창고 시뮬', 'Go2-P']) {
+    for (const n of ['창고 시뮬', 'Go2-P', 'Go2-A']) {
       const row = $(`.u4 .rail .rcard[data-r="${n}"]`);
       if (row) { await click(row); await seg('로봇 설정'); }
       expect($('[data-transfer]')).toBeNull();
@@ -582,10 +582,10 @@ describe('PC 웹 운영 관리자 — 담당 넘기기', () => {
     await open('#/fleet', false);
     await click($('.u4 .rail .rcard[data-r="Go2-A"]')); await seg('로봇 설정');
     expect($('[data-robot-head]')!.textContent).toContain('Go2-A');
-    expect($('[aria-label="로봇 설정"] [data-admin-later]')).not.toBeNull();   // 남 담당 실기 = 까닭 한 줄
-    expect($('[data-transfer]')).toBeNull();
-    expect(btn('담당 넘기기')).toBeUndefined();
-    expect(calls.some((c) => c.path.includes('owner-candidates'))).toBe(false);
+    expect($('[aria-label="로봇 설정"] [data-admin-later]')).toBeNull();   // 옛 「2 차」 까닭 줄 없음
+    expect($('[data-transfer]')).not.toBeNull();
+    expect(btn('담당 넘기기')).not.toBeUndefined();
+    expect(calls.some((c) => c.path.includes('owner-candidates'))).toBe(false);   // 펼치기 전엔 부르지 않음
   });
 });
 

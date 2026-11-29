@@ -160,8 +160,8 @@ export const EN: Record<string, string> = {
   '이 지도판에 3D 현장이 없습니다': 'This map board has no 3D site', '내 담당 시뮬 로봇만 조종할 수 있습니다.': 'You can only drive sim robots you own.', '시뮬 로봇이 서버에 연결되어 있지 않습니다.': 'The sim robot is not connected to the server.',
   '내 담당 로봇만 조종할 수 있습니다.': 'You can only drive robots you own.', '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.': 'The server has not allowed web driving for this robot.', '목록 없음': 'No list', '지금 값 없음': 'No current value',
   '서버 값 없음': 'No server value', '연결됨': 'Connected', '켜짐 · 상태 받는 중': 'On · receiving status', '넘어지지 않음': 'Not fallen', '넘어짐 의심': 'Possible fall', '배터리 값 없음': 'No battery value', '걷기 정책': 'Walking policy', '몸통': 'Body',
-  '센서': 'Sensors', '배터리 · 관절': 'Battery · joints', '로봇 이름을 넣으세요.': 'Enter a robot name.', '담당 없는 실기는 아래에서 담당을 지정합니다.': 'Assign an owner below for real robots without one.',
-  '내 담당 로봇만 설정을 바꿀 수 있습니다.': 'You can only change settings of robots you own.', '시뮬 로봇은 담당을 넘기지 않습니다.': 'Sim robots are not handed over.', '내 로봇 관리': 'Manage my robot', '로봇 이름': 'Robot name', '기체번호': 'Serial',
+  '센서': 'Sensors', '배터리 · 관절': 'Battery · joints', '로봇 이름을 넣으세요.': 'Enter a robot name.',
+  '내 담당 로봇만 설정을 바꿀 수 있습니다.': 'You can only change settings of robots you own.', '내 로봇 관리': 'Manage my robot', '로봇 이름': 'Robot name', '기체번호': 'Serial',
   '담당': 'Owner', '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '확인': 'OK', '로봇을 지웠습니다.': 'Robot deleted.', '지우기': 'Delete', '순서 점검': 'Step check', '점검 보기': 'View check', '상세': 'Details', '모두 통과': 'All passed',
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '걷기 보고 없음': 'No walking report', '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use',
@@ -1110,7 +1110,6 @@ export const EN: Record<string, string> = {
   '시뮬 외부 카메라가 지금 시점 요청을 받지 못합니다 · 다시 끌면 다시 보냅니다': 'The sim external camera cannot take view requests right now · drag again to resend',
   '시점 이동 준비 중 · 서버 시점 중계가 아직 없습니다': 'Preparing view moves · the server view relay is not ready yet', '외부 카메라를 받는 중일 때만 시점을 옮길 수 있습니다': 'You can move the view only while the external camera is streaming',
   '시뮬 회차 정보가 없어 시점을 옮길 수 없습니다': 'No sim episode info, so the view cannot move',
-  '남이 담당하는 실기 로봇의 이름 · 지우기 · 연결 끊기 · 키 재발급 · 담당 바꾸기는 아직 담당 운영 관리자만 합니다 (서버 준비 중).': 'For real robots owned by someone else, rename · delete · disconnect · key reissue · reassign are still done only by the owning operator (server in progress).',
   '은': ' ', '는': ' ', '담당자가 없는 로봇입니다. 내 로봇만 조종할 수 있습니다.': 'This robot has no owner. You can drive only your robots.', '로봇 상태를 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'Checking robot status. Press again shortly.',
   '로봇 연결하기': 'Connect a robot', '노트북 화면의 QR 또는 6자리 코드로 등록합니다. 다시 설치한 로봇도 여기서 다시 연결합니다.': 'Register with the QR or 6-digit code on the laptop screen. Reinstalled robots are reconnected here too.',
   '주변 로봇 찾기(Wi-Fi·블루투스)는 FOOTHOLD Android 앱에서만 됩니다 · 브라우저는 블루투스·같은 망 기기를 찾을 수 없습니다.': 'Finding nearby robots (Wi-Fi · Bluetooth) works only in the FOOTHOLD Android app. A browser cannot find Bluetooth or same-network devices.',
@@ -1262,10 +1261,8 @@ export const EN: Record<string, string> = {
   '같은 네트워크가 이미 있습니다.': 'This network is already in the list.',
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
-  // 시뮬 연결은 총괄만(W3 09:50 · 서버 ROBOT_WRITE)
-  '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
-  // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
-  '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
+  // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
+  '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
   // A7 순정 · 저수준 표시(lead 16:55)
   '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',

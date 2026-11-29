@@ -1,6 +1,6 @@
 // 탭 본문 — 03 UX §5 배치 뼈대 수준. 관제 요약·로봇 목록·상세는 서버 값(설정 탭은 screens/settings.tsx, 기록 탭은 screens/history.tsx, 지도 탭·관제 지도 칸은 screens/maps.tsx, 결재 탭은 screens/approvals.tsx, 임무 탭은 screens/missions.tsx), 폰 시나리오 시트는 이 층 시나리오 고르기(screens/missions.tsx ScenarioPick).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ADMIN_LATER, driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User, batPct } from './fake';
+import { driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User, batPct } from './fake';
 import type { Dashboard, Device, RobotSummary, User as ApiUser } from '../../contracts/ts';
 import { api, type ApiFail } from './api';
 import { Drive, holderText } from './drive';
@@ -202,10 +202,9 @@ export function Detail({ close, solo, ...c }: Ctx & { close?: () => void; solo?:
     <Line k="담당"><span>{ownerName(r)}</span></Line>
     {!r.sim && r.serial && <Line k="기체번호"><span className="mono">{r.serial}</span></Line>}
     {!hidden && attn(c.robot, SHOWN) && <Line k="주의"><span>{attn(c.robot, SHOWN)}</span></Line>}
-    {/* 총괄: 담당 없는 실기에 담당 지정, 내가 담당인 실기는 관리(11/28). 남 담당 실기의 이름 · 지우기 · 끊기 · 담당 바꾸기는 서버 2 차 전이라 까닭 한 줄 */}
+    {/* 총괄: 담당 없는 실기에 담당 지정, 담당 있는 실기는 누가 담당이든 관리 · 담당 바꾸기(A9 · 서버 ROBOT_WRITE) */}
     {c.user.role === 'ORG_ADMIN' && !r.sim && !c.robot.owner && <AssignOwner r={c.robot} refresh={c.refresh} cancel={c.cancel} />}
-    {c.user.role === 'ORG_ADMIN' && !r.sim && c.robot.owner === c.user.id && <ManageRobot key={`${r.id}-${r.owner}`} r={c.robot} refresh={c.refresh} cancel={c.cancel} />}
-    {c.user.role === 'ORG_ADMIN' && !r.sim && !!c.robot.owner && c.robot.owner !== c.user.id && <p className="lbl" data-admin-later>{ADMIN_LATER}</p>}
+    {c.user.role === 'ORG_ADMIN' && !r.sim && !!c.robot.owner && <ManageRobot key={`${r.id}-${r.owner}`} r={c.robot} admin refresh={c.refresh} cancel={c.cancel} />}
   </>;
   useRelayExpiry(r.phoneRelay, r.phoneRelayAt);   // 폰 경유 값이 새 state 없이 낡아도 아래 묶음을 다시 고른다
   const info = pickInfo(r);   // 실기 Go2 자세·상태 번호·넘어짐 추정(표시만) — 배터리 옆, 시뮬은 숨김

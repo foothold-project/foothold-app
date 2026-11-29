@@ -12,6 +12,7 @@ export const ROBOT_409: Record<string, string> = {
   SIM_ROBOT_IDLE: '쉬고 있는 시뮬 자리라 담당을 바꿀 수 없습니다. 시뮬을 띄운 뒤 다시 바꾸세요.',
   SIM_SLOT_BUSY: '시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.',
   ROBOT_CHANGE_PENDING: '이 로봇 자리의 앞선 변경이 아직 끝나지 않았습니다. 시뮬 자리가 쉬게 된 뒤 다시 시도하세요.',
+  DEMO_REQUIRES_SIMULATION: '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.',
   PAIRING_REQUIRED: '실기는 다시 연결할 때 노트북 화면의 연결 코드가 필요합니다. 로봇 연결에서 코드로 연결하세요.',
 };
 const WHY: Record<string, string> = {
