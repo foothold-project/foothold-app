@@ -81,6 +81,10 @@ describe('지도 보기 화면: 동선 · 스위치 · 「임무 중 N 대」', 
     const big = $('.u5 .big');
     expect([big.dataset.routes, big.dataset.overlaps, big.dataset.lines]).toEqual(['2', '1', 'on']);
     expect($('[data-run-lines]').textContent).toBe('임무 중 2 대');
+    // W21 재검 u5_3: 범례 「새 동선」 점선은 흰색 고정(#ffffff)이면 밝은 판에서 안 보임 → 테마 토큰 --u5-on(어두움 흰 · 밝음 먹색)
+    const fresh = [...box.querySelectorAll<HTMLElement>('.u5 .lg')].find((x) => x.textContent!.startsWith('새 동선'))!.querySelector('line')!;
+    expect(fresh.getAttribute('stroke')).toBeNull();
+    expect(fresh.style.stroke).toBe('var(--u5-on)');
     const sw = $('[data-lines-switch]');
     expect(sw.getAttribute('aria-checked')).toBe('true');
     act(() => { sw.click(); });

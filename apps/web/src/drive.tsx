@@ -499,6 +499,8 @@ function Screen(c: Ctx) {
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
       <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
       <div className="r"><span className="k">조종</span><span>{holderText(l, me, r)}</span></div>
+      {/* 시안 u1_10 Wi-Fi 줄: 로봇이 붙은 망 이름은 서버가 주지 않아 「없음」(지어내지 않음) · 오른쪽 = 로봇 연결(머리줄 연결 아이콘과 같은 값 · W21 재검) */}
+      <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">Wi-Fi</span>없음<span className="v">{r.unknown ? '로봇 연결 모름' : r.online ? '로봇 연결' : '로봇 연결 끊김'}</span></div>
       {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono" data-a23="speed">{speed.toFixed(1)} m/s</span></div>}
       {r.online && l.state?.latency_ms != null && <div className="r"><span className="k">지연</span><span className="mono">{l.state.latency_ms} ms</span></div>}
       <div className="r"><span className="k">걷기</span><span>{gaitNow}</span></div>
