@@ -17,4 +17,8 @@ describe('[47] 승인 층 목록 · 이름 겹침', () => {
     expect(placeLabels(l, (p) => `${p.building.name} ${p.floor.name}`)).toEqual(['조선대 · 큰 공장 1층 · 마당과 배관', '데모 현장 · 큰 공장 1층 · 마당과 배관']);
     expect(placeLabels(l.slice(0, 1), (p) => `${p.building.name} ${p.floor.name}`)).toEqual(['큰 공장 1층 · 마당과 배관']);
   });
+  it('[GAP 56 · 팀장 20:03 16] 출발 · 충전 자리 후보 = 지금 승인 판이 있는 층만 · 승인 판 없는 층과 지도 탭 밖 현장(옛 시뮬 월드 등)은 빠짐', () => {
+    const l = approvedMapPlaces(places([site('real', '조선대', 'REAL', false, [['f-new', 'mv3'], ['f-none', null]]), site('old', '옛 시뮬 월드', 'SIM', false, [['f-old', 'mv0']])]));
+    expect(l.map((p) => p.floor.id)).toEqual(['f-new']);
+  });
 });
