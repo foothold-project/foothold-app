@@ -2881,12 +2881,52 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     click($('[data-u1-resume-take]'));
     expect(w.of('lease.take')).toHaveLength(1); expect(w.of('run.control')).toHaveLength(0);
   });
+  // A3 폰 한 번 재개(mai 23:22): 정지 뒤 「이어 가기 → 다시 시작 → 일어서기 → 이어 가기」 네 번을 PC 로봇 탭 · 모두 재개처럼 한 번으로(fleetunlock 같은 길)
+  const stoppedSim = async (posture: 'STANDING' | 'LYING') => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    recv(lease('r7', { id: null, name: '', type: 'RUN' }));
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' }, latched: true, stop_applied: true, posture: { state: posture } } as never));
+    recv(lease('r7', null));   // 정지가 임무 lease 를 비움
+    await act(async () => {});
+  };
+  it('A3 폰 한 번 재개: 시뮬 · 선 채 정지 잠김 · 쥔 사람 없음 → 「이어 가기」 한 번 = 받기 → 풀기 → 0 → resume · 확인 창 없음', async () => {
+    await stoppedSim('STANDING');
+    click($('[data-u1-resume-take]'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('unlock')).toHaveLength(1);
+    expect($('[data-restart-ask]')).toBeNull();
+    tick(1000);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
+  });
+  it('A3 폰 한 번 재개: 엎드려(LYING) 정지면 받은 뒤 「일어서기」 확인 한 번 → 풀기 → 0 → resume (두 번)', async () => {
+    await stoppedSim('LYING');
+    click($('[data-u1-resume-take]'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('unlock')).toHaveLength(0);
+    const go = $('[data-restart-ask] button.dpri');
+    expect(go.textContent).toBe('일어서기');
+    click(go);
+    expect(w.of('unlock')).toHaveLength(1);
+    tick(1000);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
+  });
+  it('A3 폰 한 번 재개: 이미 내 조종권(다른 화면의 모두 정지) · 선 채 잠김이면 띠 「이어 가기」 한 번 = 풀기 → 0 → resume', async () => {
+    await stoppedSim('STANDING');
+    recv(lease('r7', PARK, 'L-mine'));
+    click($('[data-u1-runctl] button')!);
+    expect(w.of('lease.take')).toHaveLength(0);
+    expect(w.of('unlock')).toHaveLength(1);
+    expect($('[data-restart-ask]')).toBeNull();
+    tick(1000);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
+  });
   it('내 조종권 · 내 임무가 일시정지 · 잠금 풀림 · 시뮬(데모)이면 띠 「이어 가기」 = run.control resume 한 번 (PC RunCtl 과 같은 조건)', async () => {
     apis();
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
     click(btn('조종'));
     act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
-    expect($('[data-u1-runctl]')!.textContent).toContain('「다시 시작」 뒤');   // 잠겨 있으면 단추 대신 까닭
+    expect($('[data-u1-runctl]')!.textContent).toContain('「다시 시작」 뒤');   // 정지 확인 전(stop_applied 없음)에는 단추 대신 까닭
     expect($('[data-u1-runctl] button')).toBeNull();
     unlock(); tick(100);
     click($('[data-u1-runctl] button')!);
