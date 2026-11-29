@@ -1266,7 +1266,9 @@ export const EN: Record<string, string> = {
   '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
   // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
   '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
-  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received'
+  '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
+  // A7 순정 · 저수준 표시(lead 16:55)
+  '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
