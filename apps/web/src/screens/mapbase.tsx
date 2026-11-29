@@ -119,12 +119,20 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
   const bs = s.buildings.filter((b) => (b as { demo?: boolean }).demo === true);
   return bs.length ? { ...s, buildings: bs } : null;
 };
-/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 지도는 운영 현장 뒤에 둔다. */
+/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 지도는 운영 현장 뒤에 둔다.
+ *  같은 승인 판을 가리키는 층은 한 번만(앞 = 운영 현장 · 실패 47 충전 자리 층 목록에 같은 지도가 두 번) */
 export function approvedMapPlaces(places: Place[]) {
+  const seen = new Set<string>();
   return places.filter(({ site, building, floor }) => floor.approved_version_id
     && mapTabSite(site)?.buildings.some((b) => b.id === building.id))
-    .sort((a, b) => Number(purposeOf(a.site) === 'SIM') - Number(purposeOf(b.site) === 'SIM'));
+    .sort((a, b) => Number(purposeOf(a.site) === 'SIM') - Number(purposeOf(b.site) === 'SIM'))
+    .filter(({ floor }) => !seen.has(floor.approved_version_id!) && !!seen.add(floor.approved_version_id!));
 }
+/** 목록 이름: 이름이 겹치는 층만 앞에 현장 이름(같은 건물 · 층 이름이 다른 현장에 있을 때 가름 · 실패 47) */
+export const placeLabels = (list: readonly Place[], name: (p: Place) => string) => {
+  const base = list.map(name);
+  return base.map((t, i) => (base.indexOf(t) !== base.lastIndexOf(t) ? `${list[i].site.name} · ${t}` : t));
+};
 /** 지도 탭 데모 판(시안 공장 그림을 깐다): 데모 SIM 현장 안의 데모 건물(mapTabSite 와 같은 규칙). 실제 현장(REAL)은 서버 판 그대로 */
 export const demoBoard = (s: MapSite, b: MapBuilding) => purposeOf(s) !== 'REAL' && !!mapTabSite(s)?.buildings.some((x) => x.id === b.id);
 /** act = 안내 옆 단추 하나(휴지통으로 옮긴 뒤 «되돌리기») */

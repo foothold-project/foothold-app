@@ -1,6 +1,7 @@
 // 팀장 05:24 D8 · D10 · D12: PC 로봇 탭 조종 칸 · 확대 조종 (보기 표지 위 · 말하기는 정지 위 · 단축키 글 · 확대 지도 맞춤 · 아래 단추 가운데 · 조이스틱 안쪽)
 import { describe, expect, it } from 'vitest';
-import { KEY_HINT, KEY_HINT_ZOOM, VIEWS, VIEW_KEY, fitShift, hintText } from '../screens/u4/robotu4';
+import { KEY_HINT, KEY_HINT_ZOOM, STICK_TITLE, VIEWS, VIEW_KEY, fitShift, hintText } from '../screens/u4/robotu4';
+import { KEY } from '../serverdrive';
 import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 
@@ -32,9 +33,18 @@ describe('D10 말하기 · 단축키', () => {
     const d = rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk'), slotTop = 600 - 16 - (52 + 8 + 96);
     expect(slotTop - (ctlTop + px(d, 'top') + h)).toBe(8);
   });
-  it('단축키 글 = 팀장 글 그대로 · 확대도 같은 틀', () => {
-    expect(hintText(KEY_HINT)).toBe('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
-    expect(hintText(KEY_HINT_ZOOM)).toBe('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
+  it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 도 적음(실패 49) · 확대도 같은 틀', () => {
+    expect(hintText(KEY_HINT)).toBe('W S ↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+    expect(hintText(KEY_HINT_ZOOM)).toBe('W S ↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
+    const shown = (h: [string, string][]) => h.map(([k]) => k).join(' ');
+    const glyph: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+    for (const code of Object.keys(KEY)) for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h), code).toContain(glyph[code] ?? code.replace('Key', ''));
+    expect(Object.keys(KEY).some((c) => c === 'KeyQ' || c === 'KeyE')).toBe(false);   // Q · E 는 쓰지 않는 키(팀장 11-28 17:25) · 안내에도 없음
+    expect(shown(KEY_HINT)).not.toMatch(/\b[QE]\b/);
+  });
+  it('[49] 손잡이 툴팁 = 그 손잡이가 움직이는 축과 같은 키', () => {
+    expect(STICK_TITLE.L).toBe('왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)');
+    expect(STICK_TITLE.R).toBe('오른쪽 손잡이 · 좌우 = 돌기(A D)');
   });
   it('숫자 키는 글과 같게: 1 카메라 · 2 지도 · 3 라이다 · 4 깊이, 보기 고르개도 같은 차례', () => {
     expect(VIEW_KEY).toEqual({ Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' });

@@ -223,3 +223,19 @@ describe('D11 폰 u1: 조종 단추 막음 · 까닭은 PC 와 같은 규칙', (
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
   });
 });
+
+// 실패 50(W1 s34_10_zoom_take): 카메라 두 번 눌러 연 큰 보기에서 조종권 단추를 누르면 보기 조각(Viewed) → 조종 조각(Driven)으로 바뀌며 큰 보기가 닫혔다.
+// 고른 칸(view)처럼 큰 보기도 Robot1 이 쥔다 → 조각이 바뀌어도 그대로
+describe('[50] 큰 보기 · 조종 조각이 붙어도 머묾', () => {
+  it('운영자 · 남이 쥔 로봇: 큰 보기 → 조종권 요청(조종 조각 붙음) → 큰 보기 그대로', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, null, 'request')); });
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect($('[data-u4-zoom]')).not.toBeNull();
+    click(btn()!);
+    expect(w.of('lease.request').map((m) => m.robot)).toEqual(['r7']);
+    expect($('[data-u4-zoom]')).not.toBeNull();
+  });
+});

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { ChargePose, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { MapFrame, MapImage } from '../../mapframe';
-import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
+import { approvedMapPlaces, floorName, placeLabels, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
 import { Pick } from './pick';
 
@@ -78,7 +78,7 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
         {t.tree && !places.length ? null : <Pick label="충전 자리 층" style={{ flex: '1 1 160px', minWidth: 0 }} value={floor} onChange={(v) => { setFloor(v); setPt(null); setNote(''); }} attrs={{ 'data-charge-floor': '' }}
-          items={[{ value: '', label: '층 고르기' }, ...places.map((p) => ({ value: p.floor.id, label: `${p.building.name} ${floorName(p.floor.name)}` }))]} />}
+          items={[{ value: '', label: '층 고르기' }, ...placeLabels(places, (p) => `${p.building.name} ${floorName(p.floor.name)}`).map((label, i) => ({ value: places[i].floor.id, label }))]} />}
         <label className="mu" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>방향
           <input className="fld" type="number" inputMode="numeric" step={15} style={{ width: '72px' }} aria-label="충전 자리 방향 (도)" value={yaw} onChange={(e) => setYaw(e.target.value)} data-charge-yaw />°</label>
         <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
