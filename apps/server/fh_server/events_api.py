@@ -163,6 +163,7 @@ def install(app, DB, Identity, fail):
                 end: Annotated[C.UTCDateTime | None, Query(alias='to')] = None):
         if start and end and start > end:
             fail(400, 'VALIDATION', '시작 시각은 끝 시각보다 늦을 수 없습니다.')
+        code = [c for c in code or () if c] or None  # 빈 code= (값 없는 칸) 은 거르지 않음
         return dict(category=category, severity=severity, code=code, robot_id=robot_id, user_id=user_id,
                     run_id=run_id, source=source, q=(q or '').strip(), simulation=simulation,
                     has_clip=has_clip, start=start, end=end)
