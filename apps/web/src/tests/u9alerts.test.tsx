@@ -1,0 +1,339 @@
+// 알림(u9_5) 관절 온도 기준 · 소리 스위치(서버 단위 3 ed292210) 와 로봇 추가 거절 글(서버 단위 1 · 2). W10 11/30
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, ApiFail } from '../api';
+import type { User } from '../fake';
+import { en } from '../lang';
+import { ADD_FAIL, START_400, pairFail } from '../pairing';
+import { failText } from '../screens/u2/pairflow';
+import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
+import { ONLY_ADMIN } from '../screens/field-settings';
+import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ADMIN: User = { id: 'u-lead', name: '나', role: 'ORG_ADMIN' }, OP: User = { id: 'u-a', name: '운영자 A', role: 'OPERATOR' };
+const NEW = { battery_low_pct: 20, joint_temp_caution_c: 45, joint_temp_warning_c: 60, joint_temp_danger_c: 70, alert_sound: true };
+type Rep = { status: number; body?: unknown };
+let calls: { method: string; path: string; body?: unknown }[] = [];
+function serve(get: object, patch?: (body: Record<string, unknown>) => Rep) {
+  calls = [];
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://x'), method = init?.method ?? 'GET', path = url.pathname.replace('/api/v1', '');
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, path, body });
+    const rep: Rep = path === '/org/settings' ? (method === 'PATCH' && patch ? patch(body) : { status: 200, body: get })
+      : { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
+    return new Response(JSON.stringify(rep.body), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
+  });
+}
+const err = (status: number, code: string) => ({ status, body: { error: { code, message: `server ${code}`, detail: {} } } });
+let root: Root | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+async function open(who: User) {
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<SettingsU9 user={who} setMe={() => {}} refresh={() => {}} initial="alerts" />); });
+  await flush();
+}
+const LIVE0 = TEMP_EDIT.live;   // 배포 판의 값(지금 false) · 시험마다 되돌림
+afterEach(() => { TEMP_EDIT.live = LIVE0; act(() => root?.unmount()); root = null; box?.remove(); document.body.innerHTML = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
+const setVal = (el: HTMLInputElement, v: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const blur = async (el: HTMLElement) => { act(() => { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); }); await flush(); };
+const temp = (k: string) => $<HTMLInputElement>(`input[data-u9-temp="${k}"]`)!;
+const TEMPS_SHOWN = () => [...box.querySelectorAll('[data-u9-temp]')].map((e) => e.textContent);
+const patches = () => calls.filter((c) => c.method === 'PATCH');
+
+describe('관절 온도 기준 순서 검사(tempCheck)', () => {
+  const stored = { joint_temp_caution_c: 50, joint_temp_warning_c: 60, joint_temp_danger_c: 70 };
+  it('저장값과 합쳐 주의 < 경고 < 위험이 아니면 순서 글, 맞으면 빈 글', () => {
+    expect(tempCheck(stored, 'joint_temp_caution_c', '55')).toBe('');
+    expect(tempCheck(stored, 'joint_temp_caution_c', '60')).toBe(TEMP_ORDER);
+    expect(tempCheck(stored, 'joint_temp_warning_c', '75')).toBe(TEMP_ORDER);
+    expect(tempCheck(stored, 'joint_temp_danger_c', '60')).toBe(TEMP_ORDER);
+  });
+  it('정수 · 범위: 주의 · 경고 30~100, 위험 30~110', () => {
+    expect(tempCheck(stored, 'joint_temp_caution_c', '20')).toBe('30 ~ 100 °C 정수로 넣으세요.');
+    expect(tempCheck(stored, 'joint_temp_caution_c', '55.5')).toBe('30 ~ 100 °C 정수로 넣으세요.');
+    expect(tempCheck(stored, 'joint_temp_danger_c', '105')).toBe('');
+    expect(tempCheck(stored, 'joint_temp_danger_c', '111')).toBe('위험은 30 ~ 110 °C 정수로 넣으세요.');
+  });
+  it('서버 거절 글: 422 = 순서 · 400 = 범위 · 403 = 총괄만', () => {
+    expect(alertFail(new ApiFail(422, 'VALIDATION', 'x'))).toBe(TEMP_ORDER_422);
+    expect(alertFail(new ApiFail(400, 'VALIDATION', 'x'))).toBe(TEMP_RANGE_400);
+    expect(alertFail(new ApiFail(403, 'FORBIDDEN', 'x'))).toBe(ONLY_ADMIN);
+  });
+});
+
+describe('알림(u9_5) 화면', () => {
+  it('지금(TEMP_EDIT.live = false): 총괄도 세 기준을 고칠 수 없음 · 값은 보이고 잠근 까닭 한 줄 · 소리는 그대로 저장', async () => {
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect(TEMPS_SHOWN()).toEqual(['45 °C', '60 °C', '70 °C']);
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(TEMP_LOCKED);
+    expect($('[data-u9-sound]')!.getAttribute('aria-disabled')).toBeNull();
+    act(() => $('[data-u9-sound]')!.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
+  });
+  it('총괄(열린 판): 세 칸에 서버 값, 순서가 틀리면 칸 옆 글 · 보내지 않음, 맞으면 그 칸만 PATCH', async () => {
+    TEMP_EDIT.live = true;
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect(temp('joint_temp_caution_c').value).toBe('45');
+    expect(temp('joint_temp_danger_c').value).toBe('70');
+    setVal(temp('joint_temp_caution_c'), '65'); await blur(temp('joint_temp_caution_c'));
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_ORDER);
+    expect(temp('joint_temp_caution_c').getAttribute('aria-invalid')).toBe('true');
+    expect(temp('joint_temp_caution_c').closest('.inp')!.classList.contains('bad')).toBe(true);
+    expect(patches()).toHaveLength(0);
+    setVal(temp('joint_temp_caution_c'), '55'); await blur(temp('joint_temp_caution_c'));
+    expect(patches().map((c) => c.body)).toEqual([{ joint_temp_caution_c: 55 }]);
+    expect($('#u9-temp-why')).toBeNull();
+    expect($('[data-u9-temp-note]')!.textContent).toBe(TEMP_LIMITS);
+  });
+  it('서버 422 는 순서 글로, 400 은 범위 글로 칸 옆에(열린 판)', async () => {
+    TEMP_EDIT.live = true;
+    let rep = err(422, 'VALIDATION');
+    serve(NEW, () => rep);
+    await open(ADMIN);
+    setVal(temp('joint_temp_warning_c'), '65'); await blur(temp('joint_temp_warning_c'));
+    expect(patches()).toHaveLength(1);
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_ORDER_422);
+    rep = err(400, 'VALIDATION');
+    setVal(temp('joint_temp_warning_c'), '66'); await blur(temp('joint_temp_warning_c'));
+    expect($('#u9-temp-why')!.textContent).toBe(TEMP_RANGE_400);
+    expect(box.textContent).not.toContain('server VALIDATION');
+  });
+  it('운영자: 값은 읽기만(입력 칸 없음) · 까닭 「총괄만」 · 소리 스위치 잠김', async () => {
+    serve(NEW);
+    await open(OP);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp="joint_temp_caution_c"]')!.textContent).toBe('45 °C');
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(TEMP_LOCKED);
+    const sw = $('[data-u9-sound]')!;
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    act(() => sw.click()); await flush();
+    expect(patches()).toHaveLength(0);
+  });
+  it('운영자(열린 판): 그래도 읽기만 · 까닭은 「총괄만」', async () => {
+    TEMP_EDIT.live = true;
+    serve(NEW);
+    await open(OP);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp-admin]')!.textContent).toBe(ONLY_ADMIN);
+  });
+  it('소리: 스위치는 저장만 된다고 밝히고, 누르면 alert_sound 만 PATCH', async () => {
+    serve(NEW, (b) => ({ status: 200, body: { ...NEW, ...b } }));
+    await open(ADMIN);
+    expect($('[data-u9-sound-note]')!.textContent).toBe(SOUND_STORED);
+    const sw = $('[data-u9-sound]')!;
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    act(() => sw.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
+    expect($('[data-u9-sound]')!.getAttribute('aria-checked')).toBe('false');
+  });
+  it('옛 서버(칸 없음): 시안 값 50 · 60 · 70 읽기만 + 서버 기능 없음 까닭 · 소리는 변경 불가', async () => {
+    serve({ battery_low_pct: 20 });
+    await open(ADMIN);
+    expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
+    expect($('[data-u9-temp-note]')!.textContent).toBe(TEMP_NO_SERVER);
+    expect($('[data-u9-sound]')).toBeNull();
+  });
+  it('새 글은 모두 영어 사전에 있다', () => {
+    for (const k of [TEMP_LOCKED, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
+      expect(en(k), k).toMatch(/^[^가-힣]+$/);
+  });
+});
+
+describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
+  const CODES: [string, number][] = [['SIM_START_POINT_UNKNOWN', 422], ['SIM_START_OUT_OF_BOUNDS', 422], ['SIM_START_BLOCKED', 422], ['SIM_START_MAP_MISSING', 409], ['ROBOT_NAME_TAKEN', 409], ['FLOOR_NOT_FOUND', 404], ['SIM_SPAWN_UNSUPPORTED', 409], ['SIM_SLOT_ALREADY_RUNNING', 409]];
+  it('연결 확인(failText): 각 코드가 서버 글 대신 읽을 글 · 영어 있음 · 층 없음 404 를 코드 만료로 읽지 않음', () => {
+    for (const [code, status] of CODES) {
+      const t = failText(new ApiFail(status, code, `server ${code}`));
+      expect(t, code).toBe(ADD_FAIL[code]);
+      expect(t).not.toContain('server');
+      expect(en(t), code).toMatch(/^[^가-힣]+$/);
+    }
+    expect(ADD_FAIL.FLOOR_NOT_FOUND).not.toContain('코드');
+    for (const [code, status] of CODES) expect(pairFail(new ApiFail(status, code, 'x')), code).toBe(ADD_FAIL[code]);
+    expect(en(START_400)).toMatch(/^[^가-힣]+$/);
+  });
+  it('그냥 404(코드 없음 · NOT_FOUND · PAIRING_NOT_FOUND)는 「코드 만료」, 404 FLOOR_NOT_FOUND 는 층 글', () => {
+    for (const code of ['NOT_FOUND', 'PAIRING_NOT_FOUND', '']) {
+      expect(failText(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+      expect(pairFail(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+    }
+    expect(failText(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
+    expect(pairFail(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
+  });
+  it('시뮬 추가: 시작 거절 코드를 읽을 글로 보인다', async () => {
+    vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }], slots: ['s1'] } as never);
+    vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
+    const start = vi.spyOn(api, 'simStart');
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    await flush();
+    for (const [code, status] of CODES.slice(0, 4)) {
+      start.mockRejectedValueOnce(new ApiFail(status, code, `server ${code}`));
+      const pick = $<HTMLButtonElement>('button[aria-label="지도"]', document)!;
+      if (pick.closest('[data-pick-value]')!.getAttribute('data-pick-value') !== 'w1') { act(() => pick.click()); await flush(); act(() => $<HTMLElement>('[data-pick="w1"]', document)!.click()); await flush(); }
+      setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+      act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush();
+      expect($('[role="alert"]', document)!.textContent, code).toBe(ADD_FAIL[code]);
+    }
+  });
+});
+
+describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () => {
+  const WP = [{ id: 'wp-a', name: '입구', x: 1, y: 2, yaw: 0 }, { id: 'wp-b', name: '창고 앞', x: 3, y: 4, yaw: 1 }];
+  const ver = (status = 'APPROVED') => ({ id: 'mv-1', floor_id: 'fl-1', status, width: 100, height: 80, resolution: 0.05, origin: [0, 0, 0], features: { zones: [], waypoints: WP, connectors: [], edits: [] } });
+  async function openAdd(status = 'APPROVED') {
+    vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', description: '', spawn_floor_ids: ['l1'], floors: [{ floor_id: 'fl-1', name: '1층', floor_z: 0, map_version_id: 'mv-1', ros_floor_id: 'l1' }] }], slots: ['s1'] } as never);
+    vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
+    vi.spyOn(api, 'version').mockResolvedValue(ver(status) as never);
+    vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    await flush();
+    await choose('지도', 'w1');
+    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+    return start;
+  }
+  const choose = async (label: string, v: string) => { act(() => $<HTMLButtonElement>(`button[aria-label="${label}"]`, document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
+  const go = async () => { act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush(); };
+  const body = (s: { mock: { calls: unknown[][] } }) => s.mock.calls[0][0] as Record<string, unknown>;
+
+  it('startOf: 기본 = 빈 칸 · 지점 = waypoint_id 만 · 좌표 = x · y 만 · 빈 좌표 = 까닭', () => {
+    expect(startOf({ kind: 'default' })).toEqual({});
+    expect(startOf({ kind: 'waypoint', id: 'wp-a' })).toEqual({ start: { waypoint_id: 'wp-a' } });
+    expect(startOf({ kind: 'xy', x: '1.5', y: '-2' })).toEqual({ start: { x: 1.5, y: -2 } });
+    expect(startOf({ kind: 'xy', x: '', y: '2' })).toBe(XY_WHY);
+    expect(startOf({ kind: 'xy', x: 'a', y: '2' })).toBe(XY_WHY);
+  });
+  it('기본 출발점은 start 키를 보내지 않음', async () => {
+    const start = await openAdd();
+    await go();
+    expect(body(start)).toEqual({ world_id: 'w1', robot_id: 's1', spawn_floor_id: 'l1' });
+  });
+  it('승인 지도 지점을 고르면 start = { waypoint_id } 만', async () => {
+    const start = await openAdd();
+    expect([...document.querySelectorAll('[data-pick]')]).toHaveLength(0);
+    await choose('출발점', 'wp:wp-b');
+    await go();
+    expect(body(start).start).toEqual({ waypoint_id: 'wp-b' });
+  });
+  it('지도에서 찍기는 start = { x, y } 만 · 비면 보내지 않고 까닭', async () => {
+    const start = await openAdd();
+    await choose('출발점', 'xy');
+    expect($('[data-start-xy] svg[aria-label="시작 자리 찍기"]', document)).toBeTruthy();
+    await go();
+    expect(start).not.toHaveBeenCalled();
+    expect($('[role="alert"]', document)!.textContent).toBe(XY_WHY);
+    setVal($<HTMLInputElement>('input[name="start_x"]', document)!, '1.25');
+    setVal($<HTMLInputElement>('input[name="start_y"]', document)!, '2.5');
+    await go();
+    expect(body(start).start).toEqual({ x: 1.25, y: 2.5 });
+  });
+  it('시작 자리를 보낸 400 VALIDATION = START_400 · 시작 자리 거절 코드 = 읽을 글', async () => {
+    const start = await openAdd();
+    await choose('출발점', 'wp:wp-a');
+    start.mockRejectedValueOnce(new ApiFail(400, 'VALIDATION', 'server x'));
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(START_400);
+    start.mockRejectedValueOnce(new ApiFail(409, 'SIM_SPAWN_UNSUPPORTED', 'server x'));
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(ADD_FAIL.SIM_SPAWN_UNSUPPORTED);
+  });
+  it('이름 128 자 넘으면 보내지 않음 · 승인 판이 아니면 기본 출발점만', async () => {
+    const start = await openAdd('PENDING');
+    expect($<HTMLButtonElement>('button[aria-label="출발점"]', document)!.disabled).toBe(true);
+    expect($('[data-start-why]', document)!.textContent).toContain('승인 판이 아니라');
+    const input = $<HTMLInputElement>('input[name="name"]', document)!;
+    input.removeAttribute('maxlength');
+    setVal(input, 'x'.repeat(129));
+    await go();
+    expect(start).not.toHaveBeenCalled();
+    expect($('[role="alert"]', document)!.textContent).toBe(NAME_WHY);
+  });
+});
+
+describe('임시 비밀번호 다시 발급(서버 단위 4 · 배포 전)', () => {
+  const FAKE = 'fake-temp-0000';   // 시험용 가짜 글(실제 비밀번호 아님)
+  const UU = (id: string, name: string, role: string) => ({ id, username: id, display_name: name, role, locked: id === 'u-b', robot_ids: [], created_at: '2026-11-01T00:00:00Z' });
+  let rep: Rep = { status: 204 };
+  function serveUsers() {
+    calls = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://x').pathname.replace('/api/v1', ''), method = init?.method ?? 'GET';
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const r: Rep = path === '/users' ? { status: 200, body: { items: [UU('u-lead', '나', 'ORG_ADMIN'), UU('u-b', '운영자 B', 'OPERATOR')], next_cursor: null } }
+        : path === '/robots' || path.endsWith('/sessions') || path === '/events' ? { status: 200, body: { items: [], next_cursor: null } }
+        : method === 'POST' && path === '/users/u-b/password' ? rep : { status: 404, body: { error: { code: 'NOT_FOUND', message: 'x', detail: {} } } };
+      return new Response(r.status === 204 ? null : typeof r.body === 'string' ? r.body : JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+    });
+  }
+  async function openReset() {
+    serveUsers();
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SettingsU9 user={ADMIN} setMe={() => {}} refresh={() => {}} initial="users" />); });
+    await flush();
+    act(() => $<HTMLElement>('[data-u9-reset="u-b"]')!.click()); await flush();
+    return $<HTMLFormElement>('form[data-u9-reset-form]')!;
+  }
+  const pw = () => $<HTMLInputElement>('form[data-u9-reset-form] input[name="temp_password"]');
+  const send = async () => { act(() => { $<HTMLFormElement>('form[data-u9-reset-form]')!.requestSubmit(); }); await flush(); };
+  const posts = () => calls.filter((c) => c.method === 'POST');
+
+  it('창: 세션이 끝나고 잠긴 계정은 잠긴 채라고 알림 · 칸은 password 꼴 · 내 줄에는 없음', async () => {
+    const form = await openReset();
+    expect($('[data-u9-reset="u-lead"]')).toBeNull();
+    expect(form.querySelector('[data-u9-reset-warn]')!.textContent).toContain('로그인이 모두 끝납니다');
+    expect(form.querySelector('[data-u9-reset-warn]')!.textContent).toContain('잠긴 계정은 잠긴 채로');
+    expect(pw()!.type).toBe('password');
+  });
+  it('보내면 POST /users/{id}/password { temp_password } · 204 면 창이 닫히고 값이 어디에도 남지 않음', async () => {
+    const log = vi.spyOn(console, 'log'), info = vi.spyOn(console, 'info');
+    rep = { status: 204 };
+    await openReset();
+    setVal(pw()!, FAKE); await send();
+    expect(posts()).toEqual([{ method: 'POST', path: '/users/u-b/password', body: { temp_password: FAKE } }]);
+    expect($('form[data-u9-reset-form]')).toBeNull();
+    expect(box.textContent).toContain(PW_RESET_DONE);
+    expect(document.body.innerHTML).not.toContain(FAKE);
+    expect([...log.mock.calls, ...info.mock.calls].flat().join(' ')).not.toContain(FAKE);
+  });
+  it('닫으면 칸을 비움(다시 열면 빈 칸)', async () => {
+    await openReset();
+    setVal(pw()!, FAKE);
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('form[data-u9-reset-form] button')].find((b) => b.textContent === '취소')!.click()); await flush();
+    expect($('form[data-u9-reset-form]')).toBeNull();
+    act(() => $<HTMLElement>('[data-u9-reset="u-b"]')!.click()); await flush();
+    expect(pw()!.value).toBe('');
+    expect(posts()).toHaveLength(0);
+  });
+  it('거절 글: 403 · 409 SELF_PASSWORD_RESET · 404(봉투 있음) · 경로 없는 옛 서버(404 · 405 봉투 없음)', () => {
+    expect(resetFail(new ApiFail(403, 'FORBIDDEN', 'x', true))).toBe('총괄만 임시 비밀번호를 다시 발급할 수 있습니다.');
+    expect(resetFail(new ApiFail(409, 'SELF_PASSWORD_RESET', 'x', true))).toContain('내 계정은');
+    expect(resetFail(new ApiFail(404, 'NOT_FOUND', 'x', true))).toContain('이 사용자를 찾을 수 없습니다');
+    expect(resetFail(new ApiFail(404, 'INTERNAL_ERROR', 'x', false))).toBe(PW_NO_SERVER);
+    expect(resetFail(new ApiFail(405, 'INTERNAL_ERROR', 'x', false))).toBe(PW_NO_SERVER);
+    for (const t of [PW_NO_SERVER, PW_RESET_DONE, resetFail(new ApiFail(409, 'SELF_PASSWORD_RESET', 'x', true)), '임시 비밀번호 다시 발급', '이 사용자의 로그인이 모두 끝납니다(휴대폰 출입증 포함). 잠긴 계정은 잠긴 채로 둡니다.'])
+      expect(en(t), t).toMatch(/^[^가-힣]+$/);
+  });
+  it('배포 전 서버(경로 없음 404 · 본문 FastAPI 꼴): 깨지지 않고 「서버가 아직 이 기능을 주지 않습니다」 · 칸은 비움', async () => {
+    rep = { status: 404, body: '{"detail":"Not Found"}' };
+    await openReset();
+    setVal(pw()!, FAKE); await send();
+    expect($('form[data-u9-reset-form] [role="alert"]')!.textContent).toBe(PW_NO_SERVER);
+    expect(pw()!.value).toBe('');
+    rep = { status: 405, body: '{"detail":"Method Not Allowed"}' };
+    setVal(pw()!, FAKE); await send();
+    expect($('form[data-u9-reset-form] [role="alert"]')!.textContent).toBe(PW_NO_SERVER);
+  });
+});

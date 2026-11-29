@@ -48,7 +48,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'account' && <Account user={c.user} admin={admin} cancel={c.cancel} logout={c.logout} openPw={() => setPw(true)} setMe={c.setMe} />}
     {at === 'users' && admin && <Users me={c.user} cancel={c.cancel} />}
     {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
-    {at === 'alerts' && <Alerts cancel={c.cancel} />}
+    {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
     {at === 'controls' && <Controls openVoiceGuide={() => {
       setPage('voice');
@@ -84,7 +84,14 @@ const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now)
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
 const FIXED_SETTING = <span className="mu2">설정에서 변경할 수 없음</span>;
-const NO_TEMP = '임시 비밀번호를 다시 만드는 서버 기능이 아직 없습니다. 새 계정을 만들 때만 임시 비밀번호를 줍니다.';
+/** 임시 비밀번호 다시 발급(서버 단위 4 cf56cf89, 배포 전): 거절 → 읽을 글. 경로가 없는 옛 서버(봉투 없는 404 · 405)는 기능 없음 */
+export const PW_NO_SERVER = '서버가 아직 이 기능을 주지 않습니다';
+export const PW_RESET_DONE = '임시 비밀번호를 다시 정했습니다. 그 사용자는 새 임시 비밀번호로 다시 로그인해야 합니다.';
+export const resetFail = (f: ApiFail) => (f.status === 404 || f.status === 405) && !f.said ? PW_NO_SERVER
+  : f.code === 'SELF_PASSWORD_RESET' ? '내 계정은 여기서 바꿀 수 없습니다. 계정 화면의 비밀번호 바꾸기를 쓰세요.'
+  : f.status === 403 ? '총괄만 임시 비밀번호를 다시 발급할 수 있습니다.'
+  : f.status === 404 ? '이 사용자를 찾을 수 없습니다. 목록을 새로 받은 뒤 다시 하세요.'
+  : f.status === 400 ? '임시 비밀번호는 1 ~ 1024 자로 넣으세요.' : f.message;
 const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
   <div {...ni('account')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>계정</div><h5>현장</h5>
@@ -163,7 +170,7 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
 }
 
 function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
-  const [n, setN] = useState(0), [at, setAt] = useState(0), [logAt, setLogAt] = useState(0), [adding, setAdding] = useState(false), [why, setWhy] = useState(''), [sel, setSel] = useState(''), [made, setMade] = useState('');   // made = 방금 만든 계정, 창을 닫으면 바로 고친다(지금 판처럼 만든 계정을 고름)
+  const [n, setN] = useState(0), [at, setAt] = useState(0), [logAt, setLogAt] = useState(0), [adding, setAdding] = useState(false), [why, setWhy] = useState(''), [sel, setSel] = useState(''), [made, setMade] = useState(''), [reset, setReset] = useState<ApiUser | null>(null);   // made = 방금 만든 계정, 창을 닫으면 바로 고친다(지금 판처럼 만든 계정을 고름)
   const data = useLoad(async () => {
     const [users, robots] = await Promise.all([api.users(cancel), api.robots('all', cancel)]);
     const seen = await Promise.all(users.map(async (u) => (await api.sessions(u.id, cancel)).reduce((m, x) => (x.last_seen_at > m ? x.last_seen_at : m), '')));
@@ -183,7 +190,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = users.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
         <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
-        <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} aria-disabled="true" onClick={() => setWhy(NO_TEMP)}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호</button>}</td></tr>; })}</tbody></table>
+        <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
     : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.</p>}</div>
   <div className="pane" style={{left:"1332px",top:"160px",width:"564px",height:"640px"}} aria-label="권한">
@@ -204,9 +211,38 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     {log.err && <Why alert>{log.err}</Why>}
     {log.v && !changes.length && <Why>바꾼 기록이 없습니다.</Why>}
     {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
+  {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && users.some((u) => u.id === sel) && <EditUser u={users.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
     put={() => setN(n + 1)} gone={(t) => { setSel(''); setWhy(t); setN(n + 1); }} />}
+  </>;
+}
+
+/** 임시 비밀번호 다시 발급 창(u9_2 창 꼴): 총괄이 남의 임시 비밀번호를 직접 넣는다. 칸은 password 꼴 · 보낸 뒤 · 닫으면 비움 · 어디에도 적지 않음.
+ *  창이 사라지면(닫기 · 성공) 값도 함께 사라진다(상태가 이 창 안에만 있음) */
+function ResetPassword({ u, close, done, cancel }: { u: ApiUser; close: () => void; done: () => void; cancel?: AbortSignal }) {
+  const [pw, setPw] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const shut = () => { setPw(''); close(); };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!pw || pw.length > 1024) return setMsg('임시 비밀번호는 1 ~ 1024 자로 넣으세요.');
+    setBusy(true); setMsg('');
+    try { await api.resetPassword(u.id, pw, cancel); setPw(''); done(); }
+    catch (err) { setPw(''); setMsg(resetFail(err as ApiFail)); }
+    finally { setBusy(false); }
+  };
+  return <>
+  <div className="scrim" onClick={shut} />
+  <form className="g modal" style={{width:"560px"}} role="dialog" aria-modal="true" aria-label="임시 비밀번호 다시 발급" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') shut(); }} noValidate data-u9-reset-form>
+    <div className="row" style={{justifyContent:"space-between"}}><span className="ttl">임시 비밀번호 다시 발급</span><span className="mu2" translate="no">{u.display_name}</span></div>
+    <p style={{fontSize:"14px",fontWeight:700,marginTop:"18px",lineHeight:1.6}} data-u9-reset-warn>이 사용자의 로그인이 모두 끝납니다(휴대폰 출입증 포함). 잠긴 계정은 잠긴 채로 둡니다.</p>
+    <label style={{display:"block",marginTop:"18px"}}><div className="lab">새 임시 비밀번호</div><div className="inp"><input type="password" name="temp_password" autoComplete="new-password" maxLength={1024} value={pw} autoFocus onChange={(e) => setPw(e.target.value)} /></div></label>
+    {msg ? <p role="alert" style={{fontSize:"13px",color:"#b8361f",fontWeight:700,marginTop:"14px"}}>{msg}</p>
+    : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px",lineHeight:1.6}}>보낸 뒤에는 다시 보이지 않습니다. 본인에게 전할 방법을 먼저 정하세요.</p>}
+    <div style={{display:"flex",gap:"10px",marginTop:"22px"}}>
+      <button type="button" className="mbtn sec" style={{flex:1}} onClick={shut}>취소</button>
+      <button type="submit" className="btnp mbtn" style={{flex:1}} disabled={busy}>다시 발급</button></div></form>
   </>;
 }
 
@@ -280,11 +316,56 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
   </>;
 }
 
-/** 알림(u9_5). 관절 온도 단계 · 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
- *  배터리 주의 = 조직 설정 battery_low_pct. 켜고 끄는 스위치는 서버 값이 없어 잠근다(lock) */
-function Alerts({ cancel }: { cancel?: AbortSignal }) {
-  const org = useLoad(() => api.settings(cancel), []);
-  const low = org.v?.battery_low_pct;
+type Temp = 'joint_temp_caution_c' | 'joint_temp_warning_c' | 'joint_temp_danger_c';
+/** 관절 온도 세 칸: 계약 이름 · 시안 눈금 자리(px) · 위 끝 · 화면 이름(서버 ed292210: 주의 · 경고 30~100, 위험 30~110 정수) */
+const TEMPS: { k: Temp; x: number; max: number; label: string; design: number }[] = [
+  { k: 'joint_temp_caution_c', x: 558, max: 100, label: '주의 시작 온도', design: 50 },
+  { k: 'joint_temp_warning_c', x: 838, max: 100, label: '경고 시작 온도', design: 60 },
+  { k: 'joint_temp_danger_c', x: 1118, max: 110, label: '위험 시작 온도', design: 70 },
+];
+export const TEMP_ORDER = '주의 < 경고 < 위험 순으로 넣으세요.';
+export const TEMP_ORDER_422 = '저장된 다른 기준과 순서가 맞지 않아 저장하지 않았습니다. 주의 < 경고 < 위험 순으로 고치세요.';
+export const TEMP_RANGE_400 = '범위 밖 값이라 저장하지 않았습니다. 주의 · 경고는 30 ~ 100, 위험은 30 ~ 110 °C 정수입니다.';
+/** 관절 온도 한계(서버 ed292210 · app-lx): 화면에 그대로 밝힌다 */
+export const TEMP_LIMITS = '시뮬은 50 · 60 °C 를 넘을 때만 보고해 50 °C 아래 기준은 아직 효과가 없습니다. 위험 단계는 화면 표시만 합니다. 실기는 서버 온도 알림이 아직 없습니다.';
+/** 관절 온도 기준을 고칠 수 있나(app-lx reviewer 조건 11/30): 시뮬 데모 에이전트는 50 · 60 °C 를 처음 넘을 때만 보고해 기준을 올리면 알림이 빠진다.
+ *  시뮬 보고를 고친 판이 배포되면 live = true 로 연다(값 보이기 · 화면 검사 코드는 그대로 둠). 시험은 이 값을 바꿔 열린 판을 본다 */
+export const TEMP_EDIT = { live: false };
+export const TEMP_LOCKED = '시뮬이 50 · 60 °C 를 처음 넘을 때만 알려 기준을 올리면 알림이 빠집니다. 시뮬 보고를 고친 뒤 열립니다.';
+export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
+/** 소리 스위치(alert_sound): 값은 저장되지만 소리를 내는 곳이 아직 없다(서버 ed292210) → 스위치는 열고 「저장만」 을 밝힌다 */
+export const SOUND_STORED = '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.';
+/** 한 칸 검사: 정수 · 범위, 그리고 서버가 합쳐 볼 저장값(stored)과 순서. 맞으면 '' */
+export function tempCheck(stored: Record<Temp, number>, k: Temp, raw: string): string {
+  const t = TEMPS.find((x) => x.k === k)!, n = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  if (!Number.isInteger(n) || n < 30 || n > t.max) return t.max === 110 ? '위험은 30 ~ 110 °C 정수로 넣으세요.' : '30 ~ 100 °C 정수로 넣으세요.';
+  const v = { ...stored, [k]: n };
+  return v.joint_temp_caution_c < v.joint_temp_warning_c && v.joint_temp_warning_c < v.joint_temp_danger_c ? '' : TEMP_ORDER;
+}
+/** PATCH /org/settings 거절 → 읽을 글: 422 = 순서(저장값과 합쳐 본 것) · 400 = 범위 · 형식 · 403 = 총괄만 */
+export const alertFail = (f: ApiFail) => f.status === 422 ? TEMP_ORDER_422 : f.status === 400 ? TEMP_RANGE_400 : f.status === 403 ? ONLY_ADMIN : f.message;
+
+/** 알림(u9_5). 관절 온도 단계 = 조직 설정 joint_temp_*_c(총괄만 바꿈 · 옛 서버면 시안 값 50 · 60 · 70 + 까닭). 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
+ *  배터리 주의 = 조직 설정 battery_low_pct. 소리 = alert_sound(저장만 · 소리 내는 곳 없음을 밝힘) */
+function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
+  const org = useOrgSettings(cancel, alertFail);
+  const low = org.v?.battery_low_pct, sound = org.v?.alert_sound;
+  const c = org.v?.joint_temp_caution_c, w = org.v?.joint_temp_warning_c, d = org.v?.joint_temp_danger_c;
+  const temps = c != null && w != null && d != null ? { joint_temp_caution_c: c, joint_temp_warning_c: w, joint_temp_danger_c: d } : null;
+  const [draft, setDraft] = useState<Partial<Record<Temp, string>>>({}), [bad, setBad] = useState<{ k: Temp | 'alert_sound'; why: string } | null>(null);
+  const edit = TEMP_EDIT.live && admin && !!temps;
+  const commit = async (k: Temp) => {
+    const raw = draft[k];
+    if (!temps || raw == null || org.busy) return;
+    if (raw.trim() === String(temps[k])) { setDraft(({ [k]: _, ...x }) => x); setBad(null); return; }
+    const why = tempCheck(temps, k, raw);
+    if (why) { setBad({ k, why }); return; }
+    setBad(null);
+    if (await org.save({ [k]: Number(raw.trim()) })) setDraft(({ [k]: _, ...x }) => x); else setBad({ k, why: '' });   // why '' = 서버 글(org.err)
+  };
+  const flip = async () => { if (admin && sound != null && !org.busy) { setBad(null); if (!await org.save({ alert_sound: !sound })) setBad({ k: 'alert_sound', why: '' }); } };
+  const why = (k: Temp | 'alert_sound') => bad?.k === k ? bad.why || org.err : '';
+  const tempWhy = TEMPS.find((t) => why(t.k));
   return <>
   <div className="hd"><span className="ttl">알림</span>
     <p>언제 알릴지 정합니다. 단계마다 숫자와 글을 함께 보여 줍니다.</p></div>
@@ -299,13 +380,18 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
       <div style={{position:"absolute",left:"854.0px",top:"55px",fontSize:"15px",fontWeight:800,color:"#fff",textShadow:"0 1px 2px rgba(0,0,0,.3)"}}>경고</div>
       <div style={{position:"absolute",left:"1120.0px",width:"276.0px",top:"44px",height:"44px",borderRadius:"10px",background:"#ff4d4f",opacity:0.95,boxShadow:"inset 0 1px 0 rgba(255,255,255,.3)"}} />
       <div style={{position:"absolute",left:"1134.0px",top:"55px",fontSize:"15px",fontWeight:800,color:"#fff",textShadow:"0 1px 2px rgba(0,0,0,.3)"}}>위험</div>
-      <div style={{position:"absolute",left:"558.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>50 °C</div>
-      <div style={{position:"absolute",left:"558.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} />
-      <div style={{position:"absolute",left:"838.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>60 °C</div>
-      <div style={{position:"absolute",left:"838.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} />
-      <div style={{position:"absolute",left:"1118.0px",top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}}>70 °C</div>
-      <div style={{position:"absolute",left:"1118.0px",top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} /></div>
-    <div className="row" style={{gap:"28px",marginTop:"22px",fontSize:"14.5px",fontWeight:700}}><span className="row" style={{gap:"8px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>모터 보호 기능이 작동하면 온도와 상관없이 위험</span><span className="row mu2" style={{gap:"8px",fontWeight:600}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>알림은 로봇을 세우지 않고, 멈출지 물어봅니다.</span></div></div>
+      {TEMPS.map((t) => <div key={t.k}>
+        {edit ? <div className={why(t.k) ? 'inp bad' : 'inp'} style={{position:"absolute",left:`${t.x}px`,top:"-6px",transform:"translateX(-50%)",height:"38px",width:"112px",padding:"0 10px",gap:"4px"}}>
+          <input type="number" min={30} max={t.max} step={1} inputMode="numeric" aria-label={t.label} aria-invalid={!!why(t.k) || undefined} aria-describedby={why(t.k) ? 'u9-temp-why' : undefined}
+            value={draft[t.k] ?? String(temps![t.k])} readOnly={org.busy} onChange={(e) => { const v = e.target.value; setDraft((x) => ({ ...x, [t.k]: v })); }}
+            onBlur={() => commit(t.k)} onKeyDown={(e) => { if (e.key === 'Enter') commit(t.k); }} data-u9-temp={t.k}
+            style={{width:"58px",background:"transparent",border:0,color:"inherit",font:"inherit",fontSize:"20px",fontWeight:800,textAlign:"right",outline:"none"}} /><span style={{fontSize:"16px",fontWeight:800}}>°C</span></div>
+        : <div style={{position:"absolute",left:`${t.x}px`,top:"0",fontSize:"22px",fontWeight:800,transform:"translateX(-50%)"}} data-u9-temp={t.k}>{temps?.[t.k] ?? t.design} °C</div>}
+        <div style={{position:"absolute",left:`${t.x}px`,top:"34px",width:"2px",height:"64px",background:"rgba(255,255,255,.55)"}} /></div>)}
+      {tempWhy && <div id="u9-temp-why" role="alert" className="why" style={{position:"absolute",left:`${tempWhy.x - 56}px`,top:"100px",margin:0,whiteSpace:"nowrap",color:"#ff4d4f",fontSize:"12.5px"}} data-why>{why(tempWhy.k)}</div>}</div>
+    <div className="row" style={{gap:"28px",marginTop:"22px",fontSize:"14.5px",fontWeight:700}}><span className="row" style={{gap:"8px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>모터 보호 기능이 작동하면 온도와 상관없이 위험</span><span className="row mu2" style={{gap:"8px",fontWeight:600}}><svg className="ic" viewBox="0 0 24 24" style={{width:"18px",height:"18px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>알림은 로봇을 세우지 않고, 멈출지 물어봅니다.</span></div>
+    {org.v && temps && !edit && <div className="why" style={{marginTop:"12px",color:"#f2b705"}} data-u9-temp-admin>{TEMP_EDIT.live ? ONLY_ADMIN : TEMP_LOCKED}</div>}
+    {org.v && <p className="why" style={{marginTop:temps && !edit ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-note data-why>{temps ? TEMP_LIMITS : TEMP_NO_SERVER}</p>}</div>
   <div className="pane" style={{left:"368px",top:"464px",width:"560px",height:"300px"}}>
     <div className="ph"><span className="ttl">이상 감지</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="rw" style={{minHeight:"76px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>
@@ -329,8 +415,9 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
       <div className="r"><span className="mu2">항상 표시</span></div></div>
     <PushSettings cancel={cancel} />
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
-      <div>소리</div>
-      <div className="r">{FIXED_SETTING}</div></div></div>
+      <div>소리{sound != null && <small data-u9-sound-note>{!admin ? ONLY_ADMIN : why('alert_sound') || SOUND_STORED}</small>}</div>
+      <div className="r">{sound == null ? FIXED_SETTING : <span className={`sw${sound ? ' on' : ''}${admin ? '' : ' lock'}`} role="switch" tabIndex={admin ? 0 : -1} aria-checked={sound} aria-disabled={!admin || undefined} aria-label="경고 · 위험 알림 소리"
+        onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }} data-u9-sound />}</div></div></div>
   <div className="pane" style={{left: 368, top: 788, width: 1528, height: grow(268)}}>
     <div className="ph"><span className="ttl">받을 알림</span></div>
     <NotificationPreferences cancel={cancel} />

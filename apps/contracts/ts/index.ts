@@ -3006,6 +3006,14 @@ export interface OrgSettings {
   /** 클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다. */
   clip_retention_days?: number;
   voice_reply_output?: "body" | "app";
+  /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */
+  joint_temp_caution_c?: number;
+  /** 최고 관절 온도 경고 단계 시작 °C. */
+  joint_temp_warning_c?: number;
+  /** 최고 관절 온도 위험 단계 시작 °C. 서버 알림은 아직 주의 · 경고 두 단계만 낸다. */
+  joint_temp_danger_c?: number;
+  /** 경고 · 위험 알림에 소리. 지금은 값만 두고 소리를 내는 곳은 없다. */
+  alert_sound?: boolean;
 }
 
 export interface OrgSettingsPatch {
@@ -3035,6 +3043,10 @@ export interface OrgSettingsPatch {
   networks?: SiteNetwork[];
   dup_inspect_min?: number;
   clip_retention_days?: number;
+  joint_temp_caution_c?: number;
+  joint_temp_warning_c?: number;
+  joint_temp_danger_c?: number;
+  alert_sound?: boolean;
 }
 
 export interface PairingClaim {
@@ -4408,6 +4420,10 @@ export interface SimProvision {
   robot_id: string;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
+  /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
+  name?: string | null;
+  /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
+  start?: SimStartPoint | null;
   map_bindings?: SimMapBinding[];
   /** 같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값. */
   vitals?: SimVitalsStart | null;
@@ -4456,12 +4472,23 @@ export interface SimRobotList {
   manager_error: "SIM_DISABLED" | "SIM_UNAVAILABLE" | null;
 }
 
+export interface SimStartPoint {
+  waypoint_id?: string | null;
+  x?: number | null;
+  y?: number | null;
+  yaw?: number | null;
+}
+
 export interface SimStartRequest {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
   robot_id: string;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
+  /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
+  name?: string | null;
+  /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
+  start?: SimStartPoint | null;
 }
 
 export interface SimVitalsStart {
@@ -4736,6 +4763,10 @@ export interface UserCreate {
 export interface UserList {
   items: User[];
   next_cursor: string | null;
+}
+
+export interface UserPasswordReset {
+  temp_password: string;
 }
 
 export interface UserPatch {

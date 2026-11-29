@@ -30,8 +30,8 @@ export function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
   }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
   return st;
 }
-/** 조직 설정 한 벌(GET /org/settings) · save = 기존 PATCH 길(api.saveSettings) 로 그 칸만 보내고 받은 값으로 바꿈. 실패 = 서버 문장(err) */
-export function useOrgSettings(cancel?: AbortSignal) {
+/** 조직 설정 한 벌(GET /org/settings) · save = 기존 PATCH 길(api.saveSettings) 로 그 칸만 보내고 받은 값으로 바꿈. 실패 = 서버 문장(err) · say 가 있으면 저장 실패를 그 글로 */
+export function useOrgSettings(cancel?: AbortSignal, say?: (f: ApiFail) => string) {
   const [v, setV] = useState<OrgNet | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const saving = useRef(false);
   useEffect(() => { let live = true; api.settings(cancel).then((x) => live && setV(x), (e: ApiFail) => live && setErr(e.message)); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,7 +41,7 @@ export function useOrgSettings(cancel?: AbortSignal) {
     setBusy(true);
     setErr('');
     try { setV(await api.saveSettings(p, cancel)); return true; }
-    catch (e) { setErr((e as ApiFail).message); return false; }
+    catch (e) { setErr(say ? say(e as ApiFail) : (e as ApiFail).message); return false; }
     finally { saving.current = false; setBusy(false); }
   };
   return { v, err, busy, save };
