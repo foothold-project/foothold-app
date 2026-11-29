@@ -14,9 +14,10 @@ from sqlalchemy.dialects.postgresql import insert
 
 from apps.contracts import models as C
 from . import phone_pass
-from .models import Event, Pairing, PairingOffer, PairingRate, Robot, now
+from .models import Event, Floor, Pairing, PairingOffer, PairingRate, Robot, now
 from .event_messages import render
 from .robots import robot_object
+from .scenario_targets import site_purposes
 from .security import digest, token
 
 TTL = timedelta(minutes=10)
@@ -107,7 +108,7 @@ async def close_connection(rt, rid, retry=False):
             await peer.socket.close(code=4403)
 
 
-def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_event, issuer):
+def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_event, issuer, check_owner):
     from .api import lock_organization
     prefix = '/api/v1'
     app.add_middleware(NoStorePairing)
@@ -286,6 +287,30 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         offer = await asyncio.to_thread(linked_offer, db, row)
         if not body.name.strip():
             fail(400, 'VALIDATION', '로봇 이름을 입력하세요.')
+        def check_floor():
+            # 층 없음은 missions.py 와 같은 404 NOT_FOUND. 장소 용도 (Site.purpose) 가 SIM 이면 실기를 두지 않는다.
+            if body.floor_id is None:
+                return
+            if db.scalar(select(Floor.id).where(Floor.id == body.floor_id, Floor.org_id == user.org_id,
+                    Floor.archived_at.is_(None))) is None:
+                fail(404, 'NOT_FOUND', '층을 찾을 수 없습니다.')
+            if 'SIM' in site_purposes(db, user.org_id, [body.floor_id]):
+                fail(422, C.SIM_MAP_REQUIRES_SIM_ROBOT, '시뮬 장소의 층에는 실기 로봇을 둘 수 없습니다.')
+
+        def owner_for(current):
+            # 담당 규칙은 PATCH /robots/{id} 와 같다: 지금 (새 로봇은 확인한 사람) 과 다르면 총괄만, 대상은 check_owner.
+            if body.owner_user_id is None or body.owner_user_id == current:
+                return current
+            if user.role != 'ORG_ADMIN':
+                fail(403, 'FORBIDDEN', '담당 지정은 총괄 관리자만 할 수 있습니다.')
+            check_owner(db, user, body.owner_user_id)
+            return body.owner_user_id
+
+        def place(robot):
+            if body.floor_id is not None:
+                robot.last_floor_id, robot.last_floor_source = body.floor_id, 'HUMAN'
+            return {'floor_id': str(body.floor_id)} if body.floor_id is not None else {}
+
         def existing_robot():
             return db.scalar(select(Robot).where(Robot.serial == row.robot_serial,
                 Robot.archived_at.is_(None)).with_for_update())
@@ -299,6 +324,10 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 if offer is not None:
                     await asyncio.to_thread(fail_offer, db, row, offer)
                 fail(409, 'ROBOT_ALREADY_PAIRED', '담당 운영에게 넘겨받기 또는 삭제를 요청하세요.')
+        await asyncio.to_thread(check_floor)
+        if existing is not None:
+            old_owner = existing.owner_user_id
+            owner = await asyncio.to_thread(owner_for, old_owner)
             rt, rid = app.state.realtime, str(existing.id)
             rt.begin_robot_change(rid)
             try:
@@ -306,29 +335,35 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 def reconnect():
                     if existing.field_approval_expires_at is not None:
                         robot_event(db, user, existing, 'FIELD_APPROVAL_REVOKED', {'reason': 'REPAIRED'})
+                    existing.owner_user_id = owner
+                    floor = place(existing)
                     existing.name = body.name.strip()
                     existing.agent_token_hash = row.token_hash
                     existing.field_approval_expires_at = None
                     phone_pass.revoke(db, user.org_id, robot_id=existing.id, clock=issuer.clock)
                     row.robot_id = existing.id
                     settle_offer(offer, existing.id)
-                    robot_event(db, user, existing, 'ROBOT_REPAIRED', {'name': existing.name})
+                    moved = {'old_owner_user_id': str(old_owner) if old_owner else None} if owner != old_owner else {}
+                    robot_event(db, user, existing, 'ROBOT_REPAIRED', {'name': existing.name, **moved, **floor})
                     db.commit()
                 await asyncio.to_thread(reconnect)
                 rt.set_field_approval(rid, None)
+                if owner != old_owner:
+                    rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
                 await close_connection(rt, rid)
                 response.headers['Cache-Control'] = 'no-store'
                 return await asyncio.to_thread(robot_object, db, existing, user, rt)
             finally:
                 rt.end_robot_change(rid)
         def create():
-            robot = Robot(org_id=user.org_id, owner_user_id=user.id, name=body.name.strip(),
+            robot = Robot(org_id=user.org_id, owner_user_id=owner_for(user.id), name=body.name.strip(),
                 model='unitree_go2', simulation=False, serial=row.robot_serial, agent_token_hash=row.token_hash)
+            floor = place(robot)
             db.add(robot)
             db.flush()
             row.robot_id = robot.id
             settle_offer(offer, robot.id)
-            robot_event(db, user, robot, 'ROBOT_CREATED', {'name': robot.name, 'paired': True})
+            robot_event(db, user, robot, 'ROBOT_CREATED', {'name': robot.name, 'paired': True, **floor})
             return robot_object(db, robot, user, app.state.realtime)
         response.headers['Cache-Control'] = 'no-store'
         return await asyncio.to_thread(create)
