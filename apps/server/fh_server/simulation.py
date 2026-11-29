@@ -116,13 +116,16 @@ class Relay:
 # MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt «Charger standard (33.6V 3.5A)».
 CHARGE_PCT_PER_H = 100 * 3.5 / 8.0
 STOP_MATCH_S = 60
+ADJUSTED = 'SIM_VITALS_ADJUSTED'  # restart adjust (mai 결정 80): charge counts only after its own time (max below)
+VITALS_CODES = ('AGENT_DISCONNECTED', ADJUSTED)
 
 
 def last_vitals(db, org_id, robot_id):
     """Same body restart: the server's last received battery/joint report for this robot, or None.
 
-    The only source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data). The
-    time since that report goes as rest_s; the simulator cools the joints with its own model.
+    The source is the server's own AGENT_DISCONNECTED record (realtime.disconnect_data), or a later
+    SIM_VITALS_ADJUSTED record of the restart adjust tool (apps/server/tools/sim_restart_adjust.py), whose
+    value already holds the off-time charge. The time since goes as rest_s; the simulator cools the joints.
     """
     after = 0
     # A user DELETE ends that body's history (review R3). Its own link record can still land after
@@ -136,7 +139,7 @@ def last_vitals(db, org_id, robot_id):
         if after is None:
             return None  # this start is the first one after the release
     record = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
-        Event.code == 'AGENT_DISCONNECTED', Event.data.has_key('sim_vitals'), Event.id > after)
+        Event.code.in_(VITALS_CODES), Event.data.has_key('sim_vitals'), Event.id > after)
         .order_by(Event.id.desc()).limit(1))
     if record is None:
         return None
