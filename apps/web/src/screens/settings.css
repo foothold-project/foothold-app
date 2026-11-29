@@ -27,6 +27,32 @@
 .st-sw-wrap{display:flex;flex-direction:column;gap:4px}
 .st-sw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:14px}
 .st-sw input{width:42px;height:24px;flex:none;accent-color:var(--accent)}
+.st-notice-prefs{display:grid;gap:10px}
+.st-notice-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.st-notice-list label{border-bottom:1px solid var(--line);cursor:pointer;font-weight:650}
+.st-notice-list input{cursor:pointer}
+.st-notice-list input:disabled{cursor:wait}
+.st-field-view{display:grid;gap:12px;width:100%;min-width:0}
+.st-field-view .hd{display:grid;gap:6px}
+.st-field-view .hd>.ttl{font-size:20px;font-weight:750;color:var(--text)}
+.st-field-view .hd p,.st-field-view small,.st-field-view .mu2{color:var(--muted);line-height:1.45}
+.st-field-view .pane{position:static;width:auto!important;height:auto!important;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--panel);min-width:0}
+.st-field-view .ph,.st-field-view .row,.st-field-view .rw{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-field-view .ph{margin-bottom:10px}
+.st-field-view .ph>.ttl,.st-field-view b{font-weight:750}
+.st-field-view .ic{flex:none;fill:none;stroke:currentColor;stroke-width:1.8}
+.st-field-view .rw{border-bottom:1px solid var(--line);padding:8px 0}
+.st-field-view small{display:block}
+.st-field-view .rw div{min-width:0;overflow-wrap:anywhere}
+.st-field-view .btns,.st-field-view .btnp,.st-field-view .step button{min-height:44px;padding:0 9px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);font-weight:650}
+.st-field-view .btnp{background:var(--acc-bg);border-color:var(--accent)}
+.st-field-view button:disabled,.st-field-view [aria-disabled="true"]{opacity:.5}
+.st-field-view .step{display:flex;align-items:center;gap:12px}
+.st-field-view .inp{max-width:100%;min-width:0}
+.st-crowd-rows{padding:0;list-style:none;max-height:112px;overflow:auto}
+.st-crowd-rows .rw{gap:12px;overflow-wrap:anywhere}
+.st-crowd-rows .rw b{flex:1;min-width:0}
+.st-field-view .st-crowd-rows{max-height:none}
 .st-table{width:100%;border-collapse:collapse;font-size:13px}
 .st-table th,.st-table td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
 .st-table th{font-weight:600;color:var(--muted);font-size:12px}
@@ -48,6 +74,7 @@
 .st-theme{display:flex;flex-direction:column}
 .st-theme input{width:20px;height:20px}
 @media (max-width:640px){
+  .st-notice-list{grid-template-columns:minmax(0,1fr)}
   .fh-main>.st{flex-direction:column;align-items:stretch}
   .st-side{flex:none;flex-direction:row;overflow-x:auto;position:static;padding:4px;max-width:100%}
   .st-side button{flex:none;white-space:nowrap}

@@ -1,11 +1,13 @@
 // 설정 = 시안 u9 판(settingsu9.tsx): 서버 값 자리 · 서버 값이 없는 자리(지어내지 않음) · 쪽 넘기기 · 비밀번호 8 자 · 시안 그림 없는 묶음.
 import { KEYMAP } from '../../../contracts/teleop';
 import u9src from '../screens/settingsu9.tsx?raw';
+import fieldSrc from '../screens/field-settings.tsx?raw';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
 import { NO, SettingsU9, netCheck, when, type Page } from '../screens/settingsu9';
+import { Settings } from '../screens/settings';
 import uiCss from '../proto/ui.css?raw';
 import { setStage } from '../stage';
 
@@ -39,6 +41,58 @@ const $ = (s: string) => box.querySelector<HTMLElement>(s)!;
 const pane = (l: string) => $(`[aria-label="${l}"]`);
 const texts = (s: string, from: ParentNode = box) => [...from.querySelectorAll(s)].map((e) => e.textContent);
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+
+it('shows the editable bilingual voice reference under 화면과 조작 and links to it from 조작', async () => {
+  serve({});
+  await open(OP, 'controls');
+  const heading = [...box.querySelectorAll('.nav h5')].find((item) => item.textContent === '화면과 조작');
+  expect(heading?.parentElement?.querySelector('#nav-voice')?.textContent ?? '').toContain('음성 명령');
+  await click($('button[data-open-voice-guide]'));
+  expect($('#nav-voice').getAttribute('aria-selected')).toBe('true');
+  const guide = $('[data-voice-guide]');
+  expect(guide.querySelector('[lang=ko]')?.textContent).toContain('헤이 풋홀드');
+  expect(guide.querySelector('[lang=en]')?.textContent).toContain('Hey Foothold');
+  expect(guide.textContent).toContain('조종권 없어도');
+  expect(guide.textContent).toContain('Return home');
+  expect(guide.querySelectorAll('button')).toHaveLength(0);
+});
+
+it('saves a personal alert choice without changing other preferences and reopens with the server value', async () => {
+  let saved = { LINK_LOST: false };
+  serve({
+    'GET /me': () => ({ status: 200, body: { notify_prefs: saved } }),
+    'PATCH /me': (_, init) => {
+      saved = { ...saved, ...JSON.parse(String(init?.body)).notify_prefs };
+      return { status: 200, body: { notify_prefs: saved } };
+    },
+  });
+  await open(OP, 'alerts');
+  const battery = () => $('[role="switch"][aria-label="배터리 부족"]');
+  const link = () => $('[role="switch"][aria-label="연결 끊김"]');
+  expect(battery()?.getAttribute('aria-checked')).toBe('true');
+  expect(link().getAttribute('aria-checked')).toBe('false');
+  await click(battery());
+  expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ notify_prefs: { BATTERY_LOW: false } });
+  expect(link().getAttribute('aria-checked')).toBe('false');
+  await click($('#nav-account'));
+  await click($('#nav-alerts'));
+  expect(battery().getAttribute('aria-checked')).toBe('false');
+});
+
+it('opens editable network and crowd settings from the phone menu', async () => {
+  serve({ 'GET /org/settings': { status: 200, body: { networks: [], busy_hours: [], dup_inspect_min: 240 } } });
+  box = document.createElement('div');
+  document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<Settings user={ADMIN} setMe={() => {}} refresh={() => {}} />); });
+  await click($('#st-t-net'));
+  await click($('#st-p-net [data-u9-net-add]'));
+  expect($('#st-p-net [data-u9-net-form]')).toBeTruthy();
+  await click($('#st-t-crowd'));
+  const add = [...$('#st-p-crowd').querySelectorAll('button')].find((button) => button.textContent === '시간 추가');
+  expect(add).toBeTruthy();
+  await click(add!);
+  expect($('#st-p-crowd [data-u9-crowd-add]')).toBeTruthy();
+});
 
 describe('시각 꼴(시안 u9)', () => {
   const now = new Date(2026, 10, 26, 14, 10);
@@ -104,7 +158,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect(u9src.match(/height:grow\(\d+\)/g)).toHaveLength(11);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(11);   // 아래 끝(top + height = 1056)에 붙은 칸 열하나 모두(설정 판 · 현장 설정 field-settings 로 나뉨)
     } finally { setStage(null); }
   });
 });
@@ -201,12 +255,12 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(pane('데모 로봇 표시').querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
     await click(radios[1]);
   });
-  it('조작: 조이스틱 = 실제 연결 상태(없으면 「연결 안 됨」 · 있으면 「연결됨 · 1 순위」 + 이름), 음성은 앱에 없어 까닭', async () => {
+  it('조작: 조이스틱은 실제 연결 상태와 연결된 기기 이름을 보여 준다', async () => {
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] });
     serve(r()); await open(ADMIN, 'controls');
     expect($('[data-pad]').textContent).toBe('연결 안 됨');
     expect(pane('조이스틱').textContent).not.toContain('연결됨');
-    expect(pane('음성').textContent).toContain('음성 명령 기능이 앱에 아직 없습니다.');
+    expect(pane('음성').querySelector('[data-open-voice-guide]')?.textContent).toBe('음성 명령');
     act(() => root?.unmount()); root = null; box.remove();
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [null, { id: 'Xbox Wireless Controller', index: 1, connected: true, axes: [0, 0, 0, 0] }] });
     serve(r()); await open(ADMIN, 'controls');

@@ -323,8 +323,8 @@ describe('총괄 — 계정 관리', () => {
 describe('설정 묶음(U9-04 시안 배치)', () => {
   const ORG = { ...LIMITS, sim_max_vx: 0.5, sim_min_vx: 0.2, sim_max_vy: 0.3, sim_max_wz: 0.5, sim_key_vx: 0.4, stick_deadzone: 0.1, sim_runner_vx: 0.4, sim_runner_wz: 0.6, lidar_view_m: 12, real_no_fast_server_drive: false };
   const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
-  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '데모 로봇 표시', '시스템'];
-  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'display', 'system'];
+  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '음성 명령', '데모 로봇 표시', '시스템'];
+  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'display', 'system'];
   /** 그 묶음을 열고 화면 안 이름 있는 칸 */
   const names = async (id: string) => { await go(id); return [...box.querySelectorAll('.proto.u9 input[name]')].map((i) => i.getAttribute('name')); };
   it('시안 묶음 순서(나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기), 처음 계정, 칸 자리: 알림=조직 기준값, 로봇=조종권 · 시뮬 로봇, 안전=속도 제한 · 고정 안전값, 조작=시뮬 값', async () => {
@@ -817,7 +817,9 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     const press = (k: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
     await go('display');
     $<HTMLElement>('#nav-display')!.focus();
+    press('ArrowRight'); expect(sel()).toBe('음성 명령'); expect(document.activeElement?.id).toBe('nav-voice');
     press('ArrowRight'); expect(sel()).toBe('시스템'); expect(document.activeElement && tabName(document.activeElement)).toBe('시스템');
+    press('ArrowLeft'); expect(sel()).toBe('음성 명령');
     press('ArrowLeft'); expect(sel()).toBe('표시'); expect(document.activeElement && tabName(document.activeElement)).toBe('표시');
     press('Home'); expect(sel()).toBe('계정');
     press('ArrowRight'); expect(sel()).toBe('현장 연결');
@@ -830,7 +832,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     expect(sel()).toBe('데모 로봇 표시');
     press('ArrowRight'); expect(sel()).toBe('시스템');
     await click($('#nav-demo')); $<HTMLElement>('#nav-demo')!.focus();
-    press('ArrowLeft'); expect(sel()).toBe('표시');
+    press('ArrowLeft'); expect(sel()).toBe('음성 명령');
   });
   it('묶음을 고르면 그 항목을 보이는 곳으로 밀어 줌(좁은 화면 가로 한 줄), 처음 열 때는 밀지 않음', async () => {
     const seen: string[] = [];
