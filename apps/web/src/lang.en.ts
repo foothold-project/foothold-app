@@ -1375,10 +1375,15 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저
+  [/^(시뮬|실제|데모) · (조종 중|대기|임무 중|정지 잠금|오류)(?: · (.+))?$/, (m) => `${{ 시뮬: 'Sim', 실제: 'Real', 데모: 'Demo' }[m[1]]} · ${{ '조종 중': 'Driving', 대기: 'Idle', '임무 중': 'On mission', '정지 잠금': 'Stop latched', 오류: 'Error' }[m[2]]}${m[3] ? ` · ${m[3] === '나' ? 'me' : m[3]}` : ''}`],
   // 고정 속도 측정 한 줄(serverdrive measLine)
   [/^vy ([+−]?[\d.]+) · (상한 안|상한 넘음) · (\d\d:\d\d:\d\d) ~ (\d\d:\d\d:\d\d|측정 중) · 보낸 cmd (\d+) 개( · 입력으로 끝남| · 정지로 끝남| · 손을 떼고 다시 누르세요)?$/, (m) => `vy ${m[1]} · ${m[2] === '상한 안' ? 'within cap' : 'over cap'} · ${m[3]} ~ ${m[4] === '측정 중' ? 'measuring' : m[4]} · ${m[5]} cmd sent${m[6] === ' · 입력으로 끝남' ? ' · ended by input' : m[6] === ' · 손을 떼고 다시 누르세요' ? ' · release and press again' : m[6] ? ' · ended by stop' : ''}`],
   [/^속도 상한 \(([\d.]+) m\/s\) 을 넘음$/, (m) => `Over the speed cap (${m[1]} m/s)`],
   // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
+  // A20: 정지 고르기 창(App) · 이름 한 글(템플릿 한 덩이) · 종류 줄(시뮬 · 데모 · 실기 수)
+  [/^모두 정지 \((\d+) 대((?: · (?:끊김|상태 모름) \d+)*)\)$/, (m) => `Stop all (${m[1]} robot${m[1] === '1' ? '' : 's'}${m[2].replace(/끊김/g, 'lost').replace(/상태 모름/g, 'status unknown')})`],
+  [/^(?:시뮬|데모|실기) \d+(?: · (?:시뮬|데모|실기) \d+)*$/, (m) => m[0].replace(/시뮬/g, 'Sim').replace(/데모/g, 'Demo').replace(/실기/g, 'Real')],
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
   [/^조종 화면을 벗어나 (.+) 을 그 자리에 세웠습니다$/, (m) => `You left the control screen, so ${m[1]} was stopped where it stood`],
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],

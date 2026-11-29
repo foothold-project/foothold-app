@@ -536,7 +536,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const pickEl = realEl || choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기">
       <span>어느 로봇을 정지할까요?</span>
       <select className="fh-user" aria-label="정지할 로봇" value={choose} onChange={(e) => setChoose(e.target.value)}>
-        {!!allN && <option value={ALL} data-a23="stop-all">모두 정지 ({allN} 대{cut.length ? ` · 끊김 ${cut.length}` : ''}{unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})</option>}
+        {!!allN && <option value={ALL} data-a23="stop-all">{`모두 정지 (${allN} 대${cut.length ? ` · 끊김 ${cut.length}` : ''}${unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})`}</option>}
         {!choose && <option value="">로봇 고르기</option>}
         {here.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}{rt.get(r.id).lease ? ` (${pickMark('lease')})` : rt.get(r.id).releasing ? ` (${pickMark('releasing')})` : ''}</option>)}</select>
       <button type="button" className="fh-stop" disabled={!choose} ref={pickBtn} {...pickPress} {...pickKeys}>정지</button>
