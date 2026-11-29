@@ -21,7 +21,11 @@ from .test_realtime_review import run
 from .test_realtime_pr13 import slow_screen
 
 
-@pytest.mark.parametrize('delay', [.3, .45])
+# 11/29 (POLICY_STALE 조사): reads overlap at most ReadAhead.INFLIGHT_CAP (2), so a read latency d stays
+# fresh only while d + max(0.1, d/2) <= 0.5, about 0.33 s. The former 0.45 s case needed ~10 overlapping
+# reads; on 8830 those reads were GIL-bound and the overlap itself starved the loop. 0.45 s now rejects.
+# 0.25 s keeps a 0.125 s margin; 0.3 s (0.05 s margin) missed the 36/40 floor under load average 80.
+@pytest.mark.parametrize('delay', [.25])
 @pytest.mark.parametrize('mode', ['call', 'connection'])
 def test_slow_reads_keep_20hz_commands_and_take_available(client, seeded, rt, monkeypatch, delay, mode):
     original_policy, original_agent = rt.load_policy_batch, rt.load_agent_batch
@@ -245,8 +249,8 @@ def test_read_ahead_has_finite_pending_slots_and_start_based_age(rt):
         pipeline = ReadAhead(lambda: gate.wait(2), rt.clock, rt.control_executor)
         try:
             await asyncio.sleep(.7)
-            assert len(pipeline.pending) <= 32
-            assert len(pipeline.pending) >= 20  # sequential refresh would starve .45s reads
+            # 11/29: blocked reads never pile up toward the executor's 32; two overlap at most.
+            assert len(pipeline.pending) == ReadAhead.INFLIGHT_CAP == 2
             pipeline.next_start = float('inf')
             existing_starts = set(pipeline.pending.values())
             released = rt.clock()

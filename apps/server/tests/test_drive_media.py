@@ -803,3 +803,23 @@ def test_sim_slam_channels_open_without_physical_gates(sim, seeded, channel):
     rid = seeded['robots']['mine']
     with sim.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}', headers=app_token(sim)) as viewer:
         assert receive(viewer, 'media.status')['state'] == 'NO_SLAM'
+
+
+def test_agent_auth_reuses_one_lookup_for_at_most_one_second(sim, seeded):
+    # 11/29 8830: every sim upload was a DB read. The same token's lookup lasts AUTH_TTL (1 s) from its
+    # read start; archiving the robot stops uploads once that bound passes. Rejections are never cached.
+    from apps.server.fh_server.drive_media import AUTH_TTL
+    from apps.server.fh_server.models import now
+    relay = sim.app.state.realtime.drive_media
+    rid = seeded['robots']['mine']
+    relay.read_window()
+    assert upload(sim, rid, frame(rid, 'lidar', seq=1), struct.pack('<fff', 1., 2., 3.)).status_code == 202
+    time.sleep(.25)  # past the 0.2 s per-channel upload spacing
+    assert upload(sim, rid, frame(rid, 'lidar', seq=2), struct.pack('<fff', 1., 2., 3.)).status_code == 202
+    assert upload(sim, rid, frame(rid, 'rgb', seq=1)).status_code == 202
+    assert relay.read_window() == 'media:agent_auth=1 agent_auth_cached=2 viewer_auth=0'
+    set_robot(seeded, 'mine', archived_at=now())
+    time.sleep(AUTH_TTL + .05)
+    assert upload(sim, rid, frame(rid, 'rgb', seq=2)).status_code == 403
+    assert upload(sim, rid, frame(rid, 'rgb', seq=3)).status_code == 403
+    assert relay.read_window() == 'media:agent_auth=2 agent_auth_cached=0 viewer_auth=0'
