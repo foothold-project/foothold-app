@@ -38,7 +38,7 @@ describe('drive-media timing', () => {
       episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' };
     try {
       act(() => root.render(createElement(Probe)));
-      const rgb = FakeWS.all.filter((w) => w.url.includes('/drive-media/')).at(-1)!;   // FakeWS.last 는 drive-media 소켓을 뺀다
+      const rgb = FakeWS.all.filter((w) => w.url.includes('/drive-media/')).slice(-1)[0];   // FakeWS.last 는 drive-media 소켓을 뺀다
       expect(new URL(rgb.url).search).toBe(enabled ? '?timing=1' : '');
       act(() => { rgb.open(); rgb.recv(video); });
       expect(container.firstElementChild?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
