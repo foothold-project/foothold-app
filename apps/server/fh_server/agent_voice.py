@@ -40,7 +40,7 @@ def names(realtime, robot_id):
 
 
 def install(app, realtime, api_error, stop_records):
-    from apps.agent.foothold_agent.voice.wake import HEY, match, stop_after_a_name, stop_phrase
+    from apps.agent.foothold_agent.voice.wake import HEY, match, stop_after_a_name, stop_phrase, stop_said
 
     @app.post('/api/v1/robots/{robot_id}/voice/wake')
     async def voice_wake(robot_id: UUID, request: Request):
@@ -55,10 +55,10 @@ def install(app, realtime, api_error, stop_records):
         hit = (None, transcript) if stop_phrase(transcript) else match(transcript, called)
         if hit is None:
             return C.VoiceWake(woke=False).model_dump(mode='json')
-        if len(hit[1]) < 2 and not stop_after_a_name(transcript, called):
+        if len(hit[1]) < 2 and not stop_said(transcript, called):
             return C.VoiceWake(woke=True).model_dump(mode='json')
         command = parse(hit[1])  # 이름은 빼고 (로봇 이름에 명령 낱말이 들어 있어도 움직이지 않게)
-        if command != 'stop' and stop_after_a_name(transcript, called):
+        if command != 'stop' and stop_said(transcript, called):
             command = 'stop'  # 별명이 겹쳐 긴 별명이 정지를 먹어도 정지 (/agent/voice 와 같은 판정 · Codex 29 차 P1)
         delivered = None
         if command == 'stop':
@@ -103,6 +103,7 @@ def install(app, realtime, api_error, stop_records):
         elif followup != '0' and hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
             hit = None  # 모름 · 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
         command = parse(hit[1] if hit is not None else transcript)
-        if command != 'stop' and hit is not None and stop_after_a_name(transcript, strip_names, threshold):
+        if command != 'stop' and (stop_said(transcript, strip_names, threshold) if hit is not None
+                                  else any(stop_phrase(p) for p in re.split(r'[.!?,。\n]+', transcript) if p.strip())):
             command = 'stop'  # 별명이 겹쳐 긴 별명이 정지를 먹어도 정지 (로봇과 같은 판정 · Codex 28 차 P1)
         return result(transcript, command).model_dump(mode='json')

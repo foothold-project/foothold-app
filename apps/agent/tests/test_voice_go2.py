@@ -863,3 +863,46 @@ def test_dds_close_cancels_a_long_reply():
     hub.close(timeout=3)
     t.join(3)
     assert time.monotonic() - t0 < 2 and calls[-1] == EXIT
+
+
+def test_separate_stop_sentence_is_not_eaten_by_an_alias():
+    # Codex 34 차 P1: 별명 「정지봇」 + 「정지. 봇 앞으로 가」 는 정지 (문장 경계를 지킴).
+    from foothold_agent.voice.wake import stop_said
+    assert stop_said('정지. 봇 앞으로 가', ['정지봇'])
+    assert not stop_said('정지봇 앞으로 가', ['정지봇'])
+
+
+def test_dds_packet_gap_notifies_at_arrival():
+    # Codex 34 차 P1: 조각 사이가 GAP_S 넘게 비면 받는 순간 loss_fn (꺼내는 쪽을 기다리지 않음).
+    from foothold_agent.voice.go2_dds import GAP_S, Go2Dds
+    clock = [0.0]
+    lost = []
+    dds = Go2Dds(open_dds=lambda nic: (None, lambda cb: object()), decoder=lambda: types.SimpleNamespace(decode=lambda p: b'\1\0' * 320),
+                 now=lambda: clock[0], silence_s=100)
+    dds.loss_fn = lambda: lost.append(1)
+    dds._on_packet(b'x')
+    clock[0] = GAP_S + 0.5
+    dds._on_packet(b'x')
+    dds.close(timeout=0.1)
+    assert lost == [1]
+
+
+def test_alsa_eof_notifies_loss():
+    # Codex 34 차 P1: arecord 가 끝나면 읽는 스레드가 바로 loss_fn 을 부른다.
+    import io as _io
+    import queue as _q
+    from foothold_agent.voice import sound as S
+    alsa = S.Alsa()
+    lost = []
+    alsa.loss_fn = lambda: lost.append(1)
+    alsa.proc = types.SimpleNamespace(stdout=_io.BytesIO(b''))
+    alsa._read(_q.Queue(maxsize=4))
+    assert lost == [1]
+
+
+def test_default_go2_falls_back_to_webrtc_when_dds_is_missing(monkeypatch):
+    # Codex 34 차 P2: 설정 없이 쓰던 WebRTC 설치: DDS 를 못 쓰면 WebRTC 로.
+    from foothold_agent.voice import go2_dds, go2_webrtc, runner as R
+    monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (_ for _ in ()).throw(ImportError('unitree_sdk2py')))
+    monkeypatch.setattr(go2_webrtc, 'Go2Voice', lambda ip, key_file=None, report=None: 'webrtc')
+    assert R.make_io({}) == 'webrtc'

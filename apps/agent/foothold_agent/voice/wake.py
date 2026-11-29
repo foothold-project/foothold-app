@@ -31,6 +31,9 @@ def stop_said(text, names, threshold=0.75):
     """정지 말만 이거나 「헤이 <이름> + 정지 말」 이면 True (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1)."""
     if stop_phrase(text):
         return True
+    # 따로 끊어 말한 정지 문장 (「정지. 봇 앞으로 가」): 이름에 붙여 읽지 않는다 (Codex 34 차 P1)
+    if any(stop_phrase(part) for part in re.split(r'[.!?,。\n]+', text or '') if part.strip()):
+        return True
     # 이름을 부른 뒤에는 보통 정지 규칙 (정지 낱말이 들어 있으면): 「헤이 풋홀드 제발 멈춰」 (Codex 8 차 P1)
     return stop_after_a_name(text, names, threshold)
 

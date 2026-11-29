@@ -453,6 +453,13 @@ def make_io(env, report=lambda source, code: None):
         kind = 'go2webrtc'  # 예전 go2 (WebRTC) 설정을 적어 둔 설치는 그대로 (Codex 31 차 P2)
     if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
         from .go2_dds import Go2Dds
+        if 'FOOTHOLD_VOICE_IO' not in env:  # 설정 없이 쓰던 WebRTC 설치: DDS 를 못 쓰면 WebRTC 로 (Codex 34 차 P2)
+            dds = Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))
+            if dds.sub is not None:
+                dds.report = report
+                return dds
+            from .go2_webrtc import Go2Voice
+            return Go2Voice('192.168.123.161', key_file=None, report=report)
         return Go2Dds(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'), report=report)
     if kind == 'go2webrtc':
         from .go2_webrtc import Go2Voice

@@ -168,7 +168,7 @@ def test_mic_gap_yields_a_break_marker():
 def test_make_io_default_is_body_dds_and_webrtc_is_opt_in(monkeypatch):
     made = []
     monkeypatch.setattr(go2_dds, 'sdk_open', lambda nic: (_ for _ in ()).throw(ImportError('x')))
-    io_ = runner.make_io({}, report=lambda s, c: made.append((s, c)))
+    io_ = runner.make_io({'FOOTHOLD_VOICE_IO': 'go2'}, report=lambda s, c: made.append((s, c)))  # 적어 둔 go2 는 DDS (설정 없으면 WebRTC 로 물러남 · Codex 34 차 P2)
     assert isinstance(io_, Go2Dds)
     with pytest.raises(ValueError):
         runner.make_io({'FOOTHOLD_VOICE_IO': 'nope'})

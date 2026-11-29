@@ -154,7 +154,7 @@ class Go2Dds:
         self.seq = 0
         self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
         self.loss_fn = None  # Runner 가 넣는다: 조각이 silence_s 동안 없으면 부름 (꺼내는 쪽과 상관없이 · Codex 33 차 P1)
-        self.packet_at = now()
+        self.packet_at, self.packet_at_seen = now(), False
         self.last_marks = frozenset()
         self.last_at = None  # 마지막 조각의 소리를 받은 시각 (Runner 가 메아리를 받은 시각으로 가림)
         try:
@@ -196,7 +196,13 @@ class Go2Dds:
             told = silent
 
     def _on_packet(self, packet):
-        self.packet_at = self.now()
+        now = self.now()
+        if now - self.packet_at > GAP_S and self.packet_at_seen and self.loss_fn is not None:
+            try:  # 받는 순간 끊김을 알린다 (꺼내는 쪽이 받아쓰기로 막혀 있어도 · Codex 34 차 P1)
+                self.loss_fn()
+            except Exception:
+                pass
+        self.packet_at, self.packet_at_seen = now, True
         self.seq += 1  # 순번은 풀기 전에: 풀지 못한 조각도 빈자리로 남아 꺼낸 쪽이 끊김을 본다 (Codex 23 차 P2)
         try:
             pcm = self.decoder.decode(packet)

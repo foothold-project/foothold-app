@@ -99,6 +99,7 @@ class Alsa:
     def __init__(self, capture='default', playback='default'):
         self.capture, self.playback = capture, playback
         self.play_lock = threading.Lock()
+        self.loss_fn = None  # Runner 가 넣는다 (arecord 가 끝나면 부름)
         self.proc = None
         self.mark_fn, self.last_marks, self.last_at = None, None, None
 
@@ -109,6 +110,12 @@ class Alsa:
         while True:
             b = self.proc.stdout.read(CHUNK * 2)
             if not b:
+                loss_fn = getattr(self, 'loss_fn', None)
+                if loss_fn is not None:  # 받는 순간 알린다: 받아쓰는 중인 움직임을 버리게 (Codex 34 차 P1)
+                    try:
+                        loss_fn()
+                    except Exception:
+                        pass
                 item = None  # 끝 표시도 자리가 없으면 옛 조각을 버리고 넣는다 (막혀 기다리지 않게 · Codex 23 차 P3)
             else:
                 mark_fn = self.mark_fn
