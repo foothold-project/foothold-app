@@ -197,6 +197,8 @@ TEMPLATES = {
     'APPROVAL_DECIDED': '{person}님이 {other}님의 {kind} 요청을 {decision}했습니다.',
     'EMERGENCY_RUN': "{person}님이 결재 없이 '{scenario}'를 긴급 실행했습니다. 이유: {reason}.",
     'BATTERY_LOW': '{robot} 배터리가 부족합니다. 남은 배터리: {battery} %.',
+    'SIM_JOINT_HOT': '{robot} 예행 중 관절 온도가 {reason}에 도달했습니다.',
+    'SIM_ROUTE_CONFLICT': '{robot} 예행 경로에서 다른 로봇과 {distance} m까지 가까워졌습니다.',
     'VOICE_COMMAND': '{robot} 음성: {reason}',
     'VOICE_SOURCE': '{robot} 음성: {reason}',
 }
@@ -225,6 +227,7 @@ AGENT_CODES = frozenset({
     'RUN_SERVER_CMD_IGNORED', 'RUN_COMPLETED', 'RUN_FAILED', 'ROUTE_DEVIATION', 'LINK_LOST', 'BATTERY_LOW',
     'VOICE_COMMAND', 'VOICE_SOURCE',
 })
+HISTORY_ONLY_CODES = frozenset({'SIM_JOINT_HOT', 'SIM_ROUTE_CONFLICT'})
 
 
 def text_value(value, default=UNKNOWN):

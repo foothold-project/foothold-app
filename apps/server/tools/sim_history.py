@@ -69,19 +69,29 @@ def path_distance(p, path):
     return min(segment_distance(p, a, b) for a, b in zip(path, path[1:]))
 
 
-def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower):
+def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower,
+            stop_at=None, thermal_limit=None, settle_s=0.):
     """Walk goals [(x, y)] with the follower over `step(v, n) -> state`. Returns the episode body.
     goals[i] for i < len(waypoints) are scenario waypoints; a last extra goal (finish) is optional
     and passed as the 'finish' key by the caller. Stops at the first failure."""
     state, t = first, 0.
     frames, alerts, arrivals = [], [], []
-    low_sent, off_since, off_max, off_sent = False, None, 0., False
+    low_sent, hot_sent, off_since, off_max, off_sent = False, False, None, 0., False
 
     def keep(s):
         if not frames or s['sim_t'] - frames[-1][0] >= 1 / FRAME_HZ - 1e-9:
             frames.append([round(s['sim_t'], 3), s['joint_q'], [s['x'], s['y'], s['z']], s['wxyz']])
 
     keep(state)
+
+    def fail(state, idx, code):
+        end = dict(status='FAILED', t=state['sim_t'], step=idx, fail_code=code)
+        until = state['sim_t'] + settle_s
+        while state['sim_t'] < until - 1e-9:
+            state = step([0., 0., 0.], int(50 / CONTROL_HZ))
+            keep(state)
+        return dict(waypoints=arrivals, alerts=alerts, frames=frames, state=state, end=end)
+
     for idx, goal in enumerate(goals):
         path = grid.plan((state['x'], state['y']), goal) if grid is not None else [goal]
         if path is None:
@@ -91,6 +101,8 @@ def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower)
         limit = min(GOAL_MAX_S, max(GOAL_MIN_S, GOAL_S_PER_M * math.hypot(goal[0] - state['x'], goal[1] - state['y'])))
         began = state['sim_t']
         while True:
+            if stop_at is not None and state['sim_t'] >= stop_at:
+                return fail(state, idx, 'SIM_REHEARSAL_STOP')
             v = follower.command((state['x'], state['y'], state['yaw']), path)
             if v is None:
                 arrivals.append(dict(idx=idx, t=state['sim_t'], pose=[state['x'], state['y'], state['yaw']]))
@@ -98,8 +110,11 @@ def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower)
             state = step([float(v[0]), float(v[1]), float(v[2])], int(50 / CONTROL_HZ))
             keep(state)
             if state['fallen']:
-                return dict(waypoints=arrivals, alerts=alerts, frames=frames, state=state,
-                            end=dict(status='FAILED', t=state['sim_t'], step=idx, fail_code='ROBOT_FALLEN'))
+                return fail(state, idx, 'ROBOT_FALLEN')
+            if thermal_limit is not None and not hot_sent and state['joint_temp_max_c'] >= thermal_limit:
+                hot_sent = True
+                alerts.append(dict(code='SIM_JOINT_HOT', t=state['sim_t'],
+                                   temp_c=state['joint_temp_max_c'], threshold_c=thermal_limit))
             if not low_sent and state['battery_soc'] < battery_low_pct:
                 low_sent = True
                 alerts.append(dict(code='BATTERY_LOW', t=state['sim_t'], soc=state['battery_soc'],
@@ -124,11 +139,15 @@ def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower)
 class Lockstep:
     """One apps/simagent/lockstep.mjs child: step(v, n) -> state (one line each way)."""
 
-    def __init__(self, world_map, seed, spawn, battery_start, robot_id):
+    def __init__(self, world_map, seed, spawn, battery_start, robot_id, *, hot_start=None, tip_at=None):
         args = ['node', str(LOCKSTEP), '--map', world_map, '--seed', str(seed),
                 '--battery-start', str(battery_start), '--robot-id', str(robot_id)]
         if spawn is not None:
             args += ['--spawn', ','.join(str(v) for v in spawn)]
+        if hot_start is not None:
+            args += ['--hot-joint-start', str(hot_start)]
+        if tip_at is not None:
+            args += ['--tip-at', str(tip_at)]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         self.first = self._read()
 
@@ -223,6 +242,8 @@ def episode_videos(episode, folder, *, render):
         if not frames:
             raise B.BatchError('an event window has no measured frames for its video')
         job = dict(world=episode['map'], joint_names=H.JOINT_NAMES, rate_hz=rate, frames=frames)
+        if key.startswith('SIM_ROUTE_CONFLICT-'):
+            job['opposing_frames'] = episode['opposing_frames']
         spec = folder / f'{B.digest([script_sha, job])}.json'
         if spec.exists():
             metadata = json.loads(spec.read_text())

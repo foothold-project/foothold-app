@@ -35,6 +35,14 @@ def render(job, out):
     options.geomgroup[3] = 0
     camera.distance, camera.azimuth, camera.elevation = 2.6, 132, -23
     joints = [int(model.joint(name).qposadr[0]) for name in job['joint_names']]
+    opposing = {at: (q, xyz, wxyz) for at, q, xyz, wxyz in job.get('opposing_frames', [])}
+    peer = mujoco.MjData(model) if opposing else None
+    perturb = mujoco.MjvPerturb()
+
+    def pose(target, q, xyz, wxyz):
+        target.qpos[:3], target.qpos[3:7], target.qpos[joints] = xyz, wxyz, q
+        mujoco.mj_forward(model, target)
+
     width, height = 640, 360
     pending = out.with_suffix('.partial.mp4')
     args = [os.environ.get('FH_FFMPEG', 'ffmpeg'), '-v', 'error', '-y', '-f', 'rawvideo',
@@ -43,11 +51,21 @@ def render(job, out):
     try:
         with mujoco.Renderer(model, width=width, height=height, max_geom=20000) as renderer:
             with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
-                for _, q, xyz, wxyz in job['frames']:
-                    data.qpos[:3], data.qpos[3:7], data.qpos[joints] = xyz, wxyz, q
-                    mujoco.mj_forward(model, data)
+                for at, q, xyz, wxyz in job['frames']:
+                    pose(data, q, xyz, wxyz)
+                    other = opposing.get(at)
                     camera.lookat[:] = xyz
+                    if other:
+                        camera.lookat[:2] = [(a + b) / 2 for a, b in zip(xyz[:2], other[1][:2])]
+                        camera.distance = 4.2
                     renderer.update_scene(data, camera=camera, scene_option=options)
+                    if other:
+                        pose(peer, *other)
+                        scene = renderer.scene
+                        first = scene.ngeom
+                        mujoco.mjv_addGeoms(model, peer, options, perturb, mujoco.mjtCatBit.mjCAT_DYNAMIC.value, scene)
+                        for geom in scene.geoms[first:scene.ngeom]:
+                            geom.rgba[:3] *= (.72, .9, 1.)
                     encoder.stdin.write(renderer.render().tobytes())
                 encoder.stdin.close()
                 if encoder.wait(timeout=60):
