@@ -5,6 +5,7 @@ import math
 import os
 import re
 import struct
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID, uuid5
 
@@ -21,6 +22,31 @@ from .event_messages import PLAIN, plain
 
 NAMESPACE = UUID('7cf30f97-697d-4f02-a196-635970db0246')
 WORLD_FOLDER = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
+
+
+@lru_cache(maxsize=1)
+def history_registrations():
+    registrations = {}
+    for entry, meta, image, width, height, _ in load_worlds(WORLD_FOLDER):
+        world, floor = entry['world_id'], entry['floor_id']
+        _, _, pixels = gray_pixels(image)
+        pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
+        registers = dict(world_id=world, ros_floor_id=floor, source='SIMULATION',
+                         sha256=sha256(image).hex(), source_pgm_sha256=sha256(pgm).hex())
+        registrations[world, floor] = (registers, meta['origin'], meta['resolution'], width, height)
+    return registrations
+
+
+def history_source(world, floor, version, meta):
+    """Recover a proof for an offline run from the exact packaged occupancy raster."""
+    registration = history_registrations().get((world, floor))
+    if registration is None:
+        return {}
+    source, origin, resolution, width, height = registration
+    if (source['sha256'] != version.image_sha256.hex() or meta.get('origin') != origin
+            or meta.get('resolution') != resolution or (version.width, version.height) != (width, height)):
+        return {}
+    return source
 
 
 def supported_world_ids(prepared=None):

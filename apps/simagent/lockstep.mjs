@@ -15,6 +15,7 @@ const { values: a } = parseArgs({ options: {
   map: { type: 'string' }, seed: { type: 'string', default: '0' }, spawn: { type: 'string' },
   'battery-start': { type: 'string', default: '100' }, 'robot-id': { type: 'string' },
   'hot-joint-start': { type: 'string' }, 'tip-at': { type: 'string' },
+  'floor-z': { type: 'string' }, 'resolve-floor': { type: 'boolean' },
 } });
 const seed = Number(a.seed), socStart = Number(a['battery-start']);
 if (!a.map || !Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100)) throw new Error('--map · --seed 정수 · --battery-start 0~100');
@@ -22,7 +23,10 @@ const spawn = a.spawn ? a.spawn.split(',').map(Number) : null;
 if (spawn && (spawn.length !== 3 || !spawn.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
 const { ambientC, heatScale } = a['robot-id'] ? individualThermal(a['robot-id']) : { ambientC: AMBIENT_C, heatScale: 1 };
 
-const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn });
+const floorZ = a['floor-z'] === undefined ? null : Number(a['floor-z']);
+if (floorZ !== null && !Number.isFinite(floorZ)) throw new Error('--floor-z must be finite');
+const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn,
+  spawnFloorZ: floorZ, resolveSpawnFloor: a['resolve-floor'] });
 const sim = world.sim, physStep = sim.physStep, physDt = sim.m.opt.timestep;
 const hotStart = a['hot-joint-start'] === undefined ? null : Number(a['hot-joint-start']);
 const tipAt = a['tip-at'] === undefined ? Infinity : Number(a['tip-at']);

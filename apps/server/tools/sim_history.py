@@ -139,11 +139,16 @@ def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower,
 class Lockstep:
     """One apps/simagent/lockstep.mjs child: step(v, n) -> state (one line each way)."""
 
-    def __init__(self, world_map, seed, spawn, battery_start, robot_id, *, hot_start=None, tip_at=None):
+    def __init__(self, world_map, seed, spawn, battery_start, robot_id, *, hot_start=None, tip_at=None,
+                 floor_z=None, resolve_floor=False):
         args = ['node', str(LOCKSTEP), '--map', world_map, '--seed', str(seed),
                 '--battery-start', str(battery_start), '--robot-id', str(robot_id)]
         if spawn is not None:
-            args += ['--spawn', ','.join(str(v) for v in spawn)]
+            args += ['--spawn=' + ','.join(str(v) for v in spawn)]
+        if floor_z is not None:
+            args += [f'--floor-z={floor_z}']
+        if resolve_floor:
+            args += ['--resolve-floor']
         if hot_start is not None:
             args += ['--hot-joint-start', str(hot_start)]
         if tip_at is not None:
@@ -242,6 +247,8 @@ def episode_videos(episode, folder, *, render):
         if not frames:
             raise B.BatchError('an event window has no measured frames for its video')
         job = dict(world=episode['map'], joint_names=H.JOINT_NAMES, rate_hz=rate, frames=frames)
+        if condition := episode.get('rehearsal', {}).get('condition'):
+            job['condition'] = condition
         if key.startswith('SIM_ROUTE_CONFLICT-'):
             job['opposing_frames'] = episode['opposing_frames']
         spec = folder / f'{B.digest([script_sha, job])}.json'

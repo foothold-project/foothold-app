@@ -42,6 +42,20 @@ export function mujocoEntry(simSrc) {
 
 const SIM = new URL('../../mobile/sim/', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, SIM));
+export function mapSource(mapId, mapsDir = process.env.FH_SIM_MAPS_DIR) {
+  if (!/^[a-z0-9-]+$/.test(mapId)) throw new Error(`목록에 없는 지도: ${mapId}`);
+  let from;
+  if (JSON.parse(read('maps.json')).some((m) => m.id === mapId)) from = (rel) => read(`assets/${mapId}/${rel}`);
+  else if (mapsDir && existsSync(join(mapsDir, 'maps.json'))
+      && JSON.parse(readFileSync(join(mapsDir, 'maps.json'))).some((m) => m.id === mapId)) {
+    from = (rel) => readFileSync(join(mapsDir, mapId, rel));
+  }
+  if (!from) throw new Error(`목록에 없는 지도: ${mapId}`);
+  return (rel) => {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(rel)) throw new Error(`지도 파일 이름: ${rel}`);
+    return from(rel);
+  };
+}
 const FEET = ['FL', 'FR', 'RL', 'RR'];
 let mujoco; // wasm 모듈은 한 번만 불러 같은 프로세스에서 여러 월드가 나눠 쓴다
 
@@ -52,7 +66,8 @@ function rng(seed) {
 }
 
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
-  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, onMapSwitch = null }) {
+  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null,
+  spawnFloorZ = null, resolveSpawnFloor = false, onMapSwitch = null }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
   const auto = startMap === 'auto'; // 깊이가 흐르면 map_on · 끊기면 map_off (map-switch.mjs, 실기 --mode auto 와 같은 규칙)
   const picks = auto ? { off: pickStartPolicy(policyDir, 'off'), reconstruction: pickStartPolicy(policyDir, 'reconstruction') }
@@ -60,7 +75,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const pick = picks[auto ? 'off' : startMap];
   if (auto && picks.off.model !== picks.reconstruction.model) throw new Error('auto: map_on · map_off 가 같은 정책이 아님');
   if (!ortNode) throw new Error('FH_SIM_ORT_NODE (onnxruntime-node 입구 파일) 필요');
-  if (!/^[a-z0-9-]+$/.test(mapId) || !JSON.parse(read('maps.json')).some((m) => m.id === mapId)) throw new Error(`목록에 없는 지도: ${mapId}`);
+  const mapFile = mapSource(mapId);
   if (!mujoco) {
     const { default: load } = await import(pathToFileURL(mujocoEntry(simSrc)));
     mujoco = await load();
@@ -70,9 +85,9 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
     mujoco.FS.writeFile('/go2/go2.xml', readFileSync(join(simSrc, 'assets/unitree_go2/go2.xml')));
   }
   const mj = mujoco;
-  const map = decodeMap(JSON.parse(read(`assets/${mapId}/map.json`)));
-  for (const f of map.physics_assets ?? []) { const b = read(`assets/${mapId}/${f}`); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
-  mj.FS.writeFile('/go2/world.xml', read(`assets/${mapId}/${mapId}.xml`));
+  const map = decodeMap(JSON.parse(mapFile('map.json')));
+  for (const f of map.physics_assets ?? []) { const b = mapFile(f); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
+  mj.FS.writeFile('/go2/world.xml', mapFile(`${mapId}.xml`));
   mj.FS.writeFile('/go2/scene.xml', '<mujoco><include file="go2.xml"/><include file="world.xml"/></mujoco>');
 
   ort ??= await import(pathToFileURL(resolve(ortNode)));
@@ -108,7 +123,9 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   if (auto) { const reset = policy.reset; policy.reset = () => { reset(); restart = true; newest = null; }; } // 새 세션 · 시뮬 시계도 0 으로
   const r = rng(seed), [sx, sy, syaw] = spawnXyYaw ?? map.spawn_xyyaw;
   const spawn = [sx + (r() - 0.5) * 0.02, sy + (r() - 0.5) * 0.02, syaw + (r() - 0.5) * 0.04];
-  sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy, { floorZ: map.floor_z, spawn }, adapter.id, { startMapMode: auto ? 'reconstruction' : startMap });
+  sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy,
+    { floorZ: spawnFloorZ ?? map.floor_z, spawn, resolveSpawnFloor }, adapter.id,
+    { startMapMode: auto ? 'reconstruction' : startMap });
   if (auto) { // 깊이 프레임 시각 = 그 프레임을 찍은 시뮬 시각. 멈춤 (시험 · 연출) 이면 마지막 프레임을 그대로 돌려주고 시각은 그대로
     const scan = sim.depthScanner; let last = null;
     sim.depthScanner = Object.assign((qpos) => {
