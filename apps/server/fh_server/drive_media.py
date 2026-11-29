@@ -4,6 +4,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 import json
+import threading
 import time
 from uuid import UUID, uuid4
 
@@ -34,6 +35,11 @@ MAX_ADMITTING = 16
 MAX_VIEWERS = 64
 VIEW_READS = 2
 MAX_JSON = 90_000
+# A sim robot posts lidar and rgb several times a second, each a DB read before this cache (11/29 8830:
+# about 100 read transactions/s with the screen and agent pipelines). The same token's successful lookup
+# is reused for at most AUTH_TTL from the moment its read started, so a rotated token, an archived robot
+# or an org change stops uploads within that bound. SLAM channels always read (field approval gate).
+AUTH_TTL = 1.0
 MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 # XYZ + optional edge_u8 (one byte/point), base64 encoded, plus bounded metadata.
@@ -110,6 +116,9 @@ class Relay:
         self.admitting = 0
         self.view_reads = asyncio.Semaphore(VIEW_READS)
         self.publishers, self.viewers, self.latest = {}, {}, {}
+        self.auth_cache = {}  # sha256(token) -> (monotonic read start, robot id)
+        self.counts_lock = threading.Lock()
+        self.counts = {'agent_auth': 0, 'agent_auth_cached': 0, 'viewer_auth': 0}
         self.sockets = set()
 
     async def read(self, function, *args):
@@ -132,7 +141,18 @@ class Relay:
                 and not server_drive_allowed(robot, self.rt)):
             raise ValueError('physical SLAM needs field approval')
 
+    def count(self, key):
+        with self.counts_lock:
+            self.counts[key] += 1
+
+    def read_window(self):
+        """DB reads by drive-media since the previous call (Realtime.read_summary_line)."""
+        with self.counts_lock:
+            counts, self.counts = self.counts, dict.fromkeys(self.counts, 0)
+        return 'media:' + ' '.join(f'{k}={v}' for k, v in counts.items())
+
     def viewer_auth(self, headers, cookies, rid, channel):
+        self.count('viewer_auth')
         actor = self.rt.identity(headers, cookies, 'drive-media-'+str(uuid4()), factory=self.factory)
         self.rt.access(actor, [rid], 'ROBOT_READ', factory=self.factory)
         with self.factory() as db:
@@ -142,13 +162,26 @@ class Relay:
         raw = headers.get('authorization', '')
         if not raw.startswith('Bearer ') or not raw[7:]:
             raise ValueError('agent authentication required')
+        key = digest(raw[7:])
+        started = time.monotonic()
+        hit = self.auth_cache.get(key)
+        if hit is not None and channel not in SLAM_CHANNELS and 0 <= started - hit[0] < AUTH_TTL:
+            self.count('agent_auth_cached')
+            return hit[1]
+        self.count('agent_auth')
         with self.factory() as db:
             matching = db.scalars(select(Robot).where(Robot.org_id == self.rt.settings.org_id,
-                Robot.archived_at.is_(None), Robot.agent_token_hash == digest(raw[7:])).limit(2)).all()
+                Robot.archived_at.is_(None), Robot.agent_token_hash == key).limit(2)).all()
             if len(matching) != 1:
+                self.auth_cache.pop(key, None)
                 raise ValueError('agent authentication rejected')
             self.require_eligible(matching[0], channel)
-            return str(matching[0].id)
+            rid = str(matching[0].id)
+        for old, (stamp, _) in list(self.auth_cache.items()):
+            if started - stamp >= AUTH_TTL:
+                self.auth_cache.pop(old, None)
+        self.auth_cache[key] = (started, rid)
+        return rid
 
     @staticmethod
     def status(rid, channel, reason, epoch=0):

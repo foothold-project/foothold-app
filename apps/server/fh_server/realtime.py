@@ -71,12 +71,27 @@ class BoundAgentHeaders(dict):
         self.bound_robot = robot
 
 
+def count_refusal(rt, key):
+    """Refusal tally for the 10 s read summary; partial runtimes in unit tests have none."""
+    counts = getattr(rt, 'refusals', None)
+    if counts is not None:
+        counts[key] += 1
+
+
 class ReadAhead:
     """Bounded overlapping read-only snapshots; freshness is always start-based.
 
     A slow read occupies its slot until its thread actually exits, including
     after a consumer timeout. Never build an unbounded executor backlog.
+
+    Slower reads never mean more reads (8830 11/29 21:44~21:56: POLICY_STALE · ROBOT_AUTH_PENDING
+    for every role). Reads are GIL-bound in this process, so overlapping more of them only made each
+    one slower and starved the event loop. At most INFLIGHT_CAP reads per lane, started no closer
+    than CADENCE apart once the first result is in. Two, not one: a single straggler must not hold
+    freshness hostage (age <= d + max(CADENCE, d/2), still under 0.5 s up to d ~ 0.33 s).
     """
+    INFLIGHT_CAP = 2
+    CADENCE = .1
     slots = weakref.WeakKeyDictionary()
 
     def __init__(self, read, clock, executor, *, offset=0, min_interval=.02):
@@ -85,7 +100,9 @@ class ReadAhead:
         self.capacity = self.slots.setdefault(executor, asyncio.Semaphore(executor._max_workers))
         self.min_interval = min_interval
         self.cadence = min_interval
-        self.limit = executor._max_workers
+        self.limit = min(self.INFLIGHT_CAP, executor._max_workers)
+        self.max_inflight = 0  # per summary window (window() resets it)
+        self._window_mark, self._window_max = 0, 0.0
         self.pending = {}
         self.latest = None
         self.stamp = float('-inf')
@@ -110,8 +127,9 @@ class ReadAhead:
                         duration = max(0, self.clock() - started)
                         self.last_latency = duration
                         self.max_latency = max(self.max_latency, duration)
+                        self._window_max = max(self._window_max, duration)
                         self.completed += 1
-                        self.cadence = max(self.min_interval, min(.1, (.5 - duration) / 4))
+                        self.cadence = max(self.min_interval, self.CADENCE)
                         if started >= self.stamp:
                             self.latest, self.stamp = result, started
                             self.changed.set()
@@ -126,6 +144,7 @@ class ReadAhead:
                     future.add_done_callback(lambda _: self.capacity.release())
                     self.submitted += 1
                     self.pending[future] = started
+                    self.max_inflight = max(self.max_inflight, len(self.pending))
                     self.next_start = started + self.cadence
                 await asyncio.sleep(0.002)
         finally:
@@ -145,6 +164,14 @@ class ReadAhead:
         if isinstance(self.latest, Exception):
             raise self.latest
         return self.latest, self.stamp
+
+    def window(self):
+        """Counts since the previous call, for the 10 s read summary; resets the window maxima."""
+        submitted = self.submitted - self._window_mark
+        row = dict(submitted=submitted, inflight_max=self.max_inflight, now=len(self.pending),
+                   last_ms=round(self.last_latency * 1000), max_ms=round(self._window_max * 1000))
+        self._window_mark, self.max_inflight, self._window_max = self.submitted, len(self.pending), 0.0
+        return row
 
     async def close(self):
         self.task.cancel()
@@ -393,6 +420,7 @@ class Realtime:
         self.policy_controls = set()
         self.policy_pipelines = {}
         self.agent_pipeline = None
+        self.refusals = {'policy_stale': 0, 'auth_pending': 0}  # per read summary window
         self.archive_tasks = set()
         self.archive_closers = set()
         self.audit_groups = {}
@@ -452,7 +480,38 @@ class Realtime:
             self.failed = True
         self.watch_stop_invalidations()
         self.tasks = [asyncio.create_task(self.ticker()), asyncio.create_task(self.auditor()),
-                      asyncio.create_task(self.ownership_watch())]
+                      asyncio.create_task(self.ownership_watch()), asyncio.create_task(self.read_summary())]
+
+    def read_summary_line(self):
+        """One line of DB read load per source since the last line (11/29 POLICY_STALE 조사)."""
+        lanes = dict(self.policy_pipelines)
+        if self.agent_pipeline is not None:
+            lanes['agent'] = self.agent_pipeline
+        parts = [f"{name}:sub={w['submitted']} inflight_max={w['inflight_max']} now={w['now']} "
+                 f"last_ms={w['last_ms']} max_ms={w['max_ms']}"
+                 for name, w in ((name, p.window()) for name, p in sorted(lanes.items()))]
+        media = getattr(self, 'drive_media', None)
+        if media is not None:
+            parts.append(media.read_window())
+        # Agent auth age now (ROBOT_AUTH_PENDING past 0.5 s) and refusals since the last line.
+        ages = [self.clock() - peer.auth_checked for peer in self.agents.values()]
+        refusals, self.refusals = self.refusals, dict.fromkeys(self.refusals, 0)
+        parts.append('agent_auth_age_ms max=%s over_500=%d | refused policy_stale=%d auth_pending=%d' % (
+            round(max(ages) * 1000) if ages else '-', sum(age > .5 for age in ages),
+            refusals['policy_stale'], refusals['auth_pending']))
+        return 'FH_READS summary window_s=10 screens=%d agents=%d %s' % (
+            len(self.screens), len(self.agents), ' | '.join(parts))
+
+    async def read_summary(self):
+        # uvicorn.error carries uvicorn's INFO handler, so the line reaches the stack log (this module's
+        # own logger has no handler and would drop INFO).
+        out = logging.getLogger('uvicorn.error.fh_reads')
+        while True:
+            await asyncio.sleep(10)
+            try:
+                out.info(self.read_summary_line())
+            except Exception:  # a summary line must never stop the server
+                log.warning('read summary unavailable', exc_info=True)
 
     def ownership_alive(self):
         alive = self.owner_connection.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_locks "
@@ -1177,6 +1236,7 @@ class Realtime:
         # Previously verified STOP scope stays usable during a slow refresh.
         # Motion is disabled once its authorization snapshot is 500 ms old.
         if not safety and self.clock() - policy.checked > 0.5:
+            count_refusal(self, 'policy_stale')
             raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
         for rid in robots:
             if rid in self.deleted_robots:
@@ -1973,6 +2033,7 @@ class Realtime:
                         if rid not in self.agents or self.agents[rid].closing:
                             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
                         if self.clock() - self.agents[rid].auth_checked > 0.5:
+                            count_refusal(self, 'auth_pending')
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
                         if (msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return',
                                       'cmd', 'unlock', 'posture', 'action', 'gait')
