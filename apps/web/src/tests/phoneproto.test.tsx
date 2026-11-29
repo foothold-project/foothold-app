@@ -226,8 +226,38 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     const det = $('.u33 .g.det')!;
     expect(det.querySelector('.row b')!.textContent).toBe('순찰을 마쳤습니다.');
     expect(det.querySelector('.row span')!.textContent).toBe('정보');
-    act(() => { det.querySelector<HTMLButtonElement>('button.act2')!.click(); }); await flush();
+    expect(det.querySelector('button.act2')).toBeNull();   // 지도 · 자리 값 없는 사건 = 「지도에서 보기」 없음
+    act(() => { det.querySelector<HTMLButtonElement>('button.sbtn.u33-run')!.click(); }); await flush();   // 실행 기록 = 둘째 단추(시안 밖)
     expect($('[role="region"][aria-label="실행 기록"]')!.textContent).toContain('공정 순찰 A');
+  });
+
+  it('W20 재검 u3_3 ②: 지도 · 자리 값이 있는 사건 = 시안 「지도에서 보기」 주 단추(.act2) → 그 로봇 조종 화면 #/drive/<로봇 id>, 실행 기록은 둘째 단추', async () => {
+    const RUN = ev('9', { category: 'RUN', code: 'RUN_WAYPOINT_ARRIVED', severity: 'INFO', run_id: 'run-1', message: '14:20 Go2-A에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.',
+      data: { run_id: 'run-1', idx: 2, floor_id: 'f1', map_version_id: 'm1' } });
+    serve({ ...routes(), 'GET /events': () => page([RUN]) });
+    await open(true, '#/history');
+    const det = $('.u33 .g.det')!;
+    expect(tiles()[0].querySelector('b')!.textContent).toBe('Go2-A: 임무 지점에 도착했습니다.');
+    const map = det.querySelector<HTMLButtonElement>('button.act2')!;
+    expect(map.textContent).toBe('지도에서 보기');
+    expect(det.querySelector('button.u33-run')!.textContent).toBe('실행 기록 보기');
+    act(() => { map.click(); }); await flush();
+    expect(location.hash).toBe('#/drive/r-a');
+  });
+
+  it('W20 재검 u3_3 ③: 기록 범위는 목록 칸 밖(가로 = 위 줄 오른쪽 · 세로 = 등급 칸 아래 줄) · 가로 폰(높이 480 이하)은 목록 · 오른쪽 칸을 8 px 당기고 타일 사이 8 px(머리줄 아래 314 에서 목록 246 = 타일 4 줄 216 + 안 여백 22)', async () => {
+    serve(routes());
+    await open(true, '#/history');
+    const f = $('.u33 .u33-history-filter')!;
+    expect(f.parentElement!.matches('[data-u33]')).toBe(true);
+    expect(f.closest('.list')).toBeNull();
+    const css = (await import('../screens/u33.app.css?raw')).default.replace(/\/\*[\s\S]*?\*\//g, '');
+    const land = /@media \(orientation:landscape\) and \(max-height:480px\)\{([\s\S]*?)\n\}/.exec(css)![1];
+    expect(land).toMatch(/\.u33 \.list\{top:60px;bottom:8px;gap:8px\}/);
+    expect(land).toMatch(/\.u33 \.det\{top:60px;bottom:8px\}/);
+    const port = /@media \(orientation:portrait\)\{([\s\S]*?)\n\}/.exec(css)![1];
+    expect(port).toMatch(/\.u33 \.u33-history-filter\{left:12px;right:12px;width:auto;top:116px\}/);
+    expect(port).toMatch(/\.u33 \.list\{[^}]*top:168px/);
   });
 
   it('PC 기록 탭은 시안 u8 (u3_3 아님)', async () => {

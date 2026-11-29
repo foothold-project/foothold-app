@@ -956,7 +956,7 @@ export const EN: Record<string, string> = {
   '이 기록을 볼 수 없습니다. 담당이 바뀌었거나 지워진 로봇의 기록일 수 있습니다.': 'You cannot view this record. It may belong to a robot whose owner changed or that was deleted.', '내려받음 ·': 'Downloaded ·', '기록을 받지 못했습니다.': 'Could not load history.',
   '기록을 불러오는 중…': 'Loading history…', '조건에 맞는 기록이 없습니다.': 'No records match the filters.', '정보로 저장된 실패 기록(주의로 보임)은 「정보」 에서 보입니다.': 'Failure records saved as info (shown as caution) appear under «Info».',
   '남길 로봇이 없습니다': 'No robot to record', '맞는 사건': 'Matching events', '고른 기간': 'Selected period', '모든 기간': 'All periods', '고른 묶음': 'Selected group', '모든 묶음': 'All groups',
-  '서버에 당시 모드 값이 없습니다': 'The server has no mode value for that time', '실행 기록 보기': 'View run record', '이 사건 내보내기': 'Export this event', '로봇이 없는 사건이라 클립을 찾을 수 없습니다.': 'This event has no robot, so no clip can be found.',
+  '서버에 당시 모드 값이 없습니다': 'The server has no mode value for that time', '실행 기록 보기': 'View run record', '지도에서 보기': 'Show on map', '이 사건 내보내기': 'Export this event', '로봇이 없는 사건이라 클립을 찾을 수 없습니다.': 'This event has no robot, so no clip can be found.',
   '로봇이 없는 사건입니다.': 'This event has no robot.', '클립을 확인하는 중…': 'Checking for a clip…', '이 사건의 클립이 아직 없습니다.': 'No clip for this event yet.', '영상을 볼 수 없습니다.': 'Video unavailable.', '시뮬 화면 녹화': 'Sim screen recording',
   '관절 기록을 확인하는 중…': 'Checking the joint log…', '관절 재현을 볼 수 없습니다.': 'Joint replay unavailable.',
   '받은 관절 기록: 관절': 'Joint log received: joints', '개 ·': '·', '프레임 ·': 'frames ·', '사건 기준': 'Event time', '5 초 뒤': '5 s after', '일어섬': 'Stood up', '일어설 때까지': 'until standing up', '위치 기록 없음': 'No position log',
