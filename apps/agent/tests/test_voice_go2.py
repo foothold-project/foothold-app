@@ -1,0 +1,334 @@
+"""A25 Go2 본체 마이크 · 스피커 길: 가짜 WebRTC (unitree_webrtc_connect 자리를 바꿔 끼움) 로 세 경우와 키 도구.
+
+- 키 파일 없음 (· 권한 넓음 · 꼴 틀림): 붙어 보지도 않고 앱 소리로 (사건 VOICE_SOURCE no_key).
+- 순정 앱 연결 중 (RobotBusyError): 앱 소리로 (busy), 순정 앱이 닫히면 다시 붙어 본체 소리로.
+- 정상: 본체 소리 48 kHz → 16 kHz 로 깨우기 흐름 · 대답은 본체 스피커 통로 (48 kHz stereo) 로 · 닫으면 통로 끄고 끊음.
+실기 연결은 미확인 (팀장 옆, STATUS-A25.md).
+"""
+import asyncio
+import os
+import sys
+import threading
+import types
+
+import numpy as np
+import pytest
+
+from test_voice_wake import FORWARD, Clock, LoopThread, NAMES, actor, fake_relay, h, quiet, scripted_local, tone  # noqa: F401
+from foothold_agent.voice import go2_key, go2_webrtc
+from foothold_agent.voice.go2_webrtc import Go2Audio, Go2Voice, classify, to16k
+from foothold_agent.voice.runner import Runner
+from foothold_agent.voice.wake import Flow
+from foothold_agent.voice import sound
+
+KEY = '0123456789abcdef' * 2  # 시험용 가짜 키
+
+
+class RobotBusyError(RuntimeError):
+    pass
+
+
+class Frame:
+    """aiortc AudioFrame 흉내: 48 kHz s16 stereo packed (1 x 표본*2)."""
+
+    def __init__(self, mono16k):
+        a = np.repeat(np.frombuffer(mono16k, dtype=np.int16), 3)
+        self.data = np.stack([a, a], axis=1).reshape(1, -1)
+        self.sample_rate = 48000
+        self.layout = types.SimpleNamespace(channels=[0, 1])
+
+    def to_ndarray(self):
+        return self.data
+
+
+class FakeRobot:
+    """로봇 한 대. mode: 'busy' (순정 앱 붙음) · 'ok'. frames: 붙으면 보낼 16 kHz 소리. drop_after: 그만큼 보내고 끊김."""
+
+    def __init__(self, mode='ok', frames=b'', drop_after=None):
+        self.mode, self.frames, self.drop_after = mode, frames, drop_after
+        self.offers, self.keys, self.switch, self.sent, self.disconnects = 0, [], [], [], 0
+        self.sent_any = threading.Event()
+
+    def modules(self):
+        robot = self
+
+        class Conn:
+            def __init__(self, method, ip=None, aes_128_key=None):
+                robot.keys.append(aes_128_key)
+                self.isConnected = False
+                self.callbacks = []
+                self.pc = types.SimpleNamespace(addTrack=lambda track: None)
+                self.audio = types.SimpleNamespace(add_track_callback=self.callbacks.append,
+                                                   switchAudioChannel=self._switch)
+
+            def _switch(self, on):
+                robot.switch.append(on)
+                if on:
+                    asyncio.get_event_loop().create_task(self._stream())
+
+            async def _stream(self):
+                pcm = robot.frames
+                for n, i in enumerate(range(0, len(pcm), 3200)):
+                    if robot.drop_after is not None and n >= robot.drop_after:
+                        self.isConnected = False
+                        return
+                    for cb in self.callbacks:
+                        await cb(Frame(pcm[i:i + 3200]))
+                    await asyncio.sleep(0)
+                if robot.drop_after is not None:
+                    self.isConnected = False
+
+            async def connect(self):
+                robot.offers += 1
+                if robot.mode == 'busy':
+                    raise RobotBusyError()
+                self.isConnected = True
+
+            async def disconnect(self):
+                robot.disconnects += 1
+                self.isConnected = False
+
+        class Track:
+            def enqueue_pcm(self, pcm):
+                robot.sent.append(len(pcm))
+                robot.sent_any.set()
+                fut = asyncio.get_event_loop().create_future()
+                fut.set_result(None)
+                return fut
+
+        driver = types.ModuleType('unitree_webrtc_connect.webrtc_driver')
+        driver.UnitreeWebRTCConnection = Conn
+        driver.WebRTCConnectionMethod = types.SimpleNamespace(LocalSTA='LocalSTA')
+        audio = types.ModuleType('unitree_webrtc_connect.webrtc_audio')
+        audio.QueuedAudioTrack = Track
+        return {'unitree_webrtc_connect': types.ModuleType('unitree_webrtc_connect'),
+                'unitree_webrtc_connect.webrtc_driver': driver, 'unitree_webrtc_connect.webrtc_audio': audio}
+
+
+@pytest.fixture
+def robot(monkeypatch):
+    r = FakeRobot()
+    for name, module in r.modules().items():
+        monkeypatch.setitem(sys.modules, name, module)
+    return r
+
+
+@pytest.fixture
+def key(tmp_path):
+    path = tmp_path / 'private' / 'go2_aes.key'
+    go2_key.write_key(str(path), KEY)
+    return str(path)
+
+
+def collect(voice, n):
+    """chunks() 에서 n 조각을 받거나 끝날 때까지 (다른 스레드)."""
+    got = []
+
+    def run():
+        for chunk in voice.chunks():
+            got.append(chunk)
+            if len(got) >= n:
+                break
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return got, t
+
+
+# ---------------------------------------------------------------- 키 파일 없음
+
+@pytest.mark.parametrize('setup', ['missing', 'too_open', 'bad_format'])
+def test_no_key_file_falls_back_to_app_sound_without_connecting(robot, tmp_path, setup):
+    path = tmp_path / 'go2_aes.key'
+    if setup == 'too_open':
+        path.write_text(KEY + '\n')
+        os.chmod(path, 0o644)
+    elif setup == 'bad_format':
+        path.write_text('not-a-key\n')
+        os.chmod(path, 0o600)
+    reports = []
+    voice = Go2Voice('192.168.123.161', key_file=str(path), report=lambda *a: reports.append(a), retry_s={'no_key': 0.01})
+    got, t = collect(voice, 1)
+    deadline = threading.Event()
+    deadline.wait(0.2)
+    voice.close()
+    t.join(2)
+    assert reports == [('app', 'no_key')]  # 한 번만 알림 (다시 봐도 같으면 조용히)
+    assert robot.offers == 0 and got == []
+    voice.play(b'\0\0' * 100)  # 본체에 안 붙었으면 소리는 버림 (앱이 말함)
+    assert robot.sent == []
+
+
+def test_key_file_appears_later_then_go2_sound(robot, tmp_path):
+    path = str(tmp_path / 'go2_aes.key')
+    robot.frames = tone(0.5)
+    reports = []
+    voice = Go2Voice('ip', key_file=path, report=lambda *a: reports.append(a), retry_s={'no_key': 0.02})
+    got, t = collect(voice, 3)
+    threading.Event().wait(0.1)
+    go2_key.write_key(path, KEY)  # 팀장이 가이드대로 키를 둠
+    t.join(3)
+    voice.close()
+    assert reports == [('app', 'no_key'), ('go2', None)] and len(got) == 3
+
+
+# ---------------------------------------------------------------- 순정 앱 연결 중
+
+def test_official_app_connected_falls_back_then_recovers(robot, key):
+    robot.mode = 'busy'
+    robot.frames = tone(0.5)
+    reports = []
+    voice = Go2Voice('ip', key_file=key, report=lambda *a: reports.append(a), retry_s={'busy': 0.02})
+    got, t = collect(voice, 2)
+    threading.Event().wait(0.3)
+    assert reports == [('app', 'busy')] and robot.offers >= 2 and got == []  # 다시 붙어 보지만 알림은 한 번
+    assert robot.disconnects >= 1  # 거절된 반쪽 연결은 닫음
+    voice.play(b'\0\0' * 100)
+    assert robot.sent == []
+    robot.mode = 'ok'  # 팀장이 순정 앱을 닫음
+    t.join(3)
+    voice.close()
+    assert reports == [('app', 'busy'), ('go2', None)] and len(got) == 2
+
+
+def test_connection_lost_reports_and_reconnects(robot, key):
+    robot.frames = tone(1.0)
+    robot.drop_after = 2
+    reports = []
+    voice = Go2Voice('ip', key_file=key, report=lambda *a: reports.append(a), retry_s={'lost': 0.01})
+    got, t = collect(voice, 5)
+    t.join(3)
+    voice.close()
+    assert reports[:3] == [('go2', None), ('app', 'lost'), ('go2', None)] and len(got) == 5
+
+
+def test_classify_library_errors():
+    names = {'RobotBusyError': 'busy', 'AesKeyRejectedError': 'key_rejected', 'AesKeyRequiredError': 'key_rejected',
+             'LocalSignalingPortError': 'unreachable', 'NoSdpAnswerError': 'unreachable', 'Weird': 'error'}
+    for name, code in names.items():
+        assert classify(type(name, (RuntimeError,), {})()) == code
+    assert classify(asyncio.TimeoutError()) == 'unreachable'
+    assert classify(ValueError('aes_128_key is not valid hex')) == 'key_rejected'
+
+
+# ---------------------------------------------------------------- 정상: 본체 마이크 → 깨움 → 본체 스피커 대답
+
+def test_to16k_downmixes_48k_stereo():
+    pcm = tone(0.1)
+    out = np.frombuffer(to16k(Frame(pcm)), dtype=np.int16)
+    assert len(out) == 1600 and np.array_equal(out, np.frombuffer(pcm, dtype=np.int16))
+
+
+def test_go2_mic_wakes_and_answers_on_go2_speaker(robot, key, h):
+    robot.frames = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    reports = []
+    voice = Go2Voice('192.168.123.161', key_file=key, report=lambda *a: reports.append(a))
+    clock = Clock()
+    flow = Flow(scripted_local(['헤이 풋홀드']), NAMES, now=clock)
+    relay = fake_relay([FORWARD])
+    real_chunks = voice.chunks
+
+    def chunks():  # 들은 만큼 시계가 가고, 녹음이 끝나면 멈춘다
+        n = 0
+        for chunk in real_chunks():
+            clock.t += len(chunk) / 32000
+            n += len(chunk)
+            yield chunk
+            if n >= len(robot.frames):
+                return
+    voice.chunks = chunks
+    with LoopThread() as loop:
+        r = Runner(voice, flow, relay, actor(h), loop, now=clock)
+        r.run()  # 끝나면 io.close()
+    assert robot.keys == [KEY]  # 파일의 키가 연결에 그대로 (값은 출력하지 않음)
+    assert reports[0] == ('go2', None)
+    assert [k for k, _ in r.log] == ['wake', 'command'] and r.log[-1][1] == 'done'
+    assert len(relay.sent) == 1
+    # 대답 둘 (깨움 · 한 일) 이 본체 스피커 통로로: 16 kHz mono → 48 kHz stereo 는 6 배
+    wake_pcm = sound.Replies().pcm('wake')
+    assert len(robot.sent) == 2 and robot.sent[0] == len(wake_pcm) * 6
+    assert robot.switch[0] is True and robot.switch[-1] is False and robot.disconnects == 1
+
+
+def test_go2audio_reports_busy_as_code(robot, key):
+    robot.mode = 'busy'
+    audio = Go2Audio('ip', key_file=key, connect_timeout_s=1)
+    with pytest.raises(go2_webrtc.Go2AudioError) as error:
+        list(audio.chunks())
+    assert error.value.code == 'busy' and KEY not in str(error.value)
+
+
+# ---------------------------------------------------------------- 앱에 보이는 줄 (사건)
+
+def test_source_event_for_app(h):
+    a = actor(h)
+    a.source('app', 'busy')
+    a.source('go2', None)
+    events = [e['data'] for e in h.events if e.get('code') == 'VOICE_SOURCE']
+    assert events[0]['source'] == 'app' and events[0]['why'] == 'busy'
+    assert events[0]['reason'].startswith('순정 앱 연결 중이라 본체 소리를 못 씀') and '앱 마이크' in events[0]['reason']
+    assert events[1]['source'] == 'go2' and '본체' in events[1]['reason']
+
+
+def test_server_sentence_for_voice_source():
+    pytest.importorskip('fh_server')
+    from fh_server.event_messages import AGENT_CODES, TEMPLATES
+    assert 'VOICE_SOURCE' in AGENT_CODES
+    assert TEMPLATES['VOICE_SOURCE'].format(robot='Go2 X', reason='키 파일이 없어 본체 소리를 못 씀') == \
+        'Go2 X 음성: 키 파일이 없어 본체 소리를 못 씀'
+
+
+# ---------------------------------------------------------------- 대답 소리 파일 (TTS 로 미리 만든 말)
+
+def test_replies_prefer_specific_then_general_then_chime(tmp_path):
+    with open(tmp_path / 'done.wav', 'wb') as f:
+        f.write(sound.to_wav(tone(0.2)))
+    with open(tmp_path / 'done-forward.wav', 'wb') as f:
+        f.write(sound.to_wav(tone(0.3)))
+    r = sound.Replies(str(tmp_path))
+    assert len(r.pcm('done-forward', 'done')) == len(tone(0.3))
+    assert len(r.pcm('done-back', 'done')) == len(tone(0.2))
+    assert r.pcm('held', 'refused') == sound.tones(*sound.CHIMES['refused'])
+    assert r.pcm('../done', 'done') == r.pcm('done')  # 폴더 밖 이름은 무시
+
+
+# ---------------------------------------------------------------- 키 도구 (값을 출력하지 않음)
+
+class FakeCloud:
+    class UnitreeCloudError(Exception):
+        pass
+
+    def __init__(self, devices):
+        self.devices = devices
+
+    def module(self):
+        cloud = self
+
+        class UnitreeCloud:
+            def __init__(self, **kwargs):
+                assert kwargs['device_type'] == 'Go2'
+
+            def login_email(self, email, password):
+                assert password == 'pw'
+
+            def list_devices(self):
+                return cloud.devices
+        return types.SimpleNamespace(UnitreeCloud=UnitreeCloud, UnitreeCloudError=FakeCloud.UnitreeCloudError)
+
+
+def device(sn, key):
+    return types.SimpleNamespace(sn=sn, alias='우리 Go2', series='Go2', model='EDU', online=True, key=key)
+
+
+def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
+    cloud = FakeCloud([device('B42D0000TEST0001', KEY)])
+    monkeypatch.setattr(go2_key, 'load_cloud', cloud.module)
+    monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
+    assert go2_key.main(['list', '--email', 'a@b.c']) == 0
+    out = tmp_path / 'private' / 'go2_aes.key'
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--out', str(out)]) == 0
+    assert go2_key.main(['check', str(out)]) == 0
+    printed = capsys.readouterr()
+    assert KEY not in printed.out + printed.err
+    assert 'B42D0000TEST0001' in printed.out and '키 있음' in printed.out and '저장함' in printed.out
+    assert oct(os.stat(out).st_mode & 0o777) == '0o600' and out.read_text().strip() == KEY
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'NOPE', '--out', str(out)]) == 1

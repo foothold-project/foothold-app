@@ -266,6 +266,8 @@ def simmgr_env(repository, values, sim):
         'FH_SIM_SRC': sim['FH_SIM_SRC'], 'SIM_RUN_DIR': sim['SIM_RUN_DIR'],
         'FH_SIM_MAX_ROBOTS': sim.get('max_robots', '1'),
         **{key: sim[key] for key in POLICY_KEYS if key in sim},
+        # A24 로봇 이름 부르기: 켠 사람이 둔 FOOTHOLD_VOICE_* 만 시뮬 에이전트까지 (mujoco_launcher SIM_KEYS).
+        **{key: value for key, value in os.environ.items() if key.startswith('FOOTHOLD_VOICE_')},
     })
     return env
 

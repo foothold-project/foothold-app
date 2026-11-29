@@ -28,7 +28,11 @@ WORLDS = ROOT / 'apps/simmgr/worlds'  # repository world catalogue: the spawn ch
 # Only these sim knobs reach the agent; never DB URLs, service keys or pass keys.
 SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 'FH_SIM_BATTERY_DRAIN',
             'FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR',
-            'FH_SIM_STEP_STATS')  # START m15500 policy (world.mjs)
+            'FH_SIM_STEP_STATS',  # START m15500 policy (world.mjs)
+            # A24 로봇 이름 부르기 (켤 때만 둔다, 없으면 음성 없음): 시뮬 에이전트는 녹음 파일 · PC 마이크로 시험한다.
+            'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_SPOOL', 'FOOTHOLD_VOICE_CAPTURE',
+            'FOOTHOLD_VOICE_PLAYBACK', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_REPLIES',
+            'FOOTHOLD_VOICE_THRESHOLD')
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
 

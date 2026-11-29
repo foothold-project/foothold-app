@@ -1,0 +1,119 @@
+"""로봇 마이크 음성 (A24 · 11/29): POST /api/v1/agent/voice. 에이전트 토큰 관문 · A6 과 같은 낱말 · 서버는 로봇에 보내지 않음."""
+import os
+from pathlib import Path
+
+import pytest
+from apps.contracts import models as C
+from apps.server.fh_server import voice as V
+from .test_realtime import agent, app_token, rt  # noqa: F401
+from .test_voice import Fake as _Fake
+
+
+class Fake(_Fake):
+    async def __call__(self, audio, prompt=None):
+        self.prompt = prompt
+        return await super().__call__(audio)
+
+
+def post(client, headers, body=b'RIFF0000WAVE', kind='audio/wav'):
+    return client.post('/api/v1/agent/voice', headers={**headers, 'content-type': kind}, content=body)
+
+
+def bearer(seeded, which='mine'):
+    return {'authorization': 'Bearer fake-test-' + str(seeded['robots'][which])}
+
+
+def test_agent_token_gets_the_same_words_and_nothing_is_sent(client, seeded, rt):
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded):
+        before = rt.arbiter.robot(rid).stop_ref
+        for text, command in (('앞으로 가', 'forward'), ('멈춰', 'stop'), ('안녕하세요', None), ('복귀', 'return')):
+            rt.voice = Fake(text)
+            response = post(client, bearer(seeded))
+            assert response.status_code == 200, response.text
+            body = C.VoiceResult.model_validate(response.json())
+            assert (body.transcript, body.command, body.stop_delivered) == (text, command, None)
+            assert (body.drive is not None) == (command in V.DRIVES)
+        # 정지 낱말이어도 서버는 STOP 을 걸지 않는다 (로봇 안 Hub 가 이미 건다).
+        assert rt.arbiter.robot(rid).stop_ref == before
+
+
+def test_gates(client, seeded, rt):
+    rt.voice = fake = Fake('정지')
+    assert post(client, {}).status_code == 401
+    assert post(client, {'authorization': 'Bearer wrong'}).status_code == 403
+    assert post(client, app_token(client)).status_code == 403  # 사람 토큰은 이 길을 못 쓴다
+    assert post(client, bearer(seeded), kind='text/plain').json()['error']['code'] == 'VOICE_AUDIO_INVALID'
+    assert post(client, bearer(seeded), body=b'').json()['error']['code'] == 'VOICE_AUDIO_INVALID'
+    assert post(client, bearer(seeded), body=b'x' * (V.MAX_BYTES + 1)).status_code == 413
+    assert fake.calls == []
+    for error, code in ((V.Unavailable(), 'VOICE_UNAVAILABLE'), (BlockingIOError(), 'VOICE_BUSY'),
+                        (ValueError(), 'VOICE_AUDIO_INVALID')):
+        rt.voice = Fake(error)
+        assert post(client, bearer(seeded)).json()['error']['code'] == code
+
+
+# ---------------------------------------------------------------- 앱 마이크 깨우기 (팀장 18:15)
+
+def wake(client, rid, headers, body=b'RIFF0000WAVE'):
+    return client.post(f'/api/v1/robots/{rid}/voice/wake', headers={**headers, 'content-type': 'audio/wav'}, content=body)
+
+
+def test_wake_word_gate_on_the_app_path(client, seeded, rt, monkeypatch):
+    from .test_realtime import receive, reply, screen, send
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '풋홀드')
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        before = rt.arbiter.robot(str(rid)).stop_ref
+        for text in ('앞으로 가', '멈춰', '안녕하세요', '헤이 구글 멈춰'):
+            rt.voice = Fake(text)
+            assert wake(client, rid, headers).json() == {'woke': False, 'result': None}  # 깨우기 말 없음: 글도 안 돌려주고 정지도 없음
+        assert rt.arbiter.robot(str(rid)).stop_ref == before
+        rt.voice = Fake('헤이 풋홀드')
+        assert wake(client, rid, headers).json() == {'woke': True, 'result': None}
+        rt.voice = Fake('헤이 풋홀드 앞으로')
+        body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
+        assert body.woke and body.result.command == 'forward' and body.result.drive.axes == [0.5, 0.0, 0.0]
+        assert reply(ws, send(ws, 'ping'))['ok']  # 전진은 화면이 A6 길로 보낸다: 서버는 아무것도 안 보냄
+        rt.voice = Fake('헤이 풋홀드, 멈춰!')
+        body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
+        assert body.result.command == 'stop' and body.result.stop_delivered is True
+        receive(ag, 'stop')
+
+
+def test_wake_gates(client, seeded, rt, monkeypatch):
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '풋홀드')
+    rid = seeded['robots']['mine']
+    rt.voice = fake = Fake('헤이 풋홀드 멈춰')
+    assert wake(client, rid, {}).status_code == 401
+    assert wake(client, rid, bearer(seeded)).status_code in (401, 403)  # 에이전트 토큰은 사람 길을 못 쓴다
+    login = client.post('/api/v1/auth/login', json={'username': 'one', 'password': 'fake-test-password', 'client': 'web'})
+    assert wake(client, rid, {}).status_code == 403  # 웹은 CSRF 필요
+    assert fake.calls == []
+    assert wake(client, rid, {'x-fh-csrf': login.json()['csrf_token']}).json()['woke'] is True
+
+
+A24 = Path(os.environ.get('FH_VOICE_A24_AUDIO', '/home/jay/data/foothold-app-final/voice-a24/audio'))
+
+
+@pytest.mark.parametrize('name, woke, command', [
+    ('wake', True, None), ('wake_oneshot_forward', True, 'forward'),
+    ('no_wake_forward', False, None), ('no_wake_chat', False, None), ('other_name', False, None),
+])
+def test_real_stt_wake_on_recordings(name, woke, command):
+    """녹음 한 토막 (앱이 끊어 보낼 크기) 을 서버 받아쓰기 그대로 → 이름 판정 → 명령."""
+    from apps.agent.foothold_agent.voice.wake import match
+    path = A24 / f'{name}.wav'
+    if not path.exists():
+        pytest.skip(f'녹음 파일 없음: {path}')
+    t = V.Transcriber()
+    try:
+        t._load()
+    except V.Unavailable as exc:
+        pytest.skip(f'로컬 STT 없음: {exc}')
+    text = t._run(path.read_bytes(), prompt='헤이 풋홀드. ' + V.PROMPT)
+    hit = match(text, ['풋홀드'])
+    assert (hit is not None) == woke, text
+    if woke:
+        assert V.parse(hit[1]) == command if len(hit[1]) >= 2 else command is None, text
