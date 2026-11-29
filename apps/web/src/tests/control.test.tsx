@@ -81,7 +81,7 @@ describe('관제 탭', () => {
     expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall', 'side']);
     expect($$('.u5 .tb .seg2 [data-v]').map((e) => e.textContent)).toEqual(['타일 보기', '지도 보기']);
     expect($('.u5 .tb [data-home]')).toBeNull();   // 「첫 화면으로」 는 머리 줄에서 뺌 · 지도 보기 안 「전체 보기」(팀장 02:21)
-    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '시뮬', '경고', '주의']);
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);
     expect($('[data-sum="임무 중"] b').textContent).toBe('6');   // 임무 중 배지 = 진행 중인 임무가 있는 실기 · 데모(K-07 끊김 · K-08 시뮬 빼고)
     expect($('[data-sum="충전"] b').textContent).toBe('');   // 가용(GET /robots/availability)을 받지 못함 = 수를 비움(em dash 없음)
     expect($('[data-sum="충전"]').dataset.none).toBe('true');
@@ -860,7 +860,7 @@ describe('관제 탭', () => {
     expect(tiles()).toHaveLength(2);
     expect(tiles().every((t) => t.dataset.tone === undefined && !t.querySelector('[data-warn-flag]'))).toBe(true);
     expect($('[data-sum="경고"] b').textContent).toBe('0');
-    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '시뮬', '경고', '주의']);   // 시안 칸 줄 그대로 · 0 이면 0
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);   // 시안 칸 줄 그대로 · 0 이면 0
     expect(['연결 중', '시뮬'].map((k) => $(`[data-sum="${k}"] b`).textContent)).toEqual(['0', '0']);
     expect($('[data-alarm]')).toBeNull();
     expect($$('[aria-label="최근 경고"] [data-alert]')).toHaveLength(0);

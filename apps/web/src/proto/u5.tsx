@@ -348,7 +348,10 @@ export const badgeDot = (b: Badge): string =>
   b.key === 'run' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'simrun' ? 'var(--u5-sim)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
 /** 머리 줄 수 칸 = 필터 갈래(팀장 02:21 · 조정 02:29). 수와 필터 모두 tileBadge 의 key 에서 센다(배지와 어긋나지 않음).
  *  임무 중 = 임무 중 · 임무 멈춤 배지(실기 · 데모), 시뮬 = 시뮬 로봇 전체(시뮬 중 + 대기), 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
-export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '시뮬' | '경고' | '주의';
+export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '대기' | '시뮬' | '경고' | '주의';
+/** 상태 칩: 한 로봇이 꼭 하나에만 듦(합 = 전체 · lead 14:08). 실기 · 데모는 임무 중 · 충전 · 점검 · 연결 중, 그 밖(대기 · 조종 중 · 연결 전 · 잠금 · 넘어짐 · 배터리 교체 · 상태 모름)은 대기 = 로봇 탭 넷째 묶음(railgroup)과 같은 「남는 것은 대기」. 시뮬은 충전 · 점검이 아니면 시뮬 하나.
+ *  경고 · 주의는 테두리 축이라 상태 칩과 겹쳐 셈(칩 줄에서 세로 선으로 나눔) */
+export const STATE_GROUPS: readonly Group[] = ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'];
 /** 타일 벽 차례(팀장 03:14): 점검 중 · 충전 중 · 연결 전 · 시뮬 중 · 실기 · 데모 · 그 밖(대기 시뮬 등) · 가짜. 실기(시뮬 · 데모 · 가짜 아님)는 배지가 무엇이든 실기 칸(조정 03:21 · 연결 전 칸은 데모 · 시뮬 중 pre). 그 밖은 두 칸에 맞으면 앞 칸. 같은 칸 안은 order 차례. 경고 · 주의는 차례를 바꾸지 않고 테두리 · 띠로만 */
 export const wallRank = (f: TileFacts) => { const k = tileBadge(f)?.key; return isFake(f.x.id) ? 7 : !f.sim && !f.demo ? 4 : k === 'maint' ? 0 : k === 'charging' ? 1 : k === 'pre' ? 2 : k === 'simrun' ? 3 : f.demo ? 5 : 6; };
 export const wallOrder = (l: TileFacts[]) => l.map((f, i) => [wallRank(f), i, f] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((e) => e[2]);
@@ -358,7 +361,8 @@ export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
   '충전': (f) => keyIn(f, 'charging'),
   '점검': (f) => keyIn(f, 'maint'),
   '연결 중': (f) => !f.sim && keyIn(f, 'relink', 'lost'),
-  '시뮬': (f) => f.sim,
+  '대기': (f) => !f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint', 'relink', 'lost'),
+  '시뮬': (f) => f.sim && !keyIn(f, 'charging', 'maint'),   // 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
   '경고': (f) => f.level === 'bad' || f.level === 'crit',   // 경고 테두리 축: 경고 · 위험 = 「경고」, 주의 = 「주의」(조정 02:30)
   '주의': (f) => f.level === 'warn',
 };
@@ -569,7 +573,9 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       {cnt('점검', IC.wrench, av ? n(GROUP['점검']) : null, undefined, undefined, av ? undefined : '가용(GET /robots/availability)을 받지 못했습니다')}
       {/* 시안 칸 줄 그대로 여섯 칸 · 0 이면 0. 서버에 없는 값은 수를 비우고 까닭은 title */}
       {cnt('연결 중', IC.wifi, n(GROUP['연결 중']))}
+      {cnt('대기', IC.home, n(GROUP['대기']))}
       {cnt('시뮬', IC.box, n(GROUP['시뮬']))}
+      <span className="sep" data-sep="overlap" title="경고 · 주의는 위 상태와 겹쳐 셉니다" aria-hidden="true"></span>
       {/* 경고 = 타일 테두리가 경고인 로봇(시뮬 포함). 서버 요약 robots_attention 은 실기만이라 타일과 어긋나서 쓰지 않음 */}
       {cnt('경고', IC.warn, n(GROUP['경고']), 'var(--u5-red)')}
       {cnt('주의', IC.warn, n(GROUP['주의']), 'var(--u5-amb)')}
