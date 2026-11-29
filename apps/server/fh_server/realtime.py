@@ -1186,7 +1186,7 @@ class Realtime:
         run = state.get('reported_run') or {}
         if (not 0 <= self.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5
                 or state.get('latched') is not False or not run.get('run_id')
-                or run.get('status') in TERMINAL or run.get('status') == 'PAUSED'):
+                or run.get('status') in TERMINAL or (run.get('status') == 'PAUSED' and not self.resuming(peer, run))):
             return False
         device = state.get('controller_device')
         if device is not None and str(device) != str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(rid))):
@@ -1206,6 +1206,14 @@ class Realtime:
             peer.queue.put_nowait(item)
         peer.server_drive_axes = (0, 0, 0)
         return True
+
+    RESUME_WINDOW = 1.0  # s: the agent's next reports (100 ms) confirm a sent resume well inside this
+
+    def resuming(self, peer, run):
+        """Codex r6 P2: a resume of THIS run already left for the agent less than RESUME_WINDOW ago, so a PAUSED
+        report may just predate it. Only a sent one (run_delivered): a queued resume is dropped under a RUN holder."""
+        sent = peer.__dict__.get('resumed')
+        return bool(sent and sent[0] == str(run.get('run_id')) and 0 <= self.clock() - sent[1] <= self.RESUME_WINDOW)
 
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
@@ -1482,6 +1490,7 @@ class Realtime:
                             peer.server_drive_axes = tuple(body['axes'])
                         elif body['t'] in ('stop', 'lease'):
                             peer.server_drive_axes = (0, 0, 0)
+                            peer.__dict__.pop('resumed', None)  # A3 (Codex r6 P2): STOP · lease change end the window
                         # Safety transitions discard any unsent movement inputs. They
                         # keep lease-null/stop order and bypass queued telemetry/ping.
                         if body['t'] in ('stop', 'lease', 'cmd'):
@@ -2101,6 +2110,11 @@ class Realtime:
     # an agent loss answers ok:false with a reason. The agent's own run_result follows as before.
     def run_delivered(self, peer, body, sent, code='RUN_NOT_DELIVERED'):
         peer.__dict__.get('halts', set()).discard(body.get('request_id'))
+        if body.get('t') == 'run.control' and sent:  # A3 (Codex r6 P2): the resume window, closed by pause/abort
+            if body.get('op') == 'resume':
+                peer.resumed = (str(body.get('run_id')), self.clock())
+            elif body.get('op') in ('pause', 'abort'):
+                peer.__dict__.pop('resumed', None)
         screen = peer.run_replies.pop(body.get('request_id'), None)
         if screen is None:
             return
@@ -2542,8 +2556,12 @@ class Realtime:
             self.handoffs.pop(rid, None)  # taken, stopped or released by another path
             return
         run = peer.state.get('reported_run') or {}
-        if str(run.get('run_id')) == handed[0] and run.get('status') not in TERMINAL and run.get('status') != 'PAUSED':
-            return
+        if str(run.get('run_id')) == handed[0] and run.get('status') not in TERMINAL:
+            if run.get('status') != 'PAUSED':
+                peer.__dict__.pop('resumed', None)  # confirmed: a later PAUSED is a real pause
+                return
+            if self.resuming(peer, run):
+                return  # Codex r6 P2: a report from before the agent took the resume
         self.handoffs.pop(rid, None)
         self.apply(self.arbiter.revoke(rid, cause='run_paused' if run.get('status') == 'PAUSED' else 'run_finished'))
 

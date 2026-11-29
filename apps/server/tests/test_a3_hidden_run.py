@@ -334,3 +334,81 @@ def test_scheduler_release_spares_a_handed_lease():
     assert rt.arbiter.robot('r').holder.holder_type == 'RUN'
     Scheduler._release(SimpleNamespace(rt=rt), 'r', None)
     assert sent == [] and rt.arbiter.robot('r').holder.holder_type == 'RUN'
+
+
+def _resumed(rt, peer, at=0.0):
+    rt.clock.at = at
+    peer.run_replies = {}
+    rt.run_delivered(peer, {'t': 'run.control', 'op': 'resume', 'run_id': 'run-1', 'request_id': 'res-1'}, True)
+
+
+def test_resume_just_sent_keeps_mission_when_leaving_before_next_report():
+    """Codex r6 P2: 에이전트에 재개를 보낸 직후 (다음 state 전) 떠나도 재개한 임무는 계속. 지금 보고가 아직 PAUSED 여도
+    재개 확인 창 (1 s) 안이면 넘기고, 창 안의 PAUSED 보고로는 lease 를 거두지 않는다. 손 입력은 버린다."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}  # the report predates the resume
+    _resumed(rt, peer)
+    peer.queue.put_nowait({'t': 'cmd', 'lease_id': 'L'})
+    rt.clock.at = 0.05
+    effects = rt.arbiter.hidden('r', owner)
+    assert [e for e in effects if e.target == 'agent'] == []
+    assert rt.arbiter.robot('r').holder.holder_type == 'RUN' and rt.handoffs['r'] == ('run-1', 'L')
+    assert list(peer.queue._queue) == []
+    rt.clock.at = 0.15
+    _live(rt, peer, 'run-1', 'PAUSED')  # one more report sent before the agent took the resume
+    assert sent == [] and rt.arbiter.robot('r').holder.holder_type == 'RUN'
+    _live(rt, peer, 'run-1', 'MOVING')  # confirmed
+    rt.clock.at = 3.0
+    _live(rt, peer, 'run-1', 'PAUSED')  # a later real pause (STOP · 모두 정지) gives the lease back at once
+    assert [(e.body['t'], e.cause) for e in sent if e.target == 'agent'] == [('lease', 'run_paused'), ('stop', 'run_paused')]
+
+
+def test_unconfirmed_resume_gives_lease_back_after_window():
+    """재개가 확인되지 않으면 (에이전트가 거절 · 무시) 창이 지난 뒤 PAUSED 보고로 lease 를 비운다 (STOP)."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    _resumed(rt, peer)
+    rt.arbiter.hidden('r', owner)
+    rt.clock.at = 1.2
+    peer.state_received_at = 1.2
+    _live(rt, peer, 'run-1', 'PAUSED')
+    assert [(e.body['t'], e.cause) for e in sent if e.target == 'agent'] == [('lease', 'run_paused'), ('stop', 'run_paused')]
+
+
+@pytest.mark.parametrize('case', ['late', 'other_run', 'paused_after', 'queued_only'])
+def test_resume_window_is_narrow(case):
+    """창 밖 · 다른 임무 재개 · 재개 뒤 보낸 pause · 아직 보내지 않은 (대기열) 재개 는 지금 규칙 그대로 STOP."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    if case == 'queued_only':
+        peer.queue.put_nowait({'t': 'run.control', 'op': 'resume', 'run_id': 'run-1', 'lease_id': 'L'})
+    elif case == 'other_run':
+        peer.run_replies = {}
+        rt.run_delivered(peer, {'t': 'run.control', 'op': 'resume', 'run_id': 'run-9', 'request_id': 'x'}, True)
+    else:
+        _resumed(rt, peer)
+        if case == 'paused_after':
+            rt.run_delivered(peer, {'t': 'run.control', 'op': 'pause', 'run_id': 'run-1', 'request_id': 'p'}, True)
+    rt.clock.at = 1.1 if case == 'late' else 0.05
+    peer.state_received_at = rt.clock.at
+    effects = rt.arbiter.hidden('r', owner)
+    assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
+
+
+def test_stop_closes_resume_window():
+    """STOP 이 재개 창을 닫아, 넘긴 뒤 STOP 으로 멈춘 PAUSED 보고는 바로 lease 를 비운다."""
+    rt, peer, owner, sent = _bare()
+    peer.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    _resumed(rt, peer)
+    rt.clock.at = 0.05
+    rt.arbiter.hidden('r', owner)
+    from apps.server.fh_server.leases import Effect
+    from apps.server.fh_server.realtime import Realtime
+    rt.effect_depth, rt.owner_uncertain, rt.robot_changes = 0, False, set()
+    peer.simulation = True
+    rt.put, rt.finish_effects = (lambda peer, body: True), (lambda: None)
+    Realtime.apply(rt, [Effect('agent', 'r', {'t': 'stop', 'by_user_id': None}, 'user_stop')])  # the real STOP path
+    rt.apply = lambda effects: sent.extend(effects)
+    assert 'resumed' not in peer.__dict__
+    _live(rt, peer, 'run-1', 'PAUSED')
+    assert [e.cause for e in sent if e.target == 'agent'] == ['run_paused', 'run_paused']
