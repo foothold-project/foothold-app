@@ -104,8 +104,8 @@ holdReload(() => S.step === 'drive' || !!S.link?.lease, { stop: () => sim.stop()
   crashed: () => { crashGuard = true; guardLease = S.link?.lease ?? null; guardNote = ''; guardRun(); },   // 지켜볼 화면이 없는 실행은 일시정지(§13.10.4 · 이 화면이 건 실행만) · 시작 · 이어서 답 전이면 움직이는 보고가 올 때
   end: () => sim.clear() });   // 앱 전체가 깨져도 정지 · 나가기(session Broken)
 /** STOP 결과 한 줄. 보냈다는 것과 로봇이 알린 잠금 · 멈춤 출력(applied)을 나눠 쓴다(확인 안 된 «정지됨» 없음, F-COM-01). 조종 화면 · 앱 오류 안내가 같은 글 */
-/** 시뮬 정지 줄을 알림 자리에 남길지: 경고(▲) 이거나, 직결 STOP 뒤 연결이 끊겨 지금 상태를 모름 */
-export const simStopHold = (s: Sim) => { const t = simStopText(s); return !!t && (t.startsWith('▲') || (s.stop?.via === 'agent' && s.link?.at !== 'open')); };
+/** 시뮬 정지 줄을 알림 자리에 남길지: 경고(▲), 보낼 길 없음(via none), 직결 STOP 뒤 연결이 끊겨 지금 상태를 모름 */
+export const simStopHold = (s: Sim) => { const t = simStopText(s); return !!t && (t.startsWith('▲') || s.stop?.via === 'none' || (s.stop?.via === 'agent' && s.link?.at !== 'open')); };
 export function simStopText(s: Sim) {
   const t = stopBase(s), p = s.stop;
   if (!t || p?.via !== 'agent' || s.link?.at === 'open') return t;

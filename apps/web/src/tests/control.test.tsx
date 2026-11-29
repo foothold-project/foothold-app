@@ -1279,6 +1279,7 @@ describe('관제 탭', () => {
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(halt).toHaveBeenCalledTimes(10);
     expect($('[data-sim-stop-band]').textContent).toContain('정지 명령을 보낼 길이 없습니다');
+    expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.ap-toast')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
   });
   it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 «정지 요청됨»처럼 보이지 않는다', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));

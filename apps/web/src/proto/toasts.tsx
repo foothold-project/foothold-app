@@ -3,7 +3,7 @@
 // 움직임 줄이기(prefers-reduced-motion)면 내려오기 · 올라가기 없이 나타나기 · 사라지기만.
 // 정지 확인 같은 «상태» 는 알림이 아니라 로봇 상태 칸 · 배지에 남긴다(그 칸은 이 파일 밖). 여기 카드는 모두 같은 자리 · 같은 움직임.
 // 글 · 단추 · 정지 동작은 App.tsx 와 화면들이 만든 그대로 넣고, 여기서는 보이는 방식만 정한다.
-// 차례는 경고(▲) 먼저. 화면 안 알림(임무 · 기록 탭 등)은 useToast 로 같은 자리에 넣는다(흩어진 .toast 를 한 곳으로).
+// 남길 카드는 넣는 쪽이 단 data-persist 로 정하고, 지나가는 알림은 먼저 온 것부터(정지 결과 한 장은 맨 앞). 화면 안 알림(임무 · 기록 탭 등)은 useToast 로 같은 자리에 넣는다(흩어진 .toast 를 한 곳으로).
 import { Children, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 
 /** 카드 한 장이 머무는 시간(마우스 올림 동안은 멈춤) */

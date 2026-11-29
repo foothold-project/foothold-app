@@ -1,5 +1,6 @@
 // 조종 탭(02 F-TO-01~05)·STOP(F-COM-01)·실시간 연결(05 §9) — 가짜 WebSocket(fakeWs.ts)이 서버 중재기 역할.
 // 판정(조종권·넘김·정지 확인)은 서버 몫이라, 여기서는 화면이 보내는 것(sent)과 서버 값을 그대로 보이는지를 본다. 시간은 가짜 시계.
+import { TOAST_LEAVE_MS, TOAST_MS } from '../proto/toasts';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -4236,6 +4237,10 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
       const band = $('[data-link-band]');
       expect(band.textContent).toContain('로봇 상태를 알 수 없습니다');
       expect(band.textContent).not.toMatch(/\/\*|\*\//);
+      expect(band.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
+      tick(TOAST_MS + TOAST_LEAVE_MS);
+      expect($('[data-link-band]')).not.toBeNull();
+      if (!phone) expect($('[data-link-band]').closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
