@@ -660,3 +660,9 @@ describe('조종 큰 보기(팀장 11/30 00:53): 조종권을 받으면 카메�
   });
 });
 
+
+describe('큰 보기 실시간 정보 표(mai 01:43 3)', () => {
+  it('인라인 zIndex 3 을 이겨 큰 보기 칸(z 6) 위 z 7 · !important', () => {
+    expect(u4css).toMatch(/:has\(\.right\[data-u4-zoom\]\) \.stage3d \[data-u4-leftcol\]\{[^}]*z-index:7!important/);
+  });
+});
