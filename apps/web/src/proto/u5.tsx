@@ -446,20 +446,27 @@ export function labelSpots(items: { id: string; x: number; y: number; w: number;
 /** 옛 이름(시험): 점 아래로 내린 이름표 id */
 export const labelsBelow = (items: { id: string; x: number; y: number; w: number }[]) => new Set([...labelSpots(items)].filter(([, s]) => s.dn).map(([id]) => id));
 function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boards: Set<string>; toMap?: (from: DOMRect, focus: string) => void }) {
-  const at = (f: TileFacts) => { const p = tilePose(locOf(f), boards); if (!p) return null; const [px, py] = toMapPx(p.x, p.z); return { dx: px * 0.125 - 200, dy: py * 0.125 - 125 }; };   // 칸 가운데 기준 px
+  // 칸 너비(잰 값 · 못 재면 400). 칸이 400 px 보다 좁으면 바탕 그림(400×250)과 점을 같은 비율 k 로 줄임(조정 20:46 · 358 대 400). 칸만 바뀌어도 다시 잼(ResizeObserver)
+  const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);
+  useLayoutEffect(() => {
+    const m = () => setBw(box.current?.clientWidth ?? 0); m(); addEventListener('resize', m);
+    const o = typeof ResizeObserver === 'function' && box.current ? new ResizeObserver(m) : null; if (o && box.current) o.observe(box.current);
+    return () => { removeEventListener('resize', m); o?.disconnect(); };
+  }, []);
+  const W = bw || 400, k = Math.min(1, W / 400);
+  const at = (f: TileFacts) => { const p = tilePose(locOf(f), boards); if (!p) return null; const [px, py] = toMapPx(p.x, p.z); return { dx: (px * 0.125 - 200) * k, dy: (py * 0.125 - 125) * k }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
   // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
-  const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);   // 칸 너비(바탕 그림 400 px 가운데 · 좁은 창이면 양옆이 잘림) · 못 재면 400
-  useLayoutEffect(() => { const m = () => setBw(box.current?.clientWidth ?? 0); m(); addEventListener('resize', m); return () => removeEventListener('resize', m); }, []);
-  const spots = labelSpots(sorted.flatMap((f) => { const q = at(f); return q ? [{ id: f.x.id, ...pos(q), w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: bw || 400, h: 250 });
+  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= W / 2 && p.y >= 0 && p.y <= 250 ? p : null; };   // 칸 밖 점(그림 밖 자리)은 점도 이름표도 그리지 않음
+  const spots = labelSpots(sorted.flatMap((f) => { const p = seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
   const dots = sorted.flatMap((f) => {
     // 데모 현장 승인 판의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 시안 그림 px = design.json transform(25 + u·3.5, 20 + v·3.5 · v = -y)
-    const q = at(f);
-    if (!q) return [];
-    const p = pos(q), left = `calc(50% + ${p.x}px)`, top = `${p.y}px`;
+    const p = seen(at(f));
+    if (!p) return [];
+    const left = `calc(50% + ${p.x}px)`, top = `${p.y}px`;
     const kind = kindOf(f), me = f.x.id === sel;
     const sp = spots.get(f.x.id) ?? { dx: 0, dy: -28, dn: false }, press = pickPress(f.x.id, me, () => {});
     const choose = { onClick: (e: { detail: number; stopPropagation: () => void }) => press.onClick(e), onDoubleClick: (e: { stopPropagation: () => void }) => e.stopPropagation() };   // 두 번 = 고름 그대로(지도 보기로 가지 않음)
@@ -468,7 +475,7 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className="pane" style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className="pane" style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{dots}</div></div>;
 }
 

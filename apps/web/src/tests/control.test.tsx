@@ -376,6 +376,33 @@ describe('관제 탭', () => {
     expect(sp.get('top')!.dn).toBe(true);
     expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
   });
+  it('[조정 20:46] 작은 지도 축척: 칸이 400 px 보다 좁으면 바탕 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
+    const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
+    const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
+    let width = 400, ro: (() => void) | null = null;
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return (this as HTMLElement).classList?.contains('mini') ? width : 0; } });
+    const RO0 = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { constructor(cb: () => void) { ro = cb; } observe() {} disconnect() {} };
+    try {
+      const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(140), k5: at(5000) });
+      await act(async () => {});
+      const mini = () => $('.u5 .mini') as HTMLElement, dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
+      const px = (id: string) => { const m = /calc\(50% ([+-]) (-?[\d.]+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
+      const gap400 = px('k4') - px('k3');
+      expect(mini().style.backgroundSize).toBe('');
+      expect(dot('k5')).toBeNull(); expect($('.u5 .mini [data-dot-label="k5"]')).toBeNull();   // 그림 밖(칸 밖) 점: 이름표도 없음
+      width = 200; act(() => { ro?.(); });   // 창 resize 없이 칸만 좁아짐
+      expect(mini().style.backgroundSize).toBe('200px 125px');
+      expect(Math.abs((px('k4') - px('k3')) - gap400 / 2)).toBeLessThanOrEqual(1);   // 점 사이도 같은 0.5 배
+      expect(Math.abs(px('k3') - Math.round(px('k3')))).toBe(0);
+    } finally {
+      if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw); else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;   // jsdom 은 Element.prototype 에 둠
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO0; sites.mockRestore();
+    }
+  });
   it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 «시뮬» 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
     mount('u-kim', L); feed(L, { k8: RUN() });
