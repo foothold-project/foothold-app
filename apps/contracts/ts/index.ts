@@ -1953,6 +1953,7 @@ export interface MessageParamsClipExpireRefused {
   time: string;
   count: number | null;
   count_text: string | null;
+  reason: string | null;
   robot: string | null;
 }
 

@@ -9,8 +9,9 @@
   A changed value applies at the next sweep. A clip of a run that is not finished is kept.
 - Files are deleted only strictly inside <files_root>/sim-history/<robot_id>; a symlink or any path that
   resolves elsewhere is refused and logged, a missing file is fine, errors never stop the sweep.
-- A refused clip is recorded once (CLIP_EXPIRE_REFUSED, data.clip_ids) and skipped by later sweeps, so
-  refusals cannot fill every batch. Other errors (I/O) are retried at the next sweep.
+- A clip that is refused (link, outside path) or fails (I/O error, no joint_log.path) is recorded once
+  (CLIP_EXPIRE_REFUSED, data.clip_ids, data.reason OUTSIDE · ERROR) and skipped by later sweeps, so it can
+  never fill every batch. Its file is kept: a failure keeps media rather than retrying a delete forever.
 """
 import logging
 from datetime import timedelta
@@ -71,19 +72,19 @@ def due(db, org_id, cutoff, limit):
 
 
 def remove(root, event):
-    """Delete this clip's video: CODE when it is gone (or was already), REFUSED, or None (retry later)."""
+    """Delete this clip's video: CODE when it is gone (or was already), else the refusal reason."""
     try:
         allowed = root / HISTORY_DIR / str(event.robot_id)
         candidate = (root / event.data['joint_log']['path']).with_suffix('.mp4')
         path = candidate.resolve()
         if candidate.is_symlink() or not path.is_relative_to(allowed):
             log.warning('Clip expiry refused a path outside the robot history: event=%s', event.id)
-            return REFUSED
+            return 'OUTSIDE'
         path.unlink(missing_ok=True)
         return CODE
     except (OSError, KeyError, TypeError, ValueError):
-        log.warning('Clip expiry deferred: event=%s', event.id)  # no raw paths or exception text
-        return None
+        log.warning('Clip expiry failed, kept and not retried: event=%s', event.id)  # no raw paths or text
+        return 'ERROR'
 
 
 def sweep(factory, root, org_id, *, at=None, limit=BATCH):
@@ -98,12 +99,13 @@ def sweep(factory, root, org_id, *, at=None, limit=BATCH):
         done = {}
         for row in rows:
             outcome = remove(root, row)  # file first: a lost marker is retried, the file is already missing then
-            if outcome is not None:
-                done.setdefault((outcome, row.robot_id), []).append(row)
-        for (code, robot_id), items in done.items():
+            done.setdefault((outcome, row.robot_id), []).append(row)
+        for (outcome, robot_id), items in done.items():
+            code = CODE if outcome == CODE else REFUSED
             db.add(render(db, Event(org_id=org_id, robot_id=robot_id, category='RUN', code=code,
                 severity='INFO' if code == CODE else 'WARN',
                 data={'clip_ids': [clip_id(r) for r in items], 'event_ids': [str(r.id) for r in items],
-                      'count': len(items), 'retention_days': days})))
+                      'count': len(items), 'retention_days': days,
+                      **({} if code == CODE else {'reason': outcome})})))
         db.commit()
-        return sum(len(items) for (code, _), items in done.items() if code == CODE)
+        return sum(len(items) for (outcome, _), items in done.items() if outcome == CODE)

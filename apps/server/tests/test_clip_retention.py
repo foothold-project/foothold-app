@@ -3,7 +3,7 @@ import os
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
@@ -213,3 +213,69 @@ def test_events_has_clip_filter_leaves_out_expired_clips(scenario, tmp_path):
         return {r['id'] for r in response.json()['items']}
     assert str(young.id) in ids(True) and str(old.id) not in ids(True)
     assert str(old.id) in ids(False) and str(young.id) not in ids(False)
+
+
+def planted(s, like, days_ago, joint_log):
+    """A record pointing its video somewhere else, under a real finished history run (G6 · stuck clips)."""
+    from apps.server.fh_server.event_messages import render
+    joint_log = {**joint_log, 'video': {**like.data['joint_log']['video'], 'id': str(uuid4())}}
+    with s['factory']() as db:
+        row = render(db, Event(org_id=like.org_id, robot_id=like.robot_id, run_id=like.run_id, category='RUN',
+                               code='RECORD_MARKED', at=now() - timedelta(days=days_ago),
+                               data={'joint_log': joint_log}))
+        db.add(row)
+        db.commit()
+        return row.id
+
+
+def test_old_clip_without_a_stored_setting_is_kept(scenario, tmp_path):
+    s = scenario
+    _, mp4 = clip(s, tmp_path, 40, 'old')  # older than the default 30 days shown by GET
+    retain(s, None)
+    assert sweep(s) == 0 and mp4.exists()
+
+
+def test_paths_inside_files_root_but_outside_this_robot_folder_are_refused(scenario, tmp_path):
+    s = scenario
+    like, _ = clip(s, tmp_path, 1, 'young')
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    other_robot = f"{H.HISTORY_DIR}/{s['seeded']['robots']['theirs']}/victim.json"
+    elsewhere = 'maps/victim.json'
+    for relative in (other_robot, elsewhere):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).with_suffix('.mp4').write_bytes(b'not this robot clip')
+        planted(s, like, 5, {'path': relative})
+    retain(s, 3)
+    assert sweep(s) == 0
+    assert (root / other_robot).with_suffix('.mp4').exists() and (root / elsewhere).with_suffix('.mp4').exists()
+
+
+def test_link_to_another_clip_in_the_same_robot_folder_is_refused(scenario, tmp_path):
+    s = scenario
+    _, old_mp4 = clip(s, tmp_path, 5, 'old')
+    _, keep_mp4 = clip(s, tmp_path, 1, 'young')
+    old_mp4.unlink()
+    os.symlink(keep_mp4, old_mp4)
+    retain(s, 3)
+    assert sweep(s) == 0
+    assert keep_mp4.exists() and old_mp4.is_symlink()
+
+
+def test_clips_that_keep_failing_do_not_block_newer_ones(scenario, tmp_path):
+    s = scenario
+    like, _ = clip(s, tmp_path, 1, 'young')
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    folder = f"{H.HISTORY_DIR}/{s['seeded']['robots']['mine']}"
+    for k in range(2):  # unlink raises OSError: the "file" is a folder
+        (root / folder / f'stuck-{k}.mp4').mkdir(parents=True)
+        planted(s, like, 9 - k, {'path': f'{folder}/stuck-{k}.json'})
+    planted(s, like, 7, {})  # no joint_log.path at all
+    good, good_mp4 = clip(s, tmp_path, 4, 'good')
+    retain(s, 3)
+    assert sweep(s, limit=2) == 0
+    assert sweep(s, limit=2) == 1 and not good_mp4.exists()
+    assert sweep(s, limit=2) == 0
+    with s['factory']() as db:
+        marks = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRE_REFUSED')).all()
+        assert sum(len(m.data['clip_ids']) for m in marks) == 3
+    assert (root / folder / 'stuck-0.mp4').is_dir()
