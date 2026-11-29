@@ -419,6 +419,41 @@ def test_denied_viewer_releases_shared_slot_before_a_slow_close(trial):
     trial.portal.call(run)
 
 
+def test_refusal_upgrades_are_capped_and_uploads_continue(trial,seeded):
+    # Each visible refusal upgrades the socket first. Peers that refuse faster
+    # than they close must not grow that set without bound (Codex P2, 2nd):
+    # past REFUSE_LIMIT the refusal is a plain pre-accept close (HTTP 403).
+    from apps.server.fh_server.drive_media import REFUSE_LIMIT
+    relay=trial.app.state.realtime.drive_media
+    rid=seeded['robots']['mine']
+    class Peer:
+        headers={'origin':'https://untrusted.invalid'}; cookies={}; base_url='http://testserver'
+        def __init__(self,stall): self.stall,self.accepted,self.closing=stall,False,None
+        async def accept(self): self.accepted=True
+        async def close(self,code):
+            self.closing=code
+            if self.stall: await asyncio.Event().wait()
+    peers=[Peer(True) for _ in range(REFUSE_LIMIT)]; extra=Peer(False); tasks=[]
+    async def start():
+        tasks.extend(asyncio.create_task(relay.viewer(p,str(uuid4()),'rgb')) for p in peers)
+        async with asyncio.timeout(1):
+            while any(p.closing is None for p in peers): await asyncio.sleep(.01)
+        # Within the cap the refusal is upgraded, so its code reaches the browser.
+        assert all(p.accepted and p.closing==4403 for p in peers)
+        await relay.viewer(extra,str(uuid4()),'rgb')
+        assert extra.closing==4403 and extra.accepted is False
+    trial.portal.call(start)
+    # The refusal cap is separate from the upload counter: uploads still work.
+    assert upload(trial,rid,frame(rid)).status_code==202
+    async def finish():
+        async with asyncio.timeout(1): await asyncio.wait(tasks)
+        assert relay.refusing==0
+        # Slots free again: the next refusal is upgraded and visible.
+        late=Peer(False); await relay.viewer(late,str(uuid4()),'rgb')
+        assert late.accepted and late.closing==4403
+    trial.portal.call(finish)
+
+
 @pytest.mark.parametrize('error',['db','timeout'])
 def test_transient_failure_before_accept_is_retryable_not_denied(trial,seeded,monkeypatch,error):
     from sqlalchemy.exc import OperationalError

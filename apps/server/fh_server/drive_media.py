@@ -23,6 +23,10 @@ SLAM_FRAME = TypeAdapter(C.SlamMessage)
 SLAM_CHANNELS = ('slam', 'slam_pose')
 CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS)
 SLAM_TTL = 2.5
+# Refusals upgraded at once so the browser sees 4401/4403/1008/1013. Separate
+# from the upload/viewer pending count; past it a refusal is a pre-accept close
+# (HTTP 403, 1006 in a browser), which only happens under a refusal flood.
+REFUSE_LIMIT = 8
 MAX_JSON = 90_000
 MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
@@ -96,6 +100,7 @@ class Relay:
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
         self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix='fh-drive-media')
         self.pending = 0
+        self.refusing = 0
         self.publishers, self.viewers, self.latest = {}, {}, {}
         self.sockets = set()
 
@@ -300,12 +305,17 @@ class Relay:
             await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
         except Exception as exc:
             release()
+            upgrade = not accepted and self.refusing < REFUSE_LIMIT
             async def refuse():
-                if not accepted:
+                if upgrade:
                     await ws.accept()
                 await ws.close(code=exc.code if isinstance(exc, Close) else 1013)
-            with suppress(Exception):
-                await asyncio.wait_for(refuse(), .5)
+            self.refusing += upgrade
+            try:
+                with suppress(Exception):
+                    await asyncio.wait_for(refuse(), .5)
+            finally:
+                self.refusing -= upgrade
         finally:
             release()
 
