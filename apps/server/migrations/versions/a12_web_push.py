@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = 'a12_web_push'
-down_revision = '0048'
+down_revision = '0050'  # bundle5g: A4 0050_lease_log_period 뒤로 (머리 하나)
 branch_labels = None
 depends_on = None
 
