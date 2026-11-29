@@ -179,7 +179,7 @@ export const EN_MSG: Record<string, string> = {
   STOP_PRESSED: '{person} pressed {robot} STOP.',
   APPROVAL_DECIDED: '{person} {decision} {other}\'s {kind} request.',
   EMERGENCY_RUN: '{person} ran \'{scenario}\' as an emergency without approval. Reason: {reason}.',
-  BATTERY_LOW: '{robot} battery is low. Battery left: {battery} %.',
+  BATTERY_LOW: '{robot} battery is low. Battery left: {battery_text} %.',
   VOICE_COMMAND: '{robot} voice: {reason}',
   VOICE_SOURCE: '{robot} voice: {reason}',
   SIM_PAIR_REPAIRED: 'Sim terrain/map pair cleaned up',
@@ -208,5 +208,6 @@ export function enMessage(code: string | null | undefined, params: Params): stri
   for (const k of ['action', 'place', 'code', 'status']) v[k] = s(k, 'unknown');
   v.reason = s('reason', 'none');   // 서버 «이유: 확인되지 않음» 은 화면에서 «이유 없음»(history sentence)
   for (const k of NUMS) v[k] = s(`${k}_text`, 'unknown');
+  v.battery_text = v.battery;   // 서버가 정수로 만든 battery_text 그대로(batpct 시험: 화면이 % 를 따로 찍지 않음)
   return t.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? '');
 }
