@@ -45,6 +45,7 @@ EVENT_MESSAGE_PARAMS = {
     'DEMO_PERSON_STOP': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
     'ACTION_NOT_ALLOWED': ('time', 'robot'),
+    'SIM_ACTION_UNSUPPORTED': ('time', 'robot'),
     'ACTION_MOVING': ('time', 'robot'),
     'POSTURE_NOT_ALLOWED': ('time', 'robot'),
     'POSTURE_MOVING': ('time', 'robot'),
