@@ -307,3 +307,27 @@ it('[app-lx 13:47] 소켓이 이미 끊긴 채 나가기: 「조종권은 15 초
     expect(t.reload).toHaveBeenCalledTimes(1);
   } finally { t.done(); }
 });
+
+it('[lead 13:50] 영어판 안내 화면에 한글 0 (처음 · STOP 보냄 · 끊긴 소켓 나가기) · STOP 글은 보냄 · 접수 · 실패만(「Stopped」 없음)', async () => {
+  const t = await crashHolding({ timers: true });
+  const L = await import('../lang');
+  const { HELD_TEXT, LEASE_EXPIRES_TEXT } = await import('../rt');
+  const hangul = () => { L.applyLang(box!, 'en'); return (box!.textContent ?? '').match(/[가-힣][^a-zA-Z]*/g) ?? []; };
+  try {
+    L.setLang('en');
+    expect(hangul()).toEqual([]);
+    act(() => { t.stopBtn()!.click(); }); await flush();
+    expect(box!.querySelector('[data-held-stop-state]')).not.toBeNull();
+    expect(hangul()).toEqual([]);
+    act(() => { t.w.drop(1006); });
+    await act(async () => { t.leaveBtn().click(); });
+    expect(box!.querySelector('[data-held-note]')).not.toBeNull();
+    expect(hangul()).toEqual([]);
+    for (const ko of [...Object.values(HELD_TEXT), LEASE_EXPIRES_TEXT]) {
+      const e = L.en(ko);
+      expect(e, ko).toBeTruthy();
+      expect(e!, ko).not.toMatch(/[가-힣]/);
+      expect(e!, ko).not.toMatch(/\bstopped\b|\bhalted\b/i);
+    }
+  } finally { L.setLang('ko'); t.done(); }
+});

@@ -170,7 +170,7 @@ let crashIds: string[] = [], leaveNote = '';
 export const LEAVE_NOTE_MS = 1500;
 export const LEASE_EXPIRES_TEXT = '연결이 끊겨 반납을 보내지 못했습니다 · 조종권은 15 초 안에 풀립니다';
 const holding = () => [...new Set([...[...live].filter(([, l]) => !!l.lease).map(([id]) => id), ...active.keys()])];
-const HELD_TEXT: Record<Stop['phase'], string> = { sending: '정지 요청 보내는 중', sent: '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요', fallback: '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요',
+export const HELD_TEXT: Record<Stop['phase'], string> = { sending: '정지 요청 보내는 중', sent: '정지 요청 접수 · 로봇 정지는 현장에서 확인하세요', fallback: '정지 요청 접수(대체 경로) · 로봇 정지는 현장에서 확인하세요',
   unsure: '정지 접수 확인 못함 · 현장에서 로봇을 멈추세요', failed: '정지 요청 실패 · 현장에서 로봇을 멈추세요' };
 holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease), {
   freeze: () => { crashIds = holding(); },   // 깨진 순간 한 번(AppGuard) · 그 뒤 조종 화면이 반납해도 STOP 할 로봇은 그대로
