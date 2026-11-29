@@ -96,7 +96,8 @@ def resume_queued(files_root, start):
     root = Path(files_root) / 'slam-post'
     if not root.is_dir():
         return False
-    if any((J.read(p) or {}).get('state') == 'QUEUED' for p in root.iterdir() if p.is_dir()):
+    # An unconfirmed DONE also needs the worker: its startup sweep fails it for a retry.
+    if any((J.read(p) or {}).get('state') == 'QUEUED' or J.unconfirmed(J.read(p)) for p in root.iterdir() if p.is_dir()):
         return bool(start(files_root))
     return False
 
@@ -171,6 +172,7 @@ def publish_job(db, row, folder, root, event, fail, created):
         png = (out / 'topview.png').read_bytes()
         meta = json.loads((out / 'topview.json').read_text())
         glb = (out / 'points.glb').read_bytes() if (out / 'points.glb').is_file() else None
+        splat = (out / 'splat.splat').read_bytes() if (out / 'splat.splat').is_file() and job['stages'].get('SPLAT') == 'DONE' else None
     except (OSError, ValueError):
         return None, 'OUTPUT_MISSING'
     floor = db.get(Floor, row.floor_id)
@@ -178,11 +180,13 @@ def publish_job(db, row, folder, root, event, fail, created):
     site = db.get(Site, building.site_id) if building else None
     user = db.get(User, row.owner_id)
     if floor is None or site is None or user is None or floor.org_id != row.org_id:
-        return None, 'FLOOR_MISSING'
+        return None, 'OWNER_CHANGED'  # floor gone
     if floor.archived_at or building.archived_at or site.archived_at or site.purpose != 'REAL':
-        return None, 'FLOOR_ARCHIVED'
+        return None, 'OWNER_CHANGED'  # floor archived
     if glb is not None and len(glb) > MAX_MODEL:
         glb = None  # 2D still publishes; the 3D file stays downloadable from the job
+    if splat is not None and (len(splat) > MAX_MODEL or len(splat) % 32):
+        splat = None  # same: the map publishes without 3DGS
     identifier = uuid4()
     rel = Path('maps') / str(floor.id) / str(identifier)
     summary = job.get('summary') or {}
@@ -190,9 +194,13 @@ def publish_job(db, row, folder, root, event, fail, created):
         occupied_thresh=.65, free_thresh=.2, slam_post=dict(key=key, session_id=str(row.id),
             attempt=job['attempts'], frame_id=meta.get('frame_id'), floor_z=meta.get('floor_z'),
             leveled_deg=meta.get('leveled_deg'), glim=job['stages'].get('GLIM'), input_kind=job.get('input_kind')))
-    ensure_space(root, len(png) + (len(glb) if glb else 0) + 65536, fail)
+    if splat is not None:
+        metadata['slam_post']['splat'] = dict(path=str(rel / 'splat.splat'), sha256=sha256(splat).hex(), size_bytes=len(splat),
+            gaussians=len(splat) // 32, psnr_test=(job.get('splat') or {}).get('psnr_test'))
+    ensure_space(root, len(png) + (len(glb) if glb else 0) + (len(splat) if splat else 0) + 65536, fail)
     (root / rel).mkdir(parents=True, exist_ok=False)
-    for name, content in (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))):
+    files = (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))) + ((('splat.splat', splat),) if splat else ())
+    for name, content in files:
         with (root / rel / name).open('xb') as handle:
             created.append(root / rel / name)
             handle.write(content)
@@ -266,9 +274,11 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                 return
             if code is None:
                 latest.update(map_version_id=str(version_id), published_key=post_key(job), publish_error=None)
-            else:
+            elif code in J.PUBLISH_REASONS:
                 # Cancelled · owner changed · newer floor map: final for this attempt (no 5 s retries).
                 latest.update(publish_error=code, publish_error_key=post_key(job))
+            else:
+                latest.update(publish_error=code)  # OUTPUT_MISSING (storage): retried next pass, shown
             J.write_json(job_folder / 'job.json', latest)
 
     def publish_all():

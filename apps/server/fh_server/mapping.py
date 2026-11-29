@@ -226,7 +226,8 @@ class Mapping:
             owner_scope(db, row.org_id, row.robot_id, user, self.fail, row.floor_id)
             if builtin(row):
                 previous = row.progress or {}
-                if (msg.command_id is None or str(msg.command_id) != previous.get('command_id')
+                if (msg.command_id is None  # agents before c7bd9eab report with the latest pause/resume frame's id
+                        or str(msg.command_id) not in (previous.get('command_id'), previous.get('pause_command_id'))
                         or msg.update_seq is None or msg.update_seq <= previous.get('update_seq', 0)
                         or msg.revision is None or msg.revision < previous.get('revision', 1)):
                     return
@@ -312,7 +313,8 @@ class Mapping:
                     current.update_seq = msg.update_seq
                     current.frame_id, current.floor_z, current.cells = tile.frame_id, tile.floor_z, bytes(tile.cells)
                 supplied = msg.model_dump(mode='json', exclude_unset=True,
-                    exclude={'t', 'paused', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
+                    exclude={'t', 'paused', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times',
+                             'command_id'})  # stays the server's (a legacy agent may report a pause frame's id)
                 times = dict(previous.get('times') or {})
                 if msg.times:
                     times.update(msg.times.model_dump(mode='json', exclude_none=True,

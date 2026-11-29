@@ -94,14 +94,14 @@ def load_dump(dump):
 # ---------- 2D top view ----------
 
 def level(points, traj, tries=2000, band=0.03, max_tilt_deg=25):
-    """Rotate so the dominant floor plane under the path is z-up.
+    """Rotate so the dominant floor plane under the path is z-up. Returns (points, traj, tilt_deg, R).
 
     GLIM's world frame comes from its gravity estimate; on the 11/19 Go2 X bag it
     was 4.1 deg off the floor, which smeared the floor over 0.4 m in the top view.
     """
     below = points[points[:, 2] < (np.median(traj[:, 3]) if len(traj) else np.median(points[:, 2]))]
     if len(below) < 100:
-        return points, traj, 0.0
+        return points, traj, 0.0, np.eye(3)
     rng = np.random.default_rng(0)
     sample = below[rng.choice(len(below), min(len(below), 200_000), replace=False)]
     best, min_z = (0, None), np.cos(np.radians(max_tilt_deg))
@@ -119,18 +119,18 @@ def level(points, traj, tries=2000, band=0.03, max_tilt_deg=25):
             best = (hits, n)
     n = best[1]
     if n is None:
-        return points, traj, 0.0
+        return points, traj, 0.0, np.eye(3)
     axis = np.cross(n, [0, 0, 1.0])
     s, c = np.linalg.norm(axis), n[2]
     if s < 1e-9:
-        return points, traj, 0.0
+        return points, traj, 0.0, np.eye(3)
     k = axis / s
     K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
     R = np.eye(3) + s * K + (1 - c) * K @ K
     traj = traj.copy()
     if len(traj):
         traj[:, 1:4] = traj[:, 1:4] @ R.T
-    return points @ R.T, traj, float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+    return points @ R.T, traj, float(np.degrees(np.arccos(np.clip(c, -1, 1)))), R
 
 
 def floor_height(points, traj):
@@ -592,7 +592,8 @@ def stage_glim(folder, job):
     return dump, 'DONE'
 
 
-SPLAT_FILES = ('splat.ply', 'splat.json', 'splat_preview.png')
+SPLAT_FILES = ('splat.ply', 'splat.json', 'splat_preview.png', 'splat.splat')
+MAX_SPLAT = 64 * 1024 * 1024  # web file (32 B per Gaussian), same bound as one map model
 SPLAT_INTS = ('gaussians', 'iterations', 'frames', 'train_frames', 'test_frames')
 SPLAT_FLOATS = ('psnr_train', 'psnr_test', 'clock_offset_s', 'seconds', 'gpu_peak_mib')
 
@@ -631,7 +632,60 @@ def splat_report(detail):
     return out
 
 
-def stage_splat(folder, job, dump):
+def read_splat_ply(path):
+    """Columns of the trainer's binary 3DGS PLY (float32 properties only) as a name -> array dict."""
+    raw = Path(path).read_bytes()
+    end = raw.find(b'end_header\n')
+    if not raw.startswith(b'ply\nformat binary_little_endian 1.0\n') or end < 0 or end > 4096:
+        raise StageError('SPLAT_PLY_INVALID', '3DGS 결과 파일 형식이 올바르지 않습니다.')
+    head = raw[:end].decode('ascii', 'replace').splitlines()
+    count = [int(line.split()[2]) for line in head if line.startswith('element vertex ')]
+    names = [line.split()[2] for line in head if line.startswith('property float ')]
+    body = raw[end + len(b'end_header\n'):]
+    need = {'x', 'y', 'z', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity', 'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3'}
+    if len(count) != 1 or count[0] < 1 or not need <= set(names) or len(body) != count[0] * len(names) * 4:
+        raise StageError('SPLAT_PLY_INVALID', '3DGS 결과 파일 형식이 올바르지 않습니다.')
+    columns = np.frombuffer(body, '<f4').reshape(count[0], len(names)).T
+    return dict(zip(names, columns))
+
+
+def _quat_of(R):
+    """Unit quaternion (w, x, y, z) of a proper rotation matrix."""
+    w = math.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = math.copysign(math.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2, R[2, 1] - R[1, 2])
+    y = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2, R[0, 2] - R[2, 0])
+    z = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2, R[1, 0] - R[0, 1])
+    return np.array([w, x, y, z])
+
+
+def web_splat(columns, R):
+    """3DGS PLY columns -> the 32-byte-per-Gaussian web .splat layout, in the leveled map frame of points.glb.
+
+    Per Gaussian: position float32 x3 (m) · scale float32 x3 (m, linear) · RGBA uint8 x4 (A = opacity) ·
+    rotation uint8 x4 (w, x, y, z as round(q * 128 + 128)). Sorted large-and-opaque first, so a viewer
+    that stops early keeps the visible structure. Gaussians with a non-finite value are dropped."""
+    v = columns
+    xyz = np.stack([v['x'], v['y'], v['z']], 1).astype(np.float64) @ np.asarray(R, float).T
+    scale = np.exp(np.clip(np.stack([v['scale_0'], v['scale_1'], v['scale_2']], 1).astype(np.float64), -30, 10))
+    q = np.stack([v['rot_0'], v['rot_1'], v['rot_2'], v['rot_3']], 1).astype(np.float64)
+    q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+    w1, x1, y1, z1 = _quat_of(np.asarray(R, float))  # world rotation applied after each Gaussian's own rotation
+    w2, x2, y2, z2 = q.T
+    q = np.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                  w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], 1)
+    q *= np.where(q[:, :1] < 0, -1.0, 1.0)
+    rgb = np.clip(0.5 + 0.28209479177387814 * np.stack([v['f_dc_0'], v['f_dc_1'], v['f_dc_2']], 1), 0, 1)
+    alpha = 1 / (1 + np.exp(-np.clip(v['opacity'].astype(np.float64), -60, 60)))
+    keep = np.isfinite(xyz).all(1) & np.isfinite(q).all(1) & np.isfinite(rgb).all(1)
+    order = np.flatnonzero(keep)[np.argsort(-(scale[keep].prod(1) * alpha[keep]), kind='stable')]
+    rows = np.zeros(len(order), dtype=[('p', '<f4', 3), ('s', '<f4', 3), ('c', 'u1', 4), ('r', 'u1', 4)])
+    rows['p'], rows['s'] = xyz[order], scale[order]
+    rows['c'] = np.round(np.concatenate([rgb, alpha[:, None]], 1)[order] * 255)
+    rows['r'] = np.clip(np.round(q[order] * 128 + 128), 0, 255)
+    return rows.tobytes()
+
+
+def stage_splat(folder, job, dump, leveling=None):
     # Nothing from an earlier attempt may be published as this attempt's result.
     for name in SPLAT_FILES:
         (folder / 'out' / name).unlink(missing_ok=True)
@@ -652,6 +706,10 @@ def stage_splat(folder, job, dump):
     except (ValueError, UnicodeDecodeError):
         raise StageError('SPLAT_REPORT_INVALID', '3DGS 결과 보고를 읽을 수 없습니다.') from None
     summary = splat_report(detail)
+    web = web_splat(read_splat_ply(out), np.eye(3) if leveling is None else leveling)
+    if not web or len(web) > MAX_SPLAT:
+        raise StageError('SPLAT_TOO_LARGE' if web else 'SPLAT_EMPTY', '3DGS 결과가 지도에 붙이기에 너무 크거나 비었습니다.')
+    (attempt / 'splat.splat').write_bytes(web)
     for name in SPLAT_FILES:
         if (attempt / name).is_file() and not (attempt / name).is_symlink():
             os.replace(attempt / name, folder / 'out' / name)
@@ -678,7 +736,7 @@ def process(folder):
         points, traj = load_dump(dump)
 
         step('TOPVIEW')
-        points, traj, tilt = level(points, traj)
+        points, traj, tilt, leveling = level(points, traj)
         png, meta = topview(points, traj)
         meta['leveled_deg'] = round(tilt, 3)
         (folder / 'out' / 'topview.png').write_bytes(png)
@@ -713,9 +771,9 @@ def process(folder):
     # 3DGS is an extra: its failure leaves the map products DONE.
     step('SPLAT')
     try:
-        result, job['splat'] = stage_splat(folder, job, dump)
+        result, job['splat'] = stage_splat(folder, job, dump, leveling)
         if result == 'DONE':
-            job['outputs']['splat.ply'] = True
+            job['outputs'].update({'splat.ply': True, 'splat.splat': True})
     except StageError as exc:
         result, job['splat'] = 'FAILED', dict(status='FAILED', code=exc.code, reason=exc.reason)
     except Exception as exc:  # optional stage: never strand the job in RUNNING
@@ -761,12 +819,13 @@ def recover(folder, attempts_before, reason_code, reason):
     if not job:
         return
     ours = (job['state'] == 'QUEUED' and job['attempts'] == attempts_before) or \
-           (job['state'] == 'RUNNING' and job['attempts'] == attempts_before + 1)
+           (job['state'] in ('RUNNING', 'DONE') and job['attempts'] == attempts_before + 1
+            and job.get('confirmed_attempt') != job['attempts'])  # a DONE written before a timeout/crash
     if not ours:
         return
     if job['stage'] and job['state'] == 'RUNNING':
         job['stages'][job['stage']] = 'FAILED'
-    J.transition(job, 'FAILED', error_code=reason_code, reason=reason)
+    job.update(state='FAILED', error_code=reason_code, reason=reason, updated_at=J.utc())  # DONE → FAILED too
     _save(folder, job)
 
 
@@ -952,8 +1011,9 @@ def run_all(files_root):
             # A RUNNING job seen while we hold the only lock lost its worker.
             for folder in sorted(p for p in root.iterdir() if p.is_dir()):
                 job = J.read(folder)
-                if job and job['state'] == 'RUNNING':
-                    J.transition(job, 'FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.')
+                if job and (job['state'] == 'RUNNING' or J.unconfirmed(job)):
+                    job.update(state='FAILED', error_code='SLAM_POST_WORKER_LOST', reason='처리가 중간에 멈췄습니다. 다시 시도해 주세요.',
+                               updated_at=J.utc())  # an unconfirmed DONE is failed for a retry too
                     _save(folder, job)
             while True:
                 queued = pending(root)

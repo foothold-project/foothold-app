@@ -244,3 +244,19 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
 pause · resume 는 세션 command_id 를 바꾸지 않고 따로 `pause_command_id` 로 보내며, 같은 요청을 다시 하면
 같은 프레임을 다시 보낸다 (끊긴 연결 뒤 전달). 저장을 요청한 뒤(`save_requested_at`)에는 상태가 UNKNOWN 이어도 409.
 에이전트 보고의 `paused` 는 무시한다 (서버가 주인).
+
+## 3DGS 를 지도 판에 붙이기 (A18, 2026-11-29)
+
+- 후처리 SPLAT 단계 (`FH_SLAM_SPLAT_CMD`, 틀 `apps/server/slam/train_splat.py`) 가 DONE 이면 학습 PLY 를
+  웹용 `splat.splat` 으로 바꿔 같은 승인 지도 판에 붙인다. 좌표는 `points.glb` 와 같은 수평 맞춘 지도 세계
+  (z 위, glTF 축 바꿈 없음). 가우시안 하나 32 B: float32 x,y,z · float32 크기 x,y,z (m) · uint8 r,g,b,a
+  (a = 불투명도) · uint8 w,x,y,z 회전 (round(q*128+128)). 크고 진한 것부터. 64 MiB 넘으면 3DGS 없이 게시.
+- `GET /api/v1/map-versions/{id}` 의 `splat_sha256` (없으면 null) · `GET /api/v1/map-versions/{id}/splat`
+  (ETag = sha256, 없으면 404 `SPLAT_NOT_FOUND`). 파일 자리와 학습 수치는 업로드 metadata `slam_post.splat`.
+- 로봇 녹화에 카메라가 있어야 한다: 에이전트 `FH_MAPPING_RAW_EXTRA_TOPICS=/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info`
+  (D435i 노드가 떠 있어야 함). 없으면 학습기가 `no ... in bag` 으로 끝나 SPLAT FAILED, 지도 판은 그대로 게시.
+- 학습기 기본값 (11/19 0520 bag 에서 잰 결과): 카메라 자세 = Go2 odom 을 GLIM 경로에 맞춤
+  (`FH_SPLAT_POSE_SOURCE=odom`, GLIM 은 서 있는 동안 0.5 m 흔들림), 시작점 = GLIM 점 (깊이 영상은 선택
+  `FH_SPLAT_DEPTH_TOPIC`), 15000 걸음, 240 장, 반 해상도, 카메라가 못 본 가우시안 지움. GPU 는
+  `FH_SPLAT_MAX_GPU_MIB` (기본 1500) 보다 빈 메모리가 적으면 시작하지 않는다 (같은 GPU 학습을 밀어내지 않음).
+- 카메라 장착 자세 (`FH_SPLAT_T_IMU_CAM`) 는 재지 않았다 (짐작값, splat.json `extrinsic: guess`).

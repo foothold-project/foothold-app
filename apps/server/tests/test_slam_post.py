@@ -18,6 +18,20 @@ from .test_maps import P, auth, maps  # noqa: F401
 from .test_mapping import setup, action  # noqa: F401
 
 
+SPLAT_NAMES = ('x', 'y', 'z', 'nx', 'ny', 'nz', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity',
+               'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3')
+
+
+def splat_ply(*rows):
+    """Trainer-format 3DGS PLY (17 float32 properties) of the given Gaussians."""
+    head = 'ply\nformat binary_little_endian 1.0\nelement vertex %d\n' % len(rows)
+    head += ''.join(f'property float {name}\n' for name in SPLAT_NAMES) + 'end_header\n'
+    return head.encode() + b''.join(struct.pack('<17f', *row) for row in rows)
+
+
+ONE = (1, 2, 3, 0, 0, 0, 0, 0, 0, 0, -3, -3, -3, 1, 0, 0, 0)
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -214,9 +228,9 @@ def test_rosbag_runs_glim_then_splat_and_splat_failure_keeps_map(tmp_path, monke
     monkeypatch.setenv('FH_SLAM_SPLAT_CMD', tool(tmp_path, 'good_splat.py', '''
         import json, sys
         from pathlib import Path
-        out = Path(sys.argv[3]); out.write_bytes(b'ply\\n')
+        out = Path(sys.argv[3]); out.write_bytes(%r)
         (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 1, 'psnr_test': 20.0, 'extra': 'x'}))
-    '''))
+    ''' % splat_ply(ONE)))
     J.retry(folder)  # DONE → QUEUED reprocess
     W.run_all(tmp_path)
     job = J.read(folder)
@@ -224,7 +238,28 @@ def test_rosbag_runs_glim_then_splat_and_splat_failure_keeps_map(tmp_path, monke
     assert job['splat'] == {'status': 'DONE', 'gaussians': 1, 'psnr_test': 20.0}
     from apps.contracts import models as C
     C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})  # contract holds worker output
-    assert 'splat.ply' in job['outputs']
+    assert 'splat.ply' in job['outputs'] and 'splat.splat' in job['outputs']
+    web = (folder / 'out' / 'splat.splat').read_bytes()
+    assert len(web) == 32 and struct.unpack('<6f', web[:24])[3:] == pytest.approx((np.exp(-3),) * 3, rel=1e-6)
+
+
+def test_web_splat_turns_gaussians_with_the_map_leveling(tmp_path):
+    """The web file is in the leveled frame of points.glb: positions and orientations rotate with R."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    path = tmp_path / 'splat.ply'
+    small = (0, 0, 0, 0, 0, 0, 1, 1, 1, -5, -5, -5, -5, 1, 0, 0, 0)       # faint, tiny: sorted last
+    path.write_bytes(splat_ply(small, (1, 0, 0, 0, 0, 0, 0, 0, 0, 5, -1, -2, -3, 1, 0, 0, 0)))
+    yaw = np.radians(90)
+    R = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
+    rows = np.frombuffer(W.web_splat(W.read_splat_ply(path), R), dtype=[('p', '<f4', 3), ('s', '<f4', 3), ('c', 'u1', 4), ('r', 'u1', 4)])
+    assert len(rows) == 2 and rows['p'][0] == pytest.approx([0, 1, 0], abs=1e-6)       # big one first, x → y
+    assert rows['c'][0][:3].tolist() == [128, 128, 128] and rows['c'][0][3] == 253     # sigmoid(5) · 255
+    q = (rows['r'][0].astype(float) - 128) / 128
+    assert q == pytest.approx([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)], abs=0.01)     # identity turned by the yaw
+    path.write_bytes(b'ply\n')
+    with pytest.raises(W.StageError):
+        W.read_splat_ply(path)
 
 
 def test_worker_lost_running_job_becomes_retryable(tmp_path):
@@ -588,12 +623,12 @@ def test_retry_publishes_only_this_attempts_splat(tmp_path, monkeypatch):
     _splat_job(tmp_path, monkeypatch, """
         import json, sys
         from pathlib import Path
-        out = Path(sys.argv[3]); out.write_bytes(b'ply old\\n')
+        out = Path(sys.argv[3]); out.write_bytes(%r)
         (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 7}))
-    """)
+    """ % splat_ply(ONE))
     folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     W.run_all(tmp_path)
-    assert J.read(folder)['splat']['gaussians'] == 7 and (folder / 'out' / 'splat.ply').read_bytes() == b'ply old\n'
+    assert J.read(folder)['splat']['gaussians'] == 7 and (folder / 'out' / 'splat.ply').read_bytes() == splat_ply(ONE)
 
     _splat_job(tmp_path, monkeypatch, 'pass\n')            # exits 0, writes nothing
     J.retry(folder)
@@ -601,16 +636,18 @@ def test_retry_publishes_only_this_attempts_splat(tmp_path, monkeypatch):
     job = J.read(folder)
     assert job['stages']['SPLAT'] == 'FAILED' and job['splat']['code'] == 'SPLAT_EMPTY'
     assert 'splat.ply' not in job['outputs'] and not (folder / 'out' / 'splat.ply').exists()
+    assert not (folder / 'out' / 'splat.splat').exists()
 
     _splat_job(tmp_path, monkeypatch, """
         import sys
         from pathlib import Path
-        Path(sys.argv[3]).write_bytes(b'ply new\\n')   # PLY only, no report
-    """)
+        Path(sys.argv[3]).write_bytes(%r)   # PLY only, no report
+    """ % splat_ply(ONE, ONE))
     J.retry(folder)
     W.run_all(tmp_path)
     job = J.read(folder)
-    assert job['splat'] == {'status': 'DONE'} and (folder / 'out' / 'splat.ply').read_bytes() == b'ply new\n'
+    assert job['splat'] == {'status': 'DONE'} and (folder / 'out' / 'splat.ply').read_bytes() == splat_ply(ONE, ONE)
+    assert len((folder / 'out' / 'splat.splat').read_bytes()) == 64
     assert not (folder / 'out' / 'splat.json').exists()      # no stale metrics
 
 
@@ -661,9 +698,9 @@ def test_null_psnr_from_the_bundled_trainer_is_kept(tmp_path, monkeypatch):
     _splat_job(tmp_path, monkeypatch, """
         import json, sys
         from pathlib import Path
-        out = Path(sys.argv[3]); out.write_bytes(b'ply\\n')
+        out = Path(sys.argv[3]); out.write_bytes(%r)
         (out.parent / 'splat.json').write_text(json.dumps({'gaussians': 3, 'psnr_train': 20.5, 'psnr_test': None, 'test_frames': 0}))
-    """)
+    """ % splat_ply(ONE, ONE, ONE))
     folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': tiny_bag(tmp_path)})
     W.run_all(tmp_path)
     job = J.read(folder)

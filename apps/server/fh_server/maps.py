@@ -192,6 +192,12 @@ def refresh_connectors(db, floor):
                 map_version_a_id=version.id, map_version_b_id=other.id if matching else None, active=matching is not None))
 
 
+def splat_meta(upload):
+    """3DGS file published with a SLAM post-processing version (Upload metadata slam_post.splat), or {}."""
+    splat = (upload.metadata_json.get('slam_post') or {}).get('splat') if isinstance(upload.metadata_json, dict) else None
+    return splat if isinstance(splat, dict) and isinstance(splat.get('sha256'), str) and isinstance(splat.get('path'), str) else {}
+
+
 def version_object(row, floor, upload, db):
     # The immutable upload belongs to this snapshot, unlike Floor.terrain_id
     # which points at the terrain's current revision. Edits/rollbacks reuse it.
@@ -211,7 +217,7 @@ def version_object(row, floor, upload, db):
         copied_from_id=row.copied_from_id,
         status='SUPERSEDED' if row.status == 'APPROVED' and floor.approved_version_id != row.id else row.status,
         image_sha256=row.image_sha256.hex(), model_sha256=row.model_sha256.hex() if row.model_sha256 else None,
-        model_floor_z=floor.floor_z if row.model_sha256 else None, width=row.width, height=row.height, resolution=row.resolution,
+        model_floor_z=floor.floor_z if row.model_sha256 else None, splat_sha256=splat_meta(upload).get('sha256'), width=row.width, height=row.height, resolution=row.resolution,
         origin=(row.origin_x, row.origin_y, row.origin_yaw), features=row.features, reason=row.reason,
         source=row.source, provenance=row.provenance, terrain_spec=terrain_spec, voxel_map=voxel_summary(db, row, upload),
         slam_bundle=bundle_link, created_by=row.created_by, created_at=row.created_at,
@@ -654,6 +660,18 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         if not path.is_file():
             fail(503, 'FILE_STORAGE_ERROR', '3D 모형 파일을 찾을 수 없습니다.')
         return FileResponse(path, media_type='model/gltf-binary', headers={'Cache-Control': 'private, no-store', 'ETag': '"' + row.model_sha256.hex() + '"'})
+
+    @app.get('/api/v1/map-versions/{version_id}/splat', response_class=FileResponse)
+    def splat(version_id: UUID, auth: Identity, db: DB):
+        """3DGS of a SLAM map version: 32 B per Gaussian (see contracts MapVersion.splat_sha256)."""
+        row = own(db, MapVersion, version_id, auth[0])
+        meta = splat_meta(own(db, Upload, row.upload_id, auth[0]))
+        if not meta:
+            fail(404, 'SPLAT_NOT_FOUND', '이 지도 판은 3DGS 가 없습니다.')
+        path = (root / meta['path']).resolve()
+        if root not in path.parents or not path.is_file():
+            fail(503, 'FILE_STORAGE_ERROR', '3DGS 파일을 찾을 수 없습니다.')
+        return FileResponse(path, media_type='application/octet-stream', headers={'Cache-Control': 'private, no-store', 'ETag': '"' + meta['sha256'] + '"'})
 
     @app.patch('/api/v1/map-versions/{version_id}/meta', response_model=C.MapVersion)
     def version_meta(version_id: UUID, body: C.MapVersionMetaPatch, auth: Identity, db: DB):

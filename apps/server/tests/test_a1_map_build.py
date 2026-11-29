@@ -79,12 +79,45 @@ def test_done_post_job_becomes_the_floors_approved_2d_3d_map_once(setup, tmp_pat
     assert image.content == post_png
     model = http.get(P + f'/map-versions/{version_id}/model', headers=admin)
     assert model.status_code == 200 and model.content[:4] == b'glTF'
+    assert mine[0]['splat_sha256'] is None   # dump input: no camera, no 3DGS
+    assert http.get(P + f'/map-versions/{version_id}/splat', headers=admin).json()['error']['code'] == 'SPLAT_NOT_FOUND'
 
     # Polling again, and the background watcher, never add a second version.
     assert http.get(status, headers=headers).json()['map_version_id'] == version_id
     http.app.state.slam_post_publish_all()
     again = http.get(P + f'/floors/{floor}/map-versions', headers=admin).json()['items']
     assert len(again) == len(versions)
+
+
+def test_done_3dgs_is_published_with_the_map_version(setup, tmp_path):
+    """A18: the SPLAT stage's web file rides on the same approved version (GET .../splat, splat_sha256)."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    web = bytes(range(32)) * 3   # three Gaussians
+    def worker(root):
+        # The worker runs jobs in child processes; stand in for a camera bag's SPLAT stage on the finished job.
+        W.run_all(root)
+        for folder in (Path(root) / 'slam-post').iterdir():
+            job = J.read(folder) if folder.is_dir() else None
+            if job and job['state'] == 'DONE':
+                (folder / 'out' / 'splat.splat').write_bytes(web)
+                job['stages']['SPLAT'], job['splat'] = 'DONE', dict(status='DONE', gaussians=3, psnr_test=21.5)
+                J.write_json(folder / 'job.json', job)
+        return True
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = worker
+    session = start(s)['session_id']
+    assert action(s, 'save', session).status_code == 202
+    _upload_dump(http, rid, session, dump_files(tmp_path, np))
+    job = http.get(P + f'/robots/{rid}/slam/{session}/post', headers=headers).json()
+    assert job['state'] == 'DONE' and job['stages']['SPLAT'] == 'DONE', job
+    admin = auth(http)
+    version = http.get(P + f"/map-versions/{job['map_version_id']}", headers=admin).json()
+    assert version['splat_sha256'] == hashlib.sha256(web).hexdigest()
+    got = http.get(P + f"/map-versions/{job['map_version_id']}/splat", headers=admin)
+    assert got.status_code == 200 and got.content == web and got.headers['etag'] == f'"{version["splat_sha256"]}"'
+    assert http.get(P + f"/map-versions/{job['map_version_id']}/splat").status_code == 401
 
 
 def test_watcher_publishes_without_anyone_polling(setup, tmp_path):
@@ -166,6 +199,11 @@ def test_a1_real_bag(setup, tmp_path):
     assert image.status_code == 200 and model.status_code == 200
     (out / 'map-image.png').write_bytes(image.content)
     (out / 'map-model.glb').write_bytes(model.content)
+    (out / 'post-job.json').write_text(json.dumps(job, ensure_ascii=False, indent=1))
+    if version.json().get('splat_sha256'):   # A18: bag with camera topics and FH_SLAM_SPLAT_CMD set
+        splat = http.get(P + f'/map-versions/{job["map_version_id"]}/splat', headers=admin)
+        assert splat.status_code == 200 and hashlib.sha256(splat.content).hexdigest() == version.json()['splat_sha256']
+        (out / 'map-splat.splat').write_bytes(splat.content)
     root = Path(spawned[0])
     worker_log = J.job_dir(root, session) / 'worker.log'
     if worker_log.is_file():
@@ -391,3 +429,81 @@ def test_r2_p1_an_edit_of_the_scan_map_is_not_scan_owned(setup, tmp_path):
     approved = next(f for site in http.get(P + '/sites', headers=admin).json()['items']
                     for b in site['buildings'] for f in b['floors'] if f['id'] == floor)['approved_version_id']
     assert approved == edit.json()['id']
+
+
+# ---------- Codex r2 c7bd9eab P2 넷 ----------
+
+def _job_folder(tmp_path, session):
+    return next(p / session for p in Path(tmp_path).rglob('slam-post') if (p / session).is_dir())
+
+
+def test_r2_p2_unconfirmed_done_is_failed_for_a_retry_not_left_silent(setup, tmp_path, monkeypatch):
+    from apps.server.fh_server import slam_worker as W
+    from apps.server.fh_server import mapping_post as MP
+    confirm = W.confirm
+    monkeypatch.setattr(W, 'confirm', lambda folder, attempt: None)   # older worker · supervisor died
+    s = setup
+    session = _done_job(s, tmp_path)
+    folder = _job_folder(tmp_path, session)
+    assert J.unconfirmed(J.read(folder))
+    started = []
+    assert MP.resume_queued(folder.parent.parent, lambda root: started.append(root) or True)  # API restart wakes the worker
+    W.run_all(folder.parent.parent)                                    # its startup sweep
+    job = _post(s, session)
+    assert job['state'] == 'FAILED' and job['error_code'] == 'SLAM_POST_WORKER_LOST', job
+    monkeypatch.setattr(W, 'confirm', confirm)
+    assert s[0].post(P + f'/robots/{s[3]}/slam/{session}/post/retry', headers=s[1]).status_code == 202
+    assert _post(s, session)['map_version_id']
+    # A DONE the child wrote just before a timeout is failed by recover() as well.
+    job = J.read(folder)
+    job.pop('confirmed_attempt')
+    J.write_json(folder / 'job.json', job)
+    W.recover(folder, job['attempts'] - 1, 'SLAM_POST_JOB_TIMEOUT', 'timeout')
+    assert J.read(folder)['state'] == 'FAILED'
+
+
+def test_r2_p2_reports_with_the_pause_frame_id_are_kept(setup):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import MappingSession
+    from .test_slam_mapping import report
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    initial = start(s)
+    peer.last_rx = rt.clock()
+    assert http.post(P + f'/robots/{rid}/slam/pause', headers=headers,
+                     json={'session_id': initial['session_id']}).status_code == 200
+    pause_id = next(x for x in peer.queue._queue if x.get('op') == 'pause')['command_id']
+
+    def seq():
+        with Session(engine) as db:
+            return db.get(MappingSession, initial['session_id']).progress['update_seq']
+    peer.last_rx = rt.clock()
+    assert report(s, initial, update_seq=2, command_id=pause_id).status_code == 202   # agent before c7bd9eab
+    assert seq() == 2
+    assert report(s, initial, update_seq=3).status_code == 202                          # agent keeping the start id
+    assert seq() == 3
+    assert report(s, initial, update_seq=4, command_id='00000000-0000-4000-8000-000000000000').status_code == 202
+    assert seq() == 3                                                                   # any other id still dropped
+
+
+def test_r2_p2_output_read_failure_is_retried_and_shown(setup, tmp_path):
+    s = setup
+    session = _done_job(s, tmp_path)
+    folder = _job_folder(tmp_path, session)
+    png = folder / 'out' / 'topview.png'
+    hidden = png.with_suffix('.hidden')
+    png.rename(hidden)                                    # storage hiccup
+    s[0].app.state.slam_post_publish_all()
+    job = _post(s, session)
+    assert job['map_version_id'] is None and job['error_code'] == 'SLAM_POST_PUBLISH_RETRYING', job
+    assert J.read(folder).get('publish_error_key') is None
+    hidden.rename(png)
+    assert _post(s, session)['map_version_id']
+
+
+def test_r2_p2_retry_before_any_upload_is_404(setup):
+    s = setup
+    http, headers, floor, rid, *_ = s
+    session = start(s)['session_id']
+    r = http.post(P + f'/robots/{rid}/slam/{session}/post/retry', headers=headers)
+    assert r.status_code == 404 and r.json()['error']['code'] == 'SLAM_POST_NOT_FOUND', r.text
