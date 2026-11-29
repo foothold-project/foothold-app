@@ -1345,6 +1345,8 @@ export const EN: Record<string, string> = {
   '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.': 'The saved spot is on an older map version. Pick it again on the current map.',
   // W8 1130 검증 고침(u11_6 빈 관제 · u15_2 · u8_1 사건 글 · u8_6 내보내기)
   '내 로봇이 없습니다': 'You have no robots', '보이는 로봇이 없습니다': 'No robots to show', '«모두»를 누르면 다른 로봇도 봅니다.': 'Press «All» to see the other robots.', '데모 표시를 켜면 데모 로봇도 봅니다.': 'Turn on Show demo to see demo robots too.',
+  '이 칸의 로봇이 로봇 목록에 없어 시작 전 점검을 열 수 없습니다. 볼 권한이 없거나 지워진 로봇일 수 있습니다.': 'This slot\'s robot is not in your robot list, so the pre-start check cannot open. You may not have access to it, or it was removed.',
+  '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

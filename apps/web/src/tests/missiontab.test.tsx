@@ -1,12 +1,12 @@
 // 임무 탭(W2 · U6-01 · U6-03 · U6-05): 탭 열림 · 옛 주소 → 임무 탭에서 그 임무 고름 · 계약 없는 칸은 «준비 중»(숫자 없음) · 금지 구역 겹침 · 미리 확인 · 편집(목록 ↔ 노드) · 편집 중 떠날 때 확인
-import { cardMeta } from '../screens/missionsu6';
+import { PRE_NO_ROBOT, PRE_NO_SCEN, cardMeta } from '../screens/missionsu6';
 import { act } from 'react';
 import u6css from '../screens/missionsu6.css?raw';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { App } from '../App';
-import { setLang, syncLang } from '../lang';
+import { en, setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
 import { keptMission } from '../screens/missiontab';
@@ -216,6 +216,21 @@ describe('임무 탭(W2)', () => {
     expect($('[data-preflight-act]')).toBeNull();
     expect($('[data-preflight-why]')!.textContent).toContain('배정은 담당 로봇에만 할 수 있습니다');
     expect(calls.some((c) => c.method === 'POST' && c.path === '/assignments')).toBe(false);
+  });
+  it('u15_2(W6 1130): 로봇 목록에 없는 로봇의 칸 · 목록에 없는 임무의 칸 = «실제 로봇 시작 전 점검» 꺼짐 + 까닭 한 줄(눌러도 아무 일 없는 단추 금지)', async () => {
+    fresh(); srv.slots = [...srv.slots, slot('sl7', 'r99', 'CONFIRMED', 11, 0, 11, 30, 's2'), slot('sl6', 'r2', 'CONFIRMED', 12, 0, 12, 30, 's77')];
+    await mount('#/missions');
+    await click($('[data-slot="sl7"]'));
+    const b = $<HTMLButtonElement>('[data-preflight]')!;
+    expect(b.disabled).toBe(true);
+    expect($('[data-pre-why]')!.textContent).toBe(PRE_NO_ROBOT);
+    await click(b); expect($('[data-preflight-box]')).toBeNull();
+    await click($('[data-slot="sl6"]'));
+    expect($<HTMLButtonElement>('[data-preflight]')!.disabled).toBe(true);
+    expect($('[data-pre-why]')!.textContent).toBe(PRE_NO_SCEN);
+    await click($('[data-slot="sl1"]'));   // 찾을 수 있는 칸은 그대로 켜짐 · 까닭 없음
+    expect($<HTMLButtonElement>('[data-preflight]')!.disabled).toBe(false); expect($('[data-pre-why]')).toBeNull();
+    for (const k of [PRE_NO_ROBOT, PRE_NO_SCEN]) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
   });
   it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 «조종권 잡기»로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl9', 'r2', 'CONFIRMED', 11, 0, 11, 30, 's1')];   // r2 · s1 ACTIVE(as1)
