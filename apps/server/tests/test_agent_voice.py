@@ -160,3 +160,11 @@ def test_one_shot_command_without_hey_drops_the_name(client, seeded, rt, monkeyp
     with agent(client, seeded):
         rt.voice = Fake('전진이 뒤로 가')
         assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'back'
+
+
+def test_follow_up_that_is_a_whole_command_keeps_an_alias_word(client, seeded, rt, monkeypatch):
+    # Codex 11 차 P2: 별명이 「왼쪽으로」 여도 깨운 뒤 「왼쪽으로 돌아」 는 왼쪽 (통째로 명령이면 이름을 빼지 않음).
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '왼쪽으로')
+    with agent(client, seeded):
+        rt.voice = Fake('왼쪽으로 돌아')
+        assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'turn_left'

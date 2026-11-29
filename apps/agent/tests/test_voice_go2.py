@@ -505,3 +505,14 @@ def test_key_env_behind_a_symlinked_folder_is_still_checked(tmp_path):
     with pytest.raises(go2_key.RepoPath):
         go2_key.env_set(str(link / 'foothold.env'), KEY)
     assert not (repo / 'conf' / 'foothold.env').exists()
+
+
+def test_key_env_symlink_file_is_refused(tmp_path):
+    # Codex 11 차 P2: 바꿔 넣기는 symlink 자리를 보통 파일로 덮으므로, 이어 붙인 파일에는 쓰지 않는다.
+    target = tmp_path / 'real.env'
+    target.write_text('')
+    link = tmp_path / 'foothold.env'
+    link.symlink_to(target)
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(link), KEY)
+    assert link.is_symlink() and target.read_text() == ''

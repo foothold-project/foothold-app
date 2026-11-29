@@ -241,7 +241,8 @@ def scripted_local(texts):
     return lambda pcm: next(it, '음')
 
 
-THREADED = {'test_slow_speaker_does_not_block_the_mic_thread', 'test_echo_window_starts_after_the_reply_is_played'}
+THREADED = {'test_slow_speaker_does_not_block_the_mic_thread', 'test_echo_window_starts_after_the_reply_is_played',
+            'test_wake_window_opens_after_the_wake_reply'}
 
 
 @pytest.fixture(autouse=True)
@@ -762,3 +763,48 @@ def test_attach_with_a_broken_model_turns_voice_off(h, monkeypatch):
             __import__('time').sleep(0.05)
     events = [e['data'] for e in h.events if e.get('code') == 'VOICE_SOURCE']
     assert events and events[-1].get('why') == 'no_model', events
+
+
+def test_pre_roll_from_before_a_control_change_is_stop_only(h):
+    # Codex 11 차 P1: 말 자르기가 말머리에 붙이는 앞 소리 (pre-roll) 가 바뀌기 전 소리면 그 말은 정지만.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    a.mark = lambda: ('gen', 1)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        io.last_marks = frozenset({('gen', 1)})
+        for i in range(0, len(quiet(0.5)), 3200):
+            r.feed(quiet(0.5)[i:i + 3200])
+        io.last_marks = frozenset({('gen', 0)})  # 말 바로 앞 조각은 바뀌기 전에 받은 소리
+        r.feed(quiet(0.1))
+        io.last_marks = frozenset({('gen', 1)})
+        for part in (tone(0.7), quiet(1)):
+            for i in range(0, len(part), 3200):
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [k for k, _ in r.log] == []
+
+
+def test_wake_window_opens_after_the_wake_reply(h):
+    # Codex 11 차 P2: 깨움 대답이 늦게 끝나도 명령을 받을 창은 대답 · 메아리 창 뒤로 다 남는다. 닫힌 창은 다시 열지 않는다.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    gate, played = threading.Event(), threading.Event()
+
+    def slow(pcm):
+        gate.wait(5)
+        clock.t += 10
+        played.set()
+    io.play = slow
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        flow.until = clock.t + flow.listen_s
+        r.say('wake')
+        gate.set()
+        played.wait(5)
+        r.play_q.put(None)
+        r.player.join(5)
+        assert flow.until == pytest.approx(clock.t + 0.6 + flow.listen_s)
+        flow.until = None
+        r.pending += 1
+        r._played()
+        assert flow.until is None

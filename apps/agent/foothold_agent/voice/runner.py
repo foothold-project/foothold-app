@@ -4,6 +4,7 @@
 켜기: FOOTHOLD_VOICE_NAME (부를 이름, 쉼표로 여럿) 이 있을 때만 (attach). 없으면 아무것도 하지 않는다.
 """
 import asyncio
+import collections
 import hashlib
 import logging
 import os
@@ -83,6 +84,9 @@ class Runner:
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.seg_marks = set()  # 지금 말의 조각을 받은 순간의 세대 모음
+        # 말 자르기의 앞 소리 (pre_s + 2 틀) 와 조각 안 남은 소리를 덮는 최근 조각들의 세대
+        pre = (self.segmenter.pre + 2) * 480 / sound.CHUNK
+        self.recent_marks = collections.deque(maxlen=int(pre) + 3)
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
         self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
@@ -100,6 +104,9 @@ class Runner:
     def _played(self):
         # 메아리 창은 실제로 다 낸 뒤부터 (올리기 · 앞 대답이 늦어도 내 소리를 명령으로 받지 않게 · Codex 10 차 P2)
         self.echo_until = self.now() + 0.6
+        until = self.flow.until
+        if until is not None:  # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다 (닫혔으면 다시 열지 않음 · Codex 11 차 P2)
+            self.flow.until = max(until, self.echo_until + self.flow.listen_s)
         with self.pending_lock:
             self.pending -= 1
 
@@ -189,6 +196,7 @@ class Runner:
             self.segmenter.reset()
             self.flow.until = None
             self.seg_marks = set()
+            self.recent_marks.clear()
             return
         busy = self._busy()
         mark = self._mark_now()
@@ -201,8 +209,10 @@ class Runner:
         # 이 조각을 받은 순간의 세대 (Go2Dds 는 조각마다 붙임, 다른 io 는 지금). 말 하나의 조각 세대 중 하나라도
         # 지금과 다르면 그 말은 정지만 본다: 정지 · 풀기 · 반납 앞의 소리로 움직이지 않는다 (SF-02 · Codex 5 ~ 10 차 P1).
         marks = getattr(self.io, 'last_marks', None) or {mark}
+        self.recent_marks.append(frozenset(marks))
         if not self.segmenter.speaking:
-            self.seg_marks = set()
+            # 말이 시작될 때 말 자르기가 앞 소리 (pre-roll) 를 붙이므로, 그 길이만큼 앞 조각의 세대도 넣어 둔다 (Codex 11 차 P1)
+            self.seg_marks = set().union(*self.recent_marks)
         self.seg_marks |= set(marks)
         if busy:
             self.seg_busy = True
@@ -215,7 +225,7 @@ class Runner:
             old = bool(self.seg_marks - {mark})
             echo = self.now() < self.echo_until or self.replying()
             stop_only = echo or self.seg_busy or self._busy() or old
-            self.seg_busy, self.seg_marks = busy, set(marks)
+            self.seg_busy, self.seg_marks = busy, set().union(*self.recent_marks)
             if stop_only:
                 # 앞 명령이 도는 중 · 대답 메아리 · 세대가 바뀌기 전 소리: 마이크는 정지 말만 듣는다 (SF-02). 다른 말은 버림.
                 heard = self.flow.local(utterance)

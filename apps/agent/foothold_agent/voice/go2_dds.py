@@ -154,7 +154,7 @@ class Go2Dds:
                 mark = mark_fn() if mark_fn is not None else None
             except Exception:
                 mark = ('unavailable',)
-            self._put((mark, pcm))  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
+            self._put((self.now(), mark, pcm))  # 받은 시각도 (큐가 밀려도 끊김을 받은 시각으로 본다 · Codex 11 차 P2)  # 받은 순간의 조종권 · 정지 세대를 붙인다 (Codex 5 ~ 10 차 P1: 큐에 쌓인 옛 소리)
 
     def _put(self, item):
         """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
@@ -173,19 +173,23 @@ class Go2Dds:
         """0.1 s 조각. 조각마다 그 소리를 받은 순간의 세대 모음을 self.last_marks 에 둔다 (Runner 가 읽음)."""
         if self.sub is None:
             return
-        buf, marks, last = b'', set(), self.now()
+        buf, marks, last, arrived = b'', set(), self.now(), None
         while not self.closed.is_set():
             if self.dropped:
                 self.dropped, buf, marks = False, b'', set()
                 yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
             try:
-                mark, pcm = self.q.get(timeout=0.2)
+                at, mark, pcm = self.q.get(timeout=0.2)
             except queue.Empty:
                 if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
                     self._set('app', 'lost')
-                    buf, marks = b'', set()
+                    buf, marks, arrived = b'', set(), None  # 끊김은 여기서 알렸음 (받은 시각으로 또 알리지 않게)
                     yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
                 continue
+            if arrived is not None and at - arrived > self.silence_s:
+                buf, marks = b'', set()
+                yield b''  # 받은 시각 사이가 끊김: 앞뒤를 한 말로 잇지 않게
+            arrived = at
             buf += pcm
             marks.add(mark)
             last = self.now()

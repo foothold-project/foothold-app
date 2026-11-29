@@ -80,10 +80,10 @@ def install(app, realtime, api_error, stop_records):
         # 로봇 마이크 (A25): 깨움 판정도 이 글로 하므로 이름을 미리 알려 준다 (/voice/wake 와 같은 안내).
         transcript = await transcribe(realtime, audio, api_error, prompt=' '.join('헤이 ' + n + '.' for n in called) + ' ' + PROMPT)
         # 「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2).
-        # 「헤이」 없이 이름으로 시작하면 (「풋홀드 앞으로」) 뺀 나머지가 명령일 때만 뺀다: 깨운 뒤 따로 한
+        # 「헤이」 없이 이름으로 시작하면 (「풋홀드 앞으로」) 통째로는 명령이 아니고 뺀 나머지가 명령일 때만 뺀다: 깨운 뒤 따로 한
         # 「전진」 은 별명이 「전진」 이어도 그대로 전진 (Codex 9 차 P2 · 10 차 P2).
         lead = re.sub(r'[\s\W_]+', '', transcript.lower())
         hit = match(transcript, called)
-        if hit is not None and not lead.startswith(HEY) and parse(hit[1]) is None:
-            hit = None
+        if hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
+            hit = None  # 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
         return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')

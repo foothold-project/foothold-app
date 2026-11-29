@@ -285,3 +285,16 @@ def test_pin_binds_only_the_calling_thread():
     t.start()
     t.join()
     assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
+
+
+def test_gap_is_seen_from_arrival_times_even_when_queued():
+    # Codex 11 차 P2: 받아쓰기로 소비가 밀려 끊김 앞뒤가 모두 큐에 있어도, 받은 시각 사이가 끊김이면 b'' 를 준다.
+    t = [0.0]
+    dds, box, _ = make(now=lambda: t[0])
+    box['cb'](b'\1' * 1600)
+    t[0] = 10.0  # 마이크가 끊겼다 이어짐
+    box['cb'](b'\2' * 1600)
+    gen = dds.chunks()
+    out = [next(gen), next(gen), next(gen)]
+    dds.close()
+    assert out[0][:1] == b'\1' and out[1] == b'' and out[2][:1] == b'\2'

@@ -142,6 +142,9 @@ def env_set(path, value, name=ENV_KEY):
     """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
     git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
     backup = f'{path}.bak-{time.strftime("%H%M")}'
+    for target in (path, backup):
+        if os.path.islink(target):  # 바꿔 넣기는 이어 붙인 자리 (symlink) 를 보통 파일로 덮으므로 쓰지 않는다 (Codex 11 차 P2)
+            raise RepoPath(f'이어 붙인 파일 (symlink) 에는 키를 쓰지 않음: {target}')
     for target in (path, backup) if os.path.exists(path) else (path,):  # 백업에도 옛 키가 들어가므로 같은 검사 (Codex 5 차 P2)
         if git_exposed(target):
             raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {target}')
