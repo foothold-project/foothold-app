@@ -100,6 +100,7 @@ async function call<T>(method: string, path: string, body?: unknown, { ms, cance
     try {
       res = await fetch(BASE + path, { method, headers, credentials: 'same-origin', cache: 'no-store', signal: stop.signal, body: body === undefined ? undefined : raw ? body as Blob : JSON.stringify(body) });
     } catch { throw lost(); }
+    seenDate(res.headers?.get?.('Date'));
     // 성공 본문을 받다 끊기거나(헤더 뒤 단절·받는 중 마감) 깨졌으면 실패(null 성공으로 넘기지 않음 — 쓰기면 처리됐을 수 있다).
     // 빈 성공 본문은 null 그대로, 실패 응답의 본문은 못 읽어도 상태 코드로. 204 도 아래 취소 검사를 거친다(늦게 끝난 쓰기)
     if (file && res.ok) data = await res.blob().catch(() => { throw lost(); });
@@ -129,7 +130,12 @@ async function pages<T>(path: string, cancel?: AbortSignal, ms?: number) {
 export type Plan = 'missions' | 'scenarios';
 type PlanOf = { missions: Mission; scenarios: Scenario };
 type WriteOf = { missions: MissionWrite; scenarios: ScenarioWrite };
+/** 서버 시계(마지막 응답의 Date 헤더 · 초 단위) + 그 뒤 흐른 시간(단조 시계). 브라우저 시계와 서버 시각을 견주지 않을 때 씀(재검토 C) */
+let serverClock: { at: number; mono: number } | null = null;
+const seenDate = (h: string | null | undefined) => { const at = h ? Date.parse(h) : NaN; if (Number.isFinite(at)) serverClock = { at, mono: performance.now() }; };
 export const api = {
+  /** 지금 서버 시각 추정(ms) · Date 헤더를 아직 못 받았으면 null */
+  serverNow: (): number | null => (serverClock ? serverClock.at + performance.now() - serverClock.mono : null),
   /** 앱(WebView, UA FootholdApp/<판> — screens inApp)도 쿠키 세션이라 client 는 'web'(서버 'app' = Bearer 토큰). 기기 이름만 «FOOTHOLD 앱 <판>»으로 나눈다 */
   async login(username: string, password: string) {
     const app = /\bFootholdApp\/(\S+)/.exec(navigator.userAgent)?.[1];

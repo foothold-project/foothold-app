@@ -20,6 +20,7 @@ export const capFor = (small: boolean, w: number, h: number) => (small || Math.m
 /** 나눠 그리기: 묶음 하나 = BLOCK 상자(행렬 1 MB). 한 프레임에 채우기 SLICE_MS ms · GPU 로 올리는 묶음 BLOCK_UP 개까지(runs/qa-rb-unitree-look-fix 측정표)
  *  ponytail: 고정 예산 — 느린 기기에서 한 묶음이 SLICE_MS 를 넘으면 BLOCK 을 줄인다 */
 export const BLOCK = 16_384, SLICE_MS = 8, BLOCK_UP = 2;
+const TRAIL_MS = 2500, TRAIL_SCANS = 5, TRAIL_POINTS = 800;
 /** 바닥 = 로봇 z + FLOOR_DZ(m). 로봇 z = frame odom 판의 pose z(agent: rt/utlidar/robot_odom, 없으면 sport position — 몸통 자리, 선 Go2 ≈ 바닥 위 0.3 m),
  *  frame lidar_link(pose 없음)면 점을 몸 좌표로 바꾼 뒤라 몸(base_link) 원점 0. agent 지도 만들기의 floor_z(첫 pose z − 0.3, SLAM-MAPPING.md)와 같은 값. 엎드리면 몸통이 내려가 바닥 색이 위로 밀린다.
  *  ponytail: 상수 하나 — 실기에서 바닥 색이 바닥 띠(heightcolor BANDS 첫 줄)에 안 들어오면 이 값을 고친다 */
@@ -114,6 +115,10 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look = 'points', go2 = null, views = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {});
+  const [sensorTrail, setSensorTrail] = useState<string | null>(null);
+  const sensorTrailRef = useRef(sensorTrail);
+  sensorTrailRef.current = sensorTrail;
+  const rawStream = !small && look === 'points' && feed.frame === 'lidar_link' && feed.state === 'live' ? feed.lidarStream : undefined;
   cur.current = inBase(feed); joints.current = go2;   // raw 판만 몸 좌표로(판마다 1회)
   useEffect(() => {
     // 처음 열기를 더 잘게(RV-466 2 — 성능 기록: 누른 작업 하나에 React 반영 + WebGL 문맥 + three 초기화 + Go2 입히기가 몰려 STOP 이 늦음).
@@ -140,6 +145,68 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     label(kind);
     el.prepend(canvas);
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 0.05, 400);
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const trail = new THREE.Group();
+    const layers: { o: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; at: number }[] = [];
+    let lastScan: DriveFeed | null = null;
+    scene.add(trail);
+    const updateTrail = (c: DriveFeed, useTrail: boolean) => {
+      const now = performance.now();
+      const worldFrame = c.frame === 'odom' && c.pose;
+      const rawEnabled = c.frame === 'lidar_link' && sensorTrailRef.current === c.lidarStream;
+      const eligible = useTrail && !small && (worldFrame || rawEnabled) &&
+        c.lidarStream && c.state === 'live' && c.n > 0;
+      const sameStream = eligible && lastScan && lastScan.lidarStream === c.lidarStream &&
+        lastScan.frame === c.frame && c.seq >= lastScan.seq;
+      const opacity = (at: number) => {
+        const remaining = 1 - (now - at) / TRAIL_MS;
+        return remaining <= 0 ? 0 : (worldFrame ? .45 : .25) * (reducedMotion?.matches ? 1 : remaining);
+      };
+      let changed = false;
+      for (const layer of layers) {
+        if (!layer.o.visible) continue;
+        const alpha = sameStream ? opacity(layer.at) : 0;
+        changed ||= alpha !== layer.o.material.opacity;
+        layer.o.visible = alpha > 0;
+        layer.o.material.opacity = alpha;
+        if (!layer.o.visible) layer.o.geometry.setDrawRange(0, 0);
+      }
+      if (eligible) {
+        if (sameStream && lastScan && c.seq > lastScan.seq && now - lastScan.at < TRAIL_MS) {
+          let layer = layers.find(({ o }) => !o.visible);
+          if (!layer && layers.length < TRAIL_SCANS) {
+            const geo = new THREE.BufferGeometry();
+            for (const name of ['position', 'color']) {
+              geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+            }
+            const o = new THREE.Points(geo, new THREE.PointsMaterial({
+              size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false,
+            }));
+            o.frustumCulled = false;
+            trail.add(o);
+            layer = { o, at: 0 };
+            layers.push(layer);
+          }
+          layer ??= layers.reduce((oldest, next) => next.at < oldest.at ? next : oldest);
+          const { geometry, material } = layer.o;
+          const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color');
+          const [count] = fillRange(pos.array as Float32Array, col.array as Float32Array,
+            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + FLOOR_DZ, 0, TRAIL_POINTS, false);
+          pos.needsUpdate = col.needsUpdate = true;
+          geometry.setDrawRange(0, count);
+          layer.at = lastScan.at;
+          material.opacity = opacity(layer.at);
+          layer.o.visible = true;
+          changed = true;
+        }
+        lastScan = c;
+      } else {
+        lastScan = null;
+      }
+      el.dataset.l3TrailPoints = String(layers.reduce((n, { o }) => n + o.geometry.drawRange.count, 0));
+      el.dataset.l3TrailOpacity = layers.filter(({ o }) => o.visible).map(({ o }) => o.material.opacity).join(',');
+      return changed;
+    };
     cam.up.set(0, 0, 1);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(-2, -3, 8); scene.add(sun);
@@ -241,6 +308,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     const load = () => {
       const c = cur.current, r = robotOf(c), z0 = r?.z ?? 0;
       v.ver = c.ver;
+      updateTrail(c, kind === 'points');
       edges(); refill();
       bot.visible = !!r;
       if (r) {
@@ -272,6 +340,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       if (document.hidden || !onScreen || !el.clientWidth || !el.clientHeight) { v.dirty = true; return; }   // 안 보이면 버퍼도 그대로
       if (!samePose(joints.current, v.go2)) { v.go2 = joints.current; lean(v.go2); v.dirty = true; }   // 안 보이던 동안 온 자세
       if (cur.current.ver !== v.ver) return load();
+      if (updateTrail(cur.current, kind === 'points')) v.dirty = true;
       if (p.b >= 0 && !p.raf) return pump();
       if (size || v.dirty) draw();
     };
@@ -296,6 +365,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     relook.current = (k) => {   // 점↔상자: 묶음만 새 모양으로 바꿔 처음부터 나눠 채운다(WebGL 그대로)
       if (k === kind) return;
       kind = k; label(k);
+      if (kind === 'boxes') updateTrail(cur.current, false);
       for (const b of blocks.splice(0)) { boxes.remove(b.o); b.free(); }
       unrim(); block(); edges(); prepare(); refill();
     };
@@ -306,6 +376,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     st = window.setTimeout(next, 0);
     return () => {
       live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); orbit.dispose();
+      for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       grid.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
     };
@@ -313,6 +384,12 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
   useEffect(() => stance.current(), [go2]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look}>
+    {rawStream && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
+      <button type="button" className="btn" data-l3-sensor-trail aria-pressed={sensorTrail === rawStream}
+        title="로봇이 움직이면 같은 물체가 겹쳐 보일 수 있습니다"
+        onClick={() => setSensorTrail(sensorTrail === rawStream ? null : rawStream)}>센서 잔상</button>
+      {sensorTrail === rawStream && <div>움직이면 점이 겹칠 수 있습니다</div>}
+    </div>}
     {legend && <HeightLegend look={look} edge={!!feed.edge} />}
     {!small && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
     {views && !small && !narrow && <div className="fh-row" role="group" aria-label="시점" data-l3-views style={{ position: 'absolute', left: 8, bottom: 8 }}>

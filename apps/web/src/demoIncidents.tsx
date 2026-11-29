@@ -11,6 +11,14 @@ export const DemoIncidents = createContext<readonly Event[]>(empty);
 /** 띠에 한 번에 두는 줄 수(서버에 묻는 수와 같음 · 검토 stage 3) */
 export const DEMO_BAND_MAX = 30;
 type DemoState = { userId: string; base: ReadonlySet<string>; items: Event[] };
+/** 첫 성공 답의 옛 사건(띠에 안 띄움). 첫 시도가 성공했으면 그 답 전부. 앞선 폴링이 실패했으면(재검토 C) 화면을 연 때의 서버 시각
+ *  (마지막 응답 Date + 단조 시계로 뺀 흐른 시간 · 브라우저 시계는 쓰지 않음)보다 앞선 사건만 · 그 사이 사건은 새 사건. 서버 시각을 모르면 전부(예전 그대로) */
+function firstBase(items: Event[], missed: boolean, opened: number): ReadonlySet<string> {
+  const now = missed ? api.serverNow() : null;
+  if (now == null) return new Set(items.map((item) => item.id));
+  const cut = now - (performance.now() - opened);   // Date 헤더는 초 단위라 1 초 안쪽으로 이를 수 있음: 그 차이는 새 사건 쪽(숨기지 않는 쪽)으로
+  return new Set(items.filter((item) => Date.parse(item.at) < cut).map((item) => item.id));
+}
 /** 「새 사건」 = 첫 답(화면을 연 때)에 없던 사건. 브라우저 시계와 서버 event.at 을 견주지 않는다(시계가 어긋나면 새 사건이 숨거나 옛 사건이 뜸 · 검토 stage 3).
  *  닫은 사건은 다음 답에도 띠에 다시 두지 않음. 로봇 꼬리표(items)는 그대로 */
 export function useDemoIncidents(enabled: boolean, userId: string, cancel?: AbortSignal) {
@@ -21,7 +29,8 @@ export function useDemoIncidents(enabled: boolean, userId: string, cancel?: Abor
     const controller = new AbortController();
     const stop = () => controller.abort();
     cancel?.addEventListener('abort', stop);
-    let base: ReadonlySet<string> | null = null;
+    let base: ReadonlySet<string> | null = null, missed = false;
+    const opened = performance.now();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       const q = new URLSearchParams({ from: new Date(Date.now() - recentMs).toISOString(), limit: String(DEMO_BAND_MAX) });
@@ -29,12 +38,12 @@ export function useDemoIncidents(enabled: boolean, userId: string, cancel?: Abor
       try {
         const result = await api.events(q, controller.signal);
         if (!controller.signal.aborted && Array.isArray(result.items)) {
-          const items = result.items.filter((item) => codes.includes(item.code)), b = base ??= new Set(items.map((item) => item.id));
+          const items = result.items.filter((item) => codes.includes(item.code)), b = base ??= firstBase(items, missed, opened);
           setState((previous) => previous?.userId === userId && previous.base === b &&
             previous.items.length === items.length && previous.items.every((item, index) => item.id === items[index].id)
             ? previous : { userId, base: b, items });
         }
-      } catch { /* A failed poll is retried; stored incidents stay in history. */ }
+      } catch { if (!base) missed = true; /* A failed poll is retried; stored incidents stay in history. */ }
       if (!controller.signal.aborted) timer = setTimeout(poll, 2000);
     }
     void poll();

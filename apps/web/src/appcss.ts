@@ -27,6 +27,7 @@ import './screens/u142.app.css';
 import './screens/u2.css';
 import './screens/u2.app.css';
 import './screens/settings.css';
+import './screens/phone-offer.css';
 import './screens/u13.css';
 import './screens/u13.app.css';
 import './drive.css';
