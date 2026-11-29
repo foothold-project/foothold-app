@@ -1,7 +1,7 @@
 // 관제 탭 = 시안 u5_1 타일 · u5_2 고름 · u5_3 지도 보기 · u5_4 뒤집기 · u5_5 경보 · u5_6 운영자. 여섯 장의 body 를 JSX 로 옮기고(태그 · 클래스 · 순서 · 글 그대로)
 // 고정 글 자리만 서버 값으로 바꿨다. 서버에 없는 값은 칸을 두고 그 글만 비운다. 명령은 기존 모듈(STOP = App 의 정지 처리, 고름 = controlPick)만 부른다.
 import { NO_SIGNAL, driveFeedText, useDriveFeed } from '../drivemedia';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Location, MapSite, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
@@ -426,14 +426,19 @@ export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.
  *  x · y = 점 자리 px, w = 이름표 폭 추정(글자 7 px + 여백 12), 높이 19 px. 고른 로봇 먼저, 그다음 위쪽 점부터 놓는다.
  *  자리 차례: 점 위 → 점 아래 → 오른쪽 → 왼쪽 → 한 줄 더 위 · 아래 … 앞에 놓인 이름표와 겹치지 않는 첫 자리. dx · dy = 이름표 가운데의 점 기준 위치 */
 export type LabelSpot = { dx: number; dy: number; dn: boolean };
-export function labelSpots(items: { id: string; x: number; y: number; w: number; first?: boolean }[]): Map<string, LabelSpot> {
-  const H = 19, GAP = 2, put: { x: number; y: number; w: number }[] = [], out = new Map<string, LabelSpot>();
+/** box = 작은 지도 칸(x 는 가운데 기준 ±w/2 · y 는 0..h). 주면 이름표가 칸 밖으로 나가지 않게 위 · 아래 이름표는 안쪽으로 밀고, 칸 안 자리를 먼저 고름(reviewer 20:22) */
+export function labelSpots(items: { id: string; x: number; y: number; w: number; first?: boolean }[], box?: { w: number; h: number }): Map<string, LabelSpot> {
+  const H = 19, GAP = 2, EDGE = 3, put: { x: number; y: number; w: number }[] = [], out = new Map<string, LabelSpot>();
   const hit = (b: { x: number; y: number; w: number }) => put.some((o) => Math.abs(o.x - b.x) < (o.w + b.w) / 2 + GAP && Math.abs(o.y - b.y) < H + GAP);
   const order = [...items].sort((a, b) => Number(!!b.first) - Number(!!a.first) || a.y - b.y);
   for (const it of order) {
     const side = it.w / 2 + 10, tries: [number, number][] = [[0, -28], [0, 17], [side, 0], [-side, 0]];
     for (let k = 1; k <= 8; k++) tries.push([0, -28 - k * (H + GAP)], [0, 17 + k * (H + GAP)]);
-    const [dx, dy] = tries.find(([dx, dy]) => !hit({ x: it.x + dx, y: it.y + dy, w: it.w })) ?? tries[0];
+    const lim = box ? box.w / 2 - EDGE - it.w / 2 : Infinity;
+    const cand = tries.map(([dx, dy]): [number, number] => (dy !== 0 && box ? [Math.max(-lim, Math.min(lim, it.x + dx)) - it.x, dy] : [dx, dy]));   // 위 · 아래 이름표만 옆으로 밀어 넣음
+    const inside = ([dx, dy]: [number, number]) => !box || (Math.abs(it.x + dx) + it.w / 2 <= box.w / 2 - EDGE + 0.5 && it.y + dy - H / 2 >= EDGE && it.y + dy + H / 2 <= box.h - EDGE);
+    const free = ([dx, dy]: [number, number]) => !hit({ x: it.x + dx, y: it.y + dy, w: it.w });
+    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? cand.find(free) ?? cand[0];
     put.push({ x: it.x + dx, y: it.y + dy, w: it.w }); out.set(it.id, { dx, dy, dn: dy > 0 });
   }
   return out;
@@ -447,7 +452,9 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
   // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
-  const spots = labelSpots(sorted.flatMap((f) => { const q = at(f); return q ? [{ id: f.x.id, ...pos(q), w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }));
+  const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);   // 칸 너비(바탕 그림 400 px 가운데 · 좁은 창이면 양옆이 잘림) · 못 재면 400
+  useLayoutEffect(() => { const m = () => setBw(box.current?.clientWidth ?? 0); m(); addEventListener('resize', m); return () => removeEventListener('resize', m); }, []);
+  const spots = labelSpots(sorted.flatMap((f) => { const q = at(f); return q ? [{ id: f.x.id, ...pos(q), w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: bw || 400, h: 250 });
   const dots = sorted.flatMap((f) => {
     // 데모 현장 승인 판의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 시안 그림 px = design.json transform(25 + u·3.5, 20 + v·3.5 · v = -y)
     const q = at(f);
@@ -461,7 +468,7 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className="pane" style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className="pane" style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{dots}</div></div>;
 }
 

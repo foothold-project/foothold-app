@@ -1,5 +1,6 @@
 // D11 조종권 단추(REQ-lead-1129-0524 · W2-lease-contract-1129): 단추는 서버 lease_actions 로만 켬, 웹에서 규칙을 계산하지 않음.
 // 가짜 응답 시험(서버 77a4adbe 묶음 재기동 전). 받는 쪽: lease.requested(route OWNER|ADMIN) = 허가 · 거절 창 · 30 s 세기
+import { EN } from '../lang.en';
 import { HIDDEN_BACK, rt } from '../rt';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -305,5 +306,41 @@ describe('[A4 뒤따름 · 조정 19:31] 숨김 반납(hidden)이 총괄 요청 
     expect(rt.get('r7').incoming?.id).toBe('qold');
     act(() => { rt.release('r7'); });
     expect(rt.get('r7').incoming).toBeNull();
+  });
+});
+
+describe('[F2 · reviewer 20:20 · app-lx 20:21] 반납(lease.release) 뒤 경로 허가 창은 남고, 서버 CANCELED 가 닫음', () => {
+  beforeEach(() => { reply = () => ({ ok: true }); });
+  const KIM = { id: 'u-kim', name: '김OO' };
+  const ask = (route: 'OWNER' | 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: `q-${route}`, route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
+    assignee: { id: 'u-park', display_name: '박OO' }, robot_name: 'Go2-7', expires_at: new Date(Date.now() + 30_000).toISOString() });
+  for (const [route, user, holder] of [['OWNER', 'u-park', PARK], ['ADMIN', 'u-kim', KIM]] as const) it(`${route} 경로: ① rt.release 뒤에도 창 남음 ② lease.result CANCELED 가 닫음 · 「계속 조종합니다」 없음`, () => {
+    mount(user); serve('r7');
+    act(() => { w.recv(leaseA('r7', holder, 'L9', 'return')); });
+    act(() => { w.recv(ask(route)); });
+    expect(rt.get('r7').incoming?.id).toBe(`q-${route}`);
+    act(() => { rt.release('r7'); });
+    expect([...sent('lease.release'), ...sent('hidden')].map((m) => m.robot)).toContain('r7');   // 총괄은 보지 않는 로봇이면 먼저 hidden 반납
+    expect(rt.get('r7').lease).toBeNull();
+    expect(rt.get('r7').incoming?.id).toBe(`q-${route}`);   // ① 반납이 창을 닫지 않음
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: `q-${route}`, result: 'CANCELED' }); });
+    expect(rt.get('r7').incoming).toBeNull();   // ② 서버가 반납과 함께 보낸 CANCELED 로 닫힘(leases.py:374 → cancel_request)
+    expect(rt.get('r7').notice ?? '').not.toContain('계속 조종합니다');
+  });
+  it('쥔 채로 받은 CANCELED · TIMEOUT 은 「계속 조종합니다」 그대로', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });
+    act(() => { w.recv(ask('OWNER')); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q-OWNER', result: 'TIMEOUT' }); });
+    expect(rt.get('r7').notice).toBe('응답하지 않아 요청이 끝났습니다. 계속 조종합니다.');
+  });
+  it('반납 뒤 TIMEOUT: 「응답하지 않아 요청이 끝났습니다.」 만', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });
+    act(() => { w.recv(ask('OWNER')); });
+    act(() => { rt.release('r7'); });
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q-OWNER', result: 'TIMEOUT' }); });
+    expect(rt.get('r7').notice).toBe('응답하지 않아 요청이 끝났습니다.');
+    expect(EN['응답하지 않아 요청이 끝났습니다.']).toBe('No answer, so the request ended.');
   });
 });

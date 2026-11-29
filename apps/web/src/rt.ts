@@ -519,10 +519,10 @@ function onResult(m: ScreenLeaseResult) {
   if (m.result === 'CANCELED') {
     const p: Partial<Live> = { ...back, busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED' };
     if (err) return leaseFail(m.robot, err, p);   // 정지 확인 실패 등 = 조종권 실패(글 · 차례 함께)
-    return set(m.robot, { ...p, notice: moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? '요청이 취소되었습니다. 계속 조종합니다.'
+    return set(m.robot, { ...p, notice: moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? (l.lease ? '요청이 취소되었습니다. 계속 조종합니다.' : '요청이 취소되었습니다.')   // 반납한 · 안 쥔 사람에게 「계속 조종」 은 쓰지 않음(reviewer 20:20)
       : l.outgoing?.canceling ? `요청을 취소했습니다.${moving ? ` ${FREE_TEXT}` : ''}` : get(m.robot).holder ? '요청이 취소되었습니다.' : FREE_TEXT });
   }
-  if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : undefined });
+  if (giver) return set(m.robot, { incoming: null, notice: m.result === 'TIMEOUT' ? (l.lease ? '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.' : '응답하지 않아 요청이 끝났습니다.') : undefined });
   set(m.robot, { ...back, outgoing: null, cooldown: now() + COOLDOWN_S * 1000,
     notice: chief ? (m.result === 'TIMEOUT' ? CHIEF_TIMEOUT : CHIEF_DECLINED)
       : m.result === 'TIMEOUT' ? '응답이 없어 요청이 끝났습니다.' : DECLINE_TEXT[m.route === 'OWNER' || m.route === 'ADMIN' ? m.route : 'none'] });

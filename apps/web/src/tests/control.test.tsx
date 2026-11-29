@@ -365,6 +365,17 @@ describe('관제 탭', () => {
       expect(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= 19, `${a.id}-${b.id}`).toBe(true);
     }
   });
+  it('[reviewer 20:22] 이름표는 작은 지도 칸 안: 위 가장자리 점은 아래로 · 오른쪽 가장자리 점은 안쪽으로 밀림', () => {
+    const B = { w: 358, h: 250 }, items = [{ id: 'top', x: 0, y: 6, w: 40 }, { id: 'right', x: 176, y: 120, w: 40 }, { id: 'corner', x: -176, y: 246, w: 54 }];
+    const sp = labelSpots(items, B);
+    for (const it of items) {
+      const s0 = sp.get(it.id)!, x = it.x + s0.dx, y = it.y + s0.dy;
+      expect(Math.abs(x) + it.w / 2 <= B.w / 2, `${it.id} x`).toBe(true);
+      expect(y - 19 / 2 >= 0 && y + 19 / 2 <= B.h, `${it.id} y`).toBe(true);
+    }
+    expect(sp.get('top')!.dn).toBe(true);
+    expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
+  });
   it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 «시뮬» 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
     mount('u-kim', L); feed(L, { k8: RUN() });
@@ -913,6 +924,16 @@ describe('관제 탭', () => {
       act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
       act(() => { vi.advanceTimersByTime(UNPICK_MS + 10); });
       expect(controlPick.get()).toBe('');
+      // K1: 키보드 Enter · Space 로도 고름 · K4: 이름표의 Enter 는 작은 지도(지도 보기 열기)로 올라가지 않음
+      const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
+      key(lab('k4')!, 'Enter');
+      expect(controlPick.get()).toBe('k4'); expect(tile('k4').dataset.sel).toBe('true'); expect(lab('k4')!.getAttribute('aria-pressed')).toBe('true');
+      expect($('.u5 .big')).toBeNull();
+      key(lab('k3')!, ' ');
+      expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true');
+      expect($('.u5 .big')).toBeNull();
+      key($('.u5 .mini[data-to-map]')!, 'Enter');   // 대조: 작은 지도 칸 자체의 Enter 는 지도 보기
+      expect($('.u5 .big')).not.toBeNull();
     } finally { sites.mockRestore(); vi.useRealTimers(); }
   });
   it('고른 로봇: 작은 지도에서 그 점만 강조(나머지 흐림 · 이름표) · 작은 지도 더블클릭 = 지도 보기에서 그 로봇으로 다가감(data-focus)', async () => {
