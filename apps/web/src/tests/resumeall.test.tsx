@@ -346,10 +346,11 @@ describe('결정 78 · 「모두 재개」', () => {
     const un = rt.watch('d1'), c0 = cmds('d1').length;
     for (let t = 0; t < 1000; t += 50) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(50); }   // 조종 화면 입력 고리
     expect(cmds('d1').slice(c0).every((m) => m.axes[0] === 0.4)).toBe(true);   // rt keep 0 이 끼지 않음 = 보내는 곳 하나
-    expect(cmds('d1').length - c0).toBe(20);
+    const k = cmds('d1').length - c0;
+    expect(k).toBeGreaterThanOrEqual(15); expect(k).toBeLessThanOrEqual(16);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
     tick(2000);   // 고리가 멈춤(화면은 열린 채 · 등록 안 한 곳 뒤 안전망 1 s)
-    expect(cmds('d1').slice(c0 + 20).length).toBeGreaterThan(5);
-    expect(cmds('d1').slice(c0 + 20).every((m) => m.axes.every((v) => v === 0))).toBe(true);
+    expect(cmds('d1').slice(c0 + k).length).toBeGreaterThan(5);
+    expect(cmds('d1').slice(c0 + k).every((m) => m.axes.every((v) => v === 0))).toBe(true);
     un();
   });
   it('[reviewer c2b00e99] 안전망: 등록 안 한 곳이 400 ms 늦게 보내도 그 사이 0 없음(1 s)', () => {
@@ -365,7 +366,7 @@ describe('결정 78 · 「모두 재개」', () => {
     for (let i = 0; i < 10; i++) { act(() => { rt.cmd('d1', [0.4, 0]); }); tick(50 + (i % 3 === 1 ? late : 0)); }   // 긴 작업(3D · 지도 · 영상)으로 고리가 가끔 늦음
     act(() => { rt.cmd('d1', [0.4, 0]); });
     const sent = cmds('d1').slice(c0);
-    expect(sent.length).toBe(11);
+    expect(sent.length).toBeGreaterThanOrEqual(8); expect(sent.length).toBeLessThanOrEqual(11);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
     expect(sent.every((m) => m.axes[0] === 0.4)).toBe(true);
     off();
     const c1 = cmds('d1').length;
