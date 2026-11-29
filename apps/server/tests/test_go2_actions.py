@@ -164,3 +164,11 @@ def test_lowlevel_control_allows_only_contract_list(relay, control):
         else:
             realtime.send_posture(rid, actor, req)
             assert peer.queue._queue[-1]['action'] == action
+
+
+def test_sim_rise_sit_reaches_child(relay):
+    # 앉아 있는 시뮬 몸을 세우는 RiseSit 은 시뮬 허용 목록에 있다 (posture.mjs 앉아 유지 · 실기 LowlevelAction 과 같은 이름).
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = True
+    realtime.send_action(rid, actor, msg.model_copy(update={'action': 'RiseSit'}))
+    assert peer.queue.get_nowait()['action'] == 'RiseSit' and records

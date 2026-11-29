@@ -60,14 +60,26 @@ const ACTION_PD = { kp: 100, kd: 3 };
 const ACTION_BLEND_S = 0.35;
 const ACTION_RETURN_S = 0.45;
 const POSE_ACTION = { StandDown: 'stand_down', StandUp: 'stand_up' };
+// 앉기 · 앉은 자세에서 일어서기 (실기 Go2 X 순정 기록 moves_dog_sit.hpp dog_sit_down · dog_rise, 실행기 runner.cpp 와 같은 뜻):
+// Sit 은 앉는 기록 끝 자세를 붙잡고 앉아 있다 (SITTING). RiseSit 은 앉아 있을 때만 일어서는 기록을 돌고 선다.
+// 앉아 있는 동안 이동 명령 · 다른 동작 · 엎드리기 · 일어서기는 받지 않는다 (runner.cpp: 앉음 중 L2+A 무시 · 동작은 정책 중에만,
+// go2_direct actions.reason: 앉음 중 RiseSit 밖은 STANDING_REQUIRED). 기록 Sit 은 앉기 · 쉼 · 일어서기가 이어져 있어 가장 긴 쉼에서 자른다.
+const SIT_ROWS = STOCK_KEYFRAMES.Sit;
+const SIT_CUT = SIT_ROWS.reduce((best, r, i) => (i > 0 && r[0] - SIT_ROWS[i - 1][0] > SIT_ROWS[best][0] - SIT_ROWS[best - 1][0] ? i : best), 1);
+const GESTURE_ROWS = {
+  ...STOCK_KEYFRAMES,
+  Sit: SIT_ROWS.slice(0, SIT_CUT),
+  RiseSit: SIT_ROWS.slice(SIT_CUT).map(([t, ...q]) => [t - SIT_ROWS[SIT_CUT][0], ...q]),
+};
 
 export function isStockAction(name) {
-  return typeof name === 'string' && (Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(STOCK_KEYFRAMES, name));
+  return typeof name === 'string' && (Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
 }
 
 /**
  * sim = mobile/sim/sim.js createSim 결과 (START 정책). onPhys() 는 물리 한 걸음 뒤마다 (배터리 · 온도 적분).
- * 상태: STANDING (걷기 정책 · 반듯이 서기 · 그 사이 옮기기) · TRANSITIONING (엎드리기 · 일어서기 · 붙잡힘) · LYING (엎드려 유지).
+ * 상태: STANDING (걷기 정책 · 반듯이 서기 · 그 사이 옮기기) · TRANSITIONING (엎드리기 · 일어서기 · 붙잡힘) · LYING (엎드려 유지)
+ * · SITTING (Sit 뒤 앉아 유지. 계약 PostureState 에 없는 낱말이라 child.mjs 가 UNKNOWN 으로 알린다).
  */
 export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   const mode = POLICY_MODES.start, { decimation, physicsDt, policyDt } = mode.timing;
@@ -76,6 +88,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   // tap: 반듯한 서기에서 걷기로 옮기는 동안 눌린 이동 명령 { v: 마지막 값, s: 눌린 초 }. 넘겨받은 뒤 손이 떨어졌으면 그만큼 정책에 준다
   let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null, replayed = false;
   let action = null, actionResult = null;
+  // sitting: 앉은 자세 관절 목표 (SITTING 동안 ACTION_PD 로 붙잡음) · sitWasWalking: 앉기 전 걷기 정책이 돌았음 (일어선 뒤 같은 데로)
+  let sitting = null, sitWasWalking = false;
   const integral = new Float64Array(12);
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
   const calm = () => Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) < WALK_DQ;
@@ -98,11 +112,12 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   };
 
   function startGesture(id, name) {
-    const wasWalking = walking;
-    const frames = [{ at: 0, target: q() }, ...STOCK_KEYFRAMES[name].map(([t, ...target]) =>
+    const wasWalking = name === 'RiseSit' ? sitWasWalking : walking;
+    const frames = [{ at: 0, target: q() }, ...GESTURE_ROWS[name].map(([t, ...target]) =>
       ({ at: t + ACTION_BLEND_S, target: sim.I2M.map((i) => target[i]) }))];
-    frames.push({ at: frames.at(-1).at + ACTION_RETURN_S, target: STAND_MJ });
+    if (name !== 'Sit') frames.push({ at: frames.at(-1).at + ACTION_RETURN_S, target: STAND_MJ });
     pausePolicy();
+    sitting = null;
     job = null;
     state = 'TRANSITIONING';
     action = { id, name, frames, t: 0, index: 0, wasWalking };
@@ -146,7 +161,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       if (!refusal && Object.hasOwn(POSE_ACTION, name)) {
         if (this.request(POSE_ACTION[name])) action = { id, name };
         else refusal = 'WRONG_POSTURE';
-      } else if (!refusal && state === 'STANDING') {
+      } else if (!refusal && (name === 'RiseSit' ? state === 'SITTING' : state === 'STANDING')) {
         startGesture(id, name);
       } else if (!refusal) {
         refusal = 'WRONG_POSTURE';
@@ -227,13 +242,15 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
           physics(job.goal, job.dur > 0 ? job.from : null, job.dur > 0 ? Math.min(1, job.t / job.dur) : 1, MOVE_PD, job.ki ?? 0);
         } else if (held) physics(held, null, 1, MOVE_PD);
         else if (still) physics(STAND_MJ, null, 1, MOVE_PD, STILL_KI);
+        else if (sitting) physics(sitting, null, 1, ACTION_PD);
         else physics(LIE_MJ, null, 1, HOLD_PD);
       }
       sim.t += policyDt;
       sim.hold(0); // 물리 걸음 없이 몸 속도 · 중력 방향만 다시 읽는다
       if (action && -sim.grav[2] < 0.5) this.cancelAction('FALLEN');
       if (action?.frames && action.t >= action.frames.at(-1).at - 1e-9) {
-        if (action.wasWalking) handOver();
+        if (action.name === 'Sit') { state = 'SITTING'; sitting = action.frames.at(-1).target; sitWasWalking = action.wasWalking; }
+        else if (action.wasWalking) handOver();
         else { state = 'STANDING'; still = true; }
         finishAction('SUCCEEDED', 'CONFIRMED');
       }
@@ -247,6 +264,6 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
     },
     /** sim.reset (출발 자리, 정책 기본 자세) 뒤 */
-    reset() { action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
+    reset() { sitting = null; sitWasWalking = false; action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
   };
 }

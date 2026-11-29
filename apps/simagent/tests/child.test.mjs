@@ -31,6 +31,62 @@ function startChild(args = []) {
   return { p, states, until, send, exited, stderr: () => stderr };
 }
 
+test('Sit 은 앉은 채 유지 (이동 명령 · 다른 동작 · 엎드리기 · 일어서기 줄로 안 움직임) · RiseSit 만 세운다', { skip, timeout: 120000 }, async (t) => {
+  const c = startChild();
+  const request = (action, id = action) => c.send({ t: 'action', action, request_id: id });
+  const result = async (id) => (await c.until((s) => s.action_result?.request_id === id && s.action_result.status !== 'RUNNING', 18000));
+  const delta = (a, b) => Math.max(...a.joint_q.map((v, i) => Math.abs(v - b.joint_q[i])));
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    const stand = await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING');
+    request('Sit');
+    const sat = await result('Sit');
+    assert.equal(sat.action_result.status, 'SUCCEEDED', sat.action_result.code);
+    assert.equal(sat.posture, 'UNKNOWN');
+    assert.equal(sat.fallen, false);
+    assert.ok(sat.base_height < stand.base_height - 0.05, `앉은 몸 높이 ${sat.base_height} · 선 몸 ${stand.base_height}`);
+    // 앉은 채 3 s: 관절이 앉은 자세에 머문다 (예전에는 0.45 s 뒤 서기 자세로 돌아갔다)
+    const settled = await c.until((s) => s.sim_t > sat.sim_t + 0.5);
+    const drive = setInterval(() => c.send({ t: 'cmd', v: [0.5, 0, 0.5] }), 50);
+    let walked;
+    try { walked = await c.until((s) => s.sim_t > settled.sim_t + 1.5); } finally { clearInterval(drive); }
+    assert.ok(Math.hypot(walked.x - settled.x, walked.y - settled.y) < 0.03, `앉은 몸이 이동 명령으로 ${Math.hypot(walked.x - settled.x, walked.y - settled.y)} m 움직임`);
+    assert.deepEqual(walked.cmd_applied, [0, 0, 0]);
+    assert.equal(walked.policy_running, false);
+    await c.until((s) => s.cmd_age_s > 0.6 && s.body_still);
+    for (const name of ['Stretch', 'Sit', 'StandDown', 'StandUp']) {
+      request(name, 'sitting-' + name);
+      const no = await result('sitting-' + name);
+      assert.deepEqual([no.action_result.status, no.action_result.code], ['REJECTED', 'WRONG_POSTURE'], name);
+    }
+    c.send({ t: 'posture', action: 'stand_up' }); // 부모가 UNKNOWN 이라 거절하는 줄이지만, 와도 앉은 몸은 그대로
+    c.send({ t: 'posture', action: 'stand_down' });
+    const held = await c.until((s) => s.sim_t > settled.sim_t + 3);
+    assert.equal(held.posture, 'UNKNOWN');
+    assert.ok(delta(held, settled) < 0.05, `앉은 자세에서 관절이 ${delta(held, settled).toFixed(3)} rad 벗어남`);
+    assert.ok(held.base_height < stand.base_height - 0.05);
+    request('RiseSit');
+    const rose = await result('RiseSit');
+    assert.equal(rose.action_result.status, 'SUCCEEDED', rose.action_result.code);
+    assert.equal(rose.posture, 'STANDING');
+    assert.equal(rose.policy_running, true);
+    assert.equal(rose.fallen, false);
+    assert.ok(Math.abs(rose.base_height - stand.base_height) < 0.05, `선 몸 높이 ${rose.base_height} · 처음 ${stand.base_height}`);
+    await c.until((s) => s.body_still);
+    request('RiseSit', 'standing-rise');
+    const again = await result('standing-rise');
+    assert.deepEqual([again.action_result.status, again.action_result.code], ['REJECTED', 'WRONG_POSTURE']);
+  } catch (error) {
+    const last = c.states.at(-1);
+    t.diagnostic(JSON.stringify({ posture: last?.posture, sim_t: last?.sim_t, h: last?.base_height, action: last?.action_result, stderr: c.stderr().slice(-200) }));
+    throw error;
+  } finally {
+    c.p.stdin.end();
+    await c.exited;
+  }
+});
+
 test('stock actions move measured joints, release the policy and yield to STOP', { skip, timeout: 90000 }, async (t) => {
   const c = startChild();
   const request = (action, id = action) => c.send({ t: 'action', action, request_id: id });
@@ -45,7 +101,7 @@ test('stock actions move measured joints, release the policy and yield to STOP',
     await c.until(() => true);
     c.send({ t: 'resume' });
     await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still);
-    for (const action of ['Sit', 'Stretch', 'Hello', 'Heart', 'Greet', 'StandDown', 'StandUp']) {
+    for (const action of ['Sit', 'RiseSit', 'Stretch', 'Hello', 'Heart', 'Greet', 'StandDown', 'StandUp']) {
       const before = await c.until((s) => s.body_still);
       request(action);
       const running = await result(action, 'RUNNING');
@@ -55,8 +111,9 @@ test('stock actions move measured joints, release the policy and yield to STOP',
       const moved = await c.until((s) => s.action_result?.request_id === action && delta(s, before) > .28);
       assert.deepEqual(moved.cmd_applied, [0, 0, 0]);
       const done = await result(action, 'SUCCEEDED');
-      assert.equal(done.posture, action === 'StandDown' ? 'LYING' : 'STANDING', action);
-      assert.equal(done.policy_running, action !== 'StandDown');
+      // 앉음은 계약 PostureState 에 낱말이 없어 UNKNOWN (실기 순정 Go2 가 앉아 있을 때 feedback._posture 와 같음)
+      assert.equal(done.posture, action === 'StandDown' ? 'LYING' : action === 'Sit' ? 'UNKNOWN' : 'STANDING', action);
+      assert.equal(done.policy_running, action !== 'StandDown' && action !== 'Sit');
       assert.equal(done.fallen, false, action);
       const peak = Math.max(delta(moved, before), ...c.states
         .filter((s) => s.action_result?.request_id === action && s.sim_t <= done.sim_t)
