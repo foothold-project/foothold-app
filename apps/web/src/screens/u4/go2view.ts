@@ -152,7 +152,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
   const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
-  catch { api.fallback = true; return api; }   // WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
+  catch { api.fallback = true; api.setHot = (m) => { hotNow = m; }; return api; }   // 아래 setHot 은 뒤에 선언된 root 를 읽어 TDZ(W1 21:47 · 22:15: WebGL 못 만든 판) · 값만 받아 둠. WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
   r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
