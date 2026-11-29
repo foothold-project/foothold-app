@@ -3469,6 +3469,7 @@ export interface ProvenRunStarted {
 
 export interface PushConfig {
   public_key: string | null;
+  registered: boolean;
 }
 
 export interface PushSubscribe {

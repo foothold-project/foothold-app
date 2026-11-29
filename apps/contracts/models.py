@@ -158,6 +158,7 @@ class MePatch(Contract):
 
 class PushConfig(Contract):
     public_key: str | None
+    registered: StrictBool = False
 
 
 class PushUnsubscribe(Contract):

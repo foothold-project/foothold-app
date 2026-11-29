@@ -13,10 +13,16 @@
         }
       ],
       "title": "Public Key"
+    },
+    "registered": {
+      "default": false,
+      "title": "Registered",
+      "type": "boolean"
     }
   },
   "required": [
-    "public_key"
+    "public_key",
+    "registered"
   ],
   "title": "PushConfig",
   "type": "object"

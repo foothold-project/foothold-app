@@ -106,11 +106,37 @@ def test_push_reports_unconfigured_and_validates_provider(client):
     headers = auth(client, 'one')
     response = client.get('/api/v1/push/config', headers=headers)
     assert response.status_code == 200
-    assert response.json() == {'public_key': None}
+    assert response.json() == {'public_key': None, 'registered': False}
     assert client.post('/api/v1/push/subscribe', headers=headers, json={
         'endpoint': 'https://example.test/not-a-push-provider',
         'keys': {'auth': 'A' * 22, 'p256dh': 'A' * 87},
     }).status_code == 400
+
+
+def test_push_environment_key_pair_provisioning_is_private_and_idempotent(tmp_path, monkeypatch):
+    from apps.server.tools.provision_vapid import provision
+
+    env_file = tmp_path / 'test.env'
+    env_file.touch(mode=0o600)
+    env_file.write_bytes(b'TEST_VALUE=preserved')
+    assert provision(env_file)
+    assert not provision(env_file)
+    assert next(tmp_path.glob('test.env.bak-*')).read_bytes() == b'TEST_VALUE=preserved'
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    for entry in env_file.read_text().splitlines():
+        name, value = entry.split('=', 1)
+        if name.startswith('FH_VAPID_'):
+            monkeypatch.setenv(name, value)
+    monkeypatch.setenv('FH_DATABASE_URL', 'synthetic-not-used')
+    monkeypatch.setenv('FH_ORG_ID', '9387dc96-238c-4c1b-a8c4-0246097b454d')
+    monkeypatch.setenv('FH_WS_ORIGIN', 'http://localhost,https://example.test')
+    monkeypatch.delenv('FH_PUSH_VAPID_SUBJECT', raising=False)
+    monkeypatch.delenv('FH_PUSH_VAPID_KEY_FILE', raising=False)
+    settings = Settings.from_env()
+    sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject,
+                                  settings.push_vapid_public, settings.push_vapid_private)
+    assert sender is not None
+    assert len(sender.public_key) == 87 and sender.subject == 'https://example.test'
 
 
 def test_push_queue_survives_restart_and_delivers_only_to_registered_recipient(seeded, tmp_path, monkeypatch):
@@ -170,6 +196,8 @@ def test_push_queue_survives_restart_and_delivers_only_to_registered_recipient(s
         assert len(first.get('/api/v1/push/config', headers=owner).json()['public_key']) == 87
         for _ in range(2):
             assert first.post('/api/v1/push/subscribe', json=body, headers=owner).status_code == 204
+        assert first.get('/api/v1/push/config', headers=owner).json()['registered'] is True
+        assert first.get('/api/v1/push/config', headers=other).json()['registered'] is False
         assert first.post('/api/v1/push/subscribe', json=body, headers=other).status_code == 409
         bad = {**body, 'endpoint': 'https://fcm.googleapis.com@localhost/fcm/send/synthetic-endpoint'}
         assert first.post('/api/v1/push/subscribe', json=bad, headers=owner).status_code == 400

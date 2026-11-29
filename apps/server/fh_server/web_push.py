@@ -28,13 +28,9 @@ def b64url(data):
 
 
 class Sender:
-    def __init__(self, key_file, subject):
+    def __init__(self, private, subject):
         from py_vapid import Vapid
 
-        try:
-            private = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
-        except (OSError, TypeError, ValueError):
-            raise ValueError('Cannot load the configured Web Push VAPID PEM') from None
         if not isinstance(private, ec.EllipticCurvePrivateKey) or not isinstance(private.curve, ec.SECP256R1):
             raise ValueError('Web Push requires a P-256 VAPID private key')
         self.vapid = Vapid()
@@ -72,12 +68,29 @@ class Sender:
                 return 503
 
 
-def load_sender(key_file, subject):
-    if not key_file and not subject:
+def load_sender(key_file, subject, public=None, private=None):
+    if not (key_file or public or private):
         return None
-    if not key_file or not subject or not re.fullmatch(r'(?:mailto:|https://)\S+', subject):
-        raise ValueError('Web Push requires a VAPID file and mailto: or https:// contact')
-    return Sender(key_file, subject)
+    if not subject or not re.fullmatch(r'(?:mailto:|https://)\S+', subject):
+        raise ValueError('Web Push requires a mailto: or https:// contact')
+    if key_file and (public or private):
+        raise ValueError('Configure one Web Push VAPID key source')
+    try:
+        if key_file:
+            key = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
+        else:
+            if not public or not private or not re.fullmatch(r'[A-Za-z0-9_-]{43}', private):
+                raise ValueError
+            raw = base64.urlsafe_b64decode(private + '=')
+            if b64url(raw) != private:
+                raise ValueError
+            key = ec.derive_private_key(int.from_bytes(raw, 'big'), ec.SECP256R1())
+    except (OSError, TypeError, ValueError):
+        raise ValueError('Cannot load the configured Web Push VAPID key') from None
+    sender = Sender(key, subject)
+    if public and public != sender.public_key:
+        raise ValueError('Web Push VAPID keys do not match')
+    return sender
 
 
 def active_sessions(at):
@@ -181,8 +194,13 @@ def install(app, DB, Identity, fail, sender):
         return (PushSubscription.org_id == user.org_id, PushSubscription.user_id == user.id)
 
     @app.get('/api/v1/push/config', response_model=C.PushConfig)
-    def config(auth: Identity):
-        return C.PushConfig(public_key=sender.public_key if sender else None)
+    def config(auth: Identity, db: DB):
+        if sender is None:
+            return C.PushConfig(public_key=None)
+        user, session = auth
+        registered = db.scalar(select(PushSubscription.id).where(*own(user),
+            PushSubscription.session_id == session.id).limit(1)) is not None
+        return C.PushConfig(public_key=sender.public_key, registered=registered)
 
     @app.post('/api/v1/push/subscribe', status_code=204)
     def subscribe(body: C.PushSubscribe, auth: Identity, db: DB):

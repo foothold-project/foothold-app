@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, suppress
 import json
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
@@ -48,6 +48,8 @@ class Settings:
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
     push_vapid_key_file: str | None = None
     push_vapid_subject: str | None = None
+    push_vapid_public: str | None = None
+    push_vapid_private: str | None = field(default=None, repr=False)
 
     def drive_enabled(self, robot_id):
         return (self.server_drive_enabled if self.server_drive_enabled is not None
@@ -55,12 +57,17 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        ws_origin = os.environ.get('FH_WS_ORIGIN')
+        origins = (value.strip() for value in (ws_origin or '').split(','))
+        contact_origin = next((value for value in origins if value.startswith('https://')), None)
         return cls(os.environ['FH_DATABASE_URL'], UUID(os.environ['FH_ORG_ID']),
-                   ws_origin=os.environ.get('FH_WS_ORIGIN'),
+                   ws_origin=ws_origin,
                    files_root=os.environ.get('FH_FILES_ROOT', '/var/lib/foothold/files'),
                    phone_pass_keys=os.environ.get('FH_PHONE_PASS_KEYS'),
                    push_vapid_key_file=os.environ.get('FH_PUSH_VAPID_KEY_FILE'),
-                   push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT'),
+                   push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT') or contact_origin,
+                   push_vapid_public=os.environ.get('FH_VAPID_PUBLIC'),
+                   push_vapid_private=os.environ.get('FH_VAPID_PRIVATE'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
@@ -221,7 +228,8 @@ def protect_last_admin(db, user, values=None, *, archive=False):
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     issuer = phone_pass.Issuer(phone_pass.load_keys(settings.phone_pass_keys), fail)
-    push_sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject)
+    push_sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject,
+                                       settings.push_vapid_public, settings.push_vapid_private)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     if engine.dialect.name != 'postgresql':
         raise ValueError('PostgreSQL is required')
