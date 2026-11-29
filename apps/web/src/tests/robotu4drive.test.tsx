@@ -116,6 +116,13 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-sd-need-neutral]')).toBeNull();
   });
 
+  it('[#18] 키 줄은 칸 안에서 줄어들고 넘치면 두 줄 · 까닭 줄이 있으면 칸이 내용만큼(영어 1440 「Mode」 잘림 · 실측은 Chrome)', () => {
+    const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.u4 .ctl .keys{min-width:0}');
+    expect(css).toContain('.u4 .ctl .keys .khint{flex-wrap:wrap;row-gap:2px;max-width:100%}');
+    expect(css).toContain('.u4 .ctl .keys.haswhy{height:auto;min-height:54px;padding-top:4px;padding-bottom:4px}');
+  });
+
   const drop = (rs: Robot[], blocked: NonNullable<Robot['serverDriveBlocked']>) => rs.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false, serverDriveBlocked: blocked } : r));
   const relist = (robots: Robot[]) => act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={robots} />); });
   it('로봇 연결이 끊겨도 화면 유지 — 조종 시작 · 키 꺼짐 · 명령 0, 쉬운 말 안내, STOP 은 그대로 · 다시 연결돼도 자동 조종 없음', () => {

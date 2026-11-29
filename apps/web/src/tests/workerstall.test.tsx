@@ -25,26 +25,28 @@ const fakeWorker = (): Worker => {
   return me as unknown as Worker;
 };
 beforeEach(() => {
+  me = PARK;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
   rtWorker.on = true; rtWorker.failed = false; rtWorker.make = fakeWorker; paused = false; queue = [];
 });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); settingsMock.mockRestore(); simTune(null); rtWorker.on = false; rtWorker.failed = false; vi.useRealTimers(); });
 
-function mount(phone: boolean, hash: string, robots: Robot[]) {
+function mount(phone: boolean, hash: string, robots: Robot[], user = 'u-park') {
   window.matchMedia = ((q: string) => ({ matches: phone, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={robots} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
 }
 const PARK = { id: 'u-park', name: '박OO' };
+let me = PARK;
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? rawState(r, { stop_applied: true } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
 function serve(...ids: string[]) {
   w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
     const r = m.robot as string;
-    if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'lease.take') { w.recv(lease(r, me, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
     if (m.t === 'unlock') push(r, { latched: false });
   };
   act(() => { w.open(); ids.forEach((id) => push(id)); });
@@ -82,6 +84,31 @@ describe('워커 멈춤 · 누른 채', () => {
     expect(after[0]).toEqual([1.5, 0, 0]);
     expect(after.every(moving)).toBe(true);
     expect(cmds()[cmds().length - 1]).toEqual([0, 0, 0]);   // 뗀 0 은 그대로
+  });
+  it('[조정 21:52] 폰 360 · 총괄(ADMIN) · 남의 로봇(담당 박) 을 쥐고: 풀린 뒤 첫 cmd 가 0 이 아님 · 그 사이 0 없음', () => {
+    me = { id: 'u-kim', name: '김OO' };
+    mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
+    serve('r3', 'r7', 'r1');
+    click(btn('조종'));
+    click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    const after = stallWhileHeld('KeyW');
+    expect(after.length).toBeGreaterThan(0);
+    expect(after[0]).toEqual([1.5, 0, 0]);
+    expect(after.every(moving)).toBe(true);
+  });
+  it('[#16 app-lx 21:58] 폰 360 · 총괄 · 남의 로봇을 쥔 채 STOP_LATCHED: 잠금 글 · 「다시 시작」(풀기) 이 보이고 누르면 unlock', () => {
+    me = { id: 'u-kim', name: '김OO' };
+    mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
+    serve('r3', 'r7', 'r1');
+    click(btn('조종'));
+    click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED' } as never); }); tick(100);
+    expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');
+    const again = btn('다시 시작');
+    expect(again).toBeTruthy(); expect(again.disabled).toBe(false);
+    const n = w.of('unlock').length;
+    click(again); click($('[data-restart-ask] button.dpri')!);
+    expect(w.of('unlock').length).toBe(n + 1);
   });
   it('PC 로봇 탭: 풀린 뒤 첫 cmd 가 0 이 아님(누른 값) · 그 사이 0 없음 · 손을 떼면 0', () => {
     mount(false, '#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)));
