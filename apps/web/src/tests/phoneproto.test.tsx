@@ -117,6 +117,8 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect(s.querySelector('.bg')).not.toBeNull();
     expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
     expect(s.textContent).toContain(NO_ROBOT_WHY);
+    expect(NO_ROBOT_WHY).toMatch(/^폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다\./);   // 다음 화면(폰이 QR 을 띄움)과 같은 방향 · 노트북 6자리는 보조(GATE 6dfb9a64)
+    expect(en(NO_ROBOT_WHY)).toMatch(/^Show the QR on your phone to the robot's front camera/);
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn')).toBeNull();
     act(() => { s.querySelector<HTMLButtonElement>('button.prim[data-robot-connect]')!.click(); }); await flush();
     expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();   // 폰 첫 단계 = 시안 u2_1 폰 QR

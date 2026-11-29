@@ -20,3 +20,8 @@
 @media (orientation:portrait){
 .proto.u2-offer .u2-offer-grid{padding:12px 0 0;min-height:0}
 }
+/* 가로 폰(높이 480 이하): 영어 글이 길어 안내 칸이 화면 밑으로 넘쳐 안쪽 세로 스크롤이 생겼다(GATE 6dfb9a64 · 844×390 영어 19px) · 칸 여백과 글 사이만 줄여 QR 칸은 그대로 */
+@media (orientation:landscape) and (max-height:480px){
+.proto.u2-offer .u2-offer-grid>.g{padding:12px 18px}
+.proto.u2-offer .u2-offer-steps p{margin:4px 0 8px}
+}

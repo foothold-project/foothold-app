@@ -1205,7 +1205,7 @@ export const EN: Record<string, string> = {
   '이전 시뮬이 정리되지 않았습니다 · 아래 정리를 누르세요.': 'The previous sim was not cleaned up · press Clean up below.', '이 슬롯은 이미 내 시뮬 로봇입니다. 위에서 연결하거나 끝내세요.': 'This slot is already my sim robot. Connect to it or end it above.',
   '띄우기를 다시 누르면 다른 슬롯을 시도합니다.': 'Press Launch again to try another slot.', '사용이 끝난 뒤 다시 누르세요.': 'Press again once it is free.', '로봇 연결 주소가 올바르지 않습니다.': 'The robot connection address is invalid.',
   '정리 요청은 끝났지만 목록에 아직 보입니다. 잠시 뒤 다시 확인하세요.': 'The cleanup request finished, but it still shows in the list. Check again in a moment.', '시뮬 로봇을 정리했습니다.': 'Sim robot cleaned up.', '폰 경유 상태': 'Status via phone',
-  '노트북 화면의 QR 또는 6자리 코드로 로봇을 연결합니다. 처음 한 번만 합니다.': 'Connect a robot with the QR or 6-digit code on the laptop screen. Only needed the first time.', '시뮬 로봇 띄우기': 'Launch sim robot',
+  '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 노트북의 6자리 코드로도 됩니다. 처음 한 번만 합니다.': 'Show the QR on your phone to the robot\'s front camera to connect. The 6-digit code from the laptop also works. Only needed the first time.', '시뮬 로봇 띄우기': 'Launch sim robot',
   '바꿨습니다. 새 비밀번호로 로그인하세요': 'Changed. Log in with the new password', '새 비밀번호 확인': 'Confirm new password', '코드를 확인했습니다': 'Code confirmed', '이 로봇이 맞나요?': 'Is this the right robot?',
   '서버가 코드를 확인함': 'Server confirmed the code', '관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.': 'This name shows on the control screen and in alerts. The person who connects becomes the owner.', '연결하는 중…': 'Connecting…',
   '연결하기': 'Connect', '내 로봇 보기': 'View my robots', '연결한 사람': 'Connected it', '아직 연결 전': 'Not connected yet', '노트북 연결 뒤': 'After the laptop connects', '스캔 시간': 'Scan time', '다른 층': 'Other floor',
@@ -1283,9 +1283,10 @@ export const EN: Record<string, string> = {
   '시점 이동 준비 중 · 서버 시점 중계가 아직 없습니다': 'Preparing view moves · the server view relay is not ready yet', '외부 카메라를 받는 중일 때만 시점을 옮길 수 있습니다': 'You can move the view only while the external camera is streaming',
   '시뮬 회차 정보가 없어 시점을 옮길 수 없습니다': 'No sim episode info, so the view cannot move',
   '은': ' ', '는': ' ', '담당자가 없는 로봇입니다. 내 로봇만 조종할 수 있습니다.': 'This robot has no owner. You can drive only your robots.', '로봇 상태를 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'Checking robot status. Press again shortly.',
-  '로봇 연결하기': 'Connect a robot', '노트북 화면의 QR 또는 6자리 코드로 등록합니다. 다시 설치한 로봇도 여기서 다시 연결합니다.': 'Register with the QR or 6-digit code on the laptop screen. Reinstalled robots are reconnected here too.',
+  '로봇 연결하기': 'Connect a robot', '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다. 노트북의 6자리 코드로도 됩니다. 다시 설치한 로봇도 여기서 다시 연결합니다.': 'Show the QR on your phone to the robot\'s front camera to register it. The 6-digit code from the laptop also works. Reinstalled robots are reconnected here too.',
   '주변 로봇 찾기(Wi-Fi·블루투스)는 FOOTHOLD Android 앱에서만 됩니다 · 브라우저는 블루투스·같은 망 기기를 찾을 수 없습니다.': 'Finding nearby robots (Wi-Fi · Bluetooth) works only in the FOOTHOLD Android app. A browser cannot find Bluetooth or same-network devices.',
-  '로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.': 'No robots. Use «+ Connect a robot» and enter the code on the laptop screen to register one.',
+  '로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 노트북의 6자리 코드로도 됩니다.': 'No robots. Press «+ Connect a robot» and show the QR on your phone to the robot\'s front camera. The 6-digit code from the laptop also works.',
+  '담당 로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 노트북의 6자리 코드로도 됩니다.': 'You have no robots. Press «+ Connect a robot» and show the QR on your phone to the robot\'s front camera. The 6-digit code from the laptop also works.',
   '담당 로봇이 없습니다. «+ 로봇 연결하기»로 노트북 화면의 코드를 넣어 로봇을 등록하세요.': 'You have no robots. Use «+ Connect a robot» and enter the code on the laptop screen to register one.', 'Mode 로 바꿀까요?': 'Mode, switch to it?',
   '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sport · START · AME-2)',
   '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.': 'The robot is moving. You can switch after it stops.', '로봇이 서 있지 않습니다. «일어서기» 뒤 바꿀 수 있습니다.': 'The robot is not standing. You can switch after «Stand up».',
@@ -1497,6 +1498,23 @@ export const EN: Record<string, string> = {
   '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
   // 중복 점검 확인 창(u9_8 · robotact DupAskBox · missionsu6pre DupAsk) · 시각 · 분 글은 EN_RULES
   '그래도 시작': 'Start anyway',
+  // 폰이 띄우는 연결 QR(u2_1 · phone-offer.tsx · GATE 6dfb9a64) · 남은 시간 「m:ss 후 만료 · 1회용」 은 EN_RULES
+  '로봇 연결 QR': 'Robot connection QR', '연결 QR을 받는 중…': 'Getting a connection QR…', '연결 QR이 만료됐습니다.': 'The connection QR has expired.',
+  '이 QR의 연결이 끝났습니다.': 'This QR\'s connection has ended.', 'QR 발급 응답을 확인하지 못했습니다.': 'Could not confirm the QR issue response.', '새 QR 받기': 'Get a new QR',
+  '폰의 네트워크 연결을 확인하세요': 'Check the phone\'s network connection',
+  '폰의 Wi-Fi 설정에서 현장망과 로그인 안내를 확인하세요. 필요하면 핫스팟으로 바꾼 뒤 다시 점검하세요.': 'Check the site network and its sign-in page in the phone\'s Wi-Fi settings. If needed, switch to a hotspot and check again.',
+  '폰 네트워크': 'Phone network', '연결 표시': 'Shows connected', '연결 없음': 'Not connected', 'Wi-Fi 로그인': 'Wi-Fi sign-in', '확인 못 함': 'Not checked',
+  '1 · 현장 Wi-Fi에 연결하기': '1 · Connect to the site Wi-Fi', '폰의 Wi-Fi 설정에서 현장 네트워크를 확인하세요.': 'Check the site network in Wi-Fi settings.',
+  '2 · 폰 화면을 로봇 얼굴 카메라에 비추기': '2 · Hold the phone screen up to the robot\'s face camera',
+  '약 30 cm 앞에서 비추면 읽은 로봇의 기체번호가 표시됩니다.': 'Hold it about 30 cm away. The serial number of the robot that read it appears here.',
+  '인식 기다리는 중': 'Waiting for the robot to read it', '노트북에서 받은 6자리 코드 입력': 'Enter the 6-digit code from the laptop',
+  '연결 QR 읽기 안내': 'Connection QR reading help', 'QR을 30초 동안 읽지 못했습니다': 'The QR was not read for 30 seconds',
+  '폰을 로봇 머리 앞 30 cm에 똑바로 대고 화면 밝기와 로봇의 연결 대기 상태를 확인하세요.': 'Hold the phone straight, 30 cm in front of the robot\'s head, and check the screen brightness and that the robot is waiting to connect.',
+  '계속 기다리기': 'Keep waiting',
+  // 일정에 추가 예상 칸(u6_1 · missionsu6 Side) · 혼잡 겹침 한 줄은 이은 글 규칙으로 조각마다
+  '혼잡 시간과 겹침': 'Overlaps busy hours', '그래도 넣을 수 있습니다': 'You can still add it',
+  '종료 시 배터리: 서버에 지금 배터리 값이 없음': 'Battery at end: server has no current battery',
+  '지금 자리': 'Current position',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1528,6 +1546,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 폰 연결 QR 남은 시간(u2_1 · phone-offer.tsx 한 글 마디)
+  [/^(\d+:\d{2}) 후 만료 · 1회용$/, (m) => `Expires in ${m[1]} · one-time use`],
   // 중복 점검 확인 창(u9_8 · robotact dupText): 분 · 이 기기 시각 HH:MM
   [/^같은 시나리오를 (\d+)분 안에 다시 점검합니다$/, (m) => `Inspecting the same scenario again within ${m[1]} min`],
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
