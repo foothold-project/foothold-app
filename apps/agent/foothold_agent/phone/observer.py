@@ -43,6 +43,7 @@ class Observer:
         self.server_stop_ref = 0
         self._rgb_unavailable_since = None
         self.run_result = None
+        self.run_gate = None  # () -> refusal code or None for start/resume (MuJoCo battery, S16)
         self.relay = None  # ServerRelay key, registered in the Hub only when the server path is used
         self.relay_seq = 0
         self.server_seq = -1  # last accepted server cmd seq for seq_lease
@@ -429,6 +430,9 @@ class Observer:
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         try:
+            gate = self.run_gate() if self.run_gate is not None and op in ('start', 'resume') else None
+            if gate is not None:
+                return done(gate)  # BATTERY_EMPTY · BATTERY_CHARGING: the child would not move anyway
             if h.simulation is True and op in ('start', 'resume') and h.owner is None:
                 # No unlock comes for a handover any more (11/28 19:24): the relay takes the free Hub here.
                 # A latch (a person's STOP) stays; the run gates below refuse to move while latched.

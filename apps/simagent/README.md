@@ -23,6 +23,7 @@
 | `{"t":"posture","action":"stand_down"\|"stand_up"}` | 실기 StandDown · StandUp 과 같은 자세 (`posture.mjs`). 엎드리기: 정책을 멈추고 관절 목표를 1 s 동안 Unitree SDK 엎드림 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다. 일어서기: 1 s 동안 SDK 서기 자세 (`_targetPos_2`) 로 옮겨 반듯이 선다 (`posture: STANDING`). 지금 자세에서 할 수 없는 쪽 (서 있는데 일어서기 등) 은 아무것도 안 한다. 수락 · 거절 · 결과 (`posture_result`) 는 부모 `mujoco_bridge/posture.py` 가 실기 규칙대로. 모르는 `action` 은 잘못된 줄 |
 | (반듯이 서기) | 서 있고 물리에 들어간 이동 명령이 1 s 동안 0 이며 몸이 멈춰 곧추서 있으면 (곧추섬 > 0.98) 정책을 멈추고 1 s 동안 SDK 서기 자세로 옮겨 Kp 60 (몸무게 처짐은 적분, 관절당 ±8 N·m) 으로 붙잡는다. 네 다리 관절이 같은 값. 0 이 아닌 명령이 오면 그 자리 관절을 붙잡고 관절 속도가 0.2 rad/s 아래가 되는 대로 (길어야 0.3 s, 보통 한 주기 0.02 s) 정책에 넘겨 걷는다. 넘기는 동안 눌린 짧은 누름은 넘긴 뒤 그 길이만큼 걷는다 (STOP · 끊김이면 버림). 그동안 `cmd_applied` 는 0, 이어 걷는 동안은 그 값. 붙잡은 몸이 기울면 (곧추섬 < 0.95) 곧바로 정책에 돌려준다. 곧추섬 0.98 아래 (기운 바닥 · 잔해 위) 에서는 반듯이 서지 않고 정책 서기 그대로 (실기 제어기도 기운 곳에서는 자세를 보정한다). `posture` 는 내내 `STANDING`, 온도 · 배터리는 실제 토크로 |
 | `{"t":"posture","action":"halt"}` | 옮기는 중이면 그 자리 관절 각을 옮길 때와 같은 PD 로 붙잡는다 (`posture: TRANSITIONING`, 정책 안 돎). 거기서 일어서기 · 엎드리기 둘 다 받는다. 부모가 STOP · 조종권 바뀜 · 끊김 · 시간 초과로 자세를 실패로 끝낼 때 보낸다. `{"t":"stop"}` 줄은 자세를 멈추지 않는다 (부모가 자세를 받으며 잠그는 STOP 이 뒤따라 오고 0.5 s 마다 다시 오기 때문) |
+| `{"t":"charge","on":true\|false}` | 충전기에 꽂음 · 뺌 (S16). 충전 중에는 SoC 가 충전기 정전류 (표준 충전기 3.5 A ÷ 8 Ah = 43.75 %/h, `vitals.mjs CHARGER`) 로 100 까지 오르고 몸 전력은 빼지 않는다 (Go2 X 는 켠 채 충전되지 않음: 배터리가 몸 밖). 충전 중 · SoC 0 (빈 배터리) 이면 움직이지 않는다: 이동 명령 0, 서 있으면 엎드리기, 일어서기 받지 않음. 부모는 서버의 `{"t":"sim.charge","on":…}` (데모 시뮬 로봇의 BATTERY_SWAP 칸, `apps/server/fh_server/scheduler.py`) 를 이 줄로 넘기고, 그동안 run.start · resume 을 `BATTERY_CHARGING` · `BATTERY_EMPTY` 로 거절한다. `on` 이 bool 이 아니면 잘못된 줄 |
 | `{"t":"reset"}` | STOP · `reset_in_progress=true` 한 번 내보낸 뒤 출발 자리로 되돌리고 `episode+1`. 리셋 뒤에도 STOP |
 | 그 밖 (JSON 아님 · 모르는 `t` · 범위 밖 · 칸 수 틀림) | **STOP** 으로 잠그고 stderr 에 `{"error":"bad_line",...}` |
 
@@ -47,6 +48,7 @@
 | `cmd_applied` | 이번에 물리에 넣은 명령 (STOP · 리셋 · TTL 이면 `[0,0,0]`) |
 | `cmd_age_s` · `ttl_s` · `ttl_expired` | 마지막 cmd 뒤 시간 · 0.5 · 끊김 |
 | `battery_soc` | 시뮬 배터리 % (0~100). 물리 한 걸음마다 `대기 전력 (엎드려 힘 뺀 동안은 실측 9.0 W) + 1.04 × Σ|관절 토크 × 속도|` 를 적분한 남은 에너지 ÷ 236.8 Wh (`vitals.mjs`, 상수 근거는 그 파일 머리) |
+| `battery_empty` · `battery_charging` | SoC 0 (남은 에너지 0) · 충전기에 꽂힘. 둘 중 하나면 `cmd_applied` 는 0 이고 몸은 엎드린다 |
 | `battery_minutes_left` | 남은 분 (정수, 내림) = 남은 에너지 ÷ 최근 평균 전력 (지수 평균 시정수 60 s). 물리 걸음 전에는 `null` |
 | `roll` · `pitch` | 몸 사원수에서 낸 rad (실기 IMU rpy 와 같은 뜻). 에이전트가 `robot_info.attitude` 로 보낸다 |
 | `joint_temp_c` | 관절 모터 온도 °C 12 개, 실기 SDK 순서 (FR · FL · RR · RL × 엉덩이 · 허벅지 · 종아리). MuJoCo 관절 토크로 1 차 열 모형 (`vitals.mjs`) 을 적분 |

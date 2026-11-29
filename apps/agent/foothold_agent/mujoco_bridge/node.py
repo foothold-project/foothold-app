@@ -53,6 +53,34 @@ def joint_positions(raw):
 POSTURES = ('UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING')  # contract PostureState.state
 
 
+def battery_refusal(raw):
+    """Run start/resume refusal code from the child's battery (S16), or None.
+
+    The child itself zeroes motion and lies down while charging or empty (apps/simagent/child.mjs);
+    this only names the reason for run.start / run.control resume (observer.run_gate)."""
+    if not isinstance(raw, dict):
+        return None
+    if raw.get('battery_charging') is True:
+        return 'BATTERY_CHARGING'
+    if raw.get('battery_empty') is True:
+        return 'BATTERY_EMPTY'
+    return None
+
+
+def sim_charge(frame):
+    """Server {'t': 'sim.charge', 'on': bool} (scheduler.py, demo BATTERY_SWAP slot) -> bool, else None."""
+    if isinstance(frame, (str, bytes)):
+        if b'sim.charge' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
+            return None
+        try:
+            frame = json.loads(frame)
+        except (ValueError, UnicodeError, RecursionError):
+            return None
+    if isinstance(frame, dict) and frame.get('t') == 'sim.charge' and type(frame.get('on')) is bool:
+        return frame['on']
+    return None
+
+
 def posture(raw):
     """Child posture (apps/simagent/posture.mjs) and body_still -> (state, still), or None."""
     if not isinstance(raw, dict) or raw.get('posture') not in POSTURES:
@@ -239,6 +267,10 @@ class MujocoNode:
     def posture(self, action):
         """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
         self._send({'t': 'posture', 'action': action})
+
+    def charge(self, on):
+        """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still."""
+        self._send({'t': 'charge', 'on': bool(on)})
 
     async def wait_failure(self):
         error = await self._failure

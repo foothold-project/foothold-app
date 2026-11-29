@@ -322,3 +322,50 @@ test('policy_hz: 정책이 도는 동안 유한한 양수 · 엎드리면 null (
     assert.equal(lying.policy_hz, null, '정책이 돌지 않으면 null (0 이 아님)');
   } finally { c.p.kill(); }
 });
+
+// S16 (11/29): 빈 배터리 · 충전 중에는 움직이지 않는다 (명령 0 · 엎드림 · 일어서기 거절).
+test('빈 배터리 (--battery-start 0): 명령 0 · 엎드림 · stand_up 거절 · battery_empty 참', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--battery-start', '0']);
+  try {
+    const first = await c.until(() => true, 30000);
+    assert.equal(first.battery_empty, true);
+    assert.equal(first.battery_charging, false);
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    const timer = setInterval(() => c.send({ t: 'cmd', v: [0.6, 0, 0] }), 50);
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 1.0, 60000);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const after = await c.until((s) => s.sim_t >= later.sim_t + 1.5, 60000);
+    clearInterval(timer);
+    for (const s of c.states.filter((x) => x.sim_t >= 0.1)) assert.deepEqual(s.cmd_applied, [0, 0, 0], `sim_t ${s.sim_t}`);
+    assert.equal(after.posture, 'LYING', '빈 배터리로는 일어서지 않는다');
+    assert.equal(after.policy_running, false);
+    assert.ok(Math.hypot(after.x - first.x, after.y - first.y) < 0.1, '걷지 않음');
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('충전 줄: {"t":"charge","on":true} 면 엎드려 SoC 가 오르고 · off 면 다시 일어설 수 있다 · 잘못된 on 은 잘못된 줄', { skip, timeout: 180000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    await c.until((s) => s.sim_t >= 0.5, 30000);
+    c.send({ t: 'charge', on: true });
+    const on = await c.until((s) => s.battery_charging === true, 30000);
+    const lying = await c.until((s) => s.posture === 'LYING', 60000);
+    const later = await c.until((s) => s.sim_t >= lying.sim_t + 2.0, 60000);
+    assert.ok(later.battery_soc > on.battery_soc, `충전 중 ${on.battery_soc} → ${later.battery_soc}`);
+    c.send({ t: 'posture', action: 'stand_up' });
+    const still = await c.until((s) => s.sim_t >= later.sim_t + 1.5, 60000);
+    assert.equal(still.posture, 'LYING', '충전 중에는 일어서지 않는다');
+    c.send({ t: 'charge', on: false });
+    await c.until((s) => s.battery_charging === false, 30000);
+    c.send({ t: 'posture', action: 'stand_up' });
+    await c.until((s) => s.posture === 'STANDING' && s.sim_t > still.sim_t, 60000);
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+    c.send({ t: 'charge', on: 1 });
+    await c.until((s) => s.stop_requested === true, 30000);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.match(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});

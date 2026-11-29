@@ -251,6 +251,9 @@ class FakeNode:
     def posture(self, action):
         pass
 
+    def charge(self, on):  # S16 sim.charge line
+        pass
+
     def close(self):
         pass
 

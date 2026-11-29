@@ -157,6 +157,22 @@ def started(factory, org_id, at):
                 & (ScheduleSlot.end_at > at - LATE_WINDOW))))]
 
 
+def charging(factory, org_id, at):
+    """{robot_id: on} for demo simulation robots (S16): on while a BATTERY_SWAP slot covers `at`.
+
+    Same rule as GET /robots/availability state CHARGING (schedule.py). The agent passes it to the MuJoCo
+    child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
+    with factory() as db:
+        robots = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
+            Robot.demo.is_(True), Robot.archived_at.is_(None))))
+        if not robots:
+            return {}
+        on = set(db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.robot_id.in_(robots), ScheduleSlot.kind == 'BATTERY_SWAP',
+            ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)))
+        return {str(rid): rid in on for rid in robots}
+
+
 class Scheduler:
     def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
@@ -164,6 +180,7 @@ class Scheduler:
         self.clock = clock or (lambda: now().astimezone(timezone.utc))
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
+        self.charge_sent = {}  # robot_id -> (peer, on) last sim.charge put on that connection
 
     async def tick(self):
         at = self.clock()
@@ -177,6 +194,19 @@ class Scheduler:
             outcomes += self.watch(item, at)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
+        self.charge(await asyncio.to_thread(charging, self.factory, self.org_id, at))
+
+    def charge(self, states):
+        """sim.charge to each connected demo simulation agent: once per connection and on every change."""
+        for rid, on in states.items():
+            peer = self.rt.agents.get(rid)
+            if peer is None or peer.closing or not peer.simulation:
+                continue
+            last = self.charge_sent.get(rid)
+            if last is not None and last[0] is peer and last[1] == on:
+                continue
+            if self.rt.put(peer, {'t': 'sim.charge', 'on': on}):
+                self.charge_sent[rid] = (peer, on)
 
     # -- start state machine (GRANT -> START -> RESULT) --
 

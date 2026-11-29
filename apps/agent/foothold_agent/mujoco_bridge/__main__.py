@@ -29,7 +29,7 @@ import signal
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
-from .node import MujocoNode
+from .node import MujocoNode, battery_refusal, sim_charge
 from .posture import SimPosture
 
 CHILD = Path(__file__).resolve().parents[3] / 'simagent' / 'child.mjs'  # apps/simagent
@@ -215,11 +215,22 @@ class ReadySession(Session):
         return effects
 
 
+def charge_receiver(receive, charge):
+    """Session.receive that first passes a server sim.charge frame to the child (S16); the session still gets it."""
+    def wrapped(frame):
+        on = sim_charge(frame)
+        if on is not None:
+            charge(on)
+        return receive(frame)
+    return wrapped
+
+
 async def run(settings, command, cfg=None):
     bridge = MujocoNode(command, cwd=str(CHILD.parent), state_log=os.environ.get('FH_SIM_STATE_LOG'),
                         map_binding=body_binding(cfg))
     client = hub = local = journal = verifier = None
     pose = Pose(__import__('time').monotonic)
+    latest = {}  # last child state line (battery_empty / battery_charging for the run gate)
     tasks = []
     media = None
     stop = asyncio.Event()
@@ -228,6 +239,7 @@ async def run(settings, command, cfg=None):
         loop.add_signal_handler(sig, stop.set)
     try:
         def on_state(raw):
+            latest['raw'] = raw
             pose.update(raw)
             if hub is not None:
                 hub.on_robot_state(raw)
@@ -262,6 +274,7 @@ async def run(settings, command, cfg=None):
                     os.replace(path + '.tmp', path)
                 return effects
             session.connect = ready_connect
+            session.run_gate = lambda: battery_refusal(latest.get('raw'))  # S16: BATTERY_EMPTY · BATTERY_CHARGING
             client = Client(session, DiscardSink(), settings)
             hub.session.update_telemetry(bridge.inputs.telemetry.snapshot())
             hub.session.update_devices(bridge.inputs.device_observations())
@@ -271,6 +284,7 @@ async def run(settings, command, cfg=None):
             client = Client(session, sink, settings)
         # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
         (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
+        session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),
