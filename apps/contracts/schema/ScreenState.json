@@ -1948,6 +1948,18 @@
       ],
       "default": null
     },
+    "remote_held": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Remote Held"
+    },
     "response_health": {
       "anyOf": [
         {

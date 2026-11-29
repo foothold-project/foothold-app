@@ -277,7 +277,7 @@ export const EN: Record<string, string> = {
   '꼭짓점 끌기': 'Drag vertex',
   '앞 카메라 · 멈춤': 'Front camera · Paused',
   // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
-  '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.',
+  '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.', '리모컨으로 조종 중입니다': 'The remote control is driving.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',

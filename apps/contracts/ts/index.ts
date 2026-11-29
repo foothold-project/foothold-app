@@ -4097,6 +4097,7 @@ export interface ScreenServerPing {
 
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
+  remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
   gait?: GaitState | null;

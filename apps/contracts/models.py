@@ -2251,7 +2251,8 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'remote_held'))
+    remote_held: StrictBool | None = None  # A4 리모컨 우선(서버 1057be47): true 리모컨이 쥠 · false 놓음 · null/없음 관측 없음
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
     gait: GaitState | None = None
