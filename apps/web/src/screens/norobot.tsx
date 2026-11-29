@@ -2,7 +2,8 @@
  *  「로봇 연결」은 로봇 연결 화면의 «+ 로봇 연결하기»와 같은 길(drive.tsx Connect: 앱 밖 = 새 로봇 추가 pairing.tsx, 앱 안 = 고르기).
  *  글 둘은 앱 사실에 맞췄다: 시안 「폰에 뜬 QR 을 로봇 앞 카메라에…」는 폰이 QR 을 띄우는 연결(u14_1)이라 이 앱의 연결(노트북 화면 QR · 6자리)과 다르고,
  *  운영자는 담당 로봇만 보므로 제목이 「담당 로봇이 없습니다」. 「시뮬 로봇 띄우기」는 시안 밖 단추(시안 .sec 결 · 시뮬 띄우기 칸을 연다).
- *  폰 머리줄 아래 높이(390 - 머리줄)에 카드가 다 들어가도록 「로봇 연결」 과 한 줄에 나란히 둔다 */
+ *  폰 머리줄 아래 높이(390 - 머리줄)에 카드가 다 들어가도록 「로봇 연결」 과 한 줄에 나란히 둔다.
+ *  조종권을 요청할 남의 로봇이 있으면 카드 아래 한 줄(시안 .link 결 · 시안 밖)로 옛 목록 화면(요청 목록 · 시뮬)을 연다(u13_4 재검 W25) */
 import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u13.css';
@@ -12,7 +13,7 @@ import type { Role } from '../fake';
 export const NO_ROBOT_WHY = '노트북 화면의 QR 또는 6자리 코드로 로봇을 연결합니다. 처음 한 번만 합니다.';
 export const noRobotTitle = (role: Role) => (role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다' : '담당 로봇이 없습니다');
 
-export function NoRobot({ role, light, add, sim }: { role: Role; light: boolean; add: () => void; sim: () => void }) {
+export function NoRobot({ role, light, add, sim, borrow }: { role: Role; light: boolean; add: () => void; sim: () => void; borrow?: { n: number; open: () => void } }) {
   return <div className={`proto pv u13 u134${light ? ' light' : ''}`} aria-label="로봇 없음" data-u13="no-robot">
     <div className="bg" />
     <div className="g" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '360px', padding: '22px', borderRadius: '22px', textAlign: 'center' }}>
@@ -23,6 +24,7 @@ export function NoRobot({ role, light, add, sim }: { role: Role; light: boolean;
       <div className="u134-btns" style={{ marginTop: '14px' }}><button type="button" className="prim" id="go-add" onClick={add} data-robot-connect>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 연결</button>
         <button type="button" className="sec" onClick={sim} data-sim-open>시뮬 로봇 띄우기</button></div>
+      {borrow && <button type="button" className="link u134-borrow" onClick={borrow.open} data-borrow-open>조종권을 요청할 수 있는 로봇 <b>{borrow.n}</b></button>}
     </div>
   </div>;
 }
