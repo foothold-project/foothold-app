@@ -13,7 +13,8 @@ const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, {
 import { simTune } from '../phone';
 import { api } from '../api';
 import { SD_NOTE } from '../serverdrive';
-import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL } from '../drivemedia';
+import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
+import { en } from '../lang';
 import u4css from '../screens/u4/u4.css?raw';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
@@ -247,6 +248,39 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   const P1 = [0.025, 2.025, 0.3], P2 = [-2.025, 0.025, 0.3, 0.025, -2.025, 0.3], P3 = [...P2, 1, 1, 0.3];
   const lidarN = () => $('[data-u4-big="lidar"] [data-lidar-map]')?.getAttribute('data-lidar-map');
   const lidSock = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/lidar') && x.readyState !== 3).pop()!;
+
+  // D7(lead 14:31): 시뮬(S9 · 라이다만 2 Hz · lidar_link)은 라이다 칸에 그려지고, 깊이는 서버가 보내지 않으니 이름 붙은 빈칸
+  const SIMR = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, sim: true } : r));
+  const simScan = (lid: FakeWS, seq: number, pts: number[]) => act(() => {
+    lid.recv({ t: 'media.points', version: 'media/1', channel: 'lidar', robot: 'r7', epoch: 5, episode_id: null, seq, source: 'l1', encoding: 'xyz_f32le', frame: 'lidar_link', map_version_id: null,
+      pose: null, count: pts.length / 3, byte_length: pts.length * 4, truncated: false });
+    lid.onmessage?.({ data: new Float32Array(pts).buffer } as never);
+  });
+  it('D7 시뮬 라이다 2 Hz(lidar_link): 판마다 그려지고 0.5 s 간격으로는 «신호 없음» · «마지막 그림» 이 뜨지 않음', () => {
+    mount('u-park', SIMR); serve('r7'); view('lidar');
+    const lid = lidSock();
+    expect(lid).toBeDefined();
+    act(() => { lid.open(); });
+    const ns: (string | null | undefined)[] = [];
+    for (let i = 1; i <= 5; i++) {
+      simScan(lid, i, i % 2 ? P1 : P3); ns.push(lidarN());
+      expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(NO_SIGNAL.lidar);
+      expect($('[data-u4-big="lidar"]')!.textContent).not.toContain('마지막 그림');
+      tick(500);
+    }
+    expect(ns).toEqual(['1', '3', '1', '3', '1']);
+    expect(lid.readyState).not.toBe(3);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/robots/r7/drive-media/depth') || x.url.endsWith('/robots/r7/drive-media/rgb'))).toBe(false);   // 시뮬은 라이다만 연다
+  });
+  it('D7 시뮬 깊이 칸: 서버가 보내지 않으니 「깊이 · 서버가 아직 보내지 않음」(「신호 없음」 아님) · 소켓 없음', () => {
+    mount('u-park', SIMR); serve('r7'); view('depth');
+    const big = $('[data-u4-big="depth"]')!;
+    expect(big.textContent).toContain(SIM_DEPTH_NONE);
+    expect(SIM_DEPTH_NONE).toBe('깊이 · 서버가 아직 보내지 않음');
+    expect(big.textContent).not.toContain(NO_SIGNAL.depth);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);
+    expect(en(SIM_DEPTH_NONE)).not.toMatch(/[가-힣]/);
+  });
 
   it('지도 칸은 층 지도(라이다와 무관 · 걸으며 만드는 지도 없음), 라이다 칸은 받은 한 판만', () => {
     mount('u-park'); serve('r7');

@@ -1288,6 +1288,7 @@ export const EN: Record<string, string> = {
   
   '리모컨 위+Start 를 누르세요': 'Press Up+Start on the remote', '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
   'Shift + 1 ~ 4 · 시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'Shift + 1 ~ 4 · In the sim both modes walk with the same canonical ONNX',
+  '깊이 · 서버가 아직 보내지 않음': 'Depth · not sent by the server yet',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

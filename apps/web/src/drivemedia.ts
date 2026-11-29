@@ -68,6 +68,8 @@ const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(ro
  *  S9 · S9b 시뮬은 라이다만 보낸다(2 Hz · lidar_link · rgb 없음 · slam_pose null · app-lx 10:46) → 시뮬은 SIM_CH 채널만 열고, 나머지 칸은 SIM_CAM_NONE */
 export const simMedia = { on: true };
 const SIM_CH: readonly DriveCh[] = ['lidar'];
+/** 시뮬 · 데모 깊이 칸: 서버(S9)가 깊이를 보내지 않음 — «신호 없음»(고장처럼 읽힘) 대신 이름 붙은 빈칸(D7) */
+export const SIM_DEPTH_NONE = '깊이 · 서버가 아직 보내지 않음';
 export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)';
 /** 서버 drive-media 닫힘 코드(S17 · 실기 · 시뮬 같은 규칙) → 다시 붙지 않을 때의 글. null = 1013(서버 잠시 못 받음) · 1006(끊김 · 코드 없음) · 1001(서버 나감) · 1012(서버 다시 켬)만 2 초 뒤 다시 */
 export const closedText = (code: number | undefined): string | null =>
