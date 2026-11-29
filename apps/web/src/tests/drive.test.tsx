@@ -9,7 +9,7 @@ import { App, BELL_GONE, BELL_HELD, PHONE_Q, PHONE_STOP_NOW, phoneBellRoute } fr
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
-import { api, onAuthLost as setAuthLost } from '../api';
+import { api, featuresOf, onAuthLost as setAuthLost } from '../api';
 import { COOLDOWN_S, FAIL_TEXT, FREE_TEXT, REQUEST_S, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
@@ -234,7 +234,9 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
 });
 
 describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하기와 같은 길)', () => {
-  it('조종 중 정지 위에 말하기 · 누르면 PC 와 같은 「준비 중」 글 · 보냄 0', () => {
+  beforeEach(() => featuresOf({ features: { voice: true } } as never));
+  afterEach(() => featuresOf(null));
+  it('조종 중 정지 위에 말하기 · 누르면 음성 녹음 가능 여부를 확인', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -242,10 +244,8 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     expect(talk.textContent).toBe('말하기');
     expect(talk.style.right).toBe('24px');
     expect(talk.closest('.u1d')).not.toBeNull();
-    const n = w.sent.length;
-    click(talk);
-    expect($('[data-act-msg]').textContent).toBe('말하기는 아직 서버에 없습니다');
-    expect(w.sent.length).toBe(n);
+    act(() => talk.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true })));
+    expect($('[data-act-msg]').textContent).toContain('녹음을 지원하지 않습니다');
   });
   it('높이 320 화면에서도 말하기가 STOP 과 겹치지 않음 · 둘 다 아래 안전 영역 기준(Codex P2 drive.tsx)', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -1084,7 +1084,7 @@ describe('PR #12 검토 1차', () => {
     act(() => root?.unmount()); root = null;                // 로그아웃 = App 이 내려가며 rt.disconnect
     await api.login('next', 'pw');
     tick(STOP_WS_MS * 5); await settle();
-    expect(calls.map(([u]) => u).filter((u) => !u.includes('/notifications') && !u.includes('/dashboard'))).toEqual(['/api/v1/auth/login']);   // 알림 종·결재 배지(GET, 띄울 때 한 번)의 요청 말고
+    expect(calls.map(([u]) => u).filter((u) => !u.includes('/notifications') && !u.includes('/dashboard'))).toEqual(['/api/v1/auth/login', '/api/v1/auth/session']);   // 알림 종·결재 배지(GET, 띄울 때 한 번)의 요청 말고
   });
   it('[N3] 이미 나간 대체 경로 HTTP 도 로그아웃 때 끊고, 그 결과(401 포함)는 다음 세션에 반영하지 않음', async () => {
     const lost = vi.fn(); setAuthLost(lost);
@@ -2609,6 +2609,8 @@ describe('폰 u1 임무 화면(보이기만)', () => {
   });
 
   it('임무 화면 오른쪽 줄은 시안 u1_1 대로 걷기 모드 · 조종 · 일시정지(보기 줄 없음 · 왼쪽 지도 시점이 대신) · 말하기와 겹치지 않음', async () => {
+    featuresOf({ features: { voice: true } } as never);
+    onTestFinished(() => featuresOf(null));
     await open(RUN);
     expect($('.u1d .u1-col .u1-views')).toBeNull();
     expect($('.u1d .u1-vcol')).not.toBeNull();

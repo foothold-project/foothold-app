@@ -14,10 +14,10 @@ export const STATUS: Record<RunSnapshot['status'], string> = {
   QUEUED: '줄 서는 중', PREPARING: '준비 중', MOVING: '이동 중', AT_WAYPOINT: '지점 도착', PERFORMING: '할 일 하는 중', WAIT_CONFIRM: '확인 기다림',
   PAUSED: '일시정지', COMPLETED: '끝남', FAILED: '실패', CANCELED: '취소됨',
 };
-const OK: Record<RunReq['op'], string> = { start: '임무를 시작했습니다.', pause: '임무를 일시정지했습니다.', resume: '임무를 이어 갑니다.', abort: '임무를 취소했습니다.' };
+const OK: Record<RunReq['op'], string> = { start: '임무를 시작했습니다.', pause: '임무를 일시정지했습니다.', resume: '임무를 이어 갑니다.', abort: '임무를 취소했습니다.', return: '복귀를 시작했습니다.' };
 /** 로봇 결과만이 아니라 state.run 이 그 명령대로 바뀌었는가 */
 const shows = (q: RunReq, r: RunSnapshot | null | undefined) => !!r && r.run_id === q.run_id
-  && (q.op === 'start' ? true : q.op === 'pause' ? r.status === 'PAUSED' : q.op === 'resume' ? r.status !== 'PAUSED' && !DONE.includes(r.status) : r.status === 'CANCELED');
+  && (q.op === 'start' || q.op === 'return' ? true : q.op === 'pause' ? r.status === 'PAUSED' : q.op === 'resume' ? r.status !== 'PAUSED' && !DONE.includes(r.status) : r.status === 'CANCELED');
 
 /** 이 로봇 · 이 임무의 ACTIVE 배정(없으면 null, 받는 중 undefined) */
 export function useAssign(robot: string, scen: string | undefined, cancel?: AbortSignal) {
