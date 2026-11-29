@@ -403,7 +403,7 @@ export const EN: Record<string, string> = {
   '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다': 'Stop latched · press again to lie down and damp (go limp)', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다': 'Stop latched · lying down, damped (legs limp)',
   '담당자가 거절했습니다.': 'The owner declined.', '총괄이 거절했습니다.': 'The admin declined.', '조종권 요청이 거절되었습니다.': 'Your control request was declined.',
   '조종 입력을 0으로 보냈습니다. 정지 확인은 로봇 그림 왼쪽 위 상태 줄을 보세요 · 잠금 해제 뒤 새로 누르세요.': 'Drive input sent as 0. Check the status line at the top left of the robot view to confirm the stop · press again after releasing the latch.',
-  '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.': 'No answer, so the request ended. You keep driving.', '응답이 없어 요청이 끝났습니다.': 'No answer, so the request ended.', '조종권자님이 거절했습니다.': 'The control holder refused.',
+  '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.': 'No answer, so the request ended. You keep driving.', '응답하지 않아 요청이 끝났습니다.': 'No answer, so the request ended.', '응답이 없어 요청이 끝났습니다.': 'No answer, so the request ended.', '조종권자님이 거절했습니다.': 'The control holder refused.',
   '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.': 'Control arrived before the cancel. If you do not want to drive, press [End driving].', '조종권과 서버 연결을 확인하세요.': 'Check control and the server connection.',
   '동작 정지 요청': 'Stop motion request', '조종권 또는 현장 승인이 유효하지 않습니다': 'Control or site approval is not valid', '조종권 또는 현장 승인이 만료되어 취소했습니다': 'Canceled: control or site approval expired', 'STOP으로 취소했습니다': 'Canceled by STOP',
   '연결이 끊겨 취소했습니다': 'Canceled: disconnected', '조종권이 바뀌어 취소했습니다': 'Canceled: control changed',
