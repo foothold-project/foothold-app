@@ -70,8 +70,7 @@ def runtime():
     peers = {rid: Peer(None, auth_checked=clock(), simulation=True)}
     arbiter = SimpleNamespace(robot=lambda _: SimpleNamespace(transfer=None), state=lambda *args: [])
     return SimpleNamespace(agents=peers, clock=clock, arbiter=arbiter, owner_uncertain=False,
-        runs={}, last_state_received={}, apply=lambda _: None, note_latch=lambda *args: None,
-        accept_resume_result=lambda *args: None, handoff_live=lambda *args: None), rid
+        runs={}, last_state_received={}, apply=lambda _: None, note_latch=lambda *args: None), rid
 
 
 def accept(realtime, rid, **fields):
