@@ -50,9 +50,10 @@ export function lightRobot(light: boolean, hemi: THREE.HemisphereLight, key: THR
   return k;
 }
 /** 충전 · 점검 로봇 몸 회색(팀장 03:14 «회색 로봇 · A 처럼 라이팅 뺀 꼴» · 04:16 후보 둘). 주소 ?padBody= 로 고름:
- *  mat(기본) = 테두리 빛을 끄고 몸 재질 색을 중간 회색 #8D9590(오르는 줄과 같은 회색)으로 · 노랑 · 빨강 부품 표시는 그대로
+ *  mat(기본) = 테두리 빛을 끄고 몸 재질 색을 짙은 회색 #5E6662(밝음 1 점검 색 토큰)로 · 노랑 · 빨강 부품 표시는 그대로.
+ *  #8D9590 은 판 빛을 받아 회백(화소 168,174,172)으로 하얗게 떠 되돌림(팀장 11/29 13:58 «점검중이 하얗게 밝아졌네» · mai 16:52 회색)
  *  hemi = 테두리 빛을 끄고 하늘 빛만 2.8 배(재질 색 그대로) · lit = 옛 꼴(테두리 빛 그대로) */
-export const PAD_GREY = { hemi: 2.8, col: 0x8d9590 } as const;
+export const PAD_GREY = { hemi: 2.8, col: 0x5e6662 } as const;
 export type PadBody = 'mat' | 'hemi' | 'lit';
 export const padBodyOf = (q: string): PadBody => { const v = new URLSearchParams(q).get('padBody'); return v === 'hemi' || v === 'lit' ? v : 'mat'; };
 export const PAD_BODY: PadBody = (() => { try { return padBodyOf(location.search || location.hash.split('?')[1] || ''); } catch { return 'mat' as const; } })();
