@@ -12,4 +12,8 @@ describe('GATE 78a07f21', () => {
     expect(css.indexOf('.u1-st[data-keep]{flex:none}')).toBeGreaterThan(css.indexOf('.u1d .u1-chip .u1-st{flex:0 1000 auto'));
   });
   it('폰 기록 aria 영어', () => { expect(en('클립과 관절 재현 보기')).toBe('View clip and joint replay'); });
+  it('R04 (GATE d279366c): 세로에서 앉아 있으면 시뮬 표 · 배터리를 칩에서 빼고 틈 6px · 가로는 그대로', () => {
+    const m = /@media \(orientation:portrait\)\{\.u1d \.u1-chip:has\(\.u1-st\[data-keep\]\)\{gap:6px!important\}[^\n]*\.bat\{display:none\}\}/.exec(css);
+    expect(m, 'portrait keep rule').not.toBeNull();
+  });
 });
