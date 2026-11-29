@@ -57,7 +57,7 @@ def preview(db, user, body, fail):
     for i, point in enumerate(body.waypoints):
         mission = missions.get(point.mission_id)
         version = mission_versions.get((point.mission_id, point.mission_version))
-        if mission is None or mission.archived_at is not None or version is None:
+        if mission is None or mission.archived_at is not None or mission.sim_history or version is None:
             fail(422, 'PRECHECK_FAILED', '사용할 수 있는 임무 판을 선택하세요.', {'elements': [f'waypoints.{i}.mission_version']})
         if point.wait_s is not None and not any(step['action'] == 'WAIT' for step in version.steps):
             fail(422, 'PRECHECK_FAILED', '이 할 일에는 대기 단계가 없습니다.', {'elements': [f'waypoints.{i}.wait_s']})
@@ -283,7 +283,7 @@ def install(app, DB, Identity, fail, authorize, event, page):
     @app.get('/api/v1/missions', response_model=C.MissionList)
     def missions(auth: Identity, db: DB, archived: bool = False,
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-        query = select(Mission).where(Mission.org_id == auth[0].org_id)
+        query = select(Mission).where(Mission.org_id == auth[0].org_id, Mission.sim_history.is_(False))
         if not archived:
             query = query.where(Mission.archived_at.is_(None))
         return page(db, query, Mission, limit, cursor, None, serialize_many=batch)
@@ -317,7 +317,7 @@ def install(app, DB, Identity, fail, authorize, event, page):
     @app.get('/api/v1/scenarios', response_model=C.ScenarioList)
     def scenarios(auth: Identity, db: DB, mine: bool = False, floor_id: UUID | None = None, archived: bool = False,
                   limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-        query = select(Scenario).where(Scenario.org_id == auth[0].org_id)
+        query = select(Scenario).where(Scenario.org_id == auth[0].org_id, Scenario.sim_history.is_(False))
         if not archived:
             query = query.where(Scenario.archived_at.is_(None), Scenario.id.in_(
                 select(ScenarioVersion.scenario_id).where(ScenarioVersion.org_id == auth[0].org_id,

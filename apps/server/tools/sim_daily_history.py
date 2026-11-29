@@ -398,8 +398,8 @@ def persist(db, org_id, batch, spec, episode, run_id):
     common = dict(org_id=org_id, created_by=actor, created_at=start)
     if spec['mission'] is not None:
         mid, name = ids('mission'), spec['mission']['name']
-        db.add_all([Mission(id=mid, name=name, latest_version=1, version=1, **common),
-                    Scenario(id=sid, name=plan['name'], latest_version=1, version=1, **common)])
+        db.add_all([Mission(id=mid, name=name, latest_version=1, version=1, sim_history=True, **common),
+                    Scenario(id=sid, name=plan['name'], latest_version=1, version=1, sim_history=True, **common)])
         db.flush()
         db.add(MissionVersion(id=ids('mission-version'), mission_id=mid, number=1, name=name,
                              required_devices=[], steps=spec['mission']['steps'], **common))
@@ -429,7 +429,7 @@ def persist(db, org_id, batch, spec, episode, run_id):
     db.add(ScheduleSlot(id=ids('slot'), robot_id=rid, scenario_id=sid, scenario_version=plan['version'],
         assignment_id=assignment_id, gait='start', start_at=start, end_at=start + timedelta(minutes=SLOT_MINUTES),
         kind='CONFIRMED', memo='모의 예행 · ' + batch, confirmed_by=actor, busy_label=spec['busy_label'],
-        run_state='DONE' if done else 'FAILED', run_id=run_id, run_at=start,
+        run_state='DONE' if done else 'FAILED', run_id=run_id, run_at=start, sim_history=True,
         run_code=episode['end']['fail_code'], **common))
 
 

@@ -551,6 +551,7 @@ class VersionedResource(Tenant):
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
 
 
 class Mission(VersionedResource, Base):
@@ -672,6 +673,7 @@ class ScheduleSlot(Tenant, Base):
     kind: Mapped[str] = mapped_column(Text)
     assignment_id: Mapped[UUID | None] = mapped_column(PGUUID)
     memo: Mapped[str] = mapped_column(Text)
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     # 예약 실행 (11/28): 시각 -> STARTING -> STARTED -> DONE | FAILED, 또는 SKIPPED | MISSED. 비어 있을 때만 잡는다.
