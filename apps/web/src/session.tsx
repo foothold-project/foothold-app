@@ -1,5 +1,5 @@
 // 로그인·세션(05 API §2). 열 때 GET /auth/session 으로 CSRF 를 다시 받아 세션을 잇고, 401 이면 로그인 화면.
-// 로그인되면 역할은 /me, 로봇 목록은 /robots?scope=<listScope>(운영 관리자는 내게 배정된 로봇만, 총괄은 전체 — ADR-003 결정 2) → App.
+// 로그인되면 역할은 /me, 로봇 목록은 /robots?scope=<listScope>(모두 all · D11 lead 11/29 09:14: 운영 관리자도 남의 로봇을 보고 조종권 요청) → App.
 import { Component, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
 import { STAGE_H, STAGE_W, usePhone, useStage } from './stage';

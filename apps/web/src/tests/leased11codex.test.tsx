@@ -11,6 +11,7 @@ import { api } from '../api';
 import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED } from '../screens/u4/robotu4';
+import { DRIVE_BLOCKED } from '../screens/fleet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -335,5 +336,119 @@ describe('[P2 e7c6d551 1] 빌리던 로봇을 담당으로 받으면 빌림 표�
     tick(1500);
     serve('r3', 'r1');
     expect(w.of('sub').pop()!.robots).toContain('r7');
+  });
+});
+
+describe('[실서버 W2 cand-real] 총괄이 로봇 탭에서 남의 로봇을 회수하면 쥔 조종권을 바로 놓지 않음(hidden 없음)', () => {
+  // 실서버 09:01: 회수 성공 lease(총괄 lease_id · return) 를 받자마자 로봇 탭이 그 로봇을 watch 하지 않아 hidden → 서버 RELEASE
+  for (const [name, extra] of [['남의 시뮬 로봇', { sim: true, serverDrive: false }], ['서버 조종 허용 안 된 남의 실기', { serverDrive: false }]] as const) {
+    it(`${name}: 회수 → 내 lease · 돌려주기 단추 · hidden 없음 · 다른 로봇으로 옮기면 그때 hidden`, () => {
+      mount('u-kim', ON(extra));
+      serve('r7', 'r3', 'r1');
+      pick('Go2-7');
+      act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+      click(btn()!);
+      expect(w.of('lease.recall').length).toBe(1);
+      act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
+      expect(w.of('hidden')).toEqual([]);
+      expect(rt.get('r7').lease).toBe('LK');
+      expect(btn()?.textContent).toBe('돌려주기');
+      const other = [...box.querySelectorAll('.rail .rcard')].map((x) => x.getAttribute('data-r')).find((n) => n && n !== 'Go2-7')!;
+      pick(other);
+      expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
+    });
+  }
+});
+
+describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐 · ONLINE: 조종은 막고 까닭 · 돌려주기는 됨', () => {
+  it('막대 · 키 입력이 0 · 까닭(server_drive_blocked) 한 줄 · 동작 단추 막힘 · 돌려주기 누를 수 있음', () => {
+    mount('u-kim', ON({ serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] }));
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); push('r7', { latched: false }); });
+    tick(200);
+    expect($('[data-u4-deck]')!.hasAttribute('data-ready')).toBe(false);
+    expect($('[data-u4-keys]')).toBeNull();
+    expect($('[data-u4-drive-why]')!.textContent).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    expect($('[data-u4-act="Hello"]')!.getAttribute('aria-disabled')).toBe('true');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(300);
+    expect(w.of('cmd').every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
+    expect(btn()?.textContent).toBe('돌려주기');
+    expect(btn()?.getAttribute('aria-disabled')).toBeNull();
+    click(btn()!);
+    expect(w.of('lease.return').length).toBe(1);
+  });
+});
+
+describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 · 보통 조종권자와 같은 조직 상한 · 돌려주면 닫히고 입력 멈춤', () => {
+  const SIM = { sim: true, serverDrive: false } as const;
+  const drive = () => {
+    act(() => { push('r7', { latched: false }); });
+    tick(200);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(200);
+    const moving = w.of('cmd').map((m) => m.axes as number[]).filter((a) => a.some((x) => x !== 0));
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(100);
+    return moving[moving.length - 1];
+  };
+  let ref: number[] | undefined;
+  it('보통 조종권자(허가로 쥔 운영자 이)가 남의 시뮬 로봇 ↑ = 기준 값', () => {
+    mount('u-lee', ON({ ...SIM, leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
+    ref = drive();
+    expect(ref?.some((x) => x !== 0)).toBe(true);
+  });
+  it('총괄 회수(남의 시뮬) → 조종 조각 · 첫 cmd 0 · ↑ 는 같은 값 · 돌려주기 → 조각 닫힘 · cmd 멈춤', () => {
+    mount('u-kim', ON(SIM));
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    const n0 = w.of('cmd').length;
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
+    expect($('.right[data-u4-can]')).not.toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('mine');
+    tick(100);
+    const first = w.of('cmd').slice(n0)[0]?.axes as number[] | undefined;
+    expect(first?.every((x) => x === 0)).toBe(true);
+    expect(drive()).toEqual(ref);
+    expect(btn()?.textContent).toBe('돌려주기');
+    click(btn()!);
+    expect(w.of('lease.return').length).toBe(1);
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    expect($('.right[data-u4-can]')).toBeNull();
+    const n1 = w.of('cmd').length;
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
+    tick(300);
+    expect(w.of('cmd').length).toBe(n1);
+  });
+});
+
+describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + lease_actions 단추만 · 담당 전용 단추 없음', () => {
+  it('비담당 운영자: 남의 로봇 r7 에 요청 단추(request) · 로봇 설정에 연결 끊기 · 삭제 · 담당자 바꾸기 없음', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
+    click($('[data-seg="로봇 설정"]')!);
+    expect($('[data-u4-settings]')).not.toBeNull();
+    expect($('[data-u4-cut]')).toBeNull();
+    expect($('[data-u4-delete]')).toBeNull();
+    expect($('[data-u4-owner]')!.textContent).not.toContain('담당자 바꾸기');
+  });
+  it('담당 로봇에는 그대로 있음', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-3');
+    click($('[data-seg="로봇 설정"]')!);
+    expect($('[data-u4-cut]')).not.toBeNull();
+    expect($('[data-u4-delete]')).not.toBeNull();
   });
 });

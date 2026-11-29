@@ -370,10 +370,11 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
   // 조종권이 끝나면(돌려줌 · 회수 · 시간 끝) 신호가 꺼져 조각이 떨어진다(떨어질 때 입력 0 · Driven)
   useLive(r.id);
-  const borrower = !c.phone && r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN';   // 담당자 · 총괄은 옛 관문(keepDrive) 그대로
-  // 빌린 사람: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a)
-  useEffect(() => (borrower ? rt.watch(r.id) : undefined), [r.id, borrower]);
-  return keepDrive(c, r) ? <Driven c={c} r={r} /> : borrower && leaseParty(r.id) ? <Driven c={c} r={r} lent /> : <Viewed c={c} r={r} />;
+  const others = !c.phone && r.owner !== c.user.id;   // 빌린 운영자 · 회수하는 총괄(담당자는 옛 관문 keepDrive 그대로)
+  // 남의 로봇: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a).
+  // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
+  useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
+  return keepDrive(c, r) ? <Driven c={c} r={r} /> : others && leaseParty(r.id) ? <Driven c={c} r={r} lent /> : <Viewed c={c} r={r} />;
 }
 /** 조종 못 하는 까닭(서버 허용 · 담당 · 총괄 실기) */
 const noDrive = (c: Ctx, r: Robot) => r.sim === true ? (r.owner !== c.user.id ? '내 담당 시뮬 로봇만 조종할 수 있습니다.' : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
@@ -399,7 +400,7 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
 /** 로봇 설정 창(시안 u4_5 칸 · 순서 · 글 그대로): 이름 · 기체번호 · 담당 | 연결 끊기 · 로봇 삭제 | 지우면 … 기록은 남습니다.
  *  논리는 pairing ManageRobot 과 같다(이름 PATCH · 연결 끊기 · 지우기 확인 · 담당 넘기기). 시안에 없는 것(확인 줄 · 결과 · 담당 넘기기 목록 · 총괄 담당 지정)은 그 아래 */
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
-  const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN';
+  const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string) => {
@@ -429,14 +430,15 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
       <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
-      <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+      {may ? <div className="fld" role="button" tabIndex={0} onClick={owner} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+        : <div className="fld" data-u4-owner>{ownerName(r)}</div>}
     </div>
-    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
+{may && <>    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!own || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
         aria-disabled={!own || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
     </div>
-    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p>
+    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`
@@ -586,7 +588,9 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const offAct = (name: ScreenAction['action']) => actOff(name, lowlevel);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
   const posture = s?.posture?.state;
-  const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : '';
+  // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
+  const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';
+  const actCommon = !can ? noDrive(c, r) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
   const actBlock = (name: ScreenAction['action']) => actCommon
     || postureWhy(name, posture)
     || actWhy(name, lowlevel);
@@ -595,7 +599,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
   useEffect(() => { if (!ticking) return; const t = setInterval(() => setTickN((n) => n + 1), 250); return () => clearInterval(t); }, [ticking]);
   const askLine = borrower ? [requestLine(l, now), l.notice].filter(Boolean).join(' · ') : '';
-  const lentWhy = borrower && mine && !r.sim ? lentBlocked(r) : '';   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
+  const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : !can ? noDrive(c, r) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || '');
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runOf(r, s?.run), route = useRoute(r.id, run?.name ?? null, c.cancel), job = jobLine(run, route, b);
