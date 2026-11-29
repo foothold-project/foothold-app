@@ -81,7 +81,7 @@ class Runner:
             result = self.relay(sound.to_wav(utterance))
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
-            heard = self.flow.local(utterance)
+            heard = (self.flow.last or {}).get('heard') or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
             if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
                 outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
             else:
@@ -104,7 +104,8 @@ class Runner:
             self.log.append(('timeout', None))
         for utterance in self.segmenter.feed(chunk):
             t0 = self.now()
-            mark = self._on_loop(self.actor.mark)  # 받아쓰기 (로봇 안 · 서버) 전에 붙잡는다
+            # 받아쓰기 (로봇 안 · 서버) 전에 붙잡는다. 못 잡으면 (루프가 늦음) 움직임은 버리게 (정지는 그대로)
+            mark = self._on_loop(self.actor.mark) or ('unavailable',)
             kind, audio = self.flow.step(utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':

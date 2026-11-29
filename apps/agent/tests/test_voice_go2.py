@@ -388,5 +388,14 @@ def test_key_sync_env_to_jetson_and_back(tmp_path):
     env2.write_text('X=1\n')
     code, said = go2_key.sync(str(env2), 'nvidia@jetson', run=fake)
     assert code == 0 and 'Jetson → foothold.env' in said and go2_key.env_get(str(env2)) == KEY
+    upper = FakeSsh((KEY.upper() + '\n').encode())  # Jetson 파일이 대문자여도 같음으로 (Codex 재검토)
+    code, said = go2_key.sync(str(tmp_path / 'up.env'), 'h', run=upper)
+    assert code == 0 and '같음' in said and go2_key.env_get(str(tmp_path / 'up.env')) == KEY
     code, said = go2_key.sync(str(tmp_path / 'none.env'), 'h', run=FakeSsh())
     assert code == 1 and '양쪽 다 키 없음' in said
+
+
+def test_key_check_needs_a_target():
+    with pytest.raises(SystemExit) as error:
+        go2_key.main(['check'])
+    assert error.value.code == 2

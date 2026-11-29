@@ -409,3 +409,31 @@ def test_stop_is_never_dropped_as_stale(h):
     mark = a.mark()
     h.hub.stop(cause='user_stop')
     assert run(h, a.execute({'transcript': '멈춰', 'command': 'stop'}, mark=mark)) == 'stopped'
+
+
+# ---------------------------------------------------------------- Codex 재검토 P1 (20:54)
+
+@pytest.mark.parametrize('text, stop', [('멈춰', True), ('정지!', True), ('멈춰 멈춰', True), ('그만해요', True), ('스톱', True),
+                                        ('그만큼 좋아요', False), ('정지선 앞에서', False), ('멈추는 게 좋겠다', False), ('', False)])
+def test_stop_phrase_is_the_whole_utterance(text, stop):
+    from foothold_agent.voice.wake import stop_phrase
+    assert stop_phrase(text) is stop
+
+
+def test_ordinary_speech_with_stop_syllables_does_not_stop():
+    flow = Flow({b'1': '그만큼 좋아요'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('ignore', None)
+
+
+def test_bare_stop_inside_wake_window_is_local():
+    clock = Clock()
+    flow = Flow({b'1': '헤이 풋홀드', b'2': '멈춰'}.get, NAMES, now=clock)
+    assert flow.step(b'1') == ('wake', None)
+    assert flow.step(b'2') == ('stop', b'2')  # 서버를 기다리지 않음
+
+
+def test_missing_snapshot_fails_closed_for_motion(h):
+    before = len(h.outputs)
+    assert run(h, actor(h).execute(FORWARD, mark=('unavailable',))) == 'stale'
+    assert not moved(h, before)
+    assert run(h, actor(h).execute({'transcript': '멈춰', 'command': 'stop'}, mark=('unavailable',))) == 'stopped'

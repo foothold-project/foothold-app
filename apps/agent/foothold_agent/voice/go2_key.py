@@ -148,17 +148,17 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode:
             return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'
-        moved = 'foothold.env → Jetson'
+        moved, expect = 'foothold.env → Jetson', local.lower()
     else:
         r = ssh(host, f'test "$(stat -c %a {q})" = 600 && head -c 64 {q}', None, run)
         remote_key = r.stdout.decode('ascii', 'replace').strip() if r.returncode == 0 else ''
         if not HEX32.fullmatch(remote_key):
             return 1, '양쪽 다 키 없음 (foothold.env 줄 없음 · Jetson 파일 없음 또는 600 아님)'
         env_set(env_path, remote_key.lower())
-        local, moved = remote_key, 'Jetson → foothold.env'
+        moved, expect = 'Jetson → foothold.env', remote_key  # Jetson 파일은 받은 그대로 (대소문자) 견준다
     r = ssh(host, f'sha256sum < {q}', None, run)
     # Jetson 쪽은 「값 + 줄바꿈」 의 해시
-    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256((local.lower() + '\n').encode()).hexdigest().encode()]
+    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256((expect + '\n').encode()).hexdigest().encode()]
     return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
 
 
@@ -198,6 +198,8 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.cmd == 'check':
+        if not (args.path or args.env):
+            p.error('check 에는 키 파일 경로나 --env 가 하나는 있어야 합니다')
         code = 0
         if args.path:
             ok, why = check_file(args.path)
