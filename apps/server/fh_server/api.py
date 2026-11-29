@@ -26,7 +26,7 @@ from .security import digest, hash_password, token, verify_password, web_csrf
 from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
-from . import approvals, assignments, phone_pass, trash
+from . import approvals, assignments, phone_pass, trash, web_push
 from .tunnel import tunnel_origin
 
 
@@ -46,6 +46,8 @@ class Settings:
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
+    push_vapid_key_file: str | None = None
+    push_vapid_subject: str | None = None
 
     def drive_enabled(self, robot_id):
         return (self.server_drive_enabled if self.server_drive_enabled is not None
@@ -57,6 +59,8 @@ class Settings:
                    ws_origin=os.environ.get('FH_WS_ORIGIN'),
                    files_root=os.environ.get('FH_FILES_ROOT', '/var/lib/foothold/files'),
                    phone_pass_keys=os.environ.get('FH_PHONE_PASS_KEYS'),
+                   push_vapid_key_file=os.environ.get('FH_PUSH_VAPID_KEY_FILE'),
+                   push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
@@ -217,6 +221,7 @@ def protect_last_admin(db, user, values=None, *, archive=False):
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     issuer = phone_pass.Issuer(phone_pass.load_keys(settings.phone_pass_keys), fail)
+    push_sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     if engine.dialect.name != 'postgresql':
         raise ValueError('PostgreSQL is required')
@@ -296,15 +301,19 @@ def create_app(settings: Settings | None = None):
                                              else asyncio.sleep(0))
         schedule_task = asyncio.create_task(scheduler.watch(app) if settings.schedule_runner_enabled
                                             else asyncio.sleep(0))
+        push_stopped = asyncio.Event()
+        push_task = asyncio.create_task(web_push.watch(factory, settings.org_id, push_sender, push_stopped))
         try:
             yield
         finally:
+            push_stopped.set()
             trash_task.cancel()
             denial_task.cancel()
             simulation_task.cancel()
             schedule_task.cancel()
             slam_post_task.cancel()
-            await asyncio.gather(denial_task, simulation_task, trash_task, schedule_task, slam_post_task, return_exceptions=True)
+            await asyncio.gather(denial_task, simulation_task, trash_task, schedule_task, slam_post_task,
+                                 push_task, return_exceptions=True)
             await app.state.realtime.close()
             engine.dispose()
 
@@ -546,7 +555,10 @@ def create_app(settings: Settings | None = None):
         if any(value is None for value in values.values()):
             fail(400, 'VALIDATION', '빈 값으로 바꿀 수 없습니다.')
         for key, value in values.items():
-            setattr(user, key, value)
+            if key == 'notify_prefs':
+                notifications.save_preferences(user, value, fail)
+            else:
+                setattr(user, key, value)
         event(db, user.org_id, 'USER_UPDATED', user.id, values)
         return me_object(db, user)
 
@@ -1110,6 +1122,7 @@ def create_app(settings: Settings | None = None):
     from . import records
     records.install(app, DB, Identity, fail, authorize)
     notifications.install(app, DB, Identity, fail)
+    web_push.install(app, DB, Identity, fail, push_sender)
     maps.install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity, upload_write)
     from . import terrains
     terrains.install(app, DB, Identity, fail, authorize, event, settings)

@@ -274,6 +274,37 @@ Index('notifications_user_created_id', Notification.user_id, Notification.create
 Index('notifications_user_unread', Notification.user_id, postgresql_where=text('read_at IS NULL'))
 
 
+class PushSubscription(Tenant, Base):
+    __tablename__ = 'push_subscriptions'
+    __table_args__ = (
+        ForeignKeyConstraint(['org_id', 'user_id'], ['users.org_id', 'users.id'], ondelete='CASCADE'),
+        ForeignKeyConstraint(['session_id'], ['sessions.id'], ondelete='CASCADE'),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(PGUUID)
+    session_id: Mapped[UUID] = mapped_column(PGUUID)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    keys: Mapped[dict] = mapped_column(JSONB)
+
+
+Index('push_subscriptions_owner', PushSubscription.org_id, PushSubscription.user_id)
+
+
+class PushDelivery(Tenant, Base):
+    __tablename__ = 'push_deliveries'
+    __table_args__ = (
+        ForeignKeyConstraint(['subscription_id'], ['push_subscriptions.id'], ondelete='CASCADE'),
+        ForeignKeyConstraint(['notification_id'], ['notifications.id'], ondelete='CASCADE'),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True)
+    notification_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+Index('push_deliveries_due', PushDelivery.org_id, PushDelivery.next_attempt_at)
+
+
 class LeaseLog(Tenant, Base):
     __tablename__ = 'lease_log'
     __table_args__ = (
