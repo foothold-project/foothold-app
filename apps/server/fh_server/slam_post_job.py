@@ -206,6 +206,8 @@ def locked(folder):
 
 
 def retry(folder):
+    if not Path(folder).is_dir():  # no raw upload yet: nothing to lock or retry
+        raise JobError('SLAM_POST_NOT_FOUND', '처리할 원본이 없습니다.')
     with locked(folder):
         return _retry(folder)
 
@@ -220,6 +222,13 @@ def _retry(folder):
     return job
 
 
+def unconfirmed(job):
+    """DONE that no supervisor confirmed (older worker, or the supervisor died or timed out after the
+    child wrote DONE) and not published: never becomes a map unless the worker fails it for a retry."""
+    return bool(job) and job['state'] == 'DONE' and job.get('confirmed_attempt') != job['attempts'] \
+        and job.get('published_key') != f"{job['session_id']}:{job['attempts']}"
+
+
 PUBLISH_REASONS = {
     'STALE': '스캔을 시작한 뒤 층 지도가 바뀌어 자동으로 올리지 않았습니다. 결과 파일은 남아 있습니다.',
     'CANCELLED': '취소한 스캔이라 지도로 올리지 않았습니다.',
@@ -231,6 +240,8 @@ def _publish_problem(job):
     code = job.get('publish_error')
     if job['state'] == 'DONE' and code in PUBLISH_REASONS and job.get('publish_error_key') == f"{job['session_id']}:{job['attempts']}":
         return dict(error_code='SLAM_POST_NOT_PUBLISHED_' + code, reason=PUBLISH_REASONS[code])
+    if job['state'] == 'DONE' and not job.get('map_version_id') and code in ('OUTPUT_MISSING', 'PUBLISH_FAILED'):
+        return dict(error_code='SLAM_POST_PUBLISH_RETRYING', reason='결과를 지도로 올리지 못해 다시 시도하고 있습니다.')
     return dict(error_code=job['error_code'], reason=job['reason'])
 
 
