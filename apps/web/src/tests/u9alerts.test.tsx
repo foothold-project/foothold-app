@@ -9,7 +9,7 @@ import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
-import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
+import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_REARM, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -76,6 +76,9 @@ describe('알림(u9_5) 화면', () => {
     expect(box.querySelectorAll('input[data-u9-temp]')).toHaveLength(0);
     expect(TEMPS_SHOWN()).toEqual(['45 °C', '60 °C', '70 °C']);
     expect($('[data-u9-temp-admin]')!.textContent).toBe(TEMP_LOCKED);
+    expect($('[data-u9-temp-rearm]')!.textContent).toBe(TEMP_REARM);
+    expect($('[data-u9-temp-note]')).toBeNull();   // 50 · 60 을 되풀이하던 둘째 줄은 잠금 줄에 합침
+    expect($('[data-u9-temp-admin]')!.closest('.pane')!.textContent!.split('50 · 60 °C')).toHaveLength(2);
     expect($('[data-u9-sound]')!.getAttribute('aria-disabled')).toBeNull();
     act(() => $('[data-u9-sound]')!.click()); await flush();
     expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
@@ -145,7 +148,7 @@ describe('알림(u9_5) 화면', () => {
     expect($('[data-u9-sound]')).toBeNull();
   });
   it('새 글은 모두 영어 사전에 있다', () => {
-    for (const k of [TEMP_LOCKED, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
+    for (const k of [TEMP_LOCKED, TEMP_REARM, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
       expect(en(k), k).toMatch(/^[^가-힣]+$/);
   });
 });
