@@ -710,8 +710,10 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} onClick={() => say('말하기는 아직 서버에 없습니다')}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>말하기</div>
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
-        {driveWhy ? <div className="g dk keys dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>   /* 못 누르는 까닭 = 단추 옆 한 줄(키 안내 자리) */
-          : <div className="g dk keys" data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div>}
+        {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
+        <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>
+          {driveWhy && <div className="dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>}
+          <div className="khint"><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></div></div>
       </div>
       <div className={`deck joybig${latched ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
