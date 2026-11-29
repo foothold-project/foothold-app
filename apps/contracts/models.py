@@ -139,9 +139,16 @@ class TokenResponse(Contract):
     refresh_token: str
 
 
+class SessionFeatures(Contract):
+    # voice: 이 서버에서 POST /robots/{id}/voice 를 쓸 수 있다 (STT 패키지 · 모델 파일이 이 서버에 있음).
+    # false 면 화면은 말하기 단추를 숨긴다. 필드가 없는 옛 서버도 false 로 본다.
+    voice: bool
+
+
 class SessionInfo(Contract):
     client: Literal['web', 'app']
     csrf_token: str | None
+    features: SessionFeatures
 
 
 class MePatch(Contract):

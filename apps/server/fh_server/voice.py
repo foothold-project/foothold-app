@@ -92,6 +92,12 @@ class Transcriber:
         self.capacity, self.busy = 1 + waiting, 0
         self.model = None
 
+    def available(self):
+        """STT can run here: the package imports and the model files are local. Cheap: does not load the model."""
+        import importlib.util
+        return importlib.util.find_spec('faster_whisper') is not None and all(
+            os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json'))
+
     def _load(self):
         if self.model is None:
             try:

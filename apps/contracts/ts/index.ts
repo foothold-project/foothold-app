@@ -4147,9 +4147,14 @@ export interface Session {
   revoked_at: string | null;
 }
 
+export interface SessionFeatures {
+  voice: boolean;
+}
+
 export interface SessionInfo {
   client: "web" | "app";
   csrf_token: string | null;
+  features: SessionFeatures;
 }
 
 export interface SessionList {

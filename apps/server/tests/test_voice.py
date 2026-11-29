@@ -202,3 +202,16 @@ def test_missing_tokenizer_is_unavailable(tmp_path):
     (tmp_path / 'model.bin').write_bytes(b'x')
     with pytest.raises(V.Unavailable):
         V.Transcriber(model_dir=str(tmp_path))._load()
+
+
+def test_session_reports_voice_feature(client, seeded, rt, tmp_path):
+    """GET /auth/session features.voice: STT 가 있으면 true, 모델이 없으면 false (웹은 말하기 단추를 숨긴다)."""
+    headers = app_token(client)
+    rt.voice = V.Transcriber(model_dir=str(tmp_path))  # no model files here
+    body = client.get('/api/v1/auth/session', headers=headers).json()
+    assert body['features'] == {'voice': False}
+    (tmp_path / 'model.bin').write_bytes(b'x'); (tmp_path / 'tokenizer.json').write_text('{}')
+    import importlib.util
+    expected = importlib.util.find_spec('faster_whisper') is not None
+    assert client.get('/api/v1/auth/session', headers=headers).json()['features'] == {'voice': expected}
+    C.SessionInfo.model_validate(client.get('/api/v1/auth/session', headers=headers).json())
