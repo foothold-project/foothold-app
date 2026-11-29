@@ -242,6 +242,42 @@ def test_bound_agent_recheck_reads_one_robot_and_compares_digest(client, seeded,
     assert comparisons == [(32, 32)]
 
 
+@pytest.mark.parametrize('delay', [.45, .6])
+def test_reads_past_freshness_limit_refuse_cmd_and_stop_still_reaches_agent(client, seeded, rt, monkeypatch, delay):
+    # The safe side of the 2-read overlap cap (11/29): past ~0.33 s DB latency a motion snapshot can no longer
+    # stay under 0.5 s, so cmd is refused (POLICY_STALE), never accepted on a stale snapshot, and STOP goes.
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        original = rt.load_policy_batch
+        def slow(lane):
+            time.sleep(delay)
+            return original(lane)
+        monkeypatch.setattr(rt, 'load_policy_batch', slow)
+        time.sleep(1.2)  # every snapshot taken before the slowdown is now older than 0.5 s
+        codes = []
+        for seq in range(20):
+            result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))
+            codes.append(None if result['ok'] else result['error']['code'])
+            time.sleep(.05)
+        # 0.45 s: a snapshot is 0.45~0.675 s old when used, so most cmds are refused; one that lands in the
+        # short <0.5 s window is lawful. 0.6 s: never fresh, nothing may pass.
+        assert set(codes) <= {None, 'POLICY_STALE'}, codes
+        assert codes.count('POLICY_STALE') >= (20 if delay > .5 else 12), codes
+        async def discard_observed_frames():
+            while True:
+                try:
+                    ag._send_rx.receive_nowait()
+                except WouldBlock:
+                    return
+        run(client, discard_observed_frames)
+        before = time.monotonic()
+        result = reply(ws, send(ws, 'stop', rid))
+        assert result['ok'], result
+        receive(ag, 'stop', timeout=.5)
+        assert time.monotonic() - before < .5
+
+
 def test_read_ahead_has_finite_pending_slots_and_start_based_age(rt):
     import threading
     gate = threading.Event()
