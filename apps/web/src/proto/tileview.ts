@@ -14,7 +14,17 @@ export type TileLook = {
   /** 시뮬 영상 칸이 있으면 이것을 먼저 그린다 */ video?: HTMLVideoElement | HTMLCanvasElement | null;
   /** 멈춘 로봇 바닥 표시(시안 u5_1 pad()): 충전 = 초록 고리 두 겹 · 점검 = 회색 네모 두 겹. 점 바닥(임무 밖)일 때만 */ pad?: TilePad;
   /** 숨 쉬듯 몸통이 아주 작게 오르내림: 임무 전 시뮬 로봇만(실기 · 데모는 실제 자세만) */ breathe?: boolean;
+  /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
 };
+/** 날아오기 시간(ms)과 시작 자리: Go2 앞 카메라(머리 앞 · 높이 0.36 m)에서 앞을 봄. 로봇은 +z 를 본다(정면 시점 = +z 1.25 m) */
+export const FLY_MS = 900;
+const FLY_AT = new THREE.Vector3(0, 0.36, 0.3), FLY_LOOK = new THREE.Vector3(0, 0.3, 10);
+/** 날아오기 한 판: k(0~1)에서 카메라 자리 · 보는 점. 가운데에서 0.5 m 위로 둥글게 넘어(몸을 뚫지 않게) 끝 자리 · 끝 보는 점에 닿는다 */
+export function flyCam(k: number, to: THREE.Vector3, look: THREE.Vector3) {
+  const e = k <= 0 ? 0 : k >= 1 ? 1 : k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  const at = FLY_AT.clone().lerp(to, e); at.y += 0.5 * Math.sin(Math.PI * e);
+  return { at, look: FLY_LOOK.clone().lerp(look, e) };
+}
 export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
@@ -260,6 +270,7 @@ class Tiles {
         const k = v.ray?.k ?? 1;
         if (k < 1) { this.cam.position.sub(HEAD).multiplyScalar(k).add(HEAD); this.cam.lookAt(0, ty, 0); }
       } else v.ray = undefined;
+      if (look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
       this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {

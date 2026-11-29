@@ -67,6 +67,8 @@ function drive() {
   click($('[data-u4-drive="take"]')!);
   act(() => { push('r7', { latched: false }); });
   tick(100);
+  // 11/30 00:53: 조종권을 받으면 큰 보기(뒤 2 m)가 열림 · 이 묶음의 옛 시험은 평소 화면에서 보므로 닫고 시작(열림 자체는 u4unlockresume 「조종 큰 보기」)
+  if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
 }
 
 describe('로봇 탭 PC = 시안 u4_1', () => {
@@ -1328,7 +1330,7 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
     const k = $('.right .keys')!;
     expect(text(k)).toBe('↑↓←→이동AD회전1카메라2지도3라이다4깊이Shift1~4모드');   // 팀장 05:24 D10 확대 글
     expect([...k.querySelectorAll('kbd')].slice(0, 4).map((x) => x.getAttribute('aria-label'))).toEqual(['위', '아래', '왼쪽', '오른쪽']);
-    expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:88px;bottom:auto;justify-content:center;pointer-events:none}');   // transform 없음(말하기 fixed 기준이 바뀌지 않게)
+    expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}');   // 11/30 01:06 배열: 위 줄(돌아가기 · 보기) 아래 · transform 없음(말하기 fixed 기준이 바뀌지 않게)
   });
   it('자리: 손잡이 아래 양끝(오른쪽은 정지 왼쪽) · 정지 오른쪽 아래 · 말하기는 정지 바로 위 · 판 바탕 없음 · 임무 카드 자리 그대로 · 돌아가기 오른쪽 여백', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .deck{position:fixed;left:16px;right:16px;top:auto;bottom:16px;height:200px;z-index:7;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}');
