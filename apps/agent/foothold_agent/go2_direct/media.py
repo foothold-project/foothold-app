@@ -470,6 +470,10 @@ class Publisher:
             if response is not None:
                 response.close()
 
+    def retry_delay(self, channel, result, live):
+        """Seconds before the next attempt after a failed upload (subclasses may back off)."""
+        return .2 if live and result == 'timeout' else 1
+
     def log_lidar_upload(self, header, result):
         frame = 'points' if header['t'] == 'media.points' else 'no_points'
         if (frame, result) != self.last_lidar_upload:
@@ -525,7 +529,7 @@ class Publisher:
                     raise
                 except Exception as error:
                     result = upload_result(error)
-                    delay = .2 if live and result == 'timeout' else 1
+                    delay = self.retry_delay(channel, result, live)
                 if channel == 'lidar' and header is not None:
                     self.log_lidar_upload(header, result)
                 if attempt is not None:

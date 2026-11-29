@@ -9,6 +9,7 @@ Environment (fail-closed, no defaults for credentials):
   FH_SIM_JOINT_TEMP_START (12 SDK-order degC, '' unknown) and FH_SIM_REST_S: same body restart (simmgr).
   FH_SIM_WEAK_JOINT (warn | caution, unset = none): demo weak joint, set by simmgr only for robots in FH_SIM_WEAK_JOINTS.
   Battery and joint temperatures are integrated by the child from MuJoCo torques (apps/simagent/vitals.mjs).
+  FH_SIM_MEDIA, FH_SIM_MEDIA_LIDAR_HZ (2), FH_SIM_MEDIA_VIDEO_FPS (5): drive-media lidar to the server relay (media.py)
   FH_SIM_STATE_LOG (optional JSON-lines tap of child states for validation tools)
   FH_SIM_READY_FILE (optional; simmgr MujocoLauncher) gets this pid once the server WS opened
   Scenario runs (server run.start, 11/28): all of FH_SIM_ROBOT_ID, FH_SIM_ORG_ID, FH_SIM_MAP_BINDINGS
@@ -26,6 +27,7 @@ import signal
 
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
+from . import media as sim_media
 from .node import MujocoNode
 from .posture import SimPosture
 
@@ -217,6 +219,7 @@ async def run(settings, command, cfg=None):
     client = hub = local = journal = verifier = None
     pose = Pose(__import__('time').monotonic)
     tasks = []
+    media = None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -272,15 +275,18 @@ async def run(settings, command, cfg=None):
                  asyncio.create_task(stop.wait())]
         if hub is not None:
             tasks.append(asyncio.create_task(hub_loop(hub, local)))
+        # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:
+        # its end never ends the agent.
+        media = sim_media.start(os.environ, settings, pose)
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
     finally:
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
-        for task in tasks:
+        for task in tasks + ([media] if media else []):
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)
         try:
             bridge.close()
         finally:
