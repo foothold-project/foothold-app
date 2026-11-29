@@ -1281,6 +1281,8 @@ export const EN: Record<string, string> = {
   '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
+  // 충전 자리 (chargepose.tsx)
+  '정하지 않음 · 복귀는 임무 출발점으로': 'Not set · Return goes to the mission start', '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.': 'This floor has no approved map, so a spot cannot be picked.', '지도를 눌러 충전 자리를 찍으세요.': 'Click the map to pick the charging spot.', '충전 자리': 'Charging spot', '자리 정하기': 'Set spot', '자리 바꾸기': 'Change spot', '충전 자리를 저장했습니다.': 'Charging spot saved.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.': 'Charging spot cleared. Return goes to the mission start.', '방향': 'Heading', '방향은 도 단위 숫자로 넣으세요 (예: 90).': 'Enter the heading in degrees (e.g. 90).', '충전 자리 고르기': 'Pick charging spot', '충전 자리 층': 'Charging spot floor', '충전 자리 방향 (도)': 'Charging spot heading (degrees)', '충전 자리 지도': 'Charging spot map',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

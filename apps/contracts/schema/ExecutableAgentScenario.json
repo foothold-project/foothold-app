@@ -317,6 +317,9 @@
   "additionalProperties": false,
   "description": "Explicit scenario/2 response; scenario/1 remains DISPLAY_ONLY.",
   "properties": {
+    "charge_target": {
+      "$ref": "#/$defs/ScenarioPoint"
+    },
     "execution_capability_revision": {
       "maximum": 9007199254740991,
       "minimum": 1,

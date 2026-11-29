@@ -1,6 +1,6 @@
 // 화면 자료 모양 + 아직 가짜인 묶음. USERS·ROBOTS 는 처음 비어 있고 로그인하면 서버 값(/me·/robots)으로 채운다(setServerData).
 // 로봇 상태·조종권은 실시간 연결(rt.ts)이 얹는다. 폰 시나리오 카드는 아직 가짜(임무 탭 목록·편집은 /missions·/scenarios — screens/missions.tsx, 사건은 서버 /events — screens/history.tsx, 장소·지도는 /sites — screens/maps.tsx, 결재는 /approvals — screens/approvals.tsx).
-import type { CurrentRun, Device, Go2RobotInfo, Location, PhoneRelayState, RobotSummary, GaitName } from '../../contracts/ts';
+import type { ChargePose, CurrentRun, Device, Go2RobotInfo, Location, PhoneRelayState, RobotSummary, GaitName } from '../../contracts/ts';
 /** 배터리 화면 표시(정수 %): 서버 값은 그대로 두고 그릴 때만. 0 초과 1 미만은 0 이 아니라 1(남아 있음을 숨기지 않음), 나머지는 반올림 */
 export const batPct = (v: number) => (v > 0 && v < 1 ? 1 : Math.floor(v + 1e-6));   // 1 이상은 내림(높게 보이지 않게) · 소수 오차는 위 정수로
 export type Role = 'ORG_ADMIN' | 'OPERATOR';
@@ -17,6 +17,7 @@ export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; dr
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
   /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
+  /** 서버 RobotSummary.charge_pose(충전 자리 · 복귀가 가는 곳) · null = 정하지 않음 · 옛 서버면 칸 없음 = undefined */ chargePose?: ChargePose | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
   /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
   leaseActions?: string | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
@@ -117,6 +118,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
   maxSpeed: r.max_speed_mps,
+  chargePose: r.charge_pose,
   disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
   mission: r.current_run ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,

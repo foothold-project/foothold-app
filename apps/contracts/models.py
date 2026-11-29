@@ -50,7 +50,8 @@ RunWaitReason = Literal['LINK_LOST', 'STOPPED_BY_USER', 'RECORDING_UNAVAILABLE',
 RunFailCode = Literal['NAV_GOAL_REJECTED', 'NAV_TIMEOUT', 'LOCALIZATION_LOST',
                       'BATTERY_LOW', 'DEVICE_MISSING', 'OPERATOR_ABORT', 'PAUSE_TIMEOUT',
                       'FLOOR_TRANSITION_FAILED', 'NAV_UNAVAILABLE', 'MAP_VERSION_MISMATCH',
-                      'FLOOR_TRANSITION_UNSUPPORTED', 'PLAN_UNAVAILABLE', 'RECORDING_REJECTED']
+                      'FLOOR_TRANSITION_UNSUPPORTED', 'PLAN_UNAVAILABLE', 'RECORDING_REJECTED',
+                      'OPERATOR_RETURN']
 RunRejectCode = Literal['NOT_CONTROLLER', 'FORBIDDEN', 'RUN_ACTIVE', 'RUN_CONFLICT',
                         'RUN_NOT_FOUND', 'RUN_STATE_CONFLICT', 'RUN_OWNER_MISMATCH',
                         'RESUME_REJECTED', 'UNSUPPORTED_OPERATION', 'RECORDING_UNAVAILABLE',
@@ -320,6 +321,35 @@ class StopRequest(Contract):
     request_id: UUID
 
 
+# 음성 명령 (A6 · 11/29 mai 결정: 서버 안 STT, 소리는 밖으로 나가지 않는다).
+# POST /api/v1/robots/{id}/voice 에 녹음 조각을 그대로 올린다 (Content-Type audio/webm · audio/ogg · audio/wav ·
+#   audio/mp4, 512 KB · 10 초까지). 인증 · CSRF · 권한은 STOP 과 같다 (ROBOT_STOP).
+# 서버가 글로 바꾸고 (faster-whisper, 이 서버 안 CPU) 정해진 낱말로만 명령을 낸다. 모르는 말은 command null 과 들린 글.
+# 정지 (멈춰 · 정지 · 스톱 · 그만) 는 서버가 그 자리에서 STOP 길로 건다 (조종권 없이 · stop_delivered 는 StopAccepted.delivered 뜻).
+# 그 밖은 서버가 로봇에 보내지 않는다. 화면이 지금 쓰는 길 그대로 보낸다 (조종권 · 잠김 · 멈춤 관문을 그대로 탄다):
+#   drive: 화면 cmd 흐름에 axes (시뮬 SI vx · vy · wz) 를 duration_s 동안 넣고 0 으로 돌린다. 막대 · 키를 쥔 것과 같다.
+#   run_op: 지금 run 에 ScreenRunControl (resume · return).
+#   posture: ScreenPosture (앉아 = stand_down · 일어나 = stand_up).
+# 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
+VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
+                       'stop', 'resume', 'return', 'sit', 'stand']
+VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
+
+
+class VoiceDrive(Contract):
+    axes: Annotated[list[float], Field(min_length=3, max_length=3)]
+    duration_s: float = Field(gt=0, le=5)
+
+
+class VoiceResult(Contract):
+    transcript: str = Field(max_length=200)
+    command: VoiceCommand | None
+    stop_delivered: bool | None = None
+    drive: VoiceDrive | None = None
+    run_op: Literal['resume', 'return'] | None = None
+    posture: Literal['stand_up', 'stand_down'] | None = None
+
+
 class StopAccepted(Contract):
     """POST /robots/{id}/stop 202. delivered: the stop entered a connected agent
     queue at that moment. False is not "did not stop"; see contracts README."""
@@ -481,11 +511,20 @@ RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx
 SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
+class ChargePose(Contract):
+    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad."""
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
+    floor_id: UUID
+    x: float = Field(strict=True, allow_inf_nan=False)
+    y: float = Field(strict=True, allow_inf_nan=False)
+    yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
+
+
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps'))
+        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -505,6 +544,9 @@ class RobotSummary(Contract):
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+    charge_pose: 'ChargePose | None' = Field(default=None, description=(
+        '로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. '
+        '정하지 않으면 null (복귀는 임무 출발점으로).'))
     max_speed_mps: float | None = Field(default=None, description=(
         '로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 '
         '|(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.'))
@@ -1113,7 +1155,11 @@ class ScreenGait(ScreenRobot):
 # 이름 · 필드는 폰 직결 PhoneRunStart · PhoneRunControl 과 같게 둔다 (웹이 같은 단추로 붙게).
 # 다른 점: assignment_id 필수 (데모도 배정 · 일정 칸에서 시작) · 모든 op 에 lease_id · screen_id 필수 ·
 #   resume_token 없음 (서버 상태는 구독자 모두에게 가므로 비밀을 싣지 않는다. 같은 화면 증명은
-#   서버가 조종권 lease 와 사용자로 한다) · op 'return' 없음.
+#   서버가 조종권 lease 와 사용자로 한다).
+# op 'return' (복귀 · A6 음성 11/29): 남은 지점을 건너뛰고 (RUN_WAYPOINT_SKIPPED reason OPERATOR_RETURN)
+#   로봇의 충전 자리 (Robot.charge_pose, 임무와 같은 층이면 AgentScenario.charge_target) 로 간다. 없으면 임무 출발점
+#   (첫 지점). 팀장 11/29 17:13 「복귀 = 충전 자리, 없으면 임무 출발점」. 닿으면 CANCELED · fail_code OPERATOR_RETURN. 관문: 움직이는 중이면 pause 와 같고 (지금 조종자 ·
+#   lease 일치), PAUSED 면 resume 과 같다 (멈춤 · 정지 잠김 아님 · 길 찾기 준비). 이미 복귀 중이면 OK (다시 보내도 같음).
 # 서버 관문: 담당 · 조종권 lease 일치 (USER) · 인증 0.5 초 안 · 담당 변경 중 아님 · 소유 확실,
 #   실기는 더해 서버 조종 켬 · 현장 승인 · 총괄 (ADMIN) 실기 조종 금지. 정지 · 반납 · 승인 바뀜 ·
 #   조종권 바뀜 뒤 큐에 남은 run.start · run.control 은 보내지 않는다. start · resume 은 멈춰 있을 때만 (RUN_MOVING).
@@ -1135,7 +1181,7 @@ class ScreenGait(ScreenRobot):
 # 폰 직결 run.* 는 그대로 남고, 서버가 죽었을 때 정지 · 끝 길이다.
 # run_result.code 는 열린 문자열. request_id 는 화면이 보낸 ScreenEnvelope.id 를 그대로 쓴다.
 # 실행 진행 (상태 · 지점) 은 ScreenState.run (에이전트 reported_run) 으로 본다.
-RunControlOp = Literal['pause', 'resume', 'abort']
+RunControlOp = Literal['pause', 'resume', 'abort', 'return']
 RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED']
 
 
@@ -1303,7 +1349,7 @@ class GaitResult(Contract):
 
 class RunCommandResult(Contract):
     request_id: str = Field(min_length=1, max_length=128)
-    op: Literal['start', 'pause', 'resume', 'abort']
+    op: Literal['start', 'pause', 'resume', 'abort', 'return']
     run_id: UUID
     status: Literal['SUCCEEDED', 'REJECTED']
     # 'OK' 또는 실행 기계 RunRejectCode · 서버 길 RunRelayRejectCode 거절 코드. 새 코드로 상태 프레임이 버려지지 않게 열어 둔다.
@@ -2215,6 +2261,7 @@ class RobotPatch(Contract):
     max_speed_mps: RobotSpeedCap | None = omitted(description=(
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
         '실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).'))
+    charge_pose: ChargePose | None = omitted(description='충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움.')
 
 
 class ArchivedRobot(Contract):
@@ -2991,6 +3038,9 @@ class AgentScenario(Contract):
     finish: ScenarioFinish
     # Transitional read compatibility only; ProvenAgentScenario is the start gate.
     map_proofs: list[RunMapProof] | None = None
+    # 복귀 (run.control return, 11/29) 의 끝 자리: 이 로봇의 충전 자리가 임무 지점과 같은 층 · 지도면 서버가 싣는다.
+    # 없으면 에이전트는 임무 출발점 (첫 지점) 으로 간다.
+    charge_target: ScenarioPoint = omitted(exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def complete_map_proofs(self):
@@ -2998,6 +3048,9 @@ class AgentScenario(Contract):
             points = [*self.waypoints]
             if self.finish.target is not None:
                 points.append(self.finish.target)
+            if self.charge_target is not None and (self.charge_target.floor_id, self.charge_target.map_version_id) not in {
+                    (p.floor_id, p.map_version_id) for p in self.waypoints}:
+                raise ValueError('charge target must be on a waypoint floor/map')
             wanted = {(p.floor_id, p.map_version_id) for p in points}
             supplied = [(p.floor_id, p.map_version_id) for p in self.map_proofs]
             if len(set(supplied)) != len(supplied) or set(supplied) != wanted:
@@ -3140,7 +3193,7 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED']
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence
@@ -3506,7 +3559,7 @@ class PhoneRunStartV2(PhoneEnvelope):
 class PhoneRunControl(PhoneEnvelope):
     t: Literal['run.control']
     run_id: UUID
-    op: Literal['pause', 'resume', 'abort', 'return'] = Field(description='return은 예약된 요청이며 항상 UNSUPPORTED_OPERATION으로 거부한다.')
+    op: Literal['pause', 'resume', 'abort', 'return'] = Field(description='return: 복귀 (남은 지점 건너뛰고 끝 자리 · 출발점으로). ScreenRunControl 주석과 같음.')
     lease_id: UUID = omitted()
     screen_id: UUID = omitted()
     resume_token: str = omitted(min_length=1, repr=False,
@@ -4436,6 +4489,7 @@ REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenU
 REQUEST_MODELS.update(T for T in TOP.values() if isinstance(T, type)
                       and issubclass(T, (AgentInput, ScreenEnvelope)))
 
+TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode)
 TOP.update(SlamMessage=SlamMessage, MediaMessage=MediaMessage, MediaChannel=MediaChannel, MediaSource=MediaSource,
            ExecutionCapabilityKey=ExecutionCapabilityKey)
 REQUEST_MODELS.update({MediaHello, ExternalCameraViewRequest, PhotoUploadMetadata, PhoneRunStartV2})

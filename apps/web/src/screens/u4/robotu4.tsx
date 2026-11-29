@@ -32,6 +32,7 @@ import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
+import { ChargePoseField } from './chargepose';
 import { checks, hotJoint } from '../readycheck';
 import { robotFail } from '../settings';
 import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
@@ -520,6 +521,9 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         : <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit />}
+      <span className="mu" style={{ fontWeight: 600 }}>충전 자리</span>
+      <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
+        save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />
       <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
       <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
       <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>

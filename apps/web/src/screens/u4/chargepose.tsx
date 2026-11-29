@@ -1,0 +1,85 @@
+// 로봇 설정 「충전 자리」 (RobotSummary.charge_pose · PATCH /robots/{id} {charge_pose} · threadfin 6e6b5fdc).
+// 복귀(run.control return)는 같은 층이면 이 자리로, 없거나 다른 층이면 임무 출발점으로 간다(서버 몫).
+// 층을 고르고 → 그 층 승인 지도를 눌러 자리 → 방향(도) → 저장. 「지우기」 = null. 권한은 다른 로봇 설정과 같다(담당 또는 총괄 · 부르는 쪽 may).
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import type { ChargePose, MapVersion } from '../../../../contracts/ts';
+import { api, type ApiFail } from '../../api';
+import { MapFrame, MapImage } from '../../mapframe';
+import { floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
+import { fromScreen, inside } from '../mapedit';
+
+export const CHARGE_NONE = '정하지 않음 · 복귀는 임무 출발점으로';
+export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.';
+export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
+export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
+const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
+const fix = (n: number) => Math.round(n * 100) / 100;
+/** 보이는 한 줄: 층 · x · y · 방향 */
+export const chargeText = (p: ChargePose | null | undefined, floor?: string) =>
+  !p ? CHARGE_NONE : `${floor ?? p.floor_id} · x ${p.x.toFixed(2)} m · y ${p.y.toFixed(2)} m · 방향 ${deg(p.yaw)}°`;
+
+type Props = { pose: ChargePose | null | undefined; may: boolean; why: string; busy: boolean; cancel?: AbortSignal;
+  save: (p: ChargePose | null) => void };
+export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
+  const t = useTree(cancel), places = floorsOf(t.tree);
+  const name = (fid?: string) => { const p = places.find((x) => x.floor.id === fid); return p ? `${p.building.name} ${floorName(p.floor.name)}` : undefined; };
+  const [open, setOpen] = useState(false), [floor, setFloor] = useState(pose?.floor_id ?? ''), [pt, setPt] = useState<[number, number] | null>(pose ? [pose.x, pose.y] : null);
+  const [yaw, setYaw] = useState(String(deg(pose?.yaw))), [v, setV] = useState<MapVersion | null>(null), [note, setNote] = useState('');
+  const svg = useRef<SVGSVGElement>(null);
+  const ver = places.find((x) => x.floor.id === floor)?.floor.approved_version_id ?? null;
+  useEffect(() => {
+    setV(null);
+    if (!open || !ver) return;
+    let live = true;
+    api.version(ver, cancel).then(shape(isVersion)).then((x) => { if (live) setV(x); }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setNote(`지도를 받지 못했습니다. ${e.message}`); });
+    return () => { live = false; };
+  }, [open, ver]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const look = useFit(v ?? undefined);
+  const start = () => { setFloor(pose?.floor_id ?? places.find((x) => x.floor.approved_version_id)?.floor.id ?? ''); setPt(pose ? [pose.x, pose.y] : null); setYaw(String(deg(pose?.yaw))); setNote(''); setOpen(true); };
+  const down = (e: PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 || !v || !svg.current) return;
+    const [x, y] = fromScreen(svg.current, v, e.clientX, e.clientY);
+    if (!inside(v, x, y)) return setNote(CHARGE_OUT);
+    setNote(''); setPt([fix(x), fix(y)]);
+  };
+  const ok = () => {
+    const d = Number(yaw);
+    if (!floor || !ver) return setNote(CHARGE_NO_MAP);
+    if (!pt) return setNote(CHARGE_PICK);
+    if (yaw.trim() === '' || !Number.isFinite(d)) return setNote('방향은 도 단위 숫자로 넣으세요 (예: 90).');
+    save({ floor_id: floor, x: pt[0], y: pt[1], yaw: Math.round(((((d % 360) + 540) % 360) - 180) * Math.PI / 180 * 1000) / 1000 });
+    setOpen(false);
+  };
+  if (pose === undefined) return <div className="fld mu2" data-charge-pose>서버에 아직 없음</div>;
+  if (!may) return <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={why} data-charge-pose>{chargeText(pose, name(pose?.floor_id))}</div>;
+  const at = v && pt ? toPixel(v, pt[0], pt[1]) : null, r = v ? Math.max(4, 0.25 / v.resolution) : 4, a = (Number(yaw) || 0) * Math.PI / 180;
+  const tip = v && pt ? toPixel(v, pt[0] + Math.cos(a) * 0.6, pt[1] + Math.sin(a) * 0.6) : null;   // 방향 = 지도 좌표 0.6 m 앞(지도 origin 회전 포함)
+  return <div data-charge-pose style={{ display: 'grid', gap: '6px' }}>
+    <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+      <span style={{ fontWeight: 800 }} data-charge-now>{chargeText(pose, name(pose?.floor_id))}</span>
+      {!open && <button type="button" className="btn" disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>}
+      {!open && pose && <button type="button" className="btn" disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}
+    </div>
+    {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
+      <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        <select className="fld" aria-label="충전 자리 층" value={floor} onChange={(e) => { setFloor(e.target.value); setPt(null); setNote(''); }} data-charge-floor>
+          <option value="">층 고르기</option>
+          {places.map((p) => <option key={p.floor.id} value={p.floor.id}>{`${p.building.name} ${floorName(p.floor.name)}${p.floor.approved_version_id ? '' : ' (승인 지도 없음)'}`}</option>)}
+        </select>
+        <label className="mu" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>방향
+          <input className="fld" type="number" inputMode="numeric" step={15} style={{ width: '72px' }} aria-label="충전 자리 방향 (도)" value={yaw} onChange={(e) => setYaw(e.target.value)} data-charge-yaw />°</label>
+        <button type="button" className="btn pri" disabled={busy} onClick={ok} data-charge-save>저장</button>
+        <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button>
+      </div>
+      {floor && !ver && <p className="fh-msg" role="alert" data-charge-why>{CHARGE_NO_MAP}</p>}
+      {v && <div style={{ height: '220px' }}>
+        <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
+          <MapImage id={v.id} width={v.width} height={v.height} />
+          {at && <g data-charge-mark style={{ pointerEvents: 'none' }}>
+            <circle cx={at[0]} cy={at[1]} r={r} style={{ fill: 'var(--accent)', stroke: 'var(--bg)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" />
+            <line x1={at[0]} y1={at[1]} x2={tip![0]} y2={tip![1]} style={{ stroke: 'var(--accent)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" /></g>}
+        </MapFrame></div>}
+      {(note || (v && !pt)) && <p className="fh-msg" role={note ? 'alert' : 'status'} data-charge-why>{note || CHARGE_PICK}</p>}
+    </div>}
+  </div>;
+}

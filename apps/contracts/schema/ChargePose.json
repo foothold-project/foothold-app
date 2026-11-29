@@ -1,0 +1,33 @@
+{
+  "$id": "fh-app/1/ChargePose",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad.",
+  "properties": {
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "x": {
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "default": 0,
+      "title": "Yaw",
+      "type": "number"
+    }
+  },
+  "required": [
+    "floor_id",
+    "x",
+    "y"
+  ],
+  "title": "ChargePose",
+  "type": "object"
+}

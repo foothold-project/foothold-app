@@ -315,6 +315,9 @@
   "additionalProperties": false,
   "description": "GET /agent/scenarios/{id}?version=n: stored references, before agent validation.",
   "properties": {
+    "charge_target": {
+      "$ref": "#/$defs/ScenarioPoint"
+    },
     "finish": {
       "$ref": "#/$defs/ScenarioFinish"
     },
