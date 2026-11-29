@@ -851,6 +851,37 @@ describe('임무 탭(W2)', () => {
     const put = last(calls.filter((c) => c.method === 'PUT' && c.path === '/scenarios/s1'))!;
     expect((put.body!.waypoints as { wait_s?: number; x: number }[]).map((w) => [w.x, w.wait_s])).toEqual([[0, 45]]);
   });
+  it('W1 22: 지점이 0개라면 할 일 추가 자리에서 해결 방법을 표시하고 저장을 막는다', async () => {
+    await mount('#/mission/s2');
+    await click($('[data-edit-mission]'));
+    await click($('[data-row="task"][data-row-i="1"]'));
+    await click($('[data-step-drop]'));
+    await click($('[data-row="task"][data-row-i="0"]'));
+    await click($('[data-step-drop]'));
+    const hint = $('[aria-label="할 일 순서"] [data-waypoints-required]');
+    expect(hint?.textContent).toContain('지점을 하나 이상 찍으세요');
+    expect($('[data-add-step]')?.getAttribute('aria-describedby')).toBe(hint?.id);
+    expect($<HTMLButtonElement>('[data-save]')?.disabled).toBe(true);
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+  it('W1 23: 현재 지도에 저장한 새 임무가 첫 목록에 보인다', async () => {
+    const added = scen('s4', '새로 저장한 1층 임무', [wp(1, 1)], { created_at: '2026-11-29T08:00:00Z' });
+    ALL.push(added);
+    try {
+      await mount('#/missions');
+      expect($('[data-mission="s4"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect($('[data-side-name]')?.textContent).toBe(added.name);
+    } finally {
+      ALL.pop();
+    }
+  });
+  it('W1 23: 지도에서 모의 실행을 열면 해당 판에서 골랐던 임무를 유지한다', async () => {
+    keptMission.sel = 's2';
+    keptMission.rehearse = { floor: 'f1', version: 'v1' };
+    await mount('#/missions');
+    expect($('[aria-label="모의 실행"]')?.textContent).toContain('모의 실행 · 가스 점검');
+    expect($('[data-mission-map]')?.getAttribute('aria-label')).toContain('가스 점검 경로');
+  });
   it('시안 u6_4 노드 · u6_5 지도: 같은 초안 · 노드 고르기 = 지도 보기에서 «○○ 고르는 중»', async () => {
     await mount('#/missions');
     await click($('[data-edit-mission]')); await flush();
