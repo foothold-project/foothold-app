@@ -386,9 +386,37 @@ def test_viewer_over_capacity_is_told_to_try_again(trial,seeded):
         for _ in range(4):
             receive(stack.enter_context(trial.websocket_connect(path,headers=headers)),'media.status')
         closed_after_accept(trial,path,headers,1013)
+        # The per-robot limit is checked after Origin, login and ROBOT_READ, so
+        # someone without rights cannot learn from 1013 that the channel is busy.
+        closed_after_accept(trial,path,app_token(trial,'two'),4403)
+        closed_after_accept(trial,path,{'origin':'http://testserver'},4401)
+        closed_after_accept(trial,path,{'origin':'https://untrusted.invalid'},4403)
     # Capacity freed: the same authorized viewer is admitted again.
     with trial.websocket_connect(path,headers=headers) as viewer:
         receive(viewer,'media.status')
+
+
+def test_denied_viewer_releases_shared_slot_before_a_slow_close(trial):
+    # A refused peer that never answers the close handshake must not hold the
+    # relay-wide pending count that Relay.upload() also checks (Codex P2).
+    relay=trial.app.state.realtime.drive_media
+    class Stalled:
+        headers={'origin':'https://untrusted.invalid'}; cookies={}; base_url='http://testserver'
+        closing=None
+        async def accept(self): pass
+        async def close(self,code):
+            self.closing=code
+            await asyncio.Event().wait()
+    async def run():
+        before=relay.pending; ws=Stalled()
+        task=asyncio.create_task(relay.viewer(ws,str(uuid4()),'rgb'))
+        async with asyncio.timeout(1):
+            while ws.closing is None: await asyncio.sleep(.01)
+        assert ws.closing==4403 and not task.done()
+        assert relay.pending==before and ws not in relay.sockets
+        async with asyncio.timeout(1):   # the close itself is bounded too
+            await task
+    trial.portal.call(run)
 
 
 @pytest.mark.parametrize('error',['db','timeout'])

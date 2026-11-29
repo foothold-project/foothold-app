@@ -244,12 +244,26 @@ class Relay:
         #   any other server error (retry later).
         queue = None
         accepted = False
+        held = True
         key = robot_id, channel
         self.pending += 1
+        def release():
+            # Idempotent. Runs before any close handshake, so a slow or silent
+            # peer never holds the relay-wide count that upload() also checks.
+            nonlocal held, queue
+            if held:
+                held = False
+                self.pending -= 1
+            self.sockets.discard(ws)
+            if queue is not None:
+                self.viewers[key].discard(queue)
+                if not self.viewers[key]:
+                    self.viewers.pop(key)
+                queue = None
         try:
             if channel not in CHANNELS:
                 raise Close(1008)
-            if self.pending > 16 or len(self.viewers.get(key, ())) >= 4:
+            if self.pending > 16:   # relay-wide overload guard, before any work
                 raise Close(1013)
             if not ws.headers.get('authorization'):
                 expected = self.rt.settings.ws_origin or str(ws.base_url).rstrip('/').replace('wss:', 'https:').replace('ws:', 'http:')
@@ -265,31 +279,35 @@ class Relay:
                     # require_eligible (org, archive, physical gates) or a malformed robot id.
                     raise Close(4403) from None
             await check()
+            # Per-robot limit only after Origin, login and ROBOT_READ: an outsider
+            # must not tell a busy channel (1013) from a denial. No await between
+            # the check and the registration, so concurrent viewers cannot pass it.
+            if len(self.viewers.get(key, ())) >= 4:
+                raise Close(1013)
+            queue = asyncio.Queue(maxsize=1)
+            item = self.latest.get(key)
+            ttl = SLAM_TTL if channel in SLAM_CHANNELS else 1
+            # Seed before registering: a publish during accept then replaces it.
+            queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
+                (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
+            self.viewers.setdefault(key, set()).add(queue)
             await ws.accept()
             accepted = True
             self.sockets.add(ws)
-            queue = asyncio.Queue(maxsize=1)
-            self.viewers.setdefault(key, set()).add(queue)
-            item = self.latest.get(key)
-            ttl = SLAM_TTL if channel in SLAM_CHANNELS else 1
-            queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
-                (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
             async def reject_input():
                 if (await ws.receive())['type'] != 'websocket.disconnect':
                     raise Close(1008)
             await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
         except Exception as exc:
-            with suppress(Exception):
+            release()
+            async def refuse():
                 if not accepted:
                     await ws.accept()
                 await ws.close(code=exc.code if isinstance(exc, Close) else 1013)
+            with suppress(Exception):
+                await asyncio.wait_for(refuse(), .5)
         finally:
-            self.pending -= 1
-            self.sockets.discard(ws)
-            if queue is not None:
-                self.viewers[key].discard(queue)
-                if not self.viewers[key]:
-                    self.viewers.pop(key)
+            release()
 
     async def frames(self, ws, key, queue):
         ttl = SLAM_TTL if key[1] in SLAM_CHANNELS else 1
