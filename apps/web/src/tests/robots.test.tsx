@@ -560,6 +560,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     const MAPS = { 'GET /sites': { status: 200, body: TREE }, 'GET /map-versions/v1': { status: 200, body: V } };
     const cp = () => $('[data-u4-settings] [data-charge-pose]')!;
     const why = () => $('[data-u4-settings] [data-charge-why]')?.textContent ?? '';
+    const hint = () => $('[data-u4-settings] [data-charge-hint]');
     const tap = async (x: number, y: number) => {
       const svg = $<SVGSVGElement>('[data-charge-map]')!, vb = svg.getAttribute('viewBox')!.split(/[\s,]+/).map(Number);
       svg.getBoundingClientRect = () => ({ left: vb[0], top: vb[1], width: vb[2], height: vb[3], right: vb[0] + vb[2], bottom: vb[1] + vb[3], x: vb[0], y: vb[1], toJSON() {} }) as DOMRect;
@@ -574,9 +575,11 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await click($('[data-charge-edit]'));
       expect(($('[data-charge-floor]') as HTMLSelectElement).value).toBe('f1');   // 승인 지도가 있는 첫 층
       expect($('[data-charge-map]')).not.toBeNull();
-      expect(why()).toBe(CHARGE_PICK);
+      expect(why()).toBe('');   // 안내는 오류 줄(빨강 · alert)이 아님
+      expect(hint()!.textContent).toBe(CHARGE_PICK); expect(hint()!.getAttribute('role')).toBe('status'); expect(hint()!.classList.contains('fh-msg')).toBe(false);
       await click($('[data-charge-save]'));
       expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      expect(why()).toBe(''); expect(hint()!.textContent).toBe(CHARGE_PICK);   // 찍지 않고 저장해도 같은 안내 줄
       await tap(500, 500);
       expect(why()).toBe(CHARGE_OUT);
       await tap(50, 40);   // 픽셀 (50, 40) → x = -1 + 50·0.05 = 1.5 · y = -2 + (80 - 40)·0.05 = 0

@@ -84,7 +84,8 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
             <circle cx={at[0]} cy={at[1]} r={r} style={{ fill: 'var(--accent)', stroke: 'var(--bg)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" />
             <line x1={at[0]} y1={at[1]} x2={tip![0]} y2={tip![1]} style={{ stroke: 'var(--accent)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" /></g>}
         </MapFrame></div>}
-      {(note || (v && !pt)) && <p className="fh-msg" role={note ? 'alert' : 'status'} data-charge-why>{note || CHARGE_PICK}</p>}
+      {note && note !== CHARGE_PICK ? <p className="fh-msg" role="alert" data-charge-why>{note}</p>
+        : (note || (v && !pt)) && <p className="mu" style={{ margin: 0, fontSize: '13px' }} role="status" data-charge-hint>{CHARGE_PICK}</p>}   {/* 찍으라는 안내는 오류가 아님: 흐린 글 · status (reviewer 18:46) */}
     </div>}
   </div>;
 }
