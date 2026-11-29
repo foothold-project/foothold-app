@@ -290,7 +290,7 @@ async def run(settings, command, cfg=None):
             client = Client(session, sink, settings)
         # Posture (stand_down / stand_up): the one Session that drives the child owns it, on both paths.
         posture = (hub.session if hub is not None else session).posture_handler = SimPosture(bridge.posture)
-        install_battery_gate(session if hub is not None else None, posture, bridge)  # S16
+        install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
         session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())

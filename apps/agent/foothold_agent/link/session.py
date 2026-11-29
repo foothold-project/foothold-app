@@ -115,6 +115,7 @@ class Session:
         self.gait_result = None
         # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
         self.posture_handler = None
+        self.run_gate = None  # () -> refusal code or None for run.start / resume (MuJoCo battery, S16)
         self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
         self._still_axes = []
         self.ack_pending = False
@@ -658,6 +659,13 @@ class Session:
                     self._run_server_cmd_reported = True
             else:
                 self.core._void()
+        elif (kind == "run.start" and self.run_gate is not None and (self.run is None or self.run["status"] in TERMINAL)
+              and (gate := self.run_gate()) is not None):
+            pass  # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts (this path has no run_result)
+        elif (kind == "run.control" and self.run is not None and frame.get("op") == "resume"
+              and self.run_gate is not None and frame.get("run_id") == self.run["run_id"]
+              and self.run["status"] not in TERMINAL and (gate := self.run_gate()) is not None):
+            self._run_status("PAUSED", gate)  # stays paused with the battery reason
         elif kind == "run.start":
             policy = frame.get("policy", {})
             wait = policy.get("link_loss_wait_s", 30) if isinstance(policy, dict) else None

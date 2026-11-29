@@ -371,7 +371,7 @@ test('충전 줄: {"t":"charge","on":true} 면 엎드려 SoC 가 오르고 · of
 });
 
 // Codex P2 (197805a3): 충전이 끝나면 (off 줄 · 끝 시각) 엎드렸던 몸이 스스로 다시 선다. STOP 이면 풀릴 때까지 기다린다.
-test('충전 끝: for_s 가 지나면 스스로 off · STOP 동안은 엎드린 채 · resume 뒤 일어선다', { skip, timeout: 240000 }, async () => {
+test('충전 끝: for_s 가 지나면 스스로 off · STOP 동안은 엎드린 채 · 자세 요청으로 STOP 그대로 일어선다', { skip, timeout: 240000 }, async () => {
   const c = startChild(['--battery-start', '50']);
   try {
     await c.until((s) => s.sim_t >= 0.5, 30000);
@@ -382,10 +382,28 @@ test('충전 끝: for_s 가 지나면 스스로 off · STOP 동안은 엎드린 
     const held = await c.until((s) => s.sim_t >= off.sim_t + 1.5, 60000);
     assert.equal(held.stop_requested, true);
     assert.equal(held.posture, 'LYING', 'STOP 중에는 스스로 일어서지 않는다');
-    c.send({ t: 'resume' });
+    // 에이전트 길 (Codex P1, d80b7259): STOP 은 resume 으로 풀리지 않는다 (Core 가 엎드림을 거절). 권한 있는 자세 요청
+    // (SimPosture 가 받은 stand_up 줄) 이 STOP 을 풀지 않고 몸을 세운다.
+    c.send({ t: 'posture', action: 'stand_up' });
     const up = await c.until((s) => s.posture === 'STANDING' && s.sim_t > held.sim_t, 60000);
-    assert.equal(up.policy_running, true);
+    assert.equal(up.stop_requested, true, '서도 STOP 은 그대로');
+    assert.deepEqual(up.cmd_applied, [0, 0, 0]);
     assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
+test('충전 뒤 스스로 일어서는 도중 STOP 이 오면 그 자리에서 멈춘다 (Codex P1, d80b7259)', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3 });
+    await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    const rising = await c.until((s) => s.battery_charging === false && s.posture === 'TRANSITIONING', 60000);
+    c.send({ t: 'stop' });
+    const after = await c.until((s) => s.sim_t >= rising.sim_t + 2.5, 60000);
+    assert.equal(after.stop_requested, true);
+    assert.equal(after.posture, 'TRANSITIONING', 'STOP 뒤 끝까지 일어서지 않는다 (붙잡힘)');
   } finally { c.p.kill(); }
 });
 

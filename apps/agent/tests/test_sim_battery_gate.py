@@ -140,3 +140,65 @@ def test_install_battery_gate_puts_the_bridge_reason_on_posture():
     posture = SimPosture(lambda a: None)
     install_battery_gate(None, posture, Bridge())
     assert posture.battery() == 'BATTERY_EMPTY'
+
+
+# Codex P2 (d80b7259): a charge-on frame gates stand_up in the parent at once, before the child reports it.
+def test_charge_on_is_pending_in_the_parent_until_the_child_reports(tmp_path):
+    async def run():
+        bridge, _ = make(tmp_path, 'normal')  # this fake child never reports charging
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.2)
+            assert bridge.battery_refusal() is None
+            bridge.charge(True, 600)
+            first = bridge.battery_refusal()
+            await asyncio.sleep(.3)  # newer child lines (not charging) reconcile the pending state
+            later = bridge.battery_refusal()
+        finally:
+            bridge.close()
+        return first, later
+    first, later = asyncio.run(run())
+    assert first == 'BATTERY_CHARGING' and later is None
+
+
+# reviewer (d80b7259): the hub-less Session path also refuses run.start / resume with the battery code.
+def test_plain_session_refuses_run_start_and_resume_on_battery():
+    from test_link_session import Harness
+    h = Harness()
+    h.lease('run-lease', 'RUN:r')
+    h.s.run_gate = lambda: 'BATTERY_EMPTY'
+    h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
+    assert h.s.run is None or h.s.run['status'] != 'RUNNING'
+    h.s.run_gate = lambda: None
+    h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
+    assert h.s.run['status'] == 'RUNNING'
+    h.s.receive({'t': 'run.control', 'run_id': 'r', 'op': 'pause'})
+    h.s.run_gate = lambda: 'BATTERY_CHARGING'
+    h.s.receive({'t': 'run.control', 'run_id': 'r', 'op': 'resume'})
+    assert h.s.run['status'] == 'PAUSED' and h.s.run['wait_reason'] == 'BATTERY_CHARGING'
+
+
+def test_install_battery_gate_covers_the_plain_session_too():
+    class Bridge:
+        def battery_refusal(self):
+            return 'BATTERY_EMPTY'
+    from foothold_agent.link.session import Session
+    s = Session(lambda: 0.0)
+    install_battery_gate(s, None, Bridge())
+    assert s.run_gate() == 'BATTERY_EMPTY'
+
+
+# Codex P1 (d80b7259): after a charge ends under STOP the body stays down; the way up is an authorized
+# stand_up through the agent (SimPosture), which is accepted while latched and does not unlock driving.
+def test_recovery_stand_up_goes_through_the_agent_without_unlocking(sim):
+    from foothold_agent.mujoco_bridge.posture import SimPosture
+    sent = []
+    sim.hub.session.posture_handler = SimPosture(sent.append, battery=lambda: None)
+    lease = 'b' * 8 + '-0000-4000-8000-' + '0' * 12
+    sim.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    sim.observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 5, 'cause': 'user_stop'})
+    assert sim.hub.session.core.latch
+    sim.hub.session.update_telemetry({'posture_sample': ('LYING', True, sim.clock.t), 'posture': {'state': 'LYING', 'mode': None}})
+    sim.observer.receive({'t': 'posture', 'request_id': 'up-1', 'lease_id': lease, 'action': 'stand_up'})
+    assert sent == ['stand_up'], sent
+    assert sim.hub.session.core.latch  # still latched: standing up is not permission to drive

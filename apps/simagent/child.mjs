@@ -63,7 +63,9 @@ const powerless = () => vitals.charging() || vitals.empty();
 // 충전 끝 시각 (벽시계 초): on 줄의 for_s (서버 칸 끝까지). 놓친 off 줄이 충전을 늘리지 않게 스스로 끈다.
 // poweredDown: 배터리 때문에 스스로 엎드렸음. 충전이 끝나고 STOP 이 아니면 스스로 다시 선다 (다음 임무가 바로 돌게).
 // STOP (stop_requested) 동안은 엎드린 채 기다린다. 사람이 자세 줄을 보내면 그 뜻이 이긴다 (poweredDown 지움).
-let chargeUntil = -Infinity, poweredDown = false;
+// autoRising: 그 스스로 일어서기가 진행 중. STOP 줄이 오면 그 자리에서 붙잡는다 (halt). 사람이 보낸 자세 줄의 STOP 동작
+// (자세를 받으며 부모가 잠그는 STOP 은 자세를 멈추지 않음) 은 그대로 (Codex P1, d80b7259).
+let chargeUntil = -Infinity, poweredDown = false, autoRising = false;
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
 function onLine(line) {
@@ -72,15 +74,15 @@ function onLine(line) {
   const kind = m && typeof m === 'object' && !Array.isArray(m) ? m.t : undefined;
   if (kind === 'cmd' && validCmd(m.v)) {
     if (!stopRequested && !resetting) { cmd = m.v.slice(); cmdAt = now(); }
-  } else if (kind === 'stop') stop();
+  } else if (kind === 'stop') { stop(); if (autoRising) { autoRising = false; posture.halt(); } }
   else if (kind === 'charge' && m.on === false) vitals.setCharging(false);
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) { chargeUntil = now() + m.for_s; vitals.setCharging(true); }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
   else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
     // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
     // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
-    if (m.action === 'halt') posture.halt();
-    else if (!resetting && !(m.action === 'stand_up' && powerless())) { poweredDown = false; posture.request(m.action); }
+    if (m.action === 'halt') { autoRising = false; posture.halt(); }
+    else if (!resetting && !(m.action === 'stand_up' && powerless())) { poweredDown = false; autoRising = false; posture.request(m.action); }
   } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
@@ -137,13 +139,14 @@ const loop = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
-    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); episode++; resetting = false; }
+    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; episode++; resetting = false; }
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
       const off = powerless();
       if (off && !resetting && posture.state === 'STANDING') { posture.request('stand_down'); poweredDown = true; } // 서 있을 때만
-      if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; }
+      if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
+      if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다
       const use = posture.command(applied, world.upright(), live);

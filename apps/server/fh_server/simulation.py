@@ -1,5 +1,6 @@
 """Authenticated lifecycle relay. Phone commands and pass issuance stay independent."""
 import asyncio
+from datetime import timedelta
 import json
 import logging
 import os
@@ -108,10 +109,13 @@ class Relay:
 
 
 # Charging while off (S16b, 11/29): Go2 X charges only with the battery out, so the time a sim was off counts as
-# charging time on the standard charger 33.6 V 3.5 A into the 8000 mAh pack: 100 x 3.5 / 8 = 43.75 %/h.
+# charging time. Only a confirmed stop counts (a SIM_ROBOT_REMOVED of that body at or after its last report, less
+# STOP_MATCH_S for the stop logged before the link closed): AGENT_DISCONNECTED is a link loss, the body may have kept
+# running, so with only that no charge is added (Codex P2, d80b7259). Charging on the standard charger 33.6 V 3.5 A into the 8000 mAh pack: 100 x 3.5 / 8 = 43.75 %/h.
 # Same values as apps/simagent/vitals.mjs CHARGER (test_sim_vitals_resume checks they match). Source:
 # MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt «Charger standard (33.6V 3.5A)».
 CHARGE_PCT_PER_H = 100 * 3.5 / 8.0
+STOP_MATCH_S = 60
 
 
 def last_vitals(db, org_id, robot_id):
@@ -138,8 +142,13 @@ def last_vitals(db, org_id, robot_id):
         return None
     try:
         saved = record.data['sim_vitals']
-        off_s = max(0.0, (now() - record.at).total_seconds())  # an event time in the future adds nothing
-        rest_s = off_s + float(saved.get('state_age_s') or 0)
+        rest_s = max(0.0, (now() - record.at).total_seconds()) + float(saved.get('state_age_s') or 0)
+        stopped = db.scalar(select(Event.at).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
+            Event.data['robot_id'].astext == str(robot_id), Event.id > after,  # this body's, not a released one's
+            Event.at >= record.at - timedelta(seconds=STOP_MATCH_S))
+            .order_by(Event.at).limit(1))
+        # charge from the confirmed stop (never before the last report); none: no charge. Future times add nothing.
+        off_s = 0.0 if stopped is None else max(0.0, (now() - max(stopped, record.at)).total_seconds())
         soc = saved.get('battery_soc')
         if soc is not None:
             soc = C.SimVitalsStart(battery_soc=soc, rest_s=0).battery_soc  # the recorded value must be valid (no clamp of 180)
