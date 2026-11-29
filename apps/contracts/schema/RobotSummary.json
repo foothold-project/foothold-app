@@ -1185,6 +1185,19 @@
         }
       ]
     },
+    "max_speed_mps": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 |(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.",
+      "title": "Max Speed Mps"
+    },
     "model": {
       "title": "Model",
       "type": "string"

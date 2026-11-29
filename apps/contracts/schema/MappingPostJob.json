@@ -364,6 +364,19 @@
       ],
       "title": "Input Kind"
     },
+    "map_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Map Version Id"
+    },
     "outputs": {
       "additionalProperties": {
         "type": "string"
@@ -504,6 +517,7 @@
     "error_code",
     "reason",
     "attempts",
+    "map_version_id",
     "created_at",
     "updated_at"
   ],

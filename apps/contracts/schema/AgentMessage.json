@@ -529,6 +529,18 @@
           ],
           "default": null
         },
+        "paused": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused"
+        },
         "phase": {
           "anyOf": [
             {
