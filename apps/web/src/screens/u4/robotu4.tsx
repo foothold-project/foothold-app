@@ -287,7 +287,7 @@ function Cam({ fs, big, can, b, demo = false, see = false, sim = false }: { fs: 
   const why = !l || l.x == null || l.y == null ? '서버 위치 없음' : l.yaw == null ? '서버 방향 값 없음' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 없음')
     : !siteKey(b.v) ? '이 지도판에 3D 현장이 없습니다' : '';
   if (!why) return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} sim={!demo} />;
-  return can ? <DriveView f={f} ch="rgb" big={big} /> : <NoFeed ch="rgb" why={sim ? why : VIEW_ONLY} />;   // 시뮬 · 데모: 보기만이어도 시뮬 시점을 못 그리는 실제 까닭(서버 위치 없음 등 · 팀장 23:41)
+  return can && !sim ? <DriveView f={f} ch="rgb" big={big} /> : <NoFeed ch="rgb" why={sim ? why : VIEW_ONLY} />;   // 시뮬 · 데모: 보기만이어도 시뮬 시점을 못 그리는 실제 까닭(서버 위치 없음 등 · 팀장 23:41)
 }
 
 /** 가운데 3D(팀장 23:48): 로봇 정보를 보는 자리 · 늘 정면(현장 장면 없음 · 운행은 오른쪽 칸). 실제 관절값 · 자세 · 서버 applied 로 움직이고,

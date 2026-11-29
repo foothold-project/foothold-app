@@ -640,6 +640,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-big="depth"]'))).not.toContain('보기만 하는 로봇이라');
   });
 
+  it('내 시뮬(조종 가능)도 영상 · 시뮬 시점이 없으면 일반 「영상 없음」 대신 빈 까닭(서버 위치 없음 등 · 팀장 23:41)', () => {
+    const sim = { ...ON.find((r) => r.id === 'r7')!, id: 's8', name: 'K-02', sim: true, owner: 'u-park', ownerName: '박OO' } as Robot;
+    mount('u-park', [sim, ...ON]); serve('s8', 'r7');
+    click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-02')!);
+    expect(text($('[data-u4-big="rgb"]'))).toContain('서버 위치 없음');
+  });
+
   it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
     mount('u-park'); serve('r7');
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`)).pop();
