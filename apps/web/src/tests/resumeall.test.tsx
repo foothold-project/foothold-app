@@ -460,6 +460,37 @@ describe('결정 78 · 「모두 재개」', () => {
     const c = of('d1').filter((t) => t === 'cmd').length; tick(1000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBe(c);
   });
+  it('[reviewer F5] 사람이 원래 쥔 조종권으로 모두 재개 → 임무가 끝나도 돌려주지 않음', () => {
+    mount();
+    const un = rt.watch('d1');   // 조종 화면을 열고 사람이 직접 받음(모두 재개가 받은 것 아님)
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') { order.push(m); w.recv({ t: 'reply', id: m.id, ok: true }); return void w.recv(lease('d1', LEE, 'T-own')); } a0(m); };
+    act(() => { rt.take('d1', false); }); tick(50);
+    expect(rt.get('d1').lease).toBe('T-own');
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); });
+    const d0 = of('d1').length;
+    click(resAll()!); tick(500);
+    expect(of('d1').slice(d0)).not.toContain('lease.take');
+    expect(of('d1').slice(d0)).toContain('run.control');   // 쥔 조종권으로 재개함
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'COMPLETED' } } as Partial<ScreenState>); }); tick(100);
+    expect(of('d1').slice(d0)).not.toContain('lease.release');
+    expect(rt.get('d1').lease).toBe('T-own');
+    un();
+  });
+  it('[reviewer F5] 모두 재개가 받은 lease 가 바뀐 뒤(다시 받음) 임무가 끝나면 새 lease 는 그대로', () => {
+    heldD1();
+    const a0 = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take' && m.robot === 'd1') { order.push(m); w.recv({ t: 'reply', id: m.id, ok: true }); return void w.recv(lease('d1', LEE, 'T-new')); } a0(m); };
+    const un = rt.watch('d1');
+    act(() => { w.recv(lease('d1', LEE, 'T-new')); }); tick(50);   // 비는 틀 없이 새 lease 로 바뀜(같은 계정 다른 받기)
+    expect(rt.get('d1').lease).toBe('T-new');
+    const d0 = of('d1').length;
+    act(() => { push('d1', { run: { ...st.d1.run!, status: 'COMPLETED' } } as Partial<ScreenState>); }); tick(100);
+    expect(of('d1').slice(d0)).not.toContain('lease.release');
+    expect(rt.get('d1').lease).toBe('T-new');
+    un();
+  });
   it('[Codex 88f4c870 P2] 「돌려주기」 는 결과 알림과 따로 · 알림이 사라져도 남음 · 그 lease 가 끝나면 사라지고 새로 받은 조종권에는 안 붙음', () => {
     heldD1();
     tick(60_000);   // 알림이 저절로 사라질 만큼

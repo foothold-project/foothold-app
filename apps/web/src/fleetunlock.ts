@@ -77,7 +77,8 @@ function resumeOne(r: Robot, take: boolean, note: (n: FleetNote) => void) {
     // 쥔 채 그 임무를 계속 지켜봄: 끝나면(COMPLETED · FAILED · CANCELED) 이 차례가 받은 조종권은 돌려줌(USER lease 는 서버가 임무 끝에 거두지 않음 · Codex 88f4c870 P2)
     const gone = rt.subscribe(() => {
       const l = rt.get(id), run = l.state?.run;
-      if (l.lease && take && run?.run_id === runId && RUN_END.has(run.status)) { note({ robot: id, name: r.name, text: `임무 끝남(${run.status}) · 받은 조종권을 돌려줌`, tone: 'ok' }); rt.release(id); return; }
+      if (take && l.lease === lease && run?.run_id === runId && RUN_END.has(run.status)) {   // 이 차례가 받은 그 lease 만(사람이 원래 쥔 것 · 그 뒤 새로 받은 것은 그대로 · reviewer F5)
+      note({ robot: id, name: r.name, text: `임무 끝남(${run.status}) · 받은 조종권을 돌려줌`, tone: 'ok' }); rt.release(id); return; }
       if (!l.lease) { gone(); unwatch(); }
     });
     note({ robot: id, name: r.name, text, tone, held: true });
