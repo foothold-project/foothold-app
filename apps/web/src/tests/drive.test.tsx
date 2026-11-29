@@ -2850,7 +2850,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(half[0]).toBeGreaterThan(0); expect(half[0]).toBeLessThanOrEqual(1.5);
     expect(cmds().every((m) => m.robot === 'r7')).toBe(true);
   });
-  it('내가 띄운 시뮬 u1: simMedia(기본 켬 · S9 · S9b)면 라이다만 열고 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 4403 은 「영상을 볼 권한이 없습니다」 · 다시 붙지 않음 · 끄면 소켓 0 (app-lx ③ · 10:46 · reviewer 13:27)', () => {
+  it('내가 띄운 시뮬 u1: simMedia(기본 켬 · S9 · S9b)면 라이다만 열고 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 4403 은 「영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)」 · 다시 붙지 않음 · 끄면 소켓 0 (app-lx ③ · 10:46 · reviewer 13:27)', () => {
     const media = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`));
     expect(driveMediaSrc).toContain('export const simMedia = { on: true };');   // app-lx 묶음 67eded21 에 S9 · S9b 가 들어 켠 채로 냄(lead 13:27)
     open(false);
