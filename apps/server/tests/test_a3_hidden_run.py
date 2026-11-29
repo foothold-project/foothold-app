@@ -432,3 +432,44 @@ def test_rejected_resume_or_manual_drive_closes_window(case):
         rt.manual_input(peer, (0.4, 0, 0))
     effects = rt.arbiter.hidden('r', owner)
     assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
+
+
+@pytest.mark.parametrize('case', ['pause_then_drive', 'pause_only', 'drive_only', 'axes_held'])
+def test_recent_pause_or_manual_drive_blocks_handoff_on_stale_moving(case):
+    """Codex r8 P1: 보고가 아직 MOVING 이어도 방금 (1 s 안) 보낸 pause · abort 나 0 이 아닌 손 입력이 있으면
+    넘기지 않는다 (lease null → STOP). 손 입력이 남아 있어도 같다."""
+    rt, peer, owner, sent = _bare()
+    peer.run_replies = {}
+    if case.startswith('pause'):
+        rt.run_delivered(peer, {'t': 'run.control', 'op': 'pause', 'run_id': 'run-1', 'request_id': 'p'}, True)
+    rt.clock.at = 0.05
+    if case in ('pause_then_drive', 'drive_only'):
+        rt.manual_input(peer, (0.4, 0, 0))
+        rt.manual_input(peer, (0, 0, 0))
+    elif case == 'axes_held':
+        peer.server_drive_axes = (0.4, 0, 0)
+    rt.clock.at = 0.3
+    peer.state_received_at = 0.3  # a fresh frame that still says MOVING
+    effects = rt.arbiter.hidden('r', owner)
+    assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
+
+
+def test_pause_then_resume_still_hands_off_and_old_pause_expires():
+    """pause 뒤 resume 을 보냈으면 재개 창이 이긴다. 1 s 넘은 pause · 손 입력은 넘김을 막지 않는다."""
+    rt, peer, owner, sent = _bare()
+    peer.run_replies = {}
+    rt.run_delivered(peer, {'t': 'run.control', 'op': 'pause', 'run_id': 'run-1', 'request_id': 'p'}, True)
+    rt.manual_input(peer, (0.4, 0, 0)); rt.manual_input(peer, (0, 0, 0))
+    rt.clock.at = 1.5
+    peer.state_received_at = 1.5
+    rt.arbiter.hidden('r', owner)
+    assert rt.arbiter.robot('r').holder.holder_type == 'RUN'
+    rt2, peer2, owner2, _ = _bare()
+    peer2.run_replies = {}
+    peer2.state['reported_run'] = {'run_id': 'run-1', 'status': 'PAUSED'}
+    rt2.run_delivered(peer2, {'t': 'run.control', 'op': 'pause', 'run_id': 'run-1', 'request_id': 'p'}, True)
+    rt2.clock.at = 0.1
+    rt2.run_delivered(peer2, {'t': 'run.control', 'op': 'resume', 'run_id': 'run-1', 'request_id': 'r'}, True)
+    rt2.clock.at = 0.2
+    rt2.arbiter.hidden('r', owner2)
+    assert rt2.arbiter.robot('r').holder.holder_type == 'RUN'

@@ -1188,6 +1188,8 @@ class Realtime:
                 or state.get('latched') is not False or not run.get('run_id')
                 or run.get('status') in TERMINAL or (run.get('status') == 'PAUSED' and not self.resuming(peer, run))):
             return False
+        if any(peer.server_drive_axes) or self.person_moved_lately(peer):
+            return False  # Codex r8 P1: a fresh MOVING frame may predate a just-sent pause or manual steering
         device = state.get('controller_device')
         if device is not None and str(device) != str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(rid))):
             return False  # the Hub runs someone else's (a phone's) mission, not this server lease's (Codex r2 P2)
@@ -1215,6 +1217,12 @@ class Realtime:
         sent = peer.__dict__.get('resumed')
         return bool(sent and sent[0] == str(run.get('run_id')) and 0 <= self.clock() - sent[1] <= self.RESUME_WINDOW)
 
+    def person_moved_lately(self, peer):
+        """A pause · abort or a non-zero manual input left less than RESUME_WINDOW ago, and no resume after it."""
+        last = max(peer.__dict__.get('halted_at', float('-inf')), peer.__dict__.get('manual_at', float('-inf')))
+        sent = peer.__dict__.get('resumed')
+        return 0 <= self.clock() - last <= self.RESUME_WINDOW and not (sent and sent[1] >= last)
+
     def accept_resume_result(self, peer, result):
         """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window."""
         sent = peer.__dict__.get('resumed')
@@ -1227,6 +1235,7 @@ class Realtime:
         peer.server_drive_axes = tuple(axes)
         if any(axes):
             peer.__dict__.pop('resumed', None)
+            peer.manual_at = self.clock()
 
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
@@ -2128,6 +2137,7 @@ class Realtime:
                 peer.resumed = (str(body.get('run_id')), self.clock(), body.get('request_id'))
             elif body.get('op') in ('pause', 'abort'):
                 peer.__dict__.pop('resumed', None)
+                peer.halted_at = self.clock()
         screen = peer.run_replies.pop(body.get('request_id'), None)
         if screen is None:
             return
