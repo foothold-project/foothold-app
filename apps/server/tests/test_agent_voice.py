@@ -168,3 +168,15 @@ def test_follow_up_that_is_a_whole_command_keeps_an_alias_word(client, seeded, r
     with agent(client, seeded):
         rt.voice = Fake('왼쪽으로 돌아')
         assert C.VoiceResult.model_validate(post(client, bearer(seeded)).json()).command == 'turn_left'
+
+
+def test_robot_says_where_the_utterance_sits(client, seeded, rt, monkeypatch):
+    # Codex 15 차 P2: 로봇이 한숨 말이라고 알리면 (0) 별명 「정지봇」 을 빼고 「앞으로 가」. 깨운 뒤 말 (1) 이면 빼지 않음.
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '정지봇,왼쪽으로')
+    with agent(client, seeded):
+        for text, followup, command in (('정지봇 앞으로 가', '0', 'forward'), ('왼쪽으로 돌아', '1', 'turn_left'),
+                                        ('왼쪽으로 돌아', '0', 'turn_around')):
+            rt.voice = Fake(text)
+            response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                                   headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': followup})
+            assert C.VoiceResult.model_validate(response.json()).command == command, (text, followup)

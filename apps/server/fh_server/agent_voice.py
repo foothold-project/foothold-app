@@ -83,7 +83,11 @@ def install(app, realtime, api_error, stop_records):
         # 「헤이」 없이 이름으로 시작하면 (「풋홀드 앞으로」) 통째로는 명령이 아니고 뺀 나머지가 명령일 때만 뺀다: 깨운 뒤 따로 한
         # 「전진」 은 별명이 「전진」 이어도 그대로 전진 (Codex 9 차 P2 · 10 차 P2).
         lead = re.sub(r'[\s\W_]+', '', transcript.lower())
+        # 로봇이 아는 말의 자리 (X-FH-Voice-Followup): 1 깨운 뒤 따로 한 말 → 이름을 빼지 않음 · 0 한숨 말 → 이름을 뺌 (Codex 15 차 P2).
+        followup = request.headers.get('x-fh-voice-followup')
         hit = match(transcript, called)
-        if hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
-            hit = None  # 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
+        if followup == '1':
+            hit = None
+        elif followup != '0' and hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
+            hit = None  # 모름 · 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
         return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')

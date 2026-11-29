@@ -958,3 +958,38 @@ def test_server_stt_failure_expires_for_a_deliberate_replay(h):
     assert stt(pcm) == '' and stt(pcm) == '' and len(relay.sent) == 1
     t[0] = 60
     assert stt(pcm) == '멈춰' and len(relay.sent) == 2
+
+
+def test_utterance_captured_before_the_wake_reply_is_not_a_follow_up(h):
+    # Codex 15 차 P1: 깨움 받아쓰기가 밀린 사이 깨움 대답 전에 받은 말은, 대답 뒤 처리돼도 깨운 뒤 명령으로 받지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        io.last_at = 0.0
+        for part in (quiet(1), tone(0.6), quiet(0.6)):  # 깨움 (대답은 그 자리에서 · 받은 시각 0.0 으로 둠)
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        assert [k for k, _ in r.log] == ['wake'] and r.follow_from > 0.0
+        for part in (tone(0.5), quiet(0.6)):  # 받은 시각은 대답 전 (0.0)
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == []
+
+
+def test_runner_tells_the_server_when_a_command_is_a_follow_up(h):
+    # Codex 15 차 P2: 깨운 뒤 따로 한 말은 X-FH-Voice-Followup 1 (서버가 이름을 빼지 않음), 한숨 말은 0.
+    sent = []
+
+    def relay(wav, followup=None):
+        sent.append(followup)
+        return FORWARD
+    for texts, pcm in ((['헤이 풋홀드', '앞으로 가'], quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)),
+                       (['헤이 풋홀드 앞으로 가'], quiet(1) + tone(0.7) + quiet(1))):
+        io, clock, flow, a = make_runner(h, scripted_local(texts), relay, pcm=pcm)
+        with LoopThread() as loop:
+            r = Runner(io, flow, relay, a, loop, now=clock)
+            r.run()
+    assert sent == [True, False], sent

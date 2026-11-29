@@ -531,3 +531,14 @@ def test_git_check_that_cannot_answer_refuses_the_write(tmp_path):
     plain = lambda *a, **k: SimpleNamespace(returncode=128, stderr=b'fatal: not a git repository (or any parent)')
     assert not go2_key.git_exposed(str(tmp_path / 'f.env'), run=plain)
     assert not go2_key.git_exposed(str(tmp_path / 'f.env'))  # 진짜 git: tmp 는 저장소 아님
+
+
+def test_each_env_update_keeps_its_own_backup(tmp_path, monkeypatch):
+    # Codex 15 차 P2: 같은 초에 두 번 고쳐도 백업을 건너뛰지 않는다.
+    monkeypatch.setattr(go2_key.time, 'strftime', lambda fmt: '20261129-233000')
+    env = tmp_path / 'foothold.env'
+    env.write_text('A=1\n')
+    go2_key.env_set(str(env), KEY)
+    go2_key.env_set(str(env), 'e' * 32)
+    backups = sorted(p.name for p in tmp_path.iterdir() if '.bak-' in p.name)
+    assert backups == ['foothold.env.bak-20261129-233000', 'foothold.env.bak-20261129-233000-2']

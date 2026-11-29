@@ -30,10 +30,12 @@ class Relay:
             opener = build_opener(NoRedirect)
         self.opener = opener
 
-    def __call__(self, wav):
+    def __call__(self, wav, followup=None):
+        """followup: True 깨운 뒤 따로 한 말 (서버가 이름을 빼지 않음) · False 한숨 말 · None 모름."""
+        extra = {} if followup is None else {'X-FH-Voice-Followup': '1' if followup else '0'}
         request = Request(self.origin + '/api/v1/agent/voice', data=wav, method='POST',
                           headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
-                                   **({'X-FH-Voice-Names': self.names} if self.names else {})})
+                                   **({'X-FH-Voice-Names': self.names} if self.names else {}), **extra})
         try:
             with self.opener.open(request, timeout=self.timeout) as reply:
                 body = json.loads(reply.read(65537))

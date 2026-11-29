@@ -8,7 +8,7 @@ unitree_cloud.py 를 그대로 쓴다. 그 도구의 unitree-fetch-aes-key 는 �
   python3 go2_key.py list --email <계정 메일>                       # SN · 별명 · 키 있음/없음 (키 값 없음)
   python3 go2_key.py save --email <계정 메일> --sn <SN> --out <파일>  # 키를 파일로 (600)
   python3 go2_key.py check <파일>                                   # 권한 · 꼴만 확인
-  save · check 에 --env <foothold.env> 를 주면 그 파일의 GO2_WEBRTC_AES_KEY 줄에도 쓰고 · 본다 (600 · 백업 .bak-HHMM).
+  save · check 에 --env <foothold.env> 를 주면 그 파일의 GO2_WEBRTC_AES_KEY 줄에도 쓰고 · 본다 (600 · 백업 .bak-YYYYmmdd-HHMMSS).
   python3 go2_key.py sync --env <foothold.env> --jetson nvidia@192.168.50.2   # foothold.env ↔ Jetson 키 파일 맞추기
 비밀번호는 묻는 칸에 친다 (명령 줄 · 셸 기록에 남지 않게). 키는 ssh 의 표준 입력으로만 건넌다 (명령 줄에 안 씀).
 """
@@ -144,9 +144,13 @@ def git_exposed(path, run=subprocess.run):
 
 
 def env_set(path, value, name=ENV_KEY):
-    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
+    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-YYYYmmdd-HHMMSS 백업 · 600 · 바꿔 넣기.
     git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
-    backup = f'{path}.bak-{time.strftime("%H%M")}'
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup, n = f'{path}.bak-{stamp}', 1
+    while os.path.lexists(backup):  # 같은 초 · 같은 시각의 다른 날에도 백업마다 제 이름 (Codex 15 차 P2)
+        n += 1
+        backup = f'{path}.bak-{stamp}-{n}'
     for target in (path, backup):
         if os.path.islink(target):  # 바꿔 넣기는 이어 붙인 자리 (symlink) 를 보통 파일로 덮으므로 쓰지 않는다 (Codex 11 차 P2)
             raise RepoPath(f'이어 붙인 파일 (symlink) 에는 키를 쓰지 않음: {target}')
@@ -157,8 +161,7 @@ def env_set(path, value, name=ENV_KEY):
     try:
         with open(path, encoding='utf-8') as f:
             lines = f.readlines()
-        if not os.path.exists(backup):
-            write_text(backup, ''.join(lines))
+        write_text(backup, ''.join(lines))
     except FileNotFoundError:
         lines = []
     out, done = [], False

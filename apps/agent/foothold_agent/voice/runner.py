@@ -5,6 +5,7 @@
 """
 import asyncio
 import collections
+import inspect
 import hashlib
 import logging
 import os
@@ -72,6 +73,11 @@ class Runner:
 
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
+        try:
+            self.relay_followup = 'followup' in inspect.signature(relay).parameters  # 서버에 말의 자리를 알릴 수 있는지
+        except (TypeError, ValueError):
+            self.relay_followup = False
+        self.follow_from = float('-inf')  # 깨운 뒤 따로 한 말로 받을 소리의 받은 시각 하한 (깨움 대답 · 메아리 뒤)
         if hasattr(io, 'mark_fn'):
             io.mark_fn = self._mark_now  # 마이크 조각에 받은 순간의 세대를 붙이게
         self.replies = replies or sound.Replies()
@@ -116,7 +122,8 @@ class Runner:
         with self.pending_lock:
             for span in self.reply_spans:
                 if span[1] is None and span[2] == 'mic':
-                    span[1] = self.echo_until - 0.3  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
+                    span[1] = self.echo_until - 0.3
+                    self.follow_from = span[1]  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
                     break
         until = self.flow.until
         if until is not None:  # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다 (닫혔으면 다시 열지 않음 · Codex 11 차 P2)
@@ -142,6 +149,7 @@ class Runner:
             with self.pending_lock:
                 self.pending += 1
                 self.reply_spans.append([self.now(), None, 'mic'])  # 대답 · 메아리 창 (받은 시각으로 견줌)
+                self.follow_from = float('inf')
             if not self.threaded_replies:  # 시험용: 그 자리에서 냄
                 try:
                     self._play(pcm)
@@ -180,12 +188,13 @@ class Runner:
         done.wait(self.timeout_s)
         return box.get('v')
 
-    def handle(self, utterance, mark=None, heard=None):
+    def handle(self, utterance, mark=None, heard=None, followup=None):
         """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
         heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
         t0 = self.now()
         try:
-            result = self.relay(sound.to_wav(utterance))
+            wav = sound.to_wav(utterance)
+            result = self.relay(wav, followup=followup) if self.relay_followup else self.relay(wav)
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
@@ -263,6 +272,16 @@ class Runner:
                     self._stop_now(heard)
                     return
                 continue
+            window = self.flow.until is not None and self.now() < self.flow.until
+            if window and at is not None and self.seg_from is not None and self.seg_from < self.follow_from:
+                # 깨움 대답 전에 받아 밀려 있던 말: 깨운 뒤 따로 한 말로 받지 않는다 (정지만 · Codex 15 차 P1)
+                heard = self.flow.local(utterance)
+                if stop_said(heard, self.flow.names, self.flow.threshold):
+                    self._stop_now(heard)
+                    return
+                continue
+            if isinstance(self.flow.local, ServerSTT):
+                self.flow.local.followup = window
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
             kind, audio = self.flow.step(utterance)
@@ -277,9 +296,9 @@ class Runner:
                 with self.pending_lock:
                     self.reply_spans.append(span)
 
-                def work(audio=audio, mark=mark, heard=heard, span=span):
+                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window):
                     try:
-                        self.handle(audio, mark, heard)
+                        self.handle(audio, mark, heard, followup=followup)
                     finally:
                         with self.pending_lock:
                             span[1] = max(self.now(), self.busy_until) - 0.3
@@ -360,16 +379,21 @@ class ServerSTT:
 
     def __init__(self, relay, keep=4, *, now=time.monotonic, fail_s=30.0):
         self.relay, self.keep, self.now, self.fail_s = relay, keep, now, fail_s
+        self.followup = None  # Runner 가 받아쓰기 전에 넣음: 깨운 창 안의 말인지
+        try:
+            self.relay_followup = 'followup' in inspect.signature(relay).parameters
+        except (TypeError, ValueError):
+            self.relay_followup = False
         self.cache = {}
         self.lock = threading.Lock()
 
     def __call__(self, pcm):
         try:
-            return str(self.send(sound.to_wav(pcm), keep=True).get('transcript', ''))
+            return str(self.send(sound.to_wav(pcm), keep=True, followup=self.followup).get('transcript', ''))
         except RelayError:
             return ''
 
-    def send(self, wav, keep=False):
+    def send(self, wav, keep=False, followup=None):
         key = hashlib.sha256(wav).digest()
         with self.lock:
             hit = self.cache.get(key)
@@ -381,7 +405,7 @@ class ServerSTT:
         if hit is not None:
             return hit
         try:
-            result = self.relay(wav)
+            result = self.relay(wav, followup=followup) if followup is not None and self.relay_followup else self.relay(wav)
         except RelayError as error:
             with self.lock:
                 self.cache[key] = (error, self.now())
