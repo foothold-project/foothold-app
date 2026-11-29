@@ -43,7 +43,7 @@ test('Sit 은 앉은 채 유지 (이동 명령 · 다른 동작 · 엎드리기 
     request('Sit');
     const sat = await result('Sit');
     assert.equal(sat.action_result.status, 'SUCCEEDED', sat.action_result.code);
-    assert.equal(sat.posture, 'UNKNOWN');
+    assert.equal(sat.posture, 'SITTING');
     assert.equal(sat.fallen, false);
     assert.ok(sat.base_height < stand.base_height - 0.05, `앉은 몸 높이 ${sat.base_height} · 선 몸 ${stand.base_height}`);
     // 앉은 채 3 s: 관절이 앉은 자세에 머문다 (예전에는 0.45 s 뒤 서기 자세로 돌아갔다)
@@ -60,10 +60,10 @@ test('Sit 은 앉은 채 유지 (이동 명령 · 다른 동작 · 엎드리기 
       const no = await result('sitting-' + name);
       assert.deepEqual([no.action_result.status, no.action_result.code], ['REJECTED', 'WRONG_POSTURE'], name);
     }
-    c.send({ t: 'posture', action: 'stand_up' }); // 부모가 UNKNOWN 이라 거절하는 줄이지만, 와도 앉은 몸은 그대로
+    c.send({ t: 'posture', action: 'stand_up' }); // 서버가 SITTING 이라 거절하는 줄이지만, 와도 앉은 몸은 그대로
     c.send({ t: 'posture', action: 'stand_down' });
     const held = await c.until((s) => s.sim_t > settled.sim_t + 3);
-    assert.equal(held.posture, 'UNKNOWN');
+    assert.equal(held.posture, 'SITTING');
     assert.ok(delta(held, settled) < 0.05, `앉은 자세에서 관절이 ${delta(held, settled).toFixed(3)} rad 벗어남`);
     assert.ok(held.base_height < stand.base_height - 0.05);
     request('RiseSit');
