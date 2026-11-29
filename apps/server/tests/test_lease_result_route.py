@@ -124,16 +124,17 @@ def answer(ag, ws, rid, asked, accept):
         assert receive(ag, 'lease')['lease_id'] is not None
 
 
-def test_wire_owner_allows_route_owner(client, seeded, rt):
+def test_wire_online_owner_is_not_asked_route_admin(client, seeded, rt):
+    # 팀장 11/29 18:04 (A4): 담당자 one 이 접속해 있어도 요청은 총괄에게 간다.
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
-            screen(client, app_token(client, 'two')) as two:
+            screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
-        assert asked['route'] == 'OWNER'
-        answer(ag, one, rid, asked, True)
+        asked = receive(boss, 'lease.requested')
+        assert asked['route'] == 'ADMIN'
+        answer(ag, boss, rid, asked, True)
         result = receive(two, 'lease.result')
-        assert (result['result'], result['route']) == ('ACCEPTED', 'OWNER')
+        assert (result['result'], result['route']) == ('ACCEPTED', 'ADMIN')
         C.ScreenLeaseResult.model_validate(result)
 
 

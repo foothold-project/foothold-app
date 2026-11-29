@@ -236,19 +236,20 @@ def sub(ws, rid):
     assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
 
 
-def test_wire_non_assignee_request_reaches_assignee_not_admin(client, seeded, rt):
+def test_wire_non_assignee_request_reaches_admin_not_assignee(client, seeded, rt):
+    # 팀장 11/29 18:04 (A4): 남의 로봇 조종권 요청은 담당자가 아니라 총괄에게 간다. 담당자가 접속해 있어도.
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         sub(boss, rid)
         assert reply(two, send(two, 'lease.take', rid))['error']['code'] == 'LEASE_REQUEST_REQUIRED'
         assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
-        assert asked['route'] == 'OWNER'
-        # 총괄 화면에는 요청 창이 가지 않고, 총괄 답은 거절된다.
-        no = reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
+        asked = receive(boss, 'lease.requested')
+        assert asked['route'] == 'ADMIN'
+        # 담당자 화면의 답은 거절된다 (허가하는 사람이 아니다).
+        no = reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
         assert no['error']['code'] == 'LEASE_NOT_APPROVER'
-        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
         assert receive(ag, 'lease')['lease_id'] is None
         stop = receive(ag, 'stop')
         ag.send_json(state(4, stop_ref=stop['stop_ref']))
@@ -351,15 +352,15 @@ def test_wire_requester_hears_decline_without_robot_read(client, seeded, rt):
     """P1: 거절 · 취소 결과는 ROBOT_READ 없는 요청자에게도 간다 (원격 측정은 주지 않는다)."""
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
-            screen(client, app_token(client, 'two')) as two:
+            screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         take(one, ag, rid)
         ident, seen = send(two, 'lease.request', rid), {}
         while len(seen) < 2:  # 답과 단추 프레임은 다른 큐라 순서가 정해지지 않는다
             frame = receive(two, predicate=lambda m: m['t'] == 'lease' or m.get('id') == ident)
             seen[frame['t']] = frame
         assert seen['reply']['ok'] and seen['lease']['lease_actions'] == 'cancel'
-        asked = receive(one, 'lease.requested')
-        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=False))['ok']
+        asked = receive(boss, 'lease.requested')  # 요청은 총괄에게 (18:04)
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=False))['ok']
         assert receive(two, 'lease.result')['result'] == 'DECLINED'
         assert receive(two, 'lease')['lease_actions'] == 'request'
         # 원격 측정은 주지 않는다: 결과만 받은 요청자의 구독은 여전히 막힌다.
@@ -376,8 +377,8 @@ def test_wire_return_reaches_holder_whose_borrowed_view_was_revoked(client, seed
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
-        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        asked = receive(boss, 'lease.requested')  # 요청은 총괄에게 (18:04)
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
         receive(ag, 'lease')
         stop = receive(ag, 'stop')
         ag.send_json(state(4, stop_ref=stop['stop_ref']))
@@ -414,8 +415,8 @@ def test_wire_old_clients_request_is_take_for_assignee_and_recall_for_admin(clie
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
             screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
-        assert reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
+        asked = receive(boss, 'lease.requested')  # 요청은 총괄에게 (18:04)
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=True))['ok']
         receive(ag, 'lease')
         stop = receive(ag, 'stop')
         ag.send_json(state(4, stop_ref=stop['stop_ref']))
@@ -432,19 +433,20 @@ def test_wire_old_clients_request_is_take_for_assignee_and_recall_for_admin(clie
         assert rt.arbiter.robot(str(rid)).recall[0].user == str(seeded['users']['admin'])
 
 
-def test_wire_owner_change_cancels_request_old_owner_cannot_grant(client, seeded, rt):
-    """reviewer: 담당이 바뀌면 걸린 요청은 옛 담당이 허가하지 못한다 (api 의 담당 변경 길과 같은 호출)."""
+def test_wire_owner_change_keeps_admin_request_old_owner_cannot_grant(client, seeded, rt):
+    """담당이 바뀌어도 옛 담당은 허가하지 못한다. 요청은 총괄에게 간 것이라 (18:04) 담당 변경으로 거두지 않고 총괄이 답한다."""
     rid = seeded['robots']['mine']
     with agent(client, seeded) as ag, screen(client, app_token(client)) as one, \
-            screen(client, app_token(client, 'two')) as two:
+            screen(client, app_token(client, 'two')) as two, screen(client, app_token(client, 'admin')) as boss:
         assert reply(two, send(two, 'lease.request', rid))['ok']
-        asked = receive(one, 'lease.requested')
+        asked = receive(boss, 'lease.requested')
         def change():
             rt.robot_changed(str(rid), old_owner=str(seeded['users']['one']))
         client.portal.call(change)
-        assert receive(two, 'lease.result')['result'] == 'CANCELED'
         late = reply(one, send(one, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
         assert not late['ok']
+        assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=False))['ok']
+        assert receive(two, 'lease.result')['result'] == 'DECLINED'
         assert rt.arbiter.robot(str(rid)).transfer is None
 
 

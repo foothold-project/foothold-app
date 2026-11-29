@@ -209,10 +209,20 @@ def test_a9_owner_change_moves_control_to_new_owner(trial, seeded):
     with trial.websocket_connect(P + '/agent/ws', headers={'authorization': 'Bearer fake-test-' + rid}) as ag:
         ag.send_json(hello()); receive(ag, 'stop')
         receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
-        with screen(trial, one) as old_ws:
+        with screen(trial, one) as old_ws, screen(trial, two) as new_ws, screen(trial, admin) as boss:
             denied = reply(old_ws, send(old_ws, 'lease.take', rid))
             assert not denied['ok'] and denied['error']['code'] == 'LEASE_REQUEST_REQUIRED', denied
             evidence('C2 옛 담당 one 조종 시작', [{'ok': denied['ok'], 'code': denied['error']['code']}])
+            # 옛 담당의 요청은 새 담당이 아니라 총괄에게 간다 (팀장 18:04 · A4). 총괄이 거절하면 요청자에게 결과.
+            assert reply(old_ws, send(old_ws, 'lease.request', rid))['ok']
+            asked = receive(boss, 'lease.requested')
+            assert asked['route'] == 'ADMIN'
+            no = reply(new_ws, send(new_ws, 'lease.respond', rid, request_id=asked['request_id'], accept=True))
+            assert no['error']['code'] == 'LEASE_NOT_APPROVER'
+            assert reply(boss, send(boss, 'lease.respond', rid, request_id=asked['request_id'], accept=False))['ok']
+            assert receive(old_ws, 'lease.result')['result'] == 'DECLINED'
+            evidence('C2b 옛 담당 요청 → 총괄', [{'route': asked['route'], 'new_owner_answer': no['error']['code'],
+                                              'admin_decline': 'DECLINED'}])
         with screen(trial, two) as ws:
             lease = take(ws, ag, rid)
             holder = trial.app.state.realtime.arbiter.robot(rid).holder

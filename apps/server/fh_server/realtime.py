@@ -896,20 +896,20 @@ class Realtime:
         return ('O_OWN' in rights and not admin), admin
 
     def lease_approvers(self, rid, actor):
-        """Who is asked (11/29 D11): the assignee's open screens; if none, ORG_ADMIN screens. While an
-        ORG_ADMIN holds (a recall), only that admin's screen is asked: the assignee cannot hand it on."""
+        """Who is asked: ORG_ADMIN screens only (팀장 11/29 18:04 · A4: 남의 로봇 조종권 요청은 담당자가 아니라
+        총괄에게 간다). While an ORG_ADMIN holds (a recall), only that admin's screen is asked."""
         r = self.arbiter.robots.get(rid)
         held = r.holder.actor if r and r.holder else None
         if held is not None and held.role == 'ORG_ADMIN':
             peer = self.screens.get(held.connection)
             return ([held.connection] if peer and not peer.closing and peer.actor == held else []), 'ADMIN'
-        owners, admins = [], []
+        admins = []
         for cid, peer in self.screens.items():
             if peer.closing or peer.policy is None or peer.actor == actor:
                 continue
-            owner, admin = self.owner_role(peer, rid)
-            (owners if owner else admins if admin else []).append(cid)
-        return (owners, 'OWNER') if owners else (admins, 'ADMIN')
+            if self.owner_role(peer, rid)[1]:
+                admins.append(cid)
+        return admins, 'ADMIN'
 
     def notice_allowed(self, peer, body, lease=None):
         """Final check for a '_notice' frame: open screen, live session, the robot still exists and is in this
