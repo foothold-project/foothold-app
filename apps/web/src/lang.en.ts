@@ -1,6 +1,7 @@
 // 영어 화면 글 사전(lang.tsx). 열쇠 = 화면에 그려지는 한국어 글 그대로(앞뒤 빈칸 뺌). 범위 = 머리줄 · 설정(u9) · 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 의 앱 글.
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 export const EN: Record<string, string> = {
+  '경유': 'Via', '도로 경유': 'Road via',   // 실패 53 · 가져온 공장 지도 경유점 이름(데이터 글)
   '조종권을 요청할 수 있는 로봇': 'Robots available by request',
   // 머리줄 · 메뉴
   '관제': 'Control', '로봇': 'Robots', '지도': 'Maps', '임무': 'Missions', '기록': 'History', '설정': 'Settings', '결재': 'Approvals',
@@ -1795,6 +1796,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 모델이 돌 때만 공통 값 대신 씁니다\. 안 바꾼 칸은 공통 값을 따릅니다\.$/, (m) => `Used instead of the common values only when ${m[1]} runs. Fields left unchanged follow the common values.`],
   [/^기본 (-?[\d.]+)$/, (m) => `Default ${m[1]}`],
   [/^(.+) 모델 값과 맞지 않아 저장하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not save: it does not fit the ${m[1]} model values. ${part(m[2])}`],
+  // 실패 53: 설정 허용 범위 「5~30 초」 · 「0~1.6 라디안/초」(settings range) · 가져온 공장 지도의 경유점 이름(simmgr import_site · 데이터 글)
+  [/^(-?[\d.]+)~(-?[\d.]+) (초|일|라디안\/초)$/, (m) => `${m[1]}~${m[2]} ${m[3] === '초' ? 's' : m[3] === '일' ? 'days' : 'rad/s'}`],
+  [/^(.+) · (도로 )?경유$/, (m) => `${m[1]} · ${m[2] ? 'Road via' : 'Via'}`],
   [/^(-?[\d.]+) (초|일|라디안\/초)$/, (m) => `${m[1]} ${m[2] === '초' ? 's' : m[2] === '일' ? 'days' : 'rad/s'}`],
   [/^값을 입력하세요\. 허용 범위: (.+) (-?[\d.]+~-?[\d.]+)(?: (.+))?$/, (m) => `Enter a value. Allowed range: ${part(m[1])} ${m[2]}${(m[3] === '일' ? ' days' : m[3] ? ' ' + part(m[3]) : '')}`],
   [/^([\s\S]+?) ?허용 범위: (.+) (-?[\d.]+~-?[\d.]+)(?: ([^(]+))?(\(정수\))?$/, (m) => `${part(m[1])} Allowed range: ${part(m[2])} ${m[3]}${m[4] === '일' ? ' days' : m[4] ? ' ' + part(m[4]) : ''}${m[5] ? ' (integer)' : ''}`],
