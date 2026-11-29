@@ -72,6 +72,8 @@ export const siteBox = (o: THREE.Object3D | null) => {
   o.traverse((m) => { if (!(m as THREE.Mesh).isMesh) return; mb.setFromObject(m); if (!mb.isEmpty() && mb.max.y - mb.min.y > 0.5) b.union(mb); });
   return b.isEmpty() ? undefined : { x0: b.min.x, z0: b.min.z, W: b.max.x - b.min.x, H: b.max.z - b.min.z };
 };
+/** 지도 보기 첫 시점 = 「전체 보기」 단추 시점(팀장 11/30 03:25): 받은 현장 모형 둘레(없으면 판 크기)를 fullShot 으로 */
+export const entryShot = (aspect: number, site: THREE.Object3D | null) => fullShot(aspect, FULL_EL, FULL_OVER, siteBox(site));
 export const SITE_R = Math.hypot(SITE_PX_W / K, SITE_PX_H / K) / 2, FOG_LEN = 1200;
 export const fogFor = (d: number) => ({ near: d + SITE_R, far: d + SITE_R + FOG_LEN });
 /** 지금 카메라 자리를 시점 값으로(바라볼 점 · 높이각 · 방위 · 거리) */
@@ -136,8 +138,10 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const aim = (s: SiteShot) => { const t = s.tgt; cam.position.set(t.x + Math.sin(s.az) * Math.cos(s.el) * s.d, Math.sin(s.el) * s.d, t.z + Math.cos(s.az) * Math.cos(s.el) * s.d); cam.lookAt(t); };
     // 첫 시점 = 로봇 무리(위치가 온 로봇) 둘레 상자 · 작은 지도 더블클릭 + 고른 로봇이면 그 로봇으로 다가감(FLY_S · 움직임 줄이기면 바로 끝)
     const pts = () => now.current.flatMap((f) => { const p = poseOf(f); return p ? [{ id: f.x.id, x: p.x, z: p.z }] : []; });
-    const first = () => siteShot(pts(), w / h);
-    let a0 = first(), touched = false, framed = pts().length >= 2;
+    // 첫 시점 = 「전체 보기」 시점(팀장 11/30 03:25 · 지도 보기에 처음 들어가면 전체 보기 틀이 먼저). 현장 모형이 오면 그 둘레로 다시 잼(첫 그림 전이면 바로 · 뒤면 날아감)
+    const first = () => entryShot(w / h, site);
+    let site: THREE.Group | null = null, drawn = false;
+    let a0 = first(), touched = false;
     const near = () => { const p = focus ? pts().find((q) => q.id === focus) : undefined; return p ? nearShot(p) : null; };
     let end = near() ?? a0, fly = end === a0 ? 1 : 0, look = focus && fly >= 1 ? 3 : 0;   // 고른 로봇 위치가 아직 없으면 3 초까지 기다렸다 다가감
     const dur = flyTime(); if (dur === 0) fly = 1;
@@ -159,8 +163,13 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const gridM = new THREE.LineBasicMaterial({ color: 0x2a3440, transparent: true, opacity: 0.35 });
     scene.add(new THREE.LineSegments(gg, gridM));
     const robots = new Map<string, R>(); let proto: Body | null = null, walk: Walk | null = null, live = true;
-    let site: THREE.Group | null = null, light: boolean | null = null;
-    loadSite().then((s) => { if (live && s) { site = s; scene.add(s); light = null; } });
+    let light: boolean | null = null;
+    loadSite().then((s) => {
+      if (!live || !s) return; site = s; scene.add(s); light = null;
+      if (touched || trip || (drawn && fly < 1)) return;   // 손댔거나 날아가는 중이면 그대로(중간에 시점을 바꾸면 튐)
+      const was = a0; a0 = first(); if (end === was) end = a0;
+      if (fly >= 1 && end === a0) { if (!drawn || dur === 0) { aim(a0); ctl.target.copy(a0.tgt); ctl.update(); } else { trip = flight(shotOf(cam.position, ctl.target), a0); ctl.enabled = false; } }
+    });
     // 밝은 판: 바탕 · 땅 · 격자 · 빛 · 현장 재질을 밝음 1 흰 점토 결로(시안 shared/map_large_factory_top.jpg). 판이 바뀌면 그때 다시 칠함
     // 지도 위 로봇(over 장면) 빛: 밝은 판은 관제 타일 · 로봇 탭과 같은 로봇 라이팅(robotLight), 어둠 판은 현장과 같은 옛 값 그대로
     const robotLit = (l: boolean) => { if (!l) return; const k = robotLight(true); hemis[1].color.setHex(k.sky); hemis[1].groundColor.setHex(k.ground); hemis[1].intensity = k.hemi; suns[1].intensity = k.key; rims[1].intensity = 0.05; };
@@ -210,7 +219,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
     const grab = () => { if (!trip || trip.done) return; trip.stop(); trip = null; touched = true; ctl.enabled = true; ctl.update(); };
     canvas.addEventListener('pointerdown', grab, true); canvas.addEventListener('wheel', grab, { capture: true, passive: true });
     flyTo.current = (id) => { const p = pts().find((q) => q.id === id); if (!p) return; fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), nearShot(p)); ctl.enabled = false; };
-    goHome.current = () => { fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), fullShot(w / h, FULL_EL, FULL_OVER, siteBox(site))); ctl.enabled = false; };
+    goHome.current = () => { fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), entryShot(w / h, site)); ctl.enabled = false; };
     const v = new THREE.Vector3(), clock = new THREE.Clock(); let raf = 0;
     r.autoClear = false;
     const frame = () => {
@@ -254,7 +263,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
       }
       if (look > 0 && !touched) {
         look -= raw; const n = near();
-        if (n) { look = 0; a0 = first(); framed = true; end = n; if (dur === 0) { aim(end); ctl.target.copy(end.tgt); ctl.update(); } else { fly = 0; ctl.enabled = false; } }
+        if (n) { look = 0; a0 = first(); end = n; if (dur === 0) { aim(end); ctl.target.copy(end.tgt); ctl.update(); } else { fly = 0; ctl.enabled = false; } }
       }
       if (trip) {
         const sh = trip.step(raw); if (sh) { aim(sh); ctl.target.copy(sh.tgt); }
@@ -263,11 +272,9 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0 }: { 
         if (pause > 0) pause -= raw; else fly = Math.min(1, fly + raw / dur);
         const s = shotMix(a0, end, fly); aim(s);
         if (fly >= 1) { ctl.target.copy(end.tgt); ctl.enabled = true; ctl.update(); }
-      } else if (!touched && !framed && look <= 0 && end === a0 && pts().length >= 2) {   // 위치가 늦게 오면 손대기 전 한 번 첫 시점을 다시 잡음
-        framed = true; a0 = end = first(); aim(a0); ctl.target.copy(a0.tgt); ctl.update();
       } else ctl.update();
       { const fg = scene.fog as THREE.Fog, ff = fogFor(cam.position.distanceTo(ctl.target)); fg.near = ff.near; fg.far = ff.far; }
-      r.clear(); r.render(scene, cam); r.clearDepth(); r.render(over, cam);
+      r.clear(); r.render(scene, cam); r.clearDepth(); r.render(over, cam); drawn = true;
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

@@ -365,7 +365,7 @@ describe('관제 탭', () => {
     for (const tx of ['#0E7F63', '#1F2421', '#2F6FE0', '#B8361F', '#5E6662']) expect(cr(tx, '#FFFFFF'), tx).toBeGreaterThanOrEqual(4.5);
     for (const f of ['#0E7F63', '#1F2421']) expect(cr('#FFFFFF', f), f).toBeGreaterThanOrEqual(4.5);
     expect(u5Css).toContain('.proto.light .u5[data-lb="a"] .stb{background:color-mix(in srgb,var(--acc) 12%,#FFFFFF)');
-    expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0;--u5-sim-vivid:#4C9BFF/); expect(u5Css).toContain('.proto.light .u5 .tile.sim{border-color:var(--u5-sim-vivid)}');   // 글 파랑 그대로 · 비글자만 맑은 파랑
+    expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0;--u5-sim-vivid:#4C9BFF/); expect(u5Css).toContain('.proto.light .u5 .tile.sim{color:#2F6FE0}');   // 글 파랑 그대로 · 테두리는 다른 카드와 같은 실선(11/30 03:25)
     expect(u5Css).toContain('.proto.light .u5 .cnt[data-sum="주의"],.proto.light .u5 .cnt[data-sum="주의"] b{color:#1F2421!important}');   // 주의 칩 글 = 글자 색(노랑 2.3 → 15.76)
     expect(u5Css).toContain('.proto.light .u5 .tile.lv-warn{border-width:2.5px}'); expect(u5Css).toContain('.u5 .tile.lv-warn{border:1.5px solid #f2b705');   // 어둠 그대로
   });
@@ -841,7 +841,7 @@ describe('관제 탭', () => {
     expect(tile('g2').querySelector('.cv')!.getAttribute('data-face')).toBe('live');
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('뒤 2 m');
     expect(tile('g2').querySelector('.chip.sim')!.textContent).toBe('시뮬');
-    expect(tile('g2').classList.contains('rehearse')).toBe(true);
+    expect(tile('g2').classList.contains('rehearse')).toBe(false);   // 팀장 11/30 03:25: 시뮬 타일도 점선(.rehearse) 없이 다른 카드와 같은 실선
     act(() => { $('.u5 .flipb').click(); });
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
     expect(tile('g3').querySelector('.cv .ov')!.textContent).toBe('최고 관절 온도');
