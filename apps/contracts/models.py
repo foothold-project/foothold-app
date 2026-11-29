@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, TypeAdapter, ValidationError, create_model, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
-from .teleop import sim_box, within_sim_ceiling
+from .teleop import SIM_CEILING, sim_box, within_sim_ceiling
 from .messages import MESSAGE_PARAMS, PARAM_TYPES
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
@@ -476,11 +476,16 @@ class PhoneRelayState(Contract):
 EquipmentTier = Literal['STANDARD', 'UPPER']
 
 
+# 로봇별 속도 상한 (11/29 D22): 0 초과 · 시뮬 전진 상한 (teleop.SIM_CEILING max_vx) 이하.
+RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx'], allow_inf_nan=False)]
+SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
+
+
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at'))
+        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -500,6 +505,9 @@ class RobotSummary(Contract):
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+    max_speed_mps: float | None = Field(default=None, description=(
+        '로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 '
+        '|(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.'))
     disconnected_at: UTCDateTime | None = Field(default=None, description=(
         '시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. '
         'POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.'))
@@ -2031,6 +2039,13 @@ class AgentFieldApproval(Contract):
     expires_at: UTCDateTime | None
 
 
+class AgentLimits(Contract):
+    """로봇별 속도 상한 (11/29 D22). 시뮬 에이전트가 붙을 때 한 번, 로봇 설정에서 바꿀 때마다 간다.
+    에이전트는 적용 출력의 |(vx, vy)| 를 이 값으로 줄인다 (방향 · wz 그대로). null = 상한 없음. 옛 에이전트는 모르는 t 를 버린다."""
+    t: Literal['limits'] = 'limits'
+    max_speed_mps: RobotSpeedCap | None
+
+
 class AgentAction(Go2ActionRequest):
     t: Literal['action'] = 'action'
     request_id: str = Field(min_length=1, max_length=128)
@@ -2090,7 +2105,7 @@ class AgentRunControl(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
@@ -2197,6 +2212,9 @@ class RobotPatch(Contract):
     demo: bool = omitted(description='시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
+    max_speed_mps: RobotSpeedCap | None = omitted(description=(
+        '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
+        '실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).'))
 
 
 class ArchivedRobot(Contract):

@@ -243,3 +243,9 @@
 .u4 .vgo.resume{position:absolute;right:16px;bottom:120px;width:132px;z-index:5;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
 .u4 .right[data-u4-zoom] .vgo.resume{bottom:216px;right:24px}   /* 확대: 정지 24~120 · 말하기 136~208 위 */
 .u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-250px}   /* 풀린 뒤 재개(정지 위 428~480)가 있으면 말하기를 그 위로(Codex 99003c5a P2) */
+/* 로봇 설정 창 어둠 판(lead 15:30): 시안 창 유리(.g · 밝음)가 어둠 판에서도 밝은 유리라 흰 글 · 흐린 글이 묻힘 → 머리줄 펼침(frame.pv.css ap-menu)의 어둠 값 그대로.
+   기체번호 「없음」(.mu2) 도 이 판의 흐린 글 값으로 올라감. 밝은 판(.proto.light)은 그대로 */
+.proto:not(.light) .u4 .modal[data-u4-tab="settings"]{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03)),rgba(12,15,20,.95);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;--ink:#fff;--mu:rgba(232,235,240,.7);--mu2:rgba(232,235,240,.7);--line:rgba(255,255,255,.1)}
+.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .ttl{color:#fff}
+.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
+.proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld option{background:#0c0f14;color:#fff}

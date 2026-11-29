@@ -12,6 +12,8 @@ import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { fleetNames, fleetRow } from './fleetRow';
 import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
+import { en } from '../lang';
+import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -548,6 +550,75 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
   });
 
+  describe('속도 한도 = S19 max_speed_mps (lead 15:54)', () => {
+    const SIMC = (v: number | null) => robot('s-1', '창고 시뮬', LEE, { simulation: true, max_speed_mps: v } as Partial<RobotSummary>);
+    const enter = async (el: Element, v: string) => { setVal(el as HTMLInputElement, v); act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await flush(); };
+    const lim = () => $('[data-u4-settings] [data-u4-limit]')!;
+    it('총괄 · 시뮬: null 은 「기본」 · 0.2 ~ 1.5 만 PATCH · 밖은 막고 까닭 한 줄 · 비우면 null', async () => {
+      // 서버처럼: 저장한 값이 다음 목록에 실림
+      const patch = (): Reply => { const now = SIMC((calls[calls.length - 1].body as { max_speed_mps: number | null }).max_speed_mps); routes['GET /robots'] = { status: 200, body: { items: [now], next_cursor: null } }; routes['GET /robots/s-1'] = { status: 200, body: now }; return { status: 200, body: now }; };
+      serve(signedIn(KIM, [SIMC(null)], { 'PATCH /robots/s-1': patch }));
+      await open('#/fleet');
+      await settings();
+      const f = lim() as HTMLInputElement;
+      expect(f.tagName).toBe('INPUT'); expect(f.value).toBe(''); expect(f.placeholder).toBe('기본');
+      for (const bad of ['1.6', '0.1', '0', 'abc']) {
+        await enter(lim(), bad);
+        expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(SPEED_RANGE);
+      }
+      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+      await enter(lim(), '0.2'); await enter(lim(), '1.5'); await enter(lim(), '');
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.2 }, { max_speed_mps: 1.5 }, { max_speed_mps: null }]);
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('속도 한도를 기본으로 돌렸습니다.');
+    });
+    it('실기는 처음부터 잠금 「실기는 아직 상한 적용 안 됨」 (담당 · 총괄 모두) · 값은 보임 · 보내지 않음', async () => {
+      for (const me of [LEE, KIM]) {
+        serve(signedIn(me, [{ ...RA, max_speed_mps: 0.6 } as RobotSummary]));
+        await open('#/fleet');
+        await settings();
+        expect(lim().tagName).not.toBe('INPUT');
+        expect(lim().getAttribute('aria-disabled')).toBe('true');
+        expect(lim().textContent).toBe(`0.6 m/s${SPEED_REAL}`);
+        expect($('[data-u4-limit-why]')!.textContent).toBe('실기는 아직 상한 적용 안 됨');
+        act(() => root?.unmount()); root = null; box.remove();
+      }
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+    });
+    it('시뮬 담당 운영자는 잠금 + 까닭(서버 403) · null 은 「기본」', async () => {
+      serve(signedIn(LEE, [SIMC(null)]));
+      await open('#/fleet');
+      await settings();
+      expect(lim().tagName).not.toBe('INPUT');
+      expect(lim().textContent).toBe(`기본${SPEED_ADMIN}`);
+    });
+    it('서버 거절로 잠금: 409 SPEED_CAP_REQUIRES_SIMULATION → 「실기는 아직 상한 적용 안 됨」 · 403 → 총괄만 · 값은 되돌림', async () => {
+      for (const [st, code, why] of [[409, 'SPEED_CAP_REQUIRES_SIMULATION', SPEED_REAL], [403, 'FORBIDDEN', SPEED_ADMIN]] as const) {
+        serve(signedIn(KIM, [SIMC(0.5)], { 'PATCH /robots/s-1': err(st, code, 'x') }));
+        await open('#/fleet');
+        await settings();
+        expect((lim() as HTMLInputElement).value).toBe('0.5');
+        await enter(lim(), '0.9');
+        expect(sent('PATCH', '/robots/s-1')).toHaveLength(1);
+        expect(lim().tagName).not.toBe('INPUT');
+        expect(lim().textContent).toBe(`0.5 m/s${why}`);
+        expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(why);
+        act(() => root?.unmount()); root = null; box.remove(); calls = [];
+      }
+    });
+    it('그 밖의 거절(503)은 잠그지 않고 서버 값으로 되돌림 · 쉬운 글', async () => {
+      serve(signedIn(KIM, [SIMC(0.5)], { 'PATCH /robots/s-1': err(503, 'SERVER_BUSY', 'busy') }));
+      await open('#/fleet');
+      await settings();
+      await enter(lim(), '0.9');
+      expect(sent('PATCH', '/robots/s-1')).toHaveLength(1);
+      expect(lim().tagName).toBe('INPUT');
+      expect((lim() as HTMLInputElement).value).toBe('0.5');
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(ROBOT_BUSY);
+    });
+    it('영어', () => {
+      for (const k of [SPEED_REAL, SPEED_ADMIN, SPEED_RANGE, '속도 한도를 바꿨습니다.', '속도 한도를 기본으로 돌렸습니다.', '기본']) expect(en(k)).not.toMatch(/[가-힣]/);
+    });
+  });
   /** 서버 api.py authorize ROBOT_WRITE 와 같은 표: 시뮬은 총괄만(담당과 무관) · 실기는 총괄 또는 담당 운영자. 아니면 403 */
   const robotWrite = (me: User, r: RobotSummary) => (r.simulation ? me.role === 'ORG_ADMIN' : me.role === 'ORG_ADMIN' || r.owner?.id === me.id);
   const linkRoutes = (me: User, r: RobotSummary, ok: () => Reply = () => ({ status: 204 })) => {
@@ -569,7 +640,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     }
     expect(s.querySelector('[data-u4-link-why]')!.textContent).toBe('시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.');
     expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);
-    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');   // 시뮬 삭제는 누구도(아래 시험)
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBeNull();   // 보관은 담당이면 시뮬도(lead 15:31 · 아래 시험)
     act(() => root?.unmount()); root = null; box.remove();
 
     let code = 204, why = '';
@@ -637,31 +708,47 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('시뮬 「로봇 삭제」 는 운영자(담당) · 총괄 모두 꺼짐 + 까닭 한 줄 · 보낸 요청 0 · 실기 담당은 그대로 확인 → DELETE (서버 403 · 409 SIM_ROBOT_MANAGED · reviewer 낮음)', async () => {
+  it('「로봇 삭제」 = 보관: 시뮬 · 데모 · 실기 모두 한 규칙(담당 또는 총괄) · 확인 한 번(시뮬 · 데모는 「시뮬 몸도 내려갑니다」) · 409 두 가지는 쉬운 글 (lead 15:31)', async () => {
     const SIMR = robot('s-1', '창고 시뮬', LEE, { simulation: true } as Partial<RobotSummary>);
-    const why = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
-    for (const me of [LEE, KIM]) {
-      serve(signedIn(me, [SIMR], { 'DELETE /robots/s-1': err(me === KIM ? 409 : 403, me === KIM ? 'SIM_ROBOT_MANAGED' : 'FORBIDDEN', 'x') }));
+    const DEMO = robot('d-2', 'K-02', LEE, { simulation: true, demo: true } as Partial<RobotSummary>);
+    const ALL = [[LEE, SIMR, true], [LEE, DEMO, true], [LEE, RA, false], [KIM, SIMR, true], [KIM, DEMO, true], [KIM, { ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary, false]] as const;
+    for (const [me, r, sim] of ALL) {
+      let code = 204, why = '';
+      serve(signedIn(me, [r], { [`DELETE /robots/${r.id}`]: () => (code === 204 ? { status: 204 } : err(code, why, `server ${why}`)) }));
       await open('#/fleet');
       const s = await settings();
+      expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
       const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
-      expect(b.getAttribute('aria-disabled')).toBe('true');
-      expect(s.querySelector('[data-u4-delete-why]')!.textContent).toBe(why);
-      await click(b);
-      expect(s.querySelector('[role="group"][aria-label="확인"]')).toBeNull();
-      expect(s.querySelector('.fh-msg')!.textContent).toBe(why);
-      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+      expect(b.getAttribute('aria-disabled')).toBeNull();
+      const ask = async () => { await click(s.querySelector('[data-u4-delete]')); return s.querySelector('[role="group"][aria-label="확인"]'); };
+      const go = () => click([...s.querySelectorAll('button')].find((x) => x.textContent === '보관')!);
+      expect((await ask())!.textContent).toContain(`${r.name} 로봇을 보관합니다 · 기록은 남습니다${sim ? ' · 시뮬 몸도 내려갑니다' : '보관'}`);
+      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);   // 확인 전에는 보내지 않음
+      code = 409; why = 'SIM_SLOT_BUSY';
+      await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시');
+      why = 'VERSION_CONFLICT';
+      await ask(); await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다');
+      code = 403; why = 'FORBIDDEN';
+      await ask(); await go();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe('server FORBIDDEN');   // 권한 거절은 지금 글(서버 글) 그대로
+      code = 204;
+      await ask(); await go();
+      expect(sent('DELETE', `/robots/${r.id}`)).toHaveLength(4);
+      expect(s.querySelector('.fh-msg')!.textContent).toBe(`${r.name} 로봇을 지웠습니다.`);
       act(() => root?.unmount()); root = null; box.remove();
     }
-    serve(signedIn(LEE, [RA], { 'DELETE /robots/r-a': { status: 204 } }));
+    expect(en('K-02 로봇을 보관합니다 · 기록은 남습니다 · 시뮬 몸도 내려갑니다')).toBe('Archive robot K-02 · history is kept · the sim body is taken down too');
+    expect(en('Go2-7 로봇을 보관합니다 · 기록은 남습니다')).toBe('Archive robot Go2-7 · history is kept');
+    expect(en('보관')).toBe('Archive');   // 확인 단추(lead 15:57)
+    expect(en('조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다')).not.toMatch(/[가-힣]/);
+    expect(en('시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시')).not.toMatch(/[가-힣]/);
+  });
+  it('남의 로봇 보기만인 운영자에게는 「로봇 삭제」 가 없음', async () => {
+    serve(signedIn(LEE, [{ ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary]));
     await open('#/fleet');
-    const s = await settings();
-    expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
-    const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
-    expect(b.getAttribute('aria-disabled')).toBeNull();
-    await click(b);
-    await click([...s.querySelectorAll('button')].find((x) => x.textContent === '지우기')!);
-    expect(sent('DELETE', '/robots/r-a')).toHaveLength(1);
+    expect((await settings()).querySelector('[data-u4-delete]')).toBeNull();
   });
   it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
     serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));

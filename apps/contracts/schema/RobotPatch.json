@@ -42,6 +42,20 @@
       "description": "총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.",
       "title": "Equipment Tier"
     },
+    "max_speed_mps": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 1.5,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: 실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).",
+      "title": "Max Speed Mps"
+    },
     "name": {
       "maxLength": 128,
       "minLength": 1,

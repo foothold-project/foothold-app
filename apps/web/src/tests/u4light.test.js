@@ -28,3 +28,23 @@ describe('로봇 탭 u4 밝은 판 = DESIGN.md 밝음 1', () => {
     expect(at('.proto.light .u4 .views')).toMatch(/background:#F6F7F6/);
   });
 });
+describe('로봇 설정 창 어둠 판 (lead 15:30)', () => {
+  const css = readFileSync(join(__dirname, '..', 'screens', 'u4', 'u4.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? '';
+  const S = '.proto:not(.light) .u4 .modal[data-u4-tab="settings"]';
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  it('창은 어두운 바탕(밝은 유리 아님) · 제목 · 칸 글자 흰색', () => {
+    expect(at(S)).toMatch(/rgba\(12,15,20,\.95\)/);
+    expect(at(S)).not.toMatch(/rgba\(255,255,255,\.(72|48|8)\)/);
+    expect(at(`${S} .ttl`)).toMatch(/color:#fff/);
+    expect(at(`${S} .fld`)).toMatch(/color:#fff/);
+  });
+  it('기체번호 「없음」(.mu2) 은 그 바탕 위 4.5 이상', () => {
+    const m = at(S).match(/--mu2:rgba\((\d+),(\d+),(\d+),([\d.]+)\)/);
+    expect(m).not.toBeNull();
+    const bg = [12, 15, 20].map((v) => v * 0.95);   // 뒤가 검은 가림막일 때(가장 어두운 쪽)
+    const a = Number(m[4]), fg = [1, 2, 3].map((i, k) => Number(m[i]) * a + bg[k] * (1 - a));
+    expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});

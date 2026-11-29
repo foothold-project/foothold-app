@@ -426,17 +426,26 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
  *  논리는 pairing ManageRobot 과 같다(이름 PATCH · 연결 끊기 · 지우기 확인 · 담당 넘기기). 시안에 없는 것(확인 줄 · 결과 · 담당 넘기기 목록 · 총괄 담당 지정)은 그 아래 */
 /** 시뮬 연결 끊기 · 다시 연결은 총괄만(서버 ROBOT_WRITE 시뮬 갈래) */
 export const SIM_LINK_ADMIN = '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.';
-/** 시뮬 로봇 삭제는 누구도 못 함(서버: 운영자 403 · 총괄도 409 SIM_ROBOT_MANAGED · 시뮬 슬롯은 시뮬 관리자가 다룸) */
-export const SIM_NO_DELETE = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
+/** 로봇 보관(DELETE /robots/{id} · 서버 ROBOT_WRITE): 시뮬 · 데모 · 실기 모두 담당 또는 총괄(lead 15:31). 409 는 이 글로 */
+export const DEL_409: Record<string, string> = {
+  SIM_SLOT_BUSY: '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시',
+  VERSION_CONFLICT: '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다',
+};
+const delFail = (e: unknown) => { const f = e as ApiFail; return (f.status === 409 && DEL_409[f.code]) || robotFail(e); };
+/** 속도 한도(S19 RobotSummary · RobotPatch max_speed_mps): 0.2 ~ 1.5 m/s · null = 기본. 시뮬만 적용(실기 409) · 시뮬도 총괄만(담당 운영자 403) */
+export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
+export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
+export const SPEED_ADMIN = '총괄만 바꿀 수 있습니다';
+export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
-  const run = async (f: () => Promise<unknown>, ok: string) => {
+  const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
     setBusy(true); setAsk(null); setMsg(null);
     try { await f(); setMsg({ text: ok, ok: true }); c.refresh(); }
-    catch (e) { if ((e as ApiFail).code !== 'CANCELED') setMsg({ text: robotFail(e) }); }
+    catch (e) { if ((e as ApiFail).code !== 'CANCELED') setMsg({ text: fail(e) }); }
     finally { setBusy(false); }
   };
   const rename = () => {
@@ -449,13 +458,30 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   /** 기본 걷기 모드(W4 ②): PATCH default_gait · null = 정하지 않음(일정 · 임무가 모드를 안 고르면 서버 기본) */
   const setGait = (g: GaitName | null) => { if (g !== r.defaultGait) run(() => api.saveRobot(r.id, { default_gait: g }, c.cancel), '기본 걷기 모드를 바꿨습니다.'); };
   const look = useSimLook()(r);
-  // D22: 속도 한도 · 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
+  // 속도 한도(S19): 시뮬 · 총괄만 씀. 실기는 처음부터 잠금(서버 409 SPEED_CAP_REQUIRES_SIMULATION) · 담당 운영자도 잠금(403).
+  //   서버가 잠금 까닭으로 거절하면 그 자리에서 잠금. 옛 서버(칸 없음 = undefined)는 「서버에 아직 없음」
+  const [speed, setSpeed] = useState(r.maxSpeed == null ? '' : String(r.maxSpeed)), [speedLock, setSpeedLock] = useState('');
+  const speedWhy = speedLock || (!r.sim ? SPEED_REAL : !admin ? SPEED_ADMIN : '');
+  const speedFail = (e: unknown) => {
+    const f = e as ApiFail, lock = f.status === 409 && f.code === 'SPEED_CAP_REQUIRES_SIMULATION' ? SPEED_REAL : f.status === 403 ? SPEED_ADMIN : '';
+    if (lock) setSpeedLock(lock);
+    setSpeed(r.maxSpeed == null ? '' : String(r.maxSpeed));
+    return lock || robotFail(e);
+  };
+  const saveSpeed = () => {
+    if (speedWhy) return;
+    const v = speed.trim(), n = v === '' ? null : Number(v);
+    if (n !== null && !(n >= SPEED_MIN && n <= SPEED_MAX)) return setMsg({ text: SPEED_RANGE });
+    if (n === (r.maxSpeed ?? null)) return;
+    run(() => api.saveRobot(r.id, { max_speed_mps: n }, c.cancel), n === null ? '속도 한도를 기본으로 돌렸습니다.' : '속도 한도를 바꿨습니다.', speedFail);
+  };
+  // D22: 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
   const linkNow = (useLive(r.id).state as { metrics?: { link?: string | null } | null } | null | undefined)?.metrics?.link;
   const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 = 서버 ROBOT_WRITE: 시뮬은 총괄만(담당과 무관) · 실기는 담당(api.py authorize · lead 09:33 서버를 따름). 시뮬 운영자는 꺼짐 + 까닭 한 줄
   const link = r.sim ? admin : own, linkWhy = r.sim ? SIM_LINK_ADMIN : not;
-  const del = own && !r.sim, delWhy = r.sim ? SIM_NO_DELETE : not;   // 시뮬은 모두 꺼짐 + 까닭 한 줄(reviewer 낮음 · 서버 403 / 409 SIM_ROBOT_MANAGED)
+  const del = may, delWhy = not;   // 보관은 종류와 무관하게 담당 또는 총괄(서버 ROBOT_WRITE · lead 15:31)
   const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (k: 'cut' | 'delete') => (k === 'cut' ? linkWhy : delWhy);
   const press = (k: 'cut' | 'delete') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
@@ -463,7 +489,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
   const send = (k: 'cut' | 'delete') => {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
-    return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`);
+    return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), `${r.name} 로봇을 지웠습니다.`, delFail);
   };
   const owner = () => (own && !r.sim ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : why(own ? '시뮬 로봇은 담당을 넘기지 않습니다.' : not));
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings>
@@ -483,7 +509,12 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         <option value="">정하지 않음</option>{GAITS.map((x) => <option key={x.g} value={x.g}>{x.name}</option>)}</select>
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-gait>{r.defaultGait === undefined ? '서버에 값 없음' : GAITS.find((x) => x.g === r.defaultGait)?.name ?? '정하지 않음'}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>속도 한도</span>
-      <div className="fld mu2" data-u4-limit>서버에 아직 없음</div>
+      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit>서버에 아직 없음</div>
+        : speedWhy ? <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={speedWhy} data-u4-limit>{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
+          <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-u4-limit-why>{speedWhy}</span></div>
+        : <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={saveSpeed} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(); }} data-u4-limit />}
       <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
       <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
       <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>
@@ -498,13 +529,12 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(linkWhy))} data-u4-reconnect>다시 연결</div>}
     {r.sim && !admin && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-link-why>{SIM_LINK_ADMIN}</p>}
-    {r.sim && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-delete-why>{SIM_NO_DELETE}</p>}
     <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`
-        : `${r.name} 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.`}</span>
-      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
+        : `${r.name} 로봇을 보관합니다 · 기록은 남습니다${r.sim ? ' · 시뮬 몸도 내려갑니다' : ''}`}</span>
+      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
     {own && !r.sim && <TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} />}

@@ -1264,8 +1264,6 @@ export const EN: Record<string, string> = {
   '다시 연결했습니다.': 'Reconnected.',
   // 시뮬 연결은 총괄만(W3 09:50 · 서버 ROBOT_WRITE)
   '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.': 'Only an admin can disconnect or reconnect a sim robot.',
-  // 시뮬 로봇 삭제 없음(W3 13:19 · 서버 SIM_ROBOT_MANAGED)
-  '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.': 'Sim robots are managed by the sim manager and cannot be deleted here.',
   '속도 한도': 'Speed limit', '지금 링크': 'Current link', '네트워크 설정': 'Network settings', '서버에 아직 없음': 'Not on the server yet', '받은 값 없음': 'No value received',
   // 시뮬 = 실기(W3 09:40): 남이 띄운 시뮬 카드
   '띄운 사람만 조종할 수 있는 시뮬 로봇입니다.': 'Only the person who started this sim robot can drive it.',
@@ -1276,6 +1274,13 @@ export const EN: Record<string, string> = {
   '시뮬 로봇은 아직 영상 없음': 'No video from sim robots yet',
   // 시뮬 영상 S9 · S9b 뒤(reviewer 13:27)
   '시뮬 로봇은 카메라 영상 없음 · 라이다만': 'No camera video from sim robots · lidar only', '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요': 'Signed out, so video is not received · sign in again and reopen', '서버가 이 영상 채널을 받지 않습니다': 'The server does not accept this video channel', '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)': 'The server refused the video connection (permission or page address)', '로그인이 끝나 영상을 받지 않습니다': 'Signed out, so video is not received', '다시 로그인한 뒤 여세요': 'sign in again and reopen', '시뮬 로봇은 카메라 영상 없음': 'No camera video from sim robots', '라이다만': 'lidar only',
+  // 로봇 보관 409(W3 · lead 15:31)
+  '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
+  '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
+  // 속도 한도(S19 · W3 · lead 15:54)
+  '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots',
+  '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
+  '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
@@ -1876,6 +1881,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // S2 2 단계(W4 07:14)
   [/^우선 (\d+)$/, (m) => `Priority ${m[1]}`],
   [/^되살리지 못했습니다\. ([\s\S]+)$/, (m) => `Could not restore. ${en0(m[1])}`],
+  [/^(.+) 로봇을 보관합니다 · 기록은 남습니다( · 시뮬 몸도 내려갑니다)?$/, (m) => `Archive robot ${m[1]} · history is kept${m[2] ? ' · the sim body is taken down too' : ''}`],
   // 넓은 규칙(구체 규칙이 모두 못 맞을 때만 · 규칙 순서 시험 langorder)
   [/^(\d+)번 지점: (.+)$/, (m) => `Point ${m[1]}: ${part(m[2])}`],
   [/^([^→]+(?: → [^→]+)+)$/, (m) => `${m[1].split(' → ').map((x) => part(x)).join(' → ')}`],

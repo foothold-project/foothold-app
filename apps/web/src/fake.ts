@@ -16,6 +16,7 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
 export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
+  /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
   /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
   leaseActions?: string | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
@@ -115,6 +116,7 @@ export const robotName = (r: Pick<RobotSummary, 'id' | 'name' | 'simulation'>, s
 export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
+  maxSpeed: r.max_speed_mps,
   disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
   mission: r.current_run ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,
