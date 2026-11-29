@@ -6,11 +6,10 @@ import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2 } from '../../go2model';
-import { LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
+import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
 const SIM = 0x4c9bff;
-const HOT: Record<string, number> = { warn: 0xf2b705, hot: 0xff4d4f, ok: 0x00c389 };
 /** 부위 색: 이름(warn · hot · ok) 또는 색 번호 글(로봇 탭은 jointheat heatPaint 로 단계 색을 줌 · D4) */
 const hotHex = (lvl: string) => HOT[lvl] ?? Number(lvl);
 /** 관절 자리(세계 좌표) → 캔버스 px(왼쪽 위 기준) · 카메라 앞인지. 라벨이 매 틀 관절을 따라가게 */
