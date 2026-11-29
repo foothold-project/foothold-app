@@ -8,9 +8,13 @@ copy of sim_maps.archive_removed_worlds (migration branch). It must not import t
 current ORM or sim_maps, which follow head. World identity is read from the packaged
 static catalogue (worlds.json) the same way sim_maps.supported_world_ids names it.
 """
+import hashlib
 import json
+import math
 import os
 import re
+import struct
+import zlib
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -35,10 +39,87 @@ WORLD_FOLDER = Path(__file__).resolve().parents[3] / 'simmgr/worlds'
 MESSAGE = '시뮬 지형·지도 짝 정리'
 
 
+MAX_IMAGE = 8 * 1024 * 1024
+MAX_YAML = 16 * 1024
+MAX_DIMENSION = 4096
+PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
+NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
+
+
+def local_file(root, path):
+    result = (root / path).resolve(strict=True)
+    if not result.is_relative_to(root.resolve()):
+        raise ValueError('World asset escapes catalogue directory')
+    return result
+
+
+def map_yaml(data):
+    """map_files.map_yaml (frozen copy): a small ROS map YAML grammar."""
+    if len(data) > MAX_YAML:
+        raise ValueError('map YAML too large')
+    lines = data.decode('utf-8').splitlines()
+    found = {}
+    allowed = {'image', 'resolution', 'origin', 'negate', 'occupied_thresh', 'free_thresh', 'mode'}
+    for line in lines:
+        line = line.split('#', 1)[0].rstrip()
+        if not line:
+            continue
+        match = re.fullmatch(r'([a-z_]+):\s*(.+)', line)
+        if not match or match[1] not in allowed or match[1] in found:
+            raise ValueError('map YAML key, line or duplicate')
+        key, value = match.groups()
+        if key == 'origin':
+            match = re.fullmatch(r'\[\s*(' + NUMBER + r')\s*,\s*(' + NUMBER + r')\s*,\s*(' + NUMBER + r')\s*\]', value)
+            if not match:
+                raise ValueError('map YAML origin')
+            parsed = [float(v) for v in match.groups()]
+        elif key in ('image', 'mode'):
+            match = re.fullmatch(r"(?:([A-Za-z0-9_.-]+)|'([A-Za-z0-9_.-]+)'|\"([A-Za-z0-9_.-]+)\")", value)
+            if not match:
+                raise ValueError('map YAML string')
+            parsed = next(v for v in match.groups() if v is not None)
+            if key == 'image' and (parsed in ('.', '..') or not parsed.lower().endswith(('.png', '.pgm'))):
+                raise ValueError('map YAML image')
+            if key == 'mode' and parsed not in ('trinary', 'scale', 'raw'):
+                raise ValueError('map YAML mode')
+        elif key == 'negate':
+            if value not in ('0', '1'):
+                raise ValueError('map YAML negate')
+            parsed = int(value)
+        else:
+            if not re.fullmatch(NUMBER, value):
+                raise ValueError('map YAML number')
+            parsed = float(value)
+        values = parsed if isinstance(parsed, list) else [parsed]
+        if any(isinstance(v, float) and not math.isfinite(v) for v in values):
+            raise ValueError('map YAML number')
+        found[key] = parsed
+    if not {'resolution', 'origin', 'negate', 'occupied_thresh', 'free_thresh'} <= found.keys():
+        raise ValueError('map YAML required keys')
+    if not 0 < found['resolution'] <= 100 or not 0 <= found['free_thresh'] < found['occupied_thresh'] <= 1:
+        raise ValueError('map YAML resolution or thresholds')
+    return found
+
+
+def png_size(data):
+    """PNG signature and IHDR size with its CRC; the whole file is pinned by sha256 below."""
+    if not data.startswith(PNG_MAGIC) or len(data) < 33 or data[12:16] != b'IHDR':
+        raise ValueError('Static map image is not a PNG')
+    if zlib.crc32(data[12:29]) != struct.unpack('!I', data[29:33])[0]:
+        raise ValueError('Static map image header CRC')
+    width, height = struct.unpack('!II', data[16:24])
+    if not 1 <= width <= MAX_DIMENSION or not 1 <= height <= MAX_DIMENSION:
+        raise ValueError('Static map image size')
+    return width, height
+
+
 def supported_world_ids(folder=None):
     """Packaged world IDs plus the separately imported connected v5 building.
 
-    An invalid or empty catalogue raises before any archive operation."""
+    Same refusals as sim_maps.load_worlds for identity and map assets (YAML, image, sha256,
+    generated metadata), so a damaged or partial catalogue raises before any archive operation:
+    otherwise its missing worlds would look removed. Clearance, GLB and zone content checks stay
+    with the sync; they do not decide identity."""
     root = Path(folder or os.environ.get('FH_SIM_WORLDS_FOLDER') or WORLD_FOLDER).resolve(strict=True)
     catalog = json.loads((root / 'worlds.json').read_text())
     if catalog['schema'] != 'simmgr_static_worlds/1':
@@ -51,6 +132,26 @@ def supported_world_ids(folder=None):
         if key in seen:
             raise ValueError('Duplicate world floor')
         seen.add(key)
+        yaml_path = local_file(root, entry['gt_map'])
+        metadata = map_yaml(yaml_path.read_bytes())
+        if (metadata.get('mode'), metadata['negate'], metadata['free_thresh'], metadata['occupied_thresh']) != ('trinary', 0, .196, .65):
+            raise ValueError('Static occupancy thresholds differ from collision-map')
+        image = local_file(root, str(yaml_path.relative_to(root).parent / metadata['image']))
+        if image.stat().st_size > MAX_IMAGE:
+            raise ValueError('Static map image too large')
+        png = image.read_bytes()
+        width, height = png_size(png)
+        generated = json.loads(local_file(root, entry['map_metadata']).read_text())
+        floor = generated['floors'][entry['floor_id']]
+        if (floor['image_sha256'] != hashlib.sha256(png).hexdigest() or floor['floor_z'] != entry['floor_z']
+                or not math.isfinite(entry['floor_z']) or generated['size_pixels'] != [width, height]
+                or generated['origin'] != metadata['origin'] or generated['resolution'] != metadata['resolution']):
+            raise ValueError('Static map metadata does not match image/YAML/floor')
+        scenarios = json.loads(local_file(root, entry['scenarios']).read_text()) if entry.get('scenarios') else []
+        if len({s['id'] for s in scenarios}) != len(scenarios):
+            raise ValueError('Duplicate preset scenario')
+        if entry.get('zones'):
+            json.loads(local_file(root, entry['zones']).read_text())
     if not seen:
         raise ValueError('Static world catalogue must not be empty')
     return {world for world, _ in seen} | {'v5_building'}

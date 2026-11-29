@@ -1,5 +1,6 @@
 """Orphan-world repair against private PostgreSQL and synthetic registrations."""
 import json
+from pathlib import Path
 from importlib import import_module
 from uuid import UUID, uuid4
 
@@ -221,4 +222,60 @@ def test_connected_catalogue_supplements_static_and_sync_is_tenant_scoped(
             assert len(floors) == 3 and all(f.archived_at is None for f in floors)
             assert db.get(Floor, foreign_floor).archived_at is None
     finally:
+        engine.dispose()
+
+
+def packaged_copy(tmp_path):
+    """The packaged catalogue with only the files 0028 reads (no meshes or SDF)."""
+    import shutil
+    source = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
+    root = tmp_path / 'packaged-worlds'
+    catalog = json.loads((source / 'worlds.json').read_text())
+    needed = {'worlds.json'}
+    for entry in catalog['worlds'].values():
+        image = Path(entry['gt_map']).parent / next(line.split(':', 1)[1].strip() for line in
+            (source / entry['gt_map']).read_text().splitlines() if line.startswith('image:'))
+        needed |= {entry['gt_map'], str(image), entry['map_metadata']}
+        needed |= {entry[key] for key in ('scenarios', 'zones') if entry.get(key)}
+    for relative in needed:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / relative, root / relative)
+    return root, catalog
+
+
+def damage(root, catalog, how):
+    entry = catalog['worlds']['factory_zone/f2']
+    image = root / Path(entry['gt_map']).parent / next(line.split(':', 1)[1].strip() for line in
+        (root / entry['gt_map']).read_text().splitlines() if line.startswith('image:'))
+    if how == 'missing_asset':
+        image.unlink()
+    elif how == 'bad_hash':
+        image.write_bytes(image.read_bytes() + b'\0')
+
+
+@pytest.mark.parametrize('how', ['missing_asset', 'bad_hash'])
+def test_damaged_catalogue_refused_by_0028_before_any_archive(seeded, monkeypatch, tmp_path, how):
+    """Codex P2 (d26c27d9): a damaged or partial packaged list must not make its worlds look removed."""
+    migration = import_module('apps.server.migrations.versions.0028_sim_orphan_worlds')
+    root, catalog = packaged_copy(tmp_path)
+    assert migration.supported_world_ids(root) == supported_world_ids()  # the intact copy is accepted
+    damage(root, catalog, how)
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_SIM_WORLDS_FOLDER', str(root))
+    config = Config(str(CONFIG))
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0027')
+        with engine.begin() as conn:
+            for world in ('factory_zone', 'warehouse', 'rubble-gone'):
+                place(conn, seeded['org'], world, world=world, provenance='SIMULATION')
+        with pytest.raises((ValueError, OSError)):
+            command.upgrade(config, 'head')
+        with engine.connect() as conn:
+            assert one(conn, 'SELECT version_num FROM alembic_version') == '0027'
+            assert one(conn, 'SELECT count(*) FROM floors WHERE archived_at IS NOT NULL') == 0
+            assert one(conn, "SELECT count(*) FROM events WHERE code='SIM_PAIR_REPAIRED'") == 0
+    finally:
+        monkeypatch.delenv('FH_SIM_WORLDS_FOLDER')
+        command.upgrade(config, 'head')
         engine.dispose()
