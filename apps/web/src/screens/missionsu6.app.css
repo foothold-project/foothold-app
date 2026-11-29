@@ -60,7 +60,8 @@
 .proto.light.u6 .bk.k3{border-color:#DCE0DE;color:#8A918D}
 .proto.light.u6 .bk.k5, .proto.light.u6 .leg i[data-leg="k5"]{border-top-color:#DCE0DE;border-right-color:#DCE0DE;border-bottom-color:#DCE0DE;color:#8A918D}   /* 점검 띠(--warn)는 그대로 */
 .proto.light.u6 .mseg button.on,.proto.light.u6 .mseg span.on{background:#FFFFFF;color:#1F2421;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.proto.light.u6 .stat .lab,.proto.light.u6 .stat small{color:rgba(255,255,255,.75)}
+/* 밝은 판 경로 요약(밝은 유리 위): 흰 글 대신 기존 흐린 글 토큰 · W27 1130 */
+.proto.light.u6 .stat .lab,.proto.light.u6 .stat small{color:var(--mu2)}
 .proto.light.u6 .u6-hour{border-left-color:#E4E7E5!important;color:#5E6662!important}
 .u6 .u6-close{position:absolute;right:24px;top:76px;z-index:7}
 .u6 .band{z-index:6}
@@ -73,8 +74,6 @@
 .proto.light.u6 .seg2 button.on{background:#1F2421;color:#FFFFFF}
 .u6 .u6-kbd{display:inline-flex;min-width:26px;height:26px;padding:0 6px;border-radius:7px;align-items:center;justify-content:center;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);font:700 12px Inter Tight,Noto Sans KR,Noto Sans CJK KR}
 
-/* 예상이 없을 때는 값 자리(—)를 비워 아래 까닭 한 줄과 겹치지 않게 */
-.u6 .u6-est.none b{visibility:hidden}
 
 /* 시안 밖 · 새로 그림: 지도 확대 · 맞춤 · 실제 모습/장애물 지도 단추와 축척. 옛 앱 .btn 대신 시안 지도 위 칩(.chips span + .g)과 같은 값 */
 .u6 [data-map-ctl] .btn{height:34px;border-radius:11px;font-size:13px;font-weight:700;display:flex;align-items:center;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border:1px solid rgba(255,255,255,.85)!important;box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95);color:#1f2421}
