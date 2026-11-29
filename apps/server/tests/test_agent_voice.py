@@ -247,3 +247,16 @@ def test_stop_word_alias_keeps_stop_precedence(client, seeded, rt, monkeypatch):
                                    headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': followup,
                                             'x-fh-voice-names': quote('정지')})
             assert C.VoiceResult.model_validate(response.json()).command == 'stop', followup
+
+
+def test_overlapping_aliases_keep_stop_on_the_server(client, seeded, rt, monkeypatch):
+    # Codex 28 차 P1: 긴 별명 「풋홀드 정지」 가 정지를 먹어 「뒤로」 가 되지 않게.
+    from urllib.parse import quote
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '풋홀드,풋홀드 정지')
+    with agent(client, seeded):
+        for followup in ('1', '0'):
+            rt.voice = Fake('헤이 풋홀드 정지, 뒤로 가')
+            response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                                   headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-followup': followup,
+                                            'x-fh-voice-names': quote('풋홀드,풋홀드 정지')})
+            assert C.VoiceResult.model_validate(response.json()).command == 'stop', followup

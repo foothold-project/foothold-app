@@ -1280,3 +1280,29 @@ def test_movement_rechecks_age_on_the_hub_loop(h):
             return orig(job)
         r._on_loop = late
         assert r.handle(tone(0.5), captured_at=99.0) == 'stale'
+
+
+def test_overlapping_aliases_keep_stop():
+    # Codex 28 차 P1: 「풋홀드」 · 「풋홀드 정지」 둘 다 이름이면 「헤이 풋홀드 정지, 뒤로 가」 는 정지 (긴 별명이 정지를 먹지 않게).
+    from foothold_agent.voice.wake import stop_said, stop_in_follow_up
+    names = ['풋홀드', '풋홀드 정지']
+    assert stop_said('헤이 풋홀드 정지, 뒤로 가', names)
+    assert stop_in_follow_up('헤이 풋홀드 정지, 뒤로 가', names)
+
+
+def test_spool_input_still_ages_movement(h):
+    # Codex 28 차 P2: 받은 시각이 없는 입력 (spool) 도 말 끝을 받은 runner 시각으로 기한을 본다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드 앞으로 가']), relay)
+    seen = []
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        r.threaded_replies = False
+        r.handle = lambda *args, **kw: seen.append(kw.get('captured_at'))
+        for part in (quiet(1), tone(0.6), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        if r.worker is not None:
+            r.worker.join(2)
+    assert seen and seen[0] is not None

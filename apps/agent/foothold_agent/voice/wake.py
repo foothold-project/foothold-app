@@ -31,9 +31,18 @@ def stop_said(text, names, threshold=0.75):
     """정지 말만 이거나 「헤이 <이름> + 정지 말」 이면 True (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1)."""
     if stop_phrase(text):
         return True
-    hit = match(text, names, threshold)
     # 이름을 부른 뒤에는 보통 정지 규칙 (정지 낱말이 들어 있으면): 「헤이 풋홀드 제발 멈춰」 (Codex 8 차 P1)
-    return hit is not None and any(w in flat(hit[1]) for w in STOP_WORDS)
+    return stop_after_a_name(text, names, threshold)
+
+
+def stop_after_a_name(text, names, threshold=0.75):
+    """이름 하나하나로 맞춰 보아 어느 하나라도 남은 글에 정지 낱말이 있으면 True.
+    별명이 겹칠 때 (풋홀드 · 풋홀드 정지) 긴 별명이 정지 낱말을 먹지 않게 (Codex 28 차 P1)."""
+    for name in names:
+        hit = match(text, [name], threshold)
+        if hit is not None and any(w in flat(hit[1]) for w in STOP_WORDS):
+            return True
+    return False
 
 
 def stop_in_follow_up(text, names, threshold=0.75):
@@ -41,9 +50,12 @@ def stop_in_follow_up(text, names, threshold=0.75):
     이름 안의 정지 낱말 (정지봇) 은 보지 않는다."""
     if stop_said(text, names, threshold):
         return True
+    if stop_after_a_name(text, names, threshold):
+        return True
     hit = match(text, names, threshold)
-    rest = hit[1] if hit is not None else flat(text)
-    return any(w in rest for w in STOP_WORDS)
+    if hit is not None:  # 이름 안의 정지 낱말 (정지봇) 은 보지 않는다
+        return False
+    return any(w in flat(text) for w in STOP_WORDS)
 
 
 def flat(text):

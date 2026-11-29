@@ -40,7 +40,7 @@ def names(realtime, robot_id):
 
 
 def install(app, realtime, api_error, stop_records):
-    from apps.agent.foothold_agent.voice.wake import HEY, match, stop_phrase
+    from apps.agent.foothold_agent.voice.wake import HEY, match, stop_after_a_name, stop_phrase
 
     @app.post('/api/v1/robots/{robot_id}/voice/wake')
     async def voice_wake(robot_id: UUID, request: Request):
@@ -100,4 +100,7 @@ def install(app, realtime, api_error, stop_records):
                 hit = bare  # 「정지봇 앞으로 가」: 이름 안의 「정지」 로 서지 않게 로봇과 같이 이름을 뺌 (Codex 23 차 P2)
         elif followup != '0' and hit is not None and not lead.startswith(HEY) and (parse(hit[1]) is None or parse(transcript) is not None):
             hit = None  # 모름 · 「헤이」 없음: 통째로 명령이면 그대로 (별명 「왼쪽으로」 + 「왼쪽으로 돌아」 는 왼쪽 · Codex 11 차 P2)
-        return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')
+        command = parse(hit[1] if hit is not None else transcript)
+        if command != 'stop' and hit is not None and stop_after_a_name(transcript, strip_names, threshold):
+            command = 'stop'  # 별명이 겹쳐 긴 별명이 정지를 먹어도 정지 (로봇과 같은 판정 · Codex 28 차 P1)
+        return result(transcript, command).model_dump(mode='json')

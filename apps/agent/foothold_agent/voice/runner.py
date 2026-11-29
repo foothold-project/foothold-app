@@ -349,7 +349,9 @@ class Runner:
                 with self.pending_lock:
                     self.reply_spans.append(span)
 
-                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window, captured=at):
+                # 받은 시각이 없는 입력 (spool) 은 말 끝을 본 지금으로 기한을 잰다 (Codex 28 차 P2)
+                def work(audio=audio, mark=mark, heard=heard, span=span, followup=window,
+                         captured=at if at is not None else t0):
                     try:
                         self.handle(audio, mark, heard, followup=followup, captured_at=captured)
                     finally:
@@ -382,7 +384,10 @@ class Runner:
         if check(heard, self.flow.names, self.flow.threshold):
             seg.reset()
             self.roll_next = self.ROLL_FRAMES
-            self._stop_now(heard)
+            # 정지 대답의 메아리면 정지는 하되 대답은 다시 내지 않는다 (완성된 말과 같은 판정 · Codex 28 차 P2)
+            now_echo = self.now() < self.echo_until or self.replying()
+            kinds = self._overlaps_reply(self.seg_from, self.now())
+            self._stop_now(heard, quiet=bool(kinds & {'stop'}) or (now_echo and self.last_reply == 'stop'))
             return True
         return False
 
