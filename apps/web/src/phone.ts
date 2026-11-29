@@ -37,7 +37,8 @@ export type Link = {
 export type Sim = {
   step: Step; catalog: SimCatalog | null; worldsOk: boolean; mine: SimRobot[]; listed: boolean; err: string; robot: SimRobot | null; since: number; link: Link | null;
   /** STOP: agent = 에이전트에 직접 보냄, cleanup = 로봇에 연결 전이라 명령 없이 그 슬롯을 정리(서버 STOP 경로는 쓰지 않음 — ADR-002 §5) */
-  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 의 확인(STOP 연결 = 보고 연결 · 잠금 · 출력 0) 글과 그 시각. 다시 연결(fresh) · 실패한 다시 시도에도 남는 이력. 로봇이 풀리거나 출력이 다시 나면 지움 */ seen?: { text: string; at: string } } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
+  stop: { at: number; via: 'agent' | 'cleanup' | 'none'; g0?: number; conn?: number; latched?: true; /** 이 STOP 의 확인(STOP 연결 = 보고 연결 · 잠금 · 출력 0) 글과 그 시각. 다시 연결(fresh) · 실패한 다시 시도에도 남는 이력. 로봇이 풀리거나 출력이 다시 나면 지움 */ seen?: { text: string; at: string };
+    /** 확인됐다가 잠긴 채 출력이 다시 남(at = 확인 시각 · back = 다시 난 시각): 「확인 못 받음」 과 가름(Codex 4e5342bd P2 · F-COM-02) */ undone?: { at: string; back: string } } | null;   // g0·conn = STOP 때 stop_gen·연결(gen), latched = 그 뒤 새 세대 잠금을 이 연결에서 받음. none = 실기에 연결 전(보낼 길 없음)
   /** 이 시각(단조) 전에는 다시 연결하지 않는다(1013 뒤 늘리는 간격·출입증 429 retry_after) */
   retryAt: number;
   /** 관리자 remaining_s를 받은 뒤의 단조 시계 기한(폰 UTC 시계와 무관). */
@@ -116,7 +117,7 @@ export function simStopText(s: Sim) {
   if (s.link?.at === 'open' && p.conn !== gen) {
     const st = s.link.st;   // 다시 연결하면 link 는 새것(fresh · st null)이라 이 보고는 늘 새 연결의 것
     const now = st ? `지금 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '새 연결의 보고를 기다립니다';
-    return `다시 연결됨 · ${now} · ${p.seen ? `이력 ${p.seen.at} STOP 확인: ${p.seen.text}` : '이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다'}`;
+    return `다시 연결됨 · ${now} · ${p.seen ? `이력 ${p.seen.at} STOP 확인: ${p.seen.text}` : p.undone ? undoneText(p.undone) : '이전 연결의 STOP 은 로봇 확인 전에 끊겼습니다'}`;
   }
   if (s.link?.at === 'open') return t;
   // 끊긴 뒤(조종 화면 · 앱 오류 안내 같은 글): 이 STOP 의 보고를 받았으면 그 확인과 지금 모름을 나눠 씀(STOP 연결 = 보고 연결 · 중계가 닫혀 gen 이 바뀌어도), 못 받았으면 확인 못 함(F-COM-02)
@@ -126,8 +127,11 @@ export function simStopText(s: Sim) {
   const st = s.link?.st, other = st && s.link!.stConn !== p.conn
     ? ` · 마지막으로 받은 보고(새 연결): 로봇 ${st.latched ? '잠김' : '풀림'} · 출력 ${st.applied?.length ? (st.applied.every((v) => v === 0) ? '0' : '있음') : '보고 없음'}` : '';
   return p.seen ? `지금 상태는 알 수 없습니다(연결 끊김)${other} · 이력 ${p.seen.at} STOP 확인: ${p.seen.text}`
+    : p.undone ? `지금 상태는 알 수 없습니다(연결 끊김)${other} · ${undoneText(p.undone)}`
     : `■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.${other}`;
 }
+/** 확인됐다가 잠긴 채 출력이 다시 난 STOP 의 이력 한 토막(「확인 전에 끊김」 과 다름) */
+const undoneText = (u: { at: string; back: string }) => `이력 ${u.at} STOP 확인 · ${u.back} 잠긴 채 출력이 다시 나옴`;
 function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   if (!p) return '';
   if (p.via === 'none') return '■ 로봇에 연결되지 않아 정지 명령을 보낼 길이 없습니다. 로봇은 폰 입력이 끊기면 스스로 멈춥니다(실기 미검증). 현장 비상 정지 수단을 쓰세요.';
@@ -464,7 +468,7 @@ function onMsg(raw: string) {
     // 확인한 STOP 뒤 한 연결에서 잠김 → 풀림을 봄(사람이 풂 · 어느 연결이든): 이 STOP 은 끝 · 옛 확인을 마지막 보고처럼 내지 않음.
     // 새 연결의 첫 보고가 풀림인 것만으로는 지우지 않는다(옛 소켓 잠금으로 STOP 을 지우지 않음 · stopNote)
     if (S.stop?.seen && st.latched === false && l.st?.latched === true) set({ stop: null });
-    else if (S.stop?.seen && !zero) set({ stop: { ...S.stop, seen: undefined } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님
+    else if (S.stop?.seen && !zero) set({ stop: { ...S.stop, seen: undefined, undone: { at: S.stop.seen.at, back: new Date().toTimeString().slice(0, 8) } } });   // 확인 뒤 출력이 다시 남: 옛 확인은 지금 것이 아님 · 「확인됐다가 뒤집힘」 이력으로
     if (S.stop && reportedIn(S) && st.latched && zero && !S.stop.seen) set({ stop: { ...S.stop, seen: { text: stopBase(S), at: new Date().toTimeString().slice(0, 8) } } });
     guardRun();
     // 같은 연결에서 이 STOP 뒤 세대(stop_gen > g0)의 잠금을 받은 뒤 latched=false 가 와야 STOP 안내를 지운다. 옛 세대·옛 연결의 보고로는 지우지 않는다

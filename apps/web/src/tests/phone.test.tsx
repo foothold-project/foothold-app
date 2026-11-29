@@ -850,6 +850,32 @@ describe('시뮬 직결 실패', () => {
     act(() => a.drop(1006)); await flush();
     expect(simStopText(sim.get())).toBe('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
   });
+  it('STOP 확인 → 잠긴 채 출력이 다시 남 → 끊김 → 다시 연결: 「확인 전에 끊김」 이 아니라 「확인됐다가 출력이 다시 남」 이력 (Codex 4e5342bd P2 · F-COM-02)', async () => {
+    const a = await launch();
+    await drive(a);
+    await click($('[data-stop]'));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    const b = agents().slice(-1)[0]; b.auto = agentAuto;
+    act(() => b.open()); await flush();
+    await recv(b, welcome());
+    const hist = / · 이력 \d\d:\d\d:\d\d STOP 확인 · \d\d:\d\d:\d\d 잠긴 채 출력이 다시 나옴$/;
+    let t = simStopText(sim.get());
+    expect(t).not.toContain('확인 전에 끊겼습니다');
+    expect(t).toMatch(new RegExp('^다시 연결됨 · 새 연결의 보고를 기다립니다' + hist.source.slice(0)));
+    await recv(b, phoneState({ lease_id: null, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
+    t = simStopText(sim.get());
+    expect(t).toMatch(new RegExp('^다시 연결됨 · 지금 보고\\(새 연결\\): 로봇 잠김 · 출력 0' + hist.source));
+    expect(en(t)).not.toMatch(/[가-힣]/);
+    expect(en(t)).toMatch(/STOP confirmed · \d\d:\d\d:\d\d output resumed while latched$/);
+    act(() => b.drop(1006)); await flush();   // 새 연결도 끊김: 확인 못 받음 글이 아니라 같은 이력
+    t = simStopText(sim.get());
+    expect(t).not.toContain('확인 전에 연결이 끊겼습니다');
+    expect(t).toMatch(new RegExp('^지금 상태는 알 수 없습니다\\(연결 끊김\\) · 마지막으로 받은 보고\\(새 연결\\): 로봇 잠김 · 출력 0' + hist.source));
+    expect(en(t)).not.toMatch(/[가-힣]/);
+  });
   it('STOP 을 보낸 연결과 보고를 보낸 연결이 같아야 확인: 다시 연결한 새 연결의 잠금은 옛 STOP 의 확인이 아님(reviewer 9ea2b5e9)', async () => {
     const a = await launch();
     await drive(a);
