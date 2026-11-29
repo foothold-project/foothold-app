@@ -13,6 +13,7 @@ import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdr
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
 import { barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
+import { mountSplat } from '../screens/u4/splatview';
 import { rt } from '../rt';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
@@ -20,6 +21,7 @@ import u4src from '../screens/u4/robotu4.tsx?raw';
 import { WALK_MIN_SPEED } from '../proto/u5';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
 
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
@@ -435,13 +437,78 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   const ASG = (id: string) => ({ id, status: 'ACTIVE', scenario_id: 's1', scenario_version: 2, effective_scenario_version: 2, scenario_name: '공정 순찰 A', robot_id: 'r7' });
   const spies: { mockRestore(): void }[] = [];
   const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
-  function board(asg: object[], wps: object[]) {
-    spies.push(vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'assignments').mockResolvedValue(asg as never),
+  function board(asg: object[], wps: object[], version: typeof V & { splat_sha256?: string | null } = V) {
+    spies.push(vi.spyOn(api, 'version').mockResolvedValue(version as never), vi.spyOn(api, 'assignments').mockResolvedValue(asg as never),
       vi.spyOn(api, 'plan').mockResolvedValue({ waypoints: wps } as never));
   }
   afterEach(() => { spies.splice(0).forEach((x) => x.mockRestore()); });
   const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
   const withRun = () => ON.map((r) => (r.id === 'r7' ? { ...r, run: RUN } : r));
+
+  it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
+    const version = { ...V, splat_sha256: 'a'.repeat(64) };
+    const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
+    spies.push(get);
+    board([], [], version);
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    expect($('[data-u4-splat-toggle]')).toBeNull();
+    click($('[data-view="map"]')!);
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    const toggle = $('[data-u4-splat-toggle]');
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
+    expect(get).not.toHaveBeenCalled();
+    click(toggle!);
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('true');
+    expect($('canvas[data-u4-splat="loading"]')).not.toBeNull();
+    await act(async () => { await import('../screens/u4/splatview'); });
+    const canvas = $('canvas[data-u4-splat="ready"]');
+    const [, signal] = get.mock.calls[0];
+    expect(get).toHaveBeenCalledWith('v1', signal);
+    expect(canvas).not.toBeNull();
+    expect(mountSplat).toHaveBeenCalledWith(canvas, bytes, signal, expect.any(Function));
+    click($('[data-view="rgb"]')!);
+    expect(signal?.aborted).toBe(true);
+    expect($('canvas[data-u4-splat], [data-u4-splat-toggle]')).toBeNull();
+  });
+
+  it('A18 · 3DGS가 없는 층에서는 기존 지도, 지도판도 없으면 빈 지도 표시', async () => {
+    const version = { ...V, splat_sha256: null };
+    const get = vi.spyOn(api, 'splat');
+    spies.push(get);
+    board([], [], version);
+    mount('u-park'); serve('r7');
+    click($('[data-view="map"]')!);
+    expect($('[data-u4-map=""]')).not.toBeNull();
+    expect(text($('[data-u4-mapname]'))).toBe('지도 없음');
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    expect($('[data-u4-splat-toggle], canvas[data-u4-splat]')).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('A18 · 3DGS 요청 실패 시 지도를 남기고 다시 시도할 수 있음', async () => {
+    const get = vi.spyOn(api, 'splat').mockRejectedValue(new Error('unavailable'));
+    spies.push(get);
+    board([], [], { ...V, splat_sha256: 'a'.repeat(64) });
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    click($('[data-view="map"]')!);
+    const toggle = $('[data-u4-splat-toggle]')!;
+    click(toggle);
+    await flush();
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    expect($('canvas[data-u4-splat]')).toBeNull();
+    expect(text($('.u4-splat-status'))).toBe('3DGS를 열 수 없어 지도를 표시합니다.');
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    get.mockResolvedValue(new ArrayBuffer(32));
+    click(toggle);
+    await flush();
+    expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
+  });
 
   it('무대 시점 고르개(팀장 14:33): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
