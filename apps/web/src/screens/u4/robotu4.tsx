@@ -401,6 +401,8 @@ const CHECK_NAME: Record<string, string> = { wifi: 'Wi-Fi', server: '서버', ag
  *  논리는 pairing ManageRobot 과 같다(이름 PATCH · 연결 끊기 · 지우기 확인 · 담당 넘기기). 시안에 없는 것(확인 줄 · 결과 · 담당 넘기기 목록 · 총괄 담당 지정)은 그 아래 */
 /** 시뮬 연결 끊기 · 다시 연결은 총괄만(서버 ROBOT_WRITE 시뮬 갈래) */
 export const SIM_LINK_ADMIN = '시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.';
+/** 시뮬 로봇 삭제는 누구도 못 함(서버: 운영자 403 · 총괄도 409 SIM_ROBOT_MANAGED · 시뮬 슬롯은 시뮬 관리자가 다룸) */
+export const SIM_NO_DELETE = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
@@ -425,7 +427,8 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const not = admin && !r.sim && r.owner ? ADMIN_LATER : admin && !r.sim ? '담당 없는 실기는 아래에서 담당을 지정합니다.' : '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 = 서버 ROBOT_WRITE: 시뮬은 총괄만(담당과 무관) · 실기는 담당(api.py authorize · lead 09:33 서버를 따름). 시뮬 운영자는 꺼짐 + 까닭 한 줄
   const link = r.sim ? admin : own, linkWhy = r.sim ? SIM_LINK_ADMIN : not;
-  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : own), cant = (k: 'cut' | 'delete') => (k === 'cut' ? linkWhy : not);
+  const del = own && !r.sim, delWhy = r.sim ? SIM_NO_DELETE : not;   // 시뮬은 모두 꺼짐 + 까닭 한 줄(reviewer 낮음 · 서버 403 / 409 SIM_ROBOT_MANAGED)
+  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (k: 'cut' | 'delete') => (k === 'cut' ? linkWhy : delWhy);
   const press = (k: 'cut' | 'delete') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
   const askOk = !ask || can(ask);
@@ -455,12 +458,13 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
 {may && <>    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
-        aria-disabled={!own || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
+        aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
     </div>
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(linkWhy))} data-u4-reconnect>다시 연결</div>}
     {r.sim && !admin && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-link-why>{SIM_LINK_ADMIN}</p>}
+    {r.sim && <p className="mu" style={{ fontSize: '12.5px', marginTop: '10px' }} data-u4-delete-why>{SIM_NO_DELETE}</p>}
     <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'

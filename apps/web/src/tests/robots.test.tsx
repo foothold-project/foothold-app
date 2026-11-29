@@ -551,7 +551,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     }
     expect(s.querySelector('[data-u4-link-why]')!.textContent).toBe('시뮬 로봇의 연결 끊기 · 다시 연결은 총괄만 할 수 있습니다.');
     expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);
-    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBeNull();   // 지우기는 담당 그대로(이 단위 밖)
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');   // 시뮬 삭제는 누구도(아래 시험)
     act(() => root?.unmount()); root = null; box.remove();
 
     let code = 204, why = '';
@@ -618,6 +618,32 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
       act(() => root?.unmount()); root = null; box.remove();
     }
+  });
+  it('시뮬 「로봇 삭제」 는 운영자(담당) · 총괄 모두 꺼짐 + 까닭 한 줄 · 보낸 요청 0 · 실기 담당은 그대로 확인 → DELETE (서버 403 · 409 SIM_ROBOT_MANAGED · reviewer 낮음)', async () => {
+    const SIMR = robot('s-1', '창고 시뮬', LEE, { simulation: true } as Partial<RobotSummary>);
+    const why = '시뮬 로봇은 시뮬 관리자가 다루어 여기서 지울 수 없습니다.';
+    for (const me of [LEE, KIM]) {
+      serve(signedIn(me, [SIMR], { 'DELETE /robots/s-1': err(me === KIM ? 409 : 403, me === KIM ? 'SIM_ROBOT_MANAGED' : 'FORBIDDEN', 'x') }));
+      await open('#/fleet');
+      const s = await settings();
+      const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(s.querySelector('[data-u4-delete-why]')!.textContent).toBe(why);
+      await click(b);
+      expect(s.querySelector('[role="group"][aria-label="확인"]')).toBeNull();
+      expect(s.querySelector('.fh-msg')!.textContent).toBe(why);
+      expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+    serve(signedIn(LEE, [RA], { 'DELETE /robots/r-a': { status: 204 } }));
+    await open('#/fleet');
+    const s = await settings();
+    expect(s.querySelector('[data-u4-delete-why]')).toBeNull();
+    const b = s.querySelector<HTMLElement>('[data-u4-delete]')!;
+    expect(b.getAttribute('aria-disabled')).toBeNull();
+    await click(b);
+    await click([...s.querySelectorAll('button')].find((x) => x.textContent === '지우기')!);
+    expect(sent('DELETE', '/robots/r-a')).toHaveLength(1);
   });
   it('다시 연결 단추는 끊지 않은 시뮬 · 실기에는 없음', async () => {
     serve(signedIn(LEE, [robot('s-2', '시뮬 둘', LEE, { simulation: true, disconnected_at: null } as Partial<RobotSummary>)]));
