@@ -15,14 +15,22 @@ export const reason = (c: Pick<EventClip, 'status' | 'reason'>) =>
       : c.reason && REASON[c.reason] ? REASON[c.reason] : '클립이 아직 없습니다.';
 export const fail = (e: unknown) => (e instanceof ApiFail ? e.message : '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.');
 
+export const videoOf = (e: Ev) => {
+  const log = e.data?.joint_log;
+  return log && typeof log === 'object' && 'video' in log ? log.video : null;
+};
+/** 재생 가능한 클립(서버 has_clip 과 같은 표지 · bundle5g events_api): data.joint_log.video.id 가 있음. data.clip 참은 «남겨 달라» 는 요청일 뿐 */
+export const playable = (e: Ev) => { const v = videoOf(e); return !!v && typeof v === 'object' && 'id' in v && typeof v.id === 'string' && v.id !== ''; };
+/** 클립 칸을 여는 사건: 클립을 요청했거나(data.clip 참) 영상이 있음(시뮬 이력은 clip 표지 없이 영상만 올 수 있다). PC 기록(historyu8) · 기록 표(records) · 폰 기록(phonehistory) 이 이 한 함수를 부른다 */
+export const clipEvent = (e: Ev) => e.data?.clip === true || playable(e);
 type Got<T> = { ok: T } | { why: string } | null;
-/** 표 «내용» 칸의 클립 자리. data.clip === true 인 사건만 단추, 누를 때 클립 목록 · 관절 기록을 받는다(줄마다 미리 부르지 않음) */
+/** 표 «내용» 칸의 클립 자리. 클립 사건(clipEvent: data.clip 참 또는 영상 id)만 단추, 누를 때 클립 목록 · 관절 기록을 받는다(줄마다 미리 부르지 않음) */
 export function Clip({ e, cancel }: { e: Ev; cancel?: AbortSignal }) {
   const [open, setOpen] = useState(false), [clip, setClip] = useState<Got<EventClip | undefined>>(null), [joint, setJoint] = useState<Got<JointLogReplay>>(null);
   const robot = e.robot_id;
   // false = 영상 없이 남긴 사건(정보 · 클립 안 고름) → «기록만». 값이 없거나 참 · 거짓이 아니면 클립 칸 없음(계약 밖 모양을 영상으로 보지 않음)
-  if (e.data?.clip === false) return <span className="lbl rc-none">기록만</span>;
-  if (e.data?.clip !== true || !robot) return null;
+  if (!clipEvent(e)) return e.data?.clip === false ? <span className="lbl rc-none">기록만</span> : null;
+  if (!robot) return null;
   const load = () => {
     setOpen(true); setClip(null); setJoint(null);
     records.clips(robot, cancel, e.data?.sim_history ? e.id : undefined).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));

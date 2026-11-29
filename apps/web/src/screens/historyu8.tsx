@@ -17,7 +17,7 @@ import { idleSim, myRobots, robotStatus } from '../fake';
 import { inApp } from '../screens';
 import { useTheme } from '../theme';
 import { RunReportU15 } from './runreport';
-import { fail, reason } from './records';
+import { clipEvent, fail, playable, reason, videoOf } from './records';
 import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
 
@@ -94,14 +94,6 @@ function noClip(e: Ev): [string, string] {
   if (e.data?.clip === false) return e.severity === 'INFO' ? ['정보 단계', '기록만'] : e.severity === 'WARN' ? ['골라서 · 안 남김', '안 남김'] : ['안 남김', '안 남김'];
   return e.severity === 'INFO' ? ['정보 단계', '기록만'] : ['클립 없음', '기록만'];
 }
-const videoOf = (e: Ev) => {
-  const log = e.data?.joint_log;
-  return log && typeof log === 'object' && 'video' in log ? log.video : null;
-};
-/** 재생 가능한 클립(서버 has_clip 과 같은 표지 · bundle5g events_api): data.joint_log.video.id 가 있음. data.clip 참은 «남겨 달라» 는 요청일 뿐 */
-const playable = (e: Ev) => { const v = videoOf(e); return !!v && typeof v === 'object' && 'id' in v && typeof v.id === 'string' && v.id !== ''; };
-/** 클립 칸을 여는 사건: 클립을 요청했거나(data.clip 참) 영상이 있음(시뮬 이력은 clip 표지 없이 영상만 올 수 있다) */
-const clipEvent = (e: Ev) => e.data?.clip === true || playable(e);
 function clipDuration(e: Ev) {
   const video = videoOf(e);
   if (!video || typeof video !== 'object' || !('id' in video) || typeof video.id !== 'string' ||
