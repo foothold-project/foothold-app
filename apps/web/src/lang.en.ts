@@ -283,7 +283,7 @@ export const EN: Record<string, string> = {
   '꼭짓점 끌기': 'Drag vertex',
   '앞 카메라 · 멈춤': 'Front camera · Paused',
   // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
-  '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.',
+  '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.', '리모컨으로 조종 중입니다': 'The remote control is driving.',
   // 넘겨받기(mai 20:09 · 같은 사람 다른 기기)
   '휴대폰에서 조종 중입니다. 여기로 가져올까요? 휴대폰 조종은 끝납니다': 'Your phone has control. Take it here? Driving on the phone will end.',
   'PC 에서 조종 중입니다. 여기로 가져올까요? PC 조종은 끝납니다': 'Your PC has control. Take it here? Driving on the PC will end.',

@@ -59,6 +59,8 @@ export type Live = {
   actions: LeaseAction | null;
   /** 같은 사람이 다른 기기에서 쥠(서버 409 LEASE_HELD · 넘겨받기 mai 20:09). 「가져오기」 확인 창 · kind = 쥔 기기(서버 client_kind · 모르면 none) */
   handover?: { kind: DeviceKind } | null;
+  /** REMOTE_HELD 거절을 받음(state.remote_held false 가 오면 지움) */
+  remote?: boolean;
 };
 /** 쥔 기기 종류(서버 client_kind 'web' · 'app'). 칸이 없거나 모르는 값 = none(「다른 기기」 글) */
 export type DeviceKind = 'web' | 'app' | 'none';
@@ -90,7 +92,12 @@ export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   return q.assignee ? `${who} 가 ${q.assignee} 담당 로봇 ${name} 조종권을 요청했습니다` : `${who} 가 ${name} 조종권을 요청했습니다`;
 };
 export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.', LEASE_RECALLING = '조종권을 회수하는 중입니다.';
+/** A4 리모컨 우선(서버 1057be47): 리모컨이 쥔 동안 화면 조종 · 입력은 서버가 REMOTE_HELD 로 거절. STOP 은 그대로 */
+export const REMOTE_TEXT = '리모컨으로 조종 중입니다';
+/** state.remote_held true, 또는 REMOTE_HELD 거절을 받은 뒤 state.remote_held false 가 오기 전(null · 없음 = 관측 없음 → 거절 기록만 봄) */
+export const remoteHeld = (id: string) => { const l = get(id), v = l.state?.remote_held; return v === true || (!!l.remote && v !== false); };
 export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {
+  if (remoteHeld(r.id)) return REMOTE_TEXT;
   const l = get(r.id), la = leaseNow(r), h = holderOf({ id: r.id, holder: r.holder ?? null }),   // 실시간 lease 프레임을 받았으면 그 값(holder null = 아무도 안 쥠 · 낡은 목록 값으로 막지 않음 · Codex P2 16:41)
     otherHolds = h?.type === 'USER' && h.id !== me, asked = !!l.outgoing || la === 'cancel';
   if (!(otherHolds || asked || (!!h && (la === 'request' || la === 'recall')))) return '';   // request · recall 은 쥔 사람이 있을 때만 뜻이 있음(요청이 끝난 뒤 rt 가 미리 둔 request 로 빈 로봇을 막지 않음)
@@ -107,6 +114,7 @@ const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0
 /** 서버 오류 code → 무엇이 + 어떻게(03 U8). 없으면 서버 message 그대로 */
 const TEXT: Record<string, string> = {
   LEASE_HELD: '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.',
+  REMOTE_HELD: REMOTE_TEXT,
   LEASE_REQUEST_COOLDOWN: `요청이 거절·시간 초과·취소로 끝난 뒤 ${COOLDOWN_S}초 안에는 다시 요청할 수 없습니다. 잠시 뒤 다시 누르세요.`,
   LEASE_REQUEST_PENDING: '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.',
   LEASE_REQUEST_STALE: '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.',
@@ -140,6 +148,7 @@ export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('
 const say = (e?: ErrorBody | null) => (e && (TEXT[e.code] ?? e.message)) || '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.';
 const RESULT_ERR: Record<string, string> = {
   STOP_CONFIRM_FAILED: FAIL_TEXT,
+  REMOTE_HELD: REMOTE_TEXT,
   STOP_REF_EXHAUSTED: '로봇을 다시 연결해야 조종권을 줄 수 있습니다. 현장에서 로봇 연결을 확인하세요.',
 };
 
@@ -285,7 +294,9 @@ function sendCmd(id: string, lease: string, axes: number[]) {
 function send(body: Record<string, unknown>, done?: (r: ScreenReply) => void, requestId?: string) {
   const id = requestId ?? String(++n);
   if (sock?.readyState !== 1) { done?.({ t: 'reply', id, ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }); return false; }
-  if (done) waiting.set(id, done);
+  const robot = typeof body.robot === 'string' ? body.robot : null;
+  const fin = robot ? (r: ScreenReply) => { if (r.error?.code === 'REMOTE_HELD') set(robot, { remote: true }); done?.(r); } : done;   // 어느 명령이든 REMOTE_HELD = 리모컨이 쥠
+  if (fin && (done || body.t !== 'cmd')) waiting.set(id, fin);
   sock.send(JSON.stringify({ ...body, id, proto: 'fh-rt/1' }));
   return true;
 }
@@ -448,7 +459,7 @@ function onState(s: ScreenState) {
   if (s.stop_gen != null) gens.set(s.robot, s.stop_gen);
   const p = l.state;
   // 화면에 보이는 값이 바뀔 때만 다시 그림(10 Hz 그대로 그리지 않음)
-  const same = p && p.connection === s.connection && p.status === s.status && p.battery?.soc === s.battery?.soc && p.latched === s.latched
+  const same = p && p.remote_held === s.remote_held && p.connection === s.connection && p.status === s.status && p.battery?.soc === s.battery?.soc && p.latched === s.latched
     && (p.safety_reason ?? null) === (s.safety_reason ?? null) && (p.stop_applied ?? null) === (s.stop_applied ?? null) && (p.field_gate ?? null) === (s.field_gate ?? null)
     && (p.control ?? null) === (s.control ?? null)   // 순정 · 저수준 (단추 끄기 · contracts ControlMode)
     && p.latency_ms === s.latency_ms
@@ -474,7 +485,7 @@ function onState(s: ScreenState) {
   const q = l.runReq, rr = s.run_result;
   const runReq = q?.held && q.phase === 'sent' && s.run?.run_id === q.run_id && s.run.status === 'PAUSED' ? { ...q, phase: 'done' as const }
     : q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
-  set(s.robot, { state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
+  set(s.robot, { ...(s.remote_held === false ? { remote: false } : {}), state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
 function onLease(m: ScreenLeaseUpdate) {
@@ -535,6 +546,7 @@ function onResult(m: ScreenLeaseResult) {
   if (m.result === 'ACCEPTED') return set(m.robot, giver ? { busy: null, incoming: null, notice: only ? '허가했습니다.' : '조종권을 넘겼습니다. 보는 중입니다.' } : {});
   // 요청자가 취소해도 양쪽에 같은 CANCELED 가 온다 — 요청자의 대기 표시와 조종권자의 «넘겨줄까요» 창을 둘 다 닫는다
   if (m.result === 'CANCELED') {
+    if (m.error === 'REMOTE_HELD') set(m.robot, { remote: true });   // 받는 중 리모컨이 쥠 → 같은 글 · 조종 단추 흐림
     const p: Partial<Live> = { ...back, busy: null, outgoing: null, incoming: null, failed: m.error === 'STOP_CONFIRM_FAILED' };
     if (err) return leaseFail(m.robot, err, p);   // 정지 확인 실패 등 = 조종권 실패(글 · 차례 함께)
     return set(m.robot, { ...p, notice: moving && giver ? `요청자가 넘김을 취소했습니다. ${FREE_TEXT}` : giver ? (l.lease ? '요청이 취소되었습니다. 계속 조종합니다.' : '요청이 취소되었습니다.')   // 반납한 · 안 쥔 사람에게 「계속 조종」 은 쓰지 않음(reviewer 20:20)
