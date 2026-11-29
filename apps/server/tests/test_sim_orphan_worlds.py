@@ -254,9 +254,16 @@ def damage(root, catalog, how):
     elif how == 'duplicate':  # reviewer 11/29 ③: the same world floor listed twice
         catalog['worlds']['factory_zone/f2-again'] = dict(entry)
         (root / 'worlds.json').write_text(json.dumps(catalog))
+    elif how == 'thresholds':  # a valid YAML whose occupancy threshold is not collision-map's
+        yaml_path = root / entry['gt_map']
+        yaml_path.write_text(yaml_path.read_text().replace('occupied_thresh: 0.65', 'occupied_thresh: 0.7'))
+    elif how == 'duplicate_scenario':  # the same preset scenario listed twice
+        scenarios = root / entry['scenarios']
+        listed = json.loads(scenarios.read_text())
+        scenarios.write_text(json.dumps(listed + listed[:1]))
 
 
-@pytest.mark.parametrize('how', ['missing_asset', 'bad_hash', 'duplicate'])
+@pytest.mark.parametrize('how', ['missing_asset', 'bad_hash', 'duplicate', 'thresholds', 'duplicate_scenario'])
 def test_intact_list_with_damaged_assets_refused_like_old_load_worlds(seeded, monkeypatch, tmp_path, how):
     """(a) worlds.json intact, map assets damaged (or a floor listed twice): refused before any archive,
     as the old ORM 0028 (sim_maps.load_worlds) refused. d26c27d9 did not refuse here, but with every
@@ -275,7 +282,9 @@ def test_intact_list_with_damaged_assets_refused_like_old_load_worlds(seeded, mo
             for world in ('factory_zone', 'warehouse', 'rubble-gone'):
                 place(conn, seeded['org'], world, world=world, provenance='SIMULATION')
         expected = {'missing_asset': (FileNotFoundError, ''), 'bad_hash': (ValueError, 'does not match'),
-            'duplicate': (ValueError, 'Duplicate world floor')}[how]
+            'duplicate': (ValueError, 'Duplicate world floor'),
+            'thresholds': (ValueError, 'occupancy thresholds differ'),
+            'duplicate_scenario': (ValueError, 'Duplicate preset scenario')}[how]
         with pytest.raises(expected[0], match=expected[1]):
             command.upgrade(config, 'head')
         with engine.connect() as conn:
