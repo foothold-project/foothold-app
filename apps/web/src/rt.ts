@@ -57,7 +57,15 @@ export type Live = {
   runReq: RunReq | null;                 // 이 화면이 보낸 마지막 임무 실행 명령
   /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
   actions: LeaseAction | null;
+  /** 같은 사람이 다른 기기에서 쥠(서버 409 LEASE_HELD · 넘겨받기 mai 20:09). 「가져오기」 확인 창 · kind = 쥔 기기(서버 client_kind · 모르면 none) */
+  handover?: { kind: DeviceKind } | null;
 };
+/** 쥔 기기 종류(서버 client_kind 'web' · 'app'). 칸이 없거나 모르는 값 = none(「다른 기기」 글) */
+export type DeviceKind = 'web' | 'app' | 'none';
+export const deviceKind = (v: unknown): DeviceKind => (v === 'web' || v === 'app' ? v : 'none');
+/** 넘겨받기 확인 창 글(쥔 기기 기준) · 앞 기기에 남는 줄(새로 쥔 기기 기준). web = PC, app = 휴대폰 */
+export const HANDOVER_ASK: Record<DeviceKind, string> = { app: '휴대폰에서 조종 중입니다. 여기로 가져올까요? 휴대폰 조종은 끝납니다', web: 'PC 에서 조종 중입니다. 여기로 가져올까요? PC 조종은 끝납니다', none: '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다' };
+export const HANDED: Record<DeviceKind, string> = { web: 'PC 로 조종이 넘어갔습니다', app: '휴대폰으로 조종이 넘어갔습니다', none: '다른 기기로 조종이 넘어갔습니다' };
 export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
 const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
@@ -472,10 +480,12 @@ function onState(s: ScreenState) {
 function onLease(m: ScreenLeaseUpdate) {
   if (typeof m.robot === 'string') leaseSeen.add(m.robot);
   const h = m.holder as { holder_type?: string; user?: { id: string; display_name: string } | null } | null;
-  const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '' } : null;
+  const holder: Holder | null = h ? { type: h.holder_type === 'RUN' ? 'RUN' : 'USER', id: h.user?.id ?? null, name: h.user?.display_name ?? '', ...('client_kind' in h ? { kind: deviceKind((h as { client_kind?: unknown }).client_kind) } : {}) } : null;
   const x = m as unknown as { lease_actions?: unknown; cause?: unknown };
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
+  if (x.cause === 'same_user_handover' && !lease) p.notice = HANDED[holder?.kind ?? 'none'];   // 같은 사람 다른 기기가 가져감(admin_takeover 와 다른 사유 · app-lx 20:11 가안)
+  if (lease) p.handover = null;
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
   if (lease && leftStops.some((x) => x.robot === m.robot)) leftStops = leftStops.filter((x) => x.robot !== m.robot);   // 다시 조종권을 받음 = 「세웠습니다」 띠 끝
@@ -626,17 +636,24 @@ export const rt = {
   },
 
   /** ask=false: 담당자(D11 · 서버가 정지 확인 넘김으로 되찾음) — LEASE_HELD 여도 요청으로 바꾸지 않음 */
-  take(id: string, ask = true) {
+  take(id: string, ask = true, me?: string, handover = false) {
     // 받는 중은 보내기 전에 — 결과(CANCELED 등)가 응답보다 먼저 와도 내 것으로 처리한다
-    set(id, { notice: undefined, failed: false, fail: null, busy: 'take' });
-    send({ t: 'lease.take', robot: id }, (r) => {
+    set(id, { notice: undefined, failed: false, fail: null, busy: 'take', handover: null });
+    send({ t: 'lease.take', robot: id, ...(handover ? { handover: true } : {}) }, (r) => {
       if (r.ok) return;
       set(id, { busy: null });
+      // 넘겨받기(mai 20:09): 같은 사람이 다른 기기에서 쥠 → 요청 대신 「가져오기」 확인 창. 쥔 사람 · 기기는 409 본문(없으면 lease 프레임 값)
+      const d = (r.error?.detail ?? {}) as { holder?: { user?: { id?: unknown } | null; user_id?: unknown; client_kind?: unknown } | null; client_kind?: unknown }, held = get(id).holder;
+      const who = d.holder?.user?.id ?? d.holder?.user_id ?? held?.id;
+      if (!handover && me && r.error?.code === 'LEASE_HELD' && who === me) return set(id, { handover: { kind: deviceKind(d.holder?.client_kind ?? d.client_kind ?? held?.kind) } });
       if (ask && r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
       // 담당이 바뀐 뒤 옛 담당(A9 · 서버 LEASE_REQUEST_REQUIRED): 목록이 새로 오기 전에도 [조종권 요청] 단추를 바로 보인다
       leaseFail(id, say(r.error), r.error?.code === 'LEASE_REQUEST_REQUIRED' ? { actions: 'request' } : {});
     });
   },
+  /** 「가져오기」: handover: true 로 다시 take(서버가 0 한 번 뒤 이 기기 입력). 「취소」 = 창만 닫고 아무것도 보내지 않음 */
+  handover(id: string, me: string) { if (get(id).handover) rt.take(id, false, me, true); },
+  keepOther(id: string) { set(id, { handover: null }); },
   request(id: string) {
     set(id, { outgoing: { until: now() + REQUEST_S * 1000 }, notice: undefined });
     send({ t: 'lease.request', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { outgoing: null }); else if (get(id).outgoing && !get(id).lease) set(id, { actions: 'cancel' }); });   // 접수 = 취소 단추(서버 lease 프레임이 앞서 와도 같은 값)

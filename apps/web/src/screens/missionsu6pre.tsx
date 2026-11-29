@@ -66,7 +66,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   else if (!l.lease) {
     why = [l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중입니다.` : l.holder ? '다른 실행이 조종권을 쥐고 있습니다.' : '실행은 조종권이 있어야 보냅니다.', l.notice].filter(Boolean).join(' ');   // 조종권 결과(회수 정지 확인 실패 등)도 이 줄에(Codex P2 b316d98a)
     const g = l.holder?.type === 'RUN' ? null : leaseGate(l, robot, user);   // 담당자 take · 담당 아닌 운영자 request · 총괄 lease_actions(lead 07:28)
-    act = g && { label: g.busy && g.op === 'recall' ? '회수 중…' : g.label, run: () => gateGo(robot.id, g), busy: g.busy };
+    act = g && { label: g.busy && g.op === 'recall' ? '회수 중…' : g.label, run: () => gateGo(robot.id, g, user.id), busy: g.busy };
   } else if (s?.latched) { why = '로봇이 정지 잠금 상태입니다.'; act = { label: '잠금 해제', run: () => rt.unlock(robot.id) }; }
   else if (!on && assign === undefined) why = '배정을 확인하는 중…';
   else if (!on && !ref) why = '배정 · 지도 판을 확인하는 중…';

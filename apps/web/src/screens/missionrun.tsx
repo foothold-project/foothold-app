@@ -55,6 +55,7 @@ export function leaseGate(l: Live, robot: Robot, user?: User | null): Gate | nul
   if (l.lease || l.holder?.type === 'RUN') return null;
   const held = l.holder?.type === 'USER' && l.holder.id !== user?.id;
   if (!user) return held ? { op: 'request', label: '조종권 요청', busy: !!l.outgoing } : { op: 'take', label: '조종권 잡기', busy: l.busy === 'take' };
+  if (l.holder?.type === 'USER' && l.holder.id === user.id) return { op: 'take', label: '조종권 가져오기', busy: l.busy === 'take' };   // 내 다른 기기가 쥠 = 넘겨받기(담당 · 총괄 · 빌린 운영자 같음 · app-lx 20:42 서버 take)
   if (user.role === 'ORG_ADMIN') {
     const a = l.actions ?? leaseAction(robot.leaseActions);
     if (a === 'recall') return { op: 'recall', label: '조종권 회수', busy: l.busy === 'take' };
@@ -64,7 +65,7 @@ export function leaseGate(l: Live, robot: Robot, user?: User | null): Gate | nul
   if (robot.owner === user.id) return { op: 'take', label: held ? '조종권 되찾기' : '조종권 잡기', busy: l.busy === 'take' };
   return { op: 'request', label: '조종권 요청', busy: !!l.outgoing };
 }
-export const gateGo = (id: string, g: Gate) => (g.op === 'request' ? rt.request(id) : g.op === 'recall' ? rt.recall(id) : g.op === 'return' ? rt.giveBack(id) : rt.take(id, false));   // 잡기 · 되찾기는 요청으로 바꾸지 않음(담당 아닌 운영자는 request)
+export const gateGo = (id: string, g: Gate, me?: string) => (g.op === 'request' ? rt.request(id) : g.op === 'recall' ? rt.recall(id) : g.op === 'return' ? rt.giveBack(id) : rt.take(id, false, me));   // 잡기 · 되찾기는 요청으로 바꾸지 않음(담당 아닌 운영자는 request)
 
 /** robot 한 대의 실행 칸. watch = 이 칸이 그 로봇의 조종 화면 노릇(조종권을 쥐고 있게, 닫으면 돌려줌). 폰 조종 화면 안에서는 이미 조종 화면이라 false */
 export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Robot; scen?: Scenario | null; assign: Assignment | null | undefined; watch?: boolean; user?: User | null }) {
@@ -83,9 +84,9 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   // N1 · N5: 실기에는 임무 실행기가 없다. 실기 에이전트(go2_direct/server.py)는 run.start · run.control 을 RUN_UNSUPPORTED 로 거절하므로 조건 없이 단추 대신 까닭 한 줄
   if (!robot.sim) gate = <span>실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.</span>;
   else if (!l.lease && !runHeld) {
-    const g = leaseGate(l, robot, user), b = g && <button type="button" className={`btn${g.op === 'take' && !l.holder ? ' pri' : ''}`} disabled={g.busy} onClick={() => gateGo(robot.id, g)} data-run-lease={g.op}>{g.busy && g.op === 'recall' ? '회수 중…' : g.label}</button>;
+    const g = leaseGate(l, robot, user), b = g && <button type="button" className={`btn${g.op === 'take' && !l.holder ? ' pri' : ''}`} disabled={g.busy} onClick={() => gateGo(robot.id, g, user?.id)} data-run-lease={g.op}>{g.busy && g.op === 'recall' ? '회수 중…' : g.label}</button>;
     const said = l.notice ? <span role="status" data-run-lease-note> {l.notice}</span> : null;   // 조종권 결과(회수 정지 확인 실패 등 · Codex P2 b316d98a)
-    gate = l.holder && l.holder.type === 'USER' ? <><span>{l.holder.name} 님이 조종 중입니다.</span>{said}{b}</>
+    gate = l.holder && l.holder.type === 'USER' ? <><span>{user && l.holder.id === user.id ? '다른 기기에서 조종 중입니다.' : `${l.holder.name} 님이 조종 중입니다.`}</span>{said}{b}</>
       : l.holder ? <><span>다른 실행이 조종권을 쥐고 있습니다. 끝나거나 멈춘 뒤 다시 보세요.</span>{said}</>
       : <><span>실행 단추는 조종권이 있어야 보냅니다.</span>{said}{b}</>;
   }

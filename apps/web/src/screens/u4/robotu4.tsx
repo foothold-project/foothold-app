@@ -400,7 +400,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // 남의 로봇: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a).
   // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
-  const own = keepDrive(c, r), lent = !own && others && leaseParty(r.id), see = r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN');   // 실기 보기는 조종 관문 없이(s20)
+  const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim !== true && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN');   // 실기 보기는 조종 관문 없이(s20)
   const [view, setView] = useState<View>('rgb'), o: Look = { view, setView, fs: useFeeds(r.id, view, own || lent || see, !!r.sim) };
   return own ? <Driven c={c} r={r} o={o} /> : lent ? <Driven c={c} r={r} lent o={o} /> : <Viewed c={c} r={r} o={o} see={see} />;
 }

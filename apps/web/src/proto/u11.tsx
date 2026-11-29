@@ -3,10 +3,10 @@
 // 버튼은 기존 동작만 부른다(rt.respond · rt.cancel). Enter · Space 로는 고르지 않는다(Space = 정지 키, 시안 u11_1 문구).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Device } from '../../../contracts/ts';
-import { ASK_CHIEF, chiefAsk, rt, useLive, type Link, type Live } from '../rt';
+import { ASK_CHIEF, HANDOVER_ASK, chiefAsk, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
-import { TakeoverAsk as PhoneAsk } from '../screens/takeover';
+import { HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
 import './u11.css';
 
 const I = (w: number, d: ReactNode) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }}>{d}</svg>;
@@ -54,6 +54,14 @@ export function PcAsk({ robots, phone, admin = false }: { robots: readonly { id:
       left={Math.max(0, Math.ceil((q.until - now) / 1000))} bar={(Math.max(0, q.until - now) / q.ms) * 100} give={tap(true)} keep={tap(false)} />;
   }
   return <TakeoverAsk robot={r.name} q={q} now={now} answer={(accept) => rt.respond(r.id, accept)} />;
+}
+
+/** 넘겨받기 창(mai 20:09): 같은 사람 다른 기기가 쥔 로봇에서 조종 시작 → 409 뒤 rt.handover 상태. 폰 · PC 모든 화면이 이 한 곳만 그림(조정 20:41) */
+export function HandoverWin({ robots, me }: { robots: readonly { id: string }[]; me: string }) {
+  useRt();
+  const r = robots.find((x) => !!rt.get(x.id).handover), h = r && rt.get(r.id).handover;
+  if (!r || !h) return null;
+  return <HandoverAsk text={HANDOVER_ASK[h.kind]} take={() => rt.handover(r.id, me)} cancel={() => rt.keepOther(r.id)} />;
 }
 
 /** 에이전트가 보낸 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽이면 그 글(시안 u11_4). 글은 에이전트 것 그대로 */

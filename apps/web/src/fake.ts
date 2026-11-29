@@ -14,7 +14,7 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
  *  holder·listedAt = 목록 요약의 조종권자와 그 목록을 받은 시각(구독 안 하는 로봇의 조종권자 표시용).
  *  sim = 시뮬 로봇(서버 RobotSummary.simulation — «시뮬» 표시는 이 값만 쓴다, 05 §13.9) */
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
-export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
+export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean; /** 쥔 기기(서버 client_kind · 넘겨받기) */ kind?: 'web' | 'app' | 'none' };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
   /** 이름을 앱이 붙임(서버 기본 이름 「시뮬 <id 8>」 → simName) · 사람이 붙인 이름은 없음. 영어판에서 이 이름만 옮김(Codex 31e82e66 P3) */ autoName?: true;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
