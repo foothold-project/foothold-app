@@ -169,7 +169,7 @@ def server_drive_allowed(robot, realtime):
             and realtime.field_approved(str(robot.id)))
 
 
-def robot_objects(db, robots, user, realtime):
+def robot_objects(db, robots, user, realtime, session=None):
     if not robots:
         return []
     full_ids = [r.id for r in robots if user.role == 'ORG_ADMIN' or r.owner_user_id == user.id]
@@ -274,7 +274,8 @@ def robot_objects(db, robots, user, realtime):
             latch_reason=state.get('latch_reason') if full else None,
             battery=state.get('battery'), location=state.get('location'), lease=lease,
             lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
-                owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN'),
+                owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN',
+                session=session),
             last_state_received_at=getattr(realtime, 'last_state_received', {}).get(str(robot.id)) if full else None,
             state_stale=(not bool(state)) if full else None,
             controller=C.Person(id=controller.id, display_name=controller.display_name) if controller else None,
@@ -285,5 +286,5 @@ def robot_objects(db, robots, user, realtime):
     return result
 
 
-def robot_object(db, robot, user, realtime):
-    return robot_objects(db, [robot], user, realtime)[0]
+def robot_object(db, robot, user, realtime, session=None):
+    return robot_objects(db, [robot], user, realtime, session)[0]

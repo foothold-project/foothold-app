@@ -637,7 +637,8 @@ class Realtime:
             if robot is None:
                 raise self.api_error(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
             self.authorize(user, 'ROBOT_STOP', robot)
-            return Actor(str(user.id), str(session.id), str(uuid4()), user.display_name, user.role), session.expires_at
+            return Actor(str(user.id), str(session.id), str(uuid4()), user.display_name, user.role,
+                         session.client), session.expires_at
 
     async def stop_actor(self, headers, cookies, rid):
         key, started = self.stop_key(headers, cookies, rid), self.clock()
@@ -693,7 +694,7 @@ class Realtime:
             if not user or user.locked or user.archived_at or user.org_id != self.settings.org_id:
                 raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
             self.authorize(user, 'LOGIN')
-            return Actor(str(user.id), str(session.id), connection, user.display_name, user.role)
+            return Actor(str(user.id), str(session.id), connection, user.display_name, user.role, session.client)
 
     def access(self, actor, robots, permission, with_settings=False, *, factory=None):
         with (factory or self.factory)() as db:
@@ -866,23 +867,29 @@ class Realtime:
                 self.policy_controls.discard(sid)
         peer.policy = cached
 
-    def lease_party(self, rid, actor, *, holding=False):
+    def lease_party(self, rid, actor, *, holding=False, handover=False):
         """A non-assignee's only path to motion (11/29 D11): it holds or is being handed a lease that an
         approval granted, or (unless holding) has requested one. A lease taken as assignee lends nothing,
         so losing the assignment still revokes it."""
         r = self.arbiter.robots.get(rid)
         if r is None or actor is None:
             return False
+        if handover:  # 같은 사람 다른 기기의 lease.take handover (11/29 20:39): 그 사람의 빌린 조종권만
+            return any(slot is not None and slot.actor is not None and slot.actor.user == actor.user
+                       and slot.actor != actor and slot.granted for slot in (r.holder, r.transfer))
         return bool((r.holder and r.holder.actor == actor and r.holder.granted)
                     or (r.transfer and r.transfer.actor == actor and r.transfer.granted)
                     or (not holding and r.request and r.request.actor == actor))
 
-    def rights(self, peer, rid, policy=None):
+    def rights(self, peer, rid, policy=None, *, handover=False):
         """Policy rights plus what a granted lease lends (11/29 D11): a lease party with ROBOT_SUMMARY gets
         O_OWN for that robot (request · cmd · unlock ...), and the holder ROBOT_READ to watch it. Ends with
         the lease; every other gate (field approval, PHONE_DIRECT_REQUIRED, staleness) still applies."""
         policy = policy or peer.policy
         rights = policy.rights.get(rid, frozenset()) if policy is not None else frozenset()
+        if handover and 'ROBOT_SUMMARY' in rights and 'O_OWN' not in rights \
+                and self.lease_party(rid, peer.actor, handover=True):
+            return rights | {'O_OWN'}  # only for that take; the new device is a lease party after it
         if 'ROBOT_SUMMARY' not in rights or 'O_OWN' in rights or not self.lease_party(rid, peer.actor):
             return rights
         lent = {'O_OWN'} | ({'ROBOT_READ'} if self.lease_party(rid, peer.actor, holding=True) else set())
@@ -1100,7 +1107,7 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1109,7 +1116,7 @@ class Realtime:
                 'PHONE_DIRECT_REQUIRED' in policy.rights.get(rid, ()) for rid in robots):
             raise self.api_error(403, 'PHONE_DIRECT_REQUIRED', '실기 조종·STOP은 현장 폰에서 직접 하세요.')
         if permission in ('ROBOT_READ', 'O_OWN') and any(
-                rid in peer.revoked_robots and (permission not in self.rights(peer, rid)
+                rid in peer.revoked_robots and (permission not in self.rights(peer, rid, handover=handover)
                     or policy.checked < self.robot_changed_at.get((rid, peer.actor.user), float('-inf')))
                 for rid in robots):
             # A known revocation is a denial, not transient policy uncertainty.
@@ -1125,7 +1132,7 @@ class Realtime:
                 raise self.api_error(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
             if not safety and policy.checked < self.robot_changed_at.get((rid, peer.actor.user), float('-inf')):
                 raise LeaseError('POLICY_STALE', '담당 변경을 확인하고 있습니다.', 503)
-            if permission not in self.rights(peer, rid):
+            if permission not in self.rights(peer, rid, handover=handover):
                 raise self.api_error(404 if permission != 'O_OWN' else 403,
                                      'NOT_FOUND' if permission != 'O_OWN' else 'NOT_ROBOT_OWNER',
                                      '로봇 접근 권한이 없습니다.')
@@ -1485,7 +1492,7 @@ class Realtime:
                         if body['t'] == 'lease' and peer.policy is not None:
                             assignee, admin = self.owner_role(peer, rid)
                             outgoing['lease_actions'] = self.arbiter.lease_actions(
-                                rid, peer.actor.user, owner=assignee, admin=admin)
+                                rid, peer.actor.user, owner=assignee, admin=admin, connection=cid)
                         # Delivery checks the latest authorization snapshot; no
                         # per-message SQL can block the safety path.
                         if body['t'] == 'lease' and outgoing.get('lease_id'):
@@ -1797,11 +1804,15 @@ class Realtime:
                             continue
                     if not safe and rid in self.robot_changes:
                         raise LeaseError('POLICY_STALE', '담당 변경을 확인하고 있습니다.', 503)
-                    if (msg.t == 'lease.take' and peer.policy is not None and 'O_OWN' not in self.rights(peer, rid)
+                    # 같은 사람이 다른 기기에서 빌려 쥔 조종권: 이 take 만 그 권리로 본다 (handover 없으면 arbiter 가
+                    # LEASE_HELD · client_kind 로 답한다).
+                    handing = msg.t == 'lease.take'
+                    if (msg.t == 'lease.take' and peer.policy is not None
+                            and 'O_OWN' not in self.rights(peer, rid, handover=handing)
                             and 'ROBOT_SUMMARY' in peer.policy.rights.get(rid, ())
                             and 'PHONE_DIRECT_REQUIRED' not in peer.policy.rights.get(rid, ())):
                         raise LeaseError('LEASE_REQUEST_REQUIRED', '담당 로봇이 아닙니다. 조종권을 요청하세요.', 403)
-                    settings = self.cached_access(peer, robots, policy, safety=safe)
+                    settings = self.cached_access(peer, robots, policy, safety=safe, handover=handing)
                     if (msg.t in ('lease.take', 'lease.request', 'lease.recall') and rid in peer.revoked_robots
                             and 'ROBOT_READ' in peer.policy.rights.get(rid, ())):
                         raise LeaseError('SUBSCRIPTION_REQUIRED', '로봇 화면을 다시 열어 주세요.')
@@ -1843,7 +1854,8 @@ class Realtime:
                         # ORG_ADMIN when the assignee is not connected), ORG_ADMIN recalls and returns.
                         owner, admin = self.owner_role(peer, rid)
                         if msg.t == 'lease.take':
-                            self.apply(self.arbiter.take(rid, actor, force=admin, owner=owner))
+                            self.apply(self.arbiter.take(rid, actor, force=admin, owner=owner,
+                                                         handover=msg.handover))
                         elif msg.t in ('lease.recall', 'lease.return') and not admin:
                             raise LeaseError('LEASE_ADMIN_ONLY', '총괄만 회수 · 돌려주기를 합니다.', 403)
                         elif msg.t == 'lease.recall':
@@ -1862,6 +1874,10 @@ class Realtime:
                                                             approvers=approvers, route=route))
                         elif msg.t == 'lease.respond':
                             pending = self.arbiter.robot(rid).request
+                            def eligible(route):  # A4 P1: the answerer's role now, not when asked
+                                return admin if route == 'ADMIN' else owner
+                            if pending and actor.connection in pending.approvers and not eligible(pending.route):
+                                raise LeaseError('LEASE_NOT_APPROVER', '권한이 바뀌어 이 요청을 허가할 수 없습니다.', 403)
                             if msg.accept and pending:
                                 if pending.actor.connection not in self.screens:
                                     raise LeaseError('LEASE_REQUEST_STALE', '요청자 연결이 끊겼습니다.')
@@ -1871,7 +1887,8 @@ class Realtime:
                                     self.apply(self.arbiter.cancel_request(rid))
                                     raise LeaseError('LEASE_REQUEST_STALE', '요청자의 조종 권한이 바뀌었습니다.')
                                 self.apply(self.arbiter.tick())
-                            self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept))
+                            self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept,
+                                                            eligible=eligible))
                         elif msg.t == 'cmd':
                             if self.agents[rid].server_drive and not self.agents[rid].simulation:
                                 from apps.contracts.server_drive import ALLOWED, within_caps
@@ -1930,8 +1947,9 @@ class Realtime:
                         return
                     if isinstance(exc, LeaseError) and msg.t in ('cmd', 'unlock'):
                         self.apply([Effect('audit', rid, {'op': exc.code, 'user_id': actor.user})])
-                    self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,
-                        'error': {'code': exc.code, 'message': exc.message, 'detail': {'status': exc.status}}})
+                    self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False, 'error': {
+                        'code': exc.code, 'message': exc.message,
+                        'detail': {'status': exc.status, **getattr(exc, 'detail', {})}}})
         except WebSocketDisconnect:
             pass
         except Exception:

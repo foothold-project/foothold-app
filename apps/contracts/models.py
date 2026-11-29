@@ -263,6 +263,8 @@ class Location(Contract):
 
 # 조종권 단추 (팀장 11/29 05:24 D11). 서버가 보는 사람마다 정해 주고, 화면은 정책을 계산하지 않는다.
 # none: 누를 것 없음 (담당자 본인 · 지금 쥔 사람 · 비어 있는 로봇의 총괄은 바로 조종)
+# take: 총괄 · 아무도 안 잡은 로봇 (결정 81), 또는 같은 사람이 다른 기기에서 쥠 (11/29 20:39, 모든 역할) → 확인 창
+#   (holder.client_kind) 뒤 lease.take handover:true
 # request: 남의 로봇 → lease.request (담당자에게, 담당자가 접속해 있지 않으면 총괄에게. 30 초 안 답 없으면 거절)
 # cancel: 내 요청이 기다리는 중 → lease.cancel
 # recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
@@ -579,7 +581,7 @@ class RobotSummary(Contract):
     location: Location | None
     lease: Lease | None
     lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
-        'none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. '
+        'none · take (총괄 · 아무도 안 잡은 로봇, 결정 81 · 같은 사람이 다른 기기에서 쥠: 확인 뒤 lease.take handover) · request · cancel · recall · return. '
         '화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다.')
     current_run: CurrentRun | None
     devices: list[Device]
@@ -1050,6 +1052,9 @@ class ScreenLease(ScreenRobot):
     # lease.recall · lease.return: 총괄만 (11/29 D11). 아니면 LEASE_ADMIN_ONLY.
     t: Literal['lease.take', 'lease.request', 'lease.release', 'lease.cancel', 'hidden', 'stop',
                'lease.recall', 'lease.return']
+    # lease.take 에만 뜻이 있다 (11/29 20:09): 같은 사람의 다른 기기가 쥐고 있을 때 확인 뒤 넘겨받기.
+    # 없으면 LEASE_HELD (error.detail.client_kind · same_user). 다른 사람의 조종권에는 쓰이지 않는다.
+    handover: bool = Field(default=False, strict=True)
 
 
 class ScreenRespond(ScreenRobot):
@@ -2214,9 +2219,10 @@ class ScreenLeaseUpdate(Contract):
     holder: dict[str, Any] | None
     lease_id: UUID | None = None
     since: UTCDateTime | None
-    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28) or to the
-    # robot's assignee taking it back (owner_takeover, 11/29).
-    cause: Literal['admin_takeover', 'owner_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28), to the
+    # robot's assignee taking it back (owner_takeover, 11/29), or to the same person's other device
+    # (same_user_handover, 11/29 20:09). holder.client_kind: 'web' | 'app' (None for a RUN holder).
+    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 

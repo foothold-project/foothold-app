@@ -371,6 +371,11 @@
     "ScreenLease": {
       "additionalProperties": false,
       "properties": {
+        "handover": {
+          "default": false,
+          "title": "Handover",
+          "type": "boolean"
+        },
         "id": {
           "maxLength": 128,
           "minLength": 1,
