@@ -83,6 +83,16 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b
 export type PadKind = 'charge' | 'maint';
 export const padMesh = (kind: PadKind, light = false): THREE.Group => padGroup(kind === 'maint' ? 'check' : kind, light);   // 꼴 · 오르는 층은 proto/padanim 한 곳
 /** 모형의 가장 낮은 점(꼭짓점 기준)을 y=0 에 */
+/** 받은 모형을 틀(body)에 붙임: 크기(긴 변 0.62) · 가운데 · 바닥을 body 밖(모형 자기 좌표)에서 잰 뒤 붙인다.
+ *  body 에 먼저 붙이고 재면 월드 좌표라, 모형이 늦게 와 body 가 이미 먼 자리(K-07 x≈600 · y≈-300 m)에 있으면 모형이 월드 원점으로 가 카메라(far 50) 밖에서 사라짐(app-lx 14:08) */
+export function mountModel(body: THREE.Object3D, root: THREE.Object3D) {
+  root.removeFromParent(); root.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(root); const sz = box.getSize(new THREE.Vector3());
+  const k = 0.62 / Math.max(sz.x, sz.z); root.scale.multiplyScalar(k); root.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
+  root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y;
+  body.add(root);
+}
 export function ground(root: THREE.Object3D) {
   root.position.y = 0; root.updateMatrixWorld(true);
   root.position.y = -new THREE.Box3().setFromObject(root, true).min.y; root.updateMatrixWorld(true);
@@ -165,11 +175,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
   import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(opt.src || GO2_GLB, (g) => {
     if (!live) return;
-    root = g.scene; body.add(root);
-    let box = new THREE.Box3().setFromObject(root); const sz = box.getSize(new THREE.Vector3());
-    const k = 0.62 / Math.max(sz.x, sz.z); root.scale.multiplyScalar(k);
-    box = new THREE.Box3().setFromObject(root); const c = box.getCenter(new THREE.Vector3());
-    root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y;
+    root = g.scene; mountModel(body, root);
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     root.traverse((o) => {
       if (/^(FL|FR|RL|RR)_(hip|thigh|calf)$/.test(o.name)) joints[o.name] = { o, r0: o.rotation.clone() };
