@@ -462,6 +462,8 @@ const noDrive = (c: Ctx, r: Robot, demo = false) => r.sim === true ? (r.owner !=
 /** 「재개」 한 번 누름이 풀림 보고 뒤 resume 까지 이어 가는 상한 */
 export const AUTO_RESUME_MS = 10_000;
 type Op = 'resume' | 'return';
+/** 조종권 받기 뒤 이어 할 일(실패 52): 재개 · 복귀 · 취소(취소는 확인 창 뒤) */
+type TakeOp = Op | 'abort';
 /** 「복귀」(run.control op return · threadfin 71d4f1d8) 단추. 계약(ScreenRunControl op return)이 합쳐져 켬(F7 · 조정 23:40) · 시험이 끌 수 있게 값으로 둠 */
 export const returnOp = { on: true };
 export const RESUME_NEUTRAL = '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다';
@@ -773,10 +775,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 다시 잠김(다른 콘솔 STOP 포함)이면 재개 거절보다 지금 잠금 · 정지 확인 줄이 먼저(Codex 62a9b905 P1 · 02 L60)
   const stopNewer = (l.stop?.n ?? null) !== (rq?.stopN ?? null);   // 보낸 때의 STOP 차례는 rt 재개 요청에(다시 마운트해도 같음 · reviewer 62a9b905)
   // A3 P0 (팀장 14:33 「정지 뒤 재개 없음」): 임무(RUN) · 남이 아닌 빈 조종권으로 정지 잠긴 내 담당 로봇은 「재개」 한 번 = 조종권 받기 → 받으면 위 재개 길(풀기 → 0 → resume)
-  const [afterTake, setAfterTake] = useState<{ op: Op; at: number } | null>(null);
+  const [afterTake, setAfterTake] = useState<{ op: TakeOp; at: number } | null>(null);
   const [askAbort, setAskAbort] = useState(false);
-  const takeGo = !mine && can && online && !d.off && !d.takeWhy && !holdWhy(r, c.user.id) && !lentWhy && stopHeld(s) && d.stopLine?.tone !== 'bad';
-  const takeResume = (op: Op = 'resume') => { if (afterTake) return; setAfterTake({ op, at: rt.now() }); d.take(); };
+  const takeOk = !mine && can && online && !d.off && !d.takeWhy && !holdWhy(r, c.user.id) && !lentWhy && d.stopLine?.tone !== 'bad';
+  // 실패 52: 멈춘 임무(PAUSED)에서 조종권이 풀려(조종자 없음) 잠금이 아니어도 재개 · 복귀 · 취소는 받기 → 그 일. run.control 은 조종권이 있어야 서버가 받음(일시정지만 RUN 예외)
+  const takeRun = takeOk && s?.run?.status === 'PAUSED' && !RUN_END.has(s.run.status) ? s.run : null;
+  const takeGo = takeOk && (stopHeld(s) || !!takeRun);
+  const takeResume = (op: TakeOp = 'resume') => { if (afterTake) return; setAfterTake({ op, at: rt.now() }); d.take(); };
   useEffect(() => {
     if (!afterTake) return;
     const left = TAKE_RESUME_MS - (rt.now() - afterTake.at);
@@ -784,7 +789,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     // 시한은 타이머로(재검토 B): 받기가 거절되고 상태(rev)가 그대로여도 15 초 뒤 「조종권 받는 중…」 을 풂
     if (!mine) { const t = window.setTimeout(() => setAfterTake((x) => (x === afterTake ? null : x)), left + 1); return () => clearTimeout(t); }
     setAfterTake(null);
-    if (stopHeld(rt.get(r.id).state)) openRestart(afterTake.op);
+    const now = rt.get(r.id).state, pr = now?.run?.status === 'PAUSED' ? now.run : null;
+    if (afterTake.op === 'abort') { if (pr) rt.run(r.id, 'abort', { run_id: pr.run_id }); return; }   // 취소는 잠금과 상관없이(서버: 안전 쪽 · 움직임으로 막지 않음)
+    if (stopHeld(now)) openRestart(afterTake.op);
+    else if (pr && now?.latched === false) setAutoRes({ op: afterTake.op, n: l.stop?.n ?? null, at: rt.now() });   // 잠금 아님 = 풀기 없이 0 → 그 일(autoRes 길)
   }, [afterTake, mine, l.rev]);
   const runGo = (op: Op) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }); } };
   const resumeGo = () => runGo('resume');
@@ -871,12 +879,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const byRun = !mine && l.holder?.type === 'RUN', ctlBusy = !!live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'sending';
   const ctlWhy = live0 && (runRq?.op === 'pause' || runRq?.op === 'abort') && runRq.run_id === live0.run_id && runRq.phase === 'rejected' ? runSay(runRq.code ?? '', r.name) : '';
   const pauseGo = () => { if (!live0) return; if (mine) rt.run(r.id, 'pause', { run_id: live0.run_id }); else rt.pauseRun(r.id, live0.run_id); };
-  const runCtl = live0 && (mine || byRun) ? <>
+  const runCtl = live0 && (mine || byRun || askAbort) ? <>
     <div className="row" style={{ gap: '6px', marginTop: '8px' }} data-u4-runctl>
       {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
       {mine && !askAbort && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
-    {mine && askAbort && <p role="group" aria-label="임무 취소 확인" data-u4-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>{' '}
-      <button type="button" className="btns" onClick={() => { setAskAbort(false); rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
+    {askAbort && <p role="group" aria-label="임무 취소 확인" data-u4-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>{' '}
+      <button type="button" className="btns" onClick={() => { setAskAbort(false); if (mine) rt.run(r.id, 'abort', { run_id: live0.run_id }); else takeResume('abort'); }}>취소 확정</button>{' '}
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
   const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} /> : <NoMap />;
@@ -943,9 +951,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>
         : <div data-go="u4_9_stopped" className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
-      {!latched && takeGo && <button type="button" className="vgo resume" onClick={() => takeResume()} aria-busy={afterTake ? true : undefined} data-u4-take-resume data-a23="resume">{afterTake ? '조종권 받는 중…' : '재개'}</button>}
-      {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '재개 보내는 중…' : '재개'}</button>}
-      {!latched && paused && returnOp.on && <button type="button" className="vgo resume" onClick={() => runGo('return')} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : '복귀'}</button>}
+      {/* 실패 52: 재개 · 복귀 · 취소를 한 칸(.vgos) 안에 나란히 · 단추마다 자기 자리(전에는 둘 다 같은 절대 자리라 위의 「복귀」 가 눌림) */}
+      {!latched && (takeGo || paused) && <div className="vgos" data-u4-vgos>
+      {takeGo && <button type="button" className="vgo resume" onClick={() => takeResume()} aria-busy={afterTake?.op === 'resume' || undefined} disabled={!!afterTake} data-u4-take-resume data-a23="resume">{afterTake?.op === 'resume' ? '조종권 받는 중…' : '재개'}</button>}
+      {takeGo && takeRun && returnOp.on && <button type="button" className="vgo resume" onClick={() => takeResume('return')} aria-busy={afterTake?.op === 'return' || undefined} disabled={!!afterTake} data-u4-take-return data-a23="return">{afterTake?.op === 'return' ? '조종권 받는 중…' : '조종 받고 복귀'}</button>}
+      {takeGo && takeRun && <button type="button" className="vgo resume" onClick={() => setAskAbort(true)} aria-busy={afterTake?.op === 'abort' || undefined} disabled={!!afterTake} data-u4-take-abort>{afterTake?.op === 'abort' ? '조종권 받는 중…' : '조종 받고 취소'}</button>}
+      {paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '재개 보내는 중…' : '재개'}</button>}
+      {paused && returnOp.on && <button type="button" className="vgo resume" onClick={() => runGo('return')} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : '복귀'}</button>}
+      </div>}
     </div>
       <div className={`ctl${locked ? ' dim' : ''}`}>
         <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy || !!next)) || undefined} title={driveWhy || undefined}
