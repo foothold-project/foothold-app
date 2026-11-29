@@ -237,6 +237,11 @@ class Observer:
                 self.server_metrics = advertised(f)
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
+                ping_id = f.get('ping_id')
+                if self.connected and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
+                    # Echo only the opaque challenge, as Session does; the server measures RTT on its own clock.
+                    effects = self.tick()
+                    return Effects(effects.motion, (*effects.messages, {'t': 'ping', 'ping_id': ping_id}))
         return self.tick()  # lease/unlock/cmd/run.* reach the Hub only via the relay (simulation)
 
     # ---- Server path (11/28 05:09): the server's USER lease is a Hub controller ----
