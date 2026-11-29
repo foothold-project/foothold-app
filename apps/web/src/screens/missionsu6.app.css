@@ -41,7 +41,7 @@
 .u6 .toast{z-index:8}
 /* 새 임무 지도 그림 */
 .u6 .u6-mapcard{display:block;width:100%;padding:0}
-.u6 .u6-mapimg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#dfe2e0}
+.u6 .u6-mapimg{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0}
 .u6 .u6-select{height:30px;border-radius:9px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:inherit;font:inherit;padding:0 8px}
 /* 밝은 판(시안은 어둠 판만): 화면 <style> 의 어둠 전용 흰 글자 · 흰 테두리를 DESIGN.md 밝음 1 값으로. 공통 유리 · 단추 · 판은 light.pv.css */
 .proto.light.u6 .mcard{background:#F6F7F6;border-color:#DCE0DE;box-shadow:none}
