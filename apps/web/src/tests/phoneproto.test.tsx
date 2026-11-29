@@ -118,7 +118,7 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect(s.textContent).toContain(NO_ROBOT_WHY);
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn')).toBeNull();
     act(() => { s.querySelector<HTMLButtonElement>('button.prim[data-robot-connect]')!.click(); }); await flush();
-    expect($('[aria-label="새 로봇 추가"]')).not.toBeNull();
+    expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();   // 폰 첫 단계 = 시안 u2_1 폰 QR
     expect($('[data-u13="no-robot"]')).toBeNull();
   });
 
@@ -277,7 +277,8 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
   async function toName(phone: boolean) {
     serve(pairRoutes());
     await open(phone, phone ? '#/drive' : '#/fleet');
-    if (phone) { act(() => { $<HTMLButtonElement>('[data-robot-connect]')!.click(); }); await flush(); }
+    if (phone) { act(() => { $<HTMLButtonElement>('[data-robot-connect]')!.click(); }); await flush();
+      act(() => { [...document.querySelectorAll('button')].find((b) => b.textContent === '노트북에서 받은 6자리 코드 입력')!.click(); }); await flush(); }   // 폰 QR(u2_1) 의 보조 길
     else { act(() => { [...box.querySelectorAll('button')].find((b) => /로봇 (추가|연결하기)/.test(b.textContent ?? ''))!.click(); }); await flush(); }
     const code = $<HTMLInputElement>('[data-pair-code]')!;
     type(code, '123456');

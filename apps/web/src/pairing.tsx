@@ -177,7 +177,8 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   };
   const restart = () => { setStep({ at: 'code' }); setCode(''); setMsg(''); setLegacy(false); };
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
-  if (inApp() && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={() => setLegacy(true)} ready={(p) => {
+  // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 노트북 6자리 코드 · 설치 파일은 그 화면의 보조 단추(legacy)
+  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={() => setLegacy(true)} ready={(p) => {
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
     setStep({ at: 'name', p });
   }} />;
@@ -194,9 +195,9 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 붙이기 끝 → 지도 스캔: 새 로봇 추가 카드를 스캔 칸으로 바꾼다(닫기 = 내 로봇으로와 같이 목록 다시 받기)
   if (step.at === 'scan' && user) return <ScanPanel user={user} robots={[step.robot]} close={() => { refresh(); close(); }} cancel={cancel} />;
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
-  if (phone && step.at === 'name') return <PairName fromOffer={inApp() && !legacy} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
+  if (phone && step.at === 'name') return <PairName fromOffer={!legacy} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
     submit={(e) => confirm(e, step.p)} restart={restart} close={close} />;
-  if (phone && step.at === 'done') return <PairDone fromOffer={inApp() && !legacy} name={step.name} again={step.again} robot={step.robot} user={user}
+  if (phone && step.at === 'done') return <PairDone fromOffer={!legacy} name={step.name} again={step.again} robot={step.robot} user={user}
     scan={() => setStep({ at: 'scan', robot: step.robot })} toMine={() => { refresh(); close(); }} close={close} />;
   return <section className={phone ? 'lv-card' : 'lv-card pair-pc'} style={{ flexBasis: '100%' }} aria-label="새 로봇 추가" data-pair={step.at}>
     <div className="fh-row"><h2>새 로봇 추가</h2><Steps n={STEP_N[step.at]} /><span className="fh-grow" /><button type="button" className="btn" onClick={close}>닫기</button></div>
