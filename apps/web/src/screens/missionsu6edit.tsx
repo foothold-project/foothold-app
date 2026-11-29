@@ -9,6 +9,7 @@ import { hm, useRoute, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RobotPill, RouteStage, Why } from './missionsu6';
 import type { Place } from './maps';
 import type { Rehearse as AtMap } from './keep';
+import { Pick as FieldPick } from './u4/pick';
 
 export type Look = 'list' | 'node' | 'map';
 type Edit = { body: ScenarioWrite; put: (b: ScenarioWrite) => void; ro: boolean; jobs: Record<string, Mission> };
@@ -171,8 +172,10 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding }: { e: Edit
             onClick={() => { e.put({ ...e.body, waypoints: e.body.waypoints.filter((_, k) => k !== sel) }); setSel(null); }}><Ic d={IC.x} /></button></span></div>
       <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', rowGap: '12px', marginTop: '14px', fontSize: '14px', fontWeight: '600', alignItems: 'center' }}>
         <span className="lab" style={{ fontSize: '13.5px' }}>할 일</span>
-        <select className="u6-select" style={{ width: '100%', minWidth: 0, textOverflow: 'ellipsis' }} aria-label="할 일" value={w.mission_id} disabled={e.ro} data-step-job onChange={(ev) => { const m = e.jobs[ev.target.value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}>
-          {!job && <option value={w.mission_id}>받지 못한 임무</option>}{Object.values(e.jobs).filter((j) => !j.archived_at || j.id === w.mission_id).map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}</select>
+        <FieldPick label="할 일" value={w.mission_id} disabled={e.ro} style={{ width: '100%', minWidth: 0 }}
+          attrs={{ 'data-step-job': '' }} onChange={(value) => { const m = e.jobs[value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}
+          items={[...(!job ? [{ value: w.mission_id, label: '받지 못한 임무' }] : []),
+            ...Object.values(e.jobs).filter((j) => !j.archived_at || j.id === w.mission_id).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
         <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
         <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
           onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>

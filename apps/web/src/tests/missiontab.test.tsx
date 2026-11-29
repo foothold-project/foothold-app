@@ -170,11 +170,21 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions');
     await click($('[data-slot="sl1"]'));
     expect($('[data-slot-time="start"]')!.textContent).toBe('09:00'); expect($('[data-slot-time="end"]')!.textContent).toBe('10:00');
-    const r1 = $<HTMLButtonElement>('[data-robot="r1"]');
-    if (r1) { expect(r1.getAttribute('aria-pressed')).toBe('true'); expect(r1.disabled).toBe(true); }
+    expect($('[data-scheduled-robot="r1"]')!.textContent).toContain('K-01');
+    expect($('[data-robot="r1"]')).toBeNull();
     expect($('[data-preflight]')).toBeTruthy();
     await click($('[data-unpick]'));
     expect($('[data-slot-time="start"]')).toBeNull(); expect($('[data-schedule-add]')).toBeTruthy();
+  });
+  it('다른 임무를 고르면 오늘 일정 상세를 닫고 새 임무를 일정에 넣는 칸을 보인다', async () => {
+    await mount('#/missions');
+    await click($('[data-slot="sl1"]'));
+    expect($('[data-side-name]')!.textContent).toBe(S2.name);
+    await click($('[data-mission="s1"]'));
+    expect($('[data-scheduled-robot]')).toBeNull();
+    expect($('[data-slot-time="start"]')).toBeNull();
+    expect($('[data-side-name]')!.textContent).toBe(S1.name);
+    expect($('[data-schedule-add]')).toBeTruthy();
   });
   it('로봇에 배정(u15_2 점검 창): 이미 배정된 로봇은 배정 단추 없음 · POST /assignments(멱등 key) · 답 전엔 넘어가지 않음 · 답 뒤 다음 관문(조종권 잡기)', async () => {
     let done!: () => void;
@@ -570,7 +580,7 @@ describe('임무 탭(W2)', () => {
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();
     await click($('[data-look="list"]'));   // 같은 초안: 고른 지점 1 의 할 일이 «들르기만»(m2) 으로, 지점 2 는 그대로
-    expect($<HTMLSelectElement>('[data-step-job]')!.value).toBe('m2');
+    expect($('[data-step-job]')!.getAttribute('data-pick-value')).toBe('m2');
     expect($('[data-row="task"][data-row-i="0"]')!.textContent).toContain('들르기만');
     expect($('[data-row="task"][data-row-i="1"]')!.textContent).toContain('게이지 읽기');
   });
@@ -731,14 +741,16 @@ describe('임무 탭(W2)', () => {
     expect($<HTMLInputElement>('[data-name]')!.value).toBe('');
   });
 
-  it('시안 u6_2 지도 카드 작은 글: 「(날짜) 스캔 · 판 n · 출입 금지 n 곳」 (승인 판을 받아서) · 구역 0 이면 그 칸 뺌', async () => {
+  it('지도 카드에 현장과 층, 승인 판의 날짜·출처·번호를 표시하고 금지 구역이 없으면 개수를 뺀다', async () => {
     await mount('#/missions');
     await click($('[data-new-mission]')); await flush();
     const meta = $('[data-setup-map="f1"] [data-setup-meta]')!.textContent!;
     const n = V1.features.zones.filter((z) => z.type === 'NO_GO').length;
     expect(meta).toBe(cardMeta(V1));
-    expect(meta).toMatch(n ? new RegExp(`^\\d{2}/\\d{2} 스캔 · 판 1 · 출입 금지 ${n} 곳$`) : /^\d{2}\/\d{2} 스캔 · 판 1$/);
-    expect(cardMeta({ ...V1, number: 3, features: { ...V1.features, zones: [] } })).toMatch(/^\d{2}\/\d{2} 스캔 · 판 3$/);
+    expect(meta).toMatch(n ? new RegExp(`^\\d{2}/\\d{2} · 가져온 지도 · 판 1 · 출입 금지 ${n} 곳$`) : /^\d{2}\/\d{2} · 가져온 지도 · 판 1$/);
+    expect($('[data-setup-map="f1"] .u6-map-title')!.textContent).toContain(' · ');
+    expect(cardMeta({ ...V1, source: 'SLAM', number: 3, features: { ...V1.features, zones: [] } })).toMatch(/^\d{2}\/\d{2} · 실측 지도 · 판 3$/);
+    expect(cardMeta({ ...V1, origin_kind: 'TEST_TERRAIN' }, true)).toMatch(/Test terrain · v1/);
     expect(cardMeta(null)).toBeNull();
   });
 
@@ -843,8 +855,9 @@ describe('임무 탭(W2)', () => {
     await click($('[data-row="task"][data-row-i="0"]'));
     expect($('[data-step-detail="0"]')!.textContent).toContain('사진 찍기');   // 남길 것 = 임무 단계
     // 할 일 칸은 긴 임무 이름에도 왼쪽 칸 안에 머문다(넓이 = 칸 넓이 · 줄 열은 minmax(0, 1fr))
-    const jobSel = $<HTMLSelectElement>('[data-step-job]')!;
+    const jobSel = $<HTMLSpanElement>('[data-step-job]')!;
     expect(jobSel.style.width).toBe('100%'); expect(jobSel.style.minWidth).toBe('0');
+    expect(jobSel.querySelector('[data-pick-open]')?.getAttribute('aria-haspopup')).toBe('listbox');
     expect((jobSel.parentElement as HTMLElement).style.gridTemplateColumns).toBe('96px minmax(0, 1fr)');
     await act(async () => { const i = $<HTMLInputElement>('[data-step-wait]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '45'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();

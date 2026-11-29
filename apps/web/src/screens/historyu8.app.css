@@ -17,9 +17,6 @@
 .u8 .cat{width:100%;text-align:left}
 .u8 .cat b:empty{display:none}
 .u8 .cat[aria-disabled="true"] b{font-size:11.5px}
-.u8 .u8-pick{cursor:pointer}
-.u8 .u8-pick select{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:none;border:0;color:inherit;font:inherit;outline:none;cursor:pointer;color-scheme:dark}
-.u8 .u8-pick select option{color:#1f2421}
 .u8 .flt{overflow-y:auto}
 .u8 .flt .u8-history-scope{display:grid;grid-template-columns:1fr 1fr;gap:3px}
 .u8 .flt button.tg{width:100%;margin-top:6px}
@@ -59,7 +56,7 @@
 .u8 .eh>.lv,.u8 .eh>.st,.u8 .eh>.btns,.u8 .eh>.row{flex:none}
 .u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:140px;padding:0;font-size:12.5px}
 .u8 .vid.c{background:radial-gradient(520px 360px at 50% 62%,#1d2833,#0d1116 75%);border:1px solid var(--line)}
-.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 .u8 .u8-clip-download{right:18px;bottom:18px;text-decoration:none}
 .u8 .u8-vwhy{position:absolute;left:48px;right:48px;top:50%;transform:translateY(-50%);z-index:2;text-align:center;font-size:15px;font-weight:700;line-height:1.6;color:rgba(255,255,255,.75)}
 .u8 .u8-vwhy .btns{display:inline-flex;height:38px;padding:0 14px;margin-left:8px;font-size:13.5px;vertical-align:middle}
@@ -107,7 +104,6 @@
 .proto.light.u8 .sw{background:#DCE0DE}
 .proto.light.u8 .srch{background:#F6F7F6}
 .proto.light.u8 .seg2 button.on,.proto.light.u8 .spd button.on{background:#1F2421;color:#FFFFFF}
-.proto.light.u8 .u8-pick select{color-scheme:light}
 .proto.light.u8 .ev.sel,.proto.light.u8 .sev.sel{background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light.u8 .lv.i,.proto.light.u8 .dt.i{color:#5E6662;background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light.u8 .rt2{color:#3A413D;border-color:#C9CFCC}
