@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
-import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, simName, type Robot, type User } from './fake';
+import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { inUse, now, rt, useRt, withLive, type Live } from './rt';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
@@ -19,7 +19,7 @@ import { pcBoard } from './pcboard';
 import { Connect, NO_ROBOT, endDrive, stopText, stopWaiting, useBandSlot } from './drive';
 import { sim, useSim } from './phone';
 import { appDown } from './chunkreload';
-import { SimDrive, SimPip, stopText as simStopText, type Cam } from './simdrive';
+import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
 import { SimWindow } from './simwin';
 import { media } from './media';
 import { Bell, History } from './screens/history';
@@ -311,14 +311,17 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // t21 · 07:09: 연결 전 로봇(상태 보고 0 · 마지막 상태 없음, 구독 밖 요약 로봇은 아님)은 모두 정지 수에 넣지 않고 그 수만 한 줄로. 총괄도 같음
   const pre = ctl ? pool.filter((r) => !r.online && !r.unknown && !lost(r)) : [];
   const fieldOnly = ctl ? stops.filter((r) => phoneOnly(r) && (r.online || lost(r) || r.unknown === 'link' || r.unknown === 'wait')) : [], off = realOff.length + fieldOnly.length;
-  const simOnly = !!off && every.every((r) => r.sim), allName = simOnly ? '내 시뮬 모두 정지' : off ? '멈출 수 있는 로봇 모두 정지' : '모두 정지';
+  // 이름 = 이 누름이 실제로 멈출 것(reviewer 16:31): 내 시뮬 = 내가 띄운 사용자 시뮬(데모 아님 · 띄우는 중인 내 시뮬 포함) · 데모는 따로(총괄에게 데모는 내 시뮬이 아님)
+  const mySimR = (r: Robot) => !!r.sim && r.demo !== true && r.owner === user.id;
+  const simOnly = !!off && every.every(mySimR), demoOnly = !!off && !!every.length && !simX && every.every((r) => r.demo === true);
+  const allName = simOnly ? '내 시뮬 모두 정지' : demoOnly ? '데모 로봇 모두 정지' : off ? '멈출 수 있는 로봇 모두 정지' : '모두 정지';
   // 떠 있거나 띄우는 중인 내 시뮬(sim.live())이 있으면 STOP·Space 는 그 슬롯으로 — 폰 조종 화면, PC 로봇 탭에서 고른 정지 가능한 로봇은 예외(그 로봇)
   const toSim = !open && !!sim.live() && (ctl ? !target && !stops.length : phone || !target || !canStop);   // 관제는 고르기(D1) · 정지 가능 로봇이 하나도 없을 때만 시뮬로 바로
   // 머리 STOP 글의 로봇 이름 = stop() 이 halt([target]) 로 멈출 한 대(관제 고른 타일 · 로봇 탭 로봇). 시뮬로 가거나 고르기면 이름 없음(「모두 정지」 · reviewer 16:05)
   // 창이 열려 한 대를 골랐으면 그 한 대(stop() 의 here.find(choose) 와 같음 · Codex 62a9b905 P2)
   const stopGoes = toSim || !canStop ? null : target ?? (choose && choose !== ALL ? here.find((x) => x.id === choose) ?? null : null);
   // 시뮬로 가면 stop() 은 그 한 슬롯만 멈춤(sim.stop · PC) → 글 = 그 슬롯 이름(「모두 정지」 아님 · 조정 16:16). 목록에 아직 없으면(띄우는 중) 시뮬 번호 이름
-  const simGoes = toSim ? sim.live() : null, simLabel = simGoes ? robots.find((r) => r.id === simGoes.robot_id)?.name || simName(simGoes.robot_id) : null, stopWho = stopGoes?.name ?? simLabel;   // 머리 STOP 글 · title · 접근 이름이 모두 이 값
+  const simGoes = toSim ? sim.live() : null, simLabel = simGoes ? robots.find((r) => r.id === simGoes.robot_id)?.name || short(simGoes.robot_id) : null, stopWho = stopGoes?.name ?? simLabel;   // 머리 STOP 글 · title · 접근 이름이 모두 이 값
   // 폰 홈(로봇 연결) 머리의 STOP 은 멈출 것이 하나도 없다고 확인될 때만 숨긴다(10-28 사용자). 멈출 것 = 연결된 로봇·조종권자가 있는 로봇(내 조종권·반납 확인 중·실행 포함)·끝나지 않은 실행·
   // 떠 있는 내 시뮬(띄우는 중·끝내는 중·정리 대상). 모르면 보인다 — 실시간 끊김·첫 상태 전·로봇 목록 다시 받기 실패(stale)·시뮬 목록 전(처음으로 뒤 포함)·관리자 오류(설정 없음은 시뮬이 없다는 뜻이라 예외)
   const calm = phone && tab === 'drive' && !open && !simOpen && !toSim && net.at === 'open' && !stale
@@ -473,7 +476,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <ThemePick /></div></details>;
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
   const pickEl = choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기">
-      {cantPick && <span style={LINE} data-cant-stop>{cantPick.name} 은 이 계정으로 정지할 수 없어 {simOnly ? '내 시뮬 정지' : off ? '멈출 수 있는 로봇 정지' : '전체 정지'}를 엽니다</span>}
+      {cantPick && <span style={LINE} data-cant-stop>{cantPick.name} 은 이 계정으로 정지할 수 없어 {simOnly ? '내 시뮬 정지' : demoOnly ? '데모 로봇 정지' : off ? '멈출 수 있는 로봇 정지' : '전체 정지'}를 엽니다</span>}
       <span>어느 로봇을 정지할까요?</span>
       <select className="fh-user" aria-label="정지할 로봇" value={choose} onChange={(e) => setChoose(e.target.value)}>
         {!!allN && <option value={ALL}>{allName} ({allN} 대{cut.length ? ` · 끊김 ${cut.length}` : ''}{unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})</option>}

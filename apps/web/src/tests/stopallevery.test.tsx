@@ -11,7 +11,8 @@ import { holderOf, rt } from '../rt';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { sim } from '../phone';
-import { setLang } from '../lang';
+import { short } from '../simdrive';
+import { en, setLang } from '../lang';
 import frameCss from '../proto/frame.pv.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -249,7 +250,8 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     vi.spyOn(sim, 'stop').mockImplementation(() => {});
     await pcAt('#/history', [R('k5', { owner: 'u-lee', ownerName: '이OO' })]);
     expect(bar().textContent).not.toBe('모두 정지');
-    expect(bar().textContent).toMatch(/^시뮬 로봇( \d+)? 정지$/);
+    expect(face()).toBe(`${short('sx')} 정지`);   // 목록 밖 이름 = short(id) · 번호 붙음(Codex 848a8c70 P3)
+    expect(short('sx')).toMatch(/^시뮬 로봇 \d+$/);
   });
   // reviewer N3(살아남은 변이: stopGoes 의 `toSim || !canStop ? null` 지움): 로봇 탭이 못 멈추는 로봇이고 내 시뮬이 떠 있으면 누름은 시뮬로 → 글도 시뮬
   it('[reviewer N3] 로봇 탭 = 못 멈추는 로봇(K6) · 내 시뮬 떠 있음 → 글은 K6 아님 · 실제로 멈추는 시뮬 이름', async () => {
@@ -258,7 +260,8 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     await pcAt('#/fleet', [R('k6', { sim: true, owner: 'u-lee', ownerName: '이OO', demo: false })]);
     expect(box.querySelector('[data-robot-head]')?.getAttribute('data-robot-head')).toBe('k6');
     expect(bar().textContent).not.toContain('K6');
-    expect(bar().textContent).toMatch(/^시뮬 로봇( \d+)? 정지$/);
+    expect(face()).toBe(`${short('sx')} 정지`);   // 목록 밖 이름 = short(id) · 번호 붙음(Codex 848a8c70 P3)
+    expect(short('sx')).toMatch(/^시뮬 로봇 \d+$/);
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(sent()).toEqual([]);
@@ -308,5 +311,52 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
       await pcAt('#/history', [R('sx', { sim: true, owner: 'u-kim', name: '시뮬 로봇 2' })]);
       expect(face()).toBe('Stop Sim robot 2');
     } finally { setLang('ko'); }
+  });
+
+  // Codex 848a8c70 P2: 이름이 「모두」 인 시뮬도 이름은 그대로 · 동작만 옮김(「Stop all」 로 읽히지 않음)
+  it('[Codex 848a8c70 P2] 「모두」 라는 시뮬로 가는 STOP: 영어 「Stop 모두」 · 접근 이름도 · 「Stop all」 아님', async () => {
+    setLang('en');
+    try {
+      vi.spyOn(sim, 'live').mockReturnValue(SX as never);
+      await pcAt('#/history', [R('sx', { sim: true, owner: 'u-kim', name: '모두' })]);
+      expect(face()).toBe('Stop 모두');
+      expect(bar().getAttribute('aria-label')).toBe('Emergency stop · Stop 모두');
+      expect(bar().textContent).not.toContain('Stop all');
+    } finally { setLang('ko'); }
+  });
+
+  // reviewer 16:31 실화면 1: 총괄에게 데모는 「내 시뮬」 이 아님 · 고르기 맨 위 글 = 실제로 멈출 것(대수 · 이름)
+  const G = R('gx', { owner: 'u-lee', ownerName: '이OO', serverDriveBlocked: ['SWITCH_OFF'] });   // 현장 폰에서만 · 이 누름이 멈추지 못함(off)
+  const pickAt = (list: Robot[]) => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/control';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={list} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
+    act(() => { w.open(); list.forEach((r) => w.recv(state(r.id, { latched: false }))); });
+    act(() => { bar().click(); });
+    return box.querySelector<HTMLSelectElement>('.fh-pick select')!.options[0].textContent;
+  };
+  const D = (id: string) => R(id, { sim: true, demo: true, owner: 'u-lee', ownerName: '이OO' }), S = (id: string) => R(id, { sim: true, demo: false, owner: 'u-kim', ownerName: '김OO' });
+  it('[16:31 실화면 1] 데모만 + 못 멈추는 실기: 「데모 로봇 모두 정지 (2 대)」 · 누르면 그 둘', () => {
+    expect(pickAt([D('d1'), D('d2'), G])).toBe('데모 로봇 모두 정지 (2 대)');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['d1', 'd2']);
+  });
+  it('[16:31 실화면 1] 내 시뮬만 + 못 멈추는 실기: 「내 시뮬 모두 정지 (2 대)」', () => {
+    expect(pickAt([S('s1'), S('s2'), G])).toBe('내 시뮬 모두 정지 (2 대)');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['s1', 's2']);
+  });
+  it('[16:31 실화면 1] 데모 + 내 시뮬 섞임: 「내 시뮬」 · 「데모」 어느 쪽도 아님 · 「멈출 수 있는 로봇 모두 정지 (2 대)」', () => {
+    expect(pickAt([D('d1'), S('s1'), G])).toBe('멈출 수 있는 로봇 모두 정지 (2 대)');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(sent()).toEqual(['d1', 's1']);
+  });
+  it('[16:31 실화면 1] 영어: 「Stop all demo robots」', () => {
+    pickAt([D('d1'), D('d2'), G]);
+    expect(en('데모 로봇 모두 정지')).toBe('Stop all demo robots');
+    expect(en('데모 로봇 정지')).toBe('Stop demo robots');
   });
 });
