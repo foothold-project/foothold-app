@@ -28,6 +28,8 @@ import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
 const PARK = { id: 'u-park', name: '박OO' };
 const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
+/** 임무 중 r7: 작은 칸 = 지도(팀장 23:07 · 실기 · 임무 없음이면 작은 칸이 라이다라 라이다를 늘 받음). 채널 열기 · 닫기 규칙 시험은 이 꼴로 */
+const RUNNING = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 } } } : r));
 function mount(user: string, robots: Robot[] = ON) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
@@ -377,7 +379,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   });
 
   it('카메라 · 깊이 칸을 숨겼다 다시 열어도 지난 epoch 기록은 이어진다 — 늦은 71 영상이 14 영상을 덮지 않음(RV-452)', () => {
-    mount('u-park'); serve('r7');
+    mount('u-park', RUNNING); serve('r7');
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/drive-media/${ch}`) && x.readyState !== 3).pop()!;
     const vid = (ch: string, epoch: number, seq: number, jpeg: string) => ({ t: 'media.video', version: 'media/1', channel: ch, robot: 'r7', epoch, episode_id: null, seq, mime: 'image/jpeg', jpeg,
       ...(ch === 'depth' ? { source: 'go2_depth', depth_min_m: 0.2, depth_max_m: 5 } : {}) });
@@ -399,13 +401,20 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     }
   });
 
-  it('라이다 칸이 안 보이면 라이다 소켓을 닫고, 다시 보이면 연다', () => {
-    mount('u-park'); serve('r7');
+  it('라이다 칸이 안 보이면 라이다 소켓을 닫고, 다시 보이면 연다(임무 중 · 작은 칸 지도)', () => {
+    mount('u-park', RUNNING); serve('r7');
     const open = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/lidar') && x.readyState !== 3).length;
-    expect(open()).toBe(0);   // 처음 = 지도 + 작은 카메라
+    expect(open()).toBe(0);   // 처음 = 큰 카메라 + 작은 지도
     view('lidar'); expect(open()).toBe(1);
     view('rgb'); expect(open()).toBe(0);
     view('lidar'); expect(open()).toBe(1);
+  });
+  it('[팀장 23:07] 실기 · 임무 없음: 작은 칸이 라이다라 처음부터 라이다 소켓 하나 · 큰 칸을 바꿔도 하나', () => {
+    mount('u-park'); serve('r7');
+    const open = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/lidar') && x.readyState !== 3).length;
+    expect(open()).toBe(1);
+    view('lidar'); expect(open()).toBe(1);
+    view('rgb'); expect(open()).toBe(1);
   });
 
   it('카메라가 멈춰 마지막 그림이면 배지가 「앞 카메라 · 멈춤」 · 경고는 지도 작은 창에 가리지 않는 큰 칸 위 가운데(Codex b5b87a70 P2)', () => {
@@ -453,7 +462,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   });
 
   it('새로고침 직후 그 로봇의 장치 표를 받기 전엔 채널을 열지 않고, 영구 오류 표면 계속 닫아 둔다(RV-442 ①)', () => {
-    mount('u-park'); serve();
+    mount('u-park', RUNNING); serve();
     expect(can()).not.toBeNull();
     tick(10_000);
     expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_CHECK}`);
@@ -465,7 +474,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   });
 
   it('다른 로봇을 보는 동안 받은 영구 오류 — 상태 소켓이 다시 붙은 뒤 표를 받기 전엔 열지 않고 옛 그림도 없다(RV-442 ②)', () => {
-    mount('u-park'); serve('r7');
+    mount('u-park', RUNNING); serve('r7');
     const rgb = media().find((x) => x.url.endsWith('/rgb'))!;
     act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect($('[data-u4-big="rgb"] img')).not.toBeNull();
