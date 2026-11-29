@@ -5,7 +5,7 @@
 // 그림은 screens/slammap.tsx — Jetson 이 보낸 2D 조각·3D 칸을 놓기만(브라우저 계산 없음). 화면 글에 «SLAM» 을 쓰지 않는다. 이 파일은 주행 명령을 만들지 않는다.
 // 11-27 RB-MAP-LIVE-WEB: 지도 위에 Point-LIO·GLIM 상태 두 줄(progress.sources), GLIM 미리보기(glim_preview 0.25 m)는 Point-LIO 그림과 같은 기준일 때만 겹침 — 저장 완료 표시 아님.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { MapVersion, MappingProgress, MappingSources } from '../../../contracts/ts';
+import type { MapVersion, MappingPostJob, MappingProgress, MappingSources } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
 import type { Msg, Place } from './maps';
@@ -36,6 +36,16 @@ export const MAKE_FAIL: Record<string, string> = {
   MAPPING_STATE_CONFLICT: '지금은 스캔 중이 아니라 멈추거나 이어 할 수 없습니다. 화면을 다시 받았습니다.',
   MAPPING_PAUSE_UNSUPPORTED: '이 로봇의 지도 방식은 잠시 멈춤을 지원하지 않습니다. 끝내거나 취소하세요.',
 };
+/** 저장 뒤 서버 후처리(A1 · GET .../post) 글. SPLAT 미구현 = 실패 아님(그 칸만 「준비 안 됨」) */
+export const SPLAT_NONE = '3D 장면 (3DGS) 준비 안 됨';
+export const POST_DONE = '실측 지도로 저장했습니다.';
+export const POST_STAGE: Record<string, string> = { GLIM: 'GLIM 으로 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '3D 장면 (3DGS) 만드는 중' };
+export const POST_STATE: Record<string, string> = { WAITING_UPLOAD: '로봇 원본을 받는 중', QUEUED: '차례를 기다리는 중', DONE: '끝남', FAILED: '실패' };
+export const postFail = (j: MappingPostJob) => `지도 다듬기에 실패했습니다${j.reason ? ` · ${j.reason.slice(0, 200)}` : ''}. 로봇으로 받은 지도는 남아 있습니다.`;
+/** 한 줄 진행: 상태 · 단계 · 몇 % */
+export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state,
+  j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : ''].filter(Boolean).join(' · ');
+export const splatNone = (j: MappingPostJob | null | undefined) => !!j && (j.splat?.status === '미구현' || (j.stages?.SPLAT === 'SKIPPED' && !j.splat));
 export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
 /** SAVED 알림 글 — 시뮬 지형은 저장 뒤 따로 만든다(terrain_status) */
 const savedText = (p: MappingProgress) => (p.terrain_id || p.terrain_status === 'READY' ? MADE
@@ -180,13 +190,50 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   }, [rid, n]);
   // 완료는 서버 값만으로: 이 층·이 세션의 SAVED + map_version_id 이고, 그 판이 아직 화면에 반영되지 않았으면(승인 판이 아님·목록에 없거나 승인 상태) 알린다.
   // 저장 응답이 끊겼거나 창을 닫았다 다른 층을 거쳐 돌아와도 같은 판정. 다른 층 SAVED 는 소모하지 않는다. RECEIVED_ONLY 는 창 안 안내로(닫지 않음)
+  // 저장 뒤 서버 후처리(A1): 이 층 SAVED 세션의 GET .../post 를 1초마다(끝남 · 실패 · 일 없음까지). undefined = 아직 모름
+  const saved = prog?.status === 'SAVED' && prog.floor_id === floor ? prog : null, sid = saved?.session_id ?? '';
+  const [post, setPost] = useState<MappingPostJob | null | undefined>(), [pn, setPn] = useState(0), [postMsg, setPostMsg] = useState('');
+  useEffect(() => {
+    setPost(undefined); if (!sid || !rid) return;
+    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
+    const go = async () => {
+      try {
+        const j = (await api.slamPost(rid, sid, ac.signal)) ?? null;
+        if (ac.signal.aborted) return;
+        setPost(j);
+        if (j && j.state !== 'DONE' && j.state !== 'FAILED') t = setTimeout(go, 1000);
+      } catch (e) {
+        const f = e as ApiFail;
+        if (f.code === 'CANCELED' || ac.signal.aborted) return;
+        if (f.status === 404 || f.status === 409) return setPost(null);   // 후처리 없음(옛 방식 · Point-LIO 아님) = 저장 끝
+        t = setTimeout(go, 1000);
+      }
+    };
+    go();
+    return () => { ac.abort(); clearTimeout(t); };
+  }, [rid, sid, pn]);
+  const retry = async () => {
+    if (busy || !sid) return;
+    setBusy(true); setPostMsg('');
+    try { setPost(await api.slamPostRetry(rid, sid, cancel)); setPn((k) => k + 1); }
+    catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setPostMsg(actFail(f)); }
+    finally { setBusy(false); }
+  };
+  // 후처리 끝(DONE) = 서버가 만든 승인 판을 엶(u7_3 · u7_4 · A1-4)
+  useEffect(() => {
+    const id = post?.state === 'DONE' ? post.map_version_id ?? saved?.map_version_id ?? null : null;
+    if (!id || !sid || told.has(`${sid}:post`)) return;
+    told.add(`${sid}:post`); told.add(sid);
+    madeRef.current(id, POST_DONE);
+  }, [post, sid]);
   useEffect(() => {
     const id = prog?.status === 'SAVED' && prog.floor_id === floor ? prog.map_version_id : null;
+    if (post !== null) return;   // 후처리가 있으면(또는 아직 모르면) 그 결과로 엶
     if (!id || !list || told.has(prog!.session_id)) return;
     told.add(prog!.session_id);
     const v = list.find((x) => x.id === id);
     if (id !== approved && (!v || v.status === 'APPROVED')) madeRef.current(id, savedText(prog!));
-  }, [prog, list, approved]);
+  }, [prog, list, approved, post]);
   const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
     if (busy) return;
     setBusy(true); setMsg(null); setAsk(false);
@@ -211,6 +258,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const slow = p?.status === 'STARTING' && Date.now() - startAt.current.t > SLOW_START_S * 1000;
   const asked = !!p?.times?.save_requested_at, stuck = p?.status === 'FAILED' || p?.status === 'UNKNOWN';
   const rej = p?.last_report_rejection ?? got?.last_report_rejection;
-  return { mine, rid, setRid, robot, prog, setProg, busy, msg, setMsg, poll, ask, setAsk, stale, setStale, link, act, drive, how, madeRef, open, here, elsewhere, p, isStale, got, slow, asked, stuck, rej };
+  const postOn = !!saved && !!post;   // u7_8 을 후처리 결과로 계속 보임
+  return { saved, post, postOn, retry, postMsg, mine, rid, setRid, robot, prog, setProg, busy, msg, setMsg, poll, ask, setAsk, stale, setStale, link, act, drive, how, madeRef, open, here, elsewhere, p, isStale, got, slow, asked, stuck, rej };
 }
 

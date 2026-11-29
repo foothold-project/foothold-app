@@ -1,5 +1,6 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
+import type { MappingPostJob } from '../../contracts/ts';
 import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
@@ -213,6 +214,11 @@ export const api = {
   slamDo: (robot: string, op: 'start' | 'save' | 'cancel' | 'pause' | 'resume', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
     call<MappingProgress>('POST', `/robots/${encodeURIComponent(robot)}/slam/${op}`, body, { cancel, ms: 20_000 }),
   /** 진행 중 2D 조각(apps/server/SLAM-CONTRACT.md tiles) — 한 쪽 4조각, next_cursor null = 끝. 판(revision)이 바뀌었으면 409 */
+  /** 저장 뒤 서버 후처리(GLIM → 2D · 3D · 3DGS · A1 MAPPING.md). 일이 없으면 null */
+  slamPost: (robot: string, session: string, cancel?: AbortSignal) =>
+    call<MappingPostJob | null>('GET', `/robots/${encodeURIComponent(robot)}/slam/${encodeURIComponent(session)}/post`, undefined, { cancel, ms: 10_000 }),
+  slamPostRetry: (robot: string, session: string, cancel?: AbortSignal) =>
+    call<MappingPostJob>('POST', `/robots/${encodeURIComponent(robot)}/slam/${encodeURIComponent(session)}/post/retry`, {}, { cancel, ms: 20_000 }),
   slamTiles: (robot: string, session: string, revision: number, cursor: number, since: number, cancel?: AbortSignal) =>
     call<MappingTilePage>('GET', `/robots/${encodeURIComponent(robot)}/slam/${encodeURIComponent(session)}/tiles?revision=${revision}&cursor=${cursor}&since=${since}`, undefined, { cancel, ms: 10_000 }),
   /** 진행 중 3D 칸(SLAM-CONTRACT.md voxels) — 그 판에서 since(판 안 voxel seq) 뒤로 바뀐 칸, 한 쪽 최대 512. cursor 는 받은 그대로(첫 쪽은 없음), next_cursor null = 끝 */

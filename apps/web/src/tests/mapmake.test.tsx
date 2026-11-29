@@ -6,12 +6,12 @@ import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MappingGlimStatus, MappingPointLioStatus, MappingProgress, MappingSources, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
+import type { MappingGlimStatus, MappingPointLioStatus, MappingPostJob, MappingProgress, MappingSources, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_DONE, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL } from '../occmap';
@@ -403,6 +403,61 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     await click(btn('취소', dlg())); await click(btn('버리고 취소', dlg()));
     expect(dlg().textContent).toContain('지도 만들기를 취소했습니다.');
     expect(btn('스캔 시작', dlg())).toBeTruthy();
+  });
+});
+
+describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
+  const S = (n: number) => `5555555${n}-5555-4555-8555-555555555555`;
+  const job = (sid: string, p: Partial<MappingPostJob> = {}): MappingPostJob => ({ session_id: sid, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
+    input_kind: 'rosbag', progress: 0, received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null,
+    created_at: '2026-11-29T09:00:00Z', updated_at: '2026-11-29T09:00:00Z', ...p });
+  const step = (k: string) => $(`[data-u7="u7_8_process"] [data-step="${k}"]`)!;
+  it('SAVED 뒤 후처리가 돌면 창을 닫지 않고 u7_8 에 단계 · 몇 % · SPLAT 미구현은 「3D 장면 (3DGS) 준비 안 됨」(실패 아님) → DONE 이면 그 판을 엶', async () => {
+    const sid = S(1);
+    let now: MappingProgress | null = prog('SAVED', { session_id: sid, map_version_id: 'v3' }), j: MappingPostJob = job(sid, { state: 'RUNNING', stage: 'GLIM', progress: 0.25 }), saved = false;
+    serve(signedIn(LEE, true, () => now, {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v4' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [{ ...V3, id: 'v4', number: 4 }, V3, { ...V2, status: 'SUPERSEDED' }] : [V3, V2], next_cursor: null } }),
+      'GET /map-versions/v4': { status: 200, body: { ...V3, id: 'v4', number: 4 } },
+    }));
+    await open(); await openMake(); await flush();
+    expect(dlg().dataset.u7).toBe('u7_8_process');
+    expect($('[data-post-line]')!.textContent).toBe('GLIM 으로 다듬는 중 · 25% · 창을 닫아도 계속됩니다');
+    expect(step('glim').dataset.state).toBe('now');
+    j = job(sid, { state: 'RUNNING', stage: 'POINTS', progress: 0.5, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'PENDING', SPLAT: 'PENDING' } });
+    await wait(1100); await flush();
+    expect(step('glim').dataset.state).toBe('done'); expect(step('save').dataset.state).toBe('now');
+    expect(step('save').textContent).toContain('3D 점 지도 만드는 중');
+    j = job(sid, { state: 'RUNNING', stage: 'SPLAT', progress: 0.75, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, splat: { status: '미구현', reason: '3DGS 학습 도구가 없음' } as MappingPostJob['splat'] });
+    await wait(1100); await flush();
+    expect(step('3dgs').textContent).toContain(SPLAT_NONE);
+    expect(step('3dgs').dataset.state).toBe('wait');
+    expect($('[data-post-fail]')).toBeNull();
+    j = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: 'v4', stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, splat: { status: '미구현', reason: null } as MappingPostJob['splat'] });
+    saved = true;
+    await wait(1100); await flush(); await flush();
+    expect(dlg()).toBeNull();   // DONE = 그 판을 엶(u7_3 · u7_4)
+    expect(box.textContent).toContain(POST_DONE);
+    expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
+  });
+  it('후처리 실패 = 까닭 · 로봇 지도는 남음 · 「다시 처리」 = POST post/retry → 다시 돎 · 403 은 쉬운 글', async () => {
+    const sid = S(2);
+    let j: MappingPostJob = job(sid, { state: 'FAILED', stage: 'GLIM', error_code: 'GLIM_FAILED', reason: 'GLIM 이 멈춤' }), n = 0;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
+      [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(403, 'MAPPING_OWNER_ONLY', 'owner only') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
+    }));
+    await open(); await openMake(); await flush();
+    expect($('[data-post-fail]')!.textContent).toBe('지도 다듬기에 실패했습니다 · GLIM 이 멈춤. 로봇으로 받은 지도는 남아 있습니다.');
+    await click($('[data-post-retry]'));
+    expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    await click($('[data-post-retry]'));
+    expect(posts().map((c) => c.path)).toEqual([`/robots/r-a/slam/${sid}/post/retry`, `/robots/r-a/slam/${sid}/post/retry`]);
+    await flush();
+    expect($('[data-post-fail]')).toBeNull();
+    expect($('[data-post-line]')!.textContent).toBe('차례를 기다리는 중 · 0% · 창을 닫아도 계속됩니다');
+    expect(dlg().dataset.u7).toBe('u7_8_process');
   });
 });
 
