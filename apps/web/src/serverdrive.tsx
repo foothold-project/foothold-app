@@ -3,7 +3,7 @@
 // 명령은 서버·에이전트 표의 SI 값 9개만(그 밖 조합은 0), 누르는 동안만. 뗌·초점 잃음·가려짐·연결 끊김·STOP = 바로 0 + 안내, 다시 누를 때까지 재개 없음.
 // 로봇 상세 서랍에는 작게(STOP·정지 단계·잠금 해제·조종 시작/끝내기), «조종 화면 열기» = 전체화면 모달(카메라·라이다 drivemedia.ts·조작부·상태줄, 다시 누르거나 Esc 로 복귀).
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
 import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
@@ -15,7 +15,7 @@ import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
 import { DEPTH_HINT, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
-import { api } from './api';
+import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
 import { GAIT_KEYS, gaitKey, useGait } from './gait';
 import { realCaps, simTune, useTuneSettings } from './phone';
@@ -278,10 +278,16 @@ const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
 export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
 export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
-export const MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
-/** 측정 단추 관문 한 곳('' = 누를 수 있음). 실기: 서버 server_drive 가 vy 0 · ±1.0 밖을 STOP · 400 으로 받음 → 서버가 받는다고 알릴 때까지 잠금(app-lx 에 신호 요청 · 여기만 열면 됨).
+export const MEAS_SERVER = '서버가 측정 값을 아직 받지 않습니다', MEAS_ROBOT = '이 로봇은 측정 값을 아직 받지 않습니다', MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
+/** 측정 단추 관문 한 곳('' = 누를 수 있음). 서버 server_drive 는 측정판(measure-vy) 전에는 vy 0 · ±1.0 밖을 400 + STOP 으로 받는다(실기 · 시뮬 · 데모 모두 · app-lx 19:17).
+ *  on = 세션 기능 칸 features.measure_vy(없으면 false) · 없으면 모두 잠금. 실기는 로봇별 신호(에이전트 drive_features)가 웹에 오기 전까지 따로 잠금(조정 19:22).
  *  시뮬 · 데모: 보통 조종과 같은 allowedAxes([0, vy, 0]) · 넘으면 그 단추만 잠금 */
-export const measWhy = (vy: number, o: Partial<OrgSettings> | null, sim: boolean): string => {
+/** 로봇별 측정 신호(app-lx 가 계약에 더할 로봇 칸 · 이름은 bundle5d 커밋과 함께 · 조정 19:23). 이름이 오기 전에는 늘 false = 모두 잠금. 이름이 오면 여기 한 줄만 채운다
+ *  (예: `(r as { 칸?: boolean }).칸 === true`). 객체로 둔 것은 시험이 열린 경우를 재려고 */
+export const measRobot = { ok: (_r: Pick<Robot, 'id'>): boolean => false };
+export const measWhy = (vy: number, o: Partial<OrgSettings> | null, sim: boolean, on: boolean, robotOk: boolean): string => {
+  if (!on) return MEAS_SERVER;
+  if (!robotOk) return MEAS_ROBOT;
   if (!sim) return MEAS_REAL;
   return allowedAxes([0, vy, 0], o, true) ? '' : `속도 상한 (${teleopCaps(asRec(o), true).max_vy} m/s) 을 넘음`;
 };
@@ -339,6 +345,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     return any ? a : null;
   };
   // 고정 속도 측정: 지금 도는 측정(at = rt.now 시작 · rec = 기록 한 줄) · 화면 다시 그림용 판
+  const measOn = useSyncExternalStore(measureFeature.sub, measureFeature.get);
   const meas = useRef<{ vy: number; at: number; rec: MeasRec } | null>(null), [measNow, setMeasNow] = useState<MeasRec | null>(null);
   const endMeas = (how: MeasEnd) => {
     const m = meas.current; if (!m) return false;
@@ -373,7 +380,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   /** 고정 속도 측정 시작(총괄 화면만 단추를 그림) */
   const measure = (vy: number) => {
     const t = pressed();
-    const gate = measWhy(vy, settingsRef.current, sim);
+    const gate = measWhy(vy, settingsRef.current, sim, measureFeature.get(), measRobot.ok(r));
     if (gate) { setWhy(gate); return; }   // 실기 · 상한 넘음 = 보내지 않음
     if (meas.current || !readyRef.current || !gotRef.current || !isSettings(settingsRef.current) || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
     const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, sim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
@@ -540,7 +547,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */
   const voiceGate = useRef(() => ({ ready: !!(readyRef.current && gotRef.current && isSettings(settingsRef.current)), gen: g.current })).current;
-  return { measure: { start: measure, now: measNow, why: (vy: number) => measWhy(vy, settings, sim) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
+  return { measure: { start: measure, now: measNow, why: (vy: number) => measWhy(vy, settings, sim, measOn, measRobot.ok(r)) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
     take, takeWhy: (lent ? null : driveBlock(c.user, r)) ?? (wait || ''), stick, stopPress, why, on, ready, askPose, poseNow, poseMsg: poseMsg || lost, gait,
     unlockAsk: () => { setAsked(rt.now()); rt.unlock(r.id); }, unlockState: asked == null ? null : late ? 'unconfirmed' as const : 'wait' as const, stopLine: sl };
 }

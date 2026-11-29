@@ -1263,7 +1263,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', 'JSON 받기': 'Download JSON', '실기는 서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values for real robots yet', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', 'JSON 받기': 'Download JSON', '서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values yet', '이 로봇은 측정 값을 아직 받지 않습니다': 'This robot does not accept measurement values yet', '실기는 서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values for real robots yet', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'has no missions · Add tasks and save, then you can simulate',
