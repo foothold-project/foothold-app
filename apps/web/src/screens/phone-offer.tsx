@@ -110,7 +110,7 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
       <div className="g u2-offer-code">
         {waiting && <><svg role="img" aria-label="로봇 연결 QR" viewBox={`0 0 ${waiting.size} ${waiting.size}`} shapeRendering="crispEdges">
           <rect width={waiting.size} height={waiting.size} fill="white" /><path d={waiting.path} fill="black" />
-        </svg><strong>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')} 후 만료 · 1회용</strong></>}
+        </svg><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 후 만료 · 1회용`}</strong></>}
         {stage === 'start' && <p role="status">연결 QR을 받는 중…</p>}
         {stage === 'expired' && <p role="status">연결 QR이 만료됐습니다.</p>}
         {stage === 'failed' && <p role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}

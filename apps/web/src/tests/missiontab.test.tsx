@@ -445,6 +445,16 @@ describe('임무 탭(W2)', () => {
     expect($('[data-est="battery"]')!.textContent).toBe('없음');
     expect($('[data-bat-why]')!.textContent).toContain('배터리');
   });
+  it('W29 u6_1 예상 칸: 끝 배터리 없음과 혼잡 겹침이 한 응답에 같이 오면 두 줄 다 보임(GATE 6dfb9a64) · 영어 사전으로 한글 0', async () => {
+    fresh(); srv.est = { ...EST, end_battery_pct: null, busy_overlaps: [{ label: 'Lunch', start: EST.eta, end: EST.eta }] } as Estimate;
+    await mount('#/missions');
+    await setTime('end', '23:50');
+    await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
+    expect($('[data-est="battery"]')!.textContent).toBe('없음');
+    const busy = $('[data-busy-overlap]')!, bat = $('[data-bat-why]')!;
+    expect(busy).not.toBeNull(); expect(bat).not.toBeNull();
+    for (const t of [busy.textContent!, bat.textContent!]) { const e = en(t); expect(e, t).not.toBeNull(); expect(e!, t).not.toMatch(/[가-힣]/); }
+  });
   it('W27 u6_1 밝은 판 경로 요약 칸: 이름 · 단위 글을 흰색으로 칠하지 않고 기존 토큰(--mu2)', () => {
     expect(u6AppCss).not.toMatch(/\.proto\.light\.u6 \.stat \.lab,\.proto\.light\.u6 \.stat small\{color:rgba\(255,255,255/);
     expect(u6AppCss).toMatch(/\.proto\.light\.u6 \.stat \.lab,\s*\.proto\.light\.u6 \.stat small\{color:var\(--mu2\)\}/);

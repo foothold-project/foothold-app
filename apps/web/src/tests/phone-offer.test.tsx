@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, ApiFail } from '../api';
 import { PhonePairOffer } from '../screens/phone-offer';
+import { setLang, syncLang } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -68,4 +69,30 @@ it('shows a server check after ten seconds without a response', async () => {
     expect(box.querySelector('[data-pair="check"]')).toBeTruthy();
     expect(box.textContent).toContain('확인 못 함');
   });
+});
+
+it('W29 u2_1 English: QR name, expiry, steps, waiting status, laptop code and network check have no Hangul (GATE 6dfb9a64)', async () => {
+  vi.useFakeTimers();
+  const stop = syncLang(document.body); act(() => setLang('en'));
+  const expires_at = new Date(Date.now() + 300_000).toISOString();
+  vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'offer', code: 'x'.repeat(24), expires_at });
+  vi.spyOn(api, 'pairingOffer').mockRejectedValue(new ApiFail(0, 'NETWORK', 'test'));
+  const hangul = (box: HTMLElement) => {
+    const left: string[] = [], tw = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/[가-힣]/.test(n.nodeValue!)) left.push(n.nodeValue!);
+    box.querySelectorAll('*').forEach((e) => { for (const a of ['aria-label', 'title', 'alt']) { const v = e.getAttribute(a); if (v && /[가-힣]/.test(v)) left.push(`@${a}=${v}`); } });
+    return left;
+  };
+  try {
+    await inPanel(async (box) => {
+      await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+      expect(box.querySelector('[data-pair="waiting"]')).toBeTruthy();
+      expect(box.querySelector('strong')!.textContent).toMatch(/^Expires in \d:\d\d · one-time use$/);
+      expect(box.querySelector('svg[role="img"]')!.getAttribute('aria-label')).toBe('Robot connection QR');
+      expect(hangul(box)).toEqual([]);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(box.querySelector('[data-pair="check"]')).toBeTruthy();
+      expect(hangul(box)).toEqual([]);
+    });
+  } finally { act(() => setLang('ko')); stop(); }
 });

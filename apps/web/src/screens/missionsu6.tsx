@@ -343,9 +343,10 @@ function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?:
     : !e ? <><Why data-est-why>{p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : x ? '로봇과 걷기 모드를 고르면 예상이 나옵니다.' : '임무를 고르세요.'}</Why>
       {x && p.rid && p.gait && <Why data-add-why>예상을 받은 뒤에 넣을 수 있습니다(마감 넘음을 확인해야 함).</Why>}</>
     : !can && !p.busy ? <Why data-add-why>임무 · 시각 · 로봇 · 걷기 모드를 고르면 일정에 넣을 수 있습니다.</Why>
-    : crowd.length ? <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>혼잡 시간과 겹침 · {crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다</p>
-    // 서버 예상(end_battery_pct)은 로봇의 지금 배터리가 있어야 낸다 · 없으면 숫자를 만들지 않고 까닭만
-    : e.end_battery_pct == null ? <Why data-bat-why>종료 시 배터리: 서버에 이 로봇의 지금 배터리 값이 없어 낼 수 없습니다.</Why> : null;
+    // 혼잡 겹침과 끝 배터리 까닭은 한 응답에 함께 올 수 있어 둘 다 보인다(GATE 6dfb9a64) · 혼잡 한 줄은 한 글 마디(영어 이은 글 규칙)
+    : <>{crowd.length > 0 && <p className="lab u6-why" role="status" style={{ color: '#f2b705' }} data-busy-overlap>{`혼잡 시간과 겹침 · ${crowd.map((b) => `${b.label} ${hm(b.start)}~${hm(b.end)}`).join(' · ')} · 그래도 넣을 수 있습니다`}</p>}
+      {/* 서버 예상(end_battery_pct)은 로봇의 지금 배터리가 있어야 낸다 · 없으면 숫자를 만들지 않고 까닭만 */}
+      {e.end_battery_pct == null && <Why data-bat-why>종료 시 배터리: 서버에 지금 배터리 값이 없음</Why>}</>;
   return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '88px', width: '372px', height: '600px', padding: '20px' }} aria-label={heading}>
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{heading}</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>
@@ -375,7 +376,7 @@ function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?:
       {p.availErr && <p className="lab u6-why" role="alert">로봇 일정을 받지 못했습니다. {p.availErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
     </div>}
     {!slot &&
-    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '18px', padding: '14px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)' }} aria-label="예상">{/* D17: 예상 끝 · 여유 · 끝 배터리를 넉넉히 */}
+    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '12px', padding: '10px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)' }} aria-label="예상">{/* D17: 예상 끝 · 여유 · 끝 배터리를 넉넉히 · 위아래 여백은 혼잡 겹침과 끝 배터리 까닭 두 줄이 함께 나와도 단추가 칸 안에 남게 조금 줄임(W29) */}
       <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: '22px' }} data-est="eta">{e ? hm(e.eta) : '없음'}</b>{e && <Guess e={e} />}</div>
       <div><div className="lab" title="다음 일정까지 여유">여유</div><b className={`num${e?.margin_s != null && e.margin_s < 0 ? ' bad mt-bad' : ''}`} style={{ fontSize: e && (e.margin_s == null || e.margin_s < 0) ? '15px' : '22px' }} data-est="margin">
         {!e ? '없음' : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : <>{mins(e.margin_s)}<small className="mu2"> 분</small></>}</b>{e && e.margin_s != null && e.margin_s >= 0 && <Guess e={e} />}</div>
@@ -646,11 +647,14 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
   const tone = bad ? '#e04a2f' : '#00c389';
   useEffect(() => rt.watch(robot.id), [robot.id]);
   const l = useLive(robot.id), at = l.state?.location, rv = useRouteView(route);   // 3D 겹이면 화면 투영 자리
+  // 이름 뒤 상태 글(「 비어 있음」 · 「 정지 · 오류」)은 따로 한 마디라 영어판 사전이 바꾼다(GATE 6dfb9a64 · 이름은 그대로) · 너비도 보이는 글로
+  const rest = label.startsWith(robot.name) ? label.slice(robot.name.length) : null, english = useLang() === 'en';
   if (!rv.v || !at || at.x == null || at.y == null || at.floor_id !== rv.floor) return null;
-  const [a, b] = rv.px({ x: at.x, y: at.y }), r = rv.r, fs = r * 1.05, w = label.length * fs * 0.95 + r * 2.6, h = r * 2.2;
+  const shown = rest != null && english ? robot.name + (toEnglish(rest) ?? rest) : label;
+  const [a, b] = rv.px({ x: at.x, y: at.y }), r = rv.r, fs = r * 1.05, w = shown.length * fs * 0.95 + r * 2.6, h = r * 2.2;
   return <g data-robot-pill={robot.id} style={{ pointerEvents: 'none' }}>
     <circle cx={a} cy={b} r={r} style={{ fill: bad ? tone : '#fff', stroke: bad ? '#fff' : tone, strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
     <rect x={a - w / 2} y={b - r * 4.2} width={w} height={h} rx={h * 0.3} style={{ fill: 'rgba(255,255,255,.85)', stroke: 'rgba(255,255,255,.95)' }} />
     <circle cx={a - w / 2 + r * 1.1} cy={b - r * 4.2 + h / 2} r={r * 0.32} style={{ fill: tone }} />
-    <text x={a - w / 2 + r * 1.8} y={b - r * 4.2 + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: bad ? tone : '#1f2421' }}>{label}</text></g>;
+    <text x={a - w / 2 + r * 1.8} y={b - r * 4.2 + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: bad ? tone : '#1f2421' }}>{rest == null ? label : <>{robot.name}<tspan>{rest}</tspan></>}</text></g>;
 }
