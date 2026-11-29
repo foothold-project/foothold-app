@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type P
 import { CLEARANCE, validateTerrain, type TerrainItem, type TerrainSpec } from '../../../../mobile/sim/terrain/index.js';
 import type { Terrain as ServerTerrain } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
+import { langPref } from '../lang';
+import { mapText } from './u7/map-names';
 import { simUrl } from '../simdrive';
 import { simWin } from '../simwin';
 import { toWorld } from '../simstart';
@@ -74,7 +76,7 @@ function listSaved() {
   } catch { return []; }
 }
 const newId = () => { let id: string; do id = `t-${Math.random().toString(36).slice(2, 10)}`; while (listSaved().some((s) => s.id === id)); return id; };
-const blank = (): Spec => ({ schema: 'fh_custom_terrain/1', id: newId(), name: '새 지형', size: [12, 12], spawn: [-4.5, 0, 0], items: [] });
+const blank = (): Spec => ({ schema: 'fh_custom_terrain/1', id: newId(), name: mapText('새 지형', langPref()), size: [12, 12], spawn: [-4.5, 0, 0], items: [] });
 
 const KIND: Record<Kind, { name: string; make: () => Item; icon: ReactNode; hint: string }> = {
   box: { name: '상자', make: () => ({ kind: 'box', x: 0, y: 0, yaw: 0, sx: 1, sy: 1, h: 0.2 }), hint: '판을 눌러 상자를 놓습니다',
@@ -100,9 +102,9 @@ const describe = (it: Item) => it.kind === 'box' ? `${it.sx}×${it.sy} m · 높�
 const tone = (k: number) => `color-mix(in srgb, var(--accent) ${Math.round(14 + 66 * Math.max(0, Math.min(1, k)))}%, var(--panel2))`;
 
 /** 숫자 칸: 치는 동안의 글자(«0.»·빈칸)는 그대로 두고, 숫자가 되는 순간만 올린다. 범위 밖 값도 올려서 validate 가 이유를 보인다 */
-function Num({ label, value, step, onSet, className }: { label: string; value: number; step: number; onSet: (v: number) => void; className?: string }) {
+function Num({ label, value, step, onSet }: { label: string; value: number; step: number; onSet: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
-  return <label className={`fh-field${className ? ` ${className}` : ''}`}><span className="lbl">{label}</span>
+  return <label className="fh-field"><span className="lbl">{label}</span>
     <input className="inp" type="number" step={step} value={draft ?? String(value)} onBlur={() => setDraft(null)}
       onChange={(e) => { const t = e.target.value; setDraft(t); if (t !== '' && Number.isFinite(Number(t))) onSet(Number(t)); }} /></label>;
 }
@@ -292,6 +294,8 @@ export function Terrain() {
   return <div className="mx tr" data-terrain>
     <div className="mx-bar tr-bar">
       <a className="btn" href="#/map" data-terrain-back>← 지도</a>
+      <h1>{server ? '시험 지형' : '새 시험 지형'}</h1>
+      <span className="fh-grow" />
       <Menu label="내 지형" title="조직의 서버 지형과 이 브라우저의 임시본">
         <button type="button" className="btn" data-terrain-new onClick={(e) => { open(blank()); shut(e); }}>+ 새 지형</button>
         <p className="lv-note">서버 지형 · 저장할 때마다 위에서 본 지도도 만듭니다.</p>
@@ -331,12 +335,6 @@ export function Terrain() {
             <button type="button" className="mx-x" aria-label={`${t.spec?.name ?? t.id} 지우기`} title="지우기" data-terrain-wipe onClick={() => setWipe(t.id)}>✕</button></>}
         </li>)}</ul> : <p className="lv-note">아직 저장된 지형이 없습니다.</p>}
       </Menu>
-      <label className="tr-inline"><span className="lbl">이름</span><input className="inp tr-name" value={spec.name} maxLength={40} aria-label="지형 이름" data-terrain-name onChange={(e) => update({ ...spec, name: e.target.value })} /></label>
-      <Num className="tr-inline" label="가로 m" step={1} value={W} onSet={(v) => update({ ...spec, size: [v, H] })} />
-      <Num className="tr-inline" label="세로 m" step={1} value={H} onSet={(v) => update({ ...spec, size: [W, v] })} />
-      <span className="mx-seg" role="group" aria-label="보기">{([['top', '위에서'], ['3d', '3D']] as const).map(([v, t]) =>
-        <button key={v} type="button" className="btn" aria-pressed={view === v} data-terrain-view={v} onClick={() => setView(v)}>{t}</button>)}</span>
-      <span className="fh-grow" />
       <span className="mx-tag" data-terrain-status>{synced ? '서버 저장됨' : '서버 저장 안 됨'}</span>
       <button type="button" className="btn" data-terrain-save disabled={!admin || !ready || busy || !!errors.length || !!server?.archived_at} title={admin ? '지형과 위에서 본 지도를 서버에 저장합니다' : '총괄 계정만 서버에 저장할 수 있습니다'} aria-describedby={onlyAdmin ? 'tr-admin-note' : saveWhy ? 'tr-save-why' : undefined} onClick={() => storeServer(spec)}>{busy ? '저장 중…' : '저장'}</button>
       {saveWhy && !onlyAdmin && <span className="lbl" id="tr-save-why" data-terrain-save-why>{saveWhy}</span>}
@@ -358,18 +356,43 @@ export function Terrain() {
     {conflict && <p className="lv-note tr-server-note" role="alert" data-terrain-conflict>서버 지형이 바뀌었습니다. 내 수정은 이 브라우저에 남아 있습니다. 새 지형으로 저장하거나 내 지형에서 서버 사본을 확인하세요.</p>}
     {notice && <p className="lv-note tr-server-note" role="status" data-terrain-server-notice>{notice}</p>}
     {!admin && <p className="lv-note tr-server-note" id="tr-admin-note">서버 지형은 볼 수 있습니다. 서버 저장과 휴지통은 총괄 계정만 사용할 수 있습니다.</p>}
-    <div className="mx-body">
-      <div className="mx-tools tr-tools" role="toolbar" aria-label="지형 도구" aria-orientation="vertical">
-        <button type="button" className="btn" aria-pressed={tool === 'select'} data-terrain-tool="select" onClick={() => setTool('select')}>
-          <IconTool d={<path d="M6 3l12 10-5 1 3 6-3 1-3-6-4 3z" />} />고르기</button>
-        <hr />
-        {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" className="btn" aria-pressed={tool === k} disabled={full} title={full ? `물체는 ${MAX_ITEMS}개까지입니다` : undefined}
-          data-terrain-tool={k} onClick={() => setTool(k)}><IconTool d={KIND[k].icon} />{KIND[k].name}</button>)}
-        <hr />
-        <button type="button" className="btn" aria-pressed={tool === 'spawn'} data-terrain-tool="spawn" onClick={() => setTool('spawn')}>
-          <IconTool d={<><circle cx="12" cy="12" r="5" /><path d="M12 12h9" /></>} />시작</button>
-      </div>
-      <div className="mx-map">
+    <div className="mx-body tr-workspace">
+      <aside className="card tr-setup" aria-label="시험 지형 설정">
+        <div className="tr-setup-group">
+          <h2>지형 고르기</h2>
+          <Menu label="시작 지형" title="새 지형 틀 고르기">
+            <button type="button" className="btn" onClick={(e) => { open(blank()); shut(e); }}>빈 바닥</button>
+            {(Object.keys(KIND) as Kind[]).map((kind) => <button key={kind} type="button" className="btn"
+              onClick={(e) => {
+                const created = { ...blank(), name: mapText(KIND[kind].name, langPref()), items: [KIND[kind].make()] };
+                open(created); update(created); shut(e);
+              }}><IconTool d={KIND[kind].icon} />{KIND[kind].name}</button>)}
+          </Menu>
+          <div className="tr-tools" role="toolbar" aria-label="지형 도구">
+            <button type="button" className="btn" aria-pressed={tool === 'select'} data-terrain-tool="select" onClick={() => setTool('select')}>
+              <IconTool d={<path d="M6 3l12 10-5 1 3 6-3 1-3-6-4 3z" />} />고르기</button>
+            {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" className="btn" aria-pressed={tool === k} disabled={full} title={full ? `물체는 ${MAX_ITEMS}개까지입니다` : undefined}
+              data-terrain-tool={k} onClick={() => setTool(k)}><IconTool d={KIND[k].icon} />{KIND[k].name}</button>)}
+            <button type="button" className="btn" aria-pressed={tool === 'spawn'} data-terrain-tool="spawn" onClick={() => setTool('spawn')}>
+              <IconTool d={<><circle cx="12" cy="12" r="5" /><path d="M12 12h9" /></>} />시작</button>
+          </div>
+        </div>
+        <div className="tr-setup-group">
+          <h2>지형 크기</h2>
+          <label className="fh-field"><span className="lbl">지형 이름</span><input className="inp tr-name" value={spec.name} maxLength={40} data-terrain-name onChange={(e) => update({ ...spec, name: e.target.value })} /></label>
+          <div className="tr-fields">
+            <Num label="가로 m" step={1} value={W} onSet={(v) => update({ ...spec, size: [v, H] })} />
+            <Num label="세로 m" step={1} value={H} onSet={(v) => update({ ...spec, size: [W, v] })} />
+          </div>
+        </div>
+      </aside>
+      <div className="mx-map card tr-preview">
+        <div className="tr-preview-head">
+          <h2>미리 보기</h2>
+          <span className="mx-seg" role="group" aria-label="보기">{([['top', '2D'], ['3d', '3D']] as const).map(([v, t]) =>
+            <button key={v} type="button" className="btn" aria-pressed={view === v} data-terrain-view={v} onClick={() => setView(v)}>{t}</button>)}</span>
+        </div>
+        <div className="tr-preview-body">
         {view === '3d' && <Suspense fallback={<p className="lv-note tr-pad">3D 화면을 불러오는 중…</p>}>
           <Terrain3D spec={spec} sel={sel} tool={tool} onSel={setSel} onFloor={place} onKeyDown={key}
             onPose={(w, p) => (w === 'spawn' ? setPose(w, p) : setItem(w, p))} state={spec.items.map((_, i) => { const iss = issuesOf(i); return iss.some((x) => x.bad) ? 'bad' : iss.length ? 'warn' : undefined; })} />
@@ -409,8 +432,9 @@ export function Terrain() {
           {sel != null && (sel !== 'spawn' ? chosen && handle(sel, foot(chosen)[0] / 2 + 26 * px) : handle('spawn', 44 * px))}
         </svg>}
         <p className="mx-hint tr-hint" data-terrain-hint>{tool === 'select' || tool === 'spawn' ? (view === '3d' && tool === 'select' ? HINT3 : HINT[tool]) : KIND[tool].hint}</p>
+        </div>
       </div>
-      <aside className="mx-pane tr-pane" aria-label="지형 내용">
+      <aside className="card mx-pane tr-pane" aria-label="지형 내용">
         {failed && <p className="fh-msg tr-pad" role="alert" data-terrain-failed>이 브라우저에 저장하지 못했습니다 · 저장 공간을 확인해 주세요. 저장되기 전에는 시뮬로 열 수 없습니다.</p>}
         {general.length > 0 && <ul className="tr-general" aria-label="지형 전체 오류·경고">{general.map((g) => <li key={g.msg} className="fh-msg">✕ {g.msg}</li>)}</ul>}
         <div className="mx-head"><b className="fh-grow">{chosen ? `${(sel as number) + 1} · ${KIND[chosen.kind].name}` : sel === 'spawn' ? '시작 위치' : '고른 것 없음'}</b>

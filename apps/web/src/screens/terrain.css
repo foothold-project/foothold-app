@@ -1,9 +1,34 @@
 /* 지형 만들기(terrain.tsx). 틀·단추·목록은 mapscen.css 의 .mx-* 그대로, 여기는 판 그림과 칸 크기만. 색은 기존 토큰만 */
-.tr-bar{flex-wrap:wrap}
-.tr-inline{flex-direction:row;align-items:center;gap:6px;white-space:nowrap}
-.tr-bar .inp{height:44px;width:72px;padding:0 8px}
-.tr-bar .inp.tr-name{width:180px}
-.tr-tools .btn{width:56px;height:auto;min-height:52px;flex-direction:column;gap:2px;font-size:12px;font-weight:500}
+.tr .tr-bar{flex-wrap:wrap;gap:12px;padding:20px 24px;background:transparent}
+.tr-bar h1{margin:0;font-size:26px;line-height:1.15}
+.tr-bar .btn,.tr-preview-head .btn{min-height:44px}
+.tr .tr-workspace{display:grid;grid-template-columns:minmax(238px,280px) minmax(0,1fr) minmax(246px,300px);gap:18px;padding:20px 24px 24px}
+.tr .tr-setup,.tr .tr-pane,.tr .tr-preview{min-width:0;min-height:0;border:1px solid var(--line);border-radius:20px;background:var(--panel)}
+.tr-setup,.tr .tr-pane{overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--accent) 50%,var(--line2)) transparent}
+.tr-setup{padding:18px}
+.tr-setup-group{display:flex;flex-direction:column;gap:12px}
+.tr-setup-group+.tr-setup-group{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.tr-setup h2,.tr-preview h2{margin:0;font-size:17px}
+.tr-setup .inp{min-width:0;width:100%;height:44px;padding:0 10px}
+.tr-setup .mx-menu>summary{min-height:44px;justify-content:space-between}
+.tr .mx-menu>summary{flex-direction:row;align-items:center;gap:10px;padding:0 14px}
+.tr .mx-pop{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.tr .mx-pop>.btn{flex-direction:row;align-items:center;gap:8px;padding:0 12px;min-height:40px}
+.tr-setup .mx-pop{min-width:min(230px,100%)}
+.tr-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tr-tools .btn{min-width:0;min-height:46px;gap:6px;font-size:14px}
+.tr-tools .btn[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--acc-bg)}
+.tr .tr-preview{display:flex;flex-direction:column;overflow:hidden}
+.tr-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.tr-preview-head .mx-seg .btn[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--acc-bg)}
+.tr-preview-body{flex:1;min-height:0;position:relative;overflow:hidden}
+.tr-preview-body>.tr-board{position:absolute;inset:0;width:100%;height:100%}
+.tr .tr-pane{width:auto;align-self:stretch}
+.tr .tr-pane .mx-head,.tr .tr-pane .mx-in,.tr .tr-pane .mx-row{padding:12px 16px}
+@media(max-width:900px){
+  .tr .tr-workspace{grid-template-columns:220px minmax(0,1fr);grid-template-rows:minmax(460px,1fr) auto;overflow:auto}
+  .tr .tr-pane{grid-column:1/-1}
+}
 .tr-saved{padding:0;min-width:280px}
 .tr-wipe{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 8px;font-size:13px}
 .tr-pad{padding:12px 12px 0}
