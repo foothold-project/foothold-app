@@ -1337,6 +1337,7 @@ export const EN: Record<string, string> = {
   '실기는 이 말로 움직이지 않음 · 왼쪽 · 오른쪽으로 돌기를 쓰세요': 'Real robots do not move by this phrase · use turn left or turn right',
   '일으키고 재개': 'Stand up and resume', '실기 일으키기 확인': 'Confirm standing up real robots',
   // 팀장 20:03 로봇 탭(W3)
+  '승인된 지도가 있는 층이 없습니다. 지도 탭에서 지도를 승인한 뒤 정하세요.': 'No floor has an approved map yet. Approve a map in the Map tab first.',
   '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.': 'The saved spot is on an older map version. Pick it again on the current map.',
 };
 

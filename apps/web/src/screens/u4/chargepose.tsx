@@ -13,11 +13,13 @@ import { Pick } from './pick';
 export const CHARGE_NONE = '정하지 않음 · 복귀는 임무 출발점으로';
 export const CHARGE_NO_MAP = '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.';
 export const CHARGE_PICK = '지도를 눌러 충전 자리를 찍으세요.';
+/** A11: 승인 지도가 있는 층이 하나도 없음(층 고르기 대신) */
+export const CHARGE_NO_PLACE = '승인된 지도가 있는 층이 없습니다. 지도 탭에서 지도를 승인한 뒤 정하세요.';
 export const CHARGE_NO_FLOOR = '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.';
 /** 정해 둔 자리가 지금 승인 지도 판이 아닌 판(옛 판)에서 찍힌 것: 옛 좌표를 새 지도 위에 그리지 않고 다시 찍게(팀장 20:03 · 16) */
 export const CHARGE_OLD = '정해 둔 자리는 예전 지도 판 기준입니다. 지금 지도에서 다시 찍으세요.';
 /** 오류가 아니라 할 일 안내: 흐린 글 · role=status */
-const HINTS = new Set([CHARGE_PICK, CHARGE_NO_FLOOR, CHARGE_OLD]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
+const HINTS = new Set([CHARGE_NO_PLACE, CHARGE_PICK, CHARGE_NO_FLOOR, CHARGE_OLD]), HINT = { margin: 0, fontSize: '13px', color: 'var(--muted)' } as const;   // 창 안 .mu 는 글 색을 덮어써 흐려지지 않아 토큰을 직접
 export const CHARGE_OUT = '지도 범위 밖은 찍을 수 없습니다. 지도 그림 안을 누르세요.';
 const deg = (rad?: number) => Math.round(((rad ?? 0) * 180) / Math.PI);
 const fix = (n: number) => Math.round(n * 100) / 100;
@@ -75,15 +77,16 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     </div>
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-        <Pick label="충전 자리 층" style={{ flex: '1 1 160px', minWidth: 0 }} value={floor} onChange={(v) => { setFloor(v); setPt(null); setNote(''); }} attrs={{ 'data-charge-floor': '' }}
-          items={[{ value: '', label: '층 고르기' }, ...places.map((p) => ({ value: p.floor.id, label: `${p.building.name} ${floorName(p.floor.name)}` }))]} />
+        {t.tree && !places.length ? null : <Pick label="충전 자리 층" style={{ flex: '1 1 160px', minWidth: 0 }} value={floor} onChange={(v) => { setFloor(v); setPt(null); setNote(''); }} attrs={{ 'data-charge-floor': '' }}
+          items={[{ value: '', label: '층 고르기' }, ...places.map((p) => ({ value: p.floor.id, label: `${p.building.name} ${floorName(p.floor.name)}` }))]} />}
         <label className="mu" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>방향
           <input className="fld" type="number" inputMode="numeric" step={15} style={{ width: '72px' }} aria-label="충전 자리 방향 (도)" value={yaw} onChange={(e) => setYaw(e.target.value)} data-charge-yaw />°</label>
         <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
           <button type="button" className="btn pri" disabled={busy || !ver} title={!floor ? CHARGE_NO_FLOOR : !ver ? CHARGE_NO_MAP : undefined} onClick={ok} data-charge-save>저장</button>
           <button type="button" className="btn" onClick={() => { setOpen(false); setNote(''); }} data-charge-cancel>취소</button></span>
       </div>
-      {!ver && !note && (floor ? <p className="fh-msg" role="alert" data-charge-why>{CHARGE_NO_MAP}</p> : <p className="mu" style={HINT} role="status" data-charge-hint>{CHARGE_NO_FLOOR}</p>)}
+      {t.tree && !places.length ? <p className="mu" style={HINT} role="status" data-charge-hint>{CHARGE_NO_PLACE}</p>
+        : !ver && !note && (floor ? <p className="fh-msg" role="alert" data-charge-why>{CHARGE_NO_MAP}</p> : <p className="mu" style={HINT} role="status" data-charge-hint>{CHARGE_NO_FLOOR}</p>)}
       {v && <div data-charge-mapbox>
         <MapFrame ref={svg} {...look} edit role="img" aria-label="충전 자리 지도" data-charge-map onPointerDown={down} style={{ display: 'block', width: '100%', height: '220px', cursor: 'crosshair' }}>
           <MapImage id={v.id} width={v.width} height={v.height} />

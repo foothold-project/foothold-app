@@ -14,7 +14,7 @@ import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
 import { en } from '../lang';
 import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL } from '../screens/u4/robotu4';
-import { CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
+import { CHARGE_NONE, CHARGE_NO_PLACE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -671,8 +671,17 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await open('#/fleet'); await settings();
       expect(cp().textContent).toBe('서버에 아직 없음');
     });
+    it('A11: 승인 지도가 있는 층이 하나도 없으면 층 고르기 대신 그 까닭 한 줄 · 저장 막음', async () => {
+      const NOMAP = { ...MAPS, 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [TREE.items[0].buildings[0].floors[1]] }] }] } } };
+      serve(signedIn(LEE, [RAP(null)], NOMAP));
+      await open('#/fleet'); await settings();
+      await click($('[data-charge-edit]'));
+      expect($('[data-charge-floor]')).toBeNull();
+      expect(hint()!.textContent).toBe(CHARGE_NO_PLACE); expect(hint()!.getAttribute('role')).toBe('status');
+      expect($<HTMLButtonElement>('[data-charge-save]')!.disabled).toBe(true);
+    });
     it('영어 사전에 새 글', () => {
-      for (const k of [CHARGE_NONE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK, '충전 자리', '자리 정하기', '자리 바꾸기', '지우기', '충전 자리를 저장했습니다.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.', '층 고르기']) expect(en(k), k).toBeTruthy();
+      for (const k of [CHARGE_NONE, CHARGE_NO_PLACE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK, '충전 자리', '자리 정하기', '자리 바꾸기', '지우기', '충전 자리를 저장했습니다.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.', '층 고르기']) expect(en(k), k).toBeTruthy();
     });
   });
 
