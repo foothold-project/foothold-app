@@ -3827,16 +3827,20 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
 });
 
 describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {
-  it('상태 칩은 「조종 중」, 걷기 칸 둘째 줄은 지금 걷기 모드 설명(START = 험지 기본 · 모르면 「걷기 모드」)', () => {
+  it('상태 칩은 「조종 중」, 걷기 칸 둘째 줄은 순정 · 저수준(로봇 보고 state.control · 없으면 「모드 확인 못 함」 · A7 lead 16:55)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
-    expect($('.u1-mode')!.textContent).toBe('모름걷기 모드');
-    act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] } }));
-    expect($('.u1-mode')!.textContent).toBe('START험지 기본');
-    act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'start'] } }));
-    expect($('.u1-mode')!.textContent).toBe('Classic평지 기본');
+    expect($('.u1-mode')!.textContent).toBe('모름모드 확인 못 함');
+    expect($('[data-pane-control]')!.textContent).toBe('제어모드 확인 못 함');
+    act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] }, control: 'LOWLEVEL' }));
+    expect($('.u1-mode')!.textContent).toBe('START저수준 (START)');
+    expect($('[data-pane-control]')!.textContent).toBe('제어저수준 (START)');
+    act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'start'] }, control: 'FACTORY' }));
+    expect($('.u1-mode')!.textContent).toBe('Classic순정');
+    act(() => push('r7', { control: null }));   // 보고가 끊기면 지난 값을 짐작해 남기지 않음
+    expect($('.u1-mode [data-control]')!.textContent).toBe('모드 확인 못 함');
   });
 
   it('지금 하는 동작(로봇 보고 action_result RUNNING)만 초록 테(.run) · 끝나면 지움', () => {
