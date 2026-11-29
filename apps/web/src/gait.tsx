@@ -16,8 +16,11 @@ export const gaitKey = (e: KeyboardEvent): GaitName | undefined => (e.shiftKey &
 /** 모드 설명 한 줄(시안 u1 걷기 칸 둘째 줄 · u6 임무 칩) */
 export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', sport: '빠른 걷기', start: '험지 기본', ame2: '준비 중' };
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)';
-/** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 실기 START 는 실행기 띄우기 + 리모컨 위+Start 를 60 초 기다린다(에이전트 GAIT_TIMEOUT · A7 lead 17:12) */
+/** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 실기 START 만 실행기 띄우기 + 리모컨 위+Start 를 60 초 기다린다(에이전트 GAIT_TIMEOUT · A7 lead 17:12 · reviewer 17:28) */
 export const GAIT_WAIT_MS = 60000;
+/** 그 밖(시뮬 · 데모 · 실기의 START 아닌 모드) 기다림 (reviewer 17:28) */
+export const GAIT_WAIT_SHORT_MS = 20000;
+export const gaitWaitMs = (real: boolean, g: GaitName) => (real && g === 'start' ? GAIT_WAIT_MS : GAIT_WAIT_SHORT_MS);
 /** 시뮬 · 데모 모드 칸 설명(A7 · 시뮬에는 Unitree 순정 걸음이 없음) */
 export const SIM_GAIT_NOTE = '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다';
 /** 바꾸는 중(RUNNING) 단계 글: 실기 순정 → START */
@@ -47,7 +50,7 @@ const LOST = '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었
 
 /** moving = 지금 입력이 0 이 아님(누른 키 · 단추 · 스틱, 로봇이 적용 중인 명령). 돌려주는 press 는 단추 · 단축키가 같이 쓴다.
  *  confirm = 칸 단추를 누르면 바로 보내지 않고 부르는 쪽 확인 창을 연다(폰 조종 시안 u1_14 · 확인 뒤 press). 없으면 바로 press(PC) */
-export function useGait(id: string, moving: () => boolean, confirm?: (g: GaitName) => void) {
+export function useGait(id: string, moving: () => boolean, real: boolean, confirm?: (g: GaitName) => void) {
   const l = useLive(id), s = l.state, link = rt.link().at, mine = !!l.lease;
   const cur = s?.gait?.gait ?? null, avail = s?.gait?.available ?? null, res = s?.gait_result ?? null;
   // ask = 내가 보낸 바꾸기(결과까지), rid = 보낸 메시지 id(결과 gait_result.request_id 와 짝)
@@ -77,7 +80,9 @@ export function useGait(id: string, moving: () => boolean, confirm?: (g: GaitNam
     if (!ask || !res || res.request_id !== ask.rid || res.status === 'RUNNING') return;
     setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.` : gaitWhy(res.code));
   }, [ask, res?.request_id, res?.status]);
-  useEffect(() => { if (!ask) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, GAIT_WAIT_MS); return () => clearTimeout(t); }, [ask]);
+  // 현장 리모컨 확인(RUNNER_WAIT_REMOTE)을 기다리는 동안은 놓지 않는다(사람이 누를 때까지 · 끝은 에이전트 GAIT_TIMEOUT 결과). 그 단계를 벗어나면 기다림을 새로 센다 (Codex A7 17:30)
+  const remote = !!ask && !!res && res.request_id === ask.rid && res.status === 'RUNNING' && res.code === 'RUNNER_WAIT_REMOTE';
+  useEffect(() => { if (!ask || remote) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, gaitWaitMs(real, ask.g)); return () => clearTimeout(t); }, [ask, remote]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!mine) { setAsk(null); setMsg(''); } }, [mine]);
   // STOP(머리줄 · Space · 패널 단추)은 이 칸을 기다리지 않는다. 바꾸는 중이었으면 대기를 끝내고 결과는 로봇 보고로
   useEffect(() => { if (l.stop && ask) { setAsk(null); setMsg('정지 요청을 먼저 보냈습니다. 모드가 바뀌었는지는 로봇 보고로 확인하세요.'); } }, [l.stop?.n]);   // eslint-disable-line react-hooks/exhaustive-deps

@@ -294,7 +294,7 @@ function Screen(c: Ctx) {
   const modeBind = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: null, gen: x.state?.stop_gen, lease: x.lease }; });
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
   const gait = useGait(r.id, () => input.current.keys.size > 0 || input.current.sg.some((x) => x != null) || !!rt.get(r.id).state?.applied?.some((v) => v !== 0),
-    (g) => askMode(g));   // 시트 단추 = 확인 창
+    !r.sim, (g) => askMode(g));   // 시트 단추 = 확인 창 · 실기 여부(시뮬 · 데모 = sim)
   // Shift+1~4 도 그 모드를 고른 확인 창부터(PC 로봇 탭 99a0c9c2 와 같은 규칙). 조종권 없음 · 못 쓰는 모드면 원래 길(press)이 까닭을 알림
   const gaitRef = useRef(gait.press); gaitRef.current = (g: GaitName) => (rt.get(r.id).lease && gait.avail?.length !== 0 && (!gait.avail || gait.avail.includes(g)) ? askMode(g) : gait.press(g));
 
