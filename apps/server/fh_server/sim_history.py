@@ -100,8 +100,12 @@ def window(episode, t):
 
 
 def clip_marks(episode):
-    yield from ((f'{alert["code"]}-{i}', alert['t']) for i, alert in enumerate(episode['alerts']))
-    if episode['end']['status'] == 'FAILED':
+    selected = episode.get('clip_keys')
+    for i, alert in enumerate(episode['alerts']):
+        key = f'{alert["code"]}-{i}'
+        if selected is None or key in selected:
+            yield key, alert['t']
+    if episode['end']['status'] == 'FAILED' and (selected is None or 'RUN_FAILED' in selected):
         yield 'RUN_FAILED', episode['end']['t']
 
 
@@ -200,6 +204,11 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
     def ev(code, severity, data):
         return dict(t='event', code=code, severity=severity, robot_at=None, data=data)
 
+    def clip_fields(key, t):
+        if episode.get('clip_keys') is not None and key not in episode['clip_keys']:
+            return dict(clip=False)
+        return dict(clip=True, joint_log=log(key, t))
+
     def update(status, step, done, fail_code=None):
         return dict(t='run.update', run_id=str(run_id), status=status, step=step,
                     progress=dict(done=done, total=total), fail_code=fail_code)
@@ -233,8 +242,8 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                          peer_robot_id=alert['peer_robot_id'], detection='aligned_sim_traces')
         else:
             raise HistoryRefused('unknown alert ' + str(alert['code']))
-        put(alert['t'], ev(alert['code'], 'WARN', dict(run_id=str(run_id), **value, clip=True,
-            joint_log=log(f'{alert["code"]}-{i}', alert['t']),
+        put(alert['t'], ev(alert['code'], 'WARN', dict(run_id=str(run_id), **value,
+            **clip_fields(f'{alert["code"]}-{i}', alert['t']),
             sim_history=provenance)))
     end = episode['end']
     minutes = round(end_t / 60, 1)
@@ -246,9 +255,11 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
     else:
         code = end['fail_code']
         severity = 'ERROR' if code == 'ROBOT_FALLEN' else 'WARN'
+        condition = episode.get('rehearsal', {}).get('condition')
+        reason = f'모의 입력 · {condition}' if condition else FAIL_TEXT.get(code, code)
         put(end_t, ev('RUN_FAILED', severity, dict(run_id=str(run_id), scenario_name=plan['name'],
-            step=end['step'] + 1, reason=FAIL_TEXT.get(code, code), fail_code=code, minutes=minutes,
-            clip=True, joint_log=log('RUN_FAILED', end_t),
+            step=end['step'] + 1, reason=reason, fail_code=code, minutes=minutes,
+            **clip_fields('RUN_FAILED', end_t),
             sim_history=provenance)))
         # done: waypoints recorded before the failure (a failed finish leg keeps all of them).
         put(end_t, update('FAILED', min(end['step'], total - 1), end.get('done', end['step']), fail_code=code))

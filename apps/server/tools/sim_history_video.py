@@ -12,6 +12,12 @@ def model_assets(repo, sim_src, world):
         raise ValueError('invalid world name')
     go2 = sim_src / 'assets' / 'unitree_go2'
     map_dir = repo / 'mobile' / 'sim' / 'assets' / world
+    external = os.environ.get('FH_SIM_MAPS_DIR')
+    if not map_dir.exists() and external:
+        root = Path(external)
+        catalogue = json.loads((root / 'maps.json').read_text())
+        if any(entry['id'] == world for entry in catalogue):
+            map_dir = root / world
     assets = {f'assets/{mesh.name}': mesh.read_bytes() for mesh in (go2 / 'assets').glob('*.obj')}
     assets.update({'go2.xml': (go2 / 'go2.xml').read_bytes(), 'world.xml': (map_dir / f'{world}.xml').read_bytes()})
     for name in json.loads((map_dir / 'map.json').read_text()).get('physics_assets', []):
@@ -34,12 +40,15 @@ def render(job, out):
     # Show the robot meshes and map. Hide the collision shapes around the robot.
     options.geomgroup[3] = 0
     camera.distance, camera.azimuth, camera.elevation = 2.6, 132, -23
-    plant = job['world'] == 'plant-a'
+    plant = job['world'] == 'plant-a' or job['world'].startswith('s30-')
     if plant:
         # Keep the camera below the next slab and above ground-floor obstructions.
         camera.distance, camera.elevation = 2.3, -89
         model.vis.headlight.ambient[:] = (.55, .55, .55)
         model.vis.headlight.diffuse[:] = (.8, .8, .8)
+    if job.get('condition') == '조명 저하':
+        model.vis.headlight.ambient[:] = (.22, .22, .22)
+        model.vis.headlight.diffuse[:] = (.45, .45, .45)
     joints = [int(model.joint(name).qposadr[0]) for name in job['joint_names']]
     opposing = {at: (q, xyz, wxyz) for at, q, xyz, wxyz in job.get('opposing_frames', [])}
     peer = mujoco.MjData(model) if opposing else None

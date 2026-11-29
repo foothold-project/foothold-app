@@ -48,19 +48,23 @@ SELECT/INSERT 및 시퀀스 사용 권한만 부여한다. `fh_app`은 도메인
 예외로 `auth_rate_windows`의 요약 완료 카운터 정리에만 DELETE를 허용한다.
 기존 역할이 있으면 bootstrap은 중단하므로 관리자가 역할 상속·기존 권한을 검토해야 한다.
 
-## 공정동 A 30일 모의 예행
+## 승인 시뮬 지도 30일 모의 예행
 
-공정동 A 1층의 승인 지도와 등록된 `l1-inspection` 프리셋, 같은 조직의 시뮬 로봇 두 대가 필요하다.
-오전 로봇과 교대 로봇을 이 순서로 지정한다. 첫날은 프리셋, 다음 29일은 날짜별로 생성한 경로와 일정으로 각각 MuJoCo를 실행한다.
+시뮬 세계 목록 `apps/simmgr/worlds/worlds.json`의 승인 층 지도, 같은 판의 MuJoCo 자산과 같은 조직의 시뮬 로봇 두 대가 필요하다.
+오전 로봇과 교대 로봇을 이 순서로 지정한다. 공정동 A 1층의 첫날은 등록된 `l1-inspection` 프리셋을 사용한다.
+다른 층에서는 지도와 등록된 출발 좌표에서 안전 여유가 있는 경로를 찾아 첫날을 포함한 일정을 만든다.
 설정 탭의 현장 혼잡 시간에 걸리는 순찰은 혼잡이 끝난 뒤 입구 통로를 확인한다. 예행 임무의 지점 작업은 이동·기록용이다.
 
 ```sh
 PYTHONPATH=.:apps/agent python -m apps.server.tools.sim_daily_history \
   --batch "$FH_HISTORY_BATCH" --out "$FH_HISTORY_OUT" --seed 1129 \
+  --world "$FH_HISTORY_WORLD" --exclude-fleet "$FH_LIVE_FLEET_JSON" \
   --end-date "$FH_HISTORY_LAST_KST_DATE" --robot "$FH_AM_SIM_ROBOT" "$FH_PM_SIM_ROBOT" --dry-run
 ```
 
 `FH_DATABASE_URL`, `FH_ORG_ID`, `FH_FILES_ROOT`를 격리 사본에 맞춘다.
+`--world`의 기본은 `plant_a/l1`이다. 층마다 배치 이름을 따로 잡는다.
+S8 실시간 로봇을 가리키는 `fleet8.json`을 `--exclude-fleet`에 넘긴다. 목록에 있는 UUID와 K-01~08 이름은 예행에 사용할 수 없다.
 MuJoCo 실행에 `FH_SIM_SRC`, `FH_SIM_ORT_NODE`가 필요하다. 별도 정책 폴더를 쓰면 `FH_SIM_POLICY_DIR`를 지정한다.
 영상에는 MuJoCo가 설치된 `FH_VIDEO_PYTHON`, H.264를 지원하는 `FH_FFMPEG`, 헤드리스 Linux에서는 `MUJOCO_GL=egl`을 사용한다.
 
@@ -73,6 +77,13 @@ MuJoCo 실행에 `FH_SIM_SRC`, `FH_SIM_ORT_NODE`가 필요하다. 별도 정책 
 배터리와 관절 온도는 지정한 초기 상태에서 물리 걸음을 따라 계산한다. 정지 신호와 외부 전도는 예행에서 입력한다.
 경로 사건은 같은 시각의 두 독립 주행 궤적이 0.85 m 이내에 들어오면 기록하며, 두 궤적을 같은 시뮬 카메라에 담는다.
 기록 탭 재생은 A19의 사건 영상·관절 기록 조회를 쓴다.
+
+UI1 승인 지도 묶음은 `python -m apps.server.tools.sim_ui1_history --help`의 별도 명령으로 실행한다.
+원본 승인 지도와 로봇이 있는 DB를 격리 환경에 복원하고, 별도 예행 조직과 담당자 및 시뮬 로봇을 준비한다.
+`--roster`에는 지도·층 키별 로봇 UUID 목록을 넣는다. 공정동 A 3대, 큰 공장 각 4대, 공동구 각 3대,
+해외 플랜트 지상 3대 및 배관층 2대, 경기장 2대로 총 28대다. 각 로봇의 30일 일정을 생성하며 로봇별 사건 클립 한 개를 고른다.
+UI1의 승인 지점 사이를 주행용 2.5D 구간으로 구성하고 원본 지도 판과 SHA를 예행 이력에 남긴다.
+현장의 가스·통신·조명·통행 등은 예행 입력으로 표시한다. 토크 기반 관절 온도·배터리, 접근 거리와 관절 궤적을 시뮬에서 계산한다.
 
 ## 구현 범위·계약
 

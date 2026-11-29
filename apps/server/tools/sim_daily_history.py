@@ -1,4 +1,4 @@
-"""Generate and import 30 independently measured days on the approved Plant A map."""
+"""Generate and import 30 independently measured days on an approved simulation map."""
 import argparse
 import fcntl
 import json
@@ -24,7 +24,7 @@ from apps.server.fh_server.models import (
 )
 from apps.server.fh_server.runs import ReportRejected, fixed_scenario, map_proof, reject
 from apps.server.fh_server.schedule import busy_overlaps
-from apps.server.fh_server.sim_maps import identifier
+from apps.server.fh_server.sim_maps import WORLD_FOLDER, identifier
 from apps.server.tools import sim_history as S
 from apps.server.tools import sim_history_batch as B
 from foothold_agent.mujoco_bridge.route import Follower
@@ -36,6 +36,41 @@ THERMAL_LIMIT = 60.
 CONFLICT_LIMIT = .85
 # Infrequent incidents exercise the same plant on different dates and shifts.
 DRILLS = ('heat', 'battery', 'stop', 'tip', 'opposing')
+PLANT_ENTRY = f'{WORLD}/{FLOOR}'
+PLANT_CHECKPOINTS = [(4., 4.5), (7., 3.), (7., 5.), (9., 2.), (9., 5.), (12., 4.2)]
+
+
+def fleet_exclusions(path):
+    return {UUID(row['robot_id']) for row in json.loads(path.read_text())} if path else set()
+
+
+def is_live_demo(robot_id, name, excluded):
+    return robot_id in excluded or re.match(r'^K-0[1-8]\b', name, flags=re.IGNORECASE) is not None
+
+
+def approved_routes(grid, spawn, *, distances=(6., 4., 3.2)):
+    """Find a straight opposing corridor near the registered start, in map coordinates."""
+    row, col = grid.cell(*spawn[:2])
+    origins = [(row, col), *[(row + dy, col + dx) for dy in range(-6, 7, 2) for dx in range(-6, 7, 2)]]
+    for origin in origins:
+        if not grid.free(*origin):
+            continue
+        x, y = grid.center(*origin)
+        for distance in distances:
+            for angle in (spawn[2] + i * math.pi / 8 for i in range(16)):
+                target = grid.cell(x + distance * math.cos(angle), y + distance * math.sin(angle))
+                if not grid.line_free(origin, target):
+                    continue
+                end = grid.center(*target)
+                if math.dist((x, y), end) < 3.:
+                    continue
+                yaw = math.atan2(end[1] - y, end[0] - x)
+                reverse = math.atan2(y - end[1], x - end[0])
+                terminals = ((x, y, yaw), (*end, reverse))
+                checkpoints = [(x + (end[0] - x) * k / 4, y + (end[1] - y) * k / 4)
+                               for k in range(5)]
+                return terminals, checkpoints
+    raise B.BatchError('approved map has no clear opposing corridor within the spawn area')
 
 
 def local_start(day, minute):
@@ -81,12 +116,35 @@ def calendar(seed, end_day, robots, settings):
         ]
 
 
-def route_points(grid, spawn, rng, *, short):
+def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
+    rng = random.Random(seed)
+    incident_days = rng.sample(range(6, DAYS), len(conditions) + 1)
+    for index in range(DAYS):
+        day = end_day - timedelta(days=DAYS - 1 - index)
+        starts = [start_near_shift(day, minute, settings.busy_hours, rng) for minute in (515, 655, 845, 975)]
+        incident = incident_days.index(index) if index in incident_days else None
+        if incident == 0:
+            starts[1] = starts[0]
+        scheduled = []
+        for leg, robot in enumerate(robots):
+            drill = 'routine'
+            if index == 0 and demo and leg == 0:
+                drill = 'demo'
+            elif index == 1 + leg:
+                drill = 'battery'
+            elif incident == 0 and leg < 2:
+                drill = 'opposing'
+            elif incident and leg == (incident - 1) % len(robots):
+                drill = conditions[incident - 1]
+            scheduled.append((robot, *starts[leg], drill))
+        yield day, scheduled
+
+
+def route_points(grid, spawn, rng, *, short, candidates=PLANT_CHECKPOINTS):
     """Select free checkpoints in the entrance lanes and require an A* route to every one."""
-    entrance = [(4., 4.5), (7., 3.), (7., 5.), (9., 2.), (9., 5.), (12., 4.2)]
     previous = spawn[:2]
     checkpoints = []
-    for target in rng.sample(entrance, len(entrance)):
+    for target in rng.sample(candidates, len(candidates)):
         if math.dist(previous, target) < 1.2 or not grid.free(*grid.cell(*target)):
             continue
         if grid.plan(previous, target) is None:
@@ -103,54 +161,114 @@ def resource_id(org_id, batch, day, robot_id, name):
     return uuid5(H.NS, f's30:{org_id}:{batch}:{day}:{robot_id}:{name}')
 
 
-def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
+def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, world_key=PLANT_ENTRY,
+                 excluded=frozenset(), overlay=None, full_roster=False, retain_names=False):
+    catalogue = json.loads((WORLD_FOLDER / 'worlds.json').read_text())['worlds']
+    entry = catalogue.get(world_key) or overlay
+    if entry is None:
+        raise B.BatchError(f'{world_key}: world/floor is absent from the packaged catalogue')
+    world, floor_key = entry['world_id'], entry['floor_id']
+    map_id = S.mujoco_map(world)
+    external = Path(os.environ['FH_SIM_MAPS_DIR']) if 'FH_SIM_MAPS_DIR' in os.environ else None
+    if (not (S.ROOT / 'mobile' / 'sim' / 'assets' / map_id / f'{map_id}.xml').is_file()
+            and not (external and (external / map_id / f'{map_id}.xml').is_file())):
+        raise B.BatchError(f'{world_key}: packaged MuJoCo world is missing')
     with factory() as db:
         organization = db.get(Organization, org_id)
         if organization is None:
             raise B.BatchError('organization does not exist')
         settings = C.OrgSettings.from_stored(organization.settings)
-        floor = db.get(Floor, identifier(org_id, f'world/{WORLD}/{FLOOR}'))
+        floor = db.get(Floor, identifier(org_id, f'world/{world}/{floor_key}'))
         if floor is None or floor.archived_at or floor.approved_version_id is None:
-            raise B.BatchError('import and approve Plant A ground floor before generating history')
+            raise B.BatchError(f'{world_key}: import and approve the simulation map before generating history')
+        if floor.floor_z != entry['floor_z']:
+            raise B.BatchError(f'{world_key}: approved floor height differs from the simulator catalogue')
         db_robots = [db.get(Robot, robot_id) for robot_id in robots]
         for robot in db_robots:
             if (robot is None or robot.org_id != org_id or not robot.simulation or robot.archived_at
                     or robot.owner_user_id is None):
                 raise B.BatchError('select two active simulation robots in this organization')
+            if robot.id in excluded or (not retain_names and is_live_demo(robot.id, robot.name, excluded)):
+                raise B.BatchError('S8 live demo robot UUIDs and the names K-01 through K-08 are reserved')
             owner = db.get(User, robot.owner_user_id)
             if owner.archived_at or owner.locked:
                 raise B.BatchError('both simulation robot owners must be active')
-        proof = map_proof(db, db_robots[0], floor.id, floor.approved_version_id, reject).model_dump(mode='json')
+        proof = map_proof(db, db_robots[0], floor.id, floor.approved_version_id, reject,
+                          offline_static=True).model_dump(mode='json')
         grid = S.load_grid(db, files_root, proof['map_version_id'], proof['image_sha256'])
-        demo_id = identifier(org_id, f'sim-scenario/{WORLD}/{FLOOR}/l1-inspection')
-        demo = db.get(Scenario, demo_id)
-        if demo is None:
-            raise B.BatchError('the Plant A first demonstration scenario is missing')
-        demo_row, demo_plan = fixed_scenario(db, db_robots[0], demo.id, demo.latest_version, reject)
-        demo_plan = H.plan_data(demo_row.name, demo.id, demo.latest_version, demo_plan)
-        if demo_plan['map_proof'] != proof:
-            raise B.BatchError('the first demonstration is not on the approved Plant A map')
+        demo_plan = None
+        if world_key == PLANT_ENTRY:
+            demo_id = identifier(org_id, f'sim-scenario/{world}/{floor_key}/l1-inspection')
+            demo = db.get(Scenario, demo_id)
+            if demo is None:
+                raise B.BatchError('the Plant A first demonstration scenario is missing')
+            demo_row, fixed_demo = fixed_scenario(db, db_robots[0], demo.id, demo.latest_version, reject)
+            demo_plan = H.plan_data(demo_row.name, demo.id, demo.latest_version, fixed_demo)
+            if demo_plan['map_proof'] != proof:
+                raise B.BatchError('the first demonstration is not on the approved Plant A map')
         owners = {str(robot.id): str(robot.owner_user_id) for robot in db_robots}
+    if demo_plan:
+        spawns = ((4., 1.5, math.pi / 2), (9., 2., math.pi))
+        terminals, candidates = ((4., 3., 0.), (9., 3., math.pi)), PLANT_CHECKPOINTS
+    elif overlay:
+        origin, end = overlay['endpoints']
+        yaw = math.atan2(end[1] - origin[1], end[0] - origin[0])
+        terminals = ((*origin, yaw), (*end, math.atan2(origin[1] - end[1], origin[0] - end[0])))
+        if not grid.line_free(*(grid.cell(*point[:2]) for point in terminals)):
+            raise B.BatchError(f'{world_key}: planned corridor intersects the navigation mask')
+        spawns = terminals
+        candidates = [(x + (b - x) * k / 4, y + (c - y) * k / 4)
+                      for k in range(5) for (x, y), (b, c) in [overlay['endpoints']]]
+    else:
+        spawn = entry['spawn_xyyaw']
+        if world == 'collapsed_house_v2':
+            # The recorded heading leads up nine steps. Use the lateral entrance
+            # apron for opposing patrols and sample its height at each start.
+            terminals, candidates = approved_routes(grid, (*spawn[:2], spawn[2] + math.pi / 2),
+                                                     distances=(3.2,))
+        else:
+            terminals, candidates = approved_routes(grid, spawn)
+        spawns = terminals
+    site_name = entry['name'].partition(' · 초안')[0][:55]
+    if world_key == PLANT_ENTRY:
+        site_name = '공정동 A'
     thresholds = (settings.battery_low_pct, settings.deviation_m)
     run_specs = []
-    for day, scheduled in calendar(seed, end_day, robots, settings):
+    conditions = overlay['conditions'] if overlay else ('사람 감지', '지게차 통행', '교대 작업')
+    dates = (roster_calendar(seed, end_day, robots, settings, conditions, demo=bool(demo_plan))
+             if full_roster else calendar(seed, end_day, robots, settings))
+    for day, scheduled in dates:
         for leg, (robot_id, start, busy_label, drill) in enumerate(scheduled):
             rid = str(robot_id)
             rng = random.Random(f'{seed}:{day}:{leg}')
-            spawn = (4., 1.5, math.pi / 2) if leg == 0 else (9., 2., math.pi)
+            spawn = spawns[leg % 2]
+            condition = drill if drill in conditions else None
             mission = None
-            if drill == 'demo':
+            if drill == 'demo' and demo_plan:
                 plan = demo_plan
             else:
                 if drill == 'opposing':
-                    terminals = ((4., 3., 0.), (9., 3., math.pi))
                     spawn = terminals[leg]
                     points = [terminals[1 - leg]]
                 else:
-                    points = route_points(grid, spawn, rng, short=bool(busy_label) or rng.choice([True, False]))
-                purpose = ('출입 통로 점검' if busy_label else rng.choice(
+                    if drill == 'demo':
+                        drill = 'opening'
+                    if overlay:
+                        far = terminals[1 - leg % 2]
+                        if condition or drill == 'battery':
+                            points = [far]
+                        else:
+                            fraction = rng.uniform(.65, 1.)
+                            points = [(spawn[0] + (far[0]-spawn[0])*fraction,
+                                       spawn[1] + (far[1]-spawn[1])*fraction, spawn[2])]
+                    elif condition or (drill in ('tip', 'stop', 'heat', 'battery') and not demo_plan):
+                        points = [terminals[1 - leg % 2]]
+                    else:
+                        points = route_points(grid, spawn, rng,
+                            short=bool(busy_label) or rng.choice([True, False]), candidates=candidates)
+                purpose = condition or ('출입 통로 점검' if busy_label else rng.choice(
                     ('통로 장애물 확인', '설비 주변 순찰', '정리 상태 확인', '교대 인수 점검')))
-                name = f'{day:%m/%d} 공정동 A · {purpose} · {leg + 1}호'
+                name = f'{day:%m/%d} {site_name} · {purpose} · {leg + 1}호'
                 mission = C.MissionWrite(name=purpose, steps=[]).model_dump(mode='json')
                 mid = resource_id(org_id, batch, day, rid, 'mission')
                 sid = resource_id(org_id, batch, day, rid, 'scenario')
@@ -167,8 +285,13 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day):
             battery = rng.uniform(55., 97.)
             if drill == 'battery':
                 battery = max(0., thresholds[0] - .5)
+            busy_windows = [f'{item.start}–{item.end}' for item in settings.busy_hours
+                            if item.day == ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')[day.weekday()]
+                            and item.label == busy_label]
             run_specs.append(dict(day=str(day), robot=rid, owner=owners[rid], start=start.isoformat(),
                 busy_label=busy_label, drill=drill, spawn=spawn, seed=rng.randrange(2**31),
+                          busy_windows=busy_windows, world=world_key, floor_z=entry['floor_z'],
+                          condition=condition, source_map=overlay.get('source_map') if overlay else None,
                 battery_start=round(battery, 2), plan=plan, mission=mission))
     return run_specs, grid, thresholds
 
@@ -180,18 +303,23 @@ def measure(spec, grid, thresholds):
     finish = S.finish_goal(plan)
     goals = [(point['x'], point['y']) for point in plan['waypoints']]
     sim = S.Lockstep(world, spec['seed'], spec['spawn'], spec['battery_start'], spec['robot'],
-                     hot_start=64. if drill == 'heat' else None, tip_at=1.4 if drill == 'tip' else None)
+                     hot_start=64. if drill in ('heat', '온도 상승', '고온 작업') else None,
+                     tip_at=1.4 if drill == 'tip' else None,
+                     floor_z=spec.get('floor_z'), resolve_floor=world == 'collapsed-house-v2')
     try:
         result = S.measure(sim.step, sim.first, grid, goals + ([finish] if finish else []),
             battery_low_pct=thresholds[0], deviation_m=thresholds[1], follower=Follower(),
-            stop_at=1.8 if drill == 'stop' else None, thermal_limit=THERMAL_LIMIT, settle_s=2.)
+            stop_at=.6 if spec.get('condition') else 1.8 if drill == 'stop' else None,
+            thermal_limit=THERMAL_LIMIT, settle_s=2.)
     finally:
         sim.close()
     arrivals, end = S.episode_end(result, len(goals))
     return dict(source=H.SOURCE, map=world, seed=spec['seed'], battery_start=spec['battery_start'],
         battery_end=result['state']['battery_soc'], waypoints=arrivals, alerts=result['alerts'], end=end,
         frames=dict(rate_hz=S.FRAME_HZ, items=result['frames']),
-        rehearsal=dict(day=spec['day'], drill=drill, busy_label=spec['busy_label'], spawn=spec['spawn']))
+        rehearsal=dict(day=spec['day'], drill=drill, busy_label=spec['busy_label'], spawn=list(spec['spawn']),
+                       world=spec.get('world'), busy_windows=spec.get('busy_windows', []),
+                       condition=spec.get('condition'), source_map=spec.get('source_map')))
 
 
 def record_conflict(left, right, left_spec, right_spec):
@@ -259,7 +387,8 @@ def persist(db, org_id, batch, spec, episode, run_id):
         coordinates = [spec['spawn'][:2], *[(wp.x, wp.y) for wp in waypoints]]
         snapshot = ScenarioVersion(id=ids('scenario-version'), scenario_id=sid, number=1, name=plan['name'],
             waypoints=[point.model_dump(mode='json') for point in waypoints], finish=plan['finish'],
-            notes=f"{spec['day']} 모의 예행 · {spec['busy_label'] or '정규 운영'} · 표시 및 기록",
+            notes=f"{spec['day']} 모의 예행 · {spec['busy_label'] or '정규 운영'} · 표시 및 기록"
+                  + (f" · UI1 승인 판 {spec['source_map']['map_version_id']}" if spec.get('source_map') else ''),
             floor_ids=[UUID(plan['floor_id'])], map_version_ids=[UUID(plan['map_version_id'])],
             est_distance_m=sum(math.dist(a, b) for a, b in zip(coordinates, coordinates[1:])),
             required_devices=[], **common)
@@ -294,7 +423,8 @@ def write_all(factory, org_id, files_root, batch, specs, episodes, videos):
                 slot_id = resource_id(org_id, batch, spec['day'], rid, 'slot')
                 slot, run = db.get(ScheduleSlot, slot_id), db.get(Run, UUID(result['run_id']))
                 if (slot is None or slot.run_id != run.id or str(slot.scenario_id) != spec['plan']['scenario_id']
-                        or str(run.started_by) != spec['owner'] or run.status != episode['end']['status']):
+                        or str(run.started_by) != spec['owner'] or run.status != episode['end']['status']
+                        or str(run.map_version_id) != spec['plan']['map_version_id']):
                     raise B.BatchError('existing run does not belong to this rehearsal')
         results.append(result)
     return results
@@ -303,14 +433,17 @@ def write_all(factory, org_id, files_root, batch, specs, episodes, videos):
 def summary(specs, episodes, results):
     return [dict(day=spec['day'], start=spec['start'], robot=spec['robot'], drill=spec['drill'],
                  scenario=spec['plan']['name'], points=[[p['x'], p['y']] for p in spec['plan']['waypoints']],
-                 busy_label=spec['busy_label'], end=episode['end'], videos=list(episode['videos']), **result)
+                 busy_label=spec['busy_label'], busy_windows=spec['busy_windows'], world=spec['world'],
+                 rehearsal=True, route_overlap=spec['drill'] == 'opposing',
+                 end=episode['end'], videos=list(episode['videos']), **result)
             for spec, episode, result in zip(specs, episodes, results, strict=True)]
 
 
 def execute(a, engine, org_id, files_root, out):
     factory = sessionmaker(engine)
     target = dict(database=B.identity(engine), org=str(org_id), files=str(files_root.resolve()))
-    specs, grid, thresholds = prepare_plan(factory, org_id, files_root, a.robot, a.batch, a.seed, a.end_date)
+    specs, grid, thresholds = prepare_plan(factory, org_id, files_root, a.robot, a.batch, a.seed, a.end_date,
+                                          world_key=a.world, excluded=fleet_exclusions(a.exclude_fleet))
     settings = dict(seed=a.seed, batch=a.batch, end_date=str(a.end_date), plan=B.digest([specs, thresholds]))
     if a.apply:
         review = B.read_review(out, target)
@@ -345,6 +478,9 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, required=True)
     parser.add_argument('--end-date', type=date.fromisoformat, required=True, help='last date, KST YYYY-MM-DD')
     parser.add_argument('--robot', nargs=2, type=UUID, required=True, metavar=('AM_ROBOT', 'PM_ROBOT'))
+    parser.add_argument('--exclude-fleet', type=Path, help='S8 fleet8.json from the fleet owner')
+    parser.add_argument('--world', default=PLANT_ENTRY, metavar='WORLD/FLOOR',
+                        help='approved world/floor from apps/simmgr/worlds/worlds.json')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 17), metavar='1..16')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='measure without writing to the DB (default)')

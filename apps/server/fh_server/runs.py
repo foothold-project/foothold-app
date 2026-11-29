@@ -36,7 +36,7 @@ class ReportRejected(Exception):
     """A business rejection, rolled back before a durable quarantine decision."""
 
 
-def map_proof(db, robot, floor_id, version_id, fail):
+def map_proof(db, robot, floor_id, version_id, fail, *, offline_static=False):
     floor = db.scalar(select(Floor).where(Floor.org_id == robot.org_id, Floor.id == floor_id))
     version = db.scalar(select(MapVersion).where(MapVersion.org_id == robot.org_id,
         MapVersion.id == version_id, MapVersion.floor_id == floor_id))
@@ -49,6 +49,9 @@ def map_proof(db, robot, floor_id, version_id, fail):
     meta = upload.metadata_json if upload is not None else {}
     try:
         source = connected_source(meta, version, building.sim_world_id if building is not None else None)
+        if offline_static and not source and building is not None:
+            from .sim_maps import history_source
+            source = history_source(building.sim_world_id, floor.sim_floor_id, version, meta)
     except ValueError:
         fail(422, 'MAP_PROOF_UNAVAILABLE', '시뮬 지도 원본·좌표 증명을 확인할 수 없습니다.')
     if (upload is None or upload.provenance != 'SIMULATION' or building is None
@@ -102,7 +105,8 @@ def require_execution(capabilities, required, revision, fail):
         fail(422, 'EXECUTION_UNAVAILABLE', '아직 실행할 수 없습니다: ' + str(exc))
 
 
-def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, revision=None, simulation_map_version_id=None):
+def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, revision=None,
+                   simulation_map_version_id=None, offline_static=False):
     row = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == robot.org_id,
         ScenarioVersion.scenario_id == identifier, ScenarioVersion.number == version))
     if row is None:
@@ -158,7 +162,7 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
     finish = C.ScenarioFinish.model_validate(finish_data)
     all_points = [*points, *([finish.target] if finish.target is not None else [])]
     charge = charge_target(robot, row.waypoints[0], points[0], translated)
-    proofs = [map_proof(db, robot, floor, version_id, fail) for floor, version_id in
+    proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static) for floor, version_id in
               dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
@@ -236,7 +240,7 @@ def reject(status, code, message, detail=None):
                           'EXECUTION_UNAVAILABLE': 'RUN_REPORT_PLAN'}.get(code, 'RUN_REPORT_INVALID'))
 
 
-def start_run(db, robot, msg, at, capabilities=None):
+def start_run(db, robot, msg, at, capabilities=None, *, history=False):
     executable = msg.data.get('run_contract') == 'scenario/2'
     body = (C.ExecutableRunStarted if executable else C.ProvenRunStarted).model_validate(msg.data)
     if body.simulation != robot.simulation or (body.surface == 'pc' and not robot.simulation):
@@ -247,7 +251,7 @@ def start_run(db, robot, msg, at, capabilities=None):
         raise ReportRejected('RUN_REPORT_OWNER')
     row, scenario = fixed_scenario(db, robot, body.scenario_id, body.scenario_version, reject,
         capabilities=capabilities, revision=body.execution_capability_revision if executable else None,
-        simulation_map_version_id=body.map_version_id)
+        simulation_map_version_id=body.map_version_id, offline_static=history)
     all_points = list(scenario.waypoints)
     if scenario.finish.target is not None:
         all_points.append(scenario.finish.target)
@@ -419,7 +423,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
     clean = public_data(msg.model_dump(mode='json', exclude_unset=True))
     run = None
     if msg.t == 'event' and msg.code == 'RUN_STARTED':
-        run = start_run(db, robot, msg, received, capabilities)
+        run = start_run(db, robot, msg, received, capabilities, history=history)
     else:
         identifier = str(msg.run_id) if msg.t == 'run.update' else msg.data.get('run_id')
         if identifier is not None:

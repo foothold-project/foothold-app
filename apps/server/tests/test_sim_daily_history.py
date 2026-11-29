@@ -5,7 +5,9 @@ import pytest
 
 from apps.contracts.models import OrgSettings
 from apps.server.tools import sim_daily_history as daily
+from apps.server.tools.sim_ui1_history import select_clips
 from apps.server.tools.sim_history_batch import BatchError
+from foothold_agent.mujoco_bridge.route import Grid
 
 
 def test_calendar_reproducible_and_reads_the_same_busy_hours_as_the_schedule():
@@ -49,3 +51,47 @@ def test_conflict_uses_sim_positions_at_the_same_time():
     assert left['alerts'][0]['distance_m'] == .6
     assert left['alerts'][0]['peer_robot_id'] == 'right'
     assert right['alerts'][0]['peer_robot_id'] == 'left'
+
+
+def test_new_map_opposing_route_is_in_the_approved_coordinate_frame():
+    grid = Grid([[0] * 40 for _ in range(40)], .25, (315., -740.), inflate_m=0.)
+    terminals, checkpoints = daily.approved_routes(grid, (320., -735., 0.))
+    assert len(checkpoints) >= 3
+    assert all(grid.free(*grid.cell(*point[:2])) for point in terminals)
+    assert grid.line_free(*(grid.cell(*point[:2]) for point in terminals))
+
+
+def test_live_demo_fleet_ids_and_names_are_excluded(tmp_path):
+    other = UUID(int=9)
+    live = tmp_path / 'fleet.json'
+    live.write_text(f'[{{"robot_id":"{other}","name":"K-02"}}]')
+    assert daily.fleet_exclusions(live) == {other}
+    assert daily.is_live_demo(UUID(int=1), 'K-08 시뮬', {other})
+    assert daily.is_live_demo(other, 'renamed', {other})
+    assert not daily.is_live_demo(UUID(int=1), 'S30 오전', {other})
+
+
+def test_full_roster_has_one_slot_each_day_and_defined_site_incidents():
+    robots = list(range(4))
+    conditions = ['forklift', 'shift handoff', 'person']
+    schedule = list(daily.roster_calendar(1129, date(2026, 11, 28), robots, OrgSettings(), conditions, demo=True))
+    assert len(schedule) == 30
+    for _, shifts in schedule:
+        assert [shift[0] for shift in shifts] == robots
+    assert schedule[0][1][0][-1] == 'demo'
+    assert sum(shift[-1] == 'battery' for _, shifts in schedule for shift in shifts) == len(robots)
+    assert sum(shift[-1] == 'opposing' for _, shifts in schedule for shift in shifts) == 2
+    assert all(sum(shift[-1] == condition for _, shifts in schedule for shift in shifts) == 1
+               for condition in conditions)
+
+
+def test_one_clipped_incident_per_robot_and_keep_the_other_events():
+    specs = [dict(robot='a', drill='battery', condition=None),
+             dict(robot='b', drill='battery', condition=None),
+             dict(robot='a', drill='flood', condition='flood')]
+    episodes = [dict(alerts=[dict(code='BATTERY_LOW', t=.2)],
+                     end=dict(status='COMPLETED', t=2.), frames=dict(items=[[.2]])) for _ in range(2)]
+    episodes.append(dict(alerts=[], end=dict(status='FAILED', t=.6), frames=dict(items=[[.6]])))
+    select_clips(specs, episodes)
+    assert [episode['clip_keys'] for episode in episodes] == [[], ['BATTERY_LOW-0'], ['RUN_FAILED']]
+    assert episodes[0]['alerts']
