@@ -8,7 +8,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
-import { FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { FAIL_TEXT, rt } from '../rt';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -188,7 +188,7 @@ describe('총괄은 요청하지 않음(lead 07:28): 남이 쥐면 조종 시작
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-u4-drive-why]')?.textContent).toBe(USE_RECALL);
+    expect($('[data-u4-drive-why]')?.textContent).toBe('옆 조종권 회수를 누르세요');   // D11 한 규칙(lead 16:00): 까닭 = 다음 할 일
     click($('[data-u4-drive]')!);
     expect(w.of('lease.request')).toEqual([]);
     expect(w.of('lease.take')).toEqual([]);

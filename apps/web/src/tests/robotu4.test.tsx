@@ -1086,11 +1086,9 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 });
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
-  it('단추: 내 조종 = 조종 중 · 요청 대기 = 요청 보냄 · 남이 가짐 = 조종권 요청 · 그 밖 = 조종 시작', () => {
-    expect(driveLabel({ mine: true, asking: false, otherHolds: false })).toBe('조종 중');
-    expect(driveLabel({ mine: false, asking: true, otherHolds: true })).toBe('요청 보냄');
-    expect(driveLabel({ mine: false, asking: false, otherHolds: true })).toBe('조종권 요청');
-    expect(driveLabel({ mine: false, asking: false, otherHolds: false })).toBe('조종 시작');
+  it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
+    expect(driveLabel({ mine: true })).toBe('조종 중');
+    expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {
     expect(barChipText({ at: 'remote', name: 'K-01', holder: null, driving: ['K-01'] })).toBe('K-01 리모컨 우선');
