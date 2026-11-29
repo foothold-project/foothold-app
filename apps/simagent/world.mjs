@@ -9,6 +9,7 @@ import { createSim, ISAAC_LIKE } from '../../mobile/sim/sim.js';
 import { decodeMap } from '../../mobile/sim/lidar.js';
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js';
+import { MapSwitch, MAP_SWITCH_LIMITS_S } from './map-switch.mjs';
 
 // 결과 서버 시뮬은 START 정책만 쓴다. policy_v2 (nvidia-demo) 는 쓰지 않는다.
 // 입력 · 출력 계약은 m13000 과 같다 (contract.json 대조): start-demo-adapter.js 의 관측 조립을 그대로 쓰고 파일만 바꾼다.
@@ -25,7 +26,7 @@ const START_POLICIES = [['start-F-Gamp3s2-m250', START_F_M250], ['start-m15500',
 
 /** 정책 폴더에 있는 START 정책 하나를 고른다 (후보 1 이 먼저). sha 는 loadWorld 가 파일을 읽은 뒤 맞춘다. */
 export function pickStartPolicy(policyDir, startMap) {
-  if (!START_M15500[startMap]) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction 중 하나: ${startMap}`);
+  if (!START_M15500[startMap]) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction · auto 중 하나: ${startMap}`);
   for (const [model, files] of START_POLICIES) if (existsSync(join(policyDir, files[startMap].file))) return { model, ...files[startMap] };
   throw new Error(`정책 파일 없음: ${policyDir} 에 ${START_POLICIES.map(([, f]) => f[startMap].file).join(' · ')} 중 하나`);
 }
@@ -51,9 +52,13 @@ function rng(seed) {
 }
 
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
-  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null }) {
+  startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, onMapSwitch = null }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
-  const pick = pickStartPolicy(policyDir, startMap);
+  const auto = startMap === 'auto'; // 깊이가 흐르면 map_on · 끊기면 map_off (map-switch.mjs, 실기 --mode auto 와 같은 규칙)
+  const picks = auto ? { off: pickStartPolicy(policyDir, 'off'), reconstruction: pickStartPolicy(policyDir, 'reconstruction') }
+    : { [startMap]: pickStartPolicy(policyDir, startMap) };
+  const pick = picks[auto ? 'off' : startMap];
+  if (auto && picks.off.model !== picks.reconstruction.model) throw new Error('auto: map_on · map_off 가 같은 정책이 아님');
   if (!ortNode) throw new Error('FH_SIM_ORT_NODE (onnxruntime-node 입구 파일) 필요');
   if (!/^[a-z0-9-]+$/.test(mapId) || !JSON.parse(read('maps.json')).some((m) => m.id === mapId)) throw new Error(`목록에 없는 지도: ${mapId}`);
   if (!mujoco) {
@@ -70,19 +75,58 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   mj.FS.writeFile('/go2/world.xml', read(`assets/${mapId}/${mapId}.xml`));
   mj.FS.writeFile('/go2/scene.xml', '<mujoco><include file="go2.xml"/><include file="world.xml"/></mujoco>');
 
-  const model = readFileSync(join(policyDir, pick.file));
-  const sha = createHash('sha256').update(model).digest('hex');
-  if (sha !== pick.sha256) throw new Error(`정책 파일 sha256 이 ${pick.model} 이 아님: ${pick.file} ${sha.slice(0, 8)}`);
   ort ??= await import(pathToFileURL(resolve(ortNode)));
-  const adapter = POLICY_MODES.start, contract = { ...adapter.onnx, file: pick.file };
-  const policy = withPolicyState(await loadOnnxPolicy(ort, model, contract, 'cpu'), contract);
+  const adapter = POLICY_MODES.start, runs = {}, shas = {};
+  for (const [mode, p] of Object.entries(picks)) {
+    const model = readFileSync(join(policyDir, p.file));
+    const sha = createHash('sha256').update(model).digest('hex');
+    if (sha !== p.sha256) throw new Error(`정책 파일 sha256 이 ${p.model} 이 아님: ${p.file} ${sha.slice(0, 8)}`);
+    runs[mode] = await loadOnnxPolicy(ort, model, { ...adapter.onnx, file: p.file }, 'cpu'); shas[mode] = sha;
+  }
+  const sha = shas[auto ? 'off' : startMap];
+  // auto: 한 상태 (hist · h_prop · h_terr · 걸음 수) 를 두 세션이 이어 쓴다. 전환은 정책 걸음마다 그 걸음 입력 전에.
+  // 시각은 정수 ms (시뮬 깊이는 0.1 s 마다라 countMax 경계에 딱 걸림 · 부동소수 합에 흔들리지 않게)
+  const ms = auto ? new MapSwitch(Object.fromEntries(Object.entries(MAP_SWITCH_LIMITS_S).map(([k, v]) => [k, k.startsWith('slow') ? v : v * 1000]))) : null;
+  const tickAt = adapter.onnx.inputs.findIndex((x) => x.name === 'depth_tick');
+  let sim, restart = true, newest = null, fedFrame = null, stalled = false;
+  const mapEvents = [];
+  const nowMs = () => Math.round(sim.t * 1000);
+  const run = auto ? Object.assign((...inputs) => {
+    const now = nowMs(), L = ms.limits;
+    if (restart) { ms.restart(now); restart = false; fedFrame = null; }
+    const slow = Math.hypot(sim.cmd[0], sim.cmd[1]) < L.slowSpeed && Math.abs(sim.cmd[2]) < L.slowTurn && Math.abs(sim.angB[2]) < L.slowTurn;
+    if (ms.update(now, newest, slow)) {
+      const on = ms.mode === 'reconstruction', e = { sim_t: now / 1000, map: ms.mode };
+      if (on) e.filled_s = ms.filledS() / 1000; else e.gap_s = ms.gapS(now) / 1000;
+      mapEvents.push(e); onMapSwitch?.(e);
+    }
+    if (ms.mode === 'off' && inputs[tickAt]?.[0] && newest !== null && newest !== fedFrame && now - newest <= L.countMax) { ms.fed(); fedFrame = newest; }
+    return runs[ms.mode](...inputs);
+  }, { async: true, cancel() { runs.off.cancel?.(); runs.reconstruction.cancel?.(); },
+    dispose() { runs.off.dispose?.(); return runs.reconstruction.dispose?.(); } }) : runs[startMap];
+  const policy = withPolicyState(run, { ...adapter.onnx, file: pick.file });
+  if (auto) { const reset = policy.reset; policy.reset = () => { reset(); restart = true; newest = null; }; } // 새 세션 · 시뮬 시계도 0 으로
   const r = rng(seed), [sx, sy, syaw] = spawnXyYaw ?? map.spawn_xyyaw;
   const spawn = [sx + (r() - 0.5) * 0.02, sy + (r() - 0.5) * 0.02, syaw + (r() - 0.5) * 0.04];
-  const sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy, { floorZ: map.floor_z, spawn }, adapter.id, { startMapMode: startMap });
+  sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy, { floorZ: map.floor_z, spawn }, adapter.id, { startMapMode: auto ? 'reconstruction' : startMap });
+  if (auto) { // 깊이 프레임 시각 = 그 프레임을 찍은 시뮬 시각. 멈춤 (시험 · 연출) 이면 마지막 프레임을 그대로 돌려주고 시각은 그대로
+    const scan = sim.depthScanner; let last = null;
+    sim.depthScanner = Object.assign((qpos) => {
+      if (stalled && last) return last.slice();
+      const f = scan(qpos);
+      const keep = (frame) => { last = frame.slice(); newest = nowMs(); return frame; };
+      return f?.then ? f.then(keep) : keep(f);
+    }, { async: scan.async, dispose: () => scan.dispose?.() });
+  }
   const feet = FEET.map((n) => mj.mj_name2id(sim.m, mj.mjtObj.mjOBJ_GEOM.value, n));
 
   return {
-    mj, sim, map, spawn, policy: { model: pick.model, file: pick.file, sha256: sha, startMap },
+    mj, sim, map, spawn, mapEvents,
+    policy: { model: pick.model, file: pick.file, sha256: sha, startMap,
+      ...(auto ? { files: { off: picks.off.file, reconstruction: picks.reconstruction.file }, sha256s: shas } : {}),
+      get map() { return auto ? ms.mode : startMap; } },
+    /** auto 시험 · 연출: 깊이 카메라 멈춤 (true) / 다시 흐름 (false) */
+    depth: { stall(on) { stalled = !!on; } },
     /** 정책 주기(50 Hz)로 sec 초 진행. cmd = [vx, vy, wz] (몸통 좌표). ONNX 라 step 은 비동기 */
     async run(sec, cmd = [0, 0, 0]) {
       sim.cmd = cmd.slice();
