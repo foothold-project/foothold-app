@@ -4569,6 +4569,11 @@ export interface VoiceResult {
   posture: "stand_up" | "stand_down" | null;
 }
 
+export interface VoiceWake {
+  woke: boolean;
+  result: VoiceResult | null;
+}
+
 export interface VoxelCells {
   summary: VoxelMapSummary;
   cells: [number, number, number][];

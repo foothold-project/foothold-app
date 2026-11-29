@@ -137,21 +137,21 @@ class Transcriber:
             raise ValueError('length')
         return np.concatenate(chunks).astype(np.float32) / 32768.0
 
-    def _run(self, audio):
+    def _run(self, audio, prompt=PROMPT):
         model = self._load()
         samples = self.decode(audio)
-        segments, _ = model.transcribe(samples, language='ko', beam_size=5, initial_prompt=PROMPT,
+        segments, _ = model.transcribe(samples, language='ko', beam_size=5, initial_prompt=prompt,
                                        condition_on_previous_text=False, vad_filter=False)
         # 말이 없는 조각에서 지어낸 글 (낱말표 단어 포함) 로 움직이지 않게 no_speech 가 높은 토막은 버린다.
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
-    async def __call__(self, audio):
+    async def __call__(self, audio, prompt=PROMPT):
         # A slot lives as long as the executor work, not the request (Codex P2): a caller that goes away
         # does not free room while its clip is still queued or being transcribed.
         if self.busy >= self.capacity:
             raise BlockingIOError()
         self.busy += 1
-        work = asyncio.get_running_loop().run_in_executor(self.executor, self._run, audio)
+        work = asyncio.get_running_loop().run_in_executor(self.executor, self._run, *((audio,) if prompt is PROMPT else (audio, prompt)))
         work.add_done_callback(lambda _: setattr(self, 'busy', self.busy - 1))
         return await asyncio.shield(work)
 

@@ -357,6 +357,13 @@ class VoiceResult(Contract):
     posture: Literal['stand_up', 'stand_down'] | None = None
 
 
+class VoiceWake(Contract):
+    """POST /robots/{id}/voice/wake (A24): 앱이 소리 크기로 끊은 말 한 토막. 서버가 받아써 「헤이 <로봇 이름>」 인지 본다.
+    woke false 면 들린 글도 돌려주지 않는다. 이름 뒤에 명령이 붙어 있으면 result 는 /voice 와 같다 (정지는 이미 걸림)."""
+    woke: bool
+    result: VoiceResult | None = None
+
+
 class StopAccepted(Contract):
     """POST /robots/{id}/stop 202. delivered: the stop entered a connected agent
     queue at that moment. False is not "did not stop"; see contracts README."""
