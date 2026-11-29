@@ -410,6 +410,55 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
   });
 });
 
+describe('[reviewer C1 · C3 c62648c5] 「다시 시작」 · 걷기 모드 창이 열린 사이 관문이 닫히면 창을 닫고 까닭 · unlock · gait 0', () => {
+  const recalled = (latched: boolean) => {
+    mount('u-kim', ON());   // 관문 열림(서버 조종 허용 켜짐)
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); push('r7', { latched }); });
+    tick(200);
+  };
+  const close = () => { act(() => root!.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={ON({ serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] })} />)); tick(50); };
+  const why = () => $('[data-u4-why]')!.textContent;
+  it('다시 시작 창: 서버 조종 허용이 꺼지면 창 없음 · 까닭 · 일어서기를 눌러도 unlock 0', () => {
+    recalled(true);
+    click($('[data-u4-unlock]')!);
+    const go = $('[data-u4-restart-go]');
+    expect(go).not.toBeNull();
+    close();
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(why()).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    act(() => { go!.click(); });   // 닫히기 전 단추를 눌러도
+    click($('[data-u4-unlock]')!);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(w.of('unlock')).toHaveLength(0);
+  });
+  it('걷기 모드 창: 서버 조종 허용이 꺼지면 창 없음 · 까닭 · 바꾸기를 눌러도 gait 0', () => {
+    recalled(false);
+    click($('[data-cell="mode"]')!);
+    const go = $('[data-u4-mode-go]');
+    expect(go).not.toBeNull();
+    close();
+    expect($('[data-u4-mode]')).toBeNull();
+    expect(why()).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    act(() => { go!.click(); });
+    expect(w.of('gait')).toHaveLength(0);
+  });
+  it('관문이 열려 있으면 그대로 보냄(기준): 일어서기 = unlock 1 · 바꾸기 = gait 1', () => {
+    recalled(true);
+    click($('[data-u4-unlock]')!);
+    click($('[data-u4-restart-go]')!);
+    expect(w.of('unlock')).toHaveLength(1);
+    act(() => root?.unmount()); root = null; box.remove();
+    recalled(false);
+    click($('[data-cell="mode"]')!);
+    click($('[data-u4-mode-go]')!);
+    expect(w.of('gait')).toHaveLength(1);
+  });
+});
+
 describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 · 보통 조종권자와 같은 조직 상한 · 돌려주면 닫히고 입력 멈춤', () => {
   const SIM = { sim: true, serverDrive: false } as const;
   const drive = () => {

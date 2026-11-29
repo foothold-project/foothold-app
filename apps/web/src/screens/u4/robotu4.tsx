@@ -563,7 +563,9 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   const askOf = () => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; };
   const restart = useRestartAsk(askOf), modeBind = useRestartAsk(() => ({ ...askOf(), latched: null }));
   const openRestart = () => (lentWhy ? say(lentWhy) : restart.open());
-  const askNow = restart.live && latched, modeNow = !!modeAsk && modeBind.live;
+  // 창이 열린 사이 관문이 닫히면(서버 조종 허용 꺼짐 · 총괄 회수) 그 그림부터 창을 숨기고, 닫은 뒤 까닭(reviewer C1 · C3 c62648c5) · 보내는 단추도 누를 때 다시 봄
+  const askNow = restart.live && latched && !lentWhy, modeNow = !!modeAsk && modeBind.live && !lentWhy;
+  useEffect(() => { if (lentWhy && (restart.live || modeAsk)) { restart.close(); setModeAsk(null); modeBind.close(); say(lentWhy); } }, [lentWhy]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
   const openMode = (g?: GaitName) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
@@ -708,7 +710,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="fld xclose" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px', fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit', cursor: 'pointer' }} data-u4-restart-cancel onClick={restart.close}>취소</button>
           <button type="button" className="btnp" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px', fontFamily: 'inherit', border: '0', cursor: 'pointer' }} data-u4-restart-go
-            onClick={() => { if (askNow && !lentWhy) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
+            onClick={() => { if (askNow && !lentWhy) restart.go(d.unlockAsk); else { restart.close(); if (lentWhy) say(lentWhy); } }}>일어서기</button>
         </div>
       </div></>}
     {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />
