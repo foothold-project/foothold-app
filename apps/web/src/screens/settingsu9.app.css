@@ -66,3 +66,9 @@
 .u9 .step button{width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;background:rgba(255,255,255,.05);color:inherit;border:0;cursor:pointer}
 .u9 .step button:disabled{opacity:.4;cursor:default}
 .proto.light.u9 .step button{background:rgba(31,36,33,.04)}
+/* 실패 54: u9 안 옛 칸(Settings 「저장」 · 이 기기 알림 「알림 켜기」)의 frame .btn 을 .proto .btn(아이콘 단추)이 덮어 작은 글처럼 보임 → 시안 .btns · .btnp 값 그대로 */
+.u9 .u9-legacy .btn,.u9 .fh-push-settings .btn{flex-direction:row;height:40px;padding:0 14px;font-size:13.5px;font-weight:700;gap:7px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#ffffff}
+.u9 .u9-legacy .btn.pri{background:#00c389;border-color:transparent;color:#fff;font-weight:800;box-shadow:0 10px 24px rgba(0,195,137,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.u9 .u9-legacy .btn:disabled,.u9 .fh-push-settings .btn:disabled{opacity:.5}
+.proto.light.u9 .u9-legacy .btn,.proto.light.u9 .fh-push-settings .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+.proto.light.u9 .u9-legacy .btn.pri{background:#18A07E;border-color:transparent;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
