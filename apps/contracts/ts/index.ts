@@ -587,6 +587,10 @@ export interface Event {
   user_id: string | null;
   run_id: string | null;
   data: Record<string, unknown>;
+  /** S8: message 글의 고정 코드 (apps/contracts/messages.py, MessageCode). 화면은 이것과 message_params 로 언어별 글을 만든다. 0046 이전 행은 null, 그때는 message 를 그대로 쓴다. 사건 code 와 다를 수 있다. */
+  message_code?: string | null;
+  /** S8: message 에 들어간 값 (평평한 JSON, MessageParamsByCode[message_code]). 0046 이전 행은 null. */
+  message_params?: Record<string, string | number | boolean | null> | null;
 }
 
 export interface EventClip {
@@ -1195,6 +1199,55 @@ export interface MappingPointLioStatus {
   cloud_hz: number;
 }
 
+export interface MappingPostJob {
+  session_id: string;
+  state: "WAITING_UPLOAD" | "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+  stage: "GLIM" | "TOPVIEW" | "POINTS" | "SPLAT" | null;
+  stages: Record<string, "PENDING" | "DONE" | "SKIPPED" | "FAILED">;
+  input_kind: "rosbag" | "glim_dump" | null;
+  progress: number;
+  received_bytes: number | null;
+  outputs: Record<string, string>;
+  summary: MappingPostSummary | null;
+  splat: MappingPostSplat | null;
+  error_code: string | null;
+  reason: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MappingPostSplat {
+  status: "DONE" | "SKIPPED" | "FAILED" | "미구현";
+  reason: string | null;
+  code: string | null;
+  gaussians: number | null;
+  iterations: number | null;
+  frames: number | null;
+  train_frames: number | null;
+  test_frames: number | null;
+  image_size: [number, number] | null;
+  psnr_train: number | null;
+  psnr_test: number | null;
+  extrinsic: "configured" | "guess" | null;
+  clock_offset_s: number | null;
+  seconds: number | null;
+  gpu_peak_mib: number | null;
+}
+
+export interface MappingPostSummary {
+  raw_points: number;
+  points: number;
+  poses: number;
+  floor_z: number;
+  leveled_deg: number;
+  grid: [number, number];
+  resolution: number;
+  path_length_m: number;
+  glim_skip_s: number | null;
+  glim_skip_reason: "standup" | "no_standup" | "no_odom" | null;
+}
+
 export interface MappingPreview {
   resolution: number;
   cells: [number, number][];
@@ -1232,6 +1285,22 @@ export interface MappingProgress {
   slam_save?: "SLAM_SAVED" | "UNKNOWN" | "FAILED" | null;
   terrain_status?: "PENDING" | "READY" | "FAILED" | "SKIPPED_UNCONFIRMED_SAVE" | null;
   last_report_rejection?: MappingReportRejection | null;
+}
+
+export interface MappingRawComplete {
+  files: MappingRawFile[];
+}
+
+export interface MappingRawFile {
+  name: string;
+  size: number;
+  sha256: string;
+}
+
+export interface MappingRawStatus {
+  session_id: string;
+  state: "WAITING_UPLOAD" | "QUEUED" | "RUNNING" | "DONE" | "FAILED" | null;
+  files: Record<string, number>;
 }
 
 export interface MappingReportRejection {
@@ -1431,6 +1500,1253 @@ export interface MediaVideoFrame {
   depth_max_m?: number | null;
 }
 
+export interface MessageParamsAccept {
+  time: string;
+  other: string | null;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsActionMoving {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsActionNotAllowed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentBacklogOverflow {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentConnected {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentDisconnected {
+  time: string;
+  robot: string | null;
+  status: string | null;
+}
+
+export interface MessageParamsAgentEvent {
+  time: string;
+  code: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentHistoryStorageBlocked {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentInvalidFrame {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentInvalidHello {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentInventoryFailed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentProtocolMismatch {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsAgentTokenRotated {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsApprovalCanceled {
+  time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  kind: string | null;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+}
+
+export interface MessageParamsApprovalDecided {
+  time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  approved: boolean | null;
+  kind: string | null;
+  other: string | null;
+  person: string | null;
+}
+
+export interface MessageParamsApprovalRequested {
+  time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  kind: string | null;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  reason: string | null;
+}
+
+export interface MessageParamsApprovalStale {
+  time: string;
+  approval_kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | null;
+  kind: string | null;
+  number: number | null;
+  number_text: string | null;
+  other: string | null;
+}
+
+export interface MessageParamsApprovalStaleAssignment {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  other: string | null;
+}
+
+export interface MessageParamsAssignmentCreated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  robot: string | null;
+  scenario: string | null;
+}
+
+export interface MessageParamsAssignmentRemoved {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  robot: string | null;
+  scenario: string | null;
+}
+
+export interface MessageParamsAuditDropped {
+  time: string;
+  count: number | null;
+  count_text: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsAuditQuarantined {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsBatteryLow {
+  time: string;
+  battery: number | null;
+  battery_text: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsBridgeStateInvalid {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsBuildingCreated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsBuildingDeleted {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsBuildingPurged {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsBuildingRestored {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsBuildingUpdated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsByCode {
+  GO2_ACTION: MessageParamsGo2Action;
+  ACTION_NOT_ALLOWED: MessageParamsActionNotAllowed;
+  ACTION_MOVING: MessageParamsActionMoving;
+  POSTURE_NOT_ALLOWED: MessageParamsPostureNotAllowed;
+  POSTURE_MOVING: MessageParamsPostureMoving;
+  FACTORY_UNSUPPORTED: MessageParamsFactoryUnsupported;
+  GAIT_UNSUPPORTED: MessageParamsGaitUnsupported;
+  RUN_NOT_ALLOWED: MessageParamsRunNotAllowed;
+  RUN_MOVING: MessageParamsRunMoving;
+  RUN_ASSIGNMENT_INVALID: MessageParamsRunAssignmentInvalid;
+  RUN_PAUSE_REQUESTED: MessageParamsRunPauseRequested;
+  RUN_STOPPED: MessageParamsRunStopped;
+  GO2_GAIT: MessageParamsGo2Gait;
+  GAIT_NOT_ALLOWED: MessageParamsGaitNotAllowed;
+  GAIT_LATCHED: MessageParamsGaitLatched;
+  GAIT_MOVING: MessageParamsGaitMoving;
+  LOWLEVEL_UNSUPPORTED: MessageParamsLowlevelUnsupported;
+  TERRAIN_ARCHIVED: MessageParamsTerrainArchived;
+  TERRAIN_RESTORED: MessageParamsTerrainRestored;
+  SITE_RESTORED: MessageParamsSiteRestored;
+  SITE_PURGED: MessageParamsSitePurged;
+  BUILDING_RESTORED: MessageParamsBuildingRestored;
+  BUILDING_PURGED: MessageParamsBuildingPurged;
+  FLOOR_RESTORED: MessageParamsFloorRestored;
+  FLOOR_PURGED: MessageParamsFloorPurged;
+  SCENARIO_RESTORED: MessageParamsScenarioRestored;
+  SCENARIO_PURGED: MessageParamsScenarioPurged;
+  FIELD_APPROVAL_GRANTED: MessageParamsFieldApprovalGranted;
+  FIELD_APPROVAL_REVOKED: MessageParamsFieldApprovalRevoked;
+  FIELD_APPROVAL_EXPIRED: MessageParamsFieldApprovalExpired;
+  ROBOT_DISCONNECTED: MessageParamsRobotDisconnected;
+  ROBOT_RECONNECTED: MessageParamsRobotReconnected;
+  ROBOT_REPAIRED: MessageParamsRobotRepaired;
+  FIELD_APPROVAL_REQUIRED: MessageParamsFieldApprovalRequired;
+  STOP_REQUEST_RECEIVED: MessageParamsStopRequestReceived;
+  STOP_REQUEST_ACKNOWLEDGED: MessageParamsStopRequestAcknowledged;
+  STOP_REQUESTED: MessageParamsStopRequested;
+  STOP_REQUEST_CONFIRMED: MessageParamsStopRequestConfirmed;
+  RECORD_MARKED: MessageParamsRecordMarked;
+  PHOTO_STORED: MessageParamsPhotoStored;
+  PHOTO_STORE_FAILED: MessageParamsPhotoStoreFailed;
+  ASSIGNMENT_CREATED: MessageParamsAssignmentCreated;
+  ASSIGNMENT_REMOVED: MessageParamsAssignmentRemoved;
+  SCHEDULE_SLOT_CREATED: MessageParamsScheduleSlotCreated;
+  SCHEDULE_SLOT_UPDATED: MessageParamsScheduleSlotUpdated;
+  SCHEDULE_SLOT_DELETED: MessageParamsScheduleSlotDeleted;
+  SCHEDULE_RUN_STARTED: MessageParamsScheduleRunStarted;
+  SCHEDULE_RUN_DONE: MessageParamsScheduleRunDone;
+  SCHEDULE_RUN_FAILED: MessageParamsScheduleRunFailed;
+  SCHEDULE_RUN_SKIPPED: MessageParamsScheduleRunSkipped;
+  SCHEDULE_RUN_MISSED: MessageParamsScheduleRunMissed;
+  SCHEDULE_BATTERY_SWAP_NEXT: MessageParamsScheduleBatterySwapNext;
+  SCHEDULE_PRE_UNLOCK: MessageParamsSchedulePreUnlock;
+  SCHEDULE_RUN_LATE_REPORT: MessageParamsScheduleRunLateReport;
+  SIM_ROBOT_START_STALE: MessageParamsSimRobotStartStale;
+  SIM_ROBOT_START_REJECTED: MessageParamsSimRobotStartRejected;
+  SIM_ROBOT_REMOVE_STALE: MessageParamsSimRobotRemoveStale;
+  SIM_ROBOT_REMOVE_FAILED: MessageParamsSimRobotRemoveFailed;
+  SIM_ROBOT_REQUESTED: MessageParamsSimRobotRequested;
+  SIM_ROBOT_REGISTERED: MessageParamsSimRobotRegistered;
+  SIM_ROBOT_RESUMED: MessageParamsSimRobotResumed;
+  SIM_ROBOT_REMOVED: MessageParamsSimRobotRemoved;
+  PHONE_PASS_ISSUED: MessageParamsPhonePassIssued;
+  PHONE_PASS_DENIED: MessageParamsPhonePassDenied;
+  MISSION_CREATED: MessageParamsMissionCreated;
+  MISSION_VERSION_CREATED: MessageParamsMissionVersionCreated;
+  MISSION_ARCHIVED: MessageParamsMissionArchived;
+  SCENARIO_CREATED: MessageParamsScenarioCreated;
+  SCENARIO_VERSION_CREATED: MessageParamsScenarioVersionCreated;
+  SCENARIO_ARCHIVED: MessageParamsScenarioArchived;
+  APPROVAL_REQUESTED: MessageParamsApprovalRequested;
+  APPROVAL_CANCELED: MessageParamsApprovalCanceled;
+  APPROVAL_STALE: MessageParamsApprovalStale;
+  SITE_CREATED: MessageParamsSiteCreated;
+  SITE_UPDATED: MessageParamsSiteUpdated;
+  SITE_DELETED: MessageParamsSiteDeleted;
+  BUILDING_CREATED: MessageParamsBuildingCreated;
+  BUILDING_UPDATED: MessageParamsBuildingUpdated;
+  BUILDING_DELETED: MessageParamsBuildingDeleted;
+  FLOOR_CREATED: MessageParamsFloorCreated;
+  FLOOR_UPDATED: MessageParamsFloorUpdated;
+  FLOOR_DELETED: MessageParamsFloorDeleted;
+  MAP_VERSION_ROLLED_BACK: MessageParamsMapVersionRolledBack;
+  MAP_VERSION_APPROVED: MessageParamsMapVersionApproved;
+  MAP_VERSION_UPDATED: MessageParamsMapVersionUpdated;
+  MAP_VERSION_MODEL_ATTACHED: MessageParamsMapVersionModelAttached;
+  LOGIN: MessageParamsLogin;
+  LOGIN_FAILED: MessageParamsLoginFailed;
+  LOGOUT: MessageParamsLogout;
+  TOKEN_REFRESHED: MessageParamsTokenRefreshed;
+  SESSION_REVOKED: MessageParamsSessionRevoked;
+  PASSWORD_CHANGE_FAILED: MessageParamsPasswordChangeFailed;
+  PASSWORD_CHANGED: MessageParamsPasswordChanged;
+  LOGIN_RATE_LIMITED: MessageParamsLoginRateLimited;
+  PASSWORD_CHANGE_RATE_LIMITED: MessageParamsPasswordChangeRateLimited;
+  USER_CREATED: MessageParamsUserCreated;
+  USER_UPDATED: MessageParamsUserUpdated;
+  USER_ARCHIVED: MessageParamsUserArchived;
+  ORG_SETTINGS_UPDATED: MessageParamsOrgSettingsUpdated;
+  ROBOT_CREATED: MessageParamsRobotCreated;
+  ROBOT_UPDATED: MessageParamsRobotUpdated;
+  ROBOT_ARCHIVED: MessageParamsRobotArchived;
+  ROBOT_RESTORED: MessageParamsRobotRestored;
+  AGENT_TOKEN_ROTATED: MessageParamsAgentTokenRotated;
+  TAKE: MessageParamsTake;
+  RELEASE: MessageParamsRelease;
+  REQUEST: MessageParamsRequest;
+  ACCEPT: MessageParamsAccept;
+  DECLINE: MessageParamsDecline;
+  TIMEOUT: MessageParamsTimeout;
+  EXPIRE: MessageParamsExpire;
+  RUN_TAKE: MessageParamsRunTake;
+  RUN_PAUSE_TAKEOVER: MessageParamsRunPauseTakeover;
+  STOP: MessageParamsStop;
+  STOP_CONFIRM_FAILED: MessageParamsStopConfirmFailed;
+  AUDIT_DROPPED: MessageParamsAuditDropped;
+  AUDIT_QUARANTINED: MessageParamsAuditQuarantined;
+  HISTORY_STORAGE_BLOCKED: MessageParamsHistoryStorageBlocked;
+  AGENT_HISTORY_STORAGE_BLOCKED: MessageParamsAgentHistoryStorageBlocked;
+  AGENT_INVENTORY_FAILED: MessageParamsAgentInventoryFailed;
+  AGENT_INVALID_HELLO: MessageParamsAgentInvalidHello;
+  AGENT_CONNECTED: MessageParamsAgentConnected;
+  AGENT_DISCONNECTED: MessageParamsAgentDisconnected;
+  AGENT_PROTOCOL_MISMATCH: MessageParamsAgentProtocolMismatch;
+  AGENT_INVALID_FRAME: MessageParamsAgentInvalidFrame;
+  AGENT_BACKLOG_OVERFLOW: MessageParamsAgentBacklogOverflow;
+  AGENT_EVENT: MessageParamsAgentEvent;
+  LEASE_MISMATCH: MessageParamsLeaseMismatch;
+  LEASE_REQUEST_STALE: MessageParamsLeaseRequestStale;
+  LEASE_HELD: MessageParamsLeaseHeld;
+  LEASE_REQUEST_COOLDOWN: MessageParamsLeaseRequestCooldown;
+  LEASE_FREE: MessageParamsLeaseFree;
+  LEASE_REQUEST_PENDING: MessageParamsLeaseRequestPending;
+  LEASE_REQUEST_REQUIRED: MessageParamsLeaseRequestRequired;
+  LEASE_NOT_APPROVER: MessageParamsLeaseNotApprover;
+  LEASE_NO_APPROVER: MessageParamsLeaseNoApprover;
+  LEASE_ADMIN_ONLY: MessageParamsLeaseAdminOnly;
+  LEASE_NOT_RECALLED: MessageParamsLeaseNotRecalled;
+  NOT_FOUND: MessageParamsNotFound;
+  POLICY_STALE: MessageParamsPolicyStale;
+  ROBOT_ARCHIVE_BUSY: MessageParamsRobotArchiveBusy;
+  ROBOT_AUTH_PENDING: MessageParamsRobotAuthPending;
+  ROBOT_OFFLINE: MessageParamsRobotOffline;
+  SERVER_BUSY: MessageParamsServerBusy;
+  SUBSCRIPTION_REQUIRED: MessageParamsSubscriptionRequired;
+  CMD_SEQ: MessageParamsCmdSeq;
+  CMD_RATE_LIMIT: MessageParamsCmdRateLimit;
+  SERVER_DRIVE_COMMAND: MessageParamsServerDriveCommand;
+  STOP_GEN_MISMATCH: MessageParamsStopGenMismatch;
+  SERVER_LINK_LOST: MessageParamsServerLinkLost;
+  LINK_LOSS_TIMEOUT: MessageParamsLinkLossTimeout;
+  EXECUTOR_STALLED: MessageParamsExecutorStalled;
+  PROTOCOL_MISMATCH: MessageParamsProtocolMismatch;
+  TRANSPORT_BACKPRESSURE: MessageParamsTransportBackpressure;
+  STOP_GEN_EXHAUSTED: MessageParamsStopGenExhausted;
+  LEASE_INVALID: MessageParamsLeaseInvalid;
+  BRIDGE_STATE_INVALID: MessageParamsBridgeStateInvalid;
+  LINK_BUFFER_DROPPED: MessageParamsLinkBufferDropped;
+  SERVER_CLOSED: MessageParamsServerClosed;
+  SERVER_RETRY: MessageParamsServerRetry;
+  RUN_SERVER_CMD_IGNORED: MessageParamsRunServerCmdIgnored;
+  RUN_COMPLETED: MessageParamsRunCompleted;
+  RUN_FAILED: MessageParamsRunFailed;
+  ROUTE_DEVIATION: MessageParamsRouteDeviation;
+  LINK_LOST: MessageParamsLinkLost;
+  OPERATOR_DISCONNECTED: MessageParamsOperatorDisconnected;
+  LEASE_HANDOVER: MessageParamsLeaseHandover;
+  STOP_PRESSED: MessageParamsStopPressed;
+  APPROVAL_DECIDED: MessageParamsApprovalDecided;
+  EMERGENCY_RUN: MessageParamsEmergencyRun;
+  BATTERY_LOW: MessageParamsBatteryLow;
+  SCENARIO_VERSION_AUTO_MAP: MessageParamsScenarioVersionAutoMap;
+  APPROVAL_STALE_ASSIGNMENT: MessageParamsApprovalStaleAssignment;
+  ROBOT_DISCONNECTED_SIM: MessageParamsRobotDisconnectedSim;
+  SIM_PAIR_REPAIRED: MessageParamsSimPairRepaired;
+  SIM_MAP_REGISTERED: MessageParamsSimMapRegistered;
+  SIM_MODEL_REJECTED: MessageParamsSimModelRejected;
+  SIM_MODEL_REJECTED_DETACHED: MessageParamsSimModelRejectedDetached;
+  NOTICE_STOP_REQUESTED: MessageParamsNoticeStopRequested;
+  NOTICE_STOP_CONFIRMED: MessageParamsNoticeStopConfirmed;
+  NOTICE_APPROVAL_REQUESTED: MessageParamsNoticeApprovalRequested;
+  NOTICE_APPROVAL_DECIDED: MessageParamsNoticeApprovalDecided;
+  NOTICE_APPROVAL_CANCELED: MessageParamsNoticeApprovalCanceled;
+  NOTICE_APPROVAL_STALE: MessageParamsNoticeApprovalStale;
+  NOTICE_ASSIGNMENT_STALE: MessageParamsNoticeAssignmentStale;
+  NOTICE_LEASE_REQUESTED: MessageParamsNoticeLeaseRequested;
+  NOTICE_LINK_LOST: MessageParamsNoticeLinkLost;
+  NOTICE_BATTERY_LOW: MessageParamsNoticeBatteryLow;
+  NOTICE_ROUTE_DEVIATION: MessageParamsNoticeRouteDeviation;
+  NOTICE_RUN_FAILED: MessageParamsNoticeRunFailed;
+  NOTICE_RUN_COMPLETED: MessageParamsNoticeRunCompleted;
+}
+
+export interface MessageParamsCmdRateLimit {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsCmdSeq {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsDecline {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsEmergencyRun {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  scenario: string | null;
+}
+
+export interface MessageParamsExecutorStalled {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsExpire {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFactoryUnsupported {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFieldApprovalExpired {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFieldApprovalGranted {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFieldApprovalRequired {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFieldApprovalRevoked {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsFloorCreated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsFloorDeleted {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsFloorPurged {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsFloorRestored {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsFloorUpdated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsGaitLatched {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsGaitMoving {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsGaitNotAllowed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsGaitUnsupported {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsGo2Action {
+  time: string;
+  action: string | null;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsGo2Gait {
+  time: string;
+  action: string | null;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsHistoryStorageBlocked {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseAdminOnly {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseFree {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseHandover {
+  time: string;
+  other: string | null;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseHeld {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseInvalid {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseMismatch {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseNoApprover {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseNotApprover {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseNotRecalled {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseRequestCooldown {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseRequestPending {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseRequestRequired {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLeaseRequestStale {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLinkBufferDropped {
+  time: string;
+  count: number | null;
+  count_text: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsLinkLossTimeout {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsLinkLost {
+  time: string;
+  robot: string | null;
+  status: string | null;
+}
+
+export interface MessageParamsLogin {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsLoginFailed {
+  time: string;
+}
+
+export interface MessageParamsLoginRateLimited {
+  time: string;
+  count: number | null;
+  count_text: string | null;
+}
+
+export interface MessageParamsLogout {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsLowlevelUnsupported {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsMapVersionApproved {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+}
+
+export interface MessageParamsMapVersionModelAttached {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+}
+
+export interface MessageParamsMapVersionRolledBack {
+  time: string;
+  copied_from_number: number | null;
+  copied_from_number_text: string | null;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  reason: string | null;
+}
+
+export interface MessageParamsMapVersionUpdated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+}
+
+export interface MessageParamsMissionArchived {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsMissionCreated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsMissionVersionCreated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsNotFound {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsNoticeApprovalCanceled {
+}
+
+export interface MessageParamsNoticeApprovalDecided {
+}
+
+export interface MessageParamsNoticeApprovalRequested {
+}
+
+export interface MessageParamsNoticeApprovalStale {
+}
+
+export interface MessageParamsNoticeAssignmentStale {
+}
+
+export interface MessageParamsNoticeBatteryLow {
+}
+
+export interface MessageParamsNoticeLeaseRequested {
+}
+
+export interface MessageParamsNoticeLinkLost {
+}
+
+export interface MessageParamsNoticeRouteDeviation {
+}
+
+export interface MessageParamsNoticeRunCompleted {
+}
+
+export interface MessageParamsNoticeRunFailed {
+}
+
+export interface MessageParamsNoticeStopConfirmed {
+}
+
+export interface MessageParamsNoticeStopRequested {
+}
+
+export interface MessageParamsOperatorDisconnected {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsOrgSettingsUpdated {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsPasswordChangeFailed {
+  time: string;
+}
+
+export interface MessageParamsPasswordChangeRateLimited {
+  time: string;
+  count: number | null;
+  count_text: string | null;
+}
+
+export interface MessageParamsPasswordChanged {
+  time: string;
+}
+
+export interface MessageParamsPhonePassDenied {
+  time: string;
+}
+
+export interface MessageParamsPhonePassIssued {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsPhotoStoreFailed {
+  time: string;
+  reason: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsPhotoStored {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsPolicyStale {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsPostureMoving {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsPostureNotAllowed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsProtocolMismatch {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRecordMarked {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRelease {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRequest {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotArchiveBusy {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotArchived {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotAuthPending {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotCreated {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotDisconnected {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotDisconnectedSim {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotOffline {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotReconnected {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotRepaired {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotRestored {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRobotUpdated {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRouteDeviation {
+  time: string;
+  distance: number | null;
+  distance_text: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRunAssignmentInvalid {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRunCompleted {
+  time: string;
+  minutes: number | null;
+  minutes_text: string | null;
+  points: number | null;
+  points_text: string | null;
+  robot: string | null;
+  scenario: string | null;
+}
+
+export interface MessageParamsRunFailed {
+  time: string;
+  reason: string | null;
+  robot: string | null;
+  scenario: string | null;
+  step: number | null;
+  step_text: string | null;
+}
+
+export interface MessageParamsRunMoving {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRunNotAllowed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRunPauseRequested {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRunPauseTakeover {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsRunServerCmdIgnored {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRunStopped {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsRunTake {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsScenarioArchived {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScenarioCreated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScenarioPurged {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScenarioRestored {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScenarioVersionAutoMap {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScenarioVersionCreated {
+  time: string;
+  number: number | null;
+  number_text: string | null;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsScheduleBatterySwapNext {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsSchedulePreUnlock {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleRunDone {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleRunFailed {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleRunLateReport {
+  time: string;
+  person: string | null;
+  reason: string | null;
+}
+
+export interface MessageParamsScheduleRunMissed {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleRunSkipped {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleRunStarted {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleSlotCreated {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleSlotDeleted {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsScheduleSlotUpdated {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsServerBusy {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsServerClosed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsServerDriveCommand {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsServerLinkLost {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsServerRetry {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsSessionRevoked {
+  time: string;
+}
+
+export interface MessageParamsSimMapRegistered {
+}
+
+export interface MessageParamsSimModelRejected {
+}
+
+export interface MessageParamsSimModelRejectedDetached {
+}
+
+export interface MessageParamsSimPairRepaired {
+}
+
+export interface MessageParamsSimRobotRegistered {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotRemoveFailed {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotRemoveStale {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotRemoved {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotRequested {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotResumed {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotStartRejected {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsSimRobotStartStale {
+  time: string;
+  compensation: "NOT_CREATED" | "REMOVED_OR_ABSENT" | null;
+  person: string | null;
+}
+
+export interface MessageParamsSiteCreated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsSiteDeleted {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsSitePurged {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsSiteRestored {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsSiteUpdated {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsStop {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsStopConfirmFailed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsStopGenExhausted {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsStopGenMismatch {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsStopPressed {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsStopRequestAcknowledged {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsStopRequestConfirmed {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsStopRequestReceived {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsStopRequested {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsSubscriptionRequired {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsTake {
+  time: string;
+  person: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsTerrainArchived {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsTerrainRestored {
+  time: string;
+  person: string | null;
+  place: string | null;
+}
+
+export interface MessageParamsTimeout {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsTokenRefreshed {
+  time: string;
+}
+
+export interface MessageParamsTransportBackpressure {
+  time: string;
+  robot: string | null;
+}
+
+export interface MessageParamsUserArchived {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsUserCreated {
+  time: string;
+  person: string | null;
+}
+
+export interface MessageParamsUserUpdated {
+  time: string;
+  person: string | null;
+}
+
 export interface Mission {
   name: string;
   steps: MissionStep[];
@@ -1470,6 +2786,12 @@ export interface Notification {
   link: string;
   read_at: string | null;
   created_at: string;
+  /** S8: title 의 고정 코드 (NOTICE_*, 값 없음). 0046 이전 행은 null, 그때는 title 을 쓴다. */
+  title_code?: string | null;
+  /** S8: body 의 고정 코드 (사건 message_code 와 같음). 0046 이전 행은 null. */
+  message_code?: string | null;
+  /** S8: body 에 들어간 값. 0046 이전 행은 null. */
+  message_params?: Record<string, string | number | boolean | null> | null;
 }
 
 export interface NotificationList {
@@ -2636,6 +3958,7 @@ export interface ScreenLeaseResult {
   request_id: string | null;
   result: "ACCEPTED" | "DECLINED" | "TIMEOUT" | "CANCELED";
   error?: string | null;
+  route?: "OWNER" | "ADMIN" | null;
 }
 
 export interface ScreenLeaseUpdate {
@@ -2754,7 +4077,7 @@ export interface ScreenState {
   latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */
   field_gate?: "OPEN" | "CLOSED" | null;
-  /** 에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. 상태 없음·오래됨·이 로봇에 보낸 STOP 없음은 null. 사람 STOP 확인은 이 값이 true일 때만. */
+  /** 에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. 상태 없음·오래됨·이 로봇에 보낸 STOP 없음·latched 가 true 가 아님(풀린 뒤)은 null. 사람 STOP 확인은 이 값이 true일 때만. */
   stop_applied?: boolean | null;
   unlock_refused?: UnlockRefused | null;
   stop_gen: number | null;
@@ -3268,6 +4591,7 @@ export interface ZoneOverlaps {
 }
 
 export type RobotDemoErrorCode = "DEMO_REQUIRES_SIMULATION";
+export type MessageCode = "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "SERVER_DRIVE_COMMAND" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SERVER_CMD_IGNORED" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED";
 export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENARIO_NO_ASSIGN" | "SCENARIO_MIXED_PURPOSE";
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
 export type RunRecordStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";

@@ -8,9 +8,10 @@ import unicodedata
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import AfterValidator, BeforeValidator, AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, TypeAdapter, ValidationError, create_model, field_validator, model_validator
 from .server_drive import ALLOWED as SERVER_DRIVE_ALLOWED, MAX_TURN_RATE
 from .teleop import sim_box, within_sim_ceiling
+from .messages import MESSAGE_PARAMS, PARAM_TYPES
 from .mapping_sources import DEFAULT_MAPPING_SOURCE, DEFAULT_FINAL_SOURCE, DEFAULT_ODOM_SOURCE, MappingSource, LiveMappingSource, FinalMappingSource, mapping_adapter
 
 UTCDateTime = Annotated[AwareDatetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
@@ -525,7 +526,33 @@ class RobotSummary(Contract):
     attention: list[str]
 
 
+# S8 message codes: one registry in messages.py, a params model per code for the web.
+MessageCodeText = Annotated[str, Field(pattern=r'^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$', max_length=64)]
+MessageParams = dict[str, StrictStr | StrictInt | StrictFloat | StrictBool | None]
+_MESSAGE_PARAM_TYPES = {
+    'time': Annotated[str, Field(pattern=r'^[0-2][0-9]:[0-5][0-9]$')],
+    'text': StrictStr | None,
+    'number': StrictInt | StrictFloat | None,
+    'bool': StrictBool | None,
+    'compensation': Literal['NOT_CREATED', 'REMOVED_OR_ABSENT'] | None,
+    'approval_kind': Literal['MAP_REVISION', 'MAP_ROLLBACK', 'SCENARIO_ASSIGNMENT'] | None,
+    'number_text': StrictStr | None,
+}
+
+
+def _message_params_model(code, params):
+    pascal = ''.join(part.capitalize() for part in code.split('_'))
+    return create_model('MessageParams' + pascal, __base__=Contract,
+                        **{name: (_MESSAGE_PARAM_TYPES[PARAM_TYPES[name]], ...) for name in params})
+
+
+MessageParamsByCode = create_model('MessageParamsByCode', __base__=Contract, __doc__=(
+    'S8: message code -> its params (apps/contracts/messages.py). Type map only; the server never sends this object.'),
+    **{code: (_message_params_model(code, params), ...) for code, params in MESSAGE_PARAMS.items()})
+
+
 class Event(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('message_code', 'message_params'))
     id: str = Field(pattern=r'^[0-9]+$')
     at: UTCDateTime
     robot_at: UTCDateTime | None
@@ -537,6 +564,11 @@ class Event(Contract):
     user_id: UUID | None
     run_id: UUID | None
     data: dict[str, Any]
+    message_code: MessageCodeText | None = Field(default=None, description=(
+        'S8: message 글의 고정 코드 (apps/contracts/messages.py, MessageCode). 화면은 이것과 message_params 로 '
+        '언어별 글을 만든다. 0046 이전 행은 null, 그때는 message 를 그대로 쓴다. 사건 code 와 다를 수 있다.'))
+    message_params: MessageParams | None = Field(default=None, description=(
+        'S8: message 에 들어간 값 (평평한 JSON, MessageParamsByCode[message_code]). 0046 이전 행은 null.'))
 
 
 class EventList(Contract):
@@ -548,6 +580,7 @@ DecimalID = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
 
 
 class Notification(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('title_code', 'message_code', 'message_params'))
     id: DecimalID
     event_id: DecimalID | None
     kind: str
@@ -556,6 +589,10 @@ class Notification(Contract):
     link: str
     read_at: UTCDateTime | None
     created_at: UTCDateTime
+    title_code: MessageCodeText | None = Field(default=None, description=(
+        'S8: title 의 고정 코드 (NOTICE_*, 값 없음). 0046 이전 행은 null, 그때는 title 을 쓴다.'))
+    message_code: MessageCodeText | None = Field(default=None, description='S8: body 의 고정 코드 (사건 message_code 와 같음). 0046 이전 행은 null.')
+    message_params: MessageParams | None = Field(default=None, description='S8: body 에 들어간 값. 0046 이전 행은 null.')
 
 
 class NotificationList(Contract):
@@ -1657,6 +1694,82 @@ class MappingVoxelPage(Contract):
         return self
 
 
+# SLAM post-processing (raw upload → GLIM offline → top view · points · 3DGS), fh_server/mapping_post.py.
+MappingPostState = Literal['WAITING_UPLOAD', 'QUEUED', 'RUNNING', 'DONE', 'FAILED']
+MappingPostStage = Literal['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT']
+MappingPostStageResult = Literal['PENDING', 'DONE', 'SKIPPED', 'FAILED']
+MappingPostOutput = Literal['topview.png', 'topview.json', 'points.ply', 'points.glb', 'splat.ply']
+MAPPING_RAW_MAX_BYTES = 4_000_000_000
+MAPPING_RAW_MAX_FILES = 4096
+
+
+class MappingRawFile(Contract):
+    name: str = Field(min_length=1, max_length=129, pattern=r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$')
+    size: int = Field(ge=0, le=MAPPING_RAW_MAX_BYTES, strict=True)
+    sha256: str = Field(pattern=r'^[0-9a-fA-F]{64}$')
+
+
+class MappingRawComplete(Contract):
+    files: list[MappingRawFile] = Field(min_length=1, max_length=MAPPING_RAW_MAX_FILES)
+
+
+class MappingRawStatus(Contract):
+    session_id: UUID
+    state: MappingPostState | None
+    files: dict[str, int]
+
+
+class MappingPostSummary(Contract):
+    raw_points: int = Field(ge=0)
+    points: int = Field(ge=0)
+    poses: int = Field(ge=0)
+    floor_z: float
+    leveled_deg: float = Field(ge=0, le=90)
+    grid: tuple[int, int]
+    resolution: float = Field(gt=0)
+    path_length_m: float = Field(ge=0)
+    # Seconds cut from the start of the bag before GLIM (stand-up transient + settle); None for a GLIM dump input.
+    glim_skip_s: float | None = Field(ge=0)
+    glim_skip_reason: Literal['standup', 'no_standup', 'no_odom'] | None
+
+
+class MappingPostSplat(Contract):
+    status: Literal['DONE', 'SKIPPED', 'FAILED', '미구현']
+    reason: str | None = Field(default=None, max_length=200)
+    code: str | None = Field(default=None, max_length=80)
+    gaussians: int | None = Field(default=None, ge=0)
+    iterations: int | None = Field(default=None, ge=0)
+    frames: int | None = Field(default=None, ge=0)
+    train_frames: int | None = Field(default=None, ge=0)
+    test_frames: int | None = Field(default=None, ge=0)
+    image_size: tuple[int, int] | None = None
+    psnr_train: float | None = None
+    psnr_test: float | None = None
+    extrinsic: Literal['configured', 'guess'] | None = None
+    clock_offset_s: float | None = None
+    seconds: float | None = Field(default=None, ge=0)
+    gpu_peak_mib: float | None = Field(default=None, ge=0)
+
+
+class MappingPostJob(Contract):
+    """GET /robots/{r}/slam/{s}/post. progress = finished stages / 4; outputs maps a file name to its download path."""
+    session_id: UUID
+    state: MappingPostState
+    stage: MappingPostStage | None
+    stages: dict[MappingPostStage, MappingPostStageResult]
+    input_kind: Literal['rosbag', 'glim_dump'] | None
+    progress: float = Field(ge=0, le=1)
+    received_bytes: int | None = Field(ge=0)
+    outputs: dict[MappingPostOutput, str]
+    summary: MappingPostSummary | None
+    splat: MappingPostSplat | None
+    error_code: str | None = Field(max_length=80)
+    reason: str | None = Field(max_length=200)
+    attempts: int = Field(ge=0)
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
+
+
 class MappingGrid(Contract):
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     """Snapshot row-major from bottom left; 0 unknown / 1 free / 2 occupied."""
@@ -2023,12 +2136,15 @@ class ScreenLeaseRequested(Contract):
 
 class ScreenLeaseResult(Contract):
     model_config = ConfigDict(json_schema_extra=lambda schema: schema.update(
-        required=[key for key in schema.get('required', []) if key != 'error']))
+        required=[key for key in schema.get('required', []) if key not in ('error', 'route')]))
     t: Literal['lease.result'] = 'lease.result'
     robot: UUID
     request_id: UUID | None
     result: Literal['ACCEPTED', 'DECLINED', 'TIMEOUT', 'CANCELED']
     error: str | None = None
+    # 누가 답했는가 (S10, 11/29). OWNER: 그 로봇 담당자 · ADMIN: 총괄 (담당자 미접속 · 총괄이 쥔 회수 · 담당자가
+    # 총괄인 경우). ACCEPTED · DECLINED 에만 오고 TIMEOUT · CANCELED 에는 없다. 없는 옛 프레임도 유효하다.
+    route: Literal['OWNER', 'ADMIN'] | None = None
 
 
 class ScreenState(Contract):
@@ -2062,7 +2178,7 @@ class ScreenState(Contract):
         'CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.'))
     stop_applied: bool | None = Field(default=None, description=(
         '에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. '
-        '상태 없음·오래됨·이 로봇에 보낸 STOP 없음은 null. 사람 STOP 확인은 이 값이 true일 때만.'))
+        '상태 없음·오래됨·이 로봇에 보낸 STOP 없음·latched 가 true 가 아님(풀린 뒤)은 null. 사람 STOP 확인은 이 값이 true일 때만.'))
     unlock_refused: UnlockRefused | None = None
     stop_gen: Sequence | None
     applied: Vector3 | None
@@ -4280,11 +4396,13 @@ TOP = {name: value for name, value in list(globals().items())
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})
 
 TOP['RobotDemoErrorCode'] = Literal['DEMO_REQUIRES_SIMULATION']
+TOP['MessageCode'] = Literal[tuple(MESSAGE_PARAMS)]
 TOP['ScenarioTargetErrorCode'] = Literal['SIM_MAP_REQUIRES_SIM_ROBOT', 'SIM_SCENARIO_NO_ASSIGN', 'SCENARIO_MIXED_PURPOSE']
 TOP.update(RunStatus=RunStatus, RunRecordStatus=RunRecordStatus, RunWaitReason=RunWaitReason,
            RunFailCode=RunFailCode, RunRejectCode=RunRejectCode,

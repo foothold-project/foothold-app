@@ -601,3 +601,20 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
 - 전후 `s·|s| × 상한` (제곱 · 실기 `policy/lowlevel.py` · `runner_cpp/src/core.cpp` `remote_want` 와 같음), 옆 · 돌기 `s × 상한` (직선).
 - 상한 `teleopCaps(settings, simulation)`: 시뮬 전진 · 후진 `sim_max_vx`, 옆 `sim_max_vy`, 돌기 `sim_max_wz`. 실기 `real_max_vx` · `real_max_vx_back` · `real_max_vy` · `real_max_wz`.
 - 키보드 `keyStick(keys, caps, sim_key_vx)` → 막대 위치 (화면 조이스틱이 그 위치를 그린다) → `stickVelocity`. 키 배치 `KEYMAP`.
+
+## 서버 글 코드 (S8, 11/29)
+
+정본은 `messages.py` 한 곳이다. 타입은 `MessageCode` · `MessageParamsByCode` (코드마다 값 모양 하나).
+
+- `Event.message_code` · `message_params`, `Notification.title_code` · `message_code` · `message_params` 를 더했다.
+  모두 생략 가능하고 null 이 될 수 있다. 0046 이전 행은 null 이며, 그때 화면은 `message` · `title` · `body` 를 그대로 쓴다.
+- 한국어 글은 그대로 서버가 쓴다. code 와 params 로 같은 한국어 글이 다시 만들어진다 (서버 `render_ko`, 시험 `test_message_codes.py`).
+- `message_code` 는 사건 `code` 와 다를 수 있다. 같은 사건 코드라도 글이 다르면 코드가 다르다 (`APPROVAL_STALE_ASSIGNMENT` 등).
+  모르는 에이전트 사건은 `AGENT_EVENT` 이고 원래 코드는 `code` 값에 있다.
+- `time` 은 글 앞 HH:MM (서울 시각). 값이 null 이면 한국어 글은 기본말 (로봇 · 운영자 · 시나리오 · 결재 · 확인되지 않음) 을 쓴다.
+  조사 (이/가 · 과/와 · 을/를) 는 `robot` 에서 만든다. `approved` 는 true · false · null, `compensation` 은 `NOT_CREATED` · `REMOVED_OR_ABSENT` · null.
+- 숫자 값마다 `<이름>_text` 가 짝으로 붙는다. 글에 보이는 그대로의 글자다 (100.0 은 "100.0"). JSON.parse 는 100.0 을 100 으로 접으므로 글은 `_text` 로 만든다.
+- 결재 종류는 `approval_kind` (MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · null) 로 보낸다. `kind` 는 그 종류의 한국어 이름과 다를 때만 글이 들어가고, 보통은 null.
+- 고정 글 사건 (SIM_PAIR_REPAIRED · SIM_MAP_REGISTERED · SIM_MODEL_REJECTED · SIM_MODEL_REJECTED_DETACHED) 은 값도 시각 머리도 없다.
+- 사건 CSV 내보내기 열은 바꾸지 않았다.
+- HTTP · WS 오류 본문 (`ErrorBody`) 은 이번에 바꾸지 않았다. 기존 `code` · `detail` 그대로다.

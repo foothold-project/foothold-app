@@ -37,6 +37,53 @@
       "title": "Link",
       "type": "string"
     },
+    "message_code": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "S8: body 의 고정 코드 (사건 message_code 와 같음). 0046 이전 행은 null.",
+      "title": "Message Code"
+    },
+    "message_params": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "S8: body 에 들어간 값. 0046 이전 행은 null.",
+      "title": "Message Params"
+    },
     "read_at": {
       "anyOf": [
         {
@@ -52,6 +99,21 @@
     "title": {
       "title": "Title",
       "type": "string"
+    },
+    "title_code": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "S8: title 의 고정 코드 (NOTICE_*, 값 없음). 0046 이전 행은 null, 그때는 title 을 쓴다.",
+      "title": "Title Code"
     }
   },
   "required": [
