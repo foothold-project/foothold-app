@@ -381,6 +381,33 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     click(btn()!);
     expect(w.of('lease.return').length).toBe(1);
   });
+  it('[Codex P2 0b3264b4] 정지 잠김이어도 「다시 시작」 · Damping · 걷기 모드는 같은 까닭으로 막힘 · 창 없음 · 보낸 것 없음 · 정지 · 돌려주기는 그대로', () => {
+    mount('u-kim', ON({ serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] }));
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
+    click(btn()!);
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); push('r7', { latched: true }); });
+    tick(200);
+    const sent = () => w.sent.filter((m) => !['cmd', 'hb', 'ping', 'watch', 'hidden'].includes(m.t as string)).length;
+    const n0 = sent();
+    const why = () => $('[data-u4-why]')!.textContent;
+    for (const sel of ['[data-u4-unlock]', '[data-u4-damp]']) {
+      expect($(sel)!.getAttribute('aria-disabled')).toBe('true');
+      expect($(sel)!.getAttribute('title')).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+      click($(sel)!); click($(sel)!);
+      expect(why()).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    }
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    click($('[data-cell="mode"]')!);
+    expect($('[data-u4-mode]')).toBeNull();
+    expect(why()).toContain(DRIVE_BLOCKED.SWITCH_OFF);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '@', shiftKey: true })); });
+    expect($('[data-u4-mode]')).toBeNull();
+    expect(sent()).toBe(n0);
+    expect(btn()?.textContent).toBe('돌려주기');
+    expect(btn()?.getAttribute('aria-disabled')).toBeNull();
+  });
 });
 
 describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 · 보통 조종권자와 같은 조직 상한 · 돌려주면 닫히고 입력 멈춤', () => {
@@ -395,17 +422,23 @@ describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 
     tick(100);
     return moving[moving.length - 1];
   };
-  let ref: number[] | undefined;
-  it('보통 조종권자(허가로 쥔 운영자 이)가 남의 시뮬 로봇 ↑ = 기준 값', () => {
+  // 기준 값 = 허가로 쥔 운영자 이가 같은 로봇에 ↑ (시험마다 새로 잼 · -t 하나만 돌려도 됨 · Codex P3 0b3264b4)
+  const borrowed = () => {
     mount('u-lee', ON({ ...SIM, leaseActions: 'request' }));
     serve('r3', 'r1');
     pick('Go2-7');
     click(btn()!);
     act(() => { w.recv(leaseA('r7', LEE, 'L-lee', 'none')); w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' }); });
-    ref = drive();
-    expect(ref?.some((x) => x !== 0)).toBe(true);
+    const v = drive();
+    act(() => root?.unmount()); root = null; box.remove();
+    return v;
+  };
+  it('보통 조종권자(허가로 쥔 운영자 이)가 남의 시뮬 로봇 ↑ = 기준 값', () => {
+    expect(borrowed()?.some((x) => x !== 0)).toBe(true);
   });
   it('총괄 회수(남의 시뮬) → 조종 조각 · 첫 cmd 0 · ↑ 는 같은 값 · 돌려주기 → 조각 닫힘 · cmd 멈춤', () => {
+    const ref = borrowed();
+    expect(ref?.some((x) => x !== 0)).toBe(true);
     mount('u-kim', ON(SIM));
     serve('r7', 'r3', 'r1');
     pick('Go2-7');
