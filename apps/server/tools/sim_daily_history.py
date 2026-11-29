@@ -206,7 +206,7 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, w
         db_robots = [db.get(Robot, robot_id) for robot_id in robots]
         owners = {}
         for robot in db_robots:
-            if (robot is None or robot.org_id != org_id or not robot.simulation or robot.archived_at
+            if (robot is None or robot.org_id != org_id or not robot.simulation or (robot.archived_at and not robot.history_only)
                     or robot.owner_user_id is None):
                 raise B.BatchError('select two active simulation robots in this organization')
             if robot.id in excluded or (not retain_names and is_live_demo(robot.id, robot.name, excluded)):

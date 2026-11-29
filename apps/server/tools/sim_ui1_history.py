@@ -1,7 +1,7 @@
 """Stage scoped MuJoCo corridors from the eight reviewed UI1 approved map routes."""
 import argparse
 import base64
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import hashlib
@@ -9,11 +9,12 @@ import json
 import math
 import os
 from pathlib import Path
+import secrets
 import struct
 import zlib
 from uuid import UUID
 
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from apps.server.fh_server.models import Building, Floor, MapVersion, Robot, Site, Upload, User, now
@@ -68,19 +69,62 @@ def validate_fleet_roster(rosters, links, excluded, *, s8_only=False):
         raise B.BatchError('the roster must keep the seven S8 simulation UUIDs on their assigned history maps')
 
 
-def validate_roster_owners(db, org, roster, *, s8_only=False):
+def validate_roster_owners(db, org, roster, *, s8_only=False, auxiliary_only=False):
     """Check ownership in the registry before creating the rehearsal maps."""
     robot_ids = [robot for members in roster.values() for robot in members]
-    owners = dict(db.execute(select(Robot.id, Robot.owner_user_id)
+    query = (select(Robot.id, Robot.owner_user_id)
         .join(User, (User.id == Robot.owner_user_id) & (User.org_id == Robot.org_id))
         .where(Robot.id.in_(robot_ids), Robot.org_id == org, Robot.simulation.is_(True),
-               Robot.archived_at.is_(None), User.archived_at.is_(None), User.locked.is_(False))).all())
+               or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)),
+               User.archived_at.is_(None), User.locked.is_(False)))
+    if auxiliary_only:
+        query = query.where(Robot.history_only.is_(True))
+    owners = dict(db.execute(query).all())
     if len(owners) != len(robot_ids):
         raise B.BatchError('rehearsal robots must be active simulators with active owners in the organization')
     for world, members in roster.items():
         if (not s8_only and world.startswith(('s30_tunnel_', 's30_overseas_'))
                 and len({owners[robot] for robot in members}) != 2):
             raise B.BatchError(f'{world}: assign this rehearsal area to two distinct operators')
+
+
+def lock_rehearsal_registry(db, org):
+    site_id = identifier(org, 's30/ui1')
+    db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(site_id.bytes[:8], 'big', signed=True))))
+    return site_id
+
+
+def provision_history_robots(db, org, roster, manifest):
+    """Create or verify only the auxiliary records named in the reviewed roster."""
+    requested = {world: [UUID(row['id']) for row in rows] for world, rows in manifest.items()}
+    if requested != roster:
+        raise B.BatchError('the history robot manifest does not match the roster')
+    names = [row['name'] for rows in manifest.values() for row in rows]
+    if len(set(names)) != len(names):
+        raise B.BatchError('history robot names must be unique in the roster')
+    lock_rehearsal_registry(db, org)
+    for rows in manifest.values():
+        for row in rows:
+            robot_id = UUID(row['id'])
+            name = row['name'].strip()
+            if (not name or name != row['name'] or len(name) > 64 or name == 'Go2 X'
+                    or D.is_live_demo(robot_id, name, set())):
+                raise B.BatchError('the history robot manifest contains an invalid robot name')
+            owners = db.scalars(select(User.id).where(User.org_id == org, User.display_name == row['owner'],
+                User.archived_at.is_(None), User.locked.is_(False))).all()
+            if len(owners) != 1:
+                raise B.BatchError(f'{name}: expected exactly one active owner in the organization')
+            robot = db.get(Robot, robot_id)
+            if robot is None:
+                if db.scalar(select(Robot.id).where(Robot.org_id == org, Robot.name == name,
+                        or_(Robot.archived_at.is_(None), Robot.history_only.is_(True))).limit(1)):
+                    raise B.BatchError(f'{name}: an existing robot already uses this name')
+                db.add(Robot(id=robot_id, org_id=org, name=name, model='unitree_go2',
+                    simulation=True, history_only=True, archived_at=now(), owner_user_id=owners[0],
+                    agent_token_hash=hashlib.sha256(secrets.token_bytes(32)).digest()))
+            elif (robot.org_id != org or not robot.history_only or robot.name != name
+                    or robot.owner_user_id != owners[0]):
+                raise B.BatchError(f'{name}: the existing robot does not match the history manifest')
 
 
 def grayscale_png(width, height, pixels):
@@ -127,8 +171,7 @@ def corridor(assets, world, a, target, half_width):
 def stage(db, source_org, target_org, actor, source_files, files, assets, *, worlds=None):
     """Add simulation corridors without altering the approved source floors."""
     assets.mkdir(exist_ok=True, parents=True, mode=0o700)
-    site_id = identifier(target_org, 's30/ui1')
-    db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(site_id.bytes[:8], 'big', signed=True))))
+    site_id = lock_rehearsal_registry(db, target_org)
     site = db.get(Site, site_id)
     if site is None:
         db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
@@ -264,7 +307,11 @@ def main(argv=None):
     parser.add_argument('--roster', required=True, type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
     parser.add_argument('--fleet', '--exclude-fleet', dest='fleet', required=True, type=Path,
                         help='S8 fleet8.json, used to pin the seven real registry UUIDs for simulation history')
-    parser.add_argument('--s8-only', action='store_true', help='backfill only the seven existing S8 simulators')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--s8-only', action='store_true', help='backfill only the seven existing S8 simulators')
+    mode.add_argument('--auxiliary-only', action='store_true', help='backfill only the 20 history-only simulators')
+    parser.add_argument('--provision-history', type=Path,
+                        help='with --auxiliary-only, create missing history-only robots from the reviewed manifest')
     parser.add_argument('--end-date', required=True, type=date.fromisoformat)
     parser.add_argument('--seed', required=True, type=int)
     parser.add_argument('--jobs', type=int, default=16, choices=range(1, 17))
@@ -275,6 +322,12 @@ def main(argv=None):
     counts.update({'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS})
     roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     links, excluded = fleet_history_links(args.fleet)
+    if args.provision_history and not args.auxiliary_only:
+        parser.error('--provision-history requires --auxiliary-only')
+    if args.auxiliary_only:
+        excluded |= set(links)
+        counts = Counter(counts) - Counter(links.values())
+        links = {}
     validate_fleet_roster(roster, links, excluded, s8_only=args.s8_only)
     if not args.s8_only and {key: len(ids) for key, ids in roster.items()} != counts:
         parser.error('roster must contain the required number of simulation robots per map')
@@ -290,9 +343,12 @@ def main(argv=None):
             if (actor is None or actor.org_id != args.org or actor.role != 'ORG_ADMIN'
                     or actor.locked or actor.archived_at is not None):
                 raise B.BatchError('rehearsal administrator is not active')
-            validate_roster_owners(db, args.org, roster, s8_only=args.s8_only)
-            profiles = {D.PLANT_ENTRY: None, **stage(db, args.source_org, args.org, args.actor,
-                                                    args.approved_files, files, assets, worlds=roster)}
+            if args.provision_history:
+                provision_history_robots(db, args.org, roster, json.loads(args.provision_history.read_text()))
+            validate_roster_owners(db, args.org, roster, s8_only=args.s8_only, auxiliary_only=args.auxiliary_only)
+            profiles = {D.PLANT_ENTRY: None} if D.PLANT_ENTRY in roster else {}
+            profiles.update(stage(db, args.source_org, args.org, args.actor,
+                                  args.approved_files, files, assets, worlds=roster))
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
                  end_day=args.end_date, jobs=args.jobs, fleet_links=links)

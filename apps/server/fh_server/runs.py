@@ -384,7 +384,7 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
     try:
         # Failed business validation must not leak run/step/event mutations.
         with db.begin_nested():
-            if robot.archived_at is not None:
+            if robot.archived_at is not None and not (history_at is not None and robot.history_only):
                 raise ReportRejected('RUN_REPORT_ROBOT')
             if not valid_mono or mono < watermark:
                 raise ReportRejected('RUN_REPORT_INVALID')
