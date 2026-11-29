@@ -714,7 +714,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점(팀장 14:33): 기본 앞 · 따라가기는 고를 때만
   const soc = s?.battery?.soc ?? (sim ? null : r.battery);
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
-  const holder = l.holder ?? r.holder ?? null, who = holder?.type === 'USER' ? (holder.id === c.user.id ? '나' : holder.name || NONE) : NONE;
+  const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? '나' : holder.name || NONE) : NONE;
   const a = s?.applied ?? null, sp = s?.speed;
   const moving = online && sp != null && sp >= WALK_MIN_SPEED;   // 관제 타일과 같은 문턱(proto/u5 WALK_MIN_SPEED)
   const located = online && s?.location?.x != null;
