@@ -259,7 +259,7 @@ class Location(Contract):
 # cancel: 내 요청이 기다리는 중 → lease.cancel
 # recall: 총괄, 다른 사람이 쥠 → lease.recall (0 입력 · STOP 확인 뒤 총괄에게)
 # return: 총괄이 회수해 쥔 중 → lease.return (원래 쥔 사람에게, 없으면 비움)
-LeaseAction = Literal['none', 'request', 'cancel', 'recall', 'return']
+LeaseAction = Literal['none', 'take', 'request', 'cancel', 'recall', 'return']
 
 
 class Lease(Contract):
@@ -528,7 +528,8 @@ class RobotSummary(Contract):
     location: Location | None
     lease: Lease | None
     lease_actions: LeaseAction = Field(default='none', description='이 요청자가 누를 조종권 단추 (11/29 D11). '
-        'none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다.')
+        'none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. '
+        '화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다.')
     current_run: CurrentRun | None
     devices: list[Device]
     attention: list[str]

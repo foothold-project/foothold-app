@@ -203,7 +203,7 @@ def test_lease_actions_per_role(arb):
     _, a, owner, admin, other = arb
     assert actions(a, owner, owner=True) == 'none'
     assert actions(a, other) == 'request'
-    assert actions(a, admin, admin=True) == 'none'  # 비어 있으면 총괄도 바로 조종
+    assert actions(a, admin, admin=True) == 'take'  # 결정 81: 비어 있으면 총괄은 바로 잡기 단추
     grant(a, owner, owner=True)
     assert actions(a, owner, owner=True) == 'none'
     assert actions(a, other) == 'request'
@@ -218,10 +218,29 @@ def test_lease_actions_per_role(arb):
     confirm(a)
     assert actions(a, admin, admin=True) == 'return'
     assert actions(a, other) == 'request'
+    # 총괄이 다 쓰고 놓으면 (K-07 회수 뒤, 팀장 11/29 13:58) 다시 비어 있으니 다시 바로 잡기.
+    a.release('r', admin)
+    assert actions(a, admin, admin=True) == 'take'
+    assert actions(a, owner, owner=True) == 'none' and actions(a, other) == 'request'
+
+
+def test_admin_take_button_only_on_a_free_robot(arb):
+    # 결정 81: 'take' 는 holder · 넘김이 모두 없을 때만. 스스로 쥐었거나 자기에게 넘어오는 중이면 'none'.
+    _, a, owner, admin, _ = arb
+    a.take('r', admin, force=True)
+    assert a.robot('r').transfer.actor == admin
+    assert actions(a, admin, admin=True) == 'none'
+    confirm(a)
+    assert a.robot('r').holder.actor == admin
+    assert actions(a, admin, admin=True) == 'none'
+    # 로봇 1 대에 조종권 1: 총괄이 쥔 로봇은 담당자도 take 로 뺏지 못한다.
+    with pytest.raises(LeaseError) as held:
+        a.take('r', owner, owner=True)
+    assert held.value.code == 'LEASE_HELD'
 
 
 def test_contract_names():
-    assert set(C.LeaseAction.__args__) == {'none', 'request', 'cancel', 'recall', 'return'}
+    assert set(C.LeaseAction.__args__) == {'none', 'take', 'request', 'cancel', 'recall', 'return'}
     rid = str(uuid4())
     C.ScreenLease.model_validate({'t': 'lease.recall', 'id': 'x', 'robot': rid})
     C.ScreenLease.model_validate({'t': 'lease.return', 'id': 'x', 'robot': rid})
@@ -313,6 +332,26 @@ def test_rest_lease_actions_per_viewer(client, seeded, rt):
         seen = {name: client.get(f'/api/v1/robots/{rid}', headers=app_token(client, name)).json()['lease_actions']
                 for name in ('one', 'two', 'admin')}
         assert seen == {'one': 'none', 'two': 'request', 'admin': 'recall'}
+
+
+def test_wire_admin_takes_a_free_sim_robot_and_drives(client, seeded, rt):
+    # 결정 81 (팀장 13:58 「K-07 회수 뒤 키보드 안 됨」 · 결정 76 「총괄 = 모든 로봇」).
+    rid = seeded['robots']['mine']
+    admin = app_token(client, 'admin')
+    with agent(client, seeded) as ag, screen(client, admin) as boss, screen(client, app_token(client)) as one:
+        assert client.get(f'/api/v1/robots/{rid}', headers=admin).json()['lease_actions'] == 'take'
+        lease = take(boss, ag, rid)
+        assert rt.arbiter.robot(str(rid)).holder.actor.user == str(seeded['users']['admin'])
+        assert client.get(f'/api/v1/robots/{rid}', headers=admin).json()['lease_actions'] == 'none'
+        assert reply(boss, send(boss, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
+        receive(ag, 'unlock')
+        assert reply(boss, send(boss, 'cmd', rid, lease_id=lease, seq=0, axes=[.3, 0, 0]))['ok']
+        assert receive(ag, 'cmd')['axes'] == [.3, 0, 0]
+        # 로봇 1 대에 조종권 1: 담당자도 총괄이 쥔 것을 take 로 가져가지 못한다.
+        assert reply(one, send(one, 'lease.take', rid))['error']['code'] == 'LEASE_HELD'
+        assert reply(boss, send(boss, 'lease.release', rid))['ok']
+        receive(ag, 'lease', predicate=lambda m: m['lease_id'] is None)
+        assert client.get(f'/api/v1/robots/{rid}', headers=admin).json()['lease_actions'] == 'take'
 
 
 # --- 77a4adbe 검토 (Codex P1 3 · P2 3, reviewer 조건) ---

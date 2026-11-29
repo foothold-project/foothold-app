@@ -3584,8 +3584,8 @@ export interface RobotSummary {
   battery: Battery | null;
   location: Location | null;
   lease: Lease | null;
-  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. */
-  lease_actions?: "none" | "request" | "cancel" | "recall" | "return";
+  /** 이 요청자가 누를 조종권 단추 (11/29 D11). none · take (총괄 · 아무도 안 잡은 로봇, 결정 81) · request · cancel · recall · return. 화면은 이 값으로만 단추를 켠다. take 여도 실기는 구동 관문 (server_drive_allowed) 이 따로 막는다. */
+  lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return";
   current_run: CurrentRun | null;
   devices: Device[];
   attention: string[];
@@ -3977,7 +3977,7 @@ export interface ScreenLeaseUpdate {
   lease_id?: string | null;
   since: string | null;
   cause?: "admin_takeover" | "owner_takeover" | null;
-  lease_actions?: "none" | "request" | "cancel" | "recall" | "return" | null;
+  lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 
 export interface ScreenPing {

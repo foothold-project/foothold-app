@@ -276,7 +276,10 @@ class Arbiter:
 
     def lease_actions(self, robot, user, *, owner, admin):
         """The one lease button a viewer may see (11/29 D11). The web never computes this policy.
-        none: nothing to press (assignee, current holder, or a free robot for an admin).
+        none: nothing to press (assignee, or the current holder or handover target).
+        take: ORG_ADMIN, nobody holds and no handover is in flight (decision 81, 11/29: 총괄 =
+        모든 로봇). The drive gates still apply on the take itself (a physical robot without
+        server_drive_allowed refuses it), so this names the button, not the permission to move.
         request: someone else's robot. cancel: own request is pending.
         recall: ORG_ADMIN, someone else holds. return: ORG_ADMIN holds by a recall."""
         r = self.robots.get(robot)
@@ -289,7 +292,7 @@ class Arbiter:
                 return 'recall'
             if h and r.recall and r.recall[0].user == user and h.actor == r.recall[0]:
                 return 'return'
-            return 'none'
+            return 'take' if h is None and tr is None else 'none'
         if owner:
             return 'none'
         if r and r.request and r.request.actor.user == user:

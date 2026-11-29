@@ -399,3 +399,23 @@ def test_wire_legacy_request_meets_field_approval_gate(trial, seeded):
                 assert denied['error']['code'] == 'FIELD_APPROVAL_REQUIRED', denied
             record = rt.arbiter.robot(str(rid))
             assert record.transfer is None and record.holder is None and record.stop_ref == before
+
+
+def test_wire_real_robot_admin_take_still_behind_drive_gate(trial, seeded, monkeypatch):
+    """결정 81: 비어 있는 실기에 총괄 단추는 'take' 여도 구동 관문이 닫혀 있으면 잡지 못한다."""
+    from dataclasses import replace
+    client, rid = trial, seeded['robots']['mine']
+    rt = client.app.state.realtime
+    monkeypatch.setattr(rt, 'settings', replace(rt.settings, server_drive_robots=frozenset()))
+    admin = app_token(client, 'admin')
+    with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'ping')
+        body = client.get(f'/api/v1/robots/{rid}', headers=admin).json()
+        assert body['server_drive_allowed'] is False and body['lease_actions'] == 'take'
+        with screen(client, admin) as boss:
+            for kind in ('lease.take', 'lease.request'):
+                refused = reply(boss, send(boss, kind, rid))
+                assert not refused['ok'] and refused['error']['code'] in ('PHONE_DIRECT_REQUIRED', 'FIELD_APPROVAL_REQUIRED')
+            record = rt.arbiter.robots.get(str(rid))
+            assert record is None or (record.holder is None and record.transfer is None)

@@ -36,6 +36,7 @@
         {
           "enum": [
             "none",
+            "take",
             "request",
             "cancel",
             "recall",
