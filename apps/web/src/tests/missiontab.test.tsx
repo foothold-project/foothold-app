@@ -53,6 +53,8 @@ const S3 = scen('s3', '지난 임무', [wp(0, 0)], { archived_at: '2026-11-27T00
 const ALL = [S1, S2, S3];
 /** 둥근 차림 시험이 더하는 임무(다른 시험은 M1 만) */
 let moreJobs: Mission[] = [];
+/** GET /sites 늦추기(ms · 시험이 바꿈) */
+let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
 
@@ -86,7 +88,9 @@ function serve() {
       const x = { ...body, id: 'new1', scenario_version: body.scenario_version ?? null, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null } as ScheduleSlot;
       srv.slots = [...srv.slots, x]; return new Response(JSON.stringify(x), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }
+    if (path === '/sites' && sitesLate) await new Promise((r) => setTimeout(r, sitesLate));   // 층 목록이 임무 목록보다 늦게 오는 때
     if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null });
+    if (path === '/map-versions/v9') return ok({ ...V1, id: 'v9', number: 9, status: 'PENDING', upload_id: 'up-v9' });   // D16: 지도 탭에서 보던 판(승인 판이 아님)
     if (path === '/map-versions/v1') return ok(model3 ? { ...V1, model_sha256: 'cd'.repeat(32), model_floor_z: 0 } : V1);
     if (path === '/map-versions/v1/model') return model3 === 'ok' ? new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } })
       : new Response(JSON.stringify({ error: { code: 'MODEL_NOT_FOUND', message: '이 층은 3D 모형이 없습니다.', detail: {} } }), { status: 404 });
@@ -334,9 +338,12 @@ describe('임무 탭(W2)', () => {
     const q = last(calls.filter((c) => c.path === '/robots/availability'))!.q;
     expect(new Date(q.get('end')!).getTime() - new Date(q.get('start')!).getTime()).toBeGreaterThan(0);
     const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2']);   // D17: 두 대씩 · 옆으로 넘기기
+    expect($('[data-u6-pager="로봇"] .lab')!.textContent).toBe('1 / 2');
     expect(row('r1').disabled).toBe(false); expect(row('r1').textContent).toContain('비어 있음'); expect(row('r1').textContent).toContain('86 %');
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
+    await click($('[aria-label="로봇 다음 쪽"]'));
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
     expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
@@ -375,6 +382,19 @@ describe('임무 탭(W2)', () => {
     expect($('[data-est="margin"]')!.className).toContain('mt-bad');
     // 걷기 모드는 예상 · 일정 본문에만 · 로봇 명령은 보내지 않는다
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);
+  });
+
+  it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
+    await mount('#/missions');
+    await setTime('end', '13:30'); await setTime('start', '12:00');
+    srv.est = { ...EST, eta: at(12, 40), busy_overlaps: [{ label: '점심', start: at(12, 0), end: at(13, 0) }] } as Estimate;
+    await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
+    const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+    expect($('[data-busy-overlap]')!.textContent).toBe(`혼잡 시간과 겹침 · 점심 ${hm(at(12, 0))}~${hm(at(13, 0))} · 그래도 넣을 수 있습니다`);
+    expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
+    srv.est = { ...EST, eta: at(12, 40) };
+    await click($('[data-mode="Sport"]'));
+    expect($('[data-busy-overlap]')).toBeNull();
   });
 
   it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 «실제 로봇 시작 전 점검»', async () => {
@@ -683,16 +703,31 @@ describe('임무 탭(W2)', () => {
   });
 
   it('시안 u7_3 → u6_6: 지도 탭 「이 지도로 모의 실행」 이 넘긴 층 = 그 층 첫 임무를 골라 바로 모의 실행 칸 · 한 번 쓰고 비움 · 없는 층이면 목록 + 한 줄', async () => {
-    keptMission.rehearse = 'f1';
+    keptMission.rehearse = { floor: 'f1', version: 'v1' };
     await mount('#/missions'); await flush();
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');
-    expect(keptMission.rehearse).toBe('');
+    expect(keptMission.rehearse).toBeNull();
     act(() => root?.unmount()); box.remove();
-    keptMission.rehearse = 'f-none';
+    keptMission.rehearse = { floor: 'f-none', version: null };
     await mount('#/missions'); await flush();
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('main');
     expect($('[data-no-scen]')!.textContent).toContain('에는 임무가 없습니다');
+  });  it('지도 탭에서 넘긴 층에 임무가 없고 층 목록이 늦게 와도 안내 줄은 그 층 이름(「그 층」 아님)', async () => {
+    const all = ALL.splice(0); sitesLate = 30;
+    try {
+      keptMission.rehearse = { floor: 'f1', version: 'v1' };
+      await mount('#/missions'); await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); await flush();
+      expect($('[data-no-scen]')!.textContent).toBe('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요');
+    } finally { ALL.push(...all); sitesLate = 0; }
   });
+  it('D16: 지도 탭에서 보던 판(승인 판 v1 이 아닌 v9)을 모의 실행 지도에 그대로', async () => {
+    keptMission.rehearse = { floor: 'f1', version: 'v9' };
+    await mount('#/missions'); await flush(); await flush();
+    expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');
+    expect($('[data-u6="rehearse"]')!.textContent).toContain('판 9');
+    expect($$('[data-mission-map] image').map((i) => i.getAttribute('href'))).toContain('/api/v1/map-versions/v9/image');
+  });
+
 
   it('시안 u6_3 편집기: 할 일 순서 줄(이동 · 할 일 · 끝) · 고른 줄 자세히(머무는 시간 · 순서 · 지우기) · 접근 금지 구역을 지나면 저장 막음 · 고친 뒤 PUT 본문', async () => {
     await mount('#/missions');

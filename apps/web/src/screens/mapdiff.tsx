@@ -84,7 +84,7 @@ function frame(b: Geo, a: Geo | null): Box {
 }
 
 /** 비교 그림 하나: 두 판 그림을 같은 지도 좌표로 겹치고 차이를 색으로(기록 비교 · 지도 탭 버전 기록 u7_9 가 같이 씀). hi = 강조할 차이 */
-export function DiffPic({ d, img = 'both', hi = -1, name, style, tint }: { d: MapDiff; img?: Img; hi?: number; name: (x: Pick<MapVersion, 'id' | 'number'>) => string; style?: CSSProperties; tint?: string }) {
+export function DiffPic({ d, img = 'both', hi = -1, name, style, tint, at }: { d: MapDiff; img?: Img; hi?: number; name: (x: Pick<MapVersion, 'id' | 'number'>) => string; style?: CSSProperties; tint?: string; at?: CSSProperties }) {
   const [bad, setBad] = useState(false), [k, setK] = useState(0);
   const a = d.against ?? null, b = d.version;
   const shift = !!a && (a.resolution !== b.resolution || a.origin.some((o, i) => o !== b.origin[i])), two = !!a && (d.image_changed || shift);
@@ -98,7 +98,7 @@ export function DiffPic({ d, img = 'both', hi = -1, name, style, tint }: { d: Ma
   // 차이 표시는 응답이 올 때 한 번만 만든다 — 강조·그림 전환 때 수천 개를 다시 맞추지 않게(강조는 위에 한 벌 더, 나머지는 묶음째 흐리게)
   const layer = useMemo(() => d.changes.map((c, i) => <One key={i} g={d.version} c={c} />), [d]);
   return <>
-    <MapFrame {...look} photo={b} role="img" aria-label={`${a ? name(a) : '빈 지도'}와 ${name(b)} 비교`} data-diff style={style}>
+    <MapFrame {...look} photo={b} at={at} role="img" aria-label={`${a ? name(a) : '빈 지도'}와 ${name(b)} 비교`} data-diff style={style}>
       {two && img !== 'after' && <MapImage key={`a${k}`} data-image="before" id={a!.id} width={a!.width} height={a!.height} transform={onto(a!, b)} tint={tint} onError={onErr} />}
       {/* 겹쳐 보기 반투명은 묶음(g)에 — 그림 자체 투명도(사진 모드 --fh-map-a, MapImage)에 곱해진다. 그림 style 로 덮으면 «실제 모습» 사진이 가려진다 */}
       {(!two || img !== 'before') && <g opacity={two && img === 'both' ? 0.5 : undefined}><MapImage key={`b${k}`} data-image="after" id={b.id} width={b.width} height={b.height} tint={tint} onError={onErr} /></g>}
@@ -196,8 +196,9 @@ export function Rollback({ v, now, name, cancel, done, reload, close }: { v: Map
 
 /** 비교 내용(그림 겹쳐 보기 · 전/후 · 차이 수 · 차이 목록 200줄씩): 옛 기록 비교와 지도 탭 시안 u7_9 가 같이 씀.
  *  u7 = 시안 칸을 그림으로 꽉 채우고, 그림 고르기 · 차이 수 · 목록은 그림 위 유리 칸으로 띄운다 */
-export function DiffDetail({ d, name, u7 }: { d: MapDiff; name: (x: Pick<MapVersion, 'id' | 'number'> & Partial<MapVersion>) => string; u7?: boolean }) {
-  const [hi, setHi] = useState(-1), [show, setShow] = useState(PAGE), [img, setImg] = useState<Img>('both'), [open, setOpen] = useState(!u7);   // u7_9: 목록은 시안 밖 칸이라 접어 두고 지도를 가리지 않음
+/** list = u7_9 차이 목록 펼침(단추는 부른 쪽 「바뀐 것」 줄 · u7 일 때만 씀) */
+export function DiffDetail({ d, name, u7, list }: { d: MapDiff; name: (x: Pick<MapVersion, 'id' | 'number'> & Partial<MapVersion>) => string; u7?: boolean; list?: boolean }) {
+  const [hi, setHi] = useState(-1), [show, setShow] = useState(PAGE), [img, setImg] = useState<Img>('both'), open = u7 ? !!list : true;
   const a = d?.against ?? null, b = d?.version;
   // image_changed 는 그림 파일만 본다. 같은 그림이라도 원점·해상도가 바뀌면 요소 자리가 달라지니 두 판 좌표로 겹친다
   const shift = !!a && !!b && (a.resolution !== b.resolution || a.origin.some((o, i) => o !== b.origin[i])), two = !!a && (!!d?.image_changed || shift);
@@ -210,7 +211,6 @@ export function DiffDetail({ d, name, u7 }: { d: MapDiff; name: (x: Pick<MapVers
       <button key={m} type="button" className="btn" aria-pressed={img === m} onClick={() => setImg(m)}>{t}</button>)}</div>;
   const tallyRow = <div className="fh-row" aria-label="차이 수">{tally.filter(([, c]) => c).map(([t, c, col]) => <span key={t}><span aria-hidden="true" style={{ color: col }}>■</span> {t} {c}</span>)}
 </div>;
-  const toggle = d.changes.length > 0 && <button type="button" className={u7 ? 'u7-link' : 'btn'} aria-expanded={open} data-diff-list-toggle onClick={() => setOpen(!open)}>{open ? '목록 닫기' : '차이 목록 보기'}</button>;
   const listEl = (open || !d.changes.length) && <>{d.changes.length ? <ul className="fh-list" aria-label="차이 목록">{d.changes.slice(0, show).map((c, i) => <li key={i} className="fh-row">
       <button type="button" aria-pressed={hi === i} style={{ flex: 1, textAlign: 'left' }} onClick={() => setHi(hi === i ? -1 : i)}>
         <span aria-hidden="true" style={{ color: CH[c.change].color }}>■</span> {says(c)}</button></li>)}</ul>
@@ -218,13 +218,16 @@ export function DiffDetail({ d, name, u7 }: { d: MapDiff; name: (x: Pick<MapVers
     {d.changes.length > show && <button type="button" className="btn" onClick={() => setShow(show + PAGE)}>더 보기 (남은 {d.changes.length - show}개)</button>}</>;
   if (u7) return <>
     {/* 시안 u7_9: 바뀌지 않은 벽은 「같음」 회색 한 가지(판 글자색으로 칠하면 어둠 판 흰 덩어리 · 밝은 판 남색 덩어리로 뒤집혀 보임) */}
-    <DiffPic d={d} img={img} hi={hi} name={name} tint="var(--u7-same)" style={{ display: 'block', width: '100%', height: '100%' }} />
+    {/* 지도는 칸 안: 위 띠(왼쪽 판 꼬리표 · 오른쪽 그림 고르기/알림) 70 px 아래에 칸 높이로 맞춤 · 확대 단추는 오른쪽 아래(at).
+        차이 목록을 펼치면 오른쪽 340 px 세로 칸에 두고 지도는 그만큼 좁아진다(지도 위에 얹지 않음) */}
+    <DiffPic d={d} img={img} hi={hi} name={name} tint="var(--u7-same)" style={{ display: 'block', width: open ? 'calc(100% - 360px)' : '100%', height: 'calc(100% - 70px)', marginTop: '70px' }} at={{ right: open ? '360px' : '20px', bottom: '20px', alignItems: 'flex-end' }} />
     {pick}
-    {/* 시안 밖 · 새로 그림: 차이 수 · 차이 목록(누르면 그 요소 강조) = 기능 있음 → 같은 유리 칸 · 처음엔 접힘 */}
-    <div className="g dk tl" style={{ left: '20px', bottom: '20px', maxWidth: '46%', maxHeight: '60%', overflow: 'auto', padding: '10px 14px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }} data-diff-float data-off-proto>
-      {!a && <p className="lv-note">첫 저장이라 빈 지도와 비교합니다. 모든 요소가 추가로 보입니다.</p>}
-      {a && !two && <p className="lv-note">지도 그림은 같습니다.</p>}
-      {tallyRow}{toggle}{listEl}</div>
+    {/* 첫 저장 · 같은 그림 알림 = 오른쪽 위 꼬리표(그림 고르기와 같은 자리 · 둘은 함께 나오지 않음) · 지도 위 상자 아님 */}
+    {(!a || !two) && <p className="g dk tl" style={{ right: '20px', top: '20px', margin: 0, padding: '9px 14px', borderRadius: '12px', fontSize: '12.5px', fontWeight: 600, maxWidth: '60%', height: 'auto' }} data-diff-note>
+      {!a ? '첫 저장이라 빈 지도와 비교합니다. 모든 요소가 추가로 보입니다.' : '지도 그림은 같습니다.'}</p>}
+    {/* 시안 밖 · 새로 그림: 차이 수 · 차이 목록(누르면 그 요소 강조) = 기능 있음 → 펼쳤을 때만 오른쪽 세로 칸(단추는 「바뀐 것」 줄 · 처음엔 접힘) */}
+    {open && d.changes.length > 0 && <div className="g dk tl" style={{ right: '20px', top: '70px', bottom: '20px', width: '320px', overflow: 'auto', padding: '12px 14px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }} aria-label="차이" data-diff-side data-off-proto>
+      {tallyRow}{listEl}</div>}
   </>;
   return <>
     <b>{a ? `${name(a)} → ${name(b!)}` : `빈 지도 → ${name(b!)}`}</b>

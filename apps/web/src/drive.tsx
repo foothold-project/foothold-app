@@ -1,7 +1,7 @@
 // 폰 조종(09 ADR-002 §3 — 02 기능 F-TO-01~05, 03 UX §5.7): 로봇 연결 → 조종(가로, 카메라 전체·양쪽 조이스틱·아래 줄 시트).
 // 조종권·잠금·STOP 은 실시간 연결(rt.ts → 관제 서버)만 부른다 — 판정은 서버 중재기. 시뮬 로봇은 폰 ↔ 에이전트 직결(phone.ts·simdrive.tsx).
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ADMIN_LATER, ROLE_NAME, driveBlock, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
 import { CMD_MS, USE_RECALL, inputGen, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
@@ -54,6 +54,14 @@ function who(h: Holder | null, me: string) {
   return h.id === me ? '다른 창에서 조종 중(나)' : `${h.name}님 조종 중`;
 }
 /** 구독 안 하는 로봇은 목록 요약의 조종권자 + 받은 시각. 목록의 null 은 «없음»으로 단정하지 않는다(서버 목록 lease 가 아직 늘 null) */
+
+/** 폰 u1 세로: App 의 정지 결과 띠(.fh-band)를 위 띠 줄(.u1-says) 맨 위 칸에 넣어 한 줄로 쌓는다. 따로 떠 있으면 같은 자리(위 222)의
+ *  「서버 연결 안 됨 · 다시 연결」을 덮고 누름까지 가져간다(Codex 715442e0 P2) */
+let bandSlot: HTMLElement | null = null;
+const slotSubs = new Set<() => void>();
+const setBandSlot = (n: HTMLElement | null) => { if (n !== bandSlot) { bandSlot = n; slotSubs.forEach((f) => f()); } };
+export const useBandSlot = () => useSyncExternalStore((f) => { slotSubs.add(f); return () => { slotSubs.delete(f); }; }, () => bandSlot);
+
 export function holderText(l: Live, me: string, r: Robot) {
   if (r.unknown === 'summary') return r.holder ? `${who(r.holder, me)}(목록 ${r.listedAt})` : '조종권자 확인 안 됨';
   if (l.lease) return '조종 중(나)';
@@ -188,8 +196,8 @@ function Card({ c, r, refresh }: { c: Pick<Ctx, 'user' | 'go' | 'cancel'>; r: Ro
 }
 
 /** 아래 줄 시트(조종 화면 위에 열림 — 화면은 그대로, STOP 이 있는 머리줄은 덮지 않음) */
-export function Sheet({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  return <section className="fh-sheet" role="dialog" aria-label={title} data-sheet>
+export function Sheet({ title, close, children, act }: { title: string; close: () => void; children: ReactNode; act?: boolean }) {
+  return <section className="fh-sheet" role="dialog" aria-label={title} data-sheet data-act-sheet={act || undefined}>
     <div className="fh-row"><h2 className="fh-grow">{title}</h2><button type="button" className="btn" onClick={close}>닫기</button></div>
     {children}
   </section>;
@@ -241,7 +249,11 @@ function Screen(c: Ctx) {
   const sync = () => gen.sync(r.id, [settingsRef.current, readyRef.current]);
   /** 시트·⋯ 가 조이스틱을 가리면 입력을 0으로: 세대를 올려 바로 0을 보낸다 — 누르던 포인터·키는 떼고 새로 눌러야 쓴다 */
   const neutral = () => { gen.bump(); setBack(false); setSide(false); send(); };
-  const pick = (s: SheetId | null) => { neutral(); setSheet(s); };
+  // 낮은 세로 폰의 「동작」 시트(Codex #2 A · lead 13:18): 아래 줄 일곱을 한 단추로 접음. 다른 시트와 한 번에 하나 · 열고 닫을 때 입력 0
+  const [acts, setActs] = useState(false);
+  const pick = (s: SheetId | null) => { neutral(); setSheet(s); setActs(false); };
+  const pickActs = () => { neutral(); setSheet(null); setActs((x) => !x); };
+  useEffect(() => { setActs(false); }, [l.stop?.n]);   // STOP(머리줄 · Space · 어디서든)이면 닫음 · 걷기 모드 칸(gait)이 STOP 을 보는 것과 같은 값
   const now = useNow(!!l.incoming || !!l.outgoing || l.cooldown > rt.now());
   useEffect(() => { askShown.add(r.id); return () => { askShown.delete(r.id); }; }, [r.id]);   // 이 화면이 요청 창을 그린다(PC 시안 틀의 PcAsk 는 비켜 줌)
   /** 지금 세대 입력만 → 명령표 낱말(키 + 두 손잡이). 앞 세대 입력이 남아 있으면 null(→ 0). 키 S · ↓ 는 down(뒤 상한 밖이면 0 + 까닭) */
@@ -361,6 +373,14 @@ function Screen(c: Ctx) {
     neutral(); say('서버 접수를 기다리고 있습니다.');
     rt.action(r.id, name, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
+  /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
+  const actBtns = (cls = '') => ACTS.map(([name, t, em, ic]) => {
+    const off = actOff(name, lowlevel), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
+    // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
+    const dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : postureWhy(name, l.state?.posture?.state) || actWhy(name, lowlevel);
+    return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
+      <span><Ic s={17}>{ic}</Ic></span>{t}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
+  });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
   const [arm, setArm] = useState(-Infinity), dampOn = mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
@@ -453,7 +473,7 @@ function Screen(c: Ctx) {
     {/* Damping(시안 u1_3 은 정지 자리를 Damping 으로 바꿈). 정지 단추(App 공통 층 · Space)는 늘 그 자리에 두고, Damping 은 「다시 시작」 위 같은 폭 · 시안 밖 자리 */}
     {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
     {/* 위 띠 줄(시안 .ban): 작은 지도와 오른쪽 줄 사이. red = 출력 지연, amb = 막은 까닭 · 리모컨 */}
-    <div className="u1-says">{down
+    <div className="u1-says" data-u1-stack><div data-u1-band-slot ref={setBandSlot} />{down
       /* 시안 u1_8: 서버가 끊기면 띠 하나. 시안 「점검」 → 「다시 연결」(rt.reconnect): 폰에 망 점검 화면(u2_5 · u9_4)이 없어 시안 밖 · 새로 그림 */
       ? <p className="ban amb" role="status">서버 연결 안 됨 <button type="button" className="banbt" data-off-proto="reconnect" onClick={() => rt.reconnect()}>다시 연결</button></p>
       : <>
@@ -487,13 +507,9 @@ function Screen(c: Ctx) {
     {unknown && zero && !long && <p className="u1-pill" role="status" data-real-wait-pill data-off-proto="settings-pill">{REAL_WAIT_PILL}</p>}
     {mrun && <MissionCards robot={r.id} m={mis} run={mrun} hold={lockFirst?.text} />}
     {/* 아래 동작 줄(시안 u1_2 .act 일곱): 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */}
-    <div className="act" aria-label="동작">{ACTS.map(([name, t, em, ic]) => {
-      const off = actOff(name, lowlevel), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
-      // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
-      const dead = off && name !== 'StandUp', why = dead ? actWhy(name, lowlevel) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : postureWhy(name, l.state?.posture?.state) || actWhy(name, lowlevel);
-      return <button key={name} type="button" className={why ? 'na' : running === name ? 'run' : undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
-        <span><Ic s={17}>{ic}</Ic></span>{t}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
-    })}</div>
+    <div className="act" aria-label="동작">{actBtns()}</div>
+    {/* 낮은 세로 폰(u1.app.css 높이 문턱)에서만 보임: 줄 대신 이 단추 → 「동작」 시트(같은 일곱 · 같은 막음 · 같은 길) */}
+    <button type="button" className="g dk btn u1-acts" aria-expanded={acts} onClick={pickActs} data-u1-acts>동작</button>
     {/* 시나리오가 쥔 로봇 «조종 시작» 확인(시안 .scrim + .dlg · 가림막은 손가락을 막지 않음) */}
     {ask && l.holder?.type === 'RUN' && <><div className="scrim" />
       <div className="g dlg dv-ask" role="dialog" aria-labelledby="dv-run-t">
@@ -527,6 +543,7 @@ function Screen(c: Ctx) {
           left={secs(q.until, now)} bar={(Math.max(0, q.until - now) / q.ms) * 100}
           give={pointerOnly(() => rt.respond(r.id, true))} keep={pointerOnly(() => rt.respond(r.id, false))} />}
         {sheet && <Sheet title={PHONE_SHEETS.find((x) => x.id === sheet)!.label} close={() => pick(null)}>{sheet === 'policy' && gait.row || SHEET[sheet](c)}</Sheet>}
+        {acts && <Sheet title="동작" close={() => setActs(false)} act><div className="fh-row" role="group" aria-label="동작">{actBtns('btn')}</div></Sheet>}
       </div>
     </div>
   </section>;

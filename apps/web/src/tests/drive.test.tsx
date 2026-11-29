@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import type { ScreenState } from '../../../contracts/ts';
-import { App, BELL_GONE, BELL_HELD, PHONE_Q, phoneBellRoute } from '../App';
+import { App, BELL_GONE, BELL_HELD, PHONE_Q, PHONE_STOP_NOW, phoneBellRoute } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { tabFromHash } from '../menu';
@@ -873,8 +873,7 @@ describe('실시간 연결(05 §9)', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: '이 로봇의 권한이 없습니다.', detail: {} } }), { status: 403 })));
       click($('[data-stop]'));
       await settle();
-      expect(band()).toContain('Go2-7 정지 요청을 보내지 못했습니다. 이 로봇의 권한이 없습니다.');
-      expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
+      expect(band()).toContain('Go2-7 정지 요청을 보내지 못했습니다. 이 로봇의 권한이 없습니다. 지금 리모컨이나 현장에서 멈추세요.');   // 폰 조종 화면 끝 줄 = 지금 할 일(W1 점검 문제 5)
     });
     const notOurs: [string, number, string | null][] = [
       ['프록시 502(HTML)', 502, '<html>Bad Gateway</html>'], ['게이트웨이 504(본문 없음)', 504, null], ['503(본문 없음)', 503, null],
@@ -1562,6 +1561,14 @@ describe('폰 조종 앱 틀', () => {
     expect(cmds()).toHaveLength(n);
   });
 
+  it('아래 동작 줄(시안 .act): 일곱 단추가 줄 바로 아래 형제로만 · 감싸는 칸 없음(세로 폰에서 u1.app.css 가 줄을 좌우 12 로 펴고 넘치면 두 줄로 접음)', () => {
+    mount(true, 'u-kim', '#/drive'); serve(KIM, 'r3', 'r7', 'r1');
+    click(card('Go2-7').querySelector('button')!); ready();
+    const row = $('.u1d > .act[aria-label="동작"]');
+    expect([...row.children].map((b) => `${b.tagName}:${(b as HTMLElement).dataset.act}`)).toEqual(
+      ['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'].map((a) => `BUTTON:${a}`));
+    expect(row.closest('[data-sheet]')).toBeNull();
+  });
   /** 진짜 PointerEvent 대신 pointerId 를 단 MouseEvent(jsdom) */
   const pe = (type: string, el: Element, x: number, y: number, id = 1) => act(() => {
     const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
@@ -1576,6 +1583,27 @@ describe('폰 조종 앱 틀', () => {
     return { el, held };
   };
   const FWD = 1.5;   // 0.89 는 문턱(0.5) 위 → 실기 표 값 1.5
+  it('두 조이스틱(세로 폰 손잡이 크기만 u1.app.css 가 줄임): 서로 다른 형제 칸 · 겹쳐 담기지 않음 · 한쪽을 누르면 그 칸만 손가락을 잡고 다른 쪽 축은 0', () => {
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7'); ready();
+    const v = $('[aria-label="이동 조이스틱"]'), h = $('[aria-label="회전 조이스틱"]');
+    expect(v).not.toBe(h);
+    expect(v.parentElement).toBe(h.parentElement);
+    expect(v.parentElement!.matches('.u1d')).toBe(true);
+    expect(v.contains(h) || h.contains(v)).toBe(false);
+    expect([v.className, h.className]).toEqual(['dv-stick v stick', 'dv-stick h stick']);
+    const cap = new Map<Element, number[]>();
+    for (const el of [v, h]) {
+      el.getBoundingClientRect = () => ({ top: 0, left: 0, width: 96, height: 96 }) as DOMRect;   // 세로 폰 최소 96
+      Object.assign(el, { setPointerCapture: (i: number) => cap.set(el, [...(cap.get(el) ?? []), i]), hasPointerCapture: () => false, releasePointerCapture() {} });
+    }
+    pe('pointerdown', v, 48, 5, 7); tick(100);
+    expect(cap.get(v)).toEqual([7]);
+    expect(cap.get(h)).toBeUndefined();
+    expect((lastAxes() as number[])[0]).toBeGreaterThan(0);
+    expect((lastAxes() as number[])[2]).toBe(0);                // 회전 축은 손대지 않음
+    pe('pointerup', v, 48, 5, 7); tick(100);
+    expect(lastAxes()).toEqual([0, 0, 0]);
+  });
   // [B1] 시트·⋯ 가 조이스틱을 가리는 네 경우: 열기·전환·닫기·⋯ 열기
   for (const [name, before, act_] of [
     ['시트 열기', () => {}, () => click(btn('지도·목표'))],
@@ -2586,6 +2614,54 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d .u1-vcol')).not.toBeNull();
     expect($('[data-u1-talk]')).not.toBeNull();
   });
+  it('「일시정지하고 조종」 창이 열린 채 STOP 이 거절되면 실패 띠는 창 위 · 정지 단추는 그 위에서 그대로 누름 (Codex 3e9de32d P2)', async () => {
+    await open(RUN);
+    click($('[data-u1-pause]'));
+    const dlg = $('.dv-ask[role="dialog"]')!;
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    const stop = $<HTMLButtonElement>('[data-stop]')!;
+    click(stop);
+    expect($('.dv-ask[role="dialog"]')).toBe(dlg);   // 거절 뒤에도 창은 그대로
+    const stack = $('[data-u1-stack]')!, failBand = $('[data-stop-failed-phone]')!;
+    expect(failBand.closest('[data-u1-stack]')).toBe(stack);
+    expect(dlg.closest('.u1d')).toBe(stack.closest('.u1d'));   // 같은 층(조종 판) 안에서 z 로 가름
+    // 띠가 든 띠 줄의 z > 조종 판의 창 · 가림막 · 단추 줄 · 작은 지도 펼침, 정지 단추(머리 겹)는 조종 판 밖 그 위
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const lift = +(/\.u1d \.u1-says>\[data-u1-band-slot\]\{position:relative;z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
+    // 띠 칸만 올린다: 그때 띠 줄은 쌓기 맥락을 풀고(auto) 끊김 「다시 연결」 · 안내 줄(.ban)은 창 아래 · 창 단추를 덮지 않음(reviewer d9f3fecd 중간)
+    expect(css).toMatch(/\.u1d \.u1-says:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:auto\}/);
+    const zOf = (sel: string) => +(new RegExp(`\\.u1d ${sel.replace(/\./g, '\\.')}\\{[^}]*z-index:(\\d+)`).exec(u1dCss)?.[1] ?? NaN);
+    for (const sel of ['.dlg', '.scrim', '.go', '.mm.full']) expect(lift).toBeGreaterThan(zOf(sel));
+    expect(zOf('.ban')).toBeLessThan(zOf('.dlg'));   // 띠 줄의 다른 줄(끊김 · 안내)은 창 아래
+    const head = +(/\.fh\.phone \.fh-head\[data-u1\]\{[^}]*z-index:(\d+)/.exec(u1AppCss)?.[1] ?? NaN);
+    expect(head).toBeGreaterThan(lift);
+    expect(stop.closest('.fh-head[data-u1]')).toBeTruthy();
+    expect(stop.closest('.u1d')).toBeNull();
+    expect(stop.disabled).toBe(false);
+    const n = w.of('stop').length;
+    click(stop);
+    expect(w.of('stop').length).toBe(n + 1);   // 다시 눌러 보냄
+  });
+  it('창 열림 + STOP 거절(+ 서버 끊김): 띠 칸만 창 위 · 창의 확인 · 취소 단추는 띠 줄 밖 · 「다시 연결」은 띠 칸 밖(창 아래 층) (reviewer d9f3fecd 중간)', async () => {
+    await open(RUN);
+    click($('[data-u1-pause]'));
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    const dlg = $('.dv-ask[role="dialog"]')!, stack = $('[data-u1-stack]')!, slot = $('[data-u1-band-slot]')!;
+    expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
+    const dbs = [...dlg.querySelectorAll('button')];
+    expect(dbs.map((b) => b.textContent)).toEqual(['취소', '일시정지하고 조종']);
+    for (const b of dbs) expect(stack.contains(b)).toBe(false);   // 창 단추는 띠 줄 밖(띠 줄에서 올라가는 것은 누를 것 없는 띠 칸뿐)
+    expect(slot.querySelectorAll('button')).toHaveLength(0);
+    act(() => w.drop(1006)); tick(100);
+    const re = $('.u1-says [data-off-proto="reconnect"]')!;
+    expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
+    expect(slot.contains(re)).toBe(false);   // 올라가는 것은 띠 칸뿐
+    expect(re.closest('.ban')).toBeTruthy();   // .ban 층(2) < 창(4)
+    expect(slot.querySelectorAll('button')).toHaveLength(0);   // 올라간 칸에 누를 것 없음 → 창 단추 위 손가락을 가져가지 않음
+    // (끊기면 이 창은 조종권 정보가 없어 닫힌다 · 창이 남아 있으면 취소로 닫힘을 본다)
+    if ($('.dv-ask[role="dialog"]')) { click(btn('취소')); expect($('.dv-ask[role="dialog"]')).toBeNull(); }
+  });
   it('시안 u1_1 「일시정지」 = 이미 있는 「일시정지하고 조종」 창(조종권 받기 · 서버가 임무를 멈춤). 창 전에는 보냄 0', async () => {
     await open(RUN);
     const pause = $<HTMLButtonElement>('[data-u1-pause]');
@@ -2774,6 +2850,28 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(both[0]).toBeCloseTo(0.375, 6); expect(both[1]).toBeCloseTo(0.25, 6);
     expect(rstick(turn, 0.5)).toEqual([0, 0, 0.6]);
     expect(rstick(turn, -1)).toEqual([0, 0, -1.2]);
+  });
+
+  // 세로 폰 손잡이 크기(u1.app.css · 폭 320 = 92 · 388 이상 = 118). 축 = 손가락 이동 / 반지름(비율) — 크기가 줄면 끝까지 미는 거리도 반지름에 비례해 준다. 끝까지(넘게) 밀어도 teleopCaps 천장
+  for (const size of [92, 118]) it(`손잡이 ${size} px: 끝(축 1)까지 손가락 이동 = 반지름 ${size / 2} px · 반만 밀면 축 0.5 · 넘게 밀어도 상한(sim_max_vx 1.0 · sim_max_wz 0.3)을 넘지 않음`, () => {
+    open(true, { ...ORG, sim_max_vx: 1.0, sim_max_wz: 0.3, sim_max_vy: 0.2 });
+    ready();
+    const { fwd, turn } = sticks(), r = size / 2;
+    for (const el of [fwd, turn]) el.getBoundingClientRect = () => ({ top: 0, left: 0, width: size, height: size }) as DOMRect;
+    const at = (el: Element, dx: number, dy: number) => { ptr(el, 'pointerdown', r - dx, r - dy); tick(200); const v = lastAxes() as number[]; ptr(el, 'pointerup', r, r); tick(100); return v; };
+    expect(at(fwd, 0, r)).toEqual([1.0, 0, 0]);                       // 반지름만큼 = 축 1 = 상한
+    expect(at(fwd, 0, r * 0.5)[0]).toBeCloseTo(0.5 * 0.5 * 1.0, 6);    // 반지름 비율 0.5(전후 s·|s|)
+    expect(at(fwd, 0, r * 3)).toEqual([1.0, 0, 0]);                   // 칸 밖까지 밀어도 천장
+    expect(at(fwd, 0, -r * 3)).toEqual([-1.0, 0, 0]);
+    expect(at(fwd, r * 3, 0)).toEqual([0, 0.2, 0]);
+    expect(at(turn, r, 0)).toEqual([0, 0, 0.3]);
+    expect(at(turn, r * 0.5, 0)[2]).toBeCloseTo(0.15, 6);
+    expect(at(turn, -r * 3, 0)).toEqual([0, 0, -0.3]);
+    // 고정 px 가 아님: 같은 46 px 이동이 92 에서는 끝(축 1), 118 에서는 46/59
+    const a46 = at(fwd, 0, 46)[0];
+    if (size === 92) expect(a46).toBe(1.0); else expect(a46).toBeCloseTo((46 / 59) ** 2 * 1.0, 6);
+    expect(cmds().length).toBeGreaterThan(0);
+    for (const m of cmds()) { const [vx, vy, wz] = m.axes as number[]; expect(Math.abs(vx)).toBeLessThanOrEqual(1.0); expect(Math.abs(vy)).toBeLessThanOrEqual(0.2); expect(Math.abs(wz)).toBeLessThanOrEqual(0.3); }
   });
 
   it('공용 식 문턱은 조직 stick_deadzone', () => {
@@ -3589,6 +3687,22 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);   // 연 때와 같은 세대일 때만 한 번
   });
 
+  it('좁은 세로(320)에서 확인 창(.dlg · 시안 폭 372)이 화면 밖(-26 ~ 346)으로 나가지 않게: 무대 폭 - 좌우 12 를 넘지 않음(다시 시작 · 걷기 모드 · 조종 시작 창 모두)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    click(btn('조종'));
+    click(btn('다시 시작'));
+    const ask = $('.u1d [data-restart-ask]');
+    expect(ask.classList.contains('dlg')).toBe(true);
+    expect(ask.parentElement!.classList.contains('u1d')).toBe(true);     // 100% = 무대(.u1d) 폭
+    expect(u1dCss).toContain('.u1d .dlg{left:50%;top:50%;transform:translate(-50%,-50%);width:372px;');   // 시안 값은 그대로
+    const r = new RegExp('(?:^|\\n)\\.proto\\.u1d \\.dlg\\{([^}]*)\\}').exec(u1AppCss)?.[1] ?? '';
+    expect(r).toMatch(/(?:^|;)max-width:calc\(100% - 24px\)(?:;|$)/);
+    expect(r).toMatch(/(?:^|;)box-sizing:border-box(?:;|$)/);
+    const w320 = Math.min(372, 320 - 24);
+    expect([(320 - w320) / 2, (320 + w320) / 2]).toEqual([12, 308]);
+  });
+
   it('[H1 · L1] 같은 계정이 다른 기기에서 조종권을 가져가 lease id 만 바뀜(L→L10, 빈 조종권을 거치지 않음): 창이 닫히고 unlock 0', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
@@ -3598,6 +3712,117 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     recv(lease('r7', KIM, 'L10'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
+  });
+
+  // Codex #2 (A · lead 13:18): 낮은 세로 폰은 동작 줄을 「동작」 단추 하나로 접고, 누르면 시트에 일곱. 줄과 같은 막음 · 같은 길(doAct)
+  const sheetActs = () => [...box.querySelectorAll<HTMLButtonElement>('[data-sheet][data-act-sheet] button[data-act]')];
+  const sheetAct = (t: string) => sheetActs().find((b) => b.dataset.act === t)!;
+  const openActs = () => click($('.u1d [data-u1-acts]'));
+
+  it('「동작」 단추: 무대(.u1d) 안 · 줄과 같이 늘 그려지고(보임은 css 높이 문턱) · 누르면 시트(정지 밖 · 영상 칸 안)에 줄과 같은 차례 일곱 · 다시 누르거나 닫기면 닫힘', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    const b = $<HTMLButtonElement>('.u1d [data-u1-acts]');
+    expect(b.tagName).toBe('BUTTON');
+    expect(b.textContent).toBe('동작');
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    expect($('.u1d > .act[aria-label="동작"]')).not.toBeNull();          // 줄도 그대로(넓은 세로 · 가로는 줄)
+    openActs();
+    const sh = $('[data-sheet][data-act-sheet]');
+    expect(sh.getAttribute('aria-label')).toBe('동작');
+    expect(sh.parentElement!.classList.contains('dv-stage')).toBe(true);
+    expect($('[data-stop]').closest('[data-sheet]')).toBeNull();
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    expect(sheetActs().map((x) => x.dataset.act)).toEqual(ACTS.map(([n]) => n));
+    expect(sheetActs().map((x) => x.textContent)).toEqual(acts().map((x) => x.textContent));
+    openActs();
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs(); click(btn('닫기'));
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('시트 일곱은 줄과 같은 막음(aria-disabled · disabled · 까닭 · 자세 · 조종권) · 같은 길(rt.action 한 번 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    openActs();
+    const gate = (x: HTMLButtonElement) => [x.dataset.act, x.disabled, x.getAttribute('aria-disabled'), x.title, x.classList.contains('na')];
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 조종권 전
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    expect(says()).toBe('조종 시작 후 사용할 수 있습니다.');
+    ready();
+    if (!$('[data-act-sheet]')) openActs();
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 엎드림 = 일어서기만
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));
+    for (const [n] of ACTS) {
+      const before = w.of('action').length, ok = !sheetAct(n).getAttribute('aria-disabled');
+      click(sheetAct(n));
+      expect(w.of('action').length - before).toBe(ok ? 1 : 0);
+      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n, params: {}, confirmed: false });
+    }
+    expect(w.of('action').length).toBeGreaterThan(0);
+  });
+
+  it('시트가 열린 채 STOP(머리줄 · Space)이면 시트를 닫는다 · 정지는 그대로 나감', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('[data-stop]'));
+    expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect($('[data-act-sheet]')).not.toBeNull();
+    key('keydown', 'Space');
+    expect(w.of('stop')).toHaveLength(2);
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('css 높이 문턱: 낮은 세로(320×568 · 390×524 무리)만 줄을 숨기고 「동작」 단추 · 343×700 이상 · 가로는 줄 그대로 · 단추는 위 띠보다 위 겹', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!;
+    expect(m).not.toBeNull();
+    const h = Number(m[1]), low = m[2], rest = u1AppCss.replace(m[0], '');
+    expect(h).toBeGreaterThanOrEqual(568); expect(h).toBeLessThan(700);
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    expect(r(rest, '.u1d .u1-acts')).toBe('display:none');                // 문턱 밖은 단추 없음(줄)
+    expect(r(low, '.proto.u1d .act')).toBe('display:none');
+    const b = r(low, '.u1d .u1-acts')!;
+    expect(b).toMatch(/(?:^|;)display:flex(?:;|$)/);
+    expect(b).toMatch(/(?:^|;)bottom:var\(--u1-act-b\)(?:;|$)/);          // 줄 아래끝 자리 그대로(손잡이 · 말하기 위)
+    expect(Number(/(?:^|;)z-index:(\d+)/.exec(b)?.[1])).toBeGreaterThan(Number(/(?:^|;)z-index:(\d+)/.exec(r(u1AppCss, '.u1d .u1-says')!)![1]));
+    expect(r(low, '.u1d:is([data-mission],[data-stop-held]) .u1-acts')).toBe('visibility:hidden');   // 줄이 숨는 때 단추도
+    expect(r(low, '.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts')).toBe('visibility:hidden');
+  });
+
+  it('접힌 낮은 세로: 위 띠 줄 왼쪽은 「동작」 단추 오른끝 이상(띠 개수와 상관없이 겹침 0) · 접히지 않은 세로의 띠 줄은 그대로(좌우 12 · 위 222)', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!, low = m[2], rest = u1AppCss.replace(m[0], '');
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    const sum = (v: string) => [...v.matchAll(/(\d+)px/g)].reduce((a, x) => a + Number(x[1]), 0);   // calc(… + …px + env(…,0px)) 의 px 합(여백 0)
+    const b = r(low, '.u1d .u1-acts')!, says = r(low, '.u1d .u1-says')!;
+    const bl = sum(/(?:^|;)left:([^;]*)/.exec(b)![1]), bw = Number(/(?:^|;)width:(\d+)px/.exec(b)![1]), sl = sum(/(?:^|;)left:([^;]*)/.exec(says)![1]);
+    expect([bl, bw]).toEqual([12, 56]);
+    expect(sl).toBeGreaterThanOrEqual(bl + bw);
+    expect(/(?:^|;)left:([^;]*)/.exec(says)![1]).toContain('env(safe-area-inset-left,0px)');   // 단추와 같은 왼 여백을 따라감
+    expect(says).not.toMatch(/(?:^|;)(?:top|right):/);                     // 위 · 오른쪽은 그대로
+    const tall = [...rest.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((x) => x[1]).join('\n');
+    expect(r(tall, '.u1d .u1-says')).toBe('left:12px;right:12px;top:222px');   // 접히지 않은 세로(넓은 · 높은)는 지금과 같음
+  });
+
+  it('다른 시트를 열면 동작 시트는 닫히고, 동작 시트를 열면 다른 시트가 닫힌다(한 번에 하나 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('.u1d .u1-mode'));
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).not.toBeNull();
   });
 });
 
@@ -3875,6 +4100,131 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     act(() => push('r7', { connection: 'OFFLINE' }));
     expect($('.u1-top [data-u1-robot-link]')!.getAttribute('title')).toBe('로봇 연결 끊김');
     expect($('.u1-top [data-u1-robot-link]')!.className).toContain('bad');
+  });
+});
+
+// W1 폰 u1 단추 점검(11/29 TABLE.md) 문제 4 · 5 · 6
+describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · STOP 실패 띠는 칩 · 종을 덮지 않고 폰에 맞는 글', () => {
+  const esc = (at: EventTarget = document.body) => act(() => { at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+  const menus = () => ({ bell: box.querySelector<HTMLDetailsElement>('.u1-bell [data-bell]')!, more: box.querySelector<HTMLDetailsElement>('.u1-top details.fh-more')! });
+  const pick = async (d: HTMLDetailsElement) => { click(d.querySelector('summary')!); tick(1); await act(async () => {}); };
+  it('알림을 연 채 설정을 열면 알림이 닫힘(그 반대도) · 한 번에 하나 (문제 4 · 6)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
+    await act(async () => {});
+    const { bell, more } = menus();
+    await pick(bell);
+    expect([bell.open, more.open]).toEqual([true, false]);
+    await pick(more);
+    expect([bell.open, more.open]).toEqual([false, true]);
+    await pick(bell);
+    expect([bell.open, more.open]).toEqual([true, false]);
+    expect(box.querySelectorAll('details[open]')).toHaveLength(1);
+  });
+  it('Escape 는 초점이 메뉴 밖(문서)이어도 열린 메뉴를 닫고 초점은 그 단추로 (문제 4)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
+    await act(async () => {});
+    const { bell, more } = menus();
+    for (const d of [more, bell]) {
+      await pick(d);
+      expect(d.open).toBe(true);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      esc();
+      expect(d.open).toBe(false);
+      expect(document.activeElement).toBe(d.querySelector('summary'));
+    }
+  });
+  it('기록 화면(머리에 data-u1 없음)의 ⋯ 메뉴도 Escape 로 닫힘 · 초점은 그 단추 (Codex 3e9de32d P3)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(true, 'u-park', '#/history'); serve(PARK, 'r7');
+    tick(50); await act(async () => {});
+    const more = box.querySelector<HTMLDetailsElement>('.fh-head details.fh-more')!;
+    expect(more.closest('.fh-head[data-u1]')).toBeNull();
+    act(() => { more.open = true; });
+    const sum = more.querySelector<HTMLElement>('summary')!; sum.focus();
+    esc(sum);
+    expect(more.open).toBe(false);
+    expect(document.activeElement).toBe(sum);
+  });
+  it('가로 화면은 띠를 조종 화면 띠 줄로 옮기지 않음(시안 u1_7 가운데 위 그대로) · 빈 띠 칸은 숨김 (reviewer d9f3fecd Q5 · Q4)', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    window.matchMedia = ((q: string) => ({ matches: !/orientation:\s*portrait/.test(q), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    act(() => root!.render(<App {...as('u-park', SD_ROBOTS)} />));
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    const failBand = $('[data-stop-failed-phone]')!, slot = $('[data-u1-band-slot]')!;
+    expect(failBand).toBeTruthy();
+    expect(slot.childElementCount).toBe(0);   // 가로: 칸은 비어 있고
+    expect(failBand.closest('.u1-says')).toBeNull();   // 띠는 앱 띠 자리(.fh > .fh-band)
+    expect(failBand.closest('.fh-band')!.parentElement!.classList.contains('fh')).toBe(true);
+    // 빈 칸(가로 · 띠 없음)은 자리 · 틈 0 (.u1-says 는 column gap 6)
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const outside = css.replace(/@media \(orientation:portrait\)\{[^@]*?\}\s*\}/, '');
+    expect(outside).toMatch(/\.u1d \.u1-says>\[data-u1-band-slot\]:not\(:has\(>\.fh-band:not\(:empty\)\)\)\{display:none\}/);
+  });
+  it('PC 화면의 Escape(창 · 입력 칸)는 알림 종을 건드리지 않음 · 폰 조종 화면(u1) 머리 메뉴만 (Codex 715442e0 P3)', async () => {
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
+    mount(false, 'u-park', '#/settings'); serve(PARK, 'r7');
+    await act(async () => {});
+    const bell = box.querySelector<HTMLDetailsElement>('details[data-bell]')!;
+    expect(bell.closest('.fh-head[data-u1]')).toBeNull();
+    tick(50); await act(async () => {});   // 주소 맞춤(hashchange 는 종을 닫는다)이 먼저 끝나게
+    act(() => { bell.open = true; });   // 키보드로 연 종(누름 밖 닫기 없음)
+    expect(bell.open).toBe(true);
+    const field = document.createElement('input'); box.append(field); field.focus();   // 창 안 이름 칸 자리
+    esc(field);
+    expect(bell.open).toBe(true);
+    esc();
+    expect(bell.open).toBe(true);
+    expect(document.activeElement).toBe(field);   // 초점을 종으로 빼앗지 않음
+  });
+  it('STOP 실패 띠: 세로 폰에서는 위 띠 줄(.u1-says) 맨 위 칸 · 같은 자리에 따로 떠서 덮지 않음 · 가로는 그대로 가운데 (문제 5 · Codex 715442e0 P2)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const m = /@media \(orientation:portrait\)\{([^@]*?\})\s*\}/.exec(css)!;
+    const b = /\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.u1-says \.fh-band\{([^}]*)\}/.exec(m[1])?.[1] ?? '';
+    expect(b).toMatch(/position:static/);
+    expect(b).toMatch(/transform:none/);
+    expect(m[1]).not.toMatch(/(^|\})[^{}]*\.fh-band\{[^}]*top:\d/);   // 띠가 절대 자리(위 222 등)로 따로 뜨지 않음
+    expect(u1AppCss).toMatch(/\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{left:50%;right:auto;transform:translateX\(-50%\)/);   // 가로(시안 u1_7) 그대로
+  });
+  it('STOP 실패 뒤 서버가 끊기면 띠와 「다시 연결」이 한 줄(.u1-says) 안에 위아래로 둘 다 · 다시 연결은 그대로 누름 (Codex 715442e0 P2)', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    act(() => w.drop(1006)); tick(100);
+    const stack = $('[data-u1-stack]')!, failBand = $('[data-stop-failed-phone]')!, re = $<HTMLButtonElement>('.u1-says [data-off-proto="reconnect"]')!;
+    expect(stack.classList.contains('u1-says')).toBe(true);
+    expect(failBand.closest('[data-u1-stack]')).toBe(stack);
+    expect(re.closest('[data-u1-stack]')).toBe(stack);
+    expect(failBand.compareDocumentPosition(re) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // 띠 위 · 끊김 글 아래
+    expect(failBand.closest('.fh-band')!.parentElement!.matches('[data-u1-band-slot]')).toBe(true);
+    const n = FakeWS.all.length;
+    click(re);
+    expect(FakeWS.all.length).toBe(n + 1);
+  });
+  it('STOP 실패 글(폰 u1): 실패는 그대로 보이고, 서버 「현장 폰에서 직접」 대신 지금 할 일 (문제 5)', () => {
+    const NO = '실기 조종·STOP은 현장 폰에서 직접 하세요.';
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    w.auto = (m) => (m.t === 'stop' ? fail('PHONE_DIRECT_REQUIRED', NO) : { ok: true });
+    click($('[data-stop]'));
+    expect(band()).toBe('▲ Go2-7 정지 요청을 보내지 못했습니다. 이 로봇은 서버를 거친 정지가 꺼져 있습니다. 지금 리모컨이나 현장에서 멈추세요.');
+    expect(band()).not.toContain('현장 폰');
+    // 멈춤이 확인 안 된 로봇을 손으로 잡으라는 뜻이 어느 말에도 없음(Codex 715442e0 P2) · 이미 쓰는 「리모컨이나 현장에서」 그대로
+    const en = EN['지금 리모컨이나 현장에서 멈추세요.'];
+    for (const t of [band(), PHONE_STOP_NOW]) expect(t).not.toMatch(/옆에서 직접|로봇 옆|손으로/);
+    expect(en).toMatch(/use the remote or stop it on site/);
+    const stopLines = Object.entries(EN).filter(([k]) => /멈추|정지/.test(k));   // 정지 · 멈춤 안내 줄(로봇 옆 사람이 승인하는 연결 안내 줄은 뜻이 달라 뺌)
+    expect(stopLines.length).toBeGreaterThan(20);
+    for (const [k, v] of stopLines) { expect(k).not.toMatch(/옆에서 직접|로봇 옆에서/); expect(v).not.toMatch(/by hand|next to the robot/i); }
+    expect(rt.get('r7').stop?.phase).toBe('failed');   // STOP 판정은 그대로
+    for (const t of ['정지 요청을 보내지 못했습니다.', '이 로봇은 서버를 거친 정지가 꺼져 있습니다.', '지금 리모컨이나 현장에서 멈추세요.']) expect(EN[t]).toBeTruthy();
+  });
+  it('STOP 실패 글(폰 u1) 다른 사유: 서버 사유는 그대로 · 끝은 지금 할 일', () => {
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
+    click($('[data-stop]'));
+    expect(band()).toBe('▲ Go2-7 정지 요청을 보내지 못했습니다. 로봇이 꺼져 있습니다. 지금 리모컨이나 현장에서 멈추세요.');
   });
 });
 

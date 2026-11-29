@@ -2,4 +2,6 @@
 import type { Draft, Job } from './mapedit';
 
 export const kept: { d: Draft | null; job: Job | null } = { d: null, job: null };
-export const keptMission: { sel: string; rehearse: string } = { sel: '', rehearse: '' };
+/** rehearse = 지도 탭 「이 지도로 모의 실행」 이 넘긴 층과 그때 보던 판(D16 · 승인 판이 아니어도 그 판 그대로). 한 번 쓰고 비움 */
+export type Rehearse = { floor: string; version: string | null };
+export const keptMission: { sel: string; rehearse: Rehearse | null } = { sel: '', rehearse: null };

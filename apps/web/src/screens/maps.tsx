@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
-import { FactoryImage, MapFrame, MapImage, around, useWalls, type Box } from '../mapframe';
+import { FactoryImage, MapFrame, MapImage } from '../mapframe';
 import { leaving } from '../menu';
 import { Chip, inApp, type Ctx, type Dash } from '../screens';
 import { Compare, Rollback } from './mapdiff';
@@ -87,7 +87,7 @@ const SAVED: Msg = { text: '저장했습니다. 다음 실행부터 이 지도�
 export const byLevel = (l: MapFloor[]) => [...l].sort((a, b) => a.level - b.level);
 const firstFloor = (b: MapBuilding) => b.floors.find((f) => f.level === 1) ?? byLevel(b.floors)[0];
 
-type Kind = 'sites' | 'buildings' | 'floors';
+export type Kind = 'sites' | 'buildings' | 'floors';
 /** 층을 열 때 바로 띄울 창: robot = 로봇으로 지도 만들기, file = 새 지도 올리기 */
 export type Intent = 'robot' | 'file' | 'history' | null;
 type Make = '' | 'robot' | 'file' | 'fix';
@@ -104,7 +104,7 @@ const IN_USE: Partial<Record<Kind, string>> = {
 /** 「지나온 경로」 켜기를 막는 까닭(서버가 로봇이 지나온 길 기록을 아직 주지 않음) */
 export const TRAIL_WHY = '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.';
 export const SIM_SAVE = '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
-const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
+export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
 
 /** 고치기 칸: 새로 만들기(parent) 또는 이름 바꾸기(id). 층은 층 번호(지하 1층 = -1)도 */
 type Form = { kind: Kind; id?: string; parent?: string; title: string; name: string; level: string };
@@ -124,7 +124,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
   const [madmin, setMadmin] = useState(() => keptPlan.kind === 'missions');
   const [manage, setManage] = useState(false);   // 지도 탭 첫 화면 «고르기 · 관리»(시안 u7_1 · u7_2)
-  const [all, setAll] = useState(false), multi = !!cur && cur.building.floors.length >= 2, whole = all && multi;   // 전체 = 건물 층 겹쳐 보기(보기만)
+  const multi = !!cur && cur.building.floors.length >= 2;
   const [form, setForm] = useState<Form | null>(null), [ask, setAsk] = useState<{ kind: Kind; id: string; name: string } | null>(null);
   // make = 열린 장소 창('' = 닫힘): robot·file = «어느 층에?»(지도 만들기·파일 올리기 — 층을 고르거나 새로 만들면 그 층에서 그 창을 연다), fix = 고치기(지도 탭은 고른 층의 장소·건물·층, 시뮬 탭은 옛 «장소 고치기»)
   const [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false), [make, setMake] = useState<Make>(''), [found, setFound] = useState<Msg>(null);
@@ -136,10 +136,9 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     catch (e) { const x = e as ApiFail; if (x.code === 'CANCELED') return false; setMsg({ text: placeFail(x, k) }); if (x.status === 404) t.again(); return false; }
     finally { setBusy(false); }
   };
-  /** 층 고르기 — 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면, null = 전체 층 */
-  const choose = (id: string | null, then: Intent = null) => {
-    const go = () => { if (id !== null) { setPick(id); keptPlan.floor = id; setSel(null); } setAll(id === null); setMsg(null); setFound(null); setMake(''); setIntent(then); };
-    if (id === null && whole) return;
+  /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
+  const choose = (id: string, then: Intent = null) => {
+    const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };
     if (leaving.ask && id !== cur?.floor.id) leaving.ask(go); else go();
   };
   const submit = (e: FormEvent) => {
@@ -163,7 +162,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const remove = async ({ kind, id, name }: { kind: Kind; id: string; name: string }) => {
     const ok = await run(kind, () => api.deletePlace(kind, id, c.cancel), `«${name}» ${OBJ[kind]} 휴지통으로 옮겼습니다.`,
       { label: '되돌리기', run: () => run(kind, () => api.restore(TRASH[kind], id, c.cancel), `«${name}» ${OBJ[kind]} 되돌렸습니다.`) });
-    if (ok && cur && [cur.floor.id, cur.building.id, cur.site.id].includes(id)) { setPick(''); keptPlan.floor = ''; setSel(null); setAll(false); setIntent(null); }
+    if (ok && cur && [cur.floor.id, cur.building.id, cur.site.id].includes(id)) { setPick(''); keptPlan.floor = ''; setSel(null); setIntent(null); }
   };
   // 장소 창(총괄·운영 관리자): 이름 바꾸기·삭제(휴지통으로)
   const tools = (kind: Kind, x: { id: string; name: string; level?: number }) => <span className="fh-row mx-acts">
@@ -222,13 +221,11 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   </div>;
   // 왼쪽 위 = «‹ 모든 지도 보기» + 2층 이상 건물은 층 단추·«전체 층 겹쳐 보기»(보기만, 층 레이어 10-30)
   const back = cur && <button type="button" className="btn" data-to-chooser onClick={() => choose('')}>‹ 모든 지도 보기</button>;
-  const side = cur && multi && <><span className="mx-seg" role="group" aria-label="층" data-floors>{byLevel(cur.building.floors).map((f) =>
-      <button key={f.id} type="button" className="btn" aria-pressed={!whole && f.id === cur.floor.id} data-floor={f.id} onClick={() => choose(f.id)}>{f.name}</button>)}</span>
-      <button type="button" className="btn" aria-pressed={whole} data-layers onClick={() => choose(null)}>전체 층 겹쳐 보기</button></>;
+  const side = cur && multi && <span className="mx-seg" role="group" aria-label="층" data-floors>{[...byLevel(cur.building.floors)].reverse().map((f) =>
+      <button key={f.id} type="button" className="btn" aria-pressed={f.id === cur.floor.id} data-floor={f.id} onClick={() => choose(f.id)}>{f.name}</button>)}</span>;
   const top = cur && <>{back}{side}</>;
 
   if (madmin && sim) return <MissionAdmin user={c.user} robots={robots} cancel={c.cancel} back={() => setMadmin(false)} />;
-  if (whole && cur) return <AllFloors key={cur.building.id} b={cur.building} top={top} cancel={c.cancel} />;
   const shut0 = () => { setMake(''); setForm(null); setAsk(null); };
   const title = make === 'file' ? '파일 올리기 · 어느 층에?' : sim ? '장소 고치기' : '이름 바꾸기·삭제';
   const pop = <Pop open={!!make} close={shut0} label={make ? title : '장소'}>
@@ -256,7 +253,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   if (!sim && make === 'robot') return <ScanScreen place={null} back={shut0} toList={shut0} pick={(id) => choose(id, 'robot')}
     floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
-  if (!sim) return <PickU7 maker={maker} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
+  if (!sim) return <PickU7 maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
     ed={{ own, busy, edits: !make && edits,
       rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level }),
       del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
@@ -277,10 +274,11 @@ export function SimPlaces({ user, robots }: { user: User; robots: Robot[] }) {
 
 /** 카드 위 작은 지도(SIM-CARDS-WIDE 11-09): 승인 판 그림(MapImage, 벽 범위로 자른 처음 화면) — 카드가 화면 가까이 올 때만 받는다.
  *  판이 없거나 그림이 실패하면 같은 높이 회색 칸 «지도 없음»(판 받는 중은 빈 회색 칸) — 카드 높이는 CSS(.mx-thumb) 고정 */
-export function Thumb({ id, v, demo }: { id?: string | null; v?: MapVersion; demo?: boolean }) {
+/** top = 위에서 본 평면도만(층 칸 썸네일 · D13 「탑뷰 FIT」: 3D 정지 그림 대신 판 전체가 칸 안에 들어오게) */
+export function Thumb({ id, v, demo, top }: { id?: string | null; v?: MapVersion; demo?: boolean; top?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null), [near, setNear] = useState(typeof IntersectionObserver === 'undefined'), [bad, setBad] = useState(false), { fit } = useFit(near ? v : undefined);
   // 판에 3D 모형이 있으면 hero 카메라로 그린 작은 정지 그림(claystill · 그리개 하나), 못 그리면 지금 평면도(팀장 00:14)
-  const [, light] = useTheme(), [shot, setShot] = useState<{ key: string; url: string } | null>(null), sk = v && modelOf(v) ? `${v.id}:${modelOf(v)}:${light}` : '';
+  const [, light] = useTheme(), [shot, setShot] = useState<{ key: string; url: string } | null>(null), sk = v && !top && modelOf(v) ? `${v.id}:${modelOf(v)}:${light}` : '';
   useEffect(() => {
     const el = ref.current; if (!sk || !near || !el || !v) return;
     let live = true; const k = Math.min(2, devicePixelRatio || 1);
@@ -416,7 +414,7 @@ function useNames(me: User, admin: boolean, cancel?: AbortSignal) {
 
 /** 고른 층: 판 목록(GET /floors/{id}/map-versions) → 승인 판(또는 고른 옛 판) 그림, 보기/편집 토글(승인 판이 있을 때), 아래 접힌 «저장 기록»(옛 판 보기·비교·한때 승인된 판 되돌리기), 새 지도 올리기.
  *  저장·되돌리기는 누구나 바로 새 승인 판 — 서버가 아직 PENDING 으로 받으면 고르지 않고 승인 판을 그대로 보인다. told = 그때 배지 다시 받기 */
-function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix }: { pickFloor?: (id: string | null) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
+function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix }: { pickFloor?: (id: string) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
   /** 시뮬 탭만 — 오른쪽 창 = 시나리오(지도 탭은 지도 요소만) */ scenN?: string; head?: ReactNode; hov?: Scenario | null; scenList?: ReactNode }) {
   const approved = p.floor.approved_version_id;
   const [got, setGot] = useState<{ key: string; list: MapVersion[] } | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [sel, setSel] = useState('');
@@ -489,7 +487,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
       {editing && <span className="mx-tag mx-edit" data-editing>▲ 편집 중</span>}
       <span className="fh-grow" />
-      {left && toScen && !inApp() && <button type="button" className="btn pri" data-to-sim onClick={() => { keptMission.rehearse = p.floor.id; toScen(''); }}>이 지도로 모의 실행</button>}
+      {left && toScen && !inApp() && <button type="button" className="btn pri" data-to-sim onClick={() => { keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
       {!editing && <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more">
         {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
         {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
@@ -568,11 +566,11 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${v.resolution} m / 칸`],
     ['점', NA], ['보정', NA], ['3D 모형', model ? '있음' : '없음'], ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
-  const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side>
-    {flz.length >= 2 && pickFloor && <><div className="seg2" style={{ margin: '0 2px' }} role="group" aria-label="층" data-floors>{flz.map((f) =>
-      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} onClick={() => pickFloor(f.id)}>{f.name}</button>)}</div>
-      {/* 시안 밖 · 새로 그림: 건물 층 겹쳐 보기(기능 있음) */}
-      <button type="button" className="u7-link" data-layers data-off-proto onClick={() => pickFloor(null)}>전체 층 겹쳐 보기</button></>}
+  // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
+  const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
+    {/* D14: 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층 · 아래로 갈수록 한 칸 안쪽). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
+    {flz.length >= 2 && pickFloor && <div className="u7-stairs" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f, k) =>
+      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} data-step={k} style={{ marginLeft: `${k * 12}px` }} title={f.name} onClick={() => pickFloor(f.id)}>{f.name}</button>)}</div>}
     {lays && <div role="group" aria-label="보이기"><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
@@ -581,9 +579,10 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
         <input type="checkbox" role="switch" className="u7-hide" checked={false} disabled aria-describedby="mp-trail-why" /><span className="sw" aria-hidden="true" /></label>
       <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{TRAIL_WHY}</p></div>}
     {v && <div aria-label="이 지도"><div className="h3" style={{ marginTop: '22px' }}>이 지도</div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
-    {v && <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '84px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {real ? (toScen ? '모의 실행도 이 지도 위에서 합니다.' : '') : <span data-demo-ro>{SIM_SAVE}</span>}</div>}
-    {!!list?.length && now && <button type="button" className="btns" style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', height: '46px', fontSize: '13.5px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
-  </div>;
+    </div><div data-side-foot>
+    {v && <div style={{ fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {real ? (toScen ? '모의 실행도 이 지도 위에서 합니다.' : '') : <span data-demo-ro>{SIM_SAVE}</span>}</div>}
+    {!!list?.length && now && <button type="button" className="btns" style={{ width: '100%', height: '46px', fontSize: '13.5px', marginTop: '12px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
+  </div></div>;
   const tg = now && tagOf(now);
   const uhead = left && <div className="head">
     <button type="button" className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-label="모든 지도 보기" data-to-chooser onClick={() => toPick?.()}>{ic(20, <path d="m15 18-6-6 6-6" />)}</button>
@@ -596,7 +595,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
-    {toScen && !inApp() && <button type="button" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} data-to-sim onClick={() => { keptMission.rehearse = p.floor.id; toScen(''); }}>이 지도로 모의 실행</button>}
+    {toScen && !inApp() && <button type="button" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} data-to-sim onClick={() => { keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
     {/* 시안 밖 · 새로 그림: 더 보기(새 지도 올리기 · 지도 만들기 · 이름 바꾸기 · 휴지통) */}
     <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more u7-more">
       {real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
@@ -689,37 +688,6 @@ function Upload({ floor, base, keep, ready, cancel, saved, again }: { floor: str
   </form>;
 }
 
-/** 전체(층 겹쳐 보기): 건물 각 층 승인 판의 벽만 층 색으로 첫 판 위에 겹친다 — 판마다 origin·해상도가 달라도 지도 좌표로 맞춤. 보기만(편집은 한 층을 골랐을 때) */
-function AllFloors({ b, top, cancel }: { b: MapBuilding; top: ReactNode; cancel?: AbortSignal }) {
-  const [got, setGot] = useState<Record<string, MapVersion | 'bad'>>({}), ids = b.floors.map((f) => f.approved_version_id ?? '');
-  useEffect(() => {
-    let live = true;
-    for (const id of ids) if (id) api.version(id, cancel).then(shape(isVersion)).then((v) => { if (live) setGot((o) => ({ ...o, [id]: v })); },
-      (e: ApiFail) => { if (live && e.code !== 'CANCELED') setGot((o) => ({ ...o, [id]: 'bad' })); });
-    return () => { live = false; };
-  }, [ids.join()]);
-  const rows = b.floors.map((f, i) => ({ f, i, v: got[ids[i]] })), shown = rows.flatMap((r) => (r.v && r.v !== 'bad' ? [{ ...r, v: r.v }] : []));
-  const base = shown[0]?.v, look = useMemo(() => {
-    if (!base) return null;
-    const xs: number[] = [], ys: number[] = [];
-    for (const { v } of shown) { const [a, bb, c, d, e, f] = pixelTo(v, base); for (const [x, y] of [[0, 0], [v.width, 0], [0, v.height], [v.width, v.height]]) { xs.push(a * x + c * y + e); ys.push(bb * x + d * y + f); } }
-    const full: Box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
-    return { full, res: base.resolution };
-  }, [shown.map((r) => r.v.id).join()]);
-  return <section className="mx" aria-label="지도 보기" data-all-floors>
-    <h2 className="mx-sr">{b.name} · 전체 층 겹쳐 보기</h2>
-    <div className="mx-bar">{top}<span className="mx-tag">보기만</span></div>
-    <div className="mx-body"><div className="mx-map">
-      {look && base ? <MapFrame {...look} at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label={`${b.name} 전체 층 지도`} data-map style={{ display: 'block', width: '100%', height: '100%' }}>
-        {shown.map(({ v, i }) => <MapImage key={v.id} id={v.id} width={v.width} height={v.height} tint={fillOf(i)} transform={`matrix(${pixelTo(v, base).join(' ')})`} data-layer={i} />)}
-      </MapFrame> : <div className="mx-center"><p className="lv-note" role="status">{rows.some((r) => ids[r.i] && !r.v) ? '지도를 불러오는 중…' : '겹쳐 볼 승인 지도가 없습니다.'}</p></div>}
-      <ul className="mx-legend" aria-label="범례" data-legend>{rows.map(({ f, i, v }) => <li key={f.id} className="fh-row">
-        <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 3, background: fillOf(i) }} /><span>{f.name}</span>
-        {!ids[i] ? <span className="lbl">지도 없음</span> : v === 'bad' ? <span className="fh-why">받지 못함</span> : null}</li>)}</ul>
-      <Hint text="보기만 합니다. 편집은 위에서 한 층을 고르세요." more="건물 각 층 지도의 벽만 층 색으로 겹칩니다." />
-    </div></div>
-  </section>;
-}
 
 /** 관제 지도 칸(FL-03): 층 단추 + 그 층 승인 판 그림. 로봇 점은 위치에 판이 묶이면(D5) — 지금은 그리지 않는다(지어내지 않음) */
 export function FloorMap({ cancel }: { cancel?: AbortSignal }) {

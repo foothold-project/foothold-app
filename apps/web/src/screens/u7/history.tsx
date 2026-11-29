@@ -31,9 +31,11 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     setPair([two[1].id, two[0].id]);
   };
   const [d, setD] = useState<MapDiff | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+  // 차이 목록(시안 밖): 단추는 아래 「바뀐 것」 줄 끝, 펼치면 지도 칸 오른쪽 세로 칸 · 처음과 비교를 바꿀 때는 접힘
+  const [diffList, setDiffList] = useState(false);
   useEffect(() => {
     let live = true;
-    setD(null); setErr('');
+    setD(null); setErr(''); setDiffList(false);
     api.diff(b.id, a?.id ?? null, cancel).then(shape(isDiff)).then((x) => { if (live) startTransition(() => setD(x)); }, (e: ApiFail) => {
       if (!live || e.code === 'CANCELED') return;
       setErr(e.status === 404 ? GONE : diffFail(e));   // 404 = 판이 지워짐 · 「다시 시도」 가 목록을 다시 받는다(저절로 되풀이하지 않음)
@@ -44,16 +46,16 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
   const ch = d?.changes ?? [];
   const can = real && !!a && a.status === 'SUPERSEDED';   // 한때 승인된 판만 되돌림(서버 ROLLBACK_NOT_APPROVED)
   const cell = (k: string, color: string, title: string, sub: string) => <div key={k} className="row" style={{ flex: '1', gap: '14px', padding: '0 22px', borderRight: '1px solid var(--line)' }} data-u7-change={k}>
-    <i className="sw2" style={{ width: '14px', height: '14px', background: color }} /><div style={{ minWidth: '0' }}><b style={{ fontSize: '15px' }}>{title}</b>
-      <div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px', fontWeight: '600' }}>{sub}</div></div></div>;
+    <i className="sw2" style={{ width: '14px', height: '14px', background: color }} /><div style={{ minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '15px' }} title={title}>{title}</b>
+      <div className="mu2 u7-clamp" style={{ fontSize: '12.5px', marginTop: '4px', fontWeight: '600' }} title={sub}>{sub}</div></div></div>;
   const count = (c: keyof typeof CH) => ch.filter((x) => x.change === c).length;
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="버전 기록" data-u7="u7_9_history">
     <div className="pane side"><span className="ttl">버전 기록</span><p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 14px' }}>두 버전을 골라 비교합니다.</p>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="저장 기록 목록">{list.map((x) => {
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="저장 기록 목록" data-u7-scroll>{list.map((x) => {
         const on = x.id === a?.id || x.id === b.id, who = names(x.created_by);
         return <div key={x.id} className={`frow${on ? ' on' : ''}`} style={{ padding: '14px' }} role="button" tabIndex={0} aria-pressed={on} data-save={x.id} onClick={() => pick(x)}>
           <span className={`tag${x.id === now.id ? ' m' : ''}`} style={{ height: '28px', fontSize: '13px' }}>{vn(x)}</span>
-          <div style={{ flex: '1', minWidth: '0' }}><b style={{ fontSize: '14.5px' }}>{x.reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span>{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
+          <div style={{ flex: '1', minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '14.5px' }} title={x.reason}>{x.reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span>{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
           {x.id === now.id && <span className="mu2" style={{ fontSize: '12px' }}>현재 버전</span>}</div>;
       })}</div>
       {form ? <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '13px' }} data-u7-restore-form>{form}</div>
@@ -68,7 +70,7 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
         {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
         <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div></div>
     <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '740px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
-      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 />
+      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 list={diffList} />
         : <p className="mu2" role={err ? 'alert' : 'status'} style={{ padding: '80px 24px', textAlign: 'center' }}>{err || '두 기록을 비교하는 중'}
           {err && <> · <span role="button" tabIndex={0} style={{ textDecoration: 'underline' }} onClick={() => (err === GONE ? gone() : setN(n + 1))}>다시 시도</span></>}</p>}</div>
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
@@ -81,6 +83,7 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
         {ch.length ? ch.slice(0, 2).map((c, i) => cell(`c${i}`, CH[c.change].color, says(c), i === 1 && ch.length > 2 ? `그 밖 ${ch.length - 2} 개 · 지도 위 색으로` : `추가 ${count('added')} · 지워짐 ${count('removed')} · 바뀜 ${count('changed')}`))
           : [cell('none', SAME, '구역 · 지점 · 연결점 · 선', '바뀌지 않음')]}
         {cell('img', d.image_changed ? CH.changed.color : SAME, '지도 그림', d.image_changed ? '바뀜 · 두 그림을 겹쳐 봄' : '바뀌지 않음')}
+        {ch.length > 0 && <button type="button" className="u7-link" style={{ flex: 'none', padding: '0 22px', fontSize: '13px', fontWeight: 700 }} aria-expanded={diffList} data-diff-list-toggle data-off-proto onClick={() => setDiffList(!diffList)}>{diffList ? '목록 닫기' : `차이 목록 보기 (${ch.length})`}</button>}
       </>}
     </div>
   </div>;

@@ -5,6 +5,14 @@ import type { Action, Assignment, AssignmentCreate, ApiError, Approval, Approval
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
 import type { ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
+import type { GaitName } from '../../contracts/ts';
+/** GET /robots/archived 한 줄(계약 ts 에 아직 없음 · W4 계약 메모 그대로) */
+export type ArchivedRobot = { id: string; name: string; model: string; simulation: boolean; demo: boolean; robot_serial: string | null; owner: { id: string; display_name: string } | null; archived_at: string };
+/** 현장 네트워크 한 줄 = 계약 SiteNetwork(통합 가지 계약에 들어옴 · OrgSettings.networks). 비밀번호 칸은 없다.
+ *  WIFI 만 ssid · LTE 만 apn(다른 종류는 null) · priority 1~99(작을수록 먼저) · note 64 자 이하 · 최대 32 줄 · 같은 망 두 번 불가 */
+import type { SiteNetwork } from '../../contracts/ts';
+export type { SiteNetwork };
+export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
@@ -119,9 +127,14 @@ export const api = {
   /** 관제 요약(05 §4) — 총괄 조직 전체, 운영 관리자는 담당 범위 */
   dashboard: (cancel?: AbortSignal) => call<Dashboard>('GET', '/dashboard', undefined, { cancel }),
   // 로봇 바꾸기·지우기(05 §3): 실기는 담당 운영(총괄은 담당 없는 실기의 owner_user_id 지정만), 시뮬 이름은 총괄. 실기 직접 등록·토큰 발급은 서버가 막았다(PAIRING_REQUIRED)
-  saveRobot: (id: string, p: RobotPatch, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
+  /** default_gait: 서버 local/robot-admin-1129 의 새 칸(계약 ts 에 아직 없음 · W4 계약 메모) */
+  saveRobot: (id: string, p: RobotPatch & { default_gait?: GaitName | null }, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
   /** 담당 넘기기 대상(담당 운영, 실기): 같은 조직의 잠기지 않은 다른 운영 관리자, 이름순(05 §3) */
   ownerCandidates: (id: string, cancel?: AbortSignal) => pages<RobotOwnerCandidate>(`/robots/${encodeURIComponent(id)}/owner-candidates`, cancel),
+  /** 보관한 로봇(지운 로봇 · archived_at) · 서버 local/robot-admin-1129 새 길(W4 계약 메모) */
+  archivedRobots: (cancel?: AbortSignal) => call<{ items: ArchivedRobot[] }>('GET', '/robots/archived', undefined, { cancel }),
+  /** 되살리기 · 409 ROBOT_NAME_TAKEN · ROBOT_SERIAL_TAKEN */
+  restoreRobot: (id: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/robots/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   deleteRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}`, undefined, { cancel }),
   // 실기 연결(05 §3.1, 운영만). claim = 노트북 화면의 6자리 코드 → 기체번호, confirm = 이름 → 로봇(연결 키는 노트북 연결 프로그램만 받는다)
   claimPairing: (code: string, cancel?: AbortSignal) => call<PairingClaimed>('POST', '/pairing/claim', { code }, { cancel }),
@@ -130,6 +143,8 @@ export const api = {
   installerInfo: (cancel?: AbortSignal) => call<RobotInstallerInfo>('GET', '/robot-installer/info', undefined, { cancel, ms: 15_000 }),
   /** 연결 끊기: 연결 키·폰 출입증 폐기, 진행 중 조종 STOP·잠금(204) */
   disconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
+  /** 다시 연결(시뮬 · 데모만 · 204, 서버 f3b7e8c4). 실기는 409 PAIRING_REQUIRED(연결 코드로) */
+  reconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('POST', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */
   saveMe: (p: MePatch, cancel?: AbortSignal) => call<User>('PATCH', '/me', p, { cancel }),
@@ -142,8 +157,8 @@ export const api = {
   deleteUser: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}`, undefined, { cancel }),
   sessions: (id: string, cancel?: AbortSignal) => pages<Session>(`/users/${encodeURIComponent(id)}/sessions`, cancel),
   endSession: (id: string, sid: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sid)}`, undefined, { cancel }),
-  settings: (cancel?: AbortSignal) => call<OrgSettings>('GET', '/org/settings', undefined, { cancel }),
-  saveSettings: (p: OrgSettingsPatch, cancel?: AbortSignal) => call<OrgSettings>('PATCH', '/org/settings', p, { cancel }),
+  settings: (cancel?: AbortSignal) => call<OrgNet>('GET', '/org/settings', undefined, { cancel }),
+  saveSettings: (p: OrgSettingsPatch & { networks?: SiteNetwork[] }, cancel?: AbortSignal) => call<OrgNet>('PATCH', '/org/settings', p, { cancel }),
   // 기록·알림(05 §8). q = 필터 매개변수(category·robot_id·from·to·cursor·limit) — 범위는 서버가 정한다(운영 관리자는 내 로봇 + 내 행동)
   events: (q: URLSearchParams, cancel?: AbortSignal) => call<EventList>('GET', `/events?${q}`, undefined, { cancel }),
   /** 알림이 가리키는 사건 하나. 범위 밖·없음 = 404 */

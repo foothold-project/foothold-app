@@ -152,9 +152,11 @@ function RouteMap({ x, places, cancel, est }: { x?: Scenario; places: Place[]; c
 
 /** 고른 임무의 첫 층 · 지금 승인 판 · 접근 금지 칸 · 미리 확인(POST /scenarios/preview) · 경로 조각과 겹침 판정. 폰 판(RouteMap)과 시안 u6 판이 같이 쓴다 */
 /** key = 미리 확인을 다시 낼 때(기본: 저장된 판 id:version · 시안 편집기는 초안 내용) */
-export function useRoute(x: Scenario | undefined, places: Place[], cancel?: AbortSignal, key?: string) {
+/** over = 지도 탭에서 넘긴 층 · 판(D16): 임무가 그 층을 지나면 그 층 · 그 판으로 그린다(승인 판이 아니어도) */
+export function useRoute(x: Scenario | undefined, places: Place[], cancel?: AbortSignal, key?: string, over?: { floor: string; version: string | null } | null) {
   const pk = key ?? `${x?.id}:${x?.version}`;
-  const floor = x?.floor_ids?.[0] ?? x?.waypoints[0]?.floor_id ?? '', place = places.find((p) => p.floor.id === floor), vid = place?.floor.approved_version_id ?? null;
+  const mine = !!over && !!x?.floor_ids?.includes(over.floor);
+  const floor = mine ? over!.floor : x?.floor_ids?.[0] ?? x?.waypoints[0]?.floor_id ?? '', place = places.find((p) => p.floor.id === floor), vid = (mine && over!.version) || (place?.floor.approved_version_id ?? null);
   const [maps, setMaps] = useState<Record<string, MapVersion>>({}), [mapErr, setMapErr] = useState(''), [mn, setMn] = useState(0);
   useEffect(() => {
     if (!vid || maps[vid]) return;
@@ -231,6 +233,12 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
 export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'TABLE_UNMEASURED' ? <small className="mt-guess" data-guess title="재지 않은 표 값으로 낸 예상입니다">추정</small> : null);
 
 /** 일정 칸 상태: 시작 · 마감(오늘) · 로봇 · 걷기 모드 → 가용 · 예상 · 일정 추가 · 오늘 일정(겹침 표시) */
+/** 예상 응답의 혼잡 시간 겹침(서버 local/robot-admin-1129 새 칸 · 계약 ts 에 아직 없음). 옛 서버 · 모양이 다르면 빈 목록 */
+export type BusyOverlap = { label: string; start: string; end: string };
+export const busyOverlaps = (e: Estimate): BusyOverlap[] => {
+  const l = (e as { busy_overlaps?: unknown }).busy_overlaps;
+  return Array.isArray(l) ? l.filter((b): b is BusyOverlap => !!b && typeof b.label === 'string' && typeof b.start === 'string' && typeof b.end === 'string') : [];
+};
 export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   // 지금 시각은 분마다 다시 잰다(폼을 열어 둔 채 시각이 지나도 «지난 시각»이 걸리게)
   const [nowM, setNowM] = useState(nowHm);
