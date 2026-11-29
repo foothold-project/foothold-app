@@ -1298,3 +1298,18 @@ describe('RV-426: PC 입력 세대 마무리', () => {
     mk('keyup', 'ArrowUp');
   });
 });
+
+// D11 (reviewer 16:55): 지도 스캔 화면 등이 붙이는 ServerDrive 의 「조종 시작」 도 같은 rt.holdWhy 막음 — 담당자 로봇을 남이 쥐면 흐림 · take 0
+describe('ServerDrive 조종 시작 · D11 같은 막음', () => {
+  it('담당자 · 남(이OO)이 쥠 · action none: 「조종 시작」 흐림 · 까닭 「되찾기는 총괄에게」 · 눌러도 lease.take 0', () => {
+    mount('u-park', ON, true, true);
+    serve('r7');
+    act(() => { w.recv({ ...lease('r7', { id: 'u-lee', name: '이OO' }, null), lease_actions: 'none' }); });
+    const b = btn('조종 시작');
+    expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(box.textContent).toContain('다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요');
+    click(b);
+    expect(w.of('lease.take')).toHaveLength(0);
+    expect(w.of('lease.request')).toHaveLength(0);
+  });
+});

@@ -2680,6 +2680,21 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('run.control')).toHaveLength(0);   // 조종권 없는 run.control 길은 쓰지 않음
   });
+  it('총괄 · 임무가 쥠(RUN) · 서버 action recall: 「조종」 은 흐림 · 「옆 조종권 회수를 누르세요」(D11) · 「일시정지」 는 그대로 누를 수 있고 창 → take (reviewer 16:55)', async () => {
+    apis();
+    mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r7');
+    recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'recall' }); act(() => push('r7', { run: RUN, latched: false } as never));
+    await act(async () => {}); await act(async () => {});
+    const go = $<HTMLButtonElement>('.u1-go'), pause = $<HTMLButtonElement>('[data-u1-pause]');
+    expect(go.disabled).toBe(true);
+    expect($('[data-why]')!.textContent).toBe('옆 조종권 회수를 누르세요');
+    expect(pause.disabled).toBe(false);   // 임무 일시정지는 조종권 일이 아님 · holdWhy 로 닫지 않음(79ae27fd 전 조건)
+    click(pause);
+    expect($('.dv-ask[role="dialog"]')!.textContent).toContain('일시정지하고 조종');
+    click(btn('일시정지하고 조종'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('lease.request')).toHaveLength(0);
+  });
   it('시안 u1_11 일시정지된 임무(조종권 쥔 사람 없음) 받기 단추 = 조종권 받기부터(조종과 같은 길) · run.control 은 아직 0 · 실기 글 「조종 받기」 (65d8fae1 짚을 것 1)', async () => {
     await open({ ...RUN, status: 'PAUSED' });
     recv(lease('r7', null));

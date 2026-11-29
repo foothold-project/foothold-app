@@ -347,8 +347,8 @@ function Screen(c: Ctx) {
   const start = (pauseRun = false) => {
     setAsk(false);
     if (rt.get(r.id).releasing) return;   // 반납 확인 전에는 요청·받기를 보내지 않는다(내게 요청하게 됨)
-    if (holdWhy(r, c.user.id)) return;   // D11: 남이 쥠 · 걸린 요청이면 조종 단추는 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만)
     if (l.holder?.type === 'RUN' && !pauseRun) return setAsk(true);
+    if (!pauseRun && holdWhy(r, c.user.id)) return;   // D11: 남이 쥠 · 걸린 요청이면 「조종」 은 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만) · 임무 일시정지(창 확인 뒤)는 조종권 일이 아님
     // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
     if (admin && l.holder?.type === 'USER' && l.holder.id !== c.user.id) return;   // 총괄은 요청하지 않음 · 회수 단추(lease_actions)로(lead 07:28)
@@ -395,6 +395,7 @@ function Screen(c: Ctx) {
   // D11 폰도 PC 와 같은 막음 · 까닭(rt.holdWhy · lead 16:34): 연결 끊김 · 반납 확인 · 내 요청 줄(남은 초)이 먼저, 그다음 조종권 상태, 그다음 담당 · 기체 관문
   const hold = mine ? '' : holdWhy(r, c.user.id);
   const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || (l.outgoing && requestLine(l, now)) || hold || (driveBlock(c.user, r) ?? (wait || null)), whyId = `why-${r.id}`;
+  const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
     {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).map(([v, t]) =>
@@ -464,7 +465,7 @@ function Screen(c: Ctx) {
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
       {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
-      {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-pause>일시정지</button>}
+      {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy} onClick={() => start()} data-u1-pause>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={() => start()} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
