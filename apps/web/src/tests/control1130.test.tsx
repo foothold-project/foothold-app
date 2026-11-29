@@ -55,23 +55,24 @@ describe('1. 상태 태그로 걸러 1 · 2 대면 크게(4 분할 대신)', () 
     for (const n of [3, 4, 5, 8, 12]) expect(wallGridFor(n, true)).toEqual(wallGrid(n));
     for (const n of [1, 2, 3]) expect(wallGridFor(n, false)).toEqual(wallGrid(n));
   });
-  it('화면: 시뮬만 = 한 칸 크게 · 시뮬 + 연결 중(끊김 둘 중 남는 것) = 두 칸 나란히 · 풀면 4 칸 그대로 · 카메라 칸이 늘어남(.wall.big)', async () => {
+  it('화면: 시뮬만 = 한 칸 크게 · 시뮬 + 연결 중(끊김 둘 중 남는 것) = 두 칸 나란히 · 풀면 4 칸 그대로 · 카메라 칸이 늘어남(.wall.split)', async () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']));
     await act(async () => {});
     const wall = () => $('.u5 .wall');
     press('시뮬');
     expect(tiles().length).toBe(1);
     expect([wall().style.gridTemplateColumns, wall().style.gridTemplateRows, wall().dataset.split]).toEqual(['repeat(1,1fr)', 'repeat(1,1fr)', '1']);
-    expect(wall().classList.contains('big')).toBe(true);
+    expect(wall().classList.contains('split')).toBe(true);
+    expect(wall().classList.contains('big')).toBe(false);   // .u5 .big = 지도 보기 칸(흰 바탕 · 지도 그림) 과 이름이 겹치면 투명한 타일 뒤로 그림이 비침
     press('연결 중');
     expect(tiles().length).toBe(2);
     expect([wall().style.gridTemplateColumns, wall().style.gridTemplateRows, wall().dataset.split]).toEqual(['repeat(2,1fr)', 'repeat(1,1fr)', '2']);
     press('임무 중');   // 3 대 이상 = 지금 그대로(8 칸 4 × 2)
     expect(tiles().length).toBeGreaterThan(2);
-    expect(wall().classList.contains('big')).toBe(false); expect(wall().dataset.split).toBeUndefined();
+    expect(wall().classList.contains('split')).toBe(false); expect(wall().dataset.split).toBeUndefined();
     press('임무 중'); press('연결 중'); press('시뮬');
     expect(wall().style.gridTemplateColumns).toBe('repeat(4,1fr)'); expect(wall().dataset.split).toBeUndefined();
-    expect(u5Css).toContain('.u5 .wall.big .tile .cv{flex:1 0 auto}');
+    expect(u5Css).toContain('.u5 .wall.split .tile .cv{flex:1 0 auto}');
   });
   it('거르지 않은 2 대는 지금 그대로 2 × 2', async () => {
     const two = EIGHT.slice(0, 2);

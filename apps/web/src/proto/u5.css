@@ -170,9 +170,9 @@
 /* 9 대부터(.wall.many): 칸이 타일보다 크면 카메라 칸이 늘어 빈 가운데가 생기지 않게. 8 대까지는 시안 그대로 */
 .u5 .wall.many .tile .cv{flex:1 0 auto}
 .u5 .wall.many .tile .inf{flex:none}
-/* 걸러 1 · 2 대(.wall.big · 팀장 11/30 03:25): 타일이 벽 높이만큼 커지니 카메라 칸이 늘어 채움 */
-.u5 .wall.big .tile .cv{flex:1 0 auto}
-.u5 .wall.big .tile .inf{flex:none}
+/* 걸러 1 · 2 대(.wall.split · 팀장 11/30 03:25): 타일이 벽 높이만큼 커지니 카메라 칸이 늘어 채움 */
+.u5 .wall.split .tile .cv{flex:1 0 auto}
+.u5 .wall.split .tile .inf{flex:none}
 
 /* ── 밝은 판(.proto.light) · 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」 ──
    바탕 #F6F7F6 · 칸 #FFFFFF · 글자 #1F2421 · 흐린 #5E6662 · 선 #DCE0DE · 강조 #18A07E · 강조 글자 #0E7F63 · 경고 #E04A2F · 경고 글자 #B8361F · 예행 #2F6FE0 · 주의(온도 채움) #D9A21F.
