@@ -11,6 +11,8 @@ import { Empty } from '../empty';
 import { Clip } from './records';
 import { RunReport } from './runreport';
 import { later } from '../later';
+import { langPref, useLang, type Lang } from '../lang';
+import { enMessage } from '../evmsg';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
 const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
@@ -47,6 +49,13 @@ export function told(m: string) {
   const x = /^(.*)에서 사건 (\S+)이\(가\) 기록되었습니다\.$/.exec(sentence(m));
   return x ? { text: `${x[1]}: ${AGENT_EVENT[x[2]] ?? '기타 사건'}`, code: x[2] } : null;
 }
+/** 화면에 보일 사건 글. 영어면 S8 message_code + message_params 로 지은 영어 글(시뮬 16진 이름은 «Sim robot N»).
+ *  코드가 없거나(0046 이전 행) 모르는 코드 · 로봇 사건(AGENT_EVENT 는 told 표) · 한국어면 서버 문장(sentence · told) */
+export function evText(e: Ev, l: Lang = langPref()) {
+  const x = l === 'en' && e.message_code !== 'AGENT_EVENT' ? enMessage(e.message_code, e.message_params) : null;
+  if (x != null) return x.replace(/시뮬 ([0-9a-f]{8})(?![0-9a-f])/g, (_, h: string) => simName(h).replace('시뮬 로봇', 'Sim robot'));
+  return told(e.message)?.text ?? sentence(e.message);
+}
 const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const;
 /** 등급 알약 = 기호 + 글(색만으로 구분 0): ■위험 · ▲주의 · ⓘ정보(옅은 알약, U8-10 시안 낱말). 분류는 회색 글.
  *  INFO 는 «정상»의 증거가 아니다: 서버는 심각도 없이 온 audit 을 INFO 로 저장한다(STOP_CONFIRM_FAILED · PHONE_LEASE_TIMEOUT 등). 실패류 코드면 «주의» */
@@ -61,8 +70,8 @@ const Sev = ({ e }: { e: Ev }) => {
 const Kind = ({ e }: { e: Ev }) => <span className="hs-kind" data-kind={e.category}>{KIND_NAME[e.category] ?? '기타'}</span>;
 /** 서버가 저장한 문장. 서버가 모르는 로봇 사건이면 코드 원문은 접힌 상세에만 */
 /** plain = 접지 않음(로봇 탭 점검 상세 · 팀장 20:03): 코드는 줄 아래 작은 글(Row code)에 이미 있어 「상세」 접힘을 두지 않음 */
-const Said = ({ e, plain = false }: { e: Ev; plain?: boolean }) => { const t = told(e.message);
-  return <><span className="fh-wide">{t ? t.text : sentence(e.message)}</span>{t && !plain && <details className="lbl"><summary>상세</summary><span className="mono">{e.code || t.code}</span></details>}</>; };
+const Said = ({ e, plain = false }: { e: Ev; plain?: boolean }) => { const t = told(e.message), l = useLang(), x = evText(e, l);
+  return <><span className="fh-wide" translate={l === 'en' ? 'no' : undefined}>{x}</span>{t && !plain && <details className="lbl"><summary>상세</summary><span className="mono">{e.code || t.code}</span></details>}</>; };
 /** 사진 사건: PHOTO_STORED = 썸네일(누르면 원본 크기), 못 받으면 글로. PHOTO_STORE_FAILED = 사진 없음(성공처럼 보이지 않게). 이미지는 늦게 받아도 표·STOP 을 막지 않는다 */
 function Photo({ e }: { e: Ev }) {
   const [big, setBig] = useState(false), [bad, setBad] = useState(false), id = e.data?.photo_id;
