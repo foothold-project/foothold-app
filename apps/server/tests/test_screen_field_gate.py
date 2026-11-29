@@ -13,6 +13,9 @@ from .test_automatic_field_gate import relay  # noqa: F401
 from .test_realtime import state
 from .test_screen_safety_reason import runtime  # noqa: F401
 
+# robot_objects reads these Robot columns too (4a4bd8e2 and later); defaults match an unset DB row.
+UNSET = dict(equipment_tier=None, default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
+
 
 @pytest.mark.parametrize('value', ['OPEN', 'CLOSED', None])
 def test_agent_contract_accepts_field_gate(value):
@@ -43,8 +46,8 @@ def test_screen_state_passes_field_gate_and_old_agent_is_null(runtime):
 
 
 def summary(realtime, rid, owner, *, simulation=False):
-    robot = SimpleNamespace(id=UUID(rid), name='fake', model='unitree_go2', simulation=simulation,
-        owner_user_id=owner, serial='1234-test')
+    robot = SimpleNamespace(id=UUID(rid), name='fake', model='unitree_go2', simulation=simulation, demo=False,
+        owner_user_id=owner, serial='1234-test', **UNSET)
     user = SimpleNamespace(id=owner, org_id=uuid4(), role='OPERATOR')
     db = MagicMock()
     db.scalars.return_value = []
