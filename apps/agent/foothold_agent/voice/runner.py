@@ -88,6 +88,8 @@ class Runner:
         pre = (self.segmenter.pre + 2) * 480 / sound.CHUNK
         self.recent_marks = collections.deque(maxlen=int(pre) + 3)
         self.pending, self.pending_lock = 0, threading.Lock()  # 마이크 스레드 대답 중 아직 다 내지 않은 수
+        self.reply_spans = collections.deque(maxlen=8)  # [시작, 메아리 창 끝 (아직 내는 중이면 None)]
+        self.seg_from = None  # 지금 말 (앞 소리 포함) 의 첫 조각을 받은 시각
         self.player, self.play_q = None, queue.Queue()  # 마이크 스레드 대답을 내는 스레드
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
@@ -98,12 +100,23 @@ class Runner:
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
             log.warning('voice reply failed: %s', type(error).__name__)
 
+    def _overlaps_reply(self, start, end):
+        if start is None:
+            start = end
+        with self.pending_lock:
+            return any(a <= end and (b is None or start <= b) for a, b in self.reply_spans)
+
     def replying(self):
         return self.pending > 0
 
     def _played(self):
         # 메아리 창은 실제로 다 낸 뒤부터 (올리기 · 앞 대답이 늦어도 내 소리를 명령으로 받지 않게 · Codex 10 차 P2)
         self.echo_until = self.now() + 0.6
+        with self.pending_lock:
+            for span in self.reply_spans:
+                if span[1] is None:
+                    span[1] = self.echo_until - 0.3  # 받은 시각으로는 다 낸 뒤 0.3 s 까지 (방 울림 · 마이크 늦음)
+                    break
         until = self.flow.until
         if until is not None:  # 깨운 창은 대답 · 메아리 창이 끝난 뒤부터 다 쓴다 (닫혔으면 다시 열지 않음 · Codex 11 차 P2)
             self.flow.until = max(until, self.echo_until + self.flow.listen_s)
@@ -127,6 +140,7 @@ class Runner:
             # 내는 동안과 다 낸 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않고 정지만 본다 (Codex 8 · 10 차 P2).
             with self.pending_lock:
                 self.pending += 1
+                self.reply_spans.append([self.now(), None])  # 대답 · 메아리 창 (받은 시각으로 견줌)
             if not self.threaded_replies:  # 시험용: 그 자리에서 냄
                 try:
                     self._play(pcm)
@@ -197,6 +211,7 @@ class Runner:
             self.flow.until = None
             self.seg_marks = set()
             self.recent_marks.clear()
+            self.seg_from = None
             return
         busy = self._busy()
         mark = self._mark_now()
@@ -210,22 +225,26 @@ class Runner:
         # 지금과 다르면 그 말은 정지만 본다: 정지 · 풀기 · 반납 앞의 소리로 움직이지 않는다 (SF-02 · Codex 5 ~ 10 차 P1).
         marks = getattr(self.io, 'last_marks', None) or {mark}
         self.recent_marks.append(frozenset(marks))
+        at = getattr(self.io, 'last_at', None)  # 이 조각을 받은 시각 (Go2Dds 만 · 큐가 밀리면 지금과 다름)
         if not self.segmenter.speaking:
             # 말이 시작될 때 말 자르기가 앞 소리 (pre-roll) 를 붙이므로, 그 길이만큼 앞 조각의 세대도 넣어 둔다 (Codex 11 차 P1)
             self.seg_marks = set().union(*self.recent_marks)
+            self.seg_from = None if at is None else at - sound.CHUNK / sound.RATE  # 이 조각의 시작
         self.seg_marks |= set(marks)
         if busy:
             self.seg_busy = True
         elif not self.segmenter.speaking:
             self.seg_busy = False
-        if self.flow.expired():
+        if not self.replying() and self.flow.expired():  # 깨움 대답을 내는 동안은 창을 닫지 않는다 (Codex 12 차 P2)
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
         for utterance in map(sound.normalize, utterances):  # 작은 말은 키워서 받아쓰기 · 서버로
             old = bool(self.seg_marks - {mark})
-            echo = self.now() < self.echo_until or self.replying()
+            # 대답 · 메아리 창과 받은 시각이 겹치는 말: 받아쓰기가 밀려 나중에 처리돼도 메아리로 본다 (Codex 12 차 P2)
+            echo = self.now() < self.echo_until or self.replying() or (at is not None and self._overlaps_reply(self.seg_from, at))
             stop_only = echo or self.seg_busy or self._busy() or old
             self.seg_busy, self.seg_marks = busy, set().union(*self.recent_marks)
+            self.seg_from = None if at is None else at - sound.CHUNK / sound.RATE
             if stop_only:
                 # 앞 명령이 도는 중 · 대답 메아리 · 세대가 바뀌기 전 소리: 마이크는 정지 말만 듣는다 (SF-02). 다른 말은 버림.
                 heard = self.flow.local(utterance)

@@ -298,3 +298,16 @@ def test_gap_is_seen_from_arrival_times_even_when_queued():
     out = [next(gen), next(gen), next(gen)]
     dds.close()
     assert out[0][:1] == b'\1' and out[1] == b'' and out[2][:1] == b'\2'
+
+
+def test_hub_exit_refused_is_a_speaker_error():
+    # Codex 12 차 P2: 올리기는 됐어도 나오기 (4002) 를 본체가 받지 않으면 스피커 이상으로 알린다.
+    client = FakeClient({4002: 3104})
+    with pytest.raises(ConnectionError):
+        Hub(client, sleep=lambda s: None).play(pcm_of(0.2))
+    dds, box, seen = make()
+    dds.hub.client.codes[4002] = 3104
+    dds.hub.sleep = lambda s: None
+    with pytest.raises(ConnectionError):
+        dds.play(pcm_of(0.2))
+    assert seen[-1] == ('app', 'speaker_error')

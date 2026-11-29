@@ -808,3 +808,35 @@ def test_wake_window_opens_after_the_wake_reply(h):
         r.pending += 1
         r._played()
         assert flow.until is None
+
+
+def test_reply_echo_is_judged_by_capture_time(h):
+    # Codex 12 차 P2: 받아쓰기가 밀려 메아리 창이 지난 뒤 처리돼도, 대답하는 동안 받은 소리는 명령으로 쓰지 않는다.
+    relay = fake_relay([FORWARD])
+    io, clock, flow, a = make_runner(h, scripted_local(['헤이 풋홀드', '앞으로 가']), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        for part in (quiet(1), tone(0.6), quiet(0.6)):  # 깨움 → 대답 (그 자리에서 냄)
+            for i in range(0, len(part), 3200):
+                clock.t += 0.1
+                r.feed(part[i:i + 3200])
+        said = clock.t - 0.05  # 대답하는 동안 받은 소리
+        clock.t += 3  # 처리는 메아리 창 (0.6 s) 이 지난 뒤
+        io.last_at = said
+        for part in (tone(0.5), quiet(0.6)):
+            for i in range(0, len(part), 3200):
+                r.feed(part[i:i + 3200])
+    assert relay.sent == [] and [o for k, o in r.log if k == 'command'] == []
+
+
+def test_wake_window_is_not_expired_while_the_reply_is_pending(h):
+    # Codex 12 차 P2: 대답이 깨운 창 (6 s) 보다 오래 걸려도 그동안 창을 닫지 않는다.
+    relay = fake_relay([])
+    io, clock, flow, a = make_runner(h, scripted_local([]), relay)
+    with LoopThread() as loop:
+        r = Runner(io, flow, relay, a, loop, now=clock)
+        flow.until = clock.t + flow.listen_s
+        r.pending = 1  # 대답을 아직 내는 중
+        clock.t += 10
+        r.feed(quiet(0.1))
+        assert flow.until is not None and ('timeout', None) not in r.log

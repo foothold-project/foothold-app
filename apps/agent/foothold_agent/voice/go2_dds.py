@@ -87,8 +87,15 @@ class Hub:
                     if code != 0:
                         raise ConnectionError(f'audiohub upload {code}')
                 self.sleep(len(pcm) / (2 * RATE) + self.margin_s)
-            finally:
-                self._call(EXIT, {})
+            except BaseException:
+                try:
+                    self._call(EXIT, {})
+                except Exception:
+                    pass  # 앞 오류를 그대로 올린다 (나오기 실패가 가리지 않게)
+                raise
+            code = self._call(EXIT, {})
+            if code != 0:  # 본체가 megaphone 을 놓았다고 답하지 않음: 스피커 이상으로 알린다 (Codex 12 차 P2)
+                raise ConnectionError(f'audiohub exit {code}')
 
 
 def sdk_open(nic):
@@ -126,6 +133,7 @@ class Go2Dds:
         self.dropped = False
         self.mark_fn = None  # Runner 가 Actor.mark 를 넣는다
         self.last_marks = frozenset()
+        self.last_at = None  # 마지막 조각의 소리를 받은 시각 (Runner 가 메아리를 받은 시각으로 가림)
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
             self.decoder = decoder()
@@ -196,7 +204,7 @@ class Go2Dds:
             if self.speaker_ok:
                 self._set('go2', None)
             while len(buf) >= CHUNK * 2:
-                self.last_marks = frozenset(marks)
+                self.last_marks, self.last_at = frozenset(marks), at
                 yield buf[:CHUNK * 2]
                 buf = buf[CHUNK * 2:]
                 marks = {mark} if buf else set()
