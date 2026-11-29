@@ -9,7 +9,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server import api
-from apps.server.fh_server.models import Approval, Assignment, Event, Notification, Robot, Scenario, ScenarioVersion
+from apps.server.fh_server.models import Approval, Assignment, Event, MapVersion, Notification, Robot, Scenario, ScenarioVersion
+from apps.server.fh_server.ui1_factory import APPROVED_SHA, SIMULATOR_SHA
 from .test_maps import P, auth, maps, tree, upload, save
 from .legacy_approvals import pending_assignment
 
@@ -36,6 +37,30 @@ def listing(http, headers, **params):
     response = http.get(P + '/assignments', headers=headers, params=params)
     assert response.status_code == 200, response.text
     return response.json()['items']
+
+
+def test_factory_demo_map_revision_stays_simulation_only(maps, seeded):
+    http, admin, _ = maps
+    demo, _, _, old_map = scenario(http, admin)
+    ordinary, approved_floor, _, approved_map = scenario(http, admin)
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            old = db.get(MapVersion, UUID(old_map['id']))
+            old.provenance, old.image_sha256 = 'SIMULATION', SIMULATOR_SHA
+            db.get(MapVersion, UUID(approved_map['id'])).image_sha256 = APPROVED_SHA
+    finally:
+        engine.dispose()
+    path = P + '/scenarios/' + demo['id']
+    current = http.get(path, headers=admin)
+    points = [dict(point, floor_id=approved_floor, map_version_id=approved_map['id']) for point in demo['waypoints']]
+    revised = http.put(path, headers={**admin, 'If-Match': current.headers['etag']},
+        json={'name': demo['name'], 'waypoints': points, 'finish': demo['finish'], 'notes': demo['notes']})
+    assert revised.status_code == 200, revised.text
+    real = seeded['robots']['mine']
+    refused = assignment(http, admin, revised.json(), real)
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
+    assert assignment(http, admin, ordinary, real).status_code == 201
 
 
 def test_direct_pending_preview_decisions_notifications_and_history(maps, seeded):
