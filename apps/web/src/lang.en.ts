@@ -1300,6 +1300,9 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 모두 재개 · 돌려주기 단추(한 글 조각으로 그림 · App)
+  [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
+  [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)
   [/^(.+) 에 층$/, (m) => `Floor in ${m[1]}`],
   [/^«([^»]*)» 를 추가했습니다\. 「지도 스캔」 으로 지도를 만듭니다\.$/, (m) => `Added «${m[1]}». Press [Map scan] to make its map.`],

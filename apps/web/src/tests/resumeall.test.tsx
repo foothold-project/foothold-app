@@ -14,6 +14,7 @@ import { USERS, type Robot } from './fixtures';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { api } from '../api';
 import { rt } from '../rt';
+import { setLang, syncLang } from '../lang';
 import { HELD, NEWER, NO_RUN_HOLD, RUN_WAIT_MS, TAB_NOTE, ZERO_HOLD_MS, canTake } from '../fleetunlock';
 import { NOTHING_HELD, returnOp } from '../screens/u4/robotu4';
 
@@ -459,6 +460,21 @@ describe('결정 78 · 「모두 재개」', () => {
     expect($('[data-held-give="d1"]')).toBeNull();
     const c = of('d1').filter((t) => t === 'cmd').length; tick(1000);
     expect(of('d1').filter((t) => t === 'cmd').length).toBe(c);
+  });
+  it('[조정 18:47] 영어: 「모두 재개 (N 대)」 = Resume all (N) · 「돌려주기 (N 대)」 = Give back (N)', async () => {
+    mount();
+    stopAll();
+    act(() => { push('d1', PAUSED('d1')); push('s1', PAUSED('s1')); });
+    const n = resAll()!.textContent!.match(/\((\d+) 대\)/)![1];
+    const off = syncLang(box);
+    await act(async () => { setLang('en'); });
+    try {
+      expect(resAll()!.textContent).toBe(`Resume all (${n})`);
+      await act(async () => { setLang('ko'); });
+      click(resAll()!); tick(500);
+      await act(async () => { setLang('en'); });
+      expect($('[data-held-give-all]')!.textContent).toBe('Give back (2)');
+    } finally { await act(async () => { setLang('ko'); }); off(); }
   });
   it('[reviewer M6] 로그아웃(disconnect) 은 남은 조종 고리 등록도 비움 → 다음 세션 모두 재개 뒤 0 이 나감', () => {
     mount();
