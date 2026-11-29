@@ -9,7 +9,7 @@ import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightN
 import { follow, robotLight, type Held } from './tileview';
 import { GROUP, IC, ic, isFake, stateWord, type TileFacts } from './u5';
 import { controlPick } from '../screens/control';
-import { routeOf, runOf, type Route } from '../screens/u4/route';
+import { routeOf, runOf, type Route, type Run } from '../screens/u4/route';
 
 const ST_COL = { walk: 0x00c389, link: 0xf2b705, rest: 0x4c9bff, bad: 0xff4d4f, idle: 0xa9b8c6 } as const;
 /** 지도 보기 로봇 모형 배율(시안 data-site scale 20 → 12 · 팀장 02:03 «모형이 큼» · 점 · 줄기와 어울리게). 고리 · 빛 웅덩이도 이 배율 */
@@ -65,17 +65,17 @@ export function overlapMarks(lines: RouteLine[], m = ROUTE_NEAR_M): P2[] {
   }
   return out;
 }
-/** 지금 임무 중인 로봇(가짜 로봇 빼고)의 동선. 로봇 · 임무 이름 · 배정 id · 실행 판 id 마다 한 번 받아 둠(바뀌면 새로). 받는 중이면 그 로봇은 아직 없음 */
+/** 지금 임무 중인 로봇(가짜 로봇 빼고)의 동선. 로봇 · 임무 이름 · 배정 id · 실행 판 id · 시나리오 id · 판 번호마다 한 번 받아 둠(바뀌면 새로). 받는 중이면 그 로봇은 아직 없음 */
 export function useRunRoutes(all: TileFacts[], cancel?: AbortSignal) {
-  const want = all.flatMap((f) => { const r = isFake(f.x.id) ? null : runOf(f.x, rt.get(f.x.id).state?.run); return r?.name ? [[f.x.id, r.name, r.assignment ?? '', r.version ?? ''] as const] : []; });
-  const k4 = (id: string, n: string, a: string, v: string) => `${id}\u0000${n}\u0000${a}\u0000${v}`, key = want.map((w) => k4(...w)).join('\u0001');
+  const want = all.flatMap((f) => { const r = isFake(f.x.id) ? null : runOf(f.x, rt.get(f.x.id).state?.run); return r?.name ? [{ id: f.x.id, r }] : []; });
+  const k4 = ({ id, r }: { id: string; r: Run }) => [id, r.name, r.assignment ?? '', r.version ?? '', r.scenario ?? '', r.scenarioVersion ?? ''].join('\u0000'), key = want.map(k4).join('\u0001');
   const got = useRef(new Map<string, Route>()), alive = useRef(true), [, bump] = useState(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    for (const [id, n, a, v] of want) { const k = k4(id, n, a, v); if (got.current.has(k)) continue;
-      got.current.set(k, { why: '받는 중' }); routeOf(id, n, cancel, a || null).then((r) => { got.current.set(k, r); if (alive.current) bump((x) => x + 1); }); }
+    for (const w of want) { const k = k4(w); if (got.current.has(k)) continue;
+      got.current.set(k, { why: '받는 중' }); routeOf(w.id, w.r.name, cancel, w.r).then((r) => { got.current.set(k, r); if (alive.current) bump((x) => x + 1); }); }
   }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return new Map(want.map((w) => [w[0], got.current.get(k4(...w))] as const));
+  return new Map(want.map((w) => [w.id, got.current.get(k4(w))] as const));
 }
 /** 바닥에 눕힌 얇은 띠(시안 site3d.js ribbon) */
 function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number) {

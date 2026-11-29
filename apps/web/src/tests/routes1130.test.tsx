@@ -101,7 +101,7 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
   const plan = () => vi.spyOn(api, 'plan').mockImplementation(async (_k, id) => scen(id as string, [wp(Number(String(id).slice(1)), 0), wp(9, 9)]) as never);
   it('같은 이름 넷 가운데 assignment_id 와 같은 배정(그 시나리오 · 판)을 받음', async () => {
     vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
-    const r = await routeOf('k1', '순찰', undefined, 'a3');
+    const r = await routeOf('k1', '순찰', undefined, { assignment: 'a3' });
     expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s3', 3]]);
     expect('wps' in r && r.wps[0].x).toBe(3);
   });
@@ -115,9 +115,9 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
   });
   it('assignment_id 가 목록에 없으면 이름으로: 여럿 = 같은 까닭 · 하나 = 그 배정', async () => {
     const A = vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
-    expect(await routeOf('k1', '순찰', undefined, 'zz')).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', '순찰', undefined, { assignment: 'zz' })).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
     A.mockResolvedValue([four[0]]);
-    expect('wps' in await routeOf('k1', '순찰', undefined, 'zz')).toBe(true);
+    expect('wps' in await routeOf('k1', '순찰', undefined, { assignment: 'zz' })).toBe(true);
     expect(P.mock.lastCall?.[1]).toBe('s1');
   });
   it('runOf 가 current_run.assignment_id 를 넘김(없음 · null 이면 키 없음)', () => {
@@ -129,20 +129,50 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
     expect(runOf(r, null)?.version).toBe('v2');
     expect(runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: null } } as unknown as Robot, null)).not.toHaveProperty('version');
   });
-  // W33: 판 id 로 지점을 받는 웹 길이 서버에 없음(GET /scenarios/{id}?version=번호 뿐 · 배정 · 시나리오 답에 판 id 없음) → 판 id 만 있으면 이름으로
+  // W33: 실행 판 = current_run.scenario_id + scenario_version(서버 589e19df) → GET /scenarios/{id}?version=번호. 판 id(uuid)만 있으면 이름으로
+  it('실행 판(scenario_id + scenario_version)이 같은 이름 넷 · assignment_id 보다 먼저 · 그 판 번호로 받음 · 배정 목록은 부르지 않음', async () => {
+    const A = vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
+    const r = runOf({ run: { ...cur('순찰'), assignment_id: 'a1', scenario_version_id: 'v7', scenario_id: 's4', scenario_version: 7 } } as unknown as Robot, null)!;
+    expect([r.scenario, r.scenarioVersion]).toEqual(['s4', 7]);
+    const got = await routeOf('k1', r.name, undefined, r);
+    expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s4', 7]]);
+    expect('wps' in got && got.wps[0].x).toBe(4);
+    expect(A).not.toHaveBeenCalled();
+  });
+  it('시뮬 실행(assignment_id null) + 실행 판 = 같은 이름 넷이어도 그 판 하나', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
+    const r = runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: 'v2', scenario_id: 's2', scenario_version: 2 } } as unknown as Robot, null)!;
+    expect('wps' in await routeOf('k1', r.name, undefined, r)).toBe(true);
+    expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s2', 2]]);
+  });
+  it('실행 판 받기 실패(404) → assignment_id 배정 → 그것도 없으면 이름(같은 까닭)', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue(four);
+    const P = vi.spyOn(api, 'plan').mockImplementation(async (_k, id, v) => { if (v === 9) throw new Error('404'); return scen(id as string, [wp(Number(String(id).slice(1)), 0), wp(9, 9)]) as never; });
+    expect('wps' in await routeOf('k1', '순찰', undefined, { scenario: 's1', scenarioVersion: 9, assignment: 'a3' })).toBe(true);
+    expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s1', 9], ['s3', 3]]);
+    expect(await routeOf('k1', '순찰', undefined, { scenario: 's1', scenarioVersion: 9 })).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', '다른 임무', undefined, { scenario: 's1', scenarioVersion: 9 })).toEqual({ why: '이 임무의 배정을 찾지 못했습니다' });
+  });
+  it('scenario_id 나 scenario_version 하나만 있으면 실행 판 건너뜀', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue(four); const P = plan();
+    expect(await routeOf('k1', '순찰', undefined, { scenario: 's1' })).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', '순찰', undefined, { scenarioVersion: 1 })).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(P).not.toHaveBeenCalled();
+  });
+  // 판 id(uuid)만 있을 때(서버 589e19df 이전 응답)
   it('시뮬 실행(assignment_id null + scenario_version_id 만): 이름 하나면 그 배정 · 여럿이면 같은 까닭', async () => {
     const sim = runOf({ run: { ...cur('순찰'), assignment_id: null, scenario_version_id: 'v9' } } as unknown as Robot, null)!;
     expect([sim.assignment, sim.version]).toEqual([undefined, 'v9']);
     const A = vi.spyOn(api, 'assignments').mockResolvedValue([four[2]]); const P = plan();
-    expect('wps' in await routeOf('k1', sim.name, undefined, sim.assignment)).toBe(true);
+    expect('wps' in await routeOf('k1', sim.name, undefined, sim)).toBe(true);
     expect(P.mock.lastCall?.[1]).toBe('s3');
     A.mockResolvedValue(four);
-    expect(await routeOf('k1', sim.name, undefined, sim.assignment)).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
+    expect(await routeOf('k1', sim.name, undefined, sim)).toEqual({ why: '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다' });
   });
-  it('지도 보기: 같은 배정이어도 실행 판 id 가 바뀌면 다시 받음', async () => {
+  it('지도 보기: 같은 배정이어도 실행 판 id · 시나리오 판이 바뀌면 다시 받음', async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     const A = vi.spyOn(api, 'assignments').mockResolvedValue(four); plan();
-    const rs = (v: string): Robot[] => [{ id: 'k1', name: 'K-01', owner: 'u-lee', battery: 80, online: true, seenAt: '', status: 'RUNNING', mission: '순찰 1/3', run: { ...cur('순찰'), assignment_id: 'a2', scenario_version_id: v } as never }];
+    const rs = (v: string, sv?: number): Robot[] => [{ id: 'k1', name: 'K-01', owner: 'u-lee', battery: 80, online: true, seenAt: '', status: 'RUNNING', mission: '순찰 1/3', run: { ...cur('순찰'), assignment_id: 'a2', scenario_version_id: v, ...(sv ? { scenario_id: 's4', scenario_version: sv } : {}) } as never }];
     location.hash = ''; fleetView.v = 'tiles';
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs('v1')} />); });
@@ -158,6 +188,10 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
     await act(async () => {}); await act(async () => {});
     expect(A).toHaveBeenCalledTimes(2);
     expect($('.u5 .big').dataset.routes).toBe('1');
+    const P = vi.mocked(api.plan); P.mockClear();
+    act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs('v2', 5)} />); });   // 실행 판 번호가 생기면 그 판으로 다시
+    await act(async () => {}); await act(async () => {});
+    expect(P.mock.calls.map((c) => [c[1], c[2]])).toEqual([['s4', 5]]);
   });
   it('지도 보기: 같은 이름 넷 + assignment_id = 동선 그림 · 「임무 중 1 대」 · assignment_id 없으면 동선 0', async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
