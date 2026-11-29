@@ -33,6 +33,7 @@ HISTORY_DIR = 'sim-history'
 JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
 ZONE = ZoneInfo('Asia/Seoul')
 FAIL_TEXT = {'ROBOT_FALLEN': '시뮬에서 넘어짐', 'NAV_TIMEOUT': '이동 시간 초과', 'NO_PATH': '지도에 갈 길 없음'}
+FAIL_TEXT['SIM_REHEARSAL_STOP'] = '예행 중 작업 통로 정지 신호를 적용함'
 
 
 class HistoryRefused(ValueError):
@@ -74,16 +75,20 @@ def scenario_plan(factory, org_id, robot_id, scenario_id, version):
             row, plan = fixed_scenario(db, robot, scenario_id, version, reject)
         except ReportRejected as exc:
             raise HistoryRefused('scenario not executable: ' + str(exc)) from None
-        if len(plan.map_proofs) != 1:
-            raise HistoryRefused('multi-floor scenarios are not replayed')
-        proof = plan.map_proofs[0]
-        return dict(scenario_id=str(scenario_id), version=version, name=row.name,
-                    floor_id=str(proof.floor_id), map_version_id=str(proof.map_version_id),
-                    map_proof=proof.model_dump(mode='json'),
-                    finish=plan.finish.model_dump(mode='json'),
-                    waypoints=[dict(idx=i, x=p.x, y=p.y, yaw=p.yaw, waypoint_ref=p.waypoint_ref,
-                                    mission_id=str(p.mission_id), mission_version=p.mission_version,
-                                    mission_name=p.mission_name) for i, p in enumerate(plan.waypoints)])
+        return plan_data(row.name, scenario_id, version, plan)
+
+
+def plan_data(name, scenario_id, version, plan):
+    if len(plan.map_proofs) != 1:
+        raise HistoryRefused('multi-floor scenarios are not replayed')
+    proof = plan.map_proofs[0]
+    return dict(scenario_id=str(scenario_id), version=version, name=name,
+                floor_id=str(proof.floor_id), map_version_id=str(proof.map_version_id),
+                map_proof=proof.model_dump(mode='json'),
+                finish=plan.finish.model_dump(mode='json'),
+                waypoints=[dict(idx=i, x=p.x, y=p.y, yaw=p.yaw, waypoint_ref=p.waypoint_ref,
+                                mission_id=str(p.mission_id), mission_version=p.mission_version,
+                                mission_name=p.mission_name) for i, p in enumerate(plan.waypoints)])
 
 
 def window(episode, t):
@@ -118,7 +123,8 @@ class _Rejected(Exception):
     """A report of the run was refused: roll the whole run back."""
 
 
-def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None, video_cache=None):
+def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None,
+              video_cache=None, prepare=None):
     """One measured episode as one past run, committed as one transaction. Returns {status, run_id[, code]}.
     WRITTEN · EXISTS (same batch/start already written) · BUSY (a live run is active) · REJECTED (nothing kept).
     An interruption or error mid-run also keeps nothing, so no open history run can block the live robot."""
@@ -141,6 +147,8 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
             return dict(status='BUSY', run_id=str(run_id))
     provenance = dict(source=SOURCE, batch=batch, map=episode['map'], seed=episode['seed'],
                       battery_start=episode['battery_start'], derived=['at'])
+    if 'rehearsal' in episode:
+        provenance['rehearsal'] = episode['rehearsal']
     reports, total, staged, published = [], len(plan['waypoints']), [], []
 
     def log(key, t):
@@ -177,7 +185,7 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
     with TemporaryDirectory(prefix='.sim-history-', dir=files_root) as stage:
         try:
             return _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user,
-                          provenance, reports, total, end_t, log, publish)
+                          provenance, reports, total, end_t, log, publish, prepare)
         except BaseException:
             for path in published:
                 path.unlink(missing_ok=True)
@@ -185,7 +193,7 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
 
 
 def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
-           reports, total, end_t, log, publish):
+           reports, total, end_t, log, publish, prepare):
     def put(t, msg):
         reports.append((float(t), msg))
 
@@ -217,6 +225,12 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
             value = dict(distance_m=round(float(alert['distance_m']), 1), deviation_m=alert.get('deviation_m'))
         elif alert['code'] == 'BATTERY_LOW':
             value = dict(soc=round(float(alert['soc']), 1), battery_low_pct=alert.get('battery_low_pct'))
+        elif alert['code'] == 'SIM_JOINT_HOT':
+            value = dict(temp_c=alert['temp_c'], threshold_c=alert['threshold_c'],
+                         reason=f"{alert['temp_c']:.1f} °C")
+        elif alert['code'] == 'SIM_ROUTE_CONFLICT':
+            value = dict(distance_m=alert['distance_m'], threshold_m=alert['threshold_m'],
+                         peer_robot_id=alert['peer_robot_id'], detection='aligned_sim_traces')
         else:
             raise HistoryRefused('unknown alert ' + str(alert['code']))
         put(alert['t'], ev(alert['code'], 'WARN', dict(run_id=str(run_id), **value, clip=True,
@@ -249,6 +263,8 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 return dict(status='EXISTS', run_id=str(run_id))
             if db.scalar(select(Run.id).where(Run.robot_id == robot_id, Run.status.not_in(TERMINAL))) is not None:
                 return dict(status='BUSY', run_id=str(run_id))
+            if prepare is not None:
+                prepare(db, run_id)
             for seq, (t, msg) in enumerate(reports, start=1):
                 stamp = {'agent_instance_id': str(instance), 'report_seq': seq, 'monotonic_s': t}
                 if msg.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):

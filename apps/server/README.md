@@ -48,6 +48,32 @@ SELECT/INSERT 및 시퀀스 사용 권한만 부여한다. `fh_app`은 도메인
 예외로 `auth_rate_windows`의 요약 완료 카운터 정리에만 DELETE를 허용한다.
 기존 역할이 있으면 bootstrap은 중단하므로 관리자가 역할 상속·기존 권한을 검토해야 한다.
 
+## 공정동 A 30일 모의 예행
+
+공정동 A 1층의 승인 지도와 등록된 `l1-inspection` 프리셋, 같은 조직의 시뮬 로봇 두 대가 필요하다.
+오전 로봇과 교대 로봇을 이 순서로 지정한다. 첫날은 프리셋, 다음 29일은 날짜별로 생성한 경로와 일정으로 각각 MuJoCo를 실행한다.
+설정 탭의 현장 혼잡 시간에 걸리는 순찰은 혼잡이 끝난 뒤 입구 통로를 확인한다. 예행 임무의 지점 작업은 이동·기록용이다.
+
+```sh
+PYTHONPATH=.:apps/agent python -m apps.server.tools.sim_daily_history \
+  --batch "$FH_HISTORY_BATCH" --out "$FH_HISTORY_OUT" --seed 1129 \
+  --end-date "$FH_HISTORY_LAST_KST_DATE" --robot "$FH_AM_SIM_ROBOT" "$FH_PM_SIM_ROBOT" --dry-run
+```
+
+`FH_DATABASE_URL`, `FH_ORG_ID`, `FH_FILES_ROOT`를 격리 사본에 맞춘다.
+MuJoCo 실행에 `FH_SIM_SRC`, `FH_SIM_ORT_NODE`가 필요하다. 별도 정책 폴더를 쓰면 `FH_SIM_POLICY_DIR`를 지정한다.
+영상에는 MuJoCo가 설치된 `FH_VIDEO_PYTHON`, H.264를 지원하는 `FH_FFMPEG`, 헤드리스 Linux에서는 `MUJOCO_GL=egl`을 사용한다.
+
+`manifest.json`의 30일 시간·경로·사건을 검토한 뒤 같은 인자로 `--apply`를 실행한다.
+쓰기 전에 미디어 해시와 계획을 대조하고 `before-apply.pgdump`를 만든다.
+앱 역할로 백업할 수 없으면 동일 DB에 연결하는 `FH_MIGRATE_DATABASE_URL`을 적용 명령에 넘긴다.
+임무·시나리오·일정·실행·사건은 실행 한 건마다 함께 커밋된다. 중단 뒤 동일 적용 명령을 반복할 수 있다.
+출력 폴더에는 DB 덤프와 관절·영상 기록이 있으므로 접근을 제한한다.
+
+배터리와 관절 온도는 지정한 초기 상태에서 물리 걸음을 따라 계산한다. 정지 신호와 외부 전도는 예행에서 입력한다.
+경로 사건은 같은 시각의 두 독립 주행 궤적이 0.85 m 이내에 들어오면 기록하며, 두 궤적을 같은 시뮬 카메라에 담는다.
+기록 탭 재생은 A19의 사건 영상·관절 기록 조회를 쓴다.
+
 ## 구현 범위·계약
 
 - 웹 로그인·로그아웃, `/me` 조회/수정·비밀번호 변경, 계정 관리·기기 세션 폐기.
