@@ -3,11 +3,16 @@
 만들 때 (POST /users temp_password) 와 같은 규칙: 화면이 12 자를 만들어 보내고 서버는 1~1024 자만 본다.
 서버는 204 로 끝내고 비밀번호를 어디에도 돌려주거나 적지 않는다.
 """
+import time
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+import pytest
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session as DBSession
 
-from apps.server.fh_server.models import Event, Session, User
+from apps.server.fh_server import api
+from apps.server.fh_server.models import Event, PhonePass, PhoneRevocation, Session, User, now
 from apps.server.fh_server.security import verify_password
 from .conftest import login
 
@@ -88,4 +93,49 @@ def test_locked_user_reset_stays_locked(client, seeded):
         user = db.get(User, seeded['users']['locked'])
         assert user.locked
         assert verify_password(NEW, user.password_hash)
+    engine.dispose()
+
+
+def test_reset_recalls_target_phone_passes(client, seeded):
+    # 웹 세션만이 아니라 대상의 휴대폰 출입증도 회수한다 (recall_passes).
+    engine = create_engine(seeded['urls']['migrate'])
+    current = int(time.time())
+    with DBSession(engine) as db:
+        mine = PhonePass(org_id=seeded['org'], user_id=seeded['users']['one'], device=uuid4(),
+                         robot_id=seeded['robots']['mine'], purpose='control', jti=uuid4(), iat=current, exp=current + 600)
+        other = PhonePass(org_id=seeded['org'], user_id=seeded['users']['two'], device=uuid4(),
+                          robot_id=seeded['robots']['theirs'], purpose='control', jti=uuid4(), iat=current, exp=current + 600)
+        db.add_all([mine, other])
+        db.commit()
+        mine_jti, other_jti = mine.jti, other.jti
+    admin = csrf(client)
+    assert reset(client, seeded['users']['one'], admin).status_code == 204
+    with DBSession(engine) as db:
+        recalled = set(db.scalars(select(PhoneRevocation.jti)))
+    engine.dispose()
+    assert mine_jti in recalled
+    assert other_jti not in recalled
+
+
+@pytest.mark.parametrize('change', [{'locked': True}, {'archived_at': 'now'}])
+def test_actor_locked_after_authentication_is_rechecked(client, seeded, monkeypatch, change):
+    # 로그인 확인과 변경 사이에 총괄이 잠기거나 보관되면, 조직 잠금 뒤 다시 읽어 거절한다 (admin_change).
+    admin = csrf(client)
+    engine = create_engine(seeded['urls']['migrate'])
+    values = {key: now() if value == 'now' else value for key, value in change.items()}
+    real = api.authorize
+
+    def authorize(user, permission, robot=None):
+        result = real(user, permission, robot)
+        if permission == 'LOGIN' and user.id == seeded['users']['admin']:
+            with engine.begin() as conn:
+                conn.execute(update(User).where(User.id == user.id).values(**values))
+        return result
+
+    monkeypatch.setattr(api, 'authorize', authorize)
+    result = reset(client, seeded['users']['one'], admin)
+    monkeypatch.setattr(api, 'authorize', real)
+    assert result.status_code == 401, result.text
+    with DBSession(engine) as db:
+        assert verify_password('fake-test-password', db.get(User, seeded['users']['one']).password_hash)
     engine.dispose()
