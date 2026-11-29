@@ -10,6 +10,8 @@ import { App } from '../App';
 import { holderOf, rt } from '../rt';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
+import { sim } from '../phone';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS;
@@ -215,5 +217,49 @@ describe('모두 정지 후보: 조종권 holder · 움직임이 있으면 끝�
     expect(bar().textContent).toBe('K1 정지');   // 로봇 탭: 글 = 멈출 한 대(「모두 정지」 아님 · reviewer 16:05)
     act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
     expect(sent()).toEqual(['k1']);
+  });
+
+  // 조정 16:16 낮음 1 · 2: 머리 STOP 이 내 시뮬로 가면 글 = 그 시뮬 슬롯 이름(「모두 정지」 아님 · 누르면 그 한 슬롯만 멈춤)
+  const SX = { robot_id: 'sx', generation: 1, owner_id: 'u-kim', world_id: 'w', simulation: true, state: 'RUNNING', agent_address: '' };
+  const pcAt = async (hash: string, list: Robot[]) => {
+    pcBoard.on = false;
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = hash;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={list} />); });
+    w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
+    act(() => { w.open(); list.forEach((r) => w.recv(state(r.id, { latched: false }))); });
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+  };
+  it('[낮음 1] 대상 없는 탭에서 내 시뮬이 떠 있으면 글 = 「<시뮬 이름> 정지」 · 누르면 그 슬롯만 · 영어도 같은 대상', async () => {
+    vi.spyOn(sim, 'live').mockReturnValue(SX as never);
+    const simStop = vi.spyOn(sim, 'stop').mockImplementation(() => {});
+    await pcAt('#/history', [R('k5', { owner: 'u-lee', ownerName: '이OO' }), R('sx', { sim: true, owner: 'u-kim', name: '시뮬 로봇 2' })]);
+    expect(bar().textContent).toBe('시뮬 로봇 2 정지');
+    expect(en('시뮬 로봇 2 정지')).toBe('Stop sim robot 2');
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(simStop).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([]);
+  });
+  it('[낮음 1] 목록에 아직 없는(띄우는 중) 내 시뮬도 「모두 정지」 가 아니라 시뮬 이름', async () => {
+    vi.spyOn(sim, 'live').mockReturnValue(SX as never);
+    vi.spyOn(sim, 'stop').mockImplementation(() => {});
+    await pcAt('#/history', [R('k5', { owner: 'u-lee', ownerName: '이OO' })]);
+    expect(bar().textContent).not.toBe('모두 정지');
+    expect(bar().textContent).toMatch(/^시뮬 로봇( \d+)? 정지$/);
+    expect(en(bar().textContent!)).toMatch(/^Stop sim robot( \d+)?$/);
+  });
+  // reviewer N3(살아남은 변이: stopGoes 의 `toSim || !canStop ? null` 지움): 로봇 탭이 못 멈추는 로봇이고 내 시뮬이 떠 있으면 누름은 시뮬로 → 글도 시뮬
+  it('[reviewer N3] 로봇 탭 = 못 멈추는 로봇(K6) · 내 시뮬 떠 있음 → 글은 K6 아님 · 실제로 멈추는 시뮬 이름', async () => {
+    vi.spyOn(sim, 'live').mockReturnValue(SX as never);
+    const simStop = vi.spyOn(sim, 'stop').mockImplementation(() => {});
+    await pcAt('#/fleet', [R('k6', { sim: true, owner: 'u-lee', ownerName: '이OO', demo: false })]);
+    expect(box.querySelector('[data-robot-head]')?.getAttribute('data-robot-head')).toBe('k6');
+    expect(bar().textContent).not.toContain('K6');
+    expect(bar().textContent).toMatch(/^시뮬 로봇( \d+)? 정지$/);
+    act(() => { bar().click(); }); act(() => { vi.advanceTimersByTime(50); });
+    expect(simStop).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([]);
   });
 });

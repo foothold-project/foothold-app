@@ -1422,6 +1422,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
+  [/^시뮬 로봇( \d+)? 정지$/, (m) => `Stop sim robot${m[1] ?? ''}`],   // 머리 STOP 이 내 시뮬 한 슬롯으로 갈 때(App simLabel)
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
   [/^(.+) \(마지막 위치\)$/, (m) => `${m[1]} (last known)`],   // 지도 보기 오른쪽 칸(현장 이름은 그대로)
   [/^(.+) · 다시 연결 중$/, (m) => `${m[1]} · Reconnecting`],   // 관제 알림 카드(앞은 현장 · 충전소 이름)
