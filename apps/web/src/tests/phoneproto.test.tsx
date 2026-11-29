@@ -342,6 +342,25 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
     expect(7 * 44).toBeLessThanOrEqual(360 - 24);
   });
+  it('u1 손잡이 둘(세로): 320~430 폭 어디서도 닿는 칸이 겹치지 않음 · 크기 96~118 · 사이 12 이상 · 정지 칸과도 떨어짐', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css);
+    // 세로 규칙: 크기 = clamp(96, (폭 - 왼 - 오른 - 사이 12)/2, 118), 좁은 폭(343 이하)은 왼 · 오른 여백을 줄인 둘째 규칙
+    expect(rule(p, '.proto.u1d')).toBe('--u1-stick:clamp(96px,calc((100vw - 22px - 118px - 12px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)) / 2),118px)');
+    expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick)');
+    const narrow = /@media \(orientation:portrait\) and \(max-width:343px\)\{\n([^@]*?)\n\}/.exec(css)![1];
+    expect(rule(narrow, '.proto.u1d')).toBe('--u1-stick:clamp(96px,calc((100vw - 8px - 108px - 12px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)) / 2),118px)');
+    expect(rule(narrow, '.u1d .stick.v')).toBe('left:calc(8px + env(safe-area-inset-left,0px))');
+    expect(rule(narrow, '.u1d .stick.h')).toBe('right:calc(108px + env(safe-area-inset-right,0px))');
+    // 위 값으로 폭마다 계산: 두 칸 사이 ≥ 12, 크기 96~118, 오른 칸 끝 ≤ 정지 왼끝(폭 - 12 - 92)
+    for (let w = 320; w <= 430; w++) {
+      const [l, r] = w <= 343 ? [8, 108] : [22, 118];
+      const s = Math.min(118, Math.max(96, (w - l - r - 12) / 2));
+      const gap = (w - r - s) - (l + s);
+      expect(s, `폭 ${w}`).toBeGreaterThanOrEqual(96);
+      expect(gap, `폭 ${w}`).toBeGreaterThanOrEqual(12);
+      expect(w - r, `폭 ${w}`).toBeLessThanOrEqual(w - 12 - 92);
+    }
+  });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;
     expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);

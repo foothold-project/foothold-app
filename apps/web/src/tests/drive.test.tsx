@@ -1584,6 +1584,27 @@ describe('폰 조종 앱 틀', () => {
     return { el, held };
   };
   const FWD = 1.5;   // 0.89 는 문턱(0.5) 위 → 실기 표 값 1.5
+  it('두 조이스틱(세로 폰 손잡이 크기만 u1.app.css 가 줄임): 서로 다른 형제 칸 · 겹쳐 담기지 않음 · 한쪽을 누르면 그 칸만 손가락을 잡고 다른 쪽 축은 0', () => {
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7'); ready();
+    const v = $('[aria-label="이동 조이스틱"]'), h = $('[aria-label="회전 조이스틱"]');
+    expect(v).not.toBe(h);
+    expect(v.parentElement).toBe(h.parentElement);
+    expect(v.parentElement!.matches('.u1d')).toBe(true);
+    expect(v.contains(h) || h.contains(v)).toBe(false);
+    expect([v.className, h.className]).toEqual(['dv-stick v stick', 'dv-stick h stick']);
+    const cap = new Map<Element, number[]>();
+    for (const el of [v, h]) {
+      el.getBoundingClientRect = () => ({ top: 0, left: 0, width: 96, height: 96 }) as DOMRect;   // 세로 폰 최소 96
+      Object.assign(el, { setPointerCapture: (i: number) => cap.set(el, [...(cap.get(el) ?? []), i]), hasPointerCapture: () => false, releasePointerCapture() {} });
+    }
+    pe('pointerdown', v, 48, 5, 7); tick(100);
+    expect(cap.get(v)).toEqual([7]);
+    expect(cap.get(h)).toBeUndefined();
+    expect((lastAxes() as number[])[0]).toBeGreaterThan(0);
+    expect((lastAxes() as number[])[2]).toBe(0);                // 회전 축은 손대지 않음
+    pe('pointerup', v, 48, 5, 7); tick(100);
+    expect(lastAxes()).toEqual([0, 0, 0]);
+  });
   // [B1] 시트·⋯ 가 조이스틱을 가리는 네 경우: 열기·전환·닫기·⋯ 열기
   for (const [name, before, act_] of [
     ['시트 열기', () => {}, () => click(btn('지도·목표'))],
