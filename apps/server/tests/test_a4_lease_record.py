@@ -17,7 +17,7 @@ from .test_realtime import agent, app_token, drain_audit, receive, reply, rt, sc
 def test_contract_duration_only_on_request_and_nullable():
     rid = str(uuid4())
     base = {'id': 'x', 'robot': rid}
-    for value in (None, 'M30', 'H1', 'TODAY', 'URGENT10'):
+    for value in (None, 'URGENT', 'H1', 'TODAY', 'PERMANENT'):
         assert C.ScreenLease.model_validate({**base, 't': 'lease.request', 'duration': value}).duration == value
     assert C.ScreenLease.model_validate({**base, 't': 'lease.request'}).duration is None
     with pytest.raises(ValueError):
