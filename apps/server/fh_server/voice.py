@@ -31,41 +31,36 @@ DRIVES = {
     'turn_around': ([0.0, 0.0, 0.8], 3.9),  # 약 180 도
 }
 
-# 낱말표: 띄어쓰기 · 문장부호를 지운 글에서 찾는다. 정지가 하나라도 들리면 정지 (안전 쪽).
+# 정지: 띄어쓰기 · 문장부호를 지운 글 어디에든 있으면 정지 (안전 쪽, 「전진 말고 멈춰」 · 「멈추지 마」 도 정지).
+STOP_WORDS = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만')
+# 그 밖: 말 전체가 정해진 말 (+ 높임 · 부탁 끝말) 일 때만 (Codex 07203ea8 P1: 「앞으로도 잘 부탁해」 를 전진으로
+# 읽지 않는다. 「전진하지 마」 · 「전진 후진」 도 명령 없음).
 WORDS = {
-    'stop': ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', '그만'),
-    'return': ('복귀', '돌아와', '귀환', '충전하러', '집으로'),
-    'resume': ('재개', '계속'),
-    'turn_left': ('왼쪽으로돌', '좌회전', '왼쪽돌'),
-    'turn_right': ('오른쪽으로돌', '우회전', '오른쪽돌'),
-    'turn_around': ('돌아', '뒤로돌', '반대로'),
-    'left': ('왼쪽', '좌로'),
-    'right': ('오른쪽', '우로'),
-    'back': ('후진', '뒤로'),
-    'forward': ('전진', '앞으로', '직진'),
+    'stop': STOP_WORDS,
+    'return': ('복귀', '돌아와', '귀환', '충전하러가', '집으로가', '집으로'),
+    'resume': ('재개', '계속', '계속가'),
+    'turn_left': ('왼쪽으로돌아', '좌회전', '왼쪽돌아'),
+    'turn_right': ('오른쪽으로돌아', '우회전', '오른쪽돌아'),
+    'turn_around': ('돌아', '뒤로돌아', '반대로', '반대로돌아'),
+    'left': ('왼쪽', '왼쪽으로', '좌로', '왼쪽으로가'),
+    'right': ('오른쪽', '오른쪽으로', '우로', '오른쪽으로가'),
+    'back': ('후진', '뒤로', '뒤로가'),
+    'forward': ('전진', '앞으로', '앞으로가', '직진'),
     'sit': ('앉아', '엎드려'),
     'stand': ('일어나', '일어서'),
 }
-# 더 긴 뜻이 짧은 뜻을 덮는다 (왼쪽으로 돌아 = turn_left, 돌아와 = return, 뒤로 돌아 = turn_around).
-COVERS = {'turn_left': {'left', 'turn_around'}, 'turn_right': {'right', 'turn_around'},
-          'return': {'turn_around'}, 'turn_around': {'back'}}
-# 부정 · 금지 (Codex P1): 「전진하지 마」 를 전진으로 읽지 않는다. 정지는 이것과 상관없이 늘 정지 (안전 쪽).
-NEGATIONS = ('하지마', '지마', '지말', '하지말', '말고', '말아', '안돼', '안되', '금지', '않', '못', '안가', '안돌')
+ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
+PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
+           for phrase in phrases for ending in ENDINGS}
 PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 일어나.'
 
 
 def parse(text):
-    """들린 글 → VoiceCommand 하나 또는 None (모름 · 둘 이상)."""
+    """들린 글 → VoiceCommand 하나 또는 None (모름 · 정해진 말이 아님)."""
     flat = re.sub(r'[\s\W_]+', '', text or '')
-    found = {name for name, words in WORDS.items() if any(w in flat for w in words)}
-    if 'stop' in found:
+    if any(w in flat for w in STOP_WORDS):
         return 'stop'
-    if any(n in flat for n in NEGATIONS):
-        return None
-    for name, covered in COVERS.items():
-        if name in found:
-            found -= covered
-    return found.pop() if len(found) == 1 else None
+    return PHRASES.get(flat)
 
 
 def result(transcript, command, stop_delivered=None):
@@ -95,7 +90,7 @@ class Transcriber:
     def available(self):
         """STT can run here: the package imports and the model files are local. Cheap: does not load the model."""
         import importlib.util
-        return importlib.util.find_spec('faster_whisper') is not None and all(
+        return all(importlib.util.find_spec(m) is not None for m in ('faster_whisper', 'av')) and all(
             os.path.isfile(os.path.join(self.model_dir, f)) for f in ('model.bin', 'tokenizer.json'))
 
     def _load(self):
@@ -114,7 +109,10 @@ class Transcriber:
     def decode(audio):
         """16 kHz mono float32, stopping as soon as MAX_SECONDS is passed (Codex P2: a long compressed clip
         must not hold the only worker while a spoken STOP waits)."""
-        import av
+        try:
+            import av
+        except ImportError as exc:
+            raise Unavailable('av not installed') from exc
         import numpy as np
         limit, total, chunks = int(MAX_SECONDS * RATE), 0, []
         try:

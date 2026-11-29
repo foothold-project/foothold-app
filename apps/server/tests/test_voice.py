@@ -20,6 +20,8 @@ FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app
     ('안녕하세요', None), ('', None), ('전진 후진', None),
     ('전진하지 마', None), ('전진 하지 말고', None), ('앞으로 가지 마', None), ('복귀 안 돼', None), ('돌지 마', None),
     ('후진 금지', None), ('멈추지 마', 'stop'), ('전진하지 말고 멈춰', 'stop'),
+    ('앞으로도 잘 부탁해', None), ('왼쪽에 뭐가 있어', None), ('돌아가신 분', None), ('계속 그러면 곤란해', None),
+    ('전진해 주세요', 'forward'), ('복귀해', 'return'), ('앉아요.', 'sit'),
 ])
 def test_words(text, command):
     assert V.parse(text) == command
@@ -106,6 +108,8 @@ def test_web_needs_csrf(client, seeded, rt):
 
 def _transcriber():
     t = V.Transcriber()
+    if not t.available():
+        pytest.skip('로컬 STT (faster_whisper · av · 모델 파일) 없음')
     try:
         t._load()
     except V.Unavailable as exc:
@@ -142,7 +146,8 @@ def test_real_stt_rejects_garbage():
 def test_real_stt_mobile_upload_formats(client, seeded, rt):
     """(2) 모바일: 폰 앱 토큰 (Bearer) 으로 iOS Safari (audio/mp4 AAC) · Android Chrome (audio/webm opus) 녹음이
     같은 /voice 길을 탄다. 진짜 STT."""
-    import av, wave
+    av = pytest.importorskip("av")  # requirements-voice.txt (보통 서버 시험 묶음에는 없음)
+    import wave
     path = FIXTURES / 'forward.wav'
     if not path.exists():
         pytest.skip('녹음 파일 없음')
@@ -172,12 +177,20 @@ def test_real_stt_mobile_upload_formats(client, seeded, rt):
 
 
 def test_long_clip_rejected_while_decoding():
+    pytest.importorskip('av')
     import io, wave
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as f:
         f.setnchannels(1); f.setsampwidth(1); f.setframerate(8000); f.writeframes(b'\x80' * 8000 * 30)  # 30 s, 240 KB
     with pytest.raises(ValueError, match='length'):
         V.Transcriber.decode(buf.getvalue())
+
+
+def test_without_av_decode_is_unavailable(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, 'av', None)  # import av -> ImportError
+    with pytest.raises(V.Unavailable):
+        V.Transcriber.decode(b'x')
 
 
 def test_slot_held_until_work_ends():

@@ -519,9 +519,11 @@ SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
 class ChargePose(Contract):
-    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 층 지도 좌표 m · rad."""
+    """충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.
+    좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음)."""
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
     floor_id: UUID
+    map_version_id: UUID
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)

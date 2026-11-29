@@ -169,15 +169,16 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
 
 
 def charge_target(robot, stored_first, first, translated):
-    """복귀 끝 자리 (11/29): the robot's charge pose when it is on the mission's floor (stored or simulation twin),
-    on the mission's map version. Otherwise nothing, and the agent returns to the mission start point."""
+    """복귀 끝 자리 (11/29): the robot's charge pose when it was set on the mission's floor and map version
+    (stored or simulation twin). Coordinates belong to their map version's frame (05-API-SPEC), so a pose from
+    another version, or one saved without a version, is not used and the agent returns to the mission start point."""
     pose = robot.charge_pose
-    if not pose:
+    if not pose or not pose.get('map_version_id'):
         return {}
     point = dict(x=float(pose['x']), y=float(pose['y']), yaw=float(pose.get('yaw', 0)))
-    if pose['floor_id'] == str(stored_first['floor_id']):
+    if (pose['floor_id'], pose['map_version_id']) == (str(stored_first['floor_id']), str(stored_first['map_version_id'])):
         point = translated(dict(point, floor_id=pose['floor_id'], map_version_id=str(stored_first['map_version_id'])))
-    elif pose['floor_id'] == str(first.floor_id):
+    elif (pose['floor_id'], pose['map_version_id']) == (str(first.floor_id), str(first.map_version_id)):
         point.update(floor_id=str(first.floor_id), map_version_id=str(first.map_version_id))
     else:
         return {}

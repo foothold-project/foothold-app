@@ -320,7 +320,10 @@ class ScenarioRun:
                 return 'FORBIDDEN', None
             self._halt('CANCELED', 'OPERATOR_ABORT', hold=True)
             return None, None
-        if not self.owns(peer, f, token=op == 'resume'):
+        # A paused Return carrying the resume token rebinds a reconnected screen exactly as Resume does
+        # (Codex 07203ea8 P2, 05-API-SPEC same-screen reconnect).
+        if not self.owns(peer, f, token=op == 'resume' or (
+                op == 'return' and c['status'] == 'PAUSED' and 'resume_token' in f)):
             return 'RUN_OWNER_MISMATCH', None
         if op == 'return':
             return self._return(peer, f)
@@ -373,8 +376,8 @@ class ScenarioRun:
         h, c = self.hub, self.current
         if c['plan'] is None:
             return 'RUN_STATE_CONFLICT', None
-        if c.get('returning'):
-            return None, None
+        if c.get('returning') and c['status'] != 'PAUSED':
+            return None, None  # the return leg is active: nothing changes
         if c['status'] == 'PAUSED':
             if (not self.cancel_confirmed() or h.owner is not peer
                     or f['lease_id'] != h.session.lease_id or not self._safe()):
@@ -384,6 +387,10 @@ class ScenarioRun:
             if not self.nav.actions.ready() or not self.context(c['request'], c['plan']):
                 return 'RESUME_REJECTED', None
             self._promote(peer)
+            if c.get('returning'):
+                # A paused return leg (Codex 07203ea8 P2): restart the same return goal, no skips again.
+                self._goal()
+                return None, None
         else:
             if h.owner is not peer or f['lease_id'] != h.session.lease_id:
                 return 'NOT_CONTROLLER', None

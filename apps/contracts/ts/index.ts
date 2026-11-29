@@ -494,6 +494,7 @@ export interface CameraStatus {
 
 export interface ChargePose {
   floor_id: string;
+  map_version_id: string;
   x: number;
   y: number;
   yaw?: number;

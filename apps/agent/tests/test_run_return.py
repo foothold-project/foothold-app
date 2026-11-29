@@ -99,3 +99,41 @@ def test_return_rejects_other_lease(r):
     start(r)
     assert back(r, lease_id=uid())['error']['code'] in ('NOT_CONTROLLER', 'RUN_OWNER_MISMATCH', 'VALIDATION')
     assert r.runs.snapshot()['status'] == 'MOVING' and not skipped(r)
+
+
+def test_paused_return_leg_resumes_on_return_again(r):
+    """Codex 07203ea8 P2: Return on a paused return leg restarts that leg (no new skips), not a silent no-op."""
+    two_points(r)
+    start(r)
+    assert back(r)['ok']
+    goal = r.actions.goals[-1][1]
+    pause(r)
+    assert r.runs.snapshot()['status'] == 'PAUSED'
+    before = len(skipped(r))
+    assert r.take(r.peer)['ok']
+    r.unlock(r.peer)
+    r.cmd(r.peer, 0)
+    assert back(r)['ok']
+    assert r.runs.snapshot()['status'] == 'MOVING'
+    assert (r.actions.goals[-1][1]['x'], r.actions.goals[-1][1]['y']) == (goal['x'], goal['y'])
+    assert len(skipped(r)) == before
+    arrive(r, goal['x'], goal['y'])
+    assert (r.runs.snapshot()['status'], r.runs.snapshot()['fail_code']) == ('CANCELED', 'OPERATOR_RETURN')
+
+
+def test_reconnected_screen_returns_with_resume_token(r):
+    """Codex 07203ea8 P2: the same screen after a reconnect proves itself with the resume token, as for Resume."""
+    two_points(r)
+    start(r)
+    r.clock.t = 600
+    r.hub.tick()  # ticket expiry pauses the run
+    assert r.runs.snapshot()['status'] == 'PAUSED'
+    peer, _, _ = r.connect(user=r.claim['sub'], device=r.claim['device'], surface='pc')
+    r.peer = peer
+    assert r.take(peer)['ok']
+    r.unlock(peer)
+    r.cmd(peer, 0)
+    assert back(r)['error']['code'] == 'RUN_OWNER_MISMATCH'  # no proof: refused
+    assert back(r, resume_token='wrong')['error']['code'] == 'RUN_OWNER_MISMATCH'
+    assert back(r, resume_token=r.detail['resume_token'])['ok']
+    assert r.runs.snapshot()['status'] == 'MOVING'
