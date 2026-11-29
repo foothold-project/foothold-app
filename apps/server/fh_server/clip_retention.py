@@ -9,6 +9,8 @@
   A changed value applies at the next sweep. A clip of a run that is not finished is kept.
 - Files are deleted only strictly inside <files_root>/sim-history/<robot_id>; a symlink or any path that
   resolves elsewhere is refused and logged, a missing file is fine, errors never stop the sweep.
+- A refused clip is recorded once (CLIP_EXPIRE_REFUSED, data.clip_ids) and skipped by later sweeps, so
+  refusals cannot fill every batch. Other errors (I/O) are retried at the next sweep.
 """
 import logging
 from datetime import timedelta
@@ -26,6 +28,7 @@ from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 log = logging.getLogger(__name__)
 CODE = 'CLIP_EXPIRED'
+REFUSED = 'CLIP_EXPIRE_REFUSED'
 SWEEP_INTERVAL_S = 600
 BATCH = 50
 
@@ -34,11 +37,18 @@ def clip_id(event):
     return event.data['joint_log']['video']['id']
 
 
-def markers(org_id):
+def markers(org_id, code=CODE):
     """Server-written expiry markers of one org (agent events cannot forge message_code)."""
     mark = aliased(Event)
-    return mark, select(mark).where(mark.org_id == org_id, mark.code == CODE, mark.message_code == CODE,
+    return mark, select(mark).where(mark.org_id == org_id, mark.code == code, mark.message_code == code,
                                     mark.user_id.is_(None))
+
+
+def marked(org_id, code=CODE):
+    """EXISTS: the outer Event's video id is listed by a marker of this code (jsonb array @> jsonb string)."""
+    mark, query = markers(org_id, code)
+    return query.where(mark.robot_id == Event.robot_id, mark.data['clip_ids'].contains(
+        Event.data['joint_log']['video']['id'])).exists()
 
 
 def expired_ids(db, org_id, robot_id, ids):
@@ -52,31 +62,28 @@ def expired_ids(db, org_id, robot_id, ids):
 
 def due(db, org_id, cutoff, limit):
     video = Event.data['joint_log']['video']['id'].as_string()
-    mark, query = markers(org_id)
-    marked = query.where(mark.robot_id == Event.robot_id, mark.data['clip_ids'].contains(
-        Event.data['joint_log']['video']['id'])).exists()  # jsonb array @> jsonb string
     runs = select(Run.id).where(Run.org_id == org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE,
                                 Run.status.in_(TERMINAL))
     return db.scalars(select(Event)
         .where(Event.org_id == org_id, Event.run_id.in_(runs), video.is_not(None),
-               Event.at < cutoff, ~marked)
+               Event.at < cutoff, ~marked(org_id), ~marked(org_id, REFUSED))
         .order_by(Event.at, Event.id).limit(limit)).all()
 
 
 def remove(root, event):
-    """Delete this clip's video. True when it is gone (or was already); False when refused or failed."""
+    """Delete this clip's video: CODE when it is gone (or was already), REFUSED, or None (retry later)."""
     try:
         allowed = root / HISTORY_DIR / str(event.robot_id)
         candidate = (root / event.data['joint_log']['path']).with_suffix('.mp4')
         path = candidate.resolve()
         if candidate.is_symlink() or not path.is_relative_to(allowed):
             log.warning('Clip expiry refused a path outside the robot history: event=%s', event.id)
-            return False
+            return REFUSED
         path.unlink(missing_ok=True)
-        return True
+        return CODE
     except (OSError, KeyError, TypeError, ValueError):
         log.warning('Clip expiry deferred: event=%s', event.id)  # no raw paths or exception text
-        return False
+        return None
 
 
 def sweep(factory, root, org_id, *, at=None, limit=BATCH):
@@ -88,13 +95,15 @@ def sweep(factory, root, org_id, *, at=None, limit=BATCH):
             return 0
         days = C.OrgSettings.from_stored(stored).clip_retention_days
         rows = due(db, org_id, (at or now()) - timedelta(days=days), limit)
-        gone = {}
+        done = {}
         for row in rows:
-            if remove(root, row):  # file first: a lost marker is retried, the file is already missing then
-                gone.setdefault(row.robot_id, []).append(row)
-        for robot_id, items in gone.items():
-            db.add(render(db, Event(org_id=org_id, robot_id=robot_id, category='RUN', code=CODE, severity='INFO',
+            outcome = remove(root, row)  # file first: a lost marker is retried, the file is already missing then
+            if outcome is not None:
+                done.setdefault((outcome, row.robot_id), []).append(row)
+        for (code, robot_id), items in done.items():
+            db.add(render(db, Event(org_id=org_id, robot_id=robot_id, category='RUN', code=code,
+                severity='INFO' if code == CODE else 'WARN',
                 data={'clip_ids': [clip_id(r) for r in items], 'event_ids': [str(r.id) for r in items],
                       'count': len(items), 'retention_days': days})))
         db.commit()
-        return sum(len(items) for items in gone.values())
+        return sum(len(items) for (code, _), items in done.items() if code == CODE)

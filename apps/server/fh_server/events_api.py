@@ -205,10 +205,12 @@ def install(app, DB, Identity, fail):
         if values['has_clip'] is not None:
             # A request to record is not proof that a playable clip was made.
             from .sim_history import HISTORY_DEVICE
+            from . import clip_retention
             runs = select(Run.id).where(Run.org_id == user.org_id, Run.simulation.is_(True),
                                         Run.device_id == HISTORY_DEVICE)
             playable = (Event.run_id.is_not(None) & Event.run_id.in_(runs)
-                        & Event.data['joint_log']['video']['id'].as_string().is_not(None))
+                        & Event.data['joint_log']['video']['id'].as_string().is_not(None)
+                        & ~clip_retention.marked(user.org_id))  # unit 6: an expired video is no clip
             query = query.where(playable if values['has_clip'] else not_(playable))
         if values['start']:
             query = query.where(Event.at >= values['start'])

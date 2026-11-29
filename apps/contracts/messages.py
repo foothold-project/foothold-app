@@ -86,6 +86,7 @@ EVENT_MESSAGE_PARAMS = {
     'STOP_REQUEST_CONFIRMED': ('time', 'robot'),
     'RECORD_MARKED': ('time', 'person', 'robot'),
     'CLIP_EXPIRED': ('time', 'count', 'count_text', 'robot'),
+    'CLIP_EXPIRE_REFUSED': ('time', 'count', 'count_text', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
     'PHOTO_STORE_FAILED': ('time', 'reason', 'robot'),
     'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),

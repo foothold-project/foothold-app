@@ -173,3 +173,43 @@ def test_robot_history_folder_linked_outside_the_root_is_refused(scenario, tmp_p
     retain(s, 3)
     assert sweep(s) == 0
     assert (elsewhere / mp4.name).exists()
+
+
+def test_refused_clips_are_recorded_once_and_never_block_newer_ones(scenario, tmp_path):
+    s = scenario
+    refused = []
+    for k in range(3):  # more refused clips than one sweep's batch
+        event, mp4 = clip(s, tmp_path, 9 - k, f'r{k}')
+        mp4.unlink()
+        os.symlink(tmp_path / f'outside-{k}.mp4', mp4)
+        refused.append(event.data['joint_log']['video']['id'])
+    good, good_mp4 = clip(s, tmp_path, 4, 'good')
+    retain(s, 3)
+    assert sweep(s, limit=2) == 0
+    assert sweep(s, limit=2) == 1 and not good_mp4.exists()
+    assert sweep(s, limit=2) == 0
+    with s['factory']() as db:
+        marks = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRE_REFUSED')).all()
+        assert sorted(i for m in marks for i in m.data['clip_ids']) == sorted(refused)
+        assert all(m.user_id is None for m in marks)
+        (done,) = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRED')).all()
+        assert done.data['clip_ids'] == [good.data['joint_log']['video']['id']]
+    rid = s['seeded']['robots']['mine']
+    # a refused clip is not called expired: its link still fails like any unreadable file
+    response = s['client'].get(f'/api/v1/robots/{rid}/records/clips/{refused[0]}', headers=auth(s['client'], 'one'))
+    assert response.status_code == 200 and response.json()['status'] == 'READY'
+
+
+def test_events_has_clip_filter_leaves_out_expired_clips(scenario, tmp_path):
+    s = scenario
+    old, _ = clip(s, tmp_path, 5, 'old')
+    young, _ = clip(s, tmp_path, 1, 'young')
+    retain(s, 3)
+    sweep(s)
+    headers = auth(s['client'], 'one')
+    def ids(flag):
+        response = s['client'].get('/api/v1/events', headers=headers, params={'has_clip': flag, 'limit': 100})
+        assert response.status_code == 200, response.text
+        return {r['id'] for r in response.json()['items']}
+    assert str(young.id) in ids(True) and str(old.id) not in ids(True)
+    assert str(old.id) in ids(False) and str(young.id) not in ids(False)
