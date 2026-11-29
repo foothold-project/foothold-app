@@ -745,7 +745,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const map = <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} />;
   const small = view === 'map' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} /> : map;
   return <>
-    <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px' }}><span translate="no">{r.name}</span>{demo && DEMO}</span>
+    <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
+      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
       <span className="g dk st" data-cell="link"><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>{cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김'}<small>{cut ? '' : sim && online ? '서버 계산' : ms}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}><svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{noGait ? '바꿀 수 있는 모드 없음' : controlText(s?.control)}</small></span>

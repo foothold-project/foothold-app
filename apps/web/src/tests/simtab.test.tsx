@@ -303,6 +303,15 @@ describe('PC «시뮬» 탭', () => {
     expect(fleetNames(box)).toEqual(['Go2-7', '데모-1', '임무-1']);
     expect(box.textContent).not.toContain('시뮬-2');
   });
+  it('로봇 탭 머리 이름이 길면 말줄임 · title 에 전체 이름', async () => {
+    serve();
+    const LONG = '아주 긴 이름의 시뮬 로봇 창고 동쪽 2층 순찰 담당 번호 0001';
+    await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: LONG, owner: 'u-lee', sim: true }], '#/fleet');
+    const n = $('[data-robot-head] [data-robot-name]') as HTMLElement, t = n.parentElement as HTMLElement;
+    expect(n.textContent).toBe(LONG); expect(n.title).toBe(LONG);
+    expect([n.style.overflow, n.style.textOverflow, n.style.whiteSpace]).toEqual(['hidden', 'ellipsis', 'nowrap']);
+    expect(t.style.maxWidth).toBe('300px'); expect(t.style.minWidth).toBe('0');
+  });
   it('운영자 로봇 탭: 시뮬만 담당이면 그 시뮬 줄 하나(rehearse), 화면 = 고른 줄(= STOP 대상)', async () => {
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }], '#/fleet');
