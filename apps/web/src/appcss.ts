@@ -3,6 +3,7 @@
 import './proto/u11.css';
 import './screens/missiontab.css';
 import './screens/mapscen.css';
+import './screens/mapthumb.css';
 import './screens/history.css';
 import './proto/ui.pv.css';
 import './proto/pc.pv.css';
