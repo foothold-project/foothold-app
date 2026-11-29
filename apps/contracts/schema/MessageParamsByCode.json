@@ -408,7 +408,8 @@
               "enum": [
                 "MAP_REVISION",
                 "MAP_ROLLBACK",
-                "SCENARIO_ASSIGNMENT"
+                "SCENARIO_ASSIGNMENT",
+                "LEASE_REQUEST"
               ],
               "type": "string"
             },
@@ -491,7 +492,8 @@
               "enum": [
                 "MAP_REVISION",
                 "MAP_ROLLBACK",
-                "SCENARIO_ASSIGNMENT"
+                "SCENARIO_ASSIGNMENT",
+                "LEASE_REQUEST"
               ],
               "type": "string"
             },
@@ -571,7 +573,8 @@
               "enum": [
                 "MAP_REVISION",
                 "MAP_ROLLBACK",
-                "SCENARIO_ASSIGNMENT"
+                "SCENARIO_ASSIGNMENT",
+                "LEASE_REQUEST"
               ],
               "type": "string"
             },
@@ -666,7 +669,8 @@
               "enum": [
                 "MAP_REVISION",
                 "MAP_ROLLBACK",
-                "SCENARIO_ASSIGNMENT"
+                "SCENARIO_ASSIGNMENT",
+                "LEASE_REQUEST"
               ],
               "type": "string"
             },
