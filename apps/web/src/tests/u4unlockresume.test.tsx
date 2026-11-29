@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
-import { NOTHING_HELD, heldGap, lockHow } from '../screens/u4/robotu4';
+import { NOTHING_HELD, TAKEN_PRESS_AGAIN, heldGap, lockHow } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
 import { GATE_STOP_TEXT, rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -533,15 +533,16 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-u4-restart-go]')).toBeNull();
     expect(w.of('unlock').length).toBe(0);
   });
-  it('[재검토 A · R5 · 시뮬] 받는 사이 잠금이 풀렸으면 바로 재개 길도 「멈춰 있지 않아…」 안내도 없음 · unlock 0 · run.control 0', () => {
+  it('[재검토 A · R5 · 시뮬 → 실패 57] 받는 사이 잠금이 풀렸으면 「멈춰 있지 않아…」 안내 · unlock 없이 바로 재개 하나', () => {
     mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r))); serve('r7');
     empty();
     const auto = w.auto!;
     w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ t: 'reply', id: m.id, ok: true }); push('r7', { latched: false }); w.recv(lease('r7', PARK, `L${m.id}`)); return; } return auto(m); };
-    click($('[data-u4-take-resume]')!); tick(300);
+    click($('[data-u4-take-resume]')!); tick(300); tick(1000);
     expect(w.of('lease.take').length).toBe(1);
     expect(box.textContent).not.toContain(NOTHING_HELD);
-    expect(w.of('unlock').length + w.of('run.control').length).toBe(0);
+    expect(w.of('unlock').length).toBe(0);
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);   // 실패 57: 시뮬 · 데모는 한 번 누름으로 받기 → 재개
   });
   it('[F7-3] 시뮬 · 데모: 「재개」 한 번 = 조종권 받기 → (lease 가 늦게 와도) 잠금 풀기 → 0 → 임무 재개 · 두 번째 누름 없음', () => {
     for (const kind of [{ sim: true }, { sim: true, demo: true }]) {
@@ -557,6 +558,60 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
       act(() => root?.unmount()); root = null; box.remove();
     }
+  });
+  // 실패 57 (W1 00:28 · 00:30 K-01 실제): 일시정지로 조종권이 풀린 멈춘 임무(잠금 아님) · 시뮬 · 데모 = 한 번 누름으로 받기 → 그 명령까지
+  const loose = () => act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
+  for (const [btn, op] of [['[data-u4-take-resume]', 'resume'], ['[data-u4-take-return]', 'return']] as const) it(`[실패 57] 시뮬 · 데모 · 잠금 아닌 멈춘 임무: ${btn} 한 번 = take → ${op} 하나(다른 op 0) · 두 번째 누름 없음`, () => {
+    for (const kind of [{ sim: true }, { sim: true, demo: true }]) {
+      mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...kind } : r))); serve('r7');
+      loose();
+      click($(btn)!); tick(50);
+      expect(w.of('lease.take').length).toBe(1);
+      tick(2000);
+      expect(w.of('unlock').length).toBe(0);
+      expect(w.of('run.control').map((m) => m.op)).toEqual([op]);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('[실패 57] 총괄 · 남의 시뮬(실제 K-01: 담당 다른 사람 · 서버 take 줌) · 잠금 아닌 멈춘 임무: 「재개」 한 번 = take → resume', () => {
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true, leaseActions: 'take' } : r))); serve('r7');
+    act(() => { w.recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'take' }); w.recv({ ...lease('r7', null), lease_actions: 'take' }); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
+    click(box.querySelector('.rail .rcard[data-r="Go2-7"]')!);
+    const go = $('[data-u4-take-resume]');
+    click(go!); tick(50);
+    expect(w.of('lease.take').length).toBe(1);
+    tick(2000);
+    console.log('DBG57', JSON.stringify({ takes: w.of('lease.take').length, txt: box.querySelector('.u4 .right')?.textContent?.slice(0, 500), run: rt0.get('r7').state?.run?.status, lat: rt0.get('r7').state?.latched, busy: rt0.get('r7').busy, lease: !!rt0.get('r7').lease, n: rt0.get('r7').neutral, z: rt0.get('r7').zeroed }));
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+  });
+  it('[실패 57] 총괄 · 남의 시뮬: take 뒤 서버가 holder 전에 「take 없음」 lease 프레임을 먼저 보내도(Viewed ↔ Driven 바뀜) 한 번 누름 = take → resume', () => {
+    mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true, leaseActions: 'take' } : r))); serve('r7');
+    act(() => { w.recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'take' }); w.recv({ ...lease('r7', null), lease_actions: 'take' }); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.take') { w.recv({ ...lease('r7', null), lease_actions: 'none' }); setTimeout(() => auto(m), 200); return; } return auto(m); };
+    click(box.querySelector('.rail .rcard[data-r="Go2-7"]')!);
+    const right0 = $('.u4 .right');
+    expect(right0).not.toBeNull();
+    click($('[data-u4-take-resume]')!); tick(50);
+    expect(rt0.get('r7').lease).toBeFalsy();   // 아직 null 프레임 뒤 · holder 전
+    expect($('.u4 .right')).toBe(right0);   // 같은 Body(다시 마운트 없음) = 받은 뒤 일 · 열린 창 · 확인 줄 · 입력도 그대로
+    tick(400);
+    expect($('.u4 .right')).toBe(right0);
+    expect(w.of('lease.take').length).toBe(1);
+    expect($('[data-u4-drive]')?.getAttribute('data-u4-drive')).toBe('mine');
+    tick(1500); tick(1500);
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
+  });
+  it('[실패 57] 실기 · 잠금 아닌 멈춘 임무: 「재개」 첫 누름 = take 만(명령 0) · 받은 뒤 단추 이름 「재개」 · 「복귀」 로 다시 누르라고 보임', () => {
+    mount('u-park'); serve('r7');
+    loose();
+    click($('[data-u4-take-resume]')!); tick(2000);
+    expect(w.of('lease.take').length).toBe(1);
+    expect(w.of('run.control').length + w.of('unlock').length).toBe(0);
+    expect($('[data-u4-take-resume]')).toBeNull();
+    expect($('[data-u4-resume]')?.textContent).toBe('재개');
+    expect($('[data-u4-return]')?.textContent).toBe('복귀');
+    expect(box.textContent).toContain(TAKEN_PRESS_AGAIN);
   });
   it('[재검토 A · R6b] 이미 내가 쥔 정지 잠금 로봇 → 「재개」(받기) 단추 없음 · 잠금 풀기 단추 · lease.take 0', () => {
     mount('u-park'); serve('r7');
@@ -644,12 +699,20 @@ describe('[52] 멈춘 임무 단추 · 겹침 없음 · 조종권 없이도 할 
     expect(w.of('lease.take').length).toBe(1);
     tick(1500); tick(1500);
     expect(w.of('unlock').length).toBe(0);
+    // 실패 57 · 실기는 팀장 결정 전까지 두 번 누름: 받기만 · 「한 번 더」 줄 → 「재개」 를 다시 누르면 0 → resume
+    expect(w.of('run.control').length).toBe(0);
+    expect(box.textContent).toContain(TAKEN_PRESS_AGAIN);
+    expect(en(TAKEN_PRESS_AGAIN)).toBe('You have control · press Resume or Return once more');
+    click($('[data-u4-resume]')!); tick(1500); tick(1500);
+    expect(w.of('unlock').length).toBe(0);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);
   });
-  it('[52-2] 「조종 받고 복귀」 = 받기 → return 한 번', () => {
+  it('[52-2] 「조종 받고 복귀」 = 받기 → (실기) 「복귀」 한 번 더 → return 한 번', () => {
     mount('u-park'); serve('r7');
     free();
     click($('[data-u4-take-return]')!); tick(50); tick(1500); tick(1500);
+    expect(w.of('run.control').length).toBe(0);
+    click($('[data-u4-return]')!); tick(1500); tick(1500);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['return']);
   });
   it('[52-2] 「조종 받고 취소」 = 확인 창 → 확정 뒤 받기 → abort · 아니오면 받지도 않음', () => {
