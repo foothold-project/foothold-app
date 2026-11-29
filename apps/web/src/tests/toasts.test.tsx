@@ -1,135 +1,266 @@
-// PC 알림 카드(proto/toasts): 로봇마다 한 장 · 겹쳐 쌓기(새것 맨 앞) · 누르면 펼침 / 다시 · 바깥 누르면 접힘
-// · 몇 초 뒤 사라짐(펼침 · 마우스 올림 동안 멈춤) · 닫기 · 안전 알림은 그대로
-import { act, type ReactNode } from 'react';
+// 알림 한 자리(proto/toasts · 팀장 11-29 14:33): 머리줄 가운데에서 위에서 아래로 내려오고 몇 초 뒤 올라가 사라짐 · 여러 장이면 차례로 한 장씩
+// · 정지 결과 같은 표 없는 카드도 같은 자리 · 같은 움직임(상태는 로봇 상태 칸 · 배지) · 움직임 줄이기면 나타나기 · 사라지기만 · 화면 안 알림(useToast)도 같은 자리
+import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
-import { TOAST_FROM, TOAST_MS, Toasts } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastTimers, useToast } from '../proto/toasts';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root, host: HTMLDivElement;
-const draw = (items: ReactNode[], pc = true) => act(() => root.render(<Toasts pc={pc}>{items}</Toasts>));
-const stack = () => host.querySelector<HTMLElement>('[data-band] > .ap-stack');
-const cards = () => [...host.querySelectorAll<HTMLElement>('[data-band] .ap-stack > .ap-toast')];
-const toggle = () => host.querySelector<HTMLButtonElement>('.ap-stack-t');
-const lostOne = (i: number) => <span key={`r${i}`} data-tone="warn">▲ Go2-{i} 연결 끊김. 현장에서 로봇 전원과 통신을 확인하세요.</span>;
-const lost = (n: number) => Array.from({ length: n }, (_, i) => lostOne(i));
-const info = (k: string) => <span key={k} data-tone="info">{k} 안내</span>;
-const stops = (n: number) => Array.from({ length: n }, (_, i) => <span key={`stop-${i}`} data-stop-band>Go2-{i} 정지 요청됨</span>);
+let root: Root, host: HTMLDivElement, reduce = false;
+const draw = (items: ReactNode[], pc = true, more: ReactNode = null) => act(() => root.render(<>{more}<Toasts pc={pc}>{items}</Toasts></>));
+const band = () => host.querySelector<HTMLElement>('[data-band]')!;
+const cards = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-toast')];
+const shown = () => cards().map((c) => c.textContent!.replace(/닫기$/, ''));
+/** 지나가는 알림(정보) */
+const note = (i: number) => <span key={`n${i}`} data-tone="info">안내 {i}</span>;
+/** 로봇마다 연결 끊김(App problems · data-tone=warn) = 풀릴 때까지 남는 경고 */
+const lostOne = (i: number) => <span key={`r${i}`} data-tone="warn" data-persist>▲ Go2-{i} 연결 끊김.</span>;
+/** 정지 줄(App data-stop-band) · 남김은 넣는 쪽이 단 data-persist 로만 */
+const stop = (t: string, hold = false) => <span key="stop-k3" data-stop-band data-persist={hold || undefined}>{t}</span>;
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-const tap = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+/** 머무는 시간 → 올라가는 움직임 → 빠짐(두 걸음: 움직임 타이머는 머무는 시간이 끝난 뒤 그려질 때 걸림) */
+const away = () => { tick(TOAST_MS); tick(TOAST_LEAVE_MS); };
 
-beforeEach(() => { vi.useFakeTimers(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host); });
+beforeEach(() => {
+  reduce = false;
+  window.matchMedia = ((q: string) => ({ matches: reduce && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  vi.useFakeTimers(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
+});
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
-describe('알림 카드', () => {
-  it('끊김 8 건 → 합치지 않고 로봇마다 카드 8 장, 겹쳐 쌓임(접힘)', () => {
-    draw(lost(8));
-    expect(cards()).toHaveLength(8);
-    expect(cards().map((c) => c.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('Go2-0 연결 끊김'), expect.stringContaining('Go2-7 연결 끊김')]));
-    expect(stack()!.hasAttribute('data-open')).toBe(false);
-    expect(cards().map((c) => c.dataset.depth)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7']);
-    expect(toggle()!.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle()!.textContent).toBe('8 건 모두 보기');
+describe('알림 한 자리', () => {
+  it('자리: 머리줄 가운데(가운데 맞춤 · 위 4 px) · 위에서 아래로 내려오고, 사라질 때 위로 올라감', () => {
+    const rule = (sel: string) => css.split('\n').find((l) => l.startsWith(sel + '{'))!;
+    const b = rule('.proto>.fh.ap-top>.fh-band');
+    expect(b).toContain('left:50%'); expect(b).toContain('top:4px'); expect(b).toContain('margin-left:-310px'); expect(b).toContain('width:620px');
+    expect(b).not.toContain('right:');
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast')).toContain('flex-wrap:nowrap');   // 단추는 글 옆 한 줄(「닫기」 가 둘째 줄로 내려가지 않게 · Chrome 사진으로 잼)
+    expect(css).toMatch(/@keyframes ap-toast-down\{from\{opacity:0;transform:translateY\(-110%\)\}to\{opacity:1;transform:none\}\}/);
+    expect(css).toMatch(/@keyframes ap-toast-away\{from\{opacity:1;transform:none\}to\{opacity:0;transform:translateY\(-110%\)\}\}/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
+    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-top>\.fh-band \.ap-toast,\.proto>\.fh\.ap-top>\.fh-band \.ap-toast\[data-leave\]\{animation:none/);
+    expect(css).not.toContain('ap-stack');
+    draw([note(1)]);
+    expect(band().dataset.at).toBe('top-center');
   });
 
-  it('가장 새것이 맨 앞', () => {
-    draw([lostOne(1)]);
-    tick(1000);
+  it(`${TOAST_MS / 1000} 초 뒤 올라가는 움직임(data-leave) → 사라짐`, () => {
+    draw([note(1)]);
+    expect(shown()).toEqual(['안내 1']);
+    tick(TOAST_MS - 1); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
+    tick(1); expect(cards()[0].hasAttribute('data-leave')).toBe(true);
+    tick(TOAST_LEAVE_MS); expect(cards()).toHaveLength(0);
+  });
+
+  it('여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로', () => {
+    draw([note(1)]); tick(1000);
+    draw([note(1), note(2), note(3)]);
+    expect(cards()).toHaveLength(1); expect(shown()).toEqual(['안내 1']);
+    expect(band().dataset.wait).toBe('2');
+    tick(TOAST_MS - 1000); tick(TOAST_LEAVE_MS); expect(shown()).toEqual(['안내 2']);
+    away(); expect(shown()).toEqual(['안내 3']);
+    away(); expect(cards()).toHaveLength(0);
+  });
+
+  it('정지 결과: ■ 성공 줄은 몇 초 뒤 사라짐(덮고 남지 않음 · 5195 K-03) · 같은 글이면 다시 나오지 않음', () => {
+    draw([stop('■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.')]);
+    expect(shown()).toEqual(['■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.']);
+    expect(cards()[0].hasAttribute('data-hold')).toBe(false);
+    away(); expect(cards()).toHaveLength(0);
+    draw([stop('■ K-03 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.')]);
+    expect(cards()).toHaveLength(0);
+    draw([stop('■ K-03 다시 연결 · 잠긴 채 시작')]);   // 같은 열쇠라도 글이 바뀌면 새 알림
+    expect(shown()).toEqual(['■ K-03 다시 연결 · 잠긴 채 시작']);
+  });
+
+  it('data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음) = 같은 자리에서 풀릴 때까지 남음 · 닫기 가능 · 글이 바뀌면 다시', () => {
+    const warns = [
+      stop('▲ K-03 정지 요청을 보내지 못했습니다.', true),
+      <span key="link" data-link-band data-persist>▲ 서버 연결 끊김 <button type="button" className="btn">다시 연결</button></span>,
+      <span key="none" data-stop-none data-persist>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요.</span>,
+    ];
+    draw(warns);
+    tick(TOAST_MS * 10);
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held()).toHaveLength(3);
+    expect(host.querySelector('.ap-held')!.getAttribute('data-held')).toBe('3');
+    expect(held().every((c) => !c.hasAttribute('data-leave'))).toBe(true);
+    // 「경고 3 · 펼치기」 는 첫 장 위에 하나
+    const t = host.querySelector<HTMLButtonElement>('[data-held-toggle]')!;
+    expect(t.textContent).toBe('경고 3 · 펼치기'); expect(held()[0].contains(t)).toBe(true);
+    act(() => t.click());
+    expect(host.querySelector('.ap-held')!.hasAttribute('data-open')).toBe(true);
+    expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 3 · 접기');
+    // 닫기 → 그 장만 빠짐(원인은 App 이 쥐고 있음) · 같은 글이면 다시 안 나옴
+    act(() => held()[2].querySelector<HTMLButtonElement>('.ap-toast-x')!.click());
+    expect(held()).toHaveLength(2);
+    draw(warns); expect(held()).toHaveLength(2);
+    // 풀림(띠에서 빠짐) → 사라짐
+    draw([warns[0]]); expect(held()).toHaveLength(1);
+    expect(host.querySelector('[data-held-toggle]')).toBeNull();
+    draw([]); expect(cards()).toHaveLength(0);
+  });
+
+  it('로봇마다 「▲ 연결 끊김」 도 풀릴 때까지 남음(lead 14:48) · 여럿이면 「경고 N」 · 다시 붙으면(띠에서 빠짐) 사라짐', () => {
     draw([lostOne(1), lostOne(2)]);
-    expect(cards()[0].textContent).toContain('Go2-2');
-    expect(cards()[0].dataset.depth).toBe('0');
+    tick(TOAST_MS * 5);
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held().map((c) => c.textContent!.replace(/닫기$/, '').replace(/^경고 2 · 펼치기/, ''))).toEqual(['▲ Go2-1 연결 끊김.', '▲ Go2-2 연결 끊김.']);
+    expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 2 · 펼치기');
+    draw([lostOne(2)]); expect(held()).toHaveLength(1);
+    draw([]); expect(cards()).toHaveLength(0);
   });
 
-  it('누르면 펼침 · 다시 누르면 접힘 · 펼친 뒤 바깥을 누르면 접힘 · Esc 도 접힘', () => {
-    draw(lost(3));
-    tap(cards()[0]);
-    expect(stack()!.hasAttribute('data-open')).toBe(true);
-    expect(toggle()!.getAttribute('aria-expanded')).toBe('true');
-    tap(cards()[1]);
-    expect(stack()!.hasAttribute('data-open')).toBe(false);
-    act(() => toggle()!.click());
-    expect(stack()!.hasAttribute('data-open')).toBe(true);
-    act(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
-    expect(stack()!.hasAttribute('data-open')).toBe(false);
-    act(() => toggle()!.click());
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(stack()!.hasAttribute('data-open')).toBe(false);
+  it('「모두 정지」 결과는 로봇마다 한 장이 아니라 한 장에 로봇마다 한 줄 · 경고 줄이 있으면 그 한 장이 남음 · 다른 알림보다 먼저', () => {
+    draw([note(9)]); tick(1000);
+    const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band data-persist={i === 6 || undefined}>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
+    draw([note(9), ...lines]);
+    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    expect(one).toHaveLength(1);
+    expect(one[0].querySelectorAll('.ap-line > [data-stop-band]')).toHaveLength(10);
+    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(one[0].textContent).toContain('▲ K-07 정지 요청을 보내지 못했습니다.');
+    // 경고 줄 없음 = 지나가는 알림이지만 끊김 알림보다 먼저
+    act(() => root.unmount()); root = createRoot(host);
+    draw([note(9)]); tick(1000);
+    draw([note(9), <span key="stop-k5" data-stop-band>K-05 정지 요청을 보내는 중입니다</span>]);
+    expect(shown()).toEqual(['K-05 정지 요청을 보내는 중입니다']);
+    away(); expect(shown()).toEqual(['안내 9']);
   });
 
-  it(`정보 · 경고 모두 ${TOAST_MS / 1000} 초 뒤 사라짐`, () => {
-    draw([info('a'), lostOne(1)]);
-    tick(TOAST_MS - 1);
-    expect(cards()).toHaveLength(2);
-    tick(1);
-    expect(cards()).toHaveLength(0);
-    expect(stack()).toBeNull();
+  it('마우스를 올려 둔 동안은 멈추고, 떼면 남은 시간만큼 더 있다가 사라짐', () => {
+    draw([note(1)]); tick(2000);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    tick(TOAST_MS * 3); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
+    tick(TOAST_MS - 2000 - 1); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
+    tick(1); expect(cards()[0].hasAttribute('data-leave')).toBe(true);
   });
 
-  it('펼쳐 둔 동안은 사라지지 않고, 접으면 남은 시간만큼 더 있다가 사라짐', () => {
-    draw(lost(2));
-    tick(2000);
-    act(() => toggle()!.click());
-    tick(60_000);
-    expect(cards()).toHaveLength(2);
-    act(() => toggle()!.click());
-    tick(TOAST_MS - 2000 - 1);
-    expect(cards()).toHaveLength(2);
-    tick(1);
-    expect(cards()).toHaveLength(0);
+  it('남김은 글 첫 글자가 아니라 data-persist 속성으로만(lead 14:52): ▲ 글이어도 속성 없으면 지나감 · 속성 있으면 ▲ 없어도 남음', () => {
+    draw([<span key="a">▲ 속성 없는 경고 글</span>, <span key="b" data-phone-only-pick data-persist>K-07 은 현장 폰에서만 멈출 수 있습니다</span>,
+      <span key="c" data-revoked data-persist>조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
+    tick(TOAST_MS * 3); tick(TOAST_LEAVE_MS);
+    const held = [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    expect(held.map((c) => !!c.querySelector('[data-phone-only-pick]') || !!c.querySelector('[data-revoked]'))).toEqual([true, true]);
+    expect(host.querySelector('[data-band]')!.textContent).not.toContain('속성 없는 경고 글');
   });
 
-  it('마우스를 올려 둔 동안은 사라지지 않음', () => {
-    draw(lost(1));
-    act(() => { stack()!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })); });
-    tick(60_000);
-    expect(cards()).toHaveLength(1);
-    act(() => { stack()!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
+  it('시뮬 정지 줄(data-sim-stop-band)도 정지 결과 한 장 안에 한 줄 · 실기 정지 줄과 같은 장', () => {
+    draw([<span key="stop-k3" data-stop-band>■ K-03 정지 잠금</span>, <span key="sim-stop" data-sim-stop-band data-persist>지금 상태는 알 수 없습니다(연결 끊김)</span>]);
+    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    expect(one).toHaveLength(1);
+    expect(one[0].querySelectorAll('.ap-line')).toHaveLength(2);
+    expect(one[0].querySelector('.ap-line > [data-sim-stop-band]')).not.toBeNull();
+    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(host.querySelectorAll('[data-band] .ap-toast')).toHaveLength(1);
+  });
+
+  it('마우스를 올린 카드가 mouseleave 없이 빠져도 멈춤이 풀려 다음 카드는 제 시간에 사라짐(Codex P2)', () => {
+    draw([note(1), note(2)]);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    tick(TOAST_MS * 2); expect(shown()).toEqual(['안내 1']);   // 올린 동안은 멈춤
+    draw([note(2)]);   // 넣는 쪽이 뺌 · mouseleave 없음
+    expect(shown()).toEqual(['안내 2']);
+    away(); expect(cards()).toHaveLength(0);
+  });
+
+  it('넣는 쪽이 뺐다가 같은 글로 다시 넣으면 남은 시간을 물려받지 않고 TOAST_MS 를 다 머묾(Codex P3)', () => {
+    draw([note(1)]); tick(TOAST_MS - 500);
+    draw([]); draw([note(1)]);
+    for (let i = 0; i < 5; i++) { tick(1000); expect(shown()).toEqual(['안내 1']); expect(cards()[0].hasAttribute('data-leave')).toBe(false); }   // 한 걸음씩(한 번에 넘기면 올라가는 타이머가 뒤에 걸려 못 봄)
+    away(); expect(cards()).toHaveLength(0);
+  });
+
+  it('남는 경고 여럿의 「경고 N · 펼치기 / 접기」 는 한 글이라 영어판도 한 규칙으로 옮김(Codex P3)', () => {
+    expect(en('경고 3 · 펼치기')).toBe('Warnings 3 · Expand');
+    expect(en('경고 3 · 접기')).toBe('Warnings 3 · Collapse');
+    draw([lostOne(1), lostOne(2)]);
+    expect(host.querySelector('[data-held-toggle]')!.childNodes).toHaveLength(1);
+  });
+
+  it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {
+    draw([note(1), note(2)]);
+    const x = host.querySelector<HTMLButtonElement>('.ap-toast-x')!;
+    expect(x.getAttribute('aria-label')).toBe('알림 닫기');
+    act(() => x.click()); tick(TOAST_LEAVE_MS);
+    expect(shown()).toEqual(['안내 2']);
+    act(() => root.unmount()); root = createRoot(host);
+    draw([<span key="revoked" data-revoked>▲ 조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
+    expect(host.querySelectorAll('.ap-toast button')).toHaveLength(1);
+  });
+
+  it('풀렸다가 다시 생기면 새 알림으로 다시 나옴', () => {
+    draw([note(1)]); away(); expect(cards()).toHaveLength(0);
+    draw([]); draw([note(1)]);
+    expect(shown()).toEqual(['안내 1']);
+  });
+
+  it('움직임 줄이기: 올라가는 움직임 없이 바로 사라짐', () => {
+    reduce = true;
+    draw([note(1)]);
     tick(TOAST_MS);
     expect(cards()).toHaveLength(0);
   });
 
-  it('닫기: button · aria-label · 누르면 그 카드만 사라짐(펼침은 안 바뀜)', () => {
-    draw(lost(3));
-    const x = cards()[0].querySelector<HTMLButtonElement>('button[aria-label="알림 닫기"]')!;
-    expect(x.type).toBe('button');
-    act(() => x.click());
-    expect(cards()).toHaveLength(2);
-    expect(stack()!.hasAttribute('data-open')).toBe(false);
-  });
-
-  it('풀렸다가 다시 끊기면 새 카드로 다시 나옴', () => {
-    draw(lost(1));
-    tick(TOAST_MS);
-    expect(cards()).toHaveLength(0);
-    draw([]);
-    draw(lost(1));
-    expect(cards()).toHaveLength(1);
-  });
-
-  it('안전 알림(표 없는 카드: 정지 결과 등)은 쌓지 않고 늘 보임 · 사라지지 않음 · 닫기를 더하지 않음', () => {
-    draw([...stops(4), lostOne(1)]);
-    const safe = [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-toast')];
-    expect(safe).toHaveLength(4);
-    expect(safe.every((c) => c.dataset.toast === 'safe' && !c.querySelector('[aria-label="알림 닫기"]'))).toBe(true);
-    tick(60_000);
-    expect(host.querySelectorAll('[data-band] > .ap-toast [data-stop-band]')).toHaveLength(4);
+  it('화면 안 알림(useToast)도 같은 자리 · 같은 차례 · 화면이 빼면 빠짐', () => {
+    let set: (v: boolean) => void = () => {};
+    function Screen() { const [on, setOn] = useState(true); set = setOn; useToast('screen-msg', on ? <span data-screen-msg data-tone="info">일정에 넣었습니다</span> : null); return null; }
+    draw([note(1)], true, <Screen />);
+    expect(shown()).toEqual(['안내 1']);
+    away();
+    expect(host.querySelector('[data-band] > .ap-toast [data-screen-msg]')!.textContent).toBe('일정에 넣었습니다');
+    expect(cards()[0].dataset.toast).toBe('info');
+    act(() => set(false));
     expect(cards()).toHaveLength(0);
   });
 
   it('폰은 예전 띠 그대로(카드 틀 없음)', () => {
-    draw(lost(3), false);
-    expect(host.querySelector('.ap-toast')).toBeNull();
-    expect(host.querySelectorAll('[data-band] > span')).toHaveLength(3);
-    tick(60_000);
-    expect(host.querySelectorAll('[data-band] > span')).toHaveLength(3);
+    draw([note(1), stop('■ K-03 정지 잠금')], false);
+    expect(band().querySelector('.ap-toast')).toBeNull();
+    expect(band().textContent).toContain('안내 1'); expect(band().textContent).toContain('K-03');
   });
+});
 
-  it('방향은 상수 하나 · reduced-motion 이면 미끄러짐 없음', () => {
-    draw([lostOne(1)]);
-    expect(host.querySelector('[data-band]')!.getAttribute('data-from')).toBe(TOAST_FROM);
-    expect(css).toMatch(/\.fh-band\[data-from="bottom"\]\{[^}]*bottom:24px/);
-    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-in>\.fh-band \.ap-toast\{animation:none;transition:none\}\}/);
+describe('Codex 46ae926e P2 · P3', () => {
+  it('P2: 정지 결과 카드는 로봇이 많아도 높이 상한 안에서 줄만 스크롤 · 「닫기」 는 스크롤 칸 밖(카드 바로 아래 자식) · 위쪽', () => {
+    const lines = Array.from({ length: 40 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{`■ K-${i} 정지 요청됨 · 서버가 받았습니다.`}</span>);
+    draw(lines);
+    const res = host.querySelector('[data-stop-result]')!, card = res.closest('.ap-toast')!;
+    expect(res.querySelectorAll('.ap-line')).toHaveLength(40);
+    const x = card.querySelector(':scope > .ap-toast-x');
+    expect(x).not.toBeNull(); expect(res.contains(x)).toBe(false);
+    const rule = (sel: string) => css.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
+    expect(rule('.proto>.fh.ap-top>.fh-band [data-stop-result]')).toMatch(/max-height:420px;overflow-y:auto/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast:has(>[data-stop-result])>.ap-toast-x')).toContain('align-self:flex-start');
+  });
+  it('P3: 넣는 쪽이 일찍 뺀 알림의 남은 시간은 표에 남지 않음(마우스를 올려 멈춘 채 빠져도)', () => {
+    draw([note(1)]); tick(1000);
+    draw([note(2)]);   // 1 이 남은 시간을 쓰기 전에 빠짐 → 2 가 나옴
+    expect(shown()).toEqual(['안내 2']);
+    expect(savedToastTimers()).toBe(0);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    tick(1000);
+    draw([note(3)]);   // 멈춘 채 빠짐
+    expect(savedToastTimers()).toBe(0);
+    draw([]);
+    expect(savedToastTimers()).toBe(0);
+  });
+  it('P3(91f86314): 닫아서 사라진 카드의 남은 시간도 지움 · 넣는 쪽이 아직 그 알림을 갖고 있어도', () => {
+    draw([note(1)]); tick(1000);
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });   // 멈춤 → 남은 시간 적음
+    act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
+    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });
+    tick(TOAST_LEAVE_MS);
+    expect(shown()).toEqual([]);
+    draw([note(1)]);   // 넣는 쪽은 그대로
+    expect(savedToastTimers()).toBe(0);
+  });
+  it('P2(91f86314): 카드는 줄어드는 flex · 끊김 없는 긴 글도 아무 데서나 줄바꿈(「닫기」 가 카드 밖으로 밀리지 않게 · 브라우저 사진으로도 잼)', () => {
+    const rule = css.split('\n').find((l) => l.startsWith('.proto>.fh.ap-top>.fh-band .ap-toast{'))!;
+    expect(rule).toMatch(/flex-wrap:nowrap;[^}]*min-width:0;overflow-wrap:anywhere/);
   });
 });

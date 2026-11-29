@@ -26,6 +26,7 @@ import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
+import { useToast } from '../proto/toasts';
 import { DAY_KEYS, busyText, useOrgBusy } from '../orgbusy';
 
 /** 화면(시안 장): 목록 · 일정(u6_1 · u6_8 · u6_9) / 새 임무 고르기(u6_2) / 만들기(u6_3 · 4 · 5) / 모의 실행(u6_6) / 보고서(u6_7) */
@@ -47,10 +48,16 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     const req = keptMission.rehearse; if (!req || !m.all) return;
     keptMission.rehearse = null;
     const fl = req.floor, x = m.all.find((y) => y.floor_ids.includes(fl));
-    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else setNoScen(fl);   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
+    // 그 층에 임무가 없으면 그 층 빈 지도 위 새 임무 만들기(D16 · 목록에 남으면 고른 임무의 다른 지도가 떠 「창고 1층」 처럼 보였음)
+    if (x) { m.setSel(x.id); setAt(req); setView({ at: 'rehearse' }); } else { setNoScen(fl); setView({ at: 'plan', id: '', floor: fl, robot: '', gait: '' }); }   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
   }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
+  // D16: 임무 없는 층이면 그 층 새 임무 만들기 칸으로 넘어가므로, 안내도 지금 칸에 맞게(app-lx 14:39)
+  // 첫 임무를 저장해 그 층에 임무가 생기면 안내를 내림(Codex P3)
+  const noneYet = !!noScen && !m.all?.some((y) => y.floor_ids.includes(noScen));
+  const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
+  useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
-    {view.at === 'main' && noScen && <div className="g toast" role="status" data-no-scen onClick={() => setNoScen('')}>{floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층')} 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요</div>}
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
     {view.at === 'setup' && <Setup robots={c.robots} places={places} cancel={c.cancel} p={plan} close={main}
@@ -171,6 +178,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
   // u6_8: 방금 넣은 칸, 또는 오늘 일정에서 누른 칸 → «실제 로봇 시작 전 점검»(u15_2)
   const made = pick ?? (p.msg?.ok ? p.made : null), slot = made ? p.slots?.find((y) => y.id === made) : undefined;
   const sx = slot?.scenario_id ? m.all?.find((y) => y.id === slot.scenario_id) : undefined, sr = slot ? c.robots.find((r) => r.id === slot.robot_id) : undefined;
+  useToast('mission-add', p.msg?.ok && x ? <span data-add-msg data-tone="info"><Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</span> : null);
   return <>
     <List x={x} m={m} p={p} edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '88px', width: '1112px', height: '600px' }} aria-label="임무 지도">
@@ -188,8 +196,6 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
     <Day robots={c.robots} p={p} names={(id) => m.list.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => { setPick(id); setPre(false); }} />
     {pre && slot && sr && sx && <Preflight robot={sr} scen={sx} user={c.user} cancel={c.cancel} close={() => setPre(false)}
       sub={`${sx.name} · ${route.place && sx.floor_ids[0] === route.place.floor.id ? floorName(route.place.floor.name) : '층'} · ${hm(slot.start)} ~ ${hm(slot.end)}`} />}
-    {p.msg?.ok && x && <div className="g toast" role="status" data-add-msg>
-      <Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</div>}
   </>;
 }
 

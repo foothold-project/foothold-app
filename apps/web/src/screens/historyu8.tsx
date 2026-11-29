@@ -2,6 +2,7 @@
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값(GET /events · export.csv · records 클립 · 관절 기록 · mark-now)으로 바꾸고,
  *  서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄(시안 결 · historyu8.app.css 의 .u8-why).
  *  화면: 목록 u8_1 · 거르기 칩 u8_3 · 사건 자세히 u8_2(클립) · u8_5(모의 실행 클립) · u8_4(기록만) · 내보내기 창 u8_6 → 내려받은 줄 u8_7 · 지금 장면 저장 창 u8_8 · 빈 기록 u11_8 */
+import { useToast } from '../proto/toasts';
 import { langPref } from '../lang';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
@@ -128,6 +129,9 @@ export function HistoryU8(c: HistoryCtx) {
   const ev = useEvents(f, c.cancel, 50);
   const [view, setView] = useState<View>({ at: 'list' }), [modal, setModal] = useState<'' | 'export' | 'mark'>(''), [got, setGot] = useState<Got | null>(null);
   const [toast, setToast] = useState<{ text: string; sub: string } | null>(null), [focusErr, setFocusErr] = useState('');
+  // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
+  useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
+    <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
   // 1920x1080 스크롤 0: 표는 쪽으로 나눈다(시안 줄 96 px · 한 쪽 PAGE 줄). 마지막 쪽에서 서버에 더 있으면 「더 보기」 가 다음 묶음을 받는다
   const [pg, setPg] = useState(0), pages = Math.max(1, Math.ceil(ev.items.length / PAGE));
   useEffect(() => { if (pg >= pages) setPg(pages - 1); }, [pg, pages]);
@@ -180,8 +184,6 @@ export function HistoryU8(c: HistoryCtx) {
         </>}
     {modal === 'export' && <ExportModal c={c} f={f} close={() => setModal('')} done={(g) => { setModal(''); setGot(g); }} />}
     {modal === 'mark' && <MarkModal c={c} close={() => setModal('')} done={(t) => { setModal(''); setToast(t); ev.again(); }} />}
-    {toast && <div className="g dk toast" role="status" data-mark-out><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
-      <button type="button" className="btns" onClick={() => setToast(null)}>닫기</button></div>}
   </div>;
 }
 

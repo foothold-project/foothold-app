@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
+import frameCss from '../proto/frame.pv.css?raw';
+import { TOAST_LEAVE_MS, TOAST_MS } from '../proto/toasts';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
@@ -1051,6 +1053,22 @@ describe('관제 탭', () => {
   // C2 · D1(app-design-lx 05:12 결정): 관제 탭 STOP 은 고른 타일 로봇을 한 번에 · 고른 것이 없으면 첫 누름 = 고르기, 맨 위 «모두 정지 (N 대)»
   const stopBtn = () => $('[data-stop]');
   const press = (b: HTMLElement) => act(() => { b.click(); });
+  it('긴 이름을 고른 STOP 도 가운데 알림 자리(620 px)까지 넓어지지 않음: 폭 상한 · 이름은 말줄임 · 누르면 그 로봇 정지 (F-COM-01 · Codex 46ae926e P1)', () => {
+    const LONG = '아주 긴 이름의 창고 순찰 로봇 일곱 번째 동쪽 구역 담당 기체';
+    const R = TWENTY.map((r) => (r.id === 'g6' ? { ...r, name: LONG } : r));
+    mount('u-lee', R); feed(R);
+    act(() => { tile('g6').click(); });
+    const t = stopBtn().querySelector('.allstop-t')!;
+    expect(t.textContent).toBe(`${LONG} 정지`);
+    const line = (sel: string) => frameCss.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
+    const maxw = Number(/max-width:(\d+)px/.exec(line('.proto .bar button.allstop'))![1]);
+    expect(line('.proto .bar button.allstop')).toContain('flex:none');
+    expect(line('.proto .bar button.allstop>.allstop-t')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+    const band = line('.proto>.fh.ap-top>.fh-band'), bw = Number(/width:(\d+)px/.exec(band)![1]);
+    expect(1920 - 24 - maxw).toBeGreaterThan(1920 / 2 + bw / 2);   // STOP 왼쪽 끝(오른쪽 여백 24) > 알림 자리 오른쪽 끝
+    press(stopBtn());
+    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
+  });
   it('관제 STOP: 타일에서 고른 로봇이 있으면 한 번 누름으로 그 로봇만 정지(로봇 탭의 ctx.robot 이 다른 로봇이어도)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     expect(stopBtn().textContent).toBe('모두 정지');
@@ -1136,6 +1154,40 @@ describe('관제 탭', () => {
     act(() => { tile('g4').click(); });   // 다른 로봇으로 바꾸면 안내가 사라짐
     expect($('[data-phone-only-pick]')).toBeNull();
   });
+  it('알림 자리는 머리줄(.bar)과 같은 층의 형제 · z 가 머리줄보다 위(.ap-in 안이면 z 를 올려도 머리줄 밑 · Codex P1)', () => {
+    const T = OFF();
+    mount('u-lee', T); feed(T);
+    act(() => { tile('g6').click(); });
+    const band = $('[data-band]')!;
+    expect(band.parentElement!.matches('.fh.ap-top')).toBe(true);
+    expect(band.parentElement!.parentElement).toBe($('.proto > .bar')!.parentElement);
+    expect($('.ap-in [data-band]')).toBeNull();
+    const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
+    expect(z('.proto>.fh.ap-top')).toBeGreaterThan(z('.proto>.bar'));
+  });
+  it('정지 고르기 창이 열려 있으면 그 겹(.ap-in)이 알림 층(.ap-top)보다 위 · 키 큰 정지 결과 카드가 고르기를 덮지 않게 (Codex 91f86314 P1)', () => {
+    mount('u-lee', TWENTY); feed(TWENTY);
+    press(stopBtn());
+    const pick = $('[aria-label="정지할 로봇 고르기"]');
+    expect(pick.parentElement!.matches('.proto > .fh.ap-in')).toBe(true);   // :has(>.fh-pick) 가 잡는 자리(바로 아래 자식)
+    const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
+    expect(z('.proto>.fh.ap-in:has(>.fh-pick)')).toBeGreaterThan(z('.proto>.fh.ap-top'));
+    expect(z('.proto>.fh.ap-in')).toBeLessThan(z('.proto>.fh.ap-top'));   // 고르기가 없으면 알림이 위(평소)
+  });
+  it('「현장 폰에서만 멈출 수 있습니다」 는 고른 동안 알림 자리에 남음(몇 초 뒤 사라지지 않음 · reviewer 14:51) · 고름이 풀리면 사라짐', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const T = OFF();
+      mount('u-lee', T); feed(T);
+      act(() => { tile('g6').click(); });
+      act(() => { vi.advanceTimersByTime(TOAST_MS * 3 + TOAST_LEAVE_MS); });
+      const p = $('[data-phone-only-pick]')!;
+      expect(p.textContent).toBe('K-07 은 현장 폰에서만 멈출 수 있습니다');
+      expect(p.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+      act(() => { tile('g4').click(); });
+      expect($('[data-phone-only-pick]')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
   it('SWITCH_OFF 실기 한 대 고름 → 누름 → 서버 PHONE_DIRECT_REQUIRED 거절이면 띠는 실패 줄 · 잠금 · 멈춤 같은 성공 줄 아님', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
@@ -1146,6 +1198,7 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-07'))!;
     expect(b.textContent).toMatch(/^▲ K-07 정지 요청을 보내지 못했습니다\. .*현장에서 로봇을 직접 멈추세요\.$/);
     expect(b.textContent).not.toMatch(/정지 잠금|멈춤 출력|잠김|멈췄습니다/);
+    expect(b.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(속성으로 · lead 14:52)
   });
   // 조정 12:01 · reviewer: SWITCH_OFF 실기(#535 M4)는 서버 경유 조종도 꺼져 있다(serverDrive false). #529 H1 «보내고 안내» 줄이 같이 뜨면 「보낸다」 와 「못 멈춘다」 가 겹친다
   it('M4 + H1: SWITCH_OFF 실기(serverDrive false)는 현장 폰 줄만 · 다른 serverDrive false 실기는 보내고 안내 줄', () => {
@@ -1263,6 +1316,7 @@ describe('관제 탭', () => {
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(halt).toHaveBeenCalledTimes(10);
     expect($('[data-sim-stop-band]').textContent).toContain('정지 명령을 보낼 길이 없습니다');
+    expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.ap-toast')).not.toBeNull(); expect($('[data-sim-stop-band]')!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
   });
   it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 «정지 요청됨»처럼 보이지 않는다', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
@@ -1318,6 +1372,9 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-05'))!;
     expect(b.textContent).toContain('K-05 정지 요청을 보내는 중입니다');
     expect(b.dataset.stopLost).toBeUndefined();
+    expect(b.hasAttribute('data-persist')).toBe(false);   // 보내는 중은 지나가는 알림
+    const lostCards = $$('[data-band] [data-tone="warn"]');   // 끊긴 K-05 카드는 남김
+    expect(lostCards.length).toBeGreaterThan(0); expect(lostCards.every((x) => x.hasAttribute('data-persist'))).toBe(true);
   });
   it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 «정지 요청 뒤 로봇 연결이 끊겼습니다»', () => {
     mount('u-lee', TWENTY); feed(TWENTY);

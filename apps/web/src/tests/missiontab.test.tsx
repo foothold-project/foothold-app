@@ -54,6 +54,7 @@ const ALL = [S1, S2, S3];
 /** 둥근 차림 시험이 더하는 임무(다른 시험은 M1 만) */
 let moreJobs: Mission[] = [];
 /** GET /sites 늦추기(ms · 시험이 바꿈) */
+let floor2 = false;
 let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
@@ -89,7 +90,9 @@ function serve() {
       srv.slots = [...srv.slots, x]; return new Response(JSON.stringify(x), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }
     if (path === '/sites' && sitesLate) await new Promise((r) => setTimeout(r, sitesLate));   // 층 목록이 임무 목록보다 늦게 오는 때
-    if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null });
+    if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 },
+      ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] }], next_cursor: null });
+    if (path === '/map-versions/v2') return ok({ ...V1, id: 'v2', floor_id: 'f2', number: 2, upload_id: 'up-v2' });
     if (path === '/map-versions/v9') return ok({ ...V1, id: 'v9', number: 9, status: 'PENDING', upload_id: 'up-v9' });   // D16: 지도 탭에서 보던 판(승인 판이 아님)
     if (path === '/map-versions/v1') return ok(model3 ? { ...V1, model_sha256: 'cd'.repeat(32), model_floor_z: 0 } : V1);
     if (path === '/map-versions/v1/model') return model3 === 'ok' ? new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } })
@@ -710,15 +713,45 @@ describe('임무 탭(W2)', () => {
     act(() => root?.unmount()); box.remove();
     keptMission.rehearse = { floor: 'f-none', version: null };
     await mount('#/missions'); await flush();
-    expect($('[data-u6]')!.getAttribute('data-u6')).toBe('main');
+    // D16: 임무 없는 층 = 그 층 빈 지도 위 새 임무 만들기(목록 · 고른 임무의 다른 지도로 가지 않음)
+    expect($('[data-u6]')!.getAttribute('data-u6')).toBe('plan');
+    expect($<HTMLInputElement>('[data-name]')!.value).toBe('');
     expect($('[data-no-scen]')!.textContent).toContain('에는 임무가 없습니다');
   });  it('지도 탭에서 넘긴 층에 임무가 없고 층 목록이 늦게 와도 안내 줄은 그 층 이름(「그 층」 아님)', async () => {
     const all = ALL.splice(0); sitesLate = 30;
     try {
       keptMission.rehearse = { floor: 'f1', version: 'v1' };
       await mount('#/missions'); await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); await flush();
-      expect($('[data-no-scen]')!.textContent).toBe('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요');
+      expect($('[data-no-scen]')!.textContent).toBe('1층 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');   // 새 임무 만들기 칸에 맞는 안내(app-lx 14:39)
     } finally { ALL.push(...all); sitesLate = 0; }
+  });
+  it('D16: 임무 없는 2 층에서 「이 지도로 모의 실행」 = 그 층 · 그 판 빈 지도 위 새 임무 만들기(1 층 임무 지도로 가지 않음)', async () => {
+    floor2 = true;
+    try {
+      keptMission.rehearse = { floor: 'f2', version: 'v2' };
+      await mount('#/missions'); await flush(); await flush();
+      expect($('[data-u6]')!.getAttribute('data-u6')).toBe('plan');
+      expect($('[data-u6="plan"]')!.textContent).toContain('2층');
+      expect($('[data-u6="plan"]')!.textContent).not.toContain('1층');
+      const imgs = $$('[data-u6="plan"] image').map((i) => i.getAttribute('href'));
+      expect(imgs).toContain('/api/v1/map-versions/v2/image'); expect(imgs).not.toContain('/api/v1/map-versions/v1/image');
+      expect($('[data-no-scen]')!.textContent).toBe('2층 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');
+      expect($('[data-band] > .ap-toast [data-no-scen]')).not.toBeNull();   // 머리줄 가운데 알림 자리(임무 탭 칩 줄을 덮는 .toast 아님)
+      expect($('.toast[data-no-scen]')).toBeNull();
+      expect(keptMission.rehearse).toBeNull();
+    } finally { floor2 = false; }
+  });
+  it('임무 없는 층 안내는 그 층에 첫 임무가 생기면(저장 뒤 목록 다시 받음) 내려감 · 「임무가 없습니다」 를 다시 띄우지 않음(Codex P3)', async () => {
+    floor2 = true;
+    try {
+      keptMission.rehearse = { floor: 'f2', version: 'v2' };
+      await mount('#/missions'); await flush(); await flush();
+      expect($('[data-no-scen]')).not.toBeNull();
+      ALL.push(scen('s9', '2층 첫 임무', [{ ...wp(0, 0), floor_id: 'f2', map_version_id: 'v2' }], { floor_ids: ['f2'], map_version_ids: ['v2'] }));
+      await click($('[data-back-list]')!); await flush(); await flush();   // 목록으로 = 목록 다시 받음
+      expect($('[data-u6]')!.getAttribute('data-u6')).toBe('main');
+      expect($('[data-no-scen]')).toBeNull();
+    } finally { floor2 = false; ALL.pop(); }
   });
   it('D16: 지도 탭에서 보던 판(승인 판 v1 이 아닌 v9)을 모의 실행 지도에 그대로', async () => {
     keptMission.rehearse = { floor: 'f1', version: 'v9' };
