@@ -10,6 +10,7 @@ import { ScanPanel, ScanStart } from './screens/scanentry';
 import { PairDone, PairName } from './screens/phonepair';
 import { Chip, inApp } from './screens';
 import { OwnerSelect, robotFail } from './screens/settings';
+import { ROBOT_409 } from './screens/robotarchive';
 
 type Cancel = { cancel?: AbortSignal };
 const QR = /^foothold-pair:(\d{6})$/;
@@ -243,7 +244,7 @@ export function TransferOwner({ r, refresh, cancel }: { r: Robot; refresh: () =>
     transferring.set(r.id, new Promise<void>((res) => { done = res; }));
     setBusy(true); setMsg(null);
     try { await api.saveRobot(r.id, { owner_user_id: to }, cancel); setAsk(false); setOpen(false); setMsg({ text: `담당을 ${who}(으)로 넘겼습니다.`, ok: true }); refresh(); }
-    catch (e) { if ((e as ApiFail).code !== 'CANCELED') setMsg({ text: (e as ApiFail).message }); }
+    catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setMsg({ text: (f.status === 409 && f.code === 'SIM_ROBOT_IDLE' ? ROBOT_409.SIM_ROBOT_IDLE : '') || f.message }); }   // 쉬는 시뮬 자리 = 한국어 한 줄 · 그 밖은 서버 글
     finally { transferring.delete(r.id); done(); setBusy(false); }
   };
   return <div className="fh-form" data-transfer>

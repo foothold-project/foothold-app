@@ -91,7 +91,7 @@ export const EN: Record<string, string> = {
   '어둡게': 'Dark', '관제 PC 기본': 'Control PC default', '기기 설정 따르기': 'Follow device', '기기 설정대로': 'As the device', '바꾸면 모든 화면에 바로 적용됩니다.': 'Applies to every screen at once.',
   '언어': 'Language', '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.': 'In English: all app text. Text sent by the server (names · events · alerts) stays as sent.', '모든 화면 글이 바뀝니다. 숫자와 단위는 그대로입니다.': 'All screen text changes. Numbers and units stay the same.',
   '데모 로봇에 「데모」 표시': 'Show “Demo” on demo robots', '발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.': 'Turn it off for presentations. Only the label goes away; demo robots look like real ones.',
-  '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
+  '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
 
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History',

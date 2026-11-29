@@ -1412,6 +1412,16 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     act(() => { s.drop(1006); });   // 잠깐 끊김
     expect(big().querySelector('img')).not.toBeNull(); expect(big().textContent).not.toContain('현장 승인 뒤 보임');
   });
+  it('보기만 하는 내 실기: 영상 소켓 거절(4403)은 다시 붙지 않고 그림 없이 까닭 한 줄(reviewer D11b)', () => {
+    mount('u-park', ROBOTS, false); serve('r7'); click(row('Go2-7'));
+    const rgb = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/rgb')), n0 = rgb().length;
+    act(() => { mediaSock('rgb').drop(4403); });
+    tick(10_000);
+    expect(rgb()).toHaveLength(n0);   // 거절 뒤 새 소켓 없음
+    const big = $('[data-u4-big="rgb"]')!;
+    expect(big.querySelector('img')).toBeNull();
+    expect(big.textContent).toContain('현장 승인 뒤 보임');   // 18:01 조정: 거절이면 「현장 승인 뒤 보임」
+  });
   it('총괄 · 남 담당 실기: 깊이를 고른 뒤 담당자가 조종권을 쥐어(take → recall) 조종 칸이 보기로 바뀌어도 깊이 · 그 소켓 그대로', () => {
     mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));
     expect($('[data-u4-can]')).not.toBeNull();

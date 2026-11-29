@@ -155,6 +155,23 @@ describe('[P1] 담당자가 조종 시작하면 lease.take(남이 쥐어도 · �
   });
 });
 
+describe('A9 담당 바뀐 뒤 옛 담당', () => {
+  it('목록이 아직 옛 담당(나)이어도 조종 시작 → 서버 LEASE_REQUEST_REQUIRED → 까닭 한 줄 + [조종권 요청] 단추 · 누르면 lease.request', () => {
+    mount('u-park', ON());
+    reply = (m) => (m.t === 'lease.take' ? { ok: false, error: { code: 'LEASE_REQUEST_REQUIRED', message: 'request required' } } : { ok: true });
+    serve('r3', 'r7');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', null, null, 'none')); });
+    expect(btn()).toBeNull();
+    click($('[data-u4-drive]')!);
+    expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
+    expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
+    expect(box.textContent).toContain('[조종권 요청]을 누르세요');
+    click(btn()!);
+    expect(w.of('lease.request').map((m) => m.robot)).toEqual(['r7']);
+  });
+});
+
 describe('[P2] 폰 허가 요청 창은 조종 화면 밖에서도', () => {
   it('담당자가 로봇 연결 목록(#/drive)에 있어도 OWNER 경로 요청 창', () => {
     mount('u-park', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true, '#/drive');
