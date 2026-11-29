@@ -109,7 +109,7 @@ export const LEASE_WAIT = '조종권 요청의 답을 기다리는 중입니다.
 /** A4 리모컨 우선(서버 1057be47): 리모컨이 쥔 동안 화면 조종 · 입력은 서버가 REMOTE_HELD 로 거절. STOP 은 그대로 */
 export const REMOTE_TEXT = '현장 리모컨이 조종하고 있습니다';
 /** state.remote_held true, 또는 REMOTE_HELD 거절을 받은 뒤 state.remote_held false 가 오기 전(null · 없음 = 관측 없음 → 거절 기록만 봄) */
-export const remoteHeld = (id: string) => { const l = get(id), v = l.state?.remote_held; return v === true || (!!l.remote && v !== false); };
+export const remoteHeld = (id: string) => { const l = get(id), v = l.state?.remote_held; return v === true || !!l.remote; };   // false 가 오면 onState 가 remote 를 같은 set 에서 지움
 export function holdWhy(r: { id: string; owner?: string | null; leaseActions?: string | null; holder?: Holder | null }, me: string) {
   if (remoteHeld(r.id)) return REMOTE_TEXT;
   const l = get(r.id), la = leaseNow(r), h = holderOf({ id: r.id, holder: r.holder ?? null }),   // 실시간 lease 프레임을 받았으면 그 값(holder null = 아무도 안 쥠 · 낡은 목록 값으로 막지 않음 · Codex P2 16:41)

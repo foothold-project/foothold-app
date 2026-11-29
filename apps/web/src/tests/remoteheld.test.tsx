@@ -6,7 +6,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { api } from '../api';
 import { simTune } from '../phone';
-import { REMOTE_TEXT, rt } from '../rt';
+import { REMOTE_TEXT, remoteHeld, rt } from '../rt';
 import { EN } from '../lang.en';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
@@ -60,6 +60,8 @@ describe('리모컨 우선 · 폰 조종 화면(담당자)', () => {
     expect(go().disabled).toBe(true);
     held(false);
     expect(go().disabled).toBe(false);
+    held(null);   // false 로 풀린 뒤 null(관측 없음)이 와도 옛 거절 기록으로 다시 막지 않음
+    expect(go().disabled).toBe(false); expect(remoteHeld('r7')).toBe(false);
   });
   it('받는 중 lease.result CANCELED + error REMOTE_HELD: 평소 취소 글이 아니라 리모컨 글', () => {
     mount('u-park', true, '#/drive/r7'); serve('r7');
@@ -68,6 +70,8 @@ describe('리모컨 우선 · 폰 조종 화면(담당자)', () => {
     act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'x', result: 'CANCELED', error: 'REMOTE_HELD' }); });
     expect(rt.get('r7').notice).toBe(REMOTE_TEXT);
     expect(box.textContent).not.toContain('요청이 취소되었습니다');
+    expect(remoteHeld('r7')).toBe(true);   // 받는 중 취소도 리모컨 기록 → 조종 시작 흐림(holdWhy)
+    expect(go().disabled).toBe(true);
   });
 });
 
