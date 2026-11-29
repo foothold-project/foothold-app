@@ -162,3 +162,14 @@ def test_scheduled_slot_outside_window_starts(demo, seeded):
         agent = FakeAgent(ws)
         assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
     assert event_rows(seeded, 'SCHEDULE_RUN_DUPLICATE') == []
+
+
+def test_exactly_window_length_after_the_last_inspection_is_allowed(seeded):
+    """Boundary (review 04:01, D3): the window is open-ended at dup_inspect_min. A start at exactly
+    ended_at + dup_inspect_min is allowed; one second earlier is still a repeat."""
+    good = synthetic_assignment(seeded)
+    ended = now().replace(microsecond=0) - timedelta(minutes=10)
+    add_run(seeded, good, ended=ended)
+    assert check(seeded, good, at=ended + timedelta(minutes=240)) is None
+    hit = check(seeded, good, at=ended + timedelta(minutes=240) - timedelta(seconds=1))
+    assert hit is not None and hit['retry_after_s'] == 1
