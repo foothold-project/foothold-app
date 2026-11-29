@@ -41,6 +41,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from foothold_agent.go2_direct.media import Publisher
+from foothold_agent.link.metrics import RATES
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[4]  # repo: apps/agent/foothold_agent/mujoco_bridge/media.py
@@ -157,8 +158,8 @@ def media_config(env):
 class ScanSource:
     """Publisher source: latest lidar ring at lidar_hz from a bridge thread (not the child)."""
 
-    def __init__(self, cfg, pose, *, now=time.monotonic):
-        self.cfg, self.pose, self.now = cfg, pose, now
+    def __init__(self, cfg, pose, *, now=time.monotonic, rates=RATES):
+        self.cfg, self.pose, self.now, self.rates = cfg, pose, now, rates
         self.epoch = secrets.randbits(52)
         self.seq = 0
         self.lock = threading.Lock()
@@ -188,6 +189,7 @@ class ScanSource:
         payload = self.cfg.grid.scan(value[1], value[2], value[3])
         if not payload:
             return
+        self.rates.tick('lidar')  # D6 보기 전용 · 실기 Source.cloud 처럼 만든 고리 (올리기 전) 를 센다
         received = self.now()
         header = dict(t='media.points', source='l1', frame='lidar_link', map_version_id=None, pose=None,
                       count=len(payload)//12, truncated=False, encoding='xyz_f32le', byte_length=len(payload))
