@@ -12,6 +12,59 @@ from .conftest import CONFIG
 from .postgres import temporary_postgres
 
 
+def test_demo_org_names_keep_identities_and_skip_other_organizations(monkeypatch):
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        config = Config(str(CONFIG))
+        engine = create_engine(urls['migrate'])
+        try:
+            command.upgrade(config, '0050')
+            with engine.begin() as conn:
+                org, unrelated = conn.scalars(text(
+                    "INSERT INTO organizations(name) VALUES ('로컬 개발 조직'), ('로컬 개발 조직') RETURNING id"
+                )).all()
+                insert_user = text("""
+                    INSERT INTO users(org_id, username, display_name, role, password_hash)
+                    VALUES (:org, :login, :name, :role, 'test-hash') RETURNING id
+                """)
+                users = [
+                    conn.scalar(insert_user, {'org': tenant, 'login': login, 'name': name, 'role': role})
+                    for tenant, login, name, role in (
+                        (org, 'demo-a', '나', 'ORG_ADMIN'),
+                        (org, 'demo-b', '로컬 총괄', 'ORG_ADMIN'),
+                        (org, 'demo-c', '운영자 A', 'OPERATOR'),
+                        (unrelated, 'unrelated-a', '운영자 A', 'OPERATOR'),
+                    )
+                ]
+                robot = conn.scalar(text("""
+                    INSERT INTO robots(org_id, name, model, agent_token_hash, owner_user_id)
+                    VALUES (:org, 'K-03', 'unitree_go2', decode('00','hex'), :owner) RETURNING id
+                """), {'org': org, 'owner': users[2]})
+            for revision, company, expected in (
+                ('head', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
+                ('0050', '로컬 개발 조직', ['나', '로컬 총괄', '운영자 A', '운영자 A']),
+                ('head', '한결현장운영', ['정하윤', '정하윤 · 시험', '김도윤', '운영자 A']),
+            ):
+                current = command.downgrade if revision == '0050' else command.upgrade
+                current(config, revision)
+                with engine.connect() as conn:
+                    assert conn.scalar(text('SELECT name FROM organizations WHERE id=:id'), {'id': org}) == company
+                    assert conn.scalar(text('SELECT name FROM organizations WHERE id=:id'),
+                                       {'id': unrelated}) == '로컬 개발 조직'
+                    rows = conn.execute(text("""
+                        SELECT display_name, username, password_hash, locked, archived_at
+                        FROM users WHERE id = ANY(:ids)
+                        ORDER BY array_position(CAST(:ids AS uuid[]), id)
+                    """), {'ids': users}).all()
+                    assert [row.display_name for row in rows] == expected
+                    assert [row.username for row in rows] == ['demo-a', 'demo-b', 'demo-c', 'unrelated-a']
+                    assert all(tuple(row[2:]) == ('test-hash', False, None) for row in rows)
+                    assert conn.scalar(text('SELECT owner_user_id FROM robots WHERE id=:id'),
+                                       {'id': robot}) == users[2]
+        finally:
+            engine.dispose()
+
+
 def test_pairing_upgrade_preserves_legacy_robot_token_and_downgrade(monkeypatch):
     with temporary_postgres() as urls:
         monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
