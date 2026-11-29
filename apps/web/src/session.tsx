@@ -2,7 +2,7 @@
 // 로그인되면 역할은 /me, 로봇 목록은 /robots?scope=<listScope>(모두 all · D11 lead 11/29 09:14: 운영 관리자도 남의 로봇을 보고 조종권 요청) → App.
 import { Component, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
-import { STAGE_H, STAGE_W, usePhone, useStage } from './stage';
+import { STAGE_W, usePhone, useStage } from './stage';
 import './login.css';
 import { api, onAuthLost, type ApiFail } from './api';
 import { clearServerData, listScope, setServerData, toRobots, type Robot, type User } from './fake';
@@ -151,7 +151,7 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
 function LgStage({ fh, label, children }: { fh: string; label: string; children: ReactNode }) {
   const phone = usePhone(), stage = useStage();
   const page = <div className={`${fh} lg`} data-scale={phone ? undefined : stage.s.toFixed(4)}
-    style={phone ? undefined : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})` }}>
+    style={phone ? undefined : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})` }}>
     <div className="lg-bg" aria-hidden="true" /><main className="fh-login" aria-label={label}>{children}</main></div>;
   return phone ? page : <div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: fh.includes('light') ? '#F6F7F6' : '#000000' }}>{page}</div>;
 }

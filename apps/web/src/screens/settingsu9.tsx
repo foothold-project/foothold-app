@@ -18,6 +18,7 @@ import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
 import { durText } from '../orgbusy';
+import { stageGrow } from '../stage';
 
 export type Page = 'account' | 'users' | 'network' | 'crowd' | 'robot' | 'safety' | 'alerts' | 'clip' | 'controls' | 'display' | 'demo' | 'system';
 
@@ -64,6 +65,10 @@ export const NO = '서버에 값 없음';
 /** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템): 지금 앱 판(settings.tsx)의 그 묶음을 시안 칸 안에 그린다.
  *  알림 · 조작 시안에 자리가 없는 조직 기준값 · 시뮬 속도 칸은 «로봇» 묶음에 함께 둔다(값 고치기를 잃지 않게) */
 const LEGACY: Record<string, [string, string[]]> = { robot: ['로봇', ['robot', 'alert', 'ctl']], safety: ['안전', ['safety']], clip: ['기록과 클립', ['clip']], system: ['시스템', ['sys']] };
+/** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
+const grow = (px: number) => `${px + stageGrow()}px`;
+const more = (base: number, row: number) => base + Math.floor(stageGrow() / row);
+const ACT_PER = () => more(6, 52), DEV_PER = () => more(8, 76), LOG_PER = () => more(3, 48);   // 줄 높이 = 각 줄 minHeight(최근 활동 52 · 로그인 기기 76 · 바꾼 기록 48)
 const ROLE: Record<string, string> = { ORG_ADMIN: '총괄', OPERATOR: '운영자' };
 /** 내 최근 활동에 보이는 계정 사건(서버 event code) */
 const ACT: Record<string, string> = { LOGIN: '로그인', LOGOUT: '로그아웃', PASSWORD_CHANGED: '비밀번호 바꿈' };
@@ -137,7 +142,7 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
   const evs = useLoad(() => api.events(new URLSearchParams({ user_id: user.id, category: 'ACCOUNT', limit: '100' }), cancel), [user.id]);
   const mine = (evs.v?.items ?? []).filter((e) => e.code in ACT);
   const login = mine.find((e) => e.code === 'LOGIN'), pwAt = mine.find((e) => e.code === 'PASSWORD_CHANGED');
-  const [actPage, setActPage] = useState(0), acts = mine.slice(actPage * 6, actPage * 6 + 6);
+  const [actPage, setActPage] = useState(0), acts = mine.slice(actPage * ACT_PER(), actPage * ACT_PER() + ACT_PER());
   return <>
   <div className="hd"><span className="ttl">계정</span>
     <p>내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.</p></div>
@@ -156,8 +161,8 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></svg>
       <div>로그아웃<small>이 PC 에서만 로그아웃됩니다</small></div>
       <div className="r"><button type="button" className="btns sb" id="go-logout" onClick={logout} disabled={!logout}>로그아웃</button></div></div></div>
-  <div className="pane" style={{left:"368px",top:"594px",width:"860px",height:"462px"}} aria-label="최근 활동">
-    <div className="ph"><span className="ttl">최근 활동</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={mine.length} per={6} at={actPage} go={setActPage} /></span></div>
+  <div className="pane" style={{left:"368px",top:"594px",width:"860px",height:grow(462)}} aria-label="최근 활동">
+    <div className="ph"><span className="ttl">최근 활동</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={mine.length} per={ACT_PER()} at={actPage} go={setActPage} /></span></div>
     {evs.err && <Why>{evs.err}</Why>}
     {evs.v && !mine.length && <Why>최근 활동이 없습니다.</Why>}
     {acts.map((e) => <div key={e.id} className="rw" style={{minHeight:"52px",fontSize:"14px"}} data-u9-act><span className="mu2" style={{width:"120px",fontWeight:600}}>{when(e.at, true, undefined, false)}</span>{ACT[e.code]}<span className="mu2" style={{marginLeft:"auto",fontWeight:600,fontSize:"13.5px"}}>{e.code === 'PASSWORD_CHANGED' ? '모든 기기에서 로그아웃됨' : ''}</span></div>)}</div>
@@ -179,11 +184,11 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
     try { await api.endSession(uid, sid, cancel); setN(n + 1); } catch (e) { setMsg((e as ApiFail).message); }
   };
   const list = rows.v ?? [];
-  return <div className="pane" style={{left:"1252px",top:"160px",width:"644px",height:"896px"}} aria-label="로그인 기기">
-    <div className="ph"><span className="ttl">로그인 기기</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={list.length} per={8} at={at} go={setAt} /></span></div>
+  return <div className="pane" style={{left:"1252px",top:"160px",width:"644px",height:grow(896)}} aria-label="로그인 기기">
+    <div className="ph"><span className="ttl">로그인 기기</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={list.length} per={DEV_PER()} at={at} go={setAt} /></span></div>
     {rows.err && <Why>{rows.err}</Why>}
     {rows.v && !list.length && <Why>로그인한 기기가 없습니다.</Why>}
-    {list.slice(at * 8, at * 8 + 8).map(({ u, x }) => <div key={x.id} className="rw" style={{minHeight:"76px"}} data-u9-dev><span className="av2">{x.client === 'web' ? pc : phone}</span>
+    {list.slice(at * DEV_PER(), at * DEV_PER() + DEV_PER()).map(({ u, x }) => <div key={x.id} className="rw" style={{minHeight:"76px"}} data-u9-dev><span className="av2">{x.client === 'web' ? pc : phone}</span>
       <div>{x.client === 'web' ? 'PC' : '폰'} · {u.display_name}<small>{when(x.last_seen_at)}</small></div>
       <div className="r"><button type="button" className="btns sb" onClick={() => cut(u.id, x.id)}>끊기</button></div></div>)}
     {msg && <Why alert>{msg}</Why>}
@@ -227,11 +232,11 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       <tr><td>로그인 기기 보기 · 끊기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr>
       <tr><td>데모 로봇 표시 끄기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr></table>
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>총괄은 운영자가 하는 일을 모두 합니다. 남이 담당한 로봇의 조종권은 뺏지 않고 요청합니다.</p></div>
-  <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:"232px"}} aria-label="바꾼 기록">
-    <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={3} at={logAt} go={setLogAt} /></span></div>
+  <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
+    <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
     {log.err && <Why alert>{log.err}</Why>}
     {log.v && !changes.length && <Why>바꾼 기록이 없습니다.</Why>}
-    {changes.slice(logAt * 3, logAt * 3 + 3).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
+    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && users.some((u) => u.id === sel) && <EditUser u={users.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
     put={() => setN(n + 1)} gone={(t) => { setSel(''); setWhy(t); setN(n + 1); }} />}
@@ -384,12 +389,12 @@ function Network({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       <div>Wi-Fi 추가 로그인 필요 없음<small>{NO}</small></div></div>
     <div className="rw" style={{minHeight:"58px"}}><span className={ping.v ? 'yes' : 'mu2'}><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></span>
       <div>서버까지 연결됨<small data-u9-ping>{ping.v ? `${ping.v.ms} ms` : ping.err ?? ''}</small></div></div></div>
-  <div className="pane" style={{left:"368px",top:"784px",width:"900px",height:"272px"}} aria-label="현장 확인">
+  <div className="pane" style={{left:"368px",top:"784px",width:"900px",height:grow(272)}} aria-label="현장 확인">
     <div className="ph"><span className="ttl">현장 확인</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"16px",alignItems:"flex-start"}}>
       <div style={{flex:1,fontSize:"15px",fontWeight:700}}>로봇을 처음 연결할 때 현장 담당자가 승인
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.6}}>{NO}. 켜고 끄는 값은 서버 권한 결정을 기다립니다. 정해지면 켤 때 로봇 옆 사람이 폰에서 승인해야 연결됩니다.</div></div><span className="sw lock" role="switch" aria-checked="false" aria-disabled="true" aria-label="현장 담당자 승인" /></div></div>
-  <div className="pane" style={{left:"1292px",top:"784px",width:"604px",height:"272px"}} aria-label="끊겼을 때">
+  <div className="pane" style={{left:"1292px",top:"784px",width:"604px",height:grow(272)}} aria-label="끊겼을 때">
     <div className="ph"><span className="ttl">끊겼을 때</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <p className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginBottom:"14px"}}>점검에서 문제가 하나라도 생기면 이유와 해결 버튼을 보여 줍니다.</p>
     <Why>{NO}. 망 · 기기 간 차단 · Wi-Fi 추가 로그인을 점검하는 서버 기능이 아직 없어, 끊긴 까닭과 해결 단추를 보일 수 없습니다.</Why></div>
@@ -447,7 +452,7 @@ function Alerts({ cancel }: { cancel?: AbortSignal }) {
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg>
       <div>소리<small>경고 · 위험</small></div>
       <div className="r"><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></div></div></div>
-  <div className="pane" style={{left:"368px",top:"788px",width:"1528px",height:"268px"}}>
+  <div className="pane" style={{left:"368px",top:"788px",width:"1528px",height:grow(268)}}>
     <div className="ph"><span className="ttl">이렇게 알립니다</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="mu2" style={{fontSize:"13.5px",fontWeight:600}}>단계와 숫자를 함께 보여 주고, 정지는 권하기만 합니다</span></span></div>
     <div className="row" style={{gap:"24px",alignItems:"stretch",marginTop:"20px"}} aria-hidden="true" data-u9-example>
       <div style={{position:"relative",width:"470px",padding:"22px 20px 18px",borderRadius:"16px",background:"rgba(242,183,5,.08)",border:"1px solid #f2b705",boxShadow:"inset 0 1px 0 rgba(255,255,255,.08)"}}><span style={{position:"absolute",left:"16px",top:"-12px",height:"24px",padding:"0 10px",borderRadius:"8px",background:"#f2b705",color:"#fff",fontSize:"12px",fontWeight:800,display:"flex",alignItems:"center"}}>주의</span>
@@ -500,7 +505,7 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px"}}>모든 화면 글이 바뀝니다. 숫자와 단위는 그대로입니다.</p>
     {/* 시안 밖 · 새로 그림: 사전이 아직 모든 탭을 덮지 못한 동안만 범위를 밝힌다(lang.en.ts) */}
     <p className="mu2" style={{fontSize:"12.5px",fontWeight:600,marginTop:"8px",opacity:.8}} data-why>{LANG_SCOPE}</p></div>
-  <div className="pane" style={{left:"368px",top:"744px",width:"1528px",height:"312px"}} aria-label="데모 로봇 표시">
+  <div className="pane" style={{left:"368px",top:"744px",width:"1528px",height:grow(312)}} aria-label="데모 로봇 표시">
     <div className="ph"><span className="ttl">데모 로봇 표시</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"28px",alignItems:"center"}}>
       <div style={{width:"560px",fontSize:"15px",fontWeight:700}}>데모 로봇에 「데모」 표시
@@ -520,7 +525,7 @@ function Controls() {
   return <>
   <div className="hd"><span className="ttl">조작</span>
     <p>키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.</p></div>
-  <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:"896px"}} aria-label="키보드">
+  <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:grow(896)}} aria-label="키보드">
     <div className="kb">
       <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
       {/* 실제 키 배치(contracts/teleop KEYMAP · 로봇 탭 · 시뮬 · 폰 같은 배치, 팀장 11-28 17:25): 시안 글(←→ 돌기 · ↓ 막힘)과 달라 실제대로 적는다 */}
@@ -559,7 +564,7 @@ function Controls() {
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg></span>누르는 동안 듣기</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-why>음성 명령 기능이 앱에 아직 없습니다.</div></div>
       <div className="row" style={{gap:"5px",height:"90px",width:"220px",justifyContent:"center",opacity:.35}} aria-hidden="true"><i style={{width:"7px",height:"14px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5277777777777778}} /><i style={{width:"7px",height:"26px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5944444444444444}} /><i style={{width:"7px",height:"44px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6944444444444444}} /><i style={{width:"7px",height:"66px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8166666666666667}} /><i style={{width:"7px",height:"80px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8944444444444444}} /><i style={{width:"7px",height:"58px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7722222222222223}} /><i style={{width:"7px",height:"36px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.65}} /><i style={{width:"7px",height:"52px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7388888888888889}} /><i style={{width:"7px",height:"72px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.8500000000000001}} /><i style={{width:"7px",height:"48px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.7166666666666667}} /><i style={{width:"7px",height:"28px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6055555555555556}} /><i style={{width:"7px",height:"40px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.6722222222222223}} /><i style={{width:"7px",height:"22px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5722222222222222}} /><i style={{width:"7px",height:"12px",borderRadius:"4px",background:"linear-gradient(180deg,#00c389,#00c389)",opacity:0.5166666666666667}} /></div></div></div>
-  <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:"282px"}}>
+  <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:grow(282)}}>
     <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><span className="sw on lock" role="switch" aria-checked="true" aria-disabled="true" title={NO_SWITCH} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
@@ -607,7 +612,7 @@ function Crowd({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       <button type="submit" className="btnp sb" disabled={org.busy}>넣기</button><button type="button" className="btns sb" onClick={() => { setAdd(null); setAddWhy(''); }}>취소</button>
       {addWhy && <span role="alert" style={{color:"#ff4d4f"}}>{addWhy}</span>}</form>}
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}} role={why || org.err ? 'alert' : undefined} data-why>{why || org.err || (list ? '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.' : org.v ? `혼잡 시간: ${NO}. 사람이 많은 시간을 저장하는 서버 기능이 아직 없어 막대를 그리지 않습니다.` : '')}</p></div>
-  <div className="pane" style={{left:"368px",top:"804px",width:"880px",height:"252px"}}>
+  <div className="pane" style={{left:"368px",top:"804px",width:"880px",height:grow(252)}}>
     <div className="ph"><span className="ttl">중복 점검 기준</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"24px"}}>
       <div className="step" aria-disabled={!admin || dup == null || undefined}>{dup == null ? <span>−</span> : <button type="button" aria-label="30 분 줄이기" disabled={!admin || dup <= 30 || org.busy} onClick={() => step(-30)} data-u9-dup-down>−</button>}
@@ -615,7 +620,7 @@ function Crowd({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
         {dup == null ? <span>+</span> : <button type="button" aria-label="30 분 늘리기" disabled={!admin || dup >= 1440 || org.busy} onClick={() => step(30)} data-u9-dup-up>+</button>}</div>
       <div style={{fontSize:"14.5px",fontWeight:700}}>같은 곳을 이 시간 안에 다시 점검하면 겹친다고 알려 줍니다
         <div className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"6px"}} data-why>{dup != null ? (admin ? '30 분 ~ 24 시간 · 30 분씩 바꿉니다. 기본 4 시간.' : ONLY_ADMIN) : '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).'}</div></div></div></div>
-  <div className="pane" style={{left:"1272px",top:"804px",width:"624px",height:"252px"}}>
+  <div className="pane" style={{left:"1272px",top:"804px",width:"624px",height:grow(252)}}>
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <Why>{NO}</Why></div>
   </>;

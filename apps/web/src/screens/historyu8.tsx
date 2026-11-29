@@ -20,6 +20,7 @@ import { RunReportU15 } from './runreport';
 import { clipEvent, fail, playable, reason, videoOf } from './records';
 import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
+import { stageGrow } from '../stage';
 
 /** 시안 아이콘(lucide 그대로 · 시안 html 에서 뽑음). key · fileCheck 는 시안에 없는 묶음(조종권 · 결재)이라 앱 기록 타일 아이콘(lucide key-round · file-check) */
 const IC = {
@@ -146,6 +147,7 @@ export function HistoryU8(c: HistoryCtx) {
   useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
     <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
   // 1920x1080 스크롤 0: 표는 쪽으로 나눈다(시안 줄 96 px · 한 쪽 PAGE 줄). 마지막 쪽에서 서버에 더 있으면 「더 보기」 가 다음 묶음을 받는다
+  const PAGE = pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더
   const [pg, setPg] = useState(0), pages = Math.max(1, Math.ceil(items.length / PAGE));
   useEffect(() => { if (pg >= pages) setPg(pages - 1); }, [pg, pages]);
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };
@@ -289,7 +291,8 @@ function Chips({ c, f, quick, set, period, clear, clearSearch, filtered, count, 
 }
 
 /** 표(u8_1): 날짜 머리(.day) + 96 px 줄(.ev). 줄을 누르면 그 사건 자세히(u8_2 · u8_4 · u8_5) */
-const PAGE = 7;
+/** 한 쪽 줄 수: 시안 7 줄(줄 96 px) + 무대가 1080 보다 늘어난 높이에 드는 줄(stage.ts stageGrow). 16:9 는 7 그대로 */
+export const pageRows = () => 7 + Math.floor(stageGrow() / 96);
 function Rows({ items, n, open }: { items: Ev[]; n: Names; open: (e: Ev) => void }) {
   const out: ReactNode[] = [];
   let last = '';

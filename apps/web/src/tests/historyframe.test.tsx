@@ -2,7 +2,7 @@
 // 지어내지 않음: 묶음별 개수 · 클립 길이 · 보관 기간은 서버 값이 없어 비워 두고, 서버에 없는 거르기 · 찾기는 자리만(잠금 + 까닭 한 줄).
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
@@ -62,6 +62,11 @@ async function open(phone: boolean) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
+/** 시안 무대 16:9(1920 × 1080)에서 · jsdom 기본 1024 × 768(4:3)은 무대가 1440 으로 늘어 한 쪽 줄이 늘어남(stage.ts · pageRows) */
+const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidth', { value: w, configurable: true }); Object.defineProperty(window, 'innerHeight', { value: h, configurable: true }); };
+const WIN0 = [innerWidth, innerHeight] as const;
+beforeEach(() => win(1920, 1080));
+afterEach(() => win(...WIN0));
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];

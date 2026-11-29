@@ -118,3 +118,10 @@
 .proto.light>.fh.ap-top>.fh-band .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
 .proto .bar details.ap-bell>.card .lv-chip{background:rgba(0,195,137,.14);border:0;color:#00c389;font-weight:800}
 .proto.light .bar details.ap-bell>.card .lv-chip{background:rgba(24,160,126,.12);color:#0E7F63}
+/* 무대 높이(조정 00:15): 16:10 · 4:3 창은 무대가 세로로 늘어남(stage.ts stageFit h · App .proto --stage-h). pc.pv.css 의 1080 은 시안 값 그대로 두고, 무대를 덮는 안쪽 화면(로봇 u4 · 지도 u7 · 설정 u9)만 그 높이를 따름. 16:9 는 1080 그대로 */
+.proto[data-layout=pc] .proto:where(.u4,.u7,.u9){height:var(--stage-h,1080px)}
+/* 로봇 u4: 늘어난 높이는 위 칸(보기 .views)에 · 키 줄 .ctl 과 아래 조종 판 .deck 은 16:9 높이 그대로 밑으로 내려감(시안 600 · 614 · 682 = 무대 1080 기준). 확대 보기는 무대 아래 끝까지 */
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .views{height:calc(var(--stage-h,1080px) - 480px)}
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .ctl{top:calc(var(--stage-h,1080px) - 466px)}
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .deck{top:calc(var(--stage-h,1080px) - 398px)}
+.proto[data-layout=pc] .u4 .right[data-u4-zoom] .views{height:calc(var(--stage-h,1080px) - 64px)}
