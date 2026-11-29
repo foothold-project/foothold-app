@@ -13,7 +13,7 @@ import struct
 import zlib
 from uuid import UUID
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from apps.server.fh_server.models import Building, Floor, MapVersion, Robot, Site, Upload, User, now
@@ -58,15 +58,17 @@ def fleet_history_links(path):
     return {robot: S8_HISTORY_MAP[name] for name, robot in by_name.items()}, ids - set(by_name.values())
 
 
-def validate_fleet_roster(rosters, links, excluded):
+def validate_fleet_roster(rosters, links, excluded, *, s8_only=False):
     by_robot = {robot: world for world, ids in rosters.items() for robot in ids}
     if len(by_robot) != sum(map(len, rosters.values())) or set(by_robot) & excluded:
         raise B.BatchError('each rehearsal robot must appear once, excluding off-screen fleet members')
+    if s8_only and (set(by_robot) != set(links) or set(rosters) != set(links.values())):
+        raise B.BatchError('the S8-only roster must contain exactly the seven visible simulators')
     if any(by_robot.get(robot) != world for robot, world in links.items()):
         raise B.BatchError('the roster must keep the seven S8 simulation UUIDs on their assigned history maps')
 
 
-def validate_roster_owners(db, org, roster):
+def validate_roster_owners(db, org, roster, *, s8_only=False):
     """Check ownership in the registry before creating the rehearsal maps."""
     robot_ids = [robot for members in roster.values() for robot in members]
     owners = dict(db.execute(select(Robot.id, Robot.owner_user_id)
@@ -76,7 +78,8 @@ def validate_roster_owners(db, org, roster):
     if len(owners) != len(robot_ids):
         raise B.BatchError('rehearsal robots must be active simulators with active owners in the organization')
     for world, members in roster.items():
-        if world.startswith(('s30_tunnel_', 's30_overseas_')) and len({owners[robot] for robot in members}) != 2:
+        if (not s8_only and world.startswith(('s30_tunnel_', 's30_overseas_'))
+                and len({owners[robot] for robot in members}) != 2):
             raise B.BatchError(f'{world}: assign this rehearsal area to two distinct operators')
 
 
@@ -121,14 +124,23 @@ def corridor(assets, world, a, target, half_width):
     return grayscale_png(w,h,pixels), (ox,oy,0.), res, w,h,b,pixels
 
 
-def stage(db, source_org, target_org, actor, source_files, files, assets):
+def stage(db, source_org, target_org, actor, source_files, files, assets, *, worlds=None):
     """Add simulation corridors without altering the approved source floors."""
     assets.mkdir(exist_ok=True, parents=True, mode=0o700)
     site_id = identifier(target_org, 's30/ui1')
-    db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
-    db.flush()
+    db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(site_id.bytes[:8], 'big', signed=True))))
+    site = db.get(Site, site_id)
+    if site is None:
+        db.add(Site(id=site_id, org_id=target_org, name='UI1 승인 지도 · 모의 예행', purpose='SIM'))
+        db.flush()
+    elif site.org_id != target_org or site.archived_at or site.purpose != 'SIM':
+        raise B.BatchError('the existing rehearsal site cannot be reused')
     entries = {}
     for key, name, checksum, origin, target, width, conditions, count in MAPS:
+        world = 's30_' + key.replace('-', '_')
+        world_key = world + '/f1'
+        if worlds is not None and world_key not in worlds:
+            continue
         source = db.scalar(select(MapVersion).join(Floor, Floor.approved_version_id == MapVersion.id)
             .where(MapVersion.org_id == source_org, MapVersion.status == 'APPROVED',
                    MapVersion.image_sha256 == bytes.fromhex(checksum), Floor.archived_at.is_(None)))
@@ -139,37 +151,54 @@ def stage(db, source_org, target_org, actor, source_files, files, assets):
             if not (source.origin_x <= x <= source.origin_x + source.width*source.resolution
                     and source.origin_y <= y <= source.origin_y + source.height*source.resolution):
                 raise B.BatchError(f'{name}: published route is outside the approved map')
-        world = 's30_' + key.replace('-', '_')
         raw, xy, res, w, h, endpoint, cells = corridor(assets, world, origin, target, width)
         pixel_sha = hashlib.sha256(raw).digest()
         bld, floor_id = identifier(target_org, 'world/'+world), identifier(target_org, 'world/'+world+'/f1')
-        db.add(Building(id=bld, org_id=target_org, site_id=site_id, name=name, sim_world_id=world))
-        db.flush()
-        floor = Floor(id=floor_id, org_id=target_org, building_id=bld, name=name, level=1,
-                      provenance='SIMULATION', sim_floor_id='f1', floor_z=0.)
-        db.add(floor)
-        db.flush()
         relative = f'maps/s30/{S.mujoco_map(world)}-{pixel_sha.hex()[:12]}.png'
         path = files / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
+        if path.is_file() and hashlib.sha256(path.read_bytes()).digest() != pixel_sha:
+            raise B.BatchError(f'{name}: existing rehearsal image differs from approved corridor')
+        if not path.is_file():
+            pending = path.with_suffix('.partial')
+            pending.write_bytes(raw)
+            pending.replace(path)
         source_map = dict(map_version_id=str(source.id), sha256=checksum, name=name, geometry='approved_waypoint_corridor')
         proof = dict(world_id=world, ros_floor_id='f1', source='SIMULATION', sha256=pixel_sha.hex(),
                      source_pgm_sha256=hashlib.sha256(f'P5\n{w} {h}\n255\n'.encode()+cells).hexdigest())
-        upload = Upload(org_id=target_org, provenance='SIMULATION', image_path=relative, image_sha256=pixel_sha,
-            png_sha256=pixel_sha, size_bytes=len(raw), width=w, height=h, created_by=actor,
-            metadata_json=dict(origin=list(xy), resolution=res, connected_gt=proof, source_map=source_map))
-        db.add(upload)
-        db.flush()
-        version = MapVersion(org_id=target_org, floor_id=floor.id, number=1, upload_id=upload.id, status='APPROVED',
-            provenance='SIMULATION', source='IMPORT', image_path=relative, image_sha256=pixel_sha, width=w, height=h,
-            resolution=res, origin_x=xy[0], origin_y=xy[1], origin_yaw=0., created_by=actor,
-            reason='UI1 승인 원본의 지점 경로를 사용한 2.5D 모의 예행',
-            features=dict(zones=[], waypoints=[], connectors=[], edits=[]))
-        db.add(version)
-        db.flush()
-        floor.approved_version_id = version.id
-        entries[world+'/f1'] = dict(name=name, world_id=world, floor_id='f1', floor_z=0., endpoints=[origin,endpoint],
+        metadata = dict(origin=list(xy), resolution=res, connected_gt=proof, source_map=source_map)
+        building, floor = db.get(Building, bld), db.get(Floor, floor_id)
+        if building is None and floor is None:
+            db.add(Building(id=bld, org_id=target_org, site_id=site_id, name=name, sim_world_id=world))
+            db.flush()
+            floor = Floor(id=floor_id, org_id=target_org, building_id=bld, name=name, level=1,
+                          provenance='SIMULATION', sim_floor_id='f1', floor_z=0.)
+            db.add(floor)
+            db.flush()
+            upload = Upload(org_id=target_org, provenance='SIMULATION', image_path=relative, image_sha256=pixel_sha,
+                png_sha256=pixel_sha, size_bytes=len(raw), width=w, height=h, created_by=actor,
+                metadata_json=metadata)
+            db.add(upload)
+            db.flush()
+            version = MapVersion(org_id=target_org, floor_id=floor.id, number=1, upload_id=upload.id, status='APPROVED',
+                provenance='SIMULATION', source='IMPORT', image_path=relative, image_sha256=pixel_sha, width=w, height=h,
+                resolution=res, origin_x=xy[0], origin_y=xy[1], origin_yaw=0., created_by=actor,
+                reason='UI1 승인 원본의 지점 경로를 사용한 2.5D 모의 예행',
+                features=dict(zones=[], waypoints=[], connectors=[], edits=[]))
+            db.add(version)
+            db.flush()
+            floor.approved_version_id = version.id
+        else:
+            version = db.get(MapVersion, floor.approved_version_id) if floor and floor.approved_version_id else None
+            upload = db.get(Upload, version.upload_id) if version else None
+            if (building is None or floor is None or building.org_id != target_org or building.site_id != site_id
+                    or building.sim_world_id != world or building.archived_at or floor.archived_at
+                    or floor.org_id != target_org or floor.building_id != bld or floor.sim_floor_id != 'f1'
+                    or floor.floor_z != 0 or version is None or version.floor_id != floor.id
+                    or version.status != 'APPROVED' or version.image_sha256 != pixel_sha or version.image_path != relative
+                    or upload is None or upload.metadata_json != metadata):
+                raise B.BatchError(f'{name}: existing rehearsal map differs from the approved corridor')
+        entries[world_key] = dict(name=name, world_id=world, floor_id='f1', floor_z=0., endpoints=[origin,endpoint],
                                    conditions=conditions, source_map=source_map, count=count)
     B.replace_json(assets/'maps.json', [dict(id=S.mujoco_map(e['world_id']), name=e['name']) for e in entries.values()])
     return entries
@@ -218,7 +247,7 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
         for episode in episodes:
             episode['videos'] = S.episode_videos(episode, output/'videos', render=True)
         reports = D.write_all(factory, org, files, batch, specs, episodes, output/'videos')
-        refused = [row for row in reports if row['status'] != 'WRITTEN']
+        refused = [row for row in reports if row['status'] not in ('WRITTEN', 'EXISTS')]
         if len(reports) != D.DAYS * len(rosters[world]) or refused:
             raise B.BatchError(f'{world}: rehearsal storage rejected a run: {refused[:3]}')
         B.replace_json(output/f'{batch}.json', D.summary(specs, episodes, reports))
@@ -235,6 +264,7 @@ def main(argv=None):
     parser.add_argument('--roster', required=True, type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
     parser.add_argument('--fleet', '--exclude-fleet', dest='fleet', required=True, type=Path,
                         help='S8 fleet8.json, used to pin the seven real registry UUIDs for simulation history')
+    parser.add_argument('--s8-only', action='store_true', help='backfill only the seven existing S8 simulators')
     parser.add_argument('--end-date', required=True, type=date.fromisoformat)
     parser.add_argument('--seed', required=True, type=int)
     parser.add_argument('--jobs', type=int, default=16, choices=range(1, 17))
@@ -245,8 +275,8 @@ def main(argv=None):
     counts.update({'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS})
     roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     links, excluded = fleet_history_links(args.fleet)
-    validate_fleet_roster(roster, links, excluded)
-    if {key: len(ids) for key, ids in roster.items()} != counts:
+    validate_fleet_roster(roster, links, excluded, s8_only=args.s8_only)
+    if not args.s8_only and {key: len(ids) for key, ids in roster.items()} != counts:
         parser.error('roster must contain the required number of simulation robots per map')
     args.out.mkdir(mode=0o700, exist_ok=True, parents=True)
     files, assets = Path(os.environ['FH_FILES_ROOT']), args.out / 'assets'
@@ -260,9 +290,9 @@ def main(argv=None):
             if (actor is None or actor.org_id != args.org or actor.role != 'ORG_ADMIN'
                     or actor.locked or actor.archived_at is not None):
                 raise B.BatchError('rehearsal administrator is not active')
-            validate_roster_owners(db, args.org, roster)
+            validate_roster_owners(db, args.org, roster, s8_only=args.s8_only)
             profiles = {D.PLANT_ENTRY: None, **stage(db, args.source_org, args.org, args.actor,
-                                                    args.approved_files, files, assets)}
+                                                    args.approved_files, files, assets, worlds=roster)}
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
                  end_day=args.end_date, jobs=args.jobs, fleet_links=links)

@@ -136,7 +136,11 @@ def test_ui1_history_uses_original_visible_simulator_uuids(tmp_path):
     rosters = {}
     for robot, world in links.items():
         rosters.setdefault(world, []).append(robot)
-    validate_fleet_roster(rosters, links, excluded)
+    validate_fleet_roster(rosters, links, excluded, s8_only=True)
+    with pytest.raises(BatchError, match='exactly the seven'):
+        validate_fleet_roster({**rosters, 'extra/f1': [UUID(int=9)]}, links, excluded, s8_only=True)
+    with pytest.raises(BatchError, match='exactly the seven'):
+        validate_fleet_roster({**rosters, 'extra/f1': []}, links, excluded, s8_only=True)
     with pytest.raises(BatchError, match='assigned history maps'):
         validate_fleet_roster({daily.PLANT_ENTRY: list(links)}, links, excluded)
     with pytest.raises(BatchError, match='off-screen'):
