@@ -2,6 +2,8 @@
 // 틀은 서버 event_messages.py(TEMPLATES · VARIANTS · PLAIN)와 같은 뜻 · 같은 자리값. 코드나 값이 없으면 null(서버 한국어 그대로).
 // 시각 접두(HH:MM)는 쓰지 않는다(화면은 stamp 시각을 따로 보임). 조사 자리(subject · object_particle · with_particle)는 영어에서 빈 글.
 // 안전 문구(정지 · 잠금)는 뜻을 바꾸지 않고 옮긴다: «실제 정지 확인 아님» = «not a confirmed stop».
+import { batPct } from './fake';
+
 type Params = Record<string, string | number | boolean | null> | null | undefined;
 
 export const EN_MSG: Record<string, string> = {
@@ -179,7 +181,7 @@ export const EN_MSG: Record<string, string> = {
   STOP_PRESSED: '{person} pressed {robot} STOP.',
   APPROVAL_DECIDED: '{person} {decision} {other}\'s {kind} request.',
   EMERGENCY_RUN: '{person} ran \'{scenario}\' as an emergency without approval. Reason: {reason}.',
-  BATTERY_LOW: '{robot} battery is low. Battery left: {battery_text} %.',
+  BATTERY_LOW: '{robot} battery is low. Battery left: {battery_text}.',
   VOICE_COMMAND: '{robot} voice: {reason}',
   VOICE_SOURCE: '{robot} voice: {reason}',
   SIM_PAIR_REPAIRED: 'Sim terrain/map pair cleaned up',
@@ -190,7 +192,7 @@ export const EN_MSG: Record<string, string> = {
 
 const KIND: Record<string, string> = { MAP_REVISION: 'map revision', MAP_ROLLBACK: 'map rollback', SCENARIO_ASSIGNMENT: 'scenario assignment', LEASE_REQUEST: 'lease' };
 const COMP: Record<string, string> = { NOT_CREATED: 'Nothing was created, so there is no robot to clean up.', REMOVED_OR_ABSENT: 'The previous-generation robot was removed or is already gone.' };
-const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery'];
+const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance'];
 
 /** 영어 사건 글. 코드를 모르거나 틀의 자리값을 채울 수 없으면 null(호출하는 곳은 서버 한국어 문장을 씀) */
 export function enMessage(code: string | null | undefined, params: Params): string | null {
@@ -208,6 +210,8 @@ export function enMessage(code: string | null | undefined, params: Params): stri
   for (const k of ['action', 'place', 'code', 'status']) v[k] = s(k, 'unknown');
   v.reason = s('reason', 'none');   // 서버 «이유: 확인되지 않음» 은 화면에서 «이유 없음»(history sentence)
   for (const k of NUMS) v[k] = s(`${k}_text`, 'unknown');
-  v.battery_text = v.battery;   // 서버가 정수로 만든 battery_text 그대로(batpct 시험: 화면이 % 를 따로 찍지 않음)
+  const charge = p.battery ?? (typeof p.battery_text === 'string' && p.battery_text.trim() ? Number(p.battery_text) : NaN);
+  v.battery_text = typeof charge === 'number' && Number.isFinite(charge) && charge >= 0 && charge <= 100
+    ? `${batPct(charge)} %` : 'unknown';
   return t.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? '');
 }
