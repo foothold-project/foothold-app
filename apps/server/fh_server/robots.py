@@ -34,7 +34,9 @@ LATCH_REASONS = {
     **_names('LEASE_END', 'lease_changed lease_release lease_expired lease_take lease_transfer '
                           'run_takeover transfer_canceled run_finished screen_hidden robot_changed '
                           # fix/latch-handover-resume-1128 server causes (handover holds, rarely a latch)
-                          'scheduled_run run_paused admin_takeover'),
+                          'scheduled_run run_paused admin_takeover '
+                          # 조종기(핸드셋) 우선: 리모컨이 잡으면 앱 조종권이 끝난다 (1bcba0b6 · 28c5a241)
+                          'remote_takeover'),
     **_names('OTHER', 'unknown other_stop lock_transition shutdown generation_exhausted '
                       'action_requested posture_requested command_outside_table robot_stop '
                       'episode_changed reset_requested reset_finished sim_busy input_invalid '
