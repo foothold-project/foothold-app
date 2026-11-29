@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
-import { HIDDEN_STOP, HIDDEN_WHY, rt } from '../rt';
+import { HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, rt } from '../rt';
 import { TAB_NOTE } from '../fleetunlock';
 import { EN, EN_RULES } from '../lang.en';
 import { ROBOTS, USERS } from './fixtures';
@@ -121,5 +121,27 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     expect(EN[HIDDEN_WHY]).toBeTruthy();
     const rule = EN_RULES.find(([re]) => re.test(HIDDEN_STOP('K-03')));
     expect(rule && rule[1](rule[0].exec(HIDDEN_STOP('K-03'))!)).toContain('K-03');
+  });
+  it('(e) 임무가 도는 줄 알고 떠났는데 서버가 세움(시작 · 재개 · 복귀 · 손 조종 직후 1 s) = 돌아오면 왜 섰는지 띠 · 다시 받으면 사라짐', () => {
+    mount();
+    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'RUNNING', run: RUN }); });
+    hide();
+    act(() => { w.recv(lease('r7', null)); });   // 서버: lease null → STOP (넘기지 않음)
+    show();
+    const band = box.querySelector('[data-hidden-stop="r7"]')!;
+    expect(band.textContent).toContain(HIDDEN_STOP('Go2-7'));
+    expect(band.textContent).toContain(HIDDEN_RUN_WHY);
+    expect(HIDDEN_RUN_WHY).toBe('임무를 시작 · 재개 · 복귀하거나 손으로 조종한 직후라 임무가 도는지 확인하기 전에 떠나, 안전하게 세웠습니다. 조종권을 받고 재개를 누르면 이어 갑니다.');
+    expect(EN[HIDDEN_RUN_WHY]).toBeTruthy();
+    act(() => { w.recv(lease('r7', PARK, 'L6')); });
+    expect(box.querySelector('[data-hidden-stop]')).toBeNull();
+  });
+  it('(e) 서버가 임무로 넘김(holder RUN) = 띠 없음', () => {
+    mount();
+    act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'RUNNING', run: RUN }); });
+    hide();
+    act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); });   // 넘김 뒤 임무가 끝나 비워짐 = 섬 아님
+    show();
+    expect(box.querySelector('[data-hidden-stop]')).toBeNull();
   });
 });

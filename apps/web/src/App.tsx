@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
@@ -577,8 +577,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().map(({ robot }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
-        <span className="mu2">{HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
+      ...rt.left().map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
+        <span className="mu2">{run ? HIDDEN_RUN_WHY : HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
       ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
       ...incidents.items.filter((event) => Date.parse(event.at) >= incidents.since).slice().reverse().map((event) =>
         <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
