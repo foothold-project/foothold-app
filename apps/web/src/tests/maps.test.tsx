@@ -10,7 +10,7 @@ import { pcBoard } from '../pcboard';
 import type { MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel } from '../screens/maps';
+import { SIM_SAVE, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -2752,6 +2752,20 @@ describe('지도 탭 · 시안 u7', () => {
     expect(keptPlan.floor).toBe('f1');
     expect(keptMission.rehearse).toEqual({ floor: 'f1', version: 'v2' });   // D16: 층 + 지금 보던 판(임무 탭이 그 판으로 모의 실행)
     keptMission.rehearse = null;
+  });
+
+  it('승인 지도가 없는 층(2층 · 판은 검토 중만)은 「이 지도로 모의 실행」 을 막고 까닭 한 줄 · 눌러도 임무 탭으로 가지 않음(Codex P2)', async () => {
+    const P = ver('v9', 1, { floor_id: 'f2', status: 'PENDING' });
+    serve(signedIn(KIM, { 'GET /floors/f2/map-versions': { status: 200, body: { items: [P], next_cursor: null } }, 'GET /map-versions/v9': { status: 200, body: P } }));
+    await open('#/map');
+    expect(($('[data-to-sim]') as HTMLButtonElement).disabled).toBe(false);   // 1층(승인 판 v2)은 그대로
+    expect($('[data-to-sim-why]')).toBeNull();
+    await click(floorBtn('2층'));
+    const b = $('[data-to-sim]') as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect($('[data-to-sim-why]')!.textContent).toBe(NO_APPROVED_SIM);
+    await click(b);
+    expect(location.hash).toBe('#/map'); expect(keptMission.rehearse).toBeNull();
   });
 });
 

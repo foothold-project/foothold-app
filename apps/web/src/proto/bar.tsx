@@ -2,6 +2,7 @@
 // 태그 · 클래스 · 순서 · 글은 시안 그대로, 고정 글 자리만 앱 값(메뉴 이동 · 연결 수 · 서버 상태 · 알림 · 사용자 · STOP)으로 바꾼다.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '../fake';
+import { en, type Lang } from '../lang';
 import './ui.pv.css';
 import './pc.pv.css';
 import './light.pv.css';
@@ -57,4 +58,17 @@ export function BellFace({ unread, round }: { unread: number; round?: boolean })
 
 /** 시안 «모두 정지» 단추 겉모양(속은 App 의 STOP 처리) */
 /** name 이 있으면 시안 u5_2 처럼 «K-01 정지»(관제에서 고른 로봇 한 대), 없으면 «모두 정지» */
-export const stopFace = (name?: string | null) => <><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>{name ? `${name} 정지` : '모두 정지'}</>;
+// 영어(Codex P3): 동작(「정지」 → Stop)만 옮기고 이름은 그대로 넣음(한글 이름도 · 단추는 translate=no).
+// auto = 앱이 붙인 이름(Robot.autoName · 목록 밖 시뮬 short)만 그 이름 규칙으로 옮김 · 사람이 「시뮬 로봇 2」 라 붙인 이름은 그대로(Codex 31e82e66 P3)
+const shownName = (name: string, l: Lang, auto: boolean) => (l === 'en' && auto ? en(name) ?? name : name);
+const verb = (l: Lang) => (l === 'en' ? en('정지')! : '정지');
+export const stopLabel = (name: string | null | undefined, l: Lang, auto = false) =>
+  !name ? (l === 'en' ? en('모두 정지')! : '모두 정지') : l === 'en' ? `${verb(l)} ${shownName(name, l, auto)}` : `${name} ${verb(l)}`;
+/** 접근 이름 = 보이는 대상과 같은 값(Codex P2 · aria-label 이 대상을 덮지 않게) */
+export const stopAria = (name: string | null | undefined, l: Lang, auto = false) => `${l === 'en' ? en('비상 정지') : '비상 정지'} · ${stopLabel(name, l, auto)}`;
+/** 말줄임은 이름 칸(.allstop-n)만 · 「정지」(Stop) 는 칸 밖이라 늘 보임(Codex 31e82e66 P2 · 폭 상한은 frame.pv.css) · 다 쓴 글은 단추 title */
+export const stopFace = (name: string | null | undefined, l: Lang, auto = false) => {
+  const n = name ? <span className="allstop-n">{shownName(name, l, auto)}</span> : null;
+  return <><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>
+    <span className="allstop-t">{!n ? stopLabel(null, l) : l === 'en' ? <>{verb(l)} {n}</> : <>{n} {verb(l)}</>}</span></>;
+};

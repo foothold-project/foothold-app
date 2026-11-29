@@ -406,6 +406,7 @@ describe('subscription.revoked(05 §9)', () => {
     expect(rt.get('r-a').lease).toBeNull();
     expect(location.hash).toBe('#/drive');
     expect($('[data-revoked]')!.textContent).toContain('Go2-A 로봇의 담당이 바뀌어 이제 조종할 수 없습니다. 조종 화면을 닫았습니다.');
+    expect($('[data-revoked]')!.hasAttribute('data-persist')).toBe(true);   // 조종권 회수는 닫을 때까지 남김(lead 14:52)
     expect(box.textContent).not.toContain('조종 중(나)');
     expect(lists()).toBe(n + 1);
     stopOk();

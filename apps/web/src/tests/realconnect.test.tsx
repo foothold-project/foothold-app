@@ -389,6 +389,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     const line = $('[data-stop-none]');
     expect(line?.textContent).toContain('로봇에 닿을 길 없음');
     expect(line?.textContent).toContain('현장에서 멈추세요');
+    expect(line!.hasAttribute('data-persist')).toBe(true); expect(line!.closest('.ap-toast')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect(box.textContent).not.toMatch(/보냈습니다|정지 요청됨|정지 잠금/);
   });
 
@@ -433,6 +434,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await wait(50);
     const g = $('[data-stop-group="failed"]')!;
     expect(g.textContent).toBe('▲ Go2-3 · Go2-1 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: Go2-3 권한 없음 · Go2-1 로봇 없음');
+    expect(g!.hasAttribute('data-persist')).toBe(true); expect(g!.closest('.ap-toast')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(1);
   });
 
@@ -494,6 +496,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
   it('보낼 때 끊겨 있던 로봇 · 접수 전에 «연결 끊김»(lost) 으로 확인된 로봇과 상태를 모르는 로봇은 줄을 따로, 글 전체', async () => {
     const bands = await acceptAfterReconnect([['r1', { connection: 'OFFLINE', status: 'STOP_LATCHED' }]]);   // r3 은 state 없음(wait)
     expect($('[data-stop-group="lost"]')!.getAttribute('data-stop-lost')).toBe('r1');
+    expect($('[data-stop-group="lost"]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-stop-group="lost"]')!.closest('.ap-toast')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect($('[data-stop-group="lost"]')!.textContent).toBe('▲ Go2-1 연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.');
     expect($('[data-stop-group="unknown"]')!.getAttribute('data-stop-unsure')).toBe('r3');
     expect($('[data-stop-group="unknown"]')!.textContent).toBe('▲ Go2-3 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.');
@@ -648,6 +651,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-link-band]')).toBeNull();
     const back = $('[data-stop-none]')!;
     expect(back.textContent).toContain('서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요');
+    expect(back.hasAttribute('data-stop-none-back')).toBe(true); expect(back.hasAttribute('data-persist')).toBe(true);   // 닫을 때까지 남김(reviewer 15:18)
     await click(back.querySelector('button'));
     expect($('[data-stop-none]')).toBeNull();
   });

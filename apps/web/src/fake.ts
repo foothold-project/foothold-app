@@ -15,6 +15,7 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
 export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
+  /** 이름을 앱이 붙임(서버 기본 이름 「시뮬 <id 8>」 → simName) · 사람이 붙인 이름은 없음. 영어판에서 이 이름만 옮김(Codex 31e82e66 P3) */ autoName?: true;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
   /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
@@ -114,7 +115,7 @@ export function simName(id: string, extra: string[] = []) {
 export const robotName = (r: Pick<RobotSummary, 'id' | 'name' | 'simulation'>, sims: string[] = []) => (r.simulation && r.name === `시뮬 ${r.id.slice(0, 8)}` ? simName(r.id, sims) : r.name);
 /** 서버 로봇 요약(05 §3) → 화면 값. 층은 이름을 줄 서버 자료가 아직 없어 쓰지 않는다. sims = 같은 목록의 시뮬 로봇 id(번호 매김) */
 export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
-  id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
+  id: r.id, name: robotName(r, sims), ...(robotName(r, sims) !== r.name ? { autoName: true as const } : {}), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
   maxSpeed: r.max_speed_mps,
   disconnectedAt: r.disconnected_at,
