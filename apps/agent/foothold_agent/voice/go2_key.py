@@ -81,24 +81,53 @@ def write_key(path, key):
 
 
 class DuplicateKey(ValueError):
-    pass
+    """키 줄을 하나로 정할 수 없음 (둘 이상 · export · 들여쓰기). 메시지에 값은 없다."""
+
+
+def _loose(name):
+    return re.compile(r'^\s*(?:export\s+)?' + re.escape(name) + r'\s*=')
 
 
 def env_get(path, name=ENV_KEY):
     """이름=값 파일에서 name 의 값 (없으면 None). 값은 돌려주기만 하고 찍지 않는다.
-    같은 이름 줄이 둘 이상이면 DuplicateKey (셸은 마지막 줄을 쓰므로 어느 쪽인지 정하지 않고 멈춘다)."""
+    같은 이름 줄이 둘 이상이면 DuplicateKey (셸은 마지막 줄을 쓰므로 어느 쪽인지 정하지 않고 멈춘다).
+    export · 들여쓴 줄도 셸에서는 값이 되므로, 우리가 고칠 수 없는 꼴이면 멈춘다 (Codex 4 차 P2)."""
     try:
         with open(path, encoding='utf-8') as f:
-            found = [line[len(name) + 1:].strip() for line in f if line.startswith(name + '=')]
+            lines = f.readlines()
     except FileNotFoundError:
         return None
+    loose = _loose(name)
+    if any(loose.match(line) and not line.startswith(name + '=') for line in lines):
+        raise DuplicateKey(f'{name} 줄이 「{name}=」 로 시작하지 않음 (export · 들여쓰기 · 띄어쓰기를 빼 주세요)')
+    found = [line[len(name) + 1:].strip() for line in lines if line.startswith(name + '=')]
     if len(found) > 1:
-        raise DuplicateKey(name)
+        raise DuplicateKey(f'{name} 줄이 둘 이상 (하나만 남기세요)')
     return (found[0] or None) if found else None
 
 
+class RepoPath(ValueError):
+    """키를 쓸 파일이 git 저장소 안에 있고 무시 목록에 없음."""
+
+
+def git_exposed(path, run=subprocess.run):
+    """path 가 git 작업 사본 안에 있고 .gitignore 에 걸리지 않으면 True (커밋될 수 있음 · Codex 4 차 P2)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(folder):
+        return False
+    try:
+        r = run(['git', '-C', folder, 'check-ignore', '-q', os.path.abspath(path)], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False  # git 이 없으면 저장소도 아님
+    return r.returncode == 1  # 0 무시됨 · 1 저장소 안인데 안 무시됨 · 128 저장소 아님
+
+
 def env_set(path, value, name=ENV_KEY):
-    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기."""
+    """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
+    git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
+    if git_exposed(path):
+        raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {path}')
+    env_get(path, name)  # 고칠 수 없는 꼴이면 여기서 멈춘다
     try:
         with open(path, encoding='utf-8') as f:
             lines = f.readlines()
@@ -146,8 +175,8 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     """foothold.env 에 키가 있으면 Jetson 파일로, 없고 Jetson 파일이 쓸 만하면 foothold.env 로. 끝에 sha256 이 같은지만 말한다."""
     try:
         local = env_get(env_path)
-    except DuplicateKey:
-        return 1, f'{ENV_KEY} 줄이 둘 이상 (하나만 남기세요)'
+    except DuplicateKey as error:
+        return 1, str(error)
     if local is not None and not HEX32.fullmatch(local):
         return 1, f'{ENV_KEY} 꼴이 틀림 (32 hex 아님)'
     q = shlex.quote(remote)
@@ -166,7 +195,10 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
         raw = r.stdout  # Jetson 파일은 받은 바이트 그대로 견준다 (대소문자 · 끝 줄바꿈 유무)
         if not remote_same(host, q, raw, run):  # 읽은 사이 바뀌었으면 foothold.env 는 그대로 둔다
             return 1, 'Jetson → foothold.env 안 함 · 읽는 사이 Jetson 파일이 바뀜 (다시 해 보세요)'
-        env_set(env_path, remote_key.lower())
+        try:
+            env_set(env_path, remote_key.lower())
+        except (RepoPath, DuplicateKey) as error:
+            return 1, str(error)
         return 0, 'Jetson → foothold.env · 양쪽 같음 (32 hex · 값은 찍지 않음)'
     same = remote_same(host, q, (local.lower() + '\n').encode('ascii'), run)
     return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
@@ -223,8 +255,8 @@ def main(argv=None):
         if args.env:
             try:
                 value = env_get(args.env)
-            except DuplicateKey:
-                print(f'{ENV_KEY} 줄이 둘 이상 (하나만 남기세요) · ' + args.env)
+            except DuplicateKey as error:
+                print(f'{error} · ' + args.env)
                 return 1
             try:
                 st = os.stat(args.env)
@@ -271,7 +303,11 @@ def main(argv=None):
                 ok, why = check_file(args.out)
                 print(('저장함 (32 hex · 600): ' if ok else f'저장했지만 확인 실패 ({why}): ') + args.out)
             if args.env:
-                env_set(args.env, d.key.strip().lower())
+                try:
+                    env_set(args.env, d.key.strip().lower())
+                except (RepoPath, DuplicateKey) as error:
+                    print(f'{ENV_KEY} 줄 안 씀: {error}')
+                    return 1
                 print(f'저장함 ({ENV_KEY} 줄 · 600): ' + args.env)
             return 0 if ok else 1
     print(f'SN {args.sn} 이 이 계정 ({args.region}) 에 없습니다. list 로 SN 을 다시 보세요')

@@ -27,6 +27,14 @@ def stop_phrase(text):
     return bool(_STOP_PHRASE.fullmatch(flat(text)))
 
 
+def stop_said(text, names, threshold=0.75):
+    """정지 말만 이거나 「헤이 <이름> + 정지 말」 이면 True (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1)."""
+    if stop_phrase(text):
+        return True
+    hit = match(text, names, threshold)
+    return hit is not None and stop_phrase(hit[1])
+
+
 def flat(text):
     return re.sub(r'[\s\W_]+', '', (text or '').lower())
 

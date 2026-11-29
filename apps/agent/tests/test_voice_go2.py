@@ -440,3 +440,33 @@ def test_key_sync_pull_leaves_env_alone_when_remote_changes(tmp_path):
     env.write_text('X=1\n')
     code, said = go2_key.sync(str(env), 'h', run=Changing((KEY + '\n').encode()))
     assert code == 1 and env.read_text() == 'X=1\n'
+
+
+@pytest.mark.parametrize('line', [f'export GO2_WEBRTC_AES_KEY={KEY}', f'  GO2_WEBRTC_AES_KEY={KEY}', f'GO2_WEBRTC_AES_KEY = {KEY}'])
+def test_key_env_shell_style_line_refused(tmp_path, line):
+    # Codex 4 차 P2: export · 들여쓴 줄을 「없음」 으로 보고 Jetson 키를 끌어와 두 번째 줄을 더하면 안 된다.
+    env = tmp_path / 'foothold.env'
+    env.write_text('X=1\n' + line + '\n')
+    os.chmod(env, 0o600)
+    fake = FakeSsh((('e' * 32) + '\n').encode())
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and 'export' in said and KEY not in said and fake.commands == []
+    assert env.read_text() == 'X=1\n' + line + '\n'
+    with pytest.raises(go2_key.DuplicateKey):
+        go2_key.env_set(str(env), 'e' * 32)
+
+
+def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
+    # Codex 4 차 P2: 저장소 안의 무시되지 않은 파일 (other.env) 에는 키를 쓰지 않는다. 저장소 밖 · .gitignore 에 걸린 파일은 쓴다.
+    import subprocess
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('foothold.env\n')
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'other.env'), KEY)
+    assert not (repo / 'other.env').exists()
+    code, said = go2_key.sync(str(repo / 'other.env'), 'h', run=FakeSsh((KEY + '\n').encode()))
+    assert code == 1 and 'git' in said and not (repo / 'other.env').exists()
+    go2_key.env_set(str(repo / 'foothold.env'), KEY)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == KEY

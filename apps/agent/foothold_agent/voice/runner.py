@@ -13,7 +13,7 @@ import time
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, stop_phrase
+from .wake import STOP_WORDS, Flow, Segmenter, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -76,14 +76,15 @@ class Runner:
         done.wait(self.timeout_s)
         return box.get('v')
 
-    def handle(self, utterance, mark=None):
-        """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다."""
+    def handle(self, utterance, mark=None, heard=None):
+        """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
+        heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
         t0 = self.now()
         try:
             result = self.relay(sound.to_wav(utterance))
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
-            heard = (self.flow.last or {}).get('heard') or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
+            heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
             if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
                 outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
             else:
@@ -108,8 +109,7 @@ class Runner:
             if self.worker is not None and self.worker.is_alive():
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 heard = self.flow.local(utterance)
-                if stop_phrase(heard):
-                    self.flow.last = {'heard': heard, 'score': None}
+                if stop_said(heard, self.flow.names, self.flow.threshold):
                     self._stop_now(heard)
                     return
                 continue
@@ -123,7 +123,8 @@ class Runner:
                 self.say('wake')
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
-                self.worker = threading.Thread(target=self.handle, args=(audio, mark), name='fh-voice-cmd', daemon=True)
+                heard = (self.flow.last or {}).get('heard')
+                self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
                 self.worker.start()
                 return
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
