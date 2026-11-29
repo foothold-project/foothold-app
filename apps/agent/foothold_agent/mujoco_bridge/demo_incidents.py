@@ -10,7 +10,8 @@ class DemoIncidents:
         self.person = person
         self.run_id = None
         self.started = 0
-        self.thermal_level = 0
+        self.reported_c = None   # highest whole degree reported in this rise
+        self.rise = 0
         self.next_temperature = 0
         self.hold_until = 0
         self.person_seen = False
@@ -44,12 +45,19 @@ class DemoIncidents:
         if not hottest:
             return
         celsius, joint = max(hottest)
-        level = 2 if celsius >= 60 else 1 if celsius >= 50 else 0
-        if level > self.thermal_level:
-            # Emit the current tier only. A warm restart may already be at warning.
-            code = 'DEMO_TEMP_WARNING' if level == 2 else 'DEMO_TEMP_CAUTION'
-            runs._event(code, {'run_id': self.run_id, 'source': 'SIMULATION',
-                        'temperature_c': celsius, 'joint': SDK_JOINTS[joint]},
-                        severity='error' if level == 2 else 'warn')
-        if level > self.thermal_level or celsius < (58 if self.thermal_level == 2 else 48):
-            self.thermal_level = level
+        # The server tiers each report by the org policy (u9_5, 30 ... 110 °C), so report every new
+        # whole degree from 50 up, once per rise (at most 61 reports). Cooling below 48 starts a new rise.
+        if celsius < 48:
+            self.reported_c = None
+            return
+        step = min(int(celsius), 110)
+        if step < 50 or (self.reported_c is not None and step <= self.reported_c):
+            return
+        if self.reported_c is None:
+            self.rise += 1
+        self.reported_c = step
+        # Codes keep the former fixed split; the server decides the tier from temperature_c.
+        warning = celsius >= 60
+        runs._event('DEMO_TEMP_WARNING' if warning else 'DEMO_TEMP_CAUTION', {'run_id': self.run_id,
+                    'source': 'SIMULATION', 'temperature_c': celsius, 'joint': SDK_JOINTS[joint], 'rise': self.rise},
+                    severity='error' if warning else 'warn')

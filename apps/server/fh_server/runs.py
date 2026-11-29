@@ -478,6 +478,14 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
             tier = temperature_tier(db, org_id, celsius)
             if tier is None:
                 return  # below the org's caution: acknowledged, not an alert
+            rise = msg.data.get('rise')
+            if type(rise) is int and run is not None:
+                # The demo agent reports every degree of one rise; only a higher tier is a new alert.
+                seen = set(db.scalars(select(Event.code).where(Event.run_id == run.id,
+                    Event.code.in_(('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING')),
+                    Event.data['rise'].astext == str(rise))))
+                if tier[0] in seen or 'DEMO_TEMP_WARNING' in seen:
+                    return
             msg = msg.model_copy(update={'code': tier[0], 'severity': tier[1]})
         if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
             body = {'RUN_WAYPOINT_ARRIVED': C.RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': C.RunWaypointRecorded,
