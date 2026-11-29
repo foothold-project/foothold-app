@@ -130,8 +130,8 @@ describe('기간 빠른 단추(오늘 · 7 일 · 30 일)', () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     const g = card('기간');
-    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);
-    for (const [name, n] of [['오늘', 0], ['7 일', 6], ['30 일', 29]] as const) {
+    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '14 일', '30 일']);
+    for (const [name, n] of [['오늘', 0], ['7 일', 6], ['14 일', 13], ['30 일', 29]] as const) {
       await click(btn(name, g));
       expect(lastQuery()).toEqual(range(back(n), back(0)));
       expect($(`[data-hs-sum] button[aria-label="${name} 거르기 풀기"]`)).not.toBeNull();
@@ -176,7 +176,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     expect($<HTMLInputElement>('[data-missing="search"] input')!.disabled).toBe(true);
-    for (const k of ['sim-filter', 'clip-filter', 'mode']) expect($(`[data-missing="${k}"]`)!.getAttribute('aria-disabled')).toBe('true');
+    for (const k of ['clip-filter', 'mode']) expect($(`[data-missing="${k}"]`)!.getAttribute('aria-disabled')).toBe('true');
     expect($('[data-missing="mode"]')!.textContent).toContain('서버에 없음');
     expect($('[data-keep]')!.textContent).toContain('서버가 보관 일수를 주지 않아');
   });
@@ -359,8 +359,8 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
 });
 
 describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
-  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501) => {
-    serve({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
+  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501, simHistory = false) => {
+    serve({ 'GET /events': list([ev('1', { data: { clip: true, ...(simHistory ? { sim_history: { source: 'mujoco-lockstep/1' } } : {}) } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
       'GET /robots/r-a/records/events/1/joint-log': joint });
     await open();
     await click(rows()[0]);
@@ -401,11 +401,19 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     await click(rows()[0]);
     expect($('[data-trp]')!.textContent).toContain('일어설 때까지');
   });
-  it('관절 기록이 오면 받은 그대로(관절 수 · 프레임 · Hz), 501 이면 까닭만', async () => {
+  it('관절 기록이 오면 기록된 프레임과 주기로 재생기를 연다', async () => {
     const frame = { t: 0, q: Array(12).fill(0), base: { xyz: [0, 0, 0.3], wxyz: [1, 0, 0, 0] }, gait: null };
-    await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names: Array(12).fill('FR_hip_joint'), rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
-    expect($('[data-joint]')!.textContent).toContain('관절 12 개 · 2 프레임 · 50 Hz');
+    const joint_names = ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`));
+    await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names, rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
+    expect($('[data-joint-replay]')!.textContent).toContain('50 Hz');
     expect($('[data-joint-why]')).toBeNull();
+  });
+  it('짧은 시뮬 재현 영상은 사건 전후의 실제 범위와 출처를 표시한다', async () => {
+    await openClip(clipOf({ start_at: iso(-1000), end_at: iso(1100) }), JOINT_501, true);
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 재현 영상');
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 이력 시각');
+    expect($('[data-trp]')!.textContent).toContain('끝 +1.1 초');
+    expect($('[data-trp]')!.textContent).not.toContain('5 초 뒤');
   });
 });
 

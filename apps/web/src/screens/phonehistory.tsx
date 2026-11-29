@@ -5,16 +5,18 @@
  *  시안 「지도에서 보기」는 폰에 지도 탭이 없어 뺐고, 그 자리에 run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport).
  *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글 */
 import { useEffect, useRef, useState } from 'react';
-import type { Event as Ev, EventClip } from '../../../contracts/ts';
+import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u33.css';
 import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { KIND_NAME, NONE, isEvent, namesOf, sentence, sevOf, shape, stamp, told, useEvents, why, type HistoryCtx } from './history';
+import { KIND_NAME, NONE, historyRange, isEvent, namesOf, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
 import { fail, reason } from './records';
 import { RunReport } from './runreport';
+import { JointReplay } from './simhistory';
+import { langPref } from '../lang';
 
 type Grade = '' | 'ERROR' | 'WARN' | 'INFO';
 /** 시안 seg 칸: 이름 · 점 색 (전체는 점 없음) */
@@ -53,9 +55,11 @@ function clock(e: Ev) {
 const full = (e: Ev) => { const d = new Date(stamp(e)); return `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`; };
 
 export function PhoneHistory(c: HistoryCtx) {
-  const light = useTheme()[1], robot = c.robot?.id ?? '', n = namesOf(c);
-  const [g, setG] = useState<Grade>('');
-  const all = useEvents({ ...NONE, robot }, c.cancel, 50), one = useEvents({ ...NONE, robot, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
+  const light = useTheme()[1], n = namesOf(c), en = langPref() === 'en';
+  const [g, setG] = useState<Grade>(''), [days, setDays] = useState(0);
+  const robot = !days || c.robot?.sim ? c.robot?.id ?? '' : '';
+  const filter: Filter = days ? { ...NONE, robot, source: 'sim_history', ...historyRange(days - 1, 'sim_history') } : { ...NONE, robot };
+  const all = useEvents(filter, c.cancel, 50), one = useEvents({ ...filter, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
   // 알림에서 연 사건(#/history?event_id=…): 목록에 없어도 오른쪽 칸에. 범위 밖 · 없음이면 그렇게 쓴다
   const [focused, setFocused] = useState<Ev | null>(null), [focusErr, setFocusErr] = useState('');
   useEffect(() => {
@@ -65,7 +69,7 @@ export function PhoneHistory(c: HistoryCtx) {
     });
   }, [c.focus]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(c.focus ?? null);
-  const shown = ev.items.find((e) => e.id === pick) ?? (focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
+  const shown = ev.items.find((e) => e.id === pick) ?? (!days && focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
   const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
   const g2 = light ? 'g' : 'g dk';   // 어둠 테마 = 어둠 유리(ui.pv.css .g.dk) · 시안 u3_3 은 밝은 판뿐이라 시안 밖
   const count = (k: Grade) => `${k ? all.items.filter((e) => e.severity === k).length : all.items.length}${all.next ? '+' : ''}`;
@@ -75,13 +79,20 @@ export function PhoneHistory(c: HistoryCtx) {
     <div className={`${g2} seg`} role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
       <button key={name} type="button" className={g === k ? 'on' : undefined} aria-pressed={g === k} onClick={() => setG(k)}>{dot && <i style={{ background: dot }} />}{name}<small>{all.busy ? '' : count(k)}</small></button>)}</div>
     <div className={`${g2} list`} aria-label="사건">
+      <label className="u33-history-filter">{en ? 'History range' : '기록 범위'}
+        <select value={days} onChange={(e) => { setPick(null); setFocusErr(''); setDays(Number(e.target.value)); }}>
+          <option value={0}>{en ? 'All records' : '전체 기록'}</option>
+          {[7, 14, 30].map((n) => <option value={n} key={n}>{en ? `Sim history · ${n} days` : `시뮬 이력 · ${n} 일`}</option>)}
+        </select>
+      </label>
       {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = [n.who(e), KIND_NAME[e.category] ?? '기타'].filter(Boolean).join(' · ');
         return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: light ? PICKED : PICKED_DK } : {}) }}>
           <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{PATH[e.category] ?? OTHER}</Ic></span>
           <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{said(e)}</b><p data-tile-sub>{sub}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
       {ev.busy && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
       {ev.err && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
-      {!ev.busy && !ev.err && !ev.items.length && (robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
+      {!ev.busy && !ev.err && !ev.items.length && (days ? <p className="u33-say" role="status">{en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.'}</p>
+        : robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
         : <div className="u33-empty" data-empty="records">
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true" data-empty-icon><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
           <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p>
@@ -100,11 +111,14 @@ type Got = { ok?: EventClip } | { why: string } | null;
 /** 오른쪽 칸 = 시안 .det. 클립은 사건이 클립을 원했고(data.clip) 로봇이 있을 때만, 누르면 서버 클립을 받아 그 칸에서 튼다 */
 function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void }) {
   const t = toneOf(e), [clip, setClip] = useState<Got>(null), [asked, setAsked] = useState(false), live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  const [joint, setJoint] = useState<JointLogReplay | { why: string } | null>(null);
+  const history = !!e.data?.sim_history;
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const load = () => {
     if (!e.robot_id) return;
     setAsked(true); setClip(null);
-    records.clips(e.robot_id, cancel).then((r) => live.current && setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => live.current && setClip({ why: fail(x) }));
+    records.clips(e.robot_id, cancel, history ? e.id : undefined).then((r) => live.current && setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => live.current && setClip({ why: fail(x) }));
+    if (history) records.jointLog(e.robot_id, e.id, cancel).then((r) => live.current && setJoint(r), (x) => live.current && setJoint({ why: fail(x) }));
   };
   const got = clip && 'ok' in clip ? clip.ok : undefined, ready = got?.status === 'READY' && got.url;
   const secs = got?.end_at ? Math.round((Date.parse(got.end_at) - Date.parse(got.start_at)) / 1000) : null;
@@ -115,8 +129,10 @@ function Picked({ e, who, by, cancel, run }: { e: Ev; who: string; by: string; c
     <div className="ln" style={{ marginTop: '5px' }}>{[who, full(e), KIND_NAME[e.category] ?? '기타'].filter(Boolean).join(' · ')}</div>
     {e.data?.clip === true && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
       {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" />
-        : <button type="button" className="pl" aria-label="클립 보기" data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
+        : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
       <small data-clip-note>{note}</small></div>}
+    {history && asked && (joint && !('why' in joint) ? <JointReplay log={joint} at={e.at} />
+      : <p className="u33-say" role="status">{joint?.why ?? '관절 기록을 확인하는 중…'}</p>)}
     {photo && !bad ? <div className="clip u33-photo" style={{ marginTop: '10px' }} data-photo="thumb">
       <img src={api.photoUrl(photo, true)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} /><small>찍은 사진</small></div>
       : e.code === 'PHOTO_STORED' && <div className="ln" data-photo="bad">사진을 불러오지 못함</div>}

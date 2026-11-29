@@ -1,7 +1,7 @@
 // 폰 기록 타일의 클립 칸 · 재현 재생기(U8-08 · U8-09, 05 §8.1 계약 EventClip · JointLogReplay) · PC 기록(historyu8)이 같이 쓰는 까닭 문장.
 // 「지금 장면 저장」(RecordMark) 창은 PC 시안 u8_8(historyu8.tsx).
 // event.data.clip 은 «클립을 원했나» 참 · 거짓일 뿐이다. 영상 주소 · 상태는 records.clips 의 EventClip 으로만 받는다.
-// 영상 만들기 · 관절 기록 재생은 서버에 아직 없어 501 이 온다: 그 문장을 한 줄로 보이고, 받지 않은 영상 · 재현을 그리지 않는다.
+// 시뮬 이력은 저장된 영상과 관절 프레임을 받는다. 응답이 501이면 까닭을 보인다.
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import { ApiFail, records } from '../api';
@@ -25,7 +25,7 @@ export function Clip({ e, cancel }: { e: Ev; cancel?: AbortSignal }) {
   if (e.data?.clip !== true || !robot) return null;
   const load = () => {
     setOpen(true); setClip(null); setJoint(null);
-    records.clips(robot, cancel).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
+    records.clips(robot, cancel, e.data?.sim_history ? e.id : undefined).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
     records.jointLog(robot, e.id, cancel).then((r) => setJoint({ ok: r }), (x) => setJoint({ why: fail(x) }));
   };
   const again = (id: string) => records.clip(robot, id, cancel).then((r) => setClip({ ok: r }), (x) => setClip({ why: fail(x) }));

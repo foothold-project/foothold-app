@@ -18,7 +18,8 @@ import { inApp } from '../screens';
 import { useTheme } from '../theme';
 import { RunReportU15 } from './runreport';
 import { fail, reason } from './records';
-import { BAD_DAY, NONE, QUICK, back, full, isEvent, namesOf, params, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
+import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
+import { JointReplay } from './simhistory';
 
 /** 시안 아이콘(lucide 그대로 · 시안 html 에서 뽑음). key · fileCheck 는 시안에 없는 묶음(조종권 · 결재)이라 앱 기록 타일 아이콘(lucide key-round · file-check) */
 const IC = {
@@ -124,7 +125,7 @@ type Got = { name: string; size: number };
 
 type View = { at: 'list' } | { at: 'event'; e: Ev };
 export function HistoryU8(c: HistoryCtx) {
-  const light = useTheme()[1], n = namesOf(c);
+  const light = useTheme()[1], n = namesOf(c), en = langPref() === 'en';
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const ev = useEvents(f, c.cancel, 50);
   const [view, setView] = useState<View>({ at: 'list' }), [modal, setModal] = useState<'' | 'export' | 'mark'>(''), [got, setGot] = useState<Got | null>(null);
@@ -136,7 +137,15 @@ export function HistoryU8(c: HistoryCtx) {
   const [pg, setPg] = useState(0), pages = Math.max(1, Math.ceil(ev.items.length / PAGE));
   useEffect(() => { if (pg >= pages) setPg(pages - 1); }, [pg, pages]);
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };
-  const period = (i: number) => { if (i === quick || i < 0) { setQuick(-1); set({ from: '', to: '' }); } else { setQuick(i); set({ from: back(QUICK[i][1]), to: back(0) }); } };
+  const period = (i: number) => {
+    if (i === quick || i < 0) { setQuick(-1); set({ from: '', to: '' }); }
+    else { setQuick(i); set(historyRange(QUICK[i][1], f.source)); }
+  };
+  const scope = (source?: Filter['source']) => {
+    if (f.source === source) return;
+    setQuick(source ? QUICK.length - 1 : -1);
+    set({ source, robot: '', ...(source ? historyRange(29, source) : { from: '', to: '' }) });
+  };
   const clear = () => { setQuick(-1); setF(NONE); setGot(null); };
   // 알림에서 연 사건 하나(#/history?event_id=…) = 그 사건 자세히. 범위 밖 · 없음이면 목록 위에 한 줄
   useEffect(() => {
@@ -150,15 +159,15 @@ export function HistoryU8(c: HistoryCtx) {
   const empty = !ev.busy && !ev.err && !ev.items.length && !filtered && !focusErr;
   const leave = () => { setView({ at: 'list' }); if (c.focus) c.go('history'); };
   return <div className={`proto pv u8${light ? ' light' : ''}`} aria-label="기록" data-hs-frame data-u8={empty ? 'empty' : view.at}>
-    {empty && view.at === 'list' ? <EmptyLog />
+    {empty && view.at === 'list' ? <><EmptyLog /><button type="button" className="btns u8-empty-sim" onClick={() => scope('sim_history')}>{en ? 'Sim history' : '시뮬 이력'}</button></>
       : view.at === 'event' ? <EventView key={view.e.id} e={view.e} list={ev.items} n={n} c={c} f={f} quick={quick} back={leave} pick={(e) => setView({ at: 'event', e })} fromBell={view.e.id === c.focus} />
         : <>
-          <Filters c={c} f={f} set={set} />
+          <Filters c={c} f={f} set={set} scope={scope} date={(key, value) => { setQuick(-1); set({ [key]: value }); }} />
           <div className="pane lst" data-hs-main>
             <div className="tool">
               <label className="srch" aria-disabled="true" data-missing="search"><Ic d={IC.search} s={18} />
                 <input disabled placeholder="사건 · 로봇 · 메모 찾기" aria-label="찾기" aria-describedby="u8-why-search" /><span id="u8-why-search" className="u8-why u8-tag">서버에 찾기 없음</span></label>
-              <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
+              <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => f.source && i === 0 ? null : <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
               <MarkButton c={c} open={() => setModal('mark')} />
               {got ? <>
                 <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap' }} role="status" data-got><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
@@ -173,7 +182,8 @@ export function HistoryU8(c: HistoryCtx) {
               <Rows items={ev.items.slice(pg * PAGE, pg * PAGE + PAGE)} n={n} open={(e) => setView({ at: 'event', e })} />
               {ev.err && <p className="u8-msg" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
               {ev.busy && <p className="u8-msg mu2" role="status">기록을 불러오는 중…</p>}
-              {!ev.busy && !ev.err && !ev.items.length && filtered && <p className="u8-msg mu2">조건에 맞는 기록이 없습니다.</p>}
+              {!ev.busy && !ev.err && !ev.items.length && filtered && <p className="u8-msg mu2" role="status">{f.source
+                ? (en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.') : '조건에 맞는 기록이 없습니다.'}</p>}
               {/* 시안 밖 · 새로 그림: 쪽 넘김 · 더 보기(시안은 8 줄만) */}
               {(pages > 1 || (!ev.busy && (ev.next || (ev.err && ev.err !== BAD_DAY)))) && <div className="u8-more" data-pager>
                 {pages > 1 && <span className="row lab num" style={{ gap: '8px' }}><button type="button" className="btns" disabled={pg === 0} aria-label="앞 쪽" onClick={() => setPg(pg - 1)}>‹</button>
@@ -188,9 +198,11 @@ export function HistoryU8(c: HistoryCtx) {
 }
 
 /** 왼쪽 거르기 판(u8_1 .pane.flt): 묶음 · 등급 · 실제/모의 실행 · 로봇 · 클립 있는 것만 · 보관 안내. 서버 거르기가 없는 칸은 잠금 + 까닭 한 줄 */
-function Filters({ c, f, set }: { c: HistoryCtx; f: Filter; set: (p: Partial<Filter>) => void }) {
+function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p: Partial<Filter>) => void;
+  scope: (source?: Filter['source']) => void; date: (key: 'from' | 'to', value: string) => void }) {
   // 로봇 거르기: 내 로봇 + 끝낸 시뮬 슬롯(지난 시뮬 기록 · 운영 관리자는 그 슬롯에서 한 내 행동만 서버가 보여 줌)
   const robots = [...myRobots(c.user, c.robots), ...(c.user.role === 'ORG_ADMIN' ? [] : c.robots.filter((r) => idleSim(r)))];
+  const en = langPref() === 'en', range = en ? 'History range' : '기록 범위';
   return <aside className="pane flt" aria-label="기록 거르기" data-hs-side><div className="ttl" style={{ padding: '0 8px' }}>기록</div>
     <h4>묶음</h4>
     <div role="group" aria-label="묶음">{GROUPS.map((g) => g.k === null
@@ -202,12 +214,18 @@ function Filters({ c, f, set }: { c: HistoryCtx; f: Filter; set: (p: Partial<Fil
     <div className="lvrow" role="group" aria-label="등급">{SEVS.map(([k, l]) => <button key={k} type="button" className={`lvt ${l}${!f.severity || f.severity === k ? ' on' : ''}`} aria-pressed={f.severity === k}
       onClick={() => set({ severity: f.severity === k ? '' : k })}><Ic d={LV[l][1]} s={16} />{LV[l][0]}</button>)}</div>
     {f.severity === 'WARN' && <p className="u8-why" data-grade-note>정보로 저장된 실패 기록(주의로 보임)은 「정보」 에서 보입니다.</p>}
-    <h4>실제 · 모의 실행</h4>
-    <div className="seg2" role="group" aria-label="실제 · 모의 실행" aria-disabled="true" data-missing="sim-filter"><span className="on">모두</span><span>실제</span><span>모의 실행</span></div>
-    <p className="u8-why">서버에 실제 · 모의 실행 거르기가 없어 모두 보입니다.</p>
+    <h4>{range}</h4>
+    <div className="seg2 u8-history-scope" role="group" aria-label={range}>
+      <button type="button" className={!f.source ? 'on' : undefined} aria-pressed={!f.source} onClick={() => scope()}>{en ? 'All records' : '전체 기록'}</button>
+      <button type="button" className={f.source ? 'on' : undefined} aria-pressed={!!f.source} onClick={() => scope('sim_history')}>{en ? 'Sim history' : '시뮬 이력'}</button>
+    </div>
+    {f.source && <div className="u8-history-dates" role="group" aria-label={en ? 'Sim history dates (Korea time)' : '시뮬 이력 기간 (한국 시간)'}>
+      <label>{en ? 'From (KST)' : '시작 (한국 시간)'} <DayBox label={en ? 'Sim history start date' : '시뮬 이력 시작일'} value={f.from} set={(v) => date('from', v)} /></label>
+      <label>{en ? 'To (KST)' : '종료 (한국 시간)'} <DayBox label={en ? 'Sim history end date' : '시뮬 이력 종료일'} value={f.to} set={(v) => date('to', v)} /></label>
+    </div>}
     <h4>로봇</h4>
     <label className="cat u8-pick"><Ic d={IC.robot} s={19} />
-      <select aria-label="로봇" value={f.robot} onChange={(e) => set({ robot: e.target.value })}><option value="">모든 로봇</option>{robots.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select>
+      <select aria-label="로봇" value={f.robot} onChange={(e) => set({ robot: e.target.value })}><option value="">모든 로봇</option>{robots.filter((r) => !f.source || r.sim).map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select>
       <Ic d={IC.down} s={17} style={{ marginLeft: 'auto', color: '#9aa19d' }} /></label>
     <div className="tg" style={{ marginTop: '6px' }} aria-disabled="true" data-missing="clip-filter">클립 있는 것만<span className="sw" /></div>
     <p className="u8-why">서버에 클립 거르기가 없습니다.</p>
@@ -247,7 +265,7 @@ function Rows({ items, n, open }: { items: Ev[]; n: Names; open: (e: Ev) => void
   let last = '';
   for (const e of items) {
     const d = dayOf(stamp(e));
-    if (d.key !== last) { out.push(<div key={`d-${d.key}`} className="day" data-day={d.label}>{d.label}</div>); last = d.key; }
+    if (d.key !== last) { out.push(<div key={`d-${e.id}`} className="day" data-day={d.label}>{d.label}</div>); last = d.key; }
     out.push(<Row key={e.id} e={e} n={n} open={() => open(e)} />);
   }
   return <>{out}</>;
@@ -325,11 +343,11 @@ function SevRow({ e, n, on, pick }: { e: Ev; n: Names; on: boolean; pick: () => 
 type Load<T> = { ok: T } | { why: string } | null;
 /** 클립 있는 사건(u8_2 · 모의 실행이면 u8_5): 영상 = 이 사건 EventClip(READY 만 재생), 3D 관절 재현 = joint-log. 서버가 501 이면 그 까닭 한 줄, 받지 않은 영상 · 재현을 그리지 않는다 */
 function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
-  const sim = !!n.sim(e), l = lvOf(e), robot = e.robot_id;
+  const history = !!e.data?.sim_history, sim = history || !!n.sim(e), l = lvOf(e), robot = e.robot_id;
   const [clip, setClip] = useState<Load<EventClip | undefined>>(null), [joint, setJoint] = useState<Load<JointLogReplay>>(null);
   useEffect(() => {
     if (!robot) { setClip({ why: '로봇이 없는 사건이라 클립을 찾을 수 없습니다.' }); setJoint({ why: '로봇이 없는 사건입니다.' }); return; }
-    records.clips(robot, c.cancel).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
+    records.clips(robot, c.cancel, history ? e.id : undefined).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
     records.jointLog(robot, e.id, c.cancel).then((r) => setJoint({ ok: r }), (x) => setJoint({ why: fail(x) }));
   }, []);
   const got = clip && 'ok' in clip ? clip.ok : undefined, ready = got?.status === 'READY' && !!got.url ? got : null;
@@ -337,7 +355,7 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   // 시간 막대: 사건(0 초) 기준. 계약 창 = 10 초 전 ~ 5 초 뒤(넘어짐은 일어설 때까지 · end_at null)
   const rel = (iso: string) => (Date.parse(iso) - Date.parse(e.at)) / 1000;
   const S = got ? rel(got.start_at) : -10, end = got?.end_at ? rel(got.end_at) : null;
-  const v = useRef<HTMLVideoElement>(null), [t, setT] = useState(S), [dur, setDur] = useState<number | null>(null), [play, setPlay] = useState(false), [rate, setRate] = useState(1), [loop, setLoop] = useState(true);
+  const v = useRef<HTMLVideoElement>(null), [t, setT] = useState(S), [dur, setDur] = useState<number | null>(null), [play, setPlay] = useState(false), [rate, setRate] = useState(1), [loop, setLoop] = useState(true), [mediaError, setMediaError] = useState(false);
   const E = end ?? (dur !== null ? S + dur : 5);
   useEffect(() => { if (v.current) { v.current.playbackRate = rate; v.current.loop = loop; } }, [rate, loop, ready]);
   const p = (x: number) => `${(Math.min(Math.max((x - S) / (E - S || 1), 0), 1) * 100).toFixed(2)}%`;
@@ -345,23 +363,25 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const sign = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(1)} 초`;
   const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} 초`;
   const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
-  const toggle = () => { const x = v.current; if (!x) return; if (x.paused) { void x.play(); } else x.pause(); };
-  const at = e.robot_at ?? e.at, sub = e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
-  const off = !ready;
+  const toggle = () => { const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause(); };
+  const at = e.robot_at ?? e.at, sub = history ? '시뮬 이력 시각' : e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
+  const off = !ready || mediaError;
   return <>
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>
-      {ready && <video ref={v} src={ready.url!} playsInline preload="metadata" onTimeUpdate={(x) => setT(S + x.currentTarget.currentTime)} onLoadedMetadata={(x) => setDur(x.currentTarget.duration || null)}
-        onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
-      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>서버가 만든 클립 · {(E - S).toFixed(1)} 초</small></span>}
+      {ready && <video ref={v} src={ready.url!} playsInline preload="metadata" onTimeUpdate={(x) => setT(S + x.currentTarget.currentTime)}
+        onLoadedMetadata={(x) => { setDur(x.currentTarget.duration || null); setT(S + x.currentTarget.currentTime); }}
+        onError={() => setMediaError(true)} onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
+      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{history ? (langPref() === 'en' ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>서버가 만든 클립 · {(E - S).toFixed(1)} 초</small></span>}
       {sim && <span className="g dk ov" style={{ right: '18px', top: '18px', borderStyle: 'dashed' }}>모의 실행</span>}
       {why && <p className="u8-vwhy" data-clip-why role="status">{why}{got?.status === 'PENDING' && got.clip_id && <> <button type="button" className="btns" onClick={() => again(got.clip_id!)}>다시 확인</button></>}</p>}
+      {mediaError && <p className="u8-vwhy" role="status">{langPref() === 'en' ? 'Unable to play this video.' : '이 영상을 재생할 수 없습니다.'}</p>}
       <div className="tc"><small>{sub}</small>{full(at).slice(11)}.{String(new Date(at).getMilliseconds()).padStart(3, '0').slice(0, 1)}</div>
     </div>
     <div className={`vid d${sim ? ' sim' : ''}`} data-joint-pane>
-      <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.cube} s={16} />3D 관절 재현<small>관절 · 몸 기울기 기록 50 Hz</small></span>
+      <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.cube} s={16} />3D 관절 재현</span>
       {!joint ? <p className="u8-vwhy" role="status">관절 기록을 확인하는 중…</p>
         : 'why' in joint ? <p className="u8-vwhy" data-joint-why>관절 재현을 볼 수 없습니다. {joint.why}</p>
-          : <p className="u8-vwhy" data-joint>받은 관절 기록: 관절 {joint.ok.joint_names.length} 개 · {joint.ok.frames.length} 프레임 · {joint.ok.rate_hz} Hz</p>}
+          : <JointReplay log={joint.ok} at={e.at} />}
     </div>
     <div className="pane trp" aria-disabled={off || undefined} data-trp>
       <button type="button" className="pp" id="pp" aria-label={play ? '멈춤' : '재생'} disabled={off} onClick={toggle}><Ic d={play ? IC.pause : IC.play} s={22} /></button>
@@ -369,7 +389,8 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
       <div className="tl" id="tl"><div className="tr" /><div className="seg done" style={{ left: '0', width: p(t) }} />
         {E > 5 && <div className="seg ex" style={{ left: p(5), width: `calc(100.00% - ${p(5)})` }} />}
         <span className="mk" style={{ left: p(0), color: LV_COLOR[l] }}>사건<i style={{ background: LV_COLOR[l] }} /></span>
-        {E > 5 ? <><span className="mk" style={{ left: p(5), color: 'var(--mu2)' }}>5 초 뒤<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
+        {history && ready ? <span className="mk" style={{ left: '100%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>끝 {sign(E)}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
+          : E > 5 ? <><span className="mk" style={{ left: p(5), color: 'var(--mu2)' }}>5 초 뒤<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
           <span className="mk" style={{ left: '100.00%', color: '#ffffff', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null ? '일어섬' : '끝'} +{E.toFixed(1)} 초<i style={{ background: '#ffffff' }} /></span></>
           : <span className="mk" style={{ left: '100.00%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null && !ready ? '일어설 때까지' : '5 초 뒤'}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>}
         {ticks.map((x) => <span key={x} className="tk" style={{ left: p(x) }} data-tick>{tick(x)}</span>)}
@@ -379,9 +400,10 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     </div>
     <div className="pane inf">
       <div className="mm"><div className="im" /><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></div></div>
-      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>관절 기록 재생이 서버에 없음</span></div>
+      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>최대 기울기 기록 없음</span></div>
       <div style={{ flex: '1' }}><span>사건 전 속도</span><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></div>
-      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} 초</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}<span>10 초 전부터 {end === null && got ? '일어설 때까지' : '5 초 뒤까지'}</span></div>
+      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} 초</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
+        <span>{history ? (ready ? `${sign(S)} ~ ${sign(E)}` : '측정 프레임 범위') : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
       <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : '로봇은 기록만 보냄'}</span></div>
       <div style={{ flex: '1.2' }}><span>알림</span><b className="u8-none"><Ic d={IC.bell} s={20} />{NONE_TEXT}</b><span>사건별 알림 기록 없음</span></div>
     </div>
@@ -466,7 +488,7 @@ function ExportModal({ c, f, close, done }: { c: HistoryCtx; f: Filter; close: (
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const late = !!from && !!to && from > to, days = from && to && !late ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 0;
   const go = async () => {
-    const q = params({ ...NONE, robot: f.robot, category: cat, severity: sev, from, to });
+    const q = params({ ...NONE, robot: f.robot, source: f.source, category: cat, severity: sev, from, to });
     if (late) { setErr('기간 시작이 끝보다 늦습니다.'); return; }
     if (!q) { setErr(`내보내지 못했습니다. ${BAD_DAY.message}`); return; }
     setBusy(true); setErr('');

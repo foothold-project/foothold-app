@@ -31,6 +31,9 @@ function serve(next = false) {
   const routes: Record<string, unknown> = {
     'GET /auth/session': { client: 'web', csrf_token: 'csrf-1' }, 'GET /me': LEE, 'GET /robots': { items: [RA], next_cursor: null }, 'GET /robots/r-a': RA,
     'GET /notifications': { items: [], next_cursor: null, unread_count: 0 }, 'GET /runs/run-1/history': HIST,
+    'GET /robots/r-a/records/events/1/joint-log': { event_id: '1', robot_id: 'r-a', start_at: AT, rate_hz: 10,
+      joint_names: ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`)),
+      frames: [0, 1].map((t) => ({ t, q: Array(12).fill(t / 10), base: { xyz: [0, 0, 0.3], wxyz: [1, 0, 0, 0] } })) },
   };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
@@ -60,10 +63,10 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect([...frame.classList]).toEqual(expect.arrayContaining(['proto', 'pv', 'u8']));
     const side = $('[aria-label="기록"] [data-hs-side]')!, main = $('[aria-label="기록"] [data-hs-main]')!;
     expect(side.tagName).toBe('ASIDE'); expect(side.getAttribute('aria-label')).toBe('기록 거르기');
-    expect([...side.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['묶음', '등급', '실제 · 모의 실행', '로봇']);
-    for (const g of ['묶음', '등급', '실제 · 모의 실행']) expect(side.querySelector(`[role="group"][aria-label="${g}"]`)).not.toBeNull();
+    expect([...side.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['묶음', '등급', '기록 범위', '로봇']);
+    for (const g of ['묶음', '등급', '기록 범위']) expect(side.querySelector(`[role="group"][aria-label="${g}"]`)).not.toBeNull();
     expect(side.querySelector('select[aria-label="로봇"]')).not.toBeNull();
-    expect([...main.querySelectorAll('[aria-label="기간"] button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);
+    expect([...main.querySelectorAll('[aria-label="기간"] button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '14 일', '30 일']);
     expect([...main.querySelector('.thd')!.children].map((x) => x.textContent)).toEqual(['등급', '클립', '사건', '묶음', '로봇', '시각', '클립 길이']);
     expect(main.querySelector('table')).toBeNull();   // 옛 표 모양 없음
     expect(btn('내보내기', main)).toBeDefined(); expect(btn('지금 장면 저장', main)).toBeDefined();
@@ -87,20 +90,18 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(asked[asked.length - 1].has('severity')).toBe(false);
     expect(lv().every((b) => b.classList.contains('on') && b.getAttribute('aria-pressed') === 'false')).toBe(true);
   });
-  it('서버에 없는 칸은 자리만: 찾기 · 실제/모의 실행 · 클립 있는 것만은 못 누르고 까닭 한 줄, 보관 기간은 «서버에 값 없음»', async () => {
+  it('서버에 없는 찾기와 클립 거르기는 잠기고 기록 범위는 쓸 수 있다', async () => {
     serve(); await open(false);
     const side = $('[data-hs-side]')!, main = $('[data-hs-main]')!;
     const search = main.querySelector<HTMLInputElement>('[data-missing="search"] input')!;
     expect(search.disabled).toBe(true); expect(main.querySelector('[data-missing="search"]')!.textContent).toContain('서버에 찾기 없음');
-    expect(side.querySelector('[data-missing="sim-filter"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect(side.querySelector('[data-missing="sim-filter"] button')).toBeNull();
+    expect(btn('전체 기록', side)!.getAttribute('aria-pressed')).toBe('true');
+    expect(btn('시뮬 이력', side)!.getAttribute('aria-pressed')).toBe('false');
     expect(side.querySelector('[data-missing="clip-filter"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect(side.textContent).toContain('서버에 실제 · 모의 실행 거르기가 없어');
     expect(side.textContent).toContain('서버에 클립 거르기가 없습니다');
     expect(side.textContent).toContain('묶음별 건수는 서버가 주지 않습니다.');
     expect(side.querySelector('[data-keep]')!.textContent).toContain('서버에 값 없음');
     const before = asked.length;
-    act(() => { side.querySelector<HTMLElement>('[data-missing="sim-filter"] span:last-child')!.click(); }); await flush();
     act(() => { side.querySelector<HTMLElement>('[data-missing="mode"]')!.click(); }); await flush();
     expect(asked.length).toBe(before);   // 눌러도 요청 없음
   });
@@ -146,6 +147,39 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     serve(); await open(true);
     expect($('[data-hs-side]')).toBeNull();
     expect(tiles()).toHaveLength(5);
+  });
+  it('폰에서 7일 시뮬 이력이 비어도 기간을 다시 고를 수 있다', async () => {
+    serve(); ITEMS_OFF = true; await open(true);
+    const range = $('.u33-history-filter select') as HTMLSelectElement;
+    act(() => { range.value = '7'; range.dispatchEvent(new Event('change', { bubbles: true })); }); await flush();
+    const q = asked[asked.length - 1];
+    expect(q.get('source')).toBe('sim_history');
+    expect(Date.parse(q.get('to')!) - Date.parse(q.get('from')!) + 1).toBe(7 * 86400_000);
+    expect(tiles()).toHaveLength(0);
+    expect(box.textContent).toContain('이 기간에 시뮬 이력이 없습니다.');
+    expect(range.disabled).toBe(false);
+  });
+  it('시뮬 이력은 시작 전날까지 30일을 요청하고 빈 결과에서도 날짜를 바꿀 수 있다', async () => {
+    serve(); ITEMS_OFF = true; await open(false);
+    act(() => { btn('시뮬 이력')!.click(); }); await flush();
+    const q = asked[asked.length - 1];
+    expect(q.get('source')).toBe('sim_history');
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const midnight = Date.parse(`${today}T00:00:00+09:00`);
+    expect(Date.parse(q.get('from')!)).toBe(midnight - 30 * 86400_000);
+    expect(Date.parse(q.get('to')!)).toBe(midnight - 1);
+    expect(box.textContent).toContain('이 기간에 시뮬 이력이 없습니다.');
+    act(() => { btn('14 일')!.click(); }); await flush();
+    expect(Date.parse(asked[asked.length - 1].get('from')!)).toBe(midnight - 14 * 86400_000);
+    act(() => { btn('전체 기록')!.click(); }); await flush();
+    expect(asked[asked.length - 1].has('source')).toBe(false);
+  });
+  it('서버에서 관절 기록을 받으면 3D 재현과 탐색 조작을 제공한다', async () => {
+    serve(); await open(false);
+    act(() => { $('[data-ev="1"]')!.click(); }); await flush();
+    await vi.waitFor(() => expect($('[data-joint-replay] [data-go2-model]')).not.toBeNull());
+    expect(($('[aria-label="관절 재현 시각"]') as HTMLInputElement).max).toBe('1');
+    expect($('[data-joint-replay]')!.textContent).toContain('10 Hz');
   });
 });
 
