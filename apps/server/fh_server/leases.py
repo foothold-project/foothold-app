@@ -129,6 +129,11 @@ class RobotLease:
     # back through the same safe handover, with the same period end (the remaining time goes on).
     recall: tuple[Actor, Actor | None, bool, tuple | None] | None = None
 
+    @property
+    def director_controls(self):
+        return any(slot is not None and slot.actor is not None and slot.actor.role == 'ORG_ADMIN'
+                   for slot in (self.holder, self.transfer))
+
 
 class Arbiter:
     def __init__(self, clock: Callable[[], float], ids=lambda: str(uuid4())):
@@ -329,6 +334,8 @@ class Arbiter:
         r = self.robot(robot)
         if scoped and not (r.holder or r.transfer):
             raise LeaseError('LEASE_FREE', '회수할 조종권이 없습니다.')
+        if scoped and r.director_controls:
+            raise LeaseError('LEASE_ADMIN_ONLY', '총괄이 쥔 조종권은 현장 책임자가 회수할 수 없습니다.', 403)
         effects = self.take(robot, actor, force=True)
         if scoped and r.recall is None:
             r.recall = (actor, None, False, None)
@@ -372,7 +379,7 @@ class Arbiter:
                 return 'take'
         def others(slot):
             return slot is not None and (slot.actor is None or slot.actor.user != user)
-        if admin or supervisor:
+        if admin or (supervisor and (r is None or not r.director_controls)):
             if others(h) or others(tr):
                 return 'recall'
             if h and r.recall and r.recall[0].user == user and h.actor == r.recall[0]:

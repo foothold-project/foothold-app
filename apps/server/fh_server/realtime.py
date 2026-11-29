@@ -996,7 +996,7 @@ class Realtime:
         return ('O_OWN' in rights and not admin), admin
 
     def lease_approvers(self, rid, actor, *, duration=None):
-        """Ask the connected site supervisors first. Directors see its approval row."""
+        """Ask the holding director, otherwise the site's connected supervisors, then directors."""
         directors, supervisors = [], []
         at = now()
         for cid, peer in self.screens.items():
@@ -1008,12 +1008,13 @@ class Realtime:
                 directors.append(cid)
             elif 'LEASE_ADMIN' in rights:
                 supervisors.append(cid)
-        if supervisors and duration != 'PERMANENT':
-            return supervisors, 'SITE'
         r = self.arbiter.robots.get(rid)
         held = r.holder.actor if r and r.holder else None
-        if held is not None and held.connection in directors and self.screens[held.connection].actor == held:
-            return [held.connection], 'ADMIN'
+        if held is not None and held.role == 'ORG_ADMIN':
+            live = held.connection in directors and self.screens[held.connection].actor == held
+            return ([held.connection] if live else []), 'ADMIN'
+        if supervisors and duration != 'PERMANENT':
+            return supervisors, 'SITE'
         return directors, 'ADMIN'
 
     async def start_request(self, peer, rid, actor, msg):
@@ -2118,10 +2119,12 @@ class Realtime:
                             task.add_done_callback(peer.run_tasks.discard)
                             continue
                         elif msg.t == 'lease.respond':
-                            pending = self.arbiter.robot(rid).request
+                            lease = self.arbiter.robot(rid)
+                            pending = lease.request
                             def eligible(route):  # A4 P1: the answerer's role now, not when asked
                                 if route == 'SITE':
-                                    return scoped and pending is not None and pending.duration != 'PERMANENT'
+                                    return (scoped and pending is not None and pending.duration != 'PERMANENT'
+                                            and not lease.director_controls)
                                 if route == 'ADMIN':
                                     return admin
                                 return owner
