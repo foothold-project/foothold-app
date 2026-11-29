@@ -167,7 +167,7 @@ describe('알약 · 마이크 (useWake · WakePill)', () => {
   it('알약은 인라인 position 을 두지 않음(화면 css 의 absolute 자리 그대로 · 키 줄을 밀지 않음)', () => {
     const m = mount();
     expect(m.pill().style.position).toBe('');
-    expect(u4Css).toContain('.u4 .right:not([data-u4-zoom]) .ctl .wake{position:absolute;');
+    expect(u4Css).not.toContain('.ctl .wake'); // 로봇 탭에는 알약이 없음(fa6eaee8 · 팀장 00:50) · 키 줄 안 자리 규칙도 없음
     expect(u1AppCss).toContain('.u1d .u1-wake{position:absolute;');
   });
   it('탭을 숨기면 끄고 마이크를 놓음', async () => {
