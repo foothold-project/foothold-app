@@ -205,8 +205,11 @@ class MujocoNode:
         # Optional local measurement tap (JSON lines + host monotonic receipt) for
         # validation tools; never an input to safety decisions.
         self.state_log = open(state_log, 'a', buffering=1) if state_log else None
-        self.battery_flags = None  # (empty, charging, received) from the child line itself (clean_state drops them)
-        self.charge_sent = None  # monotonic time of the last charge-on line: pending until a newer child line (Codex P2)
+        self.battery_flags = None  # (empty, charging, received, charge_ack) from the child line itself (clean_state drops them)
+        # seq of the last charge-on line: pending until a child line confirms it (charge_ack >= seq). A line the child
+        # wrote before reading the charge line can arrive after it, so receive time is not proof (Codex P2, 8a8dbf93).
+        self.charge_sent = None
+        self._charge_seq = 0
         self.diagnostics = StallDiagnostics(now=now)
         self.sink = self.inputs = self.child = None
         self.error = None
@@ -285,15 +288,17 @@ class MujocoNode:
     def charge(self, on, for_s=None):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
         on needs for_s (seconds to the slot end); the child stops charging by itself after it."""
+        self._charge_seq += 1
         if on:
-            self.charge_sent = self.now()  # gate stand_up at once, before the child's next line reports it
-        self._send({'t': 'charge', 'on': True, 'for_s': float(for_s)} if on else {'t': 'charge', 'on': False})
+            self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
+        self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq} if on
+                   else {'t': 'charge', 'on': False, 'seq': self._charge_seq})
 
     def battery_refusal(self):
         """BATTERY_CHARGING / BATTERY_EMPTY from the latest fresh child line, else None (S16 run · posture gate)."""
         flags, sent = self.battery_flags, self.charge_sent
-        if sent is not None and (flags is None or flags[2] <= sent):
-            return 'BATTERY_CHARGING'  # charge-on sent, no child line since: the child would drop a stand_up
+        if sent is not None and (flags is None or flags[3] is None or flags[3] < sent):
+            return 'BATTERY_CHARGING'  # charge-on sent, the child has not confirmed it: it would drop a stand_up
         if flags is None or self.now() - flags[2] > STATE_STALE:
             return None  # no fresh state: the state gates already refuse
         return battery_refusal({'battery_empty': flags[0], 'battery_charging': flags[1]})
@@ -334,7 +339,9 @@ class MujocoNode:
                     self.inputs.mailbox.put(battery=(float(soc), received,
                                                      minutes if type(minutes) is int and minutes >= 0 else None))
                 if isinstance(raw, dict):
-                    self.battery_flags = (raw.get('battery_empty') is True, raw.get('battery_charging') is True, received)
+                    ack = raw.get('charge_ack')
+                    self.battery_flags = (raw.get('battery_empty') is True, raw.get('battery_charging') is True, received,
+                                          ack if type(ack) is int else None)
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))

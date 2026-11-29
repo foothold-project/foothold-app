@@ -120,6 +120,21 @@ ADJUSTED = 'SIM_VITALS_ADJUSTED'  # restart adjust (mai 결정 80): charge count
 VITALS_CODES = ('AGENT_DISCONNECTED', ADJUSTED)
 
 
+def vitals_after(db, org_id, robot_id):
+    """Event id after which this body's records count, or None (this start is the first one after a release).
+
+    A user DELETE ends that body's history (review R3). Its own link record can still land after
+    the release, so only a link of a start requested after the release counts.
+    """
+    released = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
+        Event.data['robot_id'].astext == str(robot_id), Event.data['reason'].astext == 'requested')
+        .order_by(Event.id.desc()).limit(1))
+    if released is None:
+        return 0
+    return db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
+        Event.data['robot_id'].astext == str(robot_id), Event.id > released).order_by(Event.id).limit(1))
+
+
 def last_vitals(db, org_id, robot_id):
     """Same body restart: the server's last received battery/joint report for this robot, or None.
 
@@ -127,17 +142,9 @@ def last_vitals(db, org_id, robot_id):
     SIM_VITALS_ADJUSTED record of the restart adjust tool (apps/server/tools/sim_restart_adjust.py), whose
     value already holds the off-time charge. The time since goes as rest_s; the simulator cools the joints.
     """
-    after = 0
-    # A user DELETE ends that body's history (review R3). Its own link record can still land after
-    # the release, so only a link of a start requested after the release counts.
-    released = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
-        Event.data['robot_id'].astext == str(robot_id), Event.data['reason'].astext == 'requested')
-        .order_by(Event.id.desc()).limit(1))
-    if released is not None:
-        after = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
-            Event.data['robot_id'].astext == str(robot_id), Event.id > released).order_by(Event.id).limit(1))
-        if after is None:
-            return None  # this start is the first one after the release
+    after = vitals_after(db, org_id, robot_id)
+    if after is None:
+        return None  # this start is the first one after the release
     record = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
         Event.code.in_(VITALS_CODES), Event.data.has_key('sim_vitals'), Event.id > after)
         .order_by(Event.id.desc()).limit(1))
@@ -146,8 +153,15 @@ def last_vitals(db, org_id, robot_id):
     try:
         saved = record.data['sim_vitals']
         rest_s = max(0.0, (now() - record.at).total_seconds()) + float(saved.get('state_age_s') or 0)
-        stopped = db.scalar(select(Event.at).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
-            Event.data['robot_id'].astext == str(robot_id), Event.id > after,  # this body's, not a released one's
+        # The record's generation: the last start request before it (sim_generation only grows there, with that event).
+        # A removal of an earlier generation of the same slot is not this one's stop (Codex P2, 8a8dbf93).
+        generation = db.scalar(select(Event.data['generation'].astext).where(Event.org_id == org_id,
+            Event.code == 'SIM_ROBOT_REQUESTED', Event.data['robot_id'].astext == str(robot_id), Event.id < record.id)
+            .order_by(Event.id.desc()).limit(1))
+        stopped = None if generation is None else db.scalar(select(Event.at).where(Event.org_id == org_id,
+            Event.code == 'SIM_ROBOT_REMOVED', Event.data['robot_id'].astext == str(robot_id),
+            Event.data['generation'].astext == generation,
+            Event.id > after,  # this body's, not a released one's
             Event.at >= record.at - timedelta(seconds=STOP_MATCH_S))
             .order_by(Event.at).limit(1))
         # charge from the confirmed stop (never before the last report); none: no charge. Future times add nothing.

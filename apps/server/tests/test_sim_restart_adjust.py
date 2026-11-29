@@ -85,3 +85,14 @@ def test_command_dry_run_lists_every_sim_robot_and_writes_nothing(context, seede
     [mine] = [line for line in lines if line['robot_id'] == rid]
     assert mine['before'] is None and mine['after'] == 80.0 and mine['applied'] is False
     assert seeded['urls']['app'] not in out and not marks(client, rid)  # the URL is never printed
+
+
+def test_a_released_bodys_adjust_does_not_block_the_next_one(context, seeded):
+    client, cfg, rid = context
+    assert start(client, cfg, rid) is None
+    adjust(client, seeded, rid)  # 80, then the user releases the body
+    removed(client, seeded, rid, ago_s=0, reason='requested')
+    assert start(client, cfg, rid) is None  # first start after the release: simulator defaults
+    row = adjust(client, seeded, rid)
+    assert row['applied'] is True and row['before'] is None and row['after'] == 80.0
+    assert len(marks(client, rid)) == 2

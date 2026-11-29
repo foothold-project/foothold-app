@@ -407,6 +407,23 @@ test('충전 뒤 스스로 일어서는 도중 STOP 이 오면 그 자리에서 
   } finally { c.p.kill(); }
 });
 
+test('스스로 일어서는 도중 거절된 자세 줄 뒤에도 STOP 은 그 자리에서 멈춘다 (Codex P2, 8a8dbf93)', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3, seq: 7 });
+    const lying = await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    assert.equal(lying.charge_ack, 7, '읽은 charge 줄의 seq 를 상태 줄로 확인 (부모 충전 관문, Codex P2 8a8dbf93)');
+    const rising = await c.until((s) => s.battery_charging === false && s.posture === 'TRANSITIONING', 60000);
+    c.send({ t: 'posture', action: 'stand_up' }); // 이미 일어서는 중: posture.request 가 거절 (아무것도 안 함)
+    c.send({ t: 'stop' });
+    const after = await c.until((s) => s.sim_t >= rising.sim_t + 2.5, 60000);
+    assert.equal(after.stop_requested, true);
+    assert.equal(after.posture, 'TRANSITIONING', '거절된 자세 줄이 자동 일어서기 표시를 지우지 않는다');
+  } finally { c.p.kill(); }
+});
+
 test('빈 배터리로 엎드린 몸은 충전 없이 스스로 일어서지 않는다', { skip, timeout: 120000 }, async () => {
   const c = startChild(['--battery-start', '0']);
   try {

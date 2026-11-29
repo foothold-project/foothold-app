@@ -661,11 +661,10 @@ class Session:
                 self.core._void()
         elif (kind == "run.start" and self.run_gate is not None and (self.run is None or self.run["status"] in TERMINAL)
               and (gate := self.run_gate()) is not None):
-            pass  # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts (this path has no run_result)
-        elif (kind == "run.control" and self.run is not None and frame.get("op") == "resume"
-              and self.run_gate is not None and frame.get("run_id") == self.run["run_id"]
-              and self.run["status"] not in TERMINAL and (gate := self.run_gate()) is not None):
-            self._run_status("PAUSED", gate)  # stays paused with the battery reason
+            # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts. This path has no run_result,
+            # so the reason goes to the server as an event (reviewer, 8a8dbf93).
+            self._event("RUN_START_REFUSED", run_id=frame.get("run_id") if isinstance(frame.get("run_id"), str) else None,
+                        reason=gate)
         elif kind == "run.start":
             policy = frame.get("policy", {})
             wait = policy.get("link_loss_wait_s", 30) if isinstance(policy, dict) else None
@@ -691,8 +690,13 @@ class Session:
                         self._run_status("ABORTED")
                 elif (op == "resume" and self.lease_confirmed and self.holder_type == "RUN"
                       and self.holder_run_id == self.run["run_id"]):
-                    self.core._void()
-                    self._run_status("RUNNING")
+                    # The battery gate (S16) only inside the RUN lease check: a refused resume never touches a run
+                    # whose lease moved on (Codex P2, 8a8dbf93 · API spec §10.3).
+                    if self.run_gate is not None and (gate := self.run_gate()) is not None:
+                        self._run_status("PAUSED", gate)  # stays paused with the battery reason
+                    else:
+                        self.core._void()
+                        self._run_status("RUNNING")
                 # return needs a planner: unsupported, never creates motion.
         # Echo only the opaque challenge; the server measures on its own clock.
         # No command authority, lease heartbeat or Core feedback is created.

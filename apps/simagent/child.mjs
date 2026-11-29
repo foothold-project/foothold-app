@@ -65,7 +65,8 @@ const powerless = () => vitals.charging() || vitals.empty();
 // STOP (stop_requested) 동안은 엎드린 채 기다린다. 사람이 자세 줄을 보내면 그 뜻이 이긴다 (poweredDown 지움).
 // autoRising: 그 스스로 일어서기가 진행 중. STOP 줄이 오면 그 자리에서 붙잡는다 (halt). 사람이 보낸 자세 줄의 STOP 동작
 // (자세를 받으며 부모가 잠그는 STOP 은 자세를 멈추지 않음) 은 그대로 (Codex P1, d80b7259).
-let chargeUntil = -Infinity, poweredDown = false, autoRising = false;
+// chargeAck: seq of the last charge line read (state charge_ack). The parent's charge gate waits for it (Codex P2, 8a8dbf93).
+let chargeUntil = -Infinity, poweredDown = false, autoRising = false, chargeAck = null;
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
 function onLine(line) {
@@ -75,14 +76,17 @@ function onLine(line) {
   if (kind === 'cmd' && validCmd(m.v)) {
     if (!stopRequested && !resetting) { cmd = m.v.slice(); cmdAt = now(); }
   } else if (kind === 'stop') { stop(); if (autoRising) { autoRising = false; posture.halt(); } }
-  else if (kind === 'charge' && m.on === false) vitals.setCharging(false);
-  else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) { chargeUntil = now() + m.for_s; vitals.setCharging(true); }
+  else if (kind === 'charge' && m.on === false) { vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq; }
+  else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
+    chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
+  }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
   else if (kind === 'posture' && POSTURE_ACTIONS.includes(m.action)) {
     // 지금 자세에서 할 수 없는 쪽은 아무것도 안 한다 (수락 판단은 부모). STOP 줄은 자세를 멈추지 않는다:
     // 부모는 자세를 받으며 STOP 으로 잠그고 (뒤따라 · 0.5 s 마다 다시) 보낸다. 자세를 끊는 것은 halt 줄 하나다.
     if (m.action === 'halt') { autoRising = false; posture.halt(); }
-    else if (!resetting && !(m.action === 'stand_up' && powerless())) { poweredDown = false; autoRising = false; posture.request(m.action); }
+    // 받아들여진 자세만 자동 일어서기를 대신한다. 거절 (이미 일어서는 중 등) 이면 autoRising 그대로: 다음 STOP 이 멈춘다 (Codex P2, 8a8dbf93).
+    else if (!resetting && !(m.action === 'stand_up' && powerless()) && posture.request(m.action)) { poweredDown = false; autoRising = false; }
   } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
@@ -103,7 +107,7 @@ function emit() {
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
     body_still: Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05,
     cmd_applied: applied.slice(), cmd_age_s: Number.isFinite(cmdAt) ? +(now() - cmdAt).toFixed(3) : null, ttl_s: CMD_TTL_S, ttl_expired: ttlExpired,
-    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), battery_empty: vitals.empty(), battery_charging: vitals.charging(), joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
+    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), battery_empty: vitals.empty(), battery_charging: vitals.charging(), charge_ack: chargeAck, joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
     // 관절 각 rad, SDK 순서 (실기 LowState motor_state[i].q 와 같은 칸 · 같은 0 점). qpos 7~18 = 자유관절 7 칸 뒤 MJ_J 순서 (sim.js physStep 과 같음).
     // 1e-4 rad (0.006°) 로 줄여 보낸다: 그림에는 차이 없고 줄 길이만 준다.
     joint_q: sdkOrder(q.subarray(7, 19)).map((v) => +v.toFixed(4)),

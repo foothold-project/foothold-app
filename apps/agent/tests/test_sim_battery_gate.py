@@ -161,14 +161,37 @@ def test_charge_on_is_pending_in_the_parent_until_the_child_reports(tmp_path):
     assert first == 'BATTERY_CHARGING' and later is None
 
 
+# Codex P2 (8a8dbf93): a line the child wrote before it read the charge-on line can land after charge_sent. Only the
+# child's own confirmation (charge_ack = that line's seq) ends the pending gate, not the parent's receive time.
+def test_charge_on_stays_pending_until_the_child_confirms_that_line(tmp_path):
+    async def run():
+        bridge, log = make(tmp_path, 'noack')  # keeps sending not-charging lines, never confirms the charge line
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.2)
+            bridge.charge(True, 600)
+            await asyncio.sleep(.4)
+            held = bridge.battery_refusal()
+        finally:
+            bridge.close()
+        sent = [m for m in lines(log)[1:] if m['t'] == 'charge']
+        return held, sent
+    held, sent = asyncio.run(run())
+    assert held == 'BATTERY_CHARGING'
+    assert type(sent[0]['seq']) is int
+
+
 # reviewer (d80b7259): the hub-less Session path also refuses run.start / resume with the battery code.
 def test_plain_session_refuses_run_start_and_resume_on_battery():
     from test_link_session import Harness
     h = Harness()
     h.lease('run-lease', 'RUN:r')
     h.s.run_gate = lambda: 'BATTERY_EMPTY'
-    h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
+    out = h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
     assert h.s.run is None or h.s.run['status'] != 'RUNNING'
+    # reviewer (8a8dbf93): the server gets the reason, not silence
+    [refused] = [m for m in out.messages if m.get('code') == 'RUN_START_REFUSED']
+    assert refused['data']['run_id'] == 'r' and refused['data']['reason'] == 'BATTERY_EMPTY'
     h.s.run_gate = lambda: None
     h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
     assert h.s.run['status'] == 'RUNNING'
@@ -176,6 +199,22 @@ def test_plain_session_refuses_run_start_and_resume_on_battery():
     h.s.run_gate = lambda: 'BATTERY_CHARGING'
     h.s.receive({'t': 'run.control', 'run_id': 'r', 'op': 'resume'})
     assert h.s.run['status'] == 'PAUSED' and h.s.run['wait_reason'] == 'BATTERY_CHARGING'
+
+
+# Codex P2 (8a8dbf93): once the RUN lease moved on, a refused resume must not touch the old run (API spec §10.3).
+def test_battery_refused_resume_without_the_run_lease_leaves_the_run_alone():
+    from test_link_session import Harness
+    h = Harness()
+    h.lease('run-lease', 'RUN:r')
+    h.s.receive({'t': 'run.start', 'run_id': 'r', 'plan': {'segments': []}, 'missions': {}})
+    h.s.receive({'t': 'run.control', 'run_id': 'r', 'op': 'pause'})
+    assert h.s.run['status'] == 'PAUSED'
+    h.lease('user-lease', 'USER')
+    reason = h.s.run.get('wait_reason')
+    h.s.run_gate = lambda: 'BATTERY_CHARGING'
+    out = h.s.receive({'t': 'run.control', 'run_id': 'r', 'op': 'resume'})
+    assert h.s.run['wait_reason'] == reason
+    assert not [m for m in out.messages if m.get('t') == 'run.update']
 
 
 def test_install_battery_gate_covers_the_plain_session_too():
@@ -202,3 +241,40 @@ def test_recovery_stand_up_goes_through_the_agent_without_unlocking(sim):
     sim.observer.receive({'t': 'posture', 'request_id': 'up-1', 'lease_id': lease, 'action': 'stand_up'})
     assert sent == ['stand_up'], sent
     assert sim.hub.session.core.latch  # still latched: standing up is not permission to drive
+
+
+# reviewer M6 (8a8dbf93): mujoco_bridge __main__.run itself wires the battery gate on both paths (plain Session and
+# the hub's Observer), not only a unit call of install_battery_gate.
+@pytest.mark.parametrize('hub', [False, True])
+def test_main_run_installs_the_battery_gate_on_both_paths(monkeypatch, tmp_path, hub):
+    from types import SimpleNamespace
+    from foothold_agent.link.client import Settings
+    from foothold_agent.mujoco_bridge import __main__ as main
+    from test_mujoco_media import FakeClient, FakeNode
+    seen = {}
+
+    class Node(FakeNode):
+        async def start(self, on_state, **kwargs):
+            return type('Sink', (), {'apply': lambda _, command: None})()
+
+        def battery_refusal(self):
+            return 'BATTERY_EMPTY'
+
+    class Client(FakeClient):
+        def __init__(self, session, *args):
+            seen['session'] = session
+
+    monkeypatch.setattr(main, 'MujocoNode', Node)
+    monkeypatch.setattr(main, 'Client', Client)
+    monkeypatch.setattr(main, 'SimPosture', lambda send: seen.setdefault('posture', SimPosture(send)))
+    monkeypatch.setattr(main.sim_media, 'start', lambda env, settings, pose: None)
+    cfg = None
+    if hub:
+        cfg = dict(robot=uid(), org=uid(), outbox=str(tmp_path / 'outbox.sqlite'), origin='http://127.0.0.1:9', spawn_floor='f1',
+                   bindings=[dict(world_id='warehouse', floor_id=uid(), sha256='a' * 64, map_version_id=uid())])
+        monkeypatch.setattr(main, 'hub_loop', lambda hub, local: asyncio.Event().wait())
+    settings = Settings(url='ws://127.0.0.1:9/api/v1/agent/ws', token='fake-sim-token')
+    asyncio.run(asyncio.wait_for(main.run(settings, ['unused'], cfg), timeout=5))
+    session = seen['session']
+    assert session.run_gate() == 'BATTERY_EMPTY'
+    assert seen['posture'].battery() == 'BATTERY_EMPTY'

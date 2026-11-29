@@ -18,7 +18,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Event, Robot, now
-from apps.server.fh_server.simulation import ADJUSTED, VITALS_CODES, last_vitals
+from apps.server.fh_server.simulation import ADJUSTED, VITALS_CODES, last_vitals, vitals_after
 
 NO_RECORD_SOC = 80.0
 REASON = 'restart_adjust'
@@ -31,8 +31,10 @@ def adjust(db, org_id, *, robot_ids=None, dry_run=False):
             Robot.simulation.is_(True), Robot.archived_at.is_(None)).order_by(Robot.name, Robot.id))]
     rows = []
     for rid in robot_ids:
-        latest = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == rid,
-            Event.code.in_(VITALS_CODES), Event.data.has_key('sim_vitals')).order_by(Event.id.desc()).limit(1))
+        after = vitals_after(db, org_id, rid)  # same release boundary as last_vitals (reviewer, 1d137040)
+        latest = None if after is None else db.scalar(select(Event).where(Event.org_id == org_id,
+            Event.robot_id == rid, Event.code.in_(VITALS_CODES), Event.data.has_key('sim_vitals'), Event.id > after)
+            .order_by(Event.id.desc()).limit(1))
         if latest is not None and latest.code == ADJUSTED:  # this restart is already adjusted: never twice
             soc = latest.data['sim_vitals'].get('battery_soc')
             rows.append(dict(robot_id=rid, before=latest.data.get('before'), after=soc, applied=False))
