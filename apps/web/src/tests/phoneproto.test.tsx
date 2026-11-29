@@ -387,6 +387,13 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
       expect(actB, `${w} · 여백 ${inset}`).toBeGreaterThanOrEqual(TALK_TOP + 8);
     }
   });
+  it('u1 동작 줄(세로 · Codex P2): 지도 스캔 겹의 창(층 고르기 · 취소 확인) · 진행 판이 열려 있으면 동작 줄을 숨겨 그 창이 손가락을 받음', async () => {
+    const p = portrait((await import('../screens/u1.app.css?raw')).default);
+    expect(rule(p, '.dv-stage:has(.u142-over :is(.dlg,.sp))>.u1d .act')).toBe('visibility:hidden');
+    const src = (await import('../screens/phonescan.tsx?raw')).default;
+    expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");   // 겹 = ScanFrame over
+    expect(src).toMatch(/<select data-scan-floor/);
+  });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;
     expect(src).toMatch(/<div className=\{`dv-stage \$\{view\}`\}>[\s\S]*?\{u1\}[\s\S]*?\{sheet && <Sheet /);
