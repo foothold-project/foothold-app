@@ -12,8 +12,8 @@ export type RtSock = {
   end?: (robot: string) => void;
 };
 
-/** 워커를 쓸지(시험이 바꿈) */
-export const rtWorker = { on: typeof Worker !== 'undefined', make: (): Worker => new Worker(new URL('./rtworker.ts', import.meta.url), { type: 'module' }) };
+/** 워커를 쓸지(시험이 바꿈) · failed = 이 페이지에서 워커가 한 번 실패함(만들기 throw · onerror) → 다시 이을 때 주 스레드 WebSocket(같은 실패를 되풀이하지 않음) */
+export const rtWorker = { on: typeof Worker !== 'undefined', failed: false, make: (): Worker => new Worker(new URL('./rtworker.ts', import.meta.url), { type: 'module' }) };
 
 class WorkerSock implements RtSock {
   readyState = 0;
@@ -27,7 +27,7 @@ class WorkerSock implements RtSock {
       else if (d.k === 'msg') this.onmessage?.({ data: d.data });
       else if (d.k === 'close') { this.readyState = 3; this.onclose?.({ code: d.code }); setTimeout(() => this.w.terminate(), 0); }
     };
-    this.w.onerror = () => { if (this.readyState < 3) { this.readyState = 3; this.onclose?.({ code: 1006 }); } this.w.terminate(); };
+    this.w.onerror = () => { rtWorker.failed = true; if (this.readyState < 3) { this.readyState = 3; this.onclose?.({ code: 1006 }); } this.w.terminate(); };
     this.w.postMessage({ k: 'open', url });
   }
   send(data: string) { if (this.readyState === 1) this.w.postMessage({ k: 'send', data }); }
@@ -36,4 +36,7 @@ class WorkerSock implements RtSock {
   end(robot: string) { this.w.postMessage({ k: 'end', robot }); }
 }
 
-export const openSock = (url: string): RtSock => (rtWorker.on ? new WorkerSock(url) : (new WebSocket(url) as unknown as RtSock));
+export function openSock(url: string): RtSock {
+  if (rtWorker.on && !rtWorker.failed) { try { return new WorkerSock(url); } catch { rtWorker.failed = true; } }   // 워커를 못 만들면 바로 주 스레드 길
+  return new WebSocket(url) as unknown as RtSock;
+}

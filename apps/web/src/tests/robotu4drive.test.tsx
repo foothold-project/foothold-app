@@ -723,14 +723,18 @@ describe('고정 속도 측정 단추', () => {
 describe('조종 cmd 워커 펌프', () => {
   const KIM = { id: 'u-kim', name: '김OO' };
   const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
+  let makes = 0, pumpTick: () => void = () => {}, beforeStop = false, lastW: { onerror: (() => void) | null } | null = null;
   const fakeWorker = (): Worker => {
+    makes++;
     let listen: (d: WIn) => void = () => {};
-    const me = { onmessage: null as ((e: { data: unknown }) => void) | null, onerror: null, postMessage: (m: WIn) => listen(m), terminate: () => {} };
-    runRtWorker({ listen: (f) => { listen = f; }, post: (m) => me.onmessage?.({ data: m }), Ws: FakeWS as never, now: () => Date.now(), every: (f, ms) => setInterval(f, ms) });
+    // beforeStop = STOP 글이 워커에 닿기 직전에 펌프 틱 한 번(두 postMessage 사이에 틱이 끼는 경우)
+    const me = { onmessage: null as ((e: { data: unknown }) => void) | null, onerror: null as (() => void) | null, postMessage: (m: WIn) => { if (beforeStop && m.k === 'send' && JSON.parse(m.data).t === 'stop') pumpTick(); listen(m); }, terminate: () => {} };
+    runRtWorker({ listen: (f) => { listen = f; }, post: (m) => me.onmessage?.({ data: m }), Ws: FakeWS as never, now: () => Date.now(), every: (f, ms) => { pumpTick = f; return setInterval(f, ms); } });
+    lastW = me;
     return me as unknown as Worker;
   };
-  beforeEach(() => { rtWorker.on = true; rtWorker.make = fakeWorker; });
-  afterEach(() => { rtWorker.on = false; });
+  beforeEach(() => { rtWorker.on = true; rtWorker.failed = false; rtWorker.make = fakeWorker; makes = 0; beforeStop = false; });
+  afterEach(() => { rtWorker.on = false; rtWorker.failed = false; vi.restoreAllMocks(); });
   const ready = () => {
     mount('u-kim', DEMO);
     w = rtSock(); st = {};
@@ -745,8 +749,9 @@ describe('조종 cmd 워커 펌프', () => {
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
     click(begin()); unlock(); tick(200);
   };
-  const cmds = () => w.of('cmd').map((m) => ({ axes: m.axes as number[], seq: m.seq as number }));
-  it('워커 소켓으로 열림 · 누른 키는 50 ms 마다 · 주 스레드 멈춤 600 ms 동안도 50 ms 로 이어 보내고 300 ms 뒤 0 · 다시 오면 이어 감 · seq 오름', () => {
+  const cmds = () => w.of('cmd').map((m) => ({ axes: m.axes as number[], seq: m.seq as number, lease: m.lease_id as string, id: String(m.id) }));
+  const moving = (c: { axes: number[] }) => c.axes.some((v) => v !== 0);
+  it('워커 소켓으로 열림 · 누른 키는 50 ms 마다 · 주 스레드 멈춤 600 ms 동안도 50 ms 로 보내고 300 ms 뒤 0 · 멈춤이 풀려도 새로 눌러야 움직임 · seq 오름', () => {
     ready();
     expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 워커 안의 소켓 하나(보내는 길 하나)
     key('keydown', 'ArrowUp'); tick(500);
@@ -755,26 +760,34 @@ describe('조종 cmd 워커 펌프', () => {
     tick(600);
     const during = cmds().slice(a);
     expect(during.length).toBeGreaterThanOrEqual(11); expect(during.length).toBeLessThanOrEqual(13);   // 50 ms 간격 그대로
-    expect(during[0].axes[0]).toBeGreaterThan(0);
-    expect(during.slice(-5).every((c) => c.axes.every((v) => v === 0))).toBe(true);   // 300 ms 넘음 = 0
+    expect(moving(during[0])).toBe(true);
+    expect(during.slice(-5).every((c) => !moving(c))).toBe(true);   // 300 ms 넘음 = 0
     stall.mockRestore();
-    const b = cmds().length; tick(200);
-    expect(cmds().slice(b).some((c) => c.axes[0] > 0)).toBe(true);   // 다시 옴 = 누른 키 그대로 이어 감(그동안 워커가 0 = 중립을 보냄)
+    const b = cmds().length; tick(300);
+    expect(cmds().slice(b).length).toBeGreaterThan(0);
+    expect(cmds().slice(b).every((c) => !moving(c))).toBe(true);   // 300 ms 넘은 멈춤 = 앞 세대 키(keyup 이 줄 서 있을 수 있음) → 0
+    key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(200);
+    expect(cmds().slice(-2).some(moving)).toBe(true);   // 새로 누르면 움직임
     const all = cmds();
     expect(all.every((c, i) => !i || c.seq > all[i - 1].seq)).toBe(true);
     key('keyup', 'ArrowUp');
   });
-  it('STOP 은 워커 펌프를 기다리지 않고 바로 나가고 곧바로 cmd 0 (주 스레드 멈춤 중에도 0 이 이어짐)', () => {
+  it('STOP: 워커 펌프에 0 을 먼저 넣고 STOP · 두 글 사이에 펌프 틱이 끼어도 옛 축이 나가지 않음 · 멈춤 중에도 0 이 이어짐', () => {
     ready();
     key('keydown', 'ArrowUp'); tick(300);
+    expect(cmds().slice(-1).some(moving)).toBe(true);
     const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});
+    beforeStop = true;
     const n = w.sent.length;
     act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });   // 틱 없이 바로
     const after = w.sent.slice(n);
-    expect(after[0]?.t).toBe('stop');
-    expect(after.find((m) => m.t === 'cmd')?.axes).toEqual([0, 0, 0]);
+    expect(after[0].t).toBe('cmd'); expect(after[0].axes).toEqual([0, 0, 0]);   // 펌프 0 이 먼저
+    const k = after.findIndex((m) => m.t === 'stop');
+    expect(k).toBeGreaterThan(0);
+    expect(after.slice(0, k).length).toBeGreaterThanOrEqual(2);   // 끼인 틱이 실제로 STOP 앞에서 cmd 를 냄
+    expect(after.filter((m) => m.t === 'cmd').every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);   // 끼인 틱도 0
     tick(200);
-    expect(w.of('cmd').slice(-3).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+    expect(w.sent.slice(n).filter((m) => m.t === 'cmd').every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
     stall.mockRestore(); key('keyup', 'ArrowUp');
   });
   it('주 스레드가 1 초 넘게 멈추면 워커도 그 로봇을 그침 → 다시 와도 새로 눌러야 움직임(에이전트 입력 공백 규칙)', () => {
@@ -786,9 +799,53 @@ describe('조종 cmd 워커 펌프', () => {
     expect(cmds().length).toBe(a);   // 워커도 그침
     stall.mockRestore();
     const b = cmds().length; tick(300);
-    expect(cmds().slice(b).every((c) => c.axes.every((v) => v === 0))).toBe(true);   // 앞 세대 키 = 0
+    expect(cmds().slice(b).every((c) => !moving(c))).toBe(true);   // 앞 세대 키 = 0
     key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(200);
-    expect(cmds().slice(-2).some((c) => c.axes[0] > 0)).toBe(true);
+    expect(cmds().slice(-2).some(moving)).toBe(true);
     key('keyup', 'ArrowUp');
+  });
+  it('C4: 조종권이 바뀌면(서버가 새 lease) 워커가 옛 lease_id 로 cmd 를 더 보내지 않음(주 스레드 멈춤 중에도)', () => {
+    ready();
+    key('keydown', 'ArrowUp'); tick(300);
+    const old = rt.get('r7').lease!;
+    expect(cmds().slice(-1)[0].lease).toBe(old);
+    const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});
+    act(() => { w.recv({ ...lease('r7', KIM, 'L-new'), lease_actions: 'return' }); });
+    const n = cmds().length; tick(600);
+    expect(cmds().slice(n).filter((c) => c.lease === old)).toEqual([]);
+    stall.mockRestore(); key('keyup', 'ArrowUp');
+  });
+  it('C4: A3 화면을 떠나면(탭 숨김 → hidden · 조종권 비움) 워커가 옛 lease_id 로 cmd 를 더 보내지 않음', () => {
+    ready();
+    key('keydown', 'ArrowUp'); tick(300);
+    const old = rt.get('r7').lease!;
+    let hidden = false;
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
+    const stall = vi.spyOn(rt, 'cmd').mockImplementation(() => {});   // 숨긴 탭 = 화면 틱 멈춤
+    act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+    expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
+    const n = cmds().length; tick(600);
+    expect(cmds().slice(n).filter((c) => c.lease === old)).toEqual([]);
+    stall.mockRestore(); key('keyup', 'ArrowUp');
+  });
+  it('워커 실패 길: new Worker 가 throw 하면 주 스레드 WebSocket 으로 열고 조종 cmd 도 주 스레드가 보냄', () => {
+    rtWorker.make = () => { makes++; throw new Error('no worker'); };
+    ready();
+    expect(makes).toBe(1); expect(rtWorker.failed).toBe(true);
+    key('keydown', 'ArrowUp'); tick(200);
+    const c = cmds();
+    expect(c.length).toBeGreaterThan(0); expect(c.some(moving)).toBe(true);
+    expect(c.every((x) => !x.id.startsWith('w'))).toBe(true);   // 워커 펌프 id(w…) 가 아님
+    key('keyup', 'ArrowUp');
+  });
+  it('워커 실패 길: 워커 onerror 면 끊김으로 보고 다시 이을 때 주 스레드 WebSocket · 같은 실패 워커를 되풀이하지 않음', () => {
+    ready();
+    expect(makes).toBe(1);
+    const first = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length;
+    act(() => { lastW!.onerror?.(); });
+    expect(rtWorker.failed).toBe(true);
+    tick(30000);
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length).toBeGreaterThan(first);   // 다시 이음
+    expect(makes).toBe(1);   // 워커는 다시 만들지 않음 = 주 스레드 소켓
   });
 });

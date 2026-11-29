@@ -7,7 +7,6 @@ import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status, Tone } from './fake';
 import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
-import { IDLE_MS } from './cmdpump';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -742,13 +741,13 @@ export const rt = {
       });
     };
     const late = setTimeout(() => { if (via === 'ws') http(); }, STOP_WS_MS);
+    const L = get(id).lease; if (L) sock?.cmd?.(id, L, [0, 0, 0]);   // 워커 펌프에 0 을 먼저(바뀌면 바로 보냄): STOP 글과 이 글 사이에 펌프 틱이 옛 축을 보내지 않게(reviewer 19:57)
     viaWs = send({ t: 'stop', robot: id }, (r) => {
       if (r.ok) { acked = true; clearTimeout(late); return mark({ phase: 'sent', delivered: r.delivered }); }
       if (via !== 'ws') return;
       clearTimeout(late);
       if (r.error?.code === 'NETWORK') http(); else mark({ phase: 'failed', why: say(r.error), code: r.error?.code });
     });
-    const L = get(id).lease; if (L) sock?.cmd?.(id, L, [0, 0, 0]);   // STOP 을 먼저 보낸 뒤 워커 펌프도 바로 0(주 스레드 다음 틱을 기다리지 않음)
   },
   subscribe(f: () => void) { subs.add(f); return () => { subs.delete(f); }; },
 };
@@ -803,8 +802,8 @@ export function inputGen() {
       return n;
     },
     /** 명령 공백 검사: id 로봇에 마지막으로 보낸 cmd 뒤 GAP_MS 가 지났으면 +1(그 공백에 한 번). 기준은 바꾸지 않는다 — rt.cmd 가 보낼 때만 */
-    // 워커 소켓: 주 스레드가 멈춘 동안에도 워커가 보내고 300 ms 뒤 0(중립)을 보냈으므로 에이전트에는 공백이 없다 → 워커가 그 로봇을 그친 뒤(IDLE_MS)에만 새 누름을 요구
-    tick(id: string) { const t = cmdAt.get(id) ?? Infinity; if (now() - t > (sock?.cmd ? IDLE_MS : GAP_MS) && t !== seen) { n++; seen = t; } },
+    // 워커 소켓이어도 같은 GAP_MS(reviewer 19:57): 멈춤 동안 손을 뗐는데 keyup 이 틱 뒤에 줄 서 있으면 이어 간 cmd 가 뗀 키를 다시 보낸다 → 멈춤 뒤에는 새로 눌러야 움직임
+    tick(id: string) { const t = cmdAt.get(id) ?? Infinity; if (now() - t > GAP_MS && t !== seen) { n++; seen = t; } },
   };
 }
 export const useRt = () => useSyncExternalStore(rt.subscribe, version);
