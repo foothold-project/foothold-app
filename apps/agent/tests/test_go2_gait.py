@@ -322,3 +322,84 @@ def test_start_handover_is_cancelled_by_emergency_stop(tmp_path, monkeypatch, ru
     runner.serve(key_result='STARTED'); sink.drain()
     sink.emergency_stop()
     assert result(sink) == ('FAILED', 'GAIT_CANCELLED')
+
+
+# ---- 순정 -> START: 실행기 서비스 띄우기 (A7 11/29). 가짜 systemctl 만, 실기 0 회 ----
+
+def factory_with_runner(tmp_path, monkeypatch, runner, env):
+    from foothold_agent.go2_direct.gait import StartLauncher
+    from foothold_agent.policy import trace
+    monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')   # 없음 = 순정
+    monkeypatch.setenv('FH_START_MOVE_PORT', str(runner.port))
+    r = rig(0)
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        return (0, 'active' if args[2] == 'is-active' else '')
+    r[1].start_launcher = StartLauncher(env, run=run)
+    return r, calls, tmp_path / 'foothold-start-active'
+
+
+def test_factory_start_dry_run_records_the_command_and_calls_nothing(tmp_path, monkeypatch, runner):
+    (_, sink, normal, _, session, _, _, frame), calls, _ = factory_with_runner(tmp_path, monkeypatch, runner, {})
+    normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
+    assert session._state()['gait'] == dict(gait=None, available=['classic', 'sport', 'start'])
+    assert session._state()['control'] == 'FACTORY'
+    gait(frame, 'start', request_id='d1')
+    assert result(sink) == ('REJECTED', 'GAIT_DRY_RUN')
+    assert calls == [] and not runner.keys
+    assert sink.start_launcher.records == [dict(request_id='d1', live=False,
+                                                command=['systemctl', '--user', 'start', 'foothold-policy-cpp.service'])]
+    assert not session.core.latch   # 몸 명령 · 잠금 없음
+
+
+def test_factory_start_live_launches_then_waits_for_the_remote(tmp_path, monkeypatch, runner):
+    import time as _time
+    (_, sink, _, _, session, _, _, frame), calls, flag = factory_with_runner(
+        tmp_path, monkeypatch, runner, {'FH_START_LAUNCH': 'live'})
+    gait(frame, 'start', request_id='l1')
+    assert result(sink) in (('RUNNING', 'RUNNER_LAUNCHING'), ('RUNNING', 'RUNNER_WAIT_REMOTE'))  # 띄우기는 스레드
+    for _ in range(100):
+        if sink.start_launcher.state == 'up': break
+        _time.sleep(.01)
+    assert calls == [['systemctl', '--user', 'start', 'foothold-policy-cpp.service'],
+                     ['systemctl', '--user', 'is-active', 'foothold-policy-cpp.service']]
+    assert result(sink) == ('RUNNING', 'RUNNER_WAIT_REMOTE') and session._state()['control'] == 'FACTORY'
+    gait(frame, 'start', request_id='l2')
+    assert result(sink) == ('REJECTED', 'GAIT_BUSY')
+    flag.touch()   # 현장 사람이 리모컨 위+Start: 실행기가 표시 파일을 만든다
+    state = session._state()
+    assert state['control'] == 'LOWLEVEL' and sink.gait.pending is None
+    assert not runner.keys   # 앱은 저수준 키를 보내지 않았다
+
+
+def wait_launcher(sink, done):
+    import time as _time
+    for _ in range(200):
+        if sink.start_launcher.state in done: return
+        _time.sleep(.01)
+
+
+def test_factory_start_live_stop_cancels_the_wait(tmp_path, monkeypatch, runner):
+    (_, sink, _, _, _, _, _, frame), _, _ = factory_with_runner(tmp_path, monkeypatch, runner, {'FH_START_LAUNCH': 'live'})
+    gait(frame, 'start', request_id='c1')
+    frame('stop')
+    sink.drain()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink.gait.pending is None
+    wait_launcher(sink, ('up', 'failed'))
+
+
+def test_factory_start_live_failed_launch_reports(tmp_path, monkeypatch, runner):
+    (_, sink, _, _, _, _, _, frame), _, _ = factory_with_runner(tmp_path, monkeypatch, runner, {'FH_START_LAUNCH': 'live'})
+    sink.start_launcher.run = lambda args: (1, '')   # ExecCondition 실패 등
+    gait(frame, 'start', request_id='c2')
+    wait_launcher(sink, ('failed',))
+    assert result(sink) == ('FAILED', 'GAIT_LAUNCH_FAILED')
+
+
+def test_bad_unit_name_is_unsupported():
+    from foothold_agent.go2_direct.gait import StartLauncher
+    assert StartLauncher({'FH_START_UNIT': 'x; rm -rf /'}).unit is None
+    assert StartLauncher({'FH_START_UNIT': 'foothold-policy-cpp'}).unit is None
+    assert StartLauncher({}).live is False and StartLauncher({'FH_START_LAUNCH': 'yes'}).live is False

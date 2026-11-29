@@ -186,7 +186,9 @@ class Go2Sink:
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
         self.actions = Actions(self)
-        from .gait import Gait
+        from .gait import Gait, StartLauncher
+        # 순정 -> START: 실행기 서비스 띄우기 (FH_START_LAUNCH=live 일 때만 systemctl · 기본 dry-run · A7)
+        self.start_launcher = StartLauncher()
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
 
     def automatic_stop_allowed(self, session):
@@ -331,6 +333,8 @@ class Go2Sink:
             self._wait_operator_neutral = True
             self.gait.cancel()
             self._stop_requested.set()
+        elif self.gait.pending is not None and self.gait.pending['route'] == 'launch':
+            self.gait.cancel()   # 서비스 띄우기 기다림만 끝낸다: 보낸 키 · 몸 명령이 없다 (A7)
 
     def _posture_finish(self, status, code, sdk_code):
         job, self._posture = self._posture, None

@@ -1092,13 +1092,18 @@ class ScreenPosture(ScreenRobot):
 #   비동기 gait_result (status REJECTED · FAILED, 에이전트가 막음): GAIT_MOVING (실측 속도),
 #     GAIT_NOT_STANDING, GAIT_NOT_READY, GAIT_BUSY (다른 전환 중), GAIT_CANCELLED (STOP · lease 전환으로 취소),
 #     GAIT_LEASE_LOST, GAIT_TIMEOUT, GAIT_SDK_ERROR. 성공은 status SUCCEEDED · code OK.
+#   순정 -> start (실기, A7 11/29): 앱 단추는 START 실행기 서비스를 띄우기만 하고, 저수준 진입은 현장 사람의
+#     리모컨 위+Start 다. 진행 RUNNING · RUNNER_LAUNCHING (띄우는 중) -> RUNNING · RUNNER_WAIT_REMOTE (리모컨을
+#     누르세요) -> START 표시 파일이 생기면 SUCCEEDED · OK. GAIT_DRY_RUN (에이전트가 dry-run: 명령 기록만,
+#     FH_START_LAUNCH=live 가 아님), GAIT_LAUNCH_FAILED (서비스를 띄우지 못함), GAIT_TIMEOUT (60 초 안에 리모컨 없음).
+#   시뮬 · 데모 (mujoco_bridge.gait): 처음 classic (FACTORY). 어느 모드든 같은 ONNX 가 걷고 control 과 서버 관문만 바뀐다.
 # gait_result.code 는 열린 문자열이다: 모르는 code 가 와도 상태 프레임 전체를 버리지 않는다.
 # request_id 는 화면이 보낸 ScreenGait.id (ScreenEnvelope.id) 를 그대로 쓴다.
 # GaitName 은 파일 위쪽 (RobotSummary.default_gait 보다 먼저) 에 둔다.
 GAIT_ORDER = ('classic', 'sport', 'start', 'ame2')
 GaitRejectCode = Literal['GAIT_MOVING', 'GAIT_NOT_STANDING', 'GAIT_NOT_READY', 'GAIT_LATCHED', 'GAIT_BUSY',
                          'GAIT_UNSUPPORTED', 'GAIT_CANCELLED', 'GAIT_LEASE_LOST', 'GAIT_TIMEOUT', 'GAIT_SDK_ERROR',
-                         'GAIT_NOT_ALLOWED']
+                         'GAIT_NOT_ALLOWED', 'GAIT_DRY_RUN', 'GAIT_LAUNCH_FAILED']
 
 
 class ScreenGait(ScreenRobot):

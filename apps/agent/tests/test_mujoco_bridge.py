@@ -11,6 +11,7 @@ import time
 import pytest
 
 from foothold_agent.link.session import MotionCommand, Session
+from foothold_agent.mujoco_bridge.gait import SimGait
 from foothold_agent.mujoco_bridge.node import MujocoNode
 from foothold_agent.mujoco_bridge.__main__ import identity
 
@@ -348,19 +349,21 @@ def test_sim_gait_attitude_fallen_and_minutes_left_reach_agent_state(tmp_path):
             await started(bridge, [])
             await asyncio.sleep(.3)
             session = Session(identity=identity(time.monotonic))
+            session.gait_handler = SimGait()  # __main__ 이 꽂는 것과 같음 (A7)
             session.update_telemetry(bridge.inputs.telemetry.snapshot())
             state = session._state()
-            # 자식은 START m15500 정책만 돌리고, 걸음 바꾸기 요청은 모두 GAIT_UNSUPPORTED: 고를 수 있는 것은 없음.
-            assert state['gait'] == {'gait': 'start', 'available': []}
+            # A7: 처음은 classic (FACTORY, 부팅한 Go2 와 같음). 시뮬은 어느 모드든 같은 ONNX 로 걷는다.
+            assert state['gait'] == {'gait': 'classic', 'available': ['classic', 'sport', 'start']}
+            assert state['control'] == 'FACTORY'
             info = state['robot_info']
             assert info['attitude'] == {'roll': 0.01, 'pitch': -0.02} and info['fallen'] is False
             assert state['battery'] == {'soc': 88.5, 'minutes_left': 287}
             parsed = AgentState.model_validate({**state, 'stop_ref': 0, 'mode': state.get('mode') or 'IDLE'})
-            assert parsed.gait.gait == 'start' and parsed.battery.minutes_left == 287
+            assert parsed.gait.gait == 'classic' and parsed.control == 'FACTORY' and parsed.battery.minutes_left == 287
             assert parsed.robot_info.attitude.pitch == -0.02 and parsed.robot_info.fallen is False
             # 걸음 요청이 거절돼도 지금 걸음은 그대로 보인다.
-            session.gait_result = dict(request_id='g', gait='classic', status='REJECTED', code='GAIT_UNSUPPORTED', sdk_code=None)
-            assert session._state()['gait'] == {'gait': 'start', 'available': []}
+            session.gait_handler.result = dict(request_id='g', gait='ame2', status='REJECTED', code='GAIT_NOT_READY', sdk_code=None)
+            assert session._state()['gait']['gait'] == 'classic'
         finally:
             bridge.close()
     asyncio.run(run())

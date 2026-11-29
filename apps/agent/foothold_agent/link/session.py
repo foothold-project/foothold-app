@@ -111,8 +111,10 @@ class Session:
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
-        # 걷기 모드: 이 기본 Session (gazebo ros_bridge · mujoco_bridge) 은 바꿀 길이 없다. 받은 척하지 않는다.
+        # 걷기 모드: MuJoCo bridge 만 mujoco_bridge.gait.SimGait 를 꽂는다 (A7). 없으면 (gazebo ros_bridge)
+        # 바꿀 길이 없어 받은 척하지 않는다 (GAIT_UNSUPPORTED).
         self.gait_result = None
+        self.gait_handler = None
         # 자세 (엎드리기 · 일어서기): MuJoCo bridge 만 mujoco_bridge.posture.SimPosture 를 꽂는다. 없으면 예전처럼 무시.
         self.posture_handler = None
         self._posture_gen = None  # Core.stop_gen right after the running posture's own latch
@@ -259,9 +261,15 @@ class Session:
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
                 "stop_ref": self.stop_ref, "applied": list(self.core.out), "mode": self.holder_type or "FREE",
-                **({"gait": measured.get("gait") or {"gait": None, "available": []},
-                    "gait_result": deepcopy(self.gait_result)}
-                   if self.gait_result is not None else {})}
+                **self._gait_report(measured)}
+
+    def _gait_report(self, measured):
+        handler = self.gait_handler
+        if handler is not None:
+            result = deepcopy(handler.refresh())  # first: a finished switch is the current mode in this same frame
+            return {"gait": handler.state(), "control": handler.control, "gait_result": result}
+        return ({"gait": measured.get("gait") or {"gait": None, "available": []},
+                 "gait_result": deepcopy(self.gait_result)} if self.gait_result is not None else {})
 
     def _posture_watch(self):
         """A lock the agent took by itself after the posture's own latch (a new stop_gen: episode change,
@@ -290,6 +298,8 @@ class Session:
             self._output_stall_locked = True
             if self.posture_handler is not None:
                 self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
+            if self.gait_handler is not None:
+                self.gait_handler.cancel()
             self.core.stop("output stalled")
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
@@ -454,6 +464,8 @@ class Session:
         self.connected = False
         if self.posture_handler is not None:
             self.posture_handler.cancel('DISCONNECTED')
+        if self.gait_handler is not None:
+            self.gait_handler.cancel()
         self.core.stop("client shutdown")
         self._pause("CLIENT_SHUTDOWN", preserve_reason=True)
         return self._finish((MotionCommand("stop"),))
@@ -510,6 +522,8 @@ class Session:
         if lease is None or changed:
             if self.posture_handler is not None:
                 self.posture_handler.cancel('LEASE_CHANGED')
+            if self.gait_handler is not None:
+                self.gait_handler.cancel()
             if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
@@ -594,6 +608,8 @@ class Session:
         elif kind == "stop":
             if self.posture_handler is not None and not hold:
                 self.posture_handler.cancel('STOPPED')  # same as go2_direct DriveSession: STOP ends the job
+            if self.gait_handler is not None and not hold:
+                self.gait_handler.cancel()
             self._pause("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
             if (type(ref) is int and 0 < ref <= MAX_SEQ
@@ -630,6 +646,10 @@ class Session:
                 self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
                                            axes=deepcopy(violations))
                 self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+        elif kind == "gait" and self.gait_handler is not None:
+            if self.gait_handler.valid(frame):
+                actions = self._gait(frame, self.lease_confirmed and self.holder_type == "USER"
+                                     and frame.get("lease_id") == self.lease_id)
         elif kind == "gait":
             request_id, gait = frame.get("request_id"), frame.get("gait")
             if (isinstance(request_id, str) and 1 <= len(request_id) <= 128
@@ -717,6 +737,20 @@ class Session:
         """Hub path (mujoco_bridge Observer): the caller decided authority from the server lease."""
         self._advance()
         actions = self._posture(frame, authorized, busy) if self.posture_handler.valid(frame) else ()
+        return self._finish(actions, state=True)
+
+    def _gait(self, frame, authorized, busy=False):
+        """Accepted gait switch latches like go2_direct DriveSession (STOP, cause gait_requested)."""
+        if self.gait_handler.request(frame, authorized=authorized, busy=busy, telemetry=self._telemetry,
+                                     latched=self.core.latch, moving=self.core.intent != Z or self.core.out != Z):
+            self.core.stop("gait requested")
+            return (MotionCommand("stop"),)
+        return ()
+
+    def gait(self, frame, authorized, busy=False):
+        """Hub path (mujoco_bridge Observer): the caller decided authority from the server lease."""
+        self._advance()
+        actions = self._gait(frame, authorized, busy) if self.gait_handler.valid(frame) else ()
         return self._finish(actions, state=True)
 
     def executor_command(self, run_id, axes):

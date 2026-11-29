@@ -1,0 +1,102 @@
+"""MuJoCo robot walking mode (A7, 11/29): same AgentGait in, GaitState · GaitResult · control out as the
+real agent (go2_direct DriveSession). Fake telemetry only, no Node, server or robot."""
+from uuid import uuid4
+
+from apps.contracts.models import AgentState
+from foothold_agent.link.session import Session
+from foothold_agent.mujoco_bridge.gait import SWITCH_S, SimGait
+from test_mujoco_posture import Clock, cloud, telemetry
+
+
+def frame(gait='start', lease=None, rid='g-1'):
+    return {'t': 'gait', 'request_id': rid, 'gait': gait, 'lease_id': lease}
+
+
+def test_codes_follow_the_real_agent_and_switch_after_one_second():
+    clock = Clock()
+    g = SimGait(now=clock)
+    standing = telemetry('STANDING', clock.t)
+    assert g.state() == {'gait': 'classic', 'available': ['classic', 'sport', 'start']} and g.control == 'FACTORY'
+    cases = [(dict(authorized=True, moving=False, latched=True, telemetry=standing), 'GAIT_LATCHED'),
+             (dict(authorized=False, moving=False, latched=False, telemetry=standing), 'GAIT_LEASE_LOST'),
+             (dict(authorized=True, moving=True, latched=False, telemetry=standing), 'GAIT_MOVING'),
+             (dict(authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t, still=False)), 'GAIT_MOVING'),
+             (dict(authorized=True, moving=False, latched=False, telemetry=telemetry('TRANSITIONING', clock.t)), 'GAIT_NOT_STANDING'),
+             (dict(authorized=True, moving=False, latched=False, telemetry={}), 'GAIT_NOT_STANDING'),
+             (dict(authorized=True, moving=False, latched=False, telemetry=standing, busy=True), 'GAIT_BUSY')]
+    for kw, code in cases:
+        assert not g.request(frame(), **kw) and g.result['code'] == code, code
+    assert not g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=standing)
+    assert g.result['code'] == 'GAIT_NOT_READY'
+    assert not g.request(frame('classic'), authorized=True, moving=False, latched=False, telemetry=standing)
+    assert (g.result['status'], g.result['code']) == ('SUCCEEDED', 'OK')  # already classic
+    assert g.request(frame(), authorized=True, moving=False, latched=False, telemetry=standing)
+    assert (g.result['status'], g.control, g.state()['gait']) == ('RUNNING', 'FACTORY', 'classic')
+    assert not g.request(frame('sport', rid='g-2'), authorized=True, moving=False, latched=False, telemetry=standing)
+    assert g.result['code'] == 'GAIT_BUSY'
+    clock.t += SWITCH_S
+    assert g.refresh() == dict(request_id='g-1', gait='start', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert (g.control, g.state()['gait']) == ('LOWLEVEL', 'start')
+    # a lying, still body may leave START (the sim takes no StandDown key to re-stand)
+    assert g.request(frame('classic', rid='g-3'), authorized=True, moving=False, latched=False,
+                     telemetry=telemetry('LYING', clock.t))
+    g.cancel()
+    assert (g.result['status'], g.result['code'], g.control) == ('FAILED', 'GAIT_CANCELLED', 'LOWLEVEL')
+
+
+def test_session_path_reports_control_latches_and_stop_cancels():
+    clock = Clock()
+    s = Session(now=clock)
+    s.gait_handler = SimGait(now=clock)
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    state = s._state()
+    assert state['control'] == 'FACTORY' and state['gait']['gait'] == 'classic' and state['gait_result'] is None
+    s.core.latch = False  # an unlocked robot (the server refuses gait while latched)
+    s.receive(frame(lease=str(uuid4())))
+    assert s._state()['gait_result']['code'] == 'GAIT_LEASE_LOST'
+    gen = s.core.stop_gen
+    s.receive(frame(lease=lease, rid='g-2'))
+    state = s._state()
+    assert state['gait_result']['status'] == 'RUNNING' and s.core.latch and s.core.stop_gen > gen
+    clock.t += SWITCH_S
+    state = s._state()
+    assert (state['gait_result']['code'], state['control'], state['gait']['gait']) == ('OK', 'LOWLEVEL', 'start')
+    AgentState.model_validate({**state, 'stop_ref': 0, 'mode': 'IDLE'})  # contract shape
+    s.core.latch = False
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    s.receive(frame('sport', lease=lease, rid='g-3'))
+    s.receive({'t': 'stop', 'stop_ref': 1})
+    state = s._state()
+    assert (state['gait_result']['code'], state['control']) == ('GAIT_CANCELLED', 'LOWLEVEL')
+
+
+def test_plain_session_without_handler_still_refuses():
+    s = Session()
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.receive(frame(lease=lease))
+    state = s._state()
+    assert state['gait_result']['code'] == 'GAIT_UNSUPPORTED' and 'control' not in state
+
+
+def test_hub_path_takes_the_server_user_lease_and_switches():
+    h, o, _ = cloud()
+    h.hub.session.gait_handler = SimGait(now=h.clock)
+    lease = str(uuid4())
+    o.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    h.hub.session.update_telemetry(telemetry('STANDING', h.clock()))
+    h.hub.session.core.latch = False
+    o.receive(frame(lease=str(uuid4())))
+    assert o._state()['gait_result']['code'] == 'GAIT_LEASE_LOST'
+    o.receive(frame(lease=lease, rid='g-2'))
+    state = o._state()
+    assert state['gait_result']['status'] == 'RUNNING' and state['latched'] is True and state['control'] == 'FACTORY'
+    h.clock.t += SWITCH_S
+    state = o._state()
+    assert (state['gait_result']['code'], state['control'], state['gait']['gait']) == ('OK', 'LOWLEVEL', 'start')
+    o.receive({'t': 'lease', 'lease_id': str(uuid4()), 'holder_type': 'USER'})
+    assert o._state()['control'] == 'LOWLEVEL'  # a lease change never changes the mode by itself

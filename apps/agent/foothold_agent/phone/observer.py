@@ -144,6 +144,8 @@ class Observer:
     def disconnect(self):
         if self.phone.session.posture_handler is not None:
             self.phone.session.posture_handler.cancel('DISCONNECTED')
+        if self.phone.session.gait_handler is not None:
+            self.phone.session.gait_handler.cancel()
         # Server link loss is the relay's link loss. On a simulation robot it is a server restart, not a
         # latch reason (owner 11/28 20:45): the robot stands, an owned run pauses. A real robot latches.
         self._relay_release(hold=self.phone.simulation is True, reason='LINK_LOST')
@@ -219,6 +221,8 @@ class Observer:
                 self._server_unlock(f)
             elif f.get('t') == 'posture' and self.connected:
                 self._posture(f)
+            elif f.get('t') == 'gait' and self.connected:
+                self._gait(f)
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
             elif f.get('t') == 'limits' and self.connected:
@@ -301,6 +305,8 @@ class Observer:
         self.server_run = run if self.server_lease else None
         if self.phone.session.posture_handler is not None and self.server_lease != self.relay_lease:
             self.phone.session.posture_handler.cancel('LEASE_CHANGED')
+        if self.phone.session.gait_handler is not None and self.server_lease != self.relay_lease:
+            self.phone.session.gait_handler.cancel()
         if self.relay is not None and self.relay in self.phone.peers and self.phone.owner is self.relay:
             if self.server_lease is None or lease != self.relay_lease:
                 # A malformed lease is the lease-loss path (STOP, latch), not a normal handover.
@@ -346,6 +352,16 @@ class Observer:
                       and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
         driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
         h._emit(h.session.posture(f, authorized, busy=driving))
+
+    def _gait(self, f):
+        """Server gait on a simulation Hub (MuJoCo bridge, A7): same authority as _posture."""
+        h = self.phone
+        if h.session.gait_handler is None or h.simulation is not True:
+            return
+        authorized = (self.server_lease is not None and self.server_run is None
+                      and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
+        driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
+        h._emit(h.session.gait(f, authorized, busy=driving))
 
     def _server_cmd(self, f):
         """A person's server USER-lease input on a simulation Hub (11/29). Before this every server cmd was

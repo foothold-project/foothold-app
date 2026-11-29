@@ -8,6 +8,7 @@ from foothold_agent.link.metrics import FEATURE, KEYS, Rates, live_metrics
 from foothold_agent.link.session import Session
 from foothold_agent.link.telemetry import project
 from foothold_agent.mujoco_bridge.__main__ import identity
+from foothold_agent.mujoco_bridge.gait import SimGait
 from foothold_agent.mujoco_bridge.node import MujocoNode
 
 from test_mujoco_bridge import FAKE, started
@@ -75,6 +76,7 @@ def run_sim(tmp_path, fake, wait=.3):
             await asyncio.sleep(wait)
             session = Session(identity=identity(time.monotonic))
             session.server_metrics = True  # 서버가 알린 뒤의 보고
+            session.gait_handler = SimGait()  # mujoco_bridge __main__ 과 같음 (A7)
             session.update_telemetry(bridge.inputs.telemetry.snapshot())
             return session._report()
         finally:
@@ -85,7 +87,7 @@ def run_sim(tmp_path, fake, wait=.3):
 def test_sim_policy_hz_from_child_and_null_when_child_does_not_say(tmp_path):
     state = run_sim(tmp_path, FAKE.replace("'posture': 'STANDING'", "'posture': 'STANDING', 'policy_hz': 49.5"))
     m = state['metrics']
-    assert m['policy_hz'] == 49.5 and m['gait_mode'] == 'start'
+    assert m['policy_hz'] == 49.5 and m['gait_mode'] == 'classic'
     for key in ('cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'cam_latency_ms', 'link', 'rtt_ms', 'body_temp_c'):
         assert m[key] is None, key  # 시뮬 자식이 재지 않는 값
     parsed = AgentState.model_validate({**state, 'stop_ref': 0, 'mode': state.get('mode') or 'IDLE'})
@@ -102,7 +104,7 @@ def test_sim_policy_hz_out_of_range_is_unknown_and_state_keeps_flowing(tmp_path)
     for value in ('2000', '-1', 'True', '10**400', '1000.5'):
         state = run_sim(tmp_path, with_policy_hz(value), wait=1.5)
         assert state['metrics']['policy_hz'] is None, value
-        assert state['battery']['soc'] == 88.5 and state['gait']['gait'] == 'start', value  # 1.5 s 뒤에도 상태가 들어온다
+        assert state['battery']['soc'] == 88.5 and state['gait']['gait'] == 'classic', value  # 1.5 s 뒤에도 상태가 들어온다
     assert run_sim(tmp_path, with_policy_hz('1000'))['metrics']['policy_hz'] == 1000
 
 

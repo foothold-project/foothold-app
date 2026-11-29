@@ -92,15 +92,13 @@ class SimTelemetry(Telemetry):
             return snapshot
         if self._fresh(self.battery, 1):
             snapshot['battery'] = {'soc': self.battery[0], 'minutes_left': self.battery[2]}
-        # The child only ever runs the START m15500 policy (world.mjs checks its sha256) and
-        # Session rejects every gait request (GAIT_UNSUPPORTED): nothing is selectable.
+        # Walking mode and control come from mujoco_bridge.gait.SimGait on the Session (A7), not from here.
         if self._fresh(self.posture, 2):
             # Same PostureState as the real agent (go2_direct server._state); the sim has no
             # Unitree sport mode, so mode stays unknown. posture_sample feeds posture.SimPosture only.
             snapshot['posture'] = {'state': self.posture[0], 'mode': None}
             snapshot['posture_sample'] = self.posture
         if self._fresh(self.policy, 1):
-            snapshot['gait'] = {'gait': 'start' if self.policy[0] else None, 'available': []}
             if len(self.policy) > 2 and self.policy[2] is not None:
                 snapshot['metrics'] = {'policy_hz': self.policy[2]}  # D6 · 나머지 주기는 시뮬이 재지 않는다
         temperature, pose = self._fresh(self.temperature, 1), self._fresh(self.attitude, 2)

@@ -12,7 +12,9 @@
     "GAIT_LEASE_LOST",
     "GAIT_TIMEOUT",
     "GAIT_SDK_ERROR",
-    "GAIT_NOT_ALLOWED"
+    "GAIT_NOT_ALLOWED",
+    "GAIT_DRY_RUN",
+    "GAIT_LAUNCH_FAILED"
   ],
   "type": "string"
 }
