@@ -288,12 +288,12 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         if not body.name.strip():
             fail(400, 'VALIDATION', '로봇 이름을 입력하세요.')
         def check_floor():
-            # 층 없음은 missions.py 와 같은 404 NOT_FOUND. 장소 용도 (Site.purpose) 가 SIM 이면 실기를 두지 않는다.
+            # 층 없음은 404 FLOOR_NOT_FOUND (웹이 맨 404 를 「코드 만료」 로 읽어 따로 둔다). 장소 용도 (Site.purpose) 가 SIM 이면 실기를 두지 않는다.
             if body.floor_id is None:
                 return
             if db.scalar(select(Floor.id).where(Floor.id == body.floor_id, Floor.org_id == user.org_id,
                     Floor.archived_at.is_(None))) is None:
-                fail(404, 'NOT_FOUND', '층을 찾을 수 없습니다.')
+                fail(404, 'FLOOR_NOT_FOUND', '층을 찾을 수 없습니다.')
             if 'SIM' in site_purposes(db, user.org_id, [body.floor_id]):
                 fail(422, C.SIM_MAP_REQUIRES_SIM_ROBOT, '시뮬 장소의 층에는 실기 로봇을 둘 수 없습니다.')
 

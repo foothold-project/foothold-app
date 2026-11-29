@@ -14,7 +14,7 @@
         }
       ],
       "default": null,
-      "description": "로봇을 둘 층 (같은 조직의 보관되지 않은 층, 없으면 404 NOT_FOUND · 시뮬 장소 층이면 422 SIM_MAP_REQUIRES_SIM_ROBOT). 빼면 층을 정하지 않는다 (재연결이면 지금 층 그대로).",
+      "description": "로봇을 둘 층 (같은 조직의 보관되지 않은 층, 없거나 보관된 층이면 404 FLOOR_NOT_FOUND · 시뮬 장소 층이면 422 SIM_MAP_REQUIRES_SIM_ROBOT). 빼면 층을 정하지 않는다 (재연결이면 지금 층 그대로).",
       "title": "Floor Id"
     },
     "name": {
