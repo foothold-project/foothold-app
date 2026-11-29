@@ -312,6 +312,15 @@ describe('PC «시뮬» 탭', () => {
     expect([n.style.overflow, n.style.textOverflow, n.style.whiteSpace]).toEqual(['hidden', 'ellipsis', 'nowrap']);
     expect(t.style.maxWidth).toBe('300px'); expect(t.style.minWidth).toBe('0');
   });
+  it('왼쪽 로봇 목록 줄도 긴 이름은 한 줄 말줄임 · title 에 전체 이름 · 칸이 줄어들 수 있음(minWidth 0)', async () => {
+    serve();
+    const LONG = '아주 긴 이름의 시뮬 로봇 창고 동쪽 2층 순찰 담당 번호 0001';
+    await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: LONG, owner: 'u-lee', sim: true }], '#/fleet');
+    const n = $(`[data-robot-row="${S1}"] [data-rail-name]`) as HTMLElement;
+    expect(n.textContent).toBe(LONG); expect(n.title).toBe(LONG);
+    expect([n.style.display, n.style.overflow, n.style.textOverflow, n.style.whiteSpace]).toEqual(['block', 'hidden', 'ellipsis', 'nowrap']);
+    expect((n.parentElement as HTMLElement).style.minWidth).toBe('0');
+  });
   it('운영자 로봇 탭: 시뮬만 담당이면 그 시뮬 줄 하나(rehearse), 화면 = 고른 줄(= STOP 대상)', async () => {
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }], '#/fleet');

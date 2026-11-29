@@ -109,7 +109,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={look(x) ? 'sim' : demo.has(x.id) ? 'demo' : 'real'} /></span>
-    <div style={{ flex: '1' }}><span translate="no">{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
+    <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id))}</small></div>
     <span className="mu2" style={{ fontSize: '13px', whiteSpace: 'nowrap' }}>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
