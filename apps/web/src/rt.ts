@@ -65,6 +65,8 @@ export type Live = {
   remote?: boolean;
   /** 「조종권 요청」 을 눌러 기간 창이 열림(App 한 곳이 그림) */
   durAsk?: boolean;
+  /** 요청 창에서 수락 · 거절을 눌렀는데 서버 답이 ok:false(서버 멈춤 · POLICY_STALE 등 · 조정 22:21). App 띠가 닫기까지 보임. 새 요청이 오면 지움 */
+  answerFail?: { accept: boolean; code: string } | null;
 };
 /** 쥔 기기 종류(서버 client_kind 'web' · 'app'). 칸이 없거나 모르는 값 = none(「다른 기기」 글) */
 export type DeviceKind = 'web' | 'app' | 'none';
@@ -281,6 +283,8 @@ const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>()
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
 /** A3 (팀장 11/29 19:10): 직접 조종 중에 앱을 나가거나 탭을 바꿈 → 그 로봇만 그 자리에 섬. App 띠가 목록 이름으로 채움(rt 는 로봇 id 만 앎) */
 export const HIDDEN_STOP = (name: string) => `조종 화면을 벗어나 ${name} 을 그 자리에 세웠습니다`;
+/** 수락 · 거절이 서버에서 처리되지 않음(App 띠 · 로봇 이름 뒤에 붙음). 요청 창은 이미 닫혔고 조종권은 바뀌지 않음 */
+export const ANSWER_FAIL = { accept: '조종권 수락이 반영되지 않았습니다. 조종권은 그대로입니다. 다시 요청이 오면 답하세요.', reject: '조종권 거절이 반영되지 않았습니다. 조종권은 그대로입니다. 다시 요청이 오면 답하세요.' } as const;
 export const HIDDEN_WHY = '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.';
 /** 화면을 떠나 세운 로봇(id · 차례). 다시 조종권을 받거나 「닫기」 면 빠짐 */
 let leftStops: { robot: string; n: number }[] = [];
@@ -553,7 +557,7 @@ function onRequested(m: ScreenLeaseRequested) {
   const route = (m as unknown as { route?: unknown }).route, rt2 = route === 'OWNER' || route === 'ADMIN' ? route : undefined;
   const x = m as unknown as { assignee?: { display_name?: unknown } | null; robot_name?: unknown };
   const assignee = typeof x.assignee?.display_name === 'string' ? x.assignee.display_name : null, robotName = typeof x.robot_name === 'string' ? x.robot_name : null;
-  set(m.robot, { incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}), assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration), who: m.requester.id } });
+  set(m.robot, { answerFail: null, incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, ...(rt2 ? { route: rt2 } : {}), assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration), who: m.requester.id } });
 }
 
 /** 거절 글(lead 09:31 · 13:19): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). lease.result.route(S10 계약 · ACCEPTED · DECLINED 에만)로 고르고,
@@ -622,6 +626,7 @@ export const rt = {
   revoked: () => lastRevoked,
   /** A3: 화면을 떠나 그 자리에 세운 로봇(App 띠) · 닫기 */
   left: () => leftStops,
+  dismissAnswer(id: string) { set(id, { answerFail: null }); },
   dismissLeft(id: string) { leftStops = leftStops.filter((x) => x.robot !== id); emit(); },
   /** 마지막 구독 거절(404, 없으면 null) */
   missed: () => lastMissed,
@@ -715,9 +720,9 @@ export const rt = {
     const q = get(id).incoming;
     if (!q || q.until <= now()) return;   // 마감 지난 창은 누르지 않는다(판정은 서버)
     if (accept && !get(id).lease) approvedOnly.add(id); else approvedOnly.delete(id);   // 쥐지 않은 승인자의 허가(D11 검토 ③)
-    leaseClear(id, { incoming: null, busy: accept ? 'give' : null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
+    leaseClear(id, { incoming: null, busy: accept ? 'give' : null, answerFail: null });   // 앞 응답 거절 글이 남아 시작 안내를 가리지 않게(Codex 702e285e)
     send({ t: 'lease.respond', robot: id, request_id: q.id, accept }, (r) => {
-      if (!r.ok) return leaseFail(id, say(r.error), { busy: null });
+      if (!r.ok) return leaseFail(id, say(r.error), { busy: null, answerFail: { accept, code: r.error?.code ?? '' } });
       // A4 PERMANENT: 서버는 담당을 바꾸지 않는다 → 수락이 접수되면 화면이 담당 바꾸기(PATCH owner_user_id)를 한 번 더
       if (accept && q.duration === 'PERMANENT' && q.who) api.saveRobot(id, { owner_user_id: q.who }).catch((e: ApiFail) => set(id, { notice: `${OWNER_FAIL} ${e.message ?? ''}`.trim() }));
     });

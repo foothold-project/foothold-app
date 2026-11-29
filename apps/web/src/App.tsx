@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
-import { HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
+import { ANSWER_FAIL, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
@@ -579,6 +579,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
       ...rt.left().map(({ robot }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
         <span className="mu2">{HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
+      // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
+      ...pool.filter((r) => rt.get(r.id).answerFail).map((r) => { const a = rt.get(r.id).answerFail!;
+        return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{a.accept ? ANSWER_FAIL.accept : ANSWER_FAIL.reject}</span>{' '}
+          <button type="button" className="btn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></span>; }),
       ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
       ...incidents.items.filter((event) => Date.parse(event.at) >= incidents.since).slice().reverse().map((event) =>
         <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
