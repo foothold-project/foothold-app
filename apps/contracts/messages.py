@@ -99,6 +99,7 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_ROBOT_REGISTERED': ('time', 'person'),
     'SIM_ROBOT_RESUMED': ('time', 'person'),
     'SIM_ROBOT_REMOVED': ('time', 'person'),
+    'SIM_VITALS_ADJUSTED': ('time', 'robot'),
     'PHONE_PASS_ISSUED': ('time', 'person'),
     'PHONE_PASS_DENIED': ('time',),
     'MISSION_CREATED': ('time', 'number', 'number_text', 'person', 'place'),

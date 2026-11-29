@@ -17,6 +17,7 @@ from uuid import UUID
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from apps.server.fh_server.event_messages import render
 from apps.server.fh_server.models import Event, Robot, now
 from apps.server.fh_server.simulation import ADJUSTED, VITALS_CODES, last_vitals, vitals_after
 
@@ -44,11 +45,10 @@ def adjust(db, org_id, *, robot_ids=None, dry_run=False):
         after = round(vitals['battery_soc'], 3) if vitals and vitals.get('battery_soc') is not None else NO_RECORD_SOC
         rows.append(dict(robot_id=rid, before=before, after=after, applied=not dry_run))
         if not dry_run:
-            db.add(Event(org_id=org_id, robot_id=rid, at=now(), category='LINK', code=ADJUSTED, severity='INFO',
-                         message='재기동 보정: 시뮬 로봇의 시작 배터리를 정했습니다.',
+            db.add(render(db, Event(org_id=org_id, robot_id=rid, at=now(), category='LINK', code=ADJUSTED, severity='INFO',
                          data={'robot_id': rid, 'reason': REASON, 'before': before, 'after': after, 'sim_vitals': {
                              'battery_soc': after, 'joint_temp_c': (vitals or {}).get('joint_temp_c'),
-                             'state_age_s': (vitals or {}).get('rest_s') or 0}}))
+                             'state_age_s': (vitals or {}).get('rest_s') or 0}})))
     return rows
 
 
