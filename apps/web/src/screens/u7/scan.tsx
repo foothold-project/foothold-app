@@ -1,6 +1,8 @@
 // 지도 탭 지도 만들기 = 시안 u7_6_scan (걷는 중) · u7_7_lost (위치 잃음) · u7_8_process (저장 · GLIM 다듬는 중). 시안 body 틀 그대로, 값은 서버 지도 만들기 진행(GET /robots/{id}/slam)만.
 // 모드 칩 = 로봇 실시간 state.gait(계약 GaitState) · 처리 화면 GLIM 칸 = 진행 glim_preview(0.25 m 칸).
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 카메라 사진 · 3DGS · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」.
+import { useLang } from '../../lang';
+import { mapName, placeLabel } from './map-names';
 import { useMemo } from 'react';
 import { batPct } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
@@ -67,7 +69,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const pic = useSlamLive(m.rid, p, m.link), gait = useLive(m.rid).state?.gait?.gait ?? null;
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
-  const title = place ? `${place.building.name} ${place.floor.name}` : '';
+  const lang = useLang();
+  const title = place ? `${mapName(place.building.name, lang)} ${mapName(place.floor.name, lang)}` : '';
   const at = place!;   // 처리 화면(u7_8)은 이 층 세션일 때만(p) = 층이 정해져 있음
   const code = (p?.sources?.point_lio as { reason_code?: string } | undefined)?.reason_code;
   const gpv = p?.glim_preview ?? null;   // GLIM 칸만(로봇 화살표 · Point-LIO 조각은 기준이 달라 뺌) · 칸 검사 · 상한은 SlamView
@@ -135,7 +138,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>GPU</div><div className="big" style={{ fontSize: '26px', marginTop: '6px' }}>{g?.gpu === true ? '씀' : g?.gpu === false ? '안 씀' : NOPE}</div></div>
       <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
         <div className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} data-scan-tolist onClick={toList}>지도 목록으로</div>
-        <span className="mu2" style={{ fontSize: '12px' }}>끝나면 {at.building.name} · {at.floor.name} 실측 지도로 저장됩니다</span>
+        <span className="mu2" style={{ fontSize: '12px' }}>끝나면 {mapName(at.building.name, lang)} · {mapName(at.floor.name, lang)} 실측 지도로 저장됩니다</span>
         {j?.state === 'FAILED' && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', maxWidth: '420px', textAlign: 'right' }} data-post-fail>{postFail(j)}</span>}
         {j?.state === 'FAILED' && <div className="btnp" style={{ height: '42px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={busy || undefined} data-post-retry onClick={() => { if (!busy) m.retry(); }}>다시 처리</div>}
         {!!m.postMsg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{m.postMsg}</span>}
@@ -166,11 +169,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
       <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }}>{place ? `새 지도 · ${title}` : '새 지도'}</span>
       {!place && <span className="g dk st" style={{ position: 'relative' }} data-chip="floor"><Ic d={I.pin} />
-        <select value="" aria-label="지도 만들 층" style={{ background: 'transparent', color: 'inherit', border: 0, font: 'inherit' }} onChange={(e) => e.target.value && pick?.(e.target.value)}>
-          <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{`${x.site.name} ${x.building.name} ${x.floor.name}`}</option>)}</select>
+        <select className="u7-select" value="" aria-label="지도 만들 층" onChange={(e) => e.target.value && pick?.(e.target.value)}>
+          <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeLabel(x, lang)}</option>)}</select>
         <small>지도 만들 층</small></span>}
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot"><Ic d={I.robot} />
-        {!(m.here && !m.stuck) ? <select value={m.rid} aria-label="지도 만드는 로봇" disabled={busy} style={{ background: 'transparent', color: 'inherit', border: 0, font: 'inherit' }}
+        {!(m.here && !m.stuck) ? <select className="u7-select" value={m.rid} aria-label="지도 만드는 로봇" disabled={busy}
           onChange={(e) => { m.setRid(e.target.value); m.setProg(undefined); m.setMsg(null); m.setStale(false); }}>{m.mine.map((r) => <option key={r.id} value={r.id}>{r.name}{r.online ? '' : ' (연결 안 됨)'}</option>)}</select> : robot?.name ?? NOPE}
         <small>지도 만드는 로봇</small></span>
       {chip('mode', I.mode, mode, '모드')}

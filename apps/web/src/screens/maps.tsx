@@ -2,6 +2,8 @@
 // 나무·판·그림·요소는 서버 값 그대로 그린다. 편집 도구는 screens/mapedit.tsx(W4b), 판 비교·되돌리기는 screens/mapdiff.tsx(W4c), 로봇 점은 위치-판 묶기(D5) 뒤.
 // 편집 저장·되돌리기·올리기는 누구나 바로 새 승인 판(10-27 결재 없음). 옛 PENDING 판은 «저장 기록»에 «적용 안 됨»으로 보인다. 화면 글에는 «판»을 쓰지 않는다(11-04 — 저장 시각·만든 사람으로 부름).
 // 큰 그림은 <image> 가 쿠키로 따로 받는다 — 불러오기·실패는 이 칸 안 글로만, 머리줄·STOP 은 경계(App Guard) 밖.
+import { useLang } from '../lang';
+import { mapName, placeLabel } from './u7/map-names';
 import { keptMission } from './missiontab';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
@@ -91,7 +93,7 @@ const firstFloor = (b: MapBuilding) => b.floors.find((f) => f.level === 1) ?? by
 
 export type Kind = 'sites' | 'buildings' | 'floors';
 /** 층을 열 때 바로 띄울 창: robot = 로봇으로 지도 만들기, file = 새 지도 올리기 */
-export type Intent = 'robot' | 'file' | 'history' | null;
+export type Intent = 'robot' | 'file' | 'voxel' | 'history' | null;
 type Make = '' | 'robot' | 'file' | 'fix';
 const WHAT: Record<Kind, string> = { sites: '장소', buildings: '건물', floors: '층' };
 const OBJ: Record<Kind, string> = { sites: '장소를', buildings: '건물을', floors: '층을' };
@@ -120,6 +122,7 @@ type Form = { kind: Kind; id?: string; parent?: string; title: string; name: str
  *  시뮬 탭(purpose SIM)은 같은 화면에 오른쪽 창 = ③ 시나리오 목록 → ④ 시나리오 열림(MAP-TAB-MERGE 11-03, 지도 요소 창은 지도 탭만 — RB-SIM-NO-MAPEL 11-18).
  *  장소 고치기는 총괄·운영 관리자 모두(서버 'O', PLACE-EDIT-OPEN 11-02) — ① 화면의 창에서. dash = PENDING 으로 받힌 뒤 배지 다시 받기 */
 export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
+  const lang = useLang();
   const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel);
   // 지도 탭 = 실기 장소만, 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11 — 시나리오는 실기·시뮬 같은 것을 시뮬 탭에서 고친다). 이름으로 거르지 않음 — 서버 purpose.
   // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own)
@@ -176,7 +179,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     <button type="button" className="btn" disabled={busy} onClick={() => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); }}>삭제</button></span>;
 
   const [q, setQ] = useState(''), hit = (...s: string[]) => s.join(' ').toLowerCase().includes(q.trim().toLowerCase());
-  const label = cur ? `${cur.site.name} › ${cur.building.name} › ${cur.floor.name}` : '';
+  const label = cur ? (lang === 'en' && !sim ? placeLabel(cur, lang) : `${cur.site.name} › ${cur.building.name} › ${cur.floor.name}`) : '';
   // 장소 창 — 지도 탭 «어느 층에?»는 층 고르기 + 장소·건물·층 만들기, 시뮬 탭 «장소 고치기»는 이름 바꾸기·삭제만(SIM-PAIR 11-09 — 시뮬 지도는 지도 탭 «+ 지형 만들기» 하나로만 생긴다)
   // 장소 창 아래칸(만들기·이름 바꾸기 칸, 삭제 확인, 안내) — 장소 창(placeBody)과 층 고치기 창(fixBody)이 같이 쓴다
   const edits = <div className="mx-dlg-foot">
@@ -201,13 +204,13 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const placeBody = <div role="group" aria-label="장소" className="fh-form">
     {places.length > 4 && <input className="inp" type="search" aria-label="장소 거르기" placeholder="장소·건물·층 이름으로 거르기" value={q} onChange={(e) => setQ(e.target.value)} />}
     <div className="mx-tree">{t.tree?.items.filter((s) => own(s) && (!q.trim() || s.buildings.some((b) => hit(s.name, b.name) || b.floors.some((f) => hit(s.name, b.name, f.name))) || hit(s.name))).map((s) => <div key={s.id} aria-label={`장소 ${s.name}`} className="mx-tsite">
-      <div className="fh-row"><b className="fh-grow">{s.name}</b>{fixing('sites', s, s.buildings.every((b) => !b.floors.length))}
+      <div className="fh-row"><b className="fh-grow">{mapName(s.name, lang)}</b>{fixing('sites', s, s.buildings.every((b) => !b.floors.length))}
         {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'buildings', parent: s.id, title: `${s.name} 에 새 건물` })}>+ 건물</button>}</div>
       {s.buildings.filter((b) => !q.trim() || hit(s.name) || hit(s.name, b.name) || b.floors.some((f) => hit(s.name, b.name, f.name))).map((b) => <div key={b.id} className="mx-tbld">
-        <div className="fh-row"><span className="fh-grow">{b.name}</span>{fixing('buildings', b, !b.floors.length)}
+        <div className="fh-row"><span className="fh-grow">{mapName(b.name, lang)}</span>{fixing('buildings', b, !b.floors.length)}
           {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'floors', parent: b.id, title: `${s.name} ${b.name} 에 새 층` })}>+ 층</button>}</div>
         <ul className="fh-list" aria-label={`${b.name} 층`}>{b.floors.filter((f) => !q.trim() || hit(s.name, b.name, f.name)).map((f) => <li key={f.id} className="fh-row">
-          <button type="button" onClick={() => choose(f.id, where ? make as Intent : null)}><span className="fh-grow">{f.name}</span>
+          <button type="button" onClick={() => choose(f.id, where ? make as Intent : null)}><span className="fh-grow">{mapName(f.name, lang)}</span>
             {f.approved_version_id ? <span className="lv-chip ok">지도 있음</span> : <span className="lv-chip">지도 없음</span>}</button>{fixing('floors', f)}</li>)}</ul>
         {!b.floors.length && <p className="lv-note">아직 층이 없습니다.</p>}
       </div>)}
@@ -221,14 +224,14 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   // 고른 층 화면의 고치기 창(지도 탭): 이 장소·건물·층의 이름 바꾸기·삭제(휴지통) — 권한은 서버 'O'(총괄·운영 관리자 모두)
   const fixBody = <div role="group" aria-label="고치기" className="fh-form">
     {cur && <div aria-label="이 지도의 장소" className="mx-fix">{([['sites', cur.site], ['buildings', cur.building], ['floors', cur.floor]] as const).map(([k, x]) =>
-      <div key={k} className="fh-row" aria-label={`${WHAT[k]} ${x.name}`} data-fix={k}><span className="lbl">{WHAT[k]}</span><b className="fh-grow">{x.name}</b>{tools(k, x)}</div>)}</div>}
+      <div key={k} className="fh-row" aria-label={`${WHAT[k]} ${x.name}`} data-fix={k}><span className="lbl">{WHAT[k]}</span><b className="fh-grow">{mapName(x.name, lang)}</b>{tools(k, x)}</div>)}</div>}
     <div className="fh-row mx-dlg-util"><span className="lv-note fh-grow">지운 장소·건물·층은 휴지통에서 되돌립니다.</span><TrashLink /></div>
     {edits}
   </div>;
   // 왼쪽 위 = «‹ 모든 지도 보기» + 2층 이상 건물은 층 단추·«전체 층 겹쳐 보기»(보기만, 층 레이어 10-30)
   const back = cur && <button type="button" className="btn" data-to-chooser onClick={() => choose('')}>‹ 모든 지도 보기</button>;
   const side = cur && multi && <span className="mx-seg" role="group" aria-label="층" data-floors>{[...byLevel(cur.building.floors)].reverse().map((f) =>
-      <button key={f.id} type="button" className="btn" aria-pressed={f.id === cur.floor.id} data-floor={f.id} onClick={() => choose(f.id)}>{f.name}</button>)}</span>;
+      <button key={f.id} type="button" className="btn" aria-pressed={f.id === cur.floor.id} data-floor={f.id} onClick={() => choose(f.id)}>{mapName(f.name, lang)}</button>)}</span>;
   const top = cur && <>{back}{side}</>;
 
   if (madmin && sim) return <MissionAdmin user={c.user} robots={robots} cancel={c.cancel} back={() => setMadmin(false)} />;
@@ -259,7 +262,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   if (!sim && make === 'robot') return <ScanScreen place={null} back={shut0} toList={shut0} pick={(id) => choose(id, 'robot')}
     floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
-  if (!sim) return <PickU7 maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
+  if (!sim) return <PickU7 admin={admin} maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
     ed={{ own, busy, edits: !make && edits,
       rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level }),
       del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
@@ -400,6 +403,7 @@ function useNames(me: User, admin: boolean, cancel?: AbortSignal) {
  *  저장·되돌리기는 누구나 바로 새 승인 판 — 서버가 아직 PENDING 으로 받으면 고르지 않고 승인 판을 그대로 보인다. told = 그때 배지 다시 받기 */
 function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix }: { pickFloor?: (id: string) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
   /** 시뮬 탭만 — 오른쪽 창 = 시나리오(지도 탭은 지도 요소만) */ scenN?: string; head?: ReactNode; hov?: Scenario | null; scenList?: ReactNode }) {
+  const lang = useLang();
   const approved = p.floor.approved_version_id;
   const [got, setGot] = useState<{ key: string; list: MapVersion[] } | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [sel, setSel] = useState('');
   const [back] = useState(() => (kept.d?.floor === p.floor.id ? kept.d.base : null));   // 폰 틀에서 돌아와 이어 쓰는 편집의 기준 판
@@ -425,11 +429,11 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const now = list?.find((v) => v.id === approved) ?? null, v = list?.find((x) => x.id === sel) ?? now;
   const lastNow = useRef<MapVersion | null>(null); if (now) lastNow.current = now;
   const hnow = now ?? lastNow.current;   // 다시 받는 동안(또는 승인 판이 아직 목록에 없을 때) u7_9 의 지금 판은 받은 마지막 값
-  const title = `${p.site.name} ${p.building.name} ${p.floor.name}`;
+  const title = placeLabel(p, lang, lang === 'en' ? ' · ' : ' ');
   const reload = () => { setN(n + 1); again(); };
   /** 판 번호 대신 부르는 이름: 저장 시각 · 만든 사람(모르면 시각만, U9) */
   const savedAs = ({ id }: { id: string }) => { const x = list?.find((y) => y.id === id), who = x && names(x.created_by); return x ? `${day(x.created_at)}${who ? ` · ${who}` : ''}` : '이전 저장'; };
-  const [up, setUp] = useState(open0 === 'file'), [pane, setPane] = useState(true), [slot, setSlot] = useState<HTMLElement | null>(null);   // 올리기 창·오른쪽 창·편집 저장 단추 자리
+  const [up, setUp] = useState(open0 === 'file' || (admin && open0 === 'voxel')), [pane, setPane] = useState(true), [slot, setSlot] = useState<HTMLElement | null>(null);   // 올리기 창·오른쪽 창·편집 저장 단추 자리
   const canUp = !!list && (!approved || !!now);   // 승인 판이 있으면 그 판의 요소를 받은 뒤에만 올리기(못 받은 채 올리면 접근 금지·감속 구역이 빈 채로 새 승인 판이 된다)
   const upBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setUp(true); };
   const keys = v ? featKeys(v.features) : [];
@@ -446,7 +450,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const demo3 = !sim && demoBoard(p.site, p.building);
   const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && (!!model || demo3) && !editing && !cmp;
   const splat = splatKey(v);
-  const vox = voxelOf(v), [d3, setD3] = useState(false), [vu, setVu] = useState(false), [vbusy, setVbusy] = useState(false), on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
+  const vox = voxelOf(v), [d3, setD3] = useState(false), [vu, setVu] = useState(open0 === 'voxel'), [vbusy, setVbusy] = useState(false), on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
   // 시뮬 탭(SIM-PAIR 11-09): 편집·새 지도 올리기·되돌리기 없음(지형 판은 «지형 만들기» 저장만 바꾼다), 짝 없는 시뮬 층은 안내.
   // 실기 장소 층(RB-SCEN-SIMTAB 11-11)은 지도 편집·올리기가 지도 탭 — 짝 없음 안내 대신 «시뮬 열기» 이유(«실기만»)
   const real = purposeOf(p.site) === 'REAL', bad = sim && !real && !!list && !err && lone(p.floor, now ?? undefined);
@@ -457,7 +461,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
   const bar = <div className="mx-bar">
       {top}{editing && side}
-      {left && <b className="mp-ftitle">{p.building.name} · {p.floor.name}{now && <span className="lv-chip ok">{howMade(now)} · v{now.number}</span>}</b>}{/* 편집 중 층 바꾸기·나가기는 기존 «저장 안 한 편집» 확인으로(잠그지 않음) */}
+      {left && <b className="mp-ftitle">{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}{now && <span className="lv-chip ok">{howMade(now)} · v{now.number}</span>}</b>}{/* 편집 중 층 바꾸기·나가기는 기존 «저장 안 한 편집» 확인으로(잠그지 않음) */}
       {sim && !editing && <SimOpen key={p.floor.id} f={p.floor} v={now} wait={!list && !err} real={real} cancel={cancel} />}
       {!sim && !real && !editing && <span className="lv-note" data-demo-ro>{SIM_SAVE}</span>}{/* 데모 현장(SIM): 편집 · 올리기 · 고치기 · 되돌리기 단추 없음 = 서버 409 를 부르지 않음 */}
       {now && !sim && real && <span className="mx-seg" role="group" aria-label="보기·편집">
@@ -558,7 +562,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
     {/* D14: 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층 · 아래로 갈수록 한 칸 안쪽). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
     {flz.length >= 2 && pickFloor && <div className="u7-stairs" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f, k) =>
-      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} data-step={k} style={{ marginLeft: `${k * 12}px` }} title={f.name} onClick={() => pickFloor(f.id)}>{f.name}</button>)}</div>}
+      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} data-step={k} style={{ marginLeft: `${k * 12}px` }} title={mapName(f.name, lang)} onClick={() => pickFloor(f.id)}>{mapName(f.name, lang)}</button>)}</div>}
     {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
@@ -574,7 +578,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const tg = now && tagOf(now);
   const uhead = left && <div className="head">
     <button type="button" className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-label="모든 지도 보기" data-to-chooser onClick={() => toPick?.()}>{ic(20, <path d="m15 18-6-6 6-6" />)}</button>
-    <span className="ttl" style={{ fontSize: '26px' }}>{p.building.name} · {p.floor.name}</span>
+    <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
     {tg && now && <span className={tg[0]} style={{ height: '30px', fontSize: '13px' }}>{tg[1]} · v{now.number}</span>}
     <span style={{ marginLeft: 'auto' }} />
     {(model || (demo3 && v)) && !on3d && <div className="seg2" role="group" aria-label="2D·3D">

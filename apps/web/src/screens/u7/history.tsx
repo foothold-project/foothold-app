@@ -1,5 +1,7 @@
 // 지도 탭 버전 기록 = 시안 u7_9_history. 시안 body 틀(왼쪽 버전 줄 · 머리 · 비교 그림 칸 · 아래 「바뀐 것」)을 그대로 두고 값은 서버 판 목록 · 판 비교(/map-versions/{id}/diff)만.
 // 비교 그림은 기록 비교(mapdiff DiffPic)와 같은 것: 두 판 그림을 같은 지도 좌표로 겹치고 차이를 색으로. 되돌리기는 층 화면의 「이 기록으로 되돌리기」 확인(이유 칸)으로.
+import { useLang } from '../../lang';
+import { mapName, mapText } from './map-names';
 import { startTransition, useEffect, useState, type ReactNode } from 'react';
 import type { MapDiff, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
@@ -13,6 +15,7 @@ import './u7.css';
 const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const SAME = 'var(--u7-same)';   // 시안 「같음」 회색 · 밝은 판은 u7.css 에서 바꿈
 const GONE = '이 기록을 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';
+const CLOUD_REASON = '점 지도 파일에서 지도·시뮬 지형 자동 생성';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 
 /** list = 같은 층 판 목록(최신이 위), now = 지금 승인 판. restore = 그 판으로 되돌리기 확인 열기(한때 승인된 판만 · 실기 현장만). back = 층 화면(u7_3) */
@@ -49,13 +52,15 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     <i className="sw2" style={{ width: '14px', height: '14px', background: color }} /><div style={{ minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '15px' }} title={title}>{title}</b>
       <div className="mu2 u7-clamp" style={{ fontSize: '12.5px', marginTop: '4px', fontWeight: '600' }} title={sub}>{sub}</div></div></div>;
   const count = (c: keyof typeof CH) => ch.filter((x) => x.change === c).length;
+  const lang = useLang();
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="버전 기록" data-u7="u7_9_history">
     <div className="pane side"><span className="ttl">버전 기록</span><p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 14px' }}>두 버전을 골라 비교합니다.</p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }} aria-label="저장 기록 목록" data-u7-scroll>{list.map((x) => {
         const on = x.id === a?.id || x.id === b.id, who = names(x.created_by);
+        const reason = x.reason === CLOUD_REASON && lang === 'en' ? 'Map and simulation terrain generated from a point cloud' : mapText(x.reason, lang);
         return <div key={x.id} className={`frow${on ? ' on' : ''}`} style={{ padding: '14px' }} role="button" tabIndex={0} aria-pressed={on} data-save={x.id} onClick={() => pick(x)}>
           <span className={`tag${x.id === now.id ? ' m' : ''}`} style={{ height: '28px', fontSize: '13px' }}>{vn(x)}</span>
-          <div style={{ flex: '1', minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '14.5px' }} title={x.reason}>{x.reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span>{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
+          <div style={{ flex: '1', minWidth: '0' }}><b className="u7-clamp" style={{ fontSize: '14.5px' }} title={reason} translate="no">{reason}</b><div className="meta"><span>{md(x.created_at)}</span>{who && <span translate="no">{who}</span>}{x.id !== now.id && <span data-u7-state>{stateOf(x, now.id).text}</span>}</div></div>
           {x.id === now.id && <span className="mu2" style={{ fontSize: '12px' }}>현재 버전</span>}</div>;
       })}</div>
       {form ? <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '13px' }} data-u7-restore-form>{form}</div>
@@ -64,7 +69,7 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     </div>
     <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
-      <span className="ttl" style={{ fontSize: '26px' }}>{p.building.name} · {p.floor.name}</span>
+      <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="mu2" style={{ fontSize: '14px', fontWeight: '600' }} data-u7-pair>{a ? `${vn(a)} 와 ${vn(b)} 비교` : `빈 지도와 ${vn(b)} 비교`}</span>
       <div className="row" style={{ marginLeft: 'auto', gap: '16px', fontSize: '13px', fontWeight: '600' }}>
         {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
