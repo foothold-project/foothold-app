@@ -133,6 +133,10 @@ class Arbiter:
         body = dict(t='lease.result', request_id=req.id, result=result)
         if error:
             body['error'] = error
+        if result in ('ACCEPTED', 'DECLINED'):
+            # Who answered (S10, 11/29): the request went only to that route's screens and only they answer.
+            # TIMEOUT and CANCELED (cancel, recall, failed STOP confirmation) had no answerer: no route.
+            body['route'] = req.route
         targets = dict.fromkeys([req.actor.connection, *req.approvers])
         effects = [self.effect(c, robot, **body) for c in targets]
         if result != 'ACCEPTED':

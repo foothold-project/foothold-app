@@ -42,6 +42,22 @@
       "title": "Robot",
       "type": "string"
     },
+    "route": {
+      "anyOf": [
+        {
+          "enum": [
+            "OWNER",
+            "ADMIN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Route"
+    },
     "t": {
       "const": "lease.result",
       "default": "lease.result",

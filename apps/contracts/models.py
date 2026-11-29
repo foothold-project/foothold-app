@@ -2060,12 +2060,15 @@ class ScreenLeaseRequested(Contract):
 
 class ScreenLeaseResult(Contract):
     model_config = ConfigDict(json_schema_extra=lambda schema: schema.update(
-        required=[key for key in schema.get('required', []) if key != 'error']))
+        required=[key for key in schema.get('required', []) if key not in ('error', 'route')]))
     t: Literal['lease.result'] = 'lease.result'
     robot: UUID
     request_id: UUID | None
     result: Literal['ACCEPTED', 'DECLINED', 'TIMEOUT', 'CANCELED']
     error: str | None = None
+    # 누가 답했는가 (S10, 11/29). OWNER: 그 로봇 담당자 · ADMIN: 총괄 (담당자 미접속 · 총괄이 쥔 회수 · 담당자가
+    # 총괄인 경우). ACCEPTED · DECLINED 에만 오고 TIMEOUT · CANCELED 에는 없다. 없는 옛 프레임도 유효하다.
+    route: Literal['OWNER', 'ADMIN'] | None = None
 
 
 class ScreenState(Contract):
