@@ -264,8 +264,8 @@ export function TransferOwner({ r, refresh, cancel }: { r: Robot; refresh: () =>
   </div>;
 }
 
-/** 내 로봇 관리(담당 운영): 이름 바꾸기 · 연결 끊기(연결 키 폐기 + 진행 중 조종 정지·잠금) · 지우기 · 담당 넘기기(실기) */
-export function ManageRobot({ r, refresh, cancel }: { r: Robot; refresh: () => void } & Cancel) {
+/** 내 로봇 관리(담당 운영 · 총괄): 이름 바꾸기 · 연결 끊기(연결 키 폐기 + 진행 중 조종 정지·잠금) · 지우기 · 담당 넘기기(총괄만 · A9) */
+export function ManageRobot({ r, admin, refresh, cancel }: { r: Robot; admin: boolean; refresh: () => void } & Cancel) {
   const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false);
   const run = async (f: () => Promise<unknown>, ok: string) => {
@@ -300,7 +300,7 @@ export function ManageRobot({ r, refresh, cancel }: { r: Robot; refresh: () => v
         : run(() => api.deleteRobot(r.id, cancel), `${r.name} 로봇을 지웠습니다.`))}>{ask === 'cut' ? '연결 끊기' : '지우기'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
-    {!r.sim && <TransferOwner r={r} refresh={refresh} cancel={cancel} />}
+    {admin && <TransferOwner r={r} refresh={refresh} cancel={cancel} />}   {/* 담당 바꾸기는 총괄만(A9 · 서버 403) */}
   </div>;
 }
 

@@ -10,7 +10,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
-import { ADMIN_LATER, driveBlock, toRobot } from '../fake';
+import { driveBlock, toRobot } from '../fake';
 import { canDrive } from '../serverdrive';
 import { serverTakes } from '../rt';
 import { api } from '../api';
@@ -128,13 +128,15 @@ describe('총괄 = 모든 권한: PC', () => {
     click(u4()); expect(w.of('lease.take')).toHaveLength(0);
     expect($('[data-u4-why]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
   });
-  it('2 차 몫: 남 담당 실기는 이름 · 지우기 · 끊기 · 담당 바꾸기를 열지 않고 까닭 한 줄 · 내가 담당인 실기는 관리', () => {
+  it('A9: 총괄은 남 담당 실기도 이름 · 걷기 · 끊기 · 지우기 · 담당 바꾸기를 연다(옛 「2 차」 까닭 줄 없음) · 내가 담당인 실기도 관리', () => {
     mount(false, KIM, '#/fleet'); serve(KIM, 'r3', 'r7', 'ra');
     const settings = () => click($('.u4 .seg2 [data-seg="로봇 설정"]')!);   // 시안 u4_5 «로봇 설정» 창
     click(fleetRow(box, 'Go2-7')); settings();
-    expect($('[data-manage]')).toBeNull();
-    expect(btn('로봇 지우기')).toBeUndefined(); expect(btn('연결 끊기')).toBeUndefined();
-    expect($('[data-admin-later]')!.textContent).toBe(ADMIN_LATER);
+    expect($('[data-u4-settings] input[aria-label="로봇 이름"]')).not.toBeNull();
+    for (const k of ['[data-u4-cut]', '[data-u4-delete]']) expect($(k)!.getAttribute('aria-disabled')).toBeNull();
+    expect($('[data-u4-settings] [data-transfer]')).not.toBeNull();
+    expect($('[data-u4-owner]')!.textContent).toContain('담당자 바꾸기');
+    expect($('[data-admin-later]')).toBeNull();
     click(fleetRow(box, 'Go2-A')); settings();
     expect($('[data-manage]')).not.toBeNull();
     expect($('[data-admin-later]')).toBeNull();
@@ -150,14 +152,13 @@ describe('총괄 = 모든 권한: PC', () => {
 });
 
 describe('총괄 = 모든 권한: 폰', () => {
-  it('로봇 연결: 남 담당 실기 카드도 «연결» · 조종 화면에서 조종 시작 → 조종권 요청 · 남의 실기 관리는 2 차라 까닭은 목록 머리 아래 한 번(카드 안 0)', () => {
+  it('로봇 연결: 남 담당 실기 카드도 «연결» · 조종 화면에서 조종 시작 → 조종권 요청 · 남 담당 실기 카드에도 관리(A9) · 옛 「2 차」 까닭 줄 없음', () => {
     mount(true, KIM, '#/drive'); serve(KIM, 'r3', 'r7', 'ra');
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-3', 'Go2-7', 'Go2-A']);
     const card = [...box.querySelectorAll('.dv-card')].find((x) => x.textContent!.includes('Go2-7'))!;
     expect(card.querySelector('[data-why]')).toBeNull();
-    expect(card.querySelector('details')).toBeNull();   // 관리(이름 · 끊기 · 지우기)는 2 차
-    expect(box.querySelectorAll('.dv-card [data-admin-later]')).toHaveLength(0);   // 한 사실은 한 곳
-    expect([...box.querySelectorAll('[aria-label="내 로봇"] [data-admin-later]')].map((x) => x.textContent)).toEqual([ADMIN_LATER]);
+    expect(card.querySelector('details')).not.toBeNull();   // 관리(이름 · 끊기 · 지우기) = 담당 또는 총괄(A9)
+    expect(box.querySelectorAll('[data-admin-later]')).toHaveLength(0);
     const mine = [...box.querySelectorAll('.dv-card')].find((x) => x.textContent!.includes('Go2-A'))!;
     expect(mine.querySelector('details')).not.toBeNull();
     click([...card.querySelectorAll('button')].find((b) => b.textContent === '연결')!);
