@@ -9,6 +9,8 @@ import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
+import u4css from '../screens/u4/u4.css?raw';
+import { KEY_HINT, hintText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -78,7 +80,23 @@ describe('「조종 시작」 을 못 누르는 까닭', () => {
     expect(b.getAttribute('aria-disabled')).toBe('true');
     expect(b.title).toBe('내 담당 로봇만 조종할 수 있습니다.');
     expect($('[data-u4-drive-why]')?.textContent).toBe('내 담당 로봇만 조종할 수 있습니다.');
-    expect($('[data-u4-keys]')).toBeNull();
+    // D10: 까닭이 있어도 단축키 칸은 그대로(까닭은 그 칸 위 한 줄 · 잘려도 title 로 전체 글)
+    const keys = $('[data-u4-keys]')!;
+    expect(keys).not.toBeNull();
+    expect(keys.getAttribute('title')).toBe(hintText(KEY_HINT));
+    expect(keys.textContent).toContain('Space');
+    const why = $('[data-u4-drive-why]')!;
+    expect(why.getAttribute('role')).toBe('status');
+    expect(why.getAttribute('title')).toBe('내 담당 로봇만 조종할 수 있습니다.');
+    expect(keys.contains(why) && keys.firstElementChild === why).toBe(true);   // 단축키 글보다 위
+  });
+  it('D10 CSS: 까닭 줄은 한 줄 … 로 자르고, 확대 화면에서는 두 줄까지', () => {
+    const rule = (sel: string) => (new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(u4css) ?? [, ''])[1];
+    expect(rule('.u4 .ctl .keys .dwhy')).toMatch(/white-space:nowrap/);
+    expect(rule('.u4 .ctl .keys .dwhy')).toMatch(/text-overflow:ellipsis/);
+    expect(rule('.u4 .ctl .keys .dwhy')).toMatch(/overflow:hidden/);
+    expect(rule('.u4 .right[data-u4-zoom] .ctl .keys .dwhy')).toMatch(/-webkit-line-clamp:2/);
+    expect(rule('.u4 .right[data-u4-zoom] .ctl .keys .dwhy')).toMatch(/white-space:normal/);
   });
   it('조종할 수 있는 로봇은 까닭 줄 없이 키 안내', () => {
     mount(); serve('r7');

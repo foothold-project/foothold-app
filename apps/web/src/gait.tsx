@@ -19,6 +19,9 @@ export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · 
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함» */
 export const GAIT_WAIT_MS = 20000;
 /** 로봇이 보낸 쓸 수 있는 모드가 빈 목록(시뮬 등) = 바꾸기 단추 꺼짐 · 까닭 */
+/** 다리를 쥔 쪽(로봇 보고 state.control · 계약 ControlMode). 보고가 없으면 짐작하지 않고 「모드 확인 못 함」(A7 · lead 16:55) */
+export const CONTROL_NONE = '모드 확인 못 함';
+export const controlText = (c?: string | null) => (c === 'FACTORY' ? '순정' : c === 'LOWLEVEL' ? '저수준 (START)' : CONTROL_NONE);
 export const NO_GAIT = '이 로봇은 걷기 모드를 바꿀 수 없습니다 (로봇이 보낸 쓸 수 있는 모드 없음).';
 /** 거절 · 실패 코드(계약 GaitRejectCode, 열린 문자열) → 다음 할 일 한 줄 */
 const WHY: Record<string, string> = {

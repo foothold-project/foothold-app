@@ -1281,6 +1281,8 @@ export const EN: Record<string, string> = {
   '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
+  // A7 순정 · 저수준 표시(lead 16:55)
+  '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */

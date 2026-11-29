@@ -24,7 +24,7 @@ import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine,
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
-import { GAITS, GAIT_KEYS, GAIT_NOTE, gaitKey, useGait } from './gait';
+import { GAITS, GAIT_KEYS, GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -441,6 +441,7 @@ function Screen(c: Ctx) {
       {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono">{speed.toFixed(1)} m/s</span></div>}
       {r.online && l.state?.latency_ms != null && <div className="r"><span className="k">지연</span><span className="mono">{l.state.latency_ms} ms</span></div>}
       <div className="r"><span className="k">걷기</span><span>{gaitNow}</span></div>
+      <div className="r" data-pane-control><span className="k">제어</span><span>{controlText(l.state?.control)}</span></div>
       {hot && <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>최고 {Math.round(hot.t)} °C<span className="v">{lv ? TEMP_TEXT[lv] : '정상'}</span></div>}
       {/* 시트(시나리오 · 지도·목표 · 정책). 「자세」 는 아래 동작 일곱이 대신한다 */}
       <div className="r u1-sheets dv-sheets" aria-label="조종 메뉴">{PHONE_SHEETS.map((x) =>
@@ -455,7 +456,7 @@ function Screen(c: Ctx) {
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}
     <div className="col u1-col">
       <button type="button" className="g dk u1-mode" aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
-        <b>{gaitNow}</b><span>{GAIT_NOTE[l.state?.gait?.gait ?? ''] ?? '걷기 모드'}</span></button>
+        <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{controlText(l.state?.control)}</span></button>
       {!mrun && views}   {/* 임무 화면(시안 u1_1)은 보기 줄 대신 왼쪽 지도 시점(u1-vcol) */}
       {mine ? <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>
           <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>

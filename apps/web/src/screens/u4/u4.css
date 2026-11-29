@@ -238,7 +238,6 @@
 .u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}
 /* 조종 칸 막힘 까닭(lead 06:57): 동작 아래 흐린 한 줄 · 조종 시작 옆 한 줄(키 안내 자리) */
 .u4 .deck .why.dim{opacity:.7}
-.u4 .ctl .keys.dwhy{justify-content:flex-start;padding:0 16px;font-weight:600;opacity:.8;overflow:hidden;text-overflow:ellipsis}
 /* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
 .u4 .vgo.resume{position:absolute;right:16px;bottom:120px;width:132px;z-index:5;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
 .u4 .right[data-u4-zoom] .vgo.resume{bottom:216px;right:24px}   /* 확대: 정지 24~120 · 말하기 136~208 위 */
@@ -249,3 +248,8 @@
 .proto:not(.light) .u4 .modal[data-u4-tab="settings"] .ttl{color:#fff}
 .proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
 .proto:not(.light) .u4 .modal[data-u4-tab="settings"] .fld option{background:#0c0f14;color:#fff}
+.u4 .ctl .keys.haswhy{flex-direction:column;gap:2px;padding:0 12px;min-width:0}
+.u4 .ctl .keys .khint{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
+.u4 .ctl .keys .dwhy{max-width:100%;font-size:11px;font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .right[data-u4-zoom] .ctl .keys.haswhy{height:auto;min-height:44px;padding:4px 14px}
+.u4 .right[data-u4-zoom] .ctl .keys .dwhy{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}

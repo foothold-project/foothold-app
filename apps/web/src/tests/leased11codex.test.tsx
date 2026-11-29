@@ -372,7 +372,7 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); push('r7', { latched: false }); });
     tick(200);
     expect($('[data-u4-deck]')!.hasAttribute('data-ready')).toBe(false);
-    expect($('[data-u4-keys]')).toBeNull();
+    expect($('[data-u4-keys]')).not.toBeNull();   // D10: 까닭이 있어도 단축키 칸은 남음
     expect($('[data-u4-drive-why]')!.textContent).toContain(DRIVE_BLOCKED.SWITCH_OFF);
     expect($('[data-u4-act="Hello"]')!.getAttribute('aria-disabled')).toBe('true');
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });

@@ -171,6 +171,16 @@ describe('관제 탭', () => {
     url('?cells=on'); mount('u-kim', TWENTY); feed(TWENTY);
     expect(tiles()).toHaveLength(20); expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
   });
+  it('선택된 로봇 칸 이름: 띄어쓰기 없는 긴 이름도 칸 안에서 줄바꿈(min-width 0 · overflow-wrap anywhere · 이름은 그대로)', () => {
+    const LONG = 'Go2X' + 'ABCDEFGHIJ'.repeat(5) + 'KLMNOP';
+    const R = TWENTY.map((r) => (r.id === 'g3' ? { ...r, name: LONG } : r));
+    mount('u-kim', R); feed(R);
+    act(() => { tile('g3').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    const n = $('[data-picked] [data-picked-name]');
+    expect(n.textContent).toBe(LONG);
+    expect(n.style.overflowWrap).toBe('anywhere');
+    expect(n.style.minWidth).toBe('0');
+  });
   it('네 칸이 빠진 판: 로봇을 한 번 누르면 오른쪽 정보 칸에 배터리 · 온도 · 연결 · 담당자 · 고르지 않으면 최근 경고 그대로', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     expect($('[data-picked]')).toBeNull(); expect($('[aria-label="최근 경고"]')).not.toBeNull();
