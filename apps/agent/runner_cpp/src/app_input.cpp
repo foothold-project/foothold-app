@@ -246,6 +246,10 @@ void AppInput::apply(Tick now, LowState& state) {
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
         else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
+        // A STOP accepted this tick also drops the batch's other keys (Codex r7): a START queued before a STOP and
+        // its unlock must not stand up (SF-02), and a key next to a STOP that cancels an app stand-up must not be
+        // acked STARTED by the cancel's own transition. Damp still goes.
+        else if (stop_pressed && entry.packet.keys != damp_keys) entry.ignored = "stopped";
         else {
             state.remote.keys |= entry.packet.keys;
             state.app_start = entry.packet.keys == (start | up);
