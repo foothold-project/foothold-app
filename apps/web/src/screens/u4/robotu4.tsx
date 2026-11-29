@@ -20,7 +20,7 @@ import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPic
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { NO_SIGNAL, driveFeedHeld, driveFeedText, useDriveFeed } from '../../drivemedia';
-import { DriveView, POSTURE_HALTED, canDrive, keepDrive, postureHalted, stopConfirmed, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, POSTURE_HALTED, canDrive, keepDrive, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, NO_GAIT } from '../../gait';
 import { field } from '../../simdrive';
@@ -364,7 +364,7 @@ function Driven({ c, r, lent = false }: { c: Ctx; r: Robot; lent?: boolean }) {
 }
 function Viewed({ c, r }: { c: Ctx; r: Robot }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: null, take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} />;
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: stopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} />;
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -379,8 +379,11 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
 export const stopHeld = stopConfirmed;
 /** 정지 잠금 보고는 왔는데 확인 근거가 모자람(조정 14:47 · 14:49 Codex P1-2): 단추 없이 무엇이 없는지 한 줄 */
-export const heldGap = (s: Live['state']) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? '속도 확인 못 함' : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+/** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
+const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
+export const REAL_UNAPPLIED = `서버 정지가 로봇에 닿는 연결이 아님 · ${FIELD_PHONE}`;   // 실기 speed null 도 같은 다음 할 일을 끝에(reviewer 15:19)
+export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
+  : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
   const a = leaseNow(r);
@@ -397,6 +400,8 @@ export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) 
 const noDrive = (c: Ctx, r: Robot) => r.sim === true ? (r.owner !== c.user.id ? '내 담당 시뮬 로봇만 조종할 수 있습니다.' : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
   : r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN' ? '내 담당 로봇만 조종할 수 있습니다.'
   : '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.';
+/** 풀린 뒤 키를 누른 채면 재개 못 함 */
+export const RESUME_NEUTRAL = '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다';
 const CHEV = <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m6 9 6 6 6-6" /></svg>;
 const CHECK_IC = { ok: <path d="M20 6 9 17l-5-5" />, blocked: <><path d="M12 8v4" /><path d="M12 16h.01" /><circle cx="12" cy="12" r="10" /></>, none: <path d="M5 12h14" /> };
 /** 시안 u4_4 순서 점검 줄 이름(readycheck checks 의 key 순서 그대로) */
@@ -611,9 +616,13 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
   // 잠금 확인됨(latched) 또는 풀린 뒤(잠금 아님 보고) · 내 조종권 · 연결. 잠김 보고는 왔으나 정지 확인 전에는 없음
   // 재개는 잠금이 풀렸다는 보고(latched false) 뒤에만(05 API: resume 은 잠금을 풀지 않고 잠긴 채면 거절 · Codex P2). 잠긴 동안은 정지 줄에 다음 할 일만
   const pausedRun = mine && online && s?.run?.status === 'PAUSED' ? s.run : null, paused = pausedRun && s?.latched === false ? pausedRun : null, rq = l.runReq;
-  const resumeBusy = !!paused && rq?.op === 'resume' && rq.run_id === paused.run_id && (rq.phase === 'sending' || rq.phase === 'sent');
+  // 보낸 때의 조종권(rev)이 바뀌면(다시 연결 · 새 lease) 「보내는 중」 을 풂(Codex b77e858c P2)
+  const sentRev = useRef<number | null>(null);
+  const resumeBusy = !!paused && rq?.op === 'resume' && rq.run_id === paused.run_id && (rq.phase === 'sending' || rq.phase === 'sent') && sentRev.current === l.rev;
   const resumeWhy = pausedRun && rq?.op === 'resume' && rq.run_id === pausedRun.run_id && rq.phase === 'rejected' ? runSay(rq.code ?? '', r.name) : '';
-  const resumeGo = () => { if (lentWhy) return say(lentWhy); if (!resumeBusy && paused) rt.run(r.id, 'resume', { run_id: paused.run_id }); };
+  // 새 중립(풀린 뒤 이 조종권으로 0 입력을 보냄 · rt neutral) 전에는 재개 꺼짐(05 API 재개 차례 · 에이전트 _safe · Codex 99003c5a P2)
+  const resumeWait = paused && !l.neutral ? RESUME_NEUTRAL : '';
+  const resumeGo = () => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && paused) { sentRev.current = l.rev; rt.run(r.id, 'resume', { run_id: paused.run_id }); } };
   const askNow = restart.live && latched, modeNow = !!modeAsk && modeBind.live;
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
   const openMode = (g?: GaitName) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
@@ -633,8 +642,11 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
     : d.unlockState === 'wait' ? `해제 대기 · 로봇이 정지를 확인하면 풀립니다.${d.refused ? ` ${d.refused}` : ''}`
     : lying ? '정지됨 · 엎드린 뒤 다리 힘을 뺐습니다' : '정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다';
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
-  const gap = heldGap(s), gapTag = gap && !d.stopLine ? `정지 잠금 · ${gap}` : null;
-  const lockTag = !mine && stopHeld(s) ? lockHow(c, r, l.holder ?? r.holder ?? null, can) : null;
+  const gap = heldGap(s, r.sim === true), gapTag = gap && !d.stopLine ? `정지 잠금 · ${gap}` : null;
+  // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
+  const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
+  // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
+  const lockTag = !mine && stopHeld(s) && d.stopLine?.tone !== 'bad' ? lockHow(c, r, l.holder ?? r.holder ?? null, can) : null;
   const offTag = can && d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 «조종 시작»을 다시 누르세요' : null;
   const hotTag = hotJ != null && hotJ >= 60 ? `${jointName(JOINTS[temps!.hot])} ${Math.round(hotJ)} °C · 경고` : null;
   const act = (name: ScreenAction['action']) => {
@@ -686,8 +698,8 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         : stopTag ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-stopped>{stopTag}{pausedRun && !paused ? ' · 잠금을 풀면 임무를 이어 갈 수 있습니다' : ''}</div>
         : lockTag ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-lock-how>{lockTag}</div>
         : gapTag ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-held-gap>{gapTag}</div>
-        : resumeWhy ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-resume-why>{resumeWhy}</div>
-        : d.stopLine ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: d.stopLine.tone === 'bad' ? '#ff4d4f' : d.stopLine.tone === 'ok' ? '#00c389' : '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-sd-stop-phase data-tone={d.stopLine.tone}>{d.stopLine.text}{gap && <span data-u4-gap-tail> · {gap}</span>}</div> : null}
+        : d.stopLine ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: d.stopLine.tone === 'bad' ? '#ff4d4f' : d.stopLine.tone === 'ok' ? '#00c389' : '#f2b705', fontSize: '14px', fontWeight: '800' }} role="status" data-sd-stop-phase data-tone={d.stopLine.tone}>{d.stopLine.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>
+        : resumeWhy ? <div className="g dk tag" style={{ left: '24px', top: line ? '92px' : '24px', color: '#ff4d4f', fontSize: '14px', fontWeight: '800' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null}
       <LiveMetrics s={online ? s : null} robot={r.id} top={(line ? 92 : 24) + (offTag || stopTag || lockTag || gapTag || d.stopLine || resumeWhy ? 46 : 0)} />{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{hotTag && <span data-u4-hotbub>{hotBub(jointName(JOINTS[temps!.hot]), hotJ!)}<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small></span>}{d.notes}</div>
       {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 50 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('bad') }}>경고 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
@@ -711,7 +723,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
       </div>
         : <div data-go="u4_9_stopped" className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
-      {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || undefined} data-u4-resume>{resumeBusy ? '재개 보내는 중…' : '임무 재개'}</button>}
+      {!latched && paused && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume>{resumeBusy ? '재개 보내는 중…' : '임무 재개'}</button>}
     </div>
       <div className={`ctl${locked ? ' dim' : ''}`}>
         <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy)) || undefined} title={driveWhy || undefined}
@@ -765,7 +777,7 @@ function Body({ c, r, d, can }: { c: Ctx; r: Robot; d: D; can: boolean }) {
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="fld xclose" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px', fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit', cursor: 'pointer' }} data-u4-restart-cancel onClick={restart.close}>취소</button>
           <button type="button" className="btnp" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px', fontFamily: 'inherit', border: '0', cursor: 'pointer' }} data-u4-restart-go
-            onClick={() => { if (askNow && !lentWhy) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
+            onClick={() => { if (askNow && !lentWhy && stopHeld(rt.get(r.id).state)) restart.go(d.unlockAsk); else restart.close(); }}>일어서기</button>
         </div>
       </div></>}
     {(tab === 'settings' || guide) && <><div className="veil" onClick={() => { setTab(tab === 'settings' ? 'drive' : tab); setGuide(false); }} />
