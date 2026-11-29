@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopReach, undelivered, useLive, type Live } from './rt';
+import { CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -129,26 +129,11 @@ export const SD_NOTE = {
   link: '서버 연결이 끊겨 입력 0이 로봇에 닿았는지 알 수 없습니다 · 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.',
   stop: '조종 입력을 0으로 보냈습니다. 정지 확인은 STOP 옆 상태를 보세요 · 잠금 해제 뒤 새로 누르세요.',
 };
-/** STOP 상태 한 줄: 입력 0 보냄(요청 중) / 정지 요청 접수 / 로봇 정지 확인 / 실패. «로봇 정지 확인»은 이 STOP 뒤 이 소켓에서 받은 새 세대 잠금(rt stop.latched)
- *  + 지금 보고가 ONLINE·잠김·출력(applied) 0·수평 속도 0 + 서버가 stop_applied true 를 알릴 때만(값 없음이면 «확인 안 됨») */
 /** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
 export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
 /** 사람 STOP 확인 = 서버가 마지막 STOP 을 에이전트가 적용했다고 보고(stop_applied true · 관문 열림) + restLatched. 05 API 「사람 STOP 확인은 true 일 때만」 */
 export const stopConfirmed = (s: Live['state']) => stopReach(s) === 'applied' && restLatched(s);
-export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): { tone: Tone; text: string } | null {
-  if (!p) return null;
-  const why = p.why ? ` (${p.why})` : '';
-  if (p.phase === 'failed') return { tone: 'bad', text: `정지 요청 실패 · 현장 확인${why}` };
-  if (p.phase === 'unsure') return { tone: 'bad', text: `정지 접수 확인 못함 · 현장 확인${why}` };
-  if (p.phase === 'sending') return { tone: 'warn', text: '입력 0 보냄 · 정지 요청 보내는 중' };
-  if (stopReach(s) === 'gate') return { tone: 'bad', text: GATE_STOP_TEXT };
-  const no = undelivered(p, s); if (no) return { tone: 'bad', text: no };
-  const reach = stopReach(s);
-  if (p.latched && (reach === 'applied' || reach === 'unknown') && restLatched(s))
-    return reach === 'applied' ? { tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' }
-      : { tone: 'warn', text: p.phase === 'fallback' ? STOP_UNKNOWN_TEXT.replace('받음', '받음(대체 경로)') : STOP_UNKNOWN_TEXT };   // 값이 없으면 이 STOP 의 잠금인지 모름(app-lx 08:23)
-  return { tone: 'warn', text: `정지 요청 접수${p.phase === 'fallback' ? '(대체 경로)' : ''} · 로봇 정지 확인 대기` };
-}
+export { stopLine } from './rt';   // STOP 상태 한 줄은 rt 에(앱 오류 안내 화면도 같은 글 · Codex 7cf00b95)
 /** 자세 멈춤(app-lx 검토 · 03:48): 일어서기 · 엎드리기 도중 STOP 을 받으면 몸이 그 자리에 붙잡히고 posture.state 는 TRANSITIONING 으로 남음.
  *  posture_result 가 STOPPED(계약 밖 · 서버가 보냄) 또는 FAILED 이면 «바꾸는 중» 이 아니라 멈춤으로 읽는다. 화면 글만 · 명령 · 이동 잠금은 그대로 */
 export const POSTURE_HALTED = '자세 멈춤 · 일어서기나 엎드리기로 다시';
@@ -296,7 +281,9 @@ const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).
 /** 화면 한 줄: 「vy +0.10 · 18:52:03 ~ 18:52:13 · 보낸 cmd 200 개」(끝나기 전 「~ 측정 중」 · 일찍 끝나면 까닭) */
 export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : ''}`;
 
-export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false) {
+/** stopText = STOP 뒤 입력 0 안내(화면마다 상태 줄 자리가 달라 바꿔 씀 · 로봇 탭은 U4_STOP_NOTE) */
+export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false, stopText: string = SD_NOTE.stop) {
+  const stopNoteText = useRef(stopText); stopNoteText.current = stopText;
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음(그리고 지금 공용 설정이 검증된 객체 — simTune(null) 로 비면 못 받음). 받기 전(앞 화면이 남긴 값 포함)·못 받으면 입력은 0 — 기본 상한 1.5 로 보내 서버가 거절·STOP 하지 않게(폰 drive.tsx 와 같게)
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
@@ -432,7 +419,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       if (typing(e.target) || e.repeat) { if (t && !k.has(e.code)) { k.set(e.code, -1); changed(); } return; }
       if (e.code !== 'Space' && cutMeas()) return;   // 측정 중 다른 키 = 측정 끝 · 0. 그 키는 적지 않아 다시 눌러야 움직임(반복 keydown 은 위에서 앞 세대로) · Space 는 아래 정지 길
       const gk = gaitKey(e); if (gk) { e.preventDefault(); (gaitAsk.current ?? gaitRef.current)(gk); return; }   // Shift+1~4 걷기 모드 · 이동 키가 아님(입력칸 · 반복은 위에서 거름)
-      if (e.code === 'Space') return zero(SD_NOTE.stop);   // STOP 은 App 머리줄이 보낸다 — 여기는 입력만 먼저 0
+      if (e.code === 'Space') return zero(stopNoteText.current);   // STOP 은 App 머리줄이 보낸다 — 여기는 입력만 먼저 0
       if (!t) return;
       if (!e.ctrlKey && !e.altKey) e.preventDefault();   // Ctrl·Alt 조합도 같은 누름으로 적는다(브라우저 단축키는 막지 않음)
       k.set(e.code, now());   // 잠긴 동안 누른 것도 적는다 — 해제(ready)되면 세대가 올라 앞 세대가 된다
@@ -460,7 +447,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 끊기면 0 을 보내고 조종권을 돌려준다 — 다시 연결돼도 «조종 시작»을 다시 누르고 새로 눌러야 움직인다(화면 안내와 같게)
   useEffect(() => { if (mine && (off || stale.current)) { zero(); rt.release(r.id); } }, [off, mine]);
   useEffect(() => { if (link === 'lost' || link === 'denied') zero(SD_NOTE.link); }, [link]);
-  useEffect(() => { if (l.stop) zero(SD_NOTE.stop); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
+  useEffect(() => { if (l.stop) zero(stopNoteText.current); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
   useEffect(() => { if (l.notice) setAsked(null); }, [l.notice]);
   useEffect(() => {
@@ -478,7 +465,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   }, [pose]);
   const askPose = (k: PoseKey) => { zero(); setPoseMsg(''); setPose({ k, prev: res?.request_id ?? null, at: rt.now() }); rt.posture(r.id, POSE[k].act, (bad) => { if (bad) { setPose(null); setPoseMsg(`${POSE[k].fail} · ${bad}`); } }); };   // 서버가 해제 요청을 거절(rt.unlock notice) — 대기 아님
 
-  const stopPress = useStopPress(() => { zero(SD_NOTE.stop); rt.stop(r.id); });   // pointerdown 즉시(RV-456 1)
+  const stopPress = useStopPress(() => { zero(stopNoteText.current); rt.stop(r.id); });   // pointerdown 즉시(RV-456 1)
   const stop = (big: boolean) => <button type="button" className="fh-stop" aria-label="비상 정지 · 이 로봇" data-sd-stop={big ? 'full' : 'panel'}
     style={big ? { minHeight: 120, minWidth: 320 } : { minHeight: 56, width: '100%' }} {...stopPress}>
     <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="none" stroke="#FFFFFF" strokeWidth="2" /><rect x="8" y="8" width="8" height="8" fill="#FFFFFF" /></svg>

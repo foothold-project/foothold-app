@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScreenState } from '../../../contracts/ts';
+import type { ScreenLeaseResult, ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state as rawState } from './fakeWs';
@@ -10,9 +10,10 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api } from '../api';
-import { FAIL_TEXT, rt } from '../rt';
+import { DECLINE_TEXT, FAIL_TEXT, USE_RECALL, rt } from '../rt';
+import { en } from '../lang';
 import { leaseGate } from '../screens/missionrun';
-import { LENT_BLOCKED } from '../screens/u4/robotu4';
+import { LENT_BLOCKED, U4_STOP_NOTE } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -502,5 +503,99 @@ describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + le
     click($('[data-seg="로봇 설정"]')!);
     expect($('[data-u4-cut]')).not.toBeNull();
     expect($('[data-u4-delete]')).not.toBeNull();
+  });
+});
+
+describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 줄 → 잠금 안내 → 실시간 정보 · 말풍선과 안 겹침 · 안내 한 곳', () => {
+  const stopNow = (applied: boolean | null) => {
+    mount('u-park', ON());
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
+    act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 1 })); });
+    expect(w.of('stop').length).toBe(1);
+    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: applied, latch_reason: 'USER_STOP' } as never); });
+    return { line: $('[data-sd-stop-phase]')!, latch: $('[data-u4-stopped]')!, col: $('[data-u4-leftcol]')!, metrics: $('[data-u4-metrics]')! };
+  };
+  it('잠김 · stop_applied true → 「로봇 정지 확인」 이 잠금 안내 위 · 실시간 정보는 둘 아래 · 셋이 한 칸에서 흐름으로 쌓임', () => {
+    const { line, latch, col, metrics } = stopNow(true);
+    expect(line.textContent).toContain('로봇 정지 확인');
+    expect(latch.textContent).toMatch(/^정지됨 · /);
+    expect(line.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(latch.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const el of [line, latch, metrics]) expect(el.parentElement).toBe(col);   // K5: 고정 46 px 대신 흐름 · 두 줄로 꺾여도 아래가 밀림
+    for (const el of [line, latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
+    expect(metrics.style.position).toBe('static');
+  });
+  it('왼쪽 위 칸 폭은 말풍선(left 58%) 앞에서 끝남 · 긴 잠금 경고도 그 안에서 줄바꿈(Codex P2 겹침)', () => {
+    const { col } = stopNow(true);
+    expect(col.style.left).toBe('24px');
+    expect(col.style.width).toBe('calc(58% - 36px)');
+    expect($('[data-u4-notes]')!.style.left).toBe('58%');
+  });
+  it('STOP 안내는 말풍선 한 곳 · 글은 왼쪽 위 줄을 가리킴 · 「STOP 옆」 은 화면에 없음(Codex P2)', () => {
+    stopNow(true);
+    expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
+    expect($('[data-u4-why]')!.textContent).not.toBe(U4_STOP_NOTE);
+    expect(document.body.textContent).not.toContain('STOP 옆');
+    expect(U4_STOP_NOTE).toContain('왼쪽 위');
+  });
+  it('잠김인데 stop_applied 가 true 가 아님(false · 없음) → 둘째 줄은 「정지 잠금」 · 「정지됨」 없음(Codex P2)', () => {
+    for (const v of [false, null]) {
+      const { line } = stopNow(v);
+      expect(line.textContent).not.toContain('로봇 정지 확인 ·');
+      expect($('[data-u4-stopped]')).toBeNull();   // 묶음: 정지 잠금 줄 · 「다시 시작」 은 stop_applied true 확인 뒤에만(조정 14:49 stopConfirmed) · 그 전에는 위 정지 줄 한 줄
+      expect($('[data-u4-leftcol]')!.textContent).not.toContain('정지됨');
+      act(() => root?.unmount()); root = null; box?.remove();
+    }
+  });
+});
+
+describe('[lead 13:19 · S10 cbf1a7ec] 거절 글은 lease.result.route(계약)로 · 없으면 한 글', () => {
+  const decline = (route?: 'OWNER' | 'ADMIN' | null) => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    const m: ScreenLeaseResult = { t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null, ...(route !== undefined ? { route } : {}) };
+    act(() => { w.recv(m); });
+    return rt.get('r7').notice;
+  };
+  it('route OWNER → 담당자가 거절했습니다', () => { expect(decline('OWNER')).toBe(DECLINE_TEXT.OWNER); expect(DECLINE_TEXT.OWNER).toBe('담당자가 거절했습니다.'); });
+  it('route ADMIN → 총괄이 거절했습니다', () => { expect(decline('ADMIN')).toBe(DECLINE_TEXT.ADMIN); expect(DECLINE_TEXT.ADMIN).toBe('총괄이 거절했습니다.'); });
+  it('route null · 없음(옛 서버) → 역할을 꾸미지 않은 한 글 · 조종권자 없음', () => {
+    for (const r of [null, undefined]) {
+      const t = decline(r);
+      expect(t).toBe(DECLINE_TEXT.none);
+      expect(t).not.toMatch(/조종권자|담당자|총괄|님이/);
+      act(() => root?.unmount()); root = null; box?.remove();
+    }
+  });
+  it('[reviewer 13:27 낮음] 계약 밖 route 값(\'X\')은 거름 → 한 글', () => {
+    mount('u-lee', ON({ leaseActions: 'request' }));
+    serve('r3', 'r1');
+    pick('Go2-7');
+    click(btn()!);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', error: null, route: 'X' } as any); });
+    expect(rt.get('r7').notice).toBe(DECLINE_TEXT.none);
+  });
+  it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
+    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
+  });
+});
+
+describe('[app-lx ②] 회수 순간 날아가던 cmd 의 NOT_ROBOT_OWNER 답은 화면에 빨간 글로 나오지 않음(코드: 콜백 없는 답은 버림)', () => {
+  it('보통 조종권자가 쥔 채 남의 cmd 답 거절이 와도 「담당자가 아닙니다」 · 경고 글 없음', () => {
+    mount('u-park', ON());
+    serve('r7', 'r3', 'r1');
+    pick('Go2-7');
+    act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
+    tick(200);
+    const id = w.of('cmd').slice(-1)[0]?.id;
+    expect(id).toBeTruthy();
+    act(() => { w.recv(lease('r7', null)); w.recv({ t: 'reply', id, ok: false, error: { code: 'NOT_ROBOT_OWNER', message: '로봇 접근 권한이 없습니다.', detail: { status: 403 } } } as never); });
+    expect(document.body.textContent).not.toContain('담당자가 아닙니다');
+    expect(document.body.textContent).not.toContain('로봇 접근 권한이 없습니다');
   });
 });

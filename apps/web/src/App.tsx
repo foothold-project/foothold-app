@@ -256,7 +256,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const robots = listed.map(withLive), net = rt.link();
   // 상태 구독은 볼 수 있는 로봇만: 총괄 전체, 운영 관리자는 담당 로봇(남의 로봇은 목록 요약만 — 구독하면 서버가 연결을 닫는다)
   const mine = listed.filter((r) => user.role === 'ORG_ADMIN' || r.owner === user.id).map((r) => r.id).join();
-  useEffect(() => { rt.connect(mine ? mine.split(',') : []); return () => rt.disconnect(); }, []);
+  useEffect(() => { rt.connect(mine ? mine.split(',') : []); return () => { if (!appDown.on) rt.disconnect(); }; }, []);   // 앱이 깨졌으면 안내 화면의 STOP · 나가기가 이 연결을 씀(닫기는 그 화면이 내려갈 때 · Codex gate-dialog P1)
   useEffect(() => rt.follow(mine ? mine.split(',') : [], fresh), [mine, fresh]);   // 목록 갱신으로 담당이 바뀌면 구독도(소켓은 그대로)
   // 원하는 탭(주소)과 보이는 탭을 나눈다: 보이는 탭은 렌더마다 지금 틀(PC/폰)에서 도출 — 폭이 바뀌어 틀에 없는 탭이면 첫 탭(B1)
   const [want, setWant] = useState(() => (toMission(location.hash), location.hash)), tab = tabFromHash(want, phone), sub = want.split('/')[2];

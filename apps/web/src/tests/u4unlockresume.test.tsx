@@ -202,8 +202,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(gap()).toBe('정지 잠금 · 출력 확인 못 함'); expect(how()).toBeNull();
     act(() => { push('r7', { applied: [0, 0, 0] }); });
     expect(gap()).toBeNull(); expect(how()).toContain('조종 시작');
-    const top = (el: HTMLElement) => parseFloat(el.style.top);
-    expect(top($('[data-u4-metrics]')!)).toBeGreaterThanOrEqual(top($('[data-u4-lock-how]')!) + 46);
+    // 왼쪽 위 줄 칸은 흐름으로 쌓음(012b268d): 실시간 칸이 풀 길 줄 뒤(아래)
+    expect($('[data-u4-lock-how]')!.compareDocumentPosition($('[data-u4-metrics]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect($('[data-u4-metrics]')!.parentElement).toBe($('[data-u4-lock-how]')!.parentElement);
   });
   // Codex 99003c5a P1: 조종권 없는 운영자가 누른 STOP 이 관문에 막혔는데 다른 까닭의 잠금이 확인 근거를 다 갖춰도 「STOP 이 닿지 않음」 경고가 풀 길 줄보다 이김
   it('조종권 없음 · 내 STOP 이 관문에 막힘 → 정지 줄 경고 · 풀 길 줄은 가려짐', () => {

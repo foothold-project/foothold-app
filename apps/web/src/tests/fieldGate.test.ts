@@ -15,6 +15,10 @@ it('stopReach: CLOSED 는 gate, stop_applied true 만 applied, false 는 other, 
   expect(stopReach(state('r1'))).toBe('unknown');
   expect(stopReach(state('r1', { field_gate: 'OPEN', stop_applied: null }))).toBe('unknown');
   expect(stopReach(null)).toBe('unknown');
+  // app-lx 09:57: 풀린 동안의 stop_applied(앞 STOP 이 남긴 true)는 읽지 않음
+  expect(stopReach(state('r1', { latched: false, stop_applied: true }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: null, stop_applied: false }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: true, stop_applied: true }))).toBe('applied');
 });
 
 const stop = { phase: 'sent' as const, at: 0, n: 1, g0: 1, conn: 1, rev: 0, latched: true as const };
@@ -66,4 +70,14 @@ it('미확인 글(한국어 · 영어 · 대체 경로)에는 「로봇 정지 �
     expect(e.toLowerCase()).not.toContain('stop confirmed');
     expect(e.toLowerCase()).not.toContain('confirmed');
   }
+});
+
+it('[reviewer 13:27 중] 풀린 뒤 남은 stop_applied true: stopReach unknown · STOP 줄은 「로봇 정지 확인」 · 「정지됨」 아님', () => {
+  const left = state('r1', { connection: 'ONLINE', latched: false, stop_gen: 2, stop_applied: true, applied: [0, 0, 0], speed: 0 });
+  expect(stopReach(left)).toBe('unknown');
+  const t = stopLine({ stop, state: left })?.text ?? '';
+  expect(t).not.toContain('로봇 정지 확인 ·');
+  expect(t).not.toContain('정지됨');
+  // 같은 값에 잠김만 true 면 확인(대조)
+  expect(stopLine({ stop, state: { ...left, latched: true } })?.text).toContain('로봇 정지 확인 ·');
 });
