@@ -9,7 +9,7 @@ import { App } from '../App';
 import { en, setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
-import { keptMission } from '../screens/missiontab';
+import { GAIT_TABLE, keptMission, roughEst, taskSeconds } from '../screens/missiontab';
 import u6AppCss from '../screens/missionsu6.app.css?raw';
 import u6Css from '../screens/missionsu6.css?raw';
 import pcPvCss from '../proto/pc.pv.css?raw';
@@ -61,6 +61,9 @@ let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
 
+/** 미리 확인 길이 m(시험이 바꿈) · 실행 시작 시각(GET /runs/{id}/history · 시험이 넣음) */
+let previewLen = 3;
+let runStarts: Record<string, string> = {};
 let calls: { method: string; path: string; q: URLSearchParams; body?: Record<string, unknown>; key?: string | null }[] = [];
 /** POST /assignments 답(시험이 바꿈). 기본 = 그 로봇 ACTIVE */
 let assignReply: (b: Record<string, unknown>) => Promise<Response> = async (b) => new Response(JSON.stringify({ id: `new-${b.robot_id}`, robot_id: b.robot_id, scenario_id: b.scenario_id, scenario_version: b.scenario_version, status: 'ACTIVE' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
@@ -115,7 +118,9 @@ function serve() {
     const m = path.match(/^\/scenarios\/(s\d)$/);
     if (m && method === 'PUT') { const x = ALL.find((s) => s.id === m[1])!; return ok({ ...x, ...body, version: x.version + 1 }); }
     if (m) { const x = effective?.id === m[1] && new URLSearchParams(qs).get('version') === String(effective.version) ? effective : ALL.find((s) => s.id === m[1]); return x ? ok(x) : new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 }); }
-    if (method === 'POST' && path === '/scenarios/preview') return ok({ reachable: true, points: [], segments: [], floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: 3, distance_note: '' });
+    if (method === 'POST' && path === '/scenarios/preview') return ok({ reachable: true, points: [], segments: [], floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: previewLen, distance_note: '' });
+    const rh = path.match(/^\/runs\/([^/]+)\/history$/);
+    if (rh && runStarts[rh[1]]) return ok({ id: rh[1], scenario_version_id: null, floor_id: 'f1', map_version_id: 'v1', scenario_name: '야간 순찰', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null, status: 'MOVING', started_at: runStarts[rh[1]], ended_at: null });
     if (path === '/actions') return ok([]);
     if (path === '/org/settings' && srv.org) return ok(srv.org);
     if (path === '/assignments') { const rid = new URLSearchParams(qs).get('robot_id');   // 서버처럼 robot_id 로 거른다
@@ -141,6 +146,7 @@ async function mount(hash: string, who = 'u-kim', robots = ROBOTS) {
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === who)} robots={robots} />); });
   await flush(); await flush();
 }
+afterEach(() => { previewLen = 3; runStarts = {}; });
 afterEach(() => { assignReply = async (b) => new Response(JSON.stringify({ id: `new-${b.robot_id}`, robot_id: b.robot_id, scenario_id: b.scenario_id, scenario_version: b.scenario_version, status: 'ACTIVE' }), { status: 201, headers: { 'Content-Type': 'application/json' } }); act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); keptMission.sel = ''; fresh(); leaving.ask = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
@@ -506,7 +512,7 @@ describe('임무 탭(W2)', () => {
     await click($('[data-new-mission]'));
     const gaits = $$('[data-setup-gait]');
     expect(gaits.length).toBe(3);
-    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')!.textContent).toBe('미확인'); expect(g.textContent).toContain('예상 시간'); }
+    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')!.textContent).toMatch(/^1 km 에 약 \d+ 분$/); expect(g.textContent).toContain('예상 시간'); }
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
     await click($('[data-setup-make]')); await flush();
     expect($('[aria-label="임무 편집"]')).toBeTruthy();
@@ -514,6 +520,78 @@ describe('임무 탭(W2)', () => {
     await click($('[data-back-list]'));
     await click($('[data-edit-mission]')); await flush();
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
+  });
+  it('W16 u6_2: 새 임무 걷기 모드마다 1 km 를 서버 표 속도로 걸은 약 시간(Classic 0.4 · Sport 0.8 · START 0.5 m/s) · 「미확인」 없음', async () => {
+    await mount('#/missions');
+    await click($('[data-new-mission]'));
+    const est = (g: string) => $(`[data-setup-gait="${g}"] [data-setup-est]`)!.textContent;
+    expect([est('classic'), est('sport'), est('start')]).toEqual(['1 km 에 약 42 분', '1 km 에 약 21 분', '1 km 에 약 33 분']);
+    expect($('[data-setup-gait="start"] [data-setup-why]')!.textContent).toBe('경로가 아직 없어 1 km 기준');
+    expect(en('1 km 에 약')).toBe('Per 1 km, about'); expect(en('경로가 아직 없어 1 km 기준')).toBe('No route yet · per 1 km');
+  });
+  it('W16 u6_3 ~ u6_5: 로봇을 안 고른 편집기 이 임무 칸 = 미리 확인 길이 · 걷기 모드별 약 범위 · 예상 끝 범위, 배터리는 「없음」 + 까닭', async () => {
+    previewLen = 1200;
+    await mount('#/missions');
+    await click($('[data-edit-mission]')); await flush();
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();   // 미리 확인은 손을 멈춘 뒤 400 ms(useDraftRoute)
+    expect($('[data-plan-len]')!.textContent).toBe('1.20');
+    // 걷기 = 1200 m ÷ (0.8 · 0.5 · 0.4 m/s) = 25 · 40 · 50 분, 할 일 = 사진 5 초 × 2 = 0 분
+    expect($('[data-plan-walk]')!.textContent).toBe('25~50 + 0');
+    const start = $$('.chip').map((c) => c.textContent!).find((t) => /^\d{2}:\d{2} ~ \d{2}:\d{2}$/.test(t))!.slice(0, 5);
+    const plus = (m: number) => { const [h, mm] = start.split(':').map(Number), d = new Date(); d.setHours(h, mm + m, 10, 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    expect($('[data-plan-eta]')!.textContent).toBe(`${plus(25)}~${plus(50)}`);
+    expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');
+    expect($('[data-plan-why]')!.textContent).toBe('로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.');
+    expect($$('[data-about]').length).toBe(2);
+    expect(en('약')).toBe('about'); expect(en('로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.')).toMatch(/^No robot/);
+  });
+  it('W16 u6_3: 지점이 없는 새 임무는 길이 · 예상 「없음」 + 까닭 한 줄', async () => {
+    await mount('#/missions');
+    await click($('[data-new-mission]')); await click($('[data-setup-make]')); await flush();
+    expect($('[data-plan-len]')!.textContent).toBe('없음'); expect($('[data-plan-walk]')!.textContent).toBe('없음');
+    expect($('[data-plan-why]')!.textContent).toBe('지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.');
+  });
+  it('W16 예상 표 값은 서버 schedule.py GAIT_TABLE_UNMEASURED · TASK_TABLE_UNMEASURED 와 같다 · 할 일 초는 서버 task_seconds 규칙', async () => {
+    const { readFileSync } = await import('node:fs');
+    const py = readFileSync(`${process.cwd()}/../server/fh_server/schedule.py`, 'utf8');
+    for (const [g, v] of Object.entries(GAIT_TABLE)) expect(py).toContain(`'${g}': {'speed_mps': ${v.speed_mps},`);
+    expect(py).toContain("TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0}");
+    const w = (wait_s?: number) => ({ ...wp(0, 0), wait_s });
+    const job = (steps: Mission['steps']): Record<string, Mission> => ({ m1: { ...M1, steps } });
+    expect(taskSeconds([w(), w()], job([{ action: 'PHOTO' }, { action: 'OPERATOR_CONFIRM' }]))).toBe(70);
+    expect(taskSeconds([w(), w(45)], job([{ action: 'WAIT', params: { seconds: 20 } }]))).toBe(65);   // 지점 wait_s 가 WAIT 초를 덮음
+    expect(taskSeconds([w()], job([{ action: 'WAIT' }, { action: 'SENSOR_LOG' }]))).toBe(40);   // 기본 30 · 10
+    expect(taskSeconds([w()], {})).toBeNull();
+    const r = roughEst(800, 60, 'sport', '10:00');
+    expect(r.walk_s).toBe(1000); expect(new Date(r.eta).getHours() * 60 + new Date(r.eta).getMinutes()).toBe(10 * 60 + 17);   // 10:00 + 1060 초
+  });
+  it('W16 u6_4: 노드 고르기 이름은 두 줄까지 감고(한 줄 … 자르기 아님) 온 이름은 title', async () => {
+    moreJobs = [{ ...M1, id: 'm9', name: '창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진' }];
+    try {
+      await mount('#/missions');
+      await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
+      const n = $('[data-node-job="m9"] [data-node-job-name]')!;
+      expect(n.title).toBe('창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진');
+      expect(n.style.whiteSpace).not.toBe('nowrap'); expect(n.getAttribute('style')).toMatch(/line-clamp: 2/);
+    } finally { moreJobs = []; }
+  });
+  it('W16 u6_1: 일정 칸 없이 도는 임무(로봇 current_run)는 시작 시각(GET /runs/{id}/history)부터 진행 막대 · 머리 「임무 N 건」 = 그린 막대 수 · 칸에 붙은 실행은 한 번만', async () => {
+    const t0 = new Date(Date.now() - 30 * 60_000).toISOString();
+    runStarts = { run1: t0, run2: t0 };
+    fresh(); srv.slots = [...srv.slots, { ...slot('sl9', 'r1', 'CONFIRMED', 0, 0, 23, 50), run_id: 'run2', run_state: 'STARTED' }];
+    const robots: Robot[] = [...ROBOTS.slice(0, 2), { ...ROBOTS[2], online: true, status: 'RUNNING', run: { id: 'run1', status: 'MOVING', scenario_name: '야간 순찰', progress: { done: 1, total: 2 } } },
+      { ...ROBOTS[0], id: 'r4', name: 'K-04', run: { id: 'run2', status: 'MOVING', scenario_name: '공정 순찰', progress: { done: 1, total: 4 } } }];
+    await mount('#/missions', 'u-kim', robots); await flush();
+    expect(calls.filter((c) => c.path === '/runs/run1/history').length).toBe(1);
+    expect(calls.filter((c) => c.path === '/runs/run2/history').length).toBe(0);   // 칸(sl9)이 그 실행을 이미 그림
+    const b = $('[data-run="run1"]')!;
+    expect(b.closest('[data-day-robot]')!.getAttribute('data-day-robot')).toBe('r3');
+    expect(b.className).toBe('bk kr'); expect(b.getAttribute('aria-label')).toBe('야간 순찰 1/2');
+    expect(b.title).toMatch(/^야간 순찰 · \d{2}:\d{2}~\d{2}:\d{2} · 진행 중$/);
+    expect(Number(b.dataset.w)).toBeGreaterThan(0);   // 30 분 전 시작 · 절반 → 약 1 시간 막대
+    expect($$('[data-run]').length).toBe(1);
+    expect($('[data-day-count]')!.textContent).toBe(`임무 ${$$('[data-slot]').length + $$('[data-run]').length} 건`);
+    expect(en(b.title)).toMatch(/ · Running$/);
   });
   describe('3D 지도 칸 (판에 모형)', () => {
     const size = (w: number, h: number) => {

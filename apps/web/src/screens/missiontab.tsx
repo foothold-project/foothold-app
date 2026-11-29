@@ -231,6 +231,34 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
 /** 표 값(아직 재지 않음)이면 값 옆 «추정» */
 export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'TABLE_UNMEASURED' ? <small className="mt-guess" data-guess title="재지 않은 표 값으로 낸 예상입니다">추정</small> : null);
 
+/** 로봇을 아직 고르지 않아 서버 예상(POST /estimates · robot_id 필수)이 없을 때 화면이 같은 표로 내는 «약» 예상(u6_2 ~ u6_5).
+ *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_UNMEASURED(걷기 속도) · TASK_TABLE_UNMEASURED(사진 5 초 · 사람 확인 30 초),
+ *  대기 · 기록 기본 초는 계약 WaitParams.seconds(30) · SensorLogParams.seconds(10). 서버 estimate 와 같은 셈(걷기 = 길이 ÷ 속도) */
+export const GAIT_TABLE: Record<Gait, { speed_mps: number }> = { classic: { speed_mps: 0.4 }, sport: { speed_mps: 0.8 }, start: { speed_mps: 0.5 }, ame2: { speed_mps: 0.5 } };
+const TASK_S: Record<string, number> = { PHOTO: 5, OPERATOR_CONFIRM: 30 }, WAIT_S = 30, LOG_S = 10;
+/** 할 일 초(서버 task_seconds 와 같은 규칙: 지점 wait_s 가 WAIT 초를 덮음). 할 일(임무)을 못 받았거나 모르는 동작이면 null.
+ *  ponytail: 서버는 지점에 고정된 임무 판의 단계로 세고, 화면은 받은 임무(최신 판) 단계로 센다 */
+export function taskSeconds(waypoints: ScenarioWaypoint[], jobs: Record<string, Mission>): number | null {
+  let t = 0;
+  for (const w of waypoints) {
+    const m = jobs[w.mission_id];
+    if (!m) return null;
+    for (const s of m.steps) {
+      const sec = (s.params as { seconds?: number } | undefined)?.seconds;
+      if (s.action === 'WAIT') t += w.wait_s || sec || WAIT_S;
+      else if (s.action === 'SENSOR_LOG') t += sec ?? LOG_S;
+      else if (TASK_S[s.action] != null) t += TASK_S[s.action];
+      else return null;
+    }
+  }
+  return t;
+}
+/** 길이(m) · 할 일 초 · 걷기 모드 · 시작(HH:MM) → 걷기 초 · 끝 시각. 끝 배터리는 로봇의 지금 배터리가 있어야 해 서버 예상(로봇을 고른 뒤)에만 */
+export function roughEst(length_m: number, task_s: number, gait: Gait, start: string) {
+  const walk_s = length_m / GAIT_TABLE[gait].speed_mps;
+  return { walk_s, task_s, eta: new Date(Date.parse(isoAt(start)) + (walk_s + task_s) * 1000).toISOString() };
+}
+
 /** 일정 칸 상태: 시작 · 마감(오늘) · 로봇 · 걷기 모드 → 가용 · 예상 · 일정 추가 · 오늘 일정(겹침 표시) */
 /** 예상 응답의 혼잡 시간 겹침(서버 local/robot-admin-1129 새 칸 · 계약 ts 에 아직 없음). 옛 서버 · 모양이 다르면 빈 목록 */
 export type BusyOverlap = { label: string; start: string; end: string };

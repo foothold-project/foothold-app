@@ -12,7 +12,7 @@ import './missionsu6.app.css';
 import type { BusyHour, Estimate, MapVersion, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf, tagOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
-import { robotStatus, type Robot, batPct } from '../fake';
+import { robotStatus, runOn, type Robot, batPct } from '../fake';
 import type { Ctx } from '../screens';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { rt, useLive } from '../rt';
@@ -21,7 +21,7 @@ import { floorName, floorsOf, useTree, type Place } from './maps';
 import { approvedMapPlaces, purposeOf } from './mapbase';
 import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
-import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import { DAY_FROM, DAY_TO, GAIT_TABLE, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
@@ -409,7 +409,20 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
   const [now, setNow] = useState(() => new Date()), [page, setPage] = useState(0);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
   const slots = p.slots ?? [];
-  const lo = Math.floor(Math.min(DAY_FROM, ...slots.map((x) => hourOf(x.start)))), hi = Math.ceil(Math.max(DAY_TO, ...slots.map((x) => hourOf(x.end))));
+  // 진행 중 임무(u6_1): 일정 칸 없이 도는 실행(데모 하루 일과 · 바로 실행)은 로봇 목록 current_run 으로 알고, 시작 시각은 GET /runs/{id}/history.started_at.
+  // 일정 칸에 붙은 실행(slot.run_id)은 그 칸 막대가 이미 그린다. 막대 끝 = 지점 진행(done/total)으로 늘린 «약» 끝, 진행 0 이면 지금
+  const going = !p.slots ? [] : robots.filter((r) => r.run && runOn(r) && !slots.some((x) => x.run_id === r.run!.id)), goKey = going.map((r) => r.run!.id).join(',');
+  const [starts, setStarts] = useState<Record<string, string | null>>({});
+  // 받는 중에 다른 실행이 더해져도 앞 답을 버리지 않는다(실행 id 마다 한 번만 묻고 답은 늘 넣음)
+  useEffect(() => {
+    for (const r of going) { const id = r.run!.id; if (id in starts) continue;
+      setStarts((o) => ({ ...o, [id]: null }));
+      api.runHistory(id).then((h) => setStarts((o) => ({ ...o, [id]: h.started_at })), () => {}); }
+  }, [goKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const runs = going.flatMap((r) => { const run = r.run!, st = starts[run.id]; if (!st) return [];
+    const t0 = Date.parse(st), t = now.getTime(), { done, total } = run.progress, end = done > 0 && total > 0 && t > t0 ? Math.max(t, t0 + ((t - t0) * total) / done) : t;
+    return [{ id: run.id, robot_id: r.id, name: run.scenario_name, start: st, end: new Date(end).toISOString(), done, total }]; });
+  const lo = Math.floor(Math.min(DAY_FROM, ...slots.map((x) => hourOf(x.start)), ...runs.map((x) => hourOf(x.start)))), hi = Math.ceil(Math.max(DAY_TO, ...slots.map((x) => hourOf(x.end)), ...runs.map((x) => hourOf(x.end))));
   const HOURS = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i), span = hi - lo;
   const f = (iso: string) => (hourOf(iso) - lo) / span, at = f(now.toISOString());
   const X = (k: number) => `calc(78px + (100% - 112px) * ${k})`, W = (k: number) => `calc((100% - 112px) * ${k})`;
@@ -427,7 +440,7 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
   return <div className="pane tl" aria-label="오늘 일정">
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <span className="row" style={{ gap: '12px' }}><span className="ttl" style={{ fontSize: '18px' }}>오늘 일정</span>
-        <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {slots.length} 건</span></span><Pager n={all.length} per={ROWS} at={page} go={setPage} label="로봇 줄" /></span>
+        <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {slots.length + runs.length} 건</span></span><Pager n={all.length} per={ROWS} at={page} go={setPage} label="로봇 줄" /></span>
       <span className="row lab" style={{ gap: '16px' }} data-legend>{LEGEND.map(([t, s]) => <span key={t} className="leg"><i style={s} data-leg={t === '점검' ? 'k5' : undefined} />{t}</span>)}
         {plans.length > 0 && <span className="leg"><i style={{ border: '1.5px dashed #4c9bff' }} />재배정안</span>}</span>
     </div>
@@ -436,6 +449,9 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
       {rows.map((r, k) => <div key={r.id} data-day-robot={r.id} style={{ display: 'contents' }}>
         <div style={{ position: 'absolute', left: '0', top: `${34 + k * 46}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}><span translate="no">{r.name}</span>{r.bad && <Ic d={IC.warn} s={15} />}</div>
         {slots.filter((x) => x.robot_id === r.id).map((x) => bar(x, 30 + k * 46))}
+        {runs.filter((x) => x.robot_id === r.id).map((x) => { const a = f(x.start), w = Math.max(0, f(x.end) - a);
+          return <div key={x.id} className="bk kr" data-run={x.id} data-x={a} data-w={w} style={{ left: X(a), width: W(w), top: `${30 + k * 46}px` }}
+            title={`${x.name} · ${hm(x.start)}~${hm(x.end)} · 진행 중`} aria-label={`${x.name} ${x.done}/${x.total}`}>{w * 1736 < 40 ? '' : x.name}</div>; })}
         {plans.filter((x) => x.robot_id === r.id).map((x) => <div key={x.id} className="bk k4" data-fix-plan={x.id} style={{ left: X(f(x.start)), width: W(Math.max(0, f(x.end) - f(x.start))), top: `${30 + k * 46}px` }}>{(x.scenario_id && names(x.scenario_id)) || '임무'}</div>)}
       </div>)}
       {at >= 0 && at <= 1 && <>
@@ -595,8 +611,10 @@ function Setup({ robots, maps, cancel, p, close, make }: { robots: Robot[]; maps
             style={{ height: 'auto', padding: '22px 20px', alignItems: 'flex-start', ...(on ? { borderColor: 'rgba(0,195,137,.55)', background: 'rgba(0,195,137,.09)' } : {}) }}>
             <span style={{ marginTop: '1px', color: on ? '#00c389' : '#9aa19d' }}><Ic d={IC.mount} s={19} /></span>
             <div style={{ flex: '1', textAlign: 'left' }}><b style={{ fontSize: '15.5px' }}>{MODE[g][0]}</b><div className="lab" style={{ marginTop: '5px', lineHeight: '1.5', fontSize: '13.5px' }}>{MODE[g][1]}</div>
-              <div className="row" style={{ gap: '8px', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--line)' }}><span className="lab">예상 시간</span><b style={{ fontSize: '15px' }} data-setup-est>미확인</b>
-                <span className="lab" style={{ marginLeft: 'auto' }} data-setup-why>임무를 만든 뒤 예상</span></div></div></button>; })}
+              <div className="row" style={{ gap: '8px', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--line)' }}><span className="lab">예상 시간</span>
+                {/* 새 임무라 경로가 없다 · 1 km 를 이 모드 표 속도(GAIT_TABLE = 서버 GAIT_TABLE_UNMEASURED)로 걸은 «약» 시간 */}
+                <b style={{ fontSize: '15px' }} data-setup-est><span>1 km 에 약</span> <span className="num">{mins(1000 / GAIT_TABLE[g].speed_mps)}</span> <span>분</span></b>
+                <span className="lab" style={{ marginLeft: 'auto' }} data-setup-why>경로가 아직 없어 1 km 기준</span></div></div></button>; })}
       </div>
       <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '10px', lineHeight: '1.55', fontSize: '13.5px', padding: '14px 16px', borderRadius: '14px', background: 'rgba(255,255,255,.03)', border: '1px solid var(--line)' }}>
         <Ic d={IC.clock} s={18} /><span>모드는 로봇이 서 있을 때만 바뀝니다. 임무 중에는 고른 모드로 끝까지 걷습니다.</span></div>

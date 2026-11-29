@@ -217,8 +217,9 @@ export function NodePane({ e, x, route, p, setSel, pickJob, mini }: { e: Edit; x
     </div>
     <div style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}><div className="ttl" style={{ fontSize: '17px', marginBottom: '12px' }}>노드 고르기</div>
       {jobs.map((j) => <button key={j.id} type="button" className="row" disabled={e.ro} data-node-job={j.id} onClick={() => pickJob(j)}
-        style={{ width: '100%', height: '46px', gap: '10px', padding: '0 12px', borderRadius: '12px', marginBottom: '6px', border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)', fontSize: '14px', fontWeight: '700' }}>
-        <span className="mu2"><Ic d={jobIc(j)} /></span><span style={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={j.name}>{j.name}</span></button>)}
+        style={{ width: '100%', minHeight: '46px', gap: '10px', padding: '6px 12px', borderRadius: '12px', marginBottom: '6px', border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)', fontSize: '14px', fontWeight: '700' }}>
+        {/* 긴 이름은 두 줄까지 감고(그 뒤는 …) 온 이름은 title */}
+        <span className="mu2" style={{ flex: 'none' }}><Ic d={jobIc(j)} /></span><span style={{ minWidth: 0, textAlign: 'left', lineHeight: '1.3', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' }} title={j.name} data-node-job-name>{j.name}</span></button>)}
       {!jobs.length && <Why>임무(할 일)가 없습니다.</Why>}</div>
     <div className="g dk" style={{ position: 'absolute', left: '300px', bottom: '22px', height: '46px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }}>
       <Ic d={IC.node} />목록 · 지도와 같은 임무입니다. 노드를 끌어 놓으면 지도 경로도 바뀝니다.</div>
