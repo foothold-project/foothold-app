@@ -11,7 +11,7 @@ import { fleetRow } from './fleetRow';
 import { FakeWS, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
-import { api } from '../api';
+import { api, voiceFeature } from '../api';
 import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NO_SERVER, VOICE_REAL_DRIVE, VOICE_STALE, VOICE_WHY } from '../voice';
 import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
@@ -249,6 +249,17 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(talkBtn()).not.toBeNull();
     feat = false; await act(async () => { await api.session(); });   // 칸이 아예 없는 서버 = false
     expect(talkBtn()).toBeNull();
+  });
+
+  it('로그인 답에는 기능 칸이 없어 로그인 뒤 GET /auth/session 의 features.voice 를 읽음 (계약 SessionFeatures · 25846c07)', async () => {
+    voiceOn = false; await act(async () => { await api.session(); }); expect(voiceFeature.get()).toBe(false);
+    voiceOn = true;
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (String(url).endsWith('/auth/login')
+      ? new Response(JSON.stringify({ id: 'u', username: 'u', display_name: 'u', role: 'OPERATOR', locked: false, robot_ids: [], created_at: '2026-11-29T00:00:00Z', csrf_token: 'c' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : base(url, init)));
+    await act(async () => { await api.login('u', 'p'); }); await flush();
+    expect(voiceFeature.get()).toBe(true);
   });
 
   it('폰도 features.voice 가 없으면 말하기 단추 없음', async () => {
