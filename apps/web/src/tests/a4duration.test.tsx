@@ -87,7 +87,7 @@ describe('A4 요청 기간', () => {
     expect(rt.get('r7').lease).toBeNull();
     expect(rt.get('r7').notice).toBe(PERIOD_END);
   });
-  it('PERMANENT 수락: 수락 답이 오면 PATCH /robots/{id} owner_user_id = 요청자 · 다른 기간은 PATCH 없음', async () => {
+  it('PERMANENT 수락: 담당 바꾸기는 서버 몫(894578c7 · 한 트랜잭션) · 화면은 PATCH 를 보내지 않음 · 안내 글 없음', async () => {
     const save = vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
     try {
       mount('u-kim', ON()); serve('r7');
@@ -98,7 +98,9 @@ describe('A4 요청 기간', () => {
       act(() => { w.recv({ ...ask('PERMANENT'), request_id: 'q2' }); });
       act(() => { rt.respond('r7', true); });
       await act(async () => {});
-      expect(save).toHaveBeenCalledWith('r7', { owner_user_id: 'u-lee' });
+      expect(w.of('lease.respond').map((m) => m.accept)).toEqual([true, true]);
+      expect(save).not.toHaveBeenCalled();
+      expect(rt.get('r7').notice ?? '').not.toContain('담당자는 바뀌지 않았습니다');
     } finally { save.mockRestore(); }
   });
   it('[변이 D3] 폰 조종 화면 「조종권 요청」(data-u1-lease) → 기간 창 · 고르기 전 보냄 0 · 고르면 duration', () => {

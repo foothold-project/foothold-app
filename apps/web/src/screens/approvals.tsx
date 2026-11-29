@@ -20,7 +20,8 @@ const known = (k: string) => k in KIND;
 const STATUS: Record<string, { tone: Tone; text: string }> = {
   PENDING: { tone: 'warn', text: '대기' }, APPROVED: { tone: 'ok', text: '승인' }, REJECTED: { tone: 'bad', text: '반려' },
   CANCELED: { tone: 'off', text: '취소' }, STALE: { tone: 'bad', text: '적용 불가(지도가 바뀜)' } };
-const status = (s: string, kind?: string) => (s === 'STALE' && kind === 'SCENARIO_ASSIGNMENT' ? { tone: 'bad' as Tone, text: '적용 불가(배정 대상이 바뀜)' } : STATUS[s] ?? { tone: 'off' as Tone, text: '알 수 없는 상태' });
+// 조종권 요청 STALE = 30 초 안에 답 없음(서버 close_lease_request · A4 #643) · 지도 · 배정 까닭 아님
+const status = (s: string, kind?: string) => (s === 'STALE' && kind === 'SCENARIO_ASSIGNMENT' ? { tone: 'bad' as Tone, text: '적용 불가(배정 대상이 바뀜)' } : s === 'STALE' && kind === LEASE ? { tone: 'off' as Tone, text: '시간 지남(답 없음)' } : STATUS[s] ?? { tone: 'off' as Tone, text: '알 수 없는 상태' });
 
 // 받은 값 모양 검사 — 어긋난 응답이 화면(머리줄·STOP 포함)을 깨뜨리지 않게 오류 한 줄로만.
 // 층·시나리오를 완전 삭제하면 끝난 결재의 target.id·판 번호·scenario_id·floor_id 가 null(§5.1) — 이름은 «삭제된 …: 이름»으로 온다
@@ -212,7 +213,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
       <Line k="요청자"><span>{d.requester.display_name}</span></Line>{lp.duration && <Line k="기간"><span data-lease-duration>{DURATION_NAME[lp.duration as Duration] ?? lp.duration}</span></Line>}<Line k="결과"><span>{status(d.status, d.kind).text}</span></Line>
       <Line k="요청 시각"><span>{when(d.created_at)}</span></Line>{d.decided_at && <Line k="답한 시각"><span>{when(d.decided_at)}</span></Line>}
       {open && <p className="lv-note" data-lease-where>조종권 요청은 알림 창에서 수락하거나 거절합니다.</p>}</div>}
-    {d.status === 'STALE' && <p className="fh-msg" role="alert">{ap ? `${STALE_ASSIGN} ${mine ? '' : '요청자가 다시 요청해야 합니다.'}` : `요청 이후 지도가 바뀌어 이 요청은 더 이상 적용할 수 없습니다. ${mine ? '새 승인 판에서 다시 요청하세요.' : '요청자가 새 승인 판에서 다시 요청해야 합니다.'}`}</p>}
+    {d.status === 'STALE' && !lp && <p className="fh-msg" role="alert">{ap ? `${STALE_ASSIGN} ${mine ? '' : '요청자가 다시 요청해야 합니다.'}` : `요청 이후 지도가 바뀌어 이 요청은 더 이상 적용할 수 없습니다. ${mine ? '새 승인 판에서 다시 요청하세요.' : '요청자가 새 승인 판에서 다시 요청해야 합니다.'}`}</p>}
     {p && !target && <p className="lv-note" data-gone>요청한 지도 판이 층과 함께 완전 삭제되어 비교할 수 없습니다.</p>}
     {p && target && (v ? <Compare v={v} list={p.base_version_number != null && d.base_ref?.id ? [{ id: d.base_ref.id, number: p.base_version_number }] : []} cancel={cancel}
         gone={() => { setV(null); setVErr('비교할 판을 찾을 수 없습니다.'); }} />

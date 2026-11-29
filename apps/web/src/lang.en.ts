@@ -152,7 +152,7 @@ export const EN: Record<string, string> = {
   '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
   '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery',
   '담당 없음': 'No owner', '알 수 없음': 'Unknown', '운영 관리자': 'Operator', '최고 관절 온도': 'Hottest joint', '마지막 화면': 'Last frame',
-  '현장 승인 뒤 보임': 'Shown after field approval',
+  '현장 승인 뒤 보임': 'Shown after field approval', '시간 지남(답 없음)': 'Timed out (no answer)', '조종권 기간 끝': 'Control period ended', '담당 바뀜': 'Owner changed',
   '카메라 신호 없음': 'No camera signal', '라이다 신호 없음': 'No LiDAR signal', '뎁스 카메라 신호 없음': 'No depth signal', '로봇 상태를 확인하는 중입니다': 'Checking robot status',
   '기동 잠금': 'Boot latch', '사람 정지': 'Stopped by a person', '장치 고장': 'Device fault', '권한 확인 늦음': 'Permission check late', '조종권 끝남': 'Control ended', '기타': 'Other', '까닭 미상': 'Reason unknown',
   '선택한 로봇 강조': 'Selected robot highlighted', '작은 지도 · 두 번 누르면 지도 보기': 'Mini map · double-click for map',
@@ -295,7 +295,6 @@ export const EN: Record<string, string> = {
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',
   '계속 · 담당자를 나로 바꿈(총괄 결재)': 'Permanent · you become the owner (admin approves)', '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다': 'Your requested time is up. Control went back to the owner.',
-  '조종권은 넘겼지만 담당자는 바뀌지 않았습니다. 로봇 설정에서 담당자를 바꾸세요.': 'Control was handed over, but the owner is unchanged. Change the owner in robot settings.',
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',

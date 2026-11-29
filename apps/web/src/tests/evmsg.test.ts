@@ -28,6 +28,11 @@ describe('[A20 · S8] 사건 글 영어(message_code → 영어)', () => {
   ])('배터리 사건은 앱의 정수 표시 규칙을 쓴다 (%j)', (params, remaining) => {
     expect(enMessage('BATTERY_LOW', { robot: 'Go2-7', ...params })).toBe(`Go2-7 battery is low. Battery left: ${remaining}.`);
   });
+  it('[A4 #643] 조종권 기간 끝 · 담당 바뀜(894578c7 새 코드 · 계약 MessageCode 가 받기 전에도)', () => {
+    expect(enMessage('LEASE_PERIOD_END', { time: '22:01', robot: 'Go2-7' })).toBe('The requested period ended, so the Go2-7 lease went back to its owner.');
+    expect(enMessage('LEASE_OWNER_CHANGED', { time: '22:01', person: 'Kim', robot: 'Go2-7' })).toBe("Go2-7 owner changed on Kim's approval.");
+    expect(enMessage('LEASE_OWNER_CHANGED', {})).toBe("robot owner changed on operator's approval.");
+  });
   it('코드 없음 · 모르는 코드 = null (화면은 서버 한국어 문장)', () => {
     expect(enMessage(null, null)).toBeNull(); expect(enMessage('NO_SUCH', {})).toBeNull();
   });
