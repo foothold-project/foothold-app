@@ -1,0 +1,15 @@
+// GATE 78a07f21 R04: 폰 세로(360 · 390)에서 SITTING 칩 「앉아 있음」 글 폭이 0px(상태 글부터 줄이는 규칙) · 영어 폰 기록 aria 「클립과 관절 재현 보기」 미번역
+import { describe, expect, it } from 'vitest';
+import { en } from '../lang';
+import css from '../screens/u1.app.css?raw';
+import drive from '../drive.tsx?raw';
+
+describe('GATE 78a07f21', () => {
+  it('R04: 앉아 있음 칩은 줄이지 않음(data-keep · flex:none) · 이름이 대신 줄어듦', () => {
+    expect(drive).toContain("text: '앉아 있음', keep: true");
+    expect(drive).toContain("data-keep={chipNow.keep ? '' : undefined}");
+    expect(css).toContain('.u1d .u1-chip .u1-st[data-keep]{flex:none}');
+    expect(css.indexOf('.u1-st[data-keep]{flex:none}')).toBeGreaterThan(css.indexOf('.u1d .u1-chip .u1-st{flex:0 1000 auto'));
+  });
+  it('폰 기록 aria 영어', () => { expect(en('클립과 관절 재현 보기')).toBe('View clip and joint replay'); });
+});

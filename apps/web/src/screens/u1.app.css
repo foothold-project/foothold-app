@@ -189,6 +189,8 @@
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 넘치면 상태 글부터 줄임표(줄이는 몫 1000 : 이름 1 · 390 에서 이름이 「K..」 로 잘리던 것 · mai 23:47). 상태 글이 다 줄어도 넘치는 긴 이름만 이름을 줄임 */
 .u1d .u1-chip .u1-st{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 자세처럼 안전에 드는 상태 글(앉아 있음)은 줄이지 않고 이름을 줄임 (GATE 78a07f21 R04 · 세로 360 · 390 에서 0px) */
+.u1d .u1-chip .u1-st[data-keep]{flex:none}
 /* 아래 시트(지도 · 목표 등 · drive.css .fh-sheet 좌우 · 아래 8)가 오른쪽 아래 정지(오른 12 · 아래 12 · 92 × 68)에 글이 가리던 것(폰 단추 점검 11/29).
    가로: 시트 오른쪽 끝을 정지 왼쪽 틈 8 로(위로 올리면 오른쪽 열 «조종 끝내기» 를 덮음). 세로: 폭은 그대로, 아래 끝을 정지 위 틈 8 로 */
 .dv-stage:has(>.u1d)>.fh-sheet{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))}

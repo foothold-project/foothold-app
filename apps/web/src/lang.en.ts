@@ -964,7 +964,7 @@ export const EN: Record<string, string> = {
   '지금 장면을 남겼습니다': 'Moment saved', '클립이 준비됐습니다.': 'The clip is ready.', '영상 없이 기록만 남겼습니다.': 'Saved a record without video.', '메모(200 자까지)': 'Memo (up to 200 characters)',
   '영상 클립 · 메모 · 남긴 사람': 'Video clip · memo · saved by', '의 10 초 전부터 5 초 뒤까지': '· from 10 s before to 5 s after', '클립은 서버가 만듭니다. 묶음은 「임무」 로 들어갑니다.': 'The server makes the clip. It goes into the «Missions» group.',
   '남기는 중…': 'Saving…', '아직 기록이 없습니다': 'No history yet', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.': 'Missions you run and alerts that occur appear here in time order.', '조종 화면으로': 'Back to drive screen',
-  '이 등급의 기록이 없습니다.': 'No records at this level.', '이 로봇의 기록이 아직 없습니다.': 'No history for this robot yet.', '고른 알림': 'Selected alert', '클립 · 눌러서 보기': 'Clip · tap to view', '클립 보기': 'View clip',
+  '이 등급의 기록이 없습니다.': 'No records at this level.', '이 로봇의 기록이 아직 없습니다.': 'No history for this robot yet.', '고른 알림': 'Selected alert', '클립 · 눌러서 보기': 'Clip · tap to view', '클립 보기': 'View clip', '클립과 관절 재현 보기': 'View clip and joint replay',
   '· 이 기록의 사람': '· person on this record', '사건 영상 만들기는 아직 서버에 없습니다.': 'The server cannot make event videos yet.', '관절 기록 재생은 아직 서버에 없습니다.': 'The server cannot replay joint logs yet.',
   '서버가 클립을 만드는 중입니다.': 'The server is making the clip.', '클립을 만들지 못했습니다.': 'Could not make the clip.', '클립이 아직 없습니다.': 'No clip yet.', '클립 닫기': 'Close clip', '클립 · 재현': 'Clip · replay',
   '사건 기준 시각': 'Event reference time', '0 초 사건': '0 s event', '값을 받지 못했습니다': 'Could not load the value', '시뮬 속도 상한': 'Sim speed limits',
