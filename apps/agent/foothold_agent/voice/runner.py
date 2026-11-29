@@ -29,7 +29,8 @@ class Local:
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
         self.model = WhisperModel(model_dir, device='cpu', compute_type='int8', cpu_threads=threads)
-        self.prompt = '헤이 ' + names[0] + '.'
+        # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
+        self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
     def __call__(self, pcm):
         import numpy as np

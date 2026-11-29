@@ -306,7 +306,8 @@ def local():
 
 
 @pytest.mark.parametrize('name, kinds', [
-    ('wake_forward', ['wake', 'command']), ('wake_stop', ['wake', 'command']),
+    ('wake_forward', ['wake', 'command']), ('wake_stop', ['wake', 'stop']), ('wake_jeongji', ['wake', 'stop']),
+    ('wake_jeonjin', ['wake', 'command']), ('wake_unknown', ['wake', 'command']),
     ('wake_oneshot_forward', ['command']), ('wake', ['wake']),
     ('no_wake_forward', []), ('no_wake_chat', []), ('other_name', []),
 ])
@@ -437,3 +438,26 @@ def test_missing_snapshot_fails_closed_for_motion(h):
     assert run(h, actor(h).execute(FORWARD, mark=('unavailable',))) == 'stale'
     assert not moved(h, before)
     assert run(h, actor(h).execute({'transcript': '멈춰', 'command': 'stop'}, mark=('unavailable',))) == 'stopped'
+
+
+@pytest.mark.parametrize('name', ['wake_stop', 'wake_jeongji'])
+def test_recorded_stop_latches_with_server_down(h, local, name):
+    # Codex 재검토 P1: 실제 녹음의 정지 말이 서버 없이 로봇 안에서 잠김까지 가야 한다.
+    path = AUDIO / f'{name}.wav'
+    if not path.exists():
+        pytest.skip(f'녹음 파일 없음: {path}')
+    relay = fake_relay([RelayError('SERVER_UNREACHABLE')] * 3)
+    r, _ = drive_runner(h, local, relay, sound.read_wav(str(path)) + quiet(1))
+    assert relay.sent == [] and h.hub.session.core.latch, r.log
+
+
+@pytest.mark.parametrize('alias', ['정지', '스톱'])
+def test_stop_phrase_wins_over_a_colliding_name(alias):
+    flow = Flow({b'1': alias}.get, [alias], now=Clock())
+    assert flow.step(b'1') == ('stop', b'1')
+
+
+@pytest.mark.parametrize('text', ['정지해 주세요', '멈춰 주세요', '그만해 주세요', '멈춰주세요', '스톱해 주세요'])
+def test_polite_stop_without_name(text):
+    from foothold_agent.voice.wake import stop_phrase
+    assert stop_phrase(text)

@@ -155,10 +155,11 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
         if not HEX32.fullmatch(remote_key):
             return 1, '양쪽 다 키 없음 (foothold.env 줄 없음 · Jetson 파일 없음 또는 600 아님)'
         env_set(env_path, remote_key.lower())
-        moved, expect = 'Jetson → foothold.env', remote_key  # Jetson 파일은 받은 그대로 (대소문자) 견준다
+        moved, expect = 'Jetson → foothold.env', None
+        raw = r.stdout  # Jetson 파일은 받은 바이트 그대로 견준다 (대소문자 · 끝 줄바꿈 유무)
     r = ssh(host, f'sha256sum < {q}', None, run)
     # Jetson 쪽은 「값 + 줄바꿈」 의 해시
-    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256((expect + '\n').encode()).hexdigest().encode()]
+    same = r.returncode == 0 and r.stdout.split()[:1] == [hashlib.sha256(raw if expect is None else (expect + '\n').encode()).hexdigest().encode()]
     return (0 if same else 1), f'{moved} · 양쪽 {"같음" if same else "다름"} (32 hex · 값은 찍지 않음)'
 
 
@@ -207,7 +208,14 @@ def main(argv=None):
             code |= not ok
         if args.env:
             value = env_get(args.env)
-            ok = value is not None and bool(HEX32.fullmatch(value))
+            try:
+                st = os.stat(args.env)
+                private = stat.S_ISREG(st.st_mode) and not st.st_mode & 0o077
+            except OSError:
+                private = False
+            if not private:
+                print('foothold.env 못 씀: 600 인 보통 파일이 아님 (chmod 600) · ' + args.env)
+            ok = private and value is not None and bool(HEX32.fullmatch(value))
             print(f'{ENV_KEY}: ' + (f'있음 (길이 {len(value)})' if value else '없음') + ('' if ok or not value else ' · 꼴 틀림') +
                   ' · ' + args.env)
             code |= not ok

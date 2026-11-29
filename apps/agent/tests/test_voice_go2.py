@@ -399,3 +399,17 @@ def test_key_check_needs_a_target():
     with pytest.raises(SystemExit) as error:
         go2_key.main(['check'])
     assert error.value.code == 2
+
+
+def test_key_check_env_rejects_readable_file(tmp_path, capsys):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\n')
+    os.chmod(env, 0o644)
+    assert go2_key.main(['check', '--env', str(env)]) == 1
+    assert '600' in capsys.readouterr().out
+
+
+def test_key_sync_pull_without_trailing_newline(tmp_path):
+    fake = FakeSsh(KEY.encode())  # 끝 줄바꿈 없는 Jetson 파일
+    code, said = go2_key.sync(str(tmp_path / 'a.env'), 'h', run=fake)
+    assert code == 0 and '같음' in said
