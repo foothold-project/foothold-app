@@ -3029,7 +3029,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(api.schedule).not.toHaveBeenCalled();
   });
 
-  it('왼쪽 보기 고르개(시안 u1_1 로봇 · 평면 · 3D): 로봇 = 로봇 둘레 · 평면 = 판 전체 · 3D 는 꺼 둠(「3D 지도 준비 중」) · 임무 없으면 없음', async () => {
+  it('왼쪽 보기 고르개(시안 u1_1 로봇 · 평면 · 3D): 로봇 = 로봇 둘레 · 평면 = 판 전체 · 공장 현장 판이 아니면 3D 는 까닭 한 줄(W22) · 임무 없으면 없음', async () => {
     await open(RUN);
     act(() => push('r7', { location: { floor_id: 'f1', map_version_id: 'mv-x', x: 5, y: 5, yaw: 0, confidence: 1, updated_at: new Date().toISOString() } } as never));
     const col = $('.u1d .u1-vcol')!;
@@ -3040,9 +3040,10 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(btn('평면').getAttribute('aria-pressed')).toBe('true');
     expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
     const d3 = btn('3D');
-    expect(d3.getAttribute('aria-disabled')).toBe('true');
+    expect(d3.getAttribute('aria-disabled')).toBe('true');   // mv-x 200 × 100 판 = 공장 현장 좌표 아님 → 3D 없음
     click(d3);
-    expect(text()).toContain('3D 지도 준비 중');
+    expect(text()).toContain('이 지도는 3D 현장이 없어 평면으로 봅니다');
+    expect(text()).not.toContain('3D 지도 준비 중');
     expect($('.u1-vnote')!.classList.contains('g')).toBe(true);   // 어두운 판 대비: 시안 유리 알약 .g · 글 --ink
     expect(u1AppCss).toMatch(/\.u1-vnote\{[^}]*color:var\(--ink\)\}/);
     expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');

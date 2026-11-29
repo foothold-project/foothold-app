@@ -46,6 +46,8 @@ function useNow(on: boolean) {
 const secs = (until: number, now: number) => Math.max(0, Math.ceil((until - now) / 1000));
 const pct = (b: number | null) => (b == null ? '' : `${batPct(b)}%`);
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+/** 임무 바탕 3D 를 못 그릴 때(판이 공장 현장 좌표가 아니거나 WebGL · 모형 없음) 「3D」 단추 까닭 */
+export const NO_3D = '이 지도는 3D 현장이 없어 평면으로 봅니다';
 /** 조직 속도 상한 밖 명령(손잡이 · 키) 까닭 한 줄 · PC 서버 경유 조종(serverdrive)과 같은 글 */
 export const CAP_BLOCK = '조직 속도 상한을 넘는 명령입니다.';
 /** 조종권 요청 창 단추는 마우스·터치로만(F-TO-04 규칙 4): 키보드로 생긴 click 은 detail 0 */
@@ -265,8 +267,9 @@ function Screen(c: Ctx) {
   const see = r.sim !== true || demo;
   const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim), depth: useDriveFeed(r.id, 'depth', see && view === 'depth', !!r.sim) };
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
-  const [mview, setMview] = useState<MapSight>('follow'), [d3, setD3] = useState(false);   // 임무 바탕 지도 시점(시안 u1_1 왼쪽 고르개 · 보이기만)
+  const [mview, setMview] = useState<MapSight>('follow'), [d3, setD3] = useState(false), [can3, setCan3] = useState(false);   // 임무 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 3D 로 그릴 수 있음(MissionMap on3d)
   useEffect(() => { if (!d3) return; const id = window.setTimeout(() => setD3(false), 3000); return () => clearTimeout(id); }, [d3]);
+  useEffect(() => { if (!can3 && mview === '3d') setMview('follow'); }, [can3, mview]);   // 3D 를 못 그리게 되면(WebGL · 모형 실패) 로봇 둘레 2D 로
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
@@ -477,12 +480,13 @@ function Screen(c: Ctx) {
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false && !quick ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
   const vtag = <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined}>
-    {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} fallback={vtag} />}   {/* 지도면 표지 없음 · 못 그리면 큰 보기는 영상 → 표지(mai 23:47) */}
+    {mrun && <MissionMap m={mis} run={mrun} pose={l.state?.location ?? r.location} view={mview} fallback={vtag} on3d={setCan3} />}   {/* 지도면 표지 없음 · 못 그리면 큰 보기는 영상 → 표지(mai 23:47) */}
     {mrun && <div className="g u1-vcol" role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>]] as const).map(([v, t, ic]) =>
         <button key={v} type="button" className="btn" aria-pressed={mview === v} onClick={() => setMview(v)}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
-      <button type="button" className="btn" aria-pressed={false} aria-disabled="true" title="3D 지도 준비 중" onClick={() => setD3(true)} data-view-3d-off><svg className="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>3D</button>
-      {d3 && <p className="g u1-vnote" role="status">3D 지도 준비 중</p>}
+      {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D 낮은 시점. 아니면 까닭 한 줄(지도는 2D 그대로) */}
+      <button type="button" className="btn" aria-pressed={can3 && mview === '3d'} aria-disabled={can3 ? undefined : 'true'} title={can3 ? undefined : NO_3D} onClick={() => (can3 ? setMview('3d') : setD3(true))} data-view-3d={can3 ? 'on' : 'off'}><svg className="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>3D</button>
+      {d3 && !can3 && <p className="g u1-vnote" role="status">{NO_3D}</p>}
     </div>}
     {!light && <div className="vig" />}
     <div className="tl">
