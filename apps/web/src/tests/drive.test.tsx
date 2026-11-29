@@ -3650,6 +3650,103 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
   });
+
+  // Codex #2 (A · lead 13:18): 낮은 세로 폰은 동작 줄을 「동작」 단추 하나로 접고, 누르면 시트에 일곱. 줄과 같은 막음 · 같은 길(doAct)
+  const sheetActs = () => [...box.querySelectorAll<HTMLButtonElement>('[data-sheet][data-act-sheet] button[data-act]')];
+  const sheetAct = (t: string) => sheetActs().find((b) => b.dataset.act === t)!;
+  const openActs = () => click($('.u1d [data-u1-acts]'));
+
+  it('「동작」 단추: 무대(.u1d) 안 · 줄과 같이 늘 그려지고(보임은 css 높이 문턱) · 누르면 시트(정지 밖 · 영상 칸 안)에 줄과 같은 차례 일곱 · 다시 누르거나 닫기면 닫힘', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    const b = $<HTMLButtonElement>('.u1d [data-u1-acts]');
+    expect(b.tagName).toBe('BUTTON');
+    expect(b.textContent).toBe('동작');
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    expect($('.u1d > .act[aria-label="동작"]')).not.toBeNull();          // 줄도 그대로(넓은 세로 · 가로는 줄)
+    openActs();
+    const sh = $('[data-sheet][data-act-sheet]');
+    expect(sh.getAttribute('aria-label')).toBe('동작');
+    expect(sh.parentElement!.classList.contains('dv-stage')).toBe(true);
+    expect($('[data-stop]').closest('[data-sheet]')).toBeNull();
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    expect(sheetActs().map((x) => x.dataset.act)).toEqual(ACTS.map(([n]) => n));
+    expect(sheetActs().map((x) => x.textContent)).toEqual(acts().map((x) => x.textContent));
+    openActs();
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs(); click(btn('닫기'));
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('시트 일곱은 줄과 같은 막음(aria-disabled · disabled · 까닭 · 자세 · 조종권) · 같은 길(rt.action 한 번 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    openActs();
+    const gate = (x: HTMLButtonElement) => [x.dataset.act, x.disabled, x.getAttribute('aria-disabled'), x.title, x.classList.contains('na')];
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 조종권 전
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    expect(says()).toBe('조종 시작 후 사용할 수 있습니다.');
+    ready();
+    if (!$('[data-act-sheet]')) openActs();
+    act(() => push('r7', { posture: { state: 'LYING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 엎드림 = 일어서기만
+    click(sheetAct('Sit'));
+    expect(w.of('action')).toHaveLength(0);
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));
+    for (const [n] of ACTS) {
+      const before = w.of('action').length, ok = !sheetAct(n).getAttribute('aria-disabled');
+      click(sheetAct(n));
+      expect(w.of('action').length - before).toBe(ok ? 1 : 0);
+      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n, params: {}, confirmed: false });
+    }
+    expect(w.of('action').length).toBeGreaterThan(0);
+  });
+
+  it('시트가 열린 채 STOP(머리줄 · Space)이면 시트를 닫는다 · 정지는 그대로 나감', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('[data-stop]'));
+    expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect($('[data-act-sheet]')).not.toBeNull();
+    key('keydown', 'Space');
+    expect(w.of('stop')).toHaveLength(2);
+    expect($('[data-act-sheet]')).toBeNull();
+  });
+
+  it('css 높이 문턱: 낮은 세로(320×568 · 390×524 무리)만 줄을 숨기고 「동작」 단추 · 343×700 이상 · 가로는 줄 그대로 · 단추는 위 띠보다 위 겹', () => {
+    const m = /@media \(orientation:portrait\) and \(max-height:(\d+)px\)\{([\s\S]*?)\n\}/.exec(u1AppCss)!;
+    expect(m).not.toBeNull();
+    const h = Number(m[1]), low = m[2], rest = u1AppCss.replace(m[0], '');
+    expect(h).toBeGreaterThanOrEqual(568); expect(h).toBeLessThan(700);
+    const r = (css: string, sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? null;
+    expect(r(rest, '.u1d .u1-acts')).toBe('display:none');                // 문턱 밖은 단추 없음(줄)
+    expect(r(low, '.proto.u1d .act')).toBe('display:none');
+    const b = r(low, '.u1d .u1-acts')!;
+    expect(b).toMatch(/(?:^|;)display:flex(?:;|$)/);
+    expect(b).toMatch(/(?:^|;)bottom:var\(--u1-act-b\)(?:;|$)/);          // 줄 아래끝 자리 그대로(손잡이 · 말하기 위)
+    expect(Number(/(?:^|;)z-index:(\d+)/.exec(b)?.[1])).toBeGreaterThan(Number(/(?:^|;)z-index:(\d+)/.exec(r(u1AppCss, '.u1d .u1-says')!)![1]));
+    expect(r(low, '.u1d:is([data-mission],[data-stop-held]) .u1-acts')).toBe('visibility:hidden');   // 줄이 숨는 때 단추도
+    expect(r(low, '.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts')).toBe('visibility:hidden');
+  });
+
+  it('다른 시트를 열면 동작 시트는 닫히고, 동작 시트를 열면 다른 시트가 닫힌다(한 번에 하나 · 입력 0)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    openActs();
+    click($('.u1d .u1-mode'));
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).toBeNull();
+    openActs();
+    expect(box.querySelectorAll('[data-sheet]')).toHaveLength(1);
+    expect($('[data-act-sheet]')).not.toBeNull();
+  });
 });
 
 describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {

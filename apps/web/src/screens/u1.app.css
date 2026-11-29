@@ -201,3 +201,19 @@
 .u1d .stick.v{left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))}
 .u1d .stick.h{right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))}
 }
+/* 낮은 세로 폰의 「동작」 단추(Codex #2 A · lead 13:18): 320×568 · 390×524(아래 여백 34 포함)에서 두 줄 동작 줄(위끝 244 ~ 313)이 위 띠 줄(위 222 · 띠 둘이면 322 까지)과 겹쳤다.
+   높이 660 이하 세로면 줄을 숨기고 줄 아래끝 자리(--u1-act-b · 손잡이 · 말하기 위)에 단추 하나, 누르면 drive.css .fh-sheet 시트(정지 위 틈 8 · 위 규칙)에 같은 일곱.
+   343×700 이상 · 가로는 줄 그대로. 단추는 위 띠 줄(z 2)보다 위 겹이라 띠가 길어져도 덮이지 않는다. 줄이 숨는 때(임무 · 정지 잡힘 · 스캔 창)는 단추도 숨김 */
+.u1d .u1-acts{display:none}
+@media (orientation:portrait) and (max-height:660px){
+.proto.u1d .act{display:none}
+.u1d .u1-acts{display:flex;position:absolute;left:calc(12px + env(safe-area-inset-left,0px));bottom:var(--u1-act-b);height:44px;padding:0 18px;border-radius:14px;align-items:center;z-index:3}
+.u1d:is([data-mission],[data-stop-held]) .u1-acts{visibility:hidden}
+.dv-stage:has(.u142-over .dlg)>.u1d .u1-acts{visibility:hidden}
+}
+/* 「동작」 시트 안 일곱: 시트 단추(.btn) 그대로 · 흐림(.na)은 줄(u1d.css .act .na)과 같은 값 · 하는 중(.run)은 시트 펼침 단추와 같은 테 */
+.fh-sheet[data-act-sheet] .btn{min-height:44px}
+.fh-sheet[data-act-sheet] .btn>span{display:flex}
+.fh-sheet[data-act-sheet] .btn em{font-style:normal;font-size:11px;opacity:.75}
+.fh-sheet[data-act-sheet] .na{opacity:.42;filter:grayscale(1)}
+.fh-sheet[data-act-sheet] .run{border-color:var(--accent)}
