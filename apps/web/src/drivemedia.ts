@@ -59,6 +59,17 @@ export const driveMediaUrl = (robot: string, ch: DriveCh) =>
 /** 로봇·채널별 지금·지난 epoch 기록 — 칸을 숨겼다 열어도(on, 카메라·뎁스 칸은 내려갔다 다시 붙음) 이어간다: 다시 구독할 때 늦은 지난 epoch 판을 새 시작으로 받지 않게(RV-450 ② · RV-452).
  *  그 로봇을 받는 훅이 하나도 없으면(화면 나감) 버린다 */
 type Eps = { epoch: number | null; gone: Set<number> };
+
+/** Queue time uses the server's monotonic clock. Wall-clock estimates require synchronized hosts. */
+export function driveMediaTiming(header: Record<string, unknown>, received = Date.now()) {
+  const queueMs = header.relay_queue_ms;
+  if (typeof queueMs !== 'number' || !Number.isFinite(queueMs) || queueMs < 0) return null;
+  const age = (value: unknown) => {
+    const delta = typeof value === 'string' ? received - Date.parse(value) : NaN;
+    return Number.isFinite(delta) && delta >= 0 ? delta : null;
+  };
+  return { captureMs: age(header.captured_at), deliveryMs: age(header.relay_sent_at), queueMs };
+}
 const EPS = new Map<string, { users: number; ch: Partial<Record<DriveCh, Eps>> }>();
 const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(robot, (r = { users: 0, ch: {} })); return r; };
 
@@ -79,19 +90,28 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
     const ep = (epsRobot(robot).ch[ch] ??= { epoch: null, gone: new Set() });
     let top = -1, pending: MediaPointCloudHeader | null = null, skip = false, ver = 0;   // skip = pending 의 본문은 읽기만 하고 쓰지 않음 — 이미 본 판·지난 epoch 판(RV-443 ④)
     const gone = ep.gone;   // 지난 epoch(에이전트가 켤 때마다 52비트 무작위라 다시 쓰지 않음)
+    const timingEnabled = new URLSearchParams(location.search).has('mediaTiming');
+    let timingHeader: Record<string, unknown> | null = null;
+    const reportTiming = (header: Record<string, unknown> | null) => {
+      if (!timingEnabled || !header) return;
+      const timing = driveMediaTiming(header);
+      if (timing) window.dispatchEvent(new CustomEvent('foothold:media-timing', { detail: { robot, channel: ch, ...timing } }));
+    };
     const put = (p: Partial<Raw>) => setFeed((f) => ({ ...f, ...p }));
     /** drop = 그림까지 버림, 아니면 받은 그림이 있으면 남기고 상태·까닭만 바꾼다 */
-    const clear = (state: Feed['state'], why = '', drop = false) => { pending = null; setFeed((f) => (drop || !hasPicture(f) ? { ...blank(state, why), ver: ++ver } : { ...f, state, why })); };
+    const clear = (state: Feed['state'], why = '', drop = false) => { pending = timingHeader = null; setFeed((f) => (drop || !hasPicture(f) ? { ...blank(state, why), ver: ++ver } : { ...f, state, why })); };
     const close = () => { if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); ws = null; } clearTimeout(retry); };
     const again = (state: Feed['state'], why = '') => { close(); clear(state, why, state === 'bad'); if (alive && document.visibilityState !== 'hidden') retry = setTimeout(open, RETRY_MS); };
     const frame = (data: unknown) => {
       if (typeof data !== 'string') {   // 점군 바이너리: 바로 앞 media.points 머리와 짝일 때만
         const h = pending, dup = skip; pending = null; skip = false;
+        const timing = timingHeader; timingHeader = null;
         const xyz = ch === 'lidar' && h && data instanceof ArrayBuffer ? pointsBody(data, h) : null;
         // 재전송이어도 모양 검사가 먼저 — odom 판에 필수 pose 가 없으면 약속 위반(RV-448 ③)
         if (!xyz || !h || ((h.frame as string) === 'odom' && !poseOf(h.pose))) return again('bad', '받은 자료가 media/1 약속과 다릅니다');
         if (h.epoch === ep.epoch) top = h.seq;   // 본문까지 받아야 그 순번을 본 것(RV-448 ①) — 지난 epoch 판은 지금 순번을 바꾸지 않음
         if (dup) return;   // 이미 그린 판·버린 판
+        reportTiming(timing);
         const lidarStream = ROBOTS.find((r) => r.id === robot)?.sim ? undefined : `${robot}/${h.epoch}`;
         return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, lidarStream, ver: ++ver });
       }
@@ -111,19 +131,23 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true): DriveFeed {
       if (!Number.isInteger(m.seq) || (m.seq as number) < Math.max(top, 0)) return again('bad', '순번이 어긋났습니다');
       const seen = m.seq === top;
       // 라이다 머리는 순번을 아직 확정하지 않는다 — 머리만 받고 끊긴 판을 다시 붙어 같은 순번으로 받으면 그린다(RV-448 ①, 중계기는 머리·본문을 따로 보냄)
-      if (m.t === 'media.points' && ch === 'lidar' && (pending = pointsHeader(m, true))) { skip = seen; return; }
+      if (m.t === 'media.points' && ch === 'lidar' && (pending = pointsHeader(m, true))) { timingHeader = m; skip = seen; return; }
       top = m.seq as number;
-      if (m.t === 'media.video' && ch === 'rgb' && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg)
+      if (m.t === 'media.video' && ch === 'rgb' && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {
+        if (!seen) reportTiming(m);
         return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}` });
+      }
       const range = m.t === 'media.video' && ch === 'depth' ? depthRange(m) : null;
-      if (range && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg)
+      if (range && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {
+        if (!seen) reportTiming(m);
         return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}`, range });
+      }
       again('bad', '받은 자료가 media/1 약속과 다릅니다');
     };
     function open() {
       clearTimeout(retry);
       if (!alive || ws || now.current !== 'ok' || document.visibilityState === 'hidden') return;
-      const w = ws = new WebSocket(driveMediaUrl(robot, ch));
+      const w = ws = new WebSocket(driveMediaUrl(robot, ch) + (timingEnabled ? '?timing=1' : ''));
       w.binaryType = 'arraybuffer';
       w.onmessage = (e: { data?: unknown }) => { if (ws === w) frame(e.data); };
       w.onclose = () => { if (ws === w) { ws = null; again('lost', '연결이 끊겼습니다'); } };
