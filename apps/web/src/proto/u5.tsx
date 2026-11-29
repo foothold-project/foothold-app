@@ -12,7 +12,7 @@ import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
 import { JOINTS, REPORT_STALE_MS, go2Pose } from '../go2model';
 import { stageOn, vh } from '../stage';
-import { fleetKind, fleetOrder, robotKind, type Urgent } from '../fleetorder';
+import { fleetKind, fleetOrder, robotKind, stageOf, type Urgent } from '../fleetorder';
 import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
@@ -199,7 +199,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
  *  연결 끊김 = 배지 「다시 연결 중」 · 「연결 끊김」(머리 줄 「연결 중」 칸과 같은 판정). 한 번도 붙지 않은 「연결 전」 은 끊김이 아니라 그 밖 */
 export const tileUrgent = (f: TileFacts): Urgent => { const k = tileBadge(f)?.key; return f.level ?? (k === 'lost' || k === 'relink' ? 'lost' : null); };
 /** 줄 차례: 위 규칙. 가짜 로봇(화면 검토용)은 늘 진짜 뒤(조정 03:00) */
-export const order = (l: TileFacts[]) => { const o = fleetOrder(l, tileUrgent, (f) => fleetKind(f.x.sim, f.demo)); return [...o.filter((f) => !isFake(f.x.id)), ...o.filter((f) => isFake(f.x.id))]; };
+export const order = (l: TileFacts[]) => { const o = fleetOrder(l, tileUrgent, (f) => fleetKind(f.x.sim, f.demo), (f) => stageOf(tileBadge(f)?.key), (f) => f.x.name); return [...o.filter((f) => !isFake(f.x.id)), ...o.filter((f) => isFake(f.x.id))]; };
 /** 타일 벽에 둘 로봇(팀장 23:53 · 01:08 · 시안 u5_1 처럼 섞어 8 칸, 시안 밖 · 새로 그림 = 고르는 규칙). 차례대로 빈 칸이 있을 때만 넣는다:
  *  사용자 시뮬은 8 칸 안에 하나뿐: 위험 · 경고 시뮬 → 임무 중 시뮬 → 대기 시뮬(시뮬이 그것뿐일 때). 데모는 대기여도 시뮬보다 먼저.
  *  1) 위험 · 경고(칸을 빨갛게 칠하는 crit · bad)  2) 실기(사용자 시뮬도 데모도 아님 · Go2 X) · 섞기 셋 자리는 남기고
@@ -364,8 +364,10 @@ export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '대기'
 export const STATE_GROUPS: readonly Group[] = ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'];
 /** 타일 벽 차례 = 줄 차례(order)와 같은 배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시). 11/29 03:14 의 「점검 · 충전 · 연결 전 · 시뮬 중 · 실기 · 데모」 칸 차례와
  *  「경고 · 주의는 차례를 바꾸지 않고」 는 이 규칙을 덮어 되돌림. 값이 작을수록 앞: 단계(위험 0 · 경고 1 · 주의 2 · 끊김 3 · 그 밖 4) × 3 + 종류(실기 0 · 데모 1 · 시뮬 2) · 가짜는 맨 뒤 */
-export const wallRank = (f: TileFacts) => { const u = tileUrgent(f), k = fleetKind(f.x.sim, f.demo); return isFake(f.x.id) ? 99 : (u === 'crit' ? 0 : u === 'bad' ? 1 : u === 'warn' ? 2 : u === 'lost' ? 3 : 4) * 3 + (k === 'real' ? 0 : k === 'demo' ? 1 : 2); };
-export const wallOrder = (l: TileFacts[]) => l.map((f, i) => [wallRank(f), i, f] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((e) => e[2]);
+/** 타일 벽 차례 = 줄 차례(order)와 같은 함수(팀장 11/28 16:14 · 11/30 00:47 · 01:15 상태 순). 가짜 로봇은 맨 뒤 */
+export const wallOrder = (l: TileFacts[]) => order(l);
+/** 차례 자리(시험 · 비교용): wallOrder 안의 자리, 가짜는 99 */
+export const wallRank = (f: TileFacts, l: TileFacts[] = [f]) => isFake(f.x.id) ? 99 : wallOrder(l).indexOf(f);
 const keyIn = (f: TileFacts, ...k: Badge['key'][]) => { const b = tileBadge(f); return !!b && k.includes(b.key); };
 export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
   '임무 중': (f) => !f.sim && keyIn(f, 'run', 'paused'),

@@ -12,7 +12,7 @@ import { useVoice, useVoiceOn } from '../../voice';
 import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
-import { KIND_NAME, fleetOrder, robotKind, type Urgent } from '../../fleetorder';
+import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
 import { facts, hotJoint as hotOf, lying as tileLying, tempLevel, tileBadge, useAvail } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
@@ -104,16 +104,16 @@ export function railLine(x: Robot, me: string, demo = false) {
 /** 목록 줄 배터리(D2): 아이폰식 그림 · 값 없으면 「없음」 */
 const bat = (x: Robot, charging: boolean) => { const v = rt.get(x.id).state?.battery?.soc ?? x.battery; return v == null ? NONE : <Battery v={v} charging={charging} />; };
 
-/** 로봇 목록 줄 순서 = 관제 타일과 같은 배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시 · 공용 fleetOrder): 위험 → 경고 → 주의 → 연결 끊김 → 그 밖, 같은 단계는 실기 → 데모 → 시뮬, 그다음 받은 순서.
+/** 로봇 목록 줄 순서 = 관제 타일과 같은 배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시 · 공용 fleetOrder): 위험 → 경고 → 주의 → 연결 끊김 → 임무 중 → 충전 → 점검 → 대기 → 연결 전(팀장 01:15), 같은 단계는 실기 → 데모 → 시뮬 → 이름 순.
  *  긴급 판정은 관제 타일(proto/u5 facts)과 같다(관절 온도 단계, 아니면 연결 중 로봇의 경고 · 오류 · 정지 잠금). 끊김 = isLost(한 번 붙었다 끊김 · 「연결 전」 은 아님) */
 export const railUrgent = (x: Robot): Urgent => tempLevel(hotOf(x)?.t ?? null) ?? (isLost(x) ? 'lost' : !needs(x) ? null : robotStatus(x).tone === 'bad' ? 'bad' : 'warn');
-export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>) => fleetOrder(l, railUrgent, (x) => robotKind(x, demo.has(x.id)));
+export const railOrder = (l: readonly Robot[], demo: ReadonlySet<string>, stage?: (x: Robot) => Stage) => fleetOrder(l, railUrgent, (x) => robotKind(x, demo.has(x.id)), stage, (x) => x.name);
 const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
   const look = useSimLook(), demo = useContext(Demo), av = useAvail(c.cancel), [want, setWant] = useState<RailPick>('all');
   // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
-  const rows = railOrder(c.robots, demo), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
+  const rows = railOrder(c.robots, demo, (x) => stageOf(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.key)), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>

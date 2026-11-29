@@ -303,15 +303,33 @@ describe('관제 탭', () => {
       F('fake-1', {}),
     ];
     expect(tileBadge(l[0])!.key).toBe('pre'); expect(l[2].level).toBe('bad'); expect(l[4].level).toBe('warn');
-    const want = ['K-03', 'K-05', 'Go2 X', 'K-02', 'K-04', 'K-06', 'K-07', 'K-08', 'fake-1'];
+    const want = ['K-03', 'K-05', 'K-07', 'K-04', 'K-06', 'K-02', 'K-08', 'Go2 X', 'fake-1'];   // 팀장 01:15: 그 밖도 상태 순(임무 → 충전 → 점검 → 대기 → 연결 전)
     expect(order(l).map((f) => f.x.id)).toEqual(want);
     expect(wallOrder(order(l)).map((f) => f.x.id)).toEqual(want);
     expect(wallOrder(l).map((f) => f.x.id)).toEqual(want);   // 받은 순서 그대로 넣어도 같은 차례
     // 연결 끊김(한 번 붙었다 끊김)은 주의 다음 · 그 밖 앞 · 끊긴 시뮬보다 끊긴 실기가 먼저
     const lostSim = F('K-09', { sim: true, online: false }, {}, false), lostReal = F('Go2 Y', { online: false }, {}, false);
     expect(['lost', 'relink']).toContain(tileBadge(lostReal)!.key);
-    expect(wallOrder(order([...l, lostSim, lostReal])).map((f) => f.x.id)).toEqual(['K-03', 'K-05', 'Go2 Y', 'K-09', 'Go2 X', 'K-02', 'K-04', 'K-06', 'K-07', 'K-08', 'fake-1']);
-    expect(wallRank(l[2])).toBeLessThan(wallRank(l[4])); expect(wallRank(l[8])).toBe(99);
+    expect(wallOrder(order([...l, lostSim, lostReal])).map((f) => f.x.id)).toEqual(['K-03', 'K-05', 'Go2 Y', 'K-09', 'K-07', 'K-04', 'K-06', 'K-02', 'K-08', 'Go2 X', 'fake-1']);
+    expect(wallRank(l[2], l)).toBeLessThan(wallRank(l[4], l)); expect(wallRank(l[8], l)).toBe(99);
+  });
+  it('팀장 01:15 그림(owner-0115-order): K-03 경고 · K-05 주의 · K-08 시뮬 일시정지(주의) · K-02 · K-07 임무 · K-04 충전 · K-06 점검 · Go2 X 연결 전 맨 뒤', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 84, online: true, seenAt: '14:05:20', status: 'RUNNING' };
+    const RUN = (paused = false) => ({ id: 'r', run_id: 'r', scenario_name: '순찰', status: paused ? 'PAUSED' : 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
+    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = true) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    const l = [
+      F('Go2 X', { online: false, seenAt: '', status: null }, {}, false),
+      F('K-02', { run: RUN() }), F('K-03', { status: 'ERROR', run: RUN() }), F('K-04', { status: 'IDLE' }, { charging: true }), F('K-05', { battery: 15, run: RUN() }),
+      F('K-06', { status: 'IDLE' }, { job: { kind: 'maint', text: '점검' } }), F('K-07', { run: RUN() }), F('K-08', { sim: true, status: 'PAUSED', run: RUN(true) }, {}, false),
+    ];
+    const got = wallOrder(l).map((f) => f.x.id);
+    expect(got.slice(0, 2)).toEqual(['K-03', 'K-05']);
+    expect(got).toEqual(['K-03', 'K-05', 'K-08', 'K-02', 'K-07', 'K-04', 'K-06', 'Go2 X']);   // mai 01:19 이 적은 차례 그대로
+    expect(got.indexOf('K-02')).toBeLessThan(got.indexOf('K-04'));   // 임무 중 → 충전
+    expect(got.indexOf('K-07')).toBeLessThan(got.indexOf('K-04'));
+    expect(got.indexOf('K-04')).toBeLessThan(got.indexOf('K-06'));   // 충전 → 점검
+    expect(got[got.length - 1]).toBe('Go2 X');                        // 한 번도 안 붙은 실기는 맨 뒤
+    expect(got.indexOf('K-02')).toBeLessThan(got.indexOf('K-07'));   // 같은 단계 · 같은 종류는 이름 순
   });
   it('밝은 판 배지 후보(팀장 03:31 · ?lightBadge=a|b|c): 글 대비 4.5 이상 · 시뮬 맑은 파랑 · 경고 · 주의 테두리 굵게', async () => {
     expect(lightBadge()).toBe('a'); url('?lightBadge=c'); expect(lightBadge()).toBe('c');
@@ -357,7 +375,7 @@ describe('관제 탭', () => {
     const D = (n: number, x: Partial<Robot> = {}, a: object = {}, run = false) => F({ id: `k0${n}`, name: `K-0${n}`, sim: true, status: run ? 'RUNNING' : 'IDLE', ...x }, av(true, a), run);
     const demos = [D(2, {}, {}, true), D(3, {}, {}, true), D(4, {}, { charging: true }), D(5, {}, {}, true), D(6, {}, { job: { kind: 'maint', text: '점검 중' } }), D(7)];
     const k01 = F({ id: 'k01', name: 'K-01', sim: true, status: 'IDLE' }, av(false)), k08 = F({ id: 'k08', name: 'K-08', sim: true, status: 'RUNNING' }, av(false), true);
-    expect(wallPick(order([k01, ...demos, k08, go2])).map((f) => f.x.name)).toEqual(['Go2 X', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08']);
+    expect(wallPick(order([k01, ...demos, k08, go2])).map((f) => f.x.name)).toEqual(['K-02', 'K-03', 'K-05', 'K-08', 'K-04', 'K-06', 'Go2 X', 'K-07']);   // 상태 순(팀장 01:15)
     // 시뮬이 대기 하나뿐이면 그 대기 시뮬, 임무 중 시뮬이 둘이면 앞의 하나만
     const k09 = F({ id: 'k09', name: 'K-09', sim: true, status: 'RUNNING' }, av(false), true);
     expect(wallPick(order([k01, ...demos.slice(0, 5), go2, k08, k09])).map((f) => f.x.name).filter((n) => ['K-01', 'K-08', 'K-09'].includes(n))).toEqual(['K-08']);

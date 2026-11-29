@@ -17,10 +17,18 @@ export const fleetKind = (sim: boolean | undefined, demo: boolean | undefined): 
 export const robotKind = (x: { sim?: boolean; demo?: boolean }, availDemo?: boolean): FleetKind => fleetKind(x.sim, x.demo === true || availDemo === true);
 export const KIND_NAME: Record<FleetKind, string> = { real: '실제', sim: '시뮬', demo: '데모' };
 
-/** 정렬한 새 배열(원본 그대로). 긴급 단계 → 종류 → 받은 순서 */
-export function fleetOrder<T>(list: readonly T[], urgent: (t: T) => Urgent, kind: (t: T) => FleetKind): T[] {
-  return list.map((t, i) => ({ t, i, u: urgent(t), k: KIND[kind(t)] }))
-    .sort((a, b) => (a.u ? URGENT[a.u] : 9) - (b.u ? URGENT[b.u] : 9) || a.k - b.k || a.i - b.i)
+/** 긴급이 아닐 때의 상태 단계(팀장 11/30 01:15 「상태에 따라서 우선순위」 · 위쪽 칩 순서): 임무 중 → 충전 중 → 점검 중 → 대기 → 연결 전(한 번도 안 붙음) 맨 뒤 */
+export type Stage = 'run' | 'charge' | 'maint' | 'idle' | 'pre';
+const STAGE: Record<Stage, number> = { run: 0, charge: 1, maint: 2, idle: 3, pre: 4 };
+/** 타일 배지 key 로 상태 단계(관제 타일 · 로봇 탭 목록이 같은 배지를 쓴다) */
+export const stageOf = (key: string | undefined): Stage =>
+  key === 'run' || key === 'simrun' || key === 'paused' || key === 'driving' ? 'run'
+    : key === 'charging' || key === 'swap' ? 'charge' : key === 'maint' ? 'maint' : key === 'pre' ? 'pre' : 'idle';
+
+/** 정렬한 새 배열(원본 그대로). 위험 → 경고 → 주의 → 연결 끊김 → 임무 중 → 충전 → 점검 → 대기 → 연결 전, 같은 단계는 실기 → 데모 → 시뮬 → 이름 → 받은 순서 */
+export function fleetOrder<T>(list: readonly T[], urgent: (t: T) => Urgent, kind: (t: T) => FleetKind, stage?: (t: T) => Stage, name?: (t: T) => string): T[] {
+  return list.map((t, i) => { const u = urgent(t); return { t, i, r: u ? URGENT[u] : 4 + (stage ? STAGE[stage(t)] : 0), k: KIND[kind(t)], n: name ? name(t) : '' }; })
+    .sort((a, b) => a.r - b.r || a.k - b.k || a.n.localeCompare(b.n, 'ko', { numeric: true }) || a.i - b.i)
     .map((x) => x.t);
 }
 

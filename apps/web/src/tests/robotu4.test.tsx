@@ -79,11 +79,11 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text(rail.querySelector('.ttl'))).toBe('로봇 3');   // D1: 전체 수
     expect(text(rail.querySelector('.btns.addbtn'))).toBe('로봇 추가');
     const rows = $$('.rail .rcard');
-    expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-7', 'Go2-3', 'Go2-1']);
-    expect(rows.map((r) => r.className)).toEqual(['rcard on', 'rcard ', 'rcard ']);
-    expect(rows.map((r) => text(r.querySelector('small')))).toEqual(['실제 · 대기', '실제 · 2층 순찰 3/5 중', '실제 · 정지 잠금']);
-    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['80', '82', '없음']);   // D2: 아이폰식 그림 안 숫자(정수 %)
-    expect(rows.map((r) => r.querySelector('.bat')?.getAttribute('aria-label') ?? null)).toEqual(['배터리 80 %', '배터리 82 %', null]);
+    expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-1', 'Go2-3', 'Go2-7']);   // 팀장 01:15 상태 순 · 같은 단계는 이름 순
+    expect(rows.map((r) => r.className)).toEqual(['rcard ', 'rcard ', 'rcard on']);
+    expect(rows.map((r) => text(r.querySelector('small')))).toEqual(['실제 · 정지 잠금', '실제 · 2층 순찰 3/5 중', '실제 · 대기']);
+    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['없음', '82', '80']);   // D2: 아이폰식 그림 안 숫자(정수 %)
+    expect(rows.map((r) => r.querySelector('.bat')?.getAttribute('aria-label') ?? null)).toEqual([null, '배터리 82 %', '배터리 80 %']);
     click(rows[1]); expect($('.rail .rcard.on')!.getAttribute('data-r')).toBe('Go2-3');
     // 옛 집계 칸 · 담당/상태 고르기 · 경보 묶음은 없다
     expect(rail.querySelector('select')).toBeNull();
