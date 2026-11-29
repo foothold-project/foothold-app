@@ -11,7 +11,7 @@ import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
-import { GAITS, GAIT_WAIT_MS, gaitWhy } from '../gait';
+import { GAITS, GAIT_REMOTE_MAX_MS, GAIT_WAIT_MS, GAIT_WAIT_SHORT_MS, gaitWhy } from '../gait';
 import { api } from '../api';
 import { rt } from '../rt';
 
@@ -31,19 +31,20 @@ afterEach(() => {
 });
 
 /** PC: 로봇 탭 + 서버 경유 작은 패널(serverdrive.test 와 같은 붙임) */
+let r7patch: Record<string, unknown> = {};
 function mountPc() {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
-  const u = USERS.find((x) => x.id === 'u-park')!, side = ON.find((x) => x.id === 'r7')!;
-  act(() => { root = createRoot(box); root.render(<><App user={u} robots={ON.map((x) => ({ ...x, serverDrive: false }))} />{<ServerDrive c={{ user: u }} r={side} />}</>); });
+  const u = USERS.find((x) => x.id === 'u-park')!, side = { ...ON.find((x) => x.id === 'r7')!, ...r7patch };
+  act(() => { root = createRoot(box); root.render(<><App user={u} robots={ON.map((x) => ({ ...x, serverDrive: false }))} />{<ServerDrive c={{ user: u }} r={side as typeof ON[number]} />}</>); });
 }
 /** 폰: 조종 화면(서버 경유 실기) */
 function mountPhone() {
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/drive/r7';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true })) as Robot[]} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(r.id === 'r7' ? r7patch : {}) })) as Robot[]} />); });
 }
 
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
@@ -138,12 +139,71 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).toContain('GAIT_SOMETHING_NEW');
   });
 
-  it('결과가 20 초 안에 안 오면 «결과를 받지 못함» 으로 풀림', () => {
+  it('결과가 60 초 안에 안 오면 «결과를 받지 못함» 으로 풀림(실기 START 기다림 60 초 · A7 17:12)', () => {
     gaitMode = 'ok'; readyPc();
+    expect(GAIT_WAIT_MS).toBe(60000);
     shift(3); expect(msg()).toContain('바꾸는 중');
-    tick(GAIT_WAIT_MS);
+    tick(20000); expect(msg()).toContain('바꾸는 중');   // 옛 20 초에는 아직 기다림
+    tick(GAIT_WAIT_MS - 20000);
     expect(msg()).toContain('결과를 받지 못했습니다');
     shift(3); expect(sent()).toHaveLength(2);
+  });
+
+  it('실기라도 START 가 아닌 모드는 20 초에 풀림 (60 초는 실기 START 만 · reviewer 17:28)', () => {
+    gaitMode = 'ok'; readyPc({ ...AVAIL, gait: 'start' });
+    shift(1); expect(sent().map((m) => m.gait)).toEqual(['classic']);
+    tick(GAIT_WAIT_SHORT_MS - 100); expect(msg()).toContain('바꾸는 중');
+    tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+  });
+
+  it.each([['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]])('%s 로봇 START 는 20 초에 풀림 (60 초 아님)', (_n, patch) => {
+    r7patch = patch; gaitMode = 'ok';
+    try {
+      readyPc();
+      shift(3); expect(sent().map((m) => m.gait)).toEqual(['start']);
+      tick(GAIT_WAIT_SHORT_MS - 100); expect(msg()).toContain('바꾸는 중');
+      tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    } finally { r7patch = {}; }
+  });
+
+  it('현장 리모컨 확인(RUNNER_WAIT_REMOTE) 동안은 60 초가 지나도 놓지 않고 안내 · 결과가 오면 그대로 받음 (Codex A7 17:30 · 90ab940f)', () => {
+    gaitMode = 'ok'; readyPc();
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE');
+    tick(GAIT_WAIT_MS + 20000);
+    expect(msg()).toBe('START 모드로 바꾸는 중… 리모컨 위+Start 를 누르세요');
+    result(id1, 'start', 'SUCCEEDED');
+    expect(msg()).toBe('START 모드로 바꿨습니다.');
+  });
+
+  it('리모컨 확인 중 결과가 아예 안 오면(에이전트 GAIT_TIMEOUT 도 없음) 안전 상한 90 초 뒤 「결과를 받지 못함」 · 끝없이 걸려 있지 않음 (lead 17:38)', () => {
+    gaitMode = 'ok'; readyPc();
+    expect(GAIT_REMOTE_MAX_MS).toBe(90000);
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE');
+    tick(GAIT_REMOTE_MAX_MS - 100); expect(msg()).toContain('리모컨 위+Start');
+    tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    shift(3); expect(sent()).toHaveLength(2);   // 다시 고를 수 있음
+  });
+
+  it('리모컨 확인 단계를 벗어나 RUNNING 이 이어지면 보통 기다림을 새로 셈 · 에이전트 GAIT_TIMEOUT 은 그 글', () => {
+    gaitMode = 'ok'; readyPc();
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); tick(GAIT_WAIT_MS);
+    result(id1, 'start', 'RUNNING');
+    expect(msg()).toBe('START 모드로 바꾸는 중…');
+    tick(GAIT_WAIT_MS - 100); expect(msg()).toContain('바꾸는 중');
+    tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    shift(3); result(String(sent()[1].id), 'start', 'RUNNING', 'RUNNER_WAIT_REMOTE'); result(String(sent()[1].id), 'start', 'FAILED', 'GAIT_TIMEOUT');
+    expect(msg()).toBe(gaitWhy('GAIT_TIMEOUT'));
+  });
+
+  it('v1 코드(RUNNER_LAUNCHING · GAIT_DRY_RUN · GAIT_LAUNCH_FAILED)는 없어짐 · 모르는 코드는 기본 한 줄 (90ab940f)', () => {
+    gaitMode = 'ok'; readyPc();
+    shift(3); const id1 = String(sent()[0].id);
+    result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중…');
+    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(msg()).toBe(gaitWhy('GAIT_DRY_RUN'));
+    expect(gaitWhy('GAIT_DRY_RUN')).toContain('GAIT_DRY_RUN'); expect(gaitWhy('GAIT_LAUNCH_FAILED')).toContain('현장에서 로봇을 확인하세요');
   });
 
   it('움직이는 중(입력 0 아님)에는 보내지 않고 까닭 한 줄 · 떼면 보냄', () => {
@@ -236,6 +296,18 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
 });
 
 describe('걷기 모드 칸 (폰 조종)', () => {
+  it.each([['실기', {}, GAIT_WAIT_MS], ['데모', { sim: true, demo: true }, GAIT_WAIT_SHORT_MS]])('폰 %s START 기다림 = 실기만 60 초', (_n, patch, wait) => {
+    r7patch = patch; gaitMode = 'ok';
+    try {
+      mountPhone(); serve(FakeWS.last);
+      click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+      push('r7', { gait: AVAIL });
+      shift(3); click($('[data-u1-mode-ask] button.dpri')!);
+      expect(sent().map((m) => m.gait)).toEqual(['start']);
+      tick(wait - 100); click(btn('정책')); expect(msg()).toContain('바꾸는 중');
+      tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
+    } finally { r7patch = {}; }
+  });
   it('«정책» 시트에 넷 · Shift+1~4 로 보냄 · 입력칸 초점이면 무시', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
