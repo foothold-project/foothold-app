@@ -1,0 +1,81 @@
+// W31 (11/30): 폰 조종 작은 지도 = 현장 판(PC 로봇 탭 지도 칸 MapView 그대로) 위 라이다 · 로봇 점 가운데(시안 u1_2 .mm) · 폰 머리 칩 이름 잘림 · PC 로봇 탭 까닭 줄 화면 11px
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
+import { onBoard } from '../lidarmap';
+import { SiteMini } from '../screens/u4/robotu4';
+import type { DriveFeed } from '../drivemedia';
+import type { Ctx } from '../screens';
+import type { Robot } from '../fake';
+import driveSrc from '../drive.tsx?raw';
+import appSrc from '../App.tsx?raw';
+import u4css from '../screens/u4/u4.css?raw';
+import u1AppCss from '../screens/u1.app.css?raw';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const feed = (o: Partial<DriveFeed>): DriveFeed => ({ state: 'live', why: '', at: 0, seq: 1, img: '', xyz: new Float32Array(0), n: 0, frame: 'lidar_link', truncated: false, ver: 1, range: null, pose: null, ...o });
+const pts = (f: DriveFeed) => [...f.xyz].map((x) => Math.round(x * 1000) / 1000);
+
+describe('onBoard: 라이다를 로봇 기준 · 판 방향으로', () => {
+  it('몸 좌표 판(시뮬)은 rot 만큼 돌림 · pose 없음(판 그림 점이 대신) · frame 비움', () => {
+    const f = onBoard(feed({ body: true, xyz: new Float32Array([1, 0, 0.2]), n: 1 }), Math.PI / 2);
+    expect(pts(f)).toEqual([0, 1, 0.2]);
+    expect(f.pose).toBeNull(); expect(f.frame).toBe(''); expect(f.n).toBe(1);
+  });
+  it('odom 판은 그 판 pose 를 빼고 (rot - pose yaw) 만큼 돌림', () => {
+    const f = onBoard(feed({ frame: 'odom', pose: { x: 2, y: 3, z: 0.3, yaw: Math.PI / 2 }, xyz: new Float32Array([2, 4, 0.5]), n: 1 }), 0);
+    expect(pts(f)).toEqual([1, 0, 0.2]);   // 로봇 앞(왼쪽 +y odom = 로봇 앞) 1 m → 판 방향 0 이면 +x
+  });
+});
+
+describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가운데 · 위에 라이다', () => {
+  let root: Root | null = null, box: HTMLDivElement | null = null;
+  afterEach(() => { act(() => root?.unmount()); box?.remove(); root = box = null; vi.restoreAllMocks(); });
+  const V = { id: 'v1', number: 1, width: 400, height: 200, resolution: 0.05, origin: [0, 0, 0.5], created_at: '2026-11-25T00:00:00Z', features: { zones: [], waypoints: [], connectors: [], edits: [] } };
+  const mount = async (loc: Robot['location']) => {
+    vi.spyOn(api, 'version').mockResolvedValue(V as never);
+    vi.spyOn(api, 'sites').mockResolvedValue({ items: [] } as never);
+    const r = { id: 'rz', name: 'K-04', location: loc } as Robot;
+    const c = { robots: [r], user: { id: 'u' }, cancel: new AbortController().signal } as unknown as Ctx;
+    const lidar = vi.fn(() => <i data-test-lidar />);
+    box = document.createElement('div'); document.body.append(box); root = createRoot(box);
+    await act(async () => { root!.render(<SiteMini c={c} r={r} lidar={lidar} none={<b data-test-none />} />); });
+    await act(async () => { await Promise.resolve(); });
+    return lidar;
+  };
+  it('판이 있으면 서버 판 그림 · 로봇 점이 칸 가운데(mid · 끝에서 멈춤 없음) · 라이다 축척 = 판 px/m × 0.5 · 돌림 = yaw - 원점 회전', async () => {
+    const lidar = await mount({ map_version_id: 'v1', x: 1, y: 1, yaw: 1.5 } as never);
+    expect(box!.querySelector('[data-test-none]')).toBeNull();
+    expect(box!.querySelector('.u4 [data-site-mini="v1"] [data-u4-map="v1"], .u4[data-site-mini="v1"] [data-u4-map="v1"]')).not.toBeNull();
+    expect(box!.querySelector('[data-u4-mapimg]')!.getAttribute('src')).toBe(api.imageUrl('v1'));
+    const me = box!.querySelector('#me')!.getAttribute('transform')!.match(/translate\(([-\d.]+),([-\d.]+)\)/)!.map(Number);
+    const sh = (box!.querySelector('.mapin') as HTMLElement).style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\)/)!.map(Number);
+    expect(me[1] + sh[1]).toBeCloseTo(408, 0); expect(me[2] + sh[2]).toBeCloseTo(300, 0);   // 칸(기본 816 × 600) 한가운데
+    expect(box!.querySelector('[data-test-lidar]')).not.toBeNull();
+    const [ppm, rot] = lidar.mock.lastCall as unknown as [number, number];
+    expect(ppm).toBeCloseTo(3200 / 400 / 0.05 * 0.5); expect(rot).toBeCloseTo(1.0);
+  });
+  it('로봇 위치에 판이 없으면 none(오늘 라이다만)', async () => {
+    const lidar = await mount({ map_version_id: null, x: null, y: null } as never);
+    expect(box!.querySelector('[data-test-none]')).not.toBeNull();
+    expect(lidar).not.toHaveBeenCalled();
+  });
+});
+
+describe('drive.tsx 작은 지도 연결 · CSS', () => {
+  it('작은 지도만 SiteMini(받는 대로 · 못 받으면 라이다만) · 큰 보기 · 지도 기준 라이다(frame map)는 그대로', () => {
+    expect(driveSrc).toContain("<MapView fs={real ? fs : null} site={{ c, r }} />");
+    expect(driveSrc).toContain("<MapView fs={real ? fs : null} big />");
+    expect(driveSrc).toContain("import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini;");
+    expect(driveSrc).toMatch(/Mini && site && !big && fs\.lidar\.frame !== 'map'/);
+  });
+  it('폰 칩: 상태 글 바탕 폭 0 · 남는 폭만(이름이 0.03px 줄어 「K-...」 되지 않게)', () => {
+    expect(u1AppCss).toContain('.u1d .u1-chip .u1-st{flex:1 1 0;min-width:0;');
+    expect(u1AppCss).toMatch(/@media \(orientation:portrait\)\{\n\.u1d \.u1-chip\{gap:6px!important\}\n\}/);   // 세로만 틈 6 · 여러 줄 꼴(phoneproto portrait())
+  });
+  it('PC 로봇 탭 까닭 줄: 화면 글 11px 이상(무대 배율 --stage-s) · 한 줄 … · 큰 보기 두 줄 그대로', () => {
+    expect(appSrc).toContain("['--stage-s' as string]: stage.s.toFixed(4)");
+    expect(u4css).toContain('.u4 .ctl .keys .dwhy{max-width:100%;font-size:max(11px,calc(11px / var(--stage-s,1)));');
+  });
+});

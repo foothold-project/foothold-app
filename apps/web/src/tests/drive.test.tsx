@@ -2755,9 +2755,10 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('[data-u1-vtag]')!.textContent).toBe('앞 카메라');
     expect(u1AppCss).toMatch(/\.u1d\[data-mission\] \.u1-vtag\{left:70px;top:118px\}/);   // vcol 은 left 12 · 폭 46
   });
-  it('[23:47] 세로 390 칩: 넘치면 상태 글부터 줄임표(줄이는 몫 1000 : 이름 1) · 이름은 상태 글이 다 줄어도 넘칠 때만', () => {
+  it('[23:47 · W31] 세로 390 칩: 넘치면 상태 글부터 줄임표(바탕 폭 0 · 남는 폭만) · 이름은 상태 글이 다 줄어도 넘칠 때만', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toContain('.u1d .u1-chip .u1-st{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.u1d .u1-chip .u1-st{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).not.toMatch(/\.u1-st\{flex:0 1000/);   // 바탕 폭 × 몫으로 나누면 이름도 0.03px 줄어 「K-...」(W30)
     expect(css).toContain('.u1d .u1-chip .chipnum{flex:0 1 auto;');
   });
 

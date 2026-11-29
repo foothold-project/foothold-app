@@ -51,7 +51,7 @@ import { Detail } from './detail';
 import { DriveLine, useRobotLine } from '../../proto/u11';
 import { NoteText } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
-import { SITE_TOP } from '../../proto/site';
+import { K as SITE_K, SITE_TOP } from '../../proto/site';
 import { FACTORY_H, FACTORY_W, attach, factoryFrame, factoryPx, site, siteKey } from './simcam';
 import { nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
@@ -199,7 +199,8 @@ export function otherLabels(items: { id: string; x: number; y: number; name: str
   }
   return out;
 }
-function MapView({ c, r, b, run, route, onFactory, avs }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null }) {
+/** mid = 로봇 점을 칸 한가운데에(지도 끝에서도 멈추지 않음 · 폰 작은 지도가 위에 라이다를 같은 가운데로 겹침 · SiteMini) */
+function MapView({ c, r, b, run, route, onFactory, avs, mid = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null; mid?: boolean }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   const [miss, setMiss] = useState<string | null>(null);
@@ -219,7 +220,7 @@ function MapView({ c, r, b, run, route, onFactory, avs }: { c: Ctx; r: Robot; b:
     const l = rt.get(x.id).state?.location ?? x.location;
     return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, p: at(l.x, l.y) }] : [];
   }) : [];
-  const sh = me ? fitShift(box, me, W, H) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
+  const sh = me ? (mid ? [box.w / 2 - me[0], box.h / 2 - me[1]] : fitShift(box, me, W, H)) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
   const yaw = loc?.yaw ?? null;
   // 이름표 글 = 관제 타일 배지와 같은 상태 낱말(stateWord) · 내 위치 · 다른 이름표와 겹치면 다른 자리, 그래도 겹치면 이름만(otherLabels) · 보이는 칸 = 지도 칸에서 옮긴 만큼 뺀 자리
   const tags = otherLabels(others.map(({ x, p }) => ({ id: x.id, x: p[0], y: p[1], name: x.name, word: stateWord(facts(x, c.user.id, NOPLACE, avs?.get(x.id))) ?? railLine(x, c.user.id).split(' · ')[1] ?? '' })), me,
@@ -251,6 +252,23 @@ function MapView({ c, r, b, run, route, onFactory, avs }: { c: Ctx; r: Robot; b:
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
         <circle r="13" fill="#fff" stroke="#00c389" strokeWidth="5" /></g>}
     </svg></div></div>;
+}
+/** 폰 조종 화면 작은 지도(시안 u1_2 .mm · 현장 판 위 라이다 · 로봇 점 가운데 · W31): 이 탭 지도 칸(MapView)을 반 크기(MINI)로 그대로 쓰고,
+ *  위에 lidar(축척 px/m, 돌림) 를 겹친다. 로봇 위치에 판이 없거나 아직 못 받았으면 none(오늘 라이다만 그림) */
+const MINI = 0.5;
+type MiniP = { c: Ctx; r: Robot; lidar: (ppm: number, rot: number) => ReactNode; none: ReactNode };
+export function SiteMini(p: MiniP) {
+  const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음
+  return b.v && b.loc && b.loc.x != null && b.loc.y != null ? <SiteMiniOn {...p} b={b} /> : <>{p.none}</>;
+}
+function SiteMiniOn({ c, r, lidar, b }: MiniP & { b: Board }) {
+  const [, onFactory] = usePlace(c, b), loc = b.loc!, v = b.v!;
+  // 판 그림 1 m = 화면 몇 px(공장 그림은 K px/m · 서버 판은 3200 px 폭으로 늘림) · 라이다 돌림 = 판 위 로봇 방향 - 판 원점 회전(공장 그림은 회전 없음)
+  const ppm = (onFactory ? SITE_K : 3200 / v.width / v.resolution) * MINI, rot = (loc.yaw ?? 0) - (onFactory ? 0 : v.origin[2]);
+  return <div className="u4" style={{ position: 'absolute', inset: 0 }} data-site-mini={v.id}>
+    <div style={{ position: 'absolute', left: 0, top: 0, width: `${100 / MINI}%`, height: `${100 / MINI}%`, transform: `scale(${MINI})`, transformOrigin: '0 0' }}>
+      <MapView c={c} r={r} b={b} run={null} route={null} onFactory={onFactory} mid /></div>
+    {loc.yaw != null && lidar(ppm, rot)}</div>;
 }
 /** 지도 이름(시안 「큰 공장 1 층 · 지도 2026-11-25」): 건물 층 · 지도 판 만든 날 */
 /** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가(관제 작은 지도와 같은 기준 · 크기로 판별하지 않음) */
