@@ -153,7 +153,7 @@ def test_delete_running_conflict_then_closes_agent_and_preserves_history(client,
         assert reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))['ok']
         rt.runs[rid] = {'status': 'PAUSED'}
         assert client.delete(P + '/robots/' + rid, headers=owner).status_code == 409
-        rt.runs[rid] = {'status': 'COMPLETED'}
+        rt.runs[rid] = {'status': 'CANCELED'}  # 취소한 임무도 끝난 것 (보관 막지 않음)
         assert client.delete(P + '/robots/' + rid, headers=owner).status_code == 204
         assert receive(ws, 'subscription.revoked')['reason'] == 'ROBOT_DELETED'
         assert reply(ws, send(ws, 'ping'))['ok']

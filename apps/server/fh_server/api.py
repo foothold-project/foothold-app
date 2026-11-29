@@ -966,7 +966,7 @@ def create_app(settings: Settings | None = None):
             await asyncio.to_thread(phone_pass.revoke, db, user.org_id, robot_id=row.id,clock=issuer.clock)
             record = rt.arbiter.robots.get(rid)
             run = rt.runs.get(rid)
-            active_run = run and run.get('status') not in ('COMPLETED', 'FAILED', 'ABORTED')
+            active_run = run and run.get('status') not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
             if (record and (record.holder or record.transfer)) or active_run:
                 fail(409, 'VERSION_CONFLICT', '실행·조종을 끝낸 뒤 해제하세요.')
             if row.simulation and row.sim_state != 'IDLE':
