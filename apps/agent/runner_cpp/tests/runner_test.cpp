@@ -905,6 +905,50 @@ int main() {
         }
     }
     {
+        // Codex r7 P1: a queued app START followed by STOP and its unlock, all before one control tick, must not
+        // start a stand-up (SF-02: an unlock never resumes motion). P2: an app key in the same batch as a STOP
+        // that cancels an app stand-up is ignored, not acknowledged as STARTED by the cancel's own transition.
+        const auto ack_of = [](const std::vector<AppAck>& acks, const char* id) -> const AppAck* {
+            for (const auto& a : acks) if (a.request_id == id) return &a;
+            return nullptr;
+        };
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        const auto acks = live.app_tick(app, {live.key("START+UP", "StartPolicy", "q1", 2us),
+                                              live.stop(true, 2, token, 1us), live.stop(false, 2)});
+        const auto* q1 = ack_of(acks, "q1");
+        require(q1 && std::string_view(q1->result) == "IGNORED" && q1->reason && std::string_view(q1->reason) == "stopped",
+                "a START queued before STOP + unlock in one batch is ignored as stopped");
+        for (int i = 0; i < 100; ++i) live.app_tick(app);
+        require(live.runner.phase() == Phase::high && live.robot.writes == 0 && live.robot.factory,
+                "and nothing stands up");
+        live.app_tick(app, {live.key("START+UP", "StartPolicy", "q2")});
+        for (int i = 0; i < 800 && live.runner.phase() != Phase::standing && live.runner.phase() != Phase::folding; ++i)
+            live.app_tick(app);
+        require(live.runner.phase() == Phase::standing || live.runner.phase() == Phase::folding, "standing up");
+        const auto mixed = live.app_tick(app, {live.stop(true, 3, token, 2us), live.stop(false, 3, token, 1us),
+                                               live.key("R2+A", "Stretch", "q3")});
+        const auto* q3 = ack_of(mixed, "q3");
+        require(q3 && std::string_view(q3->result) == "IGNORED", "a key cancelled with the stand-up is not STARTED");
+        require(live.events.ordered({Event::app_start_cancelled}), "the STOP still cancels the stand-up");
+    }
+    {
+        // Codex r8 P2: the connector repeats the held STOP every output cycle. A repeat (same id, already
+        // stopped) is not a new STOP: StandDown next to it still runs.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        live.tick(start);
+        live.wait(3500ms);
+        require(live.runner.phase() == Phase::policy, "policy");
+        live.app_tick(app, {live.stop(true, 2)});
+        const auto acks = live.app_tick(app, {live.stop(true, 2, token, 1us), live.key("L2+A", "StandDown", "sd")});
+        bool started = false;
+        for (const auto& a : acks) started = started || (a.request_id == "sd" && std::string_view(a.result) == "STARTED");
+        require(started, "StandDown next to a repeated held STOP still runs");
+    }
+    {
         // Codex e3daa4d7 P1: LowState going stale on the same tick as app STOP during an app stand-up damps
         // (the stale guard), never a blind position-controlled sit on the last joint sample.
         Rig live(true);

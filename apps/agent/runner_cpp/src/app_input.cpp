@@ -201,8 +201,9 @@ void AppInput::apply(Tick now, LowState& state) {
         // App STOP is not yielded to the physical remote (11/28).
         if (!entry.packet.stop) continue;
         if (*entry.packet.stop) {
+            // Only a new STOP counts as pressed: the connector repeats the held one every cycle (Codex r8 P2).
+            if (!stop_ || entry.packet.stop_id > stop_id_) stop_pressed = true;
             stop_ = true;
-            stop_pressed = true;
             stop_id_ = std::max(stop_id_, entry.packet.stop_id);
             entry.applied = true;
         } else if (entry.packet.stop_id < stop_id_) {
@@ -246,6 +247,10 @@ void AppInput::apply(Tick now, LowState& state) {
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
         else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
+        // A STOP accepted this tick also drops the batch's other keys (Codex r7): a START queued before a STOP and
+        // its unlock must not stand up (SF-02), and a key next to a STOP that cancels an app stand-up must not be
+        // acked STARTED by the cancel's own transition. Damp still goes.
+        else if (stop_pressed && entry.packet.keys != damp_keys) entry.ignored = "stopped";
         else {
             state.remote.keys |= entry.packet.keys;
             state.app_start = entry.packet.keys == (start | up);
