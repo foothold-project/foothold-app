@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import struct
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,12 +10,13 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.contracts import models as C
+from apps.server.fh_server import ui1_factory
 from apps.server.fh_server import voxel_files as V
 from apps.server.fh_server.map_files import gray_pixels
-from apps.server.fh_server.models import Floor, MapVersion, Robot, Upload, Run, ScenarioVersion
+from apps.server.fh_server.models import Building, Floor, MapVersion, Robot, Upload, Run, ScenarioVersion
 from apps.server.fh_server.runs import fixed_scenario, map_proof, record, ReportRejected
 from apps.server.fh_server.voxel_maps import simulation_twin
-from .test_maps import maps, auth, tree, save, P  # noqa: F401
+from .test_maps import maps, auth, tree, save, upload, P  # noqa: F401
 from .test_terrains import put
 
 
@@ -58,6 +60,68 @@ def fail(status, code, message, *args):
 
 class Rejected(Exception):
     pass
+
+
+def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded):
+    http, headers, _ = maps
+    _, _, source_floor = tree(http, headers)
+    _, building, target_floor = tree(http, headers)
+    source_id = UUID(save(http, headers, source_floor, upload(http, headers)).json()['id'])
+    target_id = UUID(save(http, headers, target_floor, upload(http, headers)).json()['id'])
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
+            source.image_sha256 = ui1_factory.APPROVED_SHA
+            source.origin_x, source.origin_y, source.origin_yaw, source.resolution = -25 / 3.5, -1980 / 3.5, 0., 1 / 3.5
+            target.provenance, target.image_sha256 = 'SIMULATION', ui1_factory.SIMULATOR_SHA
+            target.origin_x, target.origin_y, target.origin_yaw, target.resolution = 0., -560., 0., .5
+            floor = db.get(Floor, target.floor_id)
+            floor.provenance, floor.sim_floor_id = 'SIMULATION', 'f1'
+            db.get(Building, UUID(building)).sim_world_id = ui1_factory.WORLD
+        with Session(engine) as db:
+            source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
+            robot = SimpleNamespace(org_id=source.org_id, sim_world_id=ui1_factory.WORLD)
+            other = SimpleNamespace(org_id=source.org_id, sim_world_id='plant_a')
+            expected = target.floor_id, target.id
+            assert ui1_factory.simulation_companion(db, robot, source, target_id, fail) == expected
+            assert simulation_twin(db, robot, source.floor_id, source_id, fail) == expected
+
+            for operation in (
+                    lambda: ui1_factory.simulation_companion(db, other, source, target_id, fail),
+                    lambda: ui1_factory.simulation_companion(db, robot, source, source_id, fail),
+                    lambda: simulation_twin(db, other, source.floor_id, source_id, fail)):
+                with pytest.raises(Rejected) as error:
+                    operation()
+                assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
+
+            for version in (source, target):
+                original = version.origin_x
+                version.origin_x += .25
+                with pytest.raises(Rejected) as error:
+                    simulation_twin(db, robot, source.floor_id, source_id, fail)
+                assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
+                version.origin_x = original
+        lookup = http.get(P + f'/map-versions/{source_id}/simulation-twin', headers=headers)
+        assert lookup.status_code == 404 and lookup.json()['error']['code'] == 'NOT_FOUND'
+    finally:
+        engine.dispose()
+
+
+def test_yard_raster_does_not_shadow_a_verified_custom_twin(maps, monkeypatch):
+    http, headers, _ = maps
+    result = C.VoxelMapImport.model_validate(post(http, headers).json())
+    with Session(http.app.state.engine) as db:
+        source = db.get(MapVersion, result.map.id)
+        monkeypatch.setattr(ui1_factory, 'APPROVED_SHA', source.image_sha256)
+        terrain_id = result.terrain.spec.id
+        robot = SimpleNamespace(org_id=source.org_id, sim_world_id='custom/' + terrain_id)
+        expected = result.terrain.floor_id, result.terrain.map_version_id
+        assert simulation_twin(db, robot, source.floor_id, source.id, fail) == expected
+    lookup = http.get(P + f'/map-versions/{result.map.id}/simulation-twin', headers=headers)
+    assert lookup.status_code == 200, lookup.text
+    linked = C.MapSimulationTwin.model_validate(lookup.json())
+    assert (linked.simulation_floor_id, linked.simulation_map_version_id, linked.terrain_id) == (*expected, terrain_id)
 
 
 def assert_terrain_only_on_blocked_cells(png, spec):

@@ -171,13 +171,13 @@ def install(app, DB, Identity, UploadIdentity, upload_write, fail, authorize, ev
 
 
 def simulation_twin(db, robot, floor_id, version_id, fail, target_id=None):
-    """Resolve the server-created twin of this exact immutable annotation snapshot."""
+    """Resolve a simulation map for the requested world and immutable source snapshot."""
     version = db.scalar(select(MapVersion).where(MapVersion.org_id == robot.org_id,
         MapVersion.id == version_id, MapVersion.floor_id == floor_id))
     if version is None or version.provenance != 'HUMAN':
         return floor_id, version_id
-    from .ui1_factory import APPROVED_SHA, simulation_companion
-    if version.image_sha256 == APPROVED_SHA:
+    from .ui1_factory import APPROVED_SHA, WORLD, simulation_companion
+    if robot.sim_world_id == WORLD and version.image_sha256 == APPROVED_SHA:
         return simulation_companion(db, robot, version, target_id, fail)
     image = db.scalar(select(Upload).where(Upload.org_id == robot.org_id, Upload.id == version.upload_id))
     summary = voxel_summary(db, version, image) if image else {}

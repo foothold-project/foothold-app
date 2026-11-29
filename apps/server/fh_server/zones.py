@@ -206,8 +206,8 @@ def install(app, DB, Identity, fail):
         summary = voxel_summary(db, version, image)
         if not summary or summary.get('map_version_id') != str(version.id):
             fail(404, 'NOT_FOUND', '이 지도 판과 연결된 시뮬 지형이 없습니다.')
-        # Resolve the same immutable twin as the agent, without acquiring or
-        # operating a robot. Its world constraint comes from server metadata.
+        # This endpoint exposes 3D upload twins for custom terrain. The built-in
+        # factory companion is selected only for execution in its own world.
         identity = SimpleNamespace(org_id=auth[0].org_id, sim_world_id='custom/' + summary['terrain_id'])
         floor_id, twin_id = simulation_twin(db, identity, version.floor_id, version.id, fail)
         return C.MapSimulationTwin(map_version_id=version.id, simulation_map_version_id=twin_id,

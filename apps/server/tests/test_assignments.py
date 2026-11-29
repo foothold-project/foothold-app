@@ -39,7 +39,8 @@ def listing(http, headers, **params):
     return response.json()['items']
 
 
-def test_factory_demo_map_revision_stays_simulation_only(maps, seeded):
+@pytest.fixture
+def factory_demo_revision(maps, seeded):
     http, admin, _ = maps
     demo, _, _, old_map = scenario(http, admin)
     ordinary, approved_floor, _, approved_map = scenario(http, admin)
@@ -48,7 +49,6 @@ def test_factory_demo_map_revision_stays_simulation_only(maps, seeded):
         with Session(engine) as db, db.begin():
             old = db.get(MapVersion, UUID(old_map['id']))
             old.provenance, old.image_sha256 = 'SIMULATION', SIMULATOR_SHA
-            db.get(MapVersion, UUID(approved_map['id'])).image_sha256 = APPROVED_SHA
     finally:
         engine.dispose()
     path = P + '/scenarios/' + demo['id']
@@ -57,10 +57,46 @@ def test_factory_demo_map_revision_stays_simulation_only(maps, seeded):
     revised = http.put(path, headers={**admin, 'If-Match': current.headers['etag']},
         json={'name': demo['name'], 'waypoints': points, 'finish': demo['finish'], 'notes': demo['notes']})
     assert revised.status_code == 200, revised.text
+    return revised.json(), ordinary, UUID(approved_map['id'])
+
+
+def mark_ui1_yard(seeded, version_id):
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(MapVersion, version_id).image_sha256 = APPROVED_SHA
+    finally:
+        engine.dispose()
+
+
+def test_factory_demo_map_revision_stays_simulation_only(maps, seeded, factory_demo_revision):
+    http, admin, _ = maps
+    revised, ordinary, map_id = factory_demo_revision
+    mark_ui1_yard(seeded, map_id)
     real = seeded['robots']['mine']
-    refused = assignment(http, admin, revised.json(), real)
+    refused = assignment(http, admin, revised, real)
     assert refused.status_code == 409 and refused.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
     assert assignment(http, admin, ordinary, real).status_code == 201
+
+
+def test_pending_real_assignment_to_relocated_factory_demo_becomes_stale(maps, seeded, factory_demo_revision):
+    http, admin, _ = maps
+    revised, ordinary, map_id = factory_demo_revision
+    operator = auth(http, 'one')
+    real = seeded['robots']['mine']
+    # Restore requests from before the yard pairing rule took effect.
+    restricted = pending_assignment(http, operator, revised, real)
+    allowed = pending_assignment(http, operator, ordinary, real)
+    mark_ui1_yard(seeded, map_id)
+
+    path = P + '/approvals/' + restricted['approval_id']
+    refused = http.post(path + '/approve', headers=admin)
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'APPROVAL_STALE', refused.text
+    assert http.get(path, headers=operator).json()['status'] == 'STALE'
+    approved = http.post(P + '/approvals/' + allowed['approval_id'] + '/approve', headers=admin)
+    assert approved.status_code == 200 and approved.json()['status'] == 'APPROVED', approved.text
+    states = {row['id']: row['status'] for row in listing(http, operator, archived=True)}
+    assert states == {restricted['id']: 'REJECTED', allowed['id']: 'ACTIVE'}
 
 
 def test_direct_pending_preview_decisions_notifications_and_history(maps, seeded):
