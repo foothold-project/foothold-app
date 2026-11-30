@@ -172,15 +172,16 @@ export function feetUp(b: Body) {
   for (const L of ['FR', 'FL', 'RR', 'RL']) { const c = b.joints[`${L}_calf`]; if (c) box.expandByObject(c.o, true); }
   return box.isEmpty() ? 0 : -box.min.y;
 }
-/** 현장 바닥(땅 · 길 · 포장 · 둑 바닥) 이름. 금지 바닥 표시(fk_nogo_floor · 투명) · 건물 · 설비는 발 디딤이 아님 */
-const FLOOR_NAME = /^fk_(ground|road|pave|dikefloor)/;
+/** 현장 바닥(땅 · 길 · 포장 · 둑 바닥 · 계단 · 경사로) 이름. 금지 바닥 표시(fk_nogo_floor · 투명) · 건물 · 설비는 발 디딤이 아님.
+ *  계단 · 경사로(W130 · 옛 sim-elevated-goal: 계단 위도 목표점)는 윗면이 그 자리 바닥 */
+const FLOOR_NAME = /^fk_(ground|road|pave|dikefloor|stair|ramp)/;
 const floorOf = (o: THREE.Object3D | null) => { for (let n = o; n; n = n.parent) if (FLOOR_NAME.test(n.name)) return true; return false; };
 const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
 /** 로봇 자리(무대 원점) 바로 아래 현장 바닥 윗면 높이(m). 공장 터 glb 의 길 윗면 0.10 · 포장 0.06 · 둑 바닥 0.07 (팀장 12/01 00:09 「발이 바닥 아래」:
  *  로봇 최저점을 y = 0 에 두면 판 안에 묻힘). 바닥이 없으면 0 */
 const floors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();   // 현장마다 바닥 메시만 한 번 모음(건물 · 설비 삼각형은 재지 않음)
-/** 현장 바닥 메시(같은 모음 · floors) */
-function floorMeshes(site: THREE.Object3D) {
+/** 현장 바닥 메시(같은 모음 · floors). 임무 탭 3D(missionsu6map3d floorAtOf)도 같은 모음 */
+export function floorMeshes(site: THREE.Object3D) {
   let list = floors.get(site);
   if (!list?.length) { list = []; site.traverse((o) => { if ((o as THREE.Mesh).isMesh && floorOf(o)) list!.push(o); }); if (list.length) floors.set(site, list); }
   return list;
