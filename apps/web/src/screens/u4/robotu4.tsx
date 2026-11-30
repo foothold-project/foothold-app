@@ -39,7 +39,7 @@ import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
-import { ALIGN_AGAIN, ALIGN_NO_RIGHT, ALIGN_OPEN, ALIGN_STALE, ALIGN_WEAK, ALIGN_WEAK_WHY, AlignPane, WEAK_BELOW } from './align';
+import { ALIGN_AGAIN, ALIGN_NO_RIGHT, ALIGN_OPEN, ALIGN_REPICK, ALIGN_STALE, ALIGN_WEAK, ALIGN_WEAK_WHY, AlignPane, WEAK_BELOW, useAlignLost } from './align';
 import { Pick } from './pick';
 import { checks, hotJoint } from '../readycheck';
 import { robotFail } from '../settings';
@@ -1096,9 +1096,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
   // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
-  const realBot = !r.sim && !demo, stale = realBot && aligned && !!nowVer && nowVer !== s?.location?.map_version_id, placed = aligned && !stale;
+  // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
+  const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
+  const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
   const mayAlign = c.user.role === 'ORG_ADMIN' || r.owner === c.user.id, conf = s?.location?.confidence;
-  const weak = placed && realBot && conf != null && conf < WEAK_BELOW;   // 맞춤 약함: 점군이 지도 벽과 맞지 않음(0.5 미만)
+  const weak = placed && realBot && typeof conf === 'number' && conf < WEAK_BELOW;   // 맞춤 약함: 점군이 지도 벽과 맞지 않음(0.5 미만 · 다듬기 상한이면 0 · null = 아직 대 보지 않음)
   const alignOpen = () => (mayAlign ? (setTab('drive'), setAligning(true)) : say(ALIGN_NO_RIGHT));
   const map = b.loc?.map_version_id && !stale ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
@@ -1210,7 +1212,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{placed ? '위치 추정 켜짐' : stale ? ALIGN_STALE : located ? NOT_ALIGNED : '위치 추정 없음'}</span>
         {weak && <span className="g dk tag" style={{ position: 'static', color: '#f2b705' }} title={ALIGN_WEAK_WHY} data-u4-align-weak>{ALIGN_WEAK}</span>}
         {realBot && located && !aligning && <button type="button" className="g dk tag u4-al-open" style={{ position: 'static' }} aria-disabled={mayAlign ? undefined : true} title={mayAlign ? undefined : ALIGN_NO_RIGHT}
-          onClick={alignOpen} data-u4-align-open={placed || stale ? 'again' : 'first'}>{placed || stale ? ALIGN_AGAIN : ALIGN_OPEN}</button>}
+          onClick={alignOpen} data-u4-align-open={placed || stale ? 'again' : 'first'}>{weak ? ALIGN_REPICK : placed || stale ? ALIGN_AGAIN : ALIGN_OPEN}</button>}
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : '관절값을 받지 않아 서 있는 모양 그대로'}</span></div>}</div>
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
