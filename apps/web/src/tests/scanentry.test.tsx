@@ -98,9 +98,10 @@ describe('붙이기 끝 화면 · 이 현장 지도 스캔하기 (u2_3)', () => 
     const scan = $('[data-scan]')!;
     expect(scan).toBeTruthy();
     expect(slamGets('r-a').length).toBeGreaterThan(0);
-    expect(btn('스캔 시작', scan)).toBeTruthy();
-    expect(scan.textContent).toContain('본관');
-    expect(scan.textContent).not.toContain('가상동');   // 시뮬 현장 층은 고르지 않음
+    // 로봇 고르기가 첫 단계(mai 04:08 · W146): 연결 전 실기 = 회색 줄 · 「로봇 연결」 · 층 · 시작 칸은 고른 뒤
+    expect($('[data-scan-pick] [data-scan-robot="r-a"]', scan)!.getAttribute('aria-disabled')).toBe('true');
+    expect(btn('스캔 시작', scan)).toBeUndefined();
+    expect($('[data-scan-pick] [data-scan-act="add"]', scan)!.textContent).toBe('로봇 연결');
     expect($('[data-pair-done]')).toBeNull();
     expect($('[aria-label="새 로봇 추가"]')).toBeNull();   // 카드 안 카드 없이 스캔 칸으로 바뀜
     await click($('[data-scan-close]'));
@@ -141,16 +142,15 @@ describe('폰 로봇 연결 화면 ⋯ · 지도 스캔 (u14_2 입구)', () => {
     expect($('[aria-label="내 로봇"]')).toBeTruthy();
   });
 
-  it('담당 실기가 둘이면 고르기 → 고른 로봇으로 조회', async () => {
+  it('담당 실기가 둘이면 고르기 칸 두 줄 · 연결 안 된 줄은 눌러도 고르지 않음(W146 · PC 와 같은 규칙)', async () => {
     serve(signedIn(LEE, [RA, RB]));
     await open('#/drive');
     await click(btn('지도 스캔', more()));
-    const sel = $<HTMLSelectElement>('[data-scan-robot]')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Go2-A · 내 담당 · 연결 안 됨', 'Go2-B · 내 담당 · 연결 안 됨']);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
+    expect(rows.map((r) => [r.getAttribute('data-scan-robot'), r.textContent, r.getAttribute('aria-disabled')])).toEqual([['r-a', 'Go2-A내 담당', 'true'], ['r-b', 'Go2-B내 담당', 'true']]);
+    await click(rows[1]);
     expect(slamGets('r-b')).toHaveLength(0);
-    act(() => { sel.value = 'r-b'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
-    await flush();
-    expect(slamGets('r-b').length).toBeGreaterThan(0);
+    expect($('[data-scan-pick]')).toBeTruthy();
   });
 
   it('담당이 아니어도(총괄 · 담당 없는 운영자) 실기면 스캔 칸이 바로 그 로봇으로(서버 2348eab9 · W70)', async () => {
