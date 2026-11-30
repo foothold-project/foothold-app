@@ -1362,6 +1362,7 @@ export const EN: Record<string, string> = {
   '서버 연결이 끊겼습니다. 다시 연결되면 누르세요.': 'Server disconnected. Press again once reconnected.',
   '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.': 'The server refused the live connection (no permission). Log in again or check permissions with the Admin.',
   '서버가 답하지 않습니다.': 'The server is not answering.', '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.': 'Robot status not received yet. Press again shortly.', '앉은 자세에서 일어서기': 'Rise from sitting', '균형 서기': 'Balance stand',
+  '정지 잠금 중 · 조종 시작 먼저': 'Stop lock on · start driving first', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
   '쓰러짐에서 일어나기': 'Recover from a fall', '기쁨 표현': 'Show joy', '춤 1': 'Dance 1', '춤 2': 'Dance 2', '발 긁기': 'Scrape', '몸 기울이기': 'Tilt body', '조이스틱 입력': 'Joystick input', '자세 모드': 'Pose mode', '정적 걸음': 'Static walk',
   '뛰는 걸음': 'Trot run', '절약 걸음': 'Economy gait', '자유 걸음': 'Free walk', '자유 회피': 'Free avoid', '기본 걸음': 'Classic walk', '교차 걸음': 'Cross step', '회피 모드 바꾸기': 'Switch avoid mode', '자동 일어나기 설정': 'Set auto recovery',
   '자동 일어나기 조회': 'Get auto recovery', '현재 모드 조회': 'Check current mode', '힘 빼기 · 주저앉음': 'Damp · collapse', '앞 공중제비': 'Front flip', '왼쪽 공중제비': 'Left flip', '뒤 공중제비': 'Back flip', '앞으로 점프': 'Front jump',
@@ -2242,6 +2243,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^라이다 신호 없음 · (.+)$/, (m) => `No lidar signal · ${part(m[1])}`],
   [/^실효 상한: 앞 ([\d.]+) · (?:뒤 ([\d.]+)|후진 없음) · 옆 ([\d.]+) m\/s · 회전 (-?[\d.]+)~(-?[\d.]+) rad\/s(\(앞으로 밀면서만\))?$/, (m) => `Effective limits: forward ${m[1]} · ${m[2] ? 'back ' + m[2] : 'no reverse'} · side ${m[3]} m/s · turn ${m[4]}~${m[5]} rad/s${m[6] ? ' (only while pushing forward)' : ''}`],
   [/^· 배터리 (\d+)%$/, (m) => `· Battery ${m[1]}%`],
+  [/^일어서는 중 · 이어서 (.+)$/, (m) => `Standing up · then ${part(m[1])}`],   // W116 동작 결과 code PREPARING(app-lx 01:12)
   [/^([^:]+): (대기|성공|거부|실패) · (.+?)( \(SDK -?\d+\))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]} · ${part(m[3])}${m[4] || ''}${m[5] ? ' · Current mode: ' + m[5].replace(' · 현재 모드: ', '') : ''}${m[6] ? ' · Auto recovery: ' + (m[6].endsWith('켜짐') ? 'on' : 'off') : ''}`],
   [/^(\d+)번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요\.$/, (m) => `Point ${m[1]}: old mission version · pick the tasks again and save.`],
   [/^(\d+)번 지점: «(.+)»은 시뮬에서 실행할 수 없습니다\.$/, (m) => `Point ${m[1]}: «${part(m[2])}» cannot run in sim.`],
