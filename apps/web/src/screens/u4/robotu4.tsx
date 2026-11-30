@@ -1409,6 +1409,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const cautionKey = [heatHold ? '' : heatEl ? `heat${heat}` : '', keyWhy, actWhyShown, notesOn ? 'notes' : ''].filter(Boolean).join('|');
   const [cOpen, setCOpen] = useState(false);
   useEffect(() => { if (!cautionKey) { setCOpen(false); return undefined; } setCOpen(true); const t = window.setTimeout(() => setCOpen(false), ISLAND_CAUTION_MS); return () => clearTimeout(t); }, [cautionKey]);
+  // 섬 잠깐 글(peek)이 조종권 글을 말하는 동안 아래 주의 줄의 같은 뜻 글(「조종하려면 조종권 회수를 누르세요」 등)은 빼서 섬 안 회수 글이 하나(GATE 12b5e5c4 · 팀장 21:32 글만)
+  const leaseSaid = !!inote && inote.mark === 'peek' && Object.values(LEASE_NEXT).some((t) => !!t && keyWhy.replace(/\.$/, '') === t.replace(/\.$/, ''));
+  const keyWhyIsle = leaseSaid ? '' : keyWhy;
   const remote = line?.at === 'remote';   // 리모컨 우선: 내 조종 중이어도 알약(큰 보기 포함 · 옛 조종 단추 칸 맨 위 덧말)
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
@@ -1434,8 +1437,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           {inote.sub ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
       </> : null}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
-      {cautionKey && (heatEl && !heatHold || keyWhy || actWhyShown) ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
-        {!heatHold && heatEl}{keyWhy && <div role="status" data-u4-drive-why title={keyWhy}><IsleText t={keyWhy} /></div>}{actWhyShown && <div data-u4-act-why><IsleText t={actWhyShown} /></div>}</div></div> : null}
+      {cautionKey && (heatEl && !heatHold || keyWhyIsle || actWhyShown) ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
+        {!heatHold && heatEl}{keyWhyIsle && <div role="status" data-u4-drive-why title={keyWhyIsle}><IsleText t={keyWhyIsle} /></div>}{actWhyShown && <div data-u4-act-why><IsleText t={actWhyShown} /></div>}</div></div> : null}
       {leaseEl && (remote || (!isleLead && !cautionKey)) ? <div className="irow" data-u4-isle-lease>{ISLE_IC.lease}<div className="itx">{leaseEl}</div></div> : null}
     </div>
     <div className="inotes" ref={notesBox} data-u4-notes>{d.notes}</div>

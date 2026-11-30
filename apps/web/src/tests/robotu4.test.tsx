@@ -1549,6 +1549,18 @@ describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 1
     expect(text($('[data-u4-keys]'))).not.toContain('조종하려면');
     expect(text($('[data-u4-lease]'))).toBe('조종권 회수');
   });
+  it('남이 쥔 로봇에서 조종권 없이 ↑ = 섬 안 회수 글은 「조종하려면 조종권 회수」 하나(GATE 12b5e5c4 · 보통 보기 · 큰 보기)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv({ ...lease('r7', { id: 'u-lee', name: '운영자 B' }), lease_actions: 'recall' }); });
+    const count = () => (text($('[data-u4-alert]')).match(/조종권 회수/g) ?? []).length;
+    for (const zoomed of [false, true]) {
+      if (zoomed) act(() => { box.querySelector('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+      key('keydown', 'ArrowUp'); key('keyup', 'ArrowUp');
+      expect(text($('[data-u4-alert] [data-u4-peek]'))).toBe('조종하려면 조종권 회수');
+      expect(count()).toBe(1);
+      expect(w.of('cmd').length).toBe(0);
+    }
+  });
 });
 
 describe('관절 경고 말풍선 · 마우스 온도 (시안 u4_2 · u4_4)', () => {
