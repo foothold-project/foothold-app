@@ -204,9 +204,8 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(gap()).toBe('정지 잠금 · 출력 확인 못 함'); expect(how()).toBeNull();
     act(() => { push('r7', { applied: [0, 0, 0] }); });
     expect(gap()).toBeNull(); expect(how()).not.toBeNull(); expect(how()).not.toContain('「재개」');   // 11/30 01:13: 받기 + 재개 합친 단추 없음 · 풀 길은 조종 시작 쪽 한 줄
-    // 왼쪽 위 줄 칸은 흐름으로 쌓음(012b268d): 실시간 칸이 풀 길 줄 뒤(아래)
-    expect($('[data-u4-lock-how]')!.compareDocumentPosition($('[data-u4-metrics]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect($('[data-u4-metrics]')!.parentElement).toBe($('[data-u4-lock-how]')!.parentElement);
+    // GUARD cc2e06e9 · mai 20:04 6: 풀 길은 머리 줄 칩 · 왼쪽 위 줄 칸에는 실시간 칸만
+    expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull(); expect($('[data-u4-metrics]')!.closest('[data-robot-head]')).toBeNull();
   });
   // Codex 99003c5a P1: 조종권 없는 운영자가 누른 STOP 이 관문에 막혔는데 다른 까닭의 잠금이 확인 근거를 다 갖춰도 「STOP 이 닿지 않음」 경고가 풀 길 줄보다 이김
   it('조종권 없음 · 내 STOP 이 관문에 막힘 → 정지 줄 경고 · 풀 길 줄은 가려짐', () => {
@@ -511,6 +510,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-u4-vgos]')).not.toBeNull();   // 묶음(펼침 = 임무 취소 · 직접 조종 중 = 접힘)이 취소 자리 · 확인 줄 흐름은 u4bigstate 「멈춘 임무」
     act(() => { push('r7', { ...PAUSED, latched: true } as Partial<ScreenState>); });   // 잠금 = 묶음 없음 → 카드 「취소」 그대로
     expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-run-abort]')).not.toBeNull();
+    { const ab = $('[data-u4-run-abort]')!; expect(ab.textContent).toBe(RUN_ABORT); expect(ab.parentElement!.matches('[data-u4-job] [data-u4-flow]')).toBe(true); expect(ab.classList.contains('jfb')).toBe(true); }   // GUARD cc2e06e9 3 · mai 20:04: 큰 보기와 같은 「임무 취소」 · 이전 · 재생 · 다음과 한 줄
     act(() => { root?.unmount(); }); root = null; box.remove();
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); push('r7', RUNNING); });
@@ -530,7 +530,12 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', PAUSED); });
     act(() => { w.recv(lease('r7', { id: 'u-kim', name: '김OO' })); });
     expect($('[data-u4-take-resume]')).toBeNull(); expect(resume()).toBeNull();
-    expect(how()).toBe('정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다');   // 담당자는 되찾는 길 먼저(Codex P3) · W100 꺾쇠 없앰
+    expect(lockHow({ user: USERS.find((x) => x.id === 'u-park')! } as never, ON.find((x) => x.id === 'r7')!, { type: 'USER', id: 'u-kim', name: '김OO' }, true)).toBe('정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다');   // 큰 보기 알림 글 · 담당자는 되찾는 길 먼저(Codex P3)
+    // GUARD cc2e06e9 · mai 20:04 6: 로봇 탭은 머리 줄 칩 「정지 잠금」 + 짧은 까닭 + 풀기(3D 칸 위 빨간 상자 없음)
+    expect(how()).toBe('정지 잠금내 담당 로봇풀기'); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull();
+    expect($('[data-u4-leftcol] [data-u4-lock-how], [data-u4-stager] [data-u4-lock-how]')).toBeNull();
+    expect($('[data-u4-lock-how]')!.hasAttribute('title')).toBe(false);
+    expect($('[data-u4-lock-free]')!.getAttribute('aria-disabled')).toBe($('[data-u4-drive]')!.getAttribute('aria-disabled'));   // 풀기 = 조종 시작과 같은 길(w95robottab 글 시험)
   });
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
     mount('u-park'); serve('r7');

@@ -484,17 +484,15 @@
 .u4 .leftcol{position:absolute;left:24px;width:320px;display:flex;flex-direction:column;align-items:stretch;gap:10px;z-index:3}
 .u4 .leftcol>.tag,.u4 .leftcol>.stopcard{display:block;width:100%;box-sizing:border-box;border-radius:12px;white-space:normal}
 .u4 .leftcol .lmx{align-items:stretch;width:100%}
-.u4 .leftcol .lmx-row{width:100%}
-.u4 .leftcol .lchip{flex:1;justify-content:center;height:24px}
 .u4 .leftcol .lmx-tab{width:100%}
 .u4 .stager{position:absolute;right:24px;width:320px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
 .u4 .stager>.stagetr{position:static}
 .u4 .stager>.bub{position:static;max-width:100%;box-sizing:border-box;pointer-events:auto}
 .u4 .stage3d .foot{left:24px;right:24px;bottom:24px}
 /* 보기 단추 줄과 임무 칸은 같은 폭(왼쪽 16 · 폭 330 · 오른쪽 끝 = 「깊이」 오른쪽 끝). 큰 보기: 돌아가기 왼쪽 끝(24)부터 「깊이」 오른쪽 끝(172 + 236)까지 = 왼쪽 카드 폭 384(위 가운데 키 줄 410 앞에서 끝남) */
-.u4 .views .vsel{width:330px;box-sizing:border-box}
-.u4 .views .vsel span{flex:1;justify-content:center}
-.u4 .right[data-u4-zoom] .vsel{width:236px}
+.u4 .views .vsel{min-width:330px;box-sizing:border-box}
+.u4 .views .vsel span{flex:1 0 auto;justify-content:center}   /* 글보다 좁아지지 않음(영어 Depth · GATE cc2e06e9) */
+.u4 .right[data-u4-zoom] .vsel{width:auto;min-width:236px}   /* 큰 보기: 한국어 236 · 영어는 글을 따라 넓어지고 지도 칩은 그 끝 뒤(GATE cc2e06e9 R-12) */
 .u4 .right[data-u4-zoom] .zleft{width:384px}
 /* 조종 중 임무 흐름: 이전 · 재생 · 다음 같은 크기 한 줄(일시정지 없음) */
 .u4 .jflow{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px}
@@ -503,6 +501,9 @@
 .u4 .jfb .ic{width:16px;height:16px}
 .u4 .jfb.play{background:#00c389;border-color:#00c389}
 .u4 .jfb[aria-disabled="true"]{opacity:.4;cursor:default}
+.u4 .jfb.jtxt{order:-2;width:auto;padding:0 12px;border-radius:12px;margin-right:auto;font-size:13px;font-weight:800;border:0;background:linear-gradient(180deg,#00c389,#00a676);box-shadow:0 6px 14px rgba(0,195,137,.28);color:#fff;white-space:nowrap}   /* 카드 「임무 취소」 = 큰 보기 .vgo.resume 과 같은 초록 · 흐름 단추와 같은 36 높이 (GUARD cc2e06e9 3) */
+.u4 .jfb.jtxt:disabled{opacity:.4;cursor:default}
+.proto.light .u4 .jfb.jtxt{background:#18A07E;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
 .proto.light .u4 .jfb{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
 .proto.light .u4 .jfb.play{background:#18A07E;border-color:#18A07E;color:#FFFFFF}
 /* 대기 · 임무 전 로봇: 「임무 없음」 칸 대신 낮은 단추 줄(같은 자리 · 같은 폭) */
@@ -516,3 +517,9 @@
 .u4 .endopts>button.fld{border:1px solid rgba(0,0,0,.08);color:inherit}
 .u4 .endkeep{width:100%;height:44px;margin-top:10px;box-sizing:border-box;justify-content:center;font-family:inherit;font-size:14px;color:inherit;cursor:pointer}
 .u4 .simtag.vbtn::before{display:none}
+/* 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04): 3D 칸 위 빨간 두 줄 상자 대신. 까닭은 칩 안 짧은 한 줄(길면 두 줄까지) */
+.u4 .hdr .lockcell{flex:none;height:42px;padding:0 6px 0 13px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#ff4d4f;border-color:rgba(255,77,79,.55)!important}
+.u4 .hdr .lockcell small{max-width:116px;white-space:normal;line-height:1.2;color:inherit;opacity:.85}
+.u4 .hdr .lockcell .lockfree{height:30px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,77,79,.55);background:rgba(255,77,79,.14);color:#ff4d4f;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.u4 .hdr .lockcell .lockfree[aria-disabled="true"]{opacity:.45;cursor:default}
+.proto.light .u4 .hdr .lockcell,.proto.light .u4 .hdr .lockcell .lockfree{color:#B8361F;border-color:#B8361F!important}.proto.light .u4 .hdr .lockcell .lockfree{background:transparent}

@@ -46,7 +46,7 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
       expect(a.classList.contains('no')).toBe(true);
     }
     expect(acts()[0].title).toBe('조종 시작 후 사용할 수 있습니다.');
-    expect($('[data-u4-act-why]')?.textContent).toBe('조종 시작 후 사용할 수 있습니다.');
+    expect($('[data-u4-act-why]')).toBeNull();   // GUARD cc2e06e9 · mai 20:04: 조종 전 까닭 줄 없음(동작 단추 흐림 · 마우스 설명만)
     click(acts()[0]);
     expect(w.of('action')).toEqual([]);
   });
