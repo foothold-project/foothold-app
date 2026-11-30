@@ -92,3 +92,12 @@ describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
     expect(loginCss).toContain('.fh.lg [data-pw-link] { margin: -12px 0; }');
   });
 });
+
+describe('밝은 판 틀린 칸 빨간 테 (GATE cc2e06e9)', () => {
+  it('밝은 판 입력 규칙 뒤에 밝은 판 aria-invalid 규칙이 있어 회색으로 덮이지 않는다', () => {
+    const base = loginCss.indexOf('.fh.lg.light .lg-fields .inp {');
+    const bad = loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"] { border-color: #E04A2F;');
+    expect(base).toBeGreaterThan(-1);
+    expect(bad).toBeGreaterThan(base);
+  });
+});
