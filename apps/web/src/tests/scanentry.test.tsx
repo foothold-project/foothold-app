@@ -193,7 +193,9 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect(scan).toBeTruthy();
     expect(scan.classList.contains('u142-over')).toBe(true);
     expect(slamGets('r-a').length).toBeGreaterThan(0);
-    expect(btn('스캔 시작', scan)).toBeTruthy();
+    expect($('[data-scan-pick]', scan)).toBeTruthy();   // W148: 열린 세션이 없으면 로봇 고르기가 첫 단계(로봇 하나여도)
+    expect($('[data-scan-robot="r-a"]', scan)!.getAttribute('aria-disabled')).toBe('true');   // 실시간 연결 전 = 연결 안 됨 회색 줄 · 「로봇 연결」
+    expect($('[data-scan-act="add"]', scan)!.textContent).toBe('로봇 연결');
     expect(btn('조종')).toBeTruthy();   // 조종 화면 그대로
     expect($('button[data-stop]')).toBeTruthy();   // 머리줄 STOP 그대로
     expect($('.tl', scan)).toBeNull();   // 로봇 칩은 조종 화면 상태 줄이 맡음(겹치지 않게)
@@ -202,8 +204,9 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect($('.dv.ph')).toBeTruthy();
   });
 
-  // mai 17:22 결정 4: 서버에 멈춤 길이 없어 시안 .p1(멈춤) 자리는 숨김 · 그 자리에 두던 ✕ 취소(멈춤처럼 보임)도 뺌 · 시안에 겹 취소 단추 없음
-  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「스캔 끝내기」 만 · 멈춤 · 취소 자리 없음(보낸 것 0)', async () => {
+  // mai 17:22 결정 4: 서버에 멈춤 길이 없어 시안 .p1(멈춤) 자리는 숨김 · ✕ 아이콘 취소(멈춤처럼 보임)는 뺌.
+  // W148(run6 폰 취소 길 없음 · mai 결정): 겹에도 글 단추 「취소」(PC 와 같은 확인) · 누르기 전 보낸 것 0
+  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「취소」 · 「스캔 끝내기」 · 멈춤 없음(보낸 것 0)', async () => {
     serve(signedIn(LEE, [ON], { ...run, 'POST /robots/r-a/slam/cancel': { status: 200, body: { session_id: SID, floor_id: 'f1', status: 'CANCELLED', revision: 1, update_seq: 2 } } }));
     await open('#/drive/r-a');
     await click(btn('지도 스캔', more()));
@@ -213,9 +216,8 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect([...sp.querySelectorAll('[data-walk]')].map((x) => x.getAttribute('data-walk'))).toEqual(['time', 'dist', 'points']);
     expect(btn('스캔 끝내기', sp)).toBeTruthy();
     expect(btn('조종')).toBeTruthy();
-    expect($('[data-scan-cancel]', stage())).toBeNull();
-    expect(sp.querySelector('.p1')).toBeNull();
-    expect([...sp.querySelectorAll('.bb button')].map((b) => b.textContent)).toEqual(['스캔 끝내기']);
+    expect($('[data-scan-cancel]', sp)!.textContent).toBe('취소');
+    expect([...sp.querySelectorAll('.bb button')].map((b) => b.textContent)).toEqual(['취소', '스캔 끝내기']);
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
@@ -225,7 +227,7 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect($('[data-scan-no]', more())).toBeNull();
     await click(btn('지도 스캔', more()));
     expect($('[data-scan-next]')).toBeNull();
-    expect(btn('스캔 시작')).toBeTruthy();
+    expect($('[data-scan-pick] [data-scan-robot="r-a"]')).toBeTruthy();   // W148: 고르기 먼저 · 그 로봇 줄
   });
 });
 

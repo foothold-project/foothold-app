@@ -39,7 +39,7 @@ import './proto/ui.pv.css';
 import './proto/light.pv.css';
 import './screens/u1d.css';
 import './screens/u1.app.css';
-import { askShown, remoteWhy } from './proto/u11';
+import { SERVER_DENIED, SERVER_OFF, askShown, remoteWhy } from './proto/u11';
 import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, type HeatStage } from './proto/u5';
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
@@ -665,8 +665,8 @@ function Screen(c: Ctx) {
     {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
     <div className="u1-topban" data-u1-top><div data-u1-band-slot ref={setBandSlot} />
       {down ? <p className="ban amb" role="status" data-u1-down>
-          {/* 시안 u1_8: 「서버 연결 안 됨 · 점검」 · 폰에 망 점검 화면이 없어 점검 = 다시 연결 시도(rt.reconnect) */}
-          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>서버 연결 안 됨<button type="button" className="banbt" onClick={() => { setCheck(true); rt.reconnect(); }}>점검</button></p>
+          {/* 시안 u1_8 자리 · 글은 PC 섬과 같은 「서버 연결 끊김 · 다시 연결 중」(mai 결정 · W148) · 폰에 망 점검 화면이 없어 점검 = 다시 연결 시도(rt.reconnect) */}
+          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED : SERVER_OFF}<button type="button" className="banbt" onClick={() => { setCheck(true); rt.reconnect(); }}>점검</button></p>
         : <>
         {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
         {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
@@ -747,8 +747,8 @@ function Screen(c: Ctx) {
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
         {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
-        {c.scan}{/* 지도 스캔 겹(시안 u14_2): 시안 겹 · 조종권 요청 창보다 아래 */}
         {u1}
+        {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
         {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
         {q && <TakeoverAsk id="dv-ask-t" chief={approvalRoute(q.route)} title={approvalRoute(q.route) ? chiefAsk(q, r.name) : `${q.name || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
           left={secs(q.until, now)} bar={(Math.max(0, q.until - now) / q.ms) * 100}

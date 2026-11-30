@@ -457,7 +457,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     const flip = was.current !== phone; was.current = phone;
     const k = away.current;
     if (flip && k && tabFromHash(k.h, phone) === tabFromHash(k.h, k.phone)) { away.current = null; history.replaceState(null, '', k.h); setWant(k.h); return; }
-    if (want === path || (path === '#/map' && scanFloorOf(want))) return;   // 지도 탭 스캔 화면 주소는 그대로(W139 · 새로고침 뒤 같은 스캔 화면)
+    if (want === path || (path === '#/map' && scanFloorOf(want)) || (open && want === `${path}/scan`)) return;   // 지도 탭 · 폰 조종 화면 스캔 주소는 그대로(W139 · W148 · 새로고침 뒤 같은 스캔 화면)
     if (flip && !k && tabFromHash(want, !phone) !== tabFromHash(want, phone)) away.current = { h: want, phone: !phone };
     history.replaceState(null, '', path); setWant(path);   // 주소·원하는 탭도 보이는 탭으로 맞춤
   }, [path, want, phone]);
@@ -521,15 +521,19 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   }, []);
 
   const cur = tabsFor(phone).find((t) => t.id === tab)!, title = !phone || tab !== 'drive' ? labelOf(cur, user.role) : open || simOpen ? '조종' : '로봇 연결';
-  const [scan, setScan] = useState(false), more = useRef<HTMLDetailsElement>(null);   // ⋯ 지도 스캔: 로봇 연결 화면이면 스캔 칸, 실기 조종 화면이면 영상 칸 위 겹(u14_2)
-  useEffect(() => setScan(!!open && takeScanAfter(robot?.id)), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
+  // ⋯ 지도 스캔: 로봇 연결 화면이면 스캔 칸, 실기 조종 화면이면 영상 칸 위 겹(u14_2). 겹: 'pick' = 로봇 고르기부터(열린 세션이면 건너뜀) · 'go' = 이미 고름(몰며 스캔 · 다른 로봇 고름)
+  // 겹이 열린 동안 주소 = #/drive/<로봇>/scan(PC #/map/scan/<층> 과 같은 길 · 새로고침 · 다시 로그인 뒤 같은 스캔 화면 · W148 S2-4)
+  const scanAt = open ? `#/drive/${sub}/scan` : '';
+  const [scan, setScan] = useState<false | 'pick' | 'go'>(() => (!!scanAt && want === scanAt ? 'pick' : false)), more = useRef<HTMLDetailsElement>(null);
+  useEffect(() => setScan(!open ? false : takeScanAfter(robot?.id) ? 'go' : location.hash === scanAt ? 'pick' : false), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
+  useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`; if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
   // 알림 한 자리(W118 · 팀장 21:52): 로봇 조종 화면(PC 로봇 탭 · 큰 보기)이 그 로봇 섬을 그리는 동안 그 로봇의 알림(화면을 떠나 세움 · 요청 답 처리 안 됨 · 연결 끊김)은 머리줄 상자 대신 섬에.
   //  섬이 없는 화면(관제 · 설정 · 폰 등)은 그대로 머리줄 · 띠
   const isleRobots = useIslandRobots(), inIsle = (id: string) => !phone && isleRobots.includes(id);
   const problems = pool.filter((r) => lost(r) && !inIsle(r.id));
   const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, go, open, phone, setMe, refresh, cancel, focus, dash,
-    scan: phone && open && scan ? <ScanOver key={robot.id} user={user} robot={robot} close={() => setScan(false)} cancel={cancel} /> : undefined } : null;
+    scan: phone && open && scan ? <ScanOver key={robot.id} user={user} robot={robot} robots={robotsFor(user, robots)} picked={scan === 'go'} close={() => setScan(false)} toList={() => { setScan(false); setList(true); }} cancel={cancel} /> : undefined } : null;
   const Body = BODY[tab];
   const none = <section className="lv-card" aria-label="로봇 없음"><h2>로봇이 없습니다</h2><p className="lv-note">{user.role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 시뮬 탭에서 띄우면 여기에 보입니다.' : NO_ROBOT}</p></section>;
 
@@ -563,7 +567,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) · 「조종 끝내기」 는 이 하나(mai 17:22 결정 7) */}
           {u1 && depth && <button type="button" className="btn" aria-pressed={depth.on} data-menu-depth onClick={(e) => shut(e, depth.flip)}>{depth.on ? '카메라 보기' : '깊이 보기'}</button>}{/* 깊이 보기는 오른쪽 줄이 아니라 ⋯ 안(mai 17:22 결정 7 · 조종 중 큰 보기만 바꿈) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
           : !installed() && <p className="lbl" data-full-tip>공유 → 홈 화면에 추가를 누른 뒤 그 아이콘으로 열면 주소창 없이 넓게 보입니다.</p>}
-          {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan(true); }} />}
+          {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan('pick'); }} />}
           {/* 시안 u1 에 입구가 없는 것(W78 · 시안에 없음 · 남김): 로봇 목록(다른 로봇 · 새 로봇 연결 · 조종권 요청) · 기록 · 설정 · 로그아웃 */}
           {phone && !(tab === 'drive' && !open && !simOpen) && <button type="button" className="btn" data-menu-robots onClick={(e) => shut(e, () => { setList(true); go('drive'); })}>로봇 연결</button>}
           {tab !== 'history' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('history'))}>기록</button>}
