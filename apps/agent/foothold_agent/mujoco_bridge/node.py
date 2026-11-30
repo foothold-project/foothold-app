@@ -220,6 +220,9 @@ class SimInputs(Inputs):
                 for key, receipt in sorted(self.devices.items())]
 
 
+POLICIES = ('start', 'ame2')   # child.mjs walking ONNX
+
+
 class MujocoNode:
     """Same surface as ros_bridge.node.RosNode: start() -> sink, inputs, wait_failure(), close()."""
 
@@ -237,6 +240,9 @@ class MujocoNode:
         # wrote before reading the charge line can arrive after it, so receive time is not proof (Codex P2, 8a8dbf93).
         self.charge_sent = None
         self._charge_seq = 0
+        # (policy, policy_ack, policy_failed, policy_wait, received) from the child line: the ONNX it walks (SimGait)
+        self.policy_report = None
+        self._policy_seq = 0
         self.diagnostics = StallDiagnostics(now=now)
         self.sink = self.inputs = self.child = None
         self.error = None
@@ -316,8 +322,11 @@ class MujocoNode:
         self._send(frame)
 
     def policy(self, name):
-        """Walking ONNX line (child.mjs 'gait'): 'start' | 'ame2', from SimGait.on_mode after a finished switch."""
-        self._send({'t': 'gait', 'policy': name})
+        """Walking ONNX line (child.mjs 'gait'): 'start' | 'ame2' (SimGait). Returns its seq: the child's
+        policy_ack in policy_report reaches it once the child has read this line."""
+        self._policy_seq += 1
+        self._send({'t': 'gait', 'policy': name, 'seq': self._policy_seq})
+        return self._policy_seq
 
     def charge(self, on, for_s=None):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
@@ -376,6 +385,11 @@ class MujocoNode:
                     ack = raw.get('charge_ack')
                     self.battery_flags = (raw.get('battery_empty') is True, raw.get('battery_charging') is True, received,
                                           ack if type(ack) is int else None)
+                    if raw.get('policy') in POLICIES:
+                        seq, failed, wait = raw.get('policy_ack'), raw.get('policy_failed'), raw.get('policy_wait')
+                        self.policy_report = (raw['policy'], seq if type(seq) is int else None,
+                                              failed if failed in POLICIES else None,
+                                              wait if wait in ('loading', 'posture') else None, received)
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))

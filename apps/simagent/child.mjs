@@ -45,7 +45,9 @@ let sim = world.sim;
 // 걷기 정책 (부모 mujoco_bridge/gait.py 의 'gait' 줄): start · ame2 (ame2-m30001). 같은 지도의 정책별 월드를 하나씩 두고,
 // 바꿀 때는 서 있는 몸을 그대로 옮긴다 (world.mjs carryBody). 처음 고를 때만 불러온다 (그동안 걷기는 이전 정책 그대로).
 const worlds = { start: world };
-let walkingPolicy = 'start', wantPolicy = 'start', loadingPolicy = null;
+// 상태 줄 policy (지금 걷는 정책) · policy_ack (마지막으로 읽은 gait 줄 seq) · policy_failed (그 줄의 정책을 불러오지 못함)
+// · policy_wait (loading: 불러오는 중 · posture: 서거나 엎드려 멈출 때까지). 부모 SimGait 는 ack 가 자기 seq 에 닿은 줄로만 끝을 정한다.
+let walkingPolicy = 'start', wantPolicy = 'start', loadingPolicy = null, policyAck = null, policyFailed = null;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
 const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak });
@@ -104,7 +106,9 @@ function onLine(line) {
     if (m.action === 'halt') { autoRising = false; if (!posture.actionBusy) posture.halt(); }
     // 받아들여진 자세만 자동 일어서기를 대신한다. 거절 (이미 일어서는 중 등) 이면 autoRising 그대로: 다음 STOP 이 멈춘다 (Codex P2, 8a8dbf93).
     else if (!resetting && !(m.action === 'stand_up' && powerless()) && posture.request(m.action)) { poweredDown = false; autoRising = false; }
-  } else if (kind === 'gait' && (m.policy === 'start' || m.policy === 'ame2')) { wantPolicy = m.policy; }
+  } else if (kind === 'gait' && (m.policy === 'start' || m.policy === 'ame2') && (m.seq === undefined || Number.isInteger(m.seq))) {
+    wantPolicy = m.policy; policyFailed = null; if (m.seq !== undefined) policyAck = m.seq;
+  }
   else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
@@ -138,6 +142,8 @@ function emit() {
     roll: Math.atan2(2 * (q[3] * q[4] + q[5] * q[6]), 1 - 2 * (q[4] * q[4] + q[5] * q[5])), // 몸 사원수 (w,x,y,z) 의 ZYX roll · pitch (rad), 실기 IMU rpy 와 같은 뜻
     pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (q[3] * q[5] - q[6] * q[4])))),
     policy_hz: policyRate.hz(now()), // 걸음이 1 s 넘게 없으면 (엎드림 · 반듯이 서기) null
+    policy: walkingPolicy, policy_ack: policyAck, policy_failed: policyFailed,
+    policy_wait: wantPolicy === walkingPolicy ? null : worlds[wantPolicy] && swapBlocked() ? 'posture' : 'loading',
     source: 'mujoco', plugin_mode: 'REALTIME',
   };
   process.stdout.write(JSON.stringify(s) + '\n');
@@ -162,24 +168,31 @@ const stats = process.env.FH_SIM_STEP_STATS ? (() => {
   };
 })() : null;
 // 걷기 정책 바꾸기: 가져올 월드가 없으면 뒤에서 불러오고, 있으면 서 있고 (자세 · 몸짓 · 리셋 중 아님) 몸이 그대로일 때 넘긴다.
-// 엎드려 있으면 일어선 뒤에 넘긴다. 불러오기 실패 (파일 없음 · sha 다름) 면 지금 정책 그대로 걷고 stderr 에 한 줄.
+// 불러오기 실패 (파일 없음 · sha 다름) 면 지금 정책 그대로 걷고 stderr 에 한 줄 · 상태 줄 policy_failed.
+const swapBlocked = () => resetting || !(posture.state === 'STANDING' || posture.state === 'LYING') || posture.actionBusy;
 function switchPolicy() {
   const next = worlds[wantPolicy];
   if (!next) {
     if (!loadingPolicy) {
       const kind = wantPolicy;
       loadingPolicy = loadWorld({ ...base, policy: kind }).then((w) => { wire(w); worlds[kind] = w; },
-        (error) => { warn('policy_load_failed', `${kind}: ${String(error).slice(0, 100)}`); if (wantPolicy === kind) wantPolicy = walkingPolicy; })
+        (error) => {
+          warn('policy_load_failed', `${kind}: ${String(error).slice(0, 100)}`);
+          if (wantPolicy === kind) { wantPolicy = walkingPolicy; policyFailed = kind; }
+        })
         .finally(() => { loadingPolicy = null; });
     }
     return;
   }
-  if (resetting || posture.state !== 'STANDING' || posture.actionBusy) return;
+  // 서 있거나 엎드려 멈춘 몸만 (옮기는 중 · 몸짓 · 앉음 · 리셋 중이면 기다림). 엎드린 몸은 넘긴 뒤 새 자세도 엎드림으로
+  const lying = posture.state === 'LYING';
+  if (swapBlocked()) return;
   sim.cancelPolicyStep();
   carryBody(next.mj, sim, next.sim);
   simBase += sim.t - next.sim.t; // sim_t 는 이어진다
   world = next; sim = next.sim; walkingPolicy = wantPolicy;
   posture = createPosture(world.mj, sim, { onPhys: addVitals });
+  if (lying) posture.lie(); // 옮기는 중 (TRANSITIONING) 없이 곧바로 엎드림 붙잡기: stand_up 을 바로 받는다
   sim.cmd = world.command(Z); lastApplied = Z;
   process.stderr.write(JSON.stringify({ event: 'policy', policy: walkingPolicy, model: world.policy.model }) + '\n');
 }

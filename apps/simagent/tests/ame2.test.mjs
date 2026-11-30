@@ -75,3 +75,99 @@ test('START 로 서 있던 몸을 그대로 AME-2 에 넘겨 걷는다 (자식�
     assert.ok(moved > 0.5, `2 s 에 ${moved.toFixed(2)} m`);
   } finally { start.dispose(); ame2.dispose(); }
 });
+
+// ---- 자식 child.mjs: 실제로 쓰는 정책을 상태 줄로 알린다 (reviewer 11/30 18:43) ----
+async function child(env = {}) {
+  const { spawn } = await import('node:child_process');
+  const { createInterface } = await import('node:readline');
+  const c = spawn(process.execPath, [new URL('../child.mjs', import.meta.url).pathname, '--map', FLAT, '--seed', '4'],
+    { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const rows = [], waiters = [];
+  let lastAt = null, maxGapMs = 0;
+  createInterface({ input: c.stdout }).on('line', (l) => {
+    const t = performance.now(); if (lastAt !== null) maxGapMs = Math.max(maxGapMs, t - lastAt); lastAt = t;
+    const s = JSON.parse(l); rows.push(s);
+    for (const w of waiters.splice(0)) if (!w.f(s)) waiters.push(w); else w.r(s);
+  });
+  c.stderr.resume();
+  return {
+    send: (m) => c.stdin.write(JSON.stringify(m) + '\n'), rows,
+    until: (f, ms = 30000) => new Promise((r, j) => { const last = rows.at(-1); if (last && f(last)) return r(last); waiters.push({ f, r }); setTimeout(() => j(new Error(`시간 초과: ${JSON.stringify(rows.at(-1))?.slice(0, 300)}`)), ms); }),
+    gap: { reset() { maxGapMs = 0; }, get ms() { return maxGapMs; } },
+    close: () => new Promise((r) => { c.on('exit', r); c.stdin.end(); }),
+  };
+}
+
+test('자식: gait ame2 를 읽고 넘기면 policy ame2 · policy_ack 를 알린다', { skip }, async (t) => {
+  const c = await child();
+  try {
+    const first = await c.until(() => true);
+    assert.equal(first.policy, 'start');
+    assert.equal(first.policy_ack, null);
+    c.gap.reset();
+    c.send({ t: 'gait', policy: 'ame2', seq: 1 });
+    // C7 (reviewer 19:53): 읽은 뒤 불러오는 동안은 이전 정책 그대로 (부모가 불러오기 전에 SUCCEEDED 를 내지 않게)
+    const read = await c.until((s) => s.policy_ack === 1);
+    assert.deepEqual([read.policy, read.policy_wait], ['start', 'loading']);
+    const done = await c.until((s) => s.policy === 'ame2');
+    assert.equal(done.policy_ack, 1);
+    assert.equal(done.policy_failed, null);
+    assert.equal(done.posture, 'STANDING');
+    t.diagnostic(`처음 고를 때 상태 줄 최대 간격 ${c.gap.ms.toFixed(0)} ms (부모 STATE_STALE 1000 ms)`);
+  } finally { await c.close(); }
+});
+
+test('고장 넣어 보기: 모델이 m30001 이 아니면 policy_failed ame2 · START 로 계속', { skip: simSrc && ortNode ? false : 'FH_SIM_SRC 없음' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fh-ame2-bad-'));
+  const bad = join(root, 'bad.onnx');
+  writeFileSync(bad, 'not the m30001 file');
+  const c = await child({ FH_AME2_MODEL: bad });
+  try {
+    c.send({ t: 'gait', policy: 'ame2', seq: 7 });
+    const s = await c.until((r) => r.policy_ack === 7 && r.policy_failed !== null);
+    assert.equal(s.policy, 'start');
+    assert.equal(s.policy_failed, 'ame2');
+    assert.equal(s.policy_wait, null);
+    // C6: 새 gait 줄은 이전 실패를 지운다 (지금 정책 그대로인 줄도)
+    c.send({ t: 'gait', policy: 'start', seq: 8 });
+    const next = await c.until((r) => r.policy_ack === 8);
+    assert.deepEqual([next.policy, next.policy_failed, next.policy_wait], ['start', null, null]);
+  } finally { await c.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('엎드린 몸도 넘긴다: 넘긴 뒤 엎드린 채 (LYING) policy ame2', { skip }, async () => {
+  const c = await child();
+  try {
+    c.send({ t: 'posture', action: 'stand_down' });
+    await c.until((s) => s.posture === 'LYING');
+    c.send({ t: 'gait', policy: 'ame2', seq: 1 });
+    const swapped = await c.until((s) => s.policy === 'ame2' && s.policy_ack === 1);
+    const from = c.rows.indexOf(swapped);
+    await new Promise((r) => setTimeout(r, 1500));
+    // 넘긴 몸은 곧바로 엎드림 붙잡기: 옮기는 중 (TRANSITIONING) 이 끼지 않아 stand_up 을 바로 받는다
+    assert.deepEqual([...new Set(c.rows.slice(from).map((s) => s.posture))], ['LYING']);
+    const lying = c.rows.at(-1);
+    assert.equal(lying.fallen, false);
+    assert.ok(lying.base_height < 0.2, `엎드린 몸통 높이 ${lying.base_height}`);
+    c.send({ t: 'posture', action: 'stand_up' }); // 넘긴 뒤 바로 일어서고 AME-2 로 선다
+    const up = await c.until((s) => s.posture === 'STANDING' && s.policy === 'ame2');
+    assert.ok(up.upright > 0.9 && !up.fallen, `곧추섬 ${up.upright}`);
+  } finally { await c.close(); }
+});
+
+test('C5: 두 월드가 다 있고 몸이 옮기는 중이면 policy_wait posture, 엎드린 뒤 넘김', { skip }, async () => {
+  const c = await child();
+  try {
+    c.send({ t: 'gait', policy: 'ame2', seq: 1 });
+    await c.until((s) => s.policy === 'ame2');
+    c.send({ t: 'gait', policy: 'start', seq: 2 });
+    await c.until((s) => s.policy === 'start' && s.policy_ack === 2);
+    c.send({ t: 'posture', action: 'stand_down' });
+    await c.until((s) => s.posture === 'TRANSITIONING');
+    c.send({ t: 'gait', policy: 'ame2', seq: 3 });
+    const waiting = await c.until((s) => s.policy_ack === 3);
+    assert.deepEqual([waiting.policy, waiting.policy_wait, waiting.posture], ['start', 'posture', 'TRANSITIONING']);
+    const done = await c.until((s) => s.policy === 'ame2');
+    assert.equal(done.posture, 'LYING');
+  } finally { await c.close(); }
+});

@@ -269,6 +269,11 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       state = 'TRANSITIONING';
       return true;
     },
+    /** 이미 엎드린 몸을 넘겨받음 (child.mjs 걷기 정책 바꾸기): 옮기지 않고 곧바로 엎드림 붙잡기 (LYING) */
+    lie() {
+      pausePolicy(); job = null; sitting = null; damping = null;
+      state = 'LYING';
+    },
     /** 엎드리기 · 일어서기 도중이면 그 자리에서 멈추고 붙잡는다 (true). 그 밖에는 false */
     halt() {
       if (state !== 'TRANSITIONING' || !job) return false;

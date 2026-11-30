@@ -309,7 +309,7 @@ async def run(settings, command, cfg=None):
         posture = driver.posture_handler = SimPosture(bridge.posture)
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
         # is a START policy folder; the child walks its START ONNX in every mode but ame2 (AME-2 ame2-m30001).
-        driver.gait_handler = SimGait(initial=initial_gait(os.environ), on_mode=bridge.policy)
+        driver.gait_handler = SimGait(initial=initial_gait(os.environ), child=bridge)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)
         install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
         session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
