@@ -363,10 +363,8 @@ function Side({ x, robots, p, run }: { x?: Scenario; robots: Robot[]; p: Plan; r
     {!p.avail && !p.availErr && p.ok && <p className="lv-note" role="status">로봇 일정을 불러오는 중…</p>}
     {p.availErr && <div className="fh-row"><p className="fh-msg" role="alert">로봇 일정을 받지 못했습니다. {p.availErr}</p><button type="button" className="btn" onClick={p.again}>다시 시도</button></div>}
     <h3>걷기 모드</h3>
-    {/* AME-2 는 서버가 확정 일정을 거절한다(GAIT_NOT_READY) · 흐리게 «준비 중» */}
-    <div className="mt-seg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => g === 'ame2'
-      ? <button key={g} type="button" disabled data-mode={t} title="AME-2 는 아직 일정에 넣을 수 없습니다">{t}<small className="mt-soon">준비 중</small></button>
-      : <button key={g} type="button" aria-pressed={p.gait === g} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
+    {/* AME-2 도 고른다(lead 16:10 · W87). 모델 준비 전이면 서버가 확정 일정을 GAIT_NOT_READY 로 거절하고 그 글을 그대로 보인다 */}
+    <div className="mt-seg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" aria-pressed={p.gait === g} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
     <p className="lv-note">예상과 일정에만 씁니다. 로봇에 보내지 않습니다.</p>
     <dl className="mt-est" aria-label="예상">
       <div><dt>예상 끝</dt><dd><b data-est="eta">{e ? hm(e.eta) : '없음'}</b>{e && <Guess e={e} />}</dd></div>

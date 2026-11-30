@@ -78,6 +78,7 @@ let srv: { slots: ScheduleSlot[]; avail: RobotAvailability[]; est: Estimate | nu
 const fresh = () => { srv = { slots: [slot('sl1', 'r1', 'CONFIRMED', 9, 0, 10, 0), slot('sl2', 'r2', 'DRAFT', 13, 0, 13, 30), slot('sl3', 'r1', 'BATTERY_SWAP', 15, 0, 15, 20, null)],
   avail: [AV('r1', 'K-01', 'FREE', 86), AV('r2', '시뮬 Go2', 'FREE', null, { sim: true })], est: EST, conflict: null }; };
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const AME_NO = '이 걷기 모드는 아직 준비 중이라 확정 일정에 넣을 수 없습니다.';
 function serve() {
   calls = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
@@ -91,6 +92,8 @@ function serve() {
     if (method === 'POST' && path === '/estimates') return srv.est ? ok(srv.est) : fail(503, 'UNAVAILABLE');
     if (method === 'POST' && path === '/schedule/slots') {
       if (srv.conflict) return fail(409, 'SCHEDULE_CONFLICT', { slot_ids: srv.conflict });
+      // 서버 schedule.py require_gait_ready: AME-2 확정 칸 = 409 GAIT_NOT_READY(그 글 그대로)
+      if (body.gait === 'ame2') return new Response(JSON.stringify({ error: { code: 'GAIT_NOT_READY', message: AME_NO, detail: {} } }), { status: 409 });
       const x = { ...body, id: 'new1', scenario_version: body.scenario_version ?? null, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null } as ScheduleSlot;
       srv.slots = [...srv.slots, x]; return new Response(JSON.stringify(x), { status: 201, headers: { 'Content-Type': 'application/json' } });
     }
@@ -783,12 +786,18 @@ describe('임무 탭(W2)', () => {
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);
   });
 
-  it('AME-2 는 확정 일정에 못 넣어(서버 GAIT_NOT_READY) 흐리게 «준비 중», 고를 수 없음', async () => {
+  it('AME-2 도 고를 수 있음(lead 16:10 · W87) · 모델 준비 전 서버 거절(GAIT_NOT_READY)은 서버 글 그대로 한 줄', async () => {
     await mount('#/missions');
     const b = $<HTMLButtonElement>('[data-mode="AME-2"]')!;
-    expect(b.disabled).toBe(true);
-    expect(b.textContent).toContain('준비 중');
+    expect(b.disabled).toBe(false); expect(b.textContent).toBe('AME-2');
     for (const t of ['Classic', 'Sport', 'START']) expect($<HTMLButtonElement>(`[data-mode="${t}"]`)!.disabled).toBe(false);
+    await setTime('end', '11:00'); await setTime('start', '10:30');
+    srv.est = { ...EST, eta: at(10, 57) };
+    await click($('[data-robot="r1"]')); await click(b);
+    expect(b.getAttribute('aria-pressed')).toBe('true');
+    await click($('[data-schedule-add]'));
+    expect(last(calls.filter((c) => c.method === 'POST' && c.path === '/schedule/slots'))!.body).toMatchObject({ gait: 'ame2', kind: 'CONFIRMED' });
+    expect($('[data-add-msg]')!.textContent).toBe(`일정에 넣지 못했습니다. ${AME_NO}`);
   });
 
   it('점검(MAINTENANCE) 칸: 배터리 교체와 다른 표지(k5) · 좁아도 글 대신 표지 · 범례에 「점검」 (Codex 702e285e)', async () => {

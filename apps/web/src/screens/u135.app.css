@@ -7,3 +7,6 @@
 .u135>.g{pointer-events:auto;max-width:calc(100% - 24px)}
 .u135 button{font:inherit;color:inherit;letter-spacing:inherit;border:0;cursor:pointer}
 .u135 button:focus-visible{outline:2px solid #18a07e;outline-offset:2px}
+/* 시안 u13_5: 창이 뜬 동안 오른쪽 위 알림 종 · 연결 · 설정 아이콘도 가림막 아래처럼 흐리게(앱 머리줄 겹은 조종 판 겹보다 위라 가림막이 덮지 못함).
+   보기만 바꾼다 · 정지 단추는 흐리지 않고 그대로 또렷하게 */
+.fh.phone:has([data-takeover]) .fh-head[data-u1] :is(.u1-top,.u1-bell){filter:blur(3px);opacity:.55}

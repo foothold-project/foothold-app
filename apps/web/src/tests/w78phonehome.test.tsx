@@ -42,7 +42,7 @@ const click = async (el: Element) => { act(() => (el as HTMLElement).click()); a
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
 
 beforeEach(() => { PHONE_HOME.on = true; });
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); PHONE_HOME.on = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); PHONE_HOME.on = true; });   // 제품 값으로 되돌림(전역 끔은 W84 에서 없앰)
 
 describe('W78 폰 첫 화면 = 내 로봇(시안 u1_1)', () => {
   it('첫 주소(빈 주소 · #/drive)는 내 로봇 화면: 칩 · 종 · 메뉴, 탭 막대 없음', async () => {

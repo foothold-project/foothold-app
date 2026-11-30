@@ -67,7 +67,7 @@ it('shows a server check after ten seconds without a response', async () => {
     expect(box.querySelector('[data-pair="waiting"]')).toBeTruthy();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(box.querySelector('[data-pair="check"]')).toBeTruthy();
-    expect(box.textContent).toContain('확인 못 함');
+    expect([...box.querySelectorAll('[data-chk-row]')].map((r) => r.getAttribute('data-state'))).toEqual(['ok', 'bad', 'wait', 'wait', 'wait', 'wait', 'wait']);   // 시안 u2_4: 폰 네트워크 · 서버 응답 없음 · 나머지 단계는 기다림
   });
 });
 

@@ -42,7 +42,7 @@ export const PHONE_TABS: Tab[] = [
   { id: 'history', label: '기록', icon: ICON.history },
 ];
 /** 폰 첫 화면 = 내 로봇 화면(시안 u1_1 · W78). on = #/drive 를 내 로봇 화면(#/drive/<로봇 id>)으로 바로 연다.
- *  옛 시험(로봇 연결 목록이 첫 화면이던 흐름 · 목록은 지금도 메뉴 「로봇 연결」 로 열림)은 tests/setup.ts 가 끈다. 첫 화면 시험(tests/w78phonehome)은 켠다 */
+ *  로봇 연결 목록은 메뉴 「로봇 연결」 로 열림(시험은 tests/fixtures.ts phoneList). 시험도 켠 채로 돈다(W84) · 옛 목록 흐름을 지키는 몇 시험만 그 안에서 끄고 되돌린다 */
 export const PHONE_HOME = { on: true };
 /** 폰 로봇 연결 화면 ⋯ 메뉴의 지도 스캔(App, screens/scanentry.tsx). 조종 중(#/drive/<로봇 id>)에는 없다 */
 export const PHONE_SCAN = '지도 스캔';

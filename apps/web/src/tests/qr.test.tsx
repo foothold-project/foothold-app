@@ -51,7 +51,13 @@ const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = docume
 const btn = (t: string, from: ParentNode = document) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const card = () => $('[aria-label="새 로봇 추가"]')!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
-const startPair = async () => { await click($('[data-robot-connect]')); await click(btn('노트북에서 받은 6자리 코드 입력')); expect(card().dataset.pair).toBe('code'); };   // 폰 첫 단계 = 폰 QR(u2_1), 6자리는 보조   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
+/** 폰 첫 단계 = 폰 QR(u2_1 · aria-label 「로봇 연결」). 노트북 6 자리는 그 화면의 6 자리 칸(시안 .digits) · 다 채우면 바로 확인(claim) */
+const startPair = async () => { await click($('[data-robot-connect]')); expect($('[aria-label="로봇 연결"][data-pair]')).toBeTruthy(); };
+const phoneCode = async (c = '123456') => {
+  const el = $<HTMLInputElement>('[data-pair-digits]')!;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, c); el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await flush();
+};
 const putCode = async (c = '123456') => {
   const el = $<HTMLInputElement>('[data-pair-code]')!;
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, c); el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -64,9 +70,9 @@ describe('단계 막대(U2-01)', () => {
     serve();
     await open(true);
     await startPair();
-    const at = () => ({ text: steps().textContent, label: steps().getAttribute('aria-label'), on: [...steps().querySelectorAll('[data-on]')].length });
-    expect(at()).toEqual({ text: '1 / 3', label: '3 단계 중 1 단계', on: 1 });
-    await putCode();
+    const at = (el: Element = card()) => { const s = el.querySelector('[data-pair-steps]')!; return { text: s.textContent, label: s.getAttribute('aria-label'), on: [...s.querySelectorAll('[data-on]')].length }; };
+    expect(at($('[aria-label="로봇 연결"][data-pair]')!)).toEqual({ text: '1 / 3', label: '3 단계 중 1 단계', on: 1 });   // u2_1
+    await phoneCode();
     expect(card().dataset.pair).toBe('name');
     expect(at()).toEqual({ text: '2 / 3', label: '3 단계 중 2 단계', on: 2 });
     act(() => { $<HTMLFormElement>('[aria-label="새 로봇 추가"] form')!.requestSubmit(); }); await flush();
@@ -90,33 +96,34 @@ describe('단계 막대(U2-01)', () => {
     await click($('[data-pair-finish]'));
     expect(at()).toEqual({ active: 3, complete: 3 });
   });
-  it('«처음으로» 면 1/3 로 돌아감', async () => {
+  it('2/3 확인 화면은 시안 u2_2 처럼 「처음으로」 없이 ‹(닫기) 하나', async () => {
     serve();
     await open();
     await startPair();
-    await putCode();
-    await click(btn('처음으로'));
-    expect($('[aria-label="로봇 연결"][data-pair] .top')!.textContent).toContain('1 / 3');   // 처음 = 폰 QR(u2_1)
+    await phoneCode();
+    expect(card().dataset.pair).toBe('name');
+    expect(btn('처음으로')).toBeUndefined();
+    expect(card().querySelector('.top button.bk[aria-label="닫기"]')).toBeTruthy();
   });
 });
 
 describe('확인 칸(U2-01 · u2_2): 받은 값만', () => {
-  it('기체번호 = claim 이 준 robot_serial, 담당 = 나(등록하는 사람). 기종은 claim 답에 없어 칸 없음', async () => {
+  it('기체번호 = claim 이 준 robot_serial, 담당 = 나(등록하는 사람). 기종은 claim 답에 없어 시안 줄에 「서버에 값 없음」', async () => {
     serve();
     await open();
     await startPair();
-    await putCode();
+    await phoneCode();
     const rows = [...card().querySelectorAll('[data-pair-check] > div')].map((d) => [d.querySelector('dt')!.textContent, d.querySelector('dd')!.textContent]);
-    expect(rows).toEqual([['기체번호', SERIAL], ['담당', '나 (등록하는 사람)']]);
+    expect(rows).toEqual([['기종', '서버에 값 없음'], ['기체번호', SERIAL], ['담당', '나 (등록하는 사람)']]);
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect(card().textContent).not.toContain('기종');
     expect(card().textContent).toContain('노트북 화면의 기체번호와 같은지 보세요');
   });
   it('폰은 /pairing/start 를 부르지 않는다(poll_secret 은 로봇 쪽 것)', async () => {
     serve();
     await open();
     await startPair();
-    await putCode();
+    await phoneCode();
+    expect(card().dataset.pair).toBe('name');
     expect(calls.filter((c) => c.path === '/pairing/start' || /\/poll$/.test(c.path))).toEqual([]);
   });
 });
@@ -133,13 +140,17 @@ describe('계약 기다림: 폰이 QR · 6 자리를 보여 줌(U2-02 · u14_1)'
     expect($('[data-pair-qr] svg, [data-pair-qr] canvas, [data-pair-qr] img')).toBeTruthy();
     expect($('[data-pair-left]')!.textContent).toMatch(/^\d{1,2}:\d\d 후 만료 · 1 회용$/);
   });
-  WAIT('만료되면 QR 을 지우고 «새 QR 받기» → 코드를 다시 받음', async () => {
+  // 구현됨(phone-offer · 서버 /pairing/offer · W90): 1회용 24 자 코드 QR, 만료 = QR 지움 · 「새 QR 받기」 = 새 offer
+  it('만료되면 QR 을 지우고 «새 QR 받기» → 코드를 다시 받음', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    serve(OFFER);
+    serve({ 'POST /pairing/offer': { status: 200, body: { offer_id: 'o1', code: 'abcdefghijklmnopqrstuvwx', expires_at: inMin(10) } },
+      'GET /pairing/offer/o1': { status: 200, body: { offer_id: 'o1', state: 'WAITING', expires_at: inMin(10), robot_serial: null, pairing_id: null, robot_id: null } } });
     await open();
     await startPair();
+    expect($('svg[aria-label="로봇 연결 QR"]')).toBeTruthy();
     await act(async () => { vi.advanceTimersByTime(10 * 60_000 + 1000); });
-    expect($('[data-pair-qr]')).toBeNull();
+    await flush();
+    expect($('svg[aria-label="로봇 연결 QR"]')).toBeNull();
     const before = calls.filter((c) => c.path === '/pairing/offer').length;
     await click(btn('새 QR 받기'));
     expect(calls.filter((c) => c.path === '/pairing/offer').length).toBe(before + 1);

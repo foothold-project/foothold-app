@@ -862,14 +862,14 @@ export const rt = {
     if (!l.lease) return done(say());
     send({ t: 'posture', robot: id, lease_id: l.lease, action }, (r) => done(r.ok ? null : sitSay(id, r.error) ?? say(r.error)));
   },
-  /** 걷기 모드 바꾸기(contracts ScreenGait) · 조종권자만. done(null) = 서버 접수, done(글, 코드) = 거절(지금 서버는 GAIT_UNSUPPORTED 501).
-   *  로봇이 한 결과는 state.gait_result 로 온다 */
-  gait(id: string, gait: ScreenGait['gait'], done: (why: string | null, code?: string) => void): string | null {
+  /** 걷기 모드 바꾸기(contracts ScreenGait) · 조종권자만. done(null) = 서버 접수, done(글, 코드, 서버 글) = 거절(지금 서버는 GAIT_UNSUPPORTED 501).
+   *  서버 글 = 서버 · 에이전트가 보낸 거절 글 그대로(AME-2 «모델 준비 중» 등 · W87). 로봇이 한 결과는 state.gait_result 로 온다 */
+  gait(id: string, gait: ScreenGait['gait'], done: (why: string | null, code?: string, message?: string) => void): string | null {
     const l = get(id);
     if (!l.lease) { done(say(), 'NO_LEASE'); return null; }
     // 돌려주는 id = 보낸 메시지 id. 로봇 결과 gait_result.request_id 와 짝짓는다(자세 명령처럼 서버가 메시지 id 를 request_id 로 넘김)
     const rid = crypto.randomUUID();
-    send({ t: 'gait', robot: id, lease_id: l.lease, gait }, (r) => done(r.ok ? null : say(r.error), r.ok ? undefined : r.error?.code), rid);
+    send({ t: 'gait', robot: id, lease_id: l.lease, gait }, (r) => done(r.ok ? null : say(r.error), r.ok ? undefined : r.error?.code, r.ok ? undefined : r.error?.message), rid);
     return rid;
   },
   action(id: string, action: ScreenAction['action'], params: ScreenAction['params'], confirmed: boolean, done: (why: string | null, id?: string) => void) {

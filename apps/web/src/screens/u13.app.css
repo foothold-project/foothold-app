@@ -54,10 +54,7 @@
     border-color: rgba(255,77,79,.8);
     box-shadow: 0 0 0 3px rgba(255,77,79,.16);
   }
-  .u13:not(.light)[data-u13="login"] .prim {
-    color: #1f2421;
-    background: #00c389;
-  }
+  /* 로그인 · 비밀번호 바꾸기 단추 색은 시안 u13_1 · u13_2 .prim 그대로(짙은 초록 · 흰 글 · 어둠 판도 같음 · lead 11/30 16:10 「시안이 곧 앱」) */
   .u13:not(.light)[data-u13="login"] .link {
     color: #00c389;
   }
@@ -71,11 +68,18 @@
   }
 }
 
-/* 로봇 없음(u13_4): 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(조종 화면 .dv.ph 와 같은 길) */
+/* 로봇 없음(u13_4): 시안에 앱 머리줄이 없다 · 이 화면이 열려 있는 동안 폰 틀 머리줄을 숨기고 본문이 화면을 꽉 채운다(조종 화면 .dv.ph 와 같은 길).
+   STOP 단추만 안 보일 뿐 Space 정지(App 문서 키)는 그대로 */
+.fh.phone:has(.proto.pv.u134)>.fh-head{display:none}
 .fh:has(.u134){height:100dvh;min-height:0}
 .fh.phone:has(.u134) .fh-main{overflow:hidden;padding:0}
 .proto.pv.u134{flex:1 1 100%;width:100%;height:100%}
 .u134 .g{max-width:calc(100% - 24px);max-height:calc(100% - 16px);overflow-y:auto}
-.u134 .u134-btns{display:flex;gap:8px}
-.u134 .u134-btns button{flex:1;width:auto}
 .u134 .u134-borrow{margin-top:12px;min-height:44px}
+/* 어둠 판(시안 u13_4 는 밝은 판뿐 · 시안 밖): 바탕 그림을 어둡게, 카드는 시안 어둠 유리(.g.dk 값), 글은 DESIGN.md 어둠 토큰(흰 글 · 흐린 글 #9AA19D) */
+.proto.pv.u134:not(.light){background:#000;color:#fff}
+.u134:not(.light) .bg{filter:saturate(.6) brightness(.3)}
+.u134:not(.light) .bg::after{background:none}
+.u134:not(.light) .g{background:linear-gradient(180deg,rgba(28,32,40,.52),rgba(18,20,26,.38));border:1px solid rgba(255,255,255,.22);box-shadow:0 10px 28px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.28);color:#fff}
+.u134:not(.light) .u134-why{color:#9aa19d!important}
+.u134:not(.light) .link{color:#00c389}

@@ -3,6 +3,7 @@
 // 조종 중(#/drive/<id>) ⋯ «지도 스캔» = 시안 u14_2 그대로 조종 화면 위에 스캔 겹(조종 화면 · STOP 은 그대로).
 // fetch 는 가짜 서버(/api/v1 만), WebSocket 은 FakeWS · 8810 · 실기 없음.
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RobotSummary, User } from '../../../contracts/ts';
@@ -60,6 +61,7 @@ async function open(hash: string) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 
@@ -76,9 +78,8 @@ const more = () => $('details.fh-more')!, pair = () => $('[aria-label="새 로�
 /** 폰 브라우저: «로봇 연결»(로봇 0대 = 시안 u13_4) → 6자리 → 이름 → 등록(confirm 답 = done) */
 async function pairTo(done: RobotSummary) {
   await click($('[data-robot-connect]'));   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
-  await click([...document.querySelectorAll('button')].find((b) => b.textContent === '노트북에서 받은 6자리 코드 입력'));   // 폰 QR(u2_1) 의 보조 길
-  setVal($<HTMLInputElement>('[data-pair-code]')!, '123456');
-  await submit($('[data-pair-code]')!.closest('form')!);
+  setVal($<HTMLInputElement>('[data-pair-digits]')!, '123456');   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
+  await flush();
   routes['POST /pairing/p1/confirm'] = { status: 200, body: done };
   await submit($('[aria-label="새 로봇 추가"] input[name="name"]')!.closest('form')!);
   expect($('[data-pair-done]')).toBeTruthy();

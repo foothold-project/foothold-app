@@ -9,7 +9,7 @@ import { App } from '../App';
 import { sim, useSim } from '../phone';
 import { AppGuard } from '../session';
 import { appDown } from '../chunkreload';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 // 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
 beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
@@ -82,6 +82,7 @@ async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' :
   const app = <App user={USERS.find((u) => u.id === uid)} robots={ROBOTS} refresh={() => {}} />;
   act(() => { root = createRoot(box); root.render(guard ? <AppGuard><Crash />{app}</AppGuard> : app); });
   await flush();
+  if (frame === 'phone') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   // 폰은 MuJoCo 만(10-29) — Gazebo 로봇은 PC 에서 띄운 것과 같은 sim.start 로
   act(() => { void sim.start(sim.get().catalog!.worlds[0].id, uid); }); await flush();   // PC 옛 «띄우기» 단추는 TAB-SPLIT(11-10)로 없음 — 같은 sim.start
   const a = agents()[agents().length - 1]; a.auto = auto;

@@ -4,6 +4,7 @@
 // 움직이는 중 · 조종권 없음 · 잠금 · 바꾸는 중이면 보내지 않고 까닭. STOP 은 이 칸과 따로라 언제나 먼저(바꾸는 중에도 눌림)
 import { useEffect, useState } from 'react';
 import { rt, useLive } from './rt';
+import { en, langPref } from './lang';
 import type { GaitName } from '../../contracts/ts';
 
 export const GAITS = [
@@ -43,6 +44,13 @@ const WHY: Record<string, string> = {
   GAIT_TIMEOUT: '시간 안에 끝나지 않았습니다. 현장에서 로봇을 확인하세요.',
   GAIT_SDK_ERROR: '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.',
 };
+/** GAIT_NOT_READY(AME-2 모델 준비 전 등)는 서버 · 에이전트가 보낸 글을 그대로 보인다(lead 16:10 · W87). 글이 없으면 위 한 줄.
+ *  영어 화면에서 사전에 없는 한국어 글이면 한글이 남지 않게 위 한 줄(사전에 있음)로 */
+export const notReady = (message?: string | null) => {
+  const m = message?.trim();
+  if (!m) return WHY.GAIT_NOT_READY;
+  return langPref() === 'en' && /[가-힣]/.test(m) && en(m) == null ? WHY.GAIT_NOT_READY : m;
+};
 export const gaitWhy = (code?: string | null) => WHY[code ?? ''] ?? `로봇이 모드를 바꾸지 못했습니다 (${code || '까닭 모름'}). 현장에서 로봇을 확인하세요.`;
 const LOST = '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.';
 
@@ -71,12 +79,12 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     if (no) return setMsg(no);
     setMsg('');
     let failed = false;
-    const rid = rt.gait(id, g, (bad, code) => { if (bad) { failed = true; setAsk(null); setMsg(code && WHY[code] ? WHY[code] : bad); } });
+    const rid = rt.gait(id, g, (bad, code, said) => { if (bad) { failed = true; setAsk(null); setMsg(code === 'GAIT_NOT_READY' ? notReady(said) : code && WHY[code] ? WHY[code] : bad); } });
     if (rid && !failed) setAsk({ g, rid });
   };
   useEffect(() => {
     if (!ask || !res || res.request_id !== ask.rid || res.status === 'RUNNING') return;
-    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.${real ? '' : ` ${GAIT_RELEASE_NOTE}`}` : gaitWhy(res.code));
+    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.${real ? '' : ` ${GAIT_RELEASE_NOTE}`}` : res.code === 'GAIT_NOT_READY' ? notReady((res as { message?: string | null }).message) : gaitWhy(res.code));
   }, [ask, res?.request_id, res?.status]);
   useEffect(() => { if (!ask) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, GAIT_WAIT_MS); return () => clearTimeout(t); }, [ask]);
   useEffect(() => { if (!mine) { setAsk(null); setMsg(''); } }, [mine]);

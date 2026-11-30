@@ -75,7 +75,8 @@ const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('bu
 describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', () => {
   it('[#19] 폰 기록 영어: 사람이 있는 계정 사건 「이름 · 계정」 에서 「계정」 이 Account 로 · 한국어 「계정」 이 남지 않음', async () => {
     ACCT = true; serve(); await open(true);
-    expect($('[data-tile-sub]')!.textContent).toMatch(/ · 계정$/);
+    expect($('[data-tile-sub]')!.textContent).toBe('이운영');   // 시안 u3_3 둘째 줄 = 로봇 · 사람(· 모드) · 분류 이름은 오른쪽 칸 줄에
+    expect($('.u33 .det')!.textContent).toContain('계정');
     const off = syncLang(box); act(() => setLang('en')); await flush();
     try {
       expect(box.textContent).toContain('Account');
@@ -104,7 +105,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     const boxOf = async (id: string) => {
       const t = tiles().find((x) => x.getAttribute('data-tile') === id || x.textContent?.includes(`사건 ${id} 문장`))!;
       await act(async () => { t.click(); }); await flush();
-      return !!$('[data-clip-box]');
+      return !!$('[data-clip-box]:not([data-clip-box="none"])');   // 영상 없는 사건은 시안 영상 자리에 「이 알림에는 영상이 없습니다」(data-clip-box="none")
     };
     expect([await boxOf('v1'), await boxOf('v2'), await boxOf('v3')]).toEqual([true, true, false]);
     const one = document.createElement('div'); document.body.append(one);
@@ -251,16 +252,10 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect($('[data-hs-side]')).toBeNull();
     expect(tiles()).toHaveLength(5);
   });
-  it('폰에서 7일 시뮬 이력이 비어도 기간을 다시 고를 수 있다', async () => {
+  it('폰 알림(시안 u3_3)은 「기록 범위」 고르개가 없고 시뮬 이력을 요청하지 않음 · 시뮬 이력은 PC 기록 탭(u8)', async () => {
     serve(); ITEMS_OFF = true; await open(true);
-    const range = $('.u33-history-filter select') as HTMLSelectElement;
-    act(() => { range.value = '7'; range.dispatchEvent(new Event('change', { bubbles: true })); }); await flush();
-    const q = asked[asked.length - 1];
-    expect(q.get('source')).toBe('sim_history');
-    expect(Date.parse(q.get('to')!) - Date.parse(q.get('from')!) + 1).toBe(7 * 86400_000);
-    expect(tiles()).toHaveLength(0);
-    expect(box.textContent).toContain('이 기간에 시뮬 이력이 없습니다.');
-    expect(range.disabled).toBe(false);
+    expect($('.u33-history-filter, .u33 select')).toBeNull();
+    expect(asked.every((q) => q.get('source') !== 'sim_history')).toBe(true);
   });
   it('시뮬 이력은 시작 전날까지 30일을 요청하고 빈 결과에서도 날짜를 바꿀 수 있다', async () => {
     serve(); ITEMS_OFF = true; await open(false);

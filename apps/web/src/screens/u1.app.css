@@ -90,7 +90,13 @@
 .u1d .act.dv-sheets{transform:none}
 .u1d .act button{display:flex;flex-direction:column;align-items:center;gap:4px;color:#fff;font-size:9.5px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.6);min-width:44px;position:relative}
 .u1d .act button[aria-expanded="true"] span{border-color:#18a07e;box-shadow:0 0 0 3px rgba(24,160,126,.30),0 6px 14px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.45)}
-/* 밝은 판도 동작 줄은 카메라 위(지도 큰 보기 · 임무 화면에서는 숨음)라 시안 u1_2 처럼 흰 글 · 어두운 유리 그대로(W88 · 옛 밝은 판 덮개 지움) */
+/* 밝은 판 동작 이름(W85): 영상 위에 바로 놓이는 글이라 어두운 판의 흰 글 + 검은 그림자처럼, 밝은 판은 진한 글 + 흰 테(지도 이름표 .u1-mmap .lbl 과 같은 결) · 어두운 영상에서도 읽힘 */
+/* 영상이 없으면 밝은 바탕이라 흰 글로 바꾸지 않음. 흐림(.na)은 단추 전체 .42 대신 동그라미만 .42 · 글은 --mu(진한 글보다 흐리되 흰 테로 읽힘) */
+.proto.light.u1d .act button{color:var(--ink);text-shadow:0 0 1px #fff,0 0 2px #fff,0 0 3px #fff,0 0 5px rgba(255,255,255,.9)}
+.proto.light.u1d .act button.na{opacity:1;filter:none;color:var(--mu)}
+.proto.light.u1d .act button.na span{opacity:.42;filter:grayscale(1)}
+.proto.light.u1d .act button.na em{opacity:1}
+.proto.light.u1d .act span{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.7));border-color:rgba(20,30,50,.14)}
 /* 시나리오 확인 창(시안 .dlg): 옛 .dv-ask 꼴이 이기지 않게 · 시안 .bts span 값을 button 에 · 가림막은 손가락을 막지 않음(STOP · 정지 머리줄 그대로) */
 /* 확인 창 폭(시안 372)은 좁은 세로(320)에서 화면 밖(-26 ~ 346)으로 나갔다: 모든 .dlg(다시 시작 · 걷기 모드 · 조종 시작)를 무대 폭 - 좌우 12 안으로 */
 .proto.u1d .dlg{max-width:calc(100% - 24px);box-sizing:border-box}
@@ -127,6 +133,10 @@
 .u1d .u1-mission .mf{justify-content:space-between;margin-top:7px}
 .u1d .u1-mission .ml{font-size:12px;font-weight:700}
 .u1d .u1-mission .ml.pz{color:#d9a21f}
+/* 아래 줄 꼬리(시안 u1_1 「· 48 m 남음」 · u1_15 「· 약 25 분」 = var(--mu) 600) · 일시정지 ⏸ 아이콘 줄 맞춤(시안 u1_11 span.row) */
+.u1d .u1-mission .ml{display:inline-flex;align-items:center;white-space:nowrap;min-width:0}
+.u1d .u1-mission .ml .mu{font-weight:600;opacity:.75;white-space:pre}
+.proto.light.u1d .u1-mission .ml .mu{color:var(--mu);opacity:1}
 .proto.light.u1d .u1-mission{color:var(--ink)}.proto.light.u1d .u1-mission .mn,.proto.light.u1d .u1-mission .me{color:var(--mu);opacity:1}
 .proto.light.u1d .u1-mission .mb i{background:#d5dae0}.proto.light.u1d .u1-mission .mb i.on{background:var(--pr)}
 /* 임무 바탕 2D 지도(시안 u1_1 평면 · 판 그림 + 경로 · u1mission.tsx MissionMap). 시안 경로 초록 · 지난 길 흐리게 · 지금 지점 번호표 */
@@ -170,6 +180,7 @@
 .u1d .u1-vcol .btn{height:44px;border-radius:12px;color:var(--ink)!important;padding:0;min-width:0;background:none!important;border:0!important}   /* !important: 폰 틀 밝은 판 .fh.light .dv-hud .btn(drive.css)이 덮어 고른 칸이 안 보였음 */
 .u1d .u1-vcol .btn .ic{width:16px;height:16px}
 .u1d .u1-vcol .btn[aria-pressed="true"]{background:#1f2421!important;color:#fff!important}
+.u1d .u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:#1f2421!important;color:#fff!important}   /* 처음 맞춤 시점(아무 칸도 안 눌림)은 「로봇」 칸이 고른 꼴(시안 u1_1 · W89) */
 .u1d .u1-vcol .btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed}
 .u1d .u1-vcol .u1-vnote{position:absolute;left:54px;bottom:10px;white-space:nowrap;margin:0;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--ink)}   /* 시안 유리 .g(밝은 유리 · 시안 u1_12 「두 손가락으로 돌리기」 알약 결) · 어두운 판 바탕과 대비 */
 /* 관절 온도 띠(시안 u3_2 .al 그대로 · 위 띠 줄 안 제 자리) */
@@ -322,12 +333,14 @@
 .u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}   /* W88: 시안 u1_12 「두 손가락으로 돌리기」 알약(u1site3d 와 같은 꼴 · 같은 자리) */
 .u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:494px;bottom:22px}   /* 「뒤 2 m」 은 알약 오른쪽(알약 폭 약 160 + 틈 10) */
 .u1d .u1-l3 .qd-legend{right:116px}
+/* 폰 3D(시안 u1_12)에는 높이 색 범례 · 「자세 정보 없음」 글이 없음(W89 · 로봇 탭 작은 칸 compact 와 같은 결) · 3D 못 그림 안내(data-lm-no3d)는 남김 */
+.u1d .u1-l3 [data-height-legend],.u1d .u1-l3 [data-l3-nopose]{display:none}
 .u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
-.u1d .u1-mmap .nogo-t{fill:#e5383b}
 .u1d .u1-mmap .walk{fill:none;stroke:#8fb9ab;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .u1d .u1-mmap .halo{fill:rgba(24,160,126,.18)}
 .u1d .u1-mmap .cone{fill:rgba(24,160,126,.28)}
 .dv-stage:has(>.u1d .u1-bigmap)>:is(img.dv-video,video){visibility:hidden}
+.u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}.u1d .g.dk.u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
 .u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
 /* ── W88(lead 16:10 · 시안 = 앱): 폰 조종 틀을 시안 u1_2 ~ u1_14 값으로 ── */
 /* 위 줄 띠(시안 .ban · .al top 12): 칩(오른끝 ~270)과 종(오른 118 + 44) 사이 가운데. 정지 결과 띠 칸(App)도 이 줄 맨 위 · 여러 개면 아래로 쌓음 */
