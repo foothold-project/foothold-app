@@ -146,6 +146,18 @@
       "title": "Dup Inspect Min",
       "type": "integer"
     },
+    "input_joystick_enabled": {
+      "title": "Input Joystick Enabled",
+      "type": "boolean"
+    },
+    "input_keyboard_enabled": {
+      "title": "Input Keyboard Enabled",
+      "type": "boolean"
+    },
+    "input_mobile_enabled": {
+      "title": "Input Mobile Enabled",
+      "type": "boolean"
+    },
     "joint_temp_caution_c": {
       "maximum": 100,
       "minimum": 30,

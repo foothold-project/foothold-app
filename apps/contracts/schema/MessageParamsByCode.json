@@ -2358,6 +2358,33 @@
       "title": "MessageParamsHistoryStorageBlocked",
       "type": "object"
     },
+    "MessageParamsInputSourceDisabled": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsInputSourceDisabled",
+      "type": "object"
+    },
     "MessageParamsJointTempOutlier": {
       "additionalProperties": false,
       "properties": {
@@ -7588,6 +7615,9 @@
     "HISTORY_STORAGE_BLOCKED": {
       "$ref": "#/$defs/MessageParamsHistoryStorageBlocked"
     },
+    "INPUT_SOURCE_DISABLED": {
+      "$ref": "#/$defs/MessageParamsInputSourceDisabled"
+    },
     "JOINT_TEMP_OUTLIER": {
       "$ref": "#/$defs/MessageParamsJointTempOutlier"
     },
@@ -8230,6 +8260,7 @@
     "CMD_RATE_LIMIT",
     "CMD_DROPPED",
     "SERVER_DRIVE_COMMAND",
+    "INPUT_SOURCE_DISABLED",
     "STOP_GEN_MISMATCH",
     "SERVER_LINK_LOST",
     "LINK_LOSS_TIMEOUT",
