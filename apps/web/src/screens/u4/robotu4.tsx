@@ -598,6 +598,10 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
 export const stopHeld = stopConfirmed;
 /** 시뮬 · 데모에서 정지 확인 전에 「재개」 를 누름 = 할 것 없음 한 줄(reviewer 17:46 낮음 1) */
 export const NOTHING_HELD = '멈춰 있지 않아 재개할 것이 없습니다';
+/** 「정지 풀기」 를 보일 때 하나(lead 11/30 13:40): 로봇이 정지 잠김을 알렸을 때만(state.latched). 그 밖(K-08 처럼 임무 없이 서 있는 시뮬)은 없음 */
+export const releaseShown = (s: { latched?: boolean | null } | null | undefined) => s?.latched === true;
+/** 「임무 이어 가기」 를 보일 때 하나(lead 13:40): 임무가 멈춤(PAUSED)일 때만 · 임무 카드 안 */
+export const continueShown = (s: { run?: { status?: string | null } | null } | null | undefined) => s?.run?.status === 'PAUSED';
 /** 정지 잠금 보고는 왔는데 확인 근거가 모자람(조정 14:47 · 14:49 Codex P1-2): 단추 없이 무엇이 없는지 한 줄 */
 /** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
 const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
@@ -610,7 +614,7 @@ export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ON
 export const RUN_NAME_WAIT = '임무 이름 받는 중';
 const liveRun = (x: RunSnapshot | null | undefined): Run | null =>
   x && !RUN_END.has(x.status) ? { name: RUN_NAME_WAIT, status: x.status, progress: x.progress } : null;
-export const RUN_RESUME = '임무 재개', RUN_ABORT = '임무 취소', RUN_FOLDED = '멈춘 임무 · 손을 떼면 단추가 보입니다';
+export const RUN_RESUME = '임무 이어 가기', RUN_ABORT = '임무 취소', RUN_FOLDED = '멈춘 임무 · 손을 떼면 단추가 보입니다';   // 옛 RUN_RESUME '임무 재개'(lead 13:40: 정지 풀기와 헷갈림)
 export const returnText = (_r?: Pick<Robot, 'chargePose'>) => '충전 자리로 복귀';
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
   const a = leaseNow(r);
@@ -925,7 +929,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const ready = d.ready;
   // 시안 u4_9 정지됨 · u4_10 다시 시작 확인: 내 조종 중 로봇이 정지 잠김이면 정지 칸 자리에 「다시 시작」(잠금 해제) · Damping, 조종 줄 · 손잡이는 흐리게
   // 막기(.ctl · .deck dim)는 잠금 보고 그대로(locked), 「다시 시작」 · Damping 을 보이는 것은 정지 확인(latched · Codex P1-3)
-  const locked = mine && online && s?.latched === true, latched = mine && stopHeld(s), lying = s?.posture?.state === 'LYING';
+  const locked = mine && online && s?.latched === true, latched = mine && stopHeld(s) && releaseShown(s), lying = s?.posture?.state === 'LYING';
   // 연 창은 그때의 STOP 에만: 잠금이 다른 곳에서 풀리거나 세대(stop_gen)가 바뀌면 창 자체를 닫는다(숨기기만 하면 새 STOP 때 저절로 다시 뜸 · 검토 H1)
   // 「다시 시작」 · 걷기 모드 창은 연 때의 stop_gen · 조종권(lease)에 묶는다(robotact useRestartAsk · 폰 조종과 같은 규칙). 바뀌거나 조종권을 잃으면 창을 닫고,
   // 보내는 단추는 누르는 순간 저장소 값으로 다시 봐서 같을 때만 보낸다. 걷기 모드 창은 잠김과 무관(잠김이면 stop_gen 이 바뀌어 닫힘)
@@ -1075,6 +1079,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const runCtl = live0 && (mine || byRun || askAbort) ? <>
     <div className="row" style={{ gap: '6px', marginTop: '8px' }} data-u4-runctl>
       {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
+      {paused && !latched && !driving && continueShown(s) && <button type="button" className="btns pri" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '이어 가기 보내는 중…' : RUN_RESUME}</button>}{/* 멈춘 임무는 카드 안에서 이어 감(lead 13:40) */}
       {mine && !askAbort && !(paused && !latched) && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
     {askAbort && <p role="group" aria-label="임무 취소 확인" data-u4-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>{' '}
       <button type="button" className="btns" onClick={() => { setAskAbort(false); if (mine) rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
@@ -1115,11 +1120,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {group && <div className={`zc-heat${heatRed(heat) ? ' bad' : ' warn'}`} role="status" data-u4-zheat data-heat={heat}><b>{hotBub(group.name, group.vals)}</b><small>{HEAT_SAY[heat!]}</small></div>}
     {runCtl}</div>;
   // 「재개」 를 못 누르는 까닭(로봇이 잠김을 알렸는데 위 latched 가 거짓 = 내 조종권 없음 · 정지 확인 전). 재개 길 · 확인 창은 그대로(openRestart)
-  const resumeOff = !latched && online && s?.latched === true ? resumeWhyOff(c, r, holderOf(r), can, mine, demo, gap) : '';
+  const resumeOff = !latched && online && releaseShown(s) ? resumeWhyOff(c, r, holderOf(r), can, mine, demo, gap) : '';
   // 정지 칸(정지 · 잠금 뒤 재개 · Damping · 복귀)과 멈춘 임무 단추. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 안 자기 자리(팀장 11/30 02:43 · 02:48)
   const stopSlot = latched ? <div className="vslot" data-u4-restart>
-        {!dampShown ? <button type="button" className="vgo big" onClick={() => openRestart()} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-unlock data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>재개</button>
-          : <><button type="button" className="vgo" onClick={() => openRestart()} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-unlock data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>재개</button>
+        {!dampShown ? <button type="button" className="vgo big" onClick={() => openRestart()} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-unlock data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>정지 풀기</button>
+          : <><button type="button" className="vgo" onClick={() => openRestart()} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-unlock data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>정지 풀기</button>
             <button type="button" data-go="u4_10_restart" className="stop damp" onClick={damp} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-damp><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Damping<small>엎드려 힘 빼기</small></button></>}
         {returnOp.on && pausedRun && <button type="button" className="vgo" onClick={() => openRestart('return')} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-return data-a23="return">복귀</button>}
       </div>
@@ -1128,12 +1133,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
             <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>;
           // 팀장 12:50 「재개가 어디에도 안 보임」: 로봇이 정지 잠김을 알렸는데 내가 풀 수 없으면(조종권 없음 · 웹 조종 허용 안 됨 · 정지 확인 전) 정지 바로 위에 꺼진 「재개」 + 까닭 한 줄
           return resumeOff ? <div className="vslot" data-u4-resume-wait>
-            <button type="button" className="vgo off" onClick={() => say(resumeOff)} aria-disabled="true" title={resumeOff} data-u4-unlock-off data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>재개</button>
+            <button type="button" className="vgo off" onClick={() => say(resumeOff)} aria-disabled="true" title={resumeOff} data-u4-unlock-off data-a23="resume"><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></svg>정지 풀기</button>
             <span className="g dk vwhy" data-u4-resume-why-off>{resumeOff}</span>{stopBtn}</div> : stopBtn;
         })();
   const vgos = !latched && paused && <div className="vgos" data-u4-vgos data-u4-vgos-fold={driving ? '' : undefined}>
       {driving ? <span className="g dk vfold" data-u4-vgos-folded>{RUN_FOLDED}</span> : <>
-      <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '임무 재개 보내는 중…' : RUN_RESUME}</button>
       {returnOp.on && <button type="button" className="vgo resume" onClick={() => runGo('return')} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : returnText(r)}</button>}
       <button type="button" className="vgo resume" onClick={() => setAskAbort(true)} disabled={askAbort} data-u4-abort>{RUN_ABORT}</button></>}
       </div>;

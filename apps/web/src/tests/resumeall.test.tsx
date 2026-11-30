@@ -660,7 +660,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
   const btn = () => $('[data-u4-unlock]');
   it('시뮬: 단추 글 「재개」 · 창 없이 바로 unlock', () => {
     u4(R('s1', { sim: true, demo: false }));
-    expect(btn()?.textContent).toBe('재개');
+    expect(btn()?.textContent).toBe('정지 풀기');   // 옛: '재개'(lead 13:40 정지 풀기로)
     const n0 = of('s1').length;
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).toBeNull();
@@ -686,7 +686,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
   });
   it('실기: 「일으킬까요?」 창 · 창에서 「일어서기」 뒤에야 unlock', () => {
     u4(R('k1', {}));
-    expect(btn()?.textContent).toBe('재개');
+    expect(btn()?.textContent).toBe('정지 풀기');   // 옛: '재개'(lead 13:40 정지 풀기로)
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).not.toBeNull();
     expect(of('k1')).not.toContain('unlock');
@@ -760,7 +760,7 @@ describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => 
     u4(R('s1', { sim: true, demo: false }));
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
-    expect($('[data-u4-resume]')?.textContent).toBe('임무 재개');
+    expect($('[data-u4-resume]')?.textContent).toBe('임무 이어 가기');   // 옛: '임무 재개'(lead 13:40)
   });
 });
 

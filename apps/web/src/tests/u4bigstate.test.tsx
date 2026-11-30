@@ -145,7 +145,8 @@ function placed(label: string) {
   if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.previousElementSibling!.matches('[data-u4-keys]'), label).toBe(true); }
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
-  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-unlock],[data-u4-damp],[data-u4-return],[data-u4-resume],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
+  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
+  for (const b of $$('[data-u4-resume]')) expect(!!b.closest('[data-u4-zleft] [data-u4-runctl]'), `${label}: ${b.textContent}`).toBe(true);   // 옛: [data-u4-resume] 도 zdock. lead 13:40 「임무 이어 가기」 는 왼쪽 임무 카드 안
   const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
@@ -195,7 +196,8 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     mount('u-park', R7({ run: LIST_RUN('PAUSED') })); serve('r7');
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 재개', '충전 자리로 복귀', '임무 취소']);
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['충전 자리로 복귀', '임무 취소']);   // 옛: ['임무 재개', …] · lead 13:40 이어 가기는 임무 카드 안
+    expect($('[data-u4-runctl] [data-u4-resume]')!.textContent).toBe('임무 이어 가기');
     check('멈춘 임무');
     expect($('[data-u4-run-abort]')).toBeNull();   // 임무 카드에 「취소」 를 또 두지 않음(W37 · 같은 일 한 자리 · SCREEN-SPEC R08)
     click($('[data-u4-abort]')!); check('멈춘 임무 · 취소 확인 줄');
@@ -227,7 +229,8 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     expect($('[data-u4-job]')!.textContent).toContain(RUN_NAME_WAIT);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 재개', '충전 자리로 복귀', '임무 취소']);
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['충전 자리로 복귀', '임무 취소']);   // 옛: ['임무 재개', …] · lead 13:40 이어 가기는 임무 카드 안
+    expect($('[data-u4-runctl] [data-u4-resume]')!.textContent).toBe('임무 이어 가기');
     check('목록 늦음 · 멈춘 임무');
   });
 });

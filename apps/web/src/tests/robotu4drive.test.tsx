@@ -20,7 +20,7 @@ import { rt } from '../rt';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
-import { KeyLine } from '../screens/u4/robotu4';
+import { KeyLine, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1099,5 +1099,34 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-zheat]')!.textContent).toContain('과열로 멈춤 · 50 도 아래까지 세우지 마세요');
     expect(row('temp')).toEqual(['79 · 78 °C', '뒤 고관절 두 곳']);
     expect($('[data-zc="temp"]')!.className).toContain('bad');
+  });
+});
+
+// lead 13:40(추가 7): 정지 잠김을 푸는 단추 = 「정지 풀기」(잠김일 때만) · 멈춘 임무 = 카드 안 「임무 이어 가기」(PAUSED 일 때만) · 조건 함수 하나씩
+describe('W67 정지 풀기 · 임무 이어 가기', () => {
+  it('조건 함수: 잠김만 정지 풀기 · PAUSED 만 이어 가기', () => {
+    expect([releaseShown({ latched: false }), releaseShown({ latched: true }), releaseShown(null)]).toEqual([false, true, false]);
+    expect([continueShown({ run: null }), continueShown({ run: { status: 'MOVING' } }), continueShown({ run: { status: 'PAUSED' } })]).toEqual([false, false, true]);
+  });
+  it('K-08 꼴(시뮬 · 임무 없음 · 잠기지 않음): 두 단추 다 없음 · 잠김: 정지 풀기만', () => {
+    const SIM = ON.map((r) => (r.id === 'r7' ? { ...r, name: 'K-08', sim: true, demo: true } : r));
+    mount('u-park', SIM); serve('r7');
+    act(() => push('r7', { latched: false }));
+    click(begin()); tick(50);
+    const txt = () => box.querySelector('.right')!.textContent!;
+    expect(txt()).not.toContain('정지 풀기'); expect(txt()).not.toContain('임무 이어 가기'); expect(txt()).not.toMatch(/(^|[^임무 ])재개/);
+    expect($('[data-u4-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
+    act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
+    expect($('[data-u4-unlock]')!.textContent).toBe('정지 풀기');
+    expect($('[data-u4-resume]')).toBeNull();
+  });
+  it('임무 멈춤(PAUSED · 잠김 풀림): 카드 안 「임무 이어 가기」 · 정지 풀기 없음', () => {
+    mount('u-park', RUNNING); serve('r7');
+    act(() => push('r7', { latched: false, run: { run_id: 'run-1', status: 'PAUSED', step: 1, progress: { done: 1, total: 4 }, wait_reason: null, fail_code: null } as ScreenState['run'] }));
+    click(begin()); tick(50);
+    const b = $('[data-u4-resume]');
+    expect(b?.textContent).toBe('임무 이어 가기');
+    expect(b!.closest('[data-u4-runctl]')).not.toBeNull();
+    expect($('[data-u4-unlock]')).toBeNull();
   });
 });

@@ -291,7 +291,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
-    expect(text($('[data-u4-restart]'))).toBe('재개Damping엎드려 힘 빼기');
+    expect(text($('[data-u4-restart]'))).toBe('정지 풀기Damping엎드려 힘 빼기');   // 옛: '재개Damping…'(lead 13:40)
     expect(text($('[data-u4-stopped]'))).toBe('정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다');
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
