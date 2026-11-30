@@ -400,3 +400,65 @@ describe('W141 스캔 고르기 칸 다듬기', () => {
     expect(css()).toContain('.u7 [role=button][aria-disabled=true]{cursor:default}');
   });
 });
+
+// W152 (mai 08:30 사진 run8 PC-S2-2-down · PC-scan-session · PC-maperr-down): 같은 말 두 번 금지 · 섬 한 곳 · 빈 상태 글 금지
+//  (a1) 로봇 또는 서버가 끊김 = 섬 한 곳만 · 지도 칸 왼쪽 위 칩 「연결 끊김」 은 그 동안 숨김
+//  (a2) 스캔 중(세션 열림) 지도 칸에 빈 상태 글 없음 · 스캔 전 안내는 그대로
+//  (c) 지도 탭: 서버 끊김 동안 「장소 목록을 받지 못했습니다」 칸 없음(앱 섬 하나) · 서버가 살아 있는데 목록만 실패하면 오류 칸 그대로
+describe('W152 PC 스캔 화면 · 지도 탭 (mai 08:30)', () => {
+  const LOST = () => say({ status: 'UNKNOWN', error_code: 'LINK_LOST', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
+  const chipTl = () => [...box.querySelectorAll('[data-scan-view] .tl')].map((x) => x.textContent ?? '');
+  it('(a1) 로봇 연결 끊김 = 섬 「연결이 끊겨 …」 한 곳 · 칩 「연결 끊김」 없음', async () => {
+    await openWith(LOST());
+    expect(isle()).toBe('연결이 끊겨 지도 기록은 로봇에서 계속합니다');
+    expect(chipTl()).not.toContain('연결 끊김');
+    expect($('[data-scan-dot]')).toBeNull();
+  });
+  it('(a1) 서버 연결 끊김 = 앱 섬 하나 · 칩 「연결 끊김」 없음', async () => {
+    await openWith(LOST());
+    act(() => FakeWS.last.drop(1006)); await flush();
+    expect(isle()).toBeNull();
+    expect($('[data-link-band]')).toBeTruthy();
+    expect(chipTl()).not.toContain('연결 끊김');
+  });
+  it('(a1) 섬이 없는 상태 칩은 그대로(스캔 중 = 「실시간 스캔 중」)', async () => {
+    await openWith(say({ status: 'RUNNING', times: { start_ack_at: '2026-12-01T03:00:00Z' } }));
+    expect($('[data-scan-dot]')).toBeTruthy();
+    expect(chipTl()).toContain('실시간 스캔 중');
+  });
+  it('(a2) 스캔 중 받은 칸 0 = 지도 칸에 빈 상태 글 없음(지도 칸 바탕만)', async () => {
+    await openWith(say({ status: 'RUNNING', times: { start_ack_at: '2026-12-01T03:00:00Z' } }));
+    expect($('[data-make-mapbox]')).toBeTruthy();
+    const v = $('[data-scan-view]')!.textContent ?? '';
+    expect(v).not.toContain('아직 받은 지도가 없습니다');
+    expect(v).not.toContain('화면에 아직 받은 칸이 없습니다');
+    expect(v).not.toContain('보이게 고른 지도에 아직 받은 칸이 없습니다');
+  });
+  it('(a2) 스캔 전(세션 없음) 안내는 그대로', async () => {
+    await openWith(null); await click(rows()[0]);
+    expect($('[data-scan-view]')!.textContent).toContain('아직 받은 지도가 없습니다.');
+  });
+  async function mapTab(sites: Reply) {
+    serve({ 'GET /sites': sites });
+    media(); location.hash = '#/map';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    live(); await flush();
+  }
+  const FAIL = err(500, 'INTERNAL_ERROR', '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.');
+  it('(c) 서버 끊김 동안 장소 목록 실패 = 오류 칸 없음 · 앱 섬 하나', async () => {
+    await mapTab(FAIL);
+    act(() => FakeWS.last.drop(1006)); await flush();
+    expect($('[data-link-band]')).toBeTruthy();
+    expect(box.textContent).not.toContain('장소 목록을 받지 못했습니다');
+    expect(box.querySelector('[data-retry]')).toBeNull();
+    expect(box.textContent).not.toContain('장소 목록을 불러오는 중');
+  });
+  it('(c) 서버가 살아 있는데 목록만 실패 = 오류 칸 그대로', async () => {
+    await mapTab(FAIL);
+    expect($('[data-link-band]')).toBeNull();
+    expect(box.textContent).toContain('장소 목록을 받지 못했습니다');
+    expect(box.querySelector('[data-retry]')).toBeTruthy();
+  });
+});

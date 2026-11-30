@@ -104,7 +104,8 @@ export function useTree(cancel?: AbortSignal) {
   }, [n]);
   const at = useSyncExternalStore(rt.subscribe, linkAt), was = useRef(at);
   useEffect(() => { const back = at === 'open' && was.current !== 'open'; was.current = at; if (back && err) setN((x) => x + 1); }, [at]);   // err = 이 그림의 값(열림으로 바뀐 그 그림)
-  return { tree, err, again: () => setN((x) => x + 1) };
+  // down = 서버 실시간 연결 끊김 · 거부(앱 섬 「서버 연결 끊김」 이 떠 있음) · 지도 탭은 그 동안 오류 칸을 쓰지 않음(W152)
+  return { tree, err, down: at === 'lost' || at === 'denied', again: () => setN((x) => x + 1) };
 }
 
 /** 장소 쓰임(SIM-REAL-SPLIT 11-09): 지도 탭 = REAL(실기 SLAM 지도), 시뮬 탭 = SIM. 서버가 purpose 를 아직 안 주면 SIM — 이관 뒤 옛 장소는 모두 SIM */

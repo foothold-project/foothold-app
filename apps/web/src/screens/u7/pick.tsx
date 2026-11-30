@@ -322,9 +322,10 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
       <div className="seg2" style={{ marginLeft: 'auto' }} role="group" aria-label="고르기 · 관리"><button type="button" disabled={registering} className={manage ? '' : 'on'} aria-pressed={!manage} data-seg="고르기" onClick={() => mode(false)}>고르기</button>
         <button type="button" disabled={registering} className={manage ? 'on' : ''} aria-pressed={manage} data-seg="관리" onClick={() => mode(true)}>관리</button></div>
 </div>
-    {t.err && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
+    {/* 서버 끊김(t.down) = 앱 섬 하나만 · 오류 칸 · 불러오는 중 글 없음(빈 자리 또는 이전 목록 그대로 · W152 mai 08:30) */}
+    {t.err && !t.down && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
       <div className="btns" role="button" tabIndex={0} style={{ position: 'absolute', right: '22px', top: '30px', height: '44px', width: '120px' }} data-retry onClick={t.again}>다시 시도</div></div>}
-    {!t.tree && !t.err && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중</p>}
+    {!t.tree && !t.err && !t.down && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
         아래 보조 단추(지도 만들기 · 파일 올리기)는 시안 밖 · 새로 그림: 지도 0 개 조직이 지도를 시작할 길(조정 22:27) */}
     {adding && !manage && <AddPlace cloud={cloud} cancel={cancel} close={close} again={t.again} onBusy={setRegistering}

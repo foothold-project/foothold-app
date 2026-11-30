@@ -104,6 +104,7 @@ export const NOT_CLASSIC = (mode: string) => `지금 ${mode} · 스캔은 Classi
 /** 데모 재생 끝(저장 · 지도 목록 추가 없음) */
 export const DEMO_DONE = '데모 재생이라 지도 목록에는 넣지 않았습니다.';
 /** 저장 뒤 후처리 전(post null = 아직) · 로봇 원본 받는 중(올리기 %는 없음 · 받은 양만) */
+const LINK_CHIP = '연결 끊김';
 export const POST_WAIT = '로봇 원본을 기다리는 중';
 const mb = (b: number) => `${b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB'}`;
 
@@ -244,6 +245,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     const go = () => { if (la === 'request') rt.askDuration(cur.id); else if (la === 'cancel') rt.cancel(cur.id); else { d.zero(); if (la === 'recall') rt.recall(cur.id); else rt.giveBack(cur.id); } };
     return <div key="lease" className="g dk btn" role="button" tabIndex={0} data-scan-lease={la} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}><Ic d={I.joy} s={18} />{t}</div>;
   };
+  // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「연결이 끊겨 …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
+  const tlText = p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
+  const linkIsle = serverDown || failIsle || (!!robot && robotLost(robot));
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
@@ -278,9 +282,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
-      {!nost && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
-        <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>}
+      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
+      {!nost && !(tlText === LINK_CHIP && linkIsle) && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
+        <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{tlText}</div>}
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
         : st === 'RUNNING' && !m.asked && <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>

@@ -128,7 +128,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
   // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own · 데모 SIM 현장은 서버가 409 SIM_PLACE_BY_TERRAIN 으로 막아 지도 탭 관리에 넣지 않음)
   const own = (s: MapSite) => purposeOf(s) === purpose;
-  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err]);
+  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err, t0.down]);   // down = 서버 끊김 동안 오류 칸 숨김(W152)
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
   const scan0 = sim ? '' : scanFloorOf(location.hash);   // #/map/scan/<층> = 새로고침 · 다시 로그인 전 열려 있던 스캔 화면(W139)
   const [pick, setPick] = useState(() => scan0 || (kept.d?.floor ?? keptPlan.floor)), cur = places.find((p) => p.floor.id === pick);
@@ -223,8 +223,8 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
         <button type="button" className={sim ? 'btn bad' : 'btns u7-bad'} disabled={busy} onClick={() => remove(ask)}>삭제</button></div>
     </div>}
     <Note m={msg} />
-    {t.err && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
-    {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중</p>}
+    {t.err && !t.down && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
+    {!t.tree && !t.err && !t.down && <p className="lv-note" role="status">장소 목록을 불러오는 중</p>}
   </div>;
   // where(지도 탭 «어느 층에?»)는 층 고르기·만들기만 — 고치기는 층 화면 «이름 바꾸기 · 삭제»(fixBody).
   // 단, 층이 하나도 없는 장소·건물은 들어갈 층 화면이 없으니 그 줄에 이름 바꾸기·삭제를 둔다(REVIEW-341)

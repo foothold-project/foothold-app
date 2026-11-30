@@ -186,7 +186,8 @@ const WALK: ['elapsed_s' | 'distance_m' | 'point_count', string, (n: number) => 
 const WALK_KEY = { elapsed_s: 'time', distance_m: 'dist', point_count: 'points' } as const;
 /** given = 이미 받는 그림(지도 탭 시안 u7_6 이 한 번만 받아 여러 칸에 씀) · fill = 시안 칸을 꽉 채우고 줄은 칸 아래에 겹쳐 띄움 */
 /** cells3d = false: 받은 3D 칸 수를 다른 칸(스캔 화면 3D 칸 머리)이 말하면 이 줄에서 뺌(W145 · GATE 34194de4 · 같은 수 두 번 없음) */
-export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot: string; p: MappingProgress; link: number; given?: SlamPic; fill?: boolean; cells3d?: boolean }) {
+/** quiet = 받은 칸 0 의 빈 상태 글 없음(PC 스캔 화면 스캔 중 · 쌓이는 지도 자리만 · W152 mai 08:30). 두 층을 다 끈 까닭 글(누른 데 대한 답)은 그대로 */
+export function MapBox({ robot, p, link, given, fill, cells3d = true, quiet }: { robot: string; p: MappingProgress; link: number; given?: SlamPic; fill?: boolean; cells3d?: boolean; quiet?: boolean }) {
   const own = useSlamLive(robot, given ? null : p, link), pic = given ?? own;
   const [lio, setLio] = useState(true), [gl, setGl] = useState(true);
   const gp = obj(p.glim_preview);
@@ -199,7 +200,7 @@ export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot:
   const pick = (to: 'lio' | 'gl') => (same ? (to === 'lio' ? setLio((v) => !v) : setGl((v) => !v)) : (setLio(to === 'lio'), setGl(to === 'gl')));
   return <>
     <div style={fill ? { position: 'absolute', inset: 0 } : { position: 'relative', aspectRatio: '640 / 400', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }} data-make-mapbox>
-      <SlamView pic={shown} over={over} hideBase={hide} empty={hide ? '보이게 고른 지도에 아직 받은 칸이 없습니다.' : moving ? '로봇은 지도를 만드는 중 · 화면에 아직 받은 칸이 없습니다.' : '아직 받은 지도가 없습니다.'} /></div>
+      <SlamView pic={shown} over={over} hideBase={hide} empty={hide ? '보이게 고른 지도에 아직 받은 칸이 없습니다.' : quiet ? '' : moving ? '로봇은 지도를 만드는 중 · 화면에 아직 받은 칸이 없습니다.' : '아직 받은 지도가 없습니다.'} /></div>
     {fill ? <div className="g dk" style={{ left: '20px', bottom: '20px', maxWidth: 'calc(100% - 40px)', padding: '10px 14px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }} data-mapbox-rows>
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
       <span role="group" aria-label="겹쳐 보기 고르기" className="fh-row">
