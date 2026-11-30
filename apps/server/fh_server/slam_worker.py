@@ -465,11 +465,36 @@ def _yaml_metadata(bag_name, topics, counts, first, last):
     return json.dumps({'rosbag2_bagfile_information': info}, ensure_ascii=True, indent=1) + '\n'
 
 
-def _bag_db(raw):
-    dbs = sorted(raw.glob('*.db3'))
-    if len(dbs) != 1:
-        raise StageError('SLAM_RAW_KIND_UNKNOWN', '녹화는 sqlite 파일 하나여야 합니다.')
-    return dbs[0]
+def _bag_dbs(raw):
+    """The recording's sqlite parts in order (one file, or rosbag2 split parts _0 .. _N)."""
+    names = J.bag_parts([p.name for p in raw.glob('*.db3')])
+    if names is None:
+        raise StageError('SLAM_RAW_KIND_UNKNOWN', '녹화는 sqlite 파일 하나 또는 이어진 조각이어야 합니다.')
+    return [raw / name for name in names]
+
+
+def _append_part(con, part):
+    """Append one split part's messages, mapping its topic ids by topic name."""
+    con.execute('ATTACH DATABASE ? AS part', (f'file:{part}?mode=ro',))
+    try:
+        cols = [r[1] for r in con.execute('PRAGMA part.table_info(topics)')]
+        mine = dict(con.execute('SELECT name, id FROM main.topics'))
+        remap = {}
+        for row in con.execute(f'SELECT {", ".join(cols)} FROM part.topics').fetchall():
+            item = dict(zip(cols, row))
+            if item['name'] not in mine:
+                (new_id,) = con.execute('SELECT COALESCE(MAX(id), 0) + 1 FROM main.topics').fetchone()
+                item['id'] = new_id
+                con.execute(f'INSERT INTO main.topics ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
+                            [item[c] for c in cols])
+                mine[item['name']] = new_id
+            remap[row[cols.index('id')]] = mine[item['name']]
+        for old, new in remap.items():
+            con.execute('INSERT INTO main.messages (topic_id, timestamp, data) '
+                        'SELECT ?, timestamp, data FROM part.messages WHERE topic_id = ? ORDER BY timestamp', (new, old))
+        con.commit()
+    finally:
+        con.execute('DETACH DATABASE part')
 
 
 def _fresh(path):
@@ -491,14 +516,20 @@ def link_bag(raw, out):
     """Full recording for the readers: the uploaded db (hard link, else copy) plus metadata the server wrote.
 
     The uploaded metadata.yaml is never handed to GLIM or the 3DGS trainer, so no reader
-    follows a path from the upload."""
-    db = _bag_db(raw)
+    follows a path from the upload. Split parts (2 GB each on the robot) become one db here."""
+    dbs = _bag_dbs(raw)
     _fresh(out)
     target = out / 'bag_0.db3'
-    try:
-        os.link(db, target)
-    except OSError:
-        shutil.copyfile(db, target)
+    if len(dbs) == 1:
+        try:
+            os.link(dbs[0], target)
+        except OSError:
+            shutil.copyfile(dbs[0], target)
+    else:
+        shutil.copyfile(dbs[0], target)  # never write into the uploaded part
+        with sqlite3.connect(target, uri=True) as con:
+            for part in dbs[1:]:
+                _append_part(con, part)
     with sqlite3.connect(f'file:{target}?mode=ro', uri=True) as con:
         _, _, picked = _topics(con)
         counts = dict(con.execute('SELECT topic_id, COUNT(*) FROM messages GROUP BY topic_id').fetchall())
@@ -511,7 +542,10 @@ def link_bag(raw, out):
 
 def trim_bag(raw, out, cut_ns):
     """Copy the sqlite bag in `raw` to `out` without messages before cut_ns, with fresh metadata."""
-    db = _bag_db(raw)
+    dbs = _bag_dbs(raw)
+    if len(dbs) != 1:
+        raise StageError('SLAM_RAW_KIND_UNKNOWN', '자르기는 link_bag 으로 합친 녹화에만 씁니다.')
+    db = dbs[0]
     _fresh(out)
     target = out / 'bag_0.db3'
     with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:

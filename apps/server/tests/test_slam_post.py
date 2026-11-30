@@ -1325,3 +1325,62 @@ ctypes.CDLL(None).pthread_exit(None)
         if p.poll() is None:
             p.kill()
             p.wait()
+
+
+# ---------- 팀장 11/30 13:22 · 2 GB 조각 녹화도 한 녹화 ----------
+
+def _split_parts(raw, heights, parts):
+    """rosbag2 --max-bag-size 처럼 한 녹화를 raw_0.db3 · raw_1.db3 … 로 나눈다 (조각마다 topics 표)."""
+    import sqlite3
+    whole = raw.parent / 'whole'
+    t0 = _sqlite_bag(whole, heights)
+    raw.mkdir(parents=True)
+    with sqlite3.connect(whole / 'bag_0.db3') as src:
+        rows = src.execute('SELECT topic_id, timestamp, data FROM messages ORDER BY timestamp').fetchall()
+        topics = src.execute('SELECT id, name, type, serialization_format, offered_qos_profiles FROM topics').fetchall()
+        schema = src.execute('SELECT sql FROM sqlite_master WHERE sql IS NOT NULL').fetchall()
+    step = -(-len(rows) // parts)
+    for index in range(parts):
+        with sqlite3.connect(raw / f'raw_{index}.db3') as con:
+            for (sql,) in schema:
+                con.execute(sql)
+            con.execute("INSERT INTO schema VALUES (3, 'humble')")
+            # 조각마다 topic id 가 다를 수 있다: 뒤 조각은 id 를 뒤집어 넣는다.
+            remap = {tid: (len(topics) + 1 - tid) if index % 2 else tid for tid, *_ in topics}
+            con.executemany('INSERT INTO topics VALUES (?, ?, ?, ?, ?)',
+                            [(remap[tid], *rest) for tid, *rest in topics])
+            con.executemany('INSERT INTO messages (topic_id, timestamp, data) VALUES (?, ?, ?)',
+                            [(remap[tid], ts, data) for tid, ts, data in rows[index * step:(index + 1) * step]])
+    (raw / 'metadata.yaml').write_text('m')
+    return t0, len(rows)
+
+
+def test_split_recording_parts_are_one_rosbag_input(tmp_path):
+    from apps.server.fh_server import slam_post_job as J
+    assert J.classify(['metadata.yaml', 'raw_0.db3', 'raw_1.db3', 'raw_2.db3']) == 'rosbag'
+    assert J.classify(['metadata.yaml', 'raw_0.db3', 'raw_2.db3']) is None        # 빠진 조각
+    assert J.classify(['metadata.yaml', 'raw_1.db3', 'raw_2.db3']) is None        # 0 번 없음
+    assert J.classify(['metadata.yaml', 'raw_0.db3', 'other_1.db3']) is None      # 다른 녹화 섞임
+    assert J.classify(['metadata.yaml', 'raw_0.db3', 'sub/raw_1.db3']) is None
+    assert J.classify(['metadata.yaml', 'bag_0.db3']) == 'rosbag'                 # 한 파일 녹화는 그대로
+    assert J.MAX_RAW_BYTES >= 3 * 2_000_000_000  # 2 GB 조각 여럿을 한 세션으로 받는다
+
+
+def test_link_bag_merges_parts_into_one_recording(tmp_path):
+    import sqlite3
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    raw = tmp_path / 'job' / 'raw'
+    heights = [0.05] * 20 + [0.31] * 40
+    t0, total = _split_parts(raw, heights, 3)
+    assert J.classify(sorted(p.name for p in raw.iterdir()), raw.parent) == 'rosbag'
+    out = W.link_bag(raw, tmp_path / 'job' / 'work' / 'bag')
+    assert sorted(p.name for p in out.iterdir()) == ['bag_0.db3', 'metadata.yaml']
+    info = json.loads((out / 'metadata.yaml').read_text())['rosbag2_bagfile_information']
+    assert info['message_count'] == total
+    with sqlite3.connect(out / 'bag_0.db3') as con:
+        by_name = dict(con.execute('SELECT t.name, COUNT(*) FROM messages m JOIN topics t ON t.id = m.topic_id GROUP BY t.name'))
+        assert by_name == {'/utlidar/robot_odom': len(heights), '/utlidar/imu': 50}
+        assert con.execute('SELECT MIN(timestamp) FROM messages').fetchone()[0] == t0
+    # 원본 조각은 그대로 둔다
+    assert sorted(p.name for p in raw.iterdir()) == ['metadata.yaml', 'raw_0.db3', 'raw_1.db3', 'raw_2.db3']

@@ -38,7 +38,7 @@ OUTPUTS = {
     'points.glb': 'model/gltf-binary',
     'splat.ply': 'application/octet-stream',
 }
-MAX_RAW_BYTES = 4_000_000_000      # one session; the robot recorder caps itself at 2 GB
+MAX_RAW_BYTES = 20_000_000_000     # one session; the robot splits its bag into 2 GB parts (팀장 11/30 13:22)
 MAX_CHUNK_BYTES = 16 * 1024 * 1024
 MAX_FILES = 4096                   # a GLIM dump has ~10 files per submap
 NAME = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63})?$')
@@ -143,19 +143,44 @@ def append_chunk(folder, name, offset, data):
     return current + len(data)
 
 
+PART = re.compile(r'^(.+)_(\d{1,4})\.db3$')
+
+
+def bag_parts(names):
+    """Top-level .db3 files of one recording in order, or None.
+
+    One file, or the parts rosbag2 --max-bag-size writes: <name>_0.db3 .. <name>_N.db3 with one
+    shared name and no gap."""
+    dbs = [n for n in names if n.endswith('.db3')]
+    if not dbs or any('/' in n for n in dbs):
+        return None
+    if len(dbs) == 1:
+        return dbs
+    found = [PART.fullmatch(n) for n in dbs]
+    if not all(found) or len({m.group(1) for m in found}) != 1:
+        return None
+    ordered = sorted(found, key=lambda m: int(m.group(2)))
+    if [int(m.group(2)) for m in ordered] != list(range(len(ordered))):
+        return None
+    return [m.group(0) for m in ordered]
+
+
 def classify(names, folder=None):
-    """rosbag: metadata.yaml + exactly one top-level sqlite .db3 and nothing else in sub folders.
+    """rosbag: metadata.yaml + one top-level sqlite .db3 (or its numbered parts) and nothing in sub folders.
 
     The uploaded metadata.yaml is only a marker; the worker writes its own (slam_worker.bag_input)
     so no reader ever follows paths from it.
     """
-    dbs = [n for n in names if n.endswith('.db3')]
-    if 'metadata.yaml' in names and len(dbs) == 1 and '/' not in dbs[0] and not any('/' in n for n in names) \
+    dbs = bag_parts(names)
+    if 'metadata.yaml' in names and dbs and not any('/' in n for n in names) \
             and not any(n.endswith('.mcap') for n in names):
         if folder is None:
             return 'rosbag'
-        with open(Path(folder) / 'raw' / dbs[0], 'rb') as handle:
-            return 'rosbag' if handle.read(len(SQLITE_MAGIC)) == SQLITE_MAGIC else None
+        for name in dbs:
+            with open(Path(folder) / 'raw' / name, 'rb') as handle:
+                if handle.read(len(SQLITE_MAGIC)) != SQLITE_MAGIC:
+                    return None
+        return 'rosbag'
     if 'graph.txt' in names and 'traj_imu.txt' in names and any(n.endswith('/points_compact.bin') for n in names):
         return 'glim_dump'
     return None
