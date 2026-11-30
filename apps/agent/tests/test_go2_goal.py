@@ -739,6 +739,12 @@ def test_remote_stick_beats_the_goal_while_the_server_is_silent(g):
     ends = [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')]
     assert ends == [('cancelled', 'REMOTE')]  # 「연결 끊김」 이 아니라 리모컨 (계약 GoalCancelReason REMOTE)
     assert g.session.core.controller == 'fake-lease' and not g.session.core.latch
+    assert not g.session.goal_intent  # 다른 끝과 같게 목표 입력을 0 으로 놓고 목표 칸을 푼다
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 2.5])  # 손 조종 표 값
+    sample(g.session.feedback, seq + 1, packet(), moving=True)
+    assert g.session.feedback.consume(g.client)
+    assert g.session.core.out == (0., 0., 2.5)  # 리모컨을 놓은 뒤 손 막대가 바로 먹음
 
 
 def test_server_close_during_goal_ends_link_lost_not_lease_lost(g):

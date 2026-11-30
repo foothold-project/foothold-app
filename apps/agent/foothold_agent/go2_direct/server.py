@@ -49,7 +49,7 @@ class DriveSession(Session):
     def _goal_release(self):
         """목표가 바깥에서 끝났을 때 (화면 취소 · 조종권 바뀜): 남은 목표 입력을 바로 0 으로 (잠그지 않음)."""
         if self.goal_intent and self.lease_confirmed and self.holder_type == 'USER':
-            self._goal_input((0., 0., 0.))
+            self._command_input((0., 0., 0.))  # 0 은 두 표에 다 있다. 손 조종 표로 넣어 목표 칸을 푼다 (goal_intent False)
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
@@ -78,6 +78,7 @@ class DriveSession(Session):
         if self.goal is not None and self.goal.active and self.remote_held:
             # 리모컨이 잡으면 Core 입력이 지워져 (movement_gate) 아래 입력 끊김 갈래보다 먼저 REMOTE 로 끝낸다
             self.goal.cancel('REMOTE')
+            self._goal_release()
             return self._finish()
         if self.goal is not None and self.goal.active and (
                 not self.connected
