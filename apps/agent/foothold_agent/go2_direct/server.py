@@ -4,7 +4,7 @@ import time
 import logging
 
 from foothold_agent.link.client import Client
-from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT
+from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -36,6 +36,7 @@ class DriveSession(Session):
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
+        self.note_link_loss()
         return self.shutdown()
 
     def connect(self):
@@ -62,6 +63,8 @@ class DriveSession(Session):
         return self._finish((MotionCommand('stop'),), state=True)
 
     def transport_closed(self, close_code, *, retry):
+        if retry:
+            self.note_link_loss()
         self.core.stop('server transport closed')
         self.lease_confirmed = False
         effects = super().transport_closed(close_code, retry=retry)
@@ -117,6 +120,8 @@ class DriveSession(Session):
                     self.core.stop('gait requested')
                     self.posture_sink.actions.core_hold(self.core.stop_gen)
                 return self._finish(state=True)
+            if frame.get('t') == 'unlock' and LOCAL_RECONNECT in frame:
+                frame = {key: value for key, value in frame.items() if key != LOCAL_RECONNECT}
             if frame.get('t') == 'unlock' and self.posture_sink is not None and self.posture_sink.posture_busy:
                 return self.tick()
             if frame.get('t') == 'unlock' and self.identity_gate is not None:
@@ -147,7 +152,21 @@ class DriveSession(Session):
         super()._command_input(axes)
 
     def unlock_verified(self, frame):
+        if frame.get(LOCAL_RECONNECT) is True:
+            # 같은 조종권자 재연결의 내부 풀기: 서버 프레임이 아니라 연결 생존 시계를 새로 하지 않는다
+            if self.posture_sink is not None and self.posture_sink.posture_busy:
+                return self.tick()
+            self._advance()
+            return self._finish(self._unlock(frame, local=True), state=True)
         return super().receive(frame)
+
+    def _submit_reconnect_unlock(self, frame):
+        if self.posture_sink is not None and self.posture_sink.posture_busy:
+            return ()
+        if self.identity_gate is not None:
+            self.identity_gate.request(frame, self)   # 서버 unlock 과 같은 신원 (NIC · MAC · serial) 재검사
+            return ()
+        return super()._submit_reconnect_unlock(frame)
 
     def _state(self):
         result = {**super()._state(), **project(self.feedback.telemetry(), self.now())}

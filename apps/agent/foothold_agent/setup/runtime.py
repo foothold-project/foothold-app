@@ -243,6 +243,7 @@ class ApprovedRecording:
 class GatedSession(DriveSession):
     def __init__(self, feedback, gate):
         self.gate = gate
+        self._output_seen = None
         super().__init__(feedback)
         gate.session = self
         if isinstance(gate.inputs, Inputs):
@@ -277,6 +278,7 @@ class GatedSession(DriveSession):
         return self._finish((MotionCommand('stop'),), state=True)
 
     def disconnect(self):
+        self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         self.gate.revoke_with_cause("connection_changed")
         return super().disconnect()
 
@@ -285,7 +287,22 @@ class GatedSession(DriveSession):
             return super().unlock_verified(frame)
         return self.feedback_lost()
 
+    def _output_replaced(self):
+        # 승인이 없는 동안의 순번은 Gate.epoch (승인 바뀜) 이고, 출력이 바뀌면 새 sink 의 순번이다. 같은 sink 의
+        # 순번이 오른 것만 SDK 멈춤이다.
+        current = self.gate.active
+        replaced, self._output_seen = current is None or current is not self._output_seen, current
+        return replaced
+
+    def _submit_reconnect_unlock(self, frame):
+        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만
+        if not self.gate.allowed():
+            return ()
+        return super()._submit_reconnect_unlock(frame)
+
     def transport_closed(self, close_code, *, retry):
+        if retry:
+            self.note_link_loss()
         self.gate.revoke_with_cause("transport_closed")
         return super().transport_closed(close_code, retry=retry)
 

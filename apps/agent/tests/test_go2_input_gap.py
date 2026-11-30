@@ -134,22 +134,3 @@ def test_remote_wins_over_input_gap(caplog):
     assert not sink.latched and sink.pending == ZERO
     assert not any('output_input_stale' in x for x in records(caplog))
     assert '리모컨' in sink.movement_reason()
-
-
-@pytest.mark.parametrize('drop', ['disconnect', 'transport_closed'])
-def test_same_holder_reconnect_still_latches_today(drop):
-    # 팀장 11/30 23:29 규칙으로는 같은 조종권자의 연결 끊김 · 재연결은 잠그지 않고 0 으로 서야 한다.
-    # 지금은 세션 connect() 의 core.stop('connection/reconnection') (BOOT_LOCK_CAUSES) 와 setup Gate 의
-    # 승인 철회 · sink 닫기 (link_lost → output_closed → connection_changed → approval_replaced) 가 잠근다.
-    # sink.py 밖 (link/session.py · safety/core.py · setup/runtime.py) 의 안전 설계라 이번에 바꾸지 않았다.
-    # 이 시험은 지금 동작을 고정해 두고, 결정이 나면 단언을 뒤집는다 (조정 세션 보고 참조).
-    now, sink, normal, emergency, session, client, measured, frame = server_moving()
-    if drop == 'disconnect':
-        client._emit(session.disconnect())
-    else:
-        client._emit(session.transport_closed(1006, retry=True))
-    client._emit(session.connect())
-    frame('lease', lease_id='fake-lease', holder_type='USER')
-    measured()
-    sink.drain()
-    assert sink.latched and session.core.latch and sink.pending == ZERO
