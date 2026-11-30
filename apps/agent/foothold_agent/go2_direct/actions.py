@@ -134,7 +134,8 @@ class Actions:
                     if result and result['request_id'] == ack['request_id'] and result['code'] == 'RUNNER_SENT':
                         setattr(holder, name, dict(result, status='SUCCEEDED' if started else 'REJECTED', code=code))
 
-    def request(self, request_id, action, params, lease, confirmed=False, *, moving=False):
+    def request(self, request_id, action, params, lease, confirmed=False, *, moving=False, plan=True):
+        """plan=False: chain.py 의 한 단계 (다시 계획하지 않음)."""
         s = self.sink
         from .sink import start_active
         with s._lock:
@@ -143,8 +144,14 @@ class Actions:
             try:
                 args = arguments(action, params)
                 if type(confirmed) is not bool: raise ValueError('boolean confirmation required')
+                if plan and s.chain.active:
+                    self.report(request_id, action, 'REJECTED', 'BUSY')
+                    return False
                 if start_active() and action not in LOWLEVEL_QUERY:
                     # START 중에는 순정 SDK 일감을 만들지 않는다. moving 은 START 자체로 참이 되므로 보지 않는다.
+                    steps = s.chain.plan_start('action', action) if plan else None
+                    if steps is not None:
+                        return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
                     self.report(request_id, action, *self.runner(request_id, action, lease, confirmed))
                     return False
                 reason = ('FACTORY_UNSUPPORTED' if action in NO_FACTORY else
@@ -154,6 +161,10 @@ class Actions:
                           'MOVING' if moving else self.reason(lease, action, confirmed))
             except (ValueError, TypeError):
                 reason, args = 'INVALID_ARGUMENTS', ()
+            if reason == 'STANDING_REQUIRED' and plan:
+                steps = s.chain.plan_factory('action', action)
+                if steps is not None:
+                    return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
             if reason:
                 self.report(request_id, action, 'REJECTED', reason)
                 return False
@@ -173,6 +184,8 @@ class Actions:
         with self.sink._lock:
             if self.job is not None:
                 self.job['hold_stop_generation'] = generation
+            elif self.sink.chain.active:
+                self.sink.chain.hold_generation = generation
 
     def stop(self, generation=None, *, source=None):
         with self.sink._lock:
@@ -181,6 +194,9 @@ class Actions:
                     and active.get('hold_stop_generation') == generation):
                 # Keep posture/configuration STOP generations unchanged.
                 return active['action'] in EXECUTION_MAX_S
+            if (source == 'server' and active is None and type(generation) is int
+                    and self.sink.chain.active and self.sink.chain.hold_generation == generation):
+                return False   # 이어 하는 일 (chain.py) 의 정지 되풀이: 단계 사이에도 이어 간다
             self.cancel()
             return False
 
@@ -204,6 +220,8 @@ class Actions:
                 self.report(job['request_id'], job['action'], 'FAILED', reason)
                 if not job.get('quiet'):
                     self.sink._stop_requested.set()
+            # 정지 · 취소는 이어 하는 일 (chain.py) 의 남은 단계도 지운다
+            self.sink.chain.cancel(reason)
 
     def poll(self):
         with self.sink._lock:

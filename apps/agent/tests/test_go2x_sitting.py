@@ -118,7 +118,8 @@ def test_seated_blocks_gait():
     assert (sink.gait_result['status'], sink.gait_result['code']) == ('REJECTED', 'GAIT_NOT_STANDING')
 
 
-@pytest.mark.parametrize('action', ['Hello', 'FrontFlip', 'Sit'])
+# Hello 등 앱 보여 주는 동작은 RiseSit 뒤에 한다 (팀장 12/01 00:09 · test_go2_chain). 위험 동작 · 앉기는 그대로 막는다.
+@pytest.mark.parametrize('action', ['FrontFlip', 'Sit'])
 def test_seated_blocks_motion_actions(action):
     _, sink, normal, _, _, _, _, frame = seated_rig()
     setattr(normal, action, lambda *a: pytest.fail('must not invoke'))
@@ -136,12 +137,14 @@ def test_seated_allows_rise_sit_like_stock_sit():
 
 
 @pytest.mark.parametrize('action', ['stand_up', 'stand_down'])
-def test_seated_rejects_posture_requests_like_stock_sit(action):
+def test_seated_posture_requests_rise_sit_first_never_posture_rpc_while_seated(action):
+    # 팀장 12/01 00:09: 거절 대신 RiseSit 를 먼저 (test_go2_chain). 앉은 채로 StandUp · StandDown 은 부르지 않는다.
     _, sink, normal, _, _, _, _, frame = seated_rig()
+    normal.RiseSit = lambda: normal.calls.append(('RiseSit', ())) or 0
     request(frame, action)
-    sink.drain()
-    assert sink.posture_result['code'] == 'WRONG_POSTURE'
-    assert not any(name in ('StandUp', 'StandDown', 'BalanceStand') for name, _ in normal.calls)
+    assert sink.posture_result['code'] == 'PREPARING'
+    sink.drain(); sink.drain()
+    assert [name for name, _ in normal.calls if name not in ('Move', 'StopMove')] == ['RiseSit']
 
 
 def test_seated_drive_command_never_moves():

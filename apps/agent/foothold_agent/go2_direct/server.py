@@ -95,6 +95,8 @@ class DriveSession(Session):
                         status='REJECTED', code='MOVING', sdk_code=None)
                 elif self.posture_sink.request_posture(request_id, action, frame.get('lease_id')):
                     self.core.stop('posture requested')
+                    # 이어 하는 자세 (chain.py) 는 이 정지의 되풀이에 끊기지 않는다 (동작 일감과 같음, 보통 자세에는 영향 없음)
+                    self.posture_sink.actions.core_hold(self.core.stop_gen)
                 return self._finish(state=True)
             if frame.get('t') in ('run.start', 'run.control'):
                 # No scenario executor on this trial path: say so, never move.

@@ -193,7 +193,9 @@ class Go2Sink:
         self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
         self.actions = Actions(self)
         from .gait import Gait
-        self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
+        self.gait = Gait(self)
+        from .chain import Chain
+        self.chain = Chain(self)   # 앞 단계 (서기 · 앉음에서 일어나기) 로 이어 하는 앱 동작 (chain.py)   # 걷기 모드 (gait.py) · 결과는 gait_result
 
     def automatic_stop_allowed(self, session):
         """Owning-loop lease observation; workers only read the memory snapshot."""
@@ -301,7 +303,12 @@ class Go2Sink:
     def request_posture(self, request_id, action, lease):
         """Queue one reviewed action; SDK I/O stays on the normal output worker."""
         with self._lock:
-            if start_active():
+            if self.chain.active:
+                self.posture_result = dict(request_id=request_id, action=action, status='REJECTED', code='BUSY', sdk_code=None)
+                started = False
+            elif start_active() and self.chain.plan_start('posture', action) is not None:
+                started = self._chain_request('posture', request_id, action, lease, self.chain.plan_start('posture', action))
+            elif start_active():
                 # START 중 엎드리기는 실행기 L2+A 로 (동작표 「저수준」 켬). 일어서기는 실행기 START+UP (gait.START_KEY:
                 # 감쇠 · 순정에서 리모컨 위+Start 와 같은 start() 길). 실행기는 앱 STOP 잠금 중 키를 IGNORED stopped 로
                 # 버리고, 이쪽이 이미 앱 STOP 으로 잠겨 있으면 보내지도 않는다 (걷기 START 키와 같은 관문 · SF-02).
@@ -319,13 +326,40 @@ class Go2Sink:
         self._flush_posture_log()
         return started
 
-    def _posture_request(self, request_id, action, lease):
-        # Caller owns the memory lock.
+    def _chain_request(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False):
+        """Caller owns the lock. 앞 단계가 필요한 앱 요청 (chain.py). 참이면 부르는 쪽이 Core 를 정지로 묶는다 (순정).
+        앱 STOP 잠금 중이면 시작하지 않는다 (「조종 시작」 먼저 · 단계 중에 걸리면 chain.refresh 가 멈춘다)."""
+        start = start_active()
+        a = self.actions
+        reason = ('BUSY' if a.busy or self._posture is not None or self.chain.active or self.gait.pending is not None else
+                  'DUPLICATE' if (lease, request_id) in a.seen else
+                  'NOT_AUTHORIZED' if not self.posture_authorized(lease) else
+                  ('RUNNER_IGNORED_STOPPED' if start else 'LATCHED') if self._operator_stop else None)
+        if reason is None and steps != 'noop':
+            self.chain.start(kind, request_id, name, lease, steps, params=params, confirmed=confirmed)
+            if start:
+                return False
+            self._hold()
+            self._posture_stop_only = True
+            return True
+        status, code = ('REJECTED', reason) if reason else ('SUCCEEDED', 'ALREADY_LYING')
+        if kind == 'posture':
+            self.posture_result = dict(request_id=request_id, action=name, status=status, code=code, sdk_code=None)
+        else:
+            a.report(request_id, name, status, code)
+        return False
+
+    def _posture_request(self, request_id, action, lease, plan=True):
+        # Caller owns the memory lock. plan=False: chain.py 의 한 단계 (다시 계획하지 않음).
         sample = self._posture_sample()
         reason = ('BUSY' if self._posture is not None or self.actions.busy else
             'NOT_AUTHORIZED' if not self.posture_authorized(lease) else
             'MOVING' if self.pending != ZERO or self._ramp_velocity != ZERO or not sample['still'] else
             'WRONG_POSTURE' if not self._posture_start_allowed(sample, action) else None)
+        if reason == 'WRONG_POSTURE' and plan:
+            steps = self.chain.plan_factory('posture', action)
+            if steps is not None:
+                return self._chain_request('posture', request_id, action, lease, steps)
         if reason is not None:
             self.posture_result = dict(request_id=request_id, action=action,
                 status='REJECTED', code=reason, sdk_code=None)
@@ -1115,18 +1149,21 @@ class Go2Sink:
             try:
                 if self._start_route():
                     # START: 순정 SDK 이동 · 정지 대신 실행기에 속도 (0 포함). 같은 관문을 지난 값만 나간다.
-                    moving = not urgent and self._posture is None and not self.actions.busy and self._walkable()
+                    moving = (not urgent and self._posture is None and not self.actions.busy
+                              and not self.chain.active and self._walkable())
                     self._runner_output(velocity if moving else ZERO, movement_epoch)
                 elif urgent or self.latched:
                     self._stop_output(self.client)
                     self._runner_sync()
-                elif self._posture is None and not self.actions.busy and self._walkable():
+                elif self._posture is None and not self.actions.busy and not self.chain.active and self._walkable():
                     self._movement_rpc(self.client, 'Move', velocity, movement_epoch=movement_epoch)
                 if not self._start_route() and not (urgent or self.latched):
                     self._runner_sync()
                 self._posture_step()
                 self.actions.step()
                 self.actions.runner_acks()
+                with self._lock:
+                    self.chain.refresh()
                 self._flush_posture_log()
                 # An in-flight SDK call cannot be cancelled. Compensate on its
                 # own lane immediately after return if STOP/close raced it.
