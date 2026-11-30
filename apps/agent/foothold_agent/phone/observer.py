@@ -285,7 +285,8 @@ class Observer:
             if hold:
                 h.let_go(self.relay, reason=reason)  # a server handover: zero, an owned run pauses, no latch
             else:
-                h.disconnect(self.relay, reserve=False)  # STOP/zero; an owned run pauses LINK_LOST
+                # the server took the lease away: STOP/zero/latch, also on a simulation robot (owner 12/01 00:15)
+                h.disconnect(self.relay, reserve=False, lease_lost=True)  # an owned run pauses LINK_LOST
 
     def _relay_control(self):
         """Hub lease for the relay if the server lease is valid and no phone holds the Hub."""

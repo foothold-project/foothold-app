@@ -68,6 +68,7 @@ async def running(h, *, origins=(), watchdog=True, server_type=Server):
 def test_transport_viewer_invalid_close_stops_but_normal_close_does_not(h, oversized):
     from websockets.asyncio.client import connect
     owner, _ = h.moving()
+    h.hub.simulation = False  # a real robot: a phone fault STOP latches (a simulation robot only stands, test_sim_boot_unlatched)
     async def run():
         async with running(h) as (server, uri, task):
             async with connect(uri, proxy=None) as ws:
@@ -260,7 +261,8 @@ def test_view_credential_cannot_take_or_request_authority(h):
 
 
 @pytest.mark.parametrize('change', ['trust', 'skew'])
-def test_open_clock_trust_or_five_second_drift_stops_and_clears(h, change):
+def test_open_clock_trust_or_five_second_drift_stops_and_clears(physical_h, change):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     h.moving()
     if change == 'trust':
         h.verifier.trusted = False  # unit-only fault injection, no production IPC
@@ -272,7 +274,8 @@ def test_open_clock_trust_or_five_second_drift_stops_and_clears(h, change):
 
 
 @pytest.mark.parametrize('delta', [0, -1])
-def test_duplicate_or_reversed_sequence_is_fatal(h, delta):
+def test_duplicate_or_reversed_sequence_is_fatal(physical_h, delta):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     owner, _ = h.moving()
     previous = h.hub.session.last_seq
     try:
@@ -314,6 +317,7 @@ def test_restart_rejects_journal_utc_rollback(h, tmp_path):
 
 def test_authenticated_viewer_malformed_frame_stops_owner(h):
     owner, _ = h.moving()
+    h.hub.simulation = False  # a real robot: a phone fault STOP latches (a simulation robot only stands, test_sim_boot_unlatched)
     viewer, _, _ = h.connect(purpose='view')
     try:
         h.hub.receive(viewer, '{')
@@ -391,7 +395,7 @@ def test_intermediate_input_preserves_confirmed_neutral_but_never_creates_it(phy
 
 def test_observer_server_stop_reference_never_uses_phone_counter(h):
     h.moving()
-    h.hub.stop()
+    h.hub.stop(cause='user_stop')  # the phone STOP button
     observer = Observer(h.hub)
     assert observer.connect().messages[1]['stop_ref'] == 0
     assert h.hub.session.stop_ref > 0
@@ -406,7 +410,8 @@ def test_observer_server_stop_reference_never_uses_phone_counter(h):
     observer._messages.close()
 
 
-def test_other_phone_frame_expires_owner_before_emitting_old_output(h):
+def test_other_phone_frame_expires_owner_before_emitting_old_output(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     owner, _, _ = h.connect(exp=int(h.clock.wall())+1)
     h.take(owner); h.unlock(owner); h.cmd(owner, 0)
     other, _, _ = h.connect()
@@ -660,6 +665,7 @@ def test_transport_validation_close_codes_stop_authenticated_viewer(h, code):
     from websockets.asyncio.client import connect
     from websockets.frames import Frame, OP_CONT, OP_TEXT
     owner, _ = h.moving()
+    h.hub.simulation = False  # a real robot: a phone fault STOP latches (a simulation robot only stands, test_sim_boot_unlatched)
     async def run():
         async with running(h) as (server, uri, task):
             async with connect(uri, proxy=None) as ws:
@@ -947,6 +953,7 @@ def test_requester_fault_cleanup_keeps_identity_cooldown(h, fault):
 def test_requester_ws_fault_reconnect_cannot_repeat_accepted_requests(h, fault):
     from websockets.asyncio.client import connect
     owner, _ = h.moving()
+    h.hub.simulation = False  # a real robot: a phone fault STOP latches (a simulation robot only stands, test_sim_boot_unlatched)
     async def run():
         async with running(h) as (server, uri, task):
             claims = None

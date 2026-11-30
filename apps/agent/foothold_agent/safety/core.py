@@ -173,6 +173,10 @@ class Core:
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
+        # 시뮬 로봇 (팀장 11/28 23:08 · 12/01): Hub 가 simulation is True 일 때만 켠다. 모르거나 실기면 False (잠금).
+        # 켜져 있으면 시뮬 스스로 STOP (stop_requested) 은 잠그지 않고 0 으로 세운 뒤 사람 없이 푼다 (sim_stopped).
+        self.simulation = False
+        self.sim_stopped = False    # 시뮬이 스스로 STOP 이고 앱은 잠기지 않음 (시뮬 로봇만). 시뮬이 STOP 을 내리면 꺼진다
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
                                     # «조종 시작» 확인 때 본 값과 resume 의 stop_gen 이 다르면 거부 — 확인 뒤 끼어든 STOP 을 풀지 않는다(CAS)
         self.need_neutral = True    # 손 뗌(0) 한 번을 받아야 움직임
@@ -238,13 +242,26 @@ class Core:
             self.ev('bad', '넘어짐 (시뮬 판정)')
         if self.episode is not None and d['episode'] != self.episode:
             self.ep_change_t = self.now()               # 사진: 바뀐 직후 도착한 프레임은 옛 episode 렌더일 수 있음
-            self._lock('episode_changed')
-            self.ev('warn', f'새 에피소드 {d["episode"]} · STOP 유지')
+            if self.simulation is True:                 # 시뮬 재시작 · 새 판 (12/01 00:15): 0 으로 세우기만, 잠금 없음
+                self._void(); self.lock_log.emit('stop', 'episode_changed')
+                self.ev('warn', f'새 에피소드 {d["episode"]} · 명령 0 · 잠금 없음 (시뮬 로봇)')
+            else:
+                self._lock('episode_changed')
+                self.ev('warn', f'새 에피소드 {d["episode"]} · STOP 유지')
         self.episode = d['episode']
+        if not d['stop_requested']:
+            self.sim_stopped = False
         if self.resume_pending and self.state_seq > self.resume_pending[1] and not d['stop_requested']:
             self.resume_pending = None; self.latch = False; self._void(); self.boot_release = False
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
+        elif d['stop_requested'] and not self.latch and self.simulation is True:
+            # 시뮬 로봇: 사람 STOP 이 아니다 (출력 watchdog 등). 0 으로 세우고 잠그지 않는다. 푸는 것은 sim_stop_release
+            if not self.sim_stopped:
+                self.sim_stopped = True; self._void()
+                self.lock_log.emit('stop', 'robot_stop')
+                self._safety_log.emit('hold', 'sim_stop_requested', _log_source(), stop_gen=self.stop_gen)
+                self.ev('warn', '시뮬이 스스로 STOP · 명령 0 · 잠금 없음 (시뮬 로봇)')
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다
             self._lock('robot_stop'); self.ev('warn', '시뮬이 STOP 상태 · «STOP 해제» 필요')
             self._safety_log.emit('relock', 'sim_stop_requested', _log_source(), stop_gen=self.stop_gen)
@@ -285,7 +302,7 @@ class Core:
             self.lock_log.emit('stop', 'input_invalid')
             self.bad_input = True; self._void(); return
         self.bad_input = False
-        if self.latch or self.reset_pending or self.resume_pending or self.sim_block():
+        if self.latch or self.sim_stopped or self.reset_pending or self.resume_pending or self.sim_block():
             self._void(); return                 # 잠금·대기·끊김 중 입력은 버린다 — 풀린 뒤 새 손 뗌부터
         self.intent = axes; self.intent_t = self.now()
         self.lock_log.healthy(self.intent_t)
@@ -337,12 +354,25 @@ class Core:
         """시뮬 기동 잠금만 걸린 로봇을 사람 없이 푼다 (팀장 11/28 20:45). resume 과 같은 확인: 시뮬이 STOP 을
         확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없음. 조종권자가 있으면 그 사람이 푼다.
         성공해도 시뮬 해제 확인 전까지 0 이고, 그사이 STOP 이 오면 취소된다."""
-        if (not self.boot_release or not self.latch or self.controller is not None or self.resume_pending
+        # 12/01 00:15: 조종권자가 있어도 푼다 (기동은 시뮬 로봇 잠금 까닭이 아님). 새 손 뗌 전까지 0 은 그대로.
+        if (not self.boot_release or not self.latch or self.resume_pending
                 or self.reset_pending or self.sim_block() or not self.st['stop_requested']):
             return False
         self.resume_pending = (self.now(), self.state_seq); self._void()
         self._safety_log.emit('resume', 'sim_boot_release', _log_source(), stop_gen=self.stop_gen)
         self.ev('ok', '시뮬 기동 잠금 풀기 요청 · 시뮬 확인 대기(0 유지)')
+        return True
+
+    def sim_stop_release(self):
+        """시뮬 로봇이 스스로 STOP 이고 앱은 잠기지 않았을 때 사람 없이 시뮬 STOP 을 푼다 (팀장 11/28 23:08 · 12/01).
+        boot_resume 과 같은 확인 (상태 신선 · 리셋 · 정책 문제 없음). 시뮬 해제 확인 전까지 0, 확인이 안 오면
+        RESUME_TIMEOUT 뒤 다음 상태에서 다시 묻는다. 그사이 STOP 이 오면 취소되고 잠긴다."""
+        if (not self.sim_stopped or self.latch or self.resume_pending or self.reset_pending or self.sim_block()
+                or not self.st['stop_requested']):
+            return False
+        self.resume_pending = (self.now(), self.state_seq); self._void()
+        self._safety_log.emit('resume', 'sim_stop_release', _log_source(), stop_gen=self.stop_gen)
+        self.ev('ok', '시뮬 STOP 풀기 요청 · 시뮬 확인 대기(0 유지)')
         return True
 
     def reset_begin(self, cid, ready):
@@ -396,6 +426,8 @@ class Core:
             self.reason = 'STOP 해제 확인 대기'; return Z
         if self.latch:
             self.reason = 'STOP 요청 · 명령 잠금'; return Z
+        if self.sim_stopped:
+            self.reason = '시뮬 STOP · 풀기 대기'; return Z
         if now - self.intent_t > DEAD:
             if self.intent != Z:
                 self.lock_log.emit('stop', 'input_deadman')

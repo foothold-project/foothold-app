@@ -101,6 +101,8 @@ class Hub:
         # Boot is not a latch reason on a simulation robot (owner 11/28 20:45): once the sim confirms its
         # STOP, the boot latch is released without a person (on_robot_state). A real robot keeps it.
         self.session.core.boot_release = simulation is True
+        # The same decision (owner 11/28 23:08 · 12/01): the sim's own STOP stands a simulation robot, no latch.
+        self.session.core.simulation = simulation is True
 
     def _emit(self, effects):
         if self.runs.binding is not None and self.runs.nav.rejected:
@@ -153,6 +155,16 @@ class Hub:
     def stop(self, *, cause=None):
         if cause in HOLD_CAUSES:
             cause = None  # stop() always latches; a handover goes through hold()
+        if cause is None and self.simulation is True:
+            # Owner 11/28 23:08 · 12/01: an unnamed Hub STOP (a dropped phone, a bad frame, a storage fault)
+            # is not a person's STOP. On a simulation robot: an owned run pauses, zero and stand, no latch.
+            # A person's STOP (user_stop) and the server's cause-less STOP ('unknown') still latch.
+            try:
+                self.runs.self_stopped()
+            finally:
+                self.session.cancel_action('LEASE_CHANGED')
+                self.hold()
+            return
         try:
             self.runs.stopped()
         finally:
@@ -211,10 +223,14 @@ class Hub:
         self._audit('PHONE_LEASE_' + result, request_id=request['id'],
                     user_id=request['identity'][0], device_id=request['identity'][1])
 
-    def _drop(self, peer, *, reserve=False, reason='RELEASED', cancel_request=True, hold=False):
+    def _drop(self, peer, *, reserve=False, reason='RELEASED', cancel_request=True, hold=False, lease_lost=False):
         if self.owner != peer:
             return
         p = self.peers[peer]
+        # Owner 11/28 23:08 · 12/01 (8830 K-04 23:29): on a simulation robot a lost or failed owner is not a
+        # person's STOP either. Zero and stand, no latch; an owned run was already paused by the caller.
+        # lease_lost: the server took the relay's lease away (owner 12/01 00:15 exception): that still latches.
+        hold = hold or (self.simulation is True and not lease_lost)
         try:
             if hold:  # release · transfer · takeover: zero and stand, no latch
                 self._emit(self.session.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
@@ -253,10 +269,10 @@ class Hub:
         finally:
             self.peers.pop(peer, None)
 
-    def disconnect(self, peer, *, reserve=True, requester_withdrawal=True):
+    def disconnect(self, peer, *, reserve=True, requester_withdrawal=True, lease_lost=False):
         self.runs.lost(peer)
         try:
-            self._drop(peer, reserve=reserve, reason='DISCONNECTED')
+            self._drop(peer, reserve=reserve, reason='DISCONNECTED', lease_lost=lease_lost)
             if self.pending is not None and self.pending['peer'] == peer:
                 self._request_result('CANCELED', self_cancel=requester_withdrawal)
         finally:
@@ -549,7 +565,7 @@ class Hub:
     def on_robot_state(self, raw):
         self._expire()  # a bridge callback must not apply intent past ticket expiry
         self._emit(self.session.on_robot_state(raw))
-        if self.session.core.boot_resume():
+        if self.session.core.boot_resume() or self.session.core.sim_stop_release():
             self._emit(Effects((MotionCommand('unlock'),), ()))
         st = self.session.core.st
         if (self.stop_requests and st is not None and self.session.core.latch
@@ -617,7 +633,8 @@ class Hub:
             if primary is not None or (p.user is not None and self.verifier.matches(
                     {'user': p.user, 'device': p.device, 'jti': p.jti, 'issued': p.issued}, frame['items'], None)):
                 try:
-                    self.disconnect(peer, reserve=False, requester_withdrawal=False)
+                    # a revoked pass takes control away: STOP/latch also on a simulation robot (owner 12/01 00:15)
+                    self.disconnect(peer, reserve=False, requester_withdrawal=False, lease_lost=True)
                 except BaseException as error:
                     if primary is None:
                         primary = error

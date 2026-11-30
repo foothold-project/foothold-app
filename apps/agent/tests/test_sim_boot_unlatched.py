@@ -19,6 +19,8 @@ from foothold_agent.executor.nav2 import NavExecutor
 from foothold_agent.executor.run_outbox import RunOutbox
 from foothold_agent.executor.scenario_run import ServerRelay
 from foothold_agent.phone.observer import Observer
+from foothold_agent.phone.hub import PhoneError
+from foothold_agent.safety.lock_log import SERVER_CAUSES
 
 
 def booted(simulation=True):
@@ -142,7 +144,7 @@ def test_no_release_before_the_sim_has_confirmed_its_stop():
 def test_a_stop_before_the_sim_confirms_keeps_the_boot_latch():
     h = booted()
     try:
-        h.hub.stop()  # STOP button while the robot is still coming up
+        h.hub.stop(cause='user_stop')  # STOP button while the robot is still coming up (phone 'stop' sends user_stop)
         sim_up(h)
         h.clock.t += 1
         h.state(False); h.state(True); h.state(False)
@@ -151,21 +153,29 @@ def test_a_stop_before_the_sim_confirms_keeps_the_boot_latch():
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
 
-def test_the_boot_release_happens_once_a_later_sim_stop_stays_latched(sim):
-    sim.state(True)  # the sim says STOP later (not at boot): that is a fault, it latches
-    assert sim.hub.session.core.latch
-    sim.clock.t += 1
-    sim.state(True); sim.state(False)
-    assert sim.hub.session.core.latch and [c.kind for c in sim.outputs].count('unlock') == 1
+def test_the_boot_release_happens_once_a_later_sim_stop_stands_without_a_latch(sim):
+    # Owner 12/01: a later sim STOP is not a person's STOP either. It stands without a latch and is lifted by
+    # sim_stop_release, not by the boot release (which stays spent).
+    sim.state(True)
+    assert not sim.hub.session.core.latch and sim.hub.session.core.sim_stopped
+    assert not sim.hub.session.core.boot_release
+    assert [c.kind for c in sim.outputs].count('unlock') == 2
+    sim.clock.t += .05
+    sim.state(False)
+    assert not sim.hub.session.core.latch and not sim.hub.session.core.sim_stopped
 
 
-def test_a_person_holding_control_at_boot_unlocks_it_themself(sim):
+def test_a_person_holding_control_at_boot_is_released_too_and_needs_a_fresh_neutral(sim):
+    # Owner 12/01 00:15: agent start / first connect is not a latch on a simulation robot, controller or not.
     h = booted()
     try:
         peer, _, _ = h.connect()
         assert h.take(peer)['ok']
         sim_up(h)
-        assert h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        assert not h.hub.session.core.latch and [c.kind for c in h.outputs].count('unlock') == 1
+        assert h.cmd(peer)['applied'] == [0, 0, 0]  # no motion before a fresh neutral
+        h.cmd(peer, 0)
+        assert h.cmd(peer)['applied'] == [.6, 0, 0]
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
@@ -185,7 +195,7 @@ def test_a_real_robot_still_latches_when_the_server_link_drops():
 
 
 def test_a_persons_stop_survives_a_server_restart_and_the_schedule_skips(sim):
-    sim.hub.stop()  # phone or screen STOP button (server path: stop with cause user_stop)
+    sim.hub.stop(cause='user_stop')  # phone or screen STOP button (both carry cause user_stop)
     assert sim.hub.session.core.latch
     sim.observer.disconnect()  # 8830 restart; the robot process (and its memory of the STOP) stays
     hello = sim.observer.connect().messages[0]
@@ -306,3 +316,215 @@ def test_an_unknown_kind_robot_latches_like_a_real_one():
         assert h.hub.session.core.latch
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+# Owner 11/28 23:08, reaffirmed 12/01: 8830 23:29 K-03 · K-06 · K-08 latched robot_stop after the sim sink
+# watchdog (apply_deadline) stopped the sim and the sim reported stop_requested; K-04 latched other_stop on an
+# unnamed Hub STOP. On a simulation robot neither is a person's STOP: zero and stand, no latch. A real robot and
+# a robot whose kind is unknown keep the latch. A person's STOP still latches a simulation robot.
+
+def driving(h):
+    peer, _, _ = h.connect()
+    assert h.take(peer)['ok']
+    h.unlock(peer)
+    h.cmd(peer, 0)
+    assert h.cmd(peer)['applied'] != [0, 0, 0]
+    return peer
+
+
+def unlocks(h):
+    return [c.kind for c in h.outputs].count('unlock')
+
+
+def test_a_sim_self_stop_stands_a_simulation_robot_without_a_latch(sim):
+    peer = driving(sim)
+    before = unlocks(sim)
+    sim.state(True)  # the sim reports its own STOP (the sink watchdog stopped it), no person pressed STOP
+    assert not sim.hub.session.core.latch and sim.observer._state()['latched'] is False
+    assert sim.outputs[-1].velocity == (0, 0, 0)
+    assert unlocks(sim) == before + 1  # the sim's STOP is lifted without a person, like the boot release
+    sim.clock.t += .05
+    sim.state(False)  # the sim confirms
+    assert not sim.hub.session.core.latch
+    assert sim.cmd(peer)['applied'] == [0, 0, 0]  # still the held stick: a fresh neutral first
+    sim.cmd(peer, 0)
+    assert sim.cmd(peer)['applied'] == [.6, 0, 0]
+
+
+def test_a_sim_self_stop_pauses_a_simulation_run_without_a_latch(sim):
+    assert schedule_slot(sim, 1)['status'] == 'SUCCEEDED' and sim.runs.snapshot()['status'] == 'MOVING'
+    sim.state(True)
+    sim.hub.tick()
+    snap = sim.runs.snapshot()
+    assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'SIM_SELF_STOP')
+    assert stands(sim)
+
+
+def test_an_unnamed_hub_stop_stands_a_simulation_robot_without_a_latch(sim):
+    driving(sim)
+    sim.hub.stop()  # a Hub-local STOP with no cause name (other_stop): not a person's STOP
+    assert stands(sim) and sim.outputs[-1].velocity == (0, 0, 0)
+
+
+def test_an_unnamed_hub_stop_pauses_a_simulation_run_without_a_latch(sim):
+    assert schedule_slot(sim, 1)['status'] == 'SUCCEEDED' and sim.runs.snapshot()['status'] == 'MOVING'
+    sim.hub.stop()
+    assert sim.runs.snapshot()['status'] == 'PAUSED' and stands(sim)
+
+
+def test_a_persons_stop_still_latches_a_simulation_robot_and_its_sim_stop_is_not_lifted(sim):
+    peer = driving(sim)
+    before = unlocks(sim)
+    sim.send(peer, 'stop')  # the phone STOP button (cause user_stop)
+    assert sim.hub.session.core.latch and sim.hub.session.core.latch_cause == 'user_stop'
+    sim.state(True)  # the sim confirms the person's STOP
+    assert sim.hub.session.core.latch and unlocks(sim) == before
+
+
+@pytest.mark.parametrize('kind', [False, None])
+def test_a_sim_stop_request_still_latches_a_real_or_unknown_kind_robot(kind):
+    h = booted(simulation=kind)
+    sim_up(h)
+    try:
+        driving(h)
+        before = unlocks(h)
+        h.state(True)
+        assert h.hub.session.core.latch and h.hub.session.core.latch_cause == 'robot_stop'
+        assert unlocks(h) == before
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+@pytest.mark.parametrize('kind', [False, None])
+def test_an_unnamed_hub_stop_still_latches_a_real_or_unknown_kind_robot(kind):
+    h = booted(simulation=kind)
+    sim_up(h)
+    try:
+        driving(h)
+        h.hub.stop()
+        assert h.hub.session.core.latch and h.hub.session.core.latch_cause == 'other_stop'
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+# 8830 K-04 23:29: the Hub failed its owner peer (Hub.fail: stop(), then disconnect -> _drop -> lease null -> stop()),
+# giving other_stop (gen 3), lease_changed (gen 4) and other_stop (gen 5). None of these is a person's STOP.
+
+def test_a_failed_owner_stands_a_simulation_robot_without_a_latch(sim):
+    peer = driving(sim)
+    with pytest.raises(PhoneError):
+        sim.hub.fail(peer)  # closes the peer's link after the STOP
+    assert stands(sim) and sim.outputs[-1].velocity == (0, 0, 0) and sim.hub.owner is None
+
+
+def test_a_disconnected_owner_stands_a_simulation_robot_without_a_latch(sim):
+    peer = driving(sim)
+    sim.hub.disconnect(peer)
+    assert stands(sim) and sim.hub.owner is None
+
+
+@pytest.mark.parametrize('kind', [False, None])
+def test_a_failed_owner_still_latches_a_real_or_unknown_kind_robot(kind):
+    h = booted(simulation=kind)
+    sim_up(h)
+    try:
+        peer = driving(h)
+        with pytest.raises(PhoneError):
+            h.hub.fail(peer)
+        assert h.hub.session.core.latch
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+def test_an_unlock_with_the_right_stop_gen_is_refused_while_the_sim_policy_is_not_running(sim):
+    # 8830 K-04 00:10:04: unlock stop_gen=5 matched and still stayed latched, resume_rejected policy_not_running.
+    # The sim child's policy had stopped (policy_running=false) after its boot release: the resume gate refuses
+    # until the sim runs its policy again. That gate stays (a person's STOP latch is the example here).
+    peer = driving(sim)
+    sim.send(peer, 'stop')
+    sim.state(True, policy_running=False)
+    reply = sim.send(peer, 'unlock', lease_id=sim.hub.session.lease_id, stop_gen=sim.hub.session.core.stop_gen)
+    assert not reply['ok'] and sim.hub.session.core.latch
+    assert sim.hub.session.core.resume_refused == 'policy_not_running'
+    sim.state(True)  # the policy runs again
+    sim.unlock(peer)
+    assert not sim.hub.session.core.latch
+
+
+
+# Owner 12/01 00:15 (via mai): on a simulation robot nothing latches but a person's STOP and a lease taken away.
+# The remaining paths, one test each (agent restart = boot: test_a_simulation_robot_releases_its_boot_latch_...;
+# 8830 restart: test_a_server_restart_leaves_a_simulation_robot_unlatched).
+
+def test_a_sim_restart_with_a_new_episode_stands_without_a_latch(sim):
+    peer = driving(sim)
+    sim.clock.t += 2
+    sim.hub.tick()  # the MuJoCo child is gone: stale state, zero, no latch
+    assert not sim.hub.session.core.latch and sim.outputs[-1].velocity == (0, 0, 0)
+    sim.state(True, episode=1)  # back with a new episode and its boot STOP
+    assert not sim.hub.session.core.latch
+    sim.clock.t += .05
+    sim.state(False, episode=1)
+    assert not sim.hub.session.core.latch
+    sim.cmd(peer, 0)
+    assert sim.cmd(peer)['applied'] == [.6, 0, 0]
+
+
+def test_a_real_robot_still_latches_on_a_new_episode(real):
+    real.state(True, episode=1)
+    assert real.hub.session.core.latch
+
+
+def stall(h):
+    stalls = iter(range(1, 100))
+    h.hub.session.output_safety = lambda: (next(stalls), False)  # the sink's publisher stalled once more
+
+
+def test_an_output_stall_stands_a_simulation_robot_without_a_latch(sim):
+    driving(sim)
+    stall(sim)
+    sim.hub.tick()
+    assert stands(sim) and sim.outputs[-1].velocity == (0, 0, 0)
+
+
+@pytest.mark.parametrize('kind', [False, None])
+def test_an_output_stall_still_latches_a_real_or_unknown_kind_robot(kind):
+    h = booted(simulation=kind)
+    sim_up(h)
+    try:
+        driving(h)
+        stall(h)
+        h.hub.tick()
+        assert h.hub.session.core.latch and h.hub.session.core.latch_cause == 'output_stalled'
+    finally:
+        h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - {'user_stop', 'unknown'}))
+def test_every_named_server_cause_stands_a_simulation_robot(sim, cause):
+    # approval / agent-auth revokes, a reconnect, a hold_fleet socket closing, handovers: all named causes
+    server_stop(sim, cause, 1)
+    assert stands(sim)
+
+
+def test_a_hold_fleet_restart_releases_and_retakes_without_a_latch(sim):
+    lease = uid()
+    sim.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    sim.observer.receive({'t': 'unlock', 'lease_id': lease, 'user_id': uid(), 'stop_gen': sim.hub.session._generation()})
+    assert isinstance(sim.hub.owner, ServerRelay) and not sim.hub.session.core.latch
+    server_stop(sim, 'screen_disconnected', 1)  # hold_fleet went away: its screen socket closed
+    assert stands(sim) and sim.hub.owner is None
+    lease = uid()
+    sim.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})  # the new hold_fleet takes it
+    sim.observer.receive({'t': 'unlock', 'lease_id': lease, 'user_id': uid(), 'stop_gen': sim.hub.session._generation()})
+    assert isinstance(sim.hub.owner, ServerRelay) and not sim.hub.session.core.latch
+
+
+def test_a_lease_taken_away_still_latches_a_simulation_robot(sim):
+    # The lead's other exception: a lease taken away (malformed or cause-less lease change) is the lease-loss path
+    lease = uid()
+    sim.observer.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    sim.observer.receive({'t': 'unlock', 'lease_id': lease, 'user_id': uid(), 'stop_gen': sim.hub.session._generation()})
+    assert isinstance(sim.hub.owner, ServerRelay)
+    sim.observer.receive({'t': 'lease', 'lease_id': uid(), 'holder_type': 'USER'})  # replaced, no cause
+    assert sim.hub.session.core.latch and sim.hub.owner is None

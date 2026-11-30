@@ -226,7 +226,8 @@ def test_phone_replay_journal_survives_restart_and_fails_closed(tmp_path):
         two.verify(signed(key, {**claims, 'jti': str(uuid4())}))
 
 
-def test_phone_open_ticket_expiry_stops_locks_and_clears(h):
+def test_phone_open_ticket_expiry_stops_locks_and_clears(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _, _ = h.connect(exp=int(h.clock.wall())+1)
     h.take(a)
     h.unlock(a)
@@ -252,7 +253,8 @@ def test_phone_expiry_checked_before_queued_command(h):
     assert h.hub.session.core.out == Z
 
 
-def test_phone_disconnect_stops_and_reserves_then_reconnects_with_new_lease(h):
+def test_phone_disconnect_stops_and_reserves_then_reconnects_with_new_lease(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, claims = h.moving()
     old_lease = h.hub.session.lease_id
     h.hub.disconnect(a)
@@ -266,10 +268,11 @@ def test_phone_disconnect_stops_and_reserves_then_reconnects_with_new_lease(h):
     h.unlock(same)
     assert h.cmd(same)['applied'] == list(Z)
     h.cmd(same, 0)
-    assert h.cmd(same)['applied'] == [.6, 0, 0]
+    assert h.cmd(same)['applied'] == [1.5, 0, 0]  # the real robot's phone value (Harness.moving)
 
 
-def test_phone_ping_loss_stops_at_three_seconds_clears_at_fifteen(h):
+def test_phone_ping_loss_stops_at_three_seconds_clears_at_fifteen(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _ = h.moving()
     h.clock.t = 2.99
     h.hub.tick()
@@ -289,7 +292,8 @@ def test_phone_ping_loss_stops_at_three_seconds_clears_at_fifteen(h):
     assert h.take(b)['ok']
 
 
-def test_phone_cmd_does_not_replace_ping(h):
+def test_phone_cmd_does_not_replace_ping(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _ = h.moving()
     h.clock.t = 3
     try:
@@ -344,7 +348,8 @@ def test_phone_limits_never_expand_core_alphabet(physical_h, velocity, expected,
 
 @pytest.mark.parametrize('raw', ['[]', '{}', '{', '{"t":"stop","t":"cmd"}', b'binary',
     'x'*4097, '{"t":"ping","id":"a","robot":null}', '{"t":"unknown","id":"a"}'])
-def test_phone_malformed_frames_stop_and_lock(h, raw):
+def test_phone_malformed_frames_stop_and_lock(physical_h, raw):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _ = h.moving()
     try:
         h.hub.receive(a, raw)
@@ -355,14 +360,16 @@ def test_phone_malformed_frames_stop_and_lock(h, raw):
 
 
 @pytest.mark.parametrize('bad', [True, None, float('nan'), float('inf'), '0', 10**200])
-def test_phone_invalid_command_numbers_are_fatal(h, bad):
+def test_phone_invalid_command_numbers_are_fatal(physical_h, bad):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _ = h.moving()
     with pytest.raises(PhoneError):
         h.cmd(a, bad)
     assert h.hub.session.core.latch and h.hub.owner is None
 
 
-def test_phone_second_hello_stops_and_locks(h):
+def test_phone_second_hello_stops_and_locks(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, payload = h.moving()
     try:
         h.send(a, 'hello', proto='fh-phone/1', device=payload['device'], ticket=signed(h.key, payload))
@@ -446,7 +453,8 @@ def test_phone_no_cloud_lease_cmd_unlock_run_or_reconnect_can_change_authority(h
     observer._messages.close()
 
 
-def test_phone_clock_untrusted_and_rollback_stop_open_connections(h):
+def test_phone_clock_untrusted_and_rollback_stop_open_connections(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _ = h.moving()
     h.clock.offset = -1
     h.hub.tick()
@@ -550,7 +558,8 @@ def test_phone_ws_two_clients_disconnect_and_state_stream(h):
                         if h.hub.owner is None:
                             break
                         await asyncio.sleep(.01)
-                    assert h.hub.owner is None and h.hub.session.core.latch and h.outputs[-1].velocity == Z
+                    # Simulation robot (owner 11/28 23:08 · 12/01): a lost owner stands it at zero, no latch
+                    assert h.hub.owner is None and not h.hub.session.core.latch and h.outputs[-1].velocity == Z
             finally:
                 server.stopping.set()
                 await asyncio.wait_for(task, 2)
@@ -585,7 +594,8 @@ def test_phone_clipped_zero_cannot_replace_explicit_neutral(h, velocity):
     assert h.cmd(a)['applied'] == [.6, 0, 0]
 
 
-def test_phone_bridge_feedback_cannot_apply_expired_intent(h):
+def test_phone_bridge_feedback_cannot_apply_expired_intent(physical_h):
+    h = physical_h  # a real robot keeps this latch; a simulation robot only stands (owner 12/01, test_sim_boot_unlatched)
     a, _, _ = h.connect(exp=int(h.clock.wall())+1)
     h.take(a)
     h.unlock(a)

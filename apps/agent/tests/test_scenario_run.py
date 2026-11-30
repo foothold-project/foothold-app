@@ -400,17 +400,19 @@ def test_no_fresh_pose_at_plan_acceptance_is_nav_unavailable_not_map_mismatch(r)
 
 
 def test_sim_self_stop_pauses_as_sim_self_stop_and_person_stop_stays_stopped_by_user(r):
-    """#640 K-02: the sim reported STOP while the app was unlocked (bridge hold on stale state)."""
+    """#640 K-02: the sim reported STOP while the app was unlocked (bridge hold on stale state).
+    Owner 12/01: on a simulation robot that stands without a latch; a later STOP latches with its own cause."""
     start(r)
-    r.state(True)  # core.on_state robot_stop relock, no person STOP
+    r.state(True)  # the sim's own STOP, no person STOP: no latch on a simulation robot
+    assert not r.hub.session.core.latch and r.hub.session.core.sim_stopped
     r.hub.tick()
     snap = r.runs.snapshot()
     assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'SIM_SELF_STOP')
     from apps.contracts.models import RunSnapshot
     RunSnapshot.model_validate({k: v for k, v in snap.items() if k in RunSnapshot.model_fields})
     core = r.hub.session.core
-    core.stop('server STOP')  # a later STOP while latched keeps the first cause
-    assert core.latch_cause == 'robot_stop'
+    core.stop('server STOP')  # a later STOP latches with its own cause
+    assert core.latch and core.latch_cause == 'unknown'
 
 
 def test_person_stop_while_running_stays_stopped_by_user(r):
@@ -624,7 +626,7 @@ def test_stop_emits_session_stop_when_action_cancel_raises(r, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(r.actions, 'cancel', fail_cancel)
         with pytest.raises(RuntimeError, match='cancel failed'):
-            r.hub.stop()
+            r.hub.stop(cause='user_stop')  # the phone STOP button
     emitted = r.outputs[before:]
     assert any(c.kind == 'stop' for c in emitted)
     assert emitted[-1].velocity == Z and r.hub.session.core.latch

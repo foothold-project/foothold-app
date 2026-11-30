@@ -154,7 +154,9 @@ def test_open_revocation_uses_monotonic_authority_after_trusted_utc_forward(h,se
         fields=({'jtis':[claims['jti']]} if selector=='jti' else
                 {'sub':claims['sub'],**({'device':claims['device']} if selector=='device' else {})})
         effects=observer.receive(revocation(h,until=claims['exp'],**fields))
-        assert h.hub.owner is None and h.hub.session.core.latch and h.hub.session.core.out==Z
+        # A revoked pass latches (control taken away); at 600 the pass has already expired (4401), and an
+        # expiry only stands a simulation robot (owner 11/28 23:08 · 12/01), like a screen login running out.
+        assert h.hub.owner is None and h.hub.session.core.latch is (mono<600) and h.hub.session.core.out==Z
         assert owner not in h.hub.peers and h.hub.closing[owner].close_code==(4403 if mono<600 else 4401)
         assert {'t':'phone.revoke.ack','seq':1} in effects.messages
         # UTC expiry may omit cache storage; it must never omit open revocation.
