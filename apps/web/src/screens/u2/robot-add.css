@@ -81,3 +81,5 @@
 .u4 .addf-code-box:focus{outline:none;border-color:var(--pr);box-shadow:0 0 0 3px rgba(0,195,137,.16)}
 .u4 .addf-code-box[readonly]{opacity:.6}
 .u4 .addf-state[data-bad]{background:rgba(224,74,47,.08);color:#c43c22;font-size:12px;line-height:1.35}
+/* 시뮬 환경 칩: 그 세계가 서버에 없어 꺼진 칩은 켜진 칩과 한눈에 다르게(GUARD 12b5e5c4 nit) · 흐림 + 점선 테 */
+[data-sim-env] .pick > .fld:disabled { opacity: .38; border-style: dashed; cursor: not-allowed; }
