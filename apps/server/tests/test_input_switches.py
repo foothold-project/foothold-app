@@ -166,3 +166,19 @@ def test_patch_marks_older_policy_snapshots_stale(client, seeded, rt):
     marked = rt.input_settings_changed_at
     patch(client, battery_low_pct=25)       # 입력 칸이 없는 PATCH 는 표시를 바꾸지 않는다
     assert rt.input_settings_changed_at == marked
+
+
+def test_zero_cmd_passes_while_policy_snapshot_is_stale(client, seeded, rt):
+    """설정을 바꾼 직후 (정책 확인 전) 에도 손 뗌 0 입력은 지난다 (reviewer I5)."""
+    rid = seeded['robots']['mine']
+    seq = Seq()
+    login(client)
+    with agent(client, seeded) as ag, screen(client, WEB) as ws:
+        lease = take(ws, ag, rid)
+        patch(client, input_keyboard_enabled=True)
+        rt.input_settings_changed_at = float('inf')   # 어느 정책 사진도 새 설정을 아직 못 읽은 순간을 고정
+        result = drive(ws, rid, lease, seq, source='keyboard')
+        assert result['error']['code'] == 'POLICY_STALE', result
+        no_cmd(ag)
+        assert drive(ws, rid, lease, seq, axes=(0, 0, 0), source='keyboard')['ok']
+        assert receive(ag, 'cmd')['axes'] == [0, 0, 0]
