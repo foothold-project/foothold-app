@@ -169,7 +169,7 @@ class RealGoal:
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
         if s.core.latch:
             return self._state(goal_id, 'failed', 'LATCHED', policy)
-        if s.remote_held:
+        if getattr(s, 'remote_held', None):
             return self._state(goal_id, 'failed', 'REMOTE', policy)
         if policy == 'ame2':
             return self._state(goal_id, 'failed', 'UNSUPPORTED', policy)  # 실행기 목표 칸 전 (runner_target 모양만)
@@ -204,7 +204,7 @@ class RealGoal:
             return None
         if s.lease_id != g['lease'] or not s.lease_confirmed or s.holder_type != 'USER':
             return self._end('cancelled', 'LEASE_LOST')
-        if s.remote_held:
+        if getattr(s, 'remote_held', None):
             return self._end('cancelled', 'REMOTE')
         if s.core.latch:
             return self._end('failed', 'LATCHED')

@@ -324,3 +324,82 @@ def test_ame2_runner_request_is_in_odom(g, runner):  # noqa: F811
         link.sock.close()
     g.session.goal.locator.aligned = False
     assert g.session.goal.runner_target('map', mx, my, myaw) is None
+
+
+# ---- 실제 위치 맞추기 (mapping/reloc.py Relocalizer · onboard.live_pose) 위의 지도 목표 ----
+
+class Onboard:
+    """OnboardRuntime 의 위치 맞추기 부분만: 진짜 Relocalizer 와 진짜 live_pose (가짜 odom 이 Point-LIO 자리)."""
+    from foothold_agent.mapping.onboard import OnboardRuntime
+    live_pose = OnboardRuntime.live_pose
+
+    def __init__(self, now, odom):
+        from foothold_agent.mapping.reloc import Relocalizer
+        self.now, self.odom = now, odom
+        self.reloc = Relocalizer(now)
+        self.live_sample = None
+        self.reloc_raster = None
+
+    def observe(self):
+        self.live_sample = (self.now(), self.odom.x, self.odom.y, self.odom.yaw)
+        self.reloc.observe(*self.live_sample)
+
+
+def anchored(g, placed=(4., 6., math.pi / 2)):
+    """운영자가 지금 몸 자리를 승인 판 지도의 placed 로 찍음 (server t='map.align', anchor=true)."""
+    from foothold_agent.go2_direct.goal import OnboardLocator
+    onboard = Onboard(g.now, g.odom)
+    g.session.mapping = type('Mapping', (), {'onboard': onboard})()
+    g.session.goal.locator = OnboardLocator(g.session)
+    onboard.observe()
+    assert onboard.reloc.align({'anchor': True, 'alignment': {
+        'alignment_id': GID, 'floor_id': GID, 'map_version_id': MAP,
+        'x': placed[0], 'y': placed[1], 'yaw': placed[2]}}, onboard.live_sample) is None
+    measured = g.measured
+
+    def both():
+        measured()
+        onboard.observe()  # Point-LIO 표본도 같은 걸음으로
+    g.measured = both
+    return onboard
+
+
+def test_real_relocalizer_map_goal_goes_to_the_map_point(g):
+    """odom (0, 0, 0) 을 지도 (4, 6, 90°) 에 맞춘 뒤 지도 (4, 8) 를 찍으면 odom 앞 2 m 로 가서 선다."""
+    from foothold_agent.go2_direct.goal import to_odom
+    from foothold_agent.mapping.reloc import apply
+    onboard = anchored(g)
+    transform = onboard.reloc.active.transform
+    assert to_odom(transform, 4., 8.)[:2] == pytest.approx((2., 0.), abs=1e-9)
+    assert apply(transform, *to_odom(transform, 1.2, -3.4, .7)) == pytest.approx((1.2, -3.4, .7))
+    map_goal(g, 4., 8.)
+    step(g, 1000, until=lambda: not g.session.goal.active)
+    assert g.sent[-1]['state'] == 'arrived', g.sent[-1]
+    assert g.sent[0]['path'][0] == pytest.approx([4., 6.])
+    assert math.hypot(g.odom.x - 2, g.odom.y) <= .3 + 1.5 * .02
+    assert g.session.goal.runner_target('map', 4., 8., math.pi / 2) == pytest.approx((2., 0., 0.), abs=1e-9)
+
+
+def test_real_relocalizer_low_confidence_and_clear_end_no_pose(g):
+    from foothold_agent.mapping.reloc_scan import MIN_CONFIDENCE
+    from foothold_agent.go2_direct.goal import MIN_CONFIDENCE as GOAL_MIN
+    assert GOAL_MIN == MIN_CONFIDENCE  # 다듬기가 받아들이는 아래 끝과 같은 값
+    onboard = anchored(g)
+    active = onboard.reloc.active
+    onboard.reloc.correct(active, active.transform, .2)  # 다듬기가 잰 confidence .2 (변환은 그대로)
+    map_goal(g, 4., 8.)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+    onboard.reloc.correct(onboard.reloc.active, active.transform, .9)
+    map_goal(g, 4., 9.)
+    step(g, 10)
+    assert g.session.goal.active
+    onboard.reloc.clear('SERVER_CLEARED')  # 맞춤이 풀림
+    step(g, 80)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+    assert not g.session.core.latch
+
+
+def test_real_relocalizer_other_version_is_map_mismatch(g):
+    anchored(g)
+    goal(g, 4., 8., frame='map', map_version_id=GID, floor_id=GID)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'MAP_MISMATCH')
