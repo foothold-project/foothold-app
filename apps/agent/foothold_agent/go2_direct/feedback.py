@@ -14,7 +14,7 @@ import time
 from foothold_agent.go2_readonly.state import State, attitude, integer, number
 from foothold_agent.link.metrics import RATES
 from foothold_agent.safety.core import SCHEMA
-from .remote import RemoteActivity, REMOTE_MOTION_STATES
+from .remote import FACTORY_GAIT_STATES, RemoteActivity, REMOTE_MOTION_STATES
 from .sink import FEEDBACK_MAX_AGE_S
 
 STILL_VZ_MAX_M_S = .06  # ponytail: 실측 정지 분포 보고 조정 (현장 승인).
@@ -244,8 +244,8 @@ class Feedback:
         if not fields:
             angles = low['attitude'].values()
             tilt = None if None in angles else max(abs(x) for x in angles)
-            error_ok = (sport['error'] == 0 or (evidence.get('server_source') and
-                        sport['error'] in evidence['accepted_errors']))
+            error_ok = (sport['error'] == 0 or sport['error'] in FACTORY_GAIT_STATES or
+                        (evidence.get('server_source') and sport['error'] in evidence['accepted_errors']))
             fields = cls._posture_failures(sport, tilt, error_ok, low)
             if sport['error'] in REMOTE_MOTION_STATES:
                 fields = [field for field in fields if field == 'tilt']
@@ -290,6 +290,7 @@ class Feedback:
             snapshot['status_code'] = dict(raw=error,
                 level='ACCEPTED' if accepted else 'ERROR' if error else 'OK',
                 reason=('REMOTE_MOTION_STATE' if error in REMOTE_MOTION_STATES else
+                        None if error in FACTORY_GAIT_STATES else
                         'EXPLICIT_SERVER_ALLOWLIST') if accepted else None)
         return snapshot
 
@@ -309,7 +310,7 @@ class Feedback:
 
     def error_allowed(self, error):
         """Measured remote states are healthy observations, never walk permission."""
-        return (error == 0 or error in REMOTE_MOTION_STATES or
+        return (error == 0 or error in REMOTE_MOTION_STATES or error in FACTORY_GAIT_STATES or
                 (error in self.accept_error_codes and getattr(self.sink, 'source', None) == 'server'))
 
     def healthy(self):

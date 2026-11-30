@@ -5,9 +5,12 @@ import struct
 import threading
 
 # 공식 정의 없음, 실측 근거: RS-REMOTE-STOP / RS-REMOTE-STATES.
-# 2010 followed Classic; 1002 followed L2+A; 1001/2006 followed handset use.
+# 1002 followed L2+A; 1001/2006 followed handset use.
 # These are SportModeState.error_code values, NOT sport RPC API identifiers.
-REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006, 2010))
+REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006))
+# 2010 = 순정 Classic 상태값 (Go2 X 1.1.15, 11/30 trace 조사): Classic 에 있는 동안 내내 나온다.
+# 리모컨 동작 중이 아니라 건강한 상태값이고, 앱 조종 (walkable) 을 막지 않는다.
+FACTORY_GAIT_STATES = frozenset((2010,))
 
 
 class RemoteActivity:
