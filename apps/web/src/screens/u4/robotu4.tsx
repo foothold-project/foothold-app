@@ -48,6 +48,7 @@ import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
 import { WALK_MIN_SPEED, jointLerp, jointsNow } from '../../proto/u5';
 import { REAR_LABEL, tiles as tileGl, type TileLook } from '../../proto/tileview';
+import { RearBack } from '../../rearback';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
 import { DriveLine, useRobotLine } from '../../proto/u11';
@@ -358,7 +359,7 @@ const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boo
   : sim && simMedia.on ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth data-u4-depth-none><span style={{ padding: 12, textAlign: 'center' }}>{SIM_DEPTH_NONE}</span></div>
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
-const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : see ? `${NO_SIGNAL.lidar} · ${FIELD_LATER}` : `${NO_SIGNAL.lidar} · ${VIEW_ONLY}`} bare compact={compact} />;
+const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : see ? `${NO_SIGNAL.lidar} · ${FIELD_LATER}` : `${NO_SIGNAL.lidar} · ${VIEW_ONLY}`} bare compact={compact} />;
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
@@ -447,10 +448,8 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, tracks = [], at, atAt
     {moved && <RearBack onBack={() => g.current?.home()} />}
     {tip && <span className="g dk tag" style={{ left: `${tip.x + 14}px`, top: `${tip.y - 16}px`, pointerEvents: 'none', color: tv == null ? undefined : tempLevel(tv) === 'crit' ? '#ff4d4f' : tempLevel(tv) ? '#f2b705' : '#00c389' }} data-u4-jtip={tip.j}>{jointTip(tip.j, tv)}</span>}</>;
 }
-/** 시점을 옮긴 뒤 로봇 뒤 2 m 로 돌아가는 단추(W71 · lead 13:47): 관제 타일 · 시뮬 칸과 같은 글 REAR_LABEL · 옆 「뒤따라 보기」 와 같은 칩(g dk tag) · 3D 무대 하나(Stage)가 로봇 탭 · 전체 조종 · 폰 모두에 씀 */
-export function RearBack({ onBack }: { onBack: () => void }) {
-  return <button type="button" className="g dk tag" style={{ right: '24px', top: '64px', cursor: 'pointer', zIndex: 3 }} data-u4-home3d onClick={(e) => { onBack(); e.currentTarget.blur(); }}>{REAR_LABEL}</button>;
-}
+/** 「뒤 2 m」 단추는 rearback.tsx 한 곳(라이다 3D 와 같이 씀 · W73) */
+export { RearBack };
 /** 시안 u4_4 마우스 온도 꼬리표: 「앞 오른 종아리 48 °C」 · 값이 없으면 「온도 보고 없음」(지어내지 않음) */
 export const jointTip = (j: string, c: number | null | undefined) => `${jointName(`${j}_joint`)} ${c == null ? '온도 보고 없음' : `${Math.round(c)} °C`}`;
 

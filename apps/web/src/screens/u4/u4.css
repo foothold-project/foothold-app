@@ -331,6 +331,10 @@
 .u4 .views .small .mapv.nomap{font-size:12px;padding:10px 10px 24px;line-height:1.35}
 /* 실패 45 (W1 s33_lidar): 큰 칸 라이다 「자세 정보 없음」(lidar3d 인라인 오른쪽 아래 bottom 46)이 정지 · 말하기 단추에 가려 잘림 → 오른쪽 위 작은 칸(right 16 · top 16 · 248 × 150) 바로 아래 */
 .u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}
+/* 라이다 큰 칸 「뒤 2 m」(RearBack · W73): 오른쪽 위 작은 카메라 칸(top 16 · 높이 150) 바로 아래 · 「자세 정보 없음」 이 있으면 그 아래. 전체 조종(zoom)은 작은 칸이 24 + 194 */
+.u4 .mapv[data-u4-big] [data-lidar3d] [data-u4-home3d]{right:16px!important;top:176px!important}
+.u4 .mapv[data-u4-big] [data-l3-nopose]~[data-u4-home3d]{top:232px!important}
+.u4 .right[data-u4-zoom] .mapv[data-u4-big] [data-lidar3d] [data-u4-home3d]{right:40px!important;top:228px!important}
 .u4 .deck .why:has(.ap-note-b){white-space:normal;width:max-content;max-width:440px;border-radius:12px;padding:8px 12px}   /* 제목 + 설명 두 줄이면 알약 대신 둥근 칸(팀장 23:41) */
 /* 키 안내 보이기(팀장 01:06): 조종 시작 · 큰 보기에 3 초 뒤 흐려지며 숨음(robotu4 useKeyShow · 마우스 올림 · ? 로 다시). 까닭 줄(.dwhy)은 남김 · 움직임 줄이기면 전환 없이 */
 .u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}

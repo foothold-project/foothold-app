@@ -7,6 +7,7 @@ import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
 import { rollPitch, steadyPose, tiltWxyz, type Steady } from '../../steady';
+import { ORBIT0, dragOrbit, orbitBack, orbitCam, type Orbit3 } from '../../orbit3';
 import type { Live } from '../../rt';
 import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
@@ -190,24 +191,8 @@ export function jointOf(o: THREE.Object3D | null): string | null {
   return null;
 }
 
-/** 끌어 돌리기 · 확대(W71 · lead 13:40): 기본 = 로봇 뒤 2 m(stageCam). az = 둘레 돌림(rad) · el = 더 올려 봄(rad) · zoom = 거리 배수.
- *  마우스 끌기 · 한 손가락 = 돌림, 휠 · 두 손가락 벌리기 = 확대. 「뒤 2 m」(REAR_LABEL) = 0 · 0 · 1 로 틀마다 다가감(컷 없음) */
-export type Orbit3 = { az: number; el: number; zoom: number };
-export const ORBIT0: Orbit3 = { az: 0, el: 0, zoom: 1 };
-/** 올려 보는 각(극각 rad · 기본 뒤 2 m 는 약 1.47) · 거리 배수 · 끈 px 당 rad */
-const clamp = (x: number, [a, b]: readonly [number, number]) => Math.min(Math.max(x, a), b);
-const ORBIT_PHI = [0.12, 1.52] as const, ORBIT_ZOOM = [0.4, 2.5] as const, ORBIT_DRAG = 0.008;
-/** 카메라 자리(base = stageCam)를 보는 곳 둘레로 u 만큼 돌리고 당김 */
-export function orbitCam(base: { cam: THREE.Vector3; look: THREE.Vector3 }, u: Orbit3) {
-  const sp = new THREE.Spherical().setFromVector3(base.cam.clone().sub(base.look));
-  sp.theta += u.az; sp.phi = clamp(sp.phi - u.el, ORBIT_PHI); sp.radius *= clamp(u.zoom, ORBIT_ZOOM);
-  return { cam: base.look.clone().add(new THREE.Vector3().setFromSpherical(sp)), look: base.look.clone() };
-}
-/** 처음 보기로 날아가는 한 틀(약 1 s · 짧은 쪽으로 돎). 가까우면 딱 ORBIT0 */
-export function orbitBack(u: Orbit3, dt: number): Orbit3 {
-  const k = Math.exp(-dt * 5), n = { az: Math.atan2(Math.sin(u.az), Math.cos(u.az)) * k, el: u.el * k, zoom: 1 + (u.zoom - 1) * k };
-  return Math.abs(n.az) + Math.abs(n.el) + Math.abs(n.zoom - 1) < 1e-3 ? ORBIT0 : n;
-}
+/** 끌어 돌리기 · 확대(W71 · lead 13:40): 기본 = 로봇 뒤 2 m(stageCam). 셈 · 손 받기는 orbit3.ts 한 곳(라이다 3D 와 같이 씀 · W73) */
+export { ORBIT0, orbitBack, orbitCam, type Orbit3 } from '../../orbit3';
 
 /** 실기 그림 한 자세(W71): 지도 자세(pose) 또는 오돔(odom) 의 자리 · 방향, 몸 기울기(tilt), 관절(q)을 steady 한 번에 거른다.
  *  멈춤 판정은 로봇 자기 오돔(robot_info)으로(지도 위치는 가만히 있어도 헤맴). 자리 출처(지도 ↔ 오돔)가 바뀌면 처음부터.
@@ -330,24 +315,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let user: Orbit3 = ORBIT0, back = false;
   const moved = (m: boolean) => { if (api.moved !== m) { api.moved = m; api.onMoved?.(m); } };
   const turn = (u: Partial<Orbit3>) => { back = false; user = { ...user, ...u }; moved(true); };
-  const fingers = new Map<number, { x: number; y: number }>();
-  const spread = () => { const [a, b] = [...fingers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  const pDown = (e: PointerEvent) => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { canvas.setPointerCapture(e.pointerId); } catch { /* 시험 · 옛 브라우저 */ } };
-  const pMove = (e: PointerEvent) => {
-    const p = fingers.get(e.pointerId); if (!p) return;
-    if (fingers.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (dx || dy) turn({ az: user.az - dx * ORBIT_DRAG, el: clamp(user.el + dy * ORBIT_DRAG, [-1.5, 1.5]) }); return; }
-    const d0 = spread(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const d1 = spread();
-    if (d0 > 0 && d1 > 0 && d0 !== d1) turn({ zoom: clamp(user.zoom * (d0 / d1), ORBIT_ZOOM) });
-  };
-  const pUp = (e: PointerEvent) => { fingers.delete(e.pointerId); };
-  const wheel = (e: WheelEvent) => { e.preventDefault(); turn({ zoom: clamp(user.zoom * Math.exp(e.deltaY * 0.001), ORBIT_ZOOM) }); };
-  if (opt.orbit) {
-    canvas.style.touchAction = 'none';
-    canvas.addEventListener('pointerdown', pDown); canvas.addEventListener('pointermove', pMove);
-    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(k, pUp);
-    canvas.addEventListener('wheel', wheel, { passive: false });
-  }
-  api.home = () => { back = true; fingers.clear(); moved(false); };
+  const hand = opt.orbit ? dragOrbit(canvas, () => user, turn) : null;
+  api.home = () => { back = true; hand?.clear(); moved(false); };
 
   // 밝은 판(.light 틀 안): 바닥 점을 보통 섞기 · 밝음 1 민트로. 판이 바뀌면 다음 그림부터 따라감
   // 시뮬(cyber): 파란 선 로봇 · 파란 점. 밝은 판은 관제 타일 simLook 과 같은 값(보통 섞기 · 예행 색)
@@ -456,9 +425,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const fit = () => { const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H) return; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); };
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); ro?.observe(canvas);
   api.dispose = () => {
-    live = false; cancelAnimationFrame(raf); ro?.disconnect(); api.tags.clear(); fingers.clear();
-    canvas.removeEventListener('pointerdown', pDown); canvas.removeEventListener('pointermove', pMove); canvas.removeEventListener('wheel', wheel);
-    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.removeEventListener(k, pUp);
+    live = false; cancelAnimationFrame(raf); ro?.disconnect(); api.tags.clear(); hand?.dispose();
     cyberHot.forEach((m) => m.dispose());
     scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose()); });
     r.dispose(); r.forceContextLoss();

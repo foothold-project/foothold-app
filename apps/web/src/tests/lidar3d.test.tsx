@@ -9,6 +9,7 @@ import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
 import { LidarMap } from '../lidarmap';
 import { lidarToBase } from '../lidarmount';
+import { REAR_LABEL } from '../proto/tileview';
 
 const gl = { ok: true, renders: 0, alive: 0, drawn: -1, up: 0, inst: 0, pts: 0, snap: '', size: [] as number[], aspect: 0, proj: 0 };
 type Inst = { rotation: { x: number; y: number }; isInstancedMesh?: boolean; isPoints?: boolean; count: number; instanceMatrix: { version: number }; geometry: { drawRange: { count: number }; attributes: { position: { version: number } } } };
@@ -201,17 +202,18 @@ describe('라이다 칸 3D', () => {
     expect(gl.drawn).toBe(CAP_BIG);
   });
 
-  it('범례 «바닥 · 1 m · 2 m+»(개발자 말 없음), 손으로 확대하면 «로봇 뒤에서 보기» 하나로 되돌림', () => {
+  it('범례 «바닥 · 1 m · 2 m+»(개발자 말 없음), 손으로 확대하면 「뒤 2 m」(REAR_LABEL) 하나로 되돌림(W73)', () => {
     show(feed(3, 1));
     expect($('[data-height-legend]')!.textContent).toBe('바닥1 m2 m+');
     const band = ($('[data-height-legend] > div') as HTMLElement).style.background;   // 점·상자·지도 탭 같은 막대(LEGEND_BG)
     expect(band).toContain('linear-gradient'); expect(band).toBe(Object.assign(document.createElement('i').style, { background: LEGEND_BG }).background);
     expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
-    expect($('[data-l3-follow]')).toBeNull();
+    expect($('[data-u4-home3d]')).toBeNull();
     act(() => { $('canvas')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, cancelable: true })); });
-    expect($('[data-l3-view]')!.dataset.l3View).toBe('follow');
-    act(() => { $('[data-l3-follow]')!.click(); });
     expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
+    expect($('[data-u4-home3d]')!.textContent).toBe(REAR_LABEL);
+    act(() => { $('[data-u4-home3d]')!.click(); });
+    expect($('[data-u4-home3d]')).toBeNull();
     act(() => { $('[data-lm-view="top"]')!.click(); });
     expect($('[data-height-legend]')).toBeTruthy();
   });
@@ -505,12 +507,13 @@ describe('U1-08 시점 단추 셋(따라 · 위 · 3D) · 폰 실기 조종 라�
     expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
     expect(nums('l3At')[0]).toBeGreaterThan(4);   // 로봇 앞쪽을 봄
   });
-  it('따라 보는 중 손으로 확대해도 «따라» 그대로 눌림(자리만 따라감)', () => {
+  it('따라 보는 중 손으로 확대해도 «따라» 그대로 눌림(손댄 몫 그대로 따라감) · 「뒤 2 m」 이 나옴(W73)', () => {
     put(at(1, 1));
     act(() => { $('canvas')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, cancelable: true })); });
-    expect($('[data-l3-view]')!.dataset.l3View).toBe('follow');
+    expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
     expect(pressed()).toEqual(['따라']);
-    expect($('[data-l3-follow]')).toBeNull();   // 옛 되돌림 단추를 함께 두지 않음
+    expect($('[data-l3-follow]')).toBeNull();   // 옛 되돌림 단추 없음
+    expect($('[data-u4-home3d]')!.textContent).toBe(REAR_LABEL);
   });
   it('작은 칸(폭 260 px 미만, 폰 작은 창)에는 단추 없음', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
@@ -535,5 +538,88 @@ describe('그리기 크기 = 칸 크기(reviewer #568 G1)', () => {
     expect(gl.size).toEqual([412, 560]);
     expect(gl.aspect).toBeCloseTo(412 / 560);
     expect(gl.proj).toBeCloseTo(412 / 560);
+  });
+});
+
+describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(orbit3)', () => {
+  const at = (x: number, ver: number, yaw = 0) => ({ ...feed(3, ver), pose: { x, y: 2, z: 0, yaw } }) as DriveFeed;
+  const put = (f: DriveFeed, real = false) => { act(() => { root!.render(<Lidar3D feed={f} small={false} views={false} real={real} onFail={() => {}} />); }); act(() => { vi.advanceTimersByTime(5); }); };
+  const nums = (k: string) => $('[data-lidar3d]')!.dataset[k]!.split(',').map(Number);
+  const ptr = (type: string, id: number, x: number, y: number) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: id, clientX: x, clientY: y }); act(() => { $('canvas')!.dispatchEvent(e); }); };
+  const drag = (dx: number, dy = 0) => { ptr('pointerdown', 1, 100, 100); ptr('pointermove', 1, 100 + dx / 2, 100 + dy / 2); ptr('pointermove', 1, 100 + dx, 100 + dy); ptr('pointerup', 1, 100 + dx, 100 + dy); };
+  const len = (v: number[]) => Math.hypot(...v);
+  const frames: FrameRequestCallback[] = [];
+  const run = (n: number) => { let t = 0; for (let i = 0; i < n && frames.length; i++) act(() => { frames.shift()!(t += 16); }); };
+  beforeEach(() => { frames.length = 0; vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { frames.push(f); return frames.length; }); vi.stubGlobal('cancelAnimationFrame', () => {}); });
+  it('기본 = 로봇 뒤 2 m(수평) · 손대기 전엔 단추 없음', () => {
+    put(at(1, 1)); run(50);
+    const [dx, dy] = nums('l3Cam'), [ax] = nums('l3At');
+    expect(ax + dx).toBeCloseTo(1 - 2, 5);   // 카메라 x = 로봇 x − 2 m
+    expect(dy).toBe(0);
+    expect($('[data-u4-home3d]')).toBeNull();
+  });
+  it('끈 시점은 30 Hz 자세 갱신(판 · 관절)에도 그대로 · 로봇을 따라감', () => {
+    put(at(1, 1)); run(50);
+    const c0 = nums('l3Cam');
+    drag(120, -40);
+    const c1 = nums('l3Cam');
+    expect(c1).not.toEqual(c0);
+    expect($('[data-lidar3d]')!.dataset.l3Moved).toBe('true');
+    const go2 = { q: JOINTS.map(() => 0.1), wxyz: [1, 0, 0, 0] };
+    for (let i = 1; i <= 30; i++) {   // 1 초 · 33 ms 마다 새 판(자리 x 가 앞으로) + 새 관절
+      act(() => { root!.render(<Lidar3D feed={at(1 + i * 0.05, 1 + i)} small={false} views={false} go2={{ ...go2, q: go2.q.map((v) => v + i * 1e-3) }} onFail={() => {}} />); });
+      act(() => { vi.advanceTimersByTime(33); }); run(3);
+    }
+    act(() => { vi.advanceTimersByTime(600); }); run(10);
+    expect(nums('l3Cam')).toEqual(c1);   // 손댄 몫 그대로(되돌아가지 않음)
+    expect(nums('l3At')[0]).toBeCloseTo(c1 && 1 + 30 * 0.05 + 1.5, 1);   // 보는 곳은 로봇(2.5) 앞 1.5 m 를 따라감
+    expect($('[data-u4-home3d]')!.textContent).toBe(REAR_LABEL);
+  });
+  it('로봇이 돌면 손댄 몫도 같이 돎(뒤에서 본 각 그대로)', () => {
+    put(at(1, 1, 0)); run(50); drag(80);
+    const c1 = nums('l3Cam');
+    put(at(1, 2, Math.PI / 2)); act(() => { vi.advanceTimersByTime(600); }); run(10);
+    const c2 = nums('l3Cam');
+    expect(len(c2)).toBeCloseTo(len(c1), 1);
+    expect(c2[0]).toBeCloseTo(-c1[1], 1); expect(c2[1]).toBeCloseTo(c1[0], 1);   // 90° 돌림
+  });
+  it('「뒤 2 m」 을 누르면 컷 없이 날아 처음 보기로 · 단추가 사라짐', () => {
+    put(at(1, 1)); run(50);
+    const c0 = nums('l3Cam');
+    drag(200, 60);
+    const c1 = nums('l3Cam');
+    act(() => { $('[data-u4-home3d]')!.click(); });
+    expect($('[data-u4-home3d]')).toBeNull();
+    run(1);
+    const mid = nums('l3Cam');
+    expect(mid).not.toEqual(c0); expect(mid).not.toEqual(c1);   // 한 틀 만에 가지 않음(컷 없음)
+    run(200);
+    expect(nums('l3Cam')).toEqual(c0);
+    expect($('[data-lidar3d]')!.dataset.l3Moved).toBeUndefined();
+  });
+  it('폰 크기(844 × 390): 한 손가락 = 돌림 · 두 손가락 벌리기 = 가까이 · 오므리기 = 멀리', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(844); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(390);
+    put(at(1, 1)); run(50);
+    expect($('canvas')!.style.touchAction).toBe('none');
+    const c0 = nums('l3Cam');
+    drag(60);
+    const c1 = nums('l3Cam');
+    expect(c1[1]).not.toBe(c0[1]); expect(len(c1)).toBeCloseTo(len(c0), 1);   // 둘레만 돎
+    ptr('pointerdown', 1, 300, 200); ptr('pointerdown', 2, 400, 200); ptr('pointermove', 2, 500, 200); ptr('pointerup', 1, 300, 200); ptr('pointerup', 2, 500, 200);
+    expect(len(nums('l3Cam'))).toBeCloseTo(len(c1) / 2, 1);   // 100 → 200 px = 반 거리
+    ptr('pointerdown', 1, 300, 200); ptr('pointerdown', 2, 500, 200); ptr('pointermove', 2, 400, 200); ptr('pointerup', 1, 300, 200); ptr('pointerup', 2, 400, 200);
+    expect(len(nums('l3Cam'))).toBeCloseTo(len(c1), 1);
+    expect($('[data-u4-home3d]')!.textContent).toBe(REAR_LABEL);
+  });
+  it('작은 칸(small)은 끌기를 받지 않음(엄지 그림 · 눌러 바꿈)', () => {
+    act(() => { root!.render(<Lidar3D feed={at(1, 1)} small onFail={() => {}} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50);
+    const c0 = nums('l3Cam'); drag(100);
+    expect(nums('l3Cam')).toEqual(c0); expect($('[data-u4-home3d]')).toBeNull();
+  });
+  it('실기(real): 가만히 선 로봇의 작은 떨림(±5 mm · ±0.3°)엔 몸 · 카메라가 움직이지 않음', () => {
+    put(at(1, 1), true); run(50);
+    const c0 = nums('l3At');
+    for (let i = 2; i < 40; i++) { const j = i % 2 ? 0.005 : -0.005; put({ ...at(1 + j, i), pose: { x: 1 + j, y: 2 - j, z: 0, yaw: j } } as DriveFeed, true); act(() => { vi.advanceTimersByTime(100); }); }
+    expect(nums('l3At')).toEqual(c0);
   });
 });
