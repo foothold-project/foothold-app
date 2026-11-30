@@ -732,7 +732,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   it('계약에 있는 값 붙임: 모드 칩 = 로봇 state.gait(없으면 «확인 안 됨») · 처리 화면 GLIM 칸 = glim_preview 칸(없으면 한 줄 안내)', async () => {
     await shown(prog('RUNNING', src()));
     act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE', gait: { gait: 'classic', available: ['classic', 'sport'] } }))); await flush();
-    expect($('[data-chip="mode"]')!.textContent).toBe('Classic모드');
+    expect($('[data-chip="mode"]')!.textContent).toBe('Classic Mode지도 만들기 걸음');   // W132 시안 u7_6 「Classic Mode」 · 작은 글은 화면 표지(자동 전환은 서버 몫이라 쓰지 않음)
     again();
     await shown(prog('SAVING', { ...src({}, { stage: 'SAVING' }), ...GP('odom') }));
     expect(dlg().dataset.u7).toBe('u7_8_process');

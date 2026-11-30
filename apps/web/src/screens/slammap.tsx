@@ -10,6 +10,7 @@ import { Lidar3D } from '../lidar3d';
 import { COL, COL_DARK, DARK_BASE, HATCH, OccLegend, RGB } from '../occmap';
 import { useTheme } from '../theme';
 import { QEmpty } from '../quad';
+import type { SlamApi } from './demoscan';
 
 /** 칸(m) · 조각 한 변 칸 수 */
 export const RES = 0.05, TILE = 64;
@@ -52,7 +53,7 @@ const SHOW_MS = 250;
 /** 진행 중 그림: p = 1초마다 받는 진행 자료(세션·판이 바뀌면 비움). 조각은 update_seq 가 늘 때마다 tiles API 로,
  *  3D 칸은 voxels API(cursor) 로만 채운다 — p.voxels(마지막 증분 하나)는 «새로 왔음» 신호로만 쓰고 직접 놓지 않는다(한 길).
  *  link = 진행 조회가 끊겼다 다시 이어질 때마다 늘리는 값 — 바뀌면 받던 3D 회차를 버리고(늦은 응답 무시) 처음부터(since=0) 새 회차 */
-export function useSlamLive(robot: string, p: MappingProgress | null, link = 0): SlamPic {
+export function useSlamLive(robot: string, p: MappingProgress | null, link = 0, src: SlamApi = api): SlamPic {   // src = 데모 로봇이면 서버 대신 재생(demoscan · W132)
   const [pic, setPic] = useState(blank);
   const st = useRef({ gen: 0, sid: '', rev: 0, seen: -1, since: 0, busy: false, again: false, gap: false, ver: 0, tver: 0, pose: null as Pose | null,
     vseen: -1, vsince: 0, vbusy: false, vagain: false, vgen: 0, link, xyz: new Float32Array(0), n: 0, frame: null as string | null,
@@ -106,7 +107,7 @@ export function useSlamLive(robot: string, p: MappingProgress | null, link = 0):
         try {
           let cursor: string | null = null, base = -1, top = -1;
           do {
-            const pg: MappingVoxelPage = await api.slamVoxels(robot, sid, rev, since, cursor, signal);
+            const pg: MappingVoxelPage = await src.slamVoxels(robot, sid, rev, since, cursor, signal);
             if (vgen !== s.vgen) return;
             if (pg.session_id !== sid || pg.revision !== rev) throw new ApiFail(409, 'MAPPING_REVISION_CONFLICT', '');
             if (base < 0) { base = pg.seq; if (pg.reset) s.vox.clear(); }   // reset 은 그 한 번(pass) 시작에만 비움 — 쪽마다 비우지 않음
@@ -139,7 +140,7 @@ export function useSlamLive(robot: string, p: MappingProgress | null, link = 0):
         s.again = false;
         let cursor: number | null = 0, first = -1;
         while (cursor != null) {
-          const pg = await api.slamTiles(robot, sid, rev, cursor, s.since, signal);
+          const pg = await src.slamTiles(robot, sid, rev, cursor, s.since, signal);
           if (gen !== s.gen) return;
           if (first < 0) first = pg.update_seq;
           let got = false;

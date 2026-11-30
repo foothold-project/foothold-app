@@ -10,10 +10,14 @@ import type { Robot, User } from '../../fake';
 import { DriveView, canDrive, useServerDrive } from '../../serverdrive';
 import { useDriveFeed, type DriveCh } from '../../drivemedia';
 import { usePhone, useStopPress } from '../../App';
-import { GAITS } from '../../gait';
+import { GAITS, gaitShown } from '../../gait';
+import { useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
+import { makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine } from '../mapmake';
+import { demoSlamApi } from '../demoscan';
+import { api } from '../../api';
 import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
@@ -62,7 +66,7 @@ const postSteps = (j: MappingPostJob, at: Place) => {
   const glim: '' | 'done' | 'now' = st('GLIM') === 'DONE' ? 'done' : j.state === 'FAILED' ? '' : 'now';
   const none = splatNone(j), sp: '' | 'done' | 'now' = none ? '' : st('SPLAT') === 'DONE' ? 'done' : run('SPLAT') ? 'now' : '';
   const save: '' | 'done' | 'now' = j.state === 'DONE' ? 'done' : run('TOPVIEW') || run('POINTS') ? 'now' : '';
-  return [['glim', glim, 'GLIM 후처리', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? '로봇 원본을 받는 중' : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
+  return [['glim', glim, 'GLIM 후처리', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? `로봇 원본을 받는 중${fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : ''}` : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
     ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? '3DGS · 만듦' : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '3DGS · 만들지 못함' : `3DGS · ${NOPE}`],
     ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
 };
@@ -86,7 +90,15 @@ function Cam({ r, ch }: { r: Robot; ch: DriveCh }) {
 }
 const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 
-type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null };
+type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null; demo?: boolean };
+
+/** 스캔 시작 때 Classic 은 서버가 slam/start 안에서 바꿈(mai 03:06 · app-lx 몫). 화면은 걸음 바꾸기를 부르지 않고 보고 모드 칩과, Classic 이 아니면 한 줄만(막지 않음) */
+export const NOT_CLASSIC = (mode: string) => `지금 ${mode} · 스캔은 Classic 으로 걷습니다`;
+/** 데모 재생 끝(저장 · 지도 목록 추가 없음) */
+export const DEMO_DONE = '데모 재생이라 지도 목록에는 넣지 않았습니다.';
+/** 저장 뒤 후처리 전(post null = 아직) · 로봇 원본 받는 중(올리기 %는 없음 · 받은 양만) */
+export const POST_WAIT = '로봇 원본을 기다리는 중';
+const mb = (b: number) => `${b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB'}`;
 
 /** p = 지금 층 지도 만들기. back = 층 화면(u7_3) 또는 지도 고르기(u7_1) · 지도 목록(u7_8 「지도 목록으로」) = toList.
  *  place = null 이면(u7_1 「+ 지도 만들기」) 머리줄 층 칩에서 floors 중 하나를 고른다(pick) · 고르기 전에는 스캔 시작을 막는다 */
@@ -94,7 +106,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const m = useMakeMap(a), { p, robot, busy, act } = m;
   // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
   // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
-  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots), [a.user, a.robots]);
+  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots, a.demo), [a.user, a.robots, a.demo]);
   const [picking, setPicking] = useState(() => pool.length > 1 && pool.filter((r) => r.owner === a.user.id).length !== 1);
   const [ch, setCh] = useState<DriveCh>('rgb'), [say, setSay] = useState('');
   const cur = robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
@@ -105,8 +117,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
-  const pic = useSlamLive(m.rid, p, m.link), gait = useLive(m.rid).state?.gait?.gait ?? null;
+  const pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(useLive(m.rid).state);
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
+  const nost = notStarted(p);
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
   const lioRe = useLioRestart(p) && (st === 'RUNNING' || st === 'UNKNOWN' || st === 'STARTING');   // Point-LIO 재시작 한 줄: 그 스캔이 끝날 때까지 지도 칸 위 상태 한 자리(W123)
   const lang = useLang();
@@ -120,6 +133,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const step = (k: string, state: 'done' | 'now' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
     <i>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : null}</i><div>{name}<small>{small}</small></div></div>;
   // 서버가 아직 안 준 값은 칸째 뺌(「확인 안 됨」 대신 · 팀장 13:15)
+  // 걸은 시간: 녹화가 확인된 뒤(RUNNING)에만 흐름 · 그 밖은 마지막 값에 멈춤 · 시작 확인 전 · 시작 안 됨이면 칸 없음(mai 03:30)
+  const ran = useRef<{ sid: string; t: number } | null>(null);
+  if (p && st === 'RUNNING' && fin(p.elapsed_s)) ran.current = { sid: p.session_id, t: p.elapsed_s };
+  const clockS = !p || nost ? null : st === 'RUNNING' ? p.elapsed_s : ran.current?.sid === p.session_id ? ran.current.t : null;
   const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
     <div className="big">{f(v)}<small>{unit}</small></div></div>;
   const chip = (k: string, d: string, text: string, small: string, warn?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}) }} data-chip={k}><Ic d={d} />{text}<small>{small}</small></span>;
@@ -129,6 +146,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const notes: [string, string, boolean][] = ([
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `«${m.elsewhere.building.name} ${m.elsewhere.floor.name}»` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
     [!!m.got, 'received', RECEIVED_TEXT, false],
+    [!!gait && gait !== 'classic' && (!st || st === 'STARTING' || st === 'RUNNING'), 'notclassic', NOT_CLASSIC(mode), false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
     [!!robot && scanOff(robot) && !st, 'offline', '로봇이 연결되어 있지 않습니다.', true],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
@@ -143,19 +161,23 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [saving, 'saving', '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', false],
     [busy, 'make-busy', '요청을 보내는 중… 답이 오면 단추가 다시 켜집니다.', false],
     [!!m.poll, 'poll', m.poll, true],
-    [!m.postOn && !!m.postMsg, 'post-stop', m.postMsg, true],   // 후처리 조회를 멈춘 까닭(A1 낮음) · 처리 화면(u7_8)이면 그 칸의 data-post-msg 가 보임
+    [!m.postOn && !!m.postMsg, 'post-stop', m.postMsg, true],
+    [m.demo && m.post?.state === 'DONE', 'demo-done', DEMO_DONE, false],   // 후처리 조회를 멈춘 까닭(A1 낮음) · 처리 화면(u7_8)이면 그 칸의 data-post-msg 가 보임
   ] as [boolean, string, string, boolean][]).flatMap(([on, k, t, bad]) => (on && t ? [[k, t, bad] as [string, string, boolean]] : []));
   const noteList = <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }} data-scan-notes>{notes.map(([k, t, bad]) =>
     <span key={k} role={bad ? 'alert' : 'status'} style={bad ? { color: '#ff4d4f' } : undefined} data-note={k} {...{ [`data-${k}`]: '' }}>{t}</span>)}
     {m.got?.map_version_id && <span role="button" tabIndex={0} style={{ textDecoration: 'underline', cursor: 'pointer' }} data-scan-received onClick={() => m.madeRef.current(m.got!.map_version_id!, RECEIVED_TEXT)}>받은 지도 보기</span>}</div>;
 
+  // 실패 · 끊김 · 상태 모름(까닭 글) = 섬 한 줄 · 지도 칸 왼쪽 위는 짧은 말만(긴 까닭이 가운데 안내와 겹치던 것 · 팀장 사진 scan-1201-during)(W132 · 알림은 한 자리). 옆 칸 안내 글은 그대로
+  const isle = (m.msg && !m.msg.ok ? m.msg.text : '') || (nost && p ? notStartedLine(p) : '') || (p && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason))) ? failText(p) : '') || m.poll;
+  useToast('scan-isle', isle ? <span data-tone="warn" data-scan-isle>{isle}</span> : null);
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
   if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
     <div className="pane" style={{ left: '24px', top: '88px', right: '24px', height: '170px', padding: '26px 30px' }}>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{j ? postLine(j) : `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span></div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{j ? postLine(j) : m.postWait ? POST_WAIT : `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span></div>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {([['scan', 'done', '지도 스캔', [ 'Point-LIO', fin(pr.elapsed_s) && clock(pr.elapsed_s), fin(pr.distance_m) && meters(pr.distance_m), fin(pr.point_count) && `${points(pr.point_count)} 점`].filter(Boolean).join(' · ')],
-          ...(j ? postSteps(j, at) : [['glim', 'now', `GLIM 후처리${g?.gpu ? ' · GPU' : ''}`, [GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
+          ...(j ? postSteps(j, at) : [['glim', 'now', `GLIM 후처리${g?.gpu ? ' · GPU' : ''}`, [m.postWait ? POST_WAIT : GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
           ['3dgs', '', '실사 표면 만들기', `3DGS · ${NOPE}`], ['save', '', '실측 지도로 저장', `${at.building.name} · ${at.floor.name}`]] as const)] as const).map(([k, s2, name, small], i) =>
           <div key={k} className={`step ${s2}`} style={{ flex: '1', flexDirection: 'column', gap: '10px', padding: '0' }} data-step={k} data-state={s2 || 'wait'}>
             <div className="row" style={{ width: '100%', gap: '10px' }}><i>{s2 === 'done' ? <Ic d={I.ok} s={15} /> : s2 === 'now' ? <Ic d={I.now} s={15} /> : null}</i>
@@ -197,14 +219,14 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
-        {step('start', st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? '로봇이 지도 기능을 켬' : BEFORE)}
+        {step('start', st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? NOT_STARTED : st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 기능을 켬') : BEFORE)}
         {step('scan', st === 'RUNNING' ? 'now' : saving ? 'done' : '', '지도 스캔', 'Point-LIO 실시간')}
         {step('glim', saving ? 'now' : '', 'GLIM 후처리', 'GPU 로 다듬기')}
         {step('save', '', '실측 지도로 저장', '지도 목록에 추가')}
       </div>
       <div style={{ height: '1px', background: 'var(--line)', margin: '16px 4px' }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 6px' }}>
-        {big('time', '걸은 시간', p?.elapsed_s, clock, '분 : 초')}{big('dist', '걸은 거리', p?.distance_m, (n) => meters(n).replace(/ m$/, ''), 'm')}
+        {big('time', '걸은 시간', clockS, clock, '분 : 초')}{big('dist', '걸은 거리', p?.distance_m, (n) => meters(n).replace(/ m$/, ''), 'm')}
         {big('points', '모은 점', p?.point_count, points, lost ? '점 · 멈춤' : '점')}</div>
       <div style={{ padding: '0 6px', marginTop: '18px' }}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>위치 맞춤</div>
         <div className="row" style={{ gap: '10px', marginTop: '8px' }} data-lio={lio ?? 'none'}><div style={{ flex: '1', height: '8px', borderRadius: '4px', background: 'rgba(255,255,255,.08)', overflow: 'hidden' }}>
@@ -224,16 +246,16 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
         onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
         <small>{cur && scanOff(cur) ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
-      {gait && chip('mode', I.mode, mode, '모드')}
+      {gait && chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic')}
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
+      {p && nost ? <SlamView pic={pic} empty={`${NOT_STARTED} · 받은 칸이 없습니다.`} /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
-        <i className="dot" />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : st ? (p ? failText(p) : '') : '스캔 전'}</div>
+        <i className="dot" />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
-        : <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+        : (!st || st === 'RUNNING') && <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
           <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
       {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
         <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>
@@ -279,4 +301,70 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     </div>
   </div>;
   return !cur ? <NoDrive>{body}</NoDrive> : dr === 'drive' ? <Driven key={cur.id} user={a.user} r={cur}>{body}</Driven> : <Viewed key={cur.id} r={cur}>{body}</Viewed>;
+}
+
+/** 층 화면(u7_3)에 승인 지도가 아직 없을 때 그 층의 스캔 세션(W132 · 팀장 03:2x 「여기도 에러임」): 빈 상태 글 · 「파일 올리기」 권함 대신
+ *  스캔할 수 있는 로봇마다 GET /robots/{id}/slam 을 읽어 이 층(floor_id) 세션을 찾고, 저장 뒤면 GET .../post 로 처리 단계까지.
+ *  처리 중(단계) · 실패(이유 + 다시 스캔) · 완료(지도 보기) · 아무것도 없음(스캔 시작 하나 + 파일 올리기 보조). 서버 값만 · 명령 0 */
+export type FloorScanKind = 'live' | 'processing' | 'failed' | 'notstarted' | 'done' | 'none';
+const POST_STAGES = ['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT'] as const;
+const STAGE_NAME: Record<string, string> = { GLIM: 'GLIM 후처리', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면 (3DGS)' };
+export function FloorScan({ floor, user, robots, demo = false, scan, upload, open }: { floor: string; user: User; robots: Robot[]; demo?: boolean;
+  scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
+  const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();
+  const ids = useMemo(() => makers(user, robots, demo).map((r) => r.id).join(','), [user, robots, demo]);
+  useEffect(() => {
+    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
+    const go = async () => {
+      let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null = null;
+      for (const rid of ids ? ids.split(',') : []) {
+        const src = demo ? demoSlamApi(rid, () => null) : api;
+        try {
+          const p = await src.slam(rid, ac.signal);
+          if (ac.signal.aborted) return;
+          if (!p || p.floor_id !== floor || p.status === 'CANCELLED') continue;
+          let j: MappingPostJob | null | undefined;
+          if (p.status === 'SAVED') { try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; } catch { j = undefined; } }
+          hit = { rid, p, j }; break;
+        } catch { /* 이 로봇은 모름 · 다음 로봇 */ }
+      }
+      if (ac.signal.aborted) return;
+      setGot(hit);
+      const k = hit ? kindOf(hit.p, hit.j) : 'none';
+      if (k === 'live' || k === 'processing') t = setTimeout(go, 2000);
+    };
+    go();
+    return () => { ac.abort(); clearTimeout(t); };
+  }, [floor, ids, demo]);
+  if (got === undefined) return <p className="lv-note" role="status" data-floor-scan="checking">스캔 기록을 확인하는 중</p>;
+  const k: FloorScanKind = got ? kindOf(got.p, got.j) : 'none', p = got?.p, j = got?.j;
+  const ttl = (t: string, sub?: string) => <><b style={{ fontSize: '18px' }}>{t}</b>{sub && <span className="mu2" style={{ fontSize: '13.5px', fontWeight: 600 }} data-floor-scan-why>{sub}</span>}</>;
+  const box = (body: ReactNode) => <div className="g dk" style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: k === 'none' ? 'auto' : 'min(560px, calc(100% - 48px))', padding: '26px 28px', borderRadius: '18px', display: 'flex', flexDirection: 'column', gap: '14px', ...(k === 'none' ? { alignItems: 'center' } : {}) }} data-floor-scan={k}>{body}</div>;
+  const pri = (t: string, on: () => void, key: string) => <div className="btnp" role="button" tabIndex={0} style={{ height: '46px', padding: '0 20px', fontSize: '14px', alignSelf: k === 'none' ? 'center' : 'flex-start' }} data-floor-scan-act={key} onClick={on} onKeyDown={(e) => { if (e.key === 'Enter') on(); }}>{t}</div>;
+  if (k === 'none') return box(<>{scan ? pri('스캔 시작', scan, 'scan') : null}
+    {upload && <span role="button" tabIndex={0} className="u7-link" style={{ fontSize: '13px' }} data-floor-scan-act="upload" onClick={upload}>지도 파일 올리기</span>}</>);
+  if (k === 'live') return box(<>{ttl('이 층을 스캔하는 중', [fin(p!.elapsed_s) && clock(p!.elapsed_s), fin(p!.point_count) && `${points(p!.point_count)} 점`].filter(Boolean).join(' · ') || undefined)}{scan && pri('스캔 화면 열기', scan, 'open')}</>);
+  if (k === 'done') { const id = j?.map_version_id ?? p!.map_version_id!; return box(<>{ttl('스캔한 지도가 완성되었습니다', POST_DONE)}{pri('지도 보기', () => open(id), 'view')}</>); }
+  if (k === 'notstarted') return box(<>{ttl(NOT_STARTED, notStartedLine(p!).slice(NOT_STARTED.length + 3) || undefined)}{scan && pri('다시 스캔', scan, 'rescan')}</>);
+  const why = k === 'failed' ? (j?.state === 'FAILED' ? postFail(j) : failText(p!)) : '';
+  const step = (s: string) => { const r = j?.stages?.[s]; return r === 'DONE' ? 'done' : r === 'SKIPPED' ? 'skip' : r === 'FAILED' ? 'fail' : j?.state === 'RUNNING' && j.stage === s ? 'now' : 'wait'; };
+  return box(<>
+    {ttl(k === 'failed' ? '스캔한 지도를 만들지 못했습니다' : '스캔한 지도를 만드는 중', k === 'failed' ? why : j ? postLine(j) + (j.state === 'WAITING_UPLOAD' && fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : '') : p!.status === 'SAVED' ? POST_WAIT : '저장하는 중')}
+    <div className="row" style={{ gap: '8px', flexWrap: 'wrap' }} data-floor-scan-steps>{POST_STAGES.map((s) => { const x = step(s);
+      return <span key={s} className={`tag${x === 'done' ? ' m' : x === 'now' ? ' d' : x === 'fail' ? ' r' : ''}`} data-stage={s} data-state={x}>{STAGE_NAME[s]}{x === 'skip' ? ' · 건너뜀' : ''}</span>; })}</div>
+    {k === 'failed' && scan && pri('다시 스캔', scan, 'rescan')}</>);
+}
+function kindOf(p: MappingProgress, j: MappingPostJob | null | undefined): FloorScanKind {
+  if (notStarted(p)) return 'notstarted';
+  if (p.status === 'STARTING' || p.status === 'RUNNING') return 'live';
+  if (p.status === 'UNKNOWN' && (p.error_code === 'LINK_LOST' || p.error_code === 'POINTLIO_RESTARTING')) return 'live';   // 로봇은 녹화를 이어 감
+  if (p.status === 'FAILED' || p.status === 'UNKNOWN') return 'failed';
+  if (p.status === 'SAVING' || p.status === 'FINALIZING') return 'processing';
+  if (j?.state === 'FAILED') return 'failed';
+  if (j?.state === 'DONE') return j.map_version_id || p.map_version_id ? 'done' : 'failed';
+  if (j) return 'processing';
+  if (p.status === 'RECEIVED_ONLY') return p.map_version_id ? 'done' : 'failed';
+  // SAVED · post 없음(null): Point-LIO 길이면 아직(원본 기다림) · 옛 길이면 저장 끝
+  if (p.source === 'point_lio' || p.pipeline === 'point_lio+glim') return 'processing';
+  return p.map_version_id ? 'done' : 'failed';
 }

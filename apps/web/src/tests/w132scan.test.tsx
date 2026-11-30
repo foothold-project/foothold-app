@@ -1,0 +1,388 @@
+// W132 실시간 스캔 (팀장 02:5x · 시안 u7_6_scan): 스캔 시작 = 바로 slam/start(Classic 은 서버 몫 · mai 03:06) · 지금 걸음 칩과 Classic 아님 한 줄 · 스캔 중 걸음 단추 잠금,
+// 실시간 칸이 늘면 그림이 커짐, 끝내기 → 저장 · GLIM · 실측 지도로 저장 단계, 실패 · 끊김 = 섬 한 줄, 데모 로봇 = 서버 없이 그 층 승인 지도를 쌓아 보임.
+import { act } from 'react';
+import { createRoot, type Root as ReactRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MappingPostJob, MappingProgress, MapVersion, RobotSummary, User } from '../../../contracts/ts';
+import { Root } from '../session';
+import '../App';
+import { clearPlans } from '../screens/missions';
+import { kept } from '../screens/mapedit';
+import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
+import { NOT_STARTED } from '../screens/mapmake';
+import { DEMO, demoReset } from '../screens/demoscan';
+import { api } from '../api';
+import { App } from '../App';
+import { ServerDrive } from '../serverdrive';
+import { ROBOTS, USERS } from './fixtures';
+import { fleetRow } from './fleetRow';
+import { FakeWS, lease, state } from './fakeWs';
+import { FakeVox } from './fakeVox';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const LEE: User = { id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', locked: false, robot_ids: ['r-a'], created_at: '2026-10-19T00:00:00Z' };
+let allowed = true, sim = false;
+const robot = (): RobotSummary => ({ id: 'r-a', name: 'Go2-A', model: 'unitree_go2', owner: { id: LEE.id, display_name: LEE.display_name }, simulation: sim, server_drive_allowed: allowed,
+  connection: 'ONLINE', status: null, battery: null, location: null, lease: null, current_run: null, devices: [], attention: [], ...(sim ? { demo: true } : {}) } as RobotSummary);
+const floor = (id: string, name: string, approved: string | null) => ({ id, building_id: 'b1', name, level: 1, approved_version_id: approved, pending_count: 0 });
+const tree = (approved: string) => ({ items: [{ id: 's1', name: '본관', purpose: sim ? 'SIM' : 'REAL', ...(sim ? { demo: true } : {}),
+  buildings: [{ id: 'b1', site_id: 's1', name: '본동', ...(sim ? { demo: true } : {}), floors: [floor('f1', '1층', approved)] }] }], next_cursor: null });
+const EMPTY = { zones: [], waypoints: [], connectors: [], edits: [] };
+const ver = (id: string, number: number, p: Partial<MapVersion> = {}): MapVersion => ({ upload_id: `up-${id}`, id, floor_id: 'f1', number, base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'ab'.repeat(32),
+  width: 100, height: 80, resolution: 0.05, origin: [-1, -2, 0], features: EMPTY, reason: '', source: 'IMPORT', created_by: LEE.id, created_at: '2026-10-20T05:00:00Z', ...p });
+const V2 = ver('v2', 2), V3 = ver('v3', 3, { source: 'SLAM', base_version_id: 'v2', reason: '로봇으로 만든 지도' });
+const SID = '11111111-1111-4111-8111-111111111111';
+const vox = (seq: number, added: [number, number, number][]) => ({ revision: 1, seq, frame_id: 'map', resolution: 0.05 as const, ...(seq === 1 ? { reset: true } : {}), added });
+const prog = (status: MappingProgress['status'], p: Partial<MappingProgress> = {}): MappingProgress => ({ session_id: SID, floor_id: 'f1', status, source: 'point_lio', pipeline: 'point_lio+glim',
+  revision: 1, update_seq: 1, times: { start_ack_at: '2026-12-01T03:00:00Z' }, voxels: vox(1, [[0, 0, 0]]), odom: { provider: 'point_lio', source: '/x', frame_id: 'map', stamp: { sec: 1, nanosec: 0 }, x: 0, y: 0, z: 0, yaw: 0 }, ...p });
+const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message, detail: {} } } });
+const job = (p: Partial<MappingPostJob>): MappingPostJob => ({ session_id: SID, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, input_kind: 'rosbag', progress: 0.2,
+  received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null, created_at: '', updated_at: '', ...p });
+
+type Reply = { status: number; body?: unknown };
+type Route = Reply | ((body?: unknown, q?: URLSearchParams) => Reply);
+type Call = { method: string; path: string; body?: unknown };
+let calls: Call[] = [];
+let VS = new FakeVox(SID);
+const fed = (x: MappingProgress | null) => { if (x?.voxels && x.session_id === SID) VS.report(x.voxels); return x; };
+function serve(slam: () => MappingProgress | null, more: Record<string, Route> = {}) {
+  calls = [];
+  const routes: Record<string, Route> = {
+    'GET /auth/session': { status: 200, body: { client: 'web', csrf_token: 'csrf-1' } }, 'GET /me': { status: 200, body: LEE },
+    'GET /robots': () => ({ status: 200, body: { items: [robot()], next_cursor: null } }), 'GET /robots/r-a': () => ({ status: 200, body: robot() }),
+    'GET /dashboard': { status: 200, body: { robots_total: 1, robots_online: 1, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } },
+    'GET /notifications': { status: 200, body: { items: [], next_cursor: null, unread_count: 0 } }, 'GET /events': { status: 200, body: { items: [], next_cursor: null } },
+    'GET /approvals': { status: 200, body: { items: [], next_cursor: null } }, 'GET /users': { status: 200, body: { items: [LEE], next_cursor: null } },
+    'GET /sites': () => ({ status: 200, body: tree('v2') }), 'GET /map-versions/v2': { status: 200, body: V2 }, 'GET /map-versions/v3': { status: 200, body: V3 },
+    'GET /floors/f1/map-versions': { status: 200, body: { items: [V2], next_cursor: null } }, 'GET /scenarios': { status: 200, body: { items: [], next_cursor: null } },
+    'GET /org/settings': { status: 200, body: { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 } },
+    'GET /robots/r-a/slam': () => ({ status: 200, body: fed(slam()) }),
+    [`GET /robots/r-a/slam/${SID}/tiles`]: { status: 200, body: { session_id: SID, revision: 1, update_seq: 1, tiles: [], next_cursor: null } },
+    [`GET /robots/r-a/slam/${SID}/voxels`]: (_b?: unknown, q?: URLSearchParams) => { fed(slam()); return VS.reply(q!); },
+    ...more,
+  };
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET', [path, q = ''] = url.replace(/^\/api\/v1/, '').split('?'), body = init.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, path, body });
+    const hit = routes[`${method} ${path}`], rep = typeof hit === 'function' ? hit(body, new URLSearchParams(q)) : hit ?? err(404, 'NOT_FOUND', '없음');
+    return new Response(rep.status === 204 ? null : JSON.stringify(rep.body ?? null), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
+  });
+}
+let root: ReactRoot | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
+const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
+const dlg = () => $('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')!;
+const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button, [role=button]')].find((b) => b.textContent === t) as HTMLElement | undefined;
+const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
+const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam')).map((c) => c.path.replace('/robots/r-a/slam', ''));
+const isle = () => $('[data-scan-isle]')?.textContent ?? null;
+let gait: { gait: 'classic' | 'sport'; available: ('classic' | 'sport')[] } | null = null;
+const push = (p: Record<string, unknown> = {}) => act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true, ...(gait ? { gait } : {}), ...p } as never)));
+/** 지도 탭 → 층 → 「지도 스캔」(시안 u7_6) · 실시간 연결 · 조종권(lease.take 에 답) */
+async function open(take = true) {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+  location.hash = '#/map';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<Root />); });
+  await flush();
+  const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
+  if (b) { act(() => b.click()); await flush(); }
+  { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
+  const w = FakeWS.last; act(() => w.open()); push(); await flush();
+  await click($('[data-make-open]')); expect(dlg()).toBeTruthy();
+  w.auto = (m) => {
+    if (m.t === 'gait') return null as never;   // 시험이 답을 정함
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    if (m.t === 'lease.take') { w.recv(lease('r-a', { id: LEE.id, name: LEE.display_name }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r-a', request_id: null, result: 'ACCEPTED' }); }
+  };
+  if (take) { await click($('[data-scan-drive="take"]')); expect($('[data-scan-drive="mine"]')).toBeTruthy(); }
+  return w;
+}
+const gaitSent = (w: FakeWS) => w.of('gait').map((m) => m.gait);
+
+beforeEach(() => { VS = new FakeVox(SID); allowed = true; sim = false; gait = { gait: 'sport', available: ['classic', 'sport'] }; vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); demoReset(); });
+
+describe('W132 스캔 시작 · 걸음 (mai 03:06: Classic 은 서버가 slam/start 안에서 · 화면은 걸음 바꾸기를 부르지 않음)', () => {
+  it('Sports 인 로봇: 칩 「Sports Mode · Classic 아님」 · 한 줄 · 스캔 시작 = gait 없이 바로 slam/start (결정 대기 · 안 부름)', async () => {
+    let now: MappingProgress | null = null;
+    serve(() => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; } });
+    const w = await open();
+    expect($('[data-chip="mode"]')!.textContent).toBe('Sports ModeClassic 아님');
+    expect($('[data-note="notclassic"]')!.textContent).toBe(NOT_CLASSIC('Sports'));
+    await click(btn('스캔 시작', dlg()));
+    expect(gaitSent(w)).toEqual([]);
+    expect(posts()).toEqual(['/start']);
+    expect(isle()).toBeNull();
+  });
+
+  it('Classic 이면 한 줄 없음 · 칩 「Classic Mode · 지도 만들기 걸음」 · 시작 뒤 단계 「Classic Mode 로 바뀜」', async () => {
+    gait = { gait: 'classic', available: ['classic', 'sport'] };
+    let now: MappingProgress | null = null;
+    serve(() => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; } });
+    const w = await open();
+    expect($('[data-chip="mode"]')!.textContent).toBe('Classic Mode지도 만들기 걸음');
+    expect($('[data-note="notclassic"]')).toBeNull();
+    await click(btn('스캔 시작', dlg()));
+    expect(gaitSent(w)).toEqual([]); expect(posts()).toEqual(['/start']);
+    expect($('[data-step="start"] small')!.textContent).toBe('Classic Mode 로 바뀜');
+  });
+});
+
+describe('W132 스캔 중 걸음 모드 잠금 (녹화 · 잠시 멈춤 · app-lx 03:08)', () => {
+  it('스캔 중(GET slam RUNNING · paused 포함) = 모드 단추 aria-disabled · 누름 · Shift+3 → 요청 없음 · 글 없음 / 저장으로 끝나면 다시 켜짐', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never);
+    let now: MappingProgress | null = prog('RUNNING', { paused: true });
+    const slam = vi.spyOn(api, 'slam').mockImplementation(async () => now);
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/fleet';
+    box = document.createElement('div'); document.body.append(box);
+    const u = USERS.find((x) => x.id === 'u-park')!, r7 = { ...ROBOTS.find((x) => x.id === 'r7')!, serverDrive: true, approvalUntil: new Date(Date.now() + 30 * 60_000).toISOString() };
+    act(() => { root = createRoot(box); root.render(<><App user={u} robots={ROBOTS.map((x) => ({ ...x, serverDrive: false }))} /><ServerDrive c={{ user: u }} r={r7 as typeof ROBOTS[number]} /></>); });
+    const w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    let st = state('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start'] } } as never);
+    w.auto = (m) => {
+      w.recv({ t: 'reply', id: m.id, ok: true });
+      if (m.t === 'lease.take') { w.recv(lease('r7', { id: 'u-park', name: '박OO' }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' }); }
+      if (m.t === 'unlock') { st = { ...st, latched: false }; w.recv(st); }
+    };
+    act(() => { w.open(); w.recv(st); });
+    const b = (t: string) => [...box.querySelectorAll('button')].find((x) => x.textContent === t)!;
+    act(() => { (fleetRow(box, 'Go2-7') as HTMLElement).click(); });
+    act(() => { b('조종 시작').click(); }); act(() => { b('② 잠금 해제').click(); });
+    await act(async () => { vi.advanceTimersByTime(100); for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    const gb = (g: string) => box.querySelector<HTMLElement>(`[data-gait="${g}"]`)!;
+    expect(slam).toHaveBeenCalledWith('r7', expect.anything());
+    expect(gb('start').getAttribute('aria-disabled')).toBe('true');
+    act(() => { gb('start').click(); });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', shiftKey: true, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Digit3', shiftKey: true, bubbles: true })); });
+    expect(w.of('gait')).toEqual([]);
+    expect(box.querySelector('[data-gait-msg]')).toBeNull();
+    now = prog('SAVING');
+    await act(async () => { vi.advanceTimersByTime(3100); for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    expect(gb('start').getAttribute('aria-disabled')).toBe('false');
+    act(() => { gb('start').click(); });
+    expect(w.of('gait').map((m) => m.gait)).toEqual(['start']);
+  });
+});
+
+describe('W132 실시간 · 저장 · GLIM · 실패', () => {
+  it('받은 3D 칸이 늘면 지도 칸 수 · 모은 점이 커짐', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING', { point_count: 1000 });
+    serve(() => now);
+    await open();
+    await wait(1100); await flush();
+    const n0 = Number($('[data-slam-boxes]')!.dataset.slamBoxes);
+    now = prog('RUNNING', { point_count: 52000, update_seq: 2, voxels: vox(2, [[1, 0, 0], [2, 0, 0], [3, 0, 1]]) });
+    await wait(1100); await flush(); await wait(300); await flush();
+    expect(Number($('[data-slam-boxes]')!.dataset.slamBoxes)).toBeGreaterThan(n0);
+    expect($('[data-scan-walk="points"]')!.textContent).toContain('5.2 만');
+  });
+
+  it('스캔 끝내기 → 저장 단계(GLIM now) → SAVED + 후처리 GLIM → TOPVIEW → DONE 이면 지도 목록을 다시 받아 실측 지도(v3) 선택', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING'), post: MappingPostJob | null = null, saved = false;
+    serve(() => now, {
+      'POST /robots/r-a/slam/save': () => { now = prog('SAVING'); return { status: 202, body: now }; },
+      [`GET /robots/r-a/slam/${SID}/post`]: () => ({ status: 200, body: post }),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+    });
+    await open();
+    await click(btn('스캔 끝내기', dlg()));
+    expect(posts()).toEqual(['/save']);
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+    expect($('[data-step="glim"]')!.dataset.state).toBe('now');
+    post = job({}); now = prog('SAVED');
+    await wait(1100); await flush(); await flush();
+    expect($('[data-step="scan"]')!.dataset.state).toBe('done');
+    expect($('[data-step="glim"]')!.dataset.state).toBe('now');
+    expect($('[data-step="glim"] small')!.textContent).toBe('GLIM 으로 다듬는 중');
+    post = job({ stage: 'TOPVIEW', stages: { GLIM: 'DONE', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'SKIPPED' }, progress: 0.7 });
+    await wait(1100); await flush();
+    expect($('[data-step="glim"]')!.dataset.state).toBe('done');
+    expect($('[data-step="save"]')!.dataset.state).toBe('now');
+    saved = true; post = job({ state: 'DONE', stage: null, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, progress: 1, map_version_id: 'v3' });
+    await wait(1100); await flush(); await flush(); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeNull();
+    expect(calls.filter((c) => c.path === '/floors/f1/map-versions').length).toBeGreaterThan(1);
+  });
+
+  it('저장 뒤 post null = 아직: u7_8 에 머물며 「로봇 원본을 기다리는 중」 · 다시 물음 → WAITING_UPLOAD 는 받은 양 한 줄(올리기 % 없음)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let post: MappingPostJob | null = null;
+    serve(() => prog('SAVED', { map_version_id: 'v3' }), { [`GET /robots/r-a/slam/${SID}/post`]: () => ({ status: 200, body: post }) });
+    await open(false); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+    expect($('[data-post-line]')!.textContent).toBe(`${POST_WAIT} · 창을 닫아도 계속됩니다`);
+    expect($('[data-step="glim"] small')!.textContent).toContain(POST_WAIT);
+    const n = calls.filter((c) => c.path.endsWith('/post')).length;
+    post = job({ state: 'WAITING_UPLOAD', stage: null, progress: 0, received_bytes: 12_400_000 });
+    await wait(1100); await flush();
+    expect(calls.filter((c) => c.path.endsWith('/post')).length).toBeGreaterThan(n);
+    expect($('[data-step="glim"] small')!.textContent).toBe('로봇 원본을 받는 중 · 12.4 MB');
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+  });
+
+  it('실패(FAILED) · 끊김(LINK_LOST) = 섬 한 줄', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING');
+    serve(() => now);
+    await open();
+    expect(isle()).toBeNull();
+    now = prog('UNKNOWN', { error_code: 'LINK_LOST' });
+    await wait(1100); await flush();
+    expect(isle()).toBe('연결이 끊겨 지도 기록은 로봇에서 계속합니다');
+    expect($('[data-scan-view] .tl')!.textContent).toBe('연결 끊김');
+    // 팀장 사진 scan-1201-during: 긴 까닭이 왼쪽 위 글로 들어가 가운데 안내와 겹쳤음 → 왼쪽 위는 짧은 말 · 까닭은 섬 · 가운데 출발점 안내는 스캔 중에만
+    const LONG = 'GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 (services_not_owned, 0 bytes)';
+    now = prog('UNKNOWN', { reason: LONG });
+    await wait(1100); await flush();
+    expect($('[data-scan-view] .tl')!.textContent).toBe('상태 확인 필요');   // 시작 확인(start_ack_at) 뒤의 UNKNOWN
+    expect($('[data-scan-view]')!.textContent).not.toContain('출발점으로 돌아와');
+    expect(isle()).toBe(LONG);
+    now = prog('FAILED', { reason: '디스크가 가득 찼습니다' });
+    await wait(1100); await flush();
+    expect(isle()).toBe('디스크가 가득 찼습니다');
+  });
+
+  it('스캔이 시작되지 않음(UNKNOWN · start_ack_at 없음 · mai 03:30): 왼쪽 위 · 1 단계 · 섬 = 「스캔이 시작되지 않음 · 서버 할 일 글」 · 걸은 시간 칸 없음(시계 안 돎)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' }, elapsed_s: 12 });
+    serve(() => now);
+    await open();
+    expect($('[data-scan-walk="time"]')).toBeNull();   // 시작 확인 전 = 시계 없음
+    now = prog('UNKNOWN', { times: { start_requested_at: 't' }, elapsed_s: 40, distance_m: 0, point_count: 0, reason: 'Point-LIO 위치가 발산했습니다', next_action: '위치 추정 다시 띄우기' } as Partial<MappingProgress>);
+    await wait(1100); await flush();
+    expect($('[data-scan-view] .tl')!.textContent).toBe(NOT_STARTED);
+    expect($('[data-step="start"] small')!.textContent).toBe(NOT_STARTED);
+    expect(isle()).toBe(`${NOT_STARTED} · 위치 추정 다시 띄우기`);
+    expect($('[data-scan-walk="time"]')).toBeNull();
+    now = prog('UNKNOWN', { times: { start_requested_at: 't' }, elapsed_s: 41 });
+    await wait(1100); await flush();
+    expect(isle()).toBe(NOT_STARTED);   // 할 일 글이 없으면 그 줄 없음
+  });
+
+  it('녹화 확인 뒤 상태 모름이 되면 걸은 시간은 마지막 값에 멈춤', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING', { elapsed_s: 65 });
+    serve(() => now);
+    await open();
+    expect($('[data-scan-walk="time"]')!.textContent).toContain('01:05');
+    now = prog('UNKNOWN', { elapsed_s: 99 });
+    await wait(1100); await flush();
+    expect($('[data-scan-walk="time"]')!.textContent).toContain('01:05');
+  });
+
+  it('Point-LIO 재시작 줄(W123)은 그대로', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    serve(() => prog('UNKNOWN', { error_code: 'POINTLIO_RESTARTING' }));
+    await open();
+    expect($('[data-lio-restart]')!.textContent).toBe('실시간 보기 멈춤 · 원본 녹화는 계속');
+  });
+});
+
+describe('W132 데모 로봇 = 서버 없이 그 층 승인 지도를 쌓아 보임', () => {
+  it('스캔 시작 → 서버 slam POST 없음 · 칸이 쌓임 · 끝내기 → GLIM 단계 → 끝(지도 목록에는 넣지 않음 한 줄)', async () => {
+    sim = true; gait = { gait: 'classic', available: ['classic', 'sport'] };
+    DEMO.speed = 20;
+    // 100 × 80 칸(5 cm) 방: 테두리 벽 · 안은 빈 곳
+    DEMO.load = async () => { const w = 100, h = 80, cells = new Uint8Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) cells[j * w + i] = i === 0 || j === 0 || i === w - 1 || j === h - 1 ? 2 : 1;
+      return { w, h, x0: -1, y0: -2, cells }; };
+    serve(() => null);
+    await open();
+    await click(btn('스캔 시작', dlg()));
+    await wait(600); await flush(); await wait(1100); await flush(); await wait(400); await flush();
+    expect(posts()).toEqual([]);
+    expect($('[data-u7="u7_6_scan"]')).toBeTruthy();
+    expect(Number($('[data-slam-boxes]')!.dataset.slamBoxes)).toBeGreaterThan(0);
+    expect(Number($('canvas[data-slam-tiles]')!.dataset.slamTiles)).toBeGreaterThan(0);
+    expect($('[data-scan-walk="points"]')).toBeTruthy();
+    await click(btn('스캔 끝내기', dlg()));
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+    for (let i = 0; i < 6 && !$('[data-note="demo-done"]'); i++) { await wait(1100); await flush(); }
+    expect(posts()).toEqual([]);
+    expect($('[data-step="glim"]')!.dataset.state).toBe('done');
+    expect($('[data-note="demo-done"]')!.textContent).toBe(DEMO_DONE);
+  });
+});
+
+describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x · 빈 상태 글 · 파일 올리기 권함 · 빈 왼쪽 칸 · 요소 0 없음)', () => {
+  const noMap = (slam: () => MappingProgress | null, more: Record<string, Route> = {}) => serve(slam, {
+    'GET /sites': () => ({ status: 200, body: tree(null as unknown as string) }), 'GET /floors/f1/map-versions': { status: 200, body: { items: [], next_cursor: null } }, ...more });
+  async function openFloor() {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/map';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]'); if (b) { act(() => b.click()); await flush(); }
+    const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); }
+    act(() => FakeWS.last.open()); push(); await flush(); await flush();
+    // 지도 없는 층은 u7_1 에서 「지도 스캔」 → 스캔 화면 → 뒤로 = 그 층 화면(팀장 사진 「테스트 · 1층」 과 같은 길)
+    await click(btn('지도 스캔')); await click($('[data-u7-back]')); await flush(); await flush();
+  }
+  const clean = () => {
+    expect(box.textContent).not.toContain('아직 지도가 없습니다');
+    expect(box.textContent).not.toContain('지도 파일(그림 · yaml)을 올리면');
+    expect($('[data-map-side]')).toBeNull();
+    expect(box.textContent).not.toMatch(/요소\s*0/);
+  };
+  it('처리 중: SAVED + post RUNNING GLIM → 단계 GLIM 진행 · 한 줄', async () => {
+    noMap(() => prog('SAVED'), { [`GET /robots/r-a/slam/${SID}/post`]: { status: 200, body: job({ progress: 0.25 }) } });
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('processing');
+    expect($('[data-stage="GLIM"]')!.dataset.state).toBe('now');
+    expect($('[data-floor-scan-why]')!.textContent).toBe('GLIM 으로 다듬는 중 · 25%');
+    clean();
+  });
+  it('실패(원본 0 bytes): 이유 그대로 + 「다시 스캔」 = 스캔 화면', async () => {
+    noMap(() => prog('UNKNOWN', { reason: '원본 녹화 0 bytes · 처리 안 됨' }));
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('failed');
+    expect($('[data-floor-scan-why]')!.textContent).toBe('원본 녹화 0 bytes · 처리 안 됨');
+    clean();
+    await click($('[data-floor-scan-act="rescan"]'));
+    expect(dlg()).toBeTruthy();
+  });
+  it('시작 안 됨: 층 화면도 「스캔이 시작되지 않음」 + 할 일 글 + 다시 스캔', async () => {
+    noMap(() => prog('UNKNOWN', { times: { start_requested_at: 't' }, next_action: '위치 추정 다시 띄우기' } as Partial<MappingProgress>));
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('notstarted');
+    expect($('[data-floor-scan]')!.textContent).toContain(NOT_STARTED);
+    expect($('[data-floor-scan-why]')!.textContent).toBe('위치 추정 다시 띄우기');
+    expect($('[data-floor-scan-act="rescan"]')).toBeTruthy();
+    clean();
+  });
+  it('완료: 처리 중 → (2 초 뒤 다시 읽음) post DONE → 「지도 보기」 = 그 판(v3)을 받음', async () => {
+    let j = job({ progress: 0.5, stage: 'TOPVIEW', stages: { GLIM: 'DONE', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' } });
+    let made = false;   // 서버: 후처리 끝 = 그 층 판 목록에 v3(SLAM)
+    noMap(() => prog('SAVED'), { [`GET /robots/r-a/slam/${SID}/post`]: () => ({ status: 200, body: j }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: made ? [V3] : [], next_cursor: null } }) });
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('processing');
+    j = job({ state: 'DONE', stage: null, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, progress: 1, map_version_id: 'v3' });
+    made = true; await wait(2100); await flush();   // 층 화면은 처리 중이면 2 초마다 다시 읽음
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('done');
+    clean();
+    const n = calls.filter((c) => c.path === '/floors/f1/map-versions').length;
+    await click($('[data-floor-scan-act="view"]')); await flush(); await flush();
+    expect(calls.filter((c) => c.path === '/floors/f1/map-versions').length).toBeGreaterThan(n);   // 판 목록을 다시 받아
+    expect($('[data-floor-scan]')).toBeNull();   // 그 지도를 보임(층 상태 칸 없음)
+    expect($('[data-map-side]')).toBeTruthy();
+  });
+  it('아무것도 없음: 「스캔 시작」 하나 + 파일 올리기 보조 · 빈 상태 글 없음', async () => {
+    noMap(() => null);
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('none');
+    expect([...document.querySelectorAll('[data-floor-scan] .btnp')].map((x) => x.textContent)).toEqual(['스캔 시작']);
+    clean();
+    await click($('[data-floor-scan-act="scan"]'));
+    expect(dlg()).toBeTruthy();
+  });
+});
