@@ -1,7 +1,7 @@
 /** 폰 로봇 연결 첫 단계 = 시안 u2_1 · u14_1 · u2_4 · u2_5 (proto/screens/u2_1_scan.html · u14_1_qr_fail.html · u2_4_check_blocked.html · u2_5_net_blocked.html).
  *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div 는 button. 앱 머리줄은 이 화면에서 숨긴다(u2.app.css).
  *  받은 값만: QR = 서버 발급 코드(POST /pairing/offer · 비밀 없음), 남은 시간 = expires_at, 현장 Wi-Fi = 설정의 현장 네트워크(GET /org/settings networks · 비밀번호 없음).
- *  Wi-Fi 이름이 없으면 빈 칸 글, 신호 세기는 앱이 모르므로 쓰지 않는다. 6 자리 칸 = 노트북 연결 프로그램의 코드 넣기(옛 코드 단계로 넘김).
+ *  Wi-Fi 이름이 없으면 빈 칸 글, 신호 세기는 앱이 모르므로 쓰지 않는다. 6 자리 칸 = 로봇이 말해 주는 6 자리 넣기(옛 코드 단계로 넘김).
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'qrcode';
@@ -14,6 +14,8 @@ import './phone-offer.css';
 const RETRY_MS = 1000;
 /** 음성 안내 한 줄(W101 · 팀장 11/30 18:59): 로봇이 이 말을 들으면 QR 읽기 대기로 간다 */
 export const VOICE_SHORT = '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.';
+/** 6 자리 칸 위 글(W113 · 팀장 22:38) · PC 실기 로봇 추가도 같은 글 */
+export const CODE_LAB = '로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에';
 const READ_WAIT_MS = 30000;
 const NETWORK_WAIT_MS = 10000;
 type Stage = 'start' | 'waiting' | 'network' | 'check' | 'expired' | 'failed';
@@ -46,11 +48,11 @@ function WifiField({ wifi }: { wifi: Wifi }) {
   </div>;
 }
 
-/** 시안 .digits · 노트북 연결 프로그램의 6 자리 코드. 칸 위 투명 input 하나로 받는다(키보드 · 붙여넣기 · 자동 채움) */
+/** 시안 .digits · 로봇이 말해 주는 6 자리. 칸 위 투명 input 하나로 받는다(키보드 · 붙여넣기 · 자동 채움) */
 function Digits({ done }: { done: (code: string) => void }) {
   const [v, setV] = useState('');
   return <div style={{ position: 'relative' }}>
-    <div className="lab" style={{ marginTop: 0 }} id="u2-digits-lab">인식이 안 되면 노트북의 6 자리 코드</div>
+    <div className="lab" style={{ marginTop: 0 }} id="u2-digits-lab">{CODE_LAB}</div>
     <div className="digits" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ display: 'contents' }}>{i === 3 && <i />}<b className={i === v.length ? 'cur' : undefined}>{v[i] ?? ''}</b></span>)}</div>
     <input className="u2-digits-in" aria-labelledby="u2-digits-lab" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} data-pair-digits
       onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); if (c.length === 6) done(c); }} />

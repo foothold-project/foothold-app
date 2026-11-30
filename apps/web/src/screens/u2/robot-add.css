@@ -72,3 +72,12 @@
 .u4 .addf-card .addf-link{align-self:flex-start}
 .u4 .addf-card>.addf-field:first-child{margin-top:0}
 .u4 .addf-card .addf-how{display:block;margin:4px 0 0;font-size:14px;line-height:1.5;color:#1f2421}
+/* W113 6 자리 넣는 칸(팀장 22:38): 로봇이 QR 을 못 읽을 때 로봇이 말해 주는 숫자. 같은 밝은 칸 결(.addf-inp) · 셋째 칸 뒤 사이를 조금 넓힘 */
+.u4 .addf-code{display:flex;flex-direction:column;gap:6px}
+.u4 .addf-code-lab{font-size:13px;font-weight:700;color:rgba(31,36,33,.62)}
+.u4 .addf-code-row{display:flex;gap:6px}
+.u4 .addf-code-box{box-sizing:border-box;width:40px;height:44px;padding:0;border-radius:11px;border:1px solid rgba(0,0,0,.1);background:#fff;color:#1f2421;text-align:center;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.u4 .addf-code-box:nth-child(4){margin-left:8px}
+.u4 .addf-code-box:focus{outline:none;border-color:var(--pr);box-shadow:0 0 0 3px rgba(0,195,137,.16)}
+.u4 .addf-code-box[readonly]{opacity:.6}
+.u4 .addf-state[data-bad]{background:rgba(224,74,47,.08);color:#c43c22;font-size:12px;line-height:1.35}

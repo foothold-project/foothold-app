@@ -1283,7 +1283,6 @@ export const EN: Record<string, string> = {
   '«실행»을 누르면 고른 시나리오를 시작합니다.': 'Press «Run» to start the selected scenario.', '설치 파일을 확인하는 중': 'Checking installers',
 '만드는 중 · 잠시 뒤 다시': 'Building · try again shortly',
   '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '약 30 cm': 'About 30 cm', '확인 중': 'Checking',
-'6 자리 코드': '6-digit code',
   '로봇 몸통 아래 기체번호와 같은지 보세요.': 'Check that it matches the serial under the robot\'s body.', '기종': 'Model',
 '서버가 응답하지 않습니다': 'The server is not responding',
   '응답 없음': 'No response', '로봇 한계 옆 0 m/s': 'Robot side limit 0 m/s', '화면 연결이 끊겼습니다': 'Screen connection lost', '로봇에서 영상을 받지 못하고 있습니다': 'Not receiving video from the robot', '알림 접기': 'Collapse alerts',
@@ -1566,7 +1565,7 @@ export const EN: Record<string, string> = {
   '계속 기다리기': 'Keep waiting',
   // W90 1130 폰 시안 u2_1 ~ u2_5 · u14_1 · u13_2 · u13_4 · u3_3(phone-offer · phonepair · norobot · phonelogin · phonehistory) · 이름이 든 글은 EN_RULES
   '현장 Wi-Fi 에 연결하기': 'Connect to the site Wi-Fi', '등록된 현장 Wi-Fi 없음': 'No site Wi-Fi registered', '현장 Wi-Fi 이름을 받지 못했습니다': 'Could not load the site Wi-Fi name',
-  '현장 Wi-Fi 를 확인하는 중': 'Checking the site Wi-Fi', '읽히면 다음으로': 'Moves on once read', '인식이 안 되면 노트북의 6 자리 코드': 'If it is not read, the 6-digit code from the laptop',
+  '현장 Wi-Fi 를 확인하는 중': 'Checking the site Wi-Fi', '읽히면 다음으로': 'Moves on once read', '로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에': 'If the robot cannot read it, enter the 6 digits the robot says here',
   '한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요': 'It holds a one-time connection code, so do not take a photo of it',
   'QR 을 30 초 동안 읽지 못했습니다': 'The QR was not read for 30 seconds', '폰 화면 밝기를 최대로 올려 주세요': 'Turn the phone screen brightness all the way up',
   '폰을 로봇 머리 앞 30 cm 에 똑바로 대 주세요': 'Hold the phone straight, 30 cm in front of the robot\'s head',
