@@ -446,7 +446,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-u4-big="rgb"] [data-feed-held]')?.textContent).toContain('마지막 그림');
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라 · 멈춤');
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.getAttribute('data-u4-held')).toBe('');
-    expect(u4css.replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.u4 .mapv[data-u4-big] [data-feed-held]{left:50%;right:auto;top:48px;bottom:auto;transform:translateX(-50%);max-width:420px;text-align:center;z-index:3}');
+    expect(u4css.replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.u4 .mapv[data-u4-big] [data-feed-held]{left:50%;right:auto;top:48px!important;bottom:auto!important;transform:translateX(-50%);max-width:420px;text-align:center;z-index:3}');   // GATE 6d13871c: 인라인 top 8px 를 이기려고 !important (4bde4650)
   });
 
   it('라이다 칸의 «마지막 그림 · N초 전»은 칸 안에, 로봇 지도 고르기 · 자료 연결은 없다', () => {
