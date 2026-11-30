@@ -392,3 +392,45 @@ def test_first_sample_self_check_falls_back_to_the_library_for_good(monkeypatch,
         assert repr(Low_.deserialize(wire)) == expected
         assert repr(Low_.deserialize(wire)) == expected
     assert [r.getMessage() for r in caplog.records] == ['DDS_FIXED mismatch type=Low_ fallback=library']
+
+
+def test_same_size_and_type_but_wrong_value_goes_back_to_the_library(monkeypatch, caplog):
+    Imu_, Motor_, Low_, Wrap_, Named_, low = fixed_types()
+    real = dds_bytes._plan
+
+    def off_by_one(machine, *args):  # level_flag (an int) read wrong: same size, same types, other value
+        plan = real(machine, *args)
+        unpack = plan.unpack
+
+        def wrong(data, pos):
+            values = unpack(data, pos)
+            assert type(values[1]) is int
+            return values[:1] + (values[1] ^ 1,) + values[2:]
+        return plan._replace(unpack=wrong)
+    monkeypatch.setattr(dds_bytes, '_plan', off_by_one)
+    wires = [low(seed).serialize() for seed in range(3)]
+    expected = [repr(Low_.deserialize(w)) for w in wires]
+    dds_bytes.fixed(Low_, env={}, version=lambda: '0.10.2')
+    with caplog.at_level(logging.WARNING, logger=dds_bytes.__name__):
+        got = [repr(Low_.deserialize(w)) for w in wires + wires]
+    assert got == expected + expected  # first sample and every later one: library values
+    assert [r.getMessage() for r in caplog.records] == ['DDS_FIXED mismatch type=Low_ fallback=library']
+
+
+def test_rejected_shape_leaves_neither_version_patched():
+    pytest.importorskip('cyclonedds.idl')
+    from cyclonedds.idl import IdlStruct, annotations as annotate
+    from cyclonedds.idl import types as t
+
+    @dataclass
+    @annotate.appendable  # v0 is a fixed layout; v2 carries a DHEADER struct machine
+    class Grow_(IdlStruct, typename='fh_fixed::Grow_'):
+        tick: t.uint32
+        q: t.float32
+    Grow_.__idl__.populate()
+    v0, v2 = Grow_.__idl__.v0_machine, Grow_.__idl__.v2_machine
+    assert v0 is not v2 and type(v2).__name__ != 'StructMachine'
+    assert dds_bytes.fixed(Grow_, env={}, version=lambda: '0.10.2') == ()
+    assert 'deserialize' not in v0.__dict__ and 'deserialize' not in v2.__dict__
+    wire = Grow_(7, .5).serialize()
+    assert Grow_.deserialize(wire) == Grow_(7, .5)
