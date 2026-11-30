@@ -44,3 +44,23 @@ def test_factory_ame2_gates_send_no_key(tmp_path, monkeypatch, runner, condition
     gait(frame, 'ame2', request_id='m1', lease_id='other-lease' if condition == 'lease' else 'fake-lease')
     runner.serve(wait=False)
     assert result(sink) == ('REJECTED', code) and sink.gait.pending is None and not runner.keys
+
+
+def test_factory_ame2_holds_drive_and_needs_a_fresh_neutral(tmp_path, monkeypatch, runner):
+    # 검토 01:19 하: 넘김 중 막대 입력은 순정 Move 로 나가지 않고, 넘김이 끝난 뒤 손 뗌 한 번을 받아야 움직인다 (start 와 같음)
+    (clock, sink, normal, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'ame2', request_id='n1')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT')
+    assert sink.movement_reason(neutral=True) == 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+    with sink._lock:
+        sink.pending = (.5, 0., 0.)
+    normal.calls.clear()
+    for _ in range(5):
+        clock.value += .1
+        with sink._lock:
+            sink._last_apply = clock.value
+        sink.drain()
+    assert all(args == (0., 0., 0.) for name, args in normal.calls if name == 'Move'), normal.calls
+    sink.gait.cancel()   # 넘김이 끝남
+    assert sink.movement_reason(neutral=False) == '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요'
+    assert sink.movement_reason(neutral=True) is None

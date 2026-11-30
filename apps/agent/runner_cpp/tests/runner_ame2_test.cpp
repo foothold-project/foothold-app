@@ -384,6 +384,50 @@ void app_key_ame2() {
     check(locked.runner.phase() == Phase::high, "app STOP: Ame2Policy does not stand up");
 }
 
+// Review 01:19 C4: an app STOP held from an earlier tick (not pressed in the same batch) still wins over the
+// app's START+DOWN: the key is IGNORED "stopped" and the robot never stands. After the release the same key walks.
+void app_stop_holds_ame2_key() {
+    Rig r;
+    AppInput app(r.events, "tok");
+    std::uint64_t seq = 1000;
+    const auto send = [&](const std::string& body) {
+        seq = std::max<std::uint64_t>(seq + 1, r.time.time_since_epoch().count());
+        const auto text = "{\"seq\":" + std::to_string(seq) + ",\"token\":\"tok\"," + body + "}";
+        check(!app.receive(r.time, text, 1), "app packet accepted: " + text);
+    };
+    const auto step = [&] {
+        r.time += 5ms;
+        r.state.stamp = r.time;
+        r.state.remote = {};
+        r.input.pose_stamp = r.input.frame_stamp = r.time;
+        app.apply(r.time, r.state);
+        r.runner.ame2_input(&r.input);
+        const auto phase = r.runner.phase();
+        const auto move = r.runner.move();
+        r.runner.tick(r.time, r.state);
+        return app.settle(r.time, phase, move, r.runner.phase(), r.runner.move(), r.runner.refusal(),
+                          r.runner.policy_name());
+    };
+    send("\"stop\":1,\"id\":1");
+    step();
+    step();   // the STOP is now held, not pressed this tick
+    send("\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\",\"request_id\":\"c4-1\"");
+    auto acks = step();
+    check(acks.size() == 1 && acks[0].result && std::string(acks[0].result) == "IGNORED" && acks[0].reason &&
+              std::string(acks[0].reason) == "stopped" && acks[0].stopped,
+          "held STOP: Ame2Policy IGNORED stopped: " + (acks.empty() ? std::string() : ack_json(acks[0])));
+    for (int i = 0; i < 720; ++i) step();
+    check(r.runner.phase() == Phase::high && r.robot.factory && r.robot.writes == 0 && r.ame2.jobs.empty(),
+          "held STOP: Ame2Policy does not stand up");
+    send("\"stop\":0,\"id\":1");
+    step();
+    send("\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\",\"request_id\":\"c4-2\"");
+    acks = step();
+    check(acks.size() == 1 && acks[0].result && std::string(acks[0].result) == "STARTED", "after release: STARTED");
+    for (int i = 0; i < 720; ++i) step();
+    check(r.runner.phase() == Phase::policy && r.runner.policy_kind() == PolicyKind::ame2, "after release: walks AME-2");
+}
+
 // Review REVIEW-runnerame2-1201 C1 (R4 R5): the app STOP zeroes an app velocity and drops a picked goal.
 void app_stop_clears() {
     Rig r;
@@ -536,6 +580,7 @@ int main() {
     remote_first();
     faults();
     app_key_ame2();
+    app_stop_holds_ame2_key();
     app_ack();
     if (failures) {
         std::cerr << failures << " failures\n";
