@@ -1,10 +1,11 @@
 /** 폰 기록 탭 = 시안 u3_3 알림 목록 (proto/screens/u3_3_list.html). 마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div · span 은 button.
  *  자료는 PC 기록 탭과 같은 서버 /events(머리줄에서 고른 로봇 · 담당 로봇 0대면 서버가 주는 내 기록). 등급 칸(전체 · 위험 · 주의 · 정보)은 서버 severity 매개변수로 거른다.
  *  칸의 수는 받은 첫 쪽(최대 50건)의 서버 등급 수, 더 있으면 «+». 타일 색은 기록 표의 등급 알약과 같은 기준(sevOf: 정보로 저장된 실패 코드는 주의).
- *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류 · 사람, 클립(records.clips) · 사진. 시안의 자리 · 받은 사람 줄은 서버에 값이 없어 뺐다.
+ *  앱 머리줄(내 로봇 · 연결 · 메뉴 · STOP)은 시안에 없어 이 화면에서 숨긴다(u33.app.css · Space 정지는 그대로). ‹ 가 조종 화면으로.
+ *  타일: 안 읽은 점 = 알림(/notifications) 중 이 사건의 안 읽은 것, 아이콘 = 사건 코드(넘어짐 · 온도 · 배터리 · 모드) · 없으면 분류, 둘째 줄 = 로봇 · 사람 · 모드(값 있을 때).
+ *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류, 클립(records.clips) · 사진, 자리 · 받은 사람(data.recipients) 줄은 값이 없으면 «서버에 값 없음».
  *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
  *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
- *  기록 범위 고르기는 목록 칸 밖 따로(가로 폰 = 위 줄 오른쪽 · 세로 = 등급 칸 아래 줄): 가로 390 높이에서 목록 줄을 한 줄이라도 더 보이게(W20 1130 재검 u3_3).
  *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글 */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
@@ -14,11 +15,11 @@ import './u33.css';
 import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { KIND_NAME, NONE, historyRange, isEvent, namesOf, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx } from './history';
+import { KIND_NAME, NONE, NO_VALUE, isEvent, namesOf, evText, sevOf, shape, stamp, useEvents, why, type Filter, type HistoryCtx } from './history';
 import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
-import { langPref, useLang } from '../lang';
+import { GAITS } from '../gait';
 /** #19: 「사람 · 계정」 을 한 글로 이으면 영어 사전이 통째로 못 찾아 한국어로 남음 → 칸마다 따로(각각 번역) */
 const dots = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).flatMap((x, i) => (i ? [' · ', <span key={i}>{x}</span>] : [<span key={i}>{x}</span>]));
 
@@ -47,6 +48,18 @@ const PATH: Record<string, JSX.Element> = {
   ACCOUNT: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
 };
 const OTHER = <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>;
+/** 시안 타일 아이콘(r-fall · r-route · r-temp · r-bat · r-mode): 사건 코드로 고르고, 맞는 것이 없으면 분류 아이콘 */
+const KIND_IC: [RegExp, JSX.Element][] = [
+  [/FALL/, <><path d="M4 19h16" /><path d="M6 15l4-3 3 2 5-4" /><path d="M16 6l2 4-4 .5" /></>],
+  [/TEMP|THERMAL|OVERHEAT|HOT/, <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />],
+  [/BATT/, <><path d="M10 14v-4" /><path d="M22 14v-4" /><path d="M6 14v-4" /><rect x="2" y="6" width="16" height="12" rx="2" /></>],
+  [/MODE|GAIT/, <><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></>],
+];
+export const iconOf = (e: Ev) => KIND_IC.find(([re]) => re.test(e.code ?? ''))?.[1] ?? (e.category === 'ROUTE' ? PATH.RUN : PATH[e.category]) ?? OTHER;
+/** 사건 data 의 걷기 모드(gait 값이 있을 때만) → 「START Mode 중」 */
+const modeOf = (e: Ev) => { const g = GAITS.find((x) => x.g === e.data?.gait); return g ? `${g.name} Mode 중` : ''; };
+/** 서버 문장 앞 로봇 이름은 둘째 줄에 있으니 제목에서 뗀다(시안 타일 제목 = 일어난 일) */
+const titleOf = (e: Ev, robot: string) => { const t = said(e); return robot && t.startsWith(`${robot} `) ? t.slice(robot.length + 1) : t; };
 const Ic = ({ s, children }: { s: number; children: JSX.Element }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 
 /** 서버 문장(시각 접두 뗌 · 모르는 로봇 사건 코드는 한국어) */
@@ -59,10 +72,17 @@ function clock(e: Ev) {
 const full = (e: Ev) => { const d = new Date(stamp(e)); return `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`; };
 
 export function PhoneHistory(c: HistoryCtx) {
-  const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
-  const [g, setG] = useState<Grade>(''), [days, setDays] = useState(0);
-  const robot = !days || c.robot?.sim ? c.robot?.id ?? '' : '';
-  const filter: Filter = days ? { ...NONE, robot, source: 'sim_history', ...historyRange(days - 1, 'sim_history') } : { ...NONE, robot };
+  const light = useTheme()[1], n = namesOf(c);
+  const [g, setG] = useState<Grade>('');
+  const robot = c.robot?.id ?? '';
+  const filter: Filter = { ...NONE, robot };
+  // 안 읽은 점: 내 알림 중 이 사건을 가리키는 안 읽은 것(읽음 표시는 알림 종 몫 · 여기서는 보기만)
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    api.notifications(c.cancel).then((r) => { if (live) setUnread(new Set(r.items.filter((x) => !x.read_at && x.event_id).map((x) => x.event_id!))); }, () => {});
+    return () => { live = false; };
+  }, [c.cancel]);
   const all = useEvents(filter, c.cancel, 50), one = useEvents({ ...filter, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
   // 알림에서 연 사건(#/history?event_id=…): 목록에 없어도 오른쪽 칸에. 범위 밖 · 없음이면 그렇게 쓴다
   const [focused, setFocused] = useState<Ev | null>(null), [focusErr, setFocusErr] = useState('');
@@ -73,7 +93,7 @@ export function PhoneHistory(c: HistoryCtx) {
     });
   }, [c.focus]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(c.focus ?? null);
-  const shown = ev.items.find((e) => e.id === pick) ?? (!days && focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
+  const shown = ev.items.find((e) => e.id === pick) ?? (focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
   const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
   const g2 = light ? 'g' : 'g dk';   // 어둠 테마 = 어둠 유리(ui.pv.css .g.dk) · 시안 u3_3 은 밝은 판뿐이라 시안 밖
   const count = (k: Grade) => `${k ? all.items.filter((e) => e.severity === k).length : all.items.length}${all.next ? '+' : ''}`;
@@ -82,21 +102,15 @@ export function PhoneHistory(c: HistoryCtx) {
     <div className={`${g2} top`}><button type="button" className="bk" aria-label="조종 화면으로" onClick={() => c.go('drive')}><Ic s={18}><path d="M15 6l-6 6 6 6" /></Ic></button><b style={{ fontSize: '15px', fontWeight: 800 }}>알림</b></div>
     <div className={`${g2} seg`} role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
       <button key={name} type="button" className={g === k ? 'on' : undefined} aria-pressed={g === k} onClick={() => setG(k)}>{dot && <i style={{ background: dot }} />}{name}<small>{all.busy ? '' : count(k)}</small></button>)}</div>
-    <label className={`${g2} u33-history-filter`}><span>{en ? 'History range' : '기록 범위'}</span>
-      <select value={days} onChange={(e) => { setPick(null); setFocusErr(''); setDays(Number(e.target.value)); }}>
-        <option value={0}>{en ? 'All records' : '전체 기록'}</option>
-        {[7, 14, 30].map((n) => <option value={n} key={n}>{en ? `Sim history · ${n} days` : `시뮬 이력 · ${n} 일`}</option>)}
-      </select>
-    </label>
     <div className={`${g2} list`} aria-label="사건">
-      {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, sub = dots([n.who(e), KIND_NAME[e.category] ?? '기타']);
+      {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, who = n.robot(e), sub = dots([n.who(e), modeOf(e)]), fresh = unread.has(e.id);
         return <button key={e.id} type="button" className="tile" aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)} style={{ ...TONE[t].tile, ...(on ? { boxShadow: light ? PICKED : PICKED_DK } : {}) }}>
-          <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{PATH[e.category] ?? OTHER}</Ic></span>
-          <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{said(e)}</b><p data-tile-sub>{sub}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
+          {fresh && <i className="new" role="img" aria-label="안 읽음" data-tile-new />}
+          <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{iconOf(e)}</Ic></span>
+          <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{titleOf(e, who)}</b><p data-tile-sub>{sub.length ? sub : KIND_NAME[e.category] ?? '기타'}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
       {ev.busy && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
       {ev.err && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
-      {!ev.busy && !ev.err && !ev.items.length && (days ? <p className="u33-say" role="status">{en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.'}</p>
-        : robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
+      {!ev.busy && !ev.err && !ev.items.length && (robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
         : <div className="u33-empty" data-empty="records">
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true" data-empty-icon><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
           <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p>
@@ -104,7 +118,7 @@ export function PhoneHistory(c: HistoryCtx) {
       {!ev.busy && (ev.next || ev.err) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}
     </div>
     {(shown || focusErr) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
-      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
+      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
         : <div className="ln" role="alert">{focusErr}</div>}
     </div>}
     {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} />}
@@ -114,10 +128,19 @@ export function PhoneHistory(c: HistoryCtx) {
 type Got = { ok?: EventClip } | { why: string } | null;
 /** 시안 「지도에서 보기」 아이콘(map-pin) */
 const PIN = <><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></>;
-/** 사건에 지도 · 자리 값이 있나(임무 사건 floor_id · map_version_id, 자리 pose). 없으면 「지도에서 보기」 를 두지 않는다 */
+/** 받은 사람(data.recipients = 사용자 id 목록 · 정지 요청 등): 나 · 로봇 담당 이름, 모르는 사람은 수. 값이 없으면 null */
+export const sentTo = (e: Ev, c: Pick<HistoryCtx, 'user' | 'robots'>): string | null => {
+  const ids = e.data?.recipients;
+  if (!Array.isArray(ids) || !ids.length) return null;
+  const known = ids.map((id) => (id === c.user.id ? '나' : c.robots.find((r) => r.owner === id)?.ownerName)).filter((x): x is string => !!x);
+  const rest = ids.length - known.length;
+  return [...new Set(known), ...(rest ? [`${rest} 명`] : [])].join(' · ');
+};
+const PEOPLE = <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></>;
+/** 사건에 지도 · 자리 값이 있나(임무 사건 floor_id · map_version_id, 자리 pose). 없으면 「지도에서 보기」 는 흐린 단추(누를 수 없음) */
 export const placed = (e: Ev) => { const d = e.data ?? {}; return typeof d.floor_id === 'string' || typeof d.map_version_id === 'string' || (!!d.pose && typeof d.pose === 'object'); };
 /** 오른쪽 칸 = 시안 .det. 클립은 클립 사건(clipEvent: data.clip 참 또는 영상 id)이고 로봇이 있을 때만, 누르면 서버 클립을 받아 그 칸에서 튼다 */
-function Picked({ e, who, by, cancel, run, map }: { e: Ev; who: string; by: string; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void; map: (robot: string) => void }) {
+function Picked({ e, who, by, to, cancel, run, map }: { e: Ev; who: string; by: string; to: string | null; cancel?: AbortSignal; run: (id: string, from: HTMLElement) => void; map: (robot: string) => void }) {
   const t = toneOf(e), [clip, setClip] = useState<Got>(null), [asked, setAsked] = useState(false), live = useRef(true);
   const [joint, setJoint] = useState<JointLogReplay | { why: string } | null>(null);
   const history = !!e.data?.sim_history;
@@ -134,8 +157,9 @@ function Picked({ e, who, by, cancel, run, map }: { e: Ev; who: string; by: stri
   const note = gone ? CLIP_EXPIRED : !asked ? '클립 · 눌러서 보기' : !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? `클립${secs !== null ? ` · ${secs} 초` : ''}` : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
   const photo = e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '', [bad, setBad] = useState(false);
   return <>
-    <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{said(e)}</b></div>
-    <div className="ln" style={{ marginTop: '5px' }}>{dots([who, full(e), KIND_NAME[e.category] ?? '기타'])}</div>
+    <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{titleOf(e, who)}</b></div>
+    <div className="ln" style={{ marginTop: '5px' }}>{dots([who, by && by !== who ? by : '', full(e), KIND_NAME[e.category] ?? '기타'])}</div>
+    {!(clipEvent(e) && e.robot_id) && !photo && <div className="clip u33-noclip" style={{ marginTop: '10px' }} data-clip-box="none"><small data-clip-note>이 알림에는 영상이 없습니다</small></div>}
     {clipEvent(e) && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
       {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" onError={() => { const u = got!.url!; void mediaExpired(u).then((x) => live.current && setGone(x)); }} />
         : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
@@ -146,8 +170,10 @@ function Picked({ e, who, by, cancel, run, map }: { e: Ev; who: string; by: stri
       <img src={api.photoUrl(photo, true)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} /><small>찍은 사진</small></div>
       : e.code === 'PHOTO_STORED' && <div className="ln" data-photo="bad">사진을 불러오지 못함</div>}
     {e.code === 'PHOTO_STORE_FAILED' && <div className="ln" data-photo="failed">사진 저장 실패 · 사진 없음</div>}
-    {by && <div className="ln"><Ic s={14}><><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></></Ic><b>{by}</b>· 이 기록의 사람</div>}
+    <div className="ln" data-place><Ic s={14}>{PIN}</Ic><b>자리</b>· {placed(e) ? '지도에서 보기로 확인' : NO_VALUE}</div>
+    <div className="ln" data-sent>{to ? <><Ic s={14}>{PEOPLE}</Ic><b>{to}</b>에게도 알림을 보냈습니다</> : <><Ic s={14}>{PEOPLE}</Ic><b>알림 받은 사람</b>· {NO_VALUE}</>}</div>
     {e.run_id && <button type="button" className="sbtn u33-run" onClick={(x) => run(e.run_id!, x.currentTarget)}><Ic s={15}>{PATH.RUN}</Ic>실행 기록 보기</button>}
-    {e.robot_id && placed(e) && <button type="button" className="act2" data-map onClick={() => map(e.robot_id!)}><Ic s={15}>{PIN}</Ic>지도에서 보기</button>}
+    {e.robot_id && placed(e) ? <button type="button" className="act2" data-map onClick={() => map(e.robot_id!)}><Ic s={15}>{PIN}</Ic>지도에서 보기</button>
+      : <button type="button" className="act2" data-map="none" disabled title="이 알림에는 지도 자리 값이 없습니다"><Ic s={15}>{PIN}</Ic>지도에서 보기</button>}
   </>;
 }

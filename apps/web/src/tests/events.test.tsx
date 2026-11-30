@@ -648,7 +648,9 @@ describe('폰 기록', () => {
     serve(signedIn(PARK, { 'GET /events': list([ev('1', { robot_id: 'r-b', message: 'Go2-B 사건' })]) }));
     await open('#/history', true);
     expect(lastQuery()).toEqual({ robot_id: 'r-b' });
-    expect([...card('사건').querySelectorAll('[data-tile]')].map((l) => l.textContent)).toEqual([expect.stringContaining('Go2-B 사건')]);   // 폰은 타일(U3-04)
+    const tile = card('사건').querySelectorAll('[data-tile]');   // 폰은 타일(U3-04)
+    expect(tile).toHaveLength(1);
+    expect([tile[0].querySelector('[data-tile-title]')!.textContent, tile[0].querySelector('[data-tile-sub]')!.textContent]).toEqual(['사건', 'Go2-B']);   // 시안 u3_3: 제목에서 로봇 이름 앞머리를 떼고 둘째 줄에 로봇
     expect($('[aria-label="분류"]')).toBeNull();
     expect(btn('내보내기')).toBeUndefined();
     expect($('[data-bell]')).toBeNull();   // 폰 머리줄: 로봇·연결 점·STOP 만(03 §3.2)
