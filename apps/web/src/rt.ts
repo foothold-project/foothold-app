@@ -80,6 +80,8 @@ export type Live = {
   answerFail?: { accept: boolean; code: string } | null;
   /** 조종 입력 끊김(W115 · 팀장 23:15): 내가 쥔 조종권이 내 「조종 끝」 · STOP · 화면 떠남 없이 끝나고 아무도 받지 않음 → +1. 화면이 섬에 DRIVE_CUT 한 번 */
   cut?: number;
+  /** 마지막 끊김 까닭: idle = 서버가 조종을 끝냄(까닭 프레임 · 옛 서버는 추론), link = 조종 중 이 화면 소켓이 닫힘. 소켓이 닫힐 때마다 다시 정함(쥐지 않았으면 지움) */
+  cutWhy?: 'idle' | 'link';
 };
 /** 쥔 기기 종류(서버 client_kind 'web' · 'app'). 칸이 없거나 모르는 값 = none(「다른 기기」 글) */
 export type DeviceKind = 'web' | 'app' | 'none';
@@ -106,6 +108,8 @@ export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null
 export const DRIVE_CUT = '연결 끊김 · 조종 끝';
 /** 내 조종권이 비고 나서 아무도 받지 않았는지 보는 시간: 넘김 · 회수는 정지 확인(서버 2 s) 뒤 새 조종권자가 오므로 그보다 길게 */
 export const CUT_WAIT_MS = 2500;
+/** 서버 lease 프레임 까닭(holder null): 열린 화면이 5 초 cmd 를 안 보내 서버가 조종을 끝냄(app-lx 00:08 · 서버 22228044 · 이름이 바뀌면 이 한 줄) */
+export const CUT_CAUSE = 'control_link_lost';
 /** D11 한 규칙(lead 16:00 · 16:21 나 · 16:34 폰도): 조종 단추를 막는 실제 조종권 상태와 그 까닭(다음 할 일). '' = 막지 않음. 내가 쥐었는지는 부르는 쪽이 먼저 본다.
  *  막음: 남이 쥠 · 걸린 요청(내 기록 또는 서버 action cancel · Codex P2) · 서버 action request · recall. 까닭도 같은 상태에서(P3: 회수 중 · 답 기다림)
  *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
@@ -468,9 +472,10 @@ function closed(code: number, upMs: number) {
   sock = null; leaseSeen.clear();   // 새 연결의 lease 프레임 전까지는 목록 요약 holder
   for (const [id, l] of live) if ((l.lease || l.releasing) && !lost.has(id)) lost.set(id, now());   // 서버는 이 연결의 조종권을 LEASE_HOLD_MS 쥠(Codex r2 P2) · 끊긴 때는 처음 한 번(다시 잇기 실패로 늘리지 않음 · Codex 68efd6ee P2)
   // 연결의 조종권·요청·lease_actions 와 함께 빌린 ROBOT_READ 도 끝남: 새 소켓은 영구 권한 로봇만 구독(남기면 서버가 4403 으로 소켓을 닫음 · 명세 05)
-  // 조종 중 이 화면의 실시간 연결이 끊김: 조종 화면이 이미 「서버 연결이 끊겼습니다 … 다시 연결되면 [조종 시작]부터」 를 말하므로 DRIVE_CUT 을 겹쳐 쓰지 않음(W115) · 끊긴 동안 쌓인 끊김 판정도 버림
+  // 조종 중(쥔 조종권) 이 화면의 실시간 연결이 닫힘(W115 후속 · app-lx 00:08): 서버 프레임이 오지 않으므로 화면이 DRIVE_CUT 을 냄(cutWhy link).
+  //  조종 화면은 그때 일반 「서버 연결이 끊겼습니다 …」 줄을 쓰지 않음(섬 한 줄). 쥐지 않았으면 cutWhy 를 지워 일반 줄 그대로. 기다리던 추론은 버림
   for (const [id] of live) cutDrop(id);
-  for (const [id, l] of live) live.set(id, { ...l, state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, zeroed: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
+  for (const [id, l] of live) live.set(id, { ...l, ...(want && l.lease ? { cut: (l.cut ?? 0) + 1, cutWhy: 'link' as const } : { cutWhy: undefined }), state: null, holder: null, lease: null, busy: null, incoming: null, outgoing: null, neutral: false, zeroed: false, actions: null, notice: granted(l.notice) ? undefined : l.notice });
   if (lent.size) { robots = robots.filter((id) => !lent.has(id)); lent.clear(); }
   const fail = [...waiting.values()]; waiting.clear();
   fail.forEach((f) => f({ t: 'reply', id: '', ok: false, error: { code: 'NETWORK', message: LINK_LOST, detail: {} } }));
@@ -634,8 +639,10 @@ function onLease(m: ScreenLeaseUpdate) {
   if (lease) p.handover = null;
   if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
-  if (lease || holder || x.cause) cutDrop(m.robot);   // 누가 받음 · 까닭이 붙음 = 끊김 아님
-  else if (l.lease && cutOk(l)) cutLater(m.robot);
+  // 서버 까닭 CUT_CAUSE = 바로 한 번(쥔 조종권 · 또는 까닭 없는 앞 프레임으로 추론을 기다리던 중). 두 번째 같은 프레임은 lease · 기다림이 없어 다시 내지 않음
+  if (x.cause === CUT_CAUSE && !lease && !holder && (!!l.lease || cutWait.has(m.robot))) { cutDrop(m.robot); Object.assign(p, { cut: (l.cut ?? 0) + 1, cutWhy: 'idle' }); }
+  else if (lease || holder || x.cause) cutDrop(m.robot);   // 누가 받음 · 다른 까닭이 붙음 = 끊김 아님
+  else if (l.lease && cutOk(l)) cutLater(m.robot);   // 까닭 없는 옛 서버: 추론(CUT_WAIT_MS)
   if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
   if (leftGoing.has(m.robot) && (!holder || holder.type === 'RUN' || lease)) {   // A3: 떠난 뒤 서버 판정(넘김 = RUN · 세움 = 비었음)
     leftGoing.delete(m.robot);
@@ -725,7 +732,7 @@ const cutOk = (l: Live) => !!l.lease && l.busy !== 'give' && !myStopHolds(l);
 const cutDrop = (id: string) => { const t = cutWait.get(id); if (t != null) { clearTimeout(t); cutWait.delete(id); } };
 function cutLater(id: string) {
   cutDrop(id);
-  cutWait.set(id, setTimeout(() => { cutWait.delete(id); const l = get(id); if (!l.lease && !l.holder) set(id, { cut: (l.cut ?? 0) + 1 }); }, CUT_WAIT_MS));
+  cutWait.set(id, setTimeout(() => { cutWait.delete(id); const l = get(id); if (!l.lease && !l.holder) set(id, { cut: (l.cut ?? 0) + 1, cutWhy: 'idle' }); }, CUT_WAIT_MS));
 }
 /** 숨기거나 떠남: 조종권(또는 넘겨받는 중인 것)을 0·잠금·반납 */
 function leave(id: string) {

@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { ASK_APPROVAL, CMD_MS, GATE_STOP_TEXT, SITTING_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
+import { ASK_APPROVAL, CMD_MS, DRIVE_CUT, GATE_STOP_TEXT, SITTING_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -347,7 +347,8 @@ const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).
 export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : m.how === 'neutral' ? ` · ${NEED_NEUTRAL}` : ''}`;
 
 /** stopText = STOP 뒤 입력 0 안내(화면마다 상태 줄 자리가 달라 바꿔 씀 · 로봇 탭은 U4_STOP_NOTE) */
-export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false, stopText: string = SD_NOTE.stop) {
+/** isle = 로봇 탭(섬이 끊김 경고 DRIVE_CUT 를 pushIsland 로 따로 냄 → notes 에 같은 글을 다시 넣지 않음 · W115) */
+export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false, stopText: string = SD_NOTE.stop, isle = false) {
   const stopNoteText = useRef(stopText); stopNoteText.current = stopText;
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음(그리고 지금 공용 설정이 검증된 객체 — simTune(null) 로 비면 못 받음). 받기 전(앞 화면이 남긴 값 포함)·못 받으면 입력은 0 — 기본 상한 1.5 로 보내 서버가 거절·STOP 하지 않게(폰 drive.tsx 와 같게)
@@ -514,7 +515,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   useEffect(() => { if (!ready) zero(); }, [ready]);   // 움직일 수 없게 되면 누른 것을 버린다(자동 재개 없음)
   // 끊기면 0 을 보내고 조종권을 돌려준다 — 다시 연결돼도 «조종 시작»을 다시 누르고 새로 눌러야 움직인다(화면 안내와 같게)
   useEffect(() => { if (mine && (off || stale.current)) { zero(); rt.release(r.id); } }, [off, mine]);
-  useEffect(() => { if (link === 'lost' || link === 'denied') zero(SD_NOTE.link); }, [link]);
+  // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
+  useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : SD_NOTE.link); }, [link]);
   useEffect(() => { if (l.stop) zero(stopNoteText.current); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
   useEffect(() => { if (!mine) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
@@ -575,7 +577,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     {posture === 'SITTING' && <p className="dv-note" role="status" data-sd-sitting>{SITTING_TEXT}</p>}{/* 서버 SITTING(043a4349): 이동 · 일어서기 · 엎드리기 모두 막힘 · RiseSit 만(로봇 탭 · 폰 동작 줄) */}
     {posture === 'UNKNOWN' && mine && <p className="dv-note" role="status" data-sd-pose-unknown>로봇 자세를 아직 알 수 없어 이동 단추를 잠갔습니다. 현장에서 로봇을 확인한 뒤 «일어서기»를 누르세요.</p>}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
-    {why && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
+    {why && !(isle && why === DRIVE_CUT) && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
     {l.notice && <p className="dv-note" role="status"><NoteText t={l.notice} /></p>}
     {stalled && <p className="dv-note" role="status">{STALLED}</p>}</>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;
