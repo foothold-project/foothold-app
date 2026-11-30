@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "MediaDepthPoint": {
+      "additionalProperties": false,
+      "description": "One metric distance on the picture: u, v are 0..1 of width, height; m is metres.",
+      "properties": {
+        "m": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000,
+          "title": "M",
+          "type": "number"
+        },
+        "u": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "U",
+          "type": "number"
+        },
+        "v": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "V",
+          "type": "number"
+        }
+      },
+      "required": [
+        "u",
+        "v",
+        "m"
+      ],
+      "title": "MediaDepthPoint",
+      "type": "object"
+    },
     "MediaPointCloudHeader": {
       "additionalProperties": false,
       "description": "One JSON header followed immediately by one binary message of count*12 bytes.",
@@ -267,7 +298,8 @@
           "enum": [
             "rgb",
             "external",
-            "depth"
+            "depth",
+            "depth_v2"
           ],
           "title": "Channel",
           "type": "string"
@@ -299,6 +331,22 @@
           ],
           "default": null,
           "title": "Depth Min M"
+        },
+        "depth_points": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MediaDepthPoint"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth Points"
         },
         "episode_id": {
           "anyOf": [
@@ -362,7 +410,8 @@
             "go2_front",
             "gazebo_external",
             "l1",
-            "go2_depth"
+            "go2_depth",
+            "depth_anything_v2_small"
           ],
           "title": "Source",
           "type": "string"

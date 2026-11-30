@@ -4219,7 +4219,7 @@ MEDIA_POINT_MAX_HZ = 2
 MEDIA_POINT_MAX_ABS_M = 10_000
 EXTERNAL_VIEW_MAX_HZ = 10
 MediaChannel = Literal['rgb', 'external', 'lidar', 'depth']
-MediaSource = Literal['d435i_rgb', 'go2_front', 'gazebo_external', 'l1', 'go2_depth']
+MediaSource = Literal['d435i_rgb', 'go2_front', 'gazebo_external', 'l1', 'go2_depth', 'depth_anything_v2_small']
 
 
 class MediaLimits(Contract):
@@ -4259,7 +4259,8 @@ class MediaHeader(MediaBinding):
     @model_validator(mode='after')
     def channel_source(self):
         allowed = {'rgb': ('d435i_rgb', 'go2_front'),
-                   'external': ('gazebo_external',), 'lidar': ('l1',), 'depth': ('go2_depth',)}
+                   'external': ('gazebo_external',), 'lidar': ('l1',), 'depth': ('go2_depth',),
+                   'depth_v2': ('depth_anything_v2_small',)}
         if self.source not in allowed[self.channel]:
             raise ValueError('source does not belong to channel')
         if self.channel == 'external' and self.episode_id is None:
@@ -4267,17 +4268,26 @@ class MediaHeader(MediaBinding):
         return self
 
 
+class MediaDepthPoint(Contract):
+    """One metric distance on the picture: u, v are 0..1 of width, height; m is metres."""
+    u: float = Field(ge=0, le=1, strict=True)
+    v: float = Field(ge=0, le=1, strict=True)
+    m: float = Field(gt=0, le=10000, strict=True)
+
+
 class MediaVideoFrame(MediaHeader):
     t: Literal['media.video']
-    channel: Literal['rgb', 'external', 'depth']
+    # depth_v2: server-made Depth Anything V2 Small picture of the hardware front camera; view only, never uploaded.
+    channel: Literal['rgb', 'external', 'depth', 'depth_v2']
     mime: Literal['image/jpeg']
     width: int = Field(ge=1, le=640, strict=True)
     height: int = Field(ge=1, le=360, strict=True)
     jpeg: str = Field(min_length=4, max_length=87384, pattern=r'^[A-Za-z0-9+/]+={0,2}$')
     depth_min_m: float | None = Field(default=None, ge=0, le=10000, strict=True, exclude_if=lambda v: v is None)
     depth_max_m: float | None = Field(default=None, gt=0, le=10000, strict=True, exclude_if=lambda v: v is None)
+    depth_points: list[MediaDepthPoint] | None = Field(default=None, max_length=64, exclude_if=lambda v: v is None)
 
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m', 'depth_points'))
 
     @model_validator(mode='after')
     def bounded_jpeg(self):
@@ -4287,6 +4297,11 @@ class MediaVideoFrame(MediaHeader):
                 raise ValueError('hardware depth requires an increasing metric colour range')
         elif self.depth_min_m is not None or self.depth_max_m is not None:
             raise ValueError('metric depth range belongs only to depth')
+        if self.channel == 'depth_v2':
+            if self.depth_points is None or self.episode_id is not None:
+                raise ValueError('depth_v2 is hardware only and always carries depth_points')
+        elif self.depth_points is not None:
+            raise ValueError('depth_points belong only to depth_v2')
         try:
             data = base64.b64decode(self.jpeg, validate=True)
         except (ValueError, binascii.Error) as error:

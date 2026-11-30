@@ -6,8 +6,10 @@ is open. The model runs in a separate interpreter (FH_DEPTH_V2_PYTHON, a venv wi
 server needs no torch and its event loop never waits on the GPU. Distances are not the model's: the
 D435i metric colour frame (channel depth) gives the centre point, because no D435i to front camera
 extrinsic exists in the repository (depth_points u, v are 0..1 of the front picture, m is metres).
-Off (not configured, no GPU, missing weights, worker died): depth_v2 viewers close 4404 and the screen keeps
-the old depth channel.
+One picture the worker cannot use (ok=False, e.g. a broken JPEG) is dropped. A worker that dies or stalls past
+INFER_TIMEOUT is started again, up to RESTARTS times in a row without a good picture.
+Off (not configured, no GPU, missing weights, worker failing past RESTARTS): depth_v2 viewers close 4404 and the
+screen keeps the old depth channel.
 """
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -28,9 +30,14 @@ PERIOD = .1        # 10 Hz per robot
 FRESH = 1.         # rgb and depth samples older than this are not used
 READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
+RESTARTS = 3       # worker restarts in a row without a good picture before the channel goes off
 MAX_JPEG = 65536
 WORKER = Path(__file__).with_name('depth_v2_worker.py')
 U32 = struct.Struct('!I')
+
+
+class FrameFailed(RuntimeError):
+    """The worker answered ok=False for one picture; the worker itself is fine."""
 
 
 def write_message(stream, meta, blobs=()):
@@ -80,7 +87,7 @@ class Engine:
         return meta
 
     def infer(self, rgb, width, height, depth=None, low=None, high=None):
-        timer = threading.Timer(INFER_TIMEOUT, self.stop)  # a hung GPU turns the channel off, not the server
+        timer = threading.Timer(INFER_TIMEOUT, self.stop)  # a hung GPU restarts the worker, not the server
         timer.start()
         try:
             blobs = [rgb] + ([depth] if depth else [])
@@ -89,7 +96,7 @@ class Engine:
         finally:
             timer.cancel()
         if meta.get('ok') is not True:
-            raise RuntimeError('depth_v2 inference failed: %s' % meta.get('error', 'unknown'))
+            raise FrameFailed('depth_v2 inference failed: %s' % meta.get('error', 'unknown'))
         return meta, jpeg
 
     def stop(self):
@@ -128,6 +135,7 @@ class DepthV2:
         self.wakeup = None
         self.task = None
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
+        self.failures = 0    # worker failures since the last good picture
         self.timings = []    # last inference milliseconds (bounded), for tests and logs
 
     @property
@@ -200,10 +208,14 @@ class DepthV2:
             from .drive_media import jpeg_dimensions
             width, height = jpeg_dimensions(jpeg)
             if len(jpeg) > MAX_JPEG or not jpeg.startswith(b'\xff\xd8') or not jpeg.endswith(b'\xff\xd9'):
-                raise ValueError('depth_v2 JPEG bounds')
-        except Exception as exc:
-            self.turn_off('inference failed (%s)' % type(exc).__name__)
+                raise FrameFailed('depth_v2 JPEG bounds')
+        except FrameFailed as exc:
+            LOG.info('DEPTH_V2 picture dropped: %s', exc)
             return
+        except Exception as exc:
+            await self.restart('inference failed (%s)' % type(exc).__name__)
+            return
+        self.failures = 0
         self.timings = (self.timings + [meta.get('ms')])[-50:]
         header = dict(t='media.video', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source='depth_anything_v2_small', seq=rgb['seq'],
@@ -211,6 +223,22 @@ class DepthV2:
                       width=width, height=height, jpeg=base64.b64encode(jpeg).decode('ascii'),
                       depth_points=centre_points(meta))
         self.relay.publish((rid, CHANNEL), header)
+
+    async def restart(self, why):
+        """Dead or stalled worker: start a new one, at most RESTARTS times in a row; past that the channel is off."""
+        loop = asyncio.get_running_loop()
+        while True:
+            self.failures += 1
+            if self.failures > RESTARTS:
+                self.turn_off('%s, %d restarts did not help' % (why, RESTARTS))
+                return
+            LOG.warning('DEPTH_V2 worker restart %d/%d: %s', self.failures, RESTARTS, why)
+            self.engine.stop()
+            try:
+                await loop.run_in_executor(self.executor, self.engine.start)
+                return
+            except Exception as exc:
+                why = 'worker start failed (%s)' % type(exc).__name__
 
     async def close(self):
         if self.task is not None:
