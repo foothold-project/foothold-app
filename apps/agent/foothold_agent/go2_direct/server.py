@@ -36,6 +36,7 @@ class DriveSession(Session):
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
+        self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
 
     def _project(self, vx, vy, wz):
         if self.goal_intent:

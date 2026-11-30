@@ -20,6 +20,8 @@ ZERO = (0., 0., 0.)
 DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
+STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
+STOP_BACKOFF_S = 1.0
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -897,10 +899,20 @@ class Go2Sink:
         previous, failures = self._stop_diagnostics.get(lane, (None, 0))
         failures = failures + 1 if code != 0 else 0
         self._stop_diagnostics[lane] = (started, failures)
+        if not self._stop_log_due(lane):
+            return
         logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning(
             'GO2_STOP_RESULT lane=%s elapsed_ms=%.3f code=%s consecutive_failures=%d interval_ms=%.3f',
             lane, elapsed*1000, code, failures,
             -1. if previous is None else (started-previous)*1000)
+
+    def _stop_failures(self, lane):
+        return self._stop_diagnostics.get(lane, (None, 0))[1]
+
+    def _stop_log_due(self, lane):
+        # 잇단 실패는 처음 STOP_BACKOFF_AFTER 번과 그 뒤 10 번마다만 적는다 (12/01 03:51: 10 초에 35~67 줄)
+        failures = self._stop_failures(lane)
+        return failures <= STOP_BACKOFF_AFTER or failures % 10 == 0
 
     def _call(self, client, method, *args):
         started = time.monotonic()
@@ -931,7 +943,8 @@ class Go2Sink:
             unsupported_stop = (type(code) is int and code < 3000 and not self._walkable(sample)
                                 and (method == 'StopMove' or (method == 'Move' and args == ZERO)))
             if timeout or unsupported_stop:
-                if self._operator_stop:
+                lane = 'normal' if client is self.client else 'emergency'
+                if self._operator_stop and (method != 'StopMove' or self._stop_log_due(lane)):
                     logging.getLogger(__name__).critical('GO2_EMERGENCY_OUTPUT_FAILED method=%s code=%d', method, code)
                 return code  # no unlock or synthetic Core feedback
             value = str(code) if type(code) is int else 'InvalidReturnType'
@@ -1215,8 +1228,10 @@ class Go2Sink:
         if resting or held:
             return
         previous = self._stop_attempts.get(lane)
+        # 같은 세대의 재시도: StopMove 가 잇달아 실패 (3104 순정 시간 초과 등) 하면 STOP_BACKOFF_AFTER 번 뒤부터 1 s 간격
+        retry_s = STOP_BACKOFF_S if self._stop_failures(lane) >= STOP_BACKOFF_AFTER else STOP_RETRY_S
         send_stop = (force or resume or previous is None or previous[0] != generation or
-                     (not measured and self.now()-previous[1] >= STOP_RETRY_S))
+                     (not measured and self.now()-previous[1] >= retry_s))
         if quiet and measured and not send_stop:
             return
         # 서 있거나 걷는 로봇의 정지는 언제나 Move(0) 부터 (11/26 Sport 모드 실기: 동작 뒤 남은
