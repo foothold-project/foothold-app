@@ -563,7 +563,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
     await open();
     await go('robot');
-    expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['공통', 'true'], ['nvidia', 'false'], ['AME-2', 'false'], ['start', 'false']]);
+    expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['공통', 'true'], ['nvidia', 'false'], ['AME-2', 'false'], ['START', 'false']]);
     expect($('[data-model]')).toBeNull();
     expect(legacy().textContent).not.toContain('공통 값 사용');
     await go('safety');
@@ -598,7 +598,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     await chip('nvidia');
     setVal(field('nvidia-demo', 'sim_key_vx'), '0.45');
     expect(tag('nvidia-demo', 'sim_key_vx')).toBe('이 모델 값 · 저장 전');
-    await chip('start');
+    await chip('START');
     expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
     await chip('nvidia');
     expect(field('nvidia-demo', 'sim_key_vx').value).toBe('0.45');
@@ -611,7 +611,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
     await open();
     await go('robot');
-    await chip('start');
+    await chip('START');
     setVal(field('start-demo', 'sim_key_vx'), '0.4');
     expect(tag('start-demo', 'sim_key_vx')).toBe('공통 값 사용(0.4 m/s)');
     await submit(form('start-demo', '조종 입력·임무 실행기'));
@@ -637,7 +637,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
     await open();
     await go('robot');
-    await chip('start');
+    await chip('START');
     setVal(field('start-demo', 'sim_key_vx'), '0.45');
     await click(btn('공통으로 되돌리기', scope('start-demo')));
     expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
@@ -650,7 +650,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: () => rep }));
     await open();
     await go('robot');
-    await chip('start');
+    await chip('START');
     const key = field('start-demo', 'sim_key_vx');
     setVal(key, '0.9');
     await submit(form('start-demo', '조종 입력·임무 실행기'));
@@ -679,7 +679,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     expect(document.getElementById(max.getAttribute('aria-describedby')!)!.textContent).toBe('AME-2 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 키보드 전진 속도는 최대 전진 속도 이하여야 합니다.');
     rep = err(422, 'VALIDATION', 'start-demo: 시뮬 에이전트 상한을 넘습니다.');
     await submit($('form', cap)!);
-    expect($('[role="alert"].fh-msg:not([id])', cap)!.textContent).toBe('start 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 에이전트 상한을 넘습니다.');
+    expect($('[role="alert"].fh-msg:not([id])', cap)!.textContent).toBe('START 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 에이전트 상한을 넘습니다.');
   });
   it('공통 값을 저장하면 모델 화면의 «공통 값 사용(값)» 도 바뀜', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: { ...ORG, lidar_view_m: 20 } } }));
@@ -913,7 +913,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     expect(sws.length).toBeGreaterThan(0);
     for (const sw of sws) { expect(sw.getAttribute('aria-disabled')).toBe('true'); expect(sw.getAttribute('title')!.length).toBeGreaterThan(8); }
     // 시안 그림이 없는 묶음(지금 판): 항목 + 까닭 한 줄
-    const LATER: [string, string[]][] = [['clip', ['클립 보관 기간']], ['system', ['서버 · 앱 정보']]];
+    const LATER: [string, string[]][] = [['clip', ['클립 보관 기간']]];   // 시스템은 실제 값(노트북 연결 프로그램 · settingsu9.test)
     for (const [id, items] of LATER) {
       await go(id);
       const later = [...legacy().querySelectorAll('[data-later]')];

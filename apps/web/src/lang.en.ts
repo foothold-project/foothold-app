@@ -10,7 +10,6 @@ export const EN: Record<string, string> = {
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
   '아직 층이 있는 건물이 없습니다.': 'No buildings with registered floors yet.',
   '등록한 층에서 지도를 추가하세요': 'Add a map to the registered floor',
-  '로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다.': 'Scan the site with a robot or upload a map file.',
   '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.': 'Site and floor saved. Scan the floor or upload a map file.',
   '3D 지도를 저장했습니다.': '3D map saved.',
 
@@ -87,8 +86,6 @@ export const EN: Record<string, string> = {
   "노트북 화면의 QR을 스캔하거나 6 자리 코드를 입력합니다.": "Scan the laptop’s QR or enter its 6-digit code.",
   "지도와 출발점을 정해 시뮬 로봇을 만듭니다.": "Choose a map and start point for your sim robot.",
   "서버 응답 시간": "Server response time",
-  "첫 연결 현장 승인": "On-site approval for first connection",
-  "현장 담당자의 첫 연결 승인은 현재 설정에서 지원하지 않습니다.": "On-site approval for initial pairing is unavailable.",
   "서버 점검에 실패하면 이 기기의 네트워크를 확인하세요. 로봇별 연결 상태는 로봇 탭에서 확인할 수 있습니다.": "If the server check fails, check this device’s network. See individual connections in Robots.",
   "기준 시간은 저장됩니다. 중복 점검 알림에는 아직 적용되지 않습니다.": "The time window is saved. Repeat inspection alerts are pending.",
   "목록이 바뀌었습니다. 항목을 다시 선택하세요.": "The list changed. Select the item again.",
@@ -1026,7 +1023,7 @@ export const EN: Record<string, string> = {
   '이 3D 지도를 둘 현장 이름과 층을 정하세요.': 'Name the site and floor for this 3D map.',
   '지하 1층은 -1을 입력하세요. 층은 등록한 뒤 관리에서 더 넣습니다.': 'Enter -1 for basement 1. Add more floors in Manage after registering.',
   '등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.': 'After registering, the site appears in the list on the left like this.',
-  '다음: 지도 스캔 또는 파일 올리기': 'Next: scan a map or upload a file', '등록 미리 보기': 'Registration preview',
+  '등록 미리 보기': 'Registration preview',
   '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.': 'Could not confirm the registration. Check the site in the Manage list.',
   '지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.': 'Pick the floor to upload the map to. Register a new site with «Add» on the map tab.',
   '올리면 새 버전이 됩니다': 'Uploading makes a new version',
@@ -1556,6 +1553,9 @@ export const EN: Record<string, string> = {
   '실기를 연결하거나 시뮬을 띄우면 여기에 보입니다': 'Connect a robot or start a sim to see it here', '연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요': 'Pair a robot with a code, or ask an Admin to assign one',
   '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera', '임무나 알림이 생기면 여기에 쌓입니다': 'Missions and alerts will show up here',
   '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '오늘 일정이 없습니다': 'Nothing scheduled today', '로그인 중': 'Logging in', '바꾸는 중': 'Changing',
+  // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
+  '로봇에 붙이는 노트북 연결 프로그램의 판입니다.': 'Versions of the laptop connector program used with robots.',
+  '받기': 'Download', '노트북 연결 프로그램': 'Laptop connector program', '서버 주소 · 응답 보기': 'View server address and response', '(이 기기)': '(this device)',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -1596,6 +1596,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 만 받았습니다\. 설정 파일\(\.yaml\)을 함께 놓으세요\.$/, (m) => `Only ${m[1]} arrived. Drop the settings file (.yaml) with it.`],
   [/^(.+) 만 받았습니다\. 지도 그림\(\.png 나 \.pgm\)을 함께 놓으세요\.$/, (m) => `Only ${m[1]} arrived. Drop the map image (.png or .pgm) with it.`],
   [/^v(\d+) 승인됨$/, (m) => `v${m[1]} approved`],
+  [/^판 (\S+) · (\d+\/\d+) 만듦 · ([\d.]+) MB$/, (m) => `Version ${m[1]} · built ${m[2]} · ${m[3]} MB`],
   [/^v(\d+) 승인 기다림$/, (m) => `v${m[1]} awaiting approval`],
   [/^(.+) v(\d+) 승인됨$/, (m) => `${m[1]} v${m[2]} approved`],
   [/^(.+) v(\d+) 승인 기다림$/, (m) => `${m[1]} v${m[2]} awaiting approval`],

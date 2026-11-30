@@ -81,10 +81,10 @@ export type Ed = { own: (s: Place['site']) => boolean; busy: boolean; edits: Rea
 const SCAN = <><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>;
 /** 지도 빈 칸 하나(시안 u11_7 · .empty 짜임): 그림(EmptyArt) · 제목 · 한 줄 · 단추(children).
  *  지도 0 개 칸(data-empty="map" · 「현장 · 층 추가」)과 지도 탭 미리 보기의 판 없는 층(data-empty="pick-floor" · 「지도 스캔」 + 「파일 올리기」)이 같이 씀 */
-export function MapEmpty({ kind, className, style, title, why, children }: { kind: string; className: string; style: CSSProperties; title: string; why: string; children?: ReactNode }) {
+export function MapEmpty({ kind, className, style, title, why, children }: { kind: string; className: string; style: CSSProperties; title: string; why?: string; children?: ReactNode }) {
   return <div className={className} style={style} aria-label={title} data-empty={kind}>
     <EmptyArt className="art" />
-    <h2>{title}</h2><p>{why}</p>{children}</div>;
+    <h2>{title}</h2>{why && <p>{why}</p>}{children}</div>;
 }
 /** role=button 칸의 Enter · Space = 누름 */
 const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
@@ -191,9 +191,9 @@ function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: Cloud
       <p className="mu2">등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.</p>
       <div className="site on" data-add-preview-site><span className="av">{ic(19, PIN)}</span>
         <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{[placeCount(1, '층', lang), mapText('지도 없음', lang)].join(' · ')}</small></span><span className="mu2">0</span></div>
-      <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b><span className="tag">지도 없음</span></div>
-        <div className="meta"><span>{mapText('다음: 지도 스캔 또는 파일 올리기', lang)}</span></div></div></div>
-      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="등록한 층에서 지도를 추가하세요" why="로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다." />
+      <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b><span className="tag">지도 없음</span></div></div></div>
+      {/* 「다음: 지도 스캔 또는 파일 올리기」 · 「로봇으로 스캔하거나 파일을 올릴 수 있습니다」 는 왼쪽 머리 글과 같은 말이라 뺌(R-01 · TABS 11/30) */}
+      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="등록한 층에서 지도를 추가하세요" />
     </section>}
   </>;
 }

@@ -12,6 +12,7 @@ import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
 import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
 import { Hint, Pane } from './mapscen';
+import { Pick } from './u4/pick';
 
 type P = [number, number];
 type Drawing = { pts: P[]; tool: Tool; dots: boolean; width: number };
@@ -546,9 +547,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           {(sg === 'zones' || sg === 'edits') && <p className="lbl" data-measure>{measure(pointsOf(cur), sg === 'zones')}</p>}
           {sg === 'zones' && <>
             <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={(cur as MapZone).name} onChange={(e) => swap('zones', si, { ...(cur as MapZone), name: e.target.value })} /></label>
-            <label className="fh-field"><span>종류</span><select className="inp" value={(cur as MapZone).type} onChange={(e) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = e.target.value as MapZone['type'];
-                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }}>
-              <option value="NO_GO">접근 금지</option><option value="SLOW">감속</option></select></label>
+            {/* 펼침은 우리 Pick(브라우저 기본 select 아님 · 팀장 02:43 8 번) */}
+            <div className="fh-field"><span>종류</span><Pick label="종류" value={(cur as MapZone).type} items={[{ value: 'NO_GO', label: '접근 금지' }, { value: 'SLOW', label: '감속' }]}
+              onChange={(v) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = v as MapZone['type'];
+                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }} /></div>
             {/* 감속 구역만: 비우면 «값 없음»(옛 구역 그대로 저장 가능). 접근 금지 구역에는 칸이 없다 */}
             {(cur as MapZone).type === 'SLOW' && <label className="fh-field"><span>최고 속도(m/s)</span>
               <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="값 없음" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
@@ -563,19 +565,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           </>}
           {sg === 'connectors' && (() => { const c = cur as MapConnector;
             return <>
-              <label className="fh-field"><span>종류</span><select className="inp" value={c.kind} onChange={(e) => swap('connectors', si, { ...c, kind: e.target.value as MapConnector['kind'] })}>
-                <option value="STAIRS">계단</option><option value="ELEVATOR">엘리베이터</option></select></label>
-              <label className="fh-field"><span>짝 층(같은 건물)</span><select className="inp" value={c.pair_floor_id} onChange={(e) => swap('connectors', si, { ...c, pair_floor_id: e.target.value, id: newId() })}>
-                {others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              <div className="fh-field"><span>종류</span><Pick label="종류" value={c.kind} items={[{ value: 'STAIRS', label: '계단' }, { value: 'ELEVATOR', label: '엘리베이터' }]}
+                onChange={(v) => swap('connectors', si, { ...c, kind: v as MapConnector['kind'] })} /></div>
+              <div className="fh-field"><span>짝 층(같은 건물)</span><Pick label="짝 층(같은 건물)" value={c.pair_floor_id} items={others.map((o) => ({ value: o.id, label: o.name }))}
+                onChange={(v) => swap('connectors', si, { ...c, pair_floor_id: v, id: newId() })} /></div>
             </>; })()}
           {sg === 'edits' && <label className="fh-field"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} value={Number.isFinite((cur as MapEdit).width) ? (cur as MapEdit).width : ''}
             onChange={(e) => swap('edits', si, { ...(cur as MapEdit), width: num(e.target.value) })} /></label>}
           <details className="fh-fold"><summary>더 보기</summary>
             {sg === 'connectors' && (() => { const c = cur as MapConnector, cands = (pairs[c.pair_floor_id] ?? []).filter((k) => k.id === c.id || !f.connectors.some((o) => o.id === k.id));
-              return <label className="fh-field"><span>짝 연결점</span><select className="inp" value={cands.some((k) => k.id === c.id) ? c.id : ''}
-                onChange={(e) => { const k = cands.find((x) => x.id === e.target.value); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }}>
-                <option value="">새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)</option>
-                {cands.map((k) => <option key={k.id} value={k.id}>{`짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})`}</option>)}</select></label>; })()}
+              return <div className="fh-field"><span>짝 연결점</span><Pick label="짝 연결점" value={cands.some((k) => k.id === c.id) ? c.id : ''}
+                items={[{ value: '', label: '새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)' }, ...cands.map((k) => ({ value: k.id, label: `짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})` }))]}
+                onChange={(v) => { const k = cands.find((x) => x.id === v); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }} /></div>; })()}
             <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => drop(sel)}>이 요소 지우기</button></div>
           </details>
         </div>
