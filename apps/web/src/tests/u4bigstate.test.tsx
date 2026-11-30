@@ -77,7 +77,7 @@ function dockBoxes(H: number, viewsTop: number): Box[] {
   const hOf = (el: HTMLElement): number => {
     if (el.matches('[data-u4-vgos]')) {
       const kids = [...el.children] as HTMLElement[];
-      return kids.reduce((s, k) => s + (k.matches('.vfold') ? 52 : px(`${Z} .zdock .vgo.resume`, 'height')), 0) + px(`${Z} .zdock>.vgos`, 'gap') * (kids.length - 1) + px(`${Z} .zdock>.vgos`, 'margin-bottom');
+      return kids.reduce((s, k) => s + (k.matches('.vfold') ? 52 : k.matches('[data-u4-run-confirm]') ? 100 : k.matches('[data-u4-run-why]') ? 20 : px(`${Z} .zdock .vgo.resume`, 'height')), 0) + px(`${Z} .zdock>.vgos`, 'gap') * (kids.length - 1) + px(`${Z} .zdock>.vgos`, 'margin-bottom');
     }
     if (el.matches('.vslot')) {
       const kids = [...el.children] as HTMLElement[];
@@ -98,8 +98,10 @@ function dockBoxes(H: number, viewsTop: number): Box[] {
  *  옛: 이름 40 · 지도 이름표 26 · 임무 카드 70 + … (지도 이름표는 보기 단추 줄 오른쪽 zbar 로 감) */
 function leftBox(viewsTop: number): Box {
   const gap = px(`${Z} .zleft`, 'gap'), x1 = px(`${Z} .zleft`, 'left'), top = viewsTop + px(`${Z} .zleft`, 'top'), cg = px('.u4 .zcard', 'gap');
-  const card = 28 + 30 + cg + 151 + ($('[data-u4-zcard] .zc-bar') ? 4 + cg + 17 + cg : 0) + ($('[data-u4-zheat]') ? 58 + cg : 0) + ($('[data-u4-runctl]') ? 42 : 0) + ($('[data-u4-run-confirm]') ? 44 : 0) + ($('[data-u4-run-why]') ? 20 : 0);
-  const metrics = 21 + ($$('[data-metric-row]').length ? 6 + $$('[data-metric-row]').length * 19 + 2 : 0);
+  // W95 GUARD 208d5a68 3 · 7: 큰 보기 카드에는 일시정지 · 취소 · 확인 줄이 없음(오른쪽 아래 임무 묶음) · 실시간 정보는 칩 줄 없이 표만(값 있는 줄만)
+  expect($('[data-u4-zleft] [data-u4-runctl], [data-u4-zleft] [data-u4-run-confirm]')).toBeNull();
+  const card = 28 + 30 + cg + 151 + ($('[data-u4-zcard] .zc-bar') ? 4 + cg + 17 + cg : 0) + ($('[data-u4-zheat]') ? 58 + cg : 0);
+  const metrics = $$('[data-metric-row]').length ? 6 + $$('[data-metric-row]').length * 19 + 2 : 0;
   return { name: 'zleft', x1, y1: top, x2: x1 + px(`${Z} .zleft`, 'width'), y2: top + card + metrics + gap };
 }
 function boxes(H: number): Box[] {
@@ -136,7 +138,7 @@ function placed(label: string) {
   expect($('[data-u4-leftcol]'), `${label}: 큰 보기에는 3D 칸 줄 칸 없음`).toBeNull();
   const left = $('[data-u4-zleft]')!;
   expect(left, label).not.toBeNull();
-  expect([...left.children].map((x) => (x as HTMLElement).matches('[data-u4-zname]') ? 'name' : x.matches('[data-u4-mapname]') ? 'map' : x.matches('[data-u4-job]') ? 'job' : x.matches('[data-u4-metrics]') ? 'metrics' : x.className), label).toEqual(['job', 'metrics']);   // 옛: ['name', 'map', 'job', 'metrics'] · 이름은 카드 안 · 지도 이름표는 zbar
+  expect([...left.children].map((x) => (x as HTMLElement).matches('[data-u4-zname]') ? 'name' : x.matches('[data-u4-mapname]') ? 'map' : x.matches('[data-u4-job]') ? 'job' : x.matches('[data-u4-metrics]') ? 'metrics' : x.className), label).toEqual($('[data-metric-row]') ? ['job', 'metrics'] : ['job']);   // W95 GUARD 7: 값 있는 줄이 없으면 표도 없음   // 옛: ['name', 'map', 'job', 'metrics'] · 이름은 카드 안 · 지도 이름표는 zbar
   expect(left.querySelector('[data-u4-zcard] [data-u4-zname]'), label).not.toBeNull();
   expect($('[data-u4-zbar] [data-u4-mapname]'), label).not.toBeNull();
   // 알림 줄(정지 확인 · 잠금 · 풀 길 · 재개 거절 · 끊김)은 위 가운데 알림 칸 안에만 · 그 칸은 키 줄 바로 다음
@@ -145,8 +147,8 @@ function placed(label: string) {
   if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.previousElementSibling!.matches('[data-u4-keys]'), label).toBe(true); }
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
-  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
-  for (const b of $$('[data-u4-resume]')) expect(!!b.closest('[data-u4-zleft] [data-u4-runctl]'), `${label}: ${b.textContent}`).toBe(true);   // 옛: [data-u4-resume] 도 zdock. lead 13:40 「임무 이어 가기」 는 왼쪽 임무 카드 안
+  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
+  for (const b of $$('[data-u4-resume],[data-u4-run-pause]')) expect(!!b.closest('[data-u4-zdock] [data-u4-vgos]'), `${label}: ${b.textContent}`).toBe(true);   // W95 GUARD 3: 이어 가기 · 일시정지도 오른쪽 아래 임무 묶음(옛 lead 13:40 카드 안)
   const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
@@ -196,8 +198,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     mount('u-park', R7({ run: LIST_RUN('PAUSED') })); serve('r7');
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['충전 자리로 복귀', '임무 취소']);   // 옛: ['임무 재개', …] · lead 13:40 이어 가기는 임무 카드 안
-    expect($('[data-u4-runctl] [data-u4-resume]')!.textContent).toBe('임무 이어 가기');
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 이어 가기', '임무 취소', '충전 자리로 복귀']);   // W95 GUARD 3 · 팀장 17:24 7: 이어 가기가 맨 위 · 취소 바로 위
     check('멈춘 임무');
     expect($('[data-u4-run-abort]')).toBeNull();   // 임무 카드에 「취소」 를 또 두지 않음(W37 · 같은 일 한 자리 · SCREEN-SPEC R08)
     click($('[data-u4-abort]')!); check('멈춘 임무 · 취소 확인 줄');
@@ -229,8 +230,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     expect($('[data-u4-job]')!.textContent).toContain(RUN_NAME_WAIT);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['충전 자리로 복귀', '임무 취소']);   // 옛: ['임무 재개', …] · lead 13:40 이어 가기는 임무 카드 안
-    expect($('[data-u4-runctl] [data-u4-resume]')!.textContent).toBe('임무 이어 가기');
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 이어 가기', '임무 취소', '충전 자리로 복귀']);   // W95 GUARD 3 · 팀장 17:24 7: 이어 가기가 맨 위 · 취소 바로 위
     check('목록 늦음 · 멈춘 임무');
   });
 });

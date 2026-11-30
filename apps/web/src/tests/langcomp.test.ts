@@ -118,8 +118,11 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이')).toBe('Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth');
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
     expect(en('↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward');
-    expect(en('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode');
-    expect(en('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode');
+    expect(en('방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드')).toBe('Arrow keys move · A D turn · Space stop · 1~4 view · Shift 1~4 mode');   // W95 GUARD 5: 두 곳 같은 글
+    expect(en('방향키 이동 · A D 돌기 · Space 정지 · 1 3 4 화면 · Shift 1~4 모드')).toBe('Arrow keys move · A D turn · Space stop · 1 3 4 view · Shift 1~4 mode');
+    expect(en('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.')).toBe('Driving and actions turn back on where it stands. Check that no one is nearby.');
+    expect(en('Go2-7 정지 잠금을 풀고 조종을 시작할까요?')).toBe('Release the stop lock on Go2-7 and start driving?');
+    expect(en('풀고 조종 시작')).toBe('Release and drive');
     for (const k of ['이동', '회전', '앞 카메라', '제자리 돌기']) expect(en(k), k).not.toBeNull();
   });
   it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {

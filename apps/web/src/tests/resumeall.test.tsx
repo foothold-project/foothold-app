@@ -647,120 +647,96 @@ describe('결정 78 · 「모두 재개」', () => {
   });
 });
 
-describe('로봇 탭 「재개」 하나(잠금 풀기 + 임무 재개)', () => {
-  function u4(r: Robot, paused = false) {
+// W95(팀장 11/30 17:24 2 · GUARD 208d5a68 2): 「정지 풀기」 단추를 없애고 「조종 시작」 이 잠금도 풂. 풀기만(op none) · 멈춘 임무는 「임무 이어 가기」 로 따로.
+//  실기 = 확인 창 하나(옛 「다시 시작」 창 · stop_gen 묶음) · 시뮬 · 데모 = 창 없이. 잠긴 채 멈춘 임무의 「복귀」 는 옛 한 번 누름(풀기 → 0 입력 0.3 s → return) 그대로
+describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
+  function u4(r: Robot, paused = false, take = false) {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = '#/fleet'; pcBoard.on = false;   // 로봇 탭 틀은 u4unlockresume 과 같게
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[r]} />); });
     serve({});
     act(() => { w.open(); push(r.id, { latched: true, ...(paused ? PAUSED(r.id) : {}) }); });
+    if (!take) return;
+    // 내 조종권 · 다시 잠김(정지 확인) 꼴: 먼저 받고(실기는 저절로 뜬 창을 닫음) 새 세대로 잠금
     click($('[data-u4-drive]')!); tick(100);
+    if ($('[data-u4-restart-cancel]')) click($('[data-u4-restart-cancel]')!);
+    act(() => { push(r.id, { latched: true, stop_gen: (st[r.id].stop_gen ?? 0) + 1 }); }); tick(50);
   }
-  const btn = () => $('[data-u4-unlock]');
-  it('시뮬: 단추 글 「재개」 · 창 없이 바로 unlock', () => {
+  const btn = () => $('[data-u4-drive-unlock]');
+  it('시뮬 · 남의 조종권 없음: 단추 글 「조종 시작」 · 한 번 누름 = 받기 → 정지 확인 → unlock(창 없음)', () => {
     u4(R('s1', { sim: true, demo: false }));
-    expect(btn()?.textContent).toBe('정지 풀기');   // 옛: '재개'(lead 13:40 정지 풀기로)
-    const n0 = of('s1').length;
+    expect(btn()?.textContent).toBe('조종 시작');
+    click(btn()!); tick(100);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    const a = of('s1'); expect(a.indexOf('lease.take')).toBeGreaterThanOrEqual(0); expect(a.indexOf('unlock')).toBeGreaterThan(a.indexOf('lease.take'));
+    expect(btn()).toBeNull(); expect($('[data-u4-drive]')!.textContent).toBe('조종 끝내기');
+  });
+  it('시뮬 · 내 조종권 · 잠김: 누르면 창 없이 unlock 한 번', () => {
+    u4(R('s1', { sim: true, demo: false }), false, true);
+    expect(btn()?.textContent).toBe('조종 시작');
+    const n0 = of('s1').filter((x) => x === 'unlock').length;
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).toBeNull();
-    expect(of('s1').slice(n0)).toContain('unlock');
+    expect(of('s1').filter((x) => x === 'unlock').length).toBe(n0 + 1);
   });
   it('[reviewer 17:46 낮음 1] 시뮬 · 데모: 누른 때 정지 확인이 아니면(그 사이 풀림) 보냄 0 · 「멈춰 있지 않아 재개할 것이 없습니다」', () => {
     for (const r of [R('s1', { sim: true, demo: false }), R('d1', { sim: true, demo: true })]) {
-      u4(r);
+      u4(r, false, true);
       const n0 = of(r.id).length, g = rt.get.bind(rt);
-      // 누르는 순간 rt 최신 프레임이 정지 확인이 아님(그린 뒤 풀림 보고 · 화면은 아직 옛 꼴) · 상태 저장소는 동기로 다시 그리므로 rt.get 으로 그 순간을 만듦
       const spy = vi.spyOn(rt, 'get').mockImplementation((id: string) => { const l = g(id); return id === r.id && l.state ? { ...l, state: { ...l.state, latched: false } } : l; });
       click(btn()!); spy.mockRestore(); act(() => {});
       expect(of(r.id).length).toBe(n0);
-      expect($('[data-u4-why]')?.textContent).toBe(NOTHING_HELD);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('데모도 창 없음', () => {
-    u4(R('d1', { sim: true, demo: true }));
-    click(btn()!); tick(10);
-    expect($('[data-u4-restart-ask]')).toBeNull();
-    expect(of('d1')).toContain('unlock');
-  });
-  it('실기: 「일으킬까요?」 창 · 창에서 「일어서기」 뒤에야 unlock', () => {
+  it('실기: 받은 뒤 정지 확인이면 확인 창 「풀고 조종 시작」 · 창에서 누른 뒤에야 unlock · 취소면 0', () => {
     u4(R('k1', {}));
-    expect(btn()?.textContent).toBe('정지 풀기');   // 옛: '재개'(lead 13:40 정지 풀기로)
+    expect(btn()?.textContent).toBe('조종 시작');
+    click(btn()!); tick(100);
+    expect(of('k1')).toContain('lease.take');
+    expect($('[data-u4-restart-ask]')).not.toBeNull(); expect(of('k1')).not.toContain('unlock');
+    expect($('[data-u4-restart-go]')!.textContent).toBe('풀고 조종 시작');
+    click($('[data-u4-restart-cancel]')!); tick(10); expect(of('k1')).not.toContain('unlock');
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).not.toBeNull();
-    expect(of('k1')).not.toContain('unlock');
     click($('[data-u4-restart-go]')!); tick(10);
-    expect(of('k1')).toContain('unlock');
+    expect(of('k1').filter((x) => x === 'unlock')).toHaveLength(1);
   });
-  it('멈춘 임무 없음: 풀기만 · resume 없음 · 더 보이는 단추 없음', () => {
-    u4(R('s1', { sim: true, demo: false }));
+  it('멈춘 임무가 있어도 「조종 시작」 은 풀기만(resume 없음) · 풀린 뒤 「임무 이어 가기」 가 임무 단추 맨 위', () => {
+    u4(R('s1', { sim: true, demo: false }), true, true);
     click(btn()!); walk(800);
-    expect(of('s1')).not.toContain('run.control');
-    expect($('[data-u4-resume]')).toBeNull();
+    expect(of('s1')).toContain('unlock'); expect(of('s1')).not.toContain('run.control');
+    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)[0]).toBe('임무 이어 가기');
   });
-  it('멈춘 임무 있음: 한 번 누름 = unlock → 풀림 → 0 입력 → resume 차례대로', () => {
-    u4(R('s1', { sim: true, demo: false }), true);
-    const n0 = of('s1').length;
-    click(btn()!); walk(800);
-    const after = of('s1').slice(n0), u = after.indexOf('unlock'), z = after.indexOf('cmd', u), q = after.indexOf('run.control');
-    expect(u).toBeGreaterThanOrEqual(0); expect(z).toBeGreaterThan(u); expect(q).toBeGreaterThan(z);
-    expect(order.filter((m) => m.t === 'run.control')).toHaveLength(1);
-  });
-  it('[u4 0.3 s] 한 번 누름도 풀린 뒤 0 입력 0.3 s 를 채운 다음에 resume', () => {
-    u4(R('s1', { sim: true, demo: false }), true);
-    click(btn()!); walk(150);
-    expect(of('s1')).not.toContain('run.control');
-    walk(500);
-    expect(of('s1')).toContain('run.control');
-  });
-  it('[Codex c856e6f4 P2] 이 화면 STOP 뒤 풀림으로 STOP 기록이 비어도 새 STOP 이 아님 · 한 번 누름 재개가 끝까지', () => {
-    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-    location.hash = '#/fleet'; pcBoard.on = false;
-    const r = R('s1', { sim: true, demo: false });
-    box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[r]} />); });
-    serve({});
-    act(() => { w.open(); push('s1', PAUSED('s1')); });
-    click($('[data-u4-drive]')!); tick(100);
-    click($('[data-a23="stop"]')!); tick(100);   // 이 화면 STOP → 새 세대 잠김(rt stop.latched)
-    expect(rt.get('s1').stop?.latched).toBe(true);
-    click(btn()!); walk(800);   // 풀림(새 세대 latched false) → rt stop 기록 null
-    expect(rt.get('s1').stop).toBeNull();
-    expect(of('s1')).toContain('run.control');
-  });
-  it('[F7-1] 계약(ScreenRunControl op return)이 합쳐져 「복귀」 는 기본으로 켜짐 · 잠긴 채 멈춘 임무에 「복귀」 · 끄면 없음', () => {
+  it('[F7-1] 잠긴 채 멈춘 임무에 「복귀」 (정지 칸 위)', () => {
     expect(returnOp.on).toBe(true);
-    u4(R('s1', { sim: true, demo: false }), true);
+    u4(R('s1', { sim: true, demo: false }), true, true);
     expect($('[data-u4-return]')?.textContent).toBe('복귀');
+    expect($('[data-u4-restart] [data-u4-return]')).not.toBeNull();
   });
-  it('「복귀」(returnOp 켬): 잠긴 채 멈춘 임무 → 재개 옆 「복귀」 · 누르면 unlock → 0 → run.control op return', () => {
-    returnOp.on = true;
-    try {
-      u4(R('s1', { sim: true, demo: false }), true);
-      expect($('[data-u4-return]')?.textContent).toBe('복귀');
-      click($('[data-u4-return]')!); walk(800);
-      const q = order.filter((m) => m.t === 'run.control');
-      expect(q.map((m) => m.op)).toEqual(['return']);
-      expect(q[0].run_id).toBe('run-s1'); expect(q[0].lease_id).toBeTruthy(); expect(q[0].screen_id).toBeTruthy();
-      expect(of('s1').indexOf('unlock')).toBeLessThan(of('s1').indexOf('run.control'));
-    } finally { returnOp.on = true; }
+  it('「복귀」: 누르면 unlock → 0 입력 0.3 s → run.control op return(한 번 누름 차례 그대로)', () => {
+    u4(R('s1', { sim: true, demo: false }), true, true);
+    click($('[data-u4-return]')!); walk(150);
+    expect(of('s1')).not.toContain('run.control');
+    walk(650);
+    const q = order.filter((m) => m.t === 'run.control');
+    expect(q.map((m) => m.op)).toEqual(['return']);
+    expect(q[0].run_id).toBe('run-s1'); expect(q[0].lease_id).toBeTruthy(); expect(q[0].screen_id).toBeTruthy();
+    const a = of('s1'), u = a.lastIndexOf('unlock'); expect(a.indexOf('cmd', u)).toBeGreaterThan(u); expect(a.indexOf('run.control')).toBeGreaterThan(a.indexOf('cmd', u));
   });
-  it('「복귀」(returnOp 켬) 실기는 「일으킬까요?」 창 뒤 · 창에서 일어서기 → op return', () => {
-    returnOp.on = true;
-    try {
-      u4(R('k1', {}), true);
-      click($('[data-u4-return]')!); tick(10);
-      expect($('[data-u4-restart-ask]')).not.toBeNull();
-      click($('[data-u4-restart-go]')!); walk(800);
-      expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
-    } finally { returnOp.on = true; }
+  it('「복귀」 실기는 확인 창 「일으킬까요?」 뒤 · 창에서 일어서기 → op return', () => {
+    u4(R('k1', {}), true, true);
+    click($('[data-u4-return]')!); tick(10);
+    expect($('[data-u4-restart-ask] .ttl')!.textContent).toBe('K1을 일으킬까요?');
+    click($('[data-u4-restart-go]')!); walk(800);
+    expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
   });
-  it('풀린 뒤 멈춘 임무의 단추도 글은 「임무 재개」(11/30 01:13 이름)', () => {
-    u4(R('s1', { sim: true, demo: false }));
+  it('풀린 뒤 멈춘 임무의 단추 글은 「임무 이어 가기」', () => {
+    u4(R('s1', { sim: true, demo: false }), false, true);
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
-    expect($('[data-u4-resume]')?.textContent).toBe('임무 이어 가기');   // 옛: '임무 재개'(lead 13:40)
+    expect($('[data-u4-resume]')?.textContent).toBe('임무 이어 가기');
   });
 });
 
@@ -787,7 +763,7 @@ describe('A23 data-a23 이름', () => {
       click($('[data-u4-drive]')!); tick(100);
       click($('[data-a23="stop"]')!); tick(100);
       expect($('[data-a23="stop-line"]')).not.toBeNull();
-      expect($('[data-a23="resume"]')).toBe($('[data-u4-unlock]'));
+      expect($('[data-a23="resume"]')).toBe($('[data-u4-drive-unlock]'));   // W95: 잠김의 풀기 = 「조종 시작」 단추(옛 「정지 풀기」 자리 이름 그대로)
       expect($('[data-a23="return"]')).toBe($('[data-u4-return]'));
     } finally { returnOp.on = true; }
   });

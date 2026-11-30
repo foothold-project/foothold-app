@@ -80,7 +80,7 @@ function readyReal() {
   push('r7', { stop_applied: true } as Partial<ScreenState>);
   click(fleetRow(box, 'Go2-7'));
   click($('[data-u4-drive="take"]')!); tick(100);
-  click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
   key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const line = () => $('[data-u4-why]')?.textContent ?? '';

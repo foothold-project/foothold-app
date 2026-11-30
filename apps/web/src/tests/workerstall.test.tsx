@@ -114,7 +114,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(false, '#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)));
     serve('r3', 'r7');
     click($('[data-u4-drive]')!);
-    click($('[data-u4-unlock]')!); const go = $('[data-u4-restart-go]'); if (go) click(go);
+    click($('[data-u4-drive-unlock]')!); const go = $('[data-u4-restart-go]'); if (go) click(go);
     tick(200);
     const after = stallWhileHeld('ArrowUp');
     expect(after.length).toBeGreaterThan(0);

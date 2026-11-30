@@ -3,6 +3,7 @@
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
 import { STAND, ground } from '../screens/u4/go2view';
+import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
 import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';
 import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
 
@@ -14,6 +15,7 @@ export type TileLook = {
   /** 시뮬 영상 칸이 있으면 이것을 먼저 그린다 */ video?: HTMLVideoElement | HTMLCanvasElement | null;
   /** 멈춘 로봇 바닥 표시(시안 u5_1 pad()): 충전 = 초록 고리 두 겹 · 점검 = 회색 네모 두 겹. 점 바닥(임무 밖)일 때만 */ pad?: TilePad;
   /** 숨 쉬듯 몸통이 아주 작게 오르내림: 임무 전 시뮬 로봇만(실기 · 데모는 실제 자세만) */ breathe?: boolean;
+  /** 사람이 끌어 옮긴 몫(orbit3 · 로봇 탭 조종 큰 보기 · 팀장 11/30 17:24 10 · W95): 기본 시점(뒤 2 m 따라가기) 위에 얹어 로봇 둘레로 돎 · 따라가면서도 그대로 */ orbit?: Orbit3;
   /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
 };
 /** 날아오기 시간(ms)과 시작 자리: Go2 앞 카메라(머리 앞 · 높이 0.36 m)에서 앞을 봄. 로봇은 +z 를 본다(정면 시점 = +z 1.25 m) */
@@ -274,6 +276,7 @@ class Tiles {
         const k = v.ray?.k ?? 1;
         if (k < 1) { this.cam.position.sub(HEAD).multiplyScalar(k).add(HEAD); this.cam.lookAt(0, ty, 0); }
       } else v.ray = undefined;
+      if (look.orbit && look.orbit !== ORBIT0) { const o = orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, look.orbit); this.cam.position.copy(o.cam); this.cam.lookAt(o.look); }
       if (look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
       this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름

@@ -26,8 +26,9 @@ describe('로봇 탭 무대 기본 시점 = 앞(팀장 14:33)', () => {
     for (let i = 0; i < 400; i++) a = camAngStep(a, STAGE_ANG.follow, 1 / 60);
     expect(Math.abs(Math.sin(a - STAGE_ANG.follow))).toBeLessThan(1e-3); expect(Math.cos(a - STAGE_ANG.follow)).toBeGreaterThan(0.999);
   });
-  it('무대가 기본 뒤 시점을 쓰고(api.view · lead 11/30 13:40 로봇 뒤 2 m) 로봇 탭이 고르개를 넘김', () => {
-    expect(viewSrc).toMatch(/view: 'follow'/);
+  it('무대 기본 시점 = 앞(팀장 11/30 17:24 · W95 · 옛 lead 13:40 뒤 2 m) · 로봇 탭이 고르개를 넘김', () => {
+    expect(viewSrc).toMatch(/view: 'front'/);
+    expect(u4src).toMatch(/useState<StageView>\('front'\)/);
     expect(viewSrc).toMatch(/stageCam\(/);
     expect(viewSrc).toMatch(/camAng = seen \? camAngStep\(camAng, STAGE_ANG\[api\.view\], dt\)/);   // 옮김은 틀마다(처음 자세만 바로)
     expect(u4src).toMatch(/g\.current\.view = view/);
