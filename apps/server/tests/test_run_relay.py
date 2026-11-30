@@ -152,7 +152,8 @@ def test_owner_run_start_and_control_reach_agent_and_result_returns(trial, seede
                 request_id=ident, op='start', run_id=run_id, status='REJECTED', code='FORBIDDEN')))
             seen = receive(ws, 'state', predicate=lambda m: m.get('run_result') is not None)
             assert seen['run_result']['code'] == 'FORBIDDEN'
-            assert seen['run'] == snapshot
+            # 서버는 화면 run 에 남은 경로 거리를 더한다. 이 run 은 DB 에 계획이 없어 잴 수 없으므로 null.
+            assert seen['run'] == {**snapshot, 'remaining_m': None}
 
 
 @pytest.mark.parametrize('username', ['admin', 'two'])

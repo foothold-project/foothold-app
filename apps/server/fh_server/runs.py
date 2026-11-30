@@ -595,3 +595,44 @@ def snapshot(factory, org_id, rid, identifier):
         if run is not None:
             return dict(run_id=str(run.id), status=run.status, step=run.step,
                         progress=run.progress, wait_reason=run.wait_reason, fail_code=run.fail_code)
+
+
+def run_route(factory, org_id, rid, identifier):
+    """The stored plan's waypoint points for one run (the agent plans no path points to share).
+    None when the run or its plan is not stored."""
+    if identifier is None:
+        return None
+    with factory() as db:
+        run = db.scalar(select(Run).where(Run.org_id == org_id, Run.robot_id == UUID(rid),
+                                          Run.id == UUID(str(identifier))))
+        segments = (run.plan or {}).get('segments') if run is not None else None
+        if not segments:
+            return None
+        segment = segments[0]
+        return dict(run_id=str(run.id), floor_id=str(segment['floor_id']),
+                    map_version_id=str(segment['map_version_id']),
+                    points=[(goal['x'], goal['y']) for goal in segment['goals']])
+
+
+def remaining_m(run, location, route):
+    """Remaining path length in metres: the polyline position -> next waypoint -> ... -> last waypoint.
+    COMPLETED is 0. Unknown (no pose, another map, another run's route, a stopped-short run) is None."""
+    if not run:
+        return None
+    if run.get('status') == 'COMPLETED':
+        return 0.0
+    if run.get('status') in TERMINAL or route is None or route['run_id'] != str(run.get('run_id')):
+        return None
+    progress = run.get('progress') or {}
+    done, points = progress.get('done'), route['points']
+    if progress.get('total') != len(points) or not isinstance(done, int) or not 0 <= done <= len(points):
+        return None
+    if (not location or location.get('x') is None or location.get('y') is None
+            or str(location.get('floor_id')) != route['floor_id']
+            or str(location.get('map_version_id')) != route['map_version_id']):
+        return None
+    total, here = 0.0, (location['x'], location['y'])
+    for point in points[done:]:
+        total += math.hypot(point[0] - here[0], point[1] - here[1])
+        here = point
+    return round(total, 2)

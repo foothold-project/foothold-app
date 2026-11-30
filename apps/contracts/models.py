@@ -42,6 +42,11 @@ LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
+# 사건 RUN_HANDBACK 의 data.reason (mai 18:16): 사람 lease 가 돌고 있는 임무 (RUN) 몫으로 넘어간 까닭. lease_log
+# end_reason 도 같은 값. manual = 사람이 놓기 (돌려주기) 단추 · hidden = 탭 숨김 · disconnect = 화면 연결 끊김 ·
+# heartbeat = 15 s 심장 박동 없음 · period_end = 요청한 기간 (H1 · TODAY) 끝. manual 밖은 message_code
+# RUN_HANDBACK_AUTO (period_end 는 RUN_HANDBACK_PERIOD_END).
+RunHandbackReason = Literal['manual', 'hidden', 'disconnect', 'heartbeat', 'period_end']
 RunStatus = Literal['QUEUED', 'PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING',
                     'WAIT_CONFIRM', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELED']
 # Read compatibility only: new direct reports must use RunStatus.
@@ -3994,6 +3999,7 @@ class PhoneEcho(Contract):
 
 
 class RunSnapshot(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('remaining_m'))
     run_id: UUID
     status: RunStatus
     step: Sequence
@@ -4001,6 +4007,11 @@ class RunSnapshot(Contract):
     wait_reason: RunWaitReason | None
     # Unknown future failure codes still reach the generic failure UI.
     fail_code: str | None
+    remaining_m: float | None = Field(default=None, ge=0, description=(
+        '남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 '
+        '지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). '
+        '끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 '
+        'FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.'))
 
     @model_validator(mode='after')
     def paused_reason(self):
@@ -4747,6 +4758,7 @@ REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, 
 TOP['RobotDemoErrorCode'] = Literal['DEMO_REQUIRES_SIMULATION']
 TOP['MessageCode'] = Literal[tuple(MESSAGE_PARAMS)]
 TOP['ScenarioTargetErrorCode'] = Literal['SIM_MAP_REQUIRES_SIM_ROBOT', 'SIM_SCENARIO_NO_ASSIGN', 'SCENARIO_MIXED_PURPOSE']
+TOP.update(RunHandbackReason=RunHandbackReason)
 TOP.update(RunStatus=RunStatus, RunRecordStatus=RunRecordStatus, RunWaitReason=RunWaitReason,
            RunFailCode=RunFailCode, RunRejectCode=RunRejectCode,
            RunReportTransientCode=RunReportTransientCode, RunReportPermanentCode=RunReportPermanentCode)

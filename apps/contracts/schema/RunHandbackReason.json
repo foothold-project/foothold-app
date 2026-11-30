@@ -1,0 +1,12 @@
+{
+  "$id": "fh-app/1/RunHandbackReason",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "enum": [
+    "manual",
+    "hidden",
+    "disconnect",
+    "heartbeat",
+    "period_end"
+  ],
+  "type": "string"
+}
