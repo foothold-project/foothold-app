@@ -1,6 +1,6 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
-import type { MappingPostJob } from '../../contracts/ts';
+import type { MapAlignment, MapAlignmentSet, MappingPostJob } from '../../contracts/ts';
 import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, Me, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPasswordReset, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
@@ -168,6 +168,10 @@ export const api = {
   /** 되살리기 · 409 ROBOT_NAME_TAKEN · ROBOT_SERIAL_TAKEN */
   restoreRobot: (id: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/robots/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   deleteRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}`, undefined, { cancel }),
+  /** 지도 위치 맞추기(재위치 추정 11/30 · RELOC-WEB-NOTE): 담당 · 총괄 · 실기만 · 그 층의 지금 승인 판만(409 MAP_VERSION_NOT_APPROVED · MAP_ALIGNMENT_REAL_ONLY). 좌표 = 판 틀 m · rad */
+  alignment: (id: string, cancel?: AbortSignal) => call<MapAlignment | null>('GET', `/robots/${encodeURIComponent(id)}/map-alignment`, undefined, { cancel }),
+  setAlignment: (id: string, p: MapAlignmentSet, cancel?: AbortSignal) => call<MapAlignment>('PUT', `/robots/${encodeURIComponent(id)}/map-alignment`, p, { cancel }),
+  clearAlignment: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}/map-alignment`, undefined, { cancel }),
   // 실기 연결(05 §3.1, 운영만). claim = 노트북 화면의 6자리 코드 → 기체번호, confirm = 이름 → 로봇(연결 키는 노트북 연결 프로그램만 받는다)
   newPairingOffer: (cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOffered>('POST', '/pairing/offer', undefined, { cancel, ms: 10000 }),
   pairingOffer: (id: string, cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOfferStatus>('GET', `/pairing/offer/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),

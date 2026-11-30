@@ -524,7 +524,8 @@ const info = (x?: ScreenState['robot_info']) => x && [d1(x.attitude?.roll), d1(x
 const shown = (s: ScreenState) => {
   const l = s.location;
   const relay = s.phone_relay;
-  return JSON.stringify([l && [l.x?.toFixed(1), l.y?.toFixed(1), l.updated_at.slice(0, 19)], s.devices, info(s.robot_info),
+  // 층 · 판 · 맞춤 약함(confidence 0.5 문턱)도: 지도 위치 맞추기가 붙거나 풀리면 같은 표본 시각이어도 다시 그림(W68)
+  return JSON.stringify([l && [l.x?.toFixed(1), l.y?.toFixed(1), l.updated_at.slice(0, 19), l.floor_id, l.map_version_id, l.confidence != null && l.confidence < 0.5], s.devices, info(s.robot_info),
     relay && [relay.source, relay.battery, relay.speed, relay.devices, Math.floor(relay.age_s), Math.floor(relay.valid_for_s), info(relay.robot_info)]]);
 };
 /** 실시간 정보 칸이 보일 글 · 색(screens/u4/metrics 가 불러질 때 넣음 · 이 파일이 화면 조각을 끌어오지 않게). 없으면 metrics 로는 다시 그리지 않음(값은 늘 저장) */
