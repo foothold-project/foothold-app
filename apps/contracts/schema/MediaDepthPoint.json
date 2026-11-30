@@ -1,0 +1,33 @@
+{
+  "$id": "fh-app/1/MediaDepthPoint",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One metric distance on the picture: u, v are 0..1 of width, height; m is metres.",
+  "properties": {
+    "m": {
+      "exclusiveMinimum": 0,
+      "maximum": 10000,
+      "title": "M",
+      "type": "number"
+    },
+    "u": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "U",
+      "type": "number"
+    },
+    "v": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "V",
+      "type": "number"
+    }
+  },
+  "required": [
+    "u",
+    "v",
+    "m"
+  ],
+  "title": "MediaDepthPoint",
+  "type": "object"
+}

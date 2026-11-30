@@ -1477,6 +1477,12 @@ export interface MediaBinding {
   episode_id: string | null;
 }
 
+export interface MediaDepthPoint {
+  u: number;
+  v: number;
+  m: number;
+}
+
 export interface MediaHeader {
   /** 소문자 하이픈 UUID 표준형만 허용한다. */
   robot: string;
@@ -1484,7 +1490,7 @@ export interface MediaHeader {
   episode_id: string | null;
   version: "media/1";
   channel: "rgb" | "external" | "lidar" | "depth";
-  source: "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth";
+  source: "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth" | "depth_anything_v2_small";
   seq: number;
   captured_at: string;
   frame: string;
@@ -1560,8 +1566,8 @@ export interface MediaVideoFrame {
   epoch: number;
   episode_id: string | null;
   version: "media/1";
-  channel: "rgb" | "external" | "depth";
-  source: "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth";
+  channel: "rgb" | "external" | "depth" | "depth_v2";
+  source: "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth" | "depth_anything_v2_small";
   seq: number;
   captured_at: string;
   frame: string;
@@ -1572,6 +1578,7 @@ export interface MediaVideoFrame {
   jpeg: string;
   depth_min_m?: number | null;
   depth_max_m?: number | null;
+  depth_points?: MediaDepthPoint[] | null;
 }
 
 export interface MessageParamsAccept {
@@ -5151,7 +5158,7 @@ export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_lef
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;
 export type MediaChannel = "rgb" | "external" | "lidar" | "depth";
-export type MediaSource = "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth";
+export type MediaSource = "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth" | "depth_anything_v2_small";
 export type ExecutionCapabilityKey = "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery";
 export type GaitName = "classic" | "sport" | "start" | "ame2";
 export type GaitRejectCode = "GAIT_MOVING" | "GAIT_NOT_STANDING" | "GAIT_NOT_READY" | "GAIT_LATCHED" | "GAIT_BUSY" | "GAIT_UNSUPPORTED" | "GAIT_CANCELLED" | "GAIT_LEASE_LOST" | "GAIT_TIMEOUT" | "GAIT_SDK_ERROR" | "GAIT_NOT_ALLOWED";
