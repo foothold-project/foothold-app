@@ -193,7 +193,8 @@ def test_settled_sitting_allows_only_risesit_to_recover(code):
     assert calls == ['RiseSit'] and sink.actions.result['status'] == 'SUCCEEDED'
 
 
-@pytest.mark.parametrize('action', ['RecoveryStand', 'StopMove', 'Hello'])
+# Hello 는 팀장 12/01 00:09 부터 RiseSit 뒤에 한다 (test_go2_chain).
+@pytest.mark.parametrize('action', ['RecoveryStand', 'StopMove'])
 def test_sitting_still_rejects_other_existing_actions(action):
     _, sink, _, _, _, _, _, frame = posture_rig(10)
     send(frame, action)

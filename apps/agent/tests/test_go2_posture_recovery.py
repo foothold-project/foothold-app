@@ -177,7 +177,8 @@ def test_stood_but_motion_state_not_allowed_reports_distinct_failure_once(mode, 
     assert session.core.intent == sink.pending == ZERO
     assert not any(name == 'Move' and axes != ZERO for name, axes in normal.calls)
     logs = [r.getMessage() for r in caplog.records if r.name == 'foothold_agent.go2_direct.sink']
-    assert logs == [f'GO2_POSTURE_STOOD_NOT_WALKABLE mode={mode} motion_state=1004 height_m=0.30']
+    assert logs == [f'GO2_POSTURE_STOOD_NOT_WALKABLE mode={mode} motion_state=1004 height_m=0.30',
+                    'GO2_POSTURE_RESULT request_id=request action=stand_up status=FAILED code=STOOD_NOT_WALKABLE']
 
 
 def test_stood_diagnostic_journal_cannot_own_stop_memory_lock(monkeypatch):

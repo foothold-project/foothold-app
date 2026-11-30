@@ -27,7 +27,8 @@ class FakeRunner:
         # 실행기 앱 STOP 잠금 흉내 (app_input.cpp): 다시 켜진 실행기는 잠긴 채 (locked=True), 옛 번호 해제는 stale
         self.locked, self.stop_id, self.ignored = locked, 0, []
 
-    def serve(self, *, phase='policy', key_result='STARTED', reason=None, reply=True, wait=True, policy='auto'):
+    def serve(self, *, phase='policy', key_result='STARTED', reason=None, reply=True, wait=True, policy='auto',
+              extra=None):
         got = []
         self.sock.settimeout(.5 if wait else 0.)
         try:
@@ -67,6 +68,7 @@ class FakeRunner:
             name = ('start' if phase == 'policy' else None) if policy == 'auto' else policy
             if name is not None:
                 ack['policy'] = name
+            ack.update(extra or {})   # 새 실행기 칸 (예: policy=ame2) 흉내: 연결 프로그램은 모르는 칸을 버린다
             if reply:
                 self.sock.sendto(json.dumps(ack).encode(), peer)
         return got
@@ -98,7 +100,7 @@ def guard(sport):
     ('IGNORED', 'not_stopped', 'RUNNER_IGNORED_NOT_STOPPED', 'REJECTED'),
 ])
 def test_runner_ack_turns_sent_into_started_or_ignored(tmp_path, monkeypatch, runner, key_result, reason, code, status):
-    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, session, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     send(frame, 'Sit', request_id='sit-1')
     assert sink.actions.result['code'] == 'RUNNER_SENT'
     runner.serve(key_result=key_result, reason=reason)
@@ -108,7 +110,7 @@ def test_runner_ack_turns_sent_into_started_or_ignored(tmp_path, monkeypatch, ru
 
 
 def test_no_ack_keeps_runner_sent_and_foreign_ack_is_ignored(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     send(frame, 'Heart', request_id='h')
     runner.serve(reply=False)
     sink.drain(); sink.drain()
@@ -125,13 +127,88 @@ def test_no_ack_keeps_runner_sent_and_foreign_ack_is_ignored(tmp_path, monkeypat
 
 
 def test_posture_lie_down_ack(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
     assert sink.posture_result['code'] == 'RUNNER_SENT'
     runner.serve(key_result='STARTED')
     sink.drain()
     assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_STARTED')
     assert runner.keys[-1]['key'] == LOWLEVEL['StandDown']
+
+
+def unlocked_start_rig(tmp_path, monkeypatch, runner):
+    # 「조종 시작」 (unlock) 뒤: 연결 프로그램 잠금 중에는 START+UP 을 보내지 않는다 (검토 C1). test_go2_gait 가 이 파일을 읽어 순환이라 안에서 읽는다.
+    from test_go2_gait import start_rig as gait_start_rig
+    return gait_start_rig(tmp_path, monkeypatch, runner.port, runner)
+
+
+def test_posture_stand_up_from_lying_sends_start_up(tmp_path, monkeypatch, runner):
+    # START + 엎드림 (실행기 damping): 일어서기는 START+UP · 실행기 STARTED 를 엎드리기와 같이 결과로 옮긴다.
+    _, (_, sink, _, _, session, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+    runner.serve(phase='damping', key_result='STARTED')
+    sink.drain()
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_STARTED')
+    assert (runner.keys[-1]['key'], runner.keys[-1]['action']) == ('START+UP', 'StartPolicy')
+    assert session._state()['posture_result']['code'] == 'RUNNER_STARTED'
+
+
+def test_posture_stand_up_while_runner_latched_is_ignored_stopped(tmp_path, monkeypatch, runner):
+    # 실행기 앱 STOP 잠금 중: 실행기가 START+UP 을 IGNORED stopped 로 버린다 -> 화면 「조종 시작 먼저」.
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    runner.locked = True
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    runner.serve(phase='damping')
+    sink.drain()
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'RUNNER_IGNORED_STOPPED')
+
+
+def test_posture_stand_up_while_app_stop_latched_sends_nothing(tmp_path, monkeypatch, runner):
+    # 이쪽이 이미 앱 STOP 으로 잠겨 있으면 키를 보내지도 않는다 (걷기 START 키와 같은 관문 · SF-02).
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink._operator_stop = True
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'RUNNER_IGNORED_STOPPED')
+    runner.serve(wait=False)
+    assert not any(k['key'] == 'START+UP' for k in runner.keys)
+
+
+def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch, runner):
+    # 검토 C1 (12/01): 연결 프로그램 잠금 (연결 종료 · 출력 고장 · 「조종 시작」 전) 중이면 앱 STOP 이 아니어도
+    # START+UP 을 보내지 않는다. 걷기 START 키 (gait.py GAIT_LATCHED) 와 같은 관문.
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    assert sink.latched and not sink._operator_stop
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'LATCHED')
+    sink.drain(); runner.serve(wait=False)
+    assert not any(k['key'] == 'START+UP' for k in runner.keys)
+
+
+def test_posture_lie_down_while_latched_is_rejected(tmp_path, monkeypatch, runner):
+    # mai 12/01 01:33: 잠긴 START 에서는 엎드리기 (StandDown) 도 예외 없이 거절한다. 리모컨이 늘 먼저다.
+    for operator_stop in (False, True):
+        rig_dir = tmp_path / str(operator_stop)
+        rig_dir.mkdir()
+        _, (_, sink, _, _, _, _, _, frame) = start_rig(rig_dir, monkeypatch, runner.port)
+        sink._operator_stop = operator_stop
+        assert sink.latched or operator_stop
+        frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
+        assert sink.posture_result['status'] == 'REJECTED'
+        assert sink.posture_result['code'] in ('LATCHED', 'RUNNER_IGNORED_STOPPED')
+        sink.drain(); runner.serve(wait=False)
+        assert not any(k['key'] == LOWLEVEL['StandDown'] for k in runner.keys)
+
+
+def test_posture_result_log_line_start(tmp_path, monkeypatch, runner, caplog):
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    with caplog.at_level('WARNING', logger='foothold_agent.go2_direct.sink'):
+        frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+        runner.serve(phase='damping', key_result='IGNORED', reason='phase')
+        sink.drain()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith('GO2_POSTURE_RESULT')]
+    assert lines == ['GO2_POSTURE_RESULT request_id=up action=stand_up status=SUCCEEDED code=RUNNER_SENT',
+                     'GO2_POSTURE_RESULT request_id=up action=stand_up status=REJECTED code=RUNNER_IGNORED_PHASE']
 
 
 def start_drive_rig(tmp_path, monkeypatch, runner):

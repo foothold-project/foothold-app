@@ -120,7 +120,8 @@ def test_zero_move_returning_after_robot_lies_down_does_not_send_stopmove():
     assert normal.calls == [('Move', ZERO)]
 
 
-@pytest.mark.parametrize('action', ['StopMove', 'Hello', 'BalanceStand', 'RecoveryStand'])
+# 앱 보여 주는 동작 (Hello 등) 은 팀장 12/01 00:09 부터 자세 일감으로 먼저 세운 뒤 한다 (test_go2_chain).
+@pytest.mark.parametrize('action', ['StopMove', 'BalanceStand', 'RecoveryStand'])
 def test_trial_cannot_wake_stationary_lying_robot(action):
     _, sink, normal, _, _, _, _, frame = rig()
     send(frame, action)
