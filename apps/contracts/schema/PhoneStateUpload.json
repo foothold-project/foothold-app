@@ -434,6 +434,17 @@
           "title": "Mode",
           "type": "string"
         },
+        "pairing_qr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PairingQrWait"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "policy_map": {
           "anyOf": [
             {
@@ -1457,6 +1468,29 @@
       },
       "required": [],
       "title": "LiveMetrics",
+      "type": "object"
+    },
+    "PairingQrWait": {
+      "additionalProperties": false,
+      "description": "음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null).",
+      "properties": {
+        "left_s": {
+          "maximum": 600,
+          "minimum": 0,
+          "title": "Left S",
+          "type": "number"
+        },
+        "state": {
+          "const": "WAITING",
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "left_s"
+      ],
+      "title": "PairingQrWait",
       "type": "object"
     },
     "PostureResult": {

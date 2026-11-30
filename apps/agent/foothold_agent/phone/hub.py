@@ -65,6 +65,7 @@ class Hub:
         self.peers = {}
         self.closing = {}
         self.owner = self.reservation = self.pending = None
+        self.pairing_qr_until = None  # 음성 「QR 등록」 (OWNER-1859): QR 읽기 대기 끝 시각 (now 기준)
         self.cooldowns = {}
         self.acquisitions = {}  # identity -> at most30 admitted attempts in rolling60s
         self.acquisition_denials = 0

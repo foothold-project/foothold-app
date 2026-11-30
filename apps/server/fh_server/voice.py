@@ -56,11 +56,13 @@ WORDS = {
     'lie_down': ('엎드려', '엎드리세요', '엎드리'),
     'stand': ('일어나', '일어나세요', '일어서', '일어서세요'),
     'status': ('상태', '상태알려', '상태보고', '상태말해'),  # 몸 명령 없음: 말로 상태만
+    # 18:59 OWNER-1859 「Hey Foothold, QR 등록」: 몸 명령 없음. 로봇 마이크면 에이전트가 QR 읽기 대기를 켠다.
+    'pair_qr': ('QR등록', 'qr등록', 'Qr등록', '큐알등록', '큐아르등록'),
 }
 ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
 PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
            for phrase in phrases for ending in ENDINGS}
-PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 상태 알려줘.'
+PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 상태 알려줘, QR 등록.'
 
 
 def parse(text):

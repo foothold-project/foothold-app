@@ -48,7 +48,8 @@
             "sit",
             "stand",
             "lie_down",
-            "status"
+            "status",
+            "pair_qr"
           ],
           "type": "string"
         },

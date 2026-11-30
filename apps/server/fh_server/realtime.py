@@ -2282,6 +2282,7 @@ class Realtime:
             remote_held=peer.state.get('remote_held') if online else None,
             slam_pose=media.slam_pose(rid) if media else None,
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
+            pairing_qr=state.get('pairing_qr') if online else None,
             posture=state.get('posture'), posture_result=state.get('posture_result'),
             run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
             run_result=state.get('run_result'),
@@ -3275,6 +3276,7 @@ class Realtime:
         peer.state['robot_info'] = data.get('robot_info')
         Realtime.watch_joint_temps(self, rid, peer, data.get('robot_info'))
         peer.state['policy_map'] = data.get('policy_map')
+        peer.state['pairing_qr'] = data.get('pairing_qr')
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')

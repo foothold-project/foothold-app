@@ -30,11 +30,11 @@ def test_qr_wait_ends_after_its_time(h):
     h.clock.t += A.PAIR_QR_WAIT_S - 10
     assert Observer(h.hub)._state()['pairing_qr']['left_s'] == 10
     h.clock.t += 10
-    assert Observer(h.hub)._state()['pairing_qr'] is None
+    assert Observer(h.hub)._state().get('pairing_qr') is None
 
 
 def test_no_qr_wait_by_default(h):
-    assert Observer(h.hub)._state()['pairing_qr'] is None
+    assert Observer(h.hub)._state().get('pairing_qr') is None
 
 
 def test_pair_qr_works_even_while_someone_drives(h):

@@ -284,6 +284,7 @@ export interface AgentSimCharge {
 }
 
 export interface AgentState {
+  pairing_qr?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -3218,6 +3219,11 @@ export interface PairingPoll {
   poll_secret: string;
 }
 
+export interface PairingQrWait {
+  state: "WAITING";
+  left_s: number;
+}
+
 export interface PairingStart {
   model: "unitree_go2";
   robot_serial: string;
@@ -3527,6 +3533,7 @@ export interface PhoneRunUpdate {
 }
 
 export interface PhoneState {
+  pairing_qr?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -4408,6 +4415,7 @@ export interface ScreenServerPing {
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
+  pairing_qr?: PairingQrWait | null;
   remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
@@ -4936,7 +4944,7 @@ export interface VoiceDrive {
 
 export interface VoiceResult {
   transcript: string;
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | null;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr" | null;
   stop_delivered: boolean | null;
   drive: VoiceDrive | null;
   run_op: "resume" | "return" | null;
@@ -5034,7 +5042,7 @@ export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd 
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting;
-export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status";
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;

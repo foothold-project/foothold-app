@@ -383,8 +383,10 @@ class StopRequest(Contract):
 #   posture: ScreenPosture (앉아 sit · 엎드려 lie_down = stand_down · 일어나 = stand_up).
 #   status (상태 알려줘, 11/30 mai 11:58): 몸에 닿는 칸 없음 (drive · run_op · posture 모두 null). 말로 지금 상태만 알린다.
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
+# pair_qr (QR 등록, 팀장 18:59 · OWNER-1859): 몸에 닿는 칸 없음. 로봇 마이크로 들으면 에이전트가 QR 읽기 대기를 켠다
+#   (AgentState.pairing_qr). 앱 마이크 /voice 로 들으면 결과만 돌려준다 (로봇에 보내는 길 없음).
 VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status']
+                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 
 
@@ -1606,7 +1608,14 @@ class StartMapState(Contract):
     map_hold: bool = Field(strict=True, description='좁은 지형 표시: 켬/끔 전환을 멈춤')
 
 
+class PairingQrWait(Contract):
+    """음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null)."""
+    state: Literal['WAITING']
+    left_s: float = Field(ge=0, le=600)
+
+
 class AgentState(AgentInput):
+    pairing_qr: PairingQrWait | None = Field(default=None, exclude_if=lambda value: value is None)
     remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
     response_health: RobotResponseHealth | None = None
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -2442,8 +2451,10 @@ class ScreenState(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused',
         'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose',
-        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held'))
+        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held', 'pairing_qr'))
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 음성 QR 등록 대기 (OWNER-1859): 에이전트 AgentState.pairing_qr 그대로. 대기 아니거나 연결 없음이면 null.
+    pairing_qr: PairingQrWait | None = None
     remote_held: StrictBool | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
