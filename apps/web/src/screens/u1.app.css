@@ -374,6 +374,7 @@
 /* W88 상태 줄 세 칸(Wi-Fi · 구름 · ⋯) 간격 = 시안 u1_2 .row(92 폭 · 안쪽 6) 의 같은 간격 26: 칸 폭을 26 · 26 · 28 로 고정(⋯ 누름 칸이 36 이라 앞 둘이 붙던 것) */
 .fh-head[data-u1] .u1-top>:is(.u1-link,.fh-dot){flex:0 0 26px;justify-content:center}
 .fh-head[data-u1] .u1-top .fh-dot{display:flex}
-.fh-head[data-u1] .u1-top .fh-more summary{min-width:28px}
+.fh-head[data-u1] .u1-top>.fh-more{flex:0 0 28px;width:28px;min-width:0}
+.fh-head[data-u1] .u1-top .fh-more summary{min-width:28px;width:28px;padding:0}
 /* W88 오른쪽 줄 92 px: 모드 설명 글이 길면(영어) 한 줄 줄임표 · 칸을 넘지 않음 */
 .u1d .u1-col .u1-mode [data-control]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

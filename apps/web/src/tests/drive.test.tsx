@@ -4862,13 +4862,18 @@ describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
     expect(s.dataset.place).toBe('screen');
   });
 
-  it('「점검」(시안 u1_8 글 · 폰에 망 점검 화면이 없어 하는 일은 실시간 다시 열기) = rt.reconnect', () => {
+  it('「점검」(시안 u1_8) = 시안 u2_4 순서 점검 화면(W90 PhoneCheck) + 실시간 다시 열기 · ‹ 로 닫힘 · 정지는 그 위 그대로', () => {
     down();
     const b = $<HTMLButtonElement>('[data-u1-down] .banbt')!;
     expect(b.textContent).toBe('점검');
     const n = FakeWS.all.length;
     click(b);
     expect(FakeWS.all.length).toBe(n + 1);
+    const chk = $('[data-u1-check] [data-pair="check"]')!;
+    expect(chk.getAttribute('aria-label')).toBe('Go2-7 순서 점검');
+    expect($<HTMLButtonElement>('[data-stop]')!.disabled).toBe(false);
+    click(chk.querySelector('button.bk')!);
+    expect($('[data-u1-check]')).toBeNull();
   });
 
   it('연결이 열려 있으면 그대로(리모컨만 · 구름 빗금 없음)', () => {
