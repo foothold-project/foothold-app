@@ -255,19 +255,22 @@
 .u4 .jpin .jline{transform-origin:50% 100%;transform:scale(1,var(--dyk,1))}   /* 비킨 만큼 선을 늘려 라벨에 닿게 */
 .u4 .jpin[data-side-l] .warntag{left:auto;right:26px}
 .u4 .jpin[data-side-l] .jline{left:-40px;transform:scale(-1,var(--dyk,1))}
-/* 3D 칸 왼쪽 위 실시간 정보(D6 · 11-29): 칩 = 관제 타일 칩(.u5 .chip)과 같은 크기 · 투명 바탕, 기준 넘은 값만 색(관제 --u5-amb · --u5-red 값, .u4 밖이라 값으로) */
-.u4 .lmx{position:absolute;left:24px;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.u4 .lmx-row{display:flex;gap:6px;padding:0;margin:0;border:0;background:none;font:inherit}
-.u4 .lchip{height:21px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);white-space:nowrap}
-.u4 .lchip b{font-weight:800}.u4 .lchip small,.u4 .lmx-tab small{font-size:10px;font-weight:600;opacity:.8}
-.u4 .lchip .none,.u4 .lmx-tab .none{font-weight:600;opacity:.7}
-.u4 .lmx-tab small.side{margin-left:6px;opacity:.6}   /* W49 받은 주기 뒤 「로봇 쪽 …」 */
-.u4 .lchip.warn{color:#f2b705;border-color:#f2b705}.u4 .lchip.bad{color:#ff4d4f;border-color:#ff4d4f}
-.u4 .lmx-tab{border-collapse:collapse;font-size:11px;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);border-radius:6px;backdrop-filter:blur(6px)}
-.u4 .lmx-tab th{font-weight:600;text-align:left;padding:3px 10px 3px 8px;white-space:nowrap}.u4 .lmx-tab td{padding:3px 8px;text-align:right;white-space:nowrap}
-.u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
-.proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
-.proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
+/* 3D 칸 왼쪽 위 데이터 정보 칸(D6 · W106 팀장 11/30 20:50 센서 흐름만): 바탕은 위 정지 카드와 같은 유리(g dk) · 줄마다 점 · 이름 · 받는 값 / 로봇 값.
+   점 색은 이미 쓰는 값: 초록 #00c389(받는 중 점) · 노랑 #f2b705(주의) · 밝은 판 #18A07E · #D9A21F. 값 글은 색 없음(점이 상태) */
+.u4 .lmx.g{position:absolute;left:24px;z-index:3;padding:8px 14px 9px;border-radius:12px;box-sizing:border-box}
+.u4 .lmx-tab{width:100%;border-collapse:collapse;font-size:13px;line-height:1.35;color:inherit}
+.u4 .lmx-tab th{font-weight:600;text-align:left;padding:6px 10px 6px 0;white-space:nowrap}.u4 .lmx-tab td{padding:6px 0;text-align:right;white-space:nowrap}
+.u4 .lmx-tab tbody tr{border-top:1px solid rgba(255,255,255,.08)}.proto.light .u4 .lmx-tab tbody tr{border-top-color:#DCE0DE}   /* 안 그림: 줄 사이 가는 선 */
+.u4 .lmx-tab thead th,.u4 .lmx-tab thead td{font-size:11px;font-weight:600;padding:2px 0 7px;opacity:.6}
+.u4 .lmx-tab tbody th{opacity:.88}
+.u4 .lmx-tab b{font-weight:800}.u4 .lmx-tab small{font-size:11px;font-weight:600;opacity:.7}
+.u4 .lmx-tab small.side{opacity:.6}
+.u4 .lmx-tab .none{font-weight:700;opacity:.8}
+.u4 .lmx-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:1px;background:rgba(255,255,255,.35)}
+.u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#00c389}.u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#f2b705}
+.proto.light .u4 .lmx-dot{background:#5E6662;opacity:.45}
+.proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot,.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{opacity:1}
+.proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#18A07E}.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#D9A21F}
 /* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 · 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
 .u4 .simtag.held{border-color:#F2B705;color:#F2B705}
 .proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
@@ -456,7 +459,7 @@
 .proto.light .u4 .right[data-u4-zoom] .zdock [data-u4-run-why]{color:#B8361F}
 /* 10 · GUARD 7: 큰 보기 왼쪽 위 카드와 아래 실시간 표 같은 폭 · 같은 좌우 선 · 카드 머리 임무 이름은 오른쪽 끝(빈 칸 없음) */
 .u4 .right[data-u4-zoom] .zleft{width:340px}
-.u4 .right[data-u4-zoom] .zleft>.lmx{width:100%}
+.u4 .right[data-u4-zoom] .zleft>.lmx{width:100%;border-radius:18px}
 .u4 .right[data-u4-zoom] .zleft .lmx-tab{width:100%}
 .u4 .zcard .zc-run{margin-left:auto;text-align:right}
 .u4 .zcard .zc-run::before{content:none}

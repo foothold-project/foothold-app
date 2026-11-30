@@ -48,18 +48,18 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     const { chips } = metricRows(real);
     expect(chips.map((r) => [r.k, r.v, r.side])).toEqual([['rtt', null, undefined], ['cam_fps', '4', undefined], ['lidar_hz', '15.4', undefined]]);
   });
-  it('그림: 「1.9 Hz」 먼저 · 「로봇 쪽 15.4 Hz」 작게 · 받은 것 없음 = 「없음」 + 로봇 쪽 · 로봇 값 없음 = 받은 값만', () => {
+  it('그림(W106 받는 값 / 로봇 값): 「1.9 / 15.4 Hz」 · 받은 것 없음 = 「화면 안 받음 / 4 fps」 · 로봇 값 없음 = 받은 값만', () => {
     feed('rf', 'lidar', 9, 526, performance.now());
     for (let i = 0; i < 15; i++) noteRx('rf', 'depth', `1:${i}`, performance.now() - (14 - i) * 283);
     const box = document.createElement('div'), r = createRoot(box);
     act(() => r.render(<LiveMetrics s={{ metrics: { lidar_hz: 15.4, cam_fps: 4 } }} robot="rf" top={24} />));
     const td = (k: string) => box.querySelector(`[data-metric-row="${k}"] td`)!;
     const lid = td('lidar_hz');
-    expect(lid.textContent).toBe('1.9 Hz로봇 쪽 15.4 Hz');
+    expect(lid.textContent).toBe('1.9 / 15.4 Hz');
     expect(lid.querySelector('b')!.textContent).toBe('1.9');
-    expect(lid.querySelector('small.side')!.textContent).toBe('로봇 쪽 15.4 Hz');
+    expect(lid.querySelector('small.side')!.textContent).toBe(' / 15.4');
     expect(lid.firstElementChild!.tagName).toBe('B');   // 받은 값이 앞
-    expect(td('cam_fps').textContent).toBe('4 fps화면 안 받음');   // 카메라 판을 받지 않음 · mai 13:01 로봇 값 앞 (옛: '없음로봇 쪽 4 fps')
+    expect(td('cam_fps').textContent).toBe('화면 안 받음 / 4 fps');   // 카메라 판을 받지 않음 · mai 13:01 로봇 값 앞 (옛: '없음로봇 쪽 4 fps')
     expect(td('depth_fps').textContent).toBe('3.5 fps');   // 로봇 값 없음 = 받은 값만
     expect(td('depth_fps').querySelector('small.side')).toBeNull();
     expect(box.querySelectorAll('[data-metric]').length).toBe(0);   // W95 GUARD 7 · mai 20:04: 칩 줄 없음(표 하나)
@@ -71,7 +71,7 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     expect(chips.find((r) => r.k === 'lidar_hz')!.v).toBe('2.0');
   });
   it('영어: 「로봇 쪽 15.4 Hz」 → robot side 15.4 Hz · 한글 0', () => {
-    for (const [ko, want] of [['로봇 쪽 15.4 Hz', 'robot side 15.4 Hz'], ['로봇 쪽 4 fps', 'robot side 4 fps'], ['LiDAR 주기', 'LiDAR rate'], ['없음', 'None']]) {
+    for (const [ko, want] of [['로봇 쪽 15.4 Hz', 'robot side 15.4 Hz'], ['로봇 쪽 4 fps', 'robot side 4 fps'], ['없음', 'None']]) {
       const out = en(ko);
       expect(out).toBe(want);
       expect(out).not.toMatch(/[가-힣]/);
