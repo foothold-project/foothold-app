@@ -428,3 +428,35 @@ def test_finished_status_is_kept_ten_minutes(pair, seeded):
             record['ended_at'] -= 2
             got = status(client, headers, s.A, body['handover_id'])
             assert (got.status_code, got.json()['error']['code']) == (404, 'HANDOVER_UNKNOWN')
+
+
+def test_b_run_lease_goes_back_when_the_handed_run_ends(pair, seeded):
+    """reviewer 22:22 H10 · H17: after a handover B's RUN lease follows its run (handoffs[b]) and B is no longer a
+    scheduled run; when B's run ends the lease goes back, so a person can take B again."""
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor)
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            got = s.post(headers)
+            assert got.status_code == 202, got.json()
+            to_run = got.json()['to_run_id']
+            for _ in range(30):
+                tick(client, sched, a, b)
+                if any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen):
+                    break
+            holder = s.rt.arbiter.robot(s.B).holder
+            assert holder.holder_type == 'RUN' and holder.actor is None
+            assert s.rt.__dict__.get('handoffs', {}).get(s.B) == (to_run, holder.lease_id)  # H10
+            assert s.B not in s.rt.scheduled_runs  # H17
+            b.run = {**b.run, 'status': 'COMPLETED'}
+            for _ in range(10):
+                b.state()
+                tick(client, sched, a, b)
+                if s.rt.arbiter.robot(s.B).holder is None:
+                    break
+            assert s.rt.arbiter.robot(s.B).holder is None
+            assert s.B not in s.rt.__dict__.get('handoffs', {})

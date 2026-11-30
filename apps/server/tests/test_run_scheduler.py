@@ -56,7 +56,8 @@ class FakeAgent:
         body = dict(t='state', pose={'floor_id': None, 'x': None, 'y': None, 'yaw': None, 'confidence': None},
                     speed=None, battery={'soc': None}, latched=self.latched, stop_gen=self.gen,
                     stop_ref=self.stop_ref, applied=[0, 0, 0], mode='FREE',
-                    reported_run=self.run, **self.extra)
+                    reported_run=self.run)
+        body.update(self.extra)  # extra may replace a default (battery · location)
         if self.run_result is not None:
             body['run_result'] = self.run_result
         self.ws.send_json(body)

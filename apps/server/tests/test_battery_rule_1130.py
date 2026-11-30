@@ -70,3 +70,49 @@ def test_pose_charge_on_at_the_charge_place_until_95():
     assert pose_charge(st(run='MOVING'), POSE, AT) is None  # 임무 중
     assert pose_charge(st(run='COMPLETED'), POSE, AT) is not None
     assert pose_charge(st(), None, AT) is None and pose_charge({}, POSE, AT) is None
+
+
+# reviewer 22:22 B3 · B7: 예약 시작 기계와 Scheduler.charge 의 실제 갈래를 시험한다 (함수만이 아니라 나가는 프레임까지).
+from datetime import timedelta  # noqa: E402
+
+from .test_realtime import hello  # noqa: E402
+from .test_run_scheduler import (T0, FakeAgent, add_slot, agent_ws, demo, run_ticks, sent,  # noqa: E402,F401
+                                 slot_row)
+from .test_run_relay import synthetic_assignment  # noqa: E402
+from .test_sim_charge_push import charges, set_demo  # noqa: E402
+
+
+@pytest.mark.parametrize('soc, want', [(20.0, ('SKIPPED', 'BATTERY_LOW')), (31.0, ('STARTED', None))])
+def test_scheduled_slot_under_run_min_is_skipped_battery_low(demo, seeded, soc, want):
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, extra={'battery': {'soc': soc}})
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] in ('SKIPPED', 'STARTED'))
+        row = slot_row(seeded, slot_id)
+        assert (row['state'], row['code']) == want
+        assert bool(sent(agent, 'run.start')) == (want[0] == 'STARTED')
+
+
+def test_charge_sends_sim_charge_on_at_the_charge_place(demo, seeded):
+    client, sched, clock = demo
+    set_demo(seeded, True)
+    rid = str(seeded['robots']['mine'])
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        peer = client.app.state.realtime.agents[rid]
+        client.portal.call(lambda: _charge(sched, peer, rid, st(), AT))
+        agent.pump()
+        assert charges(agent) == [True]  # 일정 칸 없이 충전 자리에서 쉼 → on
+        client.portal.call(lambda: _charge(sched, peer, rid, st(x=13), AT))
+        agent.pump()
+        assert charges(agent) == [True, False]  # 자리를 벗어나면 off
+
+
+async def _charge(sched, peer, rid, state, at):
+    peer.state.update(state)
+    sched.charge({rid: None}, {rid: POSE}, at)
