@@ -200,9 +200,22 @@ export function cleanOver(o?: Over | null): Over | null {
   return { cells, res };
 }
 
+/** 폰 작은 칸 색(mini): 0 모름 = 비움(칸 바탕이 비침) · 1 본 바닥 = 옅은 흰 · 2 벽 · 물건 = 밝은 회색. 라이다 점은 한 번에 그리는 상한까지 고르게 솎음 */
+const MINI_COL = Uint32Array.from([[0, 0, 0, 0], [255, 255, 255, 30], [214, 220, 226, 235]], ([r, g, b, a]) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0), MINI_DOTS = 20000;
+/** 걸은 길 한 점 더하기(W74 · 폰 스캔 작은 칸): 앞 점에서 STEP_M 넘게 움직였을 때만 · TRAIL_MAX 를 넘으면 하나 건너 하나로 솎아 처음 길도 남김 */
+export const TRAIL_STEP_M = 0.05, TRAIL_MAX = 4000;
+export function addTrail(tr: readonly Pose[], p: Pose | null): readonly Pose[] {
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return tr;
+  const last = tr[tr.length - 1];
+  if (last && Math.hypot(p.x - last.x, p.y - last.y) < TRAIL_STEP_M) return tr;
+  const out = [...tr, p];
+  return out.length > TRAIL_MAX ? out.filter((_, i) => i % 2 === 0 || i === out.length - 1) : out;
+}
+
 /** 위에서 본 2D: 조각을 제자리에 놓기만(조각마다 칸 그림을 한 번 칠해 두고 늘이기). 받은 조각·겹친 칸·로봇이 다 들어오게 맞춤. hideBase = 조각은 빼고 겹친 칸만 */
-/** legend = 칸 뜻 표(작은 지도 칸에서는 끔 · 폰 스캔 u14_2) */
-export function SlamGrid({ pic, over, hideBase = false, legend = true }: { pic: SlamPic; over?: Over | null; hideBase?: boolean; legend?: boolean }) {
+/** legend = 칸 뜻 표(작은 지도 칸에서는 끔 · 폰 스캔 u14_2).
+ *  mini = 폰 스캔 작은 칸(시안 u14_2 .sm · u7_6 결 · W74): 바탕 없이(어두운 칸이 비침) 본 바닥은 옅게 · 벽은 밝게, 3D 칸(라이다 점)은 위에서 본 점, 걸은 길(trail) 선, 로봇은 점 + 앞 방향 */
+export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = false, trail }: { pic: SlamPic; over?: Over | null; hideBase?: boolean; legend?: boolean; mini?: boolean; trail?: readonly Pose[] }) {
   const ref = useRef<HTMLCanvasElement>(null), cache = useRef(new Map<string, { seq: number; img: HTMLCanvasElement }>()), draw = useRef(() => {});
   draw.current = () => {
     const cv = ref.current, g = cv?.getContext?.('2d');
@@ -211,9 +224,13 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true }: { pic: 
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const keep = new Set(pic.patches.map((q) => q.key));   // 그릴 게 없어 아래에서 돌아가도(판 바뀐 직후 조각 0개) 지난 그림은 먼저 버림
     for (const key of cache.current.keys()) if (!keep.has(key)) cache.current.delete(key);
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = `rgb(${RGB[0].join(',')})`; g.fillRect(0, 0, W, H);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (mini) g.clearRect(0, 0, W, H); else { g.fillStyle = `rgb(${RGB[0].join(',')})`; g.fillRect(0, 0, W, H); }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const base = hideBase ? [] : pic.patches, oc = over?.cells ?? [], or = over?.res ?? 0;
+    const base = hideBase ? [] : pic.patches, oc = over?.cells ?? [], or = over?.res ?? 0, tr = mini ? trail ?? [] : [];
+    const pal = mini ? MINI_COL : COL, dots = mini ? Math.min(pic.n, pic.xyz.length / 3) : 0, step = Math.max(1, Math.ceil(dots / MINI_DOTS));
+    for (let i = 0; i < dots; i += step) { const x = pic.xyz[i * 3], y = pic.xyz[i * 3 + 1]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    for (const q of tr) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     for (const [i, j] of oc) { x0 = Math.min(x0, i * or); y0 = Math.min(y0, j * or); x1 = Math.max(x1, (i + 1) * or); y1 = Math.max(y1, (j + 1) * or); }
     for (const q of base) { x0 = Math.min(x0, q.x0); y0 = Math.min(y0, q.y0); x1 = Math.max(x1, q.x0 + q.w * RES); y1 = Math.max(y1, q.y0 + q.h * RES); }
     if (r) { x0 = Math.min(x0, r.x - 1); y0 = Math.min(y0, r.y - 1); x1 = Math.max(x1, r.x + 1); y1 = Math.max(y1, r.y + 1); }
@@ -227,7 +244,7 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true }: { pic: 
         const img = document.createElement('canvas'), ig = (img.width = q.w, img.height = q.h, img.getContext('2d'));
         if (!ig) continue;
         const d = ig.createImageData(q.w, q.h), px = new Uint32Array(d.data.buffer);
-        for (let y = 0; y < q.h; y++) for (let x = 0, o = (q.h - 1 - y) * q.w, b = y * q.w; x < q.w; x++) px[o + x] = COL[q.cells[b + x]] ?? COL[0];   // 아래 줄부터 → 그림은 위 줄부터
+        for (let y = 0; y < q.h; y++) for (let x = 0, o = (q.h - 1 - y) * q.w, b = y * q.w; x < q.w; x++) px[o + x] = pal[q.cells[b + x]] ?? pal[0];   // 아래 줄부터 → 그림은 위 줄부터
         ig.putImageData(d, 0, 0);
         cache.current.set(q.key, c = { seq: q.seq, img });
       }
@@ -238,6 +255,23 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true }: { pic: 
       for (const [i, j] of oc) g.fillRect(X(i * or), Y((j + 1) * or), Math.max(1, or * k), Math.max(1, or * k));
       g.restore();
     }
+    if (mini) {   // 라이다 점(3D 칸을 위에서) · 걸은 길: 시안 u14_2 초록(--pr)
+      const st = getComputedStyle(cv), pr = st.getPropertyValue('--pr').trim() || st.getPropertyValue('--accent').trim(), d = Math.max(1, 1.6 * dpr);
+      g.fillStyle = pr; g.globalAlpha = 0.85;
+      for (let i = 0; i < dots; i += step) g.fillRect(X(pic.xyz[i * 3]) - d / 2, Y(pic.xyz[i * 3 + 1]) - d / 2, d, d);
+      g.globalAlpha = 1;
+      if (tr.length > 1) {
+        g.save(); g.strokeStyle = pr; g.globalAlpha = 0.9; g.lineWidth = 2.5 * dpr; g.lineJoin = g.lineCap = 'round';
+        g.beginPath(); tr.forEach((q, i) => (i ? g.lineTo(X(q.x), Y(q.y)) : g.moveTo(X(q.x), Y(q.y)))); g.stroke(); g.restore();
+      }
+      if (r) {   // 로봇: 초록 점 · 흰 테 · 앞 방향 흰 삼각(시안 u7_6 로봇 표)
+        const s = 6 * dpr;
+        g.save(); g.translate(X(r.x), Y(r.y)); g.rotate(-r.yaw);
+        g.fillStyle = pr; g.strokeStyle = '#fff'; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(0, 0, s, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(s * 0.7, 0); g.lineTo(-s * 0.35, s * 0.45); g.lineTo(-s * 0.35, -s * 0.45); g.closePath(); g.fill(); g.restore();
+      }
+      return;
+    }
     if (r) {   // 로봇: 앞을 가리키는 화살표(occmap.tsx 와 같은 모양·색)
       const st = getComputedStyle(cv), s = 9 * dpr;
       g.save(); g.translate(X(r.x), Y(r.y)); g.rotate(-r.yaw);
@@ -245,14 +279,14 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true }: { pic: 
       g.beginPath(); g.moveTo(s * 1.6, 0); g.lineTo(-s, s * 0.9); g.lineTo(-s * 0.4, 0); g.lineTo(-s, -s * 0.9); g.closePath(); g.fill(); g.stroke(); g.restore();
     }
   };
-  useEffect(() => draw.current(), [pic.tver, pic.pose, over, hideBase]);
+  useEffect(() => draw.current(), [pic.tver, pic.ver, pic.pose, over, hideBase, mini, trail]);
   useEffect(() => {
     const ro = typeof ResizeObserver === 'undefined' || !ref.current ? null : new ResizeObserver(() => draw.current());
     if (ro && ref.current) ro.observe(ref.current);
     return () => ro?.disconnect();
   }, []);
   return <div style={{ position: 'absolute', inset: 0 }}>
-    <canvas ref={ref} width={640} height={400} role="img" aria-label="위에서 본 지도" data-slam-tiles={hideBase ? 0 : pic.patches.length} data-over-cells={over ? over.cells.length : undefined} data-slam-robot={pic.pose ? '' : undefined}
+    <canvas ref={ref} width={640} height={400} role="img" aria-label="위에서 본 지도" data-slam-tiles={hideBase ? 0 : pic.patches.length} data-over-cells={over ? over.cells.length : undefined} data-slam-robot={pic.pose ? '' : undefined} data-slam-trail={mini ? trail?.length ?? 0 : undefined} data-slam-dots={mini ? pic.n : undefined}
       style={{ display: 'block', width: '100%', height: '100%' }} />
     {legend && <OccLegend />}
   </div>;

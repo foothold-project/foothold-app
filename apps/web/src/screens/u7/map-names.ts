@@ -28,9 +28,10 @@ export function mapName(name: string, lang: Lang) {
   return names.get(name) ?? name;
 }
 
+/** 현장 · 건물 · 층 이름을 잇는다. 앞 이름이 뒤 이름에 이미 들어 있으면 한 번만(「큰 공장」 · 「큰 공장」 · 「지붕」 → 「큰 공장 지붕」 · GATE 2e49e3d5) */
 export function placeLabel(place: { site: { name: string }; building: { name: string }; floor: { name: string } }, lang: Lang, separator = ' · ') {
-  const { site, building, floor } = place;
-  return [...new Set([site.name, building.name]), floor.name].map((name) => mapName(name, lang)).join(separator);
+  const names = [place.site.name, place.building.name, place.floor.name];
+  return names.filter((n, i) => i === names.length - 1 || !names.slice(i + 1).some((later) => later.includes(n))).map((name) => mapName(name, lang)).join(separator);
 }
 
 export const mapText = (text: string, lang: Lang) => lang === 'en' ? en(text) ?? text : text;

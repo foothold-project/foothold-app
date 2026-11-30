@@ -448,7 +448,7 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
     expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로
     expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:var(--u1-act-b);flex-wrap:wrap;row-gap:18px');
-    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px/);
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:14px;/);   // 겹(.u1d)이 safe-area 안쪽 상자(W74)
     // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
     expect(7 * 44).toBeLessThanOrEqual(360 - 24);
   });
@@ -461,8 +461,8 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(v('u1-stick-l')).toBe('clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px)');
     expect(v('u1-stick-r')).toBe('clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)');
     expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)');
-    expect(rule(p, '.u1d .stick.v')).toBe('left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))');
-    expect(rule(p, '.u1d .stick.h')).toBe('right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))');
+    expect(rule(p, '.u1d .stick.v')).toBe('left:var(--u1-stick-l)');   // 겹이 safe-area 안쪽 상자(W74)
+    expect(rule(p, '.u1d .stick.h')).toBe('right:var(--u1-stick-r)');
     expect(css).not.toMatch(/max-width:343px/);   // 폭 구간 끊김(343 → 108 · 344 → 96) 없음
     // css 의 clamp 식을 그대로 읽어 폭마다 계산(정지: 오른 12 · 폭 92 → 왼끝 = 폭 - 104)
     const lin = (name: string) => { const m = new RegExp(`--${name}:clamp\\((\\d+)px,calc\\((\\d+)px \\+ \\(var\\(--u1-w\\) - 320px\\) \\* (\\d+) / 68\\),(\\d+)px\\)`).exec(vars)!;
@@ -483,8 +483,8 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   it('u1 동작 줄(세로 · Codex P1): 손잡이 위끝(아래 안전 여백 포함)에서 한 변수로 띄움 · 320 · 360 · 390 · 430 × 여백 0 · 34 어디서도 동작 단추(아래로 처진 글 em 12 포함)가 손잡이 칸과 겹치지 않음', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css), vars = rule(p, '.proto.u1d')!;
     const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
-    expect(v('u1-stick-b')).toBe('calc(14px + env(safe-area-inset-bottom,0px))');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값
-    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px \+ env\(safe-area-inset-bottom,0px\)\)/);
+    expect(v('u1-stick-b')).toBe('14px');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값 · 겹이 safe-area 안쪽 상자라 여백은 겹이 받음(W74)
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:14px;/);
     expect(v('u1-act-b')).toBe('max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px)');
     expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toContain('bottom:var(--u1-stick-b)');
     expect(rule(p, '.proto.u1d .act')).toContain('bottom:var(--u1-act-b)');
