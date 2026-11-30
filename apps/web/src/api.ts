@@ -136,6 +136,12 @@ let serverClock: { at: number; mono: number } | null = null;
 const seenDate = (h: string | null | undefined) => { const at = h ? Date.parse(h) : NaN; if (Number.isFinite(at)) serverClock = { at, mono: performance.now() }; };
 /** 휴대폰 브라우저인가: userAgentData.mobile 이 있으면 그 값, 없으면 UA 의 Mobi · Android · iPhone (조정 23:53) */
 const phoneUa = () => { const m = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile; return typeof m === 'boolean' ? m : /Mobi|Android|iPhone/.test(navigator.userAgent); };
+/** 지도 판 승인 뒤 알림(W72 · 서버 reloc 5e39ed05): 새 판이 승인되면 서버가 그 층에 맞춘 실기 로봇의 맞춤을 지우고 ROBOT_UPDATED 를 보내지 않는다.
+ *  이 앱에서 승인 · 승인 판 저장 · 되돌리기 · 3D 지도 올리기가 성공하면 듣는 화면(로봇 탭)이 맞춤을 다시 읽는다. 판 상태는 따지지 않음(다시 읽기는 가벼움) */
+const approvedFns = new Set<() => void>();
+export const onMapApproved = (f: () => void) => { approvedFns.add(f); return () => { approvedFns.delete(f); }; };
+export const tellMapApproved = () => { approvedFns.forEach((f) => f()); };
+const told = <T,>(x: T) => { tellMapApproved(); return x; };
 export const api = {
   /** 지금 서버 시각 추정(ms) · Date 헤더를 아직 못 받았으면 null */
   serverNow: (): number | null => (serverClock ? serverClock.at + performance.now() - serverClock.mono : null),
@@ -248,7 +254,7 @@ export const api = {
    *  base = 지금 승인 판(새 층이면 null — 다르면 409 STALE) */
   voxelUpload: (floor: string, body: Blob, q: { name: string; format: 'pcd' | 'ply'; base: string | null }, cancel?: AbortSignal) =>
     call<VoxelMapImport>('POST', `/floors/${encodeURIComponent(floor)}/voxel-maps?${new URLSearchParams({ name: q.name, format: q.format, ...(q.base ? { base_version_id: q.base } : {}) })}`, body,
-      { cancel, raw: 'application/octet-stream', ms: VOXEL_WRITE_MS }),
+      { cancel, raw: 'application/octet-stream', ms: VOXEL_WRITE_MS }).then(told),
   /** 3D 칸 한 묶음(최대 20,000칸). next_cursor null = 끝, 칸 자료 없는 판 = 404 */
   voxels: (id: string, cursor: number, cancel?: AbortSignal) => call<VoxelCells>('GET', `/map-versions/${encodeURIComponent(id)}/voxels?limit=20000&cursor=${cursor}`, undefined, { cancel, ms: MAP_READ_MS }),
   /** 구역 칸 한 묶음(최대 20,000칸) — next_cursor null = 끝 */
@@ -280,11 +286,11 @@ export const api = {
   /** 시나리오를 최신 지도 판으로(본문 없음). 이미 최신이면 새 저장 없이 그대로, 사람이 고쳐야 하면 409 + detail.map_update */
   applyLatestMap: (id: string, cancel?: AbortSignal) => call<Scenario>('POST', `/scenarios/${encodeURIComponent(id)}/apply-latest-map`, undefined, { cancel }),
   /** 총괄 = 바로 승인 판, 운영 관리자 = PENDING 판 + 지도 수정 결재(S4a — 승인 판은 그대로). base_version_id 가 지금 승인 판과 다르면 409 STALE */
-  saveVersion: (floor: string, p: MapVersionCreate, cancel?: AbortSignal) => call<MapVersion>('POST', `/floors/${encodeURIComponent(floor)}/map-versions`, p, { cancel, ms: MAP_WRITE_MS }),
+  saveVersion: (floor: string, p: MapVersionCreate, cancel?: AbortSignal) => call<MapVersion>('POST', `/floors/${encodeURIComponent(floor)}/map-versions`, p, { cancel, ms: MAP_WRITE_MS }).then(told),
   /** 두 판 차이(S3b). against 없으면 그 판의 기준 판(첫 판이면 빈 지도)과. 방향은 against → id. 그림 비교는 화면이 두 /image 를 겹쳐 그린다 */
   diff: (id: string, against: string | null, cancel?: AbortSignal) => call<MapDiff>('GET', `/map-versions/${encodeURIComponent(id)}/diff${against ? `?against=${encodeURIComponent(against)}` : ''}`, undefined, { cancel, ms: MAP_READ_MS }),
   /** 한때 승인된 판(SUPERSEDED)을 복사한 새 판. 총괄 = 바로 승인 판, 운영 관리자 = PENDING 판 + 지도 되돌리기 결재(S4a). base_version_id 가 지금 승인 판과 다르면 409 STALE */
-  rollback: (id: string, p: MapRollback, cancel?: AbortSignal) => call<MapVersion>('POST', `/map-versions/${encodeURIComponent(id)}/rollback`, p, { cancel, ms: MAP_WRITE_MS }),
+  rollback: (id: string, p: MapRollback, cancel?: AbortSignal) => call<MapVersion>('POST', `/map-versions/${encodeURIComponent(id)}/rollback`, p, { cancel, ms: MAP_WRITE_MS }).then(told),
   // 결재(05 §7, S4a). 범위는 서버가 정한다: 총괄 = 조직 전체, 운영 관리자 = 내 요청만(범위 밖·없음 = 404). 오래된 것 먼저
   /** status 없음 = 모든 상태. cursor = 앞 쪽의 next_cursor */
   approvals: (status: Approval['status'] | null, cursor: string | null, cancel?: AbortSignal) =>
@@ -292,7 +298,7 @@ export const api = {
   /** 상세 + preview(층 이름·대상/기준 판 번호) */
   approval: (id: string, cancel?: AbortSignal) => call<ApprovalDetail>('GET', `/approvals/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** 총괄만, 자기 요청은 403. 기준 판이 지금 승인 판과 다르면 서버가 STALE 로 끝내고(커밋) 409 APPROVAL_STALE, 끝난 요청은 409 ALREADY_DECIDED */
-  approve: (id: string, comment: string | null, cancel?: AbortSignal) => call<Approval>('POST', `/approvals/${encodeURIComponent(id)}/approve`, comment ? { comment } : {}, { cancel }),
+  approve: (id: string, comment: string | null, cancel?: AbortSignal) => call<Approval>('POST', `/approvals/${encodeURIComponent(id)}/approve`, comment ? { comment } : {}, { cancel }).then(told),
   reject: (id: string, reason: string, cancel?: AbortSignal) => call<Approval>('POST', `/approvals/${encodeURIComponent(id)}/reject`, { reason }, { cancel }),
   /** 요청자만(본문 없음) */
   cancelApproval: (id: string, cancel?: AbortSignal) => call<Approval>('POST', `/approvals/${encodeURIComponent(id)}/cancel`, undefined, { cancel }),

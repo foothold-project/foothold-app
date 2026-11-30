@@ -5,7 +5,7 @@
 // 판 그림 · 좌표는 충전 자리 찍기와 같은 부품(MapFrame · MapImage · fromScreen · toPixel)을 그대로 쓴다.
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Location, MapAlignment, MapVersion } from '../../../../contracts/ts';
-import { api, type ApiFail } from '../../api';
+import { api, onMapApproved, type ApiFail } from '../../api';
 import { MapFrame, MapImage } from '../../mapframe';
 import { approvedMapPlaces, floorName, floorsOf, isVersion, placeLabels, purposeOf, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
@@ -25,13 +25,46 @@ export const ALIGN_REAL_ONLY = '시뮬 로봇은 맞추지 않습니다';
 export const ALIGN_DONE = '지도 위치를 맞췄습니다', ALIGN_CLEARED = '맞춤을 풀었습니다';
 /** 맞춤 약함(location.confidence 0.5 미만 · 점군이 지도 벽과 맞지 않음) · 판이 바뀜(위치 판 ≠ 지금 승인 판) */
 export const ALIGN_WEAK = '맞춤 약함', ALIGN_WEAK_WHY = '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요';
-export const ALIGN_STALE = '지도 판이 바뀜';
+/** 판 바뀜: 위치 판 ≠ 지금 승인 판, 또는 새 판 승인으로 서버가 맞춤을 지움(W72 · 서버 5e39ed05). 계약 메모 문구 그대로 */
+export const ALIGN_STALE = '지도 판이 바뀌었습니다. 위치를 다시 맞추세요';
+/** 맞춤 약함일 때 맞추기 단추 글(찍은 자리가 0.3 m · 3° 넘게 틀리면 다듬기가 잡지 못함 · 다듬기 상한이면 confidence 0) */
+export const ALIGN_REPICK = '다시 찍기';
 /** 맞춤 약함 문턱(계약 메모 「0.5 미만」) */
 export const WEAK_BELOW = 0.5;
 /** PUT 200 뒤 location 이 그 판으로 바뀌기를 기다리는 시간(계약 메모 「2 초 안에 바뀌지 않으면」) */
 export const ALIGN_WAIT_MS = 2000;
 /** 방향을 바꾸는 끌기 최소 거리(m) · 그보다 짧으면 누른 자리만 */
 const TURN_MIN_M = 0.15;
+
+/** 로봇별 마지막으로 본 맞춤(GET · PUT). 새 판 승인 뒤 GET 이 null 이면 이것과 그 층 지금 승인 판을 견줘 「판 바뀜」 을 가린다(DELETE 면 지움) */
+const known = new Map<string, MapAlignment>();
+const keep = (robot: string, a: MapAlignment | null) => { if (a) known.set(robot, a); else known.delete(robot); };
+/** 새 판 승인으로 맞춤이 풀렸나(W72). 서버는 그 층 맞춤을 지우고 location 의 floor · 판을 비우며 ROBOT_UPDATED 를 보내지 않는다.
+ *  다시 읽는 때: 처음(전에 본 맞춤이 있으면) · floor 가 생김(맞춤 기억) · floor 가 사라짐 · 이 앱에서 지도 승인(onMapApproved).
+ *  GET null + 전에 본 맞춤의 판 ≠ 그 층 지금 승인 판 = 풀림. GET 이 맞춤을 주면(Point-LIO 끊김 등 에이전트가 스스로 풂) 풀림 아님 */
+export function useAlignLost(robot: string, on: boolean, floor: string | null | undefined, cancel?: AbortSignal) {
+  const [lost, setLost] = useState(false), [n, setN] = useState(known.has(robot) || floor ? 1 : 0), prev = useRef(floor);
+  useEffect(() => (on ? onMapApproved(() => setN((x) => x + 1)) : undefined), [on]);
+  useEffect(() => {
+    const was = prev.current; prev.current = floor;
+    if (floor) setLost(false);
+    if (!!floor !== !!was) setN((x) => x + 1);
+  }, [floor]);
+  useEffect(() => {
+    if (!on || !n) return undefined;
+    let live = true;
+    api.alignment(robot, cancel).then(async (a) => {
+      if (!live) return;
+      if (a) { keep(robot, a); setLost(false); return; }
+      const was = known.get(robot);
+      if (!was) return;
+      const t = await api.sites(cancel), f = floorsOf(t?.items ? t : null).find((p) => p.floor.id === was.floor_id);
+      if (live && f && f.floor.approved_version_id !== was.map_version_id) setLost(true);
+    }).catch(() => {});   // 옛 서버(경로 없음) · 끊김 = 모름(지금 글 그대로)
+    return () => { live = false; };
+  }, [robot, on, n]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return lost;
+}
 
 /** 서버 거절 → 칸 안 한 줄 */
 export const alignFail = (e: { status: number; code: string; message: string }) =>
@@ -60,7 +93,7 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
   const ver = places.find((x) => x.floor.id === floor)?.floor.approved_version_id ?? null;
   useEffect(() => {   // 지금 맞춤(있으면 「맞춤 풀기」 · 그 층을 먼저 고름). 옛 서버(경로 없음)면 없음으로
     let live = true;
-    api.alignment(robot, cancel).then((x) => { if (live) setHave(x ?? null); }, () => { if (live) setHave(null); });
+    api.alignment(robot, cancel).then((x) => { if (live) { setHave(x ?? null); if (x) keep(robot, x); } }, () => { if (live) setHave(null); });
     return () => { live = false; };
   }, [robot]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // 처음 층: 지금 맞춤의 층 → 지금 위치의 층 → 첫 승인 층
@@ -102,14 +135,14 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     if (!floor || !ver || !pt || busy) return;
     setPhase('send'); setNote(null);
     api.setAlignment(robot, { floor_id: floor, map_version_id: ver, x: pt[0], y: pt[1], yaw }, cancel).then((x) => {
-      setHave(x); want.current = { floor, ver }; setPhase('wait');
+      setHave(x); keep(robot, x); want.current = { floor, ver }; setPhase('wait');
     }, (e: ApiFail) => { setPhase(''); if (e.code === 'MAP_VERSION_NOT_APPROVED') t.again(); setNote({ t: alignFail(e), bad: true }); });
   };
   const drop = () => {
     if (!may) return setNote({ t: ALIGN_NO_RIGHT, bad: true });
     if (busy) return;
     setPhase('clear'); setNote(null);
-    api.clearAlignment(robot, cancel).then(() => { setPhase(''); setHave(null); done(ALIGN_CLEARED); }, (e: ApiFail) => { setPhase(''); setNote({ t: alignFail(e), bad: true }); });
+    api.clearAlignment(robot, cancel).then(() => { setPhase(''); setHave(null); keep(robot, null); done(ALIGN_CLEARED); }, (e: ApiFail) => { setPhase(''); setNote({ t: alignFail(e), bad: true }); });
   };
   // 표시 크기는 판 그림 폭에 비례(판이 커도 점 · 화살표가 보이게): 점 반지름 폭 1.2 % · 화살 7 %, 실제 크기(0.25 m · 1.2 m)보다 작지 않게
   const mark = v && pt ? toPixel(v, pt[0], pt[1]) : null, len = v ? Math.max(1.2, v.width * 0.07 * v.resolution) : 1, r = v ? Math.max(0.25 / v.resolution, v.width * 0.012) : 5;

@@ -234,7 +234,7 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-align-weak]{color:#D9A21F!important}');   // 밝은 판 = 범례 「주의」 와 같은 값
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}');
   });
-  it('위치 판(map_version_id)이 그 층 지금 승인 판과 다르면 지도 칸 · 3D 지도 자세에 그리지 않고 「지도 판이 바뀜」 + 「다시 맞추기」', async () => {
+  it('위치 판(map_version_id)이 그 층 지금 승인 판과 다르면 지도 칸 · 3D 지도 자세에 그리지 않고 「지도 판이 바뀌었습니다」 + 「다시 맞추기」', async () => {
     apis(); mount('u-park', R7({ run: RUN } as Partial<Robot>)); serve('r7');
     act(() => { push('r7', { location: ON_V1({ map_version_id: 'v0' }) } as never); }); await flush(); await flush();
     expect(text($('[data-u4-loc]'))).toBe(ALIGN_STALE);
@@ -249,7 +249,7 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     expect(onBoard(list, 'v1', (x) => x.l).map((x) => x.x.id)).toEqual(['a']);
   });
   it('영어 사전: 새 글 모두 있음', () => {
-    for (const k of ['지도 위치 맞추기', '다시 맞추기', '맞추기', '맞춤 풀기', '맞춤 약함', '지도 판이 바뀜', ALIGN_NO_RIGHT, ALIGN_FAIL, ALIGN_NOT_APPROVED, ALIGN_REAL_ONLY, ALIGN_MOVING, ALIGN_DONE, ALIGN_CLEARED, '로봇이 맞추는 중', '맞출 층', '맞출 지도'])
+    for (const k of ['지도 위치 맞추기', '다시 맞추기', '맞추기', '맞춤 풀기', '맞춤 약함', ALIGN_STALE, '다시 찍기', ALIGN_NO_RIGHT, ALIGN_FAIL, ALIGN_NOT_APPROVED, ALIGN_REAL_ONLY, ALIGN_MOVING, ALIGN_DONE, ALIGN_CLEARED, '로봇이 맞추는 중', '맞출 층', '맞출 지도'])
       expect(EN[k], k).toBeTruthy();
   });
 });
