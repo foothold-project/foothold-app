@@ -119,13 +119,12 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
   const bs = s.buildings.filter((b) => (b as { demo?: boolean }).demo === true);
   return bs.length ? { ...s, buildings: bs } : null;
 };
-/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 지도는 운영 현장 뒤에 둔다.
- *  같은 승인 판을 가리키는 층은 한 번만(앞 = 운영 현장 · 실패 47 충전 자리 층 목록에 같은 지도가 두 번) */
+/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 현장도 실제 현장과 같은 규칙(서버 목록 순서 그대로 · 팀장 11/30 11:21).
+ *  같은 승인 판을 가리키는 층은 한 번만(먼저 나온 층 · 실패 47 충전 자리 층 목록에 같은 지도가 두 번) */
 export function approvedMapPlaces(places: Place[]) {
   const seen = new Set<string>();
   return places.filter(({ site, building, floor }) => floor.approved_version_id
     && mapTabSite(site)?.buildings.some((b) => b.id === building.id))
-    .sort((a, b) => Number(purposeOf(a.site) === 'SIM') - Number(purposeOf(b.site) === 'SIM'))
     .filter(({ floor }) => !seen.has(floor.approved_version_id!) && !!seen.add(floor.approved_version_id!));
 }
 /** 목록 이름: 이름이 겹치는 층만 앞에 현장 이름(같은 건물 · 층 이름이 다른 현장에 있을 때 가름 · 실패 47) */

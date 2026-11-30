@@ -2,14 +2,14 @@
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 export const EN: Record<string, string> = {
   '새 현장 등록': 'Register a new site',
-  '기존 건물에 층 추가': 'Add floor to an existing building',
-  '현장, 건물, 첫 층을 등록한 뒤 지도를 추가하세요.': 'Register the site, building, and first floor, then add a map.',
-  '이 지도를 저장할 현장과 층을 정하세요.': 'Choose the site and floor for this map.',
-  '현장 이름과 같음': 'Same as the site name',
-  '건물 이름': 'Building name',
+ 
+ 
+ 
+ 
+ 
   '지하 1층은 -1을 입력하세요.': 'Enter -1 for the first basement level.',
   '등록하고 올리기': 'Register and upload',
-  '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장과 건물을 확인하세요.': 'Could not confirm registration. Check the site and building in Manage.',
+ 
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
   '아직 층이 있는 건물이 없습니다.': 'No buildings with registered floors yet.',
   '등록한 층에서 지도를 추가하세요': 'Add a map to the registered floor',
@@ -35,9 +35,9 @@ export const EN: Record<string, string> = {
   '시험 지형 설정': 'Test terrain settings',
   '지형 크기': 'Terrain dimensions',
   '지나온 경로': 'Travelled path',
-  '지형 고르기': 'Choose terrain',
+ 
   '시작 지형': 'Starting terrain',
-  '새 지형 틀 고르기': 'Choose a terrain template',
+ 
   '경유': 'Via', '도로 경유': 'Road via',   // 실패 53 · 가져온 공장 지도 경유점 이름(데이터 글)
   '조종권을 요청할 수 있는 로봇': 'Robots available by request',
   // 머리줄 · 메뉴
@@ -420,7 +420,7 @@ export const EN: Record<string, string> = {
   '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
   // 지도 탭 D13 · D15(W1 지도 가지) · 조종 칸 D7
   '현장 · 층 추가': 'Add site · floor',
-  '추가할 것': 'What to add',
+ 
   '새 현장': 'New site',
   '현장 이름': 'Site name',
   '층 이름': 'Floor name',
@@ -918,8 +918,8 @@ export const EN: Record<string, string> = {
   '물체를 끌어 옮기고 둥근 손잡이로 돌립니다 · 방향키 5 cm(Shift 50 cm) · Delete 지우기': 'Drag objects to move them and rotate them with the round handle · arrow keys 5 cm (Shift 50 cm) · Delete to remove',
   '판을 눌러 로봇 시작 위치를 정합니다': 'Click the board to set the robot start position', '서버에 저장하고 위에서 본 지도도 만들었습니다. 시뮬 탭에서 볼 수 있습니다.': 'Saved to the server and made a top-view map. You can see it in the Sim tab.',
   '서버 목록을 받는 중입니다': 'Loading the server list', '총괄 계정만 서버에 저장할 수 있습니다': 'Only Admin accounts can save to the server', '오류를 고친 뒤 저장할 수 있습니다': 'Fix the errors before saving',
-  '휴지통에서 되돌린 뒤 저장할 수 있습니다': 'Restore it from the trash before saving', '← 지도': '← Maps', '내 지형': 'My terrain', '조직의 서버 지형과 이 브라우저의 임시본': 'Organization server terrain and this browser\'s drafts',
-  '+ 새 지형': '+ New terrain', '서버 지형 · 저장할 때마다 위에서 본 지도도 만듭니다.': 'Server terrain · each save also makes a top-view map.', '서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.': 'Talking to the server… buttons come back when done.',
+  '휴지통에서 되돌린 뒤 저장할 수 있습니다': 'Restore it from the trash before saving', '내 지형': 'My terrain',
+  '서버 지형 · 저장할 때마다 위에서 본 지도도 만듭니다.': 'Server terrain · each save also makes a top-view map.', '서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.': 'Talking to the server… buttons come back when done.',
   '서버 목록 새로고침': 'Refresh server list', '서버 지형': 'Server terrain', '옮기기': 'Move', '저장된 지형': 'Saved terrain', '» 을 지울까요?': '»: delete?', '읽을 수 없는 저장본': 'Unreadable save', '서버에 저장': 'Save to server',
   '아직 저장된 지형이 없습니다.': 'No saved terrain yet.', '지형 이름': 'Terrain name', '가로 m': 'Size X m', '세로 m': 'Size Y m', '서버 저장됨': 'Saved to server', '서버 저장 안 됨': 'Not saved to server',
   '지형과 위에서 본 지도를 서버에 저장합니다': 'Saves the terrain and top-view map to the server', '저장 중…': 'Saving…', '새 지형으로 저장': 'Save as new terrain', '오류를 고쳐야 열 수 있습니다': 'Fix the errors to open it',
@@ -1037,9 +1037,23 @@ export const EN: Record<string, string> = {
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
   '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted', '복원 중…': 'Restoring…',
   '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.': 'Drive the robot around once and a map is made.',
+  // W51 지도 탭 새 흐름(새 현장 등록 · 층 고르기 · 관리 칸 · 지형 u7 틀)
+  '현장 이름과 첫 층을 정하면 그 층에 지도를 스캔하거나 올릴 수 있습니다.': 'Name the site and its first floor, then scan or upload a map for that floor.',
+  '이 3D 지도를 둘 현장 이름과 층을 정하세요.': 'Name the site and floor for this 3D map.',
+  '지하 1층은 -1을 입력하세요. 층은 등록한 뒤 관리에서 더 넣습니다.': 'Enter -1 for basement 1. Add more floors in Manage after registering.',
+  '등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.': 'After registering, the site appears in the list on the left like this.',
+  '다음: 지도 스캔 또는 파일 올리기': 'Next: scan a map or upload a file', '등록 미리 보기': 'Registration preview',
+  '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.': 'Could not confirm the registration. Check the site in the Manage list.',
+  '지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.': 'Pick the floor to upload the map to. Register a new site with «Add» on the map tab.',
+  '올리면 새 버전이 됩니다': 'Uploading makes a new version',
+  '지도를 올릴 실제 현장 층이 없습니다. 지도 탭 「추가」 로 새 현장을 먼저 등록하세요.': 'No site floor to upload to. Register a new site with «Add» on the map tab first.',
+  '등록된 장소가 없습니다. 「＋ 장소」 로 새 현장을 등록하세요.': 'No sites yet. Register a new site with «＋ Site».',
+  '새 건물': 'New building',
+  '데모 현장 지도 판은 서버에서 아직 바꿀 수 없습니다. 판 편집 · 올리기 · 되돌리기는 실제 현장만 됩니다.': 'The server cannot change demo site map versions yet. Editing · uploading · rolling back work on real sites only.',
+  '이 브라우저': 'This browser', '도구': 'Tools', '＋ 새 지형': '＋ New terrain', '서버에 저장된 지형이 없습니다.': 'No terrain saved on the server.',
   '이 층은 아직 스캔하지 않았습니다.': 'This floor has not been scanned yet.', '장소 · 건물 · 층 편집': 'Edit sites · buildings · floors', '＋ 장소': '＋ Site', '＋ 건물': '＋ Building', '＋ 층': '＋ Floor',
   '이름 바꾸기 · 삭제는 바로 서버에 저장됩니다. 지운 것은 휴지통에서 되돌립니다.': 'Renames · deletions are saved to the server right away. Restore deleted items from the trash.',
-  '등록된 장소가 없습니다. 「＋ 장소」 로 만드세요. 데모 현장은 보기만 합니다.': 'No sites registered. Create one with «＋ Site». Demo sites are view only.', '지형 만들기': 'Create terrain',
+  '지형 만들기': 'Create terrain',
   '실측 지도 없이 시험할 지형을 새 지도로 만듭니다. 학습 지형에서 골라 놓습니다.': 'Create a test terrain as a new map without a scanned map. Pick it from the training terrains.', '새 시험 지형': 'New test terrain',
   '머리줄에서 지도 만들 층을 고르세요.': 'Pick the floor to map in the header.',
   '진행 상황을 확인하는 중…': 'Checking progress…', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.': 'Starting… The robot is turning on mapping.', '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.': 'Could not check the robot status. Save or cancel.',
@@ -1933,8 +1947,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(장소|건물|층)을 만들었습니다\.$/, (m) => `${({'장소':'Place','건물':'Building','층':'Floor'})[m[1]]} created.`],
   [/^«(.*)» (장소|건물|층)을 휴지통으로 옮겼습니다\.$/, (m) => `Moved ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} «${m[1]}» to the trash.`],
   [/^«(.*)» (장소|건물|층)을 되돌렸습니다\.$/, (m) => `Restored ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} «${m[1]}».`],
+  [/^(장소|건물|층) 이름 바꾸기$/, (m) => `Rename ${({'장소':'place','건물':'building','층':'floor'})[m[1]]}`],
   [/^(장소|건물|층) 이름 바꾸기 · (.*)$/, (m) => `Rename ${({'장소':'place','건물':'building','층':'floor'})[m[1]]} · ${m[2]}`],
   [/^장소 (.+)$/, (m) => `Place ${m[1]}`],
+  [/^건물 ([^·]+)$/, (m) => `Building ${m[1]}`], [/^층 (\d+층.*)$/, (m) => `Floor ${m[1]}`],   // W51 고치기 칸 줄 이름표(이름은 그대로)
   [/^(.+) 에 새 (장소|건물|층)$/, (m) => `New ${({'장소':'place','건물':'building','층':'floor'})[m[2]]} in ${m[1]}`],
   [/^([^·]+) 층$/, (m) => `${m[1]} floors`],
   [/^(\d+) 구간$/, (m) => `${m[1]} segment${m[1] === '1' ? '' : 's'}`],   // 지도 고르기 줄의 구간 수(u7 pick unitOf)

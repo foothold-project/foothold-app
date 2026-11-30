@@ -8,7 +8,7 @@ import { inApp } from '../../screens';
 import { useLang, type Lang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
-import { areaText, byLevel, demoBoard, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
+import { areaText, byLevel, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
 import { CloudPreview, type CloudFile } from './cloud-preview';
@@ -101,21 +101,18 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 const ThArt = () => <div className="th empty" data-th-art><svg className="art" data-scan-art viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: SCAN_ART }} /></div>;
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
-/** Register a site, building and first floor. Completed steps stay pinned while a later step is retried. */
-function AddPlace({ cur, cloud, cancel, done, close, again, onBusy }: { cur?: { site: Place['site']; building: Place['building'] }; cloud?: CloudFile;
+/** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 건물은 따로 받지 않는다(등록된 현장처럼 건물 = 현장 이름 · 서버 POST /sites/{id}/floors 가 만듦).
+ *  오른쪽 = 등록하면 왼쪽 목록에 들어갈 모습(이름 · 층) 미리 보기, 3D 지도 파일을 골랐으면 그 파일 미리 보기. 다 된 단계는 다시 시도할 때 그대로 둔다 */
+function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: CloudFile;
   cancel?: AbortSignal; done: (floor: MapFloor, imported: boolean) => void; close: () => void; again: () => void; onBusy: (busy: boolean) => void }) {
-  const next = cur ? Math.max(0, ...cur.building.floors.map((f) => f.level)) + 1 : 1;
   const lang = useLang();
-  const [mode, setMode] = useState<'site' | 'floor'>('site');
-  const [site, setSite] = useState(''), [building, setBuilding] = useState('');
+  const [site, setSite] = useState('');
   const [name, setName] = useState(''), [level, setLevel] = useState('1');
   const [mapTitle, setMapTitle] = useState(() => cloud?.file.name.replace(/\.(pcd|ply)$/i, '').slice(0, 40) ?? '');
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
-  const prog = useRef<{ site?: string; building?: string; floor?: MapFloor }>({});
+  const prog = useRef<{ site?: string; floor?: MapFloor }>({});
   const saving = useRef(false);
-  const known = useRef(new Set(cur?.building.floors.map((f) => f.id) ?? []));
-  const wasCreatingFloor = useRef(false);
-  const title = mode === 'site' ? '새 현장 등록' : '층 추가';
+  const title = '새 현장 등록';
   const n = Number(level);
   const defaultName = lang === 'en' ? mapName(levelName(n), lang) : levelName(n);
   const floorName = name.trim() || levelName(n);
@@ -123,48 +120,29 @@ function AddPlace({ cur, cloud, cancel, done, close, again, onBusy }: { cur?: { 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (saving.current || uncertain) return;
-    const why = (mode === 'site' && (nameError(site) || (building && nameError(building)))) || nameError(name || floorName) ||
+    const why = nameError(site) || nameError(name || floorName) ||
       (!/^\s*-?\d+\s*$/.test(level) || Math.abs(n) > 1000 ? BAD_LEVEL : '') || (cloud && nameError(mapTitle));
     if (why) return setErr(why);
     const progress = prog.current;
-    const parent = mode === 'floor' ? cur?.building.id : progress.building;
-    if (mode === 'floor' && !wasCreatingFloor.current && cur?.building.floors.some((f) => f.level === n)) {
-      return setErr(placeFail(new ApiFail(409, 'FLOOR_LEVEL_EXISTS', ''), 'floors'));
-    }
     saving.current = true; setBusy(true); onBusy(true); setErr('');
     let kind: Kind = 'sites';
     const floorData = { name: floorName, level: n };
     try {
-      if (mode === 'site') {
-        const siteName = site.trim();
-        if (!progress.site) {
-          progress.site = (await api.createSite(siteName, 'REAL', cancel))?.id;
-          if (!progress.site) throw new ApiFail(0, 'BAD_BODY', '');
-        }
-        if (building.trim()) {
-          kind = 'buildings';
-          if (!progress.building) {
-            progress.building = (await api.createBuilding(progress.site, building.trim(), cancel))?.id;
-            if (!progress.building) throw new ApiFail(0, 'BAD_BODY', '');
-          }
-        }
+      if (!progress.site) {
+        progress.site = (await api.createSite(site.trim(), 'REAL', cancel))?.id;
+        if (!progress.site) throw new ApiFail(0, 'BAD_BODY', '');
       }
       kind = 'floors';
       if (!progress.floor) {
-        wasCreatingFloor.current = true;
-        const bid = mode === 'floor' ? parent : progress.building;
         try {
-          const floor = bid ? await api.createFloor(bid, floorData, cancel) : await api.createSiteFloor(progress.site!, floorData, cancel);
+          const floor = await api.createSiteFloor(progress.site, floorData, cancel);
           if (!floor?.id || !floor.building_id) throw new ApiFail(0, 'BAD_BODY', '');
           progress.floor = floor;
         } catch (error) {
           const x = error as ApiFail;
           if (x.code !== 'FLOOR_LEVEL_EXISTS') throw x;
           const tree = await api.sites(cancel);
-          const siteId = mode === 'floor' ? cur?.site.id : progress.site;
-          const registered = tree.items.find((site) => site.id === siteId)?.buildings
-            .filter((building) => !bid || building.id === bid).flatMap((building) => building.floors)
-            .find((floor) => floor.level === n && !known.current.has(floor.id));
+          const registered = tree.items.find((s) => s.id === progress.site)?.buildings.flatMap((b) => b.floors).find((f) => f.level === n);
           if (!registered) throw x;
           if (registered.name !== floorName) { setErr(floorTaken(mapName(registered.name, lang))); return; }
           progress.floor = registered;
@@ -185,7 +163,7 @@ function AddPlace({ cur, cloud, cancel, done, close, again, onBusy }: { cur?: { 
       if (x.code !== 'CANCELED') {
         if (!x.status && kind !== 'floors') {
           setUncertain(true);
-          setErr('등록 결과를 확인하지 못했습니다. 관리 목록에서 현장과 건물을 확인하세요.');
+          setErr('등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.');
         } else setErr(progress.floor ? (x.code === 'STALE' ? '이 층에 이미 지도가 있습니다. 목록에서 확인하세요.'
           : `현장과 층을 저장했습니다. 파일을 올리지 못했습니다. ${x.message}`) : placeFail(x, kind));
       }
@@ -194,34 +172,52 @@ function AddPlace({ cur, cloud, cancel, done, close, again, onBusy }: { cur?: { 
       saving.current = false; setBusy(false); onBusy(false);
     }
   };
-  const switchMode = (m: 'floor' | 'site') => {
-    if (mode === m) return;
-    setMode(m); setName(''); setLevel(String(m === 'site' ? 1 : next)); setErr('');
-  };
   const field = (label: string, value: string, change: (value: string) => void, more: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
     <label className="fh-field u7-register-field"><span>{label}</span><input className="inp" maxLength={128} value={value} onChange={(e) => change(e.target.value)} {...more} /></label>;
-  return <form className="pane u7-register" aria-label={title} data-add-pane onSubmit={save} noValidate>
-    <header><h2 className="ttl">{title}</h2><p className="mu2">{cloud ? '이 지도를 저장할 현장과 층을 정하세요.' : '현장, 건물, 첫 층을 등록한 뒤 지도를 추가하세요.'}</p></header>
-    {!cloud && cur && <div className="seg2" role="group" aria-label="추가할 것">
-      <button type="button" className={mode === 'site' ? 'on' : ''} aria-pressed={mode === 'site'} disabled={busy || uncertain || !!prog.current.site} data-add-mode="site" onClick={() => switchMode('site')}>새 현장</button>
-      <button type="button" className={mode === 'floor' ? 'on' : ''} aria-pressed={mode === 'floor'} disabled={busy || uncertain || !!prog.current.site} data-add-mode="floor" onClick={() => switchMode('floor')}>기존 건물에 층 추가</button>
-    </div>}
-    {mode === 'site' ? <>
-      {field('현장 이름', site, setSite, { autoFocus: true, disabled: busy || !!prog.current.site, placeholder: '예: 큰 공장' })}
-      {field('건물 이름', building, setBuilding, { disabled: busy || !!prog.current.building || !!prog.current.floor, placeholder: site.trim() || mapText('현장 이름과 같음', lang) })}
-    </> : <p className="u7-register-building">{mapName(cur!.building.name, lang)}</p>}
-    <div className="u7-floor-fields">
-      {field('층 이름', name, setName, { disabled: busy || !!prog.current.floor, placeholder: defaultName })}
-      {field('층 번호', level, setLevel, { disabled: busy || !!prog.current.floor, inputMode: 'numeric', maxLength: 6 })}
-    </div>
-    <p className="mu2">지하 1층은 -1을 입력하세요.</p>
-    {cloud && field('지도 이름', mapTitle, setMapTitle, { disabled: busy, maxLength: 40 })}
-    {err && <p role="alert" className="u7-register-error">{err}</p>}
-    <footer className="row">
-      <button type="submit" className="btnp" disabled={busy || uncertain} data-add-save>{busy ? '저장 중…' : cloud ? '등록하고 올리기' : '저장'}</button>
-      <button type="button" className="btns" disabled={busy} onClick={close} data-add-close>취소</button>
-    </footer>
-  </form>;
+  const shown = site.trim() || mapText('새 현장', lang), floorShown = name.trim() ? name.trim() : defaultName;
+  return <>
+    <form className="pane u7-register" aria-label={title} data-add-pane onSubmit={save} noValidate>
+      <header><h2 className="ttl">{title}</h2><p className="mu2">{cloud ? '이 3D 지도를 둘 현장 이름과 층을 정하세요.' : '현장 이름과 첫 층을 정하면 그 층에 지도를 스캔하거나 올릴 수 있습니다.'}</p></header>
+      {field('현장 이름', site, setSite, { autoFocus: true, disabled: busy || !!prog.current.site, placeholder: mapText('예: 큰 공장', lang) })}
+      <div className="u7-floor-fields">
+        {field('층 이름', name, setName, { disabled: busy || !!prog.current.floor, placeholder: defaultName })}
+        {field('층 번호', level, setLevel, { disabled: busy || !!prog.current.floor, inputMode: 'numeric', maxLength: 6 })}
+      </div>
+      <p className="mu2">지하 1층은 -1을 입력하세요. 층은 등록한 뒤 관리에서 더 넣습니다.</p>
+      {cloud && field('지도 이름', mapTitle, setMapTitle, { disabled: busy, maxLength: 40 })}
+      {err && <p role="alert" className="u7-register-error">{err}</p>}
+      <footer className="row">
+        <button type="submit" className="btnp" disabled={busy || uncertain} data-add-save>{busy ? '저장 중…' : cloud ? '등록하고 올리기' : '등록'}</button>
+        <button type="button" className="btns" disabled={busy} onClick={close} data-add-close>취소</button>
+      </footer>
+    </form>
+    {cloud ? <CloudPreview cloud={cloud} /> : <section className="pane u7-register-preview u7-site-preview" aria-label="등록 미리 보기" data-add-preview>
+      <h2 className="ttl">미리 보기</h2>
+      <p className="mu2">등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.</p>
+      <div className="site on" data-add-preview-site><span className="av">{ic(19, PIN)}</span>
+        <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{[placeCount(1, '층', lang), mapText('지도 없음', lang)].join(' · ')}</small></span><span className="mu2">0</span></div>
+      <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b><span className="tag">지도 없음</span></div>
+        <div className="meta"><span>{mapText('다음: 지도 스캔 또는 파일 올리기', lang)}</span></div></div></div>
+      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="등록한 층에서 지도를 추가하세요" why="로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다." />
+    </section>}
+  </>;
+}
+
+/** 「기존 층에 지도 올리기」 층 고르기(시안 u7_1 층 줄 .frow 결): 현장별 층 줄 · 누르면 그 층 올리기 화면. 펼침 목록 · 옛 장소 나무 없음 */
+export function FloorPick({ places, vers, pick }: { places: Place[]; vers: Record<string, MapVersion>; pick: (floor: string) => void }) {
+  const lang = useLang();
+  const sites = [...new Map(places.map((p) => [p.site.id, p.site])).values()];
+  return <div className="u7-floor-pick" role="group" aria-label="지도 올릴 층" data-floor-pick>
+    <p className="mu2">지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.</p>
+    {sites.map((st) => <section key={st.id} aria-label={mapName(st.name, lang)}><div className="h3">{mapName(st.name, lang)}</div>
+      {places.filter((p) => p.site.id === st.id).map(({ building: b, floor: f }) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
+        return <button type="button" key={f.id} className="frow" data-pick-floor={f.id} onClick={() => pick(f.id)}>
+          {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
+          <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><div className="row" style={{ gap: '10px' }}><b>{st.name === b.name ? '' : `${mapName(b.name, lang)} · `}{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : <span className="tag">지도 없음</span>}</div>
+            {x && <div className="meta"><span>{dateOf(x)} · v{x.number}</span><span>{mapText('올리면 새 버전이 됩니다', lang)}</span></div>}</div>
+          {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</button>; })}</section>)}
+    {!places.length && <p className="mu2">지도를 올릴 실제 현장 층이 없습니다. 지도 탭 「추가」 로 새 현장을 먼저 등록하세요.</p>}
+  </div>;
 }
 
 /** 층 겹친 그림(시안 u7_1 가운데 아래 svg 값 그대로): 위층이 위, 고른 층만 민트. 누르면 그 층 */
@@ -270,7 +266,7 @@ export const siteOrder = (sites: MapSite[]) => {
 export function railGroups(sites: MapSite[], blds: { site: Place['site']; building: Place['building'] }[]) {
   const rows = siteOrder(sites).flatMap((st) => blds.filter((x) => x.site.id === st.id).map((x) => ({ site: st, building: x.building, n: x.building.floors.filter((f) => f.approved_version_id).length })));
   // region TEST(시험 · 장애물 경기장 등)는 판이 없어도 위 묶음 · 위 묶음 머리 = 있는 지역 글(국내 · 해외 · 시험 순), 지역 칸이 없으면 빈 머리
-  const late = rows.filter((r) => !r.n && purposeOf(r.site) === 'REAL' && regionKey(r.site) !== 'TEST'), maps = rows.filter((r) => !late.includes(r));
+  const late = rows.filter((r) => !r.n && regionKey(r.site) !== 'TEST'), maps = rows.filter((r) => !late.includes(r));
   const head = ['DOMESTIC', 'OVERSEAS', 'TEST'].filter((k) => maps.some((r) => regionKey(r.site) === k)).map((k) => REGION[k]).join(' · ');
   return [...(maps.length ? [{ head, rows: maps, late: false }] : []),
     ...(late.length ? [{ head: '실제 현장 · 아직 스캔 전', rows: late, late: true }] : [])];
@@ -288,7 +284,7 @@ export function PickU7({ admin, maker, t, places, vers, choose, make, note, mana
   // 머리 「지도 N 개」(시안 u7_1 「지도 8 개」 = 왼쪽 줄 오른쪽 수의 합) = 지도 탭에 보이는 현장들의 판(승인 판)이 있는 층 수
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
-  const demo = !!cur && demoBoard(cur.site, cur.building), none = !!t.tree && !places.length;
+  const none = !!t.tree && !places.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
   const lang = useLang();
@@ -330,21 +326,17 @@ export function PickU7({ admin, maker, t, places, vers, choose, make, note, mana
     {!t.tree && !t.err && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중…</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
         아래 보조 단추(지도 만들기 · 파일 올리기)는 시안 밖 · 새로 그림: 지도 0 개 조직이 지도를 시작할 길(조정 22:27) */}
-    {adding && !manage && <>
-      <AddPlace cur={cur} cloud={cloud} cancel={cancel} close={close} again={t.again} onBusy={setRegistering}
-        done={(f, imported) => { close(); setBid(f.building_id); setFid(f.id); setWhy(''); setAdded(imported ? '3D 지도를 저장했습니다.' : '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.'); }} />
-      {cloud ? <CloudPreview cloud={cloud} /> : <MapEmpty kind="site-registration" className="pane empty u7-register-preview" style={{}}
-        title="등록한 층에서 지도를 추가하세요" why="로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다." />}
-    </>}
+    {adding && !manage && <AddPlace cloud={cloud} cancel={cancel} close={close} again={t.again} onBusy={setRegistering}
+        done={(f, imported) => { close(); setBid(f.building_id); setFid(f.id); setWhy(''); setAdded(imported ? '3D 지도를 저장했습니다.' : '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.'); }} />}
     {none && !manage && !adding && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
-    {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} make={make} admin={admin} onCloud={readyCloud} />
+    {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} make={make} admin={admin} onCloud={readyCloud} onSite={add} />
       : !adding && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>층마다 지도 하나</span></div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); }}>
-            {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} demo={demo} /></div> : <ThArt />}
+            {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta"><span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
@@ -431,8 +423,8 @@ function CloudImport({ admin, onCloud, existing }: { admin: boolean; onCloud: (c
   </div>;
 }
 
-function Manage({ t, lang, vers, ed, make, admin, onCloud }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>;
-  ed: Ed; make: (k: 'robot' | 'file') => void; admin: boolean; onCloud: (cloud: CloudFile) => void }) {
+function Manage({ t, lang, vers, ed, make, admin, onCloud, onSite }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>;
+  ed: Ed; make: (k: 'robot' | 'file') => void; admin: boolean; onCloud: (cloud: CloudFile) => void; onSite: () => void }) {
   const sites = t.tree?.items.filter(ed.own) ?? [];
   const row = { display: 'flex', alignItems: 'center' } as const;
   const tool = (k: 'sites' | 'buildings' | 'floors', x: { id: string; name: string; level?: number }) => <span className="row" style={{ marginLeft: 'auto', gap: '12px', color: 'var(--mu2)' }}>
@@ -441,7 +433,7 @@ function Manage({ t, lang, vers, ed, make, admin, onCloud }: { t: ReturnType<typ
   const add = (label: string, run: () => void) => <span role="button" tabIndex={0} className="mu2" style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--pr3)', cursor: 'pointer' }} onClick={() => !ed.busy && run()}>{label}</span>;
   return <>
     <div className="pane" style={{ left: '348px', top: '160px', width: '760px', bottom: '24px', padding: '22px 20px', overflowY: 'auto' }} aria-label="장소 · 건물 · 층 편집" data-manage-edit>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span>{add('＋ 장소', () => ed.add('sites'))}</div>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span>{add('＋ 장소', onSite)}</div>
       <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>이름 바꾸기 · 삭제는 바로 서버에 저장됩니다. 지운 것은 휴지통에서 되돌립니다.</p>
       {sites.map((s) => <div key={s.id} aria-label={`${mapText('장소', lang)} ${mapName(s.name, lang)}`}>
         <div className="row" style={{ height: '50px', gap: '10px', padding: '0 12px', borderRadius: '12px', background: 'rgba(255,255,255,.04)', marginTop: '14px', fontWeight: 700, fontSize: '14.5px' }}>{ic(18, PIN)}{mapName(s.name, lang)}
@@ -458,8 +450,8 @@ function Manage({ t, lang, vers, ed, make, admin, onCloud }: { t: ReturnType<typ
               <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</div>; })}
           {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}
         {!s.buildings.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 28px' }}>아직 건물이 없습니다.</p>}</div>)}
-      {t.tree && !sites.length && <p className="mu2" style={{ fontSize: '13px', marginTop: '14px' }}>등록된 장소가 없습니다. 「＋ 장소」 로 만드세요. 데모 현장은 보기만 합니다.</p>}
-      <div style={{ marginTop: '16px' }}>{ed.edits}</div>
+      {t.tree && !sites.length && <p className="mu2" style={{ fontSize: '13px', marginTop: '14px' }}>등록된 장소가 없습니다. 「＋ 장소」 로 새 현장을 등록하세요.</p>}
+      {ed.edits}
     </div>
     <div className="pane" style={{ left: '1132px', top: '160px', right: '24px', height: '220px', padding: '22px 22px' }} data-manage-terrain>
       <div className="row" style={{ gap: '10px' }}><span style={{ color: 'var(--pr3)', display: 'flex' }}>{ic(20, MOUNT)}</span><span className="ttl">지형 만들기</span></div>

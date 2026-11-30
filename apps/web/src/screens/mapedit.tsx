@@ -8,9 +8,9 @@ import { mapName } from './u7/map-names';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
-import { FactoryImage, MapFrame, MapImage, toView } from '../mapframe';
+import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
-import { EDIT, KIND, Note, Shapes, ZONE, canon, demoBoard, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
+import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
 import { Hint, Pane } from './mapscen';
 
 type P = [number, number];
@@ -499,9 +499,9 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
-        <MapFrame ref={svg} {...fit} photo={demoBoard(p.site, p.building) ? null : v} noScale={demoBoard(p.site, p.building)} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+        <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
-          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} />{demoBoard(p.site, p.building) && <FactoryImage v={v} />}</>}
+          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
           {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}

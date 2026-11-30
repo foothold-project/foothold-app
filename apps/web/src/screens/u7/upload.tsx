@@ -24,7 +24,7 @@ export function UploadScreen({ label, place, floors = [], pick, back, lock, chil
         aria-label={`${label} 닫기`} aria-disabled={lock || undefined} data-u7-back onClick={() => lock || back()}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
       <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }}>{head ?? (place ? `새 지도 올리기 · ${placeLabel(place, lang)}` : '새 지도 올리기')}</span>
-      {!place && <span className="g dk st" style={{ position: 'relative' }} data-chip="floor">
+      {!place && pick && <span className="g dk st" style={{ position: 'relative' }} data-chip="floor">
         <select className="u7-select" value="" aria-label="지도 올릴 층" onChange={(e) => e.target.value && pick?.(e.target.value)}>
           <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeLabel(x, lang)}</option>)}</select>
         <small>지도 올릴 층</small></span>}
