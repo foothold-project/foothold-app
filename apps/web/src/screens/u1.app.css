@@ -345,3 +345,4 @@
 .u1d .u1-mmap .halo{fill:rgba(24,160,126,.18)}
 .u1d .u1-mmap .cone{fill:rgba(24,160,126,.28)}
 .dv-stage:has(>.u1d .u1-bigmap)>:is(img.dv-video,video){visibility:hidden}
+.u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */

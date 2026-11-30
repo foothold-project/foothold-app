@@ -10,6 +10,8 @@ import { api } from '../api';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
 import { LIDAR_NONE, MAP_NONE } from '../drive';
+import { fitBox } from '../screens/u1mission';
+import driveSrc from '../drive.tsx?raw';
 import { REAR_LABEL } from '../proto/tileview';
 import u1AppCss from '../screens/u1.app.css?raw';
 import type { ScreenState } from '../../../contracts/ts';
@@ -112,8 +114,15 @@ describe('W80 지도 위 표지(시안 u1_1): 승인 판 · 로봇 이름표 · 
     expect($('[data-u1-map-none]')).toBeNull();
     push('r7', LOC(6, 5)); push('r7', LOC(7, 5)); await flush();
     expect($('svg.u1-mmap [data-walk-trail]')!.getAttribute('points')!.split(' ')).toHaveLength(3);
+    // 처음 = 맞춤(조정 15:32): 로봇 · 걸은 길 · 출입 금지(그림 px 50~160 × 40~80)가 상자 안 · 아직 아무 칸도 눌리지 않음
+    const [fx, fy, fw, fh] = $('svg.u1-mmap')!.getAttribute('viewBox')!.split(' ').map(Number);
+    expect(fx).toBeLessThan(50); expect(fy).toBeLessThan(40); expect(fx + fw).toBeGreaterThan(160); expect(fy + fh).toBeGreaterThan(80);
+    expect(fw).toBeLessThan(400);   // 판 전체보다 크게 물러나지 않음
+    expect(btn('로봇').getAttribute('aria-pressed')).toBe('false');
+    click(btn('로봇'));
     expect(btn('로봇').getAttribute('aria-pressed')).toBe('true');
     const follow = $('svg.u1-mmap')!.getAttribute('viewBox');
+    expect(follow).not.toBe([fx, fy, fw, fh].join(' '));
     click(btn('평면'));
     expect(btn('평면').getAttribute('aria-pressed')).toBe('true');
     expect($('svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
@@ -208,5 +217,23 @@ describe('W80 지도 스캔 입구(시안 u14_2)', () => {
     await flush(); await flush();
     expect($('.u142-over .sp')).not.toBeNull();
     expect($('.u1-chip .u1-st')!.textContent).toBe('지도 스캔 중');
+  });
+});
+
+describe('W80 조정 15:32: 처음 맞춤 · 판 밖 바탕 · 어둠 고르개', () => {
+  it('fitBox: 모든 점 + 여백을 담고 화면 비율로 넓힘 · 점이 없으면 판 전체', () => {
+    const v = { width: 240, height: 160, resolution: 0.05 };
+    const [x, y, w, h] = fitBox(v, [[100, 60], [200, 60], [120, 40], [180, 100]], 844 / 390);
+    expect(x).toBeLessThan(100); expect(y).toBeLessThan(40); expect(x + w).toBeGreaterThan(200); expect(y + h).toBeGreaterThan(100);
+    expect(w / h).toBeCloseTo(844 / 390, 5);
+    expect(fitBox(v, [], 2)).toEqual([0, 0, 240, 160]);
+  });
+  it('판 밖 · 지도 칸 바탕은 테마 바탕 토큰(var(--bg)) · 밝은 고정 색 없음', () => {
+    expect(u1AppCss).toMatch(/\.u1d \.u1-bigmap\{[^}]*background:var\(--bg\)/);
+    expect(u1AppCss).toMatch(/\.u1d \.u1-mmap\{background:var\(--bg\)\}/);
+  });
+  it('왼쪽 고르개는 어둠 판에서 오른쪽 단추와 같은 어둠 유리(g dk)', () => {
+    expect(driveSrc).toContain("className={light ? 'g u1-vcol' : 'g dk u1-vcol'}");
+    expect(u1AppCss).toContain('.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]');
   });
 });

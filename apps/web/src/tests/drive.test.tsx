@@ -3056,6 +3056,8 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     act(() => push('r7', { location: { floor_id: 'f1', map_version_id: 'mv-x', x: 5, y: 5, yaw: 0, confidence: 1, updated_at: new Date().toISOString() } } as never));
     const col = $('.u1d .u1-vcol')!;
     expect([...col.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇', '평면', '3D']);
+    expect(btn('로봇').getAttribute('aria-pressed')).toBe('false');   // W80 조정 15:32: 처음 = 맞춤(로봇 · 지점 · 출입 금지가 다 들어옴) · 「로봇」 을 눌러야 따라가기
+    click(btn('로봇'));
     expect(btn('로봇').getAttribute('aria-pressed')).toBe('true');
     expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 25 100 50');   // 로봇(50, 50 px) 둘레 판의 반
     click(btn('평면'));

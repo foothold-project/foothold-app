@@ -282,7 +282,7 @@ function Screen(c: Ctx) {
   const see = r.sim !== true || demo;
   const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDriveFeed(r.id, 'depth', see && view === 'depth', !!r.sim, r.demo === true) };
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
-  const [mview, setMview] = useState<MapSight>('follow'), [can3, setCan3] = useState(false);   // 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 현장 3D 로 그릴 수 있음(MissionMap on3d). 3D 인데 현장 3D 가 없으면 라이다 3D(W80 · GATE 5553bd8e)
+  const [mview, setMview] = useState<MapSight>('follow'), [fit, setFit] = useState(true), [can3, setCan3] = useState(false);   // fit = 처음 열 때 맞춤(로봇 · 길 · 지점 · 출입 금지가 다 들어옴 · 조정 15:32) · 고르개를 누르면 끝   // 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 현장 3D 로 그릴 수 있음(MissionMap on3d). 3D 인데 현장 3D 가 없으면 라이다 3D(W80 · GATE 5553bd8e)
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
@@ -514,15 +514,15 @@ function Screen(c: Ctx) {
     : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
-      <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail} />
+      <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
       {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />
         : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className={light ? 'g' : 'g dk'}><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
     </div>}
-    {mapBig && <div className="g u1-vcol" role="group" aria-label="지도 시점">
+    {mapBig && <div className={light ? 'g u1-vcol' : 'g dk u1-vcol'} role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
         ['3d', '3D', <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>]] as const).map(([v, t, ic]) =>
-        <button key={v} type="button" className="btn" aria-pressed={mview === v} onClick={() => setMview(v)} data-view-3d={v === '3d' ? (can3 ? 'site' : 'lidar') : undefined}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
+        <button key={v} type="button" className="btn" aria-pressed={mview === v && !(fit && v === 'follow')} onClick={() => { setMview(v); setFit(false); }} data-view-3d={v === '3d' ? (can3 ? 'site' : 'lidar') : undefined}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
     </div>}
     {!light && <div className="vig" />}
     <div className="tl">

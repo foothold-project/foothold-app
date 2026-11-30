@@ -92,7 +92,7 @@ export type MapSight = 'follow' | 'top' | '3d';
 /** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
 /** run = null(W80 · 내 로봇 첫 화면 · 임무 없음): 다음 일 판이면 그 경로 · 첫 지점 핀(시안 u1_1 「다음」 핀), 로봇이 선 판이면 지도 · 로봇만.
  *  name = 로봇 이름표(시안 u1_1 로봇 위 이름) · trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 「출입 금지」) */
-export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null, on3d, name, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight; fallback?: ReactNode;
+export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, name, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
   /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void; name?: string; trail?: readonly { x: number; y: number }[] }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false), [lost, setLost] = useState(false);
   useEffect(() => {
@@ -104,7 +104,7 @@ export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null,
   }, [mv]);
   const use3 = !!m && !!v && !bad3 && siteBoard(v);
   useEffect(() => { on3d?.(use3); }, [use3]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const view = sight === '3d' ? 'follow' : sight;
+  const sight: MapSight = sight0 === 'fit' ? 'follow' : sight0, view = sight0 === 'fit' ? 'fit' : sight === '3d' ? 'follow' : sight;
   // 판 그림 1 px 이 화면에서 몇 px 인가(slice). 점 · 글 크기를 화면 px 로 맞춘다(작은 판이 크게 늘어나도 글이 커지지 않게). 못 재면 1
   // asp = 화면 칸 폭 / 높이(못 재면 null). 따라가기 상자는 이 비율로 잡아 slice 가 더 자르지 않게 — 정사각 판 · 넓은 폰에서 로봇 점이 밖으로 나가지 않음(Codex P2)
   const el = useRef<SVGSVGElement>(null), [k, setK] = useState(1), [asp, setAsp] = useState<number | null>(null);
@@ -115,6 +115,8 @@ export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null,
       const cl = (c: number, size: number, full: number) => (size >= full ? c - size / 2 : Math.min(Math.max(c - size / 2, 0), full - size));   // 판보다 큰 쪽은 로봇 가운데
       return [cl(me[0], w, v.width), cl(me[1], h, v.height), w, h];
     })()
+    : view === 'fit' ? fitBox(v, [...(me ? [me] : []), ...(trail ?? []).map((p) => px(v, p.x, p.y)), ...(m?.wps ?? []).filter((w) => w.map_version_id === v.id).map((w) => px(v, w.x, w.y)),
+      ...(v.features?.zones ?? []).filter((z) => z.type === 'NO_GO').flatMap((z) => z.polygon.map(([x, y]) => px(v, x, y)))], asp)
     : [0, 0, v.width, v.height];
   useLayoutEffect(() => {
     const b = el.current?.getBoundingClientRect();
@@ -147,6 +149,20 @@ export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null,
     {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
     {me && name && <text className="lbl me-t" x={me[0]} y={me[1] - 20 / k} textAnchor="middle" style={{ fontSize: `${12 / k}px`, strokeWidth: `${3 / k}px` }} data-me-name>{name}</text>}
   </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
+}
+
+/** 맞춤 상자(W80 · 조정 15:32 · 시안 u1_1 처럼 길이 한눈에): 로봇 · 걸은 길 · 지점 · 출입 금지를 모두 담고 둘레에 여백(폭의 15 % 와 2 m 중 큰 쪽 · 왼쪽 고르개 · 오른쪽 단추가 가리는 몫),
+ *  화면 비율(asp)로 넓혀 slice 가 자르지 않게. 점이 없으면 판 전체 */
+export function fitBox(v: Pick<MapVersion, 'width' | 'height' | 'resolution'>, pts: readonly (readonly number[])[], asp: number | null): [number, number, number, number] {
+  if (!pts.length) return [0, 0, v.width, v.height];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const pad = Math.max(0.15 * Math.max(x1 - x0, y1 - y0), 2 / (v.resolution || 0.05));
+  x0 -= pad * 1.4; x1 += pad * 1.4; y0 -= pad; y1 += pad;   // 가로는 양옆 단추 줄 몫만큼 더
+  let w = x1 - x0, h = y1 - y0;
+  const a = asp ?? w / h;
+  if (w / h < a) { const nw = h * a; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / a; y0 -= (nh - h) / 2; h = nh; }
+  return [x0, y0, w, h];
 }
 
 /** 내 로봇 첫 화면 바탕 판(W80 · 시안 u1_1): 임무 없음 = 다음 일 판(경로 · 첫 지점 핀) → 없으면 로봇이 선 승인 판(층이 있는 위치의 map_version_id · 로봇 탭 useBoard 와 같은 규칙) → 없으면 null(「지도 없음」).
