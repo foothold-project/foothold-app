@@ -1,4 +1,4 @@
-"""찍은 목표점 (약속 판 1.1): posture · action 과 같은 관문으로 에이전트에 넘기고, goal.state 를 화면에 낸다.
+"""찍은 목표점 (약속 판 1.2): posture · action 과 같은 관문으로 에이전트에 넘기고, goal.state 를 화면에 낸다.
 막대 입력 (0 아닌 cmd) 은 진행 중 목표를 HAND 로 끊고, 화면 goal.cancel 은 CANCELLED 로 넘긴다."""
 from dataclasses import replace
 from uuid import uuid4
@@ -36,7 +36,7 @@ def test_goal_is_forwarded_as_agent_goal(relay):
     body = peer.queue.get_nowait()
     assert body == dict(t='goal', request_id='request', lease_id=str(msg.lease_id), goal_id=str(msg.goal_id),
                         frame='map', map_version_id=str(msg.map_version_id), floor_id=str(msg.floor_id),
-                        x=3.2, y=-1.05, yaw=None)
+                        x=3.2, y=-1.05, yaw=None, append=False)
     assert realtime.goals[rid] == str(msg.goal_id)
 
 
@@ -101,6 +101,39 @@ def test_cancel_goes_once_with_reason_and_only_for_the_live_goal(relay):
     assert peer.queue.empty()
 
 
+def test_append_keeps_the_live_list_id(relay):
+    """판 1.2: 이어 붙인 요청은 에이전트에 append=true 로 가고, 서버가 아는 목록 goal_id 는 앞 목록 것 그대로
+    (막대 HAND 취소가 그 목록으로 간다). 가는 목록이 없으면 이어 붙인 요청 id 가 새 목록이다."""
+    realtime, rid, peer, actor, msg = prepare(relay)
+    realtime.send_goal(rid, actor, msg)
+    peer.queue.get_nowait()
+    more = C.ScreenGoal(t='goal', id='r2', robot=rid, lease_id=msg.lease_id, **goal_fields(append=True, x=5.0))
+    realtime.send_goal(rid, actor, more)
+    body = peer.queue.get_nowait()
+    assert body['append'] is True and body['goal_id'] == str(more.goal_id) and body['x'] == 5.0
+    assert realtime.goals[rid] == str(msg.goal_id)
+    realtime.cancel_goal(rid, 'HAND')
+    assert peer.queue.get_nowait() == dict(t='goal.cancel', goal_id=str(msg.goal_id), reason='HAND')
+    realtime.send_goal(rid, actor, more)
+    peer.queue.get_nowait()
+    assert realtime.goals[rid] == str(more.goal_id)
+
+
+def test_live_state_names_the_list_the_agent_runs(relay):
+    """도착과 이어 붙이기가 엇갈려 에이전트가 새 목록을 열면, 그 목록의 moving 이 서버의 진행 목표가 된다."""
+    realtime, rid, peer, actor, msg = prepare(relay)
+    realtime.screens = {}
+    from pydantic import TypeAdapter
+    other = str(uuid4())
+    raw = {'t': 'goal.state', 'goal_id': other, 'state': 'moving', 'reason': None, 'path': None,
+           'remaining_m': 1.0, 'policy': 'start', 'index': 0,
+           'marks': [{'x': 1.0, 'y': 0.0, 'yaw': None, 'state': 'current'}]}
+    realtime.deliver_goal_state(rid, peer, TypeAdapter(C.AgentMessage).validate_python(raw))
+    assert realtime.goals[rid] == other
+    realtime.deliver_goal_state(rid, peer, TypeAdapter(C.AgentMessage).validate_python({**raw, 'state': 'arrived'}))
+    assert rid not in realtime.goals
+
+
 def test_goal_state_reaches_subscribed_screen_and_ends_the_goal(relay):
     realtime, rid, peer, actor, msg = prepare(relay)
     realtime.send_goal(rid, actor, msg)
@@ -122,7 +155,7 @@ def test_goal_state_reaches_subscribed_screen_and_ends_the_goal(relay):
            'remaining_m': 0.0, 'policy': 'start'}
     from pydantic import TypeAdapter
     realtime.deliver_goal_state(rid, peer, TypeAdapter(C.AgentMessage).validate_python(raw))
-    assert put == [(target, {**raw, 'robot': rid, 'robot_id': rid})]
+    assert put == [(target, {**raw, 'robot': rid, 'robot_id': rid, 'marks': None, 'index': None})]
     assert rid not in realtime.goals
 
 

@@ -2805,7 +2805,7 @@ class Realtime:
         self.put(peer, body)
 
     def send_goal(self, rid, actor, msg):
-        """찍은 목표점 (약속 판 1.1): posture · action 과 같은 관문 (조종권 · 실기 승인 · 리모컨 · 인증), 정지 잠김이면
+        """찍은 목표점 (약속 판 1.2): posture · action 과 같은 관문 (조종권 · 실기 승인 · 리모컨 · 인증), 정지 잠김이면
         GOAL_LATCHED, 로봇이 알린 지도 판과 다르면 GOAL_MAP_MISMATCH. 경로 · 속도 · AME-2 목표는 에이전트 몫."""
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
@@ -2820,7 +2820,8 @@ class Realtime:
             raise LeaseError('GOAL_MAP_MISMATCH', '로봇이 다른 지도 판에 있습니다. 지도를 다시 여세요.')
         goals = self.__dict__.setdefault('goals', {})
         self.put(peer, body)
-        goals[rid] = str(msg.goal_id)
+        if not (msg.append and rid in goals):
+            goals[rid] = str(msg.goal_id)  # 판 1.2: 이어 붙이면 목록 goal_id 는 앞 목록 것 그대로
 
     def cancel_goal(self, rid, reason, goal_id=None):
         """진행 중 목표 취소를 에이전트로 (HAND: 막대 입력 · CANCELLED: 화면). 목표가 없으면 아무것도 보내지 않는다."""
@@ -2836,8 +2837,11 @@ class Realtime:
     def deliver_goal_state(self, rid, agent, msg):
         """에이전트의 goal.state 를 그 로봇을 구독한 화면에. 끝난 상태면 서버가 아는 진행 목표를 지운다."""
         goals = self.__dict__.setdefault('goals', {})
-        if msg.state in ('arrived', 'cancelled', 'failed') and goals.get(rid) == str(msg.goal_id):
-            goals.pop(rid, None)
+        if msg.state in ('arrived', 'cancelled', 'failed'):
+            if goals.get(rid) == str(msg.goal_id):
+                goals.pop(rid, None)
+        else:
+            goals[rid] = str(msg.goal_id)  # 에이전트가 지금 도는 목록 (도착과 이어 붙이기가 엇갈려 새로 연 목록 포함)
         body = C.ScreenGoalState(robot=rid, robot_id=rid, **msg.model_dump(exclude={'t'})).model_dump(mode='json')
         for screen in self.screens.values():
             if rid in screen.subscriptions and screen.queue.qsize() < screen.queue.maxsize // 2:
