@@ -541,6 +541,12 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     expect(document.body.textContent).not.toContain('STOP 옆');
     expect(U4_STOP_NOTE).toContain('왼쪽 위');
   });
+  it('W44 조종권을 놓으면(조종 끝내기 · 실서버 K-06) STOP 입력 0 안내 「잠금을 푼 뒤 다시 누르세요」 는 사라짐', () => {
+    stopNow(true);
+    expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
+    act(() => { w.recv(leaseA('r7', null, null, 'request')); });
+    expect(document.body.textContent).not.toContain(U4_STOP_NOTE);
+  });
   it('잠김인데 stop_applied 가 true 가 아님(false · 없음) → 둘째 줄은 「정지 잠금」 · 「정지됨」 없음(Codex P2)', () => {
     for (const v of [false, null]) {
       const { line } = stopNow(v);
