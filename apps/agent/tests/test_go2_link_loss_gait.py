@@ -408,10 +408,10 @@ def test_lease_link_drop_server_talking_robot_stands_no_stop_move_no_latch():
     assert not sink.latched and sink.lock_notice is None
 
 
-# reviewer 권장 U6/U10: 서버 침묵 → 다시 걷기 → 두 번째 침묵. 첫 침묵의 시계가 남아 두 번째에 일찍 잠그지 않는다.
+# reviewer 권장 U6: 서버 침묵 → 손으로 다시 걷기 → 두 번째 침묵. 첫 침묵의 시계가 남아 두 번째에 일찍 잠그지 않는다.
 
 @pytest.mark.parametrize('first_moving', [False, True])
-def test_second_silence_does_not_stop_early_from_first_clock(monkeypatch, first_moving):
+def test_u6_walk_again_clears_clock_second_silence_not_early(monkeypatch, first_moving):
     rig, sink = walking(monkeypatch)
     robot_moves(rig, first_moving)
     first_zero_at(rig, sink)
@@ -437,3 +437,46 @@ def test_second_silence_does_not_stop_early_from_first_clock(monkeypatch, first_
             stop_at = rig.clock()
             break
     assert stop_at is not None and stop_at - zero_at >= 1., (zero_at, stop_at)
+
+
+# reviewer 권장 U10: 조종권이 링크 쪽으로 내려감 (Move(0) 시계 켬) → 1 s 전에 잠금 없이 조종권이 돌아옴 · 손 조종 없이
+# 0 만 → 서버 침묵. 조종권이 바뀔 때 시계를 지우지 않으면 침묵 쪽은 「None 일 때만」 켜므로 지난 시계로 1 s 를
+# 기다리지 않고 StopMove · 잠금한다. 다시 걷지 않아 손 조종 쪽 지우기 (U6) 는 대신 잡지 못한다.
+
+def test_u10_lease_back_clears_clock_later_silence_not_early():
+    from test_go2_input_gap import server_moving
+    from test_go2_feedback import low, sport
+    now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    count = [1000]
+    def step(moving):
+        now.value += .05
+        count[0] += 1
+        session.feedback.lowstate(low(count[0], dq=1. if moving else 0.))
+        session.feedback.sportmodestate(sport(count[0], velocity=(.5, 0., 0.) if moving else (0., 0., 0.)))
+        session.feedback.consume(client)
+        client._emit(session.tick())
+        sink.drain()
+        sink.check_watchdog()
+    session.link_lost = True   # 조종권만 링크 쪽으로 내려감
+    client._emit(session.tick())
+    assert sink._zero_since is not None and sink._gait_hold and not sink.latched
+    step(False)
+    session.link_lost = False   # 잠금 없이 돌아옴 (조종권 바뀜)
+    client._emit(session.tick())
+    assert sink._app_control and not sink.latched
+    for seq in range(10, 14):   # 손 조종 없이 0 만 (로봇은 섬)
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[0., 0., 0.])
+        step(False)
+    assert not sink.latched and not [c for c in normal.calls + emergency.calls if c[0] == 'StopMove']
+    normal.calls.clear()
+    emergency.calls.clear()
+    zero_at = stop_at = None
+    for _ in range(40):   # 서버 침묵 · 로봇은 움직임
+        step(True)
+        lane = normal.calls + emergency.calls
+        if zero_at is None and ('Move', ZERO) in lane:
+            zero_at = now()
+        if ('StopMove', ()) in lane:
+            stop_at = now()
+            break
+    assert zero_at is not None and stop_at is not None and stop_at - zero_at >= 1., (zero_at, stop_at)
