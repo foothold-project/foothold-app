@@ -3,6 +3,7 @@
 // 정지: 서버가 이미 STOP 을 걸었다. 화면도 기존 rt.stop 을 한 번 더 보낸다(정지는 겹쳐도 안전 · 정지 줄이 기존 길로 뜸).
 // 이동: 기존 조종 틱(serverdrive · drive 의 rt.cmd 50 ms)이 duration_s 동안 이 축을 쓰고 그 뒤 0. STOP · 새 말 · 손 입력이 오면 버린다.
 // 임무 재개 · 복귀 = ScreenRunControl(rt.run) · 앉기 · 일어서기 = ScreenPosture(rt.posture). 조종권이 없으면 기존 안내 글.
+import { eulReul } from './fake';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
@@ -160,14 +161,14 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
     const run = l.state?.run;
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     if (!run) return `${h} · ${name}: 진행 중인 임무가 없습니다`;
-    return rt.run(id, v.run_op, { run_id: run.run_id }) === false ? `${h} · ${name}: 서버 연결을 확인하세요` : `${h} · ${name}을 보냈습니다`;
+    return rt.run(id, v.run_op, { run_id: run.run_id }) === false ? `${h} · ${name}: 서버 연결을 확인하세요` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
   if (v.posture) {
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     let sent = false, why: string | null = null;
     rt.posture(id, v.posture, (w) => { if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
     sent = true;
-    return why ? `${h} · ${name}: ${why}` : `${h} · ${name}을 보냈습니다`;
+    return why ? `${h} · ${name}: ${why}` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
   return h;
 }

@@ -16,6 +16,7 @@ export type TileLook = {
   /** 멈춘 로봇 바닥 표시(시안 u5_1 pad()): 충전 = 초록 고리 두 겹 · 점검 = 회색 네모 두 겹. 점 바닥(임무 밖)일 때만 */ pad?: TilePad;
   /** 숨 쉬듯 몸통이 아주 작게 오르내림: 임무 전 시뮬 로봇만(실기 · 데모는 실제 자세만) */ breathe?: boolean;
   /** 사람이 끌어 옮긴 몫(orbit3 · 로봇 탭 조종 큰 보기 · 팀장 11/30 17:24 10 · W95): 기본 시점(뒤 2 m 따라가기) 위에 얹어 로봇 둘레로 돎 · 따라가면서도 그대로 */ orbit?: Orbit3;
+  /** 사람이 돌린 시점을 땅에 붙잡음(mai 18:18 (3) · W98): 참이면 로봇이 돌아도 시점 각도는 그대로(로봇 자리만 따라감) · 거짓이 되는 판에 그동안 쌓인 몫을 bake 로 돌려줌(컷 없이 「뒤 2 m」 로 날아옴) */ hold?: boolean; bake?: (dAz: number) => void;
   /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
 };
 /** 날아오기 시간(ms)과 시작 자리: Go2 앞 카메라(머리 앞 · 높이 0.36 m)에서 앞을 봄. 로봇은 +z 를 본다(정면 시점 = +z 1.25 m) */
@@ -30,7 +31,9 @@ export function flyCam(k: number, to: THREE.Vector3, look: THREE.Vector3) {
 export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
-type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number } };
+type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null };
+/** 붙잡은 시점의 돌림 몫(mai 18:18 (3)): 현장은 -rot 로 돌므로 카메라 둘레 각에 -(rot - rot0) 를 더하면 땅에서 본 시점 각도가 그대로 */
+export const heldAz = (rot: number, rot0: number) => -(rot - rot0);
 /** 서버 위치 · yaw 를 부드럽게 따라감(시안 site3d.js 돌기 곡선: 한 프레임에 남은 차 × dt × 6 · 방향은 짧은 쪽). 5 m 넘게 뛰면(다시 잡힘) 바로 옮김.
  *  travel = 실제로 간 거리 누적(바닥 점이 이만큼 흐름 · 서 있으면 멈춤) */
 export function follow(cur: Held | null, to: Pose, dt: number): Held {
@@ -276,7 +279,10 @@ class Tiles {
         const k = v.ray?.k ?? 1;
         if (k < 1) { this.cam.position.sub(HEAD).multiplyScalar(k).add(HEAD); this.cam.lookAt(0, ty, 0); }
       } else v.ray = undefined;
-      if (look.orbit && look.orbit !== ORBIT0) { const o = orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, look.orbit); this.cam.position.copy(o.cam); this.cam.lookAt(o.look); }
+      let orb = look.orbit;
+      if (look.hold && p) { if (v.rot0 == null) v.rot0 = p.rot; orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + heldAz(p.rot, v.rot0) }; }
+      else if (v.rot0 != null) { const d = p ? heldAz(p.rot, v.rot0) : 0; v.rot0 = null; if (d) { look.bake?.(d); orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + d }; } }
+      if (orb && orb !== ORBIT0) { const o = orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, orb); this.cam.position.copy(o.cam); this.cam.lookAt(o.look); }
       if (look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
       this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름

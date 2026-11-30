@@ -67,7 +67,7 @@ describe('임무 실행 단추', () => {
     expect(btn('실행')).toBeUndefined();
     click('다시 시작');
     expect(w.of('unlock')).toHaveLength(0);
-    expect(box.querySelector('[data-restart-ask]')?.textContent).toContain('K-01을 일으킬까요?');
+    expect(box.querySelector('[data-restart-ask]')?.textContent).toContain('K-01 을 일으킬까요?');
     click('취소');
     expect(box.querySelector('[data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);

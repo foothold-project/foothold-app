@@ -149,7 +149,7 @@ function placed(label: string) {
   const dock = $('[data-u4-zdock]')!;
   for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
   for (const b of $$('[data-u4-resume],[data-u4-run-pause]')) expect(!!b.closest('[data-u4-zdock] [data-u4-vgos]'), `${label}: ${b.textContent}`).toBe(true);   // W95 GUARD 3: 이어 가기 · 일시정지도 오른쪽 아래 임무 묶음(옛 lead 13:40 카드 안)
-  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
+  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive],[data-u4-letgo]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
   expect(order[order.length - 1], label).toBe('stop'); expect(order, label).toContain('drive');
@@ -202,6 +202,28 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     check('멈춘 임무');
     expect($('[data-u4-run-abort]')).toBeNull();   // 임무 카드에 「취소」 를 또 두지 않음(W37 · 같은 일 한 자리 · SCREEN-SPEC R08)
     click($('[data-u4-abort]')!); check('멈춘 임무 · 취소 확인 줄');
+  });
+  it('[GUARD 5d890ced 3] 내 조종권으로 도는 임무(MOVING) 큰 보기 = 일시정지 · 임무 취소 · 충전 자리로 복귀 한 묶음 · 복귀는 run.control op return', () => {
+    mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7');
+    begin(); unlock(); zoomIn();
+    act(() => { push('r7', { ...MOVING, latched: false }); }); tick(100);
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['일시정지', '임무 취소', '충전 자리로 복귀']);
+    check('도는 임무 · 내 조종권');
+    const n0 = w.sent.length;
+    click($('[data-u4-return]')!);
+    const m = w.sent.slice(n0).map((x) => (typeof x === 'string' ? JSON.parse(x) : x) as { t: string; op?: string; run_id?: string }).find((x) => x.t === 'run.control');
+    expect(m?.op).toBe('return'); expect(m?.run_id).toBe('run1');
+  });
+  it('[GATE 5d890ced 2] 실기 큰 보기 카메라 = 받은 영상 · 끌어 돌리기 칸과 「뒤 2 m」 없음 · 시뮬 큰 보기는 3D(끌기 · 「뒤 2 m」 있음)', () => {
+    mount('u-park', R7()); serve('r7');
+    begin(); unlock(); zoomIn();
+    expect($('.mapv[data-u4-big="rgb"]')).not.toBeNull();
+    expect($('[data-u4-rear]')).toBeNull(); expect($('[data-u4-rear-back]')).toBeNull();
+  });
+  it('[GATE 5d890ced 2] 시뮬 큰 보기 카메라 = 3D(끌어 돌리기 칸 · 「뒤 2 m」 있음)', () => {
+    mount('u-park', R7({ sim: true })); serve('r7');
+    begin(); unlock(); zoomIn();
+    expect($('[data-u4-rear]')).not.toBeNull(); expect($('[data-u4-rear-back]')).not.toBeNull();
   });
   it('임무 중(예약 임무가 쥠 · 걷는 중)', () => {
     mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7', { latched: false, ...MOVING, speed: 0.5 });

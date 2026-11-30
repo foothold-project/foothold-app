@@ -93,7 +93,7 @@ describe('W68 로봇 탭 「지도 위치 맞추기」 단추', () => {
     expect(openBtn()!.dataset.u4AlignOpen).toBe('first'); expect(text(openBtn())).toBe('지도 위치 맞추기');
     expect(openBtn()!.parentElement).toBe($('[data-u4-loc]')!.parentElement);   // 그 글 자리(3D 칸 아래 줄) 안
     act(() => { push('r7', { location: ON_V1({ confidence: 0.9 }) } as never); }); await flush();
-    expect(text(openBtn())).toBe('다시 맞추기'); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
+    expect(text(openBtn())).toBe('위치 추정 켜짐'); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');   // W98: 맞춤이 좋으면 위치 표지가 단추
   });
   it('시뮬 · 데모 로봇에는 단추 없음(서버가 REAL 만 받음)', async () => {
     for (const p of [{ sim: true }, { demo: true }] as Partial<Robot>[]) {

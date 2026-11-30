@@ -124,7 +124,8 @@ export const postureWhy = (name: ScreenAction['action'], posture: string | null 
   posture === 'SITTING' ? (name === 'RiseSit' ? '' : ACT_SITTING) : posture === 'LYING' && name !== 'StandUp' ? ACT_LYING : posture === 'UNKNOWN' || posture === 'TRANSITIONING' ? ACT_POSE_UNKNOWN : '';
 
 /** 「다시 시작」 확인 창 글(시안 u4_10 · 폰 실기 조종 u1 도 같은 글). 일어서기 = 잠금 해제(rt.unlock) 한 번 */
-export const RESTART_ASK = (name: string) => `${name}${eulReul(name)} 일으킬까요?`;
+/** 이름이 한글로 끝나지 않으면 조사 앞 한 칸(시안 u4_10 · u1 「K-01 을 일으킬까요?」 · W98) */
+export const RESTART_ASK = (name: string) => `${name}${/[가-힣]$/.test(name) ? '' : ' '}${eulReul(name)} 일으킬까요?`;
 export const RESTART_TEXT = '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';
 /** 폰 u1_6 은 시안 글 「스틱과 동작」(폰은 화면 스틱 · PC u4_10 은 「조종과 동작」 · GATE 208d5a68) */
 export const RESTART_TEXT_PHONE = '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';

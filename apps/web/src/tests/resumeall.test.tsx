@@ -728,7 +728,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
   it('「복귀」 실기는 확인 창 「일으킬까요?」 뒤 · 창에서 일어서기 → op return', () => {
     u4(R('k1', {}), true, true);
     click($('[data-u4-return]')!); tick(10);
-    expect($('[data-u4-restart-ask] .ttl')!.textContent).toBe('K1을 일으킬까요?');
+    expect($('[data-u4-restart-ask] .ttl')!.textContent).toBe('K1 을 일으킬까요?');
     click($('[data-u4-restart-go]')!); walk(800);
     expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
   });
@@ -737,6 +737,34 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
     expect($('[data-u4-resume]')?.textContent).toBe('임무 이어 가기');
+  });
+  it('[mai 18:18 (1)] 잠김 중 내 조종권: 주 단추 「조종 시작」 아래 「조종 놓기」 · 누르면 lease.release 한 번(unlock 없음) · 남의 조종권 없을 때는 없음', () => {
+    u4(R('s1', { sim: true, demo: false }));
+    expect($('[data-u4-letgo]')).toBeNull();   // 쥐지 않음: 놓을 것 없음
+    act(() => root?.unmount()); root = null; box.remove();
+    u4(R('s1', { sim: true, demo: false }), false, true);
+    const g = $('[data-u4-letgo]')!;
+    expect(g.textContent).toBe('조종 놓기');
+    expect(g.previousElementSibling).toBe($('[data-u4-drive-unlock]'));   // 주 단추 바로 다음(아래)
+    const u0 = of('s1').filter((x) => x === 'unlock').length;
+    click(g); tick(50);
+    expect(of('s1').filter((x) => x === 'lease.release').length).toBe(1);
+    expect(of('s1').filter((x) => x === 'unlock').length).toBe(u0);
+    expect($('[data-u4-letgo]')).toBeNull();
+  });
+  it('[mai 18:18 (4)] 임무를 이어 간 뒤 큰 보기에서 「조종 끝내기」 = 조종 전 보통 보기(큰 보기 닫힘)', () => {
+    u4(R('s1', { sim: true, demo: false }), false, true);
+    act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
+    tick(300);
+    click($('[data-u4-resume]')!); tick(300);
+    act(() => { push('s1', { run: { ...(PAUSED('s1').run as object), status: 'MOVING' } } as Partial<ScreenState>); }); tick(50);
+    if (!$('.right[data-u4-zoom]')) act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }); tick(50);   // 받으면 이미 큰 보기(조종 큰 보기)
+    expect($('[data-u4-zoom]')).not.toBeNull();
+    const end = $('[data-u4-drive="mine"]')!; expect(end.textContent).toBe('조종 끝내기');
+    click(end); tick(50);
+    expect(of('s1')).toContain('lease.release');
+    expect($('[data-u4-zoom]')).toBeNull();
+    expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');
   });
 });
 
