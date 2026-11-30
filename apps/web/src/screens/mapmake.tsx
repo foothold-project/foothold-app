@@ -85,6 +85,10 @@ export const postFail = (j: MappingPostJob) => {
 export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state,
   j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : ''].filter(Boolean).join(' · ');
 export const splatNone = (j: MappingPostJob | null | undefined) => !!j && (j.splat?.status === '미구현' || (j.stages?.SPLAT === 'SKIPPED' && !j.splat));
+/** 동작 답을 받기 전에 로그인 세션 신호가 거둬짐(W134) — 화면이 남아 있으면 이 한 줄 */
+export const CUT = '답을 받기 전에 요청이 끊겼습니다. 상태를 다시 확인합니다.';
+/** 누른 동작에 넘길 세션 신호: 이미 거둬진 옛 신호면 넘기지 않는다(보내기 전에 CANCELED 로 조용히 사라지던 길 · W134) */
+export const liveSig = (s?: AbortSignal) => (s?.aborted ? undefined : s);
 export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
 /** SAVED 알림 글 — 시뮬 지형은 저장 뒤 따로 만든다(terrain_status) */
 const savedText = (p: MappingProgress) => (p.terrain_id || p.terrain_status === 'READY' ? MADE
@@ -198,6 +202,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const [rid, setRid] = useState(() => (mine.find((r) => r.online && r.owner === user.id) ?? mine.find((r) => r.online) ?? mine[0])?.id ?? ''), robot = mine.find((r) => r.id === rid);
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null), [poll, setPoll] = useState(''), [ask, setAsk] = useState(false), [stale, setStale] = useState(false);
+  const inflight = useRef(0);   // 답을 기다리는 동작 수(취소는 저장과 겹칠 수 있음 · 다 끝나야 busy 풀림)
   const [link, setLink] = useState(0), lost = useRef(false);   // 조회가 끊겼다 이어지면 link+1 — 3D 칸을 처음부터 다시 받는다(slammap)
   const madeRef = useRef(made); madeRef.current = made;
   // 데모 층 · 데모 로봇 = 서버 대신 그 층 승인 지도 재생(같은 계약 모양 · W132). 판은 부를 때 읽음
@@ -227,7 +232,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     };
     go();
     return () => { ac.abort(); clearTimeout(t); cancel?.removeEventListener('abort', off); };
-  }, [rid, n, src]);
+  }, [rid, n, src, cancel]);   // 세션 신호가 바뀌면(다시 로그인) 새 신호에 묶는다
   // 완료는 서버 값만으로: 이 층·이 세션의 SAVED + map_version_id 이고, 그 판이 아직 화면에 반영되지 않았으면(승인 판이 아님·목록에 없거나 승인 상태) 알린다.
   // 저장 응답이 끊겼거나 창을 닫았다 다른 층을 거쳐 돌아와도 같은 판정. 다른 층 SAVED 는 소모하지 않는다. RECEIVED_ONLY 는 창 안 안내로(닫지 않음)
   // 저장 뒤 서버 후처리(A1): 이 층 SAVED 세션의 GET .../post 를 1초마다(끝남 · 실패 · 일 없음까지). undefined = 아직 모름
@@ -262,8 +267,8 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const retry = async () => {
     if (busy || !sid) return;
     setBusy(true); setPostMsg('');
-    try { setPost(await src.slamPostRetry(rid, sid, cancel)); setPn((k) => k + 1); }
-    catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setPostMsg(actFail(f)); }
+    try { setPost(await src.slamPostRetry(rid, sid, liveSig(cancel))); setPn((k) => k + 1); }
+    catch (e) { const f = e as ApiFail; setPostMsg(f.code === 'CANCELED' ? CUT : actFail(f)); }
     finally { setBusy(false); }
   };
   // 후처리 끝(DONE) = 서버가 만든 승인 판을 엶(u7_3 · u7_4 · A1-4)
@@ -282,19 +287,18 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     if (id !== approved && (!v || v.status === 'APPROVED')) madeRef.current(id, savedText(prog!));
   }, [prog, list, approved, post]);
   const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
-    if (busy) return;
-    setBusy(true); setMsg(null); setAsk(false);
+    if (busy && op !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
+    inflight.current++; setBusy(true); setMsg(null); setAsk(false);
     try {
-      const x = await src.slamDo(rid, op, op === 'start' ? { floor_id: floor, source: 'point_lio' } : { session_id: prog!.session_id }, cancel);
+      const x = await src.slamDo(rid, op, op === 'start' ? { floor_id: floor, source: 'point_lio' } : { session_id: prog!.session_id }, liveSig(cancel));
       if (op === 'start') setStale(false);
       if (op === 'cancel') { setMsg({ text: '지도 만들기를 취소했습니다.', ok: true }); }
       setProg(x); setScanning(rid, SCAN_LIVE.has(x.status));
     } catch (e) {
       const f = e as ApiFail;
-      if (f.code === 'CANCELED') return;
       if (f.code === 'STALE') setStale(true);
-      setMsg({ text: actFail(f) });
-    } finally { setBusy(false); setN((k) => k + 1); }   // 성공·실패 모두 서버 상태를 다시 받는다(409 세션 어긋남 등)
+      setMsg({ text: f.code === 'CANCELED' ? CUT : actFail(f) });   // 거둠도 글 한 줄(로그아웃이면 화면이 이미 내려가 보이지 않음)
+    } finally { if (--inflight.current <= 0) { inflight.current = 0; setBusy(false); } setN((k) => k + 1); }   // 성공·실패 모두 서버 상태를 다시 받는다(409 세션 어긋남 등)
   };
 
   const open = !!prog && (OPEN.has(prog.status) || notStarted(prog)), here = open && prog!.floor_id === floor;
