@@ -28,8 +28,9 @@ BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
 # 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
 # 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
 # feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
+# agent_connected · agent_disconnected · agent_silent: 서버가 연결이 바뀌거나 끊겨 보낸 원인 (사람 STOP 아님, mai 12/01 01:36).
 RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport_closed', 'shutdown',
-                                   'approval_replaced'})
+                                   'approval_replaced', 'agent_connected', 'agent_disconnected', 'agent_silent'})
 
 
 class _SafetyLog:
