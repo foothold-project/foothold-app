@@ -105,7 +105,9 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
         client._emit(session.transport_closed(1006, retry=True))
     sink.check_watchdog()
     sink.drain()
-    assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강은 지금처럼 StopMove 까지
+    expected = [('Move', ZERO), ('StopMove', ())] if release == 'lease' else [('Move', ZERO)]
+    assert normal.calls == emergency.calls == expected
     sample(session.feedback, client, 100)
     sink.check_watchdog()
     sink.drain()
@@ -118,7 +120,7 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
         sink.apply(MotionCommand('stop', stop_generation=seq), source='server', operator_stop=False)
         sink.drain()
         sink.check_watchdog()
-    assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]
+    assert normal.calls == emergency.calls == expected
 
 
 @pytest.mark.parametrize('failure', [3104, 3102, 'exception'])

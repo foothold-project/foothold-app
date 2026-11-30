@@ -260,7 +260,8 @@ def test_automatic_renewal_past_thirty_minutes_keeps_sink_lease_and_latch():
     assert len(saved) == 63  # Every fresh expiry is durable, including renewals.
     session.transport_closed(1006, retry=True)
     assert gate.active is None and session.lease_id is None and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 소켓 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
+    assert made[0][1].calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in made[0][1].calls
 
 
 @pytest.mark.parametrize('failure', ['nic', 'serial', 'too_far', 'expired', 'feedback', 'disconnect'])
@@ -295,7 +296,11 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
     assert gate.active is None and old_sink.latched and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    if reason in ('disconnect', 'transport', 'link-lost'):
+        # 링크 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
+        assert made[0][1].calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in made[0][1].calls
+    else:
+        assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
     assert not session.lease_confirmed and session.lease_id is None
     wall.value = 1000; now.value = 0; nic_ok[0] = True
     client._emit(session.connect())

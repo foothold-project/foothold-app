@@ -29,6 +29,9 @@ from foothold_agent.phone.tickets import json_object
 from .pairing import timestamp
 from .storage import valid_serial
 
+# 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
+LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
+
 
 class SerialUnavailable(PermissionError):
     pass
@@ -347,6 +350,8 @@ class Gate:
         self.remember = remember
         self.deadline = float('-inf')
         self.epoch = 0
+        # 마지막으로 거둔 출력이 링크 끊김 때문이었다: 다시 붙어 만든 새 출력의 첫 정지도 Move(0) 만 (걸음 모드 유지)
+        self.link_revoked = False
         # Even a failed unlock query followed by a successful background check
         # between loop ticks must revoke the old motion approval and lease.
         self.identity_epoch = 0 if getattr(inputs, 'mac_identity', None) is None else inputs.mac_identity.failure_epoch
@@ -427,6 +432,12 @@ class Gate:
                 for boundary in (active.sink.client, active.sink.emergency_client):
                     if isinstance(boundary, SportBoundary):
                         boundary.revoke()
+                # 링크 끊김은 Move(0) 로 서기만 (걸음 모드 유지 · mai 12/01 03:30). 사람 STOP · 특수 동작은 sink 가 가린다.
+                # 링크 아닌 사유 (승인 만료 · NIC · 신원 ...) 는 앞선 입력 끊김이 있었어도 지금처럼 StopMove 까지.
+                self.link_revoked = cause in LINK_STOP_CAUSES
+                link_stop = getattr(active.sink, 'link_stop', None)   # 가짜 · 다른 출력 (ROS 등) 에는 없다
+                if link_stop is not None:
+                    link_stop(self.link_revoked)
                 # STOP/zero on the independent SDK lane before closing workers.
                 try:
                     active.sink.apply(MotionCommand('stop'), source='server')
@@ -495,6 +506,9 @@ class Gate:
             return
         feedback = self.inputs.feedback
         sink = sink_factory(*clients, phone_watchdog=True)
+        if self.link_revoked and hasattr(sink, 'link_stop'):
+            self.link_revoked = False
+            sink.link_stop()   # 끊김 뒤 다시 붙음: 새 출력의 기동 정지도 Move(0) 만 (사람 STOP 이면 ServerSink 가 지운다)
         if isinstance(self.inputs, Inputs):
             self.lock_evidence.update(output_input=None, watchdog_input=None, server_source=False)
             sink.lock_evidence = self.lock_evidence

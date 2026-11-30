@@ -211,6 +211,12 @@ class Go2Sink:
         # 넘김 정지 (조종권만 놓음: 넘김 · 권한 확인 늦음 · 화면 닫힘) 로 잠근 출력 (app-lx 12/01 02:25). 조용히 창의
         # 정지 출력은 지금처럼 내되, 피드백의 stop_requested 로 세션을 잠그지 않고 새 lease 가 오면 「조종 시작」 없이 푼다.
         self._handover_hold = False
+        # 링크 끊김 · 서버 침묵 정지 (mai 12/01 03:30 · 팀장 00:22 「그냥 서 있으면 된다」): Move(0) 만 내고 StopMove 는
+        # 보내지 않는다. StopMove 는 순정 걸음 (Classic 2010) 을 기본 (100) 으로 풀기 때문이다 (12/01 03:13 실기).
+        # 사람 STOP · 조종권 빼앗김 · 특수 동작 (actions · posture · chain) 중이면 켜지 않거나 끈다.
+        self._gait_hold = False
+        # 특수 동작을 본 뒤 아직 손 조종으로 다시 움직이지 않았다: 동작 취소 (STOP 이 먼저 거둠) 뒤에 온 끊김도 StopMove
+        self._special_recent = False
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -232,6 +238,10 @@ class Go2Sink:
                     self._neutral_required = True
                 self._handover_hold = False
                 if not active and previous is True:
+                    # 링크 쪽 하강만 걸음 유지 정지 (Move(0) 만). 넘김 · 빼앗김 (연결된 채 lease 하강) 은 지운다.
+                    link_down = not session.connected or session.link_lost or session.reconnect_required
+                    self._gait_hold = bool(link_down and not session.operator_stop
+                                           and not self._operator_stop and not self._special_busy())
                     self._cancel_runner_gait()
                     # 세션이 연결된 채 잠기지 않고 조종권만 놓았으면 넘김이다 (팀장 규칙: 잠금은 사람 STOP 과 빼앗김만).
                     # 사람 STOP · 빼앗김 (세션 잠금) · 실행기 걸음 끊기 (_operator_stop) · 링크 끊김은 지금처럼 잠금.
@@ -246,6 +256,23 @@ class Go2Sink:
                     self._stop_requested.set()
                 logging.getLogger(__name__).warning('GO2_QUIET %s', '조용히 끝' if active else '조용히 시작')
             return session.operator_stop or (active and not self._remote_active())
+
+    def _special_busy(self):
+        # Caller owns the memory lock. 특수 동작 (actions · posture · chain) 중이면 정지는 StopMove 로 끝낸다.
+        return self._posture is not None or self.actions.busy or self.chain.active
+
+    def link_stop(self, hold=True):
+        """setup Gate 가 출력을 거둘 때 먼저 부른다. hold (링크 끊김 link_lost · transport_closed · connection_changed) 면
+        뒤따르는 STOP · close 정지는 Move(0) 만 (걸음 모드 유지). 사람 STOP · 특수 동작 중이면 StopMove 그대로.
+        hold 거짓 (링크 아닌 사유) 이면 앞선 입력 끊김의 걸음 유지도 지워 지금처럼 StopMove 까지 낸다."""
+        with self._lock:
+            self._gait_hold = bool(hold and not self._operator_stop and not self._special_busy())
+
+    def _zero_only(self):
+        # Caller owns the memory lock.
+        if self._special_busy():
+            self._special_recent = True
+        return self._gait_hold and not self._special_recent
 
     def _remote_active(self):
         # Caller owns the memory lock. A takeover invalidates even commands
@@ -606,6 +633,8 @@ class Go2Sink:
         # 조종 끝은 서버 몫이고 여기서는 0 을 유지할 뿐이다. STOP 잠금은 앱 STOP 과 조종권 회수 때만.
         if self.pending != ZERO or self._source_received is not None:
             emit('stop', 'output_input_stale')
+        if not self._operator_stop and not self._special_busy():
+            self._gait_hold = True   # 입력 끊김 (서버 침묵) 정지도 Move(0) 만
         self.pending = self._ramp_velocity = ZERO
         self._ramp_at = (self.now(),) * 3
         self.generation += 1   # 진행 중 Move 의 세대를 끊고 두 길 정지 출력을 새로 낸다
@@ -678,11 +707,14 @@ class Go2Sink:
         with self.lock_log.after_unlock() as emit, self._lock:
             if self._closed.is_set() or self.error is not None:
                 raise OutputError('adapter closed or failed')
+            if self._special_busy():
+                self._special_recent = True   # STOP 이 동작을 거두기 전에 본다
             # STOP dominates every source; source arbitration is not an auth gate.
             if command.kind == 'stop':
                 if operator_stop:
                     self._operator_stop = True
                     self._wait_operator_neutral = True
+                    self._gait_hold = False   # 사람 STOP 은 StopMove
                 if self._app_control is False and not self._operator_stop:
                     return  # a release window is created only by a lease falling edge
                 # Unclassified adapter calls retain their conservative STOP output.
@@ -787,6 +819,9 @@ class Go2Sink:
                 # the target on every tick without restarting the slew clock.
                 self._ramp_at = (*self._ramp_at[:2], stamp)
             self.pending = target
+            if target != ZERO:
+                # 손 조종으로 다시 걸으면 지난 끊김의 걸음 유지 정지 · 특수 동작 기억은 끝
+                self._gait_hold = self._special_recent = False
             if not self.latched and self._neutral_required and velocity == ZERO:
                 self._neutral_required = False
 
@@ -1014,6 +1049,10 @@ class Go2Sink:
                          or sample.get('standing_locked', False) or
                          (sample['state'] == 'STANDING' and not self._walkable(sample)))
             methods = [('StopMove', ())] if stop_only else [('Move', ZERO), ('StopMove', ())]
+            with self._lock:
+                zero_only = self._zero_only()
+            if zero_only:
+                methods = [] if stop_only else [('Move', ZERO)]
             for method, args in methods:
                 try:
                     self._movement_rpc(client, method, args, release=True)
@@ -1127,6 +1166,7 @@ class Go2Sink:
                 return  # only the accepted action's own held STOP generation
             generation = self.generation
             quiet = self._ordinary_hold and not self._operator_stop
+            zero_only = self._zero_only()
         measured = self._measured_stop(generation)
         lane = 'normal' if client is self.client else 'emergency'
         with self._lock:
@@ -1171,7 +1211,11 @@ class Go2Sink:
         stop_only = (self._lying_or_sitting(sample) or sample['state'] == 'TRANSITIONING' or
             sample.get('standing_locked', False) or self._posture is not None or
             (self._posture_stop_only and sample['state'] != 'STANDING'))
-        for method, args in ([('StopMove', ())] if stop_only else [('Move', ZERO), ('StopMove', ())]):
+        methods = [('StopMove', ())] if stop_only else [('Move', ZERO), ('StopMove', ())]
+        if zero_only:
+            # 링크 끊김 · 서버 침묵: 걸음 모드를 둔 채 Move(0) 만. 낮은 자세 · 자세 바뀌는 중이면 보낼 것이 없다.
+            methods = [] if stop_only else [('Move', ZERO)]
+        for method, args in methods:
             if method == 'StopMove':
                 if not send_stop and first is None:
                     continue
@@ -1202,6 +1246,7 @@ class Go2Sink:
                 emit("lock", "output_fault")
                 self._stall_sequence += 1
             self.error = self.error or error
+            self._gait_hold = False   # 출력 고장은 지금처럼 StopMove 까지
             self._hold()
 
     def drain(self):
@@ -1211,6 +1256,8 @@ class Go2Sink:
                 if self._closed.is_set():
                     return
                 self._require_workers(emit)
+                if self._special_busy():
+                    self._special_recent = True
                 stamp = self.now()
                 if self.actions.executing is not None and self._expired(stamp):
                     self.actions.cancel('WATCHDOG')

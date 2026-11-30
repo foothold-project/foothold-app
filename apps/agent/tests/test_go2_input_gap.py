@@ -38,7 +38,8 @@ def test_input_gap_stops_in_place_without_latch_then_resumes_on_new_input(path, 
         sink.apply(command(velocity=FORWARD), source='phone', input_received_at=clock()-.31)
     sink.drain()
     # (a) 정지 출력은 나가지만 잠그지 않는다: latched 거짓 · lock 줄 없음 · 세션 stall 순번 그대로
-    assert ('Move', ZERO) in sink.client.calls and ('StopMove', ()) in sink.client.calls
+    # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+    assert ('Move', ZERO) in sink.client.calls and ('StopMove', ()) not in sink.client.calls
     assert all(args == ZERO for method, args in sink.client.calls if method == 'Move')
     assert not sink.latched and sink.pending == ZERO and sink._stall_sequence == stall
     assert sink.output_safety() == (stall, False)
@@ -90,7 +91,7 @@ def test_server_input_gap_stands_without_latch_and_next_cmd_resumes(caplog):
         sink.drain()
         sink.check_watchdog()
     moves = [args for method, args in normal.calls if method == 'Move']
-    assert moves[-1] == ZERO and ('StopMove', ()) in normal.calls
+    assert moves[-1] == ZERO and ('StopMove', ()) not in normal.calls   # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
     assert not sink.latched and not session.core.latch and not records(caplog, kind='lock')
     # 세션 Core 의 input_deadman (0.3 s) 은 지금도 손 뗌 (0) 한 번을 요구한다 (safety/core.py need_neutral · 이번 범위 밖).
     # sink 는 잠그지 않았으므로 잠금 풀기 (unlock) 없이 중립 한 번 뒤 바로 움직인다.
