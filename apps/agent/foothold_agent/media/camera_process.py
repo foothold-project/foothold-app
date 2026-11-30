@@ -10,12 +10,14 @@ import threading
 
 LOG = logging.getLogger(__name__)
 MAX_BOOTSTRAP = 4096
+CAMERA_CPUS = frozenset({2, 3})  # Control uses 0–1, and the MAXN executor uses 4–7.
 
 
 def cpu_list(count):
-    if count < 3:
-        raise ValueError('camera requires a CPU outside control cores 0 and 1')
-    return '2' if count == 3 else f'2-{count - 1}'
+    available = sorted(cpu for cpu in CAMERA_CPUS if cpu < count)
+    if not available:
+        raise ValueError('camera requires CPU 2 or 3')
+    return str(available[0]) if len(available) == 1 else f'{available[0]}-{available[-1]}'
 
 
 class CameraWorker:
@@ -115,8 +117,8 @@ def main():
     LOG.setLevel(logging.INFO)
     try:
         allowed = os.sched_getaffinity(0)
-        if not allowed or min(allowed) < 2:
-            raise RuntimeError('camera affinity overlaps control cores')
+        if not allowed or not allowed <= CAMERA_CPUS:
+            raise RuntimeError('camera affinity must stay within CPU 2–3')
         from foothold_agent.link.client import Settings
 
         line = sys.stdin.buffer.readline(MAX_BOOTSTRAP + 1)

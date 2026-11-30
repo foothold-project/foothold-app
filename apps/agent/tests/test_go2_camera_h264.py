@@ -1,6 +1,7 @@
 """Encoded video and camera process boundaries, without a robot."""
 import asyncio
 from fractions import Fraction
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
@@ -62,11 +63,30 @@ class TestPeer:
         await self.peer.close()
 
 
-def test_process_affinity_excludes_both_control_cores():
-    assert camera_process.cpu_list(6) == '2-5'
+def test_process_affinity_excludes_control_and_executor_cores():
+    assert camera_process.cpu_list(8) == '2-3'
+    assert camera_process.cpu_list(64) == '2-3'
     assert camera_process.cpu_list(3) == '2'
     with pytest.raises(ValueError):
         camera_process.cpu_list(2)
+
+
+@pytest.mark.parametrize(('mask', 'expected'), [
+    ({2, 3}, 0), ({2}, 0), ({3}, 0),
+    (set(), 1), ({0, 2}, 1), ({1, 3}, 1), ({2, 4}, 1), ({3, 7}, 1), ({4, 5, 6, 7}, 1),
+])
+def test_child_checks_effective_affinity_before_serving(monkeypatch, mask, expected):
+    bootstrap = b'{"url":"ws://127.0.0.1:1/api/v1/agent/ws","token":"fixture","camera":{}}\n'
+    starts = []
+
+    async def serve(camera, link):
+        starts.append(True)
+
+    monkeypatch.setattr(camera_process.os, 'sched_getaffinity', lambda _: mask)
+    monkeypatch.setattr(camera_process.sys, 'stdin', SimpleNamespace(buffer=BytesIO(bootstrap)))
+    monkeypatch.setattr(camera_process, 'serve', serve)
+    assert camera_process.main() == expected
+    assert len(starts) == int(expected == 0)
 
 
 def test_slow_viewer_discards_deltas_until_new_idr():
