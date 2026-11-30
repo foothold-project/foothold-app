@@ -85,7 +85,8 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
     expect(u1AppCss).not.toMatch(/\.u1-chip[^{]*\.(tag|bat|u1-st)[^{]*\{[^}]*display:none/);   // 빼는 것은 화면에서만(display:none 이면 읽기 프로그램에서도 사라짐)
   });
   it('W37 · W36 낮은 가로 폰 정지 잠금: 모드 칸 접고 Damping 은 정지 왼쪽(조종 끝내기 · 돌려주기를 덮지 않게) · 여러 줄 꼴', () => {
-    expect(u1AppCss).toMatch(/@media \(max-height:409px\)\{\n\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px \+ env\(safe-area-inset-right,0px\)\)!important;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)!important\}\n\}/);
+    expect(u1AppCss).toMatch(/@media \(max-height:409px\)\{\n\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}\n\}/);
+    expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:500px\)\{\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px \+ env\(safe-area-inset-right,0px\)\)!important;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)!important\}\n\}/);
   });
   it('PC 로봇 탭 까닭 줄: 화면 글 11px 이상(무대 배율 --stage-s) · 한 줄 … · 큰 보기 두 줄 그대로', () => {
     expect(appSrc).toContain("['--stage-s' as string]: stage.s.toFixed(4)");
