@@ -23,6 +23,11 @@ export function runOf(r: Robot, live: RunSnapshot | null | undefined): Run | nul
     ...(cur.scenario_id ? { scenario: cur.scenario_id } : {}), ...(cur.scenario_version != null ? { scenarioVersion: cur.scenario_version } : {}) };
 }
 
+/** 임무 전 = 목록 current_run 도 실시간 run 도 끝나지 않은 것이 없음(끝남 = COMPLETED · FAILED · CANCELED · ABORTED).
+ *  그때는 로봇 탭 · 폰 가로 조종의 「지도」 보기 단추 · 작은 지도 칸을 뺀다. 모든 로봇(실기 · 시뮬 · 데모) 같은 규칙
+ *  (팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」 · W48) */
+export const beforeRun = (r: Robot, live: RunSnapshot | null | undefined): boolean => !runOf(r, live) && !(live && !DONE.includes(live.status));
+
 export type Route = { wps: ScenarioWaypoint[]; finish?: Scenario['finish'] } | { why: string };
 /** 이 로봇 · 임무의 경로. ids = runOf 의 id 들(실행 판 → 배정 id → 이름 차례). 로봇 탭 useRoute 와 관제 지도 보기 동선이 같이 쓴다 */
 export async function routeOf(robot: string, name: string, cancel?: AbortSignal, ids?: RunIds | null): Promise<Route> {

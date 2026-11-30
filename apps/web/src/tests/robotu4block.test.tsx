@@ -10,7 +10,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
 import u4css from '../screens/u4/u4.css?raw';
-import { KEY_HINT, KEY_HINT_ZOOM, KEY_SHOW_MS, hintText } from '../screens/u4/robotu4';
+import { KEY_HINT, KEY_HINT_NOMAP, KEY_HINT_ZOOM, KEY_SHOW_MS, hintText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -84,7 +84,7 @@ describe('「조종 시작」 을 못 누르는 까닭', () => {
     // D10: 까닭이 있어도 단축키 칸은 그대로(까닭은 그 칸 위 한 줄 · 잘려도 title 로 전체 글)
     const keys = $('[data-u4-keys]')!;
     expect(keys).not.toBeNull();
-    expect(keys.getAttribute('title')).toBe(hintText(KEY_HINT));
+    expect(keys.getAttribute('title')).toBe(hintText(KEY_HINT_NOMAP));   // 임무 전 Go2-3 = 2 키(지도) 없는 키 줄(W48 팀장 11:02 · 옛 기대 KEY_HINT)
     expect(keys.textContent).toContain('Space');
     const why = $('[data-u4-drive-why]')!;
     expect(why.getAttribute('role')).toBe('status');

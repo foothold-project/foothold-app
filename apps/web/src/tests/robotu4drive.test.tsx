@@ -352,7 +352,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   });
 
   it('지도 칸은 층 지도(라이다와 무관 · 걸으며 만드는 지도 없음), 라이다 칸은 받은 한 판만', () => {
-    mount('u-park'); serve('r7');
+    mount('u-park', RUNNING); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     view('lidar');
     const lid = lidSock();
     act(() => { lid.open(); });
@@ -380,7 +380,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   });
 
   it('라이다 칸을 숨겼다 다시 열어도 지난 epoch 기록은 이어진다 — 늦은 71 판이 14 그림을 덮지 않음(RV-450 ②)', () => {
-    mount('u-park'); serve('r7'); view('lidar');
+    mount('u-park', RUNNING); serve('r7'); view('lidar');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     let lid = lidSock();
     act(() => { lid.open(); });
     occScan(lid, 5, P1);
