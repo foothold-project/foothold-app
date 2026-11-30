@@ -601,7 +601,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <span className="lbl">{POWER_HINT}</span>
     {(shifting || poseMsg || lost) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-sd-pose-msg data-sd-pose-halted={halted ? '' : undefined}>{poseNow ? POSE[poseNow].doing : halted ? POSTURE_HALTED : shifting ? '자세를 바꾸는 중…' : poseMsg || lost}</span>}
   </div>;
-  const trial = <ActionTrial robot={r} allowed={!!r.serverDrive && !r.sim} beforeSend={zero} />;
+  // 동작 시험: 실기 = 서버 조종 허용(server_drive_allowed) 그대로. 시뮬 · 데모 = 서버가 server_drive 를 주지 않으므로 조종권(시작 관문은 take 가 이미 봄)만으로 같은 단추 · 같은 확인(조정 11/30)
+  const trial = <ActionTrial robot={r} allowed={r.sim ? true : !!r.serverDrive} beforeSend={zero} />;
   const releasing = l.releasing?.why && <div className="fh-row" role="status"><span className="fh-why">조종권 반납을 확인하지 못했습니다. {l.releasing.why}</span>
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */

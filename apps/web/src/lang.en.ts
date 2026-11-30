@@ -1339,6 +1339,7 @@ export const EN: Record<string, string> = {
   '켜짐': 'On', '서버가 이 로봇의 실기 조종을 허용하지 않았습니다.': 'The server has not allowed real-robot driving for this robot.', '새 로봇 상태를 기다리고 있습니다.': 'Waiting for new robot status.',
   '동작 결과를 기다리고 있습니다.': 'Waiting for the action result.', '각도는 -0.5~0.5 rad로 입력하세요.': 'Enter angles between -0.5 and 0.5 rad.', '서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.': 'Received by server · waiting for the robot SDK result.',
   '동작 시험': 'Action test',
+  '시뮬에서는 앉은 자세로 보여 줍니다': 'In simulation this is shown in a sitting pose', '이 시뮬 로봇을 조종할 권한이 없습니다.': 'You do not have permission to drive this simulated robot.',
   '실기 미검증 · 단추를 누른 결과로 지원 여부를 확인합니다. SDK 접수 성공은 실제 동작 완료 확인이 아닙니다.': 'Unverified on the real robot · support is checked by pressing the buttons. SDK accepted does not confirm the motion completed.',
   '인사는 순정 SDK 번호 확인 전이라 꺼 둡니다. 순정 리모컨 L1+A 와 START 에서는 됩니다.': 'Greet is off until its factory SDK ID is confirmed. It works with the factory remote L1+A and in START.',
   '저수준 (START) 제어 중입니다. START 실행기 동작과 읽기 전용 조회만 누를 수 있고 나머지는 꺼 둡니다.': 'Low-level (START) control is active. Only START runner actions and read-only queries are enabled; the rest are off.',
