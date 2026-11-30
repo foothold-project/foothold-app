@@ -836,7 +836,7 @@ export interface GaitResult {
 
 export interface GaitState {
   gait: "classic" | "sport" | "start" | "ame2" | null;
-  /** 지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. 없으면 AME-2 모델 준비 중: 골라도 GAIT_NOT_READY 로 거절된다. */
+  /** 지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. 없으면 골라도 GAIT_NOT_READY 로 거절되고 문구는 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」 */
   available: ("classic" | "sport" | "start" | "ame2")[];
 }
 

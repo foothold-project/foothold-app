@@ -8,7 +8,7 @@ The sim has no Unitree factory walk: in every mode the child walks with the same
 is the reported mode and control, and through control the server's gates, exactly as on the real robot:
   classic · sport -> control FACTORY (순정)   start · ame2 -> control LOWLEVEL (저수준)
 ame2 is ready only when the student model file (policy/ame2.py, FH_AME2_MODEL) exists and its graph inputs · outputs
-match the START contract, the same rule as the real agent; otherwise GAIT_NOT_READY (「AME-2 모델 준비 중」) and it
+match the START contract, the same rule as the real agent; otherwise GAIT_NOT_READY (「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」) and it
 is not in GaitState.available. Assumption: the sim child keeps walking the START ONNX in ame2 too (as in classic ·
 sport); loading the student ONNX in the child (apps/simagent) is not wired yet.
 It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic), except when

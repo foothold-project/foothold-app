@@ -580,7 +580,7 @@ def test_factory_ame2_without_model_is_model_pending_and_sends_no_key(tmp_path, 
     gait(frame, 'ame2', request_id='a0')
     runner.serve(wait=False)
     assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
-    assert '모델 준비 중' in sink.gait.ame2.reason()
+    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
 
 
 def test_factory_ame2_with_wrong_shaped_model_is_not_ready(tmp_path, monkeypatch, runner):
@@ -591,7 +591,7 @@ def test_factory_ame2_with_wrong_shaped_model_is_not_ready(tmp_path, monkeypatch
     gait(frame, 'ame2', request_id='a1')
     runner.serve(wait=False)
     assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
-    assert 'action' in sink.gait.ame2.reason()
+    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.' and 'action' in sink.gait.ame2.status()[1]
 
 
 def test_factory_ame2_with_model_takes_the_start_path_with_the_down_key(tmp_path, monkeypatch, runner):

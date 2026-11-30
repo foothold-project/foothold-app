@@ -290,11 +290,11 @@ def test_ame2_confirmed_follows_the_robots_model_readiness(maps, seeded):
             reports_gaits(http, mine, available)
         refused = slot(http, admin, mine, *times, value, gait='ame2')
         assert refused.status_code == 409 and refused.json()['error']['code'] == 'GAIT_NOT_READY'
-        assert '모델 준비 중' in refused.json()['error']['message']
+        assert refused.json()['error']['message'] == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
     draft = slot(http, admin, mine, *times, value, kind='DRAFT', gait='ame2')
     assert draft.status_code == 201, draft.text
     promote = http.patch(P + f"/schedule/slots/{draft.json()['id']}", headers=admin, json={'kind': 'CONFIRMED'})
-    assert promote.status_code == 409 and '모델 준비 중' in promote.json()['error']['message']
+    assert promote.status_code == 409 and promote.json()['error']['message'] == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
     reports_gaits(http, mine, ['classic', 'sport', 'start', 'ame2'])
     promote = http.patch(P + f"/schedule/slots/{draft.json()['id']}", headers=admin, json={'kind': 'CONFIRMED'})
     assert promote.status_code == 200, promote.text

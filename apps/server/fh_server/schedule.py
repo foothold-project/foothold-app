@@ -76,6 +76,7 @@ def lock_robots(db, user, ids, fail, *, creating):
 # 모델 자리 · 꼴 검사는 로봇 쪽 (foothold_agent/policy/ame2.py) 이 하고, 준비되면 GaitState.available 에 ame2 를 넣는다.
 # 서버는 그 보고만 믿는다: 연결 중인 로봇이 ame2 를 알릴 때만 확정 칸, 아니면 (모델 없음 · 꼴 다름 · 연결 없음) 초안만.
 GAITS_NEED_MODEL = frozenset({'ame2'})
+AME2_NOT_READY_TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
 
 
 def require_gait_ready(kind, gait, fail, realtime, robot_id):
@@ -83,8 +84,9 @@ def require_gait_ready(kind, gait, fail, realtime, robot_id):
         return
     _, state = live_state(realtime, str(robot_id))
     if gait not in ((state.get('gait') or {}).get('available') or ()):
-        fail(409, 'GAIT_NOT_READY', 'AME-2 모델 준비 중이라 확정 일정에 넣을 수 없습니다. '
-             '로봇이 연결되어 AME-2 를 고를 수 있다고 알린 뒤 확정하세요. 초안으로는 넣을 수 있습니다.')
+        # 문구는 한 글자도 바꾸지 않는다 (app-lx 11/30 16:31: 웹이 그대로 보여 주고 영어 사전도 이 글자로 짝짓는다).
+        # 에이전트 foothold_agent/policy/ame2.py NOT_READY_TEXT 와 같은 글자.
+        fail(409, 'GAIT_NOT_READY', AME2_NOT_READY_TEXT)
 
 
 def overlapping(db, org_id, robot_id, start, end, exclude=None):

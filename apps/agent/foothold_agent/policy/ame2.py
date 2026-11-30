@@ -2,7 +2,7 @@
 
 자리: 설정 하나 FH_AME2_MODEL (ONNX 파일 경로). 없으면 DEFAULT_PATH (~/foothold-policy/ame2/ame2-student.onnx).
 준비: 그 자리에 파일이 있고, 그래프 입력 · 출력의 이름 · 순서 · 형 · 꼴이 START 계약과 같을 때만.
-  아니면 걷기 모드 ame2 는 GAIT_NOT_READY (사람에게는 NOT_READY_TEXT 「AME-2 모델 준비 중」) 로 거절된다.
+  아니면 걷기 모드 ame2 는 GAIT_NOT_READY (사람에게는 NOT_READY_TEXT 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」) 로 거절된다.
 모델 바꾸기: 파일만 그 자리에 둔다 (다른 이름으로 복사한 뒤 mv 로 한 번에 바꾼다). 파일 상태 (inode · 크기 · mtime) 가
   바뀌면 다음 상태 보고 때 다시 읽으므로 연결 프로그램을 다시 띄우지 않아도 된다.
 
@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 MODEL_ENV = 'FH_AME2_MODEL'
 DEFAULT_PATH = Path.home() / 'foothold-policy' / 'ame2' / 'ame2-student.onnx'
-NOT_READY_TEXT = 'AME-2 모델 준비 중'
+NOT_READY_TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'   # 정본 문구 (app-lx 11/30 16:31, 서버 일정 거절과 같은 글자)
 MAX_BYTES = 512 << 20
 
 FLOAT, BOOL = 1, 9   # onnx TensorProto.DataType
@@ -166,6 +166,5 @@ class Ame2Model:
         return self.status()[0] == 'READY'
 
     def reason(self):
-        """사람에게 보이는 거절 까닭. 준비되어 있으면 빈 문자열."""
-        kind, detail = self.status()
-        return '' if kind == 'READY' else f'{NOT_READY_TEXT} ({detail})'
+        """사람에게 보이는 거절 문구 (NOT_READY_TEXT 그대로). 준비되어 있으면 빈 문자열. 기술 까닭은 status()[1]."""
+        return '' if self.ready else NOT_READY_TEXT

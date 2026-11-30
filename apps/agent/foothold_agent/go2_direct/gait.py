@@ -17,7 +17,7 @@
     start -> 정책 중이면 그대로 SUCCEEDED · OK.
     sport -> GAIT_UNSUPPORTED: 「감쇠 뒤 순정 기본 걸음으로 서기」 키가 실행기에 없다 (C++ 남은 일).
   ame2 (팀장 11/30 16:10): 준비는 정해진 자리의 student 모델 파일 (policy/ame2.py · FH_AME2_MODEL) 로 정한다.
-    파일이 없거나 입력 · 출력 꼴이 START 와 다르면 GAIT_NOT_READY (사람에게 「AME-2 모델 준비 중」), GaitState.available 에도 없다.
+    파일이 없거나 입력 · 출력 꼴이 START 와 다르면 GAIT_NOT_READY (사람에게 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」), GaitState.available 에도 없다.
     있으면 start 와 같은 길: 순정에서 실행기 키 START+DOWN (Ame2Policy, 리모컨 아래+Start 와 같은 키) -> 같은 회신 · 관문 · 성공 판정.
     가정: 실행기가 그 키로 student 를 START 와 같은 관측 · 행동으로 띄운다. 지금 C++ 실행기 (runner_cpp app_input.cpp
       action_table) 에는 이 키가 없어 묶음을 버린다 -> 20 초 뒤 GAIT_TIMEOUT (받은 척하지 않음). 실행기 쪽은 남은 일.

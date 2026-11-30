@@ -222,7 +222,7 @@ def test_ame2_without_model_is_model_pending(tmp_path):
     assert g.state() == {'gait': 'classic', 'available': ['classic', 'sport', 'start']}
     assert not g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
     assert (g.result['status'], g.result['code']) == ('REJECTED', 'GAIT_NOT_READY')
-    assert '모델 준비 중' in g.ame2.reason()
+    assert g.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
 
 
 def test_ame2_with_wrong_shaped_model_is_not_ready(tmp_path):

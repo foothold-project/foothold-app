@@ -8,6 +8,7 @@ import os
 from foothold_agent.policy import ame2
 
 FLOAT, BOOL = 1, 9
+TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'   # app-lx 11/30 16:31 정본 문구 (한 글자도 바꾸지 않음)
 
 
 def _varint(n):
@@ -57,7 +58,7 @@ def test_missing_file_is_not_ready_with_model_pending_text(tmp_path):
     model = ame2.Ame2Model(tmp_path / 'ame2-student.onnx')
     assert not model.ready
     assert model.status()[0] == 'MISSING'
-    assert '모델 준비 중' in model.reason()
+    assert model.reason() == TEXT
 
 
 def test_start_shaped_fake_is_ready_and_a_new_file_needs_no_restart(tmp_path):
@@ -65,14 +66,14 @@ def test_start_shaped_fake_is_ready_and_a_new_file_needs_no_restart(tmp_path):
     model = ame2.Ame2Model(path)
     assert not model.ready
     fake_onnx(path)
-    assert model.ready and model.status() == ('READY', '')
+    assert model.ready and model.status() == ('READY', '') and model.reason() == ''
     # 꼴이 다른 파일로 바꾸면 (같은 이름) 다시 읽어 준비 안 됨
     wrong = fake_onnx(tmp_path / 'next.onnx', outputs=[('action', FLOAT, (1, 16))] + START_OUTPUTS[1:])
     os.replace(wrong, path)
     assert not model.ready
     kind, detail = model.status()
     assert kind == 'MISMATCH' and 'action' in detail
-    assert '모델 준비 중' in model.reason() and 'action' in model.reason()
+    assert model.reason() == TEXT
 
 
 def test_mismatched_shapes_names_types_and_counts_are_not_ready(tmp_path):
