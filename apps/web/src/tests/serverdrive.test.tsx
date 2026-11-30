@@ -1129,7 +1129,7 @@ describe('서버 경유 뎁스', () => {
     ch('depth');
     const d = mediaSock('depth');
     expect(d.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/depth`);
-    expect($('[data-sd-full]')!.getAttribute('aria-label')).toBe('뎁스 전체화면');
+    expect($('[data-sd-full]')!.getAttribute('aria-label')).toBe('깊이 전체화면');
     expect(pic().textContent).toContain(NO_SIGNAL.depth); expect(pic().textContent).toContain(DEPTH_HINT);
     ch('rgb');
     expect(d.readyState).toBe(3); expect(has()).toBe(false);

@@ -219,13 +219,13 @@ function trapTab(e: KeyEv<HTMLElement>) {
   const i = f.indexOf(document.activeElement as HTMLElement);
   e.preventDefault(); f[e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i + 1) % f.length].focus();
 }
-const CH_NAME: Record<DriveCh, string> = { rgb: '카메라', lidar: '라이다', depth: '뎁스' };
+const CH_NAME: Record<DriveCh, string> = { rgb: '카메라', lidar: '라이다', depth: '깊이' };
 /** 조종 화면 큰 화면 고르기 — 채널 셋 + «상자»(라이다 받은 판을 5 cm 상자로, 11-20 RB-UNITREE-LOOK-FIX) */
 type Big = DriveCh | 'box';
 const BIG_NAME: Record<Big, string> = { ...CH_NAME, box: '상자' };
 /** 깊이 범례(W69 · 팀장 12:59): 그림 오른쪽 아래 작은 막대 + 양끝 숫자 「0.2 m」 「5 m」(가까움 → 멂) · 띠는 그림을 다시 칠한 색 목록 그대로(depthcolor DEPTH_GRADIENT).
  *  범위는 받은 프레임의 depth_min_m·depth_max_m(소수 한 자리 · 끝 .0 뺌). 옛 판(W58): 바닥 가운데 긴 한 줄 「가까움 0.2 m ▬ 멂 5 m」 */
-export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="dv-depth-legend" aria-label="뎁스 색 범례" data-sd-depth-legend>
+export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="dv-depth-legend" aria-label="깊이 색 범례" data-sd-depth-legend>
   <span aria-hidden="true" className="dv-depth-bar" style={{ background: DEPTH_GRADIENT }} /><span className="dv-depth-ends"><span>{`${depthM(a)} m`}</span><span>{`${depthM(b)} m`}</span></span>
 </div>;
 export type DepthMode = 'over' | 'pure';
@@ -686,7 +686,7 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
 export function DriveView({ f, ch, big, look, go2, under }: { f: DriveFeed; ch: DriveCh; big: boolean; look?: Look; go2?: Pose; under?: string }) {
   const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held && feedTone(f) !== 'live' ? 0.55 : undefined;   // 흐림은 점이 노랑 · 회색일 때만(느린 판 사이 깜박임 없음 · LATE_MS)
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
-  if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
+  if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
     : <DepthPic src={f.img} range={f.range} under={under} held={!!held} dim={dim} />;
   return !pic ? <div className="dv-video" role="img" aria-label="카메라" data-sd-cam><span>{text}</span></div>
     : <img className="dv-video" src={f.img} alt={held ? '카메라(마지막 그림)' : '카메라'} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: dim }} data-sd-cam data-held={held ? '' : undefined} />;

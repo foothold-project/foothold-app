@@ -34,7 +34,7 @@ describe('컴포넌트 글 사전', () => {
     expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
   });
   it('새 영어 글에 긴 줄표 없음', () => {
-    for (const k of ['조종 화면 열기 · 카메라·라이다·조작부', '뎁스 카메라 · 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) { expect(en(k), k).not.toBeNull(); expect(en(k), k).not.toContain('—'); }
+    for (const k of ['조종 화면 열기 · 카메라·라이다·조작부', '깊이 카메라 · 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) { expect(en(k), k).not.toBeNull(); expect(en(k), k).not.toContain('—'); }
   });
 });
 
