@@ -44,7 +44,7 @@ describe('관제 타일 · 시안 u5_1', () => {
     expect(fact('a2', 'link')).toEqual(['연결', '']);   // 받은 ms 가 없으면 지어내지 않음
     expect(fact('a1', 'who')).toEqual(['박OO', '조종권']);   // WS lease 알림에는 driving 이 없음 = 조종권(조정 02:38 · 「조종」 은 목록 lease.driving 일 때만)
     expect(fact('a2', 'who')).toEqual(['나', '담당자']);   // 보는 사람(이OO)이 담당이면 「나」
-    expect(fact('a1', 'temp')[0]).toBe('');   // 관절 온도는 값이 있을 때만
+    expect(fact('a1', 'temp')[0]).toBe('없음');   // 관절 온도는 값이 있을 때만 · 없으면 「없음」(W52 · 팀장 11:32 로봇 탭과 한 규칙 · 예전 기대 빈칸)
     expect([...tile('a1').querySelectorAll('[data-fact]')].map((e) => (e as HTMLElement).dataset.fact)).toEqual(['battery', 'temp', 'link', 'who']);   // 시안 칸 넷 순서
   });
 

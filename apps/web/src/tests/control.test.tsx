@@ -121,7 +121,8 @@ describe('관제 탭', () => {
     expect($$('.u5 .side > .pane').length).toBeGreaterThan(0);   // 오른쪽 칸은 그대로
     act(() => { seg('범위', 0).click(); });
     expect($('[data-wall-empty]')).toBeNull(); expect(tiles().length).toBe(8);
-    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '«모두»를 누르면 다른 로봇도 봅니다.', '데모 표시를 켜면 데모 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+    // W52: 「데모 표시를 켜면 데모 로봇도 봅니다.」 뺌 · 데모 표시 끔이 로봇을 숨기지 않아 이 글이 화면에 없음
+    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '«모두»를 누르면 다른 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
     expect(u11Css).toContain('.proto .u5 .wall>.empty{inset:0}');   // 벽 안을 꽉 채움(top 88 밀림 없음)
   });
 
@@ -525,16 +526,17 @@ describe('관제 탭', () => {
     }
   });
 
-  it('값이 없는 칸은 시안 칸을 두고 글을 비움(em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · «미확인» 글자 없음', () => {
+  // W52(팀장 11:32 · W50 실기 Go2 X: 같은 battery null 을 로봇 탭은 「없음」 · 관제 타일은 빈칸): 예전 기대(빈칸)를 한 규칙 「없음」 으로 바꿈 · 위치는 「위치 없음」
+  it('값이 없는 칸은 시안 칸을 두고 「없음」(로봇 탭과 한 규칙 · em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · «미확인» 글자 없음', () => {
     const TW = SOME('g3', 'g4', 'g5', 'g15');   // 칸 값 · 줄 시험은 8 대 이하 판(20 대는 네 칸 · 둘째 줄을 뺌)
     mount('u-kim', TW); feed(TW);
-    expect(fact('g3', 'temp')).toBe('');
+    expect(fact('g3', 'temp')).toBe('없음');
     expect(small('g3', 'temp')).toBe('');
     expect(fact('g3', 'battery')).toBe('70 %');
     expect(small('g3', 'battery')).toBe('');   // 남은 시간은 서버 값이 없음
-    expect(fact('g4', 'battery')).toBe('');
+    expect(fact('g4', 'battery')).toBe('없음');
     expect(tiles().some((t) => t.textContent!.includes('—'))).toBe(false);
-    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('');   // 위치 없음
+    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('위치 없음');
     expect(tiles().some((t) => t.textContent!.includes('미확인'))).toBe(false);
     expect(tile('g3').querySelector('.ln span')!.textContent).toBe('임무 전 · 대기');   // 임무 없음 = 서버 대기 상태 그대로(팀장 01:08)
     expect(tile('g5').querySelector('.ln em')!.textContent).toBe('할 일 1 / 4');

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
-import { fleetView, wallGrid, wallGridFor } from '../proto/u5';
+import { fleetView, resetMiniVersions, wallGrid, wallGridFor } from '../proto/u5';
 import { GUARD_FLOW, GUARD_FLOWS, guardRing, padFlow, padGroup, PAD_TOP_C } from '../proto/padanim';
 import { entryShot, fullShot, FULL_EL, FULL_OVER, siteShot } from '../proto/u5map';
 import { USERS, type Robot } from './fixtures';
@@ -22,7 +22,8 @@ const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidt
 const WIN0 = [innerWidth, innerHeight] as const;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement;
-beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; win(1920, 1080); });
+// W52: 작은 지도 = 서버 판(GET /map-versions/{id}) 그림 · 좌표 → 판을 공장 판 꼴로 줌(예전에는 데모 현장 승인 판 id 만으로 시안 그림 위에 점)
+beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; win(1920, 1080); resetMiniVersions(); vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ id, width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0] }) as never); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); localStorage.clear(); pcBoard.on = false; win(...WIN0); controlPick.set(''); });
 function mount(user: string, robots: Robot[]) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
