@@ -20,22 +20,31 @@ from uuid import UUID
 LOG = logging.getLogger(__name__)
 MAX_BYTES = 2_000_000_000          # one part file: rosbag2 rolls over to the next part here (팀장 11/30 13:22)
 MIN_FREE_BYTES = 10_000_000_000    # free space needed to start a session
-RUN_MIN_FREE_BYTES = 5_000_000_000 # while recording: stop only the recorder below this (no total cap)
+RUN_MIN_FREE_BYTES = 5_000_000_000 # while recording: stop only the recorder below this
+# Whole session, same as the server's slam_post_job.MAX_RAW_BYTES: a bag the server would refuse is
+# never recorded. Stop with headroom for the 250 ms poll and the SIGINT flush (raw/ stays under it).
+RAW_SESSION_MAX_BYTES = 20_000_000_000
+RAW_STOP_HEADROOM_BYTES = 500_000_000
 
 
-def part_size(env, configured=None):
-    """Part file size for ros2 bag --max-bag-size. A bad env value falls back to 2 GB (never stops the agent)."""
+def positive_bytes(env, key, default, configured=None):
+    """A byte size from a parameter or env. A bad env value falls back to the default (never stops the agent)."""
     if configured is not None:
         return int(configured)
-    raw = env.get('FH_MAPPING_RAW_PART_BYTES')
+    raw = env.get(key)
     try:
-        value = int(raw) if raw else MAX_BYTES
+        value = int(raw) if raw else default
     except ValueError:
         value = 0
     if value <= 0:
-        LOG.warning('SLAM_RAW FH_MAPPING_RAW_PART_BYTES is not a positive integer; using %d', MAX_BYTES)
-        return MAX_BYTES
+        LOG.warning('SLAM_RAW %s is not a positive integer; using %d', key, default)
+        return default
     return value
+
+
+def part_size(env, configured=None):
+    """Part file size for ros2 bag --max-bag-size."""
+    return positive_bytes(env, 'FH_MAPPING_RAW_PART_BYTES', MAX_BYTES, configured)
 
 
 def recording_size(folder):
@@ -53,9 +62,10 @@ class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
                  disk_usage=shutil.disk_usage, size=recording_size,
                  killpg=os.killpg, poll_interval=.25, uploader=None,
-                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10, part_bytes=None):
+                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10, part_bytes=None, max_bytes=None):
         self.env, self.allowed, self.services = env, allowed, services
         self.part_bytes = part_size(env, part_bytes)
+        self.max_bytes = positive_bytes(env, 'FH_MAPPING_RAW_MAX_BYTES', RAW_SESSION_MAX_BYTES, max_bytes)
         self.uploader = uploader
         self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
         self.uploads = {}
@@ -171,7 +181,10 @@ class RawRecorder:
                       SKIPPED='원본 녹화 건너뜀', STOPPING='원본 녹화 종료 중',
                       STOPPED='원본 녹화 종료', LIMIT='원본 녹화 남은 공간 부족으로 멈춤',
                       FAILED='원본 녹화 실패')
-        return f"{labels[state['status']]} ({state['cause']}, {state['bytes']} bytes)"
+        label = labels[state['status']]
+        if state['status'] == 'LIMIT' and state['cause'] == 'total_limit':
+            label = f'원본 녹화 전체 상한 {self.max_bytes / 1e9:g} GB 로 멈춤'
+        return f"{label} ({state['cause']}, {state['bytes']} bytes)"
 
     def wanted(self, job):
         with self.lock:
@@ -260,6 +273,9 @@ class RawRecorder:
             last_log = time.monotonic()
             while process.poll() is None:
                 size = self.size(folder)  # all parts, sidecars and recorder log
+                if size + RAW_STOP_HEADROOM_BYTES >= self.max_bytes:
+                    status, cause = 'LIMIT', 'total_limit'
+                    break
                 if self.disk_usage(root).free < RUN_MIN_FREE_BYTES:
                     status, cause = 'LIMIT', 'free_space_low'
                     break

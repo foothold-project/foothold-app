@@ -596,3 +596,39 @@ def test_save_before_the_recorder_picked_the_session_resolves_at_once(recorder):
     rec.stop('save_requested')               # saved before the worker could pick it up
     assert rec.uploads[second] == 'NO_RECORDING' and not seen
     lane.processes[0].release.set()
+
+
+# ---------- 검토 REVIEW-decide1322-1130 조건 1 · 전체 상한은 서버와 같게 ----------
+
+def test_total_cap_matches_server_and_is_injectable(tmp_path):
+    from apps.server.fh_server.slam_post_job import MAX_RAW_BYTES
+    from foothold_agent.mapping.raw_recording import RAW_SESSION_MAX_BYTES
+    assert RAW_SESSION_MAX_BYTES == MAX_RAW_BYTES  # 녹화를 다 해 놓고 올리기에서 잃지 않게
+    services = NS(status='STARTED', receiving_ready=lambda:True)
+    env = {'FH_MAPPING_RAW_RECORD_ENABLED':'true', 'FH_MAPPING_RAW_RECORD_DIR':str(tmp_path)}
+    assert RawRecorder(env, lambda:True, services).max_bytes == MAX_RAW_BYTES
+    assert RawRecorder({**env, 'FH_MAPPING_RAW_MAX_BYTES':'5000'}, lambda:True, services).max_bytes == 5000
+    assert RawRecorder(env, lambda:True, services, max_bytes=777).max_bytes == 777
+    for bad in ('0', '-1', 'big'):
+        assert RawRecorder({**env, 'FH_MAPPING_RAW_MAX_BYTES':bad}, lambda:True, services).max_bytes == MAX_RAW_BYTES
+
+
+def test_total_cap_stops_only_recorder_before_server_limit_with_reason(recorder):
+    from foothold_agent.mapping.raw_recording import RAW_STOP_HEADROOM_BYTES
+    rec, lane, _ = recorder
+    rec.max_bytes = RAW_STOP_HEADROOM_BYTES + 1000  # 작은 상한
+    count = NS(value=0)
+    rec.size = lambda _:count.value
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda:rec.snapshot()['status']=='RECORDING')
+    count.value = 999  # 상한 - 여유 밑: 계속
+    time.sleep(.03)
+    assert rec.snapshot()['status']=='RECORDING' and not lane.signals
+    count.value = 1000  # 상한 - 여유에 닿음: 녹화만 멈춤 (SIGINT 정리 뒤에도 서버 상한 안)
+    wait_for(lambda:rec.snapshot()['status']=='LIMIT')
+    assert rec.snapshot()['cause']=='total_limit' and len(lane.signals)==1
+    assert rec.services.status=='STARTED' and len(rec.services.owned)==1
+    assert '전체 상한' in rec.reason(sid) and 'total_limit' in rec.reason(sid)
+    time.sleep(.03)
+    assert len(lane.calls)==1
