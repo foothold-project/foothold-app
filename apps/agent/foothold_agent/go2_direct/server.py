@@ -67,8 +67,18 @@ class DriveSession(Session):
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
         return effects
 
+    @property
+    def remote_held(self):
+        """리모컨을 쥔 중: sink._remote_active 와 같은 RemoteActivity 관측 (부수 효과 없이 읽기만)."""
+        remote = getattr(self.feedback, 'remote', None)
+        return remote is not None and remote.snapshot()[0] is True
+
     def goal_tick(self):
         """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""
+        if self.goal is not None and self.goal.active and self.remote_held:
+            # 리모컨이 잡으면 Core 입력이 지워져 (movement_gate) 아래 입력 끊김 갈래보다 먼저 REMOTE 로 끝낸다
+            self.goal.cancel('REMOTE')
+            return self._finish()
         if self.goal is not None and self.goal.active and (
                 not self.connected
                 # 서버 침묵 3 초. link_lost 는 Session._advance 가 같은 조건으로만 세우고 frame 이 오면 지우므로 따로 보지 않는다

@@ -736,4 +736,19 @@ def test_remote_stick_beats_the_goal_while_the_server_is_silent(g):
             assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
     assert moves[4] > sent  # 리모컨 전에는 목표 출력이 나감
     assert all(n == moves[4] for n in moves[5:])  # 리모컨 뒤로는 SDK 호출 없음 (리모컨 몫), 놓은 뒤에도 다시 가지 않음
-    assert g.sent[-1]['state'] == 'failed' and g.session.core.controller == 'fake-lease'
+    ends = [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')]
+    assert ends == [('cancelled', 'REMOTE')]  # 「연결 끊김」 이 아니라 리모컨 (계약 GoalCancelReason REMOTE)
+    assert g.session.core.controller == 'fake-lease' and not g.session.core.latch
+
+
+def test_server_close_during_goal_ends_link_lost_not_lease_lost(g):
+    """서버가 소켓을 닫음 (Client 가 transport_closed 를 부름): 조종권 확인이 풀리지만 목표 끝 이유는 연결 끊김
+    LINK_LOST (mai 01:59 C2). goal_tick 의 `not self.connected` 갈래가 이것을 가른다 (빠지면 LEASE_LOST)."""
+    goal(g, 3., 0.)
+    step(g, 20)
+    g.client._emit(g.session.transport_closed(1001, retry=True))
+    g.client._emit(g.session.goal_tick())
+    assert not g.session.goal.active and g.session.goal.goal is None
+    g.client._emit(g.session.connect())  # 끝난 상태는 다시 이어진 뒤 화면으로 간다
+    g.frame('lease', lease_id='fake-lease', holder_type='USER')
+    assert [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')] == [('failed', 'LINK_LOST')]
