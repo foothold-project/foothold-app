@@ -362,7 +362,7 @@ export const EN: Record<string, string> = {
   '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point', '지점 이동을 보내지 못했습니다': 'Could not send the move to that point',
   '서버가 아직 지점 이동을 받지 않습니다': 'The server does not take point moves yet', '멈춘 임무가 없습니다': 'No paused mission',
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
-  '임무 등록': 'Add mission', '시뮬 돌리기': 'Run in sim',
+  '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
   '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',

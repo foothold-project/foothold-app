@@ -506,8 +506,10 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
   it('[F7-2] 멈춘 임무(PAUSED): 「일시정지」 없음 · 취소는 멈춘 임무 단추 묶음의 「임무 취소」 한 자리(W37 · 카드 「취소」 없음 · 확인 뒤 abort) · 잠금 중이면 카드 「취소」 · 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이)', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); });
-    expect($('[data-u4-run-pause]')).toBeNull(); expect($('[data-u4-run-abort]')).toBeNull();
-    expect($('[data-u4-vgos]')).not.toBeNull();   // 묶음(펼침 = 임무 취소 · 직접 조종 중 = 접힘)이 취소 자리 · 확인 줄 흐름은 u4bigstate 「멈춘 임무」
+    expect($('[data-u4-run-pause]')).toBeNull();
+    // GATE 7b684e5b: 로봇 탭은 멈춘 임무도 「임무 취소」 가 흐름 줄 안(이전 · 재생 · 다음과 한 줄) · 따로 칸(vgos)은 큰 보기만
+    expect($('[data-u4-vgos]')).toBeNull();
+    { const ab = $('[data-u4-run-abort]')!; expect(ab.textContent).toBe(RUN_ABORT); expect(ab.parentElement).toBe($('[data-u4-job] [data-u4-flow]')); expect(ab.parentElement).toBe($('[data-u4-play]')!.parentElement); }
     act(() => { push('r7', { ...PAUSED, latched: true } as Partial<ScreenState>); });   // 잠금 = 묶음 없음 → 카드 「취소」 그대로
     expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-run-abort]')).not.toBeNull();
     { const ab = $('[data-u4-run-abort]')!; expect(ab.textContent).toBe(RUN_ABORT); expect(ab.parentElement!.matches('[data-u4-job] [data-u4-flow]')).toBe(true); expect(ab.classList.contains('jfb')).toBe(true); }   // GUARD cc2e06e9 3 · mai 20:04: 큰 보기와 같은 「임무 취소」 · 이전 · 재생 · 다음과 한 줄
@@ -532,10 +534,10 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-u4-take-resume]')).toBeNull(); expect(resume()).toBeNull();
     expect(lockHow({ user: USERS.find((x) => x.id === 'u-park')! } as never, ON.find((x) => x.id === 'r7')!, { type: 'USER', id: 'u-kim', name: '김OO' }, true)).toBe('정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다');   // 큰 보기 알림 글 · 담당자는 되찾는 길 먼저(Codex P3)
     // GUARD cc2e06e9 · mai 20:04 6: 로봇 탭은 머리 줄 칩 「정지 잠금」 + 짧은 까닭 + 풀기(3D 칸 위 빨간 상자 없음)
-    expect(how()).toBe('정지 잠금내 담당 로봇풀기'); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull();
+    expect(how()).toBe('정지 잠금내 담당 로봇'); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull();
     expect($('[data-u4-leftcol] [data-u4-lock-how], [data-u4-stager] [data-u4-lock-how]')).toBeNull();
     expect($('[data-u4-lock-how]')!.hasAttribute('title')).toBe(false);
-    expect($('[data-u4-lock-free]')!.getAttribute('aria-disabled')).toBe($('[data-u4-drive]')!.getAttribute('aria-disabled'));   // 풀기 = 조종 시작과 같은 길(w95robottab 글 시험)
+    expect($('[data-u4-lock-how] button, [data-u4-lock-how] [role="button"]')).toBeNull();   // mai 20:29: 칩은 상태만 · 풀기는 「조종 시작」
   });
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
     mount('u-park'); serve('r7');
@@ -560,10 +562,10 @@ describe('[52] 멈춘 임무 단추 · 겹침 없음 · 조종권 없이도 할 
   it('[52-1] 내 조종권 · 멈춘 임무(풀림): 재개 · 복귀는 한 칸(.vgos) 안 각자 자리 · css 에 두 단추가 같은 절대 자리를 갖지 않음', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); }); tick(300);   // 0 명령이 나간 뒤(조종 중 접힘이 풀림)
-    const r = $('[data-u4-resume]')!, b = $('[data-u4-abort]')!;
-    // W100(팀장 18:59): 이어 하기 = 임무 카드 흐름 줄(이전 · 재생 · 다음) 가운데 · 임무 단추 자리는 「임무 취소」 하나 · 충전 자리로는 조종 끝내기 창
+    const r = $('[data-u4-resume]')!, b = $('[data-u4-run-abort]')!;
+    // W100(팀장 18:59 · GATE 7b684e5b): 이어 하기 · 임무 취소 = 임무 카드 흐름 줄 한 줄 · 충전 자리로는 조종 끝내기 창
     expect(r.parentElement!.hasAttribute('data-u4-flow')).toBe(true);
-    expect(b.parentElement!.hasAttribute('data-u4-vgos')).toBe(true);
+    expect(b.parentElement).toBe(r.parentElement);
     expect($('[data-u4-return]')).toBeNull();
     expect([ABS(r), ABS(b)]).toEqual(['', '']);
     const rule = /\.u4 \.vgo\.resume\{([^}]*)\}/.exec(u4css)![1];

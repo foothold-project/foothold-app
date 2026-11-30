@@ -765,12 +765,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(d.sent.length).toBe(0);   // 받기만
   });
 
-  // W100(팀장 11/30 18:59 로봇 탭 사용자 흐름): 대기 로봇은 빈 「임무 없음」 칸 대신 낮은 단추 줄 「임무 등록」 · 「시뮬 돌리기」 · 「지도 없음」 표지 없음
-  it('임무 없음 · 위치 없음: 「임무 없음」 칸 · 「지도 없음」 표지 없음 · 단추 줄 「임무 등록」 → 임무 탭 · 「시뮬 돌리기」 → 시뮬 탭(층 없음) · 경로 없음', () => {
+  // W100(팀장 11/30 18:59 로봇 탭 사용자 흐름): 대기 로봇은 빈 「임무 없음」 칸 대신 낮은 단추 줄 「임무 추가」 · 「시뮬 돌리기」 · 「지도 없음」 표지 없음
+  it('임무 없음 · 위치 없음: 「임무 없음」 칸 · 「지도 없음」 표지 없음 · 단추 줄 「임무 추가」(팀장 20:18 (4)) → 임무 탭 · 「시뮬 돌리기」 → 시뮬 탭(층 없음) · 경로 없음', () => {
     mount('u-park'); serve('r7');
     expect($('[data-u4-job]')).toBeNull(); expect(box.textContent).not.toContain('임무 없음');
     expect($('[data-u4-mapname]')).toBeNull();
     expect($$('[data-u4-idle] button').map(text)).toEqual([IDLE_MISSION, IDLE_SIM]);
+    expect(IDLE_MISSION).toBe('임무 추가');
     expect($$('[data-u4-wp]').length).toBe(0);
     click($('[data-u4-go-sim]')!);
     expect(location.hash).toBe('#/sim');
