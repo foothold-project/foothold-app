@@ -141,7 +141,8 @@ describe('지도 만들기 — 진행', () => {
     expect($('[data-slam-boxes]')!.dataset.slamBoxes).toBe('5');
     expect($('canvas[data-slam-tiles]')!.dataset.slamTiles).toBe('1');
     expect($('canvas[data-slam-robot]')).toBeTruthy();
-    expect($('[data-progress]')!.textContent).toContain('5받은 3D 칸');
+    expect(dlg().textContent).toContain('받은 3D 칸 5');   // W145 · GATE 34194de4: 3D 칸 수는 3D 칸 머리 한 곳
+    expect($('[data-progress]')!.textContent).not.toContain('받은 3D 칸');
     expect($('[data-progress]')!.textContent).toContain('1받은 2D 조각');
     expect($('[data-gap]')).toBeNull();
     expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
