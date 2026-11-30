@@ -30,6 +30,8 @@ import './u7.css';
 const NOPE = '확인 안 됨';
 /** 서버가 잠시 멈춤 · 이어 하기를 받는 상태(MAPPING.md A1 · 그 밖 409 MAPPING_STATE_CONFLICT) */
 const PAUSABLE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
+/** 스캔 고르기에서 연결 안 된 실기 줄을 누름 = 섬 한 줄(mai 04:08) */
+export const OFF_PICK = '로봇 연결 안 됨', NO_PICK = '스캔할 로봇 없음';
 export const PAUSED_TEXT = '잠시 멈춤 · 점을 더하지 않습니다(위치 · 녹화는 이어 감). 「이어 하기」 를 누르면 다시 모읍니다.';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -110,13 +112,15 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
   // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
   const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots, a.demo), [a.user, a.robots, a.demo]);
-  const [picking, setPicking] = useState(() => pool.length > 1 && pool.filter((r) => r.owner === a.user.id).length !== 1);
+  const [picking, setPicking] = useState(true);   // 실기가 0 · 1 대여도 고르기가 첫 단계 · 누른 뒤에야 스캔 시작(mai 04:08)
+  const [pickWhy, setPickWhy] = useState('');   // 연결 안 된 줄을 누름 = 섬 한 줄
   const [ch, setCh] = useState<DriveCh>('rgb'), [say, setSay] = useState('');
   const cur = robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
-  const pickShown = picking && pool.length > 0 && !m.open && !p;
+  const pickShown = picking && !m.open && !p;   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length ? scanNext(null) : null;
   const choose = (r: Robot) => {
-    setPicking(false); setSay('');
+    if (scanOff(r)) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음
+    setPicking(false); setSay(''); setPickWhy('');
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
@@ -174,7 +178,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 
   // 실패 · 끊김 · 상태 모름(까닭 글) = 섬 한 줄 · 지도 칸 왼쪽 위는 짧은 말만(긴 까닭이 가운데 안내와 겹치던 것 · 팀장 사진 scan-1201-during)(W132 · 알림은 한 자리). 옆 칸 안내 글은 그대로
   // 스캔이 시작되지 않음 = 섬 한 곳만(mai 03:45): 지도 칸 왼쪽 위 글 · 가운데 글 · 왼쪽 아래 빨간 글 · 단계 글 없음(단계는 빨간 표시만)
-  const isle = (m.msg && !m.msg.ok ? m.msg.text : '') || (nost && p ? notStartedLine(p) : '') || (p && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason))) ? failText(p) : '') || m.poll;
+  const isle = (m.msg && !m.msg.ok ? m.msg.text : '') || (pickShown ? pickWhy || (pool.length ? '' : NO_PICK) : '') || (nost && p ? notStartedLine(p) : '') || (p && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason))) ? failText(p) : '') || m.poll;
   useToast('scan-isle', isle ? <span data-tone="warn" data-scan-isle>{isle}</span> : null);
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
   if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
@@ -264,10 +268,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
       {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
         <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>
-        {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r);
-          return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={cur?.id === r.id} data-scan-robot={r.id} data-scan-link={link}
+        {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r), gone = scanOff(r);   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
+          return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
-            <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
       </div>}
       {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>
         <span className="ttl" style={{ fontSize: '18px' }}>지도 스캔</span>

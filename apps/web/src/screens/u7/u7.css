@@ -53,6 +53,7 @@
 .proto.u7{position:fixed;left:0;top:0;z-index:5;clip-path:inset(64px 0 0 0)}
 .u7 .frow[role=button],.u7 [role=button]{cursor:pointer}
 .u7 .frow[aria-pressed=true]{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.u7 .frow[aria-disabled=true]{opacity:.45;cursor:default}
 .u7 .u7-pic{position:absolute;inset:0;width:100%;height:100%}
 .u7 .u7-pic svg[data-diff]{width:100%;height:100%;display:block}
 

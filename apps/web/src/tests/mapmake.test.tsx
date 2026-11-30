@@ -112,7 +112,9 @@ const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy();
 const dlg = () => $('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')!;
 const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/robots/r-a/slam');
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam'));
-const openMake = async () => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); };
+/** 스캔 로봇 고르기는 늘 첫 단계(mai 04:08) · 연결된 첫 줄을 누름 */
+const pickRobot = async () => { const r = document.querySelector<HTMLElement>('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => r.click()); await flush(); } };
+const openMake = async (pick = true) => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); if (pick) await pickRobot(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
 
@@ -453,7 +455,8 @@ describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 
       'GET /robots': { status: 200, body: { items: [robot(true), B], next_cursor: null } }, 'GET /robots/r-b': { status: 200, body: B },
       'GET /robots/r-b/slam': { status: 200, body: null },
       [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다') }));
-    await open(); await openMake(); await flush();
+    await open(); await live(true); act(() => FakeWS.last.recv(state('r-b', { connection: 'ONLINE' }))); await flush();   // 연결 안 된 실기는 고를 수 없음(mai 04:08) · 둘 다 연결
+    await openMake(); await flush();
     expect(box.textContent).toContain(postStop('권한이 없습니다'));
     await click(dlg().querySelector('[data-chip="robot"][role="button"]'));   // 머리줄 로봇 칩 = 고르기 다시(W70)
     await click($('[data-scan-robot="r-b"]')); await wait(50); await flush();
@@ -656,11 +659,12 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
       'POST /robots/r-c/slam/start': { status: 202, body: { ...prog('STARTING', { voxels: null, odom: null }), floor_id: 'f2' } } }));
     await open(); await live(true);
     act(() => { FakeWS.last.recv(state('r-b', { connection: 'ONLINE' })); FakeWS.last.recv(state('r-d', { connection: 'OFFLINE' })); }); await flush();   // 연결은 실시간 상태로(내 로봇만 구독)
-    await openMake();
+    await openMake(false);
     const rows = [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
     // 연결 · 비어 있음 → 임무 중 → 연결 모름(남의 로봇 · 구독 밖, 연결 글 없음) → 연결 안 됨
     expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-c', 'r-d']);
     expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '', '연결 안 됨']);
+    expect(rows[3].getAttribute('aria-disabled')).toBe('true'); expect(rows[3].textContent).not.toContain('연결 안 됨');   // 회색 줄 · 줄에 글 없음(mai 04:08)
     expect(rows[0].textContent).toContain('내 담당'); expect(rows[2].textContent).toContain('박운영 담당');
     expect(off(btn('스캔 시작', dlg()))).toBe(true);   // 고르기 전엔 시작 안 됨
     await click(rows[2]);
