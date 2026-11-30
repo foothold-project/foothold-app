@@ -99,6 +99,9 @@ export const GUARD_CURVES: Record<GuardFlow['curve'], (u: number) => number> = {
   quint: (u) => u * u * u * (u * (u * 6 - 15) + 10),   // smootherstep
   lin: (u) => u,   // 고른 속도 · 고리 사이 높이가 늘 같음(안 E)
 };
+/** 가드 흐름(안 E) 꼭대기 진하기 = 로봇 탭 고리 꼭대기(PAD_TOP_C.op[1] 0.065)의 0.75 배 = 0.04875.
+ *  팀장 11/30 16:13 「끝으로 갈수록 옅어지는 것도 좋은데 지금보다 25% 정도 더 옅게」(W87). 아래 0.5 와 로봇 탭 고리(PAD_TOP · PAD_TOP_C)는 그대로 */
+export const GUARD_TOP_OP = PAD_TOP_C.op[1] * 0.75;
 export const GUARD_FLOWS: Record<'A' | 'B' | 'C' | 'D' | 'E', GuardFlow> = {
   A: { n: 4, period: 3.6, curve: 'sine', lag: 1 / 4, fade: 1, peak: 0.55 },
   B: { n: 3, period: 4.2, curve: 'cubic', lag: 1 / 3, fade: 1.2, peak: 0.6 },
@@ -106,8 +109,8 @@ export const GUARD_FLOWS: Record<'A' | 'B' | 'C' | 'D' | 'E', GuardFlow> = {
   D: { n: 6, period: 4.8, curve: 'quint', lag: 1 / 6, fade: 1.5, peak: 0.5 },
   /** 안 E(팀장 11/30 11:26 「가드 간격이 왜 높아졌나 · 어제는 이렇게 안 높았다」): 어제 승인 안 C 의 촘촘함 그대로 흐름으로.
    *  고리 11 개 · 위상차 1/11 · 고른 속도 = 고리 사이 0.40 / 11 = 0.036 m(안 C 층 간격과 같음 · 안 A 는 4 고리 · 1/4 이라 약 0.10 m, 가운데 0.16 m).
-   *  진하기는 로봇 탭과 같은 padFade(아래 0.5 → 꼭대기 0.065 · 14:26 되돌림)로 흐려지고, 바닥 · 꼭대기 edge 몫 안에서만 0 으로 부드럽게 들고 남(이음새 · 점프 없음) */
-  E: { n: 11, period: 3.6, curve: 'lin', lag: 1 / 11, fade: 1, peak: PAD_TOP_C.op[0], top: PAD_TOP_C.op[1], edge: 0.09 },
+   *  진하기는 padFade(아래 0.5 → 꼭대기 GUARD_TOP_OP)로 흐려지고, 바닥 · 꼭대기 edge 몫 안에서만 0 으로 부드럽게 들고 남(이음새 · 점프 없음) */
+  E: { n: 11, period: 3.6, curve: 'lin', lag: 1 / 11, fade: 1, peak: PAD_TOP_C.op[0], top: GUARD_TOP_OP, edge: 0.09 },
 };
 export const GUARD_FLOW: keyof typeof GUARD_FLOWS = 'E';
 /** 주소 ?guard=A|B|C|D 로 안을 덮어씀(영상 비교용). 다른 값 · 없음 = GUARD_FLOW */

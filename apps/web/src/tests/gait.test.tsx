@@ -11,7 +11,8 @@ import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
-import { GAITS, GAIT_RELEASE_NOTE, GAIT_WAIT_MS, gaitWhy } from '../gait';
+import { GAITS, GAIT_RELEASE_NOTE, GAIT_WAIT_MS, gaitWhy, notReady } from '../gait';
+import { setLang } from '../lang';
 import { api } from '../api';
 import { rt } from '../rt';
 
@@ -56,11 +57,12 @@ const key = (type: 'keydown' | 'keyup', code: string, shiftKey = false, at: Even
 const shift = (n: 1 | 2 | 3 | 4, at: EventTarget = window) => { key('keydown', `Digit${n}`, true, at); key('keyup', `Digit${n}`, true, at); };
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; act(() => { w.recv(st[r]); }); };
 /** 서버 흉내. gait = 'unsupported'(지금 서버: 501 거절) | 'ok'(접수만, 결과는 시험이 state 로) */
-let gaitMode: 'unsupported' | 'ok' = 'unsupported';
+let gaitMode: 'unsupported' | 'ok' | 'notready' = 'unsupported', notReadySaid = '';
 function serve(sock: FakeWS) {
   w = sock; st = {};
   w.auto = (m: Msg) => {
     const r = m.robot as string;
+    if (m.t === 'gait' && gaitMode === 'notready') { w.recv({ t: 'reply', id: m.id, ...fail('GAIT_NOT_READY', notReadySaid) }); return; }
     if (m.t === 'gait' && gaitMode === 'unsupported') { w.recv({ t: 'reply', id: m.id, ...fail('GAIT_UNSUPPORTED', '걷기 모드 바꾸기는 아직 준비 중입니다.') }); return; }
     w.recv({ t: 'reply', id: m.id, ok: true });
     if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
@@ -112,6 +114,33 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).not.toContain('바꿨');
     expect(gb('classic').getAttribute('aria-pressed')).toBe('true');
     expect(gb('start').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('AME-2 도 누를 수 있고(로봇이 쓸 수 있다고 보낸 때) GAIT_NOT_READY 거절은 서버 · 에이전트 글 그대로 · 글이 없으면 우리 한 줄 (lead 16:10 · W87)', () => {
+    gaitMode = 'notready'; notReadySaid = 'AME-2 모델 준비 중'; readyPc({ gait: 'classic', available: ['classic', 'sport', 'start', 'ame2'] });
+    expect(gb('ame2').getAttribute('aria-disabled')).toBe('false');
+    click(gb('ame2'));
+    expect(sent().map((m) => m.gait)).toEqual(['ame2']);
+    expect(msg()).toBe('AME-2 모델 준비 중');
+    notReadySaid = ''; shift(4);
+    expect(sent()).toHaveLength(2); expect(msg()).toBe(gaitWhy('GAIT_NOT_READY'));
+    // 로봇 결과(state.gait_result)로 온 거절: 글 칸이 있으면 그 글, 없으면 우리 한 줄
+    gaitMode = 'ok'; click(gb('ame2'));
+    push('r7', { gait_result: { request_id: String(sent()[2].id), gait: 'ame2', status: 'REJECTED', code: 'GAIT_NOT_READY', sdk_code: null, message: '모델 준비 중' } as never });
+    expect(msg()).toBe('모델 준비 중');
+    click(gb('ame2')); result(String(sent()[3].id), 'ame2', 'REJECTED', 'GAIT_NOT_READY');
+    expect(msg()).toBe(gaitWhy('GAIT_NOT_READY'));
+    expect(gb('classic').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('영어 화면: 사전에 있는 거절 글은 그대로(화면이 옮김) · 사전에 없는 한국어 글은 우리 한 줄(영어 사전 있음)로 · 한글 남지 않음', () => {
+    try {
+      act(() => setLang('en'));
+      expect(notReady('모델 준비 중')).toBe('모델 준비 중');
+      expect(notReady('에이전트가 처음 보는 한국어 거절 글')).toBe(gaitWhy('GAIT_NOT_READY'));
+      expect(notReady('Model not ready (agent)')).toBe('Model not ready (agent)');
+      expect(notReady(null)).toBe(gaitWhy('GAIT_NOT_READY'));
+    } finally { act(() => setLang('ko')); }
+    expect(notReady('에이전트가 처음 보는 한국어 거절 글')).toBe('에이전트가 처음 보는 한국어 거절 글');
   });
 
   it('보낸 뒤 결과 전엔 «바꾸는 중», SUCCEEDED 에서만 «바꿨습니다» · 거절은 코드의 다음 할 일 · 모르는 코드도 깨지지 않음', () => {

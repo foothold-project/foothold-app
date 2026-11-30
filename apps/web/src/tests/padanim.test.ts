@@ -131,5 +131,8 @@ describe('바닥 표시 오르는 층', () => {
     }
     const a = (h: number) => guardRing(GUARD_FLOWS.E, 0, h * GUARD_FLOWS.E.period).a;
     expect(a(0.85) / a(0.15)).toBeLessThan(0.25);
+    // 가드 흐름 꼭대기만 25 % 더 옅게(팀장 11/30 16:13 · W87): 0.065 × 0.75 = 0.04875 · 아래 0.5 와 로봇 탭 고리(PAD_TOP_C 0.065)는 그대로
+    expect(GUARD_FLOWS.E.top).toBeCloseTo(0.04875, 9); expect(GUARD_FLOWS.E.peak).toBeCloseTo(0.5, 9); expect(PAD_TOP_C.op[1]).toBeCloseTo(0.065, 9);
+    expect(guardRing(GUARD_FLOWS.E, 0, 0.5 * GUARD_FLOWS.E.period).a).toBeCloseTo(0.5 * (0.04875 / 0.5) ** 0.5, 9);
   });
 });
