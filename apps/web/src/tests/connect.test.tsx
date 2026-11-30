@@ -8,6 +8,7 @@ import type { OrgSettings, RobotSummary, User } from '../../../contracts/ts';
 import { api } from '../api';
 import { ROBOTS as MEM_ROBOTS, USERS as MEM_USERS } from '../fake';
 import { rt } from '../rt';
+import { keptMission } from '../screens/keep';
 import { LIST_MS, Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { FakeWS, lease, state } from './fakeWs';
@@ -170,6 +171,23 @@ describe('로그인·세션', () => {
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect($('[role="alert"]')!.textContent).toBe('로그인이 끝났습니다. 다시 로그인하세요.');
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);   // 401 뒤 메모리에도 이전 자료 0
+  });
+  it('W105: 로그아웃으로 로그인 화면이 되면 임무 탭에 고른 로봇(keptMission.robot)을 비움', async () => {
+    serve(signedIn(KIM, [], { 'POST /auth/logout': { status: 204 } }));
+    await open();
+    keptMission.robot = 'r-k';
+    openWho(); act(() => btn('로그아웃')!.click());
+    await flush();
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
+  });
+  it('W105: 세션 끝남(401)으로 로그인 화면이 되어도 keptMission.robot 을 비움', async () => {
+    serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
+    keptMission.robot = 'r-k';
+    await open('#/settings');
+    await settingsPage('robot');
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
   });
   it('B1 총괄 로그아웃 → 운영 관리자 로그인: 이전 사용자·로봇·조종 상태가 메모리·화면에 0', async () => {
     let me = KIM;

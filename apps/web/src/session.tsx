@@ -12,6 +12,7 @@ import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafel
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 import { loginArtUrl } from './emptyart';
 import { RotateHint } from './screens/rotatehint';
+import { keptMission } from './screens/keep';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
 // 받는 동안은 «불러오는 중» 화면(Wait) 그대로
@@ -65,7 +66,7 @@ export function Root() {
   const toLogin = (note?: string, fail = false) => { live.current?.abort(); live.current = null; setSt({ at: 'login', note }); setFailed(fail); };
   // 로그인 화면이 되면(로그아웃·401·세션 없음) 이전 사용자·로봇을 비운다. 실시간 연결·조종권은 App 이 내려가며 돌려주고 닫는다.
   // 조직 기준값은 설정 화면 상태라 App 이 내려가며 같이 사라진다
-  useEffect(() => { if (st.at === 'login') { clearServerData(); loginResets.forEach((f) => f()); } }, [st.at]);   // 남겨 둔 지도·임무 편집·저장 요청도
+  useEffect(() => { if (st.at === 'login') { clearServerData(); keptMission.robot = ''; loginResets.forEach((f) => f()); } }, [st.at]);   // 남겨 둔 지도·임무 편집·저장 요청도 · 임무 탭에 고른 로봇(다음 사람에게 앞 사람 로봇이 골라져 있지 않게 · W105)
   const enter = async () => {
     const me = toUser(await api.me());
     const fresh = now(), robots = toRobots(await api.robots(listScope(me)));
