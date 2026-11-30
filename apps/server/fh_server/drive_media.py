@@ -48,7 +48,7 @@ MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 # XYZ + optional edge_u8 (one byte/point), base64 encoded, plus bounded metadata.
 MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
-UPLINK_PERIOD = {'rgb': .04, 'lidar': .08, 'depth': .08}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값)
+UPLINK_PERIOD = {'rgb': .03, 'lidar': .08, 'depth': .08}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값) · rgb .03 = 에이전트 0.05 s 흔들림 받기
 UPLINK_CHUNK = 4096
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12

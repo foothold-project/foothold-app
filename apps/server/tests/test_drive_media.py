@@ -910,3 +910,5 @@ def test_upload_spacing_allows_ten_hertz_lidar_and_depth(trial, seeded, channel,
 def test_binary_uplink_periods_leave_room_for_targets():
     from apps.server.fh_server.drive_media import UPLINK_PERIOD
     assert 1/UPLINK_PERIOD['rgb'] >= 15 and 1/UPLINK_PERIOD['lidar'] >= 10 and 1/UPLINK_PERIOD['depth'] >= 10
+    # 에이전트는 카메라를 0.05 s 마다 보내고 흔들림이 10~20 ms (11/30 13:18 media-ws 429 74~77/30 s). 그 장을 버리지 않는다
+    assert UPLINK_PERIOD['rgb'] <= .03
