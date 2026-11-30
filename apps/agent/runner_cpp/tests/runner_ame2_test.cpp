@@ -278,6 +278,48 @@ void switching() {
           "AME-2 -> START when stopped");
 }
 
+// The ±1.6 rad envelope count (mai 12/01 00:56): per joint, cumulative and over the last 50 adopted steps.
+void clip_count() {
+    std::array<float, 12> a{};
+    a[0] = 6.5f;     // 0.25 * 6.5 = 1.625 > 1.6: clipped
+    a[1] = -6.4f;    // exactly 1.6: not clipped
+    a[11] = -20.f;   // also past the ±17 action clamp: clipped
+    Joints action;
+    std::copy(a.begin(), a.end(), action.begin());
+    check(clipped_joints(action) == ((1u << 0) | (1u << 11)), "clipped joints mask");
+    Joints zero{};
+    check(clipped_joints(zero) == 0, "no clip at the default pose");
+
+    Rig r;
+    r.ame2.action = 7.f;   // every joint past the envelope
+    r.enter_ame2();
+    r.wait(1200ms);
+    const auto& c = r.runner.ame2_clips();
+    const auto steps = r.ame2.jobs.size();
+    check(steps >= 60, "enough AME-2 steps");
+    // The last job may still be pending; adopted steps are steps or steps - 1.
+    check(c.total[0] + 1 >= steps && c.total[0] <= steps && c.total[0] == c.total[11], "every adopted step counted");
+    check(c.last_second[5] == 50, "last second holds 50 steps: " + std::to_string(c.last_second[5]));
+    const auto before = c.total[3];
+    r.ame2.action = .4f;   // inside the envelope
+    r.wait(400ms);
+    check(c.total[3] == before, "no new clips inside the envelope");
+    check(c.last_second[3] <= 31 && c.last_second[3] >= 29, "window drops old clips: " + std::to_string(c.last_second[3]));
+    r.wait(1200ms);
+    check(c.last_second[3] == 0 && c.total[3] >= 50, "window empties, total stays");
+    // A new AME-2 session clears the window, not the total.
+    r.ame2.action = 7.f;
+    r.wait(100ms);
+    check(c.last_second[0] > 0, "clipping again");
+    r.tick(emergency);
+    r.wait(100ms);
+    r.ame2.action = .4f;
+    r.tick(start_down);
+    r.wait(3600ms);
+    check(r.runner.phase() == Phase::policy && c.last_second[0] == 0 && c.total[0] >= 50,
+          "new session clears the window only");
+}
+
 // Review REVIEW-runnerame2-1201 C1 (R4 R5): the app STOP zeroes an app velocity and drops a picked goal.
 void app_stop_clears() {
     Rig r;
@@ -425,6 +467,7 @@ int main() {
     session();
     stop_and_moves();
     switching();
+    clip_count();
     app_stop_clears();
     remote_first();
     faults();

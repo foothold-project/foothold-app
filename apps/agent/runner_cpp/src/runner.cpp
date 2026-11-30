@@ -567,6 +567,8 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
         ame2_cmds_ = {0, 0, 0, 1};
         ame2_neutral_ = true;
         ame2_reset_ = true;
+        ame2_clip_ring_.fill(0);
+        ame2_clips_.last_second.fill(0);
         observer_.event(now, Event::policy_start, {"ame2"});
         return;
     }
@@ -581,6 +583,14 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
 const char* Runner::policy_name() const {
     if (phase_ != Phase::policy) return nullptr;
     return kind_ == PolicyKind::ame2 ? "ame2" : "start";
+}
+
+std::uint16_t clipped_joints(const Joints& action) {
+    const auto bounded = joint_targets(action), free = joint_targets(action, false);
+    std::uint16_t mask = 0;
+    for (int j = 0; j < 12; ++j)
+        if (bounded[j] != free[j]) mask |= std::uint16_t(1u << j);
+    return mask;
 }
 
 // Why AME-2 cannot walk now (static string), or nullptr. The policy never runs without a fresh map
@@ -801,6 +811,14 @@ void Runner::collect(Tick now) {
                 // runner's ±1.6 rad envelope around the default pose (joint_targets), as START does.
                 ame2_last_ = actions;
                 target_ = joint_targets(actions);
+                // Live clip count (mai 12/01 00:56): bits leaving the 1 s ring leave last_second.
+                const auto mask = clipped_joints(actions), old = ame2_clip_ring_[ame2_clip_at_];
+                ame2_clip_ring_[ame2_clip_at_] = mask;
+                ame2_clip_at_ = (ame2_clip_at_ + 1) % ame2_clip_ring_.size();
+                for (int j = 0; j < 12; ++j) {
+                    ame2_clips_.total[j] += (mask >> j) & 1;
+                    ame2_clips_.last_second[j] += ((mask >> j) & 1) - ((old >> j) & 1);
+                }
                 const Vec3 goal{ame2_cmds_[0], ame2_cmds_[1], std::atan2(ame2_cmds_[2], ame2_cmds_[3])};
                 observer_.sample({sample.time, sample.state, sample.gravity, sample.want, goal, goal,
                                   Mark::none, target_, Phase::policy});
