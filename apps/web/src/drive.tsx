@@ -20,7 +20,7 @@ import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { LATCH_LINE, unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
-import { closedText, driveFeedText, hasPicture, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
+import { BODY_FAULT, MEDIA_FAULT, NO_SIGNAL, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
@@ -681,7 +681,8 @@ function Screen(c: Ctx) {
     </div>
     {/* 아래 띠 줄: 작은 지도와 오른쪽 줄 사이 · 조종 까닭 · 막음 · 결과 한 줄(시안 밖 · 앱 글). 서버가 끊기면 위 줄 띠 하나만(시안 u1_8) */}
     <div className="u1-says" data-u1-stack>{down ? null : <>
-      {!drv && see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 조종 전 · 임무 큰 지도: 영상 칸이 없으니 거절 글을 띠로(조종 중은 영상 칸 안 글 그대로) */}
+      {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
+      {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
       {!mine && !mrun && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
       {why && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
         {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
@@ -772,7 +773,7 @@ export const REAL_MAP = '지도·라이다 자료 없음 · 기능 준비 중';
 export const REAL_DEPTH = '깊이 영상 없음 · 기능 준비 중';
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
+  if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
   return <div className="dv-video" role="img" aria-label={depth ? '깊이 영상' : '카메라 영상'}>
     {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
 }
@@ -788,7 +789,7 @@ function useSiteMini(on: boolean) {
 function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
   const Mini = useSiteMini(!!fs && !big && !!site);
   if (fs) {
-    const only = <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar')} small={!big} start="top" bare />;
+    const only = <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar') ? NO_SIGNAL.lidar : ''} small={!big} start="top" bare />;
     return Mini && site && !big && fs.lidar.frame !== 'map'
       ? <Mini c={site.c} r={site.r} none={only} lidar={(ppm, rot) => <LidarMap feed={onBoard(fs.lidar, rot)} empty="" small start="top" bare ppm={ppm} />} /> : only;
   }

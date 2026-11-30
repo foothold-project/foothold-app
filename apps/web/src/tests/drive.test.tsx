@@ -12,7 +12,7 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { PHONE_HOME, tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
-import { simMedia } from '../drivemedia';
+import { BODY_FAULT, IDENTITY_FAULT_LABEL, MEDIA_FAULT, simMedia } from '../drivemedia';
 import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
@@ -94,6 +94,8 @@ const text = () => box.textContent!;
 /** 담당자 take 의 정지 확인을 서버 차례대로(답만 · lease 는 시험이 보냄) */
 const slowTake = () => { const a = w.auto; w.auto = (m) => (m.t === 'lease.take' ? { ok: true } : a?.(m)); };
 const band = () => $('[data-band]').textContent!;
+/** 머리 서버 칸: PC 맨 위 줄은 끊김 · 거부면 아이콘 + aria-label(W133 · mai 04:24) */
+const linkSay = () => { const e = $('header [data-link], .bar [data-link]'); return e.getAttribute('aria-label') ?? e.textContent ?? ''; };
 /** 폰 로봇 연결의 로봇 카드, PC 로봇 탭 목록의 행 */
 const card = (name: string) => [...box.querySelectorAll('.dv-card')].find((li) => li.textContent!.includes(name))!;
 const row = (name: string) => fleetRow(box, name);
@@ -993,7 +995,7 @@ describe('실시간 연결(05 §9)', () => {
     expect($('header [data-link], .bar [data-link]')).toBeNull();
     expect(w.of('ping').length).toBe(2);
     tick(250);
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
+    expect(linkSay()).toContain('연결 끊김');
     expect(band()).toContain('서버 연결 끊김 · 다시 연결 중');   // 섬 한 줄과 같은 글(W126 · R35)
     expect($('[aria-label="내 로봇"]').textContent).toContain('상태 모름');
     expect(card('Go2-3').querySelector('button')!.textContent).toBe('보기만');
@@ -1006,7 +1008,7 @@ describe('실시간 연결(05 §9)', () => {
     mount(false, 'u-kim', '#/fleet');
     serve(KIM, 'r3', 'r7', 'r1');
     act(() => w.drop(4403));
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 거부');
+    expect(linkSay()).toContain('연결 거부');
     expect(band()).toContain('서버가 연결을 받지 않음 · 권한 없음');   // 한 줄(W126) · 짧은 까닭은 줄에(W128 · title 없음)
     expect($('[data-link-band]').title).toBe('');
     expect(band()).not.toContain('서버가 실시간 연결을 거부했습니다(권한 없음)');   // 긴 글은 종에만
@@ -1022,7 +1024,7 @@ describe('실시간 연결(05 §9)', () => {
     act(() => w.drop(1006));
     tick(1000);
     act(() => FakeWS.last.drop(code));                     // 열리기 전에 또 끊김 — 1006 이면 2 s 지만 1013·1012 는 1 s
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
+    expect(linkSay()).toContain('연결 끊김');
     tick(999);
     expect(FakeWS.all).toHaveLength(2);
     tick(1);
@@ -1334,7 +1336,7 @@ describe('PR #12 검토 1차', () => {
     act(() => FakeWS.last.drop(1006));                     // 열리기 전에 닫힘 = 브라우저가 HTTP 401/403 을 알리는 방식
     await settle();
     expect(lost).toHaveBeenCalled();
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 거부');
+    expect(linkSay()).toContain('연결 거부');
     tick(60_000);
     expect(FakeWS.all).toHaveLength(1);
     setAuthLost(() => {});
@@ -1344,7 +1346,7 @@ describe('PR #12 검토 1차', () => {
     mount(false, 'u-kim', '#/fleet');
     for (let i = 0; i < 6; i++) { act(() => FakeWS.last.drop(1006)); await settle(); tick(Math.min(10, 2 ** i) * 1000); }
     expect(FakeWS.all).toHaveLength(7);
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
+    expect(linkSay()).toContain('연결 끊김');
     expect(band()).toContain('서버 연결 끊김 · 다시 연결 중');
     expect(band()).not.toContain('거부');
   });
@@ -1352,7 +1354,7 @@ describe('PR #12 검토 1차', () => {
     vi.stubGlobal('fetch', me(403));
     mount(false, 'u-kim', '#/fleet');
     act(() => FakeWS.last.drop(1006)); await settle();
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 거부');
+    expect(linkSay()).toContain('연결 거부');
     tick(60_000);
     expect(FakeWS.all).toHaveLength(1);
   });
@@ -1361,7 +1363,7 @@ describe('PR #12 검토 1차', () => {
     mount(false, 'u-kim', '#/fleet');
     tick(60_000);
     expect((f.mock.calls as unknown as [string][]).filter(([u]) => !/\/(dashboard|robots\/|notifications|events|sites)/.test(String(u)))).toEqual([]);   // 관제 요약·상세·알림·최근 사건·지도 칸 층 목록 말고 인증 확인(REST)은 0
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
+    expect(linkSay()).toContain('연결 끊김');
     expect(FakeWS.all.length).toBeGreaterThan(3);
   });
   it('[B2] 수락 전 끊김이라도 REST 도 안 닿으면(서버·네트워크) 계속 다시 연결, 열린 뒤 끊김은 REST 확인 안 함', async () => {
@@ -1386,7 +1388,7 @@ describe('PR #12 검토 1차', () => {
     expect([a.readyState, b.readyState, c.readyState]).toEqual([3, 3, 0]);
     expect(a.onopen ?? b.onmessage ?? b.onclose).toBeNull();
     act(() => { a.open(); b.open(); });
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');   // 버린 소켓이 열려도 연결로 치지 않음
+    expect(linkSay()).toContain('연결 끊김');   // 버린 소켓이 열려도 연결로 치지 않음
     act(() => root?.unmount()); root = null;
     expect(FakeWS.all.every((x) => x.readyState === 3)).toBe(true);
   });
@@ -1577,7 +1579,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     tick(2000);
     expect(cmds().length).toBe(n);                         // 그 뒤 cmd 0건(새 소켓에도)
     expect(FakeWS.all.slice(1).every((s) => s.of('cmd').length === 0)).toBe(true);
-    expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
+    expect(linkSay()).toContain('연결 끊김');
     stopOn();
   });
 
@@ -3074,6 +3076,17 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(document.querySelectorAll('.dv-run').length).toBe(1);
     expect($('[data-run-stop]')).toBeNull();
   });
+  it('[W133 · mai 04:24] 폰 카메라 · 라이다 칸 = 「… 신호 없음」 한 줄 · 랜선(BODY_FAULT)은 띠 한 줄', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    recv(lease('r7', PARK, 'L-mine'));
+    act(() => push('r7', { latched: false, devices: [{ key: 'go2-identity', kind: 'OTHER', label: IDENTITY_FAULT_LABEL, state: 'ERROR' }] } as never));
+    await act(async () => {}); tick(500);
+    expect(text()).not.toMatch(/신호 없음 · /);
+    expect(text()).not.toContain(BODY_FAULT);
+    expect($('[data-u1-media-fault]')?.textContent).toBe(MEDIA_FAULT);
+    expect(text().split(MEDIA_FAULT).length - 1).toBe(1);
+  });
   it('A3 폰 한 번 재개: 이미 내 조종권(다른 화면의 모두 정지) · 선 채 잠김이면 띠 「이어 가기」 한 번 = 풀기 → 0 → resume', async () => {
     await stoppedSim('STANDING');
     recv(lease('r7', PARK, 'L-mine'));
@@ -3256,7 +3269,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(media('rgb')).toHaveLength(0);   // 시뮬은 라이다만(app-lx 10:46) · rgb · 뎁스는 열지 않음
     expect(media('depth')).toHaveLength(0);
     expect(media('lidar').filter((x) => x.readyState !== 3)).toHaveLength(1);
-    expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 카메라 영상 없음 · 라이다만');
+    expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
     expect(box.querySelector('img.dv-video')).toBeNull();
     act(() => media('lidar')[0].drop(4403));
     act(() => { vi.advanceTimersByTime(10_000); });
@@ -3269,18 +3282,18 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       open(false);
       expect(media('lidar')).toHaveLength(1);   // 꺼짐 = 새 소켓 없음(앞의 하나뿐)
       expect(media('rgb')).toHaveLength(0);
-      expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
+      expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
     } finally { simMedia.on = true; }
   });
   it('W44 데모 u1(실서버 live-0953 폰 K-04): 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 「시뮬」 이라 말하지 않음 · simMedia 꺼도 「아직 영상 없음」', () => {
     open(true);
-    expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('카메라 영상 없음 · 라이다만');
+    expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
     expect(box.textContent).not.toContain('시뮬 로봇은');
     act(() => root?.unmount()); root = null; box.remove();
     simMedia.on = false;
     try {
       open(true);
-      expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('아직 영상 없음');
+      expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 04:24)
       expect(box.textContent).not.toContain('시뮬 로봇은');
     } finally { simMedia.on = true; }
   });

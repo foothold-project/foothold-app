@@ -227,3 +227,14 @@ describe('W133c 웹 조종 안 되는 까닭 = 로봇 연결 먼저(mai 04:17 ·
     expect((box.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);
   });
 });
+describe('W133d PC 맨 위 줄 오른쪽 = 아이콘 + aria-label(mai 04:24 · 섬과 같은 말)', () => {
+  it('서버 1006 → 「서버 연결 끊김」 · 「연결된 로봇 없음」 글 없음 · 노란 아이콘 · 읽기 이름은 남김', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(1006); }); tick(100);
+    const srv = $('.bar [data-server]')!, cnt = $('.bar .rt > .row')!;
+    expect(srv.textContent).toBe(''); expect(srv.getAttribute('aria-label')).toBe('서버 연결 끊김'); expect(srv.querySelector('svg')).not.toBeNull();
+    expect(srv.getAttribute('data-link')).toBe('lost');
+    expect(cnt.textContent).toBe(''); expect(cnt.getAttribute('aria-label')).toBe('연결된 로봇 없음');
+    expect($('.bar')!.textContent).not.toMatch(/서버 연결 끊김|연결된 로봇 없음/);
+  });
+});

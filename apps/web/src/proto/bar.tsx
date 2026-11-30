@@ -12,6 +12,8 @@ import './frame.pv.css';
 
 export type BarTab = { id: string; label: string };
 /** 서버 실시간 연결 상태(rt.link().at) → 시안 «서버 정상» 자리 글 */
+/** 서버 끊김 · 거부 = 노란 아이콘만(W133 · mai 04:24: 섬 「서버 연결 끊김 · 다시 연결 중」 과 같은 말을 두 번 쓰지 않음 · 읽기 이름은 aria-label) */
+const SERVER_CUT_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" style={{ width: '18px', height: '18px' }}><path d="m2 2 20 20" /><path d="M5.8 5.8A7 7 0 0 0 7 19h10" /><path d="M10.4 5.1A7 7 0 0 1 17.7 9H18a4.5 4.5 0 0 1 3.2 7.7" /></svg>;
 export const serverText = (at: string) => (at === 'open' ? '서버 정상' : at === 'connecting' || at === 'idle' ? '서버 연결 중' : at === 'denied' ? '서버 연결 거부' : '서버 연결 끊김');
 /** 시안 «로봇 8 대 연결» (총괄) · «내 로봇 4 대 연결» (운영자) · 0 대면 «연결된 로봇 없음» (u11_6) */
 export const linkText = (role: Role, n: number) => (!n ? '연결된 로봇 없음' : role === 'ORG_ADMIN' ? `로봇 ${n} 대 연결` : `내 로봇 ${n} 대 연결`);
@@ -41,8 +43,10 @@ export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net,
       onClick={() => go('approval')} onKeyDown={key(() => go('approval'))}>결재 {approvals.n}</b>}
   </div>{' '}<div className="rt">
     {/* W121(팀장 12/01 01:06): 칩은 로봇 연결 표시 바로 왼쪽(같은 줄 칸 안 · 시안 자리 right 100%+22 는 연결 글 앞 빈 폭만큼 멀어 보였음) */}
-    <span className="row" style={{ gap: '7px' }} data-link-count={online}>{chip !== undefined ? chip : driving.length > 0 && <span className="livechip" role="status" data-driving={driving.join(' ')}><i></i>{driving.length > 1 ? `${driving[0]} 외 ${driving.length - 1} 대 조종 중` : `${driving[0]} 조종 중`}</span>}<i className="dot" style={online ? undefined : { background: '#5e6662', boxShadow: 'none' }}></i>{linkText(role, online)}</span>
-    <span className="mu2" data-server={net} data-link={net === 'lost' || net === 'denied' ? net : undefined}>{serverText(net)}</span>{' '}{bell}{' '}<span className="ap-whobox">
+    <span className="row" style={{ gap: '7px' }} data-link-count={online} aria-label={online ? undefined : linkText(role, 0)} title={online ? undefined : linkText(role, 0)}>{chip !== undefined ? chip : driving.length > 0 && <span className="livechip" role="status" data-driving={driving.join(' ')}><i></i>{driving.length > 1 ? `${driving[0]} 외 ${driving.length - 1} 대 조종 중` : `${driving[0]} 조종 중`}</span>}<i className="dot" style={online ? undefined : { background: '#5e6662', boxShadow: 'none' }}></i>{online ? linkText(role, online) : null}</span>
+    {net === 'lost' || net === 'denied'
+      ? <span className="mu2" data-server={net} data-link={net} role="img" aria-label={serverText(net)} title={serverText(net)} style={{ display: 'inline-flex', color: '#f2b705' }}>{SERVER_CUT_IC}</span>
+      : <span className="mu2" data-server={net}>{serverText(net)}</span>}{' '}{bell}{' '}<span className="ap-whobox">
       <span className="who" ref={who} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={open} aria-label={`${name}(${roleName})`} title={`${name}(${roleName})`}
         onClick={() => setOpen((o) => !o)} onKeyDown={key(() => setOpen((o) => !o))}><i>{i}</i>{label}</span>
       {open && <span className={`ap-menu fh${light ? ' light' : ''}`} role="menu" aria-label="내 차림" onClick={(e) => { if ((e.target as HTMLElement).closest('button:not([data-theme-pick])')) setOpen(false); }}>

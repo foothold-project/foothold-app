@@ -64,6 +64,10 @@ const depthRange = (m: Record<string, unknown>): [number, number] | null => {
 };
 /** 에이전트 장치 go2-identity 의 영구 오류 문구(setup/runtime.py identity.fault — 랜선이 바뀌어 다른 몸일 수 있음, 프로그램을 다시 켜야 풀림).
  *  장치 표에 오는 낱말은 key·kind·label·state 뿐이라 «로봇 확인 잠시 안 됨»(잠깐 — 그림 남김)과는 label 로만 가른다 */
+/** BODY_FAULT 섬 · 띠 한 줄(W133 결정 가 · PC 로봇 탭 · 폰 조종 화면 같은 상수) */
+export const MEDIA_FAULT = '영상 못 받음 · 랜선 확인 뒤 로봇 프로그램 다시 실행';
+/** 칸 글은 「… 신호 없음」 한 줄(mai 03:28 · 04:24): 받지 않을 때의 까닭은 칸에 쓰지 않음(할 일 있는 것만 섬 · 띠) */
+export const quietFeed = <F extends { state: string; why?: string }>(f: F): F => (f.state !== 'live' && f.why ? { ...f, why: '' } : f);
 export const IDENTITY_FAULT_LABEL = '로봇 연결 정보 변경 · 이동 잠김';
 export const BODY_FAULT = '로봇 연결 정보가 바뀌어 받지 않습니다. 랜선을 확인한 뒤 로봇 프로그램을 다시 실행하세요';
 export const bodyFault = (devices: readonly Device[] | null | undefined) =>
