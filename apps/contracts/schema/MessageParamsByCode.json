@@ -5070,6 +5070,201 @@
       "title": "MessageParamsRunHandbackPeriodEnd",
       "type": "object"
     },
+    "MessageParamsRunHandover": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points"
+        },
+        "points_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "points",
+        "points_text",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandover",
+      "type": "object"
+    },
+    "MessageParamsRunHandoverFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandoverFailed",
+      "type": "object"
+    },
+    "MessageParamsRunHandoverReceived": {
+      "additionalProperties": false,
+      "properties": {
+        "points": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points"
+        },
+        "points_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "points",
+        "points_text",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandoverReceived",
+      "type": "object"
+    },
     "MessageParamsRunMoving": {
       "additionalProperties": false,
       "properties": {
@@ -7948,6 +8143,15 @@
     "RUN_HANDBACK_PERIOD_END": {
       "$ref": "#/$defs/MessageParamsRunHandbackPeriodEnd"
     },
+    "RUN_HANDOVER": {
+      "$ref": "#/$defs/MessageParamsRunHandover"
+    },
+    "RUN_HANDOVER_FAILED": {
+      "$ref": "#/$defs/MessageParamsRunHandoverFailed"
+    },
+    "RUN_HANDOVER_RECEIVED": {
+      "$ref": "#/$defs/MessageParamsRunHandoverReceived"
+    },
     "RUN_MOVING": {
       "$ref": "#/$defs/MessageParamsRunMoving"
     },
@@ -8297,6 +8501,9 @@
     "RUN_TAKE",
     "RUN_PAUSE_TAKEOVER",
     "RUN_HANDBACK",
+    "RUN_HANDOVER",
+    "RUN_HANDOVER_RECEIVED",
+    "RUN_HANDOVER_FAILED",
     "STOP",
     "STOP_CONFIRM_FAILED",
     "AUDIT_DROPPED",

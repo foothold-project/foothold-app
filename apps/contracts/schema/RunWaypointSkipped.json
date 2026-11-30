@@ -273,7 +273,7 @@
   "$id": "fh-app/1/RunWaypointSkipped",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "재개가 건너뛴 지점 (팀장 11/28 19:24). MANUAL_CONTROL: 사람이 조종하는 동안 그 지점의 도착 조건\n(같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.\npose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다.",
+  "description": "재개가 건너뛴 지점 (팀장 11/28 19:24). MANUAL_CONTROL: 사람이 조종하는 동안 그 지점의 도착 조건\n(같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.\npose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다.\nOPERATOR_RETURN: 충전 자리로 (return) 가 남은 지점을 건너뜀. HANDOVER: 임무 넘기기로 받은 실행이 start_from 앞\n지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함).",
   "properties": {
     "agent_instance_id": {
       "format": "uuid",
@@ -329,7 +329,8 @@
       "enum": [
         "MANUAL_CONTROL",
         "OPERATOR_SELECTED",
-        "OPERATOR_RETURN"
+        "OPERATOR_RETURN",
+        "HANDOVER"
       ],
       "title": "Reason",
       "type": "string"

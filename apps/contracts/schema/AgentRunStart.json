@@ -50,6 +50,20 @@
       "title": "Screen Id",
       "type": "string"
     },
+    "start_from": {
+      "anyOf": [
+        {
+          "maximum": 200,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Start From"
+    },
     "t": {
       "const": "run.start",
       "default": "run.start",

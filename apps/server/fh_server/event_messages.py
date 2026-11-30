@@ -147,6 +147,10 @@ TEMPLATES = {
     'RUN_TAKE': '{robot} 실행이 조종권을 받았습니다.',
     'RUN_PAUSE_TAKEOVER': '{robot} 실행을 일시정지하고 {person}님이 조종권을 받았습니다.',
     'RUN_HANDBACK': '{person}님이 {robot} 조종권을 실행에 돌려주었습니다.',
+    # 임무 넘기기 (팀장 21:32): 넘긴 로봇 · 받은 로봇 · 실패 (넘긴 로봇). reason 은 받는 로봇의 시작 거절 코드.
+    'RUN_HANDOVER': "{person}님이 {robot} '{scenario}' 남은 지점 {points}곳을 다른 로봇에 넘겼습니다.",
+    'RUN_HANDOVER_RECEIVED': "{robot}{subject} '{scenario}' 남은 지점 {points}곳을 넘겨받아 시작했습니다.",
+    'RUN_HANDOVER_FAILED': "{robot} '{scenario}' 남은 지점을 넘기지 못했습니다. 까닭 {reason}.",
     'STOP': '{person}님이 {robot} STOP 을 눌렀습니다.',
     'STOP_CONFIRM_FAILED': '{robot} 정지 확인에 실패했습니다.',
     'AUDIT_DROPPED': '{robot} 감사 기록 {count}개를 묶거나 생략했습니다.',
@@ -214,7 +218,8 @@ TEMPLATES = {
 
 # Known agent event semantics override the previous all-agent LINK category.
 CATEGORIES = {
-    **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED'), 'RUN'),
+    **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED', 'RUN_HANDOVER',
+                     'RUN_HANDOVER_RECEIVED', 'RUN_HANDOVER_FAILED'), 'RUN'),
     'ROUTE_DEVIATION': 'ROUTE', 'LEASE_HANDOVER': 'LEASE',
     'REMOTE_HELD': 'LEASE', 'REMOTE_CONTROL_CHANGED': 'LEASE',
     **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_OUTLIER', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',

@@ -1,0 +1,24 @@
+{
+  "$id": "fh-app/1/MissionHandoverRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).\n거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·\n409 HANDOVER_NOT_CONTROLLER · 409 HANDOVER_NO_MISSION (돌고 있는 임무 · 남은 지점 없음, 여러 층 임무) ·\n409 HANDOVER_TARGET_OFFLINE · 409 HANDOVER_TARGET_BUSY (detail.reason: LEASE_HELD · RUN_ACTIVE · STOP_LATCHED ·\nSAFETY_STOP · REAL_ROBOT_DISABLED) · 409 HANDOVER_TARGET_BATTERY (detail.battery_pct, 모름이면 null) ·\n409 HANDOVER_TARGET_MAP (지금 층 · 지도 판이 다르거나 모름). 넘긴 로봇의 return 관문 (RUN_MOVING 등) 은 그 코드 그대로.",
+  "properties": {
+    "lease_id": {
+      "format": "uuid",
+      "title": "Lease Id",
+      "type": "string"
+    },
+    "to_robot_id": {
+      "format": "uuid",
+      "title": "To Robot Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "to_robot_id",
+    "lease_id"
+  ],
+  "title": "MissionHandoverRequest",
+  "type": "object"
+}
