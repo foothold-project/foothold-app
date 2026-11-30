@@ -34,7 +34,7 @@ export const EN: Record<string, string> = {
   // 머리줄 · 메뉴
   '관제': 'Control', '로봇': 'Robots', '지도': 'Maps', '임무': 'Missions', '기록': 'History', '설정': 'Settings', '결재': 'Approvals',
   '주 메뉴': 'Main menu', '연결된 로봇 없음': 'No robots connected', '서버 정상': 'Server OK', '서버 연결 중': 'Connecting to server', '서버 연결 거부': 'Server refused', '서버 연결 끊김': 'Server disconnected',
-  '알림': 'Alerts', '알림 목록': 'Alert list', '모두 읽음': 'Mark all read', '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다': 'Driving, so the screen stays · after you end driving, go there from Robot Connect', '조종 중 고른 알림이 있습니다': 'You picked an alert while driving', '알림에서 고른 곳으로 가기': 'Go to the picked alert', '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다': 'Cannot open this alert’s robot drive screen · it may have been removed or reassigned', '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다': 'Approvals open on PC · the phone has no approval screen', '다시 시도': 'Try again', '나': 'Me', '총괄': 'Admin', '운영자': 'Operator', '내 차림': 'My menu',
+  '알림': 'Alerts', '알림 목록': 'Alert list', '모두 읽음': 'Mark all read', '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 이 알림으로 갈 수 있습니다': 'Driving, so the screen stays · after you end driving, you can go to this alert', '조종 중 고른 알림이 있습니다': 'You picked an alert while driving', '알림에서 고른 곳으로 가기': 'Go to the picked alert', '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다': 'Cannot open this alert’s robot drive screen · it may have been removed or reassigned', '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다': 'Approvals open on PC · the phone has no approval screen', '다시 시도': 'Try again', '나': 'Me', '총괄': 'Admin', '운영자': 'Operator', '내 차림': 'My menu',
   '모두 정지': 'Stop all', '비상 정지': 'Emergency stop', '정지': 'Stop', '로그아웃': 'Log out', '밝음': 'Light', '어두움': 'Dark', '기기 설정': 'Device', '기기 설정 따름': 'Follow device',
   '서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not reach the server. Check the network and try again.',
   '알림을 받지 못했습니다. 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not load alerts. Could not reach the server. Check the network and try again.',
@@ -547,7 +547,7 @@ export const EN: Record<string, string> = {
   '(내가 조종 중)': '(I am driving)', '(반납 확인 중)': '(confirming release)',
   '대는 모두 정지에서 빠짐 · 운영자 폰이나 현장에서 멈추세요': 'are left out of Stop all · stop them from the operator phone or on site', '대 · 정지를 보낼 수 없음': '· cannot send a stop',
   '▲ 명령이 닿지 않았습니다 ·': '▲ Command did not arrive ·', '초 지남': 's elapsed', '조종권 반납 확인 못함': 'Control release not confirmed',
-  '확인되면 로봇 연결로 넘어갑니다.': 'Moves to robot connection once confirmed.', '조종권을 반납하는 중입니다…': 'Releasing control…', '연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'Disconnected, so you cannot drive. Check the robot power on site.',
+  '확인되면 내 로봇 화면으로 돌아갑니다.': 'Returns to My robots once confirmed.', '조종권을 반납하는 중입니다…': 'Releasing control…', '연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'Disconnected, so you cannot drive. Check the robot power on site.',
   '로봇이 아직 연결되지 않아 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'The robot is not connected yet, so you cannot drive. Check the robot power on site.',
   '정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.': 'Stop is latched. You can switch after releasing the latch.',   '바꾸는 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed during the switch. Start again from [Start driving].',
   '정지 요청을 처리하는 중입니다. 로봇이 멈춘 것을 확인한 뒤 바꾸세요.': 'A stop request is being processed. Switch after confirming the robot has stopped.',

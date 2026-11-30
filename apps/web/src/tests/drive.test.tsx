@@ -1892,7 +1892,6 @@ describe('폰 조종 앱 틀', () => {
   });
 
   it('끝내기 — 답 없음: «반납 중»(끝내기 막힘, 두 번 눌러도 한 번) → 3 s 뒤 «서버가 답하지 않습니다», [연결 화면]은 사람이 고를 때만', () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: [연결 화면] 단추 → 로봇 연결 목록. 첫 화면(W78)을 켜면 이 단추가 go('drive') → 내 로봇 화면으로 되돌아와 목록에 닿지 않음(App.tsx 「연결 화면」 · 의심 앱 문제로 보고)
     holding();
     releaseReply('none');
     click(endBtn());
@@ -1900,7 +1899,8 @@ describe('폰 조종 앱 틀', () => {
     stays();
     expect($('[data-ending]').textContent).toContain('조종권을 반납하는 중입니다');
     expect(box.querySelector('.dv-mini')).toBeNull();        // [r4 R13] 반납 중 작은 지도 숨김(보기 단추와 겹침)
-    expect(btn('카메라')).toBeTruthy();   // 보기 단추는 그대로(임무 전이라 「지도」 는 없음 · W48 팀장 11:02 · 옛 기대 btn('지도'))
+    // W91: 첫 화면 흐름(W80 drive.tsx mapBig)에서는 반납을 보내면 내 조종권이 비어 조종 전 큰 지도 · 보기 단추 없음. 옛 흐름 기대는 btn('카메라') 그대로(의심 · 보고)
+    expect(btn('카메라')).toBeUndefined();
     expect(endBtn().disabled).toBe(true);
     click(endBtn());
     expect(w.of('lease.release')).toHaveLength(1);
@@ -1943,7 +1943,6 @@ describe('폰 조종 앱 틀', () => {
   // [r2 Y1] 반납 미확인은 로봇별로 남아 [연결 화면]으로 가도 카드에 보이고, 그동안 조종 시작은 요청을 보내지 않는다
   const toConnect = () => { click(btn('연결 화면')); expect(location.hash).toBe('#/drive'); expect($('main').getAttribute('aria-label')).toBe('로봇 연결'); };
   it('반납 확인 못함 → [연결 화면]: 카드에 «이 창 · 반납 확인 중»·[다시 시도], STOP 그대로, 다시 들어가도 조종 시작은 요청을 안 보냄, 늦은 확인 뒤 풀림', () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: [연결 화면] 단추 → 로봇 연결 목록. 첫 화면(W78)을 켜면 이 단추가 go('drive') → 내 로봇 화면으로 되돌아와 목록에 닿지 않음(App.tsx 「연결 화면」 · 의심 앱 문제로 보고)
     holding();
     const srv = releaseReply('none');
     click(endBtn());
@@ -1976,7 +1975,6 @@ describe('폰 조종 앱 틀', () => {
   });
 
   it('반납 거절 → [연결 화면] → 카드 [다시 시도]가 성공하면 풀림(연결 화면에 머묾), STOP 은 반납 중인 로봇을 고른다', () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: [연결 화면] 단추 → 로봇 연결 목록. 첫 화면(W78)을 켜면 이 단추가 go('drive') → 내 로봇 화면으로 되돌아와 목록에 닿지 않음(App.tsx 「연결 화면」 · 의심 앱 문제로 보고)
     holding();
     releaseReply('reject');
     click(endBtn());
@@ -2031,7 +2029,6 @@ describe('폰 조종 앱 틀', () => {
 
   // [r3 U2] 반납 확인 못함 중 STOP 의 잠금은 반납 확인이 아니다(내가 누른 STOP 과 반납 잠금을 구별할 수 없음)
   it('반납 확인 못함 중 STOP·연결 화면 Space → 정지는 보내고 경고·조종 시작 막힘은 그대로, 요청 0', () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: [연결 화면] 단추 → 로봇 연결 목록. 첫 화면(W78)을 켜면 이 단추가 go('drive') → 내 로봇 화면으로 되돌아와 목록에 닿지 않음(App.tsx 「연결 화면」 · 의심 앱 문제로 보고)
     holding();
     const srv = releaseReply('none');
     click(endBtn());
@@ -2055,8 +2052,8 @@ describe('폰 조종 앱 틀', () => {
     click(btn('조종'));
     expect(w.of('lease.request')).toHaveLength(0);
     expect(w.of('lease.take')).toHaveLength(took);
-    srv.answer();                                           // 서버가 반납을 확인하면 그때 풀림
-    expect(location.hash).toBe('#/drive');
+    srv.answer();                                           // 서버가 반납을 확인하면 그때 풀림 · 조종 화면에서 확인되면 내 로봇 화면(첫 화면)으로
+    homeAfter();
     expect(rt.get('r7').releasing).toBeNull();
   });
 
@@ -4513,7 +4510,6 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     }
   });
   it('조종 중 못 연 알림은 기억 · 조종을 끝낸 로봇 연결 화면에서 「알림에서 고른 곳으로 가기」 · 조종권은 대신 놓지 않음(Codex 2 차 P2 · F-COM-03)', async () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: 조종을 끝내면 로봇 연결 목록 · 미룬 알림 줄(data-bell-later)은 그 화면에만. 첫 화면(W78)을 켜면 끝낸 뒤 내 로봇 화면이라 줄이 안 보임(App.tsx data-bell-later · 의심 앱 문제로 보고)
     const items = [{ id: 'stop1', title: 'stop1', body: '', link: '#/drive?robot_id=r1&stop_request_id=s2', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
     vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
@@ -4523,12 +4519,27 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(location.hash).toBe('#/drive/r7');   // 조종 중이라 남음
     expect(w.of('lease.release')).toHaveLength(0);
     expect(box.querySelector('[data-bell-later]')).toBeNull();   // 조종 화면에서는 줄 없음
-    click(btn('조종 끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 로봇 연결
-    expect(location.hash).toBe('#/drive');
+    click(btn('조종 끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 내 로봇 화면(첫 화면 · W78) · 미룬 알림 줄은 거기에도(W91)
+    expect(location.hash).toBe('#/drive/r3');
+    expect(rt.get('r7').lease).toBeNull();
     const line = $('[data-bell-later]');
     expect(line.textContent).toContain('조종 중 고른 알림이 있습니다');
     click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
     expect(location.hash).toBe('#/drive/r1');
+    expect(box.querySelector('[data-bell-later]')).toBeNull();
+  });
+  it('끝낸 뒤 내 로봇 화면의 미룬 알림 줄은 STOP 결과가 뜨면 비킨다(위 가운데 같은 칸 · W91)', async () => {
+    const items = [{ id: 'ev', title: 'ev', body: '', link: '#/history?event_id=5', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
+    vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
+    vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
+    await act(async () => {});
+    click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
+    click(btn('조종 끝내기')); tick(500);
+    expect(location.hash).toBe('#/drive/r3');
+    expect($('[data-bell-later]')).not.toBeNull();
+    click($<HTMLButtonElement>('[data-stop]'));
+    expect(w.of('stop').length).toBeGreaterThan(0);
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
   it('종 「기록에서 모두 보기」 도 조종 중에는 같은 막기(Codex P2-6): 조종 화면에 남고 까닭 한 줄 · 창은 연 채', async () => {
@@ -4562,7 +4573,6 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(seen).toHaveBeenCalledTimes(1);
   });
   it('미룬 알림의 로봇을 열 수 없게 되면(지워짐 · 남의 로봇) 연결 화면 줄이 까닭을 남김 · 종에서 직접 열면 미룬 것 비움(Codex 3 차)', async () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: 조종을 끝내면 로봇 연결 목록 · 미룬 알림 줄(data-bell-later)은 그 화면에만. 첫 화면(W78)을 켜면 끝낸 뒤 내 로봇 화면이라 줄이 안 보임(App.tsx data-bell-later · 의심 앱 문제로 보고)
     const items = [{ id: 'stop9', title: 'stop9', body: '', link: '#/drive?robot_id=r-gone&stop_request_id=s9', read_at: null, created_at: '2026-11-29T04:00:00Z' }];
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
     vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
@@ -4572,11 +4582,10 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(btn('조종 끝내기')); tick(500);
     const line = $('[data-bell-later]');
     click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
-    expect(location.hash).toBe('#/drive');
+    expect(location.hash).toBe('#/drive/r3');   // 열 수 없으면 옮기지 않음(끝낸 뒤 내 로봇 화면 그대로)
     expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
   });
   it('미룬 알림을 조종 화면 종에서 직접 열면 미룬 것은 비운다(Codex 3 차 P3)', async () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: 조종을 끝내면 로봇 연결 목록 · 미룬 알림 줄(data-bell-later)은 그 화면에만. 첫 화면(W78)을 켜면 끝낸 뒤 내 로봇 화면이라 줄이 안 보임(App.tsx data-bell-later · 의심 앱 문제로 보고)
     const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
     const items = [n('ev', '#/history?event_id=5')];
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 1, next_cursor: null }) as never);
@@ -4623,7 +4632,6 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
   it('새 알림을 미루면 옛 「열 수 없음」 글은 비우고 새 줄 · 단추로(Codex 마지막 판 P3)', async () => {
-    PHONE_HOME.on = false;   // 옛 목록 흐름: 조종을 끝내면 로봇 연결 목록 · 미룬 알림 줄(data-bell-later)은 그 화면에만. 첫 화면(W78)을 켜면 끝낸 뒤 내 로봇 화면이라 줄이 안 보임(App.tsx data-bell-later · 의심 앱 문제로 보고)
     const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
     const items = [n('gone', '#/drive?robot_id=r-gone&stop_request_id=s9'), n('ev', '#/history?event_id=5')];
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 2, next_cursor: null }) as never);

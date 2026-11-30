@@ -57,8 +57,8 @@ const Trash = later(() => import('./screens/trash').then((m) => m?.Trash), ['tra
 
 /** 폰 조종 화면 알림 종의 갈 곳(F-COM-03): 서버 주소(#/drive?robot_id= · #/approvals?approval_id= · #/history?event_id=)를 폰 경로로.
  *  조종권을 쥔 동안은 화면을 옮기지 않는다(옮기면 조종권을 놓음) — 남고 까닭 한 줄. 지금 조종 화면 로봇의 STOP 알림은 그 자리 그대로 */
-export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 로봇 연결 화면에서 이 알림으로 갈 수 있습니다';
-/** 조종을 끝낸 뒤 로봇 연결 화면 한 줄(미뤄 둔 알림 하나 · 마지막에 고른 것) */
+export const BELL_HELD = '조종 중이라 화면을 옮기지 않습니다 · 조종을 끝내면 이 알림으로 갈 수 있습니다';
+/** 조종을 끝낸 뒤(내 로봇 화면 · 로봇 연결 화면) 한 줄(미뤄 둔 알림 하나 · 마지막에 고른 것) */
 export const BELL_LATER = '조종 중 고른 알림이 있습니다';
 export const BELL_NO_APPROVAL = '결재는 PC 에서 엽니다 · 폰에는 결재 화면이 없습니다';
 export const BELL_GONE = '이 알림의 로봇 조종 화면을 열 수 없습니다 · 지워졌거나 담당이 바뀌었을 수 있습니다';
@@ -721,14 +721,16 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     </>}</header>
     {open && robot && rel && (rel.why
       ? <div className="fh-pick" role="alertdialog" aria-label="조종권 반납 확인 못함" data-end-fail>
-          <span>조종권 반납을 확인하지 못했습니다. {rel.why} 확인되면 로봇 연결로 넘어갑니다.</span>
+          <span>조종권 반납을 확인하지 못했습니다. {rel.why} 확인되면 내 로봇 화면으로 돌아갑니다.</span>
           <button type="button" className="btn pri" onClick={() => rt.release(robot.id)}>다시 시도</button>
-          <button type="button" className="btn" onClick={() => go('drive')}>연결 화면</button></div>
+          {/* 폰 첫 화면(W78)에서 go('drive') 만으로는 내 로봇 화면으로 되돌아온다 · 메뉴 「로봇 연결」 처럼 목록을 연다(반납 확인 중 카드가 거기 남음 · W91) */}
+          <button type="button" className="btn" onClick={() => { setList(true); go('drive'); }}>연결 화면</button></div>
       : <div className="fh-pick" role="status" data-ending>조종권을 반납하는 중입니다…</div>)}
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}
     {bandEl}
-    {phone && !open && !simOpen && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>
+    {/* 미룬 알림 줄: 조종권을 쥐었거나 반납 중인 조종 화면에서는 없음 · 끝낸 뒤 내 로봇 화면(W78)과 로봇 연결 화면에서. 내 로봇 화면(u1)에서는 위 가운데 칸이라 정지 고르기 · 정지 결과가 뜨면 비킨다(STOP 단추 · 손잡이는 아래 · W91) */}
+    {phone && !simOpen && !((open || borrow) && driveRobot && (!!rt.get(driveRobot.id).lease || !!rel)) && !(u1 && (pickEl || stopped.length)) && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>
       {later && <button type="button" className="btn pri" onClick={() => { const to = phoneBellRoute(later, undefined, false, canOpen, inPool); setLater(null); setLaterWhy(to.why ?? ''); if (to.go) location.hash = to.go; }}>알림에서 고른 곳으로 가기</button>}
       <button type="button" className="btn" onClick={() => { setLater(null); setLaterWhy(''); }}>닫기</button></div>}
     <div className="fh-body">
