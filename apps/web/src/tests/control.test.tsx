@@ -652,7 +652,7 @@ describe('관제 탭', () => {
     expect(tile('g7').getAttribute('aria-pressed')).toBe('true');
     expect(tile('g7').classList.contains('sel')).toBe(true);
     expect($('[data-picked] .ttl').textContent).toBe('K-08');
-    expect($('[data-picked]').textContent).toContain('두 번 누르면 로봇 탭에서 열립니다. 한 번 더 누르면 고르기를 풉니다.');
+    expect($('[data-picked]').textContent).toContain('두 번 누르면 지도 보기. 한 번 더 누르면 고르기를 풉니다.');
     click(tile('g7')); later();
     expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('');
     expect(location.hash).toBe('#/control');
