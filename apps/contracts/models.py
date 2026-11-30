@@ -4724,6 +4724,28 @@ class PairingOfferClaim(Contract):
         return self
 
 
+class PairingOfferSend(Contract):
+    """POST /pairing/offer/{offer_id}/send-to-phone (팀장 18:59 · OWNER-1859 「PC 에서 시작」): PC 가 만든 QR 의
+    코드를 같은 사람의 다른 연결 (폰 앱) 로 보낸다. 코드는 본문으로만 (주소 기록에 남지 않게). WAITING · 만든 사람 ·
+    코드 해시가 맞을 때만, 아니면 404 PAIRING_NOT_FOUND."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingOfferSent(Contract):
+    """delivered: 보낸 세션이 아닌 같은 사람의 실시간 연결 (fh-rt/1) 몇 곳에 ScreenPairingQr 를 넣었나. 0 이면 폰 앱이
+    열려 있지 않다 (화면은 「폰에서 앱을 열어 주세요」)."""
+    delivered: int = Field(ge=0)
+
+
+class ScreenPairingQr(Contract):
+    """서버 → 같은 사람의 다른 화면 연결. 폰은 code 로 QR (foothold-offer:<code>) 을 그려 로봇에 보인다.
+    그 뒤는 GET /pairing/offer/{offer_id} 를 PC · 폰이 함께 본다 (READ → PAIRED · robot_id)."""
+    t: Literal['pairing_qr'] = 'pairing_qr'
+    offer_id: UUID
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+    expires_at: UTCDateTime
+
+
 class PairingOfferClaimed(Contract):
     pairing_id: UUID
     expires_at: UTCDateTime

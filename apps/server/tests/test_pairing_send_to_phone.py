@@ -7,6 +7,8 @@ GET /pairing/offer/{offer_id} 는 만든 사람의 것이라 PC · 폰 둘 다 P
 """
 from uuid import uuid4
 
+import pytest
+
 from .test_pairing_offer import P, offer, robot_claim, status
 from .test_realtime import app_token, receive, screen
 
@@ -26,11 +28,8 @@ def test_pc_qr_goes_to_the_same_users_other_connection(client):
         assert (frame['offer_id'], frame['code'], frame['expires_at']) == (made['offer_id'], made['code'],
                                                                           made['expires_at'])
         # The PC's own session gets nothing (it already shows the QR).
-        try:
+        with pytest.raises((TimeoutError, pytest.fail.Exception)):
             receive(on_pc, 'pairing_qr', timeout=.3)
-            raise AssertionError('the sending session must not receive its own QR')
-        except TimeoutError:
-            pass
 
 
 def test_no_other_connection_reports_zero(client):

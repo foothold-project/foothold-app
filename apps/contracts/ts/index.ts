@@ -3184,6 +3184,14 @@ export interface PairingOfferClaimed {
   poll_secret: string;
 }
 
+export interface PairingOfferSend {
+  code: string;
+}
+
+export interface PairingOfferSent {
+  delivered: number;
+}
+
 export interface PairingOfferStatus {
   offer_id: string;
   state: "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
@@ -4311,6 +4319,13 @@ export interface ScreenLeaseUpdate {
   since: string | null;
   cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
+}
+
+export interface ScreenPairingQr {
+  t: "pairing_qr";
+  offer_id: string;
+  code: string;
+  expires_at: string;
 }
 
 export interface ScreenPing {

@@ -1588,6 +1588,12 @@ class Realtime:
             return False
         return True
 
+    def to_other_sessions(self, user, session, body):
+        """로봇 추가 QR 폰으로 보내기 (OWNER-1859): this person's live screen connections on another login session.
+        Returns how many queues took it."""
+        return sum(1 for peer in list(self.screens.values())
+                   if peer.actor and peer.actor.user == user and peer.actor.session != session and self.put(peer, body))
+
     def speed_cap_changed(self, rid, value, seq=None):
         # After the robot PATCH commit, on the owning loop. Only simulation agents cap planar output (S19).
         # seq is drawn under the write locks just before commit, so it follows commit order. A callback

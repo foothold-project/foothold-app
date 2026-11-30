@@ -1,0 +1,37 @@
+{
+  "$id": "fh-app/1/ScreenPairingQr",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "서버 → 같은 사람의 다른 화면 연결. 폰은 code 로 QR (foothold-offer:<code>) 을 그려 로봇에 보인다.\n그 뒤는 GET /pairing/offer/{offer_id} 를 PC · 폰이 함께 본다 (READ → PAIRED · robot_id).",
+  "properties": {
+    "code": {
+      "pattern": "^[A-Za-z0-9_-]{24}$",
+      "title": "Code",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "offer_id": {
+      "format": "uuid",
+      "title": "Offer Id",
+      "type": "string"
+    },
+    "t": {
+      "const": "pairing_qr",
+      "default": "pairing_qr",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "offer_id",
+    "code",
+    "expires_at"
+  ],
+  "title": "ScreenPairingQr",
+  "type": "object"
+}
