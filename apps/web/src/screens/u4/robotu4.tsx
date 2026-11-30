@@ -1563,7 +1563,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 맞춤 약함(W68)은 섬 주의 한 줄(W118 round 2b · mai 01:16 「쉬운 말 한 줄」) · 목표점 줄(W119)은 「조종 중」 알약 자리를 대신함(mai 01:12)
   const alignWeakTxt = weak ? ALIGN_WEAK_LINE : '';
   // W133 결정 (가)(mai 03:56): 카메라 · 라이다 칸은 「… 신호 없음」 한 줄 · 사람이 할 일이 있는 까닭만 섬 한 줄(랜선 · 현장 승인). 「보기만 하는 로봇」 · 시뮬 「서버 위치 없음」 은 버림
-  const mediaTxt = o.fs.fault ? MEDIA_FAULT : !can && see && !r.sim && !hasPicture(o.fs.rgb) && !!driveFeedText(o.fs.rgb, 'rgb') ? FIELD_LATER : '';
+  //  섬 한 줄(W149 · run6 R-11): 서버 끊김이면 끊김 줄 하나 · 연결 전 · 끊긴 실기면 「로봇 연결 안 됨」(주의 줄)이 더 급해 「현장 승인 뒤 보임」 은 뺌
+  const mediaTxt = line?.at === 'link' ? '' : o.fs.fault ? MEDIA_FAULT : !can && see && !r.sim && r.online && !hasPicture(o.fs.rgb) && !!driveFeedText(o.fs.rgb, 'rgb') ? FIELD_LATER : '';
   // 목표점 한 줄이 내 조종 알약(로봇 탭 「내가 조종 중」 · 큰 보기 키 안내 「조종 중」)을 대신함 = 섬 한 줄(mai 01:13 · 정지 · 경고 · 주의 · 리모컨이 있으면 그쪽이 먼저)
   const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote;
   const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow && !alignWeakTxt && !mediaTxt));

@@ -1518,6 +1518,23 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     expect($('[data-u4-big="depth"]')).not.toBeNull();   // 고른 칸 그대로(rgb 로 돌아가지 않음)
     expect(depth()).toHaveLength(d0); expect(depth()[0].readyState).not.toBe(3);   // 다시 붙지 않음
   });
+  // W149 · run6 PC R-11: 조종권 없는 내 실기 · 섬은 한 줄. 연결 전 = 「로봇 연결 안 됨」 하나(「현장 승인 뒤 보임」 겹침 없음) · 서버 끊김 = 끊김 줄 하나
+  const isleRows = () => [...box.querySelectorAll('[data-u4-alert] .irow')].map((x) => { const c = x.cloneNode(true) as Element; c.querySelectorAll('[hidden],button').forEach((y) => y.remove()); return (c.textContent ?? '').trim(); }).filter(Boolean);
+  const NOT_YET = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, online: false, status: null } : r));
+  it('[W149] 연결 전 내 실기(조종권 없음): 섬 한 줄 「로봇 연결 안 됨」 · 「현장 승인 뒤 보임」 없음', () => {
+    mount('u-park', NOT_YET, false); serve(); click(row('Go2-7')); tick(100);
+    expect(isleRows()).toEqual(['로봇 연결 안 됨']);
+    expect($('[data-u4-isle-media]')).toBeNull();
+  });
+  it('[W149] 서버 끊김(조종권 없음): 섬 한 줄 「서버 연결 끊김 · 다시 연결 중」 · 연결 전이든 연결됐든 「현장 승인 뒤 보임」 없음', () => {
+    for (const robots of [NOT_YET, ROBOTS]) {
+      mount('u-park', robots, false); serve(...(robots === ROBOTS ? ['r7'] : [])); click(row('Go2-7')); tick(100);
+      act(() => { w.close(); }); tick(100);
+      expect(isleRows()).toEqual(['서버 연결 끊김 · 다시 연결 중']);
+      expect($('[data-u4-isle-media]')).toBeNull();
+      unmount();
+    }
+  });
 });
 
 // W147 · C2: 잠금 해제 거절 코드는 화면에 그대로 나가지 않는다(GENERATION_MISMATCH = 정지 잠금 줄 · 모르는 코드 = 일반 한 줄)
