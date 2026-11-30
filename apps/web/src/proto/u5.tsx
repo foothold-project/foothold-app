@@ -398,7 +398,7 @@ function BadgeTag({ b }: { b: Badge }) {
 
 /** 아래 네 칸: 배터리 · 관절 온도 · 연결 · 담당자. 타일(대수가 문턱 이하) 또는 고른 로봇 정보 칸(문턱 넘음)에 */
 function Sts({ f }: { f: TileFacts }) {
-  return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp, undefined, f.temp[0] === NONE_VAL)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
+  return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
 /** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
 function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {

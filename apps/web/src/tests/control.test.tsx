@@ -2021,7 +2021,7 @@ describe('관제 탭', () => {
     const ln = tile('g15').querySelector('.ln')!;   // 정지 잠금 · 꺼짐 = 임무 줄 글 없음(머리표가 상태)
     expect(ln.querySelector('span')!.textContent).toBe('');
     expect((ln.querySelector('svg') as SVGElement).style.visibility).toBe('hidden');
-    expect((tile('g3').querySelector('[data-fact="temp"] svg') as SVGElement).style.visibility).toBe('hidden');
+    expect((tile('g3').querySelector('[data-fact="temp"] svg') as SVGElement).style.visibility).toBe('');   // W52(팀장 11:32): 온도 칸은 값이 없어도 글 「없음」 이 있어 배터리 칸처럼 아이콘을 보임(예전 기대 hidden)
     expect((tile('g5').querySelector('.ln svg') as SVGElement).style.visibility).toBe('');
     expect(tile('g3').querySelector('.nm .md svg')).toBeNull();
   });
