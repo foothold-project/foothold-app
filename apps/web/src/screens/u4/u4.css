@@ -252,6 +252,7 @@
 .u4 .lchip{height:21px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);white-space:nowrap}
 .u4 .lchip b{font-weight:800}.u4 .lchip small,.u4 .lmx-tab small{font-size:10px;font-weight:600;opacity:.8}
 .u4 .lchip .none,.u4 .lmx-tab .none{font-weight:600;opacity:.7}
+.u4 .lmx-tab small.side{margin-left:6px;opacity:.6}   /* W49 받은 주기 뒤 「로봇 쪽 …」 */
 .u4 .lchip.warn{color:#f2b705;border-color:#f2b705}.u4 .lchip.bad{color:#ff4d4f;border-color:#ff4d4f}
 .u4 .lmx-tab{border-collapse:collapse;font-size:11px;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);border-radius:6px;backdrop-filter:blur(6px)}
 .u4 .lmx-tab th{font-weight:600;text-align:left;padding:3px 10px 3px 8px;white-space:nowrap}.u4 .lmx-tab td{padding:3px 8px;text-align:right;white-space:nowrap}
