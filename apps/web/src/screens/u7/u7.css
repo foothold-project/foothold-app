@@ -83,7 +83,7 @@
 .u7 .u7-note{position:absolute;left:348px;right:24px;top:146px;height:auto;padding:4px 14px;font-size:12.5px;font-weight:600;z-index:4;margin:0;display:flex;gap:12px;align-items:center}
 .u7 .u7-note .u7-link{margin:0}
 .u7 .u7-more>button{width:46px;height:46px;border-radius:13px;border:1px solid var(--line);background:var(--btns,rgba(255,255,255,.06))}
-.u7 .view>.mx-body{position:absolute;inset:0;display:flex}
+.u7 .view>.mx-body,.u7 .view>fieldset>.mx-body{position:absolute;inset:0;display:flex}   /* 편집 화면은 저장 잠금 fieldset(display:contents) 안이라 둘 다 · GATE 3c680602 지도 칸 아래 빈 자리 */
 .u7 .view>.mx-body>.mx-map{flex:1;min-width:0;position:relative}
 .u7 .u4-splat{position:absolute;inset:0;width:100%;height:100%;display:block;background:var(--paper);touch-action:none;cursor:grab}
 .u7 .u4-splat[data-u4-splat="loading"]{visibility:hidden}
@@ -209,8 +209,7 @@
 .u7 .u7-site-preview{display:flex;flex-direction:column;gap:14px;padding:24px;overflow:hidden}
 .u7 .u7-site-preview h2{margin:0;font-size:21px}
 .u7 .u7-site-preview>p{margin:-6px 0 0}
-.u7 .u7-site-preview .site{border:1px solid var(--accent);max-width:300px}
-.u7 .u7-site-preview .frow{max-width:620px}
+.u7 .u7-site-preview .site{border:1px solid var(--accent)}
 .u7 .u7-site-preview .u7-site-preview-art{position:relative;inset:auto;flex:1;min-height:0;border:0;background:none;box-shadow:none}
 .u7 .u7-site-preview .u7-site-preview-art .art{max-height:52%}
 /* W51 관리 칸 안 고치기 칸(＋ 건물 · ＋ 층 · 이름 바꾸기 · 휴지통 확인): 목록 아래에 붙어 굴러도 보임 · 시안 입력 · 단추 결 */
