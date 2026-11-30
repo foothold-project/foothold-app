@@ -113,12 +113,17 @@ def test_ticks_cannot_refresh_point_three_second_input_deadline():
         client._emit(session.tick())
         sink.drain()
     now.value += .001
-    assert sink.check_watchdog()
-    assert sink.latched and sink.pending == (0,0,0)
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    before = list(emergency.calls)
+    sink.check_watchdog()
+    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도만 0, 정지 출력은 정상 길이 낸다 (비상 길 · 잠금 없음)
+    assert not sink.latched and sink.pending == (0,0,0) and emergency.calls == before
+    sink.drain()
+    assert not sink.latched and normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     sink.drain()
-    assert sink.latched and normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # tick 은 기한을 되살리지 못하고, 세션 Core 는 손 뗌 한 번 전에는 0 이다
+    assert not sink.latched and sink.pending == (0,0,0)
+    assert [a for m, a in normal.calls if m == 'Move'][-1] == (0,0,0)
 
 
 @pytest.mark.parametrize('reason', ['disconnect', 'transport_closed', 'stop', 'lease'])
