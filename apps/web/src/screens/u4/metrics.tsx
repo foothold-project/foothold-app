@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { tempLevel } from '../../proto/u5';
 import { GAITS } from '../../gait';
 import { mountMetrics, showMetrics } from '../../rt';
+import { rxRate } from '../../drivemedia';
 
 /** 계약 LiveMetrics(contracts/ts) 와 같은 칸 · 웹에서 읽는 데 쓰는 꼴(gait_mode · link 는 모르는 값도 그대로 보이게 넓게) */
 export type Metrics = { rtt_ms?: number | null; cam_latency_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null;
@@ -39,10 +40,13 @@ export function tone(k: keyof typeof RULES, v: number | null | undefined, sim = 
 export const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', ethernet: '유선', wired: '유선' };
 /** 걷기 모드 글: metrics.gait_mode, 없으면 rt 에 이미 오는 state.gait.gait(시뮬 · 데모도 보냄 · 팀장 01:14) */
 const gaitName = (g: string | null | undefined) => (g ? GAITS.find((x) => x.g === g)?.name ?? g : null);
-export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone; /** 값이 비면 「시뮬 없음」(시뮬이 만들지 않는 줄) */ simNone?: boolean; /** 값이 비면 보일 까닭 글(정책 쉼 · 실기 값 없음) */ note?: string };
+export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone; /** 값이 비면 「시뮬 없음」(시뮬이 만들지 않는 줄) */ simNone?: boolean; /** 값이 비면 보일 까닭 글(정책 쉼 · 실기 값 없음) */ note?: string;
+  /** W49: 받은 주기 줄(카메라 · LiDAR · 깊이)에서 로봇이 보낸 값. 표는 v(화면이 받은 값) 뒤에 「로봇 쪽 …」 으로 작게 · 칩은 받은 값이 없을 때만 이 값 */ side?: string | null };
+/** W49 화면이 실제로 받은 주기(drivemedia rxRate). 주지 않으면(rt 비교 · 로봇 모름) 옛 꼴 그대로 로봇 값만 */
+export type Rx = { cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null };
 /** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
 export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
-export function metricRows(s: St, sim = false): { chips: Row[]; rest: Row[] } {
+export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
   const body = gone ? [] : (s?.robot_info?.temperature?.body ?? []).filter((x): x is number => typeof x === 'number');
   const bt = m.body_temp_c ?? (body.length ? Math.max(...body) : null), bl = tempLevel(bt);
@@ -61,7 +65,9 @@ export function metricRows(s: St, sim = false): { chips: Row[]; rest: Row[] } {
     { k: 'body', name: '본체 온도', v: n(bt), unit: '°C', tone: bl === 'crit' || bl === 'bad' ? 'bad' : bl === 'warn' ? 'warn' : null },
     { k: 'link', name: '링크', v: m.link ? LINK[m.link.toLowerCase()] ?? m.link : null, unit: '', tone: null },
   ];
-  if (sim) for (const r of [...chips, ...rest]) if (r.v == null && SIM_NOT_MADE.has(r.k)) r.simNone = true;
+  // W49(mai 11:10): 받은 값을 앞에, 로봇이 보낸 값은 side. 색은 지금처럼 로봇 값 문턱(받은 주기는 서버 중계 간격이라 문턱이 따로 없음)
+  if (rx) for (const r of [...chips, ...rest]) if (r.k === 'cam_fps' || r.k === 'lidar_hz' || r.k === 'depth_fps') { r.side = r.v; r.v = n(rx[r.k], 1); }
+  if (sim) for (const r of [...chips, ...rest]) if (r.v == null && r.side == null && SIM_NOT_MADE.has(r.k)) r.simNone = true;
   const pol = rest.find((r) => r.k === 'policy_hz')!;
   if (pol.v == null && !gone && s?.metrics) pol.note = !sim ? REAL_NONE : s?.posture?.state === 'TRANSITIONING' ? undefined : POLICY_REST;
   return { chips, rest };
@@ -72,17 +78,24 @@ showMetrics((s) => JSON.stringify(metricRows(s as St)));
 export const METRICS_OPEN_KEY = 'fh.u4.metrics.open';
 const readOpen = () => { try { return localStorage.getItem(METRICS_OPEN_KEY) !== '0'; } catch { return true; } };
 const saveOpen = (on: boolean) => { try { localStorage.setItem(METRICS_OPEN_KEY, on ? '1' : '0'); } catch { /* 기억만 못 함 */ } };
-const Val = ({ r }: { r: Row }) => (r.v == null ? <b className="none">{r.note ?? (r.simNone ? SIM_NONE : '없음')}</b> : <><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>);
+/** side(표만): 받은 값 뒤 작게 「로봇 쪽 15.4 Hz」 · 칩은 받은 값이 없을 때 로봇 값을 그대로(칩 줄 길이 · 옛 칩 꼴) */
+const Val = ({ r, table = false }: { r: Row; table?: boolean }) => {
+  const v = r.v ?? (table ? null : r.side ?? null);
+  return <>{v == null ? <b className="none">{r.note ?? (r.simNone ? SIM_NONE : '없음')}</b> : <><b>{v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>}
+    {table && r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
+};
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
 /** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
 /** sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 · 「시뮬 없음」 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
-  const [open, setOpen] = useState(readOpen), { chips, rest } = metricRows(s, sim);
-  useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
+  const [open, setOpen] = useState(readOpen), [, tick] = useState(0);
+  const { chips, rest } = metricRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, 'depth') } : undefined);
+  useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);
+  useEffect(() => { if (!robot) return; const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, [robot]);   // 받은 주기는 rt 밖 값이라 1 s 마다 다시 셈   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
   return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
     <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title={open ? '실시간 정보 · 누르면 접힘' : '실시간 정보 · 누르면 펼침'} onClick={() => { saveOpen(!open); setOpen(!open); }}>
       {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
     </button>
-    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} /></td></tr>)}</tbody></table>}
+    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>}
   </div>;
 }

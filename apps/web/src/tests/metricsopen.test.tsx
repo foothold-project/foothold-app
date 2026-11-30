@@ -51,7 +51,7 @@ describe('실시간 정보 표 기본 펼침(팀장 01:14)', () => {
 describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
   it('시뮬: metrics 의 정책 주기 · 서버가 주는 센서 주기를 그대로 · 걷기 모드는 metrics 가 없으면 state.gait', () => {
     show({ ...ON, gait: { gait: 'start', available: ['start'] }, metrics: { policy_hz: 50, cam_fps: 10, lidar_hz: 10, imu_hz: 500, rtt_ms: 12 } });
-    expect(td('policy_hz')).toBe('50 Hz'); expect(td('cam_fps')).toBe('10 fps'); expect(td('lidar_hz')).toBe('10.0 Hz');
+    expect(td('policy_hz')).toBe('50 Hz'); expect(td('cam_fps')).toBe('없음로봇 쪽 10 fps'); expect(td('lidar_hz')).toBe('없음로봇 쪽 10.0 Hz');   // W49: 받은 판이 없으면 「없음」 + 로봇 쪽
     expect(td('imu_hz')).toBe('500 Hz'); expect(td('rtt')).toBe('12 ms');
     expect(td('gait')).toBe('START');
   });
@@ -89,7 +89,7 @@ describe('시뮬 · 데모 문턱과 「시뮬 없음」(app-lx 01:42)', () => {
     act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" sim /></div>); });
     for (const k of ['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']) { expect(td(k), k).toBe(SIM_NONE); expect($(`[data-metric-row="${k}"] td .none`), k).not.toBeNull(); }
     expect($('[data-metric="cam_fps"]')!.textContent).toBe(`카메라 ${SIM_NONE}`);
-    expect(td('lidar_hz')).toBe('2.0 Hz'); expect(td('rtt')).toBe('없음');   // 시뮬도 내는 줄이 비면 그냥 「없음」
+    expect(td('lidar_hz')).toBe('없음로봇 쪽 2.0 Hz'); expect(td('rtt')).toBe('없음');   // W49: 받은 판 없음 + 로봇 쪽   // 시뮬도 내는 줄이 비면 그냥 「없음」
     act(() => { root!.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" /></div>); });
     expect(td('cam_fps')).toBe('없음');
     expect(SIM_NONE).toBe('시뮬 없음'); expect(en(SIM_NONE)).toBe('Not in sim');

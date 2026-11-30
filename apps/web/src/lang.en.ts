@@ -1551,6 +1551,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 로봇 탭 실시간 정보 표(W49 · metrics.tsx Val): 받은 주기 뒤 로봇이 보낸 값
+  [/^로봇 쪽 (\d+(?:\.\d+)?(?: (?:Hz|fps))?)$/, (m) => `robot side ${m[1]}`],
   // 알림(u9_5) 이상 감지 문턱(settingsu9 spikeText · outlierText)
   [/^(\d+) (분|초) 안에 (\d+) °C 이상 오르면$/, (m) => `Rises ${m[3]} °C or more within ${m[1]} ${m[2] === '분' ? 'min' : 's'}`],
   [/^같은 다리 다른 관절보다 (\d+) °C 이상 높으면$/, (m) => `${m[1]} °C or more above the other joints on the same leg`],

@@ -93,6 +93,26 @@ export const closedText = (code: number | undefined): string | null =>
   : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부 — 서버(S17)가 reason 을 싣지 않아 가를 수 없어 두 까닭을 다 말함
   : code === 1008 ? '서버가 이 영상 채널을 받지 않습니다'
   : `서버가 영상 연결을 닫았습니다 (코드 ${code})`;
+/** 화면이 실제로 받은 주기(W49 · mai 11:10 실서버 Go2 X: 로봇이 보낸 LiDAR 15.4 Hz 인데 브라우저는 1.9 Hz).
+ *  로봇 · 채널마다 그린 새 판의 받은 시각을 최근 RX_WINDOW_MS 만 둔다. 같은 판(epoch · 순번)을 두 칸의 소켓이 함께 받아도 한 번만 센다 */
+export const RX_WINDOW_MS = 5000;
+const RX = new Map<string, { t: number; k: string }[]>();
+export function noteRx(robot: string, ch: DriveCh, k: string, t = performance.now()) {
+  const key = `${robot}\n${ch}`, a = RX.get(key) ?? [];
+  if (a.some((x) => x.k === k)) return;
+  a.push({ t, k });
+  while (a.length && t - a[0].t > RX_WINDOW_MS) a.shift();
+  RX.set(key, a);
+}
+/** 받은 주기(Hz · fps) = 창 안 판 수 - 1 / 첫 판 ~ 끝 판 시간. 판이 둘 미만이거나, 끝 판 뒤로 평소 간격 두 배(최소 STALE_MS)가 지나면 null(「없음」) */
+export function rxRate(robot: string, ch: DriveCh, at = performance.now()): number | null {
+  const a = (RX.get(`${robot}\n${ch}`) ?? []).filter((x) => at - x.t <= RX_WINDOW_MS && x.t <= at);
+  if (a.length < 2) return null;
+  const span = a[a.length - 1].t - a[0].t;
+  if (!(span > 0)) return null;
+  if (at - a[a.length - 1].t > Math.max(STALE_MS, (2 * span) / (a.length - 1))) return null;
+  return ((a.length - 1) * 1000) / span;
+}
 /** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음) · demo = 데모 로봇(같은 채널 규칙 · 빈칸 글만 DEMO_*). 닫힘 코드 규칙은 실기와 같음(closedText) */
 export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false, demo = false): DriveFeed {
   const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
@@ -133,6 +153,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false,
         if (h.epoch === ep.epoch) top = h.seq;   // 본문까지 받아야 그 순번을 본 것(RV-448 ①) — 지난 epoch 판은 지금 순번을 바꾸지 않음
         if (dup) return;   // 이미 그린 판·버린 판
         reportTiming(timing);
+        noteRx(robot, ch, `${h.epoch}:${h.seq}`);
         const lidarStream = ROBOTS.find((r) => r.id === robot)?.sim ? undefined : `${robot}/${h.epoch}`;
         return put({ state: 'live', why: '', at: performance.now(), seq: h.seq, frame: h.frame, truncated: h.truncated, xyz, n: h.count, edge: pointsEdge(h), pose: (h.frame as string) === 'odom' ? poseOf(h.pose) : null, lidarStream, body: sim && h.frame === 'lidar_link', ver: ++ver });
       }
@@ -155,12 +176,12 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false,
       if (m.t === 'media.points' && ch === 'lidar' && (pending = pointsHeader(m, true))) { timingHeader = m; skip = seen; return; }
       top = m.seq as number;
       if (m.t === 'media.video' && ch === 'rgb' && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {
-        if (!seen) reportTiming(m);
+        if (!seen) { reportTiming(m); noteRx(robot, ch, `${m.epoch}:${top}`); }
         return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}` });
       }
       const range = m.t === 'media.video' && ch === 'depth' ? depthRange(m) : null;
       if (range && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {
-        if (!seen) reportTiming(m);
+        if (!seen) { reportTiming(m); noteRx(robot, ch, `${m.epoch}:${top}`); }
         return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}`, range });
       }
       again('bad', '받은 자료가 media/1 약속과 다릅니다');
