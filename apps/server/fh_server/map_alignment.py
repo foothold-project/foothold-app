@@ -7,15 +7,21 @@ location 에 남긴다 (floor_context 가 없는 실기 경로).
 
 다른 모듈과 겹침을 줄이려고 경로 · 읽기 · 보내기 · pose 검사를 여기 모았다. realtime.py 는 붙을 때 replay 와
 accept_state 의 check_pose 두 줄만 부른다.
+
+새 판 승인: 층의 approved_version_id 를 바꾸는 길이 여럿 (maps · approvals · mapping_post · sim_maps · voxel …) 이라
+ORM 세션 이벤트로 commit 된 바뀜을 잡는다 (realtime.watch_stop_invalidations 와 같은 꼴). 그 층에 맞춘 캐시를
+비우고 붙어 있는 실기 에이전트에 alignment=null 을 보낸다. DB 저장값은 그대로 두며 valid() 가 거른다.
 """
 import asyncio
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import Request
 from fastapi.responses import FileResponse
 
-from sqlalchemy import select
+from sqlalchemy import event, inspect, select
+from sqlalchemy.orm import Session as ORMSession
 
 from apps.contracts import models as C
 from .models import Floor, MapVersion, now
@@ -76,8 +82,13 @@ def cache(rt):
     return rt.__dict__.setdefault('map_alignments', {})
 
 
+def remember_loop(rt):
+    rt.__dict__['map_alignment_loop'] = asyncio.get_running_loop()
+
+
 def changed(rt, rid, value):
     """PUT · DELETE commit 뒤 (이벤트 루프). 붙어 있는 실기 에이전트에 바로 보낸다."""
+    remember_loop(rt)
     cache(rt)[rid] = (rt.clock(), value)
     peer = rt.agents.get(rid)
     if peer is not None and not peer.simulation:
@@ -86,11 +97,48 @@ def changed(rt, rid, value):
 
 def replay(rt, peer, rid, value, read_at):
     """붙을 때 (peer 를 올린 직후, await 없이). 읽는 사이 PUT 이 지나갔으면 그 값을 쓴다."""
+    remember_loop(rt)
     changed_at, latest = cache(rt).get(rid, (float('-inf'), None))
     if changed_at >= read_at:
         value = latest
     cache(rt)[rid] = (changed_at if changed_at >= read_at else read_at, value)
     rt.put(peer, frame(value, anchor=False))
+
+
+def superseded(rt, approved):
+    """이벤트 루프: {floor_id: 새 승인 판 id}. 그 층의 다른 판에 맞춘 캐시를 지우고 붙은 실기 에이전트에 null 을 보낸다."""
+    for rid, (_, value) in list(cache(rt).items()):
+        if value is not None and value['floor_id'] in approved and value['map_version_id'] != approved[value['floor_id']]:
+            cache(rt)[rid] = (rt.clock(), None)
+            peer = rt.agents.get(rid)
+            if peer is not None and not peer.simulation:
+                rt.put(peer, frame(None, anchor=True))
+
+
+def watch_approvals(rt):
+    """floors.approved_version_id 를 바꾼 commit 뒤 superseded 를 이벤트 루프에 건다. 리스너는 rt.stop 에서 풀린다."""
+    marker = ('fh-map-alignment-floors', id(rt))
+
+    def flushed(db, *_):
+        for row in db.dirty:
+            if isinstance(row, Floor) and inspect(row).attrs.approved_version_id.history.has_changes():
+                db.info.setdefault(marker, {})[str(row.id)] = row.approved_version_id
+
+    def committed(db):
+        floors = db.info.pop(marker, None)
+        loop = rt.__dict__.get('map_alignment_loop')
+        if not floors or loop is None or not cache(rt):
+            return
+        approved = {floor: None if version is None else str(version) for floor, version in floors.items()}
+        with suppress(RuntimeError):  # loop closed (app stopped)
+            loop.call_soon_threadsafe(superseded, rt, approved)
+
+    def rolled_back(db):
+        db.info.pop(marker, None)
+
+    for name, callback in (('before_flush', flushed), ('after_commit', committed), ('after_rollback', rolled_back)):
+        event.listen(ORMSession, name, callback)
+        rt.stop_listeners.append((name, callback))
 
 
 def check_pose(rt, rid, pose):
@@ -105,6 +153,7 @@ def check_pose(rt, rid, pose):
 def install(app, DB, Identity, fail, authorize, find_robot, robot_event):
     rt = app.state.realtime
     cache(rt)
+    watch_approvals(rt)
     path = '/api/v1/robots/{robot_id}/map-alignment'
 
     @app.get(path, response_model=C.MapAlignment | None)

@@ -1,6 +1,7 @@
 """지도 위치 맞추기 (재위치 추정 1 단계): PUT/GET/DELETE /robots/{id}/map-alignment, 실기 에이전트 t='map.align',
 에이전트 pose 의 floor_id · map_version_id 는 저장된 맞추기와 같을 때만 location 에 남는다."""
 import time
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -168,3 +169,65 @@ def test_anchor_carries_raster_identity_and_agent_reads_only_the_aligned_image(w
     other = {'authorization': 'Bearer fake-test-' + str(theirs)}
     assert http.get(url, headers=other).status_code == 403  # another robot's alignment is not its grant
     assert http.get(url).status_code in (401, 403)
+
+
+def test_new_approved_version_while_connected_clears_alignment(world, seeded):
+    http, floor, version, image = world
+    mine = seeded['robots']['mine']
+    one, admin = auth(http, 'one'), auth(http)
+    with agent_ws(http, mine) as ag:
+        ag.send_json(hello())
+        receive(ag, 'ping')
+        http.put(f'{P}/robots/{mine}/map-alignment', headers=one, json=body(floor, version))
+        assert receive(ag, 'map.align')['anchor'] is True
+        aligned = {'floor_id': floor, 'map_version_id': version, 'x': 3.0, 'y': 4.0, 'yaw': 0.1, 'confidence': None}
+        ag.send_json(posed(aligned))
+        location(http, mine, one, lambda v: v is not None and v['map_version_id'] == version)
+        # Another version of that floor is approved while the robot stays connected.
+        second = save(http, admin, floor, image, base=version)
+        assert second.status_code == 201, second.text
+        assert receive(ag, 'map.align') == {'t': 'map.align', 'anchor': False, 'alignment': None}
+        # The agent may still send old-version ids before it applies the clear: they never reach location.
+        ag.send_json(posed({**aligned, 'x': 6.0}))
+        got = location(http, mine, one, lambda v: v is None or v['x'] != 3.0)
+        assert got is None or (got['floor_id'], got['map_version_id'], got['x']) == (None, None, None), got
+        # A placement on the new version works again on the same connection.
+        placed = http.put(f'{P}/robots/{mine}/map-alignment', headers=one, json=body(floor, second.json()['id']))
+        assert placed.status_code == 200 and receive(ag, 'map.align')['alignment']['map_version_id'] == second.json()['id']
+
+
+def test_approval_on_another_floor_keeps_alignment(world, seeded):
+    http, floor, version, image = world
+    mine = seeded['robots']['mine']
+    one, admin = auth(http, 'one'), auth(http)
+    _, _, other = tree(http, admin)
+    with agent_ws(http, mine) as ag:
+        ag.send_json(hello())
+        receive(ag, 'ping')
+        http.put(f'{P}/robots/{mine}/map-alignment', headers=one, json=body(floor, version))
+        receive(ag, 'map.align')
+        assert save(http, admin, other, upload(http, admin)).status_code == 201
+        aligned = {'floor_id': floor, 'map_version_id': version, 'x': 7.0, 'y': 4.0, 'yaw': 0.1, 'confidence': None}
+        ag.send_json(posed(aligned))
+        got = location(http, mine, one, lambda v: v is not None and v['x'] == 7.0)
+        assert got['map_version_id'] == version
+
+
+MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations'
+
+
+def migration_heads(versions=MIGRATIONS / 'versions'):
+    """(heads, revisions sharing reloc_map_alignment's down_revision) for a versions folder."""
+    from alembic.script import ScriptDirectory
+    script = ScriptDirectory(str(MIGRATIONS), version_locations=[str(versions)])
+    reloc = script.get_revision('reloc_map_alignment')
+    siblings = [r.revision for r in script.walk_revisions() if r.down_revision == reloc.down_revision and r is not reloc]
+    return script.get_heads(), siblings
+
+
+def test_reloc_migration_is_on_the_single_head():
+    # On a lineage past 0048 (8830: 0049 ... 0052) down_revision must name that lineage's head, or
+    # `alembic upgrade head` stops on two heads. Moving this branch: set down_revision to the head there.
+    heads, siblings = migration_heads()
+    assert len(heads) == 1, heads
+    assert siblings == [], siblings
