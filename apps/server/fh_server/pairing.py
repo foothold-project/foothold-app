@@ -244,13 +244,16 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         """PC side (팀장 18:59 · OWNER-1859): hand this QR to the same person's other connections (the phone app).
         Only the maker's WAITING offer whose code hash matches; the sending session itself gets nothing."""
         user, session = auth[0], auth[1]
-        row = db.scalar(select(PairingOffer).where(PairingOffer.id == offer_id,
-            PairingOffer.org_id == user.org_id, PairingOffer.created_by == user.id))
-        if (row is None or row.state != 'WAITING' or row.expires_at <= now()
-                or not secrets.compare_digest(row.code_hash, digest(body.code))):
-            missing()
+        def lookup_offer():
+            row = db.scalar(select(PairingOffer).where(PairingOffer.id == offer_id,
+                PairingOffer.org_id == user.org_id, PairingOffer.created_by == user.id))
+            if (row is None or row.state != 'WAITING' or row.expires_at <= now()
+                    or not secrets.compare_digest(row.code_hash, digest(body.code))):
+                missing()
+            db.commit()
+            return row
+        row = await asyncio.to_thread(lookup_offer)
         frame = C.ScreenPairingQr(offer_id=row.id, code=body.code, expires_at=row.expires_at).model_dump(mode='json')
-        db.commit()
         response.headers['Cache-Control'] = 'no-store'
         return C.PairingOfferSent(delivered=app.state.realtime.to_other_sessions(str(user.id), str(session.id), frame))
 

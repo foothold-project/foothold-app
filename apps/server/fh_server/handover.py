@@ -16,6 +16,7 @@ POST /robots/{A}/mission/handover {to_robot_id: B, lease_id}
   끝난 넘기기는 KEEP_S (10 분) 동안만 둔다. 모르거나 (서버 재시작 · 10 분 지남 · 다른 로봇 길) 404 HANDOVER_UNKNOWN:
   웹은 「결과 모름」 으로 읽고 조종권을 놓지 않는다.
 """
+import asyncio
 from functools import partial
 from uuid import UUID, uuid4, uuid5
 
@@ -55,7 +56,7 @@ def install(app, DB, Identity, fail):
         row = records(app.state.realtime, app.state.scheduler).get(handover_id)
         if row is None or row['info'].from_robot_id != robot_id:
             fail(404, 'HANDOVER_UNKNOWN', '이 넘기기의 결과를 알 수 없습니다.')
-        both(db, auth[0], robot_id, row['info'].to_robot_id)
+        await asyncio.to_thread(both, db, auth[0], robot_id, row['info'].to_robot_id)
         return C.MissionHandoverStatus(**row['info'].model_dump(), state=row['state'],
                                        return_code=row['return_code'], reason=row['reason'])
 
@@ -65,22 +66,24 @@ def install(app, DB, Identity, fail):
         rt, sched = app.state.realtime, app.state.scheduler
         if body.to_robot_id == robot_id:
             fail(422, 'HANDOVER_SELF', '자기 자신에게는 넘길 수 없습니다.')
-        robots = both(db, user, robot_id, body.to_robot_id)
+        robots = await asyncio.to_thread(both, db, user, robot_id, body.to_robot_id)
         a, b = str(robot_id), str(body.to_robot_id)
-        holder = rt.arbiter.robot(a).holder
-        if (holder is None or holder.holder_type != 'USER' or holder.actor is None
-                or holder.actor.user != str(user.id) or holder.lease_id != str(body.lease_id)):
-            fail(409, 'HANDOVER_NOT_CONTROLLER', '이 로봇의 지금 조종권으로만 넘길 수 있습니다.')
         peer = rt.agents.get(a)
         reported = ((peer.state.get('reported_run') if peer is not None else None) or {})
         progress = reported.get('progress') or {}
         done, total = progress.get('done'), progress.get('total')
-        run = None
-        if reported.get('run_id') and reported.get('status') not in TERMINAL:
-            run = db.scalar(select(Run).where(Run.org_id == user.org_id, Run.robot_id == robot_id,
-                                              Run.id == UUID(str(reported['run_id']))))
-        version = run and run.scenario_version_id and db.scalar(select(ScenarioVersion).where(
-            ScenarioVersion.org_id == user.org_id, ScenarioVersion.id == run.scenario_version_id))
+        def mission():
+            run = None
+            if reported.get('run_id') and reported.get('status') not in TERMINAL:
+                run = db.scalar(select(Run).where(Run.org_id == user.org_id, Run.robot_id == robot_id,
+                                                  Run.id == UUID(str(reported['run_id']))))
+            return run, run and run.scenario_version_id and db.scalar(select(ScenarioVersion).where(
+                ScenarioVersion.org_id == user.org_id, ScenarioVersion.id == run.scenario_version_id))
+        run, version = await asyncio.to_thread(mission)
+        holder = rt.arbiter.robot(a).holder
+        if (holder is None or holder.holder_type != 'USER' or holder.actor is None
+                or holder.actor.user != str(user.id) or holder.lease_id != str(body.lease_id)):
+            fail(409, 'HANDOVER_NOT_CONTROLLER', '이 로봇의 지금 조종권으로만 넘길 수 있습니다.')
         if (not version or type(done) is not int or type(total) is not int or not 0 <= done < total
                 or len(version.floor_ids) != 1 or len(version.map_version_ids) != 1):
             fail(409, 'HANDOVER_NO_MISSION', '넘길 임무 · 남은 지점이 없습니다.')
@@ -112,6 +115,8 @@ def install(app, DB, Identity, fail):
             rt.send_run(a, holder.actor, home, enqueue=False)  # A's return gates now; nothing is queued yet
         except LeaseError as exc:
             fail(exc.status, exc.code, exc.message, exc.detail)
+        # Left on the loop on purpose: from the gates through send_run and sched.begin is one loop
+        # turn, so the target cannot change in between (an await here would break that).
         scenario = db.scalar(select(Scenario).where(Scenario.org_id == user.org_id, Scenario.id == version.scenario_id))
         assignment = db.scalar(select(Assignment).where(Assignment.org_id == user.org_id,
             Assignment.robot_id == body.to_robot_id, Assignment.scenario_version_id == version.id,

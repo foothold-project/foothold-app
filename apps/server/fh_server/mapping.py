@@ -398,6 +398,11 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     @app.post('/api/v1/robots/{robot_id}/slam/start', status_code=202, response_model=C.MappingProgress)
     async def start(robot_id: UUID, body: C.MappingStart, db: DB, auth: Identity):
+        row = await asyncio.to_thread(start_write, robot_id, body, db, auth)
+        mapping.dispatch(row, 'start')
+        return progress(row)
+
+    def start_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         _, floor = owner_scope(db, settings.org_id, robot_id, auth[0], fail, body.floor_id)
         row = latest(db, robot_id)
@@ -418,8 +423,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             server_time(row, 'start_requested_at')
         db.add(row)
         db.commit()  # durable identity before putting a frame on the live socket
-        mapping.dispatch(row, 'start')
-        return progress(row)
+        return row
 
     @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/tiles', response_model=C.MappingTilePage)
     def tiles(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity,
@@ -454,16 +458,22 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     @app.post('/api/v1/robots/{robot_id}/slam/save', status_code=202, response_model=C.MappingProgress)
     async def save(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        row, send = await asyncio.to_thread(save_write, robot_id, body, db, auth)
+        if send:
+            mapping.dispatch(row, 'save')
+        return progress(row)
+
+    def save_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
-            return progress(row)
+            return row, False
         if row.status == 'CANCELLED':
             fail(409, 'MAPPING_STATE_CONFLICT', '취소한 지도입니다. 새로 시작해 주세요.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         if row.status in ('SAVING', 'FINALIZING'):
-            return progress(row)
+            return row, False
         row.status = 'SAVING'
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
@@ -471,10 +481,16 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             server_time(row, 'server_received_at')
             server_time(row, 'save_requested_at')
         db.commit()
-        mapping.dispatch(row, 'save')
+        return row, True
+
+    async def pause_or_resume(robot_id, body, db, auth, op):
+        row = await asyncio.to_thread(pause_write, robot_id, body, db, auth, op)
+        # A repeat re-sends the same frame (same id; the agent ignores a seen id), so a command
+        # lost on a dropped socket is delivered after reconnect.
+        mapping.dispatch(row, op, command_id=row.progress['pause_command_id'])
         return progress(row)
 
-    def pause_or_resume(robot_id, body, db, auth, op):
+    def pause_write(robot_id, body, db, auth, op):
         lock_organization(db, settings.org_id)
         row = selected(db, robot_id, body.session_id, auth[0])
         if not builtin(row):
@@ -489,21 +505,25 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             # The session's command_id stays the start's: the agent keeps reporting with it.
             row.progress = {**row.progress, 'pause_command_id': str(uuid4()), 'paused': paused}
             db.commit()
-        # A repeat re-sends the same frame (same id; the agent ignores a seen id), so a command
-        # lost on a dropped socket is delivered after reconnect.
-        mapping.dispatch(row, op, command_id=row.progress['pause_command_id'])
-        return progress(row)
+        return row
 
     @app.post('/api/v1/robots/{robot_id}/slam/pause', response_model=C.MappingProgress)
     async def pause(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
-        return pause_or_resume(robot_id, body, db, auth, 'pause')
+        return await pause_or_resume(robot_id, body, db, auth, 'pause')
 
     @app.post('/api/v1/robots/{robot_id}/slam/resume', response_model=C.MappingProgress)
     async def resume(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
-        return pause_or_resume(robot_id, body, db, auth, 'resume')
+        return await pause_or_resume(robot_id, body, db, auth, 'resume')
 
     @app.post('/api/v1/robots/{robot_id}/slam/cancel', response_model=C.MappingProgress)
     async def cancel(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        row = await asyncio.to_thread(cancel_write, robot_id, body, db, auth)
+        mapping.pending = {key: value for key, value in mapping.pending.items() if key[1] != str(row.id)}
+        if mapping.connected(robot_id):
+            mapping.dispatch(row, 'cancel', actor_id=auth[0].id)
+        return progress(row)
+
+    def cancel_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
@@ -515,10 +535,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4())}
         db.commit()
-        mapping.pending = {key: value for key, value in mapping.pending.items() if key[1] != str(row.id)}
-        if mapping.connected(robot_id):
-            mapping.dispatch(row, 'cancel', actor_id=auth[0].id)
-        return progress(row)
+        return row
 
     @app.post('/api/v1/agent/robots/{robot_id}/slam/{session_id}/progress', status_code=202)
     async def report(robot_id: UUID, session_id: UUID, request: Request):
