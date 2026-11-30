@@ -414,6 +414,8 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
   /** 관절을 따라가는 경고 라벨(D4) · j = glb 마디 이름 */ track?: { j: string; text: string; color: string } | null;
   /** 점검 탭: 관절 온도(JOINTS 순서) · 주면 마우스를 올린 관절의 이름 · 온도를 띄움(시안 u4_4) */ temps?: (number | null)[] | null }) {
   const cv = useRef<HTMLCanvasElement>(null), g = useRef<Go2Api | null>(null), sim = useSimLook()(r), [gen, setGen] = useState(0), [tip, setTip] = useState<{ j: string; x: number; y: number } | null>(null);
+  const real = robotKind(r, useContext(Demo).has(r.id)) === 'real';   // 실기만 자세 거르기(W71) · 데모 · 시뮬 꼴은 그대로
+  const [moved, setMoved] = useState(false);   // 끌기 · 휠 · 두 손가락으로 시점을 옮김 → 「뒤 2 m」(RearBack · W71 · lead 13:40 · 13:47)
   // WebGL 맥락을 잃으면(숨긴 탭 · 맥락 수 한도) 새 캔버스 · 새 렌더러로 다시(예전: 빈 판이 그대로 · 팀장 23:41 10-hidden)
   useEffect(() => {
     const el = cv.current; if (!el) return;
@@ -423,11 +425,11 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
   }, [r.id, sim, gen]);
   useEffect(() => {
     if (typeof WebGLRenderingContext === 'undefined' || !cv.current) return;
-    const a = mount(cv.current, { pin: true, orbit: true, glow: true, cyber: sim }); g.current = a;
+    const a = mount(cv.current, { pin: true, orbit: true, glow: true, cyber: sim }); g.current = a; a.onMoved = setMoved; setMoved(false);
     if (a.fallback) cv.current.style.visibility = 'hidden';   // WebGL 을 못 만든 캔버스는 숨겨 시안 어두운 바탕 그대로
     return () => { a.dispose(); g.current = null; };
   }, [r.id, sim, gen]);
-  useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; g.current.view = view; g.current.tilt = tilt; g.current.odom = odom; } });
+  useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; g.current.view = view; g.current.tilt = tilt; g.current.odom = odom; g.current.real = real; } });
   const pin = useRef<HTMLSpanElement>(null);
   useEffect(() => { const a = g.current, el = pin.current; if (!a || !el || !track) return; a.tags.set(track.j, el); return () => { a.tags.delete(track.j); }; }, [track?.j, r.id, sim]);
   const key = JSON.stringify(hot);
@@ -442,7 +444,12 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
   return <><canvas key={`${r.id}:${sim}:${gen}`} id="go2" ref={cv} data-robot-3d={r.id} onPointerMove={temps ? move : undefined} onPointerLeave={() => setTip(null)} />
     {track && <span className="jpin" ref={pin} style={{ left: '150px', top: '300px' }} data-u4-pin={track.j}><svg className="jline" viewBox="0 0 40 40" aria-hidden="true"><path d="M0 40 L26 14" /></svg>
       <span className="g dk tag warntag" style={{ left: '26px', top: '-39px', color: track.color }} data-u4-hot>{track.text}</span></span>}
+    {moved && <RearBack onBack={() => g.current?.home()} />}
     {tip && <span className="g dk tag" style={{ left: `${tip.x + 14}px`, top: `${tip.y - 16}px`, pointerEvents: 'none', color: tv == null ? undefined : tv >= 60 ? '#ff4d4f' : tv >= 50 ? '#f2b705' : '#00c389' }} data-u4-jtip={tip.j}>{jointTip(tip.j, tv)}</span>}</>;
+}
+/** 시점을 옮긴 뒤 로봇 뒤 2 m 로 돌아가는 단추(W71 · lead 13:47): 관제 타일 · 시뮬 칸과 같은 글 REAR_LABEL · 옆 「뒤따라 보기」 와 같은 칩(g dk tag) · 3D 무대 하나(Stage)가 로봇 탭 · 전체 조종 · 폰 모두에 씀 */
+export function RearBack({ onBack }: { onBack: () => void }) {
+  return <button type="button" className="g dk tag" style={{ right: '24px', top: '64px', cursor: 'pointer', zIndex: 3 }} data-u4-home3d onClick={(e) => { onBack(); e.currentTarget.blur(); }}>{REAR_LABEL}</button>;
 }
 /** 시안 u4_4 마우스 온도 꼬리표: 「앞 오른 종아리 48 °C」 · 값이 없으면 「온도 보고 없음」(지어내지 않음) */
 export const jointTip = (j: string, c: number | null | undefined) => `${jointName(`${j}_joint`)} ${c == null ? '온도 보고 없음' : `${Math.round(c)} °C`}`;
@@ -893,7 +900,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const modeTap = () => (noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : openMode());
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
-  const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점(팀장 14:33): 기본 앞 · 따라가기는 고를 때만
+  const [stageView, setStageView] = useState<StageView>('follow');   // 무대 시점: 기본 로봇 뒤 2 m(lead 11/30 13:40 · 옛 팀장 14:33 기본 앞) · 앞에서 보기는 고를 때만
   const soc = s?.battery?.soc ?? (sim ? null : r.battery);
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
   const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? '나' : holder.name || NONE) : NONE;
@@ -1130,7 +1137,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <RobotDemoIncident robotId={r.id} />
       <div className="stagetr" data-u4-stagetr>{mapPose(online && !stale ? onMap(s?.location) : null) && <button type="button" className="g dk tag" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
         onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{stageView === 'front' ? '뒤따라 보기' : '앞에서 보기'}</button>}
-      <span className="g dk tag hint" style={{ position: 'static' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>끌어서 돌려 보기</span></div>
+      </div>
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
       {!zoom && <div style={{ position: 'absolute', left: '24px', top: `${tagTop}px`, width: LEFT_COL, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px', zIndex: 3 }} data-u4-leftcol>
         {notes}

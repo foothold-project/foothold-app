@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
+import { rollPitch, steadyPose, tiltWxyz, type Steady } from '../../steady';
 import type { Live } from '../../rt';
 import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
@@ -169,7 +170,7 @@ function cyberMat() {
         gl_FragColor=vec4(col*(0.18+1.25*f)*sl, 0.14+0.7*f); }` });
 }
 
-export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; yaw?: number; dist?: number; floor?: number; src?: string };
+export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; floor?: number; src?: string };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
   /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 로봇을 따라감(view: 기본 앞 · 고르면 뒤 · 끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
@@ -177,6 +178,9 @@ export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 �
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
   /** 몸 자세(robot_info.quaternion wxyz · W61) · 모형을 그만큼 기울임(앞뒤 · 옆). 없으면 기울기 없음 */ tilt: number[] | null;
   /** 오돔(robot_info.position · quaternion yaw · W61) · 지도 자세(pose)가 없으면 바닥이 이것으로 돌고 흐름(명령 값 drive 보다 먼저) */ odom: Odom | null;
+  /** 실기(W71): 자리 · 방향 · 기울기 · 관절을 steady 로 거른 한 자세로 몸 · 바닥 · 카메라를 함께 놓는다(따로 부드럽게 하지 않음) · 보고가 끊겨도 마지막 자세 */ real: boolean;
+  /** 사람이 끌기 · 휠 · 두 손가락으로 시점을 옮겼는가(「뒤 2 m」(REAR_LABEL) 단추) · 바뀔 때 onMoved */ moved: boolean; onMoved?: (moved: boolean) => void;
+  /** 처음 보기(로봇 뒤 2 m)로 부드럽게 돌아감 */ home: () => void;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
@@ -186,35 +190,61 @@ export function jointOf(o: THREE.Object3D | null): string | null {
   return null;
 }
 
-/** 끌어 돌리기(OrbitControls) 설정. 처음 무대(원점 로봇)에서만 update() 로 카메라를 원점 둘레(0.7 ~ 2.6 m)에 맞춘다.
- *  이미 서버 자세를 따라가는 중(posed)이면 끈 채로 두고 카메라를 건드리지 않음: 늦게 붙어 update() 하면 먼 자리(x ≈ 608 m) 로봇에서
- *  카메라를 원점 곁으로 당겨, 로봇을 고른 뒤 1 ~ 3 초 동안 아주 작게 보였다(5195 데모 K-07 · K-04 · reviewer 14:49) */
-type Orbit = { target: THREE.Vector3; enablePan: boolean; enableDamping: boolean; dampingFactor: number; minDistance: number; maxDistance: number;
-  minPolarAngle: number; maxPolarAngle: number; enabled: boolean; update(): unknown };
-export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamera, el: HTMLElement) => O, cam: THREE.PerspectiveCamera, el: HTMLElement, posed: boolean): O {
-  const p0 = cam.position.clone(), q0 = cam.quaternion.clone();   // 만들기만 해도 update() 하는 판(three r16x)이 있어 먼저 잡아 둠
-  const o = new Ctor(cam, el); o.target.set(0, CHASE.look, 0);   // 자세 있을 때 보는 곳과 같은 높이(W61 · 로봇마다 같은 자리 · 크기)
-  o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
-  o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
-  if (posed) { o.enabled = false; cam.position.copy(p0); cam.quaternion.copy(q0); } else o.update();
-  return o;
+/** 끌어 돌리기 · 확대(W71 · lead 13:40): 기본 = 로봇 뒤 2 m(stageCam). az = 둘레 돌림(rad) · el = 더 올려 봄(rad) · zoom = 거리 배수.
+ *  마우스 끌기 · 한 손가락 = 돌림, 휠 · 두 손가락 벌리기 = 확대. 「뒤 2 m」(REAR_LABEL) = 0 · 0 · 1 로 틀마다 다가감(컷 없음) */
+export type Orbit3 = { az: number; el: number; zoom: number };
+export const ORBIT0: Orbit3 = { az: 0, el: 0, zoom: 1 };
+/** 올려 보는 각(극각 rad · 기본 뒤 2 m 는 약 1.47) · 거리 배수 · 끈 px 당 rad */
+const clamp = (x: number, [a, b]: readonly [number, number]) => Math.min(Math.max(x, a), b);
+const ORBIT_PHI = [0.12, 1.52] as const, ORBIT_ZOOM = [0.4, 2.5] as const, ORBIT_DRAG = 0.008;
+/** 카메라 자리(base = stageCam)를 보는 곳 둘레로 u 만큼 돌리고 당김 */
+export function orbitCam(base: { cam: THREE.Vector3; look: THREE.Vector3 }, u: Orbit3) {
+  const sp = new THREE.Spherical().setFromVector3(base.cam.clone().sub(base.look));
+  sp.theta += u.az; sp.phi = clamp(sp.phi - u.el, ORBIT_PHI); sp.radius *= clamp(u.zoom, ORBIT_ZOOM);
+  return { cam: base.look.clone().add(new THREE.Vector3().setFromSpherical(sp)), look: base.look.clone() };
+}
+/** 처음 보기로 날아가는 한 틀(약 1 s · 짧은 쪽으로 돎). 가까우면 딱 ORBIT0 */
+export function orbitBack(u: Orbit3, dt: number): Orbit3 {
+  const k = Math.exp(-dt * 5), n = { az: Math.atan2(Math.sin(u.az), Math.cos(u.az)) * k, el: u.el * k, zoom: 1 + (u.zoom - 1) * k };
+  return Math.abs(n.az) + Math.abs(n.el) + Math.abs(n.zoom - 1) < 1e-3 ? ORBIT0 : n;
+}
+
+/** 실기 그림 한 자세(W71): 지도 자세(pose) 또는 오돔(odom) 의 자리 · 방향, 몸 기울기(tilt), 관절(q)을 steady 한 번에 거른다.
+ *  멈춤 판정은 로봇 자기 오돔(robot_info)으로(지도 위치는 가만히 있어도 헤맴). 자리 출처(지도 ↔ 오돔)가 바뀌면 처음부터.
+ *  보고가 끊기면(값 null) 마지막 자세를 그대로 낸다(원점 · 서기로 가지 않음) */
+export function realPose() {
+  const sp = steadyPose(); let src: 'map' | 'odom' | null = null, last: Steady | null = null;
+  let out: { pose: MapPose | null; odom: Odom | null; tilt: number[] | null; q: number[] | null } = { pose: null, odom: null, tilt: null, q: null };
+  return {
+    step(a: Pick<Go2Api, 'pose' | 'odom' | 'tilt' | 'q'>, dt: number) {
+      const s0 = a.pose ? 'map' : a.odom ? 'odom' : src;
+      if (s0 !== src) { sp.reset(); src = s0; last = null; }
+      const ref = a.odom ? { x: a.odom.x, y: a.odom.y, yaw: a.odom.yaw } : null, at = src === 'map' ? a.pose : ref;
+      const has = !!(a.pose || a.odom || a.tilt || a.q);
+      const s = sp.step(has ? { ...(at ? { x: at.x, y: at.y, yaw: at.yaw } : {}), ...(a.tilt ? rollPitch(a.tilt) : {}), q: a.q, ref } : null, dt);
+      if (s && s !== last) {
+        last = s;
+        const xyYaw = s.yaw != null ? { yaw: s.yaw, x: s.x, y: s.y } : null;
+        out = { pose: src === 'map' && xyYaw && xyYaw.x != null && xyYaw.y != null ? { x: xyYaw.x, y: xyYaw.y, yaw: xyYaw.yaw } : null,
+          odom: src === 'odom' ? xyYaw : null, tilt: s.roll != null && s.pitch != null ? tiltWxyz(s.roll, s.pitch) : null, q: s.q };
+      }
+      return out;
+    },
+  };
 }
 
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, real: false, moved: false, home: () => {}, view: 'follow', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; api.setHot = (m) => { hotNow = m; }; return api; }   // 아래 setHot 은 뒤에 선언된 root 를 읽어 TDZ(W1 21:47 · 22:15: WebGL 못 만든 판) · 값만 받아 둠. WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
   r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(30, w / h, 0.05, 50);
-  // 처음 무대(지도 자세 없음) 카메라 = 자세를 따라갈 때(stageCam front)와 같은 거리 · 높이 · 보는 곳(팀장 11/30 12:1x: 지도 자세가 없던 Go2 X 만 1.3 m 에서 크게 보였음 · W61)
-  const yaw = opt.yaw ?? 0.0, dist = opt.dist ?? CHASE.back;
-  const home = () => { cam.position.set(Math.sin(yaw) * dist, CHASE.height, Math.cos(yaw) * dist); cam.lookAt(0, CHASE.look, 0); };
-  home();
+  // 처음 무대(지도 자세 없음) 카메라도 자세를 따라갈 때와 같은 stageCam(거리 · 높이 · 보는 곳 · W61) · 매 틀 frame 에서 놓음
 
   const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x0c0f14, 0.9); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.2, 2, 1.6); scene.add(key);
@@ -296,11 +326,28 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     }
   }
 
-  let ctl: { update(): void; dispose(): void } | null = null;
-  if (opt.orbit) import('three/examples/jsm/controls/OrbitControls.js').then(({ OrbitControls }) => {
-    if (!live) return;
-    ctl = startOrbit(OrbitControls, cam, canvas, seen);
-  }).catch(() => {});
+  // 끌어 돌리기 · 확대(W71): 손 하나 = 돌림 · 둘 = 벌려 확대 · 휠 = 확대. 손대면 moved, 「뒤 2 m」(REAR_LABEL)(api.home) 면 ORBIT0 로 날아감. 키는 받지 않음(Space = 정지 그대로)
+  let user: Orbit3 = ORBIT0, back = false;
+  const moved = (m: boolean) => { if (api.moved !== m) { api.moved = m; api.onMoved?.(m); } };
+  const turn = (u: Partial<Orbit3>) => { back = false; user = { ...user, ...u }; moved(true); };
+  const fingers = new Map<number, { x: number; y: number }>();
+  const spread = () => { const [a, b] = [...fingers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+  const pDown = (e: PointerEvent) => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { canvas.setPointerCapture(e.pointerId); } catch { /* 시험 · 옛 브라우저 */ } };
+  const pMove = (e: PointerEvent) => {
+    const p = fingers.get(e.pointerId); if (!p) return;
+    if (fingers.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (dx || dy) turn({ az: user.az - dx * ORBIT_DRAG, el: clamp(user.el + dy * ORBIT_DRAG, [-1.5, 1.5]) }); return; }
+    const d0 = spread(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const d1 = spread();
+    if (d0 > 0 && d1 > 0 && d0 !== d1) turn({ zoom: clamp(user.zoom * (d0 / d1), ORBIT_ZOOM) });
+  };
+  const pUp = (e: PointerEvent) => { fingers.delete(e.pointerId); };
+  const wheel = (e: WheelEvent) => { e.preventDefault(); turn({ zoom: clamp(user.zoom * Math.exp(e.deltaY * 0.001), ORBIT_ZOOM) }); };
+  if (opt.orbit) {
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', pDown); canvas.addEventListener('pointermove', pMove);
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(k, pUp);
+    canvas.addEventListener('wheel', wheel, { passive: false });
+  }
+  api.home = () => { back = true; fingers.clear(); moved(false); };
 
   // 밝은 판(.light 틀 안): 바닥 점을 보통 섞기 · 밝음 1 민트로. 판이 바뀌면 다음 그림부터 따라감
   // 시뮬(cyber): 파란 선 로봇 · 파란 점. 밝은 판은 관제 타일 simLook 과 같은 값(보통 섞기 · 예행 색)
@@ -332,9 +379,10 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
     });
   }
-  let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
+  let seen = false, camAng = STAGE_ANG.follow, viewNow = api.view; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null, lastTilt: number[] | null = null, odomOn = false;
+  const steady = realPose();
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
@@ -348,40 +396,44 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     lightRobot(!!lit, hemi, key, rims); greyPadBody(greyPad(api.pad) && !opt.cyber, hemi, rims);   // 점검 몸만 회색(테두리 빛 뺌 · 관제 타일과 같은 값) · 충전은 보통 라이팅   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
-    const P = api.pose;
+    // 실기(W71): 거른 한 자세(steady)가 몸 자리 · 방향 · 기울기 · 관절을 함께 정하고 아래 따라가기는 바로(k = 1) · 데모 · 시뮬은 받은 값 그대로 · 옛 부드럽게
+    const R = api.real ? steady.step(api, dt) : null, real = !!R;
+    const P = R ? R.pose : api.pose;
+    if (api.view !== viewNow) { viewNow = api.view; if (user !== ORBIT0) api.home(); }   // 뒤따라 · 앞에서 보기를 고르면 그 시점으로 · 사람이 옮긴 것은 풂
+    if (back) { user = orbitBack(user, dt); back = user !== ORBIT0; }
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
-      const c = chase(P), k = seen ? 1 - Math.exp(-dt * 6) : 1, kc = seen ? 1 - Math.exp(-dt * 4) : 1;
+      const c = chase(P), k = seen && !real ? 1 - Math.exp(-dt * 6) : 1, kc = seen && !real ? 1 - Math.exp(-dt * 4) : 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
       camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
-      const now = stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng);
+      const now = orbitCam(stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng), user);
       cam.position.lerp(now.cam, kc); look.lerp(now.look, kc); cam.lookAt(look);
       const gl = gridLock(body.position); grid.position.set(gl.x, 0, gl.z); grid.rotation.y = 0; gm.uniforms.off.value.set(...gl.off);
-      if (ctl) (ctl as { enabled?: boolean }).enabled = false;
       seen = true;
     } else {
-      if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데 · 끌어 돌리기)
+      if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데)
         seen = false; odomOn = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
-        home(); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
       }
-      const o = api.odom;
+      camAng = camAngStep(camAng, STAGE_ANG[api.view], dt);   // 처음 무대도 같은 시점(로봇 원점 · 앞 +z) · 끌어 돌림
+      const now = orbitCam(stageCam({ x: 0, y: 0, yaw: -Math.PI / 2 }, camAng), user);
+      cam.position.copy(now.cam); look.copy(now.look); cam.lookAt(look);
+      const o = R ? R.odom : api.odom;
       if (o) {   // 실제 방향 · 오돔 위치로 바닥이 돌고 흐름(W61) · 처음은 바로 그 자리
-        gpos = odomStep(gpos, o, odomOn ? 1 - Math.exp(-dt * 8) : 1); odomOn = true;
+        gpos = odomStep(gpos, o, odomOn && !real ? 1 - Math.exp(-dt * 8) : 1); odomOn = true;
         gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th;
       } else {
         odomOn = false;
         if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
       }
     }
-    const q = api.q;
+    const q = R ? R.q : api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
     // 기울기는 관절과 함께 다시 놓는다(관절 → 모형 바닥 맞춤 → 틀 기울임 · 바닥 맞춤). 같은 배열이면 건너뜀
     if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { att.quaternion.identity(); att.position.set(0, 0, 0); walkPose(root, joints, gait, t); lastQ = null; lastTilt = null; }
     else if (root) {
-      const want = poseQ(q, api.down), tl = api.tilt;
+      const want = poseQ(q, api.down), tl = R ? R.tilt : api.tilt;
       if (!sameArr(want, lastQ) || !sameArr(tl, lastTilt)) { att.quaternion.identity(); att.position.set(0, 0, 0); if (!posed) applyQ(root, joints, want); setTilt(att, tl); lastQ = want; lastTilt = tl; }
     }
-    if (!seen) ctl?.update();
     if (api.tags.size && root) track();
     r.render(scene, cam);
     raf = requestAnimationFrame(frame);
@@ -396,7 +448,10 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const fit = () => { const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H) return; r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); };
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); ro?.observe(canvas);
   api.dispose = () => {
-    live = false; cancelAnimationFrame(raf); ro?.disconnect(); ctl?.dispose(); api.tags.clear(); cyberHot.forEach((m) => m.dispose());
+    live = false; cancelAnimationFrame(raf); ro?.disconnect(); api.tags.clear(); fingers.clear();
+    canvas.removeEventListener('pointerdown', pDown); canvas.removeEventListener('pointermove', pMove); canvas.removeEventListener('wheel', wheel);
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.removeEventListener(k, pUp);
+    cyberHot.forEach((m) => m.dispose());
     scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose()); });
     r.dispose(); r.forceContextLoss();
   };

@@ -174,7 +174,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   it('가운데 3D · 아래 알약 · 오른쪽 보기(지도 · 카메라 · 라이다 · 깊이) · 작은 칸 · 정지 Space · 키 줄 · 동작 일곱 · 글은 시안 그대로', () => {
     mount('u-park'); serve('r7');
     expect($('.stage3d canvas#go2')).not.toBeNull();
-    expect(text($('.stage3d .hint'))).toBe('끌어서 돌려 보기');
+    expect($('.stage3d .hint')).toBeNull();   // W71: 끌기 · 휠이 늘 되어 안내 꼬리표 뺌 · 옮기면 「뒤 2 m」(RearBack)
+    expect($('[data-u4-home3d]')).toBeNull();
     // 3D 칸 아래 안내는 받은 값 그대로(팀장 11-28 19:17): 관절값 없음 → 서기 · posture LYING → 자세 값 · 관절값 → 실제 관절값
     const note = () => $('[data-u4-jointnote]')!;
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['none', '관절값을 받지 않아 서 있는 모양 그대로']);
@@ -564,21 +565,21 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
   });
 
-  it('무대 시점 고르개(팀장 14:33): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
+  it('무대 시점 고르개(lead 11/30 13:40 기본 뒤 2 m): 서버 위치가 있으면 기본 「뒤따라」 · 누르면 「앞에서」 · 다시 누르면 뒤 · 위치가 없으면 고르개 없음', async () => {
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
     mount('u-park'); serve('r7');
     expect($('[data-u4-stageview]')).toBeNull();
     act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
     await flush();
     const b = () => $('[data-u4-stageview]')!;
-    expect(b().getAttribute('data-u4-stageview')).toBe('front');
-    expect(text(b())).toBe('뒤따라 보기');
-    click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('follow');
     expect(b().getAttribute('aria-pressed')).toBe('true');
     expect(text(b())).toBe('앞에서 보기');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
+    expect(text(b())).toBe('뒤따라 보기');
+    click(b());
+    expect(b().getAttribute('data-u4-stageview')).toBe('follow');
   });
 
   it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {
@@ -587,7 +588,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
     await flush();
     const tr = $('[data-u4-stagetr]')!;
-    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤따라 보기', '끌어서 돌려 보기']);
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['앞에서 보기']);   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
     expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
     const flat = u4css.replace(/\s+/g, ' ');
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
