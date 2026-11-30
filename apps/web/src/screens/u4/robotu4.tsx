@@ -1231,11 +1231,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.filter(([k]) => !(noMap && k === 'map')).map(([k, t]) => <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={vw === k} onClick={() => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" title="받는 중" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} />)}</span>)}</div>;
-        // 큰 보기: 지도 이름표(「지도 없음」)는 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png)
-        return zoom ? <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div> : sel; })()}
+        // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
+        return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : '지도'} />}{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} />}</span></div>
       {zoom ? <div className="zleft" data-u4-zleft>{zcard}<LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
-        : !aligning && <>{jobCard}<MapName place={place} b={b} /></>}
+        : !aligning && jobCard}
       {/* 멈춘 임무 단추(팀장 11/30 01:13 · 01:06 배열): 조종권을 쥔 뒤 멈춘 임무가 있을 때만 「임무 재개」 · 「… 복귀」 · 「임무 취소」. 스틱 · 키 입력이 도는 동안은 접고(조종을 가리지 않게)
           입력이 0 이 되면(손을 뗌 · 정지 · 조종 끝) 다시 보인다. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 맨 위 작은 묶음 */}
       {zoom ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
