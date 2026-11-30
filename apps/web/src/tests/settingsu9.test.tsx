@@ -337,7 +337,9 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     const f = $('[data-u9-crowd-add]');
     const set = async (sel: string, v: string) => { await act(async () => { const el = f.querySelector<HTMLInputElement | HTMLSelectElement>(sel)!; const proto = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }); };
     await click(f.querySelector('[aria-label="요일"]')!);
-    await click(f.querySelector('[data-pick="fri"]')!); await set('input[name="start"]', '12:00'); await set('input[name="end"]', '13:00'); await set('input[name="label"]', '점심');
+    const time = async (k: string, v: string) => { await click(f.querySelector(`[data-crowd-time="${k}"] [data-pick-open]`)!); await click(f.querySelector(`[data-crowd-time="${k}"] [data-pick="${v}"]`)!); };
+    await click(f.querySelector('[data-pick="fri"]')!); await time('start', '12:00'); await time('end', '13:00'); await set('input[name="label"]', '점심');
+    expect(f.querySelector('input[type="time"]')).toBeNull();   // 브라우저 기본 시계 없음(팀장 02:43 8 번)
     await click(f.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ busy_hours: [...ORG.busy_hours, { day: 'fri', start: '12:00', end: '13:00', label: '점심' }] }]);
     expect(row('금').querySelector('b')!.textContent).toContain('점심');
@@ -349,7 +351,7 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     serve(r()); await open(ADMIN, 'crowd');
     await click(pane('혼잡 시간').querySelector('[data-u9-crowd-add-open]')!);
     const f = $('[data-u9-crowd-add]');
-    await act(async () => { const el = f.querySelector<HTMLInputElement>('input[name="end"]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '07:00'); el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await click(f.querySelector('[data-crowd-time="end"] [data-pick-open]')!); await click(f.querySelector('[data-crowd-time="end"] [data-pick="07:00"]')!);
     await act(async () => { const el = f.querySelector<HTMLInputElement>('input[name="label"]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, 'x'); el.dispatchEvent(new Event('input', { bubbles: true })); });
     await click(f.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([]);
@@ -576,7 +578,9 @@ describe('조작 · 이 입력 끄기', () => {
       await click(s);
     }
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
-    expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(`${INPUT_STOP_LINE} · ${INPUT_NO_SERVER}`));
+    expect(texts('[data-u9-input-line]')).toEqual([INPUT_STOP_LINE]);   // 한 줄만(「입력이 겹치면」 칸) · 서버 칸 없음은 칸 머리 「설정에서 변경할 수 없음」 이 이미 말함
+    expect(pane('키보드').querySelector('[data-u9-clash] [data-u9-input-line]')).not.toBeNull();
+    expect(box.textContent!.split(INPUT_STOP_LINE).length - 1).toBe(1);
     expect(pane('키보드').querySelector('.ph')!.textContent).toContain('설정에서 변경할 수 없음');   // 옛 서버: W54 그대로
     expect(en(INPUT_STOP_LINE)).toBe('Stop (STOP · Space) always works, even for an input that is off');
     expect(en(INPUT_NO_SERVER)).toBe('The server has no field to save this yet');
@@ -594,12 +598,12 @@ describe('조작 · 이 입력 끄기', () => {
       await click(kb());
       expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ input_keyboard_enabled: false }]);
       expect(kb().getAttribute('aria-checked')).toBe('true');
-      expect($('[data-u9-input-line="keyboard"]').textContent).toBe(INPUT_STOP_LINE);
+      expect($('[data-u9-input-line]').textContent).toBe(INPUT_STOP_LINE);
       expect($('[data-u9-input-off="joystick"]').getAttribute('aria-disabled')).toBe('true');   // 응답에 칸이 없는 쪽은 그대로 잠금(옛 서버 · 8830)
       act(() => root?.unmount()); root = null; box.remove();
       serve({ 'GET /org/settings': { status: 200, body: org } }); await open(OP, 'controls');
       expect(kb().getAttribute('aria-disabled')).toBe('true');
-      expect($('[data-u9-input-line="keyboard"]').textContent).toBe(`${INPUT_STOP_LINE} · 총괄만 바꿀 수 있습니다`);
+      expect(texts('[data-u9-input-line]')).toEqual([`${INPUT_STOP_LINE} · 총괄만 바꿀 수 있습니다`]);
     }
   });
   it('세 칸 모두 온 서버: 모바일 false = 스위치 켬(끔) · 조이스틱 눌러 끄기 PATCH {input_joystick_enabled: false}', async () => {
@@ -610,7 +614,7 @@ describe('조작 · 이 입력 끄기', () => {
     expect(['keyboard', 'joystick', 'touch'].map((k) => [sw(k).getAttribute('aria-checked'), sw(k).getAttribute('aria-disabled')])).toEqual([['false', null], ['false', null], ['true', null]]);
     await click(sw('joystick'));
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ input_joystick_enabled: false }]);
-    expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(INPUT_STOP_LINE));
+    expect(texts('[data-u9-input-line]')).toEqual([INPUT_STOP_LINE]);
     expect(['키보드', '조이스틱'].map((l) => pane(l).querySelector('.ph')!.textContent!.includes('설정에서 변경할 수 없음'))).toEqual([false, false]);   // 살아 있는 스위치 옆에 「변경할 수 없음」 없음
   });
   it('사용자 표 잠긴 계정 숨김 글 영어', () => {

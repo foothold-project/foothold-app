@@ -13,6 +13,9 @@ export const ONLY_ADMIN = '총괄만 바꿀 수 있습니다';
 const NO_CROWD = '혼잡 시간을 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.';
 const NO_NET = '현장 네트워크를 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.';
 const two = (n: number) => String(n).padStart(2, '0');
+/** 혼잡 시간 시각 고르기: 브라우저 기본 시계(「08:00 AM」 · 우리 결 아님, 팀장 02:43 8 번) 대신 10 분 단위 목록. 서버에 있던 값이 10 분에 안 맞으면 그 값도 목록에 넣는다 */
+export const TIMES = Array.from({ length: 144 }, (_, i) => `${two(Math.floor(i / 6))}:${two((i % 6) * 10)}`);
+const timeItems = (cur: string) => (cur && !TIMES.includes(cur) ? [...TIMES, cur].sort() : TIMES).map((t) => ({ value: t, label: t }));
 export const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
 /** 시안 시각 꼴: 오늘이면 HH:MM(today=true 면 「오늘 HH:MM」), 어제면 「어제 HH:MM」(yesterday=false 면 M/D, 시안 최근 활동), 그 밖은 M/D HH:MM */
 export const when = (iso: string, today = false, now = new Date(), yesterday = true) => {
@@ -217,8 +220,10 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
     {add && <form className="row" style={{gap:"10px",marginTop:"6px",fontSize:"13.5px",fontWeight:600}} onSubmit={submit} data-u9-crowd-add aria-label={editing ? '혼잡 시간 고치기' : '혼잡 시간 추가'}>
       <Pick style={{ width: 86 }} label="요일" value={add.day} items={DAYS.map(([value, label]) => ({ value, label }))}
         onChange={(value) => ed('day').onChange({ target: { value } })} />
-      <input className="inp" style={{height:"40px"}} type="time" aria-label="시작" {...ed('start')} />
-      <input className="inp" style={{height:"40px"}} type="time" aria-label="끝" {...ed('end')} />
+      <Pick style={{ width: 96 }} label="시작" value={add.start} items={timeItems(add.start)} attrs={{ 'data-crowd-time': 'start' }}
+        onChange={(value) => ed('start').onChange({ target: { value } })} />
+      <Pick style={{ width: 96 }} label="끝" value={add.end} items={timeItems(add.end)} attrs={{ 'data-crowd-time': 'end' }}
+        onChange={(value) => ed('end').onChange({ target: { value } })} />
       <input className="inp" style={{height:"40px",width:"200px"}} maxLength={32} placeholder="이름(예: 점심)" aria-label="이름" {...ed('label')} />
       <button type="submit" className="btnp sb" disabled={org.busy}>{editing ? '저장' : '넣기'}</button><button type="button" className="btns sb" onClick={() => { setAdd(null); setEditing(null); setAddWhy(''); }}>취소</button>
       {editing && <button type="button" className="btns sb" disabled={org.busy} aria-label={`${editing.label} 지우기`} onClick={() => void remove(editing)}>지우기</button>}

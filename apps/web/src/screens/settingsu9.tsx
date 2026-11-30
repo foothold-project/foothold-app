@@ -558,11 +558,12 @@ function InputOff({ kind, org, admin }: { kind: keyof typeof INPUT_ON_KEY; org: 
 }
 /** 「설정에서 변경할 수 없음」 은 그 카드의 끄기 스위치가 서버 칸으로 살아 있지 않을 때만(살아 있으면 바로 옆 스위치와 말이 어긋남 · W57) */
 const inputFixed = (kind: keyof typeof INPUT_ON_KEY, org: ReturnType<typeof useOrgSettings>) => { const key = INPUT_ON_KEY[kind]; return key && typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean' ? null : FIXED_SETTING; };
-/** 카드마다 한 줄: 정지는 늘 · (서버 칸 없음 · 총괄만 · 저장 실패 까닭) */
-const inputLine = (kind: keyof typeof INPUT_ON_KEY, org: ReturnType<typeof useOrgSettings>, admin: boolean) => {
-  const key = INPUT_ON_KEY[kind], live = !!key && typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean';
-  const why = !live ? INPUT_NO_SERVER : !admin ? ONLY_ADMIN : org.err;
-  return <div className="why" style={{marginTop:"8px",fontSize:"12.5px"}} data-u9-input-line={kind}>{INPUT_STOP_LINE}{why && <> · <span role={live && admin ? 'alert' : undefined}>{why}</span></>}</div>;
+/** 조작 화면에 한 줄(「입력이 겹치면」 칸 안): 정지는 늘 · 운영자면 총괄만 · 저장 실패 까닭. 칸마다 같은 글을 되풀이하지 않는다(R-01 · 팀장 11/30 17:24).
+ *  서버 칸이 없는 입력은 그 칸 머리에 「설정에서 변경할 수 없음」 이 이미 있어 여기 다시 적지 않는다 */
+const inputLine = (org: ReturnType<typeof useOrgSettings>, admin: boolean) => {
+  const live = Object.values(INPUT_ON_KEY).some((key) => typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean');
+  const why = !live ? '' : !admin ? ONLY_ADMIN : org.err;
+  return <div className="why" style={{marginTop:"8px",fontSize:"12.5px"}} data-u9-input-line>{INPUT_STOP_LINE}{why && <> · <span role={admin ? 'alert' : undefined}>{why}</span></>}</div>;
 };
 function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => void; admin: boolean; cancel?: AbortSignal }) {
   const pad = usePad(), org = useOrgSettings(cancel);
@@ -594,7 +595,7 @@ function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => voi
       <div style={{marginTop:"12px",padding:"12px 20px",borderRadius:"14px",background:"rgba(255,255,255,.04)",border:"1px solid var(--line)"}} data-u9-clash>{/* D23: 키 줄 아홉 + 이 칸이 키보드 칸(896) 밖으로 9 px 넘치던 것 · 위 여백 · 안 여백을 줄임 */}
         <div className="row" style={{gap:"10px",fontSize:"15px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>입력이 겹치면</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.7}}>정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.</div>
-        {inputLine('keyboard', org, admin)}</div></div></div>
+        {inputLine(org, admin)}</div></div></div>
   <div className="pane" style={{left:"1232px",top:"160px",width:"664px",height:"282px"}} aria-label="조이스틱">
     <div className="ph"><span className="ttl">조이스틱</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{pad ? <span className="okb" data-pad="on">연결됨 · 1 순위</span> : <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-pad="off">연결 안 됨</span>}{inputFixed('joystick', org)}<InputOff kind="joystick" org={org} admin={admin} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
@@ -602,7 +603,7 @@ function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => voi
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg></span>왼쪽 스틱 이동 · 오른쪽 스틱 돌기</div>
         {/* 시안 밖 · 새로 그림: 시안 「모드 변경도 조이스틱 입력이 우선합니다」 는 아직 아님(스틱 이동 · 돌기만) → 연결된 조이스틱 이름 또는 연결 방법 */}
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-pad-note>{pad ? pad.id.slice(0, 60) : '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.'}</div>
-        {inputLine('joystick', org, admin)}</div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
+        </div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
   <div className="pane" style={{left:"1232px",top:"467px",width:"664px",height:"282px"}} aria-label="음성">
     <VoicePane openVoiceGuide={openVoiceGuide} />
   </div>
@@ -612,7 +613,7 @@ function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => voi
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></span>왼쪽 스틱 이동 · 동작 단추</div>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>정지 버튼은 늘 오른쪽 아래에 있습니다.</div>
-        {inputLine('touch', org, admin)}</div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
+        </div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
   </>;
 }
 
