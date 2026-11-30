@@ -1304,6 +1304,7 @@ export const EN: Record<string, string> = {
   // AME-2 거절(GAIT_NOT_READY) 서버 · 에이전트 글(W87 · lead 16:10). 서버 schedule.py 글과 «모델 준비 중» 꼴. 사전에 없는 한국어 거절 글은 gait.tsx notReady 가 위 한 줄로 바꾼다
   '이 걷기 모드는 아직 준비 중이라 확정 일정에 넣을 수 없습니다.': 'This walking mode is not ready yet, so it cannot be put in a confirmed schedule.',
   '모델 준비 중': 'Model not ready', 'AME-2 모델 준비 중': 'AME-2 model not ready',
+  'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.': 'The AME-2 model is not ready yet. You can select it once the model file is installed.',   // app-lx 16:31 확정 문구
   '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.': 'The robot did not accept the mode switch. Pick again shortly.', '까닭 모름': 'unknown reason',
   '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.': 'No result from the robot. Check on site whether the mode changed.', '조종 시작 뒤 바꿀 수 있습니다.': 'You can switch after you start driving.',
   '서버 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the server is disconnected.', '로봇 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the robot is disconnected.', ': 이 로봇에서 지금 쓸 수 없음': ': not available on this robot right now',
