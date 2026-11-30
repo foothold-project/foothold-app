@@ -520,6 +520,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     network = asyncio.create_task(client.run())
     recorder = recorder_factory(os.environ, status=status)
     media = media_task = motion_epoch = None
+    camera = None
     # rgb/lidar view media follow the authenticated connection session (79a),
     # not the field-motion approval. One publisher per connected session.
     media_session = media_started = 0
@@ -554,6 +555,9 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
         except (ValueError, PermissionError):
             return False
     try:
+        if os.environ.get('FH_GO2_CAMERA_WEBRTC') == '1':
+            from foothold_agent.media.camera_webrtc import CameraWorker
+            camera = CameraWorker(os.environ, credentials.link)
         while not stop.is_set() and not network.done():
             stamp = time.monotonic()
             if identity is not None:
@@ -632,6 +636,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             # View media are never part of the control health/lifetime task set
             # and never open motion. Close signals only; no SDK join.
             up = bool(session.connected and not session.link_lost and not session.reconnect_required)
+            if camera is not None:
+                camera.update(nic_confirmed and observation_enabled())
             if up and not link_up:
                 media_session += 1
             link_up = up
@@ -717,6 +723,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 # A fresh emergency submission failure must remain visible.
                 logging.getLogger(__name__).warning('GO2_CLEANUP_STOP_FAILED original_failure_preserved')
         finally:
+            if camera is not None:
+                camera.close()
             recorder.close()
             if recorder.notice.startswith('기록 저장 중:'):
                 status.update(record_notice='기록 멈춤: 연결 종료')
