@@ -35,7 +35,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HandoverWin, PcAsk } from './proto/u11';
+import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED, SERVER_OFF } from './proto/u11';
 import { Toasts, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
@@ -443,6 +443,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [mapN, setMapN] = useState(0);
   // 폰에서 담당 밖이며 요청할 수도 없는 주소는 로봇 연결로 돌리며 한 줄 알린다.
   const [foreign, setForeign] = useState(false);
+  const [hot, setHot] = useState(false);   // 서버 끊김 줄 「핫스팟으로 바꾸기」 안내 펼침(W126 · 로봇 탭 섬과 같은 동작)
   useEffect(() => { if (phone && tab === 'drive' && sub && !borrow && !pool.some((r) => r.id === sub)) setForeign(true); }, [want]);
   // 폭이 바뀌어(창 줄이기·태블릿 돌리기) 고른 탭이 새 배치에 없으면 첫 탭을 보이되 그 주소를 기억해 두고, 그 탭이 있는 배치로 돌아오면 되돌린다.
   // 그 사이 사용자가 탭을 직접 고르면(주소 바꿈·메뉴·go) 기억을 지운다 — 고름이 이김
@@ -603,23 +604,26 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>
   ] as unknown[]).filter((x): x is JSX.Element => !!x && typeof x === 'object');
-  useIslandFeed('stops', isleOn ? stopEls : null);
-  const bandBody = <Toasts pc={!phone}>{[   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
+  useEffect(() => { if (net.at !== 'lost' && net.at !== 'denied') setHot(false); }, [net.at]);
+  const bandItems = [   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
       note && <span key="note">▲ {note}</span>,
       gone && <span key="revoked" data-revoked data-persist>▲ {gone} <button type="button" className="btn" onClick={() => setGone('')}>닫기</button></span>,
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
-      !u1 && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>{/* 폰 실기 조종(u1)은 조종 판 띠 하나(「서버 연결 안 됨 · 다시 연결」 · 시안 u1_8) */}▲ {net.why} 로봇 상태를 알 수 없습니다.{net.at === 'lost' ? ' 연결 재시도 중입니다.' : ''}
-        {' '}<button type="button" className="btn" onClick={() => rt.reconnect()}>다시 연결</button></span>,
+      // 서버 끊김(W126 · R35): 로봇 탭 섬 「서버 연결 끊김 · 다시 연결 중」 과 같은 한 줄 · 다시 연결 · 핫스팟 안내는 줄 끝 단추. 로봇 탭(섬)이면 섬 줄이 말하므로 여기 없음
+      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist title={net.why || undefined}>▲ {net.at === 'denied' ? SERVER_DENIED : SERVER_OFF}
+        {hot && <span className="ihot" data-hotspot-guide><HotSteps /></span>}
+        {' '}<button type="button" className="btn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>
+        {!phone && <button type="button" className="btn" aria-expanded={hot} data-hot onClick={() => setHot(!hot)}>{HOT_LABEL}</button>}</span>,
       noWay === 'down' && <span key="none" data-stop-none data-persist>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.</span>,
       noWay === 'back' && <span key="none" data-stop-none data-stop-none-back data-persist>▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요. <button type="button" className="btn" onClick={() => setNoWay('')}>닫기</button></span>,
       // A2: 관제에서 보낸 정지(한 대 · 모두)가 보낼 때 붙지 않은 로봇이고 서버가 받았으면(sent) «아직 닿지 않음 · 상태 모름». 보내는 중 · 대체 경로 · 실패 · 불확실, 정지 뒤 끊김은 기존 글 그대로
-      ...(isleOn ? [] : stopEls),   // 로봇 탭(섬)이면 정지 결과는 섬 한 줄(W118 · mai 00:56)
+      ...stopEls,
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
-        <span className="mu2">{run ? HIDDEN_RUN_WHY : HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
+      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot} title={run ? HIDDEN_RUN_WHY : HIDDEN_WHY}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
+        <button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),   // 한 줄 「K 세움 · 화면 벗어남」(W126 · 옛 세 줄 상자) · 까닭은 마우스를 올리면
       // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
       ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
@@ -630,7 +634,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>{' '}
           <button type="button" className="btn" onClick={() => incidents.close(event.id)}>닫기</button>
         </span>),
-    ].filter(Boolean)}</Toasts>;
+  ].filter((x): x is JSX.Element => !!x && typeof x === 'object');
+  // 알림 한 자리(W126 · mai 01:48 R35): 로봇 탭(섬이 열림) = 로봇 화면 섬에 줄로(useIslandFeed) · 다른 탭 = 머리줄 아래 가운데 작은 섬(Toasts) · 폰 = 예전 띠
+  useIslandFeed('stops', isleOn ? bandItems : null);
+  const bandBody = <Toasts pc={!phone}>{isleOn ? [] : bandItems}</Toasts>;
   // 폰 u1 세로: 띠는 조종 화면 위 띠 줄(.u1-says) 맨 위 칸에 · 끊김 「다시 연결」과 한 줄로 쌓여 덮지 않음(Codex 715442e0 P2). 가로(시안 u1_7) · 다른 화면은 그대로
   const bandEl = u1 && tall && bandSlot ? createPortal(bandBody, bandSlot) : bandBody;
   // PC 설정(시안 u9) = 무대(.proto) 바로 아래 1920 × 1080 화면. 옛 틀(.fh-main 여백 16 · 스크롤 · 머리줄 아래로 밀림)에 넣지 않는다

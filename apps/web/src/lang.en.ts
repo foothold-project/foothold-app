@@ -488,7 +488,7 @@ export const EN: Record<string, string> = {
   // 3 차 안전(11/29): 정지 띠 · 정지 고르기 창 · 서버 연결 띠. 글 뜻만 옮기고 덧붙이지 않음
   '다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.': 'reconnected · waiting for the robot to confirm the stop. Check on site.',
   '실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.': 'the live link is down, so the robot’s confirmation cannot be seen. Check on site.',
-  '다시 연결': 'Reconnect', '연결 재시도 중입니다.': 'Retrying.', '로봇 상태를 알 수 없습니다.': 'Robot status is unknown.', '다시 연결 · 잠긴 채 시작': 'Reconnected · starts latched',
+  '다시 연결': 'Reconnect', '다시 연결 · 잠긴 채 시작': 'Reconnected · starts latched',
   '어느 로봇을 정지할까요?': 'Which robot should stop?', '정지할 로봇 고르기': 'Pick a robot to stop', '정지할 로봇': 'Robot to stop', '로봇 고르기': 'Pick a robot',
   '멈출 로봇 없음': 'No robot to stop', '▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.': '▲ No robot can be stopped from this app. Stop the robot on site.',
   '▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.': '▲ No way to reach the robot · stop it on site. The server link is down and this phone is not linked to the robot, so the stop was not sent.',
@@ -1713,7 +1713,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^모두 정지 \((\d+) 대((?: · (?:끊김|상태 모름) \d+)*)\)$/, (m) => `Stop all (${m[1]} robot${m[1] === '1' ? '' : 's'}${m[2].replace(/끊김/g, 'lost').replace(/상태 모름/g, 'status unknown')})`],
   [/^(?:시뮬|데모|실기) \d+(?: · (?:시뮬|데모|실기) \d+)*$/, (m) => m[0].replace(/시뮬/g, 'Sim').replace(/데모/g, 'Demo').replace(/실기/g, 'Real')],
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
-  [/^조종 화면을 벗어나 (.+)(?:을|를) 그 자리에 세웠습니다$/, (m) => `You left the control screen, so ${m[1]} was stopped where it stood`],
+  [/^(.+) 세움 · 화면 벗어남$/, (m) => `${m[1]} stopped · left the screen`],   // HIDDEN_STOP 섬 한 줄(W126 · R35)
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)

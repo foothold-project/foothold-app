@@ -505,7 +505,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-slot="new1"]')).toBeTruthy();
     expect($('[data-slot="sl1"]')!.dataset.conflict).toBeUndefined();
     expect($('[data-add-msg]')!.textContent).toContain('일정에 넣었습니다');
-    expect($('[data-add-msg]')!.closest('[data-toast]')?.getAttribute('data-toast')).toBe('ok');   // mai 18:00 결정 2: 성공 알림 = 성공 색(빨간 판 · 빨간 테 아님)
+    expect($('[data-add-msg]')!.closest('.irow')?.getAttribute('data-tone')).toBe('done');   // 성공 = 끝남 단계(초록 · W126 섬 줄)   // mai 18:00 결정 2: 성공 알림 = 성공 색(빨간 판 · 빨간 테 아님)
     // 넣은 뒤 예상을 다시 받는다 · 방금 넣은 칸은 빼고(자기 칸과 겹침으로 나오지 않게)
     expect(last(calls.filter((c) => c.path === '/estimates'))!.body).toMatchObject({ robot_id: 'r1', gait: 'start', exclude_slot_id: 'new1' });
     // 시안 u6_8: 방금 넣은 칸에 고리 · 단추는 «실제 로봇 시작 전 점검»(배정 · 실행 칸으로)
@@ -963,7 +963,7 @@ describe('임무 탭(W2)', () => {
       const imgs = $$('[data-u6="plan"] image').map((i) => i.getAttribute('href'));
       expect(imgs).toContain('/api/v1/map-versions/v2/image'); expect(imgs).not.toContain('/api/v1/map-versions/v1/image');
       expect($('[data-no-scen]')!.textContent).toBe('2층 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');
-      expect($('[data-band] > .ap-toast [data-no-scen]')).not.toBeNull();   // 머리줄 가운데 알림 자리(임무 탭 칩 줄을 덮는 .toast 아님)
+      expect($('[data-band] > .isle .irow [data-no-scen]')).not.toBeNull();   // 머리줄 가운데 알림 자리(임무 탭 칩 줄을 덮는 .toast 아님)
       expect($('.toast[data-no-scen]')).toBeNull();
       expect(keptMission.rehearse).toBeNull();
     } finally { floor2 = false; }

@@ -4,6 +4,7 @@ import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
+import u4css from '../screens/u4/u4.css?raw';
 import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastOvers, savedToastTimers, useToast } from '../proto/toasts';
 import { en } from '../lang';
 
@@ -12,7 +13,7 @@ import { en } from '../lang';
 let root: Root, host: HTMLDivElement, reduce = false;
 const draw = (items: ReactNode[], pc = true, more: ReactNode = null) => act(() => root.render(<>{more}<Toasts pc={pc}>{items}</Toasts></>));
 const band = () => host.querySelector<HTMLElement>('[data-band]')!;
-const cards = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-toast')];
+const cards = () => [...host.querySelectorAll<HTMLElement>('[data-band] .irows > .irow')];
 const shown = () => cards().map((c) => c.textContent!.replace(/닫기$/, ''));
 /** 지나가는 알림(정보) */
 const note = (i: number) => <span key={`n${i}`} data-tone="info">안내 {i}</span>;
@@ -32,19 +33,22 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
 describe('알림 한 자리', () => {
-  it('자리: 머리줄 가운데(가운데 맞춤 · 위 4 px) · 위에서 아래로 내려오고, 사라질 때 위로 올라감', () => {
+  it('자리(W126 · R35): 머리줄(64) 아래 가운데 작은 섬 · 로봇 탭 섬과 같은 꼴(.u4 .isle · .irow · .iic · .ibtn) · 옛 빨간 상자 없음', () => {
     const rule = (sel: string) => css.split('\n').find((l) => l.startsWith(sel + '{'))!;
     const b = rule('.proto>.fh.ap-top>.fh-band');
-    expect(b).toContain('left:50%'); expect(b).toContain('top:4px'); expect(b).toContain('margin-left:-310px'); expect(b).toContain('width:620px');
+    expect(b).toContain('left:50%'); expect(b).toContain('top:76px'); expect(b).toContain('align-items:center');
     expect(b).not.toContain('right:');
-    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast')).toContain('flex-wrap:nowrap');   // 단추는 글 옆 한 줄(「닫기」 가 둘째 줄로 내려가지 않게 · Chrome 사진으로 잼)
-    expect(css).toMatch(/@keyframes ap-toast-down\{from\{opacity:0;transform:translateY\(-110%\)\}to\{opacity:1;transform:none\}\}/);
-    expect(css).toMatch(/@keyframes ap-toast-away\{from\{opacity:1;transform:none\}to\{opacity:0;transform:translateY\(-110%\)\}\}/);
-    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast[data-leave]')).toContain('animation:ap-toast-away');
-    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\.proto>\.fh\.ap-top>\.fh-band \.ap-toast,\.proto>\.fh\.ap-top>\.fh-band \.ap-toast\[data-leave\]\{animation:none/);
-    expect(css).not.toContain('ap-stack');
+    expect(rule('.proto>.fh.ap-top>.fh-band>.isle')).toContain('translate:none');
+    expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-leave]')).toContain('animation:ap-isle-away');
+    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\n {2}\.proto>\.fh\.ap-top>\.fh-band>\.isle,\n {2}\.proto>\.fh\.ap-top>\.fh-band \.irow\[data-leave\]\{\n {4}animation:none;/);
+    expect(css).not.toMatch(/ap-toast|ap-held|data-stop-result/);   // 옛 상자 표지 없음
     draw([note(1)]);
     expect(band().dataset.at).toBe('top-center');
+    expect(band().classList.contains('u4')).toBe(true);   // 섬 꼴(u4.css .u4 .isle)을 그대로 받음
+    const isle = band().querySelector<HTMLElement>(':scope > .isle[data-app-isle]')!;
+    expect(isle.dataset.u4Alert).toBe('full');
+    expect(isle.querySelector('.irow .iic')).not.toBeNull();
+    expect(host.querySelector('.ap-toast, [data-toast], .ap-held, [data-stop-result]')).toBeNull();
   });
 
   it(`${TOAST_MS / 1000} 초 뒤 올라가는 움직임(data-leave) → 사라짐`, () => {
@@ -84,18 +88,18 @@ describe('알림 한 자리', () => {
     ];
     draw(warns);
     tick(TOAST_MS * 10);
-    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] .iheld > .irow')];
     expect(held()).toHaveLength(3);
-    expect(host.querySelector('.ap-held')!.getAttribute('data-held')).toBe('3');
+    expect(host.querySelector('.iheld')!.getAttribute('data-held')).toBe('3');
     expect(held().every((c) => !c.hasAttribute('data-leave'))).toBe(true);
     // 「경고 3 · 펼치기」 는 첫 장 위에 하나
     const t = host.querySelector<HTMLButtonElement>('[data-held-toggle]')!;
     expect(t.textContent).toBe('경고 3 · 펼치기'); expect(held()[0].contains(t)).toBe(true);
     act(() => t.click());
-    expect(host.querySelector('.ap-held')!.hasAttribute('data-open')).toBe(true);
+    expect(host.querySelector('.iheld')!.hasAttribute('data-open')).toBe(true);
     expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 3 · 접기');
     // 닫기 → 그 장만 빠짐(원인은 App 이 쥐고 있음) · 같은 글이면 다시 안 나옴
-    act(() => held()[2].querySelector<HTMLButtonElement>('.ap-toast-x')!.click());
+    act(() => held()[2].querySelector<HTMLButtonElement>('[data-isle-x]')!.click());
     expect(held()).toHaveLength(2);
     draw(warns); expect(held()).toHaveLength(2);
     // 풀림(띠에서 빠짐) → 사라짐
@@ -107,8 +111,8 @@ describe('알림 한 자리', () => {
   it('로봇마다 「▲ 연결 끊김」 도 풀릴 때까지 남음(lead 14:48) · 여럿이면 「경고 N」 · 다시 붙으면(띠에서 빠짐) 사라짐', () => {
     draw([lostOne(1), lostOne(2)]);
     tick(TOAST_MS * 5);
-    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
-    expect(held().map((c) => c.textContent!.replace(/닫기$/, '').replace(/^경고 2 · 펼치기/, ''))).toEqual(['▲ Go2-1 연결 끊김.', '▲ Go2-2 연결 끊김.']);
+    const held = () => [...host.querySelectorAll<HTMLElement>('[data-band] .iheld > .irow')];
+    expect(held().map((c) => c.textContent!.replace(/닫기$/, '').replace(/경고 2 · 펼치기/, ''))).toEqual(['▲ Go2-1 연결 끊김.', '▲ Go2-2 연결 끊김.']);
     expect(host.querySelector('[data-held-toggle]')!.textContent).toBe('경고 2 · 펼치기');
     draw([lostOne(2)]); expect(held()).toHaveLength(1);
     draw([]); expect(cards()).toHaveLength(0);
@@ -118,10 +122,10 @@ describe('알림 한 자리', () => {
     draw([note(9)]); tick(1000);
     const lines = Array.from({ length: 10 }, (_, i) => <span key={`stop-g${i}`} data-stop-band data-persist={i === 6 || undefined}>{i === 6 ? '▲ K-07 정지 요청을 보내지 못했습니다.' : `■ K-0${i} 정지 잠금`}</span>);
     draw([note(9), ...lines]);
-    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    const one = host.querySelectorAll('[data-band] [data-isle-stops]');
     expect(one).toHaveLength(1);
-    expect(one[0].querySelectorAll('.ap-line > [data-stop-band]')).toHaveLength(10);
-    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(one[0].querySelectorAll('.ifeed > [data-stop-band]')).toHaveLength(10);
+    expect(one[0].closest('.irow')!.hasAttribute('data-hold')).toBe(true);
     expect(one[0].textContent).toContain('▲ K-07 정지 요청을 보내지 못했습니다.');
     // 경고 줄 없음 = 지나가는 알림이지만 끊김 알림보다 먼저
     act(() => root.unmount()); root = createRoot(host);
@@ -144,19 +148,19 @@ describe('알림 한 자리', () => {
     draw([<span key="a">▲ 속성 없는 경고 글</span>, <span key="b" data-phone-only-pick data-persist>K-07 은 현장 폰에서만 멈출 수 있습니다</span>,
       <span key="c" data-revoked data-persist>조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
     tick(TOAST_MS * 3); tick(TOAST_LEAVE_MS);
-    const held = [...host.querySelectorAll<HTMLElement>('[data-band] > .ap-held > .ap-toast')];
+    const held = [...host.querySelectorAll<HTMLElement>('[data-band] .iheld > .irow')];
     expect(held.map((c) => !!c.querySelector('[data-phone-only-pick]') || !!c.querySelector('[data-revoked]'))).toEqual([true, true]);
     expect(host.querySelector('[data-band]')!.textContent).not.toContain('속성 없는 경고 글');
   });
 
   it('시뮬 정지 줄(data-sim-stop-band)도 정지 결과 한 장 안에 한 줄 · 실기 정지 줄과 같은 장', () => {
     draw([<span key="stop-k3" data-stop-band>■ K-03 정지 잠금</span>, <span key="sim-stop" data-sim-stop-band data-persist>지금 상태는 알 수 없습니다(연결 끊김)</span>]);
-    const one = host.querySelectorAll('[data-band] [data-stop-result]');
+    const one = host.querySelectorAll('[data-band] [data-isle-stops]');
     expect(one).toHaveLength(1);
-    expect(one[0].querySelectorAll('.ap-line')).toHaveLength(2);
-    expect(one[0].querySelector('.ap-line > [data-sim-stop-band]')).not.toBeNull();
-    expect(one[0].closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
-    expect(host.querySelectorAll('[data-band] .ap-toast')).toHaveLength(1);
+    expect(one[0].querySelectorAll('.ifeed')).toHaveLength(2);
+    expect(one[0].querySelector('.ifeed > [data-sim-stop-band]')).not.toBeNull();
+    expect(one[0].closest('.irow')!.hasAttribute('data-hold')).toBe(true);
+    expect(host.querySelectorAll('[data-band] .irow')).toHaveLength(1);
   });
 
   it('마우스를 올린 카드가 mouseleave 없이 빠져도 멈춤이 풀려 다음 카드는 제 시간에 사라짐(Codex P2)', () => {
@@ -184,13 +188,13 @@ describe('알림 한 자리', () => {
 
   it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {
     draw([note(1), note(2)]);
-    const x = host.querySelector<HTMLButtonElement>('.ap-toast-x')!;
+    const x = host.querySelector<HTMLButtonElement>('[data-isle-x]')!;
     expect(x.getAttribute('aria-label')).toBe('알림 닫기');
     act(() => x.click()); tick(TOAST_LEAVE_MS);
     expect(shown()).toEqual(['안내 2']);
     act(() => root.unmount()); root = createRoot(host);
     draw([<span key="revoked" data-revoked>▲ 조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
-    expect(host.querySelectorAll('.ap-toast button')).toHaveLength(1);
+    expect(host.querySelectorAll('.irow button')).toHaveLength(1);
   });
 
   it('풀렸다가 다시 생기면 새 알림으로 다시 나옴', () => {
@@ -212,15 +216,15 @@ describe('알림 한 자리', () => {
     draw([note(1)], true, <Screen />);
     expect(shown()).toEqual(['안내 1']);
     away();
-    expect(host.querySelector('[data-band] > .ap-toast [data-screen-msg]')!.textContent).toBe('일정에 넣었습니다');
-    expect(cards()[0].dataset.toast).toBe('info');
+    expect(host.querySelector('[data-band] .irow [data-screen-msg]')!.textContent).toBe('일정에 넣었습니다');
+    expect(cards()[0].dataset.isleRow).toBe('info');
     act(() => set(false));
     expect(cards()).toHaveLength(0);
   });
 
   it('폰은 예전 띠 그대로(카드 틀 없음)', () => {
     draw([note(1), stop('■ K-03 정지 잠금')], false);
-    expect(band().querySelector('.ap-toast')).toBeNull();
+    expect(band().querySelector('.irow, .isle')).toBeNull();
     expect(band().textContent).toContain('안내 1'); expect(band().textContent).toContain('K-03');
   });
 });
@@ -229,13 +233,13 @@ describe('Codex 46ae926e P2 · P3', () => {
   it('P2: 정지 결과 카드는 로봇이 많아도 높이 상한 안에서 줄만 스크롤 · 「닫기」 는 스크롤 칸 밖(카드 바로 아래 자식) · 위쪽', () => {
     const lines = Array.from({ length: 40 }, (_, i) => <span key={`stop-g${i}`} data-stop-band>{`■ K-${i} 정지 요청됨 · 서버가 받았습니다.`}</span>);
     draw(lines);
-    const res = host.querySelector('[data-stop-result]')!, card = res.closest('.ap-toast')!;
-    expect(res.querySelectorAll('.ap-line')).toHaveLength(40);
-    const x = card.querySelector(':scope > .ap-toast-x');
+    const res = host.querySelector('[data-isle-stops]')!, card = res.closest('.irow')!;
+    expect(res.querySelectorAll('.ifeed')).toHaveLength(40);
+    const x = card.querySelector(':scope > [data-isle-x]');
     expect(x).not.toBeNull(); expect(res.contains(x)).toBe(false);
     const rule = (sel: string) => css.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
-    expect(rule('.proto>.fh.ap-top>.fh-band [data-stop-result]')).toMatch(/max-height:420px;overflow-y:auto/);
-    expect(rule('.proto>.fh.ap-top>.fh-band .ap-toast:has(>[data-stop-result])>.ap-toast-x')).toContain('align-self:flex-start');
+    expect(rule('.proto>.fh.ap-top>.fh-band [data-isle-stops]')).toMatch(/max-height:420px;overflow-y:auto/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .irow:has([data-isle-stops])>.ibtn')).toContain('align-self:flex-start');
   });
   it('P3: 넣는 쪽이 일찍 뺀 알림의 남은 시간은 표에 남지 않음(마우스를 올려 멈춘 채 빠져도)', () => {
     draw([note(1)]); tick(1000);
@@ -253,7 +257,7 @@ describe('Codex 46ae926e P2 · P3', () => {
     draw([note(1)]); tick(1000);
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });   // 멈춤 → 남은 시간 적음
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
-    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });
+    act(() => { (cards()[0].querySelector('[data-isle-x]') as HTMLButtonElement).click(); });
     tick(TOAST_LEAVE_MS);
     expect(shown()).toEqual([]);
     draw([note(1)]);   // 넣는 쪽은 그대로
@@ -261,7 +265,7 @@ describe('Codex 46ae926e P2 · P3', () => {
   });
   it('P3: 사라지는 중에 넣는 쪽이 알림을 빼도 닫은 열쇠 표에 `글\u0002undefined` 가 남지 않음', () => {
     draw([note(1)]); tick(1000);
-    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });   // 사라지기 시작
+    act(() => { (cards()[0].querySelector('[data-isle-x]') as HTMLButtonElement).click(); });   // 사라지기 시작
     draw([]);   // 사라지는 사이 넣는 쪽이 뺌 → born 에서 빠짐
     tick(TOAST_LEAVE_MS);   // 그 뒤 end(s)
     expect(savedToastOvers()).toBe(0);
@@ -270,13 +274,13 @@ describe('Codex 46ae926e P2 · P3', () => {
   it('P3(a58b14f9): 움직임 줄이기에서 「닫기」(바로 end) 뒤 effect 정리가 남은 시간을 다시 적지 않음', () => {
     reduce = true;
     draw([note(1)]); tick(1000);
-    act(() => { (cards()[0].querySelector('.ap-toast-x') as HTMLButtonElement).click(); });
+    act(() => { (cards()[0].querySelector('[data-isle-x]') as HTMLButtonElement).click(); });
     expect(shown()).toEqual([]);
     draw([note(1)]);   // 넣는 쪽은 그대로
     expect(savedToastTimers()).toBe(0);
   });
-  it('P2(91f86314): 카드는 줄어드는 flex · 끊김 없는 긴 글도 아무 데서나 줄바꿈(「닫기」 가 카드 밖으로 밀리지 않게 · 브라우저 사진으로도 잼)', () => {
-    const rule = css.split('\n').find((l) => l.startsWith('.proto>.fh.ap-top>.fh-band .ap-toast{'))!;
-    expect(rule).toMatch(/flex-wrap:nowrap;[^}]*min-width:0;overflow-wrap:anywhere/);
+  it('P2(91f86314): 섬 줄은 줄어드는 글 칸 · 단추는 줄 끝(u4.css 섬 줄)', () => {
+    expect(u4css).toMatch(/\.u4 \.isle \.irow\{display:flex;align-items:center;gap:12px;min-width:0\}/);
+    expect(u4css).toMatch(/\.u4 \.isle \[data-isle-line\]>\.ibtn:first-of-type\{margin-left:auto\}/);
   });
 });

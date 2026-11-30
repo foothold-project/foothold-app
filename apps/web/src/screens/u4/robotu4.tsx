@@ -6,13 +6,13 @@
 import { en, useLang } from '../../lang';
 import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as PEv, type ReactElement, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_STOP, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -66,8 +66,8 @@ import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
-import { HOT_LABEL, HotSteps, useRobotLine } from '../../proto/u11';
-import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, TOAST_MS, holdsLine, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
+import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, useRobotLine } from '../../proto/u11';
+import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { SITE_TOP } from '../../proto/site';
 import { attach, factoryFrame, site, siteKey } from './simcam';
@@ -593,7 +593,8 @@ export const ISLE_TOP = 182;
 export const ALIGN_WEAK_LINE = '로봇 주변이 지도와 어긋남';   // 할 일(다시 맞추기)은 아래 단추 한 곳
 /** 로봇 끊김 섬 한 줄(mai 01:35 · 같은 조종권으로 다시 붙으면 잠그지 않음 · 손을 한 번 떼면 이어 조종 · 「조종 시작을 누르세요」 없음) */
 export const ROBOT_OFF_LINE = '로봇 연결 끊김 · 다시 연결 중';
-export const ROBOT_OFF = '로봇 연결 끊김', SERVER_OFF = '서버 연결 끊김 · 다시 연결 중', SERVER_DENIED = '서버가 연결을 받지 않음';
+export const ROBOT_OFF = '로봇 연결 끊김';
+export { SERVER_DENIED, SERVER_OFF };   // 서버 끊김 한 줄은 다른 탭 작은 섬(App)도 같은 글(proto/u11 · W126)
 /** 위 한 줄(u11 driveLine)을 섬 한 줄 글로: 리모컨은 조종권 알약 「리모컨 조종 중」 이 말하므로 없음 */
 export const lineShort = (f: { at: string; title: string; sub: string } | null) => !f || f.at === 'remote' ? ''
   : f.at === 'link' ? (f.sub === '서버가 연결을 받지 않습니다' ? SERVER_DENIED : SERVER_OFF)
@@ -603,18 +604,7 @@ export const lineShort = (f: { at: string; title: string; sub: string } | null) 
 export const LEASE_MINE = '내가 조종 중';
 /** 섬 지나가는 알림 한 장 + 옛 자리 표지(why = 옛 조이스틱 칸 위 글 data-u4-why · voice = 말하기 답) */
 export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
-const ISLE_RANK: IslandTone[] = ['stop', 'warn', 'caution', 'done', 'lease'];
-/** 여러 줄 중 가장 높은 단계 */
-export const isleTop = (t: (IslandTone | null)[]) => ISLE_RANK.find((x) => t.includes(x)) ?? 'caution';
-const isleIc = (p: ReactNode) => <i className="iic" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24">{p}</svg></i>;
-/** 단계별 섬 아이콘(승인 그림 s7_alert_kinds: 정지 = 네모 · 경고 = 세모 · 주의 = 느낌표 · 조종권 = 손잡이 · 끝남 = 체크) */
-export const ISLE_IC: Record<IslandTone, ReactNode> = {
-  stop: isleIc(<rect x="7" y="7" width="10" height="10" rx="2" />),
-  warn: isleIc(<><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></>),
-  caution: isleIc(<><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" /></>),
-  lease: isleIc(<><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M6 12h4" /><path d="M8 10v4" /><path d="M15 12h.01" /><path d="M18 11h.01" /></>),
-  done: isleIc(<path d="M20 6 9 17l-5-5" />),
-};
+export { ISLE_IC, isleTop } from '../../proto/toasts';   // 섬 아이콘 · 단계 고르기는 알림 한 자리(proto/toasts)로 옮김(W126 · 다른 탭 작은 섬과 같은 줄 부품)
 /** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
  *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
 export function IsleText({ t, more, one }: { t: string; more?: ReactNode; /** 한 줄 그대로(목표점 「목표점 2/3 · 남은 X.X m」 · mai 01:13) */ one?: boolean }) {
@@ -1075,6 +1065,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const feedLines = useIslandFeedLines(), feedSig = feedLines.map((e) => lineText(e)).join('\u0001'), [feedOpen, setFeedOpen] = useState(false);
   useEffect(() => { if (!feedSig) { setFeedOpen(false); return undefined; } setFeedOpen(true); const t = window.setTimeout(() => setFeedOpen(false), TOAST_MS); return () => clearTimeout(t); }, [feedSig]);
   const feedOn = feedLines.length > 0 && (feedOpen || feedLines.some(holdsLine));
+  // 정지 결과 밖의 줄(W126 · 다른 로봇 세움 · 조종권 회수 · 재개 결과 등 App 머리줄 알림): 정지 줄은 정지 한 줄, 나머지는 제 단계 줄로(같은 섬 · 같은 줄 부품)
+  const isStopFeed = (e: ReactElement) => { const p = e.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
+  const feedStops = feedLines.filter(isStopFeed), feedRest = feedLines.filter((e) => !isStopFeed(e));
+  const feedTone: IslandTone | null = !feedOn ? null : feedStops.length ? 'stop' : isleTop(feedRest.map((e) => { const t = feedLineTone(e); return t === 'info' ? null : t; }));
   // 조종 입력 끊김(W115 · 팀장 23:15 · 23:29): 서버가 입력 없음 5 초 · 화면 연결 끊김으로 조종을 끝냄 = 경고 한 번 · 종에 남김. 로봇은 선 채(정지 잠금 아님) · 다시 하려면 「조종 시작」
   const cutSeen = useRef(l.cut ?? 0);
   useEffect(() => { const n = l.cut ?? 0; if (n === cutSeen.current) return; cutSeen.current = n; pushIsland(r.id, { tone: 'warn', title: DRIVE_CUT, ms: ISLAND_WARN_MS, bell: true }); }, [l.cut]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -1083,7 +1077,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (mine) hiddenSaid.current = false; }, [mine]);
   useEffect(() => {
     if (!leftMe) return undefined;
-    const go = () => { if (document.visibilityState === 'hidden') return; hiddenSaid.current = true; pushIsland(r.id, { tone: 'warn', title: HIDDEN_STOP(r.name), sub: leftMe.run ? HIDDEN_RUN_WHY : HIDDEN_WHY, ms: ISLAND_WARN_MS, bell: true }); rt.dismissLeft(r.id); };
+    const go = () => { if (document.visibilityState === 'hidden') return; hiddenSaid.current = true; pushIsland(r.id, { tone: 'warn', title: HIDDEN_STOP(r.name), ms: ISLAND_WARN_MS, bell: true }); /* 한 줄 「K 세움 · 화면 벗어남」(W126 · 설명 문장 없음) */ rt.dismissLeft(r.id); };
     go(); document.addEventListener('visibilitychange', go); return () => document.removeEventListener('visibilitychange', go);
   }, [leftMe?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
   const noMapR = useRef(false);   // 임무 전(아래 noMap) · 숫자 키 처리기가 본다
@@ -1543,7 +1537,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote;
   const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow && !alignWeakTxt));
   const isleForm: 'full' | 'pill' | 'none' = isleLead || goalRow || alignWeakTxt ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
-  const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedOn ? 'stop' : null, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
+  const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedTone, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   // 큰 보기(W118 round 2 · 팀장 「조종 시작 전」 자리가 곧 알림 자리): 알림이 있으면 키 안내 알약 자체가 그 알림으로 펼쳐짐(섬 하나 · 경고면 빨간 테). 따로 아래 상자 없음
   const merged = zoom && isleForm !== 'none';
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
@@ -1563,9 +1557,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {isleLead ? <>
         {lineTxt && <div className="irow" data-tone={lineTone} data-drive-line={line!.at}>{ISLE_IC[lineTone]}<div className="itx" role="status"><IsleText t={lineTxt} />
           {hotOn && hotOpen && <div id="isle-hotspot" className="ihot" data-hotspot-guide><HotSteps /></div>}</div>
+          {hotOn && <button type="button" className="ibtn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>}{/* 옛 머리줄 빨간 띠의 「다시 연결」(W126 · 띠를 섬 한 줄로 합침) */}
           {hotOn && <button type="button" className="ibtn" aria-expanded={hotOpen} aria-controls="isle-hotspot" data-hot onClick={() => setHotOpen(!hotOpen)}>{HOT_LABEL}</button>}</div>}
         {holdEl && <div className="irow" data-u4-isle-hold>{ISLE_IC[holdTone!]}<div className="itx">{holdEl}</div></div>}
-        {feedOn && <div className="irow" data-tone="stop" data-u4-isle-stops>{ISLE_IC.stop}<div className="itx" role="status">{feedLines.map((e, i) => <div key={String(e.key ?? i)} className="ifeed">{e}</div>)}</div></div>}
+        {feedOn && !!feedStops.length && <div className="irow" data-tone="stop" data-u4-isle-stops>{ISLE_IC.stop}<div className="itx" role="status">{feedStops.map((e, i) => <div key={String(e.key ?? i)} className="ifeed">{e}</div>)}</div></div>}
+        {feedOn && feedRest.map((e, i) => { const t = feedLineTone(e); return <div key={String(e.key ?? i)} className="irow" data-tone={t} data-u4-isle-feed>{lineIcon(t)}<div className="itx">{isleLine(e)}</div></div>; })}
         {lostLine && <div className="irow" data-tone="warn" data-u4-isle-lost>{ISLE_IC.warn}<div className="itx" role="status"><IsleText t={lostLine} /></div></div>}
         {ansFail && <div className="irow" data-tone="warn" role="alert" data-answer-fail={r.id} data-answer-code={ansFail.code}>{ISLE_IC.warn}<div className="itx"><IsleText t={`${r.name} · ${ansLine}`} /></div>
           <button type="button" className="ibtn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></div>}

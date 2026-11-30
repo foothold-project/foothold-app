@@ -1,5 +1,5 @@
-// 알림 한 자리(팀장 11-29 14:33): PC 는 머리줄 가운데(메뉴와 「로봇 n 대 연결」 사이 빈 자리)에서 위에서 아래로 내려오고,
-// TOAST_MS 뒤 위로 올라가 사라진다. 여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로. 마우스를 올린 동안은 시간을 멈춘다.
+// 알림 한 자리(W126 · mai 01:48 R35): PC 는 모든 탭에서 섬 하나. 로봇 탭 = 로봇 화면 섬(robotu4 · App 이 useIslandFeed 로 넣음), 다른 탭 = 머리줄 아래 가운데 작은 섬(같은 .isle · .irow).
+// 한 알림 = 섬 한 줄. 지나가는 줄은 TOAST_MS 뒤 사라진다. 여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로. 마우스를 올린 동안은 시간을 멈춘다.
 // 움직임 줄이기(prefers-reduced-motion)면 내려오기 · 올라가기 없이 나타나기 · 사라지기만.
 // 정지 확인 같은 «상태» 는 알림이 아니라 로봇 상태 칸 · 배지에 남긴다(그 칸은 이 파일 밖). 여기 카드는 모두 같은 자리 · 같은 움직임.
 // 글 · 단추 · 정지 동작은 App.tsx 와 화면들이 만든 그대로 넣고, 여기서는 보이는 방식만 정한다.
@@ -55,11 +55,52 @@ export function NoteText({ t }: { t: string | (string | number)[] }) {
     {mark && <span className="ap-note-x">{mark}</span>}<b className="ap-note-t" data-note-title>{title}</b>
     {body && <><span className="ap-note-x">{sep}</span><span className="ap-note-b" data-note-body>{body}</span></>}</span>;
 }
-/** 글만 든 카드(문자열 · 문자열 나열)는 NoteText 로. 이름 칸 · 단추가 섞인 카드는 그대로 */
-function noted(el: ReactElement): ReactElement {
+// ── 섬 줄 부품(W126 · mai 01:48 R35 「알림은 한 자리」): 로봇 탭 섬(robotu4)과 다른 탭 작은 섬이 같이 씀 ──
+const ISLE_RANK: IslandTone[] = ['stop', 'warn', 'caution', 'done', 'lease'];
+/** 여러 줄 중 가장 높은 단계 */
+export const isleTop = (t: (IslandTone | null)[]) => ISLE_RANK.find((x) => t.includes(x)) ?? 'caution';
+const isleIc = (p: ReactNode) => <i className="iic" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24">{p}</svg></i>;
+/** 단계별 섬 아이콘(승인 그림 s7_alert_kinds: 정지 = 네모 · 경고 = 세모 · 주의 = 느낌표 · 조종권 = 손잡이 · 끝남 = 체크) */
+export const ISLE_IC: Record<IslandTone, ReactNode> = {
+  stop: isleIc(<rect x="7" y="7" width="10" height="10" rx="2" />),
+  warn: isleIc(<><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></>),
+  caution: isleIc(<><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" /></>),
+  lease: isleIc(<><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M6 12h4" /><path d="M8 10v4" /><path d="M15 12h.01" /><path d="M18 11h.01" /></>),
+  done: isleIc(<path d="M20 6 9 17l-5-5" />),
+};
+/** 알리는 쪽이 단 단계(data-tone) · 글 앞 ▲ 를 섬 단계로: ▲ · warn = 경고, ok = 끝남, info = 안내(섬 기본 색), 정지 줄 = 정지 */
+export function lineTone(el: ReactElement): IslandTone | 'info' {
+  const p = el.props as Record<string, unknown>, t = p['data-tone'];
+  if (t === 'warn') return 'warn';
+  if (t === 'ok') return 'done';
+  if (t === 'info') return 'info';
+  if (/^\s*▲/.test(textOf(el))) return 'warn';
+  if (p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined) return 'stop';
+  return 'caution';
+}
+const INFO_IC = isleIc(<><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>);
+export const lineIcon = (t: IslandTone | 'info') => (t === 'info' ? INFO_IC : ISLE_IC[t]);
+/** 알림 한 줄을 섬 줄 꼴로: 글 앞 ▲ ■ 는 아이콘이 말하므로 숨김(글은 그대로 · 읽기 · 시험), 단추는 섬 단추(.ibtn). 넣는 쪽 표지(data-*) · role 은 그대로 */
+export function isleLine(el: ReactElement): ReactElement {
   const ch = (el.props as { children?: ReactNode }).children, parts = Array.isArray(ch) ? ch : [ch];
-  if (!parts.length || !parts.every((x) => typeof x === 'string' || typeof x === 'number')) return el;
-  return cloneElement(el, undefined, <NoteText t={parts as (string | number)[]} />);
+  if (parts.length && parts.every((x) => typeof x === 'string' || typeof x === 'number')) return cloneElement(el, { 'data-isle-line': '' } as Record<string, unknown>, <NoteText t={parts as (string | number)[]} />);
+  let first = true;
+  /** 첫 글 조각(속 요소 안 포함 · StopNote 등)의 앞 ▲ ■ 만 숨김 */
+  const strip = (x: ReactNode): ReactNode => {
+    if (!first) return x;
+    if (typeof x === 'string') { if (!x.trim()) return x; first = false; const m = /^\s*[■▲]\s?/.exec(x)?.[0]; return m ? <><span className="ap-note-x">{m}</span>{x.slice(m.length)}</> : x; }
+    if (typeof x === 'number') { first = false; return x; }
+    if (isValidElement(x) && typeof x.type === 'string' && x.type !== 'button') { const c = (x.props as { children?: ReactNode }).children; return c == null ? x : cloneElement(x, undefined, ...(Array.isArray(c) ? c : [c]).map(strip)); }
+    // 글 하나를 받는 부품(StopNote): 「■ 」 만 밖으로(「▲ … 확인 안 됨」 은 부품이 글 전체로 카드를 고르므로 그대로)
+    if (isValidElement(x)) { const c = (x.props as { children?: ReactNode }).children; if (typeof c === 'string' && c.trim()) { first = false; return c.startsWith('■ ') ? <><span className="ap-note-x">■ </span>{cloneElement(x, undefined, c.slice(2))}</> : x; } }
+    return x;
+  };
+  const kids = Children.map(ch, (x0) => {
+    const x = strip(x0);
+    if (isValidElement(x) && x.type === 'button') { const c = String((x.props as { className?: string }).className ?? ''); return cloneElement(x as ReactElement<{ className?: string }>, { className: `${c.replace(/\bbtn\b/, '').trim()} ibtn`.trim() }); }
+    return x;
+  });
+  return cloneElement(el, { 'data-isle-line': '' } as Record<string, unknown>, kids);
 }
 
 // ── 화면 안 알림을 같은 자리로 ──────────────────────────────
@@ -106,7 +147,7 @@ function PcToasts({ children }: { children: ReactNode }) {
   // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
   const lines = all.filter((c) => isStopLine(c.el)), rest = all.filter((c) => !isStopLine(c.el));
   const stopCard: Card | null = lines.length ? { key: 'stops', sig: `stops\u0000${lines.map((c) => c.sig).join('\u0001')}`, tone: 'safe',
-    el: <div key="stops" data-stop-result data-hold={lines.some((c) => holds(c.el)) || undefined}>{lines.map((c) => <div key={c.key} className="ap-line">{noted(c.el)}</div>)}</div> } : null;
+    el: <div key="stops">{lines.map((c) => c.el)}</div> } : null;   // 그리는 것은 row(섬 정지 줄) · 이것은 글 견주기용
   const cards = stopCard ? [stopCard, ...rest] : rest;
   const hold = (c: Card) => (c === stopCard ? lines.some((l) => holds(l.el)) : holds(c.el));
   const sigs = cards.map((c) => c.sig);
@@ -150,15 +191,24 @@ function PcToasts({ children }: { children: ReactNode }) {
   // 마우스를 올린 카드가 mouseleave 없이 빠지면(넣는 쪽이 뺌 · 닫기) 멈춤도 푼다 · 다음 카드가 영영 머물지 않게(Codex P2)
   useEffect(() => { setHover(false); }, [cur?.sig]);
   useEffect(() => { if (held.length < 2) setOpen(false); }, [held.length]);
-  const box = (c: Card, extra: ReactNode = null, i?: number) => <div key={c.sig} className="ap-toast" data-toast={c.tone} data-hold={hold(c) || undefined} data-i={i}
-    data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{extra}{noted(c.el)}
-    {/* 카드가 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
-    {!/닫기/.test(textOf(c.el)) && <button type="button" className="btn ap-toast-x" aria-label="알림 닫기" onClick={() => { if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>;
-  return <div className="fh-band" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>
-    {!!held.length && <div className="ap-held" data-held={held.length} data-open={open || undefined}>
-      {held.map((c, i) => box(c, i === 0 && held.length > 1 ? <button type="button" className="ap-held-t" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
-    </div>}
-    {cur && box(cur)}
+  // 섬 한 자리(W126 · mai 01:48 R35): 카드 상자 대신 머리줄 아래 가운데 작은 섬(로봇 탭 섬과 같은 .isle · .irow · 아이콘). 한 알림 = 한 줄
+  const toneOf = (c: Card): IslandTone | 'info' => (c === stopCard ? 'stop' : c.tone === 'safe' ? lineTone(c.el) : c.tone === 'ok' ? 'done' : c.tone);
+  const row = (c: Card, extra: ReactNode = null, i?: number) => { const t = toneOf(c);
+    return <div key={c.sig} className="irow" data-tone={t} data-isle-row={c.tone} data-hold={hold(c) || undefined} data-i={i}
+      data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{lineIcon(t)}
+      <div className="itx">{c === stopCard ? <div data-isle-stops>{lines.map((l) => <div key={l.key} className="ifeed">{isleLine(l.el)}</div>)}</div> : isleLine(c.el)}</div>
+      {extra}
+      {/* 줄이 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
+      {!/닫기/.test(textOf(c.el)) && <button type="button" className="ibtn" data-isle-x aria-label="알림 닫기" onClick={() => { if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>; };
+  const shown = [...held, ...(cur ? [cur] : [])];
+  const tone = shown.length ? isleTop(shown.map((c) => { const t = toneOf(c); return t === 'info' ? null : t; })) : 'caution';
+  return <div className="fh-band u4" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>
+    {!!shown.length && <div className="isle" data-u4-alert="full" data-u4-alert-tone={tone} data-app-isle><div className="ibody"><div className="irows">
+      {!!held.length && <div className="iheld" data-held={held.length} data-open={open || undefined}>
+        {held.map((c, i) => row(c, i === 0 && held.length > 1 ? <button type="button" className="ibtn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
+      </div>}
+      {cur && row(cur)}
+    </div></div></div>}
   </div>;
 }
 
