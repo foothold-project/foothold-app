@@ -196,6 +196,21 @@ def screen_cmd_axes_ok(axes, *, simulation, settings=None):
             and abs(vy) <= c['max_vy'] and abs(wz) <= c['max_wz'])
 
 
+def input_source_refusal(client, source, axes, settings):
+    """The input device a moving screen cmd came from that the organization switched off, else None
+    (팀장 11/30 11:42). An app (Bearer) session is a mobile phone whatever source it names; a web cmd without
+    a source counts as both web devices. A zero cmd moves nothing and always passes, as STOP does."""
+    if not any(axes):
+        return None
+    sources = {'mobile'} if client == 'app' else set()
+    if source:
+        sources.add(source)
+    elif client != 'app':
+        sources |= {'keyboard', 'joystick'}
+    return next((name for name in ('keyboard', 'joystick', 'mobile')
+                 if name in sources and not getattr(settings, f'input_{name}_enabled', True)), None)
+
+
 def robot_speed_cap(factory, org_id, rid):
     """로봇별 속도 상한 (robots.max_speed_mps, 0047). 시뮬 에이전트가 붙을 때 t='limits' 로 보낸다."""
     with factory() as db:
@@ -430,6 +445,7 @@ class Realtime:
         self.stop_changes = deque(maxlen=1024)
         # Screen policy snapshots older than a committed simulation cap change cannot admit a sim cmd.
         self.sim_settings_changed_at = float('-inf')
+        self.input_settings_changed_at = float('-inf')  # last input switch PATCH commit (clock)
         # rid -> (clock, max_speed_mps) of the last committed robot-settings speed cap (speed_cap_changed).
         # A connecting agent's DB read started before that change uses this value instead.
         self.speed_caps = {}
@@ -1635,6 +1651,12 @@ class Realtime:
         if org_id == self.settings.org_id:
             self.sim_settings_changed_at = self.clock()
 
+    def input_settings_changed(self, org_id):
+        # After the settings commit, on the owning loop (as simulation_settings_changed): a policy snapshot
+        # read before it cannot admit a moving cmd from a device that was just switched off.
+        if org_id == self.settings.org_id:
+            self.input_settings_changed_at = self.clock()
+
     def stop_fast_server_drives(self, org_id, actor, *, settings=None):
         # Agent admission is organization-scoped. Run only on the owning loop,
         # after the settings transaction committed, without waiting on SQL.
@@ -2174,6 +2196,11 @@ class Realtime:
                             self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept,
                                                             eligible=eligible))
                         elif msg.t == 'cmd':
+                            if any(msg.axes) and peer.policy.checked < self.input_settings_changed_at:
+                                raise LeaseError('POLICY_STALE', '입력 장치 설정 확인을 기다리고 있습니다.', 503)
+                            if (refused := input_source_refusal(actor.client, msg.source, msg.axes, settings)):
+                                raise LeaseError('INPUT_SOURCE_DISABLED', '조직 설정에서 꺼 둔 입력 장치입니다.', 403,
+                                                 {'source': refused})
                             if self.agents[rid].server_drive and not self.agents[rid].simulation:
                                 from apps.contracts.server_drive import allowed, within_caps
                                 self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))

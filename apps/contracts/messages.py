@@ -210,6 +210,7 @@ EVENT_MESSAGE_PARAMS = {
     'CMD_RATE_LIMIT': ('time', 'robot'),
     'CMD_DROPPED': ('time', 'robot'),
     'SERVER_DRIVE_COMMAND': ('time', 'robot'),
+    'INPUT_SOURCE_DISABLED': ('time', 'robot'),
     'STOP_GEN_MISMATCH': ('time', 'robot'),
     'SERVER_LINK_LOST': ('time', 'robot'),
     'LINK_LOSS_TIMEOUT': ('time', 'robot'),

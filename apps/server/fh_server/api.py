@@ -1120,6 +1120,8 @@ def create_app(settings: Settings | None = None):
         if voice_seq is not None:
             app.state.realtime.voice_output_changed(auth[0].org_id, result.voice_reply_output, voice_seq)
         caps_changed = bool(body.model_fields_set & (C.REAL_SETTING_FIELDS - {'real_no_fast_server_drive'}))
+        if body.model_fields_set & {'input_keyboard_enabled', 'input_joystick_enabled', 'input_mobile_enabled'}:
+            app.state.realtime.input_settings_changed(auth[0].org_id)
         if body.model_fields_set & {'sim_max_vx', 'sim_max_vy', 'sim_max_wz', 'model_overrides'}:
             app.state.realtime.simulation_settings_changed(auth[0].org_id)
         if enabled or caps_changed:

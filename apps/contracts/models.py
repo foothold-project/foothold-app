@@ -972,7 +972,8 @@ class OrgSettings(Contract):
         'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
         'voice_reply_output', 'joint_temp_caution_c', 'joint_temp_warning_c', 'joint_temp_danger_c',
         'alert_sound', 'joint_temp_spike_alert', 'joint_temp_spike_c', 'joint_temp_spike_window_s',
-        'joint_temp_outlier_alert', 'joint_temp_outlier_c', 'battery_critical_pct'))
+        'joint_temp_outlier_alert', 'joint_temp_outlier_c', 'battery_critical_pct',
+        'input_keyboard_enabled', 'input_joystick_enabled', 'input_mobile_enabled'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     battery_critical_pct: int = Field(default=10, ge=3, le=30, strict=True, description="배터리 경고 문턱 %, 기본 10. 주의 (battery_low_pct) 보다 아래만 뜻이 있다.")
@@ -1013,6 +1014,11 @@ class OrgSettings(Contract):
     joint_temp_spike_window_s: int = Field(default=120, ge=30, le=600, strict=True, description="급상승을 보는 창 30~600 초.")
     joint_temp_outlier_alert: bool = Field(default=True, strict=True, description="한 관절만 뜨거움 알림 (JOINT_TEMP_OUTLIER).")
     joint_temp_outlier_c: int = Field(default=15, ge=5, le=50, strict=True, description="한 관절만: 같은 다리 나머지 둘 중 높은 값보다 이 °C 이상 높으면 알림 5~50.")
+    # 입력 장치별 끄기 (팀장 11/30 11:42). 꺼진 장치의 움직이는 cmd 는 서버가 INPUT_SOURCE_DISABLED 로 거절한다.
+    # STOP · 0 입력 cmd 는 늘 지난다. 장치 판정은 ScreenCmd.source 위 설명 · apps/server/INPUT-SWITCH-NOTE.md.
+    input_keyboard_enabled: bool = Field(default=True, strict=True, description="웹 키보드 조종 입력 허용.")
+    input_joystick_enabled: bool = Field(default=True, strict=True, description="웹 조이스틱 (게임패드) 조종 입력 허용.")
+    input_mobile_enabled: bool = Field(default=True, strict=True, description="모바일 앱 (폰) 조종 입력 허용. 서버를 지나는 조종만 막는다.")
 
     @classmethod
     def from_stored(cls, settings):
@@ -1090,6 +1096,9 @@ class OrgSettingsPatch(Contract):
     joint_temp_spike_window_s: int = omitted(ge=30, le=600, strict=True)
     joint_temp_outlier_alert: bool = omitted(strict=True)
     joint_temp_outlier_c: int = omitted(ge=5, le=50, strict=True)
+    input_keyboard_enabled: bool = omitted(strict=True)
+    input_joystick_enabled: bool = omitted(strict=True)
+    input_mobile_enabled: bool = omitted(strict=True)
 
     @field_validator('model_overrides', mode='before')
     @classmethod
@@ -1202,11 +1211,18 @@ class ScreenRespond(ScreenRobot):
     accept: bool = Field(strict=True)
 
 
+InputSource = Literal['keyboard', 'joystick', 'mobile']
+
+
 class ScreenCmd(ScreenRobot):
     t: Literal['cmd']
     lease_id: UUID
     seq: Sequence
     axes: ScreenCommandAxes
+    # 입력 장치 (11/30 입력 장치별 끄기). 웹은 keyboard · joystick 을 싣는다. 앱 (Bearer) 세션은 이 값과 상관없이
+    # mobile 로도 본다. 없는 웹 cmd 는 keyboard · joystick 둘 다 켜져 있어야 지난다 (옛 웹 호환 · 안전 쪽).
+    # 꺼진 장치의 움직이는 cmd 는 reply INPUT_SOURCE_DISABLED (error.detail.source). 0 입력 · STOP 은 늘 지난다.
+    source: InputSource | None = Field(default=None, exclude_if=lambda v: v is None)
 
     # 시뮬 로봇에는 화면 SI 를 시뮬 천장 안에서 그대로 (11/29 조종 길 통일). 축 규칙은 ScreenCommandAxes 한 곳.
 

@@ -165,6 +165,24 @@
       "title": "Dup Inspect Min",
       "type": "integer"
     },
+    "input_joystick_enabled": {
+      "default": true,
+      "description": "웹 조이스틱 (게임패드) 조종 입력 허용.",
+      "title": "Input Joystick Enabled",
+      "type": "boolean"
+    },
+    "input_keyboard_enabled": {
+      "default": true,
+      "description": "웹 키보드 조종 입력 허용.",
+      "title": "Input Keyboard Enabled",
+      "type": "boolean"
+    },
+    "input_mobile_enabled": {
+      "default": true,
+      "description": "모바일 앱 (폰) 조종 입력 허용. 서버를 지나는 조종만 막는다.",
+      "title": "Input Mobile Enabled",
+      "type": "boolean"
+    },
     "joint_temp_caution_c": {
       "default": 50,
       "description": "최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험.",
