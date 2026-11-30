@@ -8,6 +8,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { setThemePref } from '../theme';
 import { en } from '../lang';
+import { LOCKED_NOTE } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -109,7 +110,35 @@ describe('총괄 — 계정 관리', () => {
     expect(users()).toEqual([['김총괄', '총괄', 'kim', '없음', NO], ['이운영', '운영자', 'lee', '없음', NO], ['박운영', '운영자', 'park', 'r1 · r2', NO]]);
     expect([...card('사용자').querySelectorAll('tr[data-u9-user]')].map((tr) => tr.getAttribute('aria-current'))).toEqual(['true', null, null]);
     expect($('[data-u9-locked-hidden]', card('사용자'))!.textContent).toBe('잠긴 계정 1 개 숨김');
+    expect($('[data-u9-locked-row]', card('사용자'))!.getAttribute('aria-expanded')).toBe('false');   // W57: 총괄에게 접힌 줄 「잠긴 계정 1」
     expect(sent('PATCH', '/users/o3').concat(sent('DELETE', '/users/o3'))).toEqual([]);   // 숨기기만 · 서버에서 지우거나 바꾸지 않음
+  });
+
+  // W57: 표 아래 접힌 줄 「잠긴 계정 N」(총괄만 · 처음엔 접힘) · 펼치면 표가 잠긴 계정 · 잠금 풀기 = PATCH {locked:false} · 임시 비밀번호 다시 발급 = 같은 창
+  it('잠긴 계정 줄: 접힘 = 다섯(살아 있는 계정)만 · 펼침 = 잠긴 계정 · 잠금 풀기 PATCH · 풀면 표로 돌아옴 · 다시 발급 창', async () => {
+    const db = liveUsers([KIM, LEE, PARK, CHOI]);
+    serve(signedIn(KIM, { 'GET /users': db.get, 'PATCH /users/o3': () => ({ status: 200, body: db.put({ ...CHOI, locked: false }) }) }));
+    await open();
+    await go('users');
+    const row = () => $('[data-u9-locked-row]', card('사용자'))!;
+    expect(row().textContent).toContain('잠긴 계정 1'); expect(row().getAttribute('aria-expanded')).toBe('false');
+    expect(users().map((u) => u[0])).toEqual(['김총괄', '이운영', '박운영']);
+    expect(card('사용자').querySelector('[data-u9-unlock]')).toBeNull();
+    await click(row());
+    expect(row().getAttribute('aria-expanded')).toBe('true');
+    expect(users().map((u) => u[0])).toEqual(['최운영']);
+    expect(card('사용자').querySelector('[data-u9-reset="o3"]')).not.toBeNull();
+    await click($('[data-u9-reset="o3"]', card('사용자'))!);
+    expect(box.querySelector('[data-u9-reset-form]')).not.toBeNull();
+    await click(btn('취소'));
+    await click($('[data-u9-unlock="o3"]', card('사용자'))!);
+    expect(sent('PATCH', '/users/o3').map((c) => c.body)).toEqual([{ locked: false }]);
+    expect(card('사용자').textContent).toContain('최운영 계정의 잠금을 풀었습니다.');
+    expect(users().map((u) => u[0])).toEqual(['김총괄', '이운영', '박운영', '최운영']);   // 잠긴 계정이 없으면 줄도 사라지고 표로
+    expect(card('사용자').querySelector('[data-u9-locked-row]')).toBeNull();
+    expect(en('잠긴 계정 5')).toBe('Locked accounts 5');
+    expect(en('최운영 계정의 잠금을 풀었습니다.')).toBe('Unlocked 최운영.');
+    expect(en(LOCKED_NOTE)).not.toBeNull();
   });
 
   it('만들기: 임시 비밀번호를 서버에 보내고 한 번만 보임(닫으면 사라짐)', async () => {

@@ -577,6 +577,7 @@ describe('조작 · 이 입력 끄기', () => {
     }
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
     expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(`${INPUT_STOP_LINE} · ${INPUT_NO_SERVER}`));
+    expect(pane('키보드').querySelector('.ph')!.textContent).toContain('설정에서 변경할 수 없음');   // 옛 서버: W54 그대로
     expect(en(INPUT_STOP_LINE)).toBe('Stop (STOP · Space) always works, even for an input that is off');
     expect(en(INPUT_NO_SERVER)).toBe('The server has no field to save this yet');
     expect(en('이 입력 끄기')).toBe('Turn this input off');
@@ -610,6 +611,7 @@ describe('조작 · 이 입력 끄기', () => {
     await click(sw('joystick'));
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ input_joystick_enabled: false }]);
     expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(INPUT_STOP_LINE));
+    expect(['키보드', '조이스틱'].map((l) => pane(l).querySelector('.ph')!.textContent!.includes('설정에서 변경할 수 없음'))).toEqual([false, false]);   // 살아 있는 스위치 옆에 「변경할 수 없음」 없음
   });
   it('사용자 표 잠긴 계정 숨김 글 영어', () => {
     expect(en('잠긴 계정 5 개 숨김')).toBe('5 locked accounts hidden');

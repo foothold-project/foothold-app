@@ -14,6 +14,8 @@
 .voice-grid dl{display:contents}
 .voice-grid dt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .voice-grid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+/* 명령 칸: 한국어 · 영어를 한 줄에(넘치면 줄바꿈) · 14 줄(W57 합집합)이 1920 판에서도 스크롤 없이 */
+.voice-command-panel .voice-phrases{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:2px}
 .voice-list li,.voice-head{padding:5px 0;border-bottom:1px solid var(--line)}
 .voice-reply-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;align-items:start}
 .u9 .voice-guide-pane{overflow:auto}

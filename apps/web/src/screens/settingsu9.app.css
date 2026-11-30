@@ -138,3 +138,11 @@
 .proto.light.u9 .u9-wave i{background:#18A07E!important}
 .u9 .u9-link{text-decoration:none}
 .u9 .kb .rw{min-height:76px}   /* W54: 키보드 칸 아래 「정지는 늘」 한 줄 자리 */
+/* 사용자 표 아래 접힌 줄 「잠긴 계정 N」(W57 · 시안 밖 · 새로 그림): 판 바닥에 붙인 한 줄 · 키보드 칸 「입력이 겹치면」 상자와 같은 옅은 바탕 · 선 */
+.u9 .u9-locked-row{position:absolute;left:28px;right:28px;bottom:22px;height:48px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;
+  font-size:14px;font-weight:700;color:inherit;background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;text-align:left}
+.u9 .u9-locked-row:hover{background:rgba(255,255,255,.07)}
+.u9 .u9-locked-row:focus-visible{outline:2px solid var(--pr3);outline-offset:2px}
+.proto.light.u9 .u9-locked-row{background:rgba(31,36,33,.03)}
+.proto.light.u9 .u9-locked-row:hover{background:rgba(31,36,33,.06)}
+.u9 .btns:disabled{opacity:.5;cursor:default}
