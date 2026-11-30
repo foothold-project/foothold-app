@@ -151,7 +151,7 @@ def test_free_robot_drives_then_hands_back(h):
     assert h.hub.owner is None and not h.hub.session.core.latch  # 넘김: 잠김 없이 서 있음
     assert a.device not in [p.device for p in h.hub.peers.values()]
     assert voice_events(h)[-1] == {'transcript': '앞으로 가', 'command': 'forward', 'outcome': 'done', 'source': 'robot_mic',
-                                   'reason': '들은 말 앞으로 가 → 전진 했습니다'}
+                                   'reason': '음성으로 전진함 · 들은 말 앞으로 가'}
     taken = [e for e in h.events if e.get('code') == 'PHONE_LEASE_TAKEN']
     assert taken and taken[-1]['data']['user_id'] == 'robot-voice'
 
@@ -164,6 +164,7 @@ def test_someone_else_holds_control_voice_only_answers(h):
     assert run(h, a.execute(FORWARD)) == 'held'
     assert h.hub.owner is peer and not moved(h, before)
     assert voice_events(h)[-1]['outcome'] == 'held'
+    assert voice_events(h)[-1]['reason'] == '음성 명령 거절 · 다른 사람이 조종 중'
     assert h.cmd(peer)['applied'] != list(Z)  # 그 사람은 계속 조종한다
 
 
@@ -534,3 +535,9 @@ def test_relay_fallback_uses_its_own_transcript_not_a_later_stop(h):
     outcomes = [o for k, o in r.log if k == 'command']  # 두 스레드라 기록 순서는 정해지지 않음
     assert sorted(outcomes) == ['server_error', 'stopped'], r.log  # 예전: 정지가 두 번 (실패한 명령이 뒤 정지 글을 씀)
     assert [(e['outcome'], e.get('error_code')) for e in voice_events(h)] == [('stopped', None), ('server_error', 'SERVER_UNREACHABLE')]
+
+
+def test_unknown_speech_reason_says_not_understood(h):
+    a = actor(h)
+    assert run(h, a.execute({'transcript': '음 그러니까', 'command': None})) == 'unknown'
+    assert voice_events(h)[-1]['reason'] == '음성 못 알아들음 · 들은 말 음 그러니까'

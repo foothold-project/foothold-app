@@ -18,12 +18,29 @@ VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
               'sit': '앉기', 'stand': '일어서기', 'pair_qr': 'QR 등록'}
-OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
-              'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
-              'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
-              'unknown': '알아듣지 못했습니다', 'qr_wait': '대기를 켰습니다. 로봇 카메라로 QR 을 읽는 기능은 아직 없어 앱의 로봇 추가 화면을 써 주세요',
-              'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
-# 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」.
+# 화면 규칙 「무엇 · 까닭」 (app-design): 한 일 · 들은 말 / 못 알아들음 · 들은 말 / 명령 거절 · 까닭. 화살표 · 「했습니다」 없음.
+REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중', 'latched': '정지 잠김, 앱에서 정지 풀기',
+              'unsupported': '앱에서 해 주세요', 'stale': '받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요',
+              'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류'}
+QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · 로봇 카메라로 QR 을 읽는 기능은 아직 없어 앱의 로봇 추가 화면 쓰기'
+
+
+def voice_reason(outcome, command, transcript):
+    """VOICE_COMMAND reason. 서버 틀 '{robot} {reason}' 뒤에 붙는 한 줄."""
+    said = COMMAND_KO.get(command) or '명령'
+    heard = f' · 들은 말 {transcript}'
+    if outcome in ('done', 'stopped'):
+        return f'음성으로 {said}함{heard}'
+    if outcome == 'unknown':
+        return f'음성 못 알아들음{heard}'
+    if outcome == 'qr_wait':
+        return QR_WAIT_KO + heard
+    if outcome == 'interrupted':
+        return f'음성으로 {said} 하다가 멈춤 · 정지 · 조종권 바뀜{heard}'
+    return '음성 명령 거절 · ' + REFUSED_KO.get(outcome, str(outcome))
+
+
+# 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」 (VOICE_SOURCE 틀은 그대로).
 APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요'
 SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '순정 앱 연결 중이라 본체 소리를 못 씀' + APP_SOUND,
              'no_key': '키 파일이 없어 본체 소리를 못 씀' + APP_SOUND, 'key_rejected': '키가 맞지 않아 본체 소리를 못 씀' + APP_SOUND,
@@ -97,9 +114,8 @@ class Actor:
 
     def audit(self, result, outcome, **extra):
         transcript = str(result.get('transcript', ''))[:200]
-        said = COMMAND_KO.get(result.get('command'))
-        # 화면 문장 (서버 VOICE_COMMAND '{robot} 음성: {reason}'): 들은 말 · 한 일. 화면 글에 « » 「」 없음 (화면 규칙 C2)
-        reason = f'들은 말 {transcript} → ' + (f'{said} {OUTCOME_KO.get(outcome, outcome)}' if said else OUTCOME_KO.get(outcome, outcome))
+        # 화면 문장 (서버 VOICE_COMMAND '{robot} {reason}'). 화면 글에 « » 「」 없음 (화면 규칙 C2)
+        reason = voice_reason(outcome, result.get('command'), transcript)
         self.hub._audit('VOICE_COMMAND', transcript=transcript, command=result.get('command'), outcome=outcome,
                         source='robot_mic', reason=reason[:240], **extra)
 

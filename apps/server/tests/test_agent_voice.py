@@ -192,3 +192,10 @@ def test_voice_command_gates_and_stop_status_are_not_forwarded(client, seeded, r
     big = client.post('/api/v1/agent/voice/command', headers={**bearer(seeded), 'content-type': 'application/json'},
                       content=b'{"command":"forward","transcript":"' + b'x' * 5000 + b'"}')
     assert big.status_code in (400, 413)
+
+
+def test_voice_command_event_text_is_what_then_heard():
+    """화면 규칙 「무엇 · 까닭」: 서버 틀은 로봇 이름 뒤에 에이전트 reason 을 그대로 잇는다 (음성: 없음)."""
+    from apps.server.fh_server import event_messages as M
+    params = {'time': '14:02', 'robot': 'Go2 X', 'reason': '음성으로 전진함 · 들은 말 앞으로 가'}
+    assert M.render_ko('VOICE_COMMAND', params) == '14:02 Go2 X 음성으로 전진함 · 들은 말 앞으로 가'

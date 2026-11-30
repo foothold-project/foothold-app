@@ -213,7 +213,7 @@ TEMPLATES = {
     'BATTERY_LOW': '{robot} 배터리가 부족합니다. 남은 배터리: {battery} %.',
     'SIM_JOINT_HOT': '{robot} 예행 중 관절 온도가 {reason}에 도달했습니다.',
     'SIM_ROUTE_CONFLICT': '{robot} 예행 경로에서 다른 로봇과 {distance} m까지 가까워졌습니다.',
-    'VOICE_COMMAND': '{robot} 음성: {reason}',
+    'VOICE_COMMAND': '{robot} {reason}',  # reason 이 「음성으로 전진함 · 들은 말 X」 꼴 (에이전트 voice_reason)
     'VOICE_SOURCE': '{robot} 음성: {reason}',
 }
 
