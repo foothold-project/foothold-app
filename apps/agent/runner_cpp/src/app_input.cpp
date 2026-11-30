@@ -31,7 +31,8 @@ constexpr std::pair<const char*, const char*> action_table[]{
     {"FreeWalk", "START+LEFT"}, {"ClassicWalk", "START+RIGHT"}, {"StartPolicy", "START+UP"},
 };
 
-constexpr unsigned f_seq = 1, f_key = 2, f_action = 4, f_request = 8, f_vx = 16, f_vy = 32, f_wz = 64, f_stop = 128, f_token = 256, f_id = 512;
+constexpr unsigned f_seq = 1, f_key = 2, f_action = 4, f_request = 8, f_vx = 16, f_vy = 32, f_wz = 64, f_stop = 128, f_token = 256, f_id = 512,
+                   f_t = 1024, f_x = 2048, f_y = 4096, f_yaw = 8192;
 
 struct Cursor {
     std::string_view text;
@@ -56,6 +57,12 @@ struct Cursor {
         if (at == text.size() || at - begin > 128) return false;
         out = text.substr(begin, at - begin);
         ++at;
+        return true;
+    }
+    bool null() {
+        space();
+        if (text.substr(at, 4) != "null") return false;
+        at += 4;
         return true;
     }
     bool token(std::string_view& out) {
@@ -87,21 +94,26 @@ std::optional<AppPacket> parse_app_packet(std::string_view text, const char*& re
     if (!in.eat('{')) return std::nullopt;
     unsigned seen = 0;
     AppPacket packet;
-    std::string_view key, action, request, token;
-    double v[3]{};
+    std::string_view key, action, request, token, type;
+    double v[3]{}, goal[3]{};
+    bool yaw_null = false;
     do {
         std::string_view name;
         if (!in.string(name) || !in.eat(':')) return std::nullopt;
         const unsigned field = name == "seq" ? f_seq : name == "key" ? f_key : name == "action" ? f_action :
                                name == "request_id" ? f_request : name == "vx" ? f_vx : name == "vy" ? f_vy :
                                name == "wz" ? f_wz : name == "stop" ? f_stop : name == "token" ? f_token :
-                               name == "id" ? f_id : 0;
+                               name == "id" ? f_id : name == "t" ? f_t : name == "x" ? f_x : name == "y" ? f_y :
+                               name == "yaw" ? f_yaw : 0;
         if (!field || (seen & field)) return std::nullopt;
         seen |= field;
         std::string_view value;
-        if (field == f_key || field == f_action || field == f_request || field == f_token) {
-            if (!in.string(field == f_key ? key : field == f_action ? action : field == f_request ? request : token))
+        if (field == f_key || field == f_action || field == f_request || field == f_token || field == f_t) {
+            if (!in.string(field == f_key ? key : field == f_action ? action : field == f_request ? request :
+                           field == f_t ? type : token))
                 return std::nullopt;
+        } else if (field == f_yaw && in.null()) {
+            yaw_null = true;
         } else if (!in.token(value)) {
             return std::nullopt;
         } else if (field == f_stop) {
@@ -114,6 +126,8 @@ std::optional<AppPacket> parse_app_packet(std::string_view text, const char*& re
             auto& out = field == f_seq ? packet.seq : packet.stop_id;
             const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), out);
             if (error != std::errc{} || end != value.data() + value.size() || out <= 0) return std::nullopt;
+        } else if (field == f_x || field == f_y || field == f_yaw) {
+            if (!real(value, goal[field == f_x ? 0 : field == f_y ? 1 : 2])) return std::nullopt;
         } else if (!real(value, v[field == f_vx ? 0 : field == f_vy ? 1 : 2])) {
             return std::nullopt;
         }
@@ -141,6 +155,18 @@ std::optional<AppPacket> parse_app_packet(std::string_view text, const char*& re
         return packet;
     }
     if (seen == (f_stop | f_id)) return packet;
+    // Goal packet (AME-2 picked point): {"t":"goal","x":m,"y":m,"yaw":rad|null}, odometry frame.
+    if (seen == (f_t | f_x | f_y | f_yaw)) {
+        if (type != "goal") return std::nullopt;
+        if (std::abs(goal[0]) > 1000 || std::abs(goal[1]) > 1000 || (!yaw_null && std::abs(goal[2]) > 100)) {
+            reason = "goal";
+            return std::nullopt;
+        }
+        AppGoal g{goal[0], goal[1], std::nullopt};
+        if (!yaw_null) g.yaw = goal[2];
+        packet.goal = g;
+        return packet;
+    }
     if (seen == velocity_fields) {
         if (std::abs(v[0]) > 2 || std::abs(v[1]) > 2 || std::abs(v[2]) > 3) {
             reason = "velocity";
@@ -198,6 +224,7 @@ const char* AppInput::receive(Tick now, std::string_view datagram, std::uint16_t
 void AppInput::apply(Tick now, LowState& state) {
     remote_ = remote_active(state.remote);
     std::optional<std::size_t> key;
+    std::optional<AppGoal> state_goal;
     bool stop_pressed = false;
     for (auto& entry : pending_) {
         // App STOP is accepted under the physical remote too. It locks app motion only: the held stick still
@@ -220,6 +247,15 @@ void AppInput::apply(Tick now, LowState& state) {
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.stop) continue;
+        if (entry.packet.goal) {
+            if (stop_) entry.ignored = "stopped";
+            else if (remote_) entry.ignored = "remote";
+            else {
+                state_goal = entry.packet.goal;   // the newest goal of the batch wins
+                entry.applied = true;
+            }
+            continue;
+        }
         if (entry.packet.velocity) {
             if (stop_) {
                 entry.ignored = "stopped";
@@ -244,11 +280,12 @@ void AppInput::apply(Tick now, LowState& state) {
     state.app_want = velocity_;
     state.app_stop = stop_;
     state.app_stop_pressed = stop_pressed;
+    state.app_goal = state_goal;
     state.app_start = false;
     state.app_key = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
-        if (entry.packet.velocity || entry.packet.stop) continue;
+        if (entry.packet.velocity || entry.packet.stop || entry.packet.goal) continue;
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
         else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
@@ -266,17 +303,22 @@ void AppInput::apply(Tick now, LowState& state) {
 }
 
 std::vector<AppAck> AppInput::settle(Tick now, Phase before, Move before_move, Phase after, Move after_move,
-                                     const char* refusal) {
+                                     const char* refusal, const char* policy) {
     std::vector<AppAck> acks;
     acks.reserve(pending_.size());
     const bool changed = after != before || after_move != before_move;
     for (auto& entry : pending_) {
         AppAck ack{entry.peer, entry.packet.seq, std::move(entry.packet.request_id)};
         ack.phase = phase_name(after);
-        ack.policy = after == Phase::policy ? "start" : nullptr;
+        ack.policy = after == Phase::policy ? (policy ? policy : "start") : nullptr;
         ack.remote = remote_;
         ack.stopped = stop_;
-        if (entry.packet.velocity || entry.packet.stop) {
+        if (entry.packet.goal) {
+            // A goal steers only the AME-2 policy (Runner::infer_ame2).
+            const bool used = entry.applied && ack.policy && std::string_view(ack.policy) == "ame2";
+            ack.result = used ? "ACCEPTED" : "IGNORED";
+            ack.reason = used ? nullptr : entry.applied ? "not_ame2" : entry.ignored;
+        } else if (entry.packet.velocity || entry.packet.stop) {
             ack.result = entry.applied ? "ACCEPTED" : "IGNORED";
             ack.reason = entry.ignored;
         } else {

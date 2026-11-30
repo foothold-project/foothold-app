@@ -18,6 +18,9 @@ namespace foothold {
 //                    stick still drives over it (팀장 11/30 23:15); letting go stands still, the lock stays.
 //                    A release whose id is older than the newest STOP id is ignored ("stale").
 //                    The runner starts stopped (SF-02): only an app release unlocks it. Keys are unchanged.
+//   goal packet:     {"seq": ns, "token": t, "t": "goal", "x": m, "y": m, "yaw": rad | null}   AME-2 picked point
+//                    in the odometry frame. Used only while AME-2 walks (ack ACCEPTED, else IGNORED not_ame2);
+//                    dropped under the physical remote or the app STOP; any stick movement clears it.
 // seq is the sender's CLOCK_MONOTONIC in nanoseconds (the same clock as steady_clock on Linux).
 inline constexpr auto app_token_path = "/tmp/foothold-start-app.token";
 inline constexpr std::size_t app_packet_max = 512;
@@ -33,6 +36,7 @@ struct AppPacket {
     std::optional<Wanted> velocity;
     std::optional<bool> stop;    // set for a stop packet
     std::int64_t stop_id = 0;    // the STOP this stop packet sets or releases
+    std::optional<AppGoal> goal; // set for a goal packet
     std::string token;
 };
 
@@ -48,7 +52,7 @@ struct AppAck {
     const char* phase = "unknown";
     bool remote = false;
     bool stopped = false;  // the app STOP lock after this tick (the connector checks its release with it)
-    // The low-level policy running in the policy phase ("start", the only one this runner has), else null (no field).
+    // The low-level policy running in the policy phase ("start" or "ame2"), else null (no field).
     // The connector's gait chip shows exactly this name; a missing field reads as unknown (lead 12/01 00:30).
     const char* policy = nullptr;
 };
@@ -70,8 +74,9 @@ public:
     void apply(Tick now, LowState& state);
     // After Runner::tick: results for every packet received since the last settle.
     // `refusal` is Runner::refusal() (e.g. not_stopped for a factory handover while moving).
+    // `policy` is Runner::policy_name() (the ack "policy" field in the policy phase; null reads as "start").
     std::vector<AppAck> settle(Tick now, Phase before, Move before_move, Phase after, Move after_move,
-                               const char* refusal = nullptr);
+                               const char* refusal = nullptr, const char* policy = nullptr);
     std::uint64_t dropped() const { return dropped_; }
 
 private:
