@@ -98,7 +98,7 @@ describe('관제 탭', () => {
     expect($('[data-sum="점검"] b').textContent).toBe('');   // 가용을 받지 못함 = 수를 비움
     expect($('[data-sum="점검"]').title).toBe('가용(GET /robots/availability)을 받지 못했습니다');
     expect($('[data-sum="시뮬"] b').textContent).toBe('1');
-    expect($('.u5 .tb .flipb').textContent).toBe('정면 상태로 뒤집기');
+    expect($('.u5 .tb .flipb').textContent).toBe('전면 상태 보기');
     expect($$('.u5 .tb .flt [data-f]').map((e) => e.textContent)).toEqual(['모두', '내 로봇']);
     expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-08', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06']);   // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저
     expect($('.u5 .wall').style.gridTemplateColumns).toBe('repeat(4,1fr)');
@@ -856,7 +856,7 @@ describe('관제 탭', () => {
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
     expect(tile('g3').querySelector('.cv .ov')!.textContent).toBe('최고 관절 온도');
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('임무 중 · 정면 보기');
-    expect($('.u5 .flipb').textContent).toBe('뒤 2 m 시점으로');
+    expect($('.u5 .flipb').textContent).toBe('뒤 시점 보기');
     expect(tile('g3').dataset.sel).toBeUndefined();
   });
 
