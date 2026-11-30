@@ -1,0 +1,1 @@
+{"draft":false,"source":"apps/simmgr/tools/make_env_worlds.py","geoms":8,"physics":"땅 상자 + 장애물 상자 (모두 1 m 이상, 계단 · 턱 없음)","readiness":"생성 자산; headless 보행 · 폰 FPS 미확인"}

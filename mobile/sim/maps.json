@@ -3,7 +3,10 @@
     "id": "warehouse",
     "name": "창고"
   },
-  { "id": "ame2-train-terrain", "name": "AME-2 학습 지형 · 초안" },
+  {
+    "id": "ame2-train-terrain",
+    "name": "AME-2 학습 지형 · 초안"
+  },
   {
     "id": "factory-inspection",
     "name": "큰 공장 · 초안"
@@ -31,5 +34,13 @@
   {
     "id": "factory-site",
     "name": "공장 터 · 초안"
+  },
+  {
+    "id": "sim-empty",
+    "name": "빈 공간"
+  },
+  {
+    "id": "sim-obstacles",
+    "name": "장애물"
   }
 ]

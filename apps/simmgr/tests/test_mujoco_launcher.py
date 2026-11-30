@@ -253,6 +253,29 @@ def test_plant_a_server_map_bindings_reach_the_mujoco_agent(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('world', ['sim_empty', 'sim_obstacles', 'sim_empty/f1'])
+def test_environment_world_bindings_reach_the_mujoco_agent(tmp_path, world):
+    """빈 공간 · 장애물: 서버 승인 판이 에이전트까지 가야 지도 위 위치가 나온다 (빠지면 factory_site 11/28 처럼 null)."""
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        cfg = replace(cfg, worlds={world: World(world, Path('/p/a'), Path('/p/b'))})
+        launch.settings = cfg
+        manager = Manager(cfg, launch)
+        slot = next(iter(cfg.slots.values()))
+        bindings = [dict(world_id=world.partition('/')[0], ros_floor_id='f1', floor_id=str(uuid4()),
+                         map_version_id=str(uuid4()), image_sha256='a' * 64, source_pgm_sha256='b' * 64)]
+        seen = {}
+        original = launch.add
+        async def spy(s, credentials):
+            seen.update(credentials)
+            return await original(s, credentials)
+        launch.add = spy
+        await manager.add(world, slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1, None, bindings)
+        assert list(seen['map_bindings']) == bindings
+        await manager.close()
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('count, backend, ok', [(8, 'mujoco', True), (9, 'mujoco', False), (3, None, False), (2, None, True)])
 def test_robot_cap_eight_for_mujoco_two_otherwise(tmp_path, count, backend, ok):
     org = str(uuid4())

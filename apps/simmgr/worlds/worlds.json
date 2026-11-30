@@ -1024,6 +1024,68 @@
         "model": "4f64a33ad364c55a633ccc4fb49ab61dc60c7acb6e1dca759f89e3bbae535b08"
       },
       "mesh_sha256": {}
+    },
+    "sim_empty/f1": {
+      "world_id": "sim_empty",
+      "floor_id": "f1",
+      "building_id": "sim_empty",
+      "name": "빈 공간",
+      "floor_name": "바닥",
+      "level": 1,
+      "description": "장애물 없는 20 x 20 m 평지. 조종 · 걸음 연습용.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "make_env_worlds.py WORLDS",
+      "world": "sim_empty/sim_empty.sdf",
+      "gt_map": "sim_empty/maps/f1.yaml",
+      "map_metadata": "sim_empty/maps/metadata.json",
+      "ledger_key": "sim_empty/f1",
+      "height_source": "static_sdf_collision",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용. 계단 · 턱 없음.",
+      "scenarios": "sim_empty/scenarios-f1.json",
+      "sha256": {
+        "world": "8880aaf943de5f664d84adc5c3cee0b5417c5ffe5afa9067db032466eed24412",
+        "map": "798d4c6c1adc6a6e088a4ceb8c5102f9443228f4eaef9dcafec80529ded09d43",
+        "metadata": "95890f472a154670fc6d28eb9227b4e2f0550d4b6ce3b5e68777fc98d5c5f737"
+      }
+    },
+    "sim_obstacles/f1": {
+      "world_id": "sim_obstacles",
+      "floor_id": "f1",
+      "building_id": "sim_obstacles",
+      "name": "장애물",
+      "floor_name": "바닥",
+      "level": 1,
+      "description": "20 x 20 m 평지에 1 m 넘는 상자 · 벽 · 기둥. 계단 · 턱 없음.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        -7.0,
+        0.0,
+        0.0
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "make_env_worlds.py WORLDS",
+      "world": "sim_obstacles/sim_obstacles.sdf",
+      "gt_map": "sim_obstacles/maps/f1.yaml",
+      "map_metadata": "sim_obstacles/maps/metadata.json",
+      "ledger_key": "sim_obstacles/f1",
+      "height_source": "static_sdf_collision",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용. 계단 · 턱 없음.",
+      "scenarios": "sim_obstacles/scenarios-f1.json",
+      "sha256": {
+        "world": "bdf4eafe334632dd822ca2ea8608303558bf18fb083da4adb55b0fd597ca92c6",
+        "map": "798d4c6c1adc6a6e088a4ceb8c5102f9443228f4eaef9dcafec80529ded09d43",
+        "metadata": "54b7443b422a64d71076cfc891bbcb1573bdd10f7d0868564f656fed1f5caa5d"
+      }
     }
   }
 }

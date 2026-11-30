@@ -1,0 +1,39 @@
+[
+  {
+    "id": "loop",
+    "name": "장애물 한 바퀴",
+    "finish": "RETURN_TO_START",
+    "waypoints": [
+      {
+        "x": -6.0,
+        "y": 6.5,
+        "mission_name": "sim_obstacles-loop-p1"
+      },
+      {
+        "x": 6.0,
+        "y": 6.5,
+        "mission_name": "sim_obstacles-loop-p2"
+      },
+      {
+        "x": 8.5,
+        "y": 0.0,
+        "mission_name": "sim_obstacles-loop-p3"
+      },
+      {
+        "x": 6.0,
+        "y": -6.5,
+        "mission_name": "sim_obstacles-loop-p4"
+      },
+      {
+        "x": -6.0,
+        "y": -6.5,
+        "mission_name": "sim_obstacles-loop-p5"
+      },
+      {
+        "x": -7.0,
+        "y": 0.0,
+        "mission_name": "sim_obstacles-loop-p6"
+      }
+    ]
+  }
+]

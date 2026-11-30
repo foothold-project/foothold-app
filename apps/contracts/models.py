@@ -239,7 +239,10 @@ class Battery(Contract):
 
 
 # Sim worlds whose observations carry a floor context; the only world-to-floor table.
-SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',)}
+SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',),
+                    'sim_empty': ('f1',), 'sim_obstacles': ('f1',)}
+# Environment worlds (app-design 11/30 chip): everything else is a site world. No stairs or steps.
+SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles'}
 
 
 class FloorContext(Contract):
@@ -253,7 +256,7 @@ class FloorContext(Contract):
     run_id: str = Field(min_length=1, max_length=128)
     epoch: int = Field(ge=0, strict=True)
     floor_rev: int = Field(ge=0, strict=True)
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles']
     building_id: UUID
     spawn_floor_id: Literal['l1', 'l2', 'l3', 'f1']
     current_floor_id: Literal['l1', 'l2', 'l3', 'f1'] | None
@@ -4461,13 +4464,14 @@ class SimWorldFloor(Contract):
 
 
 class SimWorld(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('map_id', 'floors', 'spawn_floor_ids'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('map_id', 'floors', 'spawn_floor_ids', 'env'))
     map_id: UUID | None = None
     floors: list[SimWorldFloor] = Field(default_factory=list)
     spawn_floor_ids: list[Literal['l1', 'l2', 'l3']] = Field(default_factory=list)
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=40)
     description: str = Field(default='', max_length=200)
+    env: Literal['site', 'empty', 'obstacles'] = 'site'
 
 
 class SimWorldStart(Contract):
@@ -4538,7 +4542,7 @@ class SimRemove(Contract):
 
 class SimMapBinding(Contract):
     """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles']
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']
