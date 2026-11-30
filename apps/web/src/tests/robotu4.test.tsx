@@ -1785,7 +1785,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨 조종 중'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
   const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
-  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: 'remote' };
+  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: null };   // W123: 리모컨은 섬 한 곳 · 로봇 탭 머리줄 「리모컨 우선」 칩 없음
 
   it('로봇 연결: 연결 → OFFLINE(배터리 · 모드 · 관절 · 왕복 · 목록 배터리 · 센서 점이 마지막 값 대신 「없음」 · 「모름」) → 다시 연결(값 돌아옴)', () => {
     mount('u-park'); serve('r7');

@@ -12,3 +12,5 @@ export const UNSURE_STOP_PARTS: Parts = [['정지는 잠겼지만', '로봇이 �
 export const UNSURE_STOP_TEXT = joinParts(UNSURE_STOP_PARTS);
 /** 정지 띠 한 줄 꼴(▲ 이름 제목 · 설명) · 띠 쪽은 이 글을 카드로 다시 그린다 */
 export const unsureStopLine = (name?: string) => `▲ ${name ? `${name} ` : ''}${UNSURE_STOP_TITLE} · ${UNSURE_STOP_TEXT}`;
+/** 정지 잠금 한 줄(mai 12/01 01:39 · W123): 자세 · 동작 LATCHED 거절 · 목표점 LATCHED · 섬 잠금 줄이 같이 쓰는 글 하나. 풀 길은 「조종 시작」 하나 */
+export const LATCH_LINE = '정지 잠금 · 조종 시작으로 풀기';

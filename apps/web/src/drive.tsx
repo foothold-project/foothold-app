@@ -18,7 +18,7 @@ import { PhoneCheck } from './screens/phonepair';
 import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
-import { unsureStopLine } from './stopcopy';
+import { LATCH_LINE, unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { closedText, driveFeedText, hasPicture, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
@@ -487,7 +487,7 @@ function Screen(c: Ctx) {
     if (!online) return say(ACT_OFFLINE);
     const cmd = pose.sendOf(name);   // 거절은 서버 답 글
     neutral(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 조종권 · 연결이 없을 때만 흐리게(.na), 눌러도 보내지 않고 까닭 */
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
@@ -515,7 +515,7 @@ function Screen(c: Ctx) {
   const damp = () => {
     if (!dampReady) return;   // 나타난 뒤 1 초(DAMP_LOCK_MS) 잠김
     if (rt.now() - arm > 3000) { setArm(rt.now()); return; }   // 첫 누름 = 위 줄 빨간 띠(armed) 만 · 보냄 0
-    setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(`거부 · ${why}`); else setPending(id ?? null); });
+    setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else setPending(id ?? null); });
   };
 
   // 꼴 = 시안 u1_2(조종 판 안 시안 겹 .proto.pv.u1d · 마크업은 시안 그대로, 단추 div 는 button). 글 · 단추 · 동작 · 표지(data-*)는 옛 상태 판 그대로

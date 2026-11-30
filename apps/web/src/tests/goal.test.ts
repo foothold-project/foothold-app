@@ -140,3 +140,48 @@ describe('W119 goal.ts = GOAL-API 판 1.2 여러 점', () => {
     expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_REASON.HAND, tone: 'caution' });
   });
 });
+
+describe('W123 goal.ts = GOAL-API 판 1.3 (app-lx 01:27 · 01:41)', () => {
+  const st = (id: string, p: Record<string, unknown>) => frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, ...p });
+  const M2 = [{ x: 1, y: 0, yaw: null, state: 'current' }, { x: 2, y: 1, yaw: null, state: 'pending' }];
+  it.each([['NO_PATH', '길 없음'], ['MAP_MISMATCH', '다른 지도'], ['NO_POSE', '위치 모름'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기']])('moving + reason %s = 섬 한 줄 「%s」 4 초 · 목록 · marks · 남은 m 그대로', (reason, text) => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5, index: 0, marks: M2 });
+    const b = sendGoal('r7', { ...ASK, x: 9 })!;   // 이어 붙인 점(화면에 먼저 pending)
+    expect(goalOf('r7')!.marks).toHaveLength(3);
+    st(a, { state: 'moving', reason, remaining_m: 5, index: 0, marks: M2 });
+    const g = goalOf('r7')!;
+    expect(GOAL_REASON[reason]).toBe(text);
+    expect(g.id).toBe(a); expect(g.state).toBe('moving'); expect(activeGoal('r7')).not.toBeNull();
+    expect(g.marks.map((m) => [m.x, m.state])).toEqual([[1, 'current'], [2, 'pending']]);   // 서버 목록 그대로 · 받지 않은 이어 붙인 점만 빠짐
+    expect(g.reqs).not.toContain(b);
+    expect(goalLine(g)).toEqual({ text, tone: 'caution' });
+    expect(goalLine(g, g.note!.at + GOAL_END_MS - 1)!.text).toBe(text);
+    expect(goalLine(g, g.note!.at + GOAL_END_MS + 1)!.text).toBe('목표점 1/2 · 남은 5.0 m');   // 4 초 뒤 가는 중 줄로
+    st(a, { state: 'moving', remaining_m: 4, index: 0, marks: M2 });   // 다음 moving(까닭 없음)은 글을 다시 켜지 않음
+    expect(goalOf('r7')!.note!.at).toBe(g.note!.at);
+  });
+  it('이어 붙인 요청이 그 요청 goal_id 로 failed + LEASE_LOST = 「조종권 바뀜」 · 가는 목록은 그대로', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 });
+    const b = sendGoal('r7', { ...ASK, x: 9 })!;
+    st(b, { state: 'failed', reason: 'LEASE_LOST' });
+    const g = goalOf('r7')!;
+    expect(g.id).toBe(a); expect(g.state).toBe('moving'); expect(g.marks).toHaveLength(1); expect(g.reqs).toEqual([]);
+    expect(goalLine(g)).toEqual({ text: '조종권 바뀜', tone: 'caution' });
+    // 가는 목록 자체의 LEASE_LOST 는 옛 글 그대로
+    st(a, { state: 'failed', reason: 'LEASE_LOST' });
+    expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_REASON.LEASE_LOST);
+  });
+  it('failed + BAD_GOAL_OUTPUT = 목록 · 점 지움 · 섬 「목표 값 이상 · 멈춤」 4 초 · 잠금 줄 아님(주의)', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5, marks: M2 });
+    st(a, { state: 'failed', reason: 'BAD_GOAL_OUTPUT' });
+    const g = goalOf('r7')!;
+    expect(activeGoal('r7')).toBeNull();   // 그릴 목록 · 점 없음
+    expect(goalLine(g)).toEqual({ text: '목표 값 이상 · 멈춤', tone: 'caution' });
+    expect(goalLine(g, g.at + GOAL_END_MS + 1)).toBeNull();
+    expect(goalBusy('r7')).toBe(false);   // 막힘 없음 · 바로 다시 찍을 수 있음
+    expect(sendGoal('r7', { ...ASK, x: 4 })).not.toBeNull();
+  });
+});

@@ -1360,7 +1360,7 @@ export const EN: Record<string, string> = {
   '서버 연결이 끊겼습니다. 다시 연결되면 누르세요.': 'Server disconnected. Press again once reconnected.',
   '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.': 'The server refused the live connection (no permission). Log in again or check permissions with the Admin.',
   '서버가 답하지 않습니다.': 'The server is not answering.', '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.': 'Robot status not received yet. Press again shortly.', '앉은 자세에서 일어서기': 'Rise from sitting', '균형 서기': 'Balance stand',
-  '정지 잠금 중 · 조종 시작 먼저': 'Stop lock on · start driving first', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
+  '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
   '쓰러짐에서 일어나기': 'Recover from a fall', '기쁨 표현': 'Show joy', '춤 1': 'Dance 1', '춤 2': 'Dance 2', '발 긁기': 'Scrape', '몸 기울이기': 'Tilt body', '조이스틱 입력': 'Joystick input', '자세 모드': 'Pose mode', '정적 걸음': 'Static walk',
   '뛰는 걸음': 'Trot run', '절약 걸음': 'Economy gait', '자유 걸음': 'Free walk', '자유 회피': 'Free avoid', '기본 걸음': 'Classic walk', '교차 걸음': 'Cross step', '회피 모드 바꾸기': 'Switch avoid mode', '자동 일어나기 설정': 'Set auto recovery',
   '자동 일어나기 조회': 'Get auto recovery', '현재 모드 조회': 'Check current mode', '힘 빼기 · 주저앉음': 'Damp · collapse', '앞 공중제비': 'Front flip', '왼쪽 공중제비': 'Left flip', '뒤 공중제비': 'Back flip', '앞으로 점프': 'Front jump',
@@ -1593,7 +1593,7 @@ export const EN: Record<string, string> = {
   '걸을 수 있는 바닥을 찍으세요': 'Pick a floor the robot can walk on', '벽·천장·가파른 면으로는 갈 수 없습니다': 'Cannot go onto a wall, ceiling or steep surface',
   '지도 밖은 갈 수 없습니다': 'Cannot go outside the map', '장애물·모르는 칸이라 갈 수 없습니다': 'Cannot go there: obstacle or unknown cell',
   '지금 층의 걸을 수 있는 바닥을 찍으세요': 'Pick a walkable floor on this level', '길 찾는 중입니다 · 잠시 뒤 찍으세요': 'Finding a path · pick again in a moment',
-  '정지 잠금 중입니다 · 잠금을 푼 뒤 다시 찍으세요': 'Stop lock is on · release it, then pick again', '리모컨이 조종 중이라 목표점을 보낼 수 없습니다': 'The remote is driving, so the goal cannot be sent',
+  '리모컨이 조종 중이라 목표점을 보낼 수 없습니다': 'The remote is driving, so the goal cannot be sent',
   '지도 위치가 없어 목표점을 고를 수 없습니다': 'No map position, so a goal cannot be picked',
   '목표점 길 찾는 중': 'Finding a path to the goal', '목표점 가기 전 먼저 일어섭니다': 'Standing up before going to the goal', '목표점으로 가는 중': 'Going to the goal',
   '목표점 도착': 'Goal reached', '목표점 이동을 멈췄습니다': 'Stopped going to the goal',
@@ -1601,8 +1601,10 @@ export const EN: Record<string, string> = {
   '리모컨이 잡아 목표점을 취소했습니다': 'Goal cancelled: the remote took over', '조종권을 잃어 목표점을 취소했습니다': 'Goal cancelled: control was lost',
   '새 목표점으로 바꿨습니다': 'Switched to the new goal', '목표점을 지웠습니다': 'Goal cleared', '막혀서 멈췄습니다': 'Stopped: blocked',
   '나아가지 못해 멈췄습니다': 'Stopped: not making progress', '접근 금지 구역 앞에서 멈췄습니다': 'Stopped in front of a no-go zone',
-  '로봇 위치를 몰라 목표점으로 갈 수 없습니다': 'Robot position unknown, so it cannot go to the goal',
-  '로봇 지도 판이 달라 목표점으로 갈 수 없습니다': 'The robot is on a different map version, so it cannot go to the goal',
+  // W123 목표점 판 1.3 섬 한 줄 · 로봇 끊김 한 줄 · Point-LIO 재시작(app-lx 01:27 · 01:34 · 01:41 · mai 01:30 · 01:35)
+  '조종 시작으로 풀기': 'Start driving to release', '목표 값 이상': 'Bad goal output', '위치 추정 재시작 중': 'Localization restarting', '녹화는 계속': 'Recording continues',
+  '길 없음': 'No path', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed', '목표 값 이상 · 멈춤': 'Bad goal output · stopped',
+  '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '위치 추정 재시작 중 · 녹화는 계속': 'Localization restarting · recording continues',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;

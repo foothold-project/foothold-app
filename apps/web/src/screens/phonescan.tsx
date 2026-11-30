@@ -17,7 +17,7 @@ import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
 import type { Place } from './maps';
-import { actFail, clock, failText, makers, meters, points } from './mapmake';
+import { LIO_RESTART, actFail, clock, failText, makers, meters, points, useLioRestart } from './mapmake';
 import { SlamGrid, addTrail, useSlamLive } from './slammap';
 import type { Pose } from '../drivemedia';
 import { useLang, type Lang } from '../lang';
@@ -124,6 +124,7 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
 
   const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
   const live = !!over && !!p && LIVE.has(p.status);
+  const lioSeen = useLioRestart(p);   // 아래 이른 return 앞(훅 차례)
   useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
   // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 진행 줄은 시안대로 「스캔 끝내기」 만(멈춤 .p1 은 서버 길이 없어 숨김 · mai 17:22), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
   // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
@@ -133,14 +134,15 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
   // 실기가 아님 = 막는 글 대신 다음 일 단추(로봇 연결)
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p ? WALK.filter(([k]) => ok(p[k])) : [];
-  const said = prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
+  const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
+  const said = lioRe ? LIO_RESTART : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
   const end = p && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
   return <ScanFrame robot={robot} live={!!p} side={side} over={over}>
     {p && <MiniMap robot={robot.id} p={p} conf={conf} />}
     <div className="u142-says">
       {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id), lang)}</span>}
       {prog === undefined && !msg && <p className="u142-say" role="status">진행 상황을 확인하는 중…</p>}
-      {said && !(over && prog!.status === 'RUNNING') && <p className={`u142-say${prog!.status === 'FAILED' || prog!.status === 'UNKNOWN' ? ' bad' : ''}`} role="status" data-scan-state>{said}</p>}
+      {said && (lioRe || !(over && prog!.status === 'RUNNING')) && <p className={`u142-say${!lioRe && (prog!.status === 'FAILED' || prog!.status === 'UNKNOWN') ? ' bad' : ''}`} role="status" data-scan-state {...(lioRe ? { 'data-lio-restart': '' } : {})}>{said}</p>}
       {msg && <p className="u142-say bad" role="alert">{msg}</p>}
     </div>
     {p && <div className="sp" aria-label="스캔 진행">

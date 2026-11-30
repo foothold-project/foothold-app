@@ -73,6 +73,21 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-scan]')!.textContent).toContain('로봇이 연결되어 있지 않습니다.');
   });
 
+  it('[W123] Point-LIO 재시작(error_code POINTLIO_RESTARTING): 「위치 추정 재시작 중 · 녹화는 계속」 한 줄 · 빨간 글 아님 · code 가 빠져도 그 스캔 끝날 때까지', async () => {
+    let now = prog('UNKNOWN', { error_code: 'POINTLIO_RESTARTING', reason: '다른 글', phase: 'UNKNOWN' });
+    slam = () => now;
+    await open();
+    const say = () => $('[data-scan-state]');
+    expect(say()!.textContent).toBe('위치 추정 재시작 중 · 녹화는 계속'); expect(say()!.className).not.toContain('bad'); expect(say()!.hasAttribute('data-lio-restart')).toBe(true);
+    expect($('[data-scan]')!.textContent).not.toContain('다른 글');
+    now = prog('RUNNING');
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect(say()!.textContent).toBe('위치 추정 재시작 중 · 녹화는 계속');
+    now = prog('CANCELLED');
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect($('[data-lio-restart]')).toBeNull();
+  });
+
   it('층 고르기는 로봇이 지금 있는 층부터(목록 첫 층이 아니어도)', async () => {
     await open(LEE, K01({ location: { ...K01().location!, floor_id: 'f2' } }));
     expect($<HTMLSelectElement>('select[data-scan-floor]')!.value).toBe('f2');

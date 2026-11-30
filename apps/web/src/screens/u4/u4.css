@@ -571,6 +571,9 @@
 .u4 .isle .isep{display:none}
 .u4 .isle .isub{display:block;margin-top:2px;font-size:12.5px;font-weight:600;color:rgba(232,235,240,.72)}
 .u4 .isle .stopcard{background:none;border:0;padding:0;box-shadow:none}
+/* 핫스팟 안내(W123): 서버 끊김 줄 아래 같은 섬 안 작은 글(따로 상자 없음) */
+.u4 .isle .ihot{max-width:420px;white-space:normal;font-size:12.5px;font-weight:600;line-height:1.55;color:rgba(232,235,240,.72)}
+.proto.light .u4 .isle .ihot{color:#5E6662}
 .u4 .isle .stopcard-ic{display:none}
 .u4 .isle .ibtn{flex:none;margin-left:8px;height:40px;padding:0 18px;border-radius:13px;border:0;background:#fff;color:#111;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
 .u4 .isle[data-u4-alert="pill"] .iic{width:28px;height:28px}

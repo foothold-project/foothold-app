@@ -11,7 +11,7 @@ import { useLang } from '../../lang';
 import { IMAGE_MAX, TOO_BIG, YAML_MAX, imageType, upFail } from '../maps';
 import { isUpload, isVersion, reasonBad, shape, type Place } from '../mapbase';
 import { Thumb } from '../mapthumb';
-import { MapBox, failText, makers, useMakeMap } from '../mapmake';
+import { LIO_RESTART, MapBox, failText, makers, useLioRestart, useMakeMap } from '../mapmake';
 import { CloudPreview, type CloudFile } from './cloud-preview';
 import { EmptyArt, ic } from './pick';
 import { mapName } from './map-names';
@@ -182,9 +182,10 @@ function ScanPick({ p, user, robots, admin, cancel, made, back, live: toLive }: 
     finally { setBusy(''); }
   };
   const st = m.p?.status ?? null, live = !!m.p && ['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN', 'FAILED'].includes(st ?? '');
+  const lioRe = useLioRestart(m.p) && (st === 'RUNNING' || st === 'UNKNOWN' || st === 'STARTING');   // Point-LIO 재시작 한 줄(W123)
   if (live) return <div className="u7-flow-scan" data-flow-scanning={st}>
     <div className="u7-flow-box">{m.p && <MapBox robot={m.rid} p={m.p} link={m.link} fill />}</div>
-    <p className="mu2" role="status" data-scan-state>{st === 'STARTING' ? '켜는 중' : st === 'RUNNING' ? (m.p?.paused ? '잠시 멈춤' : `스캔 중 · ${m.how} 천천히 걸리세요`) : st === 'SAVING' || st === 'FINALIZING' ? '저장하는 중' : failText(m.p!)}</p>
+    <p className="mu2" role="status" data-scan-state>{lioRe ? LIO_RESTART : st === 'STARTING' ? '켜는 중' : st === 'RUNNING' ? (m.p?.paused ? '잠시 멈춤' : `스캔 중 · ${m.how} 천천히 걸리세요`) : st === 'SAVING' || st === 'FINALIZING' ? '저장하는 중' : failText(m.p!)}</p>
     {m.msg && <p role={m.msg.ok ? 'status' : 'alert'} className={m.msg.ok ? 'mu2' : 'u7-register-error'}>{m.msg.text}</p>}
     <footer className="row u7-flow-foot">
       <button type="button" className="btnp" disabled={m.busy || st === 'SAVING' || st === 'FINALIZING'} data-scan-act="save" onClick={() => m.act('save')}>저장</button>

@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
+import { ACT_LATCHED } from '../screens/actiontrial';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
@@ -366,6 +367,18 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     w.auto = (m) => (m.t === 'posture' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: SITTING_TEXT } }) : auto?.(m));
     click(pose('down'));
     expect(msg()).toBe(`${POSE.down.fail} · ${SITTING_TEXT}`);
+  });
+  // W123(app-lx 01:31 · mai 01:39): 잠긴 로봇의 자세 거절 LATCHED = 동작(ACT_LATCHED)과 같은 글 하나 「정지 잠금 · 조종 시작으로 풀기」 · 앞말(「일어서지 못했습니다 · 」) 없이 한 줄
+  it('[W123] 자세 LATCHED(답 거절 · 로봇 결과 둘 다) = 「정지 잠금 · 조종 시작으로 풀기」 한 줄 · 동작 글과 같은 상수', () => {
+    ready(); view(); posture('STANDING');
+    const auto = w.auto;
+    w.auto = (m) => (m.t === 'posture' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'LATCHED', message: 'latched' } }) : auto?.(m));
+    click(pose('down'));
+    expect(msg()).toBe('정지 잠금 · 조종 시작으로 풀기'); expect(msg()).toBe(ACT_LATCHED);
+    w.auto = auto;
+    click(pose('up')); const n = w.of('posture').pop()!.id as string;
+    result(n, 'stand_up', 'REJECTED', 'LATCHED');
+    expect(msg()).toBe(ACT_LATCHED);
   });
   it('조종 중일 때만 보인다 — 보는 중·총괄에게는 없음, «전원을 끄기 전에» 안내가 옆에', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));

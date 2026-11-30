@@ -11,7 +11,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
@@ -692,6 +692,23 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   const line = (k: string) => $(`[data-src="${k}"]`)!;
   const shown = async (x: MappingProgress) => { serve(signedIn(LEE, true, () => x)); await open(); await live(true); await openMake(); };
   const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
+
+  // W123(app-lx 01:34 · 글 mai 01:30): 에이전트 slam.update error_code POINTLIO_RESTARTING(status · phase UNKNOWN) = reason 글이 아니라 code 로 한 줄 · 그 스캔이 끝날 때까지
+  it('[W123] Point-LIO 재시작: 「위치 추정 재시작 중 · 녹화는 계속」 한 줄(reason 글 안 씀 · 빨간 「unknown」 줄 없음) · code 가 빠져도 그 스캔 동안 남음 · 새 스캔이면 없음', async () => {
+    let now: MappingProgress = prog('UNKNOWN', { error_code: 'POINTLIO_RESTARTING', reason: '에이전트가 보낸 다른 글', phase: 'UNKNOWN', ...src() });
+    serve(signedIn(LEE, true, () => now)); await open(); await live(true); await openMake();
+    expect(failText(now)).toBe(LIO_RESTART);
+    expect($('[data-lio-restart]')!.textContent).toBe('위치 추정 재시작 중 · 녹화는 계속');
+    expect(dlg().textContent).not.toContain('에이전트가 보낸 다른 글');
+    expect($('[data-note="unknown"]')).toBeNull();
+    expect(dlg().textContent!.split(LIO_RESTART).length - 1).toBe(1);   // 한 곳
+    now = prog('RUNNING', src());   // 에이전트가 code 를 지움 · 녹화는 이어 감
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect($('[data-lio-restart]')!.textContent).toBe(LIO_RESTART);
+    now = prog('RUNNING', { ...src(), session_id: '99999999-9999-4999-8999-999999999999' });   // 다음 스캔
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect($('[data-lio-restart]')).toBeNull();
+  });
 
   it('시안 u7_6 · u7_7 · u7_8: 위치 맞춤 정상 = 스캔 화면, 이유 코드 = 위치 잃음 화면, 저장 중 = 처리 화면 · 서버에 없는 값은 «확인 안 됨»', async () => {
     await shown(prog('RUNNING', { elapsed_s: 402, distance_m: 182, ...src() }));
