@@ -190,8 +190,8 @@ function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: Cloud
       <h2 className="ttl">미리 보기</h2>
       <p className="mu2">등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.</p>
       <div className="site on" data-add-preview-site><span className="av">{ic(19, PIN)}</span>
-        <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{[placeCount(1, '층', lang), mapText('지도 없음', lang)].join(' · ')}</small></span><span className="mu2">0</span></div>
-      <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b><span className="tag">지도 없음</span></div></div></div>
+        <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{placeCount(1, '층', lang)}</small></span><span className="mu2">0</span></div>
+      <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b></div></div></div>
       {/* 「다음: 지도 스캔 또는 파일 올리기」 · 「로봇으로 스캔하거나 파일을 올릴 수 있습니다」 는 왼쪽 머리 글과 같은 말이라 뺌(R-01 · TABS 11/30) */}
       <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="등록한 층에서 지도를 추가하세요" />
     </section>}
@@ -208,7 +208,7 @@ export function FloorPick({ places, vers, pick }: { places: Place[]; vers: Recor
       {places.filter((p) => p.site.id === st.id).map(({ building: b, floor: f }) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
         return <button type="button" key={f.id} className="frow" data-pick-floor={f.id} onClick={() => pick(f.id)}>
           {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
-          <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><div className="row" style={{ gap: '10px' }}><b>{st.name === b.name ? '' : `${mapName(b.name, lang)} · `}{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : <span className="tag">지도 없음</span>}</div>
+          <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><div className="row" style={{ gap: '10px' }}><b>{st.name === b.name ? '' : `${mapName(b.name, lang)} · `}{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}</div>
             {x && <div className="meta"><span>{dateOf(x)} · v{x.number}</span><span>{mapText('올리면 새 버전이 됩니다', lang)}</span></div>}</div>
           {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</button>; })}</section>)}
     {!places.length && <p className="mu2">지도를 올릴 실제 현장 층이 없습니다. 지도 탭 「추가」 로 새 현장을 먼저 등록하세요.</p>}
@@ -311,7 +311,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
           <button type="button" key={b.id} className={`site${!adding && b.id === cur?.building.id ? ' on' : ''}`} style={n ? undefined : { opacity: 0.72 }} disabled={registering} aria-pressed={!adding && b.id === cur?.building.id} data-building={b.id} data-site={st.name}
             onClick={() => selectBuilding(b.id)}><span className="av" style={n || b.id === cur?.building.id ? undefined : { background: 'transparent', border: '1.5px dashed var(--line2)' }}>{ic(19, PIN)}</span>
             <span className="u7-site-copy">{mapName(b.name, lang)}<small>{g.late ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
-              mapText(regionOf(st), lang), st.name === b.name ? '' : mapName(st.name, lang), placeCount(b.floors.length, unitOf(b.floors), lang), n ? '' : mapText('지도 없음', lang),
+              mapText(regionOf(st), lang), st.name === b.name ? '' : mapName(st.name, lang), placeCount(b.floors.length, unitOf(b.floors), lang),
             ].filter(Boolean).join(' · ')}</small></span><span className="mu2" style={{ fontSize: '12.5px' }}>{n}</span></button>)}</div></div>)}
       {t.tree && !blds.length && <p className="mu2" style={{ fontSize: '13px', margin: '14px 6px' }}>아직 층이 있는 건물이 없습니다.</p>}</div>
       <p className="u7-rail-foot mu2">층마다 지도를 따로 등록합니다.</p></div>
@@ -338,7 +338,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); setFloorAdd(false); if (flowOn !== f.id) setFlowOn(''); }}>
             {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
-            <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
+            <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
             {x && <div className="u7-row-more" onClick={(e) => e.stopPropagation()}>
@@ -445,7 +445,7 @@ function Manage({ t, lang, vers, ed }: { t: ReturnType<typeof useTree>; lang: La
                 {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
               {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
                 <div className="row u7-floor-name"><span title={mapName(f.name, lang)}>{mapName(f.name, lang)}</span>
-                  {x ? <span className={tagOf(x)[0]}>{tagOf(x)[1]}</span> : <span className="tag">지도 없음</span>}</div>
+                  {x && <span className={tagOf(x)[0]}>{tagOf(x)[1]}</span>}</div>
                 <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</>}</div>
               {note(f)}</Fragment>; })}
           {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}

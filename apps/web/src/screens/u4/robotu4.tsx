@@ -12,8 +12,8 @@ import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { ASK_APPROVAL, CHIEF_NO_TAKE, GATE_STOP_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
-import { useStopPress } from '../../App';
+import { ASK_APPROVAL, CHIEF_NO_TAKE, GATE_STOP_TEXT, LEASE_NEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
 import { HEAT_SAY, HEAT_WORD, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
@@ -27,9 +27,10 @@ import type { ApiFail } from '../../api';
 import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, MEAS_VY, NeedNeutralNote, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, KEY as DRIVE_KEY, MEAS_VY, NeedNeutralNote, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
-import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText } from '../../gait';
+import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
+import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
@@ -547,7 +548,16 @@ export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_NOMAP;
 /** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
 export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
-export const KEYS_MORPH_MS = 420, KEYS_MINE = '조종 중 · ? 키 안내', KEYS_READY = '조종 시작 전 · ? 키 안내';
+export const KEYS_MORPH_MS = 420, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
+/** 섬 잠깐 펼쳐 보이기(W109 · 팀장 21:32): 조종권 없이 이동 · 동작 입력을 쓰면 섬이 커지며 이 글, ISLAND_PEEK_MS 뒤 원래 꼴로(크기 보간 · 컷 없음) */
+export const PEEK_TAKE = '조종하려면 조종권 회수', ISLAND_PEEK_MS = 2200;
+/** 섬(키 안내 칸 data-u4-keys)에 글 하나를 잠깐 펼쳐 보이는 장치. flash(글) = 펼침 · 다시 부르면 시계만 늘림. 꼴 바뀜 보간은 Body 의 keysEl 레이아웃 효과 */
+export function useIslandPeek(): [string, (t: string) => void] {
+  const [peek, setPeek] = useState(''), t = useRef(0);
+  const flash = useCallback((x: string) => { if (!x) return; setPeek(x); clearTimeout(t.current); t.current = window.setTimeout(() => setPeek(''), ISLAND_PEEK_MS); }, []);
+  useEffect(() => () => clearTimeout(t.current), []);
+  return [peek, flash];
+}
 export const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;
 /** 키 안내 보이기: 조종 시작(mine 이 켜질 때) · 큰 보기에 들어갈 때 KEY_SHOW_MS 보이고 숨김. 돌려준 show 는 마우스 올림 · ? 키(입력 칸 밖)에 다시 */
 /** 조종권이 이보다 짧게 꺼졌다 켜지면(받기 중 holder 없는 프레임 · 다시 마운트) 새 조종 시작으로 보지 않음 → 키 안내를 다시 켜지 않음(mai 11/30 01:38 「3 초 숨김 안 먹음」) */
@@ -691,7 +701,7 @@ export const qrWaitLeft = (st: unknown): number | null => {
   return q && q.state === 'WAITING' && typeof q.left_s === 'number' && Number.isFinite(q.left_s) ? Math.max(0, Math.ceil(q.left_s)) : null;
 };
 export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로', END_KEEP = '계속 조종';
-export const IDLE_MISSION = '임무 추가', IDLE_SIM = '시뮬 돌리기';
+export const IDLE_MISSION = '임무 추가';
 /** 머리 줄 「정지 잠금」 칩 옆 짧은 까닭 한 줄(GUARD cc2e06e9 · mai 20:04 6): 3D 칸 위 빨간 두 줄 상자 대신. 긴 풀 길 글(lockHow)은 큰 보기 알림 칸에 그대로 */
 export const LOCK_OWNER = '내 담당 로봇', LOCK_NO_WEB = '웹 조종 안 됨', LOCK_NOT_MINE = '내 담당 아님', LOCK_RUN = '임무가 조종권을 쥠';
 export const LOCK_REQUEST = '조종권 요청이 먼저', LOCK_SENT = '요청 보냄', LOCK_RECALL = '조종권 회수가 먼저', LOCK_OTHER = '다른 운영자 조종 중';
@@ -951,7 +961,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, [zoom]);
   useEffect(() => { if (tab !== 'drive') setZoom(false); }, [tab]);
-  const [keysOn, , hoverKeys] = useKeyShow(mine, zoom);   // 키 안내: 큰 보기에서 조종하는 동안만 3 초 뒤 숨김(팀장 01:06 · 02:50 「보통 로봇 탭은 늘 보임」)
+  const [keysOn, , hoverKeys] = useKeyShow(mine, zoom);
+  const [peek, flashIsland] = useIslandPeek(), peekNeed = useRef(() => {});   // peekNeed 는 아래(까닭 계산 뒤)에서 채움
+  // 조종권 없이 이동 키(방향키 · W S A D) · 걷기 모드 키(Shift+숫자)를 누르면 섬 펼침. Space(정지) · 보기 숫자 키는 그대로 · 입력은 로봇에 보내지 않음(useServerDrive 가 mine 일 때만 보냄)
+  useEffect(() => {
+    if (mine || tab !== 'drive') return;
+    const k = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.code === 'Space' || typing(e.target)) return;
+      if ((!e.shiftKey && DRIVE_KEY[keyCode(e.code)]) || gaitKey(e)) peekNeed.current();
+    };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [mine, tab]);   // 키 안내: 큰 보기에서 조종하는 동안만 3 초 뒤 숨김(팀장 01:06 · 02:50 「보통 로봇 탭은 늘 보임」)
   useEffect(() => { if (!go) return; setGo(false); setTab('drive'); setView('rgb'); if (!zoom) flip(true); }, [go]);   // 조종권을 받음 → 카메라 칸 큰 보기(데모 · 시뮬 = 뒤 2.0 m 현장 · 실기 = 앞 카메라)
   useEffect(() => {
     if (!zoom) return;
@@ -1086,7 +1106,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [modeKey, setModeKey] = useState<number | null>(null);   // Shift + N 으로 연 창(시안 u4_7 「Shift + 3 을 눌렀습니다.」) · 칩으로 열면 null
   const openMode = (g?: GaitName, key: number | null = null) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); setModeKey(key); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
-  if (d.gaitAsk) d.gaitAsk.current = (g) => (mine && lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));
+  if (d.gaitAsk) d.gaitAsk.current = (g) => (!mine ? undefined : lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));   // 조종권 없음 = 섬 펼침 하나만(W109 · 아래 키 처리기)
   const [arm, setArm] = useState(-Infinity);   // 처음 = 아직 안 누름(0 이면 페이지 연 뒤 3 초 안 첫 누름이 바로 Damp · 폰 drive 와 같게)
   // Damping 단추가 보이는 조건 하나(정지 잠금 = 내 조종 · 연결 · latched, 그리고 엎드리지 않음). 이 값이 바뀌거나 칸을 바꾸면 한 번 누른 것을 버림 —
   // 다시 나타난 뒤 첫 누름은 안내만(검토 00:41 · 00:47: 정지 풀림 · 엎드림 · 조종권 잃음 · 끊김 모두 이 한 조건으로)
@@ -1169,18 +1189,30 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const lineSaid = !mine && (line?.at === 'ask' || line?.at === 'handed'), leaseWait = d.takeWhy === USE_RECALL || d.takeWhy === `${ASK_APPROVAL}.`;
   const shownWhy = lineSaid ? [lentWhy, borrower ? l.notice : ''].filter(Boolean).join(' · ') || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : leaseWait ? '' : d.takeWhy || '') : driveWhy;
   const keyWhy = shownWhy && !(lockTag && lockTag.includes(shownWhy.replace(/\.$/, ''))) ? shownWhy : '';
-  const keysMini = zoom && !keysOn, miniLine = keyWhy || (mine ? KEYS_MINE : KEYS_READY);
-  const keysEl = useRef<HTMLDivElement>(null), keysBox = useRef<{ w: number; h: number; mini: boolean } | null>(null);
+  const keysMini = zoom && !keysOn, miniLine = mine ? KEYS_MINE : keyWhy || KEYS_READY;   // 조종 중이면 「조종 중」 만(W109)
+  // 섬 펼침 글: 조종권을 쥘 수 있으면 「조종하려면 조종권 회수」, 권한이 없으면 지금 앱의 같은 글(동작 단추 noDrive · 요청 · 기다림 까닭 holdWhy)
+  peekNeed.current = () => { if (!mine) flashIsland(!can ? noDrive(c, r, demo) : next && next !== LEASE_NEXT.recall ? next : PEEK_TAKE); };
+  const isle: 'peek' | 'mini' | 'full' = peek ? 'peek' : keysMini ? 'mini' : 'full';
+  // 화면 손잡이: 조종권 없이 끌면 섬 펼침(입력은 지금처럼 d.stick 이 mine 일 때만 보냄)
+  const stickPut: typeof d.stick = (p, el, t, an) => { if (!mine && t.length) peekNeed.current(); d.stick(p, el, t, an); };
+  const keysEl = useRef<HTMLDivElement>(null), keysBox = useRef<{ w: number; h: number; form: typeof isle } | null>(null);
   useLayoutEffect(() => {
     const el = keysEl.current; if (!el) return;
-    const b = { w: el.offsetWidth, h: el.offsetHeight, mini: keysMini }, a = keysBox.current; keysBox.current = b;
-    if (!a || a.mini === b.mini || !zoom || (a.w === b.w && a.h === b.h) || typeof el.animate !== 'function' || reducedMotion()) return;
+    const b = { w: el.offsetWidth, h: el.offsetHeight, form: isle }, a = keysBox.current; keysBox.current = b;
+    if (!a || a.form === b.form || typeof el.animate !== 'function' || reducedMotion()) return;
+    // 보통 보기는 섬 폭이 줄 폭 그대로라 크기 보간 대신 살짝 부풀었다 돌아옴 + 글 서서히(펼침 · 되돌림 모두 · W109)
+    if (!zoom || (a.w === b.w && a.h === b.h)) {
+      if (a.form !== 'peek' && b.form !== 'peek') return;
+      el.animate([{ transform: 'scale(1)' }, { transform: `scale(${b.form === 'peek' ? 1.04 : 0.98})` }, { transform: 'scale(1)' }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
+      (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.7 });
+      return;
+    }
     // 보간 중에는 글 줄이 좁은 폭에 맞춰 다시 접히지 않게(data-morph · u4.css nowrap) 하고 글 전체(.kin 한 칸)를 늦게 보임(팀장 그림 58 「중간에 뒤틀림」 · W95)
     el.setAttribute('data-morph', '');
     const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
     const end = () => el.removeAttribute('data-morph'); m.onfinish = end; m.oncancel = end;
     // 펼칠 때만 글을 늦게 보임(좁은 칸에 긴 글이 잘려 보이지 않게). 접을 때는 긴 글이 먼저 사라지고 접힌 한 줄이 첫 틀부터 가운데에 있어 줄어드는 동안 빈 띠가 없음(mai 18:18 (2) · 옛: 접을 때도 0.17 s 빈 띠 뒤 서서히)
-    if (!b.mini) (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' });
+    if (b.form !== 'mini') (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' });
   });
   const splat = vw === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
@@ -1242,12 +1274,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
     <button type="button" className="jfb" aria-label={GOTO_NEXT} title={GOTO_NEXT} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
       <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
-  // 대기 · 임무 전 로봇(팀장 18:59 로봇 탭 사용자 흐름): 「임무 없음」 빈 칸 대신 바로 임무 등록 · 시뮬 돌리기. 임무 탭 · 시뮬 길은 이미 있는 것만 부름(임무 탭 안은 고치지 않음)
   const goMission = () => { keptMission.robot = r.id; c.go('missions'); };   // 그 로봇이 골라진 채로(mai 20:19)
-  const goSim = () => { const fl = b.loc?.floor_id; if (fl) { keptMission.robot = r.id; keptMission.rehearse = { floor: fl, version: b.loc?.map_version_id ?? null }; c.go('missions'); } else c.go('sim'); };
-  const idleBar = !run && !mine ? <div className="g dk job idle" data-u4-idle>
-    <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button>
-    <button type="button" className="btns" onClick={goSim} data-u4-go-sim>{IDLE_SIM}</button></div> : null;
+  // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
+  const idleBar = !run ? <div className="g dk job idle" data-u4-idle>
+    <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button></div> : null;
   const jobCard = run ? <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{flow}{runCtl}</div> : idleBar;
   // 머리 칩 값 한 벌(연결 · 모드 · 배터리 · 온도 · 조종자): 머리 줄과 큰 보기 로봇 카드가 같은 값 · 같은 색(W67 · 팀장 12:53)
   const linkMain = cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : ms;
@@ -1415,19 +1445,19 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
-        <div ref={keysEl} className={`g dk keys${keyWhy && !keysMini ? ' haswhy' : ''}${keysMini ? ' mini' : ''}`} data-u4-keys data-u4-keys-hide={keysMini || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
-          {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
+        <div ref={keysEl} className={`g dk keys${keyWhy && isle === 'full' ? ' haswhy' : ''}${isle === 'mini' ? ' mini' : ''}${isle === 'peek' ? ' peek' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
+          {peek ? <div className="kpeek" role="status" data-u4-keys-peek>{peek}</div> : keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           {keyWhy && <div className="dwhy" role="status" data-u4-drive-why title={keyWhy}>{keyWhy}</div>}
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>
         {zoom && line && <DriveLine f={line} />}{/* 큰 보기 u11_2 ~ u11_5 한 줄: 키 줄 바로 아래 가운데(임무 카드 · 작은 지도와 겹치지 않음 · W102) */}
         {zoom && hasNotes && <div className="g dk ztoast" data-u4-toast>{notes}</div>}{/* 큰 보기 알림: 키 줄 바로 아래 위 가운데 한 칸 */}
       </div>
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
-        <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
+        <Stick side="L" put={stickPut} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={stickPut} show={[-keyPos[2], 0]} sim={!!d.sim} />
         <div className="act">{ACTS.filter(([name]) => !acts.hidden(name)).map(([name, t, em, ic]) => {
           const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, !!up) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
           return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
-            aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>
+            aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (!mine ? peekNeed.current() : why ? say(why) : act(name))}>
             <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{acts.label(name, t)}<em>{name === 'StandUp' ? (up === 'RiseSit' ? 'R1+B' : !realLow || up ? 'L2+A' : em) : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg && <NoteText t={msg} />}</div>

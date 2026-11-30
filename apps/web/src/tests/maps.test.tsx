@@ -2194,7 +2194,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(rows.map((r) => r.dataset.floorRow)).toEqual(['f1', 'f2']);
     expect(rows[0].textContent).toContain('1층'); expect(rows[0].textContent).toContain('20 m² (5 × 4 m)'); expect(rows[0].textContent).toContain('10/20 · v2');
     expect(rows[0].querySelector('.mx-thumb image')!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
-    expect(rows[1].textContent).toContain('지도 없음');
+    expect(rows[1].textContent).not.toContain('지도 없음');   // W109(팀장 21:32): 「지도 없음」 태그 없음
     const prev = card('미리 보기');
     expect(prev.querySelector('[data-prev-title]')!.textContent).toBe('본동 · 1층');
     expect(prev.textContent).toContain('20 m²'); expect(prev.textContent).toContain('금지 구역 1');

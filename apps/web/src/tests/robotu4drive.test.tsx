@@ -20,7 +20,9 @@ import { rt } from '../rt';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
-import { KeyLine, continueShown, releaseShown } from '../screens/u4/robotu4';
+import pickSrc from '../screens/u7/pick.tsx?raw';
+import mapsSrc from '../screens/maps.tsx?raw';
+import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEY_SHOW_MS, KeyLine, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1063,7 +1065,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-keys] .khint')).not.toBeNull();
     tick(3100);
     // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
-    expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전 · ? 키 안내');
+    expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전');
     expect(box.querySelector('.right')!.textContent!.split('서버가 이 로봇의 웹 조종을 허용하지 않았습니다').length - 1).toBe(1);
     expect($('[data-u4-act-why]')).toBeNull();
     expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
@@ -1109,6 +1111,57 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-zheat]')!.textContent).toContain('과열로 멈춤 · 50 도 아래까지 세우지 마세요');
     expect(row('temp')).toEqual(['79 · 78 °C', '뒤 고관절 두 곳']);
     expect($('[data-zc="temp"]')!.className).toContain('bad');
+  });
+});
+
+// W109(팀장 21:32): 섬(키 안내 칸) = 조종 중이면 「조종 중」 만 · 조종권 없이 이동 · 동작 입력을 쓰면 잠깐 펼쳐 「조종하려면 조종권 회수」 · 권한 없으면 지금 앱 글
+describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', () => {
+  const NODRIVE = ON.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r));
+  const zoomIn = () => act(() => { box.querySelector('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  const isle = () => $('[data-u4-keys]')!.getAttribute('data-u4-island');
+  const peek = () => $('[data-u4-keys-peek]')?.textContent ?? null;
+  it('조종권 없이 방향키 · A · D · Shift+숫자 = 섬 펼침 「조종하려면 조종권 회수」 → 잠시 뒤 원래 꼴 · Space · 보기 숫자 키는 펼치지 않음 · 명령 0 개', () => {
+    mount('u-park'); serve('r7');
+    expect(isle()).toBe('full');
+    for (const k of ['ArrowUp', 'KeyA', 'KeyD']) {
+      key('keydown', k); expect(isle()).toBe('peek'); expect(peek()).toBe(PEEK_TAKE); key('keyup', k);
+      tick(ISLAND_PEEK_MS + 50); expect(isle()).toBe('full'); expect(peek()).toBeNull();
+    }
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(peek()).toBe(PEEK_TAKE); tick(ISLAND_PEEK_MS + 50);
+    key('keydown', 'Space'); key('keyup', 'Space'); expect(isle()).toBe('full');
+    key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(isle()).toBe('full');
+    expect(w.of('cmd').length).toBe(0); expect(w.of('gait').length).toBe(0);   // 입력은 로봇에 가지 않음
+    // 동작 단추 · 손잡이도 같은 펼침(아래 동작 줄 말풍선은 새로 띄우지 않음)
+    click($('[data-u4-act="Hello"]') ?? $('[data-u4-act]')!); expect(peek()).toBe(PEEK_TAKE); expect($('[data-u4-why]')!.textContent).toBe('');
+    tick(ISLAND_PEEK_MS + 50);
+    const st = $('[data-u4-stick="L"]')!;
+    act(() => { st.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 0, clientY: -10 })); });
+    expect(peek()).toBe(PEEK_TAKE);
+    act(() => { st.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 })); });
+    expect(w.of('cmd').length).toBe(0);
+  });
+  it('큰 보기: 접힌 섬 「조종 시작 전」 → 입력하면 펼침 → 다시 접힌 꼴 · 조종 중이면 「조종 중」 만 · 조종 중 입력은 펼치지 않음', () => {
+    mount('u-park'); serve('r7');
+    zoomIn(); tick(KEY_SHOW_MS + 100);
+    expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_READY);
+    key('keydown', 'ArrowLeft'); expect(isle()).toBe('peek'); expect($('[data-u4-keys]')!.classList.contains('peek')).toBe(true); key('keyup', 'ArrowLeft');
+    tick(ISLAND_PEEK_MS + 50); expect(isle()).toBe('mini');
+    click(begin()); unlock(); tick(KEY_SHOW_MS + 100);
+    expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 중');
+    expect(KEYS_MINE).toBe('조종 중'); expect(box.textContent).not.toContain('키 안내');
+    key('keydown', 'ArrowUp'); expect(isle()).toBe('mini'); key('keyup', 'ArrowUp');
+  });
+  it('권한 없음(웹 조종 허용 안 됨): 펼침 글 = 동작 단추와 같은 지금 글', () => {
+    mount('u-park', NODRIVE); serve('r7');
+    key('keydown', 'ArrowUp'); expect(peek()).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.'); key('keyup', 'ArrowUp');
+  });
+  it('CSS · 영어: 큰 보기 펼침 꼴은 접힌 꼴보다 큼 · 새 글 영어 있음', () => {
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys.peek{height:44px;');
+    expect(en(PEEK_TAKE)).toBe('To drive, take back control'); expect(en(KEYS_READY)).toBe('Not driving'); expect(en(KEYS_MINE)).toBe('Driving');
+  });
+  it('「지도 없음」 배지 · 태그 · 칩 없음(지도 탭 층 줄 · 관리 줄 · 현장 줄 · 미리 보기 · 고르기 카드)', () => {
+    for (const src of [pickSrc, mapsSrc]) { expect(src).not.toMatch(/className="(tag|lv-chip[^"]*)">지도 없음/); expect(src).not.toContain("mapText('지도 없음'"); }
   });
 });
 

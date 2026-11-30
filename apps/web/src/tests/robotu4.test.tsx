@@ -13,7 +13,7 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, IDLE_SIM, NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
@@ -389,7 +389,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   it('동작 단추: 조종 전이면 까닭만 · 조종 중이면 서버로 그 동작 하나 · START 중 앉은 뒤 일어서기 = RiseSit(팀장 11/30 01:12)', () => {
     mount('u-park'); serve('r7');
     click($('[data-u4-act="Sit"]')!);
-    expect(text($('[data-u4-why]'))).toBe('조종 시작 후 사용할 수 있습니다.');
+    // W109(팀장 21:32): 조종권 없이 누르면 섬이 펼쳐 「조종하려면 조종권 회수」 한 곳만(아래 말풍선 「조종 시작 후 …」 는 띄우지 않음)
+    expect(text($('[data-u4-keys-peek]'))).toBe('조종하려면 조종권 회수'); expect(text($('[data-u4-why]'))).toBe('');
     expect(w.of('action').length).toBe(0);
     drive();
     click($('[data-u4-act="Sit"]')!);
@@ -762,17 +763,15 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   });
 
   // W100(팀장 11/30 18:59 로봇 탭 사용자 흐름): 대기 로봇은 빈 「임무 없음」 칸 대신 낮은 단추 줄 「임무 추가」 · 「시뮬 돌리기」 · 「지도 없음」 표지 없음
-  it('임무 없음 · 위치 없음: 「임무 없음」 칸 · 「지도 없음」 표지 없음 · 단추 줄 「임무 추가」(팀장 20:18 (4)) → 임무 탭 · 「시뮬 돌리기」 → 시뮬 탭(층 없음) · 경로 없음', () => {
+  // W109(팀장 21:32): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 없음)
+  it('임무 없음 · 위치 없음: 「임무 없음」 칸 · 「지도 없음」 표지 없음 · 단추 「임무 추가」 하나(팀장 21:32) → 그 로봇이 골라진 채 임무 탭 · 경로 없음', () => {
     mount('u-park'); serve('r7');
     expect($('[data-u4-job]')).toBeNull(); expect(box.textContent).not.toContain('임무 없음');
     expect($('[data-u4-mapname]')).toBeNull();
-    expect($$('[data-u4-idle] button').map(text)).toEqual([IDLE_MISSION, IDLE_SIM]);
+    expect($$('[data-u4-idle] button').map(text)).toEqual([IDLE_MISSION]);
+    expect($('[data-u4-go-sim]')).toBeNull(); expect(box.textContent).not.toContain('시뮬 돌리기');
     expect(IDLE_MISSION).toBe('임무 추가');
     expect($$('[data-u4-wp]').length).toBe(0);
-    click($('[data-u4-go-sim]')!);
-    expect(location.hash).toBe('#/sim');
-    expect(keptMission.robot).toBe('');   // 층 없음 = 시뮬 탭 · 임무 탭에 넘길 로봇 없음
-    act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     let v = '', handed = '';   // 넘긴 값을 잡음(임무 탭이 열리며 곧 한 번 쓰고 비우므로)
     Object.defineProperty(keptMission, 'robot', { configurable: true, get: () => v, set: (x: string) => { v = x; if (x) handed = x; } });
     click($('[data-u4-go-mission]')!);
@@ -1142,6 +1141,7 @@ describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 
     const input = document.createElement('input'); document.body.append(input); input.focus();
     act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', bubbles: true, cancelable: true })); });
     expect(big()).toBe('map'); input.remove();
+    tick(3000);   // W109: 조종권 없이 Shift+숫자 = 섬 잠깐 펼침 → 원래 키 줄로
     expect(text($('.ctl .keys'))).toContain('1~4화면');
   });
 });
@@ -1631,7 +1631,8 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
   });
   it('키를 누르면 로봇 탭 화면 손잡이도 그 자리로 (보내는 식과 같은 자리)', () => {
     expect(u4src).toContain("keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim)");
-    expect(u4src).toContain('<Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />');
+    expect(u4src).toContain('<Stick side="L" put={stickPut} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={stickPut} show={[-keyPos[2], 0]} sim={!!d.sim} />');
+    expect(u4src).toContain('const stickPut: typeof d.stick = (p, el, t, an) => { if (!mine && t.length) peekNeed.current(); d.stick(p, el, t, an); };');   // W109: 보내기는 d.stick 그대로
   });
 });
 
