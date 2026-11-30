@@ -1782,7 +1782,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
   const TEMP = { temperature: { joints: [33, 35, 36, 34, 37, 38, 52, 40, 41, 39, 39, 36], battery: [30], imu: 36, body: [38], age_s: 0.2 } };
   const cells = () => ({ bat: text($('[data-cell="battery"]')), mode: text($('[data-cell="mode"]')), temp: text($('[data-cell="temp"]')), link: text($('[data-cell="link"]')),
     rail: text($('.rail .rcard[data-robot-row="r7"] [data-rail-bat]')), cam: $('[data-metric-row="cam_fps"]')?.getAttribute('data-dot') ?? null,
-    remote: $('[data-drive-line="remote"]') != null, chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
+    remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨 조종 중'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
   const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
   const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: 'remote' };
