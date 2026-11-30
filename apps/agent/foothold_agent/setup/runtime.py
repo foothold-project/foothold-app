@@ -503,7 +503,7 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None, media_uplink=None):
+              mapping_factory=None, media_uplink=None, registered=False):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -578,6 +578,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
                                         actor=SessionActor(session, client, gate, ready=observation_enabled,
                                                            forward=commands.command))
+            if voice is not None and registered:
+                voice.registered()  # 방금 페어링을 마침: 로봇 상태가 신선해지면 한 번 알림
         except Exception as error:  # 음성이 안 떠도 에이전트는 그대로 (값 · 주소는 남기지 않는다)
             logging.getLogger(__name__).warning('VOICE start_failed type=%s', type(error).__name__)
     try:

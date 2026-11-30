@@ -24,7 +24,8 @@ from types import SimpleNamespace
 
 
 async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
-                  preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource):
+                  preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
+                  announce_code=None):
     # No inherited motion setting, token, legacy config file or DDS loader can
     # silently select a different entrypoint/channel in this process.
     if INHERITED_LOADER_OVERRIDE:
@@ -79,6 +80,13 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             await asyncio.to_thread(pairing.start, serial)
             status.update(code=pairing.code, expires_at=pairing.expires_at, qr=qr_svg(pairing.code),
                           mode='웹에서 '+('로봇 컴퓨터' if getattr(args, 'onboard', False) else '노트북')+' 화면의 코드를 넣고 이름을 입력하세요')
+            # 화면 없는 Jetson: 음성이 켜져 있으면 본체 스피커로 코드를 한 자씩 한 번 (실패해도 페어링은 그대로)
+            if announce_code is None:
+                from foothold_agent.voice.runner import announce_pair_code as announce_code
+            try:
+                announce_code(os.environ, pairing.code)
+            except Exception:
+                pass
             while not stop.is_set():
                 if inputs.mac_identity is not None:
                     await inputs.mac_identity.refresh()
@@ -136,7 +144,8 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         else:
             media_task = asyncio.create_task(DepthPublisher(media_config, source=depth).run())
         await runtime(credentials, nic, inputs, subscriptions, remember=remember, ready=report['installation_ready'],
-                      check_nic=check_nic, status=status, stop=stop, depth_source=depth, **media_args)
+                      check_nic=check_nic, status=status, stop=stop, depth_source=depth,
+                      registered=pairing is not None, **media_args)
     finally:
         if depth is not None:
             depth.close()

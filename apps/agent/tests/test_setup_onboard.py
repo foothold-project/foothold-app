@@ -196,7 +196,9 @@ def test_onboard_connect_binds_same_body_and_never_repairs_a_different_body(tmp_
             calls.append('pairing-polled')
             return replace(credentials(), robot_serial=serial)
         def clear(self): calls.append('pairing-cleared')
+    registered = []
     async def runtime(creds, nic, inputs, *args, **kwargs):
+        registered.append(kwargs.get('registered'))
         assert creds.robot_mac == MAC and creds.robot_serial == mac_serial(MAC)
         assert creds.mounted_binding == saved().mounted_binding
         assert load(config) == creds  # binding is persisted before server/runtime
@@ -219,7 +221,7 @@ def test_onboard_connect_binds_same_body_and_never_repairs_a_different_body(tmp_
         async def connect(status, run=runtime):
             return await setup.connect(args, status, asyncio.Event(), discover=lambda:[NIC_VALUE],
                 subscriptions_factory=Subscriptions, preflight=lambda _:dict(installation_ready=True, issues=[]),
-                pairing_factory=Pairing, runtime=run,
+                pairing_factory=Pairing, runtime=run, announce_code=lambda env, code: calls.append(('announce', code)),
                 depth_factory=lambda **_:NS(start=lambda:None, close=lambda:calls.append('depth-closed'), bind=lambda _:None))
         def status_without_confirmation():
             status = Status(onboard=True)
@@ -250,6 +252,9 @@ def test_onboard_connect_binds_same_body_and_never_repairs_a_different_body(tmp_
         await asyncio.wait_for(connect(status), 2)
         assert not status.snapshot().get('identity_confirmation')
         assert calls.count('pairing') == pairings and calls.count('runtime') == 2
+        # 12/01: 등록 알림은 막 페어링을 마친 실행에서만 · 코드 읽기는 코드를 받은 실행에서 한 번
+        assert registered == [previous == 'new', False]
+        assert calls.count(('announce', '123456')) == pairings
         # The existing connect finally closes read-only and media resources even
         # when activation/runtime fails; serve then returns in headless mode.
         async def fail(*args, **kwargs): raise RuntimeError('fake activation failure')

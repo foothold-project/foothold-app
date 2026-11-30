@@ -4,7 +4,7 @@
 - 작성: Claude 세션 (mai 11/30 22:45 · 23:32 지시, 주인 app-lx), 2026-12-01
 - 근거: runner.py `CUES` · `REPLY` · `say(<한 일>-<명령>, <한 일>)`, actor.py 결과 이름 · `OUTCOME_KO`. 출처 · 라이선스 `~/data/models/melo-src/LICENSES/SOURCES.md`
 - 요지: MeloTTS 한국어 한 목소리로 49 개 (문장 39 · 숫자 10). faster-whisper small 대조 49/49 맞음
-- 상태: 파일만. Jetson 복사 · 실기 스피커 청취 안 함
+- 상태: 파일 · 부르는 코드 (12/01 voice-wire). Jetson 복사 · 실기 스피커 청취 안 함
 
 ## 바뀐 것 (12/01)
 
@@ -37,5 +37,6 @@ HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py <후보 �
 ## 이름 (코드가 부르는 것 · 아직 안 부르는 것)
 
 - 코드가 부름: `ready` · `cue-policy` · `cue-stop` · `cue-mission` · `wake` · 결과 이름 (`done` · `stopped` · `interrupted` · `unknown` · `stale` · `held` · `run_active` · `latched` · `gate_closed` · `unsupported` · `refused` · `server_error` · `error` · `sent` · `no_lease`) · `done-<명령>` (forward · back · left · right · turn_left · turn_right · turn_around · sit · stand · lie_down) · `status_<무엇>` 여섯.
-- 아직 코드가 부르지 않음: `mission-active` (풋홀드 임무 중입니다) · `registered` (로봇이 풋홀드에 등록되었습니다) · `pair-code` (등록 코드) · `digit-0` ~ `digit-9`.
+- 12/01 더함: `registered` (이 실행에서 페어링을 마친 뒤 로봇 상태가 처음 신선할 때 한 번, `ready` 보다 먼저) · `pair-code` + `digit-0` ~ `digit-9` (setup connect 가 페어링 코드를 받으면 음성이 켜져 있을 때 한 번, 「등록 코드」 뒤 한 자씩).
+- 아직 코드가 부르지 않음: `mission-active` (풋홀드 임무 중입니다). 임무 중 거절은 `run_active` 가 맡고, 이 말은 주기 알림 (6030ac51, 서버 voice.settings 필요) 몫이라 그 알림이 들어올 때 쓴다.
 - 만들지 않음: `status.wav` (status_ 여섯이 다 있어 쓰일 일 없음) · `done-resume` · `done-return` (「했습니다」 로 대신 됨).
