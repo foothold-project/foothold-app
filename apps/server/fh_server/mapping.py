@@ -347,6 +347,13 @@ class Mapping:
                     times['last_data_at'] = received
                 row.progress = {**previous, **supplied, 'source': source, 'times': times}
                 row.status = msg.status
+                if (msg.status == 'FAILED' and msg.error_code == 'SCAN_LATCHED' and not save_requested
+                        and previous.get('phase') == 'START_REQUESTED'):
+                    # mai 12/01 03:19: 정지 잠금으로 Classic 을 못 바꿔 에이전트가 녹화 없이 거절했다. 시작 안 된 세션으로
+                    # 닫아 다시 누를 수 있게 한다 (progress 응답 status CANCELLED 로 에이전트도 끝낸다).
+                    row.status = 'CANCELLED'
+                    if getattr(self, 'scans', {}).get(rid) == str(row.id):
+                        del self.scans[rid]
                 db.commit()
                 return
             if row.status in PERSISTED:
