@@ -156,6 +156,10 @@
 .u1d .u1-mission .mf{justify-content:space-between;margin-top:7px}
 .u1d .u1-mission .ml{font-size:12px;font-weight:700}
 .u1d .u1-mission .ml.pz{color:#d9a21f}
+/* 아래 줄 꼬리(시안 u1_1 「· 48 m 남음」 · u1_15 「· 약 25 분」 = var(--mu) 600) · 일시정지 ⏸ 아이콘 줄 맞춤(시안 u1_11 span.row) */
+.u1d .u1-mission .ml{display:inline-flex;align-items:center;white-space:nowrap;min-width:0}
+.u1d .u1-mission .ml .mu{font-weight:600;opacity:.75;white-space:pre}
+.proto.light.u1d .u1-mission .ml .mu{color:var(--mu);opacity:1}
 .proto.light.u1d .u1-mission{color:var(--ink)}.proto.light.u1d .u1-mission .mn,.proto.light.u1d .u1-mission .me{color:var(--mu);opacity:1}
 .proto.light.u1d .u1-mission .mb i{background:#d5dae0}.proto.light.u1d .u1-mission .mb i.on{background:var(--pr)}
 /* 임무 바탕 2D 지도(시안 u1_1 평면 · 판 그림 + 경로 · u1mission.tsx MissionMap). 시안 경로 초록 · 지난 길 흐리게 · 지금 지점 번호표 */
@@ -199,6 +203,7 @@
 .u1d .u1-vcol .btn{height:44px;border-radius:12px;color:var(--ink)!important;padding:0;min-width:0;background:none!important;border:0!important}   /* !important: 폰 틀 밝은 판 .fh.light .dv-hud .btn(drive.css)이 덮어 고른 칸이 안 보였음 */
 .u1d .u1-vcol .btn .ic{width:16px;height:16px}
 .u1d .u1-vcol .btn[aria-pressed="true"]{background:#1f2421!important;color:#fff!important}
+.u1d .u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:#1f2421!important;color:#fff!important}   /* 처음 맞춤 시점(아무 칸도 안 눌림)은 「로봇」 칸이 고른 꼴(시안 u1_1 · W89) */
 .u1d .u1-vcol .btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed}
 .u1d .u1-vcol .u1-vnote{position:absolute;left:54px;bottom:10px;white-space:nowrap;margin:0;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--ink)}   /* 시안 유리 .g(밝은 유리 · 시안 u1_12 「두 손가락으로 돌리기」 알약 결) · 어두운 판 바탕과 대비 */
 /* 관절 온도 띠(시안 u3_2 .al 그대로 · 위 띠 줄 안 제 자리) */
@@ -353,10 +358,11 @@
 /* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
 .u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:324px;bottom:22px}
 .u1d .u1-l3 .qd-legend{right:116px}
+/* 폰 3D(시안 u1_12)에는 높이 색 범례 · 「자세 정보 없음」 글이 없음(W89 · 로봇 탭 작은 칸 compact 와 같은 결) · 3D 못 그림 안내(data-lm-no3d)는 남김 */
+.u1d .u1-l3 [data-height-legend],.u1d .u1-l3 [data-l3-nopose]{display:none}
 .u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
-.u1d .u1-mmap .nogo-t{fill:#e5383b}
 .u1d .u1-mmap .walk{fill:none;stroke:#8fb9ab;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .u1d .u1-mmap .halo{fill:rgba(24,160,126,.18)}
 .u1d .u1-mmap .cone{fill:rgba(24,160,126,.28)}
 .dv-stage:has(>.u1d .u1-bigmap)>:is(img.dv-video,video){visibility:hidden}
-.u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
+.u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}.u1d .g.dk.u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
