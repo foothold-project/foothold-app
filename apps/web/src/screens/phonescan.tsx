@@ -5,7 +5,8 @@
 // 요청은 PC 지도 탭 «지도 만들기»(mapmake.tsx)와 같은 길: 시작 · 끝내기(저장) · 취소 = api.slamDo start · save · cancel, 진행 = 1초마다 api.slam. 시작은 고른 층 + source=point_lio.
 // 진행 값(스캔 시간 · 걸은 거리 · 모은 점)은 서버 MappingProgress 그대로이고 이상한 값은 칸째 뺀다. 서버에 멈춤(pause) 길이 없어 시안의 멈춤 단추는 두지 않는다.
 // 위치 인식은 점 색만(글은 app-lx 기준값 대기 · mai 11/30 17:58). 이 파일은 주행 명령을 만들지 않는다.
-// 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 취소 확인(시안 .scrim + .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
+// 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
+// 취소 = PC 스캔 화면과 같은 확인(한 번 더 누름 「버리고 취소」 · CANCEL_LABEL · CANCEL_YES) · 같은 slam/cancel · 끝나면 같은 글 「취소함」(W148)
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { batPct } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
@@ -17,7 +18,7 @@ import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
 import type { Place } from './maps';
-import { CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
+import { CANCELED_TEXT, CANCEL_LABEL, CANCEL_YES, CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
 import { rt, useRt } from '../rt';
 import { SlamGrid, addTrail, useSlamLive } from './slammap';
 import type { Pose } from '../drivemedia';
@@ -34,7 +35,7 @@ export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
   STARTING: '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
-  SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.', CANCELLED: '스캔을 취소했습니다.',
+  SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.', CANCELLED: CANCELED_TEXT,
 };
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
@@ -138,10 +139,16 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   const live = !!over && !!p && !nost && LIVE.has(p.status);
   const lioSeen = useLioRestart(p);   // 아래 이른 return 앞(훅 차례)
   useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
+  // 세션이 있던 화면은 끝나도(취소 · 저장) 고르기로 되돌리지 않음 · 그 로봇 연결이 끊기면 다시 고르기(PC u7/scan seen · offIdle 과 같음 · W148)
+  const [seen, setSeen] = useState(false); useEffect(() => { if (p) setSeen(true); }, [!!p]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const picking = !!choose && (!seen || scanOff(robot));
+  // 취소 단추(PC 와 같은 확인): 처음 누름 = 「버리고 취소」 로 바뀜 · 한 번 더 = slam/cancel. 서버 끊김 = 회색 · 보낸 것 0
+  const cancelText = ask ? CANCEL_YES : CANCEL_LABEL, cancelProps = { 'aria-disabled': down || undefined, 'data-scan-cancel': ask ? 'yes' : '',
+    onClick: () => { if (down) return; if (ask) act('cancel'); else setAsk(true); } };
   // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 진행 줄은 시안대로 「스캔 끝내기」 만(멈춤 .p1 은 서버 길이 없어 숨김 · mai 17:22), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
   // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
-  const side = over ? null : <>{p && !ask && <SideBtn ic={X} text="취소" aria-disabled={down || undefined} onClick={() => { if (!down) setAsk(true); }} data-scan-cancel />}
-    {mine && robot.online && !(choose && !p) && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
+  const side = over ? null : <>{p && <SideBtn ic={X} text={cancelText} {...cancelProps} />}
+    {mine && robot.online && !(picking && !p) && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
     {close && <SideBtn ic={BACK} text="닫기" onClick={close} data-scan-close />}</>;
   // 실기가 아님 = 막는 글 대신 다음 일 단추(로봇 연결)
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
@@ -161,21 +168,16 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
     </div>
     {p && <div className="sp" aria-label="스캔 진행">
       {walk.map(([k, key, name, f]) => <div className="k" key={k} data-walk={key}>{f(p[k] as number)}<small>{name}</small></div>)}
-      {/* 시안 .p1 = 스캔 일시정지. 서버에 멈춤 길이 없어 숨김(mai 17:22 결정 4 · 그 자리에 두던 ✕ 취소는 멈춤처럼 보여 뺌 · 시안에 겹 취소 단추 없음).
-          서버가 멈춤(pause) 길을 더하면 이 자리에 .p1 멈춤 단추를 되살린다. 취소는 연결 화면 스캔 칸(over 아님)의 「취소」 그대로 */}
+      {/* 시안 .p1 = 스캔 일시정지. 서버에 멈춤 길이 없어 숨김(mai 17:22 결정 4). 서버가 멈춤(pause) 길을 더하면 .p1 멈춤 단추를 되살린다.
+          조종 화면 겹의 취소 = 글 단추 「취소」(✕ 아이콘만이면 멈춤처럼 보임 · 폰에 취소 길이 없던 것 W148 · PC 와 같은 확인) */}
       <div className="bb">
+        {/* 조종 화면 겹은 취소도 여기(오른쪽 단추 줄이 없음) · 시작 안 됨: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 같은 층 · PC 와 같음) */}
+        {over && <button type="button" className="p1 u142-wide" {...cancelProps}>{cancelText}</button>}
         {end && <button type="button" className="p2" id="go-end" disabled={busy} aria-disabled={down || undefined} onClick={() => act('save')}><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic>스캔 끝내기</button>}
-        {/* 시작 안 됨: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 같은 층 · PC 와 같음) · 조종 화면 겹은 취소도 여기(오른쪽 단추 줄이 없음) */}
-        {nost && over && !ask && <button type="button" className="p1 u142-wide" aria-disabled={down || undefined} onClick={() => { if (!down) setAsk(true); }} data-scan-cancel>취소</button>}
         {nost && <button type="button" className="p2" disabled={busy || scanOff(robot)} aria-disabled={down || undefined} onClick={() => act('start', p.floor_id)} data-scan-restart><Ic s={15}><path d="M8 5v14l11-7z" /></Ic>다시 시작</button>}</div>
     </div>}
-    {p && ask && !down && <><div className="scrim" />
-      <div className="g dlg" role="group" aria-label="확인" data-scan-ask>
-        <div className="h">스캔 취소</div><div className="s">지금까지 모은 것을 버리고 스캔을 취소할까요?</div>
-        <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(false)}>돌아가기</button>
-          <button type="button" className="dpri" onClick={() => act('cancel')}>취소하기</button></div></div></>}
-    {prog !== undefined && !p && choose}
-    {prog !== undefined && !p && !choose && <div className="g dlg" aria-label="스캔 시작">
+    {prog !== undefined && !p && picking && choose}
+    {prog !== undefined && !p && !picking && <div className="g dlg" aria-label="스캔 시작">
       <div className="h">지도 스캔 · {robot.name}</div>
       {!over && <div className="s">{SCAN_HINT}</div>}
       <label className="u142-field"><span>층</span>

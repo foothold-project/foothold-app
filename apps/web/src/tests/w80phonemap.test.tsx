@@ -206,7 +206,7 @@ describe('W80 지도 스캔 입구(시안 u14_2)', () => {
     click(sum);
     click([...box.querySelectorAll('details.fh-more .card button')].find((b) => b.textContent === '지도 스캔')!);
     await flush();
-    expect(location.hash).toBe('#/drive/r7');
+    expect(location.hash).toBe('#/drive/r7/scan');   // W148: 겹이 열린 동안 스캔 주소(새로고침 뒤 같은 겹) · 로봇 화면 그대로
     expect($('.dv-stage > [data-scan-panel].u142-over')).not.toBeNull();
     expect($('.u1d')!.hasAttribute('data-scan-on')).toBe(true);
     expect(u1AppCss).toContain('.u1d[data-scan-on] .act{visibility:hidden}');

@@ -122,6 +122,8 @@ export const BEFORE = '스캔 시작을 누르면 켜집니다';
 export const POLL_RETRY = '진행 상황 못 받음 · 다시 받는 중';
 /** 취소 성공 = 섬 잠깐(W135 · mai 04:20) */
 export const CANCELED_TEXT = '취소함';
+/** 스캔 취소 단추 · 한 번 더 누르는 확인(PC 지도 탭 스캔 화면 · 폰 스캔 화면이 같은 글 · W148) */
+export const CANCEL_LABEL = '취소', CANCEL_YES = '버리고 취소';
 const LAMP = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' } as const;
 type Lamp = keyof typeof LAMP;
 /** 받은 값 검사(RV-519 — 서버·로봇이 보낸 모양을 믿지 않음): 유한수만 · 나이는 0 이상만 · 글은 200자까지 · 객체만 */

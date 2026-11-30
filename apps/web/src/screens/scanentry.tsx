@@ -71,7 +71,7 @@ export function ScanStart({ user, robots, label, start, look }: { user: User; ro
 
 /** 폰 로봇 고르기 칸(시안 u14_2 .dlg 결 · PC u7/scan 고르기와 같은 규칙 · mai 04:08 · 04:44): 실기만 · 연결 안 됨 = 회색 줄(눌러도 고르지 않음 · 섬 한 줄 「로봇 연결 안 됨」).
  *  모두 연결 안 됨(0 대 포함) = 섬 한 줄 + 「로봇 연결」 하나 · 그 밖에는 고르기 전까지 「스캔 시작」 회색 */
-export function ScanPickDlg({ user, pool, pick, close }: { user: User; pool: Robot[]; pick: (id: string) => void; close: () => void }) {
+export function ScanPickDlg({ user, pool, pick, close, shut }: { user: User; pool: Robot[]; pick: (id: string) => void; close: () => void; shut?: () => void }) {
   const [why, setWhy] = useState(''), noLive = pool.every((r) => scanOff(r)), isle = why || (noLive ? PICK_OFF : '');
   useToast('scan-isle', isle ? <span data-tone="warn" data-persist data-scan-isle>{isle}</span> : null);
   return <div className="g dlg" role="group" aria-label="로봇 고르기" data-scan-pick>
@@ -79,7 +79,8 @@ export function ScanPickDlg({ user, pool, pick, close }: { user: User; pool: Rob
     <div className="u142-rows">{pool.map((r) => { const [own, link] = scanRobotTags(user, r), gone = scanOff(r);
       return <button key={r.id} type="button" className="dsec u142-row" aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
         onClick={() => (gone ? setWhy(PICK_OFF) : pick(r.id))}><b translate="no">{r.name}</b>{link && !gone && <span>{link}</span>}<span>{own}</span></button>; })}</div>
-    <div className="bts">{noLive ? <a className="dpri" href="#/drive" onClick={close} data-scan-act="add">로봇 연결</a>
+    <div className="bts">{shut && <button type="button" className="dsec" onClick={shut} data-scan-close>닫기</button>}{/* 조종 화면 겹(ScanOver)은 오른쪽 단추 줄이 없어 닫기를 칸 안에 */}
+      {noLive ? <a className="dpri" href="#/drive" onClick={close} data-scan-act="add">로봇 연결</a>
       : <button type="button" className="dpri" aria-disabled data-scan-start-off>스캔 시작</button>}</div>
   </div>;
 }
@@ -98,10 +99,13 @@ export function ScanPanel({ user, robots, close, cancel }: { user: User; robots:
     <p className={`u142-say${t.err ? ' bad' : ''}`} role={t.err ? 'alert' : 'status'}>{t.err || '층 목록을 받는 중…'}</p></div></ScanFrame>;
 }
 
-/** 조종 화면 위 스캔 겹(시안 u14_2): 조종 중인 그 로봇 하나. 조종 화면 · 머리줄 STOP · 조이스틱은 그대로 살아 있고 겹은 제 칸만 손가락을 받는다(u142.app.css) */
-export function ScanOver({ user, robot, close, cancel }: { user: User; robot: Robot; close: () => void; cancel?: AbortSignal }) {
-  const t = useTree(cancel), places = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL');
-  if (t.tree) return <PhoneScan user={user} robot={robot} places={places} cancel={cancel} close={close} over />;
+/** 조종 화면 위 스캔 겹(시안 u14_2): 조종 중인 그 로봇 하나. 조종 화면 · 머리줄 STOP · 조이스틱은 그대로 살아 있고 겹은 제 칸만 손가락을 받는다(u142.app.css).
+ *  열린 세션이 없으면 로봇 고르기(ScanPickDlg)가 첫 단계(로봇 하나여도 · mai 04:08 · W148) · 열린 세션이 있으면 PhoneScan 이 고르기를 건너뛴다(mai 04:44).
+ *  picked = 연결 화면 스캔 칸 「몰며 스캔」 · 다른 로봇을 골라 연 조종 화면(이미 고름). 다른 로봇을 고르면 그 로봇 조종 화면 + 스캔 겹(scanAfterOpen) · toList = 「로봇 연결」 */
+export function ScanOver({ user, robot, robots = [robot], picked = false, close, toList, cancel }: { user: User; robot: Robot; robots?: Robot[]; picked?: boolean; close: () => void; toList?: () => void; cancel?: AbortSignal }) {
+  const t = useTree(cancel), places = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), [go, setGo] = useState(picked);
+  const choose = go ? undefined : <ScanPickDlg user={user} pool={scanRobots(user, robots)} pick={(id) => (id === robot.id ? setGo(true) : scanAfterOpen(id))} close={toList ?? close} shut={close} />;
+  if (t.tree) return <PhoneScan user={user} robot={robot} places={places} cancel={cancel} close={close} choose={choose} over />;
   return <ScanFrame over><div className="g dlg" aria-label="스캔 시작"><div className="h">지도 스캔 · {robot.name}</div>
     <p className={`s${t.err ? ' u142-line' : ''}`} role={t.err ? 'alert' : 'status'}>{t.err || '층 목록을 받는 중…'}</p>
     <div className="bts"><button type="button" className="dsec" onClick={close} data-scan-close>닫기</button></div></div></ScanFrame>;

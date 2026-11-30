@@ -15,7 +15,7 @@ import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine } from '../mapmake';
 import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
@@ -317,7 +317,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     </div>
     <div className="rcol">
       {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
-      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel'), { free: true }) : rbtn('cancel', I.x, '취소', () => m.setAsk(true), { free: true }))}
+      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
       {m.open && !m.here ? null : !st
         ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || pickShown })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
@@ -326,7 +326,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {/* 시작 안 된 스캔: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 새 session_id · mai 03:45) */}
           {nost ? rbtn('restart', I.play, '다시 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
-          {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel'), { free: true }) : rbtn('cancel', I.x, '취소', () => m.setAsk(true), { free: true })}</>}
+          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}
       {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
       {lease(d)}

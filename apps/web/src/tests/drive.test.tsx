@@ -4932,12 +4932,12 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
 
 describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
   const down = () => { mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready(); act(() => w.drop(1006)); tick(100); };
-  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 안 됨 · 점검」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
+  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 끊김 · 다시 연결 중 · 점검」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
     down();
     expect($('.u1-chip .u1-st')!.textContent).toBe('리모컨만');
     expect($('.u1-chip .u1-st')!.classList.contains('off')).toBe(true);
     const bans = [...box.querySelectorAll('.u1d .ban')];
-    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 안 됨점검']);   // 시안 「서버 연결 안 됨 [점검]」
+    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 끊김 · 다시 연결 중점검']);   // 시안 u1_8 자리 「[점검]」 · 글은 PC 섬과 같은 SERVER_OFF(W148 · mai 결정)
     expect(bans[0].closest('[data-u1-top]')).toBeTruthy();
     expect($('.u1-says')!.textContent).not.toMatch(/조종권자 확인 안 됨|로봇 상태를 확인하는 중/);
     expect($('[data-u1-talk]')).toBeNull();   // 시안 u1_8: 말하기 없음

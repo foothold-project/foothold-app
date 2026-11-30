@@ -78,7 +78,7 @@ describe('W146 (1) 폰 스캔 시작 안 됨 = PC 와 같은 한 줄 · 다시 �
     await draw(<PhoneScan user={LEE} robot={K01()} places={PLACES} />);
     reply['POST /robots/r-a/slam/cancel'] = () => ({ status: 200, body: BLOCKED() });
     await click($('[data-scan-cancel]'));
-    await click(btn('취소하기'));
+    await click(btn('버리고 취소'));   // W148: PC 와 같은 확인
     expect(posts().map((c) => [c.path, c.body])).toEqual([['/robots/r-a/slam/cancel', { session_id: SID }]]);
     expect($('[data-scan-restart]')).toBeNull();
     expect(btn('스캔 시작')).toBeTruthy();

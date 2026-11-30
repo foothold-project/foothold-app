@@ -142,9 +142,9 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     await open();
     await click(btn('취소'));
     expect(slamDo()).toEqual([]);
-    expect($('[data-scan-ask]')!.textContent).toContain('지금까지 모은 것을 버리고 스캔을 취소할까요?');
+    expect($('[data-scan-cancel]')!.textContent).toBe('버리고 취소');   // W148: PC 스캔 화면과 같은 확인(한 번 더 누름)
     reply['POST /robots/r-a/slam/cancel'] = () => ({ status: 200, body: prog('CANCELLED') });
-    await click(btn('취소하기'));
+    await click(btn('버리고 취소'));
     expect(slamDo()).toEqual([{ method: 'POST', path: '/robots/r-a/slam/cancel', body: { session_id: SID } }]);
   });
 

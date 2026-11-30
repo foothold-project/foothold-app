@@ -222,22 +222,22 @@ async function openPhone(sig?: AbortSignal) {
 const pbtn = (t: string) => [...box.querySelectorAll('button')].find((x) => x.textContent?.trim() === t) ?? null;
 
 describe('W134 폰 스캔 취소 (phonescan)', () => {
-  it('(a) 세션 신호가 거둬진 채 「취소」 → 「취소하기」 → POST slam/cancel', async () => {
+  it('(a) 세션 신호가 거둬진 채 「취소」 → 「버리고 취소」 → POST slam/cancel', async () => {
     serve({ 'POST /robots/r-a/slam/cancel': () => { now = CANCELLED(); return { status: 202, body: now }; } });
     const g = new AbortController();
     await openPhone(g.signal);
     act(() => g.abort());
-    await click(pbtn('취소')); await click(pbtn('취소하기'));
+    await click(pbtn('취소')); await click(pbtn('버리고 취소'));   // W148: PC 와 같은 확인
     expect(posts()).toEqual(['/cancel']);
   });
 
-  it('(b) 저장 답을 기다리는 중에도 「취소」 · 「취소하기」 가 눌리고 POST slam/cancel', async () => {
+  it('(b) 저장 답을 기다리는 중에도 「취소」 · 「버리고 취소」 가 눌리고 POST slam/cancel', async () => {
     const h = hold();
     now = { ...STUCK(), status: 'RUNNING' } as MappingProgress;
     serve({ 'POST /robots/r-a/slam/save': h.route, 'POST /robots/r-a/slam/cancel': () => { now = CANCELLED(); return { status: 202, body: now }; } });
     await openPhone(new AbortController().signal);
     await click(pbtn('스캔 끝내기'));
-    await click(pbtn('취소')); await click(pbtn('취소하기'));
+    await click(pbtn('취소')); await click(pbtn('버리고 취소'));   // W148: PC 와 같은 확인
     expect(posts()).toEqual(['/save', '/cancel']);
     await h.go({ status: 202, body: now }); await flush();
   });
@@ -247,7 +247,7 @@ describe('W134 폰 스캔 취소 (phonescan)', () => {
     serve({ 'POST /robots/r-a/slam/cancel': () => new Promise<Reply>(() => {}) });
     const g = new AbortController();
     await openPhone(g.signal);
-    await click(pbtn('취소')); await click(pbtn('취소하기'));
+    await click(pbtn('취소')); await click(pbtn('버리고 취소'));   // W148: PC 와 같은 확인
     act(() => g.abort()); await flush();
     expect(box.querySelector('[role=alert]')?.textContent).toBe('요청이 끊김 · 다시 누르기');
     expect(pbtn('스캔 끝내기')?.disabled).toBe(false);
