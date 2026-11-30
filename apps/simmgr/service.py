@@ -7,7 +7,7 @@ import math
 import os
 from uuid import UUID
 
-from apps.contracts.models import SimWorldStart
+from apps.contracts.models import SIM_WORLD_ENVS, SimWorldStart
 
 from .launcher import FakeLauncher, NativeLauncher
 from .environment import validate_control_environment
@@ -122,7 +122,8 @@ class Manager:
                     or {b['ros_floor_id'] for b in map_bindings} != {'l1', 'l2'}):
                 raise SimError('SIM_VALIDATION', 400)
             world = replace(world, map_bindings=tuple(map_bindings))
-        if world_id == 'warehouse/f1' or (world_id in ('plant_a', 'factory_site/f1') and not self.launcher.real):
+        if world_id == 'warehouse/f1' or (not self.launcher.real and (world_id in ('plant_a', 'factory_site/f1')
+                                                       or world_id.partition('/')[0] in SIM_WORLD_ENVS)):
             # plant_a · factory_site/f1 on the local MuJoCo backend: the agent's pose and server run.start need
             # these bindings (factory_site 11/28 15:35: without them every robot's location was null).
             world = replace(world, map_bindings=tuple(map_bindings))

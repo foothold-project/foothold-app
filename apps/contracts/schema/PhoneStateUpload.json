@@ -839,7 +839,9 @@
             "v5_building",
             "plant_a",
             "warehouse",
-            "factory_site"
+            "factory_site",
+            "sim_empty",
+            "sim_obstacles"
           ],
           "title": "World Id",
           "type": "string"

@@ -426,7 +426,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         spawn = None if body.start is None else start_pose(db, user.org_id, body.world_id, body.spawn_floor_id,
                                                            body.start, settings.files_root, fail)
         bindings = []
-        if body.world_id in ('v5_building', 'plant_a', 'warehouse/f1', 'factory_site/f1'):
+        if (body.world_id in ('v5_building', 'plant_a', 'warehouse/f1', 'factory_site/f1')
+                or body.world_id.split('/')[0] in C.SIM_WORLD_ENVS):
             try:
                 bindings = [b.model_dump(mode='json') for b in approved_bindings(
                     db, user.org_id, body.world_id.split('/')[0])]
