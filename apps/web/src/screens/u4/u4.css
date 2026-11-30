@@ -541,6 +541,18 @@
   background:rgba(10,12,16,.92);border:1px solid color-mix(in srgb,var(--isle-c) 55%,transparent);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .u4 .right[data-u4-zoom] .ctl>.isle{position:relative;left:auto;translate:none;max-width:1100px}
 .u4 .isle[data-u4-alert="none"]{padding:0;border:0;width:0;height:0;box-shadow:none;visibility:hidden}
+/* W118 round 2: 큰 보기 = 키 안내 알약(「조종 시작 전」 · data-u4-keys) 자리 · 같은 몸이 알림 섬(.isle)으로 펼쳐짐. 알림 동안 .keys 꼴(높이 · 글 크기)은 빠짐 */
+.u4 .isle .ifeed+.ifeed{margin-top:4px}
+.u4 .isle:not([data-u4-alert="none"]){display:flex;flex-wrap:wrap;align-items:center}
+.u4 .isle>.kin{flex:1 0 100%}
+.u4 .isle>.ibody{flex:1 1 auto;min-width:0}
+.u4 .isle>.ibtn{margin-left:16px}/* 「조종 시작」 = 섬 오른쪽 끝(W118 round 2b) */
+.u4 .isle .itx .tag::before{display:none}/* 섬 안 줄은 단계 아이콘이 말함 · 옛 꼬리표 점(•) 없음(W118 round 2) */
+.u4 .isle>.kin{display:flex;justify-content:center;margin:0 0 10px;font-size:13px;font-weight:700;white-space:nowrap}
+.u4 .isle>.kin .khint{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;row-gap:2px;gap:3px;max-width:100%}
+.u4 .isle>.kin .khint>span{display:inline-flex;align-items:center;gap:3px}
+.u4 .isle>.kin .khint>span+span::before{content:"·";margin:0 4px 0 1px;opacity:.5}
+.u4 .isle>.kin .khint>span[data-line-start]::before{content:none}
 .u4 .isle[data-u4-alert="pill"]{padding:6px 16px 6px 6px;border-radius:999px}
 .u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
 .u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}

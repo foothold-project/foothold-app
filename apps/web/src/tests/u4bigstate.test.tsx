@@ -150,7 +150,7 @@ function placed(label: string) {
   // 알림 줄(정지 확인 · 잠금 · 풀 길 · 재개 거절 · 끊김)은 위 가운데 알림 칸 안에만 · 그 칸은 키 줄 바로 다음
   for (const n of $$('[data-sd-stop-phase],[data-u4-stopped],[data-u4-lock-how],[data-u4-resume-why],[data-u4-held-gap],[data-u4-offline]')) expect(n.closest('[data-u4-alert]'), `${label}: ${n.textContent}`).not.toBeNull();
   const toast = $('[data-u4-alert]');
-  if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.previousElementSibling!.matches('[data-u4-keys],[data-drive-line]'), label).toBe(true); }
+  if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.matches('[data-u4-keys]') || !!toast.previousElementSibling?.matches('[data-u4-keys],[data-drive-line]'), label).toBe(true); }   // W118 round 2: 큰 보기 알림 = 키 안내 알약 자체(한 몸)
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
   for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);

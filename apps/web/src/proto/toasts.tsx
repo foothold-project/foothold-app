@@ -205,6 +205,26 @@ const isleOpenBump = () => { isleOpenSnap = [...isleOpen.keys()]; isleOpenSubs.f
 const isleOpenSub = (f: () => void) => { isleOpenSubs.add(f); return () => { isleOpenSubs.delete(f); }; };
 /** 섬이 열린 로봇 id 목록 */
 export const useIslandRobots = () => useSyncExternalStore(isleOpenSub, () => isleOpenSnap);
+/** 섬이 열린 화면에서 머리줄 카드 대신 섬에 넣는 줄(W118 · mai 00:56: 로봇 탭의 STOP · 모두 정지 결과). 열쇠마다 줄 묶음 · null 이면 뺌 */
+const feed = new Map<string, ReactElement[]>();
+let feedSnap: ReactElement[] = [];
+const feedSubs = new Set<() => void>();
+const feedBump = () => { feedSnap = [...feed.values()].flat(); feedSubs.forEach((f) => f()); };
+const feedSub = (f: () => void) => { feedSubs.add(f); return () => { feedSubs.delete(f); }; };
+export function useIslandFeed(key: string, els: ReactElement[] | null) {
+  const sig = els ? els.map((e) => `${String(e.key)}\u0000${textOf(e)}\u0000${(e.props as Record<string, unknown>)['data-persist'] ? 1 : 0}`).join('\u0001') : '';
+  useEffect(() => {
+    if (!els?.length) return undefined;
+    feed.set(key, els); feedBump();
+    return () => { feed.delete(key); feedBump(); };
+  }, [key, sig]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+/** 섬에 넣은 줄(섬 쪽이 읽음) */
+export const useIslandFeedLines = () => useSyncExternalStore(feedSub, () => feedSnap);
+/** 풀릴 때까지 남길 줄인가(data-persist) */
+export const holdsLine = holds;
+/** 줄 글(같은 열쇠여도 글이 바뀌면 새 알림) */
+export const lineText = textOf;
 /** 그 로봇에 넣은 섬 알림을 받는다(조종 화면 Body) · 받는 동안 그 로봇은 「섬이 열림」 */
 export function useIslandPush(robot: string, f: (n: IslandNote) => void) {
   const cb = useRef(f); cb.current = f;

@@ -87,6 +87,10 @@ describe('W119 목표점 · 지도 칸', () => {
     expect($('[data-u4-goal-path]')!.getAttribute('points')!.split(' ')).toHaveLength(3);
     expect($('[data-u4-goal-mark] circle')!.getAttribute('stroke')).toBe('#4c9bff');
     expect(text($('[data-u4-goal-line]'))).toBe('목표점으로 가는 중 · 남은 12.0 m');
+    // W118 round 2b(mai 01:12): 목표점 줄이 「조종 중」 알약 자리를 대신함 = 섬 한 몸 · 한 줄(따로 알약 없음)
+    expect(document.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBe(1);
+    expect($('[data-u4-isle-lease]')).toBeNull();
+    expect($('[data-u4-goal-line]')!.closest('[data-u4-alert]')).not.toBeNull();
     act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'arrived', remaining_m: 0 }); });
     expect(text($('[data-u4-goal-line]'))).toBe('목표점 도착');
     expect($('[data-u4-goal="arrived"]')).not.toBeNull();

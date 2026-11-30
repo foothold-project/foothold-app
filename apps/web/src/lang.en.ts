@@ -420,15 +420,13 @@ export const EN: Record<string, string> = {
   '정지 요청 접수 · 로봇 정지 확인 대기': 'Stop request accepted by server · waiting for robot stop confirmation', '정지 요청 접수(대체 경로) · 로봇 정지 확인 대기': 'Stop request accepted by server (fallback path) · waiting for robot stop confirmation',
   '조종권을 받았습니다. 잠금 해제 후 조종하세요.': 'You have control. Release the latch, then drive.', '카메라 보기': 'Camera view', '라이다 보기': 'Lidar view', '깊이 보기': 'Depth view', '임무 취소': 'Cancel mission', '임무 취소 확인': 'Confirm mission cancel', '충전 자리로 복귀': 'Return to charger', '임무 이름 받는 중': 'Mission name loading', '손을 떼면 임무 단추가 보입니다': 'Let go to see the mission buttons', '정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다': 'Stopped · press again to lie down and damp (go limp)',
   '정지됨 · 엎드린 뒤 다리 힘을 뺐습니다': 'Stopped · lying down, damped (legs limp)', '한 번 더 누르면 엎드려 힘을 뺍니다': 'Press again to lie down and damp (go limp)', '엎드려 힘 빼기': 'Lie down · damp (go limp)', '힘 빼기': 'Damp · go limp',
-  '미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다.': 'Unconfirmed · the robot could not confirm stop, so the latch stays.',
-  '로봇 연결이 끊겼습니다 · 다시 연결되면 조종 시작을 누르세요': 'Robot disconnected · start driving again after it reconnects', '조종 시작 후 사용할 수 있습니다.': 'Available after you start driving.',
-  '로봇과 서버 연결을 확인하세요.': 'Check the robot and server connection.', '서버 접수를 기다리고 있습니다.': 'Waiting for the server to accept.', '서버 접수 · 로봇의 결과를 기다리고 있습니다.': 'Accepted by server · waiting for the robot’s result.',
-  '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요': 'Robot disconnected · press after it reconnects', '다시 시작 확인': 'Confirm resume',
+  '미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다.': 'Unconfirmed · the robot could not confirm stop, so the latch stays.', '조종 시작 후 사용할 수 있습니다.': 'Available after you start driving.',
+  '로봇과 서버 연결을 확인하세요.': 'Check the robot and server connection.', '서버 접수를 기다리고 있습니다.': 'Waiting for the server to accept.', '서버 접수 · 로봇의 결과를 기다리고 있습니다.': 'Accepted by server · waiting for the robot’s result.', '다시 시작 확인': 'Confirm resume',
   '옆걸음은 조직 속도 설정(옆 상한)이 허락하지 않아 입력을 0으로 보냅니다.': 'Strafe is not allowed by the org speed settings (side limit), so input is sent as 0.',
   '이 키 조합은 함께 보낼 수 없어 입력을 0으로 보냅니다.': 'This key combination cannot be sent together, so input is sent as 0.',
   '서버 경유 조종 허용·조직 속도 설정을 확인하는 중이라 입력을 0으로 보냅니다.': 'Checking server-drive permission and org speed settings, so input is sent as 0.',
-  '창 초점이 빠져 조종 입력을 0으로 보냈습니다. 로봇이 섰다는 확인은 아닙니다. 계속하려면 다시 누르세요.': 'Window lost focus, so drive input was sent as 0. This does not confirm the robot stopped. Press again to continue.',
-  '조종 입력을 0으로 보냈습니다. 로봇이 섰는지는 STOP 옆 상태에서 확인하세요. 잠금을 푼 뒤 다시 누르세요.': 'Drive input sent as 0. Check the status next to STOP to see whether the robot stopped. Release the latch, then press again.',
+  '창 초점 빠짐 · 조종 입력 0 · 다시 누르면 이어짐': 'Window lost focus · drive input 0 · press again to continue',
+  '조종 입력 0 · 잠금 풀고 다시': 'Drive input 0 · release the latch and press again',
   '정지 요청 실패 · 현장 확인': 'Stop request failed · check on site', '정지 접수 확인 못함 · 현장 확인': 'Stop acceptance not confirmed · check on site', '입력 0 보냄 · 정지 요청 보내는 중': 'Input 0 sent · sending stop request',
   '로봇 정지 확인 · 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · horizontal speed 0', '정지 요청 접수': 'Stop request accepted', '· 로봇 정지 확인 대기': '· waiting for robot stop confirmation',
   '조종권이 없습니다. [조종 시작]부터 다시 하세요.': 'You do not have control. Start again from [Start driving].', '동작 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.': 'Control changed during the action. Start again from [Start driving].',
@@ -575,7 +573,7 @@ export const EN: Record<string, string> = {
   '■ 정지 요청을 직결로 로봇에 보냈습니다(서버를 거치지 않음). 로봇 확인을 기다립니다.': '■ Stop request sent directly to the robot (not via the server). Waiting for the robot to confirm.',
   '■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.': '■ Stop request sent, but the robot has not reported the latch yet.',
   '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.': '■ Stop latched · the robot reported latch and zero output.', '▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.': '▲ Stop latched · output has not stopped yet. Check on site.',
-  '출력이 늦어져 로봇을 멈췄습니다 · 다시 잠금 해제하면 이어집니다.': 'Output was delayed, so the robot was stopped · release the latch again to continue.', '조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…': 'Releasing control and cleaning up the sim robot…',
+  '출력 늦어 멈춤 · 잠금 풀면 이어짐': 'Output delayed, stopped · release the latch to continue', '조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…': 'Releasing control and cleaning up the sim robot…',
   '다른 사람이 조종 중': 'Someone else is driving', '조종자 연결 끊김(자리 예약 중)': 'Driver disconnected (seat reserved)', '조종권을 반납하고 나가는 중입니다…': 'Releasing control and leaving…',
   '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.': 'Could not confirm control release · input is 0. Release again or press STOP.', '다시 반납': 'Release again',
   // 앱 오류 안내 화면의 나가기 줄(rt LEASE_EXPIRES_TEXT · lead 13:50). STOP 줄은 로봇 탭 stopLine 과 같은 글(위 사전)
@@ -612,8 +610,8 @@ export const EN: Record<string, string> = {
   '임무 «이어서»는 실행을 건 같은 화면에서만 할 수 있습니다.': 'Mission «Resume» works only on the same screen that started the run.',
   '· 아래 값은 마지막으로 받은 정보입니다. 현재 위치와 정지 상태는 확인할 수 없습니다.': '· the values below are the last received. Current location and stop state cannot be confirmed.',
   '현장에서 로봇이 완전히 멈췄는지 확인한 뒤 다시 누르세요.': 'Check on site that the robot has fully stopped, then press again.',
-  '창이 가려져 조종권을 반납했습니다. 조종 입력은 0으로 보냈지만 로봇이 섰다는 확인은 아닙니다. [조종 시작]부터 다시 하세요.': 'The window was hidden, so control was returned. Drive input was sent as 0, but this does not confirm the robot stopped. Start again from [Start driving].',
-  '서버 연결이 끊겼습니다. 입력 0이 로봇에 닿았는지 알 수 없으니 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.': 'Server connection lost. It is unknown whether input 0 reached the robot, so check the robot on site. Once reconnected, start from [Start driving].',
+  '창 가려짐 · 조종권 반납 · 조종 시작부터 다시': 'Window hidden · control returned · start driving again',
+  '서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인': 'Server disconnected · input 0 delivery unknown · check on site',
   '① 정지 확인 · 서버 보고 수평 속도': '① Stop check · server-reported horizontal speed', '로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.': 'Check on site that the robot has fully stopped (including vertical sway), then press again.',
   '조종하는 사람님에게 조종권을 요청했습니다.': 'Requested control from the driver.', 'rad/s · Space 정지 ·': 'rad/s · Space stop ·',
   // 5 차(11/29 W1) 전체 훑기: 지도 · 임무 · 설정 · 결재 · 휴지통 · 기록 · 짝 맺기 · 로그인 · 시뮬
@@ -1318,7 +1316,7 @@ export const EN: Record<string, string> = {
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 다음 목록 갱신 때 다시 확인합니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Checking again at the next list refresh.',
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 목록을 다시 받습니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Reloading the list.',
   '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.': 'No robots registered. Robots appear here when an operator connects a real robot or you launch one from the «Sim» tab.', '로봇이 없습니다': 'No robots',
-  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
+  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '서버 연결 끊김 · 다시 연결 중': 'Server disconnected · reconnecting', '서버가 연결을 받지 않음': 'Server refused the connection', '로봇 주변이 지도와 어긋남': 'Robot surroundings do not match the map', '조종권 요청 · 취소 중': 'Control request · canceling', '조종 시작부터 다시': 'Start driving again', '창 가려짐': 'Window hidden', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
   '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not process the request. Try again shortly.', 'PC 브라우저': 'PC browser', '휴대폰 브라우저': 'Phone browser', '휴대폰': 'Phone',
   '깊이 카메라 영상이 아직 오지 않습니다. 로봇 컴퓨터의 깊이 카메라 프로그램이 켜져 있는지 확인하세요': 'No depth camera video yet. Check that the depth camera program is running on the robot computer',
   '로봇 연결 정보가 바뀌어 받지 않습니다. 랜선을 확인한 뒤 로봇 프로그램을 다시 실행하세요': 'The robot connection info changed, so data is not accepted. Check the LAN cable, then restart the robot program',
@@ -1641,6 +1639,12 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // W118 round 2b 섬 한 줄(robotu4 lineShort · lostLine)
+  [/^로봇 연결 끊김 · 마지막 확인 (.+)$/, (m) => `Robot disconnected · last seen ${m[1]}`],
+  [/^마지막 확인 (.+)$/, (m) => `Last seen ${m[1]}`],
+  [/^조종권 요청 · 답 기다림 (\d+) 초$/, (m) => `Control requested · waiting ${m[1]} s`],
+  [/^답 기다림 (\d+) 초$/, (m) => `Waiting ${m[1]} s`],
+  [/^(.+) 님에게 조종권 넘김$/, (m) => `Control handed to ${m[1]}`],
   [/^목표점으로 가는 중 · 남은 ([\d.]+) m$/, (m) => `Going to the goal · ${m[1]} m left`],   // W119
   // W108 임무 넘기기(screens/u4/handover.tsx)
   [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],

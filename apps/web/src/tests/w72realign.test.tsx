@@ -117,7 +117,7 @@ describe('W72 맞춤 약함: confidence 0 = 0.5 미만과 같게', () => {
   it('confidence 0 = 「맞춤 약함」 + 「다시 찍기」(누르면 맞추기 칸) · null = 경고 없음 · 「다시 맞추기」', async () => {
     apis(); mount(); serve('r7');
     act(() => { push('r7', { location: ON_V1({ confidence: 0 }) } as never); }); await flush();
-    expect(text($('[data-u4-align-weak]'))).toBe('맞춤 약함');
+    expect(text($('[data-u4-align-weak]'))).toBe('다시 맞추기'); expect(text(document.querySelector('[data-u4-isle-align-weak]'))).toBe('로봇 주변이 지도와 어긋남');   // W118 round 2b: 약함 = 섬 한 줄
     expect($('[data-u4-align-weak]')).toBe(openBtn()); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');   // W100: 약함 = 단추 하나의 글(「다시 찍기」 따로 없음)
     act(() => { push('r7', { location: ON_V1({ confidence: null }) } as never); }); await flush();
     expect($('[data-u4-align-weak]')).toBeNull(); expect(text(openBtn())).toBe('다시 맞추기');

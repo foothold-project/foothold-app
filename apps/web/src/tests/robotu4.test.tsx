@@ -1538,11 +1538,10 @@ describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 1
   it('u11_4 리모컨 우선: 줄은 키 줄 아래 가운데 칸 하나(글은 시안) · 「리모컨 조종 중」 은 조종 단추 칸 맨 위 · 「걷는 중 · 멈춘 뒤 바꾸기」 는 걷는 동안만 임무 카드 아래', () => {
     mount('u-park'); serve('r7'); take();
     act(() => { push('r7', { devices: REMOTE as never }); });
-    expect($$('[data-drive-line]').length).toBe(1);
-    const line = $('.right[data-u4-zoom] .ctl > [data-drive-line="remote"]')!;
-    expect(text(line)).toBe('리모컨이 우선입니다앱으로는 움직일 수 없습니다 · 정지는 됩니다');
-    expect(line.previousElementSibling!.hasAttribute('data-u4-keys')).toBe(true);
-    expect(text($('[data-u4-alert] [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');   // W111: 알림 섬 조종권 알약
+    // W118 round 2b(팀장 01:06): 노란 위 띠 「리모컨이 우선입니다 …」 없음 · 섬 한 줄 「리모컨 조종 중」 만(큰 보기 = 키 안내 알약 자리 한 몸)
+    expect($$('[data-drive-line]').length).toBe(0);
+    expect(box.textContent).not.toContain('리모컨이 우선입니다');
+    expect(text($('[data-u4-keys] [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');
     expect($$('[data-u4-whyb="drive"]').length).toBe(1);
     expect($('[data-u4-whyb="mode"]')).toBeNull();
     act(() => { push('r7', { speed: WALK_MIN_SPEED + 0.2 } as Partial<ScreenState>); });
@@ -1558,7 +1557,7 @@ describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 1
     act(() => { rt.respond('r7', true); });
     act(() => { w.recv({ ...lease('r7', { id: 'u-lee', name: '운영자 B' }), lease_actions: 'recall' }); });
     expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true);
-    expect(text($('.right[data-u4-zoom] .ctl > [data-drive-line="handed"]'))).toBe('조종권을 운영자 B 님에게 넘겼습니다보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다');
+    expect(text($('.right[data-u4-zoom] [data-u4-keys] [data-drive-line="handed"]'))).toBe('운영자 B 님에게 조종권 넘김');   // W118 round 2b: 섬 한 줄(키 안내 알약 자리)
     expect(text($('[data-u4-keys]'))).not.toContain('조종하려면');
     expect(text($('[data-u4-lease]'))).toBe('조종권 회수');
   });
