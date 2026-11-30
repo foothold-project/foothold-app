@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STAGE_ANG, mount, startOrbit, stageCam } from '../screens/u4/go2view';
+import { CHASE, STAGE_ANG, mount, startOrbit, stageCam } from '../screens/u4/go2view';
 
 // 무대(mount)를 그대로 돌려 보려고: WebGL 그리기만 빈 것으로 바꾸고, 붙은 끌어 돌리기를 잡아 둔다
 const made = vi.hoisted(() => [] as { object: { position: { x: number; y: number; z: number } }; enabled: boolean }[]);
@@ -33,7 +33,7 @@ describe('끌어 돌리기가 늦게 붙어도 자세를 따라가는 카메라�
     const c = new THREE.PerspectiveCamera(30, 1, 0.05, 50); c.position.set(0, 0.55, 6);
     const o = startOrbit(OrbitControls, c, document.createElement('div'), false);
     expect(o.enabled).toBe(true);
-    expect(c.position.distanceTo(new THREE.Vector3(0, 0.17, 0))).toBeLessThanOrEqual(2.6 + 1e-9);
+    expect(c.position.distanceTo(new THREE.Vector3(0, CHASE.look, 0))).toBeLessThanOrEqual(2.6 + 1e-9);
   });
   describe('무대(mount) 동작', () => {
     let frames: FrameRequestCallback[] = [];
@@ -58,6 +58,19 @@ describe('끌어 돌리기가 늦게 붙어도 자세를 따라가는 카메라�
       expect(d()).toBeCloseTo(Math.hypot(2, 0.55), 3);
       api.dispose();
     });
+    it('W61 같은 자리 · 크기: 지도 자세 없는 로봇(실기 Go2 X)도 자세 있는 로봇(데모 · 시뮬)과 같은 거리 · 높이 · 보는 높이', async () => {
+      const api = start();
+      run(1);
+      await vi.dynamicImportSettled();
+      const c = made[0].object as unknown as THREE.PerspectiveCamera, p = c.position;
+      expect(Math.hypot(p.x, p.z)).toBeCloseTo(CHASE.back, 1); expect(p.y).toBeCloseTo(CHASE.height, 1);   // 끌어 돌리기 감쇠로 몇 mm 옮김
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion), lookY = p.y + fwd.y * (Math.hypot(p.x, p.z) / Math.hypot(fwd.x, fwd.z));
+      expect(lookY).toBeCloseTo(CHASE.look, 1);
+      const posed = stageCam({ x: 3, y: -2, yaw: 0.4 }, STAGE_ANG.front);
+      expect(Math.hypot(posed.cam.x - posed.at.x, posed.cam.z - posed.at.z)).toBeCloseTo(Math.hypot(p.x, p.z), 1);
+      expect(posed.cam.y).toBeCloseTo(p.y, 1); expect(posed.look.y).toBeCloseTo(lookY, 1);
+      api.dispose();
+    });
     it('자세 없이 붙으면 끌어 돌리기가 켜지고 카메라는 원점 둘레 2.6 m 안', async () => {
       const api = start();
       run(1);
@@ -65,7 +78,7 @@ describe('끌어 돌리기가 늦게 붙어도 자세를 따라가는 카메라�
       expect(made).toHaveLength(1);
       expect(made[0].enabled).toBe(true);
       const p = made[0].object.position;
-      expect(Math.hypot(p.x, p.y - 0.17, p.z)).toBeLessThanOrEqual(2.6 + 1e-9);
+      expect(Math.hypot(p.x, p.y - CHASE.look, p.z)).toBeLessThanOrEqual(2.6 + 1e-9);
       api.dispose();
     });
   });
