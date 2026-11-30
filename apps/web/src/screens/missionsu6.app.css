@@ -118,3 +118,9 @@
 .u6 .u6-dayempty{position:absolute;top:calc(50% + 22px);transform:translateY(-50%);display:flex;align-items:center;gap:14px;font-size:14px;font-weight:700;color:var(--mu2);pointer-events:none}
 .u6 .u6-dayempty>span{display:flex;flex-direction:column;gap:4px}
 .u6 .u6-dayempty small{font-size:12.5px;font-weight:600}
+/* W130(mai 03:29): 우클릭 할 일 창 단추는 유리(반투명)면 뒤 경로선 · 번호가 비쳐 글이 안 읽힘 → 불투명 판(W129 뜬 창과 같은 값: 어둠 frame.css --panel #12171C · 밝음 #FFFFFF).
+   꺼진 단추도 판은 불투명 · 글과 그림만 흐림. 고른 종류(초록)는 단추 style 이 이김 */
+.proto.u6 [data-radial] .u6-radial-k{background:#12171C;backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid #34424D;color:#E6EBEF;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.proto.light.u6 [data-radial] .u6-radial-k{background:#FFFFFF;backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid #D7DBD3;color:#1F2421;box-shadow:0 8px 24px rgba(20,30,50,.18)}
+.u6 [data-radial] .u6-radial-k[aria-disabled="true"]{opacity:1}
+.u6 [data-radial] .u6-radial-k[aria-disabled="true"]>*{opacity:.45}
