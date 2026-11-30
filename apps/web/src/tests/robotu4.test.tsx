@@ -2,7 +2,7 @@
 import { keptMission } from '../screens/keep';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
@@ -18,7 +18,7 @@ import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
 import { CHIEF_NO_TAKE, rt } from '../rt';
-import { api } from '../api';
+import { ApiFail, api } from '../api';
 import { beforeRun } from '../screens/u4/route';
 import u4css from '../screens/u4/u4.css?raw';
 import drivecss from '../drive.css?raw';
@@ -68,6 +68,12 @@ function serve(...ids: string[]) {
   act(() => { w.open(); ids.forEach((id) => push(id)); });
 }
 const MAP_LOCK = () => $('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled');   // GATE 2e4e702c: 그릴 지도(지도 판 + 위치) 없으면 4 지도 잠금
+// GATE 9c919caf: 4 지도는 지도 판을 실제로 받았을 때만(받기 전 · 404 · 오류 = 잠금) → 지도를 쓰는 시험은 판 받기를 흉내
+const MAP_V = { id: 'v1', floor_id: 'f1', number: 3, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+  width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, -1980 / 3.5, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+  reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-25T09:00:00Z' };
+const verOk = () => { const v = vi.spyOn(api, 'version').mockResolvedValue(MAP_V as never); onTestFinished(() => v.mockRestore()); return v; };
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 const lastAxes = () => { const a = w.of('cmd'); return (a[a.length - 1]?.axes as number[] | undefined)?.join(); };
 /** 조종 시작 → 잠금 풀린 서 있는 로봇 */
@@ -479,10 +485,12 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     act(() => { push('r7', { location: LOC }); });
     await flush();
-    click($('[data-view="map"]')!);
-    expect($('[data-u4-map]')!.getAttribute('data-u4-map')).toBe('');
+    expect(MAP_LOCK()).toBe('true');   // GATE 9c919caf: 판 받기 실패 = 잠금(빈 지도를 열지 않음)
+    click($('[data-view="map"]')!); expect($('[data-u4-big="map"]')).toBeNull();
     tick(3000); await flush();
     expect(ver.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
+    click($('[data-view="map"]')!);
     expect($('[data-u4-map]')!.getAttribute('data-u4-map')).toBe('v1');
   });
 
@@ -1129,8 +1137,10 @@ describe('화면 맞춤 scale 아래 조이스틱', () => {
 });
 
 describe('1 · 2 · 3 · 4 키 = 메인 칸 카메라 · 라이다 · 깊이 · 지도(W114 팀장 23:03 지도 맨 끝)', () => {
-  it('수정 키 없을 때만 · Shift+1~4 는 모드 · 입력 칸에서는 무시 · 키 줄에 「1~4 화면」', () => {
+  it('수정 키 없을 때만 · Shift+1~4 는 모드 · 입력 칸에서는 무시 · 키 줄에 「1~4 화면」', async () => {
+    verOk();
     mount('u-park', RUN_ON); serve('r7'); act(() => { push('r7', { location: { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' } } as never); });   // 임무 중 · 그릴 지도 있음(4 = 지도 · GATE 2e4e702c)
+    await settle();
     const big = () => $('.vsel [data-view].on')!.getAttribute('data-view');
     expect(big()).toBe('rgb');   // 처음 = 앞 카메라 큰 칸(팀장 05:24 D7)
     key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 라이다 · 3 깊이 · 4 지도(W114 · 옛 D10 「2 지도」 대신)
@@ -1698,9 +1708,9 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       expect($('.ctl .keys')!.getAttribute('title')).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
       expect($('.ctl .keys [title="보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도"]')).not.toBeNull();
     });
-    it(`${name} · 임무 중: 지금 그대로(지도 단추 · 작은 칸 지도 · 2 키)`, () => {
-      mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUN1 } : r))); serve('r7');
-      act(() => { push('r7', { location: MAP_LOC } as never); });   // GATE 2e4e702c: 4 지도는 그릴 지도(지도 판 + 위치)가 있을 때만
+    it(`${name} · 임무 중: 지금 그대로(지도 단추 · 작은 칸 지도 · 2 키)`, async () => {
+      verOk(); mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUN1 } : r))); serve('r7');
+      act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();   // GATE 2e4e702c · 9c919caf: 4 지도는 받은 지도 판 + 위치가 있을 때만
       expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);   // W114: 지도 맨 끝
       expect(sub()).toBe('map');
       // W114 팀장 23:03 「지도를 맨 끝으로」: 단추 차례 · 숫자 고정 1 카메라 · 2 라이다 · 3 깊이 · 4 지도(옛 차례 · DESIGN-RULES 기준선보다 이 결정이 이김)
@@ -1712,8 +1722,8 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
     });
   }
-  it('지도 보기 중 임무가 끝나면(COMPLETED) 카메라로 · 지도 단추는 자리 그대로 회색 잠금(W114)', () => {
-    mount('u-park', RUN_ON); serve('r7'); act(() => { push('r7', { location: MAP_LOC } as never); });
+  it('지도 보기 중 임무가 끝나면(COMPLETED) 카메라로 · 지도 단추는 자리 그대로 회색 잠금(W114)', async () => {
+    verOk(); mount('u-park', RUN_ON); serve('r7'); act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
     click($('[data-view="map"]')!); expect(big()).toBe('map');
     act(() => { push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as unknown as Partial<ScreenState>); });
     expect(big()).toBe('rgb'); expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
@@ -1721,7 +1731,8 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
   });
   // GATE 2e4e702c: 일시정지 임무는 남았는데 위치 · 지도 판이 없으면 4 가 빈 지도를 열었다. 잠금 조건 = 「그릴 지도 있음」(지도 판 + 위치) · 4 단추 · 4 키 · 작은 칸 같은 조건
-  it('일시정지 임무 · 위치 지도 판 없음: 4 단추 회색 잠금 · 4 키 아무것도 · 작은 칸 지도 0 · 위치가 오면 풀림(GATE 2e4e702c)', () => {
+  it('일시정지 임무 · 위치 지도 판 없음: 4 단추 회색 잠금 · 4 키 아무것도 · 작은 칸 지도 0 · 위치가 오면 풀림(GATE 2e4e702c)', async () => {
+    verOk();
     const PAUSED = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'PAUSED' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } } : r));
     mount('u-park', PAUSED); serve('r7');
     act(() => { push('r7', { location: null } as never); });
@@ -1731,9 +1742,32 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
     act(() => { (mapB() as HTMLElement).click(); }); expect(big()).toBe('rgb');
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
     expect(sub()).not.toBe('map'); expect($('[data-u4-nomap]')).toBeNull();
-    act(() => { push('r7', { location: MAP_LOC } as never); });
+    act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
     expect(mapB().hasAttribute('aria-disabled')).toBe(false);
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('map');
+  });
+  // GATE 9c919caf: 위치가 가리키는 지도 판을 아직 못 받았거나(불러오는 중) 404 · 오류면 4 가 빈 지도를 열었다 → 판을 실제로 받았을 때만 풀림
+  it('지도 판 받기 전 · 404 = 4 잠금(단추 · 키 · 큰 보기) · 받은 뒤 풀림(GATE 9c919caf)', async () => {
+    let give: (v: unknown) => void = () => {};
+    const ver = vi.spyOn(api, 'version').mockImplementationOnce(() => Promise.reject(new ApiFail(404, 'NOT_FOUND', 'x')))
+      .mockImplementation(() => new Promise((res) => { give = res; }) as never);
+    onTestFinished(() => ver.mockRestore());
+    const PAUSED = ON.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'PAUSED' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } } : r));
+    mount('u-park', PAUSED); serve('r7');
+    const mapB = () => $('.views .vsel [data-view="map"]')!;
+    act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
+    expect(ver).toHaveBeenCalledTimes(1);   // 404
+    expect(mapB().getAttribute('aria-disabled')).toBe('true');
+    key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
+    expect(sub()).not.toBe('map'); expect($('[data-u4-nomap]')).toBeNull();
+    tick(3000); await settle();   // 다시 받기 시작 · 아직 답 없음(불러오는 중)
+    expect(ver).toHaveBeenCalledTimes(2);
+    expect(mapB().getAttribute('aria-disabled')).toBe('true');
+    key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
+    act(() => { give(MAP_V); }); await settle();
+    expect(mapB().hasAttribute('aria-disabled')).toBe(false);
+    key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('map');
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
   });
   it('beforeRun: 실시간 run 만 있어도(목록이 아직 안 따라옴) 임무 중 · 끝난 상태(COMPLETED · FAILED · CANCELED · ABORTED)는 임무 전', () => {
     const r = { ...ON.find((x) => x.id === 'r7')!, run: undefined } as Robot;

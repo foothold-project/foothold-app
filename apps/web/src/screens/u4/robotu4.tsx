@@ -1222,7 +1222,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
   const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
   const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
-  const mapOk = !!b.loc?.map_version_id && !stale, noMap = !run || !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
+  const mapOk = !!b.loc?.map_version_id && !!b.v && !stale, noMap = !run || !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
   useEffect(() => { if (noMap && view === 'map') setView('rgb'); }, [noMap, view]);
   const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
   // 큰 보기 키 안내 줄임(팀장 12:50): 3 초 뒤 한 줄 = 못 하는 까닭(driveWhy) · 아니면 지금 상태 짧게. 줄 때는 폭 · 높이 보간(컷 없음) · 움직임 줄이기면 바로 좁은 꼴(useKeyShow)
