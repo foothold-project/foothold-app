@@ -11,7 +11,7 @@ import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
 import { NoteText } from './proto/toasts';
 import { FeedDot, LidarMap } from './lidarmap';
-import { DEPTH_GRADIENT, depthField, depthM, nearest, paint } from './depthcolor';
+import { DEPTH_GRADIENT, depthField, depthM, nearest, paint, upField } from './depthcolor';
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
@@ -256,11 +256,11 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
         g.drawImage(im, 0, 0);
         const d = g.getImageData(0, 0, w, h), fd = depthField(d);
         setNear(nearest(fd, [lo, hi]));
-        paint(fd, d.data, over, [lo, hi]); g.putImageData(d, 0, 0);
-        // 폭 960 px 안팎까지 부드럽게 늘림(계단 없음 · 받은 160 × 120 · 320 × 240 · 480 × 360 어느 것이든) · 그 위 화면 크기까지는 브라우저가 부드럽게(image-rendering auto)
-        const up = Math.max(2, Math.ceil(960 / w));
-        if (c.width !== w * up || c.height !== h * up) { c.width = w * up; c.height = h * up; }
-        o.clearRect(0, 0, c.width, c.height); o.imageSmoothingEnabled = true; o.imageSmoothingQuality = 'high'; o.drawImage(off, 0, 0, c.width, c.height);
+        // 폭 960 px 안팎으로 거리 판 자체를 부드럽게 키운 뒤 그 크기에서 칠함(받은 160 × 120 · 320 × 240 … 어느 것이든): 투명도 테두리 · 0.5 m 윤곽이 칸 모양 계단 없이
+        // 그 위 화면 크기까지는 브라우저가 부드럽게(image-rendering auto). 고리(nearest)도 같은 판 · 같은 칸 가운데 좌표
+        const up = Math.max(2, Math.ceil(960 / w)), uf = upField(fd, up);
+        if (c.width !== uf.w || c.height !== uf.h) { c.width = uf.w; c.height = uf.h; }
+        const big = o.createImageData(uf.w, uf.h); paint(uf, big.data, over, [lo, hi]); o.putImageData(big, 0, 0);
         setOk(true);
       } catch { setOk(false); }
     };

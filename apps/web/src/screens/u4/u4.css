@@ -398,6 +398,8 @@
 .proto.light .u4 .u4-al-why.bad{color:#B8361F}
 
 /* W67 큰 보기(팀장 12:50 · 12:53 · 46 · 47.png): 지도 이름표는 보기 단추 줄 바로 오른쪽 · 로봇 이름 칩 대신 로봇 카드 한 장(이름 종류 · 임무 + 머리 칩 값 다섯 줄 + 관절 경고) */
+.u4 .views .zbar{position:absolute;left:16px;top:16px;z-index:2;display:flex;align-items:center;gap:8px}
+.u4 .views .zbar>.vsel,.u4 .views .zbar>.mapname{position:static}
 .u4 .right[data-u4-zoom] .zbar{position:absolute;left:172px;top:24px;z-index:2;display:flex;align-items:center;gap:8px}
 .u4 .right[data-u4-zoom] .zbar>.vsel,.u4 .right[data-u4-zoom] .zbar>.mapname{position:static}
 .u4 .right[data-u4-zoom] .zbar>.mapname{height:38px;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;border-radius:12px;font-size:12.5px}
