@@ -18,7 +18,7 @@ from .wake import STOP_WORDS, Flow, Segmenter, stop_said
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'refused'}  # qr_wait: 대기만 켬, 로봇이 QR 을 읽는 길은 아직 없음 (reviewer U4)
+         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'refused'}  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
 
 
 class Local:
