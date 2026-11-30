@@ -218,6 +218,18 @@ export function realPose() {
   };
 }
 
+/** 로봇 탭 3D 빛(W107 · 팀장 11/30 20:50 「로봇을 바꿔 누를 때마다 라이팅이 조금씩 다름」): 열쇠 · 테두리 빛을 몸 틀(body)에 붙여 로봇과 함께 돈다.
+ *  예전(2b6145a0 D5 매치무브부터)은 빛이 세계에 붙고 몸 · 카메라만 지도 yaw 로 돌아, 지도 자세가 있는 로봇마다 빛 드는 쪽이 달랐음. 하늘 빛은 위아래라 장면에 그대로 */
+export function robotLights(scene: THREE.Object3D, body: THREE.Object3D) {
+  const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x0c0f14, 0.9); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.2, 2, 1.6);
+  const rim = new THREE.DirectionalLight(0x00c389, 1.6); rim.position.set(-1.5, 1.2, -1.8);
+  const rim2 = new THREE.DirectionalLight(0x4c9bff, 0.8); rim2.position.set(1.6, 0.6, -1.4);
+  for (const l of [key, rim, rim2]) body.add(l, l.target);   // 과녁도 몸 원점(로봇 자리)
+  const rims: [THREE.DirectionalLight, number, number][] = [[rim, 1.6, 0x00c389], [rim2, 0.8, 0x4c9bff]];
+  return { hemi, key, rims };
+}
+
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
@@ -231,12 +243,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const cam = new THREE.PerspectiveCamera(30, w / h, 0.05, 50);
   // 처음 무대(지도 자세 없음) 카메라도 자세를 따라갈 때와 같은 stageCam(거리 · 높이 · 보는 곳 · W61) · 매 틀 frame 에서 놓음
 
-  const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x0c0f14, 0.9); scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.2, 2, 1.6); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x00c389, 1.6); rim.position.set(-1.5, 1.2, -1.8); scene.add(rim);
-  const rim2 = new THREE.DirectionalLight(0x4c9bff, 0.8); rim2.position.set(1.6, 0.6, -1.4); scene.add(rim2);
-  const rims: [THREE.DirectionalLight, number, number][] = [[rim, 1.6, 0x00c389], [rim2, 0.8, 0x4c9bff]];
   const body = new THREE.Group(); scene.add(body);   // 로봇 · 발밑 표시가 함께 움직이는 틀(D5 매치무브)
+  const { hemi, key, rims } = robotLights(scene, body);
   const att = new THREE.Group(); att.name = 'go2-att'; body.add(att);   // 모형만 기울이는 틀(W61 · 바닥 · 발밑 표시는 body 에 그대로)
   const floor = lightFloor(); body.add(floor);   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
 
