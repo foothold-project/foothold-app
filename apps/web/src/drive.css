@@ -209,8 +209,8 @@ html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
 .dv-depth-area>[hidden]{display:none}
 /* 가장 가까운 곳 표식: 작은 고리 */
 .dv-depth-mark{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 6px rgba(0,0,0,.5);pointer-events:none}
-/* 오른쪽 아래 작은 칸(그림 안): 앞 거리 · 보기 고르기 · 범례 */
-.dv-depth-hud{position:absolute;z-index:2;right:calc((100cqw - min(100cqw, 100cqh * var(--ar, 1.3333))) / 2 + 10px);bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.3333))) / 2 + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding:8px 10px;border-radius:12px;background:rgba(8,11,16,.62);color:#e9edf1;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;backdrop-filter:blur(6px)}
+/* 오른쪽 아래 작은 칸(그림 안): 앞 거리 · 보기 고르기 · 범례 · 자리는 --har(카메라가 있으면 카메라 판 · 두 보기 같은 자리) */
+.dv-depth-hud{position:absolute;z-index:2;right:calc((100cqw - min(100cqw, 100cqh * var(--har, 1.3333))) / 2 + 10px);bottom:calc((100cqh - min(100cqh, 100cqw / var(--har, 1.3333))) / 2 + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding:8px 10px;border-radius:12px;background:rgba(8,11,16,.62);color:#e9edf1;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;backdrop-filter:blur(6px)}
 .dv-depth-near{font-size:14px;font-weight:700;letter-spacing:0;color:#fff}
 .dv-depth-mode{display:flex;gap:2px;padding:2px;border-radius:8px;background:rgba(255,255,255,.08)}
 .dv-depth-mode button{border:0;padding:3px 8px;border-radius:6px;background:none;color:rgba(233,237,241,.7);font:inherit;cursor:pointer}

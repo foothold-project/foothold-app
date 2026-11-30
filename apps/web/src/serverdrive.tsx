@@ -271,7 +271,8 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
   const alt = `${DEPTH_ALT}${held ? ' (마지막 그림)' : ''}`;
   const pick = (m: DepthMode) => { depthMode = m; setMode(m); };
   // --ar = 보이는 판 비율(겹쳐 보기 = 카메라 · 깊이만 = 깊이): 판 자리 · 오른쪽 아래 작은 칸을 그 판 안에 두는 CSS(drive.css · cqh · cqw)가 씀
-  return <div className="dv-depth" style={{ ['--ar' as string]: over ? car : ar }} data-sd-depth-wrap data-depth-mode={over ? 'over' : 'pure'}>
+  // --har = 오른쪽 아래 작은 칸 자리 기준 비율: 카메라 그림이 있으면 두 보기 모두 카메라 판 기준(겹쳐 보기 · 깊이만 바꿔도 작은 칸이 같은 자리 · 리더 13:44)
+  return <div className="dv-depth" style={{ ['--ar' as string]: over ? car : ar, ['--har' as string]: under ? car : ar }} data-sd-depth-wrap data-depth-mode={over ? 'over' : 'pure'}>
     <div className="dv-depth-frame" style={{ opacity: dim }}>
       {over && <img className="dv-depth-cam" src={under} alt="" draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setCar(i.naturalWidth / i.naturalHeight); }} data-sd-depth-cam />}
       <div className="dv-depth-area" style={over ? { ['--k' as string]: DEPTH_FOV, ['--kr' as string]: car / ar } : undefined}>

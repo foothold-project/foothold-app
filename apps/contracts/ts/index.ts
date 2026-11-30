@@ -605,7 +605,7 @@ export interface Estimate {
   eta: string;
   margin_s: number | null;
   end_battery_pct: number | null;
-  estimate_source: "MEASURED" | "TABLE_UNMEASURED";
+  estimate_source: "SIM_MEASURED" | "REAL_MEASURED";
   /** 예상 구간과 겹치는 현장 혼잡 시간 (11/29 D17). 비면 겹침 없음. 막지 않고 알리기만 한다. */
   busy_overlaps?: BusyOverlap[];
 }
@@ -975,6 +975,25 @@ export interface LoginResponse {
   csrf_token: string | null;
   access_token: string | null;
   refresh_token: string | null;
+}
+
+export interface MapAlignment {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
+  alignment_id: string;
+  set_by: string;
+  set_at: string;
+}
+
+export interface MapAlignmentSet {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
 }
 
 export interface MapBuilding {
@@ -4942,7 +4961,7 @@ export type GaitName = "classic" | "sport" | "start" | "ame2";
 export type GaitRejectCode = "GAIT_MOVING" | "GAIT_NOT_STANDING" | "GAIT_NOT_READY" | "GAIT_LATCHED" | "GAIT_BUSY" | "GAIT_UNSUPPORTED" | "GAIT_CANCELLED" | "GAIT_LEASE_LOST" | "GAIT_TIMEOUT" | "GAIT_SDK_ERROR" | "GAIT_NOT_ALLOWED";
 export type ScheduleKind = "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
 export type AvailabilityState = "FREE" | "BUSY" | "CHARGING" | "OFFLINE" | "MAINTENANCE";
-export type EstimateSource = "MEASURED" | "TABLE_UNMEASURED";
+export type EstimateSource = "SIM_MEASURED" | "REAL_MEASURED";
 export type LowlevelAction = "Sit" | "RiseSit" | "StandDown" | "Stretch" | "Hello" | "Heart" | "Damp" | "Greet";
 export type ControlMode = "FACTORY" | "LOWLEVEL";
 export type FactoryUnsupportedAction = "Greet";

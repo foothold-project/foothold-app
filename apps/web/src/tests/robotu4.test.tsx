@@ -735,11 +735,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(w2().querySelector('[data-sd-depth-mode]')!.getAttribute('title')).toContain('대략');   // 정확한 정합이 아님을 숨기지 않음
     click(modeBtns()[1]);
     expect(w2().getAttribute('data-depth-mode')).toBe('pure'); expect(w2().querySelector('[data-sd-depth-cam]')).toBeNull();
+    expect(w2().style.getPropertyValue('--har')).not.toBe(w2().style.getPropertyValue('--ar'));   // 깊이만: 판은 깊이 비율 · 작은 칸 자리는 카메라 비율 그대로(옛: 깊이만에서 작은 칸이 아래로 내려감)
     click(modeBtns()[0]);
     expect(w2().getAttribute('data-depth-mode')).toBe('over');
     // 범례 · 앞 거리 · 고르기는 그림 안 오른쪽 아래 작은 칸 하나(옛: 바닥 가운데 긴 한 줄 left:50%) · 로봇 탭은 정지 칸(오른쪽 16 + 폭 132) 왼쪽
     const flat = drivecss.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(flat).toMatch(/\.dv-depth-hud\{position:absolute;z-index:2;right:calc\(\(100cqw - min\(100cqw, 100cqh \* var\(--ar, 1\.3333\)\)\) \/ 2 \+ 10px\);bottom:calc\(/);
+    expect(flat).toMatch(/\.dv-depth-hud\{position:absolute;z-index:2;right:calc\(\(100cqw - min\(100cqw, 100cqh \* var\(--har, 1\.3333\)\)\) \/ 2 \+ 10px\);bottom:calc\(/);   // --har: 두 보기 같은 자리(리더 13:44)
+    expect(w2().style.getPropertyValue('--har')).toBe(w2().style.getPropertyValue('--ar'));   // 겹쳐 보기: 카메라 비율
     expect(flat).not.toMatch(/\.dv-depth-legend\{[^}]*left:50%/);
     expect(flat).toContain('.dv-depth-legend{display:flex;flex-direction:column;gap:3px;width:96px}');
     expect(flat).toContain('.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}');   // 모름 칸은 투명 → 검은 판

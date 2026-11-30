@@ -2282,6 +2282,24 @@ class ScreenVoiceReply(Contract):
     cue: VoiceReplyCue
 
 
+class MapAlignmentSet(Contract):
+    """지도 위치 맞추기 (재위치 추정 1 단계, 11/30). 운영자가 로봇이 지금 서 있는 자리와 방향을 승인 지도 판 위에 찍는다.
+    좌표는 map_version_id 의 틀 (m · rad, ChargePose 와 같음). 그 층의 지금 승인 판만 받는다. 실기 로봇만."""
+    floor_id: UUID
+    map_version_id: UUID
+    x: float = Field(strict=True, allow_inf_nan=False, ge=-10000, le=10000)
+    y: float = Field(strict=True, allow_inf_nan=False, ge=-10000, le=10000)
+    yaw: float = Field(strict=True, allow_inf_nan=False, ge=-math.pi, le=math.pi)
+
+
+class MapAlignment(MapAlignmentSet):
+    """저장된 지도 위치 맞추기. 새로 찍을 때마다 alignment_id 가 바뀐다. 에이전트가 실제로 맞췄는지는
+    로봇 location 의 floor_id · map_version_id 가 이 값과 같아지는지로 본다 (에이전트가 맞추지 못하면 null 로 남는다)."""
+    alignment_id: UUID
+    set_by: UUID
+    set_at: UTCDateTime
+
+
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
@@ -3523,7 +3541,8 @@ ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', '
 # MAINTENANCE: 정비 칸이 걸린 동안. CHARGING: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸이 걸린 동안만 (11/29).
 # 실기 · 사용자 시뮬에는 내지 않는다 (배터리가 실제로 오르는 신호가 없음, 11/28 15:03).
 AvailabilityState = Literal['FREE', 'BUSY', 'CHARGING', 'OFFLINE', 'MAINTENANCE']
-EstimateSource = Literal['MEASURED', 'TABLE_UNMEASURED']
+# SIM_MEASURED: 시뮬 실측 표 (11/30). REAL_MEASURED: 실기 실측 표가 생기면 쓸 자리 (지금은 내지 않음).
+EstimateSource = Literal['SIM_MEASURED', 'REAL_MEASURED']
 
 
 class ScheduleSlotCreate(Contract):
@@ -4629,7 +4648,7 @@ TOP = {name: value for name, value in list(globals().items())
 
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
-REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch, MapAlignmentSet})
 REQUEST_MODELS.update({PushSubscribe, PushUnsubscribe})
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})

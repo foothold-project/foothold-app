@@ -41,11 +41,12 @@ export const LINK: Record<string, string> = { wifi: 'Wi-Fi', lte: 'LTE', etherne
 /** 걷기 모드 글: metrics.gait_mode, 없으면 rt 에 이미 오는 state.gait.gait(시뮬 · 데모도 보냄 · 팀장 01:14) */
 const gaitName = (g: string | null | undefined) => (g ? GAITS.find((x) => x.g === g)?.name ?? g : null);
 export type Row = { k: string; name: string; v: string | null; unit: string; tone: Tone; /** 값이 비면 「시뮬 없음」(시뮬이 만들지 않는 줄) */ simNone?: boolean; /** 값이 비면 보일 까닭 글(정책 쉼 · 실기 값 없음) */ note?: string;
-  /** W49: 받은 주기 줄(카메라 · LiDAR · 깊이)에서 로봇이 보낸 값. 표는 v(화면이 받은 값) 뒤에 「로봇 쪽 …」 으로 작게 · 칩은 받은 값이 없을 때만 이 값 */ side?: string | null };
+  /** W49: 받은 주기 줄(카메라 · LiDAR · 깊이)에서 로봇이 보낸 값. 표는 v(화면이 받은 값) 뒤에 「로봇 쪽 …」 으로 작게 · 칩은 받은 값이 없을 때만 이 값 */ side?: string | null; /** mai 13:01: 화면이 그 영상을 안 받는 중이라 v 가 로봇 값 (표에 「화면 안 받음」 작게) */ idle?: boolean };
 /** W49 화면이 실제로 받은 주기(drivemedia rxRate). 주지 않으면(rt 비교 · 로봇 모름) 옛 꼴 그대로 로봇 값만 */
 export type Rx = { cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null };
 /** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
 export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
+export const DEPTH_UNMEASURED = '재지 않음', RX_IDLE = '화면 안 받음';
 export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
   const body = gone ? [] : (s?.robot_info?.temperature?.body ?? []).filter((x): x is number => typeof x === 'number');
@@ -67,6 +68,11 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
   ];
   // W49(mai 11:10): 받은 값을 앞에, 로봇이 보낸 값은 side. 색은 지금처럼 로봇 값 문턱(받은 주기는 서버 중계 간격이라 문턱이 따로 없음)
   if (rx) for (const r of [...chips, ...rest]) if (r.k === 'cam_fps' || r.k === 'lidar_hz' || r.k === 'depth_fps') { r.side = r.v; r.v = n(rx[r.k], 1); }
+  // mai 13:01 · app-lx 12:59: 화면이 그 영상을 안 받는 중(칸을 안 열어 소켓 닫힘)이면 「없음」 대신 로봇 값을 앞에 (옛: 받은 값 없음 → 「없음 · 로봇 쪽 15.4 Hz」)
+  for (const r of [...chips, ...rest]) if (r.v == null && r.side != null) { r.v = r.side; r.side = null; r.idle = true; }
+  // depth_fps: 서버가 재지 않아 늘 null (app-lx 12:59). 화면이 깊이를 받으면 받은 주기, 아니면 「없음」 대신 「재지 않음」
+  const dep = rest.find((r) => r.k === 'depth_fps');
+  if (dep && dep.v == null && !gone && !sim && s?.metrics) dep.note = DEPTH_UNMEASURED;
   if (sim) for (const r of [...chips, ...rest]) if (r.v == null && r.side == null && SIM_NOT_MADE.has(r.k)) r.simNone = true;
   const pol = rest.find((r) => r.k === 'policy_hz')!;
   if (pol.v == null && !gone && s?.metrics) pol.note = !sim ? REAL_NONE : s?.posture?.state === 'TRANSITIONING' ? undefined : POLICY_REST;
@@ -82,6 +88,7 @@ const saveOpen = (on: boolean) => { try { localStorage.setItem(METRICS_OPEN_KEY,
 const Val = ({ r, table = false }: { r: Row; table?: boolean }) => {
   const v = r.v ?? (table ? null : r.side ?? null);
   return <>{v == null ? <b className="none">{r.note ?? (r.simNone ? SIM_NONE : '없음')}</b> : <><b>{v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>}
+    {table && r.idle && <small className="side">{RX_IDLE}</small>}
     {table && r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
 };
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */

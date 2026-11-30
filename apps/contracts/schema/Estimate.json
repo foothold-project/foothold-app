@@ -53,8 +53,8 @@
     },
     "estimate_source": {
       "enum": [
-        "MEASURED",
-        "TABLE_UNMEASURED"
+        "SIM_MEASURED",
+        "REAL_MEASURED"
       ],
       "title": "Estimate Source",
       "type": "string"

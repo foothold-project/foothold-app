@@ -42,7 +42,7 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
   it('받은 1.9 Hz · 로봇 15.4 Hz → v 1.9 · side 15.4 · 색은 로봇 값 문턱 그대로', () => {
     const { chips, rest } = metricRows(real, false, { lidar_hz: 1.9, cam_fps: 3.53, depth_fps: null });
     const rows = [...chips, ...rest].filter((r) => r.side !== undefined).map((r) => [r.k, r.v, r.side, r.tone]);
-    expect(rows).toEqual([['cam_fps', '3.5', '4', 'warn'], ['lidar_hz', '1.9', '15.4', null], ['depth_fps', null, '6', null]]);
+    expect(rows).toEqual([['cam_fps', '3.5', '4', 'warn'], ['lidar_hz', '1.9', '15.4', null], ['depth_fps', '6', null, null]]);   // mai 13:01: 받은 값 없으면 로봇 값을 앞에 (옛: ['depth_fps', null, '6', null])
   });
   it('rx 를 주지 않으면 옛 꼴(로봇 값만 · side 없음)', () => {
     const { chips } = metricRows(real);
@@ -59,7 +59,7 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     expect(lid.querySelector('b')!.textContent).toBe('1.9');
     expect(lid.querySelector('small.side')!.textContent).toBe('로봇 쪽 15.4 Hz');
     expect(lid.firstElementChild!.tagName).toBe('B');   // 받은 값이 앞
-    expect(td('cam_fps').textContent).toBe('없음로봇 쪽 4 fps');   // 카메라 판을 받지 않음
+    expect(td('cam_fps').textContent).toBe('4 fps화면 안 받음');   // 카메라 판을 받지 않음 · mai 13:01 로봇 값 앞 (옛: '없음로봇 쪽 4 fps')
     expect(td('depth_fps').textContent).toBe('3.5 fps');   // 로봇 값 없음 = 받은 값만
     expect(td('depth_fps').querySelector('small.side')).toBeNull();
     // 칩: 받은 값이 있으면 그것, 없으면 로봇 값(옛 칩 꼴 · 로봇 쪽 글 없음)
