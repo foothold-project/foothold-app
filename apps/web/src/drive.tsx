@@ -122,7 +122,7 @@ const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 �
  *  hold = 알림 자리에서 상태가 바뀔 때까지 남길 줄(상태로 정함 · 글 첫 글자로 정하지 않음 · Codex P2):
  *  실패 · 불확실 · 닿지 않음 · 폰 경유만 · 끊겨 모름 · 로봇이 잠금을 아직 안 알림(wait) · 출력 확인 안 됨 · 출력 남음.
  *  지나감 = 보내는 중 · 서버 접수 뒤 로봇 보고 기다림 · 대체 경로 접수 · 잠금과 멈춤 출력 확인 */
-type StopLine = { text: string; hold: boolean; wait?: boolean };
+type StopLine = { text: string; hold: boolean; wait?: boolean; /** 사람 STOP 확인된 잠금(잠금 · 출력 0) */ latched?: true };
 function stopLine(r: Robot, l: Live): StopLine {
   const s = l.stop, st = l.state, go = (text: string) => ({ text, hold: false }), keep = (text: string) => ({ text, hold: true });
   if (!s) return go('');
@@ -139,13 +139,15 @@ function stopLine(r: Robot, l: Live): StopLine {
   if (!st.latched) return { text: `■ ${r.name} ${NOT_LATCHED}`, hold: true, wait: true };
   // applied 가 비었거나 없으면 출력 보고가 없는 것(현장 승인 관문이 닫힌 에이전트는 latched · applied [] 만 보냄). [].every 는 참이라 따로 거른다
   if (!st.applied?.length) return keep(unsureStopLine(r.name));   // 「멈춤 확인 안 됨」 카드 글(W59 · 팀장 12:01 · 띠가 카드로 그림)
-  return st.applied.every((v) => v === 0) ? go(`■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.`) : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
+  return st.applied.every((v) => v === 0) ? { ...go(`■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.`), latched: true } : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
 }
 export const stopText = (r: Robot, l: Live) => stopLine(r, l).text;
 /** 알림 자리에서 상태가 바뀔 때까지 남길 정지 줄(stopLine 의 hold) · 알림 쪽은 data-persist 속성만 본다 */
 export const stopHold = (r: Robot, l: Live) => stopLine(r, l).hold;
 /** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음 = 시안 u1_7 「명령이 닿지 않았습니다」 */
 export const stopWaiting = (r: Robot, l: Live) => !!stopLine(r, l).wait;
+/** 정지 잠금 확인됨(폰 섬 = PC 와 같은 LATCH_LINE 한 줄 · W133 mai 03:56) */
+export const stopLatched = (r: Robot, l: Live) => !!stopLine(r, l).latched;
 
 /** 끝내기(머리줄·조종 판 같은 길): 입력 0 → 조종권 반납(확인은 rt releasing, 확인되면 App 이 로봇 연결로). 조종권이 없으면 바로 로봇 연결 */
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
@@ -609,7 +611,7 @@ function Screen(c: Ctx) {
           <span className="op" data-u1-op={remote ? 'pad' : 'person'}><Ic s={10}>{remote ? PAD : PERSON}</Ic></span></span>
         <span className="chipnum" translate="no">{r.name}</span>{r.sim && !r.demo && <span className="tag">시뮬</span>}
         {r.battery != null && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.max(0, Math.min(100, r.battery))}%` } as CSSProperties}><i /><span className="u1-batt">{pct(r.battery)}</span></span>}
-        <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>
+        {!(chipNow.text === '정지 잠금' && stopLatched(r, l)) && <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>}{/* 잠금 확인됨 = 섬 LATCH_LINE 한 곳(W133) · 왼쪽 위 빨간 「정지 잠금」 은 뺌 */}
         {(chip || mrun) && <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px', color: 'var(--mu)' }} aria-hidden="true" data-u1-chip-fold={chip ? 'up' : 'down'}><path d={chip ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} /></svg>}{/* 시안: 임무 화면(u1_1 · u1_11) 닫힌 칩은 아래 꺾쇠 · 펼치면 위(u1_10) · 조종 화면(u1_2) 은 없음 */}
       </button>
     </div>

@@ -29,7 +29,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(box.querySelectorAll('[data-metric]').length).toBe(0); expect(box.querySelector('.lmx-row')).toBeNull();
     expect([...box.querySelectorAll('[data-metric-row]')].map((x) => [x.getAttribute('data-metric-row'), x.className])).toEqual([['cam_fps', ''], ['lidar_hz', ''], ['depth_fps', ''], ['imu_hz', 'bad']]);
     expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-dot'))).toEqual(['ok', 'none', 'none', 'slow']);
-    expect(box.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toBe('없음 / 30 fps');   // 받는 값을 주지 않음(robot 없음) = 없음
+    expect(box.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toBe('– / 30 fps');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // 받는 값을 주지 않음(robot 없음) = 없음
     act(() => r.unmount());
   });
   it('로봇 탭 3D 칸에 붙음 · 끊긴 로봇은 값 없음', () => {

@@ -96,7 +96,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park', ROBOTS); serve('r7');
     expect(can()).toBeNull(); expect(disabled(begin())).toBe(true);
     click(begin()); expect(w.of('lease.take').length).toBe(0);
-    expect($('[data-u4-why]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
     act(() => root!.unmount()); box.remove();
     mount('u-kim'); serve('r3', 'r7', 'r1');
     expect(can()).toBeNull(); click(begin()); expect(w.of('lease.take').length).toBe(0);
@@ -291,7 +291,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     act(() => push('r7', { robot_info: info(2) }));
     expect(stale()).toBe(true);
     act(() => push('r7', { robot_info: info(), connection: 'OFFLINE' }));
-    expect(stale()).toBe(true); expect($('[data-u4-walk]')!.textContent).toBe('모름'); expect($('[data-u4-walk]')!.getAttribute('data-u4-walk')).toBe('none');   // W124: 끊김 = 회색 「모름」(옛 「걷기 보고 없음」)
+    expect(stale()).toBe(true); expect($('[data-u4-walk]')!.textContent).toBe('–'); expect($('[data-u4-walk]')!.getAttribute('data-u4-walk')).toBe('none');   // W124: 끊김 = 회색 「모름」(옛 「걷기 보고 없음」)
   });
 
   it('조종하는 사람 칩 = 나 · 동작 단추는 조종 중에만 보냄(그 전엔 까닭)', () => {
@@ -515,6 +515,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     view('rgb');
     expect(chans().size).toBe(0);
     expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133: 한 줄
+    expect($('[data-u4-isle-media]')!.textContent).toContain('랜선 확인 뒤 로봇 프로그램 다시 실행');   // W133 결정 (가): 사람이 할 일은 섬 한 줄
   });
 
   it('새로고침 직후 그 로봇의 장치 표를 받기 전엔 채널을 열지 않고, 영구 오류 표면 계속 닫아 둔다(RV-442 ①)', () => {
@@ -595,7 +596,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park'); serve('r7');
     for (const ri of [info(), warm(TEMP_STALE_S + 0.5), { ...info(), temperature: null }, warm(0.5, { joints: JT.map(() => null), battery: [null, null, null, null], imu: null, body: [null, null] })]) {
       act(() => push('r7', { robot_info: ri as ScreenState['robot_info'] }));
-      expect(temp().textContent).toBe('없음');   // W124: 값 없음 = 덧말 없음
+      expect(temp().textContent).toBe('–');   // W133 · W124: 값 없음 = 덧말 없음
       expect($('.stage3d')!.hasAttribute('data-stale')).toBe(false);
     }
   });
@@ -612,7 +613,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     act(() => push('r7', { robot_info: warm(2.8) }));
     expect(temp().textContent).toMatch(/^41 °C/);
     tick(500);
-    expect(temp().textContent).toMatch(/^없음/);
+    expect(temp().textContent).toMatch(/^–/);
   });
 
   it('go2Temps: 연결 · 새 보고일 때만, 관절 12개 아니면 관절만 비움, 숫자 아닌 값은 버림', () => {
@@ -1077,7 +1078,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-zrun]')).toBeNull();
     expect($('[data-u4-zcard] .zc-bar')).toBeNull();   // 임무 없으면 막대 없음
     for (const k of ['link', 'battery', 'temp']) expect(row(k), k).toEqual(cell(k));
-    expect(row('holder')[0]).toBe('없음');   // W111: 머리 줄 조종자 칩은 없앰(카드 줄은 그대로)
+    expect(row('holder')[0]).toBe('–');   // W111: 머리 줄 조종자 칩은 없앰(카드 줄은 그대로)
   });
   it('W124 끊김: 머리 칸 · 큰 보기 카드 어디에도 덧말 없음(값 자리 회색 「없음」 · 「모름」 하나) · 걷기 알약 회색 「모름」 · 연결 중에는 값 + 덧말', () => {
     mount('u-park', NODRIVE); serve('r7');
@@ -1088,10 +1089,10 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     act(() => push('r7', { connection: 'OFFLINE' }));
     const smalls = () => [...box.querySelectorAll('.hdr .st small')].map((x) => x.textContent);
     expect(smalls()).toEqual(['', '', '', '']);
-    expect(cell('mode')[0]).toBe('모름'); expect(cell('battery')[0]).toBe('없음'); expect(cell('temp')[0]).toBe('없음');
+    expect(cell('mode')[0]).toBe('모름'); expect(cell('battery')[0]).toBe('–'); expect(cell('temp')[0]).toBe('–');
     for (const k of ['mode', 'battery', 'temp']) expect($(`[data-cell="${k}"]`)!.hasAttribute('data-empty'), k).toBe(true);
     expect(box.querySelector('.hdr')!.textContent).not.toMatch(/모드 확인 못 함|최고 관절 온도|배터리|끊김없음/);
-    expect($('[data-u4-walk]')!.textContent).toBe('모름'); expect($('[data-u4-walk]')!.getAttribute('data-u4-walk')).toBe('none');
+    expect($('[data-u4-walk]')!.textContent).toBe('–'); expect($('[data-u4-walk]')!.getAttribute('data-u4-walk')).toBe('none');
     zoomIn();
     for (const k of ['mode', 'link', 'battery', 'temp']) expect(row(k)[1], k).toBe('');
     expect(row('mode')[0]).toBe('모름'); expect($('[data-zc="mode"]')!.hasAttribute('data-empty')).toBe(true);
@@ -1111,9 +1112,9 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
     expect($('[data-u4-keys] .khint')).toBeNull();   // 접힘 · 그 자리가 알림 섬 한 몸이면 알림 글(W118)
     expect(box.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBeLessThanOrEqual(1);
-    expect(box.querySelector('.right')!.textContent!.split('서버가 이 로봇의 웹 조종을 허용하지 않았습니다').length - 1).toBe(1);
+    expect(box.querySelector('.right')!.textContent!.split('웹 조종 꺼짐').length - 1).toBe(1);
     expect($('[data-u4-act-why]')).toBeNull();
-    expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
+    expect($('.deck')!.textContent).not.toContain('웹 조종 꺼짐');   // 아래 동작 줄 위 중복 없음
     act(() => root?.unmount()); box.remove();
     mount('u-park', NODRIVE);
     window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -1123,7 +1124,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
   it('4(W95 · GUARD 208d5a68 1 · 2): 정지 잠김 · 웹 조종 허용 안 됨 → 정지 위 까닭 상자 · 꺼진 재개 없음 · 「조종 시작」 만 흐림 · 까닭 글은 한 곳 · 보통 칸 · 큰 보기 모두', () => {
     mount('u-park', NODRIVE); serve('r7');
     act(() => push('r7', { latched: true, stop_applied: false }));
-    const why = '서버가 이 로봇의 웹 조종을 허용하지 않았습니다';
+    const why = '웹 조종 꺼짐';   // W133(mai 04:17)
     const once = () => box.textContent!.split(why).length - 1;   // W111: 까닭은 알림 섬(로봇 탭은 3D 칸 위 · .right 밖)
     expect($('[data-u4-resume-wait]')).toBeNull(); expect($('.vwhy')).toBeNull(); expect($('[data-u4-unlock-off]')).toBeNull();
     expect($('.views .vstop')).not.toBeNull();
@@ -1200,7 +1201,7 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
   });
   it('권한 없음(웹 조종 허용 안 됨): 펼침 글 = 동작 단추와 같은 지금 글', () => {
     mount('u-park', NODRIVE); serve('r7');
-    key('keydown', 'ArrowUp'); expect(peek()).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.'); key('keyup', 'ArrowUp');
+    key('keydown', 'ArrowUp'); expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1); key('keyup', 'ArrowUp');   // W133(mai 04:17): 잠금 줄 꼬리에 있으면 펼침 글을 또 쓰지 않음 · 섬 한 곳
   });
   it('키 줄 펼침 꼴 없음(알림 섬 한 자리 · GUARD d7ad3456) · 새 글 영어 있음', () => {
     expect(u4css).not.toContain('.keys.peek'); expect(en(PEEK_START)).toBe('Press Start driving first');
@@ -1296,10 +1297,10 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
   it('조종 중 이 화면 소켓이 닫힘 = 섬 한 줄 「서버 연결 끊김 · 조종 끝」(W133 · GATE R-11: 서버 줄 꼬리)(일반 서버 끊김 글 없음) · 다시 이으면 「조종 시작」', () => {
     driving();
     act(() => { w.drop(1006); }); tick(50);
-    expect($('[data-drive-line="link"] .ihead')!.textContent).toBe('서버 연결 끊김 · 조종 끝'); expect(note()).toBe('');
+    expect($('[data-drive-line="link"] .ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중'); expect(note()).toBe('');   // mai 03:56: 끊김은 서 있기만 · 다시 붙으면 계속
     expect($('[data-u4-alert]')!.textContent).not.toContain(SD_NOTE.link);
     expect(box.textContent).not.toContain('[조종 시작]부터');
-    expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(1);   // 섬에 한 줄
+    expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(0);   // 섬에는 「조종 끝」 없음(종에만)
     expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
     expect(begin().getAttribute('data-u4-drive')).toBe('take');

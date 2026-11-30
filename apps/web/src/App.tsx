@@ -18,7 +18,10 @@ import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleet
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip, chipCut } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot, useDepthCtl, useStopSwap } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopLatched, stopWaiting, useBandSlot, useDepthCtl, useStopSwap } from './drive';
+import { LATCH_LINE } from './stopcopy';
+/** 머리줄 조종 칩 로봇(W133 · mai 03:56): 내 조종권 + 서버 끊김으로 화면에서 비운 조종권(cutWhy link · 끊긴 동안만). 끊김은 서 있기만 · 같은 사람이 다시 붙으면 계속이라 칩은 회색으로 남김 */
+const chipPool = <R extends { id: string }>(pool: R[]) => pool.filter((r) => { const l = rt.get(r.id); return !!l.lease || (l.cutWhy === 'link' && rt.link().at !== 'open'); });
 import { sim, simStopHold, useSim } from './phone';
 import { appDown } from './chunkreload';
 import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
@@ -602,6 +605,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
             {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
           : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
+          : u1 && stopLatched(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-u1-latch>{LATCH_LINE}</span>   // 폰 정지 잠금 = PC 와 같은 한 줄(W133 · mai 03:56)
           : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>
@@ -693,8 +697,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>{`모두 재개 (${resGo} 대)`}</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
-        chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
-          cut={chipCut(pool.filter((r) => !!rt.get(r.id).lease).map((r) => rt.get(r.id).state?.connection ?? null), rt.link().at)} />}
+        chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={chipPool(pool).map((r) => r.name)}
+          cut={chipCut(chipPool(pool).map((r) => rt.get(r.id).state?.connection ?? null), rt.link().at)} />}
         menu={<>{logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}<ThemeNav /></>} />
       {/* 정지 고르기: 제 겹(.ap-pick)만 알림 위로. 화면 겹(.ap-in · 옛 탭 .old 는 불투명 본문)은 올리지 않음(Codex a58b14f9 P2) · 머리줄 바로 뒤(본문보다 앞 · 읽는 차례 · Codex P2) */}
       {pickEl && <div className={`fh ap-in ap-pick${light ? ' light' : ''}`}>{pickEl}</div>}

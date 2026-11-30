@@ -90,7 +90,7 @@ const STREAM = new Set<SensorKey>(['cam_fps', 'lidar_hz', 'depth_fps']);
 export type Dot = 'ok' | 'slow' | 'none';
 /** rec = 화면이 받는 값 · rob = 로봇 값(글). recMiss · robMiss = 그 칸이 비었을 때 글. pair = 두 칸 꼴 */
 export type SensorRow = Row & { dot: Dot; pair: boolean; rec: string | null; rob: string | null; recMiss: string; robMiss: string };
-export const NONE = '없음';
+export const NONE = '–';   // W133(mai 03:56): 빈 상태 글 없음 · 값 없으면 줄표 하나
 export function sensorRows(s: St, sim = false, rx?: Rx): SensorRow[] {
   const { chips, rest } = metricRows(s, sim, rx), all = [...chips, ...rest];
   return SENSOR_ROWS.map((k) => {

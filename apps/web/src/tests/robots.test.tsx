@@ -1003,7 +1003,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     act(() => FakeWS.last.recv(state('r-n', { battery: null, location: null, devices: [] })));
     await detail('Go2-N');
     expect([dl('위치'), dl('장치')]).toEqual(['위치 없음', '장치 정보 없음']);
-    expect($('.u4 [data-cell="battery"]')!.textContent).toBe('없음');   // W124: 값이 없으면 덧말 「배터리」 없음
+    expect($('.u4 [data-cell="battery"]')!.textContent).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // W124: 값이 없으면 덧말 「배터리」 없음
     const s = await settings();
     expect(s.textContent).toContain('담당 없음 · 담당자 바꾸기');
     expect(s.querySelector('[data-assign-owner]')).not.toBeNull();   // 총괄: 담당 없는 실기에 담당 지정(옛 서랍 AssignOwner)

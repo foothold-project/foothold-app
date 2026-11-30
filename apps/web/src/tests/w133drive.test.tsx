@@ -84,7 +84,7 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(drive().textContent).toBe('조종 시작');
     take();
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');
-    expect(drive().textContent).toBe('조종 놓기');
+    expect(drive().textContent).toBe('조종 끝내기');
     expect($('[data-u4-letgo]')).toBeNull();
     expect($$('[data-u4-drive]').length).toBe(1);
     expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
@@ -102,7 +102,7 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(w.of('unlock').length).toBe(1);
     expect(w.of('lease.release').length).toBe(0);
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');
-    expect(drive().textContent).toBe('조종 놓기');
+    expect(drive().textContent).toBe('조종 끝내기');
     expect($$('[data-u4-drive]').length).toBe(1);
   });
 });
@@ -169,8 +169,61 @@ describe('W133 (7) 서버 끊김 섬 = 한 줄(GATE R-11)', () => {
     act(() => { push('r7', { latched: false }); }); take();
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');
     act(() => { w.drop(1006); }); tick(100);
-    expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 조종 끝');
+    expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중');   // mai 03:56: 끊김은 서 있기만 · 같은 사람이 다시 붙으면 계속 → 「조종 끝」 아님
     const rows = $$('.isle .irow').map((x) => x.textContent ?? '');
-    expect(rows.filter((t) => t.includes('조종 끝'))).toHaveLength(1);
+    expect(rows.filter((t) => t.includes('조종 끝'))).toHaveLength(0);
+  });
+});
+
+// W133 이어서(mai 03:56 · 07ba6f66 돌려보냄) 시험 셋:
+// 13 조종 중 서버 1006 → 섬 「서버 연결 끊김 · 다시 연결 중」 한 줄(「조종 끝」 없음) · 머리줄 조종 칩 회색 · 연결 칸 글 없음(아이콘 · aria-label 「서버 연결 안 됨」)
+// 14 끊긴 뒤 머리 칩 · 센서 표 · 아래 줄 · 큰 보기 카드에 「없음」 · 「관절값 없음」 글 없음(값 없으면 「–」) · 걷기 모드 칸 「모름」 은 둠(W121)
+// 15 이름 하나: 내 조종 = 「조종 끝내기」 · 그 밖 = 「조종 시작」
+describe('W133b (1) 조종 중 서버 끊김 = 「다시 연결 중」 · 연결 칸 아이콘만', () => {
+  it('조종 중 1006 → 서버 줄 그대로 · 조종 끝 줄 없음 · 칩 회색 · 연결 칸 글 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); }); take();
+    act(() => { w.drop(1006); }); tick(100);
+    expect($('[data-drive-line="link"] .ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중');
+    expect($$('.isle .irow').map((x) => x.textContent ?? '').filter((t) => t.includes('조종 끝'))).toHaveLength(0);
+    expect($('.livechip')!.classList.contains('cut')).toBe(true);
+    const cell = $('[data-cell="link"]')!;
+    expect(cell.textContent).toBe(''); expect(cell.getAttribute('aria-label')).toBe('서버 연결 안 됨');
+  });
+});
+describe('W133b (2) 빈 상태 글 없음(로봇 탭 · 큰 보기)', () => {
+  it('끊긴 뒤: 머리 칩 · 센서 표 · 아래 줄 · 큰 보기 카드에 「없음」 없음 · 모드 칸 「모름」 은 둠', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(1006); }); tick(100);
+    for (const q of ['[data-cell="battery"]', '[data-cell="temp"]', '[data-u4-metrics]', '.foot']) expect($(q)!.textContent ?? '', q).not.toMatch(/없음|모름/);
+    expect($('[data-u4-walk]')!.textContent).toBe('–');
+    expect($('[data-cell="mode"]')!.textContent).toContain('모름');
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }); tick(100);
+    if ($('[data-u4-zcard]')) for (const k of ['battery', 'temp']) expect($(`[data-zc="${k}"]`)!.textContent ?? '').not.toMatch(/없음/);
+  });
+});
+describe('W133b (나) 이름 「조종 시작 / 조종 끝내기」 하나', () => {
+  it('내 조종 = 「조종 끝내기」', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); }); take();
+    expect(drive().textContent).toBe('조종 끝내기');
+  });
+});
+describe('W133c 웹 조종 안 되는 까닭 = 로봇 연결 먼저(mai 04:17 · app-lx 04:18)', () => {
+  const OFF = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, online: false } : r));
+  it('연결 안 된 실기(에이전트 없음) → 섬 한 줄 「로봇 연결 안 됨」 · 「웹 조종」 까닭 없음', () => {
+    mount('u-park', OFF); serve('r7');
+    act(() => { push('r7', { connection: 'OFFLINE' }); }); tick(100);
+    click(drive()); tick(100);
+    const all = box.textContent ?? '';
+    expect(all).not.toContain('웹 조종');
+    expect($('.isle')!.textContent).toContain('로봇 연결 안 됨');
+    expect(all.split('로봇 연결 안 됨').length - 1).toBe(1);   // 같은 말 두 곳 금지
+  });
+  it('연결됐는데 서버가 막음 → 「웹 조종 꺼짐」 한 줄', () => {
+    mount('u-park', ROBOTS); serve('r7');
+    click(drive()); tick(100); expect(w.of('lease.take').length).toBe(0);
+    expect($('.isle')!.textContent).toContain('웹 조종 꺼짐');   // 잠금 줄 꼬리든 지나가는 줄이든 섬에 한 번
+    expect((box.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);
   });
 });

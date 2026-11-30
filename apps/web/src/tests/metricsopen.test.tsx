@@ -51,12 +51,13 @@ describe('데이터 정보 칸 = 센서 흐름 네 줄(W106 · 팀장 11/30 20:5
   });
   it('회색 안 옴: 낡은 상태 · 끊긴 로봇은 네 줄 모두 회색 「없음」(지어내지 않음)', () => {
     show({ ...ON, metrics: null });
-    expect(dots()).toEqual(['none', 'none', 'none', 'none']); expect(td('cam_fps')).toBe('없음');
+    expect(dots()).toEqual(['none', 'none', 'none', 'none']); expect(td('cam_fps')).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」
     show(null);
     expect(dots()).toEqual(['none', 'none', 'none', 'none']);
   });
   it('영어 머리 글 · 이름 · 빈 칸 글', () => {
-    expect(['센서 흐름', '받는 값 / 로봇 값', '앞 카메라', '라이다', '깊이', NONE, '안 받음'].map((k) => en(k))).toEqual(['Sensor feeds', 'Received / Robot', 'Front camera', 'LiDAR', 'Depth', 'None', 'Not receiving']);
+    expect(['센서 흐름', '받는 값 / 로봇 값', '앞 카메라', '라이다', '깊이', '안 받음'].map((k) => en(k))).toEqual(['Sensor feeds', 'Received / Robot', 'Front camera', 'LiDAR', 'Depth', 'Not receiving']);
+    expect(NONE).toBe('–');   // W133(mai 03:56): 빈 칸은 글 없이 줄표(번역할 글 없음)
   });
 });
 
