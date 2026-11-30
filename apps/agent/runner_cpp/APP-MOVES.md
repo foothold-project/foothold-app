@@ -91,6 +91,8 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 
 넘김 끝의 걸음 선택은 펌웨어 상태로 확인한다 (mai 11/30 23:45). FreeWalk · ClassicWalk 답이 0 이어도 2 초 안에 Classic 은 SportModeState `error_code` 2010, free walk 는 2010 이 아니면서 CheckMode 이름 `mcf` 가 보여야 `FACTORY_GAIT` 이다. 세 번 다 안 되면 `FACTORY_GAIT_FAILED {classic|free_walk, 시도 수}` 를 내고 phase 는 `high` 로 돌아간다. 키 응답 (`STARTED`) 은 엎드리기가 시작된 것만 뜻하므로, 연결 프로그램과 화면은 넘김 결과를 이 두 사건 중 무엇이 왔는지로 판단한다 (실행기 표준 출력 `{"code":...}` 과 trace).
 
+모드 바뀜 알림 (app-lx 11/30 23:56, 팀장 23:50 실측: START 로 걷다 Classic · free walk 로 가면 늘 앉았다 일어서서 바뀜). 실행기가 넘김 키를 받아들이는 순간 `GAIT_CHANGE {gait: classic|free_walk, by: remote|app}` 하나를 내고, 결과는 `FACTORY_GAIT {gait, attempts}` · `FACTORY_GAIT_FAILED {gait, attempts}` · `GAIT_CANCELLED` (앱 STOP) 중 하나로 이어진다. 리모컨으로 시작한 넘김도 같은 사건이 나므로 앱이 모르는 모드 바뀜은 없다. 앉았다 서는 동안 들어온 리모컨 · 앱 키는 지금처럼 무시한다. 이 네 사건과 `FIRMWARE_TOOK_OVER {phase}` · `MODE_WATCH_FAILED {failures}` 는 trace 줄과 실행기 표준 출력 줄 (`{"code":"GAIT_CHANGE","gait":"classic","by":"remote"}` 꼴) 에 같은 칸으로 나온다. 다른 사건의 표준 출력은 전처럼 `{"code":...}` 만.
+
 ## 이중 제어 감시 (mai 11/30 23:45)
 
 START 정책과 순정 동작 재생 중 실행기는 CheckMode 를 약 1 초마다 모드 일꾼에서 읽는다. 이름이 비지 않으면 (순정 폰 앱 등 밖에서 `mcf` 를 다시 고름) 그 틱부터 LowCmd 를 멈추고 `FIRMWARE_TOOK_OVER {phase}` 를 남기며 phase 는 `high` 가 된다. 실행기는 힘을 빼거나 저수준을 되찾지 않는다. 연결 프로그램과 화면은 이 사건 또는 응답 `phase` 가 `policy` 에서 `high` 로 바뀐 것을 보고 «순정이 몸을 가져감» 으로 알린다. 같은 `high` 라도 직전 사건이 `FACTORY_GAIT` · `MODE_HIGH` 이면 실행기가 스스로 넘긴 것이다. CheckMode 실패 · 시간 초과로는 멈추지 않고, 세 번 이어지면 `MODE_WATCH_FAILED` 를 한 번 남긴다.

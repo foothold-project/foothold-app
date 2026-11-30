@@ -147,7 +147,16 @@ struct Events final : Observer {
         last_want = sample.want;
         last_command = sample.command;
     }
-    void event(Tick, Event event, EventInfo) override { seen.push_back(event); }
+    std::vector<std::string> texts;   // EventInfo text per event ("" when none)
+    void event(Tick, Event event, EventInfo info) override {
+        seen.push_back(event);
+        texts.emplace_back(info.text ? info.text : "");
+    }
+    std::vector<std::string> texts_of(Event event) const {
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < seen.size(); ++i) if (seen[i] == event) out.push_back(texts[i]);
+        return out;
+    }
     bool ordered(std::initializer_list<Event> sequence) const {
         auto cursor = seen.begin();
         for (const auto event : sequence) {
@@ -1375,5 +1384,47 @@ int main() {
         require(busy.robot.factory && busy.runner.phase() == Phase::high &&
                     count(busy.events, Event::factory_gait) == 1 && count(busy.events, Event::firmware_took_over) == 0,
                 "handover after a CheckMode in flight");
+    }
+    {
+        // app-lx 11/30 23:56: every factory gait change START begins reports target, who pressed it and result.
+        using Texts = std::vector<std::string>;
+        // Remote START+RIGHT from policy: one GAIT_CHANGE {classic remote}, keys during the sit change nothing,
+        // then FACTORY_GAIT {classic}.
+        Rig remote(true);
+        remote.enter();
+        remote.wait(1500ms);
+        remote.tick(classic);
+        require(remote.runner.phase() == Phase::sitting, "remote handover sits");
+        remote.tick();
+        remote.tick(free_walk);
+        remote.wait(500ms, classic);
+        remote.wait(8s);
+        require(remote.events.texts_of(Event::gait_change) == Texts{"classic remote"} &&
+                    remote.events.texts_of(Event::factory_gait) == Texts{"classic"} &&
+                    remote.events.ordered({Event::gait_change, Event::sit_down, Event::factory_handover,
+                                           Event::mode_high, Event::factory_gait}),
+                "remote gait change reported once with its result; keys during the sit are ignored");
+        // App START+LEFT: GAIT_CHANGE {free_walk app}; the firmware never shows it, FACTORY_GAIT_FAILED {free_walk}.
+        Rig app_rig(true);
+        app_rig.robot.gait_takes = false;
+        AppInput app(app_rig.events, token);
+        app_rig.open(app);
+        app_rig.enter();
+        for (int i = 0; i < 300; ++i) app_rig.app_tick(app);
+        require(acked(app_rig.app_tick(app, {app_rig.key("START+LEFT", "FreeWalk", "g1")}), "STARTED"), "app free walk");
+        for (int i = 0; i < 5000; ++i) app_rig.app_tick(app);
+        require(app_rig.events.texts_of(Event::gait_change) == Texts{"free_walk app"} &&
+                    app_rig.events.texts_of(Event::factory_gait_failed) == Texts{"free_walk"} &&
+                    app_rig.events.texts_of(Event::factory_gait).empty(),
+                "app gait change reported with source and failed result");
+        // From damping (no sit): reported the same way.
+        Rig damped(true);
+        damped.enter();
+        damped.tick(emergency);
+        damped.tick(free_walk);
+        damped.wait(6s);
+        require(damped.events.texts_of(Event::gait_change) == Texts{"free_walk remote"} &&
+                    damped.events.texts_of(Event::factory_gait) == Texts{"free_walk"},
+                "gait change from damping");
     }
 }

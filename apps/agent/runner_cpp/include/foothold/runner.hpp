@@ -21,7 +21,7 @@ enum class Event {
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
     app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch, factory_gait_failed,
-    firmware_took_over, mode_watch_failed
+    firmware_took_over, mode_watch_failed, gait_change
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -50,6 +50,8 @@ struct LowState {
     bool app_stop_pressed = false;
     // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
     bool app_start = false;
+    // This tick's keys include one the app sent (app_input.hpp), not only the physical remote.
+    bool app_key = false;
 };
 struct Estimate {
     float raw_vx;

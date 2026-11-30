@@ -229,6 +229,7 @@ const char* event_name(Event event) {
     case Event::factory_gait_failed: return "FACTORY_GAIT_FAILED";
     case Event::firmware_took_over: return "FIRMWARE_TOOK_OVER";
     case Event::mode_watch_failed: return "MODE_WATCH_FAILED";
+    case Event::gait_change: return "GAIT_CHANGE";
     }
     return "UNKNOWN";
 }
@@ -668,7 +669,7 @@ void Runner::complete_return(Tick now) {
     if (fall_recovery_) observer_.event(now, Event::robot_fall_recovery_stand);
     fall_recovery_ = false;
     if (gait_ != Gait::none) {
-        observer_.event(now, Event::factory_gait);
+        observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic"});
         gait_ = Gait::none;
     }
 }
@@ -706,8 +707,8 @@ void Runner::recover_gait(Tick now) {
         if (result->succeeded) {
             gait_confirming_ = false;
             phase_ = Phase::high;
+            observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
             gait_ = Gait::none;
-            observer_.event(now, Event::factory_gait);
             return;
         }
         if (now < gait_deadline_) {
@@ -1009,6 +1010,11 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             refusal_ = "not_stopped";
         } else if (handover_key) {
             gait_ = pressed(keys, left_button) ? Gait::free_walk : Gait::classic;
+            // Every factory gait change START begins is reported with its target and who pressed it (app-lx
+            // 11/30 23:56): the result follows as FACTORY_GAIT, FACTORY_GAIT_FAILED or GAIT_CANCELLED.
+            const bool classic = gait_ == Gait::classic;
+            observer_.event(now, Event::gait_change, {state.app_key ? (classic ? "classic app" : "free_walk app")
+                                                                    : (classic ? "classic remote" : "free_walk remote")});
             if (phase_ == Phase::policy) {
                 return_after_sit_ = true;
                 sit(now, q, false);

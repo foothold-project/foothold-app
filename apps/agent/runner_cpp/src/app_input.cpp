@@ -243,6 +243,7 @@ void AppInput::apply(Tick now, LowState& state) {
     state.app_stop = stop_;
     state.app_stop_pressed = stop_pressed;
     state.app_start = false;
+    state.app_key = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.velocity || entry.packet.stop) continue;
@@ -256,6 +257,7 @@ void AppInput::apply(Tick now, LowState& state) {
         else {
             state.remote.keys |= entry.packet.keys;
             state.app_start = entry.packet.keys == (start | up);
+            state.app_key = true;
             entry.applied = true;
         }
     }

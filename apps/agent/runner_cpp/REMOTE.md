@@ -30,6 +30,7 @@
 - 앱 · 화면 · 음성 입력 (`--app-port`): 같은 키 · 막대 처리로 들어가고 리모컨이 늘 우선이다 (APP-MOVES.md).
 - 앱 STOP 과 리모컨 (팀장 11/30 23:15 결정, 11/28 규칙을 대체): 손에 쥔 리모컨이 이긴다. 앱 STOP 잠금 중이라도 막대를 움직이면 로봇이 막대를 따른다. 손을 떼면 서고 (목표 0), 앱 잠금은 그대로라 앱 속도는 해제 묶음 전까지 무시된다. 앱에서 온 움직임 (화면 · 키보드 · 모바일 · 음성 · 임무 · 정책 명령) 은 앱 STOP 한 번이면 바로 0. 리모컨 L2+B · L2+A 등 키와 잠금 중 START 거절은 전과 같다 (APP-MOVES.md 5 번).
 - 순정 걸음 확인 (mai 11/30 23:45): start+왼쪽 · 오른쪽 넘김 끝의 FreeWalk · ClassicWalk 는 SDK 답 0 만으로 성공이라 하지 않는다. 답 0 뒤 2 초 동안 0.2 초마다 펌웨어 상태를 본다. Classic 은 SportModeState `error_code` 2010, free walk 는 2010 이 아니고 CheckMode 이름이 `mcf` (펌웨어 1.1.15 는 `mode` · `gait_type` 이 늘 0 이라 이 값을 쓴다 · 11/30 실측). 보이면 `FACTORY_GAIT`, 세 번 해도 안 보이면 `FACTORY_GAIT_FAILED {classic|free_walk, 3}` 을 남기고 순정 모드에 선 채 둔다 (걸음은 모름). 2 초 · 0.2 초는 실기에서 재지 않은 값.
+- 모드 바뀜 알림 (app-lx 11/30 23:56): start+왼쪽 · 오른쪽이 받아들여지면 `GAIT_CHANGE {gait, by: remote|app}`, 끝에 `FACTORY_GAIT` · `FACTORY_GAIT_FAILED` · `GAIT_CANCELLED` 중 하나. 앉았다 서는 동안 키는 무시 (전과 같음). 칸은 APP-MOVES.md.
 - 이중 제어 감시 (mai 11/30 23:45): START 정책 · 순정 동작 재생 중 모드 일꾼이 CheckMode 를 약 1 초마다 읽는다 (제어 고리는 기다리지 않음 · 1 초는 CheckMode 시간 한도와 같음). 이름이 비지 않으면 (순정 폰 앱 등이 `mcf` 를 다시 고름) 그 결과를 받은 틱부터 LowCmd 를 내지 않고 (`owned` 거짓) `FIRMWARE_TOOK_OVER {그때 phase}` 하나를 남긴 뒤 phase `high` 로 둔다. 힘 빼기 · 저수준 되찾기는 하지 않는다 (펌웨어가 쥔 몸에 저수준을 섞지 않는 것이 목적). CheckMode 실패 · 시간 초과는 멈출 까닭이 아니다. 세 번 이어 실패하면 `MODE_WATCH_FAILED {3}` 을 한 번 남기고, 성공하면 다시 센다. 다시 START 하려면 위 + start.
 - L2+X 일으키기는 START 에 없다 (넘어지면 자동으로 순정 RecoveryStand).
 - 넘어짐 (중력 z > -0.5 가 0.5 s): 힘 뺌 → 순정 → RecoveryStand.
