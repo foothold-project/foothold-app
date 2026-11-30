@@ -34,10 +34,16 @@ CASES = {
     'slam_cancel': (SESSIONS, lambda s: (f"/api/v1/robots/{s['robots']['mine']}/slam/cancel", {'session_id': str(uuid4())})),
     'offer_send': ('LOCK TABLE pairing_offers IN ACCESS EXCLUSIVE MODE',
                    lambda s: (f'/api/v1/pairing/offer/{uuid4()}/send-to-phone', {'code': 'A' * 24})),
+    # reviewer R2 (c9bfd700): the handover POST reads both robots before any lease or mission gate.
+    # /me reads robots too, so this case probes the loop with /openapi.json (async, no DB) instead.
+    'handover': ('LOCK TABLE robots IN ACCESS EXCLUSIVE MODE',
+                 lambda s: (f"/api/v1/robots/{s['robots']['mine']}/mission/handover",
+                            {'to_robot_id': str(s['robots']['theirs']), 'lease_id': str(uuid4())})),
 }
+PROBE = {'handover': '/openapi.json'}
 
 
-@pytest.mark.parametrize('case', ['slam_start', 'slam_save', 'slam_pause', 'slam_cancel', 'offer_send'])
+@pytest.mark.parametrize('case', ['slam_start', 'slam_save', 'slam_pause', 'slam_cancel', 'offer_send', 'handover'])
 def test_me_answers_while_write_waits_on_lock(seeded, tmp_path, case):
     lock, target = CASES[case]
     with server_process(seeded, tmp_path) as server:
@@ -54,8 +60,8 @@ def test_me_answers_while_write_waits_on_lock(seeded, tmp_path, case):
             writer.start()
             time.sleep(.5)  # the write is now waiting on the held lock
             started = time.monotonic()
-            status = _call(http + '/api/v1/me', access, 1)
+            status = _call(http + PROBE.get(case, '/api/v1/me'), access, 1)
             elapsed = time.monotonic() - started
             blocker.rollback()
         writer.join(30)
-        assert status == 200 and elapsed < 1, f'/me {status} after {elapsed:.2f} s while {case} waited on a lock'
+        assert status == 200 and elapsed < 1, f'{PROBE.get(case, "/me")} {status} after {elapsed:.2f} s while {case} waited on a lock'
