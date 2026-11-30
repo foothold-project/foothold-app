@@ -24,7 +24,7 @@ import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
-import { BODY_CHECK, NO_SIGNAL, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
+import { NO_SIGNAL, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
@@ -108,7 +108,7 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 /** 조종 단추 글: 내 조종권 = 「조종 중」(리모컨 우선이어도 조종권은 내 것) · 그 밖 = 「조종 시작」.
  *  D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만 — 조종 단추는 조종만 */
 /** 조종 단추 이름: 쥐고 있으면 누르면 끝나는 일 그대로(팀장 · mai 11/30 01:38 「조종 중」 이 상태처럼 보임). 영어는 사전 End control */
-export const driveLabel = (o: { mine: boolean }) => (o.mine ? '조종 끝내기' : '조종 시작');
+export const driveLabel = (o: { mine: boolean }) => (o.mine ? LETGO : '조종 시작');   // W133(mai 03:14): 쥐면 같은 자리 「조종 놓기」
 export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
 /** 시안 u4_1 「끌어서 돌려 보기」 아이콘 · 시점 바꾸기 화살 */
@@ -391,7 +391,8 @@ function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor =
 }
 /** 로봇 탭 카메라 · 라이다 칸(W124 · mai 01:39): 로봇 상태 확인 중(BODY_CHECK) 까닭은 덧줄로 쓰지 않고 「카메라 신호 없음」 · 「라이다 신호 없음」 만.
  *  다른 까닭(끊김 · 거절 · 랜선)은 그대로. 받는 쪽(drivemedia) · 폰 · 관제 첫 연결 단계 글은 손대지 않음 */
-const useQuiet = (f: DriveFeed) => useMemo(() => (f.why === BODY_CHECK ? { ...f, why: '' } : f), [f]);
+//  W133(mai 03:28 · GUARD c1fa8b59): 까닭과 상관없이 한 줄(받지 못하는 동안의 까닭 덧줄 · 「로봇에서 영상을 받지 못하고 있습니다」 등은 지움)
+const useQuiet = (f: DriveFeed) => useMemo(() => (f.state !== 'live' && f.why ? { ...f, why: '' } : f), [f]);
 /** 지도가 없는 현장(로봇 위치에 지도 판이 없음): 빈 검은 칸 대신 할 일 한 줄(팀장 23:07) */
 export const NO_MAP_HERE = '이 현장 지도 없음 · 지도 탭에서 스캔';
 const NoMap = () => <div className="mapv nomap" role="status" data-u4-nomap><span>{NO_MAP_HERE}</span></div>;
@@ -411,13 +412,13 @@ export const voiceCard = (m: string) => { const g = /^들린 말: 「(.*)」 · 
 export const VOICE_CARD_MS = 6000;
 export const MODE_NEED_DRIVE = '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.';
 const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => <div className="dv-video" role="img" aria-label={ch === 'rgb' ? '카메라' : '깊이 카메라'} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
-  <span style={{ padding: 12, textAlign: 'center' }}>{why ? `${NO_SIGNAL[ch]} · ${why}` : NO_SIGNAL[ch]}</span></div>;
+  <span style={{ padding: 12, textAlign: 'center' }}>{why && ch === 'depth' ? `${NO_SIGNAL[ch]} · ${why}` : NO_SIGNAL[ch]}</span></div>;   {/* 카메라 칸 = 「카메라 신호 없음」 한 줄(W133 · mai 03:28) · 깊이는 그대로 */}
 /** sim = 시뮬 · 데모(r.sim): 서버가 깊이를 보내지 않아 받기 칸 대신 이름 붙은 빈칸(D7 · 소켓도 열지 않음 — drivemedia SIM_CH) · see = 조종 관문 없이 보기(s20) */
 const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
   : sim && simMedia.on ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth data-u4-depth-none><span style={{ padding: 12, textAlign: 'center' }}>{SIM_DEPTH_NONE}</span></div>
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
-const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : see ? `${NO_SIGNAL.lidar} · ${FIELD_LATER}` : `${NO_SIGNAL.lidar} · ${VIEW_ONLY}`} bare compact={compact} />;
+const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : NO_SIGNAL.lidar} bare compact={compact} />;
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
@@ -664,6 +665,8 @@ const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← 
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
 /** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
 /** 동작 단추 글(상태 낱말과 같은 한국어 · 영어는 EN_ACTION) */
+/** 정지 자리 힘 빼기 단추 글(W133 · mai 03:14): 한국어 = 「힘 빼기」 하나(폰 W128 과 같음) · 영어판은 Damping 그대로 */
+const DampFace = () => (useLang() === 'en' ? <>Damping<small>엎드려 힘 빼기</small></> : <>힘 빼기</>);
 export const ActLabel = ({ t }: { t: string }) => (useLang() === 'en' && EN_ACTION[t] ? <span translate="no">{EN_ACTION[t]}</span> : <>{t}</>);
 export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? <span translate="no">{ONE_EN[t]}</span> : <>{t}</>);
 /** 키 줄(#18 · 조정 22:07): 넘쳐 두 줄로 접히면 줄 첫 칸에 data-line-start → 그 칸 앞 구분점 「·」 을 숨김(같은 줄 사이에만 점) */
@@ -1431,7 +1434,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>;
   const stopSlot = latched ? <div className="vslot" data-u4-restart>
         {returnOp.on && pausedRun && <button type="button" className="vgo" onClick={() => openRestart('return')} aria-disabled={lentWhy ? true : undefined} aria-busy={unlockBusy || undefined} title={lentWhy || undefined} data-u4-return data-a23="return">복귀</button>}
-        {dampShown ? <button type="button" data-go="u4_10_restart" className="stop damp" onClick={damp} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-damp><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Damping<small>엎드려 힘 빼기</small></button>
+        {dampShown ? <button type="button" data-go="u4_10_restart" className="stop damp" onClick={damp} aria-disabled={lentWhy ? true : undefined} title={lentWhy || undefined} data-u4-damp><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg><DampFace /></button>
           : <div className="vstop stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-sd-stop="u4" {...d.stopPress} style={{ position: 'relative', right: 'auto', bottom: 'auto', width: 'auto' }}>
             <svg className="ic" viewBox="0 0 24 24" style={{ width: '26px', height: '26px' }}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>정지<small>Space</small></div>}
       </div> : stopBtn;
@@ -1533,7 +1536,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄 오른쪽 끝 「핫스팟으로 바꾸기」(W118 이 위 띠를 섬으로 옮길 때 빠짐 · W123 되살림): u11 HotBtn 과 같은 조건(줄 link) · 같은 동작(안내 펼침 · 닫음)
   const hotOn = line?.at === 'link', [hotOpen, setHotOpen] = useState(false);
   useEffect(() => { if (!hotOn) setHotOpen(false); }, [hotOn]);
-  const lineTxt = lineShort(line, rt.link().short), lineTone: IslandTone = line?.at === 'link' ? 'warn' : line?.at === 'handed' ? 'done' : 'lease';
+  // 서버 줄 = 섬 한 줄(W133 · GATE R-11 · mai 03:40): 조종 중 끊겨 「연결 끊김 · 조종 끝」 알림이 떠 있으면 그 사실을 서버 줄 꼬리로(끊김 = 「서버 연결 끊김 · 조종 끝」 · 거부 = 거부 줄 · 조종 끝) · 따로 줄 없음
+  const cutOnLink = line?.at === 'link' && !!inote && inote.title === DRIVE_CUT, line0 = lineShort(line, rt.link().short);
+  const lineTxt = cutOnLink ? (line0 === SERVER_OFF ? `${SERVER_OFF.split(' · ')[0]} · 조종 끝` : `${line0} · 조종 끝`) : line0, lineTone: IslandTone = line?.at === 'link' ? 'warn' : line?.at === 'handed' ? 'done' : 'lease';
   const ansFail = l.answerFail, ansLine = ansFail ? (ansFail.code === 'TIMEOUT' || ansFail.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[ansFail.accept ? 'accept' : 'reject'] : '';
   const warnRows = !!(lostLine || ansLine);
   // 주의 줄이 위 줄(끊김 · 정지 · 지나가는 알림)과 같은 제목이면 뺌(W118: 「로봇 연결이 끊겼습니다 · 다시 연결되면 조종 시작을 누르세요」 아래 「로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요」)
@@ -1541,7 +1546,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const leadHeads = new Set([offTag, lostLine, lineTxt, inote ? inote.title : '', d.stopLine?.text ?? ''].filter(Boolean).map((t) => headKey(t as string)));
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
-  const inoteDup = !!inote && ((!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (stopTag === LATCH_LINE || lockTag === LATCH_LINE)));   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
+  const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (stopTag === LATCH_LINE || lockTag === LATCH_LINE)));   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
@@ -1569,11 +1574,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (a.w !== b.w || a.h !== b.h) islandMorph(el, a, b, b.w * b.h > a.w * a.h);
   });
   // 「조종 시작」(잠금 풀고 조종)은 섬 오른쪽 끝 한 자리(W118 round 2b · 팀장 01:06)
-  const isleGo = holdEl && relatch && can && !lentWhy ? <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go>{driveLabel({ mine: false })}</button> : null;
+  // 내 조종 · 잠김이면 이 단추가 잠금 풀기 자리(W133: 아래 조종 단추는 「조종 놓기」) → 빌린 조종 막음(lentWhy)이어도 보이고 누르면 까닭 · 풀기 표시(data-u4-drive-unlock)는 여기
+  const isleGo = holdEl && relatch && can && (!lentWhy || mine) ? <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go data-u4-drive-unlock={mine || undefined} data-a23={mine ? 'resume' : undefined}
+    aria-disabled={(mine && !!lentWhy) || undefined} aria-busy={(mine && (unlockGo != null || unlockBusy)) || undefined} title={(mine && lentWhy) || undefined}>{driveLabel({ mine: false })}</button> : null;
   const isleInner = <><div className="ibody">
     <div className="irows">
       {isleLead ? <>
-        {lineTxt && <div className="irow" data-tone={lineTone} data-drive-line={line!.at}>{ISLE_IC[lineTone]}<div className="itx" role="status"><IsleText t={lineTxt} />
+        {lineTxt && <div className="irow" data-tone={lineTone} data-drive-line={line!.at}>{ISLE_IC[lineTone]}<div className="itx" role="status"><IsleText t={lineTxt} one={line!.at === 'link'} />
           {hotOn && hotOpen && <div id="isle-hotspot" className="ihot" data-hotspot-guide><HotSteps /></div>}</div>
           {hotOn && <button type="button" className="ibtn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>}{/* 옛 머리줄 빨간 띠의 「다시 연결」(W126 · 띠를 섬 한 줄로 합침) */}
           {hotOn && <button type="button" className="ibtn" aria-expanded={hotOpen} aria-controls="isle-hotspot" data-hot onClick={() => setHotOpen(!hotOpen)}>{HOT_LABEL}</button>}</div>}
@@ -1602,12 +1609,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const infoEls = <>{qrInfo}{remoteWalk}</>;
   const hasInfo = !!(qrInfo || remoteWalk);
   const ctlBtns = <>
-        <div className={`g dk btn${mine && !relatch ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={relatch || undefined} data-a23={relatch ? 'resume' : undefined} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy || !!next)) || (relatch && !!lentWhy) || undefined} aria-busy={unlockGo != null || unlockBusy || undefined} title={(relatch && lentWhy) || driveWhy || undefined}
-          onClick={driveClick}>
-          <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine: mine && !relatch })}</div>
-        {/* mai 18:18 (1): 정지 잠김 중 내 조종권이면 주 단추(「조종 시작」 = 풀고 조종) 아래 작은 「조종 놓기」 · 조종권을 놓을 길은 늘 있음(반납 길은 「조종 끝내기」 와 같음) */}
-        {mine && relatch && <div className="g dk btn letgo" role="button" tabIndex={0} data-u4-letgo onClick={() => { d.zero(); rt.release(r.id); if (zoom) flip(false); }}
-          onKeyDown={(e) => { if (e.key === 'Enter') { d.zero(); rt.release(r.id); if (zoom) flip(false); } }}>{LETGO}</div>}
+        {/* 조종 단추 한 자리(W133 · mai 03:14): 조종권 없음 = 「조종 시작」(잠금이면 풀고 조종) · 내 조종 = 「조종 놓기」(잠금이어도 같은 자리 · 옛 아래 작은 letgo 없앰 · 잠김 중 놓기는 letgo 와 같은 길 endDrive · 임무 고르기 창 없음). 잠금 풀기는 섬 「조종 시작」(isleGo · LATCH_LINE) */}
+        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={(!mine && relatch) || undefined} data-a23={!mine && relatch ? 'resume' : undefined} aria-disabled={mine ? (!can && !relatch) || undefined : !can || d.off || !!d.takeWhy || !!next || (relatch && !!lentWhy) || undefined} aria-busy={(!mine && (unlockGo != null || unlockBusy)) || undefined} title={(!mine && relatch && lentWhy) || driveWhy || undefined}
+          onClick={mine && relatch ? endDrive : driveClick}>
+          <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine })}</div>
         {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
           const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
           const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)

@@ -13,10 +13,13 @@ export function barChipText(o: { at: 'link' | 'remote' | 'ask' | 'handed' | null
   return !o.driving.length ? null : o.driving.length > 1 ? `${o.driving[0]} 외 ${o.driving.length - 1} 대 조종 중` : `${o.driving[0]} 조종 중`;
 }
 /** 머리줄 칩(App PcBar 자리): 로봇 탭에서 보는 로봇(robot)의 u11 한 줄 상태 + 내 조종권 로봇들 */
-export function BarChip({ robot, me, driving }: { robot: Robot | null; me: string; driving: string[] }) {
+/** 머리줄 조종 칩 흐림 조건(W133): 서버 연결 끊김 · 거부, 또는 내 조종권 로봇이 모두 ONLINE 아님 */
+export const chipCut = (conns: (string | null)[], link: string) => link === 'lost' || link === 'denied' || (conns.length > 0 && conns.every((c) => c !== 'ONLINE'));
+/** cut = 칩의 로봇이 연결 끊김(서버 · 로봇): 조종권은 끊김에도 남으므로 글은 그대로 · 회색으로 흐림(W133 · mai 03:28 · 끊김 사실은 섬 한 곳) */
+export function BarChip({ robot, me, driving, cut = false }: { robot: Robot | null; me: string; driving: string[]; cut?: boolean }) {
   const f = useRobotLine(robot?.id ?? '', me), l = useLive(robot?.id ?? ''), h = l.holder ?? robot?.holder ?? null;
   // 로봇 탭에서 보는 로봇이 정지 잠금이면 그 로봇의 「조종 중」 은 빼고(섬 「정지 잠금 · 조종 시작으로 풀기」 와 어긋남 · mai 02:16 · W127) 남은 내 조종 로봇만
   const shown = robot && l.state?.latched === true ? driving.filter((n) => n !== robot.name) : driving;
   const t = barChipText({ at: robot ? f?.at ?? null : null, name: robot?.name ?? '', holder: h?.type === 'USER' && h.id !== me ? h.name || null : null, driving: shown, isle: !!robot });   // robot = 로봇 탭(섬 있음)
-  return t ? <span className="livechip" role="status" data-driving={shown.join(' ')} data-bar-chip={robot ? (f?.at === 'remote' ? '' : f?.at ?? '') : ''}><i></i>{t}</span> : null;
+  return t ? <span className={`livechip${cut ? ' cut' : ''}`} data-cut={cut || undefined} role="status" data-driving={shown.join(' ')} data-bar-chip={robot ? (f?.at === 'remote' ? '' : f?.at ?? '') : ''}><i></i>{t}</span> : null;
 }

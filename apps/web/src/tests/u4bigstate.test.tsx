@@ -153,10 +153,10 @@ function placed(label: string) {
   if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.matches('[data-u4-keys]') || !!toast.previousElementSibling?.matches('[data-u4-keys],[data-drive-line]'), label).toBe(true); }   // W118 round 2: 큰 보기 알림 = 키 안내 알약 자체(한 몸)
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
-  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
+  for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock]:not([data-u4-isle-go]),[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
   expect($('[data-u4-run-pause]'), label).toBeNull();   // W100 팀장 18:59: 일시정지 단추 없음
   for (const b of $$('[data-u4-resume]')) expect(!!b.closest('[data-u4-zcard] [data-u4-flow]'), `${label}: ${b.textContent}`).toBe(true);   // W100: 이어 하기 = 임무 카드 흐름 줄 재생(이전 · 재생 · 다음)
-  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive],[data-u4-letgo]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
+  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
   expect(order[order.length - 1], label).toBe('stop'); expect(order, label).toContain('drive');

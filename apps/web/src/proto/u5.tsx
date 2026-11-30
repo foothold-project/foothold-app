@@ -312,7 +312,8 @@ const locOf = (f: TileFacts) => stateOf(f.x)?.location ?? (f.x.unknown === 'summ
 /** 정면 온도 칩: 관절 온도가 문턱(heatStage · 60 / 70 °C · 보호 동작)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
 function TempOv({ f }: { f: TileFacts }) {
   const lv = f.hot ? heatStage(f.hot.t, lyingNow(f.x)) : null, col = lv === 'warn' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
-  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{f.hot ? (lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`) : '최고 관절 온도'}</span>;
+  if (!f.hot) return null;   // 값 없는 「최고 관절 온도」 빈 칩은 뺌(W133 · 빈 상태 글 금지)
+  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`}</span>;
 }
 function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string> }) {
   const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
@@ -460,7 +461,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
         return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
       {drop < 2 && f.mission && f.mission.total > 0 && <div className="pg"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></div>}
-      {drop < 1 && <div className="ln">{I(16, IC.pin)}<span data-tile-place>{f.place || NO_PLACE}</span></div>}
+      {drop < 1 && <div className="ln">{I(16, IC.pin, undefined, !f.place)}<span data-tile-place>{f.place}</span></div>}{/* 위치 없음 = 빈 줄(자리 · 높이는 그대로 · 아이콘 숨김 · 빈 상태 글 없음 W133) */}
       {cells && <Sts f={f} />}</div>
   </div>;
 }

@@ -77,7 +77,7 @@ const info = (age = 0.05) => ({ source: 'GO2_DDS', attitude: { roll: 0, pitch: 0
 /** 이 화면의 자리: 조종 시작 단추 · 다시 시작(잠금 해제) · STOP · 조종 붙음 표시 · 끊김 안내 */
 const begin = () => $('[data-u4-drive]')!;
 // W95: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모는 저절로 풀리고(이미 풀렸으면 누를 것 없음) 실기는 확인 창 「풀고 조종 시작」
-const unlock = () => { const b = $('[data-u4-drive="mine"][data-u4-drive-unlock]'); if (b && b.getAttribute('aria-busy') !== 'true' && !$('[data-u4-restart-go]')) click(b); const go = $('[data-u4-restart-go]'); if (go) click(go); };
+const unlock = () => { const b = $('[data-u4-isle-go][data-u4-drive-unlock]'); if (b && b.getAttribute('aria-busy') !== 'true' && !$('[data-u4-restart-go]')) click(b); const go = $('[data-u4-restart-go]'); if (go) click(go); };
 const stop = () => $('.views .vstop');
 const can = () => $('[data-u4-can]');
 const offline = () => $('[data-u4-offline]');
@@ -220,7 +220,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     act(() => { w.recv({ t: 'reply', id: held, ok: true }); w.recv(lease('r7', PARK, 'Llate')); w.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' }); });
     tick(100);
     expect(w.of('lease.release').length).toBe(1);
-    if ($('[data-u4-drive="mine"][data-u4-drive-unlock]')) unlock();   // W95: 남의 조종권 때 같은 단추는 「조종 시작」(받기)이라 누르지 않음
+    if ($('[data-u4-isle-go][data-u4-drive-unlock]')) unlock();   // W95: 남의 조종권 때 같은 단추는 「조종 시작」(받기)이라 누르지 않음
     key('keydown', 'ArrowUp'); tick(300); key('keyup', 'ArrowUp');
     expect(axes().filter((a) => a !== '0,0,0')).toEqual([]);
     expect(w.of('lease.take').length).toBe(1);
@@ -511,10 +511,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(lidarN()).toBe('2');
     act(() => push('r7', FAULT));
     expect(lid.readyState).toBe(3); expect(lidarN()).not.toBe('2');
-    expect($('[data-u4-big="lidar"]')!.textContent).toContain(`${NO_SIGNAL.lidar} · ${BODY_FAULT}`);
+    expect($('[data-u4-big="lidar"]')!.textContent).toContain(NO_SIGNAL.lidar); expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(BODY_FAULT);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     view('rgb');
     expect(chans().size).toBe(0);
-    expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
+    expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133: 한 줄
   });
 
   it('새로고침 직후 그 로봇의 장치 표를 받기 전엔 채널을 열지 않고, 영구 오류 표면 계속 닫아 둔다(RV-442 ①)', () => {
@@ -524,7 +524,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(NO_SIGNAL.rgb); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain(BODY_CHECK);   // W124: 로봇 탭 칸은 「카메라 신호 없음」 만
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
+    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));   // 지도 보기 = 작은 카메라 칸 하나
   });
@@ -545,7 +545,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(media().length).toBe(n); expect($('[data-u4-big="rgb"] img')).toBeNull();
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toContain(`${NO_SIGNAL.rgb} · ${BODY_FAULT}`);
+    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));
   });
@@ -1293,13 +1293,13 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);   // 추론 길 · 두 번째 프레임이 다시 내지 않음
   });
 
-  it('조종 중 이 화면 소켓이 닫힘 = 섬 한 줄 「연결 끊김 · 조종 끝」(일반 서버 끊김 글 없음) · 다시 이으면 「조종 시작」', () => {
+  it('조종 중 이 화면 소켓이 닫힘 = 섬 한 줄 「서버 연결 끊김 · 조종 끝」(W133 · GATE R-11: 서버 줄 꼬리)(일반 서버 끊김 글 없음) · 다시 이으면 「조종 시작」', () => {
     driving();
     act(() => { w.drop(1006); }); tick(50);
-    expect(note()).toBe(DRIVE_CUT);
+    expect($('[data-drive-line="link"] .ihead')!.textContent).toBe('서버 연결 끊김 · 조종 끝'); expect(note()).toBe('');
     expect($('[data-u4-alert]')!.textContent).not.toContain(SD_NOTE.link);
     expect(box.textContent).not.toContain('[조종 시작]부터');
-    expect(($('[data-u4-alert]')!.textContent ?? '').split(DRIVE_CUT).length - 1).toBe(1);   // 섬에 한 줄
+    expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(1);   // 섬에 한 줄
     expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
     expect(begin().getAttribute('data-u4-drive')).toBe('take');

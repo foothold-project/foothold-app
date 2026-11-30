@@ -16,7 +16,7 @@ import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenar
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
-import { BarChip } from './screens/u4/barchip';
+import { BarChip, chipCut } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
 import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot, useDepthCtl, useStopSwap } from './drive';
 import { sim, simStopHold, useSim } from './phone';
@@ -693,7 +693,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>{`모두 재개 (${resGo} 대)`}</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
-        chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)} />}
+        chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
+          cut={chipCut(pool.filter((r) => !!rt.get(r.id).lease).map((r) => rt.get(r.id).state?.connection ?? null), rt.link().at)} />}
         menu={<>{logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}<ThemeNav /></>} />
       {/* 정지 고르기: 제 겹(.ap-pick)만 알림 위로. 화면 겹(.ap-in · 옛 탭 .old 는 불투명 본문)은 올리지 않음(Codex a58b14f9 P2) · 머리줄 바로 뒤(본문보다 앞 · 읽는 차례 · Codex P2) */}
       {pickEl && <div className={`fh ap-in ap-pick${light ? ' light' : ''}`}>{pickEl}</div>}

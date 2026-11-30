@@ -448,8 +448,8 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     expect($('[data-u4-drive-unlock]')).not.toBeNull(); expect(resume()).toBeNull();
   });
-  // W95(팀장 11/30 17:24 2): 내 조종권 · 정지 확인된 잠김이면 이 단추가 「조종 시작」(풀기) · 누르면 풀기 확인 창(조종권은 그대로 · 풀린 뒤 「조종 끝내기」)
-  it('[F13] 정지 잠금(.ctl.dim)에서도 조종 단추는 진짜 클릭을 받음(pointer-events) · 흐림 없음 · 누르면 풀기 창(release 아님)', () => {
+  // W95 → W133(mai 03:14): 내 조종권 · 정지 확인된 잠김이면 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
+  it('[F13 · W133] 정지 잠금(.ctl.dim)에서도 조종 단추는 진짜 클릭을 받음 · 흐림 없음 · 같은 자리 「조종 놓기」 = 반납 · 풀기는 섬 「조종 시작」 → 풀기 창', () => {
     const css = document.createElement('style'); css.textContent = u4css; document.head.append(css);
     try {
       mount('u-park'); serve('r7');
@@ -458,8 +458,10 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(drv.closest('.ctl')!.classList.contains('dim')).toBe(true);
       expect(getComputedStyle(drv).pointerEvents).not.toBe('none');
       expect(getComputedStyle(drv).opacity).toBe('1');
-      expect(drv.textContent).toBe('조종 시작'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(true);
-      click(drv); tick(50);
+      expect(drv.textContent).toBe('조종 놓기'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(false);
+      const go = $('[data-u4-isle-go]')!;
+      expect(go.textContent).toBe('조종 시작'); expect(go.hasAttribute('data-u4-drive-unlock')).toBe(true);
+      click(go); tick(50);
       expect(w.of('lease.release').length).toBe(0); expect($('[data-u4-restart-ask]')).not.toBeNull();
     } finally { css.remove(); }
   });

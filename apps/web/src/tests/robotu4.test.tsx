@@ -300,8 +300,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
-    expect(text($('[data-u4-restart]'))).toBe('Damping엎드려 힘 빼기');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
-    expect($('[data-u4-drive]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-drive]'))).toBe('조종 시작');
+    expect(text($('[data-u4-restart]'))).toBe('힘 빼기');   // W133(mai 03:14): 한국어 = 「힘 빼기」 하나(폰과 같게)   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
+    expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 놓기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127(mai 02:16): 잠금 섬 = LATCH_LINE 한 줄 · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
@@ -329,7 +329,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   // 키 배치(팀장 11-28 17:25): ↑ · W 앞 · ↓ · S 뒤 · ← → 옆걸음 · A D 돌기 · Q E 는 아무 동작 없음. 떼면 0 · 창 흐림에 0
   it('키 뜻: ↑ · W 앞으로 · ↓ · S 뒤로 · ← → 옆걸음 · A D 돌기 · Q E 없음 · 창 흐림이면 0', () => {
     mount('u-park'); serve('r7'); drive();
-    expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');
+    expect(text($('[data-u4-drive]'))).toBe('조종 놓기');   // W133
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
@@ -631,13 +631,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect([...top.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join()).not.toContain('—');
   });
 
-  it('보기만 하는 로봇: 카메라 작은 칸 · 라이다 · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
+  it('보기만 하는 로봇: 카메라 · 라이다 = 「… 신호 없음」 한 줄(W133 · mai 03:28) · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
     mount('u-park'); serve('r7', 'r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음');
     expect($('[data-u4-simtag]')).toBeNull();
     click($('[data-view="lidar"]')!);
-    expect(text($('[data-u4-big="lidar"]'))).toContain('라이다 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
+    expect(text($('[data-u4-big="lidar"]'))).toContain('라이다 신호 없음'); expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇');
     click($('[data-view="depth"]')!);
     expect(text($('[data-u4-big="depth"] [data-sd-depth]'))).toBe('깊이 카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
   });
@@ -711,7 +711,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', [sim, ...ON]); serve('s9', 'r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-01')!);
     expect(text($('[data-u4-big="rgb"]'))).not.toContain('보기만 하는 로봇이라');
-    expect(text($('[data-u4-big="rgb"]'))).toContain('서버 위치 없음');
+    expect(text($('[data-u4-big="rgb"]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     click($('[data-view="lidar"]')!);
     expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇이라');
     click($('[data-view="depth"]')!);
@@ -722,7 +722,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     const sim = { ...ON.find((r) => r.id === 'r7')!, id: 's8', name: 'K-02', sim: true, owner: 'u-park', ownerName: '박OO' } as Robot;
     mount('u-park', [sim, ...ON]); serve('s8', 'r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-02')!);
-    expect(text($('[data-u4-big="rgb"]'))).toContain('서버 위치 없음');
+    expect(text($('[data-u4-big="rgb"]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
   it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
@@ -808,7 +808,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
     expect(text($('[data-u4-simtag]'))).toBe('시뮬 시점');   // 실기 로봇이라도 RGB 없이 3D 대체 그림이면 「시뮬 시점」(Codex P2-5)
-    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음 · 이 브라우저는 3D 를 그리지 못합니다');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
   it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 바닥 표시는 가용 판정(충전 · 점검) 그대로', async () => {
@@ -1459,7 +1459,7 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
     expect($('[data-u4-damp]')!.tagName).toBe('BUTTON'); expect($('[data-u4-damp]')!.getAttribute('type')).toBe('button');
-    expect($('[data-u4-drive-unlock]')!.getAttribute('role')).toBe('button'); expect($('[data-u4-drive-unlock]')!.tabIndex).toBe(0);
+    expect($('[data-u4-drive-unlock]')!.tagName).toBe('BUTTON'); expect($('[data-u4-drive-unlock]')!.tabIndex).toBe(0);   // W133: 풀기 = 섬 「조종 시작」(진짜 button)
     expect(u4css).toContain(':where(.u4 .vslot) button{border:0;padding:0;font-family:inherit;cursor:pointer}');
   });
 
@@ -1513,7 +1513,7 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
   it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
-    expect(driveLabel({ mine: true })).toBe('조종 끝내기');
+    expect(driveLabel({ mine: true })).toBe('조종 놓기');   // W133(mai 03:14): 같은 자리 「조종 놓기」
     expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {
