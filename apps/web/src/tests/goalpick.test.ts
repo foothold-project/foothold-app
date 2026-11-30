@@ -131,3 +131,19 @@ describe('W119 누름 판정(옛 tap 8 px · 0.5 s · PC 우클릭 · 폰 길게
     p.down(ev(t)); p.down(ev({ ...t, pointerId: 2 })); expect(p.fire(1)).toBeNull(); expect(p.fire(2)).toBeNull();
   });
 });
+
+describe('W119 3D 목표점 크기 · 경로 시작(mai 01:13)', () => {
+  it('고리 지름은 화면에서 28 px 아래로 줄지 않음(멀면 세계 반지름을 키움) · 가까우면 그대로', async () => {
+    const { goalScale, GOAL_RING, GOAL_MIN_PX } = await import('../proto/tileview');
+    expect(goalScale(2, 50, 900)).toBe(1);
+    const d = 60, k = goalScale(d, 50, 900), px = (2 * GOAL_RING[1] * k * 900) / (2 * d * Math.tan((50 * Math.PI) / 360));
+    expect(k).toBeGreaterThan(1); expect(px).toBeCloseTo(GOAL_MIN_PX, 5);
+  });
+  it('경로는 로봇 몸 가운데 아래에서 시작 · 지난 몫은 버림', async () => {
+    const { pathFrom } = await import('../proto/tileview');
+    const pts = [{ x: 0, z: 0, y: 0 }, { x: 2, z: 0, y: 0 }, { x: 2, z: 2, y: 0 }];
+    expect(pathFrom(pts, { x: 1.5, z: 0.1, y: 0.1 })).toEqual([{ x: 1.5, z: 0.1, y: 0.1 }, { x: 2, z: 0, y: 0 }, { x: 2, z: 2, y: 0 }]);
+    expect(pathFrom(pts, { x: 2.1, z: 1, y: 0 })).toEqual([{ x: 2.1, z: 1, y: 0 }, { x: 2, z: 2, y: 0 }]);
+  });
+});
+

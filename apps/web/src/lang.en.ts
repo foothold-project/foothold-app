@@ -1646,6 +1646,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^답 기다림 (\d+) 초$/, (m) => `Waiting ${m[1]} s`],
   [/^(.+) 님에게 조종권 넘김$/, (m) => `Control handed to ${m[1]}`],
   [/^목표점으로 가는 중 · 남은 ([\d.]+) m$/, (m) => `Going to the goal · ${m[1]} m left`],   // W119
+  [/^목표점 (\d+)\/(\d+) · 남은 ([\d.]+) m$/, (m) => `Goal ${m[1]}/${m[2]} · ${m[3]} m left`],   // W119 판 1.2 여러 점
+  [/^목표점 (\d+)\/(\d+)$/, (m) => `Goal ${m[1]}/${m[2]}`],
   // W108 임무 넘기기(screens/u4/handover.tsx)
   [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],
   [/^넘기면 (.+) [은는] 충전 자리로 갑니다$/, (m) => `After handing over, ${m[1]} goes to the charger`],

@@ -1,7 +1,9 @@
-// 목표점 보내기 · 취소 · 상태 한 곳(W119). 약속 = app-lx /home/jay/data/foothold/GOAL-API-1201.md 판 1.1(00:42).
+// 목표점 보내기 · 취소 · 상태 한 곳(W119). 약속 = app-lx /home/jay/data/foothold/GOAL-API-1201.md 판 1.2(01:10 · 여러 점 · 도착은 잠금 아님).
 // 이름 · 모양이 바뀌면 이 파일만 고친다. 찍기 규칙은 goalpick.ts, 그림은 robotu4(지도 칸 · 큰 보기 3D)와 proto/tileview.
-//  화면 → 서버: {t:'goal', robot_id, robot, lease_id, goal_id, frame, map_version_id, floor_id, x, y, yaw} · {t:'goal.cancel', robot_id, robot, goal_id}
-//  서버 → 화면: {t:'goal.state', robot_id, goal_id, state, reason, path, remaining_m, policy} · 거절 = t:'reply' ok:false error.code(id 없으면 goal_id 로 짝)
+//  화면 → 서버: {t:'goal', robot_id, robot, lease_id, goal_id, frame, map_version_id, floor_id, x, y, yaw, append} · {t:'goal.cancel', robot_id, robot, goal_id}
+//  서버 → 화면: {t:'goal.state', robot_id, goal_id, state, reason, path, remaining_m, policy, marks, index} · 거절 = t:'reply' ok:false error.code(id 없으면 goal_id 로 짝)
+//  이어 찍기(옛 main.js addMark: 가는 중에 또 찍으면 마지막 목적지 뒤에 줄 세움 · 옛 selftest appendedGoal) = 가는 중(moving)에 찍으면 append:true.
+//  목록 goal_id 는 처음 것 하나 · 이어 붙인 요청의 goal_id 는 거절 짝 맞춤에만 씀(판 1.2).
 // STOP · 리모컨 먼저 · 정지 잠금 · 조종권 규칙이 늘 이긴다: 화면은 STOP(새 STOP 차례) · 잠금 · 조종권 잃음을 보면 서버 답을 기다리지 않고 목표를 지운다.
 import { useSyncExternalStore } from 'react';
 import { rt } from './rt';
@@ -9,11 +11,14 @@ import type { IslandTone } from './proto/toasts';
 
 export type GoalState = 'sent' | 'planning' | 'moving' | 'arrived' | 'cancelled' | 'failed';
 export type GoalFrame = 'map' | 'odom';
+/** 찍은 점 하나(판 1.2 marks) · req = 이 점을 붙인 요청 goal_id(이어 붙임 거절 때 그 점만 뺌) */
+export type GoalMark = { x: number; y: number; z?: number; yaw: number | null; state: 'passed' | 'current' | 'pending'; req?: string };
 /** 화면이 보낼 목표: 지도 좌표(m) · yaw rad 또는 null(경로 끝 방향 · 옛 pathYaw) */
 export type GoalAsk = { frame: GoalFrame; map_version_id: string | null; floor_id: string | null; x: number; y: number; z?: number; yaw: number | null };
 export type Goal = GoalAsk & {
   id: string; robot: string; state: GoalState; reason: string | null; why: string | null;
   path: [number, number][] | null; remaining: number | null; policy: string | null;
+  /** 점 목록 · 지금 가는 점 · 이어 붙인 요청 id · 이어 붙임 거절 글(섬 한 줄 GOAL_END_MS 동안) */ marks: GoalMark[]; index: number; reqs: string[]; note: { text: string; at: number } | null;
   /** 상태가 바뀐 때(ms) · 보낼 때의 STOP 차례 · 조종권 */ at: number; stopN: number | null; lease: string;
 };
 /** 끝난 목표의 섬 글이 머무는 시간(옛 안내 4 초) · 길 찾는 중 겹쳐 누름 막기 상한(답이 없으면 이 뒤 새로 찍을 수 있음) */
@@ -43,8 +48,11 @@ export const GOAL_REASON: Record<string, string> = {
   MAP_MISMATCH: '로봇 지도 판이 달라 목표점으로 갈 수 없습니다',
   LATCHED: '정지 잠금 중입니다 · 잠금을 푼 뒤 다시 찍으세요',
 };
-/** 남은 거리 한 줄(옛 「찍은 곳으로 가는 중 · … m」 은 소수 한 자리) */
-export const movingText = (m: number | null) => (m == null || !Number.isFinite(m) ? GOAL_TEXT.moving : `${GOAL_TEXT.moving} · 남은 ${m.toFixed(1)} m`);
+/** 남은 거리 한 줄(옛 「찍은 곳으로 가는 중 · … m」 은 소수 한 자리) · 점이 둘 이상이면 「목표점 2/3 · 남은 X.X m」(조정 01:12 · 짧게) */
+export const movingText = (m: number | null, at = 0, of = 1) => {
+  const head = of > 1 ? `목표점 ${Math.min(at, of - 1) + 1}/${of}` : GOAL_TEXT.moving;
+  return m == null || !Number.isFinite(m) ? head : `${head} · 남은 ${m.toFixed(1)} m`;
+};
 
 const goals = new Map<string, Goal>(), subs = new Set<() => void>();
 let ver = 0;
@@ -58,20 +66,33 @@ export const activeGoal = (robot: string) => { const g = goalOf(robot); return l
 export const goalBusy = (robot: string, now = performance.now()) => { const g = goalOf(robot); return !!g && (g.state === 'sent' || g.state === 'planning') && now - g.at < GOAL_BUSY_MS; };
 const uuid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `g-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-/** 목표 하나 보내기(새 목표는 앞 목표를 바꿈 · 서버 REPLACED). 조종권이 없으면 보내지 않고 null. 돌려준 값 = goal_id */
+/** 이어 붙일 목록: 가는 중(moving)이고 같은 틀 · 판 · 층(옛 going() = 가는 중 · 점 있음) */
+const appendTo = (robot: string, ask: GoalAsk) => {
+  const g = goalOf(robot);
+  return g && g.state === 'moving' && g.frame === ask.frame && g.map_version_id === ask.map_version_id && g.floor_id === ask.floor_id ? g : null;
+};
+/** 목표 하나 보내기. 가는 중이면 목록 끝에 이어 붙임(append:true · 가는 점은 끊지 않음), 아니면 새 목록(append:false · 앞 목록 REPLACED).
+ *  조종권이 없으면 보내지 않고 null. 돌려준 값 = 이 요청 goal_id */
 export function sendGoal(robot: string, ask: GoalAsk): string | null {
   const l = rt.get(robot);
   if (!l.lease) return null;
   if (ask.frame === 'map' && (!ask.map_version_id || !ask.floor_id)) return null;   // map 이면 판 · 층 필수(판 1)
-  const id = uuid();
-  put({ ...ask, id, robot, state: 'sent', reason: null, why: null, path: null, remaining: null, policy: null, at: performance.now(), stopN: l.stop?.n ?? null, lease: l.lease });
+  const id = uuid(), list = appendTo(robot, ask), mark: GoalMark = { x: ask.x, y: ask.y, z: ask.z, yaw: ask.yaw, state: list ? 'pending' : 'current', req: id };
+  if (list) put({ ...list, marks: [...list.marks, mark], reqs: [...list.reqs, id] });
+  else put({ ...ask, id, robot, state: 'sent', reason: null, why: null, path: null, remaining: null, policy: null, at: performance.now(), stopN: l.stop?.n ?? null, lease: l.lease,
+    marks: [mark], index: 0, reqs: [], note: null });
   rt.goalSend({ t: 'goal', robot_id: robot, robot, lease_id: l.lease, goal_id: id, frame: ask.frame,
-    map_version_id: ask.frame === 'map' ? ask.map_version_id : null, floor_id: ask.frame === 'map' ? ask.floor_id : null, x: ask.x, y: ask.y, yaw: ask.yaw }, (why, code) => {
+    map_version_id: ask.frame === 'map' ? ask.map_version_id : null, floor_id: ask.frame === 'map' ? ask.floor_id : null, x: ask.x, y: ask.y, yaw: ask.yaw, append: !!list }, (why, code) => {
     if (why == null) return;
-    refuse(robot, id, code ?? null, why);
+    if (list) unappend(robot, id, code ?? null, why); else refuse(robot, id, code ?? null, why);
   });
   return id;
 }
+/** 이어 붙임 거절: 그 점만 빼고 가던 목록은 그대로 · 섬 한 줄에 까닭 */
+const unappend = (robot: string, req: string, code: string | null, why: string) => {
+  const g = goalOf(robot); if (!g || !g.reqs.includes(req)) return;
+  put({ ...g, marks: g.marks.filter((m) => m.req !== req), reqs: g.reqs.filter((x) => x !== req), note: { text: (code && GOAL_REASON[code]) || why, at: performance.now() } });
+};
 const refuse = (robot: string, id: string, code: string | null, why: string) => {
   const g = goalOf(robot); if (!g || g.id !== id || !live(g)) return;
   put({ ...g, state: 'failed', reason: code, why: (code && GOAL_REASON[code]) || why, at: performance.now() });
@@ -95,21 +116,34 @@ export function onGoalFrame(m: unknown) {
   if (!m || typeof m !== 'object') return;
   const f = m as Record<string, unknown>, id = f.goal_id;
   if (typeof id !== 'string') return;
-  const robot = typeof f.robot_id === 'string' ? f.robot_id : typeof f.robot === 'string' ? f.robot : [...goals.values()].find((g) => g.id === id)?.robot;
+  const robot = typeof f.robot_id === 'string' ? f.robot_id : typeof f.robot === 'string' ? f.robot : [...goals.values()].find((g) => g.id === id || g.reqs.includes(id))?.robot;
   if (!robot) return;
-  const g = goalOf(robot); if (!g || g.id !== id) return;   // 앞 목표(REPLACED 등)의 늦은 프레임은 버림
+  const g = goalOf(robot); if (!g) return;
   if (f.t === 'reply') {
-    const e = f.error as { code?: unknown; message?: unknown } | undefined;
-    if (f.ok === false) refuse(robot, id, typeof e?.code === 'string' ? e.code : null, typeof e?.message === 'string' ? e.message : GOAL_TEXT.ended);
+    const e = f.error as { code?: unknown; message?: unknown } | undefined, code = typeof e?.code === 'string' ? e.code : null, msg = typeof e?.message === 'string' ? e.message : GOAL_TEXT.ended;
+    if (f.ok === false && g.id === id) refuse(robot, id, code, msg);
+    else if (f.ok === false && g.reqs.includes(id)) unappend(robot, id, code, msg);
     return;
   }
+  if (g.id !== id) return;   // 앞 목록(REPLACED 등)의 늦은 프레임 · 이어 붙인 요청 id 로 온 상태는 버림(목록 goal_id 하나)
   if (!live(g)) return;   // 화면이 이미 지움(STOP · Esc): 늦은 moving 이 다시 살리지 않음
   const st = f.state;
   if (st !== 'planning' && st !== 'moving' && st !== 'arrived' && st !== 'cancelled' && st !== 'failed') return;
   const path = Array.isArray(f.path) && f.path.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) ? (f.path as [number, number][]).map((p) => [p[0], p[1]] as [number, number]) : null;
   const rem = typeof f.remaining_m === 'number' && Number.isFinite(f.remaining_m) ? f.remaining_m : null;
+  const marks = Array.isArray(f.marks) ? marksOf(f.marks, g) : g.marks, index = typeof f.index === 'number' && Number.isInteger(f.index) ? f.index : Math.max(0, marks.findIndex((m) => m.state === 'current'));
   put({ ...g, state: st, reason: typeof f.reason === 'string' ? f.reason : null, path: path ?? g.path, remaining: rem ?? (st === 'moving' ? g.remaining : null),
-    policy: typeof f.policy === 'string' ? f.policy : g.policy, at: g.state === st ? g.at : performance.now() });
+    policy: typeof f.policy === 'string' ? f.policy : g.policy, at: g.state === st ? g.at : performance.now(), marks, index });
+}
+/** 받은 marks(판 1.2): 틀린 줄은 버리고, 아직 서버가 모르는 이어 붙인 점(화면에 먼저 둔 pending)은 끝에 남김 */
+function marksOf(raw: unknown[], g: Goal): GoalMark[] {
+  const got = raw.flatMap((m): GoalMark[] => {
+    const o = m as Record<string, unknown>;
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || (o.state !== 'passed' && o.state !== 'current' && o.state !== 'pending')) return [];
+    return [{ x: o.x as number, y: o.y as number, yaw: Number.isFinite(o.yaw) ? (o.yaw as number) : null, state: o.state }];
+  });
+  const extra = g.marks.slice(got.length).filter((m) => m.state === 'pending' && m.req);
+  return [...got.map((m, i) => ({ ...m, z: g.marks[i]?.z, req: g.marks[i]?.req })), ...extra];
 }
 rt.onGoal(onGoalFrame);
 
@@ -125,13 +159,16 @@ export function guardGoals() {
 }
 rt.subscribe(guardGoals);
 
+/** 그릴 점들: 도착이면 마지막 점 = arrived(가운데 체크 · 빛기둥) · 나머지 지남 */
+export const drawMarks = (g: Goal): (Omit<GoalMark, 'state'> & { state: GoalMark['state'] | 'arrived' })[] =>
+  g.state === 'arrived' ? g.marks.map((m, i) => ({ ...m, state: i === g.marks.length - 1 ? 'arrived' : 'passed' })) : g.marks;
 /** 섬 한 줄 · 단계. 끝난 목표는 GOAL_END_MS 동안만 */
 export function goalLine(g: Goal | null, now = performance.now()): { text: string; tone: IslandTone } | null {
   if (!g) return null;
   switch (g.state) {
     case 'sent': return { text: GOAL_TEXT.planning, tone: 'lease' };
     case 'planning': return { text: g.reason === 'POSTURE' ? GOAL_TEXT.posture : GOAL_TEXT.planning, tone: 'lease' };
-    case 'moving': return { text: movingText(g.remaining), tone: 'lease' };
+    case 'moving': return g.note && now - g.note.at < GOAL_END_MS ? { text: g.note.text, tone: 'caution' } : { text: movingText(g.remaining, g.index, g.marks.length), tone: 'lease' };
   }
   if (now - g.at >= GOAL_END_MS) return null;
   if (g.state === 'arrived') return { text: GOAL_TEXT.arrived, tone: 'done' };
