@@ -1,85 +1,95 @@
-// 로봇 탭 3D 가 로봇을 고른 뒤 1 ~ 3 초 동안 아주 작게 보이던 것(5195 데모 K-07 · K-04 · reviewer 14:49 · W1 실측 7ddbf78b 1 s 뒤 작음 · 4 s 뒤 정상):
-// 끌어 돌리기(OrbitControls)가 늦게 붙으며 update() 로 카메라를 원점 둘레 2.6 m 안으로 당김 → 서버 자세로 먼 자리(x ≈ 608 m)에 있는 로봇에서 수백 m 떨어져 다시 날아옴
+// 로봇 탭 3D 카메라(W71 · lead 11/30 13:40 · 13:44): 기본 로봇 뒤 2 m · 마우스 끌기 · 한 손가락 = 돌림 · 휠 · 두 손가락 = 확대 ·
+// 옮기면 「뒤 2 m」 단추(robotu4 RearBack · REAR_LABEL) · 누르면 컷 없이 뒤 2 m 로. 옛 고장: 지도 자세가 있으면(D5 2b6145a0 · 7ffbca54) 끌어 돌리기(OrbitControls)를 끄고
+// 매 틀 stageCam 으로 카메라를 덮어써 끌어도 안 돌았음. 이제 사람이 옮긴 만큼(az · el · zoom)을 stageCam 위에 얹어 로봇을 계속 따라감.
+// 옛 시험(먼 자리 로봇에서 카메라가 원점 곁으로 당겨지지 않음 · 자세 없는 로봇도 같은 거리 · 높이)도 여기서 그대로 본다.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHASE, STAGE_ANG, mount, startOrbit, stageCam } from '../screens/u4/go2view';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHASE, ORBIT0, STAGE_ANG, chase, mount, orbitBack, orbitCam, stageCam, type Go2Api } from '../screens/u4/go2view';
 
-// 무대(mount)를 그대로 돌려 보려고: WebGL 그리기만 빈 것으로 바꾸고, 붙은 끌어 돌리기를 잡아 둔다
-const made = vi.hoisted(() => [] as { object: { position: { x: number; y: number; z: number } }; enabled: boolean }[]);
+const seen = vi.hoisted(() => ({ cam: null as null | { position: { x: number; y: number; z: number } } }));
 vi.mock('three', async (orig) => {
   const m = await orig<typeof import('three')>();
-  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render() {} dispose() {} forceContextLoss() {} }
+  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render(_: unknown, c: never) { seen.cam = c; } dispose() {} forceContextLoss() {} }
   return { ...m, WebGLRenderer: NoGL };
 });
-vi.mock('three/examples/jsm/controls/OrbitControls.js', async (orig) => {
-  const m = await orig<typeof import('three/examples/jsm/controls/OrbitControls.js')>();
-  class Caught extends m.OrbitControls { constructor(c: THREE.Camera, el: HTMLElement) { super(c, el); made.push(this as never); } }
-  return { ...m, OrbitControls: Caught };
+
+let frames: FrameRequestCallback[] = [], T = 0, api: Go2Api | null = null, canvas: HTMLCanvasElement;
+beforeEach(() => {
+  frames = []; T = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => T);
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { frames.push(f); return frames.length; });
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  canvas = document.createElement('canvas');
+  api = mount(canvas, { orbit: true });
+});
+afterEach(() => { api?.dispose(); api = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+/** n 틀(60 fps 시계) · each = 틀마다 할 일(실기 자세 보고 등) */
+const run = (n: number, each?: (i: number) => void) => { for (let i = 0; i < n; i++) { each?.(i); T += 1000 / 60; frames.shift()?.(T); } };
+const camP = () => { const p = seen.cam!.position; return new THREE.Vector3(p.x, p.y, p.z); };
+const ptr = (type: string, id: number, x: number, y: number) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: id, clientX: x, clientY: y }); canvas.dispatchEvent(e); };
+const drag = (dx: number) => { ptr('pointerdown', 1, 100, 100); ptr('pointermove', 1, 100 + dx / 2, 100); ptr('pointermove', 1, 100 + dx, 100); ptr('pointerup', 1, 100 + dx, 100); };
+/** 로봇 둘레 각(무대 xz, 로봇 앞 기준 rad · 0 = 바로 뒤) */
+const around = (P: { x: number; y: number; yaw: number }) => { const c = chase(P), v = camP().sub(c.at); return Math.atan2(Math.sin(Math.atan2(v.x, v.z) - (c.rot + Math.PI)), Math.cos(Math.atan2(v.x, v.z) - (c.rot + Math.PI))); };
+const BEHIND = Math.hypot(CHASE.back, CHASE.height - CHASE.look);
+
+describe('로봇 탭 3D 카메라 · 기본 뒤 2 m', () => {
+  it('먼 자리(x ≈ 608 m) 지도 자세: 카메라는 로봇 바로 뒤 2 m · 높이 0.55(원점 곁으로 당기지 않음)', () => {
+    const P = { x: 608.6, y: -348.3, yaw: 1.587 }; api!.pose = P; api!.poseAt = 'a';
+    run(3);
+    const want = stageCam(P, STAGE_ANG.follow);
+    expect(camP().distanceTo(want.cam)).toBeLessThan(1e-6);
+    expect(Math.abs(around(P))).toBeLessThan(1e-6);
+  });
+  it('자세 없는 로봇(오돔만 · 실기 Go2 X)도 같은 거리 · 높이 · 뒤', () => {
+    run(2);
+    const p = camP(); expect(p.distanceTo(new THREE.Vector3(0, CHASE.look, 0))).toBeCloseTo(BEHIND, 6);
+    expect(p.y).toBeCloseTo(CHASE.height, 6); expect(p.z).toBeLessThan(-1.9);   // 모형 앞 +z · 카메라는 뒤(-z)
+  });
 });
 
-describe('끌어 돌리기가 늦게 붙어도 자세를 따라가는 카메라를 옮기지 않음', () => {
-  const far = stageCam({ x: 608.6, y: -348.3, yaw: 1.587 }, STAGE_ANG.front);
-  const cam = () => { const c = new THREE.PerspectiveCamera(30, 1, 0.05, 50); c.position.copy(far.cam); c.lookAt(far.look); return c; };
-  it('자세를 받은 뒤(posed) 붙으면: 카메라 자리 · 방향 그대로, 끌어 돌리기는 꺼진 채', () => {
-    const c = cam(), p0 = c.position.clone(), q0 = c.quaternion.clone();
-    const o = startOrbit(OrbitControls, c, document.createElement('div'), true);
-    expect(c.position.distanceTo(p0)).toBeLessThan(1e-9);
-    expect(c.quaternion.angleTo(q0)).toBeLessThan(1e-9);
-    expect(o.enabled).toBe(false);
-    expect(c.position.distanceTo(far.at)).toBeCloseTo(Math.hypot(2, 0.55), 5);   // 로봇에서 2 m 앞 · 높이 0.55 그대로
+describe('끌기 · 휠 · 두 손가락 · 「뒤 2 m」 단추', () => {
+  it('끌면 단추(moved) · 30 Hz 실기 자세가 오는 동안에도 돌린 만큼 그대로 로봇을 따라감', () => {
+    const got: boolean[] = []; api!.onMoved = (m) => got.push(m); api!.real = true;
+    let P = { x: 3, y: 1, yaw: 0.4 };
+    const feed = (i: number) => { if (i % 2 === 0) { P = { x: 3 + i * 0.004, y: 1, yaw: 0.4 + i * 0.002 }; api!.pose = P; api!.poseAt = String(i); api!.odom = { x: P.x, y: P.y, yaw: P.yaw }; } };
+    run(30, feed);
+    expect(Math.abs(around(P))).toBeLessThan(0.02);
+    drag(200);   // 200 px × 0.008 = 1.6 rad
+    expect(api!.moved).toBe(true); expect(got).toEqual([true]);
+    run(120, (i) => { feed(i); if (i === 40) drag(-50); });   // 4 초 동안 30 Hz 자세 + 끄는 중에도 또 끎
+    const a = around(P);
+    expect(Math.abs(a)).toBeGreaterThan(1.0);   // 자세 보고가 돌린 것을 지우지 않음(1.6 - 0.4 = 1.2 rad)
+    expect(Math.abs(Math.abs(a) - 1.2)).toBeLessThan(0.05);
+    expect(camP().distanceTo(chase(P).look)).toBeCloseTo(BEHIND, 1);   // 거리는 그대로 · 로봇을 따라감
   });
-  it('자세가 없으면(처음 무대) 붙을 때 원점 둘레 2.6 m 안으로 맞춤(옛 꼴 그대로 · 2.6 m 밖에서 시작해 당겨지는지)', () => {
-    const c = new THREE.PerspectiveCamera(30, 1, 0.05, 50); c.position.set(0, 0.55, 6);
-    const o = startOrbit(OrbitControls, c, document.createElement('div'), false);
-    expect(o.enabled).toBe(true);
-    expect(c.position.distanceTo(new THREE.Vector3(0, CHASE.look, 0))).toBeLessThanOrEqual(2.6 + 1e-9);
+  it('휠 · 두 손가락 벌리기 = 확대(moved)', () => {
+    run(2); const d0 = camP().distanceTo(new THREE.Vector3(0, CHASE.look, 0));
+    const w = new Event('wheel', { cancelable: true }); Object.assign(w, { deltaY: -400 }); canvas.dispatchEvent(w); run(2);
+    expect(api!.moved).toBe(true); expect(w.defaultPrevented).toBe(true);
+    const d1 = camP().distanceTo(new THREE.Vector3(0, CHASE.look, 0)); expect(d1).toBeLessThan(d0 * 0.8);
+    ptr('pointerdown', 1, 100, 100); ptr('pointerdown', 2, 200, 100); ptr('pointermove', 2, 300, 100); run(2);   // 두 손가락 사이 100 → 200 px
+    expect(camP().distanceTo(new THREE.Vector3(0, CHASE.look, 0))).toBeCloseTo(Math.max(d1 / 2, BEHIND * 0.4), 3);
   });
-  describe('무대(mount) 동작', () => {
-    let frames: FrameRequestCallback[] = [];
-    afterEach(() => { made.length = 0; frames = []; vi.unstubAllGlobals(); });
-    const run = (n: number) => { for (let i = 0; i < n; i++) frames.shift()?.(performance.now()); };
-    const start = () => {
-      made.length = 0;
-      vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { frames.push(f); return frames.length; });
-      vi.stubGlobal('cancelAnimationFrame', () => {});
-      return mount(document.createElement('canvas'), { orbit: true });
-    };
-    it('먼 자세를 받은 뒤 끌어 돌리기가 늦게 붙어도 카메라는 로봇 곁(2 m 앞 · 높이 0.55) 그대로 · 끌어 돌리기는 꺼짐', async () => {
-      const api = start();
-      api.pose = { x: 608.6, y: -348.3, yaw: 1.587 } as never; api.poseAt = new Date().toISOString();
-      run(2);
-      await vi.dynamicImportSettled();
-      expect(made).toHaveLength(1);
-      const p = made[0].object.position, d = () => Math.hypot(p.x - far.at.x, p.y - far.at.y, p.z - far.at.z);
-      expect(d()).toBeCloseTo(Math.hypot(2, 0.55), 3);
-      expect(made[0].enabled).toBe(false);
-      run(3);
-      expect(d()).toBeCloseTo(Math.hypot(2, 0.55), 3);
-      api.dispose();
-    });
-    it('W61 같은 자리 · 크기: 지도 자세 없는 로봇(실기 Go2 X)도 자세 있는 로봇(데모 · 시뮬)과 같은 거리 · 높이 · 보는 높이', async () => {
-      const api = start();
-      run(1);
-      await vi.dynamicImportSettled();
-      const c = made[0].object as unknown as THREE.PerspectiveCamera, p = c.position;
-      expect(Math.hypot(p.x, p.z)).toBeCloseTo(CHASE.back, 1); expect(p.y).toBeCloseTo(CHASE.height, 1);   // 끌어 돌리기 감쇠로 몇 mm 옮김
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion), lookY = p.y + fwd.y * (Math.hypot(p.x, p.z) / Math.hypot(fwd.x, fwd.z));
-      expect(lookY).toBeCloseTo(CHASE.look, 1);
-      const posed = stageCam({ x: 3, y: -2, yaw: 0.4 }, STAGE_ANG.front);
-      expect(Math.hypot(posed.cam.x - posed.at.x, posed.cam.z - posed.at.z)).toBeCloseTo(Math.hypot(p.x, p.z), 1);
-      expect(posed.cam.y).toBeCloseTo(p.y, 1); expect(posed.look.y).toBeCloseTo(lookY, 1);
-      api.dispose();
-    });
-    it('자세 없이 붙으면 끌어 돌리기가 켜지고 카메라는 원점 둘레 2.6 m 안', async () => {
-      const api = start();
-      run(1);
-      await vi.dynamicImportSettled();
-      expect(made).toHaveLength(1);
-      expect(made[0].enabled).toBe(true);
-      const p = made[0].object.position;
-      expect(Math.hypot(p.x, p.y - CHASE.look, p.z)).toBeLessThanOrEqual(2.6 + 1e-9);
-      api.dispose();
-    });
+  it('「뒤 2 m」 단추(home): 컷 없이 날아가 뒤 2 m 로 · 단추 숨김', () => {
+    const P = { x: 1, y: 2, yaw: -0.7 }; api!.pose = P; api!.poseAt = 'a'; run(2);
+    drag(150); run(90); const off = Math.abs(around(P));
+    api!.home(); expect(api!.moved).toBe(false);
+    run(1); const a1 = Math.abs(around(P));
+    expect(a1).toBeLessThan(off); expect(a1).toBeGreaterThan(off * 0.5);   // 첫 틀은 조금만(컷 아님)
+    run(240);
+    expect(camP().distanceTo(stageCam(P, STAGE_ANG.follow).cam)).toBeLessThan(1e-3);
+  });
+  it('뒤따라 · 앞에서 보기를 고르면 그 시점 · 사람이 옮긴 것은 풂', () => {
+    const P = { x: 0, y: 0, yaw: 0 }; api!.pose = P; api!.poseAt = 'a'; run(2);
+    drag(100); expect(api!.moved).toBe(true);
+    api!.view = 'front'; run(200);
+    expect(api!.moved).toBe(false);
+    expect(camP().distanceTo(stageCam(P, STAGE_ANG.front).cam)).toBeLessThan(1e-3);
+  });
+  it('orbitCam · orbitBack 조각: 0 이면 그대로 · 짧은 쪽으로 돎', () => {
+    const b = stageCam({ x: 0, y: 0, yaw: 0 }, 0);
+    expect(orbitCam(b, ORBIT0).cam.distanceTo(b.cam)).toBeLessThan(1e-9);
+    const u = orbitBack({ az: 2 * Math.PI - 0.1, el: 0, zoom: 1 }, 1 / 60);
+    expect(u.az).toBeLessThan(0); expect(u.az).toBeGreaterThan(-0.1);   // 6.18 rad 를 거꾸로 감지 않음
   });
 });

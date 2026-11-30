@@ -26,8 +26,8 @@ describe('로봇 탭 무대 기본 시점 = 앞(팀장 14:33)', () => {
     for (let i = 0; i < 400; i++) a = camAngStep(a, STAGE_ANG.follow, 1 / 60);
     expect(Math.abs(Math.sin(a - STAGE_ANG.follow))).toBeLessThan(1e-3); expect(Math.cos(a - STAGE_ANG.follow)).toBeGreaterThan(0.999);
   });
-  it('무대가 기본 앞 시점을 쓰고(api.view) 로봇 탭이 고르개를 넘김', () => {
-    expect(viewSrc).toMatch(/view: 'front'/);
+  it('무대가 기본 뒤 시점을 쓰고(api.view · lead 11/30 13:40 로봇 뒤 2 m) 로봇 탭이 고르개를 넘김', () => {
+    expect(viewSrc).toMatch(/view: 'follow'/);
     expect(viewSrc).toMatch(/stageCam\(/);
     expect(viewSrc).toMatch(/camAng = seen \? camAngStep\(camAng, STAGE_ANG\[api\.view\], dt\)/);   // 옮김은 틀마다(처음 자세만 바로)
     expect(u4src).toMatch(/g\.current\.view = view/);
@@ -59,9 +59,9 @@ describe('매치무브(D5)', () => {
     }
   });
   it('자세가 있으면 바닥 흐름을 쓰지 않고 끌어 돌리기를 쉼 · 로봇 탭은 서버 location 을 넘김', () => {
-    expect(viewSrc).toMatch(/const P = R \? R\.pose : api\.pose;\n\s+if \(P\) \{/);   // W71: 실기는 거른 한 자세(realPose)
+    expect(viewSrc).toMatch(/const P = R \? R\.pose : api\.pose;[\s\S]{0,400}\n\s+if \(P\) \{/);   // W71: 실기는 거른 한 자세(realPose)
     expect(viewSrc).toMatch(/\} else \{[\s\S]{0,1400}if \(d\) \{ gpos = flow\(gpos, d, dt\)/);   // W61: 그 사이에 오돔 바닥(odomStep)이 먼저
-    expect(viewSrc).toMatch(/if \(!seen\) ctl\?\.update\(\);/);
+    expect(viewSrc).toMatch(/orbitCam\(stageCam\(/);   // W71: 자세가 있어도 끌어 돌린 만큼을 stageCam 위에(옛: 끌어 돌리기 끔)
     expect(u4src).toMatch(/at=\{mapPose\(online \? onMap\(s\?\.location\) : null\)\}/);   // W61: floor_id 없는 위치는 지도 자세 아님
   });
   // reviewer 낮음(11-29): 자세가 묵으면(updated_at 이 2 s 동안 안 바뀜 · 가정 값) 마지막 자리에 두고 걸음을 멈춤
