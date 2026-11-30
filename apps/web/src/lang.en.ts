@@ -1206,7 +1206,7 @@ export const EN: Record<string, string> = {
   '폰 한 대는 로봇 한 대만 · 지금 연결된 로봇(시뮬 포함)을 먼저 끝내세요.': 'One phone, one robot · end the robot connected now (including sim) first.', '다시 찾기': 'Search again',
   '안 보이면 주소 직접 넣기(상태 전용, 사설 IPv4)': 'Not shown? Enter the address directly (status only, private IPv4)',
   'Wi-Fi 찾기는 폰과 로봇이 같은 망(같은 공유기 또는 Go2 핫스팟)일 때만 됩니다. 블루투스는 로봇 근처에서만 보입니다. 찾기·표시만 하고 로봇 설정은 바꾸지 않습니다.': 'Wi-Fi search only works when the phone and robot are on the same network (same router or the Go2 hotspot). Bluetooth only shows robots nearby. This only searches and displays; it does not change robot settings.',
-  '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 로봇이 말해 주는 새 코드로 다시 하세요.': 'The code is wrong, more than 10 minutes old, or already used. Try again with the new code the robot says.',
+  '로봇이 말해 주는 새 코드로 다시 하세요.': 'Try again with the new code the robot says.',
   '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.': 'The code is wrong, more than 10 minutes old, or already used. Try again with the new code on the laptop screen.',
   '이 로봇은 다른 운영 관리자가 담당하고 있습니다. 담당 운영 관리자에게 넘겨받기 또는 삭제를 요청하세요.': 'Another operator owns this robot. Ask that operator to hand it over or delete it.',
   '운영 관리자 계정으로 로그인해야 로봇을 연결할 수 있습니다.': 'Log in with an operator account to connect a robot.', 'QR 카메라': 'QR camera', '카메라 닫기': 'Close camera', 'Ubuntu 노트북': 'Ubuntu laptop', '윈도우 노트북': 'Windows laptop',
