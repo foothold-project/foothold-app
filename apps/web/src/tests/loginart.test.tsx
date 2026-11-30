@@ -84,11 +84,11 @@ describe('로그인 바탕(PC)', () => {
 describe('영어 글(W64 에서 바꾼 빈 화면 · 로그인 단추)', () => {
   it('짧은 한국어 글마다 자연스러운 영어', () => {
     expect([
-      '임무가 없습니다', '새 임무를 눌러 만드세요', '오늘 일정이 없습니다', '임무나 알림이 생기면 여기에 쌓입니다', '폰에 뜬 QR 을 로봇 카메라에 보여 주세요',
+      '임무가 없습니다', '새 임무를 눌러 만드세요', '오늘 일정이 없습니다', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.', '폰에 뜬 QR 을 로봇 카메라에 보여 주세요', '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.',
       '실기를 연결하거나 시뮬을 띄우면 여기에 보입니다', '연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요', '로그인 중', '바꾸는 중',
       '알림이 없습니다.', '휴지통이 비었습니다.', '보관한 로봇이 없습니다.',
     ].map((k) => en(k))).toEqual([
-      'No missions yet', 'Press New mission to make one', 'Nothing scheduled today', 'Missions and alerts will show up here', 'Show the QR on your phone to the robot camera',
+      'No missions yet', 'Press New mission to make one', 'Nothing scheduled today', 'Missions you run and alerts that occur appear here in time order.', 'Show the QR on your phone to the robot camera', 'Show the QR on your phone to the robot front camera to connect. Connected robots show up here.',
       'Connect a robot or start a sim to see it here', 'Pair a robot with a code, or ask an Admin to assign one', 'Logging in', 'Changing',
       'No alerts.', 'The trash is empty.', 'No archived robots.',
     ]);

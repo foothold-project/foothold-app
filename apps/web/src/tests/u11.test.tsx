@@ -74,9 +74,9 @@ describe('u11 겹 부품', () => {
   it('u11_6 ~ u11_8 빈 화면: 시안 그림 · 제목 · 글 · 단추(기록은 단추 없음)', () => {
     draw(<><EmptyRobots /><EmptyMap /><EmptyLog /></>);
     const t = (k: string) => [$(`[data-empty="${k}"] h2`).textContent, $(`[data-empty="${k}"] p`).textContent, $(`[data-empty="${k}"] .btnp`)?.textContent ?? null];
-    expect(t('robots')).toEqual(['등록된 로봇이 없습니다', '폰에 뜬 QR 을 로봇 카메라에 보여 주세요', '로봇 연결']);
+    expect(t('robots')).toEqual(['등록된 로봇이 없습니다', '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.', '로봇 연결']);
     expect(t('map')).toEqual(['아직 지도가 없습니다', '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.', '로봇 탭으로']);
-    expect(t('log')).toEqual(['아직 기록이 없습니다', '임무나 알림이 생기면 여기에 쌓입니다', null]);
+    expect(t('log')).toEqual(['아직 기록이 없습니다', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.', null]);
     expect($('[data-empty="robots"] img.art')!.getAttribute('src')).toBe('/art/empty/robot_dark.webp');   // 로봇 · 기록 = 생성 그림(W64)
     expect($('[data-empty="log"] img.art')!.getAttribute('src')).toBe('/art/empty/records_dark.webp');
     expect($('[data-empty="map"] svg.art').children.length).toBeGreaterThan(0);   // 지도 = 시안 svg(지도 탭 W60 몫)

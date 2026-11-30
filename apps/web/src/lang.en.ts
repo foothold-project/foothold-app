@@ -125,7 +125,11 @@ export const EN: Record<string, string> = {
   '이 서버에는 음성 기능이 없습니다.': 'This server has no voice feature.',
   '이렇게 알립니다': 'How alerts look', '예시 · 실제 로봇이 아닙니다 · 정지는 권하기만 합니다': 'Example · not a real robot · stopping is only suggested',
   '계속 걷는 중': 'Still walking', '같은 다리 다른 관절보다 16 °C 높음': '16 °C above other joints on the same leg', '반복 알림 중': 'Repeating alert',
-  '브라우저 다운로드 폴더에 저장됨 · Ctrl+J': 'Saved to the browser downloads folder · Ctrl+J',
+  '다운로드 폴더에 저장됨': 'Saved to Downloads',
+  '사람이 돌려줌': 'Handed back', '자동': 'Auto',
+  'JSON · 분석용': 'JSON · for analysis', '무엇이 바뀌었나': 'What changed', '바뀐 모드': 'New mode', '모드 전환만 따로 거를 수 없습니다': 'Mode switches cannot be filtered on their own',
+  '지금은 CSV 로만 내보냅니다': 'Export is CSV only for now', '영상은 사건 화면에서 하나씩 내려받습니다': 'Download videos one by one from each event',
+  '영상 (MP4) 과 관절 재현 기록을 함께 담습니다': 'Include video (MP4) and joint replay logs', '사건을 세는 중': 'Counting events', 'CSV 로 내보내며 10,000 건까지 담습니다.': 'Exports as CSV, up to 10,000 items.',
   '웹 화면은 폴더를 직접 열 수 없습니다. 브라우저 다운로드 목록(Chrome · Edge 는 Ctrl+J, Mac 은 ⌘+Shift+J)에서 파일을 여세요.': 'A web page cannot open folders. Open the file from the browser downloads list (Chrome · Edge: Ctrl+J, Mac: ⌘+Shift+J).',
   '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
   // 계정(u9_1) · 비밀번호(u9_2)
@@ -281,7 +285,7 @@ export const EN: Record<string, string> = {
   '임무 목록': 'Missions', '임무 목록 앞 쪽': 'Missions previous page', '임무 목록 다음 쪽': 'Missions next page', '임무 지도': 'Mission map', '지도 확대': 'Zoom map', '축소': 'Zoom out', '확대': 'Zoom in',
   '혼잡 시간은 서버에 값이 없습니다': 'Busy hours: no value from server', '경로 요약': 'Route summary', '시작(시:분)': 'Start (h:m)', '마감(시:분)': 'End (h:m)', '로봇 앞 쪽': 'Robots previous page', '로봇 다음 쪽': 'Robots next page',
   '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
-  '조종권': 'Control', '묶음별 건수는 서버가 주지 않습니다.': 'The server does not give counts per group.', '등급': 'Level', '정보': 'Info', '실제 · 모의 실행': 'Real · simulated',
+  '조종권': 'Control', '등급': 'Level', '정보': 'Info', '실제 · 모의 실행': 'Real · simulated',
   '모든 로봇': 'All robots', '클립 있는 것만': 'With clips only',
   '기록에서 클립 보기': 'Find clips in Records', '기록으로 가기': 'Open Records', '기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.': 'Choose a date range and a robot in Records to view available clips.',
   '서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.': 'No value from server. Once the server gives a retention period, change it here.', '클립 보관 기간': 'Clip retention period', '오늘': 'Today', '7 일': '7 days', '30 일': '30 days',
@@ -289,7 +293,7 @@ export const EN: Record<string, string> = {
   '이어진 상태': 'Ongoing',
   '실기 서버 경유: 앞뒤 · 옆 · 회전 모두 누르고 있으면 2 초에 걸쳐 최고 속도까지, 떼면 0.3 초 안에 멈춥니다.': 'Real robot via server: hold forward/back, sideways or turn and it speeds up to top speed over 2 s; release and it stops within 0.3 s.',
   '임무 중 서버 연결이 끊기고 이 시간이 지나면 로봇을 정지 잠금하고 임무를 멈춥니다. 3 초보다 짧게 둬도 3 초 뒤에 판단합니다.': 'If the server link drops during a mission and this time passes, the robot is stop-latched and the mission stops. Values under 3 s are still judged after 3 s.', '전체': 'All', '모드 전환': 'Mode switches', '서버에 없음': 'Not on server', '연결 · 시스템': 'Link · system', '사용자 작업': 'User actions',
-  '기록 거르기': 'History filters', '묶음': 'Group', '서버에 모드 전환 기록이 없습니다': 'The server has no mode-switch records', '찾기': 'Search', '기간': 'Period',
+  '기록 거르기': 'History filters', '묶음': 'Group', '찾기': 'Search', '기간': 'Period',
   // 3 차(11/29): 관제(u5) 화면에서 영어로 안 바뀌던 글 · 타일 배지(tileBadge) · 타일 덮개 · 작은 지도 · 오른쪽 칸 · 가짜 자료 띠 · 알림 카드 · 정지 고르기 창
   '대기 · 임무 전': 'Idle · no mission', '다시 연결 중': 'Reconnecting', '점검 중': 'Inspecting', '충전 중': 'Charging', '넘어짐': 'Fallen', '임무 멈춤': 'Mission paused',
   '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
@@ -966,7 +970,7 @@ export const EN: Record<string, string> = {
   '로봇은 기록만 보냄': 'The robot only sends logs', '사건별 알림 기록 없음': 'No per-event alert log', '정보 단계 사건은 영상 없이 기록만 남깁니다': 'Info-level events keep only a record, no video',
   '이 사건은 영상 없이 기록만 남았습니다': 'This event has only a record, no video', '진행 순서는 서버에 값 없음': 'Order: no value from server', '그날 사건을 받지 못했습니다.': 'Could not load events for that day.',
   '영상이 있는 사건만': 'Only events with video get the', '표시가 붙습니다.': 'mark.', '기간 시작이 끝보다 늦습니다.': 'The period start is later than the end.', '내보낼 기간 시작': 'Export period start', '내보낼 기간 끝': 'Export period end',
-  '· 처음부터 지금까지': '· from the start until now', 'CSV · 표': 'CSV · table', '영상 (MP4) 과 관절 재현 기록 묶기 · 서버에 없음': 'Bundle video (MP4) with joint replay logs · not on server',
+  '· 처음부터 지금까지': '· from the start until now', 'CSV · 표': 'CSV · table',
   '지금 장면을 남겼습니다': 'Moment saved', '클립이 준비됐습니다.': 'The clip is ready.', '영상 없이 기록만 남겼습니다.': 'Saved a record without video.', '메모(200 자까지)': 'Memo (up to 200 characters)',
   '영상 클립 · 메모 · 남긴 사람': 'Video clip · memo · saved by', '의 10 초 전부터 5 초 뒤까지': '· from 10 s before to 5 s after', '클립은 서버가 만듭니다. 묶음은 「임무」 로 들어갑니다.': 'The server makes the clip. It goes into the «Missions» group.',
   '남기는 중…': 'Saving…', '아직 기록이 없습니다': 'No history yet', '임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.': 'Missions you run and alerts that occur appear here in time order.', '조종 화면으로': 'Back to drive screen',
@@ -1510,9 +1514,8 @@ export const EN: Record<string, string> = {
   // W8 1130 검증 고침(u11_6 빈 관제 · u15_2 · u8_1 사건 글 · u8_6 내보내기)
   '내 로봇이 없습니다': 'You have no robots', '보이는 로봇이 없습니다': 'No robots to show', '«모두»를 누르면 다른 로봇도 봅니다.': 'Press «All» to see the other robots.',
   '이 칸의 로봇이 로봇 목록에 없어 시작 전 점검을 열 수 없습니다. 볼 권한이 없거나 지워진 로봇일 수 있습니다.': 'This slot\'s robot is not in your robot list, so the pre-start check cannot open. You may not have access to it, or it was removed.',
-  '서버는 묶음 · 등급을 하나씩 또는 전부로만 거릅니다. CSV 는 서버가 만들고 10,000 건까지 받습니다.': 'The server filters group and level one at a time or all. The server builds the CSV, up to 10,000 items.',
   '내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.': 'More than 10,000 records match, so they cannot be exported.', '기간을 줄이세요.': 'Shorten the period.', '묶음이나 등급을 하나로 골라 줄이세요.': 'Pick one group or level to narrow it.',
-  '건수를 세지 못했습니다.': 'Could not count the records.', '서버가 같은 쪽을 다시 주었습니다.': 'The server returned the same page again.', '내보낼 기록': 'Records to export', '내보낼 기록을 세는 중': 'Counting records to export',
+  '건수를 세지 못했습니다.': 'Could not count the records.', '서버가 같은 쪽을 다시 주었습니다.': 'The server returned the same page again.', '내보낼 기록': 'Records to export',
   '이 기간으로 줄이기': 'Shorten to this period', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.': 'The default 7 days had more than 10,000 records, so the start date was moved later.',
   '임무 실행을 시작했습니다.': 'Mission run started.', '임무 지점에 도착했습니다.': 'Arrived at a mission point.', '임무 지점의 작업 결과를 기록했습니다.': 'Recorded the task results at a mission point.', '임무 지점을 건너뛰었습니다.': 'Skipped a mission point.',
   '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
@@ -1553,7 +1556,8 @@ export const EN: Record<string, string> = {
   '가로로 돌려 주세요': 'Turn your phone sideways', '휴지통 확인': 'Confirm move to trash',   // W45 폰 세로 덮개(screens/rotatehint)
   // W64 빈 화면 그림 · 로그인 단추(짧은 글)
   '실기를 연결하거나 시뮬을 띄우면 여기에 보입니다': 'Connect a robot or start a sim to see it here', '연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요': 'Pair a robot with a code, or ask an Admin to assign one',
-  '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera', '임무나 알림이 생기면 여기에 쌓입니다': 'Missions and alerts will show up here',
+  '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera',
+  '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.': 'Show the QR on your phone to the robot front camera to connect. Connected robots show up here.',
   '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '오늘 일정이 없습니다': 'Nothing scheduled today', '로그인 중': 'Logging in', '바꾸는 중': 'Changing',
   // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
   '로봇에 붙이는 노트북 연결 프로그램의 판입니다.': 'Versions of the laptop connector program used with robots.',

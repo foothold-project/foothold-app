@@ -151,8 +151,8 @@ describe('기간 빠른 단추(오늘 · 7 일 · 30 일)', () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     const g = card('기간');
-    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '14 일', '30 일']);
-    for (const [name, n] of [['오늘', 0], ['7 일', 6], ['14 일', 13], ['30 일', 29]] as const) {
+    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);   // 시안 u8_1 셋
+    for (const [name, n] of [['오늘', 0], ['7 일', 6], ['30 일', 29]] as const) {
       await click(btn(name, g));
       expect(lastQuery()).toEqual(range(back(n), back(0)));
       expect($(`[data-hs-sum] button[aria-label="${name} 거르기 풀기"]`)).not.toBeNull();
@@ -197,7 +197,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     expect($('[data-missing="mode"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-missing="mode"]')!.textContent).toContain('서버에 없음');
+    expect($('[data-missing="mode"]')!.textContent).toBe('모드 전환');   // 잠금만 · 개발 글 없음
     expect($('[data-keep]')).toBeNull();
   });
 });

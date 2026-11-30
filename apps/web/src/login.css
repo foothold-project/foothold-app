@@ -82,17 +82,10 @@
 
 /* 밝은 판 값 = 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」(바탕 #F6F7F6 · 칸 #FFFFFF · 글자 #1F2421 · 흐린 #5E6662 · 선 #DCE0DE · 강조 #18A07E · 강조 글자 #0E7F63 · 경고 #E04A2F) */
 /* PC 무대(1920 × 1080 · data-scale): 시안 u10_1 .card 자리 · 크기 그대로(left 180 · top 252 · 폭 480) */
-/* PC 무대(W64): 왼쪽 55 % = 그림 칸(1056 × 1080), 오른쪽 45 % = 입력 칸(카드 가운데). 그림 끝은 바탕색으로 살짝 녹인다 */
-/* 그림 오른쪽 끝(칸의 36 % = 화면 너비의 약 20 %) 은 마스크로 투명하게 녹여 아래 무대 바탕(어둠 #0c0f14 · 밝음 #F6F7F6) 과 이어지게(경계선 없음 · 통합 12:54) */
-.fh.lg[data-scale] .lg-bg { right: 45%; background:
-  var(--lg-image, none) 40% 50% / cover,
-  #0c0f14;
-  -webkit-mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%);
-  mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%); }
-.fh.lg.light[data-scale] .lg-bg { background:
-  var(--lg-image, none) 40% 50% / cover,
-  #F6F7F6; }
-.fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 55%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+/* PC 무대(W99 · 11/30): 시안 u10_1 그대로 바탕 그림은 화면 전체(.bg 58% 46% / cover) 위에 왼쪽 어두운 그러데이션, 카드는 left 180 · top 252.
+   W64 의 「왼쪽 55 % 그림 칸 · 오른쪽 칸 가운데 카드」 는 카드를 x 1250 에 그려 시안과 어긋났다. 그림 파일은 그대로 쓴다(교체는 팀장 결정 대기) */
+.fh.lg[data-scale] .fh-login { position: absolute; left: 180px; top: 252px; right: auto; bottom: auto; width: 480px; display: block; padding: 0; }
+.fh.lg[data-scale] .fh-login:has(> [data-wait]) { left: 0; top: 0; width: 100%; height: 100%; }   /* 불러오는 중 · 화면 오류 카드는 무대 가운데(팀장 23:53) */
 .fh.lg[data-scale] .lg-card { width: 480px; }
 /* 비밀번호 바꾸기 창(u10_2) 밝은 판: 초점 · 주 단추 · 오류를 밝음 1 값으로(창 바탕은 두 판 모두 밝은 유리) */
 .fh.lg.light .lg-modal .inp:focus { border-color: #18A07E; box-shadow: 0 0 0 3px rgba(24,160,126,.2); }
@@ -102,7 +95,7 @@
 .fh.lg.light .lg-ok { background: rgba(24,160,126,.12); border-color: #18A07E; }
 /* 첫 확인 화면(시안 밖 · 새로 그림): 로그인 카드 자리 · 시안 u11 .tbar(6 px · 3 둥근) 결 진행 줄이 좌우로 흐름. 움직임 줄이기 설정이면 멈춘 줄 */
 .fh.lg .lg-card[data-wait] { min-height: 0; }
-/* 첫 확인(불러오는 중)은 카드 자리 가운데(팀장 23:53). W64 뒤로는 그림 칸 옆 입력 칸(.fh-login) 의 가운데 */
+/* 첫 확인(불러오는 중)은 카드 자리 가운데(팀장 23:53). W99 뒤로도 무대 전체(.fh-login:has([data-wait])) 의 가운데 */
 .fh.lg[data-scale] .lg-card[data-wait] { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .fh.lg .lg-wait { height: 6px; border-radius: 3px; margin-top: 22px; background: rgba(255,255,255,.1); overflow: hidden; }
 .fh.lg .lg-wait i { display: block; width: 36%; height: 100%; border-radius: 3px; background: #00c389; animation: lg-wait 1.3s cubic-bezier(.4,0,.2,1) infinite; }

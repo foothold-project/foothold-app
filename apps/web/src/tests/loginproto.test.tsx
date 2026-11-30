@@ -64,13 +64,13 @@ import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
 import u13Css from '../screens/u13.css?raw';
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
-  it('PC 무대(W64): 왼쪽 55 % 그림 칸(어둠 · 밝음 둘 다 40% 50% cover) · 오른쪽 45 % 입력 칸 가운데 · 옛 시안 공장 그림 없음', () => {
+  it('PC 무대(W99): 시안 u10_1 처럼 그림은 화면 전체 · 왼쪽 어두운 그러데이션 · 카드 left 180 top 252 (W64 오른쪽 칸 · 마스크 없음)', () => {
     expect(loginCss).not.toContain('map_large_factory_iso.jpg');
-    expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 40% 50% \/ cover/g)]).toHaveLength(2);
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{ right: 45%;/);
-    // 그림 칸 오른쪽 끝 경계선 없음: 마스크로 끝(칸 36 % · 화면 약 20 %) 을 투명하게(무대 바탕과 이어짐 · 통합 12:54)
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{[^}]*-webkit-mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\);\s*mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\); \}/);
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 55%; right: 0;[^}]*justify-content: center;/);
+    expect(loginCss).toMatch(/\.fh\.lg \.lg-bg \{ position: absolute; inset: 0; background:\s*linear-gradient\(90deg, rgba\(12,15,20,\.94\) 0%[^;]*var\(--lg-image, none\) 58% 46% \/ cover/);
+    expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg \{ background:\s*linear-gradient\(90deg, rgba\(246,247,246,\.96\)[^;]*var\(--lg-image, none\)/);
+    expect(loginCss).not.toMatch(/\[data-scale\] \.lg-bg/);
+    expect(loginCss).not.toMatch(/mask-image/);
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{ position: absolute; left: 180px; top: 252px;[^}]*width: 480px;/);
   });
   it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {
     expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');

@@ -141,10 +141,11 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect([...frame.classList]).toEqual(expect.arrayContaining(['proto', 'pv', 'u8']));
     const side = $('[aria-label="기록"] [data-hs-side]')!, main = $('[aria-label="기록"] [data-hs-main]')!;
     expect(side.tagName).toBe('ASIDE'); expect(side.getAttribute('aria-label')).toBe('기록 거르기');
-    expect([...side.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['묶음', '등급', '기록 범위', '로봇']);
-    for (const g of ['묶음', '등급', '기록 범위']) expect(side.querySelector(`[role="group"][aria-label="${g}"]`)).not.toBeNull();
+    expect([...side.querySelectorAll('h4')].map((h) => h.textContent)).toEqual(['묶음', '등급', '실제 · 모의 실행', '로봇']);
+    for (const g of ['묶음', '등급', '실제 · 모의 실행']) expect(side.querySelector(`[role="group"][aria-label="${g}"]`)).not.toBeNull();
     expect(side.querySelector('button[aria-label="로봇"][aria-haspopup="listbox"]')).not.toBeNull();
-    expect([...main.querySelectorAll('[aria-label="기간"] button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '14 일', '30 일']);
+    expect([...main.querySelectorAll('[aria-label="기간"] button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);   // 시안 u8_1 셋(14 일 없음)
+    expect([...side.querySelectorAll('[aria-label="실제 · 모의 실행"] button')].map((b) => b.textContent)).toEqual(['모두', '실제', '모의 실행']);
     expect([...main.querySelector('.thd')!.children].map((x) => x.textContent)).toEqual(['등급', '클립', '사건', '묶음', '로봇', '시각', '클립 길이']);
     expect(main.querySelector('table')).toBeNull();   // 옛 표 모양 없음
     expect(btn('내보내기', main)).toBeDefined(); expect(btn('지금 장면 저장', main)).toBeDefined();
@@ -172,7 +173,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   it('묶음은 세로 목록(시안 6 + 서버에만 있는 조종권 · 결재), 지어낸 개수 없음 · 모드 전환은 서버에 없어 잠금 · 등급은 안 고르면 셋 다 켜짐 · 고른 칸만 · 다시 누르면 풀림', async () => {
     serve(); await open(false);
     const side = $('[data-hs-side]')!, kinds = [...side.querySelectorAll<HTMLElement>('[aria-label="묶음"] .cat')];
-    expect(kinds.map((b) => b.textContent)).toEqual(['전체', '안전', '임무', '모드 전환서버에 없음', '연결 · 시스템', '지도', '사용자 작업', '조종권', '결재']);
+    expect(kinds.map((b) => b.textContent)).toEqual(['전체', '안전', '임무', '모드 전환', '연결 · 시스템', '지도', '사용자 작업', '조종권', '결재']);
     expect(kinds.some((b) => /\d/.test(b.textContent!))).toBe(false);
     expect(kinds[0].getAttribute('aria-pressed')).toBe('true');
     expect(kinds[3].tagName).toBe('DIV');
@@ -196,14 +197,14 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     act(() => { main.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     await flush();
     expect(asked[asked.length - 1].get('q')).toBe('Go2-A');
-    expect(btn('전체 기록', side)!.getAttribute('aria-pressed')).toBe('true');
-    expect(btn('시뮬 이력', side)!.getAttribute('aria-pressed')).toBe('false');
-    act(() => { btn('실기', side)!.click(); }); await flush();
+    expect(btn('모두', side)!.getAttribute('aria-pressed')).toBe('true');
+    expect(side.querySelector('[data-sim-history]')).toBeNull();   // 저장된 시뮬 이력 스위치는 「모의 실행」 을 고를 때만
+    act(() => { btn('실제', side)!.click(); }); await flush();
     expect(asked[asked.length - 1].get('simulation')).toBe('false');
     const clips = side.querySelector<HTMLButtonElement>('[role="switch"]')!;
     act(() => { clips.click(); }); await flush();
     expect(asked[asked.length - 1].get('has_clip')).toBe('true');
-    expect(side.textContent).toContain('묶음별 건수는 서버가 주지 않습니다.');
+    expect(side.textContent).not.toContain('서버가 주지 않습니다');   // 개발 글 없음 · 건수 칸은 비움
     expect(side.querySelector('[data-keep]')!.textContent).toContain('30일');
     const before = asked.length;
     act(() => { side.querySelector<HTMLElement>('[data-missing="mode"]')!.click(); }); await flush();
@@ -241,7 +242,8 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   });
   it('필터 없이 0 건이면 u11_8 빈 기록 하나만(거르기 판 · 표 없음)', async () => {
     serve(); ITEMS_OFF = true; await open(false);
-    expect($('[data-empty="log"]')!.textContent).toBe('아직 기록이 없습니다임무나 알림이 생기면 여기에 쌓입니다');
+    expect($('[data-empty="log"]')!.textContent).toBe('아직 기록이 없습니다임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.');
+    expect(btn('시뮬 이력')).toBeUndefined();   // 시안 u11_8 에 없는 단추 없음
     expect($('[data-u8]')!.getAttribute('data-u8')).toBe('empty');
     expect($('[data-hs-side]')).toBeNull();
     expect($('[data-rows]')).toBeNull();
@@ -257,9 +259,14 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect($('.u33-history-filter, .u33 select')).toBeNull();
     expect(asked.every((q) => q.get('source') !== 'sim_history')).toBe(true);
   });
-  it('시뮬 이력은 시작 전날까지 30일을 요청하고 빈 결과에서도 날짜를 바꿀 수 있다', async () => {
-    serve(); ITEMS_OFF = true; await open(false);
-    act(() => { btn('시뮬 이력')!.click(); }); await flush();
+  it('시뮬 이력(「모의 실행」 아래 스위치)은 시작 전날까지 30일을 요청하고 빈 결과에서도 날짜를 바꿀 수 있다', async () => {
+    serve(); await open(false);
+    ITEMS_OFF = true;
+    act(() => { btn('모의 실행', $('[data-hs-side]')!)!.click(); }); await flush();
+    expect(asked[asked.length - 1].get('simulation')).toBe('true');
+    act(() => { ($('[data-sim-history]') as HTMLButtonElement).click(); }); await flush();
+    expect($('[data-sim-history]')!.getAttribute('aria-checked')).toBe('true');
+    expect(btn('모의 실행', $('[data-hs-side]')!)!.getAttribute('aria-pressed')).toBe('true');
     const q = asked[asked.length - 1];
     expect(q.get('source')).toBe('sim_history');
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -267,10 +274,11 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(Date.parse(q.get('from')!)).toBe(midnight - 30 * 86400_000);
     expect(Date.parse(q.get('to')!)).toBe(midnight - 1);
     expect(box.textContent).toContain('이 기간에 시뮬 이력이 없습니다.');
-    act(() => { btn('14 일')!.click(); }); await flush();
-    expect(Date.parse(asked[asked.length - 1].get('from')!)).toBe(midnight - 14 * 86400_000);
-    act(() => { btn('전체 기록')!.click(); }); await flush();
+    act(() => { btn('7 일')!.click(); }); await flush();
+    expect(Date.parse(asked[asked.length - 1].get('from')!)).toBe(midnight - 7 * 86400_000);
+    act(() => { btn('모두')!.click(); }); await flush();
     expect(asked[asked.length - 1].has('source')).toBe(false);
+    ITEMS_OFF = false;
   });
   it('서버에서 관절 기록을 받으면 3D 재현과 탐색 조작을 제공한다', async () => {
     serve(); await open(false);
